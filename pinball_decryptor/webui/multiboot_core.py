@@ -3374,6 +3374,18 @@ def preview_highlight(form, row_index):
 #: ``-L``) is drawn by a qemu that Rosetta never sees.  Only that one failure
 #: takes this path, and only for a ``-L`` line; every other error is the
 #: interpreter's own, passed through as it was.
+#:
+#: ...AND BEFORE THAT, THE IMAGE'S OWN ARM64 QEMU (PAD-1688).  Not every Mac's
+#: VM registers an ARM handler: Dustin's answered the menu program with "Exec
+#: format error", and every preview failed at frame 0 (exit 126).  The Mac
+#: image now carries Debian's arm64 qemu-arm-static at :data:`ARM64_QEMU`
+#: (multiboot_docker.DOCKERFILE), which the arm64 kernel runs natively, so it
+#: is tried first; the binfmt route stays for an image built before it (126:
+#: the file is not there or cannot run), and when neither can run the program
+#: the tool output says so in words instead of a bare exit code.  No other
+#: Linux has that file, so nothing changes off a Mac.  ``PAD_ARM64_QEMU``
+#: names another file in its place (the tests' stand-in).
+ARM64_QEMU = "/usr/local/lib/qemu-arm-static.arm64"
 QEMU_ARM = ["sh", "-c",
             'q=$(command -v qemu-arm-static || command -v qemu-arm) || '
             '{ echo "no qemu-arm-static or qemu-arm in this Linux" >&2; '
@@ -3383,9 +3395,17 @@ QEMU_ARM = ["sh", "-c",
             'if [ "$rc" -ne 0 ] && [ "$1" = -L ] '
             '&& grep -q "Unable to reserve" "$e"; then '
             'echo "[preview] qemu-arm could not reserve the memory of the '
-            '32-bit guest in this Linux (an emulated x86-64 one); drawing the '
-            'menu through the ARM handler of the system instead" >&2; '
-            'r=$2; shift 2; QEMU_LD_PREFIX=$r "$@" 2>>"$e"; rc=$?; fi; '
+            '32-bit guest in this Linux (an emulated x86-64 one)" >&2; '
+            'rc=126; a=${PAD_ARM64_QEMU:-' + ARM64_QEMU + '}; '
+            'if [ -x "$a" ]; then echo "[preview] drawing the menu with the '
+            'arm64 qemu-arm instead, which this computer runs natively" >&2; '
+            '"$a" "$@" 2>>"$e"; rc=$?; fi; '
+            'if [ "$rc" -eq 126 ]; then echo "[preview] drawing the menu '
+            'through the ARM handler of the system instead" >&2; '
+            'r=$2; shift 2; QEMU_LD_PREFIX=$r "$@" 2>>"$e"; rc=$?; '
+            'if [ "$rc" -eq 126 ]; then echo "[preview] error: this Linux '
+            'has no ARM handler either, so nothing here can run the menu '
+            'program to draw it" >&2; fi; fi; fi; '
             'cat "$e" >&2; rm -f "$e"; exit "$rc"',
             "qemu-arm"]
 

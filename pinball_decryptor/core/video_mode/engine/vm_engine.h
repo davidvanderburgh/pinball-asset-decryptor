@@ -26,7 +26,7 @@
 #include <stdint.h>
 
 #define VM_PACK_MAGIC   0x31504D56u   /* "VMP1" little end first */
-#define VM_PACK_VERSION 1
+#define VM_PACK_VERSION 2
 
 /* ---- limits: sized from the largest column of the plan's budgets (section 5) ---- */
 #define VM_MAX_THINGS     512   /* alive at once (the desk budget is 300) */
@@ -89,7 +89,9 @@ enum { VM_TR_CUT, VM_TR_FADE, VM_TR_WHITE_FLASH, VM_TR_WIPE, VM_TR_IRIS };
 enum { VM_BTN_LEFT, VM_BTN_RIGHT, VM_BTN_ACTION };
 /* fixed strings the compiler puts first in the string table */
 enum { VM_S_CLEAR, VM_S_FAILED, VM_S_TRY_AGAIN, VM_S_STEER, VM_S_FIRE, VM_S_LEFT,
-       VM_S_RIGHT, VM_S_ACTION, VM_S_MASH, VM_S_BOSS_DOWN, VM_S_HOLD, VM_S_COUNT };
+       VM_S_RIGHT, VM_S_ACTION, VM_S_MASH, VM_S_BOSS_DOWN, VM_S_HOLD, VM_S_AIM, VM_S_OVERHEAT,
+       VM_S_STRIKE, VM_S_MOVE, VM_S_JUMP, VM_S_THRUST, VM_S_WAY, VM_S_LANDED, VM_S_CRASHED, VM_S_PHASE,
+       VM_S_WAVE, VM_S_COUNT };
 
 /* ---- events for the pinball side, and the triggers sounds are cued on ---- */
 enum {
@@ -166,7 +168,8 @@ typedef struct { int32_t picture, anim, scale, team, health, points, blend, dept
 typedef struct { int32_t type, speed, dir, path0, npath, easing, loop, target, turn, radius; } vm_mover;
 typedef struct { int32_t x, y, cum; } vm_pathpt;
 typedef struct { int32_t kind, title, objective, length, music, bg0, nbg, place0, nplace,
-                 spawn0, nspawn, win0, nwin, lose0, nlose, layout, ramp_from, ramp_to, settings; } vm_phase;
+                 spawn0, nspawn, win0, nwin, lose0, nlose, layout, ramp_from, ramp_to, settings,
+                 ramp_curve, bomb_button, bomb_uses; } vm_phase;
 typedef struct { int32_t picture, speed, y, tile, alpha; } vm_layer;
 typedef struct { int32_t kind, x, y, scale, turn, depth, hidden; } vm_place;
 typedef struct { int32_t kind, at, every, count, x, y, spread, lane, mover; } vm_spawn;
@@ -219,6 +222,7 @@ typedef struct {
     int32_t heading;             /* 16.16 degrees: straight and home movers */
     int32_t target;              /* thing slot a homer chases, -1 none */
     int32_t role;                /* 0, or VM_ROLE_* */
+    int32_t lane;                /* defend: the side or column it comes down */
 } vm_thing;
 enum { VM_ROLE_NONE, VM_ROLE_PLAYER, VM_ROLE_BOSS, VM_ROLE_SIGHT };
 typedef struct { int32_t alive, x, y, vx, vy, life, colour; } vm_particle;
@@ -248,6 +252,17 @@ typedef struct vm_engine {
     int32_t alt_last, alt_half, rival;
     int32_t combo, combo_t, hitstop, shake, shake_x, shake_y, flash_a, flash_col;
     int32_t callout, callout_t;      /* a string shown big, steps left */
+    int32_t callout_n;               /* > 0: shown after the callout ("PHASE 2", "WAVE 3") */
+    /* the game kinds' own state (PAD-1662) */
+    int32_t kind_won, kind_lost;     /* the kind ended the phase itself (a landing, too many through) */
+    int32_t bombs;                   /* screen clears left */
+    int32_t jump_t;                  /* chase: steps left in the air */
+    int32_t heat_lock, aim_u, aim_dir; /* aim: overheat steps left; the sight's place along its way, 0..1 */
+    int32_t strike_t[3], strike_cd[3], spawned_n, through; /* defend */
+    int32_t lane_x[VM_LANES_MAX];    /* catch: the columns */
+    int32_t air, air_t, air_g, air_long, wave, wave_t0; /* runner */
+    int32_t fuel, landed, thrusting; /* lander */
+    int32_t fork_i, fork_dist, fork_choice, fork_right, fork_slide, fork_side, veh_x0, travel; /* route */
     int32_t spawned[VM_MAX_SPAWNS];
     int32_t serial;
     int32_t nthings;

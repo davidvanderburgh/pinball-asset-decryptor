@@ -1,0 +1,425 @@
+{
+  "format": 2,
+  "kind": "pad-video-mode",
+  "id": "chase",
+  "title": "Chase",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_chase_sky",
+        "file": "art/pic_chase_sky.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_chase_sea",
+        "file": "art/pic_chase_sea.png",
+        "frame_w": 1360,
+        "frame_h": 468,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_boat",
+        "file": "art/pic_boat.png",
+        "frame_w": 160,
+        "frame_h": 96,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.7
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -60,
+          "y": -40,
+          "w": 120,
+          "h": 56
+        }
+      },
+      {
+        "id": "pic_bolt",
+        "file": "art/pic_bolt.png",
+        "frame_w": 10,
+        "frame_h": 34,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -4,
+          "y": -16,
+          "w": 8,
+          "h": 32
+        }
+      },
+      {
+        "id": "pic_plane",
+        "file": "art/pic_plane.png",
+        "frame_w": 110,
+        "frame_h": 60,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 26
+        }
+      },
+      {
+        "id": "pic_torpedo",
+        "file": "art/pic_torpedo.png",
+        "frame_w": 90,
+        "frame_h": 28,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -40,
+          "y": -10,
+          "w": 80,
+          "h": 20
+        }
+      },
+      {
+        "id": "pic_crate",
+        "file": "art/pic_crate.png",
+        "frame_w": 52,
+        "frame_h": 52,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -24,
+          "y": -24,
+          "w": 48,
+          "h": 48
+        }
+      },
+      {
+        "id": "pic_heart",
+        "file": "art/pic_heart.png",
+        "frame_w": 48,
+        "frame_h": 44,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 20
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "boat",
+      "picture": "pic_boat",
+      "team": "player",
+      "health": 5,
+      "depth": 10
+    },
+    {
+      "id": "bolt",
+      "picture": "pic_bolt",
+      "team": "player_shot",
+      "blend": "add",
+      "depth": 9,
+      "mover": {
+        "type": "straight",
+        "speed": 1400,
+        "direction": -90
+      }
+    },
+    {
+      "id": "plane",
+      "picture": "pic_plane",
+      "team": "enemy",
+      "health": 1,
+      "points": 500,
+      "mover": {
+        "type": "path",
+        "speed": 300,
+        "path": [
+          [
+            1440,
+            150
+          ],
+          [
+            960,
+            230
+          ],
+          [
+            480,
+            170
+          ],
+          [
+            -80,
+            230
+          ]
+        ],
+        "easing": "in_out"
+      }
+    },
+    {
+      "id": "torpedo",
+      "picture": "pic_torpedo",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "scroll",
+        "speed": 520
+      }
+    },
+    {
+      "id": "crate",
+      "picture": "pic_crate",
+      "team": "pickup",
+      "points": 1000,
+      "mover": {
+        "type": "scroll",
+        "speed": 420
+      }
+    },
+    {
+      "id": "heart",
+      "picture": "pic_heart",
+      "team": "health",
+      "mover": {
+        "type": "scroll",
+        "speed": 420
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "chase",
+      "kind": "chase",
+      "title": "Chase",
+      "objective": "Reach the harbour mouth",
+      "length_s": 30,
+      "background": [
+        {
+          "picture": "pic_chase_sky",
+          "speed": -20,
+          "y": 0,
+          "tile": true
+        },
+        {
+          "picture": "pic_chase_sea",
+          "speed": -420,
+          "y": 300,
+          "tile": true
+        }
+      ],
+      "settings": {
+        "player": "boat",
+        "steer": "lanes",
+        "lanes": 3,
+        "steer_speed": 1600,
+        "fire": "action",
+        "shot": "bolt",
+        "fire_per_s": 6,
+        "scroll_speed": 420,
+        "health": 5,
+        "hurt_blink_s": 1.0,
+        "jump": "none",
+        "jump_s": 0.7
+      },
+      "place": [
+        {
+          "thing": "boat",
+          "x": 680,
+          "y": 700
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "plane",
+          "at_s": 1.5,
+          "every_s": 2.4,
+          "count": 11
+        },
+        {
+          "thing": "torpedo",
+          "at_s": 3,
+          "every_s": 3.1,
+          "count": 8,
+          "x": 1440,
+          "lane": 1
+        },
+        {
+          "thing": "torpedo",
+          "at_s": 4.6,
+          "every_s": 3.7,
+          "count": 6,
+          "x": 1440,
+          "lane": 0
+        },
+        {
+          "thing": "torpedo",
+          "at_s": 6.2,
+          "every_s": 4.3,
+          "count": 5,
+          "x": 1440,
+          "lane": 2
+        },
+        {
+          "thing": "crate",
+          "at_s": 7,
+          "every_s": 6,
+          "count": 4,
+          "x": 1440,
+          "lane": 2
+        },
+        {
+          "thing": "heart",
+          "at_s": 15,
+          "x": 1440,
+          "lane": 0
+        }
+      ],
+      "win": [
+        {
+          "when": "survive_s",
+          "value": 30
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.35,
+        "curve": "in"
+      }
+    }
+  ],
+  "flow": {
+    "start": "c_chase",
+    "cards": [
+      {
+        "id": "c_chase",
+        "card": "phase",
+        "phase": "chase",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

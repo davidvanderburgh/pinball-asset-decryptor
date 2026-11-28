@@ -24,7 +24,7 @@ ONE = 65536
 SPS = 60
 NONE = -0x80000000
 PACK_MAGIC = 0x31504D56
-PACK_VERSION = 1
+PACK_VERSION = 2
 END_MAGIC = 0x21444E45
 FONT_ATLAS_BASE = 1000      # placeholder glyph atlases sit after the pictures' (PAD-1658 packs both)
 GLYPHS = 95
@@ -48,9 +48,15 @@ CUE_ON = ["fire", "hit", "kill", "pickup", "hurt", "prompt_good", "prompt_perfec
 SKIP_CLIPS = ["none", "double_flip", "action"]
 # the fixed strings, in the engine's VM_S_* order
 FIXED_STRINGS = ["CLEAR!", "FAILED", "TRY AGAIN", "< STEER >", "ACTION  FIRE", "LEFT", "RIGHT",
-                 "ACTION", "MASH ACTION!", "BOSS DOWN!", "HOLD ACTION"]
-PLAYED_KINDS = {"chase", "thrust", "boss", "mash", "alternate", "custom"}
-UNPLAYED_WHENS = {"accuracy", "landed", "cashed_out", "busted"}
+                 "ACTION", "MASH ACTION!", "BOSS DOWN!", "HOLD ACTION", "< AIM >", "OVERHEAT!",
+                 "STRIKE", "< MOVE >", "JUMP", "< THRUST >", "< PICK A WAY >", "LANDED!", "CRASHED!", "PHASE",
+                 "WAVE"]
+PLAYED_KINDS = {"chase", "thrust", "aim", "boss", "mash", "alternate", "defend", "catch", "runner",
+                "lander", "route", "custom"}
+UNPLAYED_WHENS = {"cashed_out", "busted"}
+CURVES = ["linear", "in", "out", "in_out"]   # the difficulty curve: EASINGS' first four
+# runner jumps: how long each is in the air (the height is the setting)
+JUMP_S, LONG_JUMP_S = 0.62, 0.9
 
 # ---- the engine's table sizes (vm_engine.h VM_MAX_*) ----
 LIMITS = {
@@ -407,6 +413,46 @@ class _Compiler:
                 self.kind_ix.get(of, -1) if of in self.kind_ix else -1,
                 self.value_ix.get(of, -1) if of in self.value_ix and of not in self.kind_ix else -1]
 
+    def stage_w(self):
+        return float(self.doc.get("stage", {}).get("width", 1360))
+
+    def stage_h(self):
+        return float(self.doc.get("stage", {}).get("height", 768))
+
+    def placed_x(self, ph, thing, default):
+        for pl in ph.get("place", []):
+            if pl.get("thing") == thing:
+                return float(pl.get("x", default))
+        return float(default)
+
+    def placed_y(self, ph, thing, default):
+        for pl in ph.get("place", []):
+            if pl.get("thing") == thing:
+                return float(pl.get("y", default))
+        return float(default)
+
+    def placed_player(self, ph, dx, dy):
+        """Where the phase's first placed player-team thing stands (defend's middle)."""
+        teams = {t["id"]: t.get("team") for t in self.things}
+        for pl in ph.get("place", []):
+            if teams.get(pl.get("thing")) == "player":
+                return float(pl.get("x", dx)), float(pl.get("y", dy))
+        return float(dx), float(dy)
+
+    @staticmethod
+    def kind_buttons(kind, s):
+        """The buttons a kind plays with, for the bomb's clash note."""
+        if kind in ("chase", "boss", "defend", "catch", "route", "lander", "aim"):
+            b = {"left", "right"}
+            if kind in ("chase", "boss", "aim", "lander") or s.get("from") == "top":
+                b.add("action")
+            return b
+        if kind == "thrust":
+            return {s.get("thrust_button", "action"), s.get("fire_button", "none")}
+        if kind == "runner":
+            return {s.get("jump", "action")} | ({"left", "right"} if s.get("long_jump", "both_flippers") == "both_flippers" else {s.get("long_jump")})
+        return set()
+
     def build_phases(self):
         phases, layers, places, spawns, conds, settings, weak, atk = [], [], [], [], [], [], [], []
         for i, ph in enumerate(self.phases):
@@ -418,8 +464,10 @@ class _Compiler:
                                  "its own play comes with the game kinds (PAD-1662, PAD-1663)" % kind)
             if ph.get("rules"):
                 self.note(where + ["rules"], "rule cards are kept but not played yet (PAD-1665)")
-            if ph.get("bomb"):
-                self.note(where + ["bomb"], "the screen-clear bomb is not played yet (PAD-1662)")
+            bomb = ph.get("bomb") or {}
+            if bomb and bomb.get("button") in self.kind_buttons(kind, s):
+                self.note(where + ["bomb", "button"], "the %s button also plays the %s, so a press does both"
+                          % (bomb["button"], kind))
             for side in ("win", "lose"):
                 for j, c in enumerate(ph.get(side, [])):
                     if c["when"] in UNPLAYED_WHENS:
@@ -442,6 +490,111 @@ class _Compiler:
                 rec[11] = int(s.get("health", 0))
                 rec[12] = steps(s.get("hurt_blink_s", 1.0))
                 rec[13], rec[14] = top, bot
+                jump = s.get("jump", "none")
+                rec[15] = BUTTONS.index(jump) if jump in BUTTONS else -1
+                rec[16] = steps(s.get("jump_s", 0.7))
+                if rec[15] >= 0 and jump == "action" and rec[4]:
+                    self.problem(where + ["settings", "jump"], "Action already fires; jump on another button or set fire to none")
+                if rec[15] >= 0 and rec[1] in (0, 2) and jump in ("left", "right"):
+                    self.note(where + ["settings", "jump"], "the %s flipper also steers, so a jump moves a lane too" % jump)
+            elif kind == "aim":
+                rec[0] = self.kind_ix.get(s.get("sight"), -1)
+                rec[1] = 1 if s.get("move", "sweep") == "steer" else 0
+                path = s.get("sweep_path") or [[120, self.placed_y(ph, s.get("sight"), 384)],
+                                               [self.stage_w() - 120, self.placed_y(ph, s.get("sight"), 384)]]
+                rec[2] = self.mover({"type": "path", "speed": 1, "path": path}, where + ["settings", "sweep_path"])
+                rec[3] = max(1, steps(s.get("sweep_s", 2.5)))
+                rec[4] = per_step(s.get("steer_speed", 700))
+                rec[5] = ["press", "hold", "auto"].index(s.get("fire", "press"))
+                rec[6] = self.value_ix.get(s.get("heat"), -1)
+                rec[7] = per_step(s.get("heat_per_s", 45))
+                rec[8] = per_step(s.get("cool_per_s", 30))
+                rec[9] = steps(s.get("overheat_lock_s", 1.5))
+                rec[10] = int(s.get("ammo", 0))
+                rec[11] = max(1, steps(1.0 / float(s.get("fire_per_s", 8)))) if s.get("fire", "press") != "press" else 6
+                rec[12] = fx(float(s.get("heat_per_s", 45)) / 4.0)
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "sight"], "an aim phase needs a sight thing")
+                if s.get("heat") and rec[6] < 0:
+                    self.problem(where + ["settings", "heat"], "names no value")
+            elif kind == "defend":
+                cx, cy = self.placed_player(ph, self.stage_w() / 2.0, self.stage_h() * 0.62)
+                rec[0] = self.kind_ix.get(s.get("enemy"), -1)
+                rec[1] = 1 if s.get("from", "sides") == "top" else 0
+                rec[2] = per_step(s.get("speed", 320))
+                rec[3] = max(1, steps(s.get("every_s", 1.2)))
+                rec[4] = int(s.get("count", 20))
+                rec[5] = fx(s.get("reach", 220))
+                rec[6] = int(s.get("let_through", 3))
+                rec[7], rec[8] = fx(cx), fx(cy)
+                rec[9] = 12
+                rec[10] = fx(260)
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "enemy"], "a defend phase needs the enemy thing that comes at you")
+            elif kind == "catch":
+                rec[0] = self.kind_ix.get(s.get("catcher"), -1)
+                rec[1] = 1 if s.get("move", "lanes") == "free" else 0
+                rec[2] = int(s.get("lanes", 3))
+                rec[3] = per_step(s.get("speed", 1100))
+                rec[4] = int(s.get("misses_allowed", 3))
+                rec[5] = fx(self.placed_y(ph, s.get("catcher"), self.stage_h() - 110))
+                rec[6] = per_step(s.get("fall_speed", 320))
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "catcher"], "a catch phase needs a catcher thing")
+            elif kind == "runner":
+                lj = s.get("long_jump", "both_flippers")
+                jt, lt = JUMP_S * SPS, LONG_JUMP_S * SPS
+                h, lh = float(s.get("jump_px", 170)), float(s.get("long_jump_px", 280))
+                rec[0] = self.kind_ix.get(s.get("runner"), -1)
+                rec[1] = BUTTONS.index(s.get("jump", "action"))
+                rec[2] = 3 if lj == "both_flippers" else BUTTONS.index(lj) if lj in BUTTONS else -1
+                rec[3], rec[4] = fx(4 * h / jt), fx(8 * h / (jt * jt))
+                rec[5], rec[6] = fx(4 * lh / lt), fx(8 * lh / (lt * lt))
+                rec[7] = per_step(s.get("scroll_speed", 480))
+                rec[8] = int(s.get("waves", 3))
+                rec[9] = fx(self.placed_y(ph, s.get("runner"), self.stage_h() - 150))
+                rec[10] = fx(self.placed_x(ph, s.get("runner"), self.stage_w() * 0.22))
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "runner"], "a runner phase needs the runner thing")
+                if lj == s.get("jump", "action"):
+                    self.note(where + ["settings", "long_jump"], "the long jump is on the jump's own button, so every jump is long")
+            elif kind == "lander":
+                rec[0] = self.kind_ix.get(s.get("ship"), -1)
+                rec[1] = per_step2(s.get("gravity", 260))
+                rec[2] = per_step2(s.get("side_thrust", 420))
+                rec[3] = 1 if s.get("up", "action") == "both_flippers" else 0
+                rec[4] = per_step2(s.get("up_thrust", 620))
+                rec[5] = steps(s.get("fuel_s", 12))
+                rec[6] = per_step(s.get("max_land_speed", 150))
+                rec[7] = len(weak)
+                for pd in s.get("pads", []):
+                    weak.append([fx(pd.get("x", 0)), 0, fx(pd.get("w", 120)), int(pd.get("points", 0)), 0, 0, 0])
+                rec[8] = len(weak) - rec[7]
+                rec[9] = fx(self.stage_h() - 70)
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "ship"], "a lander phase needs the ship thing")
+            elif kind == "route":
+                forks = s.get("forks") or []
+                n = len(forks) if forks else int(s.get("fork_count", 8))
+                speed = float(s.get("speed", 600))
+                mask = 0
+                for k, f in enumerate(forks):
+                    if f == "right":
+                        mask |= 1 << k
+                rec[0] = self.kind_ix.get(s.get("vehicle"), -1)
+                rec[1] = n
+                rec[2] = per_step(speed)
+                rec[3] = int(round(s.get("speed_up_pct", 6)))
+                lo, hi = mask & 0xFFFFFFFF, (mask >> 32) & 0xFFFFFFFF
+                rec[4] = lo - (1 << 32) if lo >= 1 << 31 else lo
+                rec[5] = hi - (1 << 32) if hi >= 1 << 31 else hi
+                rec[6] = 0 if forks else 1
+                rec[7] = fx(max(1.0, 2.2 * speed))
+                rec[8] = fx(self.placed_y(ph, s.get("vehicle"), self.stage_h() - 130))
+                rec[9] = fx(max(1.0, 2.2 * speed) * 0.6)
+                rec[10] = fx(260)
+                if rec[0] < 0:
+                    self.problem(where + ["settings", "vehicle"], "a route phase needs the vehicle thing")
             elif kind == "thrust":
                 rec[0] = self.kind_ix.get(s.get("player"), -1)
                 rec[1] = BUTTONS.index(s.get("thrust_button", "action"))
@@ -528,7 +681,10 @@ class _Compiler:
                            steps(ph.get("length_s", 0)), self.sound_ix.get(ph.get("music"), -1),
                            bg0, len(layers) - bg0, pl0, len(places) - pl0, sp0, len(spawns) - sp0,
                            w0, l0 - w0, l0, len(conds) - l0, 1 if ph.get("layout") == "fixed" else 0,
-                           fx(ramp.get("speed_from", 1)), fx(ramp.get("speed_to", ramp.get("speed_from", 1))), i])
+                           fx(ramp.get("speed_from", 1)), fx(ramp.get("speed_to", ramp.get("speed_from", 1))), i,
+                           CURVES.index(ramp.get("curve", "linear")),
+                           BUTTONS.index(bomb["button"]) if bomb.get("button") in BUTTONS else -1,
+                           int(bomb.get("uses", 1)) if bomb else 0])
         return phases, layers, places, spawns, conds, settings, weak, atk
 
     def build_cards(self):

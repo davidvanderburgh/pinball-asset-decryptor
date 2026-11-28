@@ -162,7 +162,8 @@ def test_compiler_codes_match_the_engine(first, prefix, names):
 
 def test_fixed_strings_match_the_engine():
     assert header_enum("VM_S_CLEAR")[:-1] == ["VM_S_%s" % n for n in (
-        "CLEAR", "FAILED", "TRY_AGAIN", "STEER", "FIRE", "LEFT", "RIGHT", "ACTION", "MASH", "BOSS_DOWN", "HOLD")]
+        "CLEAR", "FAILED", "TRY_AGAIN", "STEER", "FIRE", "LEFT", "RIGHT", "ACTION", "MASH", "BOSS_DOWN", "HOLD",
+        "AIM", "OVERHEAT", "STRIKE", "MOVE", "JUMP", "THRUST", "WAY", "LANDED", "CRASHED", "PHASE", "WAVE")]
     assert len(compiler.FIXED_STRINGS) == len(header_enum("VM_S_CLEAR")) - 1
 
 
@@ -222,13 +223,13 @@ def test_compiler_notes_what_does_not_play_yet():
     d = _doc()
     d["phases"][2]["kind"] = "custom"
     d["phases"][2]["settings"] = {}
-    d["phases"][2]["win"] = [{"when": "accuracy", "value": 50}]
+    d["phases"][2]["win"] = [{"when": "busted"}]
     d["phases"][0]["rules"] = [{"when": {"event": "phase_starts"}, "then": [{"do": "score", "value": 10}]}]
     probs = document.check(d)
     assert not probs, probs
     res = compiler.compile_doc(d)
     assert res.ok, res.problems
-    assert any("'accuracy' never ends the phase" in n for n in res.notes)
+    assert any("'busted' never ends the phase" in n for n in res.notes)
     assert any("rule cards are kept but not played yet (PAD-1665)" in n for n in res.notes)
 
 

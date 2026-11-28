@@ -1,0 +1,383 @@
+{
+  "format": 2,
+  "kind": "pad-video-mode",
+  "id": "aim",
+  "title": "Aim and fire",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_dusk",
+        "file": "art/pic_dusk.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_ridge",
+        "file": "art/pic_ridge.png",
+        "frame_w": 1360,
+        "frame_h": 200,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_crosshair",
+        "file": "art/pic_crosshair.png",
+        "frame_w": 84,
+        "frame_h": 84,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 12
+        }
+      },
+      {
+        "id": "pic_saucer",
+        "file": "art/pic_saucer.png",
+        "frame_w": 92,
+        "frame_h": 52,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 28
+        }
+      },
+      {
+        "id": "pic_pod",
+        "file": "art/pic_pod.png",
+        "frame_w": 46,
+        "frame_h": 46,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 20
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "crosshair",
+      "picture": "pic_crosshair",
+      "team": "scenery",
+      "depth": 30,
+      "blend": "add"
+    },
+    {
+      "id": "saucer",
+      "picture": "pic_saucer",
+      "team": "enemy",
+      "health": 1,
+      "points": 500,
+      "mover": {
+        "type": "straight",
+        "speed": 95,
+        "direction": 90
+      }
+    },
+    {
+      "id": "pod",
+      "picture": "pic_pod",
+      "team": "pickup",
+      "points": 1500,
+      "mover": {
+        "type": "straight",
+        "speed": 140,
+        "direction": 90
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "aim",
+      "kind": "aim",
+      "title": "Shoot them down",
+      "objective": "Before they land",
+      "length_s": 32,
+      "background": [
+        {
+          "picture": "pic_dusk",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_ridge",
+          "speed": 0,
+          "y": 568
+        }
+      ],
+      "settings": {
+        "sight": "crosshair",
+        "move": "steer",
+        "sweep_path": [
+          [
+            120,
+            430
+          ],
+          [
+            680,
+            330
+          ],
+          [
+            1240,
+            430
+          ]
+        ],
+        "sweep_s": 2.5,
+        "steer_speed": 900,
+        "fire": "hold",
+        "fire_per_s": 6,
+        "heat": "heat",
+        "heat_per_s": 40,
+        "cool_per_s": 30,
+        "overheat_lock_s": 1.5
+      },
+      "place": [
+        {
+          "thing": "crosshair",
+          "x": 680,
+          "y": 330
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "saucer",
+          "at_s": 1.0,
+          "x": 300,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 2.6,
+          "x": 820,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 4.2,
+          "x": 560,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 5.800000000000001,
+          "x": 1080,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 7.4,
+          "x": 430,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 9.0,
+          "x": 950,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 10.600000000000001,
+          "x": 690,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 12.200000000000001,
+          "x": 1180,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 13.8,
+          "x": 360,
+          "y": -40
+        },
+        {
+          "thing": "saucer",
+          "at_s": 15.4,
+          "x": 760,
+          "y": -40
+        },
+        {
+          "thing": "pod",
+          "at_s": 8,
+          "x": 640,
+          "y": -40
+        }
+      ],
+      "win": [
+        {
+          "when": "kills",
+          "value": 8
+        }
+      ],
+      "lose": [
+        {
+          "when": "misses",
+          "value": 3
+        },
+        {
+          "when": "time_up"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.5,
+        "curve": "in"
+      }
+    }
+  ],
+  "flow": {
+    "start": "c_aim",
+    "cards": [
+      {
+        "id": "c_aim",
+        "card": "phase",
+        "phase": "aim",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "values": [
+    {
+      "id": "heat",
+      "type": "meter",
+      "start": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    },
+    {
+      "id": "heat_bar",
+      "part": "meter",
+      "x": 480,
+      "y": 690,
+      "w": 400,
+      "h": 14,
+      "value": "heat",
+      "look": "bar",
+      "colour": "#f2c14e",
+      "accent": "#f0705f",
+      "phases": [
+        "aim"
+      ]
+    }
+  ]
+}

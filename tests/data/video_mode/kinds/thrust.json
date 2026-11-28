@@ -1,0 +1,364 @@
+{
+  "format": 2,
+  "kind": "pad-video-mode",
+  "id": "thrust",
+  "title": "Thrust flight",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_space",
+        "file": "art/pic_space.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_stars",
+        "file": "art/pic_stars.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_rocket",
+        "file": "art/pic_rocket.png",
+        "frame_w": 120,
+        "frame_h": 70,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -46,
+          "y": -22,
+          "w": 92,
+          "h": 44
+        }
+      },
+      {
+        "id": "pic_zap",
+        "file": "art/pic_zap.png",
+        "frame_w": 40,
+        "frame_h": 10,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -18,
+          "y": -4,
+          "w": 36,
+          "h": 8
+        }
+      },
+      {
+        "id": "pic_column",
+        "file": "art/pic_column.png",
+        "frame_w": 80,
+        "frame_h": 260,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -34,
+          "y": -128,
+          "w": 68,
+          "h": 256
+        }
+      },
+      {
+        "id": "pic_drone",
+        "file": "art/pic_drone.png",
+        "frame_w": 76,
+        "frame_h": 56,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 24
+        }
+      },
+      {
+        "id": "pic_cell",
+        "file": "art/pic_cell.png",
+        "frame_w": 44,
+        "frame_h": 44,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 18
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "rocket",
+      "picture": "pic_rocket",
+      "team": "player",
+      "health": 4,
+      "depth": 10
+    },
+    {
+      "id": "zap",
+      "picture": "pic_zap",
+      "team": "player_shot",
+      "blend": "add",
+      "depth": 9,
+      "mover": {
+        "type": "straight",
+        "speed": 1500,
+        "direction": 0
+      }
+    },
+    {
+      "id": "column",
+      "picture": "pic_column",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "scroll",
+        "speed": 380
+      }
+    },
+    {
+      "id": "drone",
+      "picture": "pic_drone",
+      "team": "enemy",
+      "health": 1,
+      "points": 400,
+      "mover": {
+        "type": "scroll",
+        "speed": 520
+      }
+    },
+    {
+      "id": "cell",
+      "picture": "pic_cell",
+      "team": "pickup",
+      "points": 1000,
+      "mover": {
+        "type": "scroll",
+        "speed": 380
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "flight",
+      "kind": "thrust",
+      "title": "Flight",
+      "objective": "Through the fire to the warship",
+      "length_s": 30,
+      "background": [
+        {
+          "picture": "pic_space",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_stars",
+          "speed": -120,
+          "y": 0,
+          "tile": true
+        }
+      ],
+      "settings": {
+        "player": "rocket",
+        "thrust_button": "action",
+        "fire_button": "right",
+        "shot": "zap",
+        "gravity": 1500,
+        "thrust": 3200,
+        "max_fall": 800,
+        "scroll_speed": 380,
+        "health": 4
+      },
+      "place": [
+        {
+          "thing": "rocket",
+          "x": 260,
+          "y": 384
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "column",
+          "at_s": 2,
+          "every_s": 2.2,
+          "count": 12,
+          "x": 1440,
+          "y": 110
+        },
+        {
+          "thing": "column",
+          "at_s": 2,
+          "every_s": 2.2,
+          "count": 12,
+          "x": 1440,
+          "y": 660
+        },
+        {
+          "thing": "drone",
+          "at_s": 3.1,
+          "every_s": 4.4,
+          "count": 6,
+          "x": 1440,
+          "y": 384,
+          "spread": 40
+        },
+        {
+          "thing": "cell",
+          "at_s": 5.3,
+          "every_s": 6.6,
+          "count": 4,
+          "x": 1440,
+          "y": 384
+        }
+      ],
+      "win": [
+        {
+          "when": "survive_s",
+          "value": 30
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.3,
+        "curve": "linear"
+      }
+    }
+  ],
+  "flow": {
+    "start": "c_flight",
+    "cards": [
+      {
+        "id": "c_flight",
+        "card": "phase",
+        "phase": "flight",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

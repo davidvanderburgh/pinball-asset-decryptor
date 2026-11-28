@@ -249,7 +249,7 @@ A picture and the thing drawn with it may share a name. The mode's own `id` is i
 
 ### Versions: how a later PAD reads an older file
 
-- `format` is a whole number, 1 today. **Any** change to what a file may hold bumps it,
+- `format` is a whole number, 2 today (1 was the first; 2 added the chase jump, the ramp curve, aim fire_per_s and catch fall_speed, PAD-1662). **Any** change to what a file may hold bumps it,
   even an added optional field: the schema refuses unknown keys, so an older PAD would
   refuse such a file anyway, and a plain refusal beats a field dropped in silence.
 - A newer PAD reads an older file by running `MIGRATIONS[n]` for each step n to n+1, in
@@ -266,7 +266,7 @@ A picture and the thing drawn with it may share a name. The mode's own `id` is i
 
 | Field | Meaning |
 |---|---|
-| `format` | 1 |
+| `format` | 2 |
 | `kind` | Always `"pad-video-mode"`, so a stray JSON file is refused |
 | `id` | The mode's slug, its folder name |
 | `title` | Shown in the modes list and on the card (40 characters) |
@@ -349,7 +349,7 @@ world), `orbit` (`radius`). `easing` is one of `linear`, `in`, `out`, `in_out`,
 | `rules` | When-this-then-that cards (PAD-1665): `when` (`event`, `a`, `b`, `button`, `value`) and `then`, a list of (`do`, `target`, `value`) |
 | `win`, `lose` | Conditions, any one of which ends the phase: `when` (`time_up`, `survive_s`, `score`, `kills`, `pickups`, `goal`, `health_gone`, `misses`, `boss_down`, `hits`, `accuracy`, `ammo_out`, `landed`, `crashed`, `cashed_out`, `busted`), `value`, `of` (a thing or a value) |
 | `layout` | `per_play` (spawns, forks and picks drawn from a new seed each play) or `fixed` (the same every time, so it can be learned) |
-| `ramp` | Speed over the phase: `speed_from` at the start to `speed_to` at the end (1 = as set) |
+| `ramp` | The difficulty curve: speed over the phase, `speed_from` at the start to `speed_to` at the end (1 = as set), eased by `curve` (`linear`, `in`, `out`, `in_out`; format 2) |
 | `bomb` | A once-or-few-times screen clear: `button` and `uses` |
 
 Rule events: `touch`, `value_crosses`, `timer_ends`, `pressed`, `held`, `mashed`,
@@ -365,13 +365,14 @@ Buttons are `left`, `right` and `action` everywhere.
   it in that side's lane, release drifts back), `lanes` (2 to 7), `steer_speed`, `fire`
   (`action` or `none`), `shot` (the thing fired), `fire_per_s`, `ammo` (0 or absent:
   unlimited), `gears` (1 to 5 speeds, each faster and paying more) shifted with
-  `gear_button`, `scroll_speed`, `health`, `hurt_blink_s`.
+  `gear_button`, `scroll_speed`, `health`, `hurt_blink_s`, `jump` (a button or `none`: in the air for
+  `jump_s` the player passes over enemies and their shots and still catches pickups; format 2).
 - `thrust`: `player`, `thrust_button`, `fire_button` (or `none`), `shot`, `ammo`,
   `gravity`, `thrust`, `max_fall`, `scroll_speed`, `health`.
 - `aim`: `sight` (a thing), `move` (`sweep` along `sweep_path` over `sweep_s`, or
   `steer` at `steer_speed`), `fire` (`press`, `hold`, or `auto`: it fires by itself and
   the player only aims), `ammo`, `heat` (a meter), `heat_per_s`, `cool_per_s`,
-  `overheat_lock_s`.
+  `overheat_lock_s`, `fire_per_s` (held or automatic fire; format 2).
 - `boss`: `boss` (a thing), `hit_with` (`sight` or `shots`), `sight`, `weak_points`
   (`x`, `y` relative to the boss, `r`, `hits`, and the open pattern `open_s`,
   `closed_s`, `offset_s`), `attacks` (`thing`, `every_s`, `aim`: `player` or
@@ -397,7 +398,8 @@ Buttons are `left`, `right` and `action` everywhere.
   `top`), `speed`, `every_s`, `count`, `reach` (how far a strike lands), `let_through`
   (how many may pass before it is lost).
 - `catch`: `catcher` (a thing), `move` (`lanes` or `free`), `lanes`, `speed`,
-  `misses_allowed`; what falls comes from the phase's `spawns`.
+  `misses_allowed`, `fall_speed` (for falling things with no mover of their own; format 2); what
+  falls comes from the phase's `spawns`.
 - `runner`: `runner` (a thing), `jump` (a button), `long_jump` (`both_flippers`, a
   button, or `none`), `jump_px`, `long_jump_px`, `scroll_speed`, `waves`.
 - `lander`: `ship` (a thing), `gravity`, `side_thrust` (the flippers push it sideways),
@@ -488,7 +490,7 @@ flow:   c_intro (clip "intro")
 
 ```json
 {
-  "format": 1, "kind": "pad-video-mode", "id": "night-harbour", "title": "Night Harbour",
+  "format": 2, "kind": "pad-video-mode", "id": "night-harbour", "title": "Night Harbour",
   "stage": {"width": 1360, "height": 768, "steps_per_second": 60, "background": "#05080f"},
   "phases": [{
     "id": "boss", "kind": "boss", "title": "Warship", "objective": "Hit the weak spots",
@@ -674,16 +676,47 @@ BOSS DOWN!, TRY AGAIN or FAILED (1 s); a clip card waits for the host's bit (or 
 the phase's lowest background layer (the sea) to the stage's foot; a left press moves one
 lane up, a right press one lane down (`hold`: the held side's lane, the middle when let
 go; `free`: steer up and down); Action held fires `shot` at `fire_per_s`; a spawn's
-`lane` puts it in that row; gears shift on `gear_button`. `boss`: the sight sweeps across
-the weak points by itself and an Action press hits the open one it is over (`hit_with:
-shots`: the player's shots must strike an open one); the flippers move the player along
-the bottom; attacks leave the boss on their beat, aimed at the player. `alternate`: a left
-then a right (or the other way) adds `per_pair`. `mash`: each press adds `per_press`,
-against a rival bar when `rival_per_s` is set. `thrust`: hold to rise, let go to fall,
-leaving the screen is a crash. Every other kind plays its things, spawns and conditions
-for now, its own play coming with PAD-1662 and PAD-1663, and the compiler says so. A
-pickup counts into the counter named after it (`crate` into `crates`) until rule cards
-(PAD-1665) name the link. A homer gives up after 10 s; anything moving more than 256 px
+`lane` puts it in that row; gears shift on `gear_button`; `jump` lifts the player for
+`jump_s` (drawn larger on an arc), passing over enemies and their shots while still
+catching pickups. `boss`: the sight sweeps across the weak points by itself and an Action
+press hits the open one it is over (`hit_with: shots`: the player's shots must strike an
+open one); the flippers move the player along the bottom; attacks leave the boss on their
+beat, aimed at the player; each of its `stages` after the first is called "PHASE n" with a
+flash, closes every weak point again and attacks faster (a beat of every x 4/(4+stage)).
+`alternate`: a left then a right (or the other way) adds `per_pair`. `mash`: each press adds
+`per_press`, against a rival bar when `rival_per_s` is set. `thrust`: hold to rise, let go to
+fall, leaving the screen is a crash. `aim` (PAD-1662): the sight moves along `sweep_path`
+(default a line across the middle), sweeping there and back by itself or steered along it
+by the flippers; a shot lands where it is and hits the front-most enemy or pickup under it;
+`press` is a shot a press (a press that hits nothing is a miss), `hold` fires while held,
+`auto` fires whenever something is under it; the `heat` meter fills per shot or while held,
+and full locks the gun for `overheat_lock_s` ("OVERHEAT!") while it cools; an enemy that
+gets away is a miss. `defend`: enemies come from a side (or down one of three columns from
+the top) toward the placed player-team thing; the flipper on that side (left, Action, right
+for columns) strikes the nearest one inside `reach`, a wasted strike locks that side for a
+fifth of a second; one that reaches the middle has got through, and more than
+`let_through` loses (the health pips are how many more may). `catch`: the catcher moves
+between columns (or freely) along the foot; a spawn's `lane` is a column and what it brings
+falls at `fall_speed`; a pickup reaching the ground is a miss and more than
+`misses_allowed` loses; `goal` is every spawn fallen. `runner`: the runner stands on its
+placed ground line; the jump button is a short jump, `long_jump` a long one (both flippers:
+together, or the second within 8 steps of the first); the phase's spawns are one wave, and
+the next of `waves` comes 15% faster once a wave has passed ("WAVE n"); `goal` is the last
+wave cleared. `lander`: gravity pulls, the flippers push sideways and Action (or both
+flippers) up while `fuel_s` lasts; touching the ground (70 px above the foot) on a pad at
+no more than `max_land_speed` lands and pays the pad's points, anything else crashes; a
+landing wins the phase and a crash loses it unless a condition said otherwise first.
+`route`: the track forks every 2.2 s of travel; the player picks a side with a flipper
+before the fork, and the closed way shows a red block for the last 60% of the run in; the
+wrong way or no pick is a hurt; `forks` fixes the open sides, else `fork_count` draws them
+(from the document's seed with `layout: fixed`, so it can be learned); every fork is
+`speed_up_pct` faster; `goal` is the last fork passed. The `bomb` clears every enemy and
+enemy shot on the stage on a press of its button, `uses` times. A phase's `ramp` is its
+difficulty curve: the world's speed (scrolling, sweeps, falls, arrivals) eased from
+`speed_from` to `speed_to` by `curve`. `tug`, `rhythm`, `sequence`, `dodge`, `shield`,
+`timing` and `pick` play their things, spawns and conditions only until PAD-1663, and the
+compiler says so. A pickup counts into the counter named after it (`crate` into `crates`)
+until rule cards (PAD-1665) name the link. A homer gives up after 10 s; anything moving more than 256 px
 off the stage is gone.
 
 **Proved by** `tests/test_video_mode_engine.py`: golden replays (the bot's winning run of
@@ -976,7 +1009,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1675 | Spooky | PAD-1660 | queued |
 | 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
-| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route | PAD-1661 | queued |
+| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route | PAD-1661 | on its branch |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
 | 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | queued |
 | 4 | PAD-1666 | HUD and feel | PAD-1661 | queued |

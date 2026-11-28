@@ -1,0 +1,190 @@
+{
+  "format": 2,
+  "kind": "pad-video-mode",
+  "id": "route",
+  "title": "Route",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_mine",
+        "file": "art/pic_mine.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_cart",
+        "file": "art/pic_cart.png",
+        "frame_w": 96,
+        "frame_h": 84,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -40,
+          "y": -34,
+          "w": 80,
+          "h": 68
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "cart",
+      "picture": "pic_cart",
+      "team": "player",
+      "health": 3,
+      "points": 1000,
+      "depth": 10
+    }
+  ],
+  "phases": [
+    {
+      "id": "route",
+      "kind": "route",
+      "title": "Pick the way",
+      "objective": "Left or right, before the fork",
+      "length_s": 0,
+      "background": [
+        {
+          "picture": "pic_mine",
+          "speed": 0,
+          "y": 0
+        }
+      ],
+      "settings": {
+        "vehicle": "cart",
+        "fork_count": 8,
+        "speed": 600,
+        "speed_up_pct": 6
+      },
+      "place": [
+        {
+          "thing": "cart",
+          "x": 680,
+          "y": 640
+        }
+      ],
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_route",
+    "cards": [
+      {
+        "id": "c_route",
+        "card": "phase",
+        "phase": "route",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

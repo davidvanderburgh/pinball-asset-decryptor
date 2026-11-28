@@ -1,0 +1,167 @@
+{
+  "about": "PAD-1662 game kinds: each starter's bot win and idle loss -> draw list hash. Regenerate: python tests/test_video_mode_kinds.py --regenerate",
+  "runs": {
+    "chase_win": {
+      "doc": "chase.json",
+      "inputs": "chase_bot.inputs",
+      "seed": 1,
+      "hash": "8d628aae554176ad",
+      "steps": 1983,
+      "outcome": 1,
+      "score": 9500
+    },
+    "chase_lose": {
+      "doc": "chase.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "6f38ae4ce20f78b2",
+      "steps": 1617,
+      "outcome": 0,
+      "score": 3000
+    },
+    "thrust_win": {
+      "doc": "thrust.json",
+      "inputs": "thrust_bot.inputs",
+      "seed": 1,
+      "hash": "25490970933fd0a9",
+      "steps": 1959,
+      "outcome": 1,
+      "score": 5200
+    },
+    "thrust_lose": {
+      "doc": "thrust.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "b9630a75fe48ea59",
+      "steps": 696,
+      "outcome": 0,
+      "score": 0
+    },
+    "aim_win": {
+      "doc": "aim.json",
+      "inputs": "aim_bot.inputs",
+      "seed": 1,
+      "hash": "0554453273c96f1c",
+      "steps": 1180,
+      "outcome": 1,
+      "score": 5500
+    },
+    "aim_lose": {
+      "doc": "aim.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "63653b295dba5cd9",
+      "steps": 1075,
+      "outcome": 0,
+      "score": 0
+    },
+    "boss_win": {
+      "doc": "boss.json",
+      "inputs": "boss_bot.inputs",
+      "seed": 1,
+      "hash": "83a54c6712e8eb5c",
+      "steps": 765,
+      "outcome": 1,
+      "score": 25000
+    },
+    "boss_lose": {
+      "doc": "boss.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "8b0b0fdce3078c5f",
+      "steps": 1180,
+      "outcome": 0,
+      "score": 0
+    },
+    "defend_win": {
+      "doc": "defend.json",
+      "inputs": "defend_bot.inputs",
+      "seed": 1,
+      "hash": "18841bd2ecfc40ba",
+      "steps": 1320,
+      "outcome": 1,
+      "score": 4800
+    },
+    "defend_lose": {
+      "doc": "defend.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "a25b4a45486679a0",
+      "steps": 515,
+      "outcome": 0,
+      "score": 0
+    },
+    "catch_win": {
+      "doc": "catch.json",
+      "inputs": "catch_bot.inputs",
+      "seed": 1,
+      "hash": "1cdc664e6d285ee1",
+      "steps": 1361,
+      "outcome": 1,
+      "score": 8000
+    },
+    "catch_lose": {
+      "doc": "catch.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "a93062c0094c6e5b",
+      "steps": 784,
+      "outcome": 0,
+      "score": 1000
+    },
+    "runner_win": {
+      "doc": "runner.json",
+      "inputs": "runner_bot.inputs",
+      "seed": 1,
+      "hash": "790a0ba1389bb5e9",
+      "steps": 1932,
+      "outcome": 1,
+      "score": 0
+    },
+    "runner_lose": {
+      "doc": "runner.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "05ccf155cc9b13d7",
+      "steps": 501,
+      "outcome": 0,
+      "score": 0
+    },
+    "lander_win": {
+      "doc": "lander.json",
+      "inputs": "lander_bot.inputs",
+      "seed": 1,
+      "hash": "3b7428de1e4b4faf",
+      "steps": 473,
+      "outcome": 1,
+      "score": 3000
+    },
+    "lander_lose": {
+      "doc": "lander.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "61df22e89a51255e",
+      "steps": 279,
+      "outcome": 0,
+      "score": 0
+    },
+    "route_win": {
+      "doc": "route.json",
+      "inputs": "route_bot.inputs",
+      "seed": 1,
+      "hash": "4339638c48c88a38",
+      "steps": 1035,
+      "outcome": 1,
+      "score": 8000
+    },
+    "route_lose": {
+      "doc": "route.json",
+      "inputs": "idle",
+      "seed": 1,
+      "hash": "da1a419426d2fe8e",
+      "steps": 525,
+      "outcome": 0,
+      "score": 0
+    }
+  }
+}

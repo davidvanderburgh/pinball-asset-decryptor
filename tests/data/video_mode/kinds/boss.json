@@ -1,0 +1,321 @@
+{
+  "format": 2,
+  "kind": "pad-video-mode",
+  "id": "boss",
+  "title": "Boss",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_storm",
+        "file": "art/pic_storm.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_fortress",
+        "file": "art/pic_fortress.png",
+        "frame_w": 520,
+        "frame_h": 220,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -250,
+          "y": -100,
+          "w": 500,
+          "h": 200
+        }
+      },
+      {
+        "id": "pic_reticle",
+        "file": "art/pic_reticle.png",
+        "frame_w": 76,
+        "frame_h": 76,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 10
+        }
+      },
+      {
+        "id": "pic_gunboat",
+        "file": "art/pic_gunboat.png",
+        "frame_w": 140,
+        "frame_h": 84,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.7
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -54,
+          "y": -34,
+          "w": 108,
+          "h": 48
+        }
+      },
+      {
+        "id": "pic_shell",
+        "file": "art/pic_shell.png",
+        "frame_w": 30,
+        "frame_h": 30,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 13
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "fortress",
+      "picture": "pic_fortress",
+      "team": "enemy",
+      "health": 6,
+      "points": 25000,
+      "depth": 2,
+      "mover": {
+        "type": "orbit",
+        "speed": 40,
+        "radius": 16
+      }
+    },
+    {
+      "id": "reticle",
+      "picture": "pic_reticle",
+      "team": "scenery",
+      "depth": 20,
+      "blend": "add"
+    },
+    {
+      "id": "gunboat",
+      "picture": "pic_gunboat",
+      "team": "player",
+      "health": 5,
+      "depth": 10
+    },
+    {
+      "id": "shell",
+      "picture": "pic_shell",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "home",
+        "target": "gunboat",
+        "speed": 280,
+        "turn_per_s": 80
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "boss",
+      "kind": "boss",
+      "title": "The fortress",
+      "objective": "Hit the weak spots",
+      "length_s": 45,
+      "background": [
+        {
+          "picture": "pic_storm",
+          "speed": 0,
+          "y": 0
+        }
+      ],
+      "settings": {
+        "boss": "fortress",
+        "hit_with": "sight",
+        "sight": "reticle",
+        "stages": 2,
+        "weak_points": [
+          {
+            "x": -170,
+            "y": -20,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 0
+          },
+          {
+            "x": 0,
+            "y": -60,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 0.7
+          },
+          {
+            "x": 170,
+            "y": -20,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 1.4
+          }
+        ],
+        "attacks": [
+          {
+            "thing": "shell",
+            "every_s": 3.2,
+            "aim": "player"
+          }
+        ]
+      },
+      "place": [
+        {
+          "thing": "fortress",
+          "x": 680,
+          "y": 300
+        },
+        {
+          "thing": "reticle",
+          "x": 680,
+          "y": 280
+        },
+        {
+          "thing": "gunboat",
+          "x": 680,
+          "y": 690
+        }
+      ],
+      "win": [
+        {
+          "when": "boss_down"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        },
+        {
+          "when": "time_up"
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_boss",
+    "cards": [
+      {
+        "id": "c_boss",
+        "card": "phase",
+        "phase": "boss",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

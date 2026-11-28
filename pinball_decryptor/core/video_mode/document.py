@@ -27,13 +27,21 @@ import json
 import os
 import re
 
-FORMAT = 1
+FORMAT = 2
 KIND = "pad-video-mode"
 FILE_NAME = "video_mode.json"
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_mode.schema.json")
 
-# n -> function(doc) returning the doc in format n+1.  Empty while format 1 is the only one.
-MIGRATIONS = {}
+def _format_1_to_2(doc):
+    """Format 2 (PAD-1662) only adds optional fields: a chase's jump and jump_s, a ramp's curve, an aim's
+    fire_per_s, a catch's fall_speed.  A format 1 file means the same with none of them set."""
+    out = copy.deepcopy(doc)
+    out["format"] = 2
+    return out
+
+
+# n -> function(doc) returning the doc in format n+1.
+MIGRATIONS = {1: _format_1_to_2}
 
 
 class VideoModeError(ValueError):

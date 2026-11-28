@@ -84,6 +84,20 @@
 /* PAD-349: Preview colors and, right of it, the advanced unlock in its own red box */
 .scenes-lookbar { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }
 .scenes-lookbar .look-row { flex: 1 1 300px; min-width: 0; }
+/* Simon, 2026-11-28: "Generally the screen should be as large as possible - those boxes should try
+   to stay on one line".  Each box keeps to one line, slimmer: a profile's name gives way first
+   (cut with "...", the whole name on hover), then a tick's words; the two boxes go one above the
+   other only when even that does not fit */
+.scenes-lookbar .look-row, .scenes-lookbar .unlock-box { flex-wrap: nowrap; padding: 4px 10px; gap: 4px 12px;
+  min-width: 0; }
+.scenes-lookbar .look-row { flex: 1 1 520px; max-width: max-content; }
+.scenes-lookbar .unlock-box { flex: 0 1 auto; }
+.scenes-lookbar .look-head { white-space: nowrap; flex: none; }
+.scenes-lookbar .look-item { flex: 0 1 auto; min-width: 0; }
+.scenes-lookbar .look-name { flex: 0 1 auto; min-width: 24px; max-width: 160px; }
+.scenes-lookbar .chk { min-width: 0; flex: 0 0.01 auto; }
+.scenes-lookbar .chk > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.scenes-lookbar .unlock-box > span { min-width: 0; flex: 0 1 auto; display: inline-flex; }
 .scenes-unlock { display: flex; align-items: center; gap: 6px 12px; padding: 8px 12px; border-radius: 8px;
   border: 1px solid var(--err); background: var(--err-soft); flex: 0 0 auto; }
 .tree-actions { gap: 2px; flex-wrap: wrap; }

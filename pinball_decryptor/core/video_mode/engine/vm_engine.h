@@ -27,10 +27,11 @@
 #include <stdint.h>
 
 #define VM_PACK_MAGIC   0x31504D56u   /* "VMP1" little end first */
-#define VM_PACK_VERSION 5   /* 2 (PAD-1667): phases carry their music's fade, cues their fade; 3 (PAD-1663): the notes
+#define VM_PACK_VERSION 6   /* 2 (PAD-1667): phases carry their music's fade, cues their fade; 3 (PAD-1663): the notes
                               table, after PAD-1664's timeline tables; 4 (PAD-1666): fonts' outline and gradient glyphs,
                               the HUD's looks and text styles, particle emitters (after the notes), a thing's trail,
-                              the feel (shake, hit-stop, transitions, CRT); 5 (PAD-1662): a phase's ramp curve and bomb */
+                              the feel (shake, hit-stop, transitions, CRT); 5 (PAD-1662): a phase's ramp curve and bomb; 6 (PAD-1665):
+                              rule cards (two tables after the particles), a phase's cards, timers among the values */
 
 /* ---- limits: sized from the largest column of the plan's budgets (section 5) ---- */
 #define VM_MAX_THINGS     512   /* alive at once (the desk budget is 300) */
@@ -75,6 +76,13 @@
 #define VM_MAX_TSOUNDS    256
 #define VM_MAX_NOTES      2048  /* rhythm charts and fixed button runs, the whole document */
 #define VM_MAX_SEQ        48    /* one button run */
+/* PAD-1665, rule cards: when this happens, then do that */
+#define VM_MAX_RULES      256   /* cards, the whole document */
+#define VM_MAX_ACTS       1024  /* their then-steps */
+#define VM_MAX_TOUCH      32    /* touch cards in one phase: a thing keeps a bit for each */
+#define VM_MAX_FIRES      128   /* card runs in one step; past it a run is dropped (counted in rules_dropped) */
+#define VM_MAX_LEFT       64    /* things that left the screen in one step, for leaves_screen cards */
+#define VM_SPAWN_MAX      8     /* things one spawn step makes */
 
 /* ---- input: one word a step ---- */
 #define VM_IN_LEFT      0x01u   /* left flipper button held */
@@ -96,6 +104,19 @@ enum { VM_W_TIME_UP, VM_W_SURVIVE, VM_W_SCORE, VM_W_KILLS, VM_W_PICKUPS, VM_W_GO
        VM_W_HEALTH_GONE, VM_W_MISSES, VM_W_BOSS_DOWN, VM_W_HITS, VM_W_ACCURACY,
        VM_W_AMMO_OUT, VM_W_LANDED, VM_W_CRASHED, VM_W_CASHED_OUT, VM_W_BUSTED };
 enum { VM_CARD_CLIP, VM_CARD_PHASE, VM_CARD_END };
+/* a value's type: a meter (fills and drains, reset each phase), a counter (kept across the mode), a timer (PAD-1665:
+ * counts down by itself in seconds from its start, reset each phase; 0 is stopped) */
+enum { VM_VAL_METER, VM_VAL_COUNTER, VM_VAL_TIMER };
+/* PAD-1665, rule cards (rules.py EVENTS and ACTIONS, same order). A card's event: */
+enum { VM_RE_TOUCH, VM_RE_VALUE_CROSSES, VM_RE_TIMER_ENDS, VM_RE_PRESSED, VM_RE_HELD, VM_RE_MASHED, VM_RE_RELEASED,
+       VM_RE_LEAVES, VM_RE_PHASE_STARTS };
+/* and what each of its then-steps does: */
+enum { VM_RA_ADD_HEALTH, VM_RA_SCORE, VM_RA_SPAWN, VM_RA_REMOVE, VM_RA_ANIMATE, VM_RA_SOUND, VM_RA_SHAKE, VM_RA_FLASH,
+       VM_RA_CHANGE_VALUE, VM_RA_SET_VALUE, VM_RA_GO_TO, VM_RA_WIN, VM_RA_LOSE, VM_RA_MOVE };
+/* the thing a step works on (vm_act.on, VM_RO_*): the card's first thing, its second, or every thing of a kind; a spawn's
+ * place: on the first, on the second, or at x, y */
+enum { VM_RO_A, VM_RO_B, VM_RO_ALL };
+enum { VM_AT_A, VM_AT_B, VM_AT_XY };
 enum { VM_TK_MOTION, VM_TK_SCALE, VM_TK_TURN, VM_TK_ALPHA, VM_TK_TINT };
 enum { VM_HUD_HEALTH, VM_HUD_METER, VM_HUD_SCORE, VM_HUD_COMBO, VM_HUD_TIMER, VM_HUD_LIVES,
        VM_HUD_PROGRESS, VM_HUD_PROMPTS, VM_HUD_CALLOUT, VM_HUD_COUNTER, VM_HUD_TEXT,
@@ -215,7 +236,17 @@ typedef struct { int32_t kind, title, objective, length, music, bg0, nbg, place0
                  spawn0, nspawn, win0, nwin, lose0, nlose, layout, ramp_from, ramp_to, settings,
                  music_fade,            /* steps its music fades in (and out) over */
                  track0, ntrack, tsnd0, ntsnd,
-                 ramp_curve, bomb_button, bomb_uses; } vm_phase;   /* PAD-1662: the difficulty curve, the bomb */
+                 ramp_curve, bomb_button, bomb_uses,   /* PAD-1662: the difficulty curve, the bomb */
+                 rule0, nrule; } vm_phase;             /* PAD-1665: its rule cards */
+/* PAD-1665: a rule card. a, b: things (touch, leaves_screen) or a value (value_crosses, timer_ends); value: the
+ * level (16.16), the hold (steps, 0: every step held) or the presses of a mash; dir: 0 up, 1 down. Its then-steps
+ * are act0 .. act0 + nact - 1. */
+typedef struct { int32_t event, a, b, button, value, dir, act0, nact; } vm_rule;
+/* a then-step. target: the thing, value, sound or flow card it names (-1 none); on: VM_RO_* (a spawn: VM_AT_*);
+ * value: an amount (whole, or 16.16 for values), a spawn's count, a flash's strength 0..255; x, y: a spawn's place
+ * (NONE: the stage's middle) or a move (px, 16.16); spread: a spawn's random spread across, px 16.16; extra: an
+ * animation (animate) or a colour (flash, 0xRRGGBBAA). */
+typedef struct { int32_t op, target, on, value, x, y, spread, extra; } vm_act;
 /* PAD-1664: a track drives one property of one placed thing (place: its index among the phase's places) through
  * its keys. A key holds its time (steps into the phase's play), its value (a: x, scale, turn, alpha 0..1 or the tint
  * 0xRRGGBBAA; b: y), the easing into the next key (a preset, or curve >= 0: a baked curve), and for motion the
@@ -263,7 +294,8 @@ typedef struct {
     int32_t shake_pct, hitstop_steps, trans_steps, crt_alpha, combo_steps, combo_every, combo_max;
     int32_t nemit;
     int32_t nstr, nfont, npic, nanim, nframe, nvalue, nkind, nmover, npath, nphase, nlayer,
-            nplace, nspawn, ncond, nsettings, nweak, natk, ncard, nhud, ncue, ntrack, nkey, ncurve, ntsnd, nnote;
+            nplace, nspawn, ncond, nsettings, nweak, natk, ncard, nhud, ncue, ntrack, nkey, ncurve, ntsnd, nnote,
+            nrule, nact;
     char strbytes[VM_MAX_STRBYTES];
     vm_str str[VM_MAX_STRINGS];
     vm_font font[VM_MAX_FONTS];
@@ -291,6 +323,8 @@ typedef struct {
     vm_curve curve[VM_MAX_CURVES];
     vm_tsound tsnd[VM_MAX_TSOUNDS];
     vm_note note[VM_MAX_NOTES];
+    vm_rule rule[VM_MAX_RULES];
+    vm_act act[VM_MAX_ACTS];
 } vm_doc;
 
 /* ---- the running game ---- */
@@ -310,6 +344,8 @@ typedef struct {
     int32_t tint;                /* 0xRRGGBBAA, its tracks' own; -1 (0xFFFFFFFF) none */
     int32_t keyed;               /* 1: a motion track places it, and it is not lost off the stage */
     int32_t lane;                /* defend: the side or column it comes down */
+    int32_t anim, anim_t;        /* PAD-1665: an animation a card put on it (-1: its kind's) and its age then */
+    uint32_t touch_a, touch_b;   /* PAD-1665: the phase's touch cards it overlapped last step, as their a and b */
 } vm_thing;
 enum { VM_ROLE_NONE, VM_ROLE_PLAYER, VM_ROLE_BOSS, VM_ROLE_SIGHT };
 typedef struct { int32_t alive, x, y, vx, vy, life, life0, em; } vm_particle;
@@ -375,6 +411,14 @@ typedef struct vm_engine {
     int32_t seq[VM_MAX_SEQ];
     int32_t note_next;               /* the first chart note not yet over */
     uint8_t note_st[VM_MAX_NOTES];   /* VM_NOTE_* */
+    /* rule cards (PAD-1665) */
+    int32_t tsteps[VM_MAX_VALUES];   /* a timer's steps left (0: stopped) */
+    int32_t vprev[VM_MAX_VALUES];    /* each value as the last rules pass saw it: a crossing is between the two */
+    int32_t rule_t[VM_MAX_RULES], rule_w[VM_MAX_RULES];   /* a held card's steps held; a mash's presses and its start */
+    int32_t left_n, left[VM_MAX_LEFT][3];                 /* this step's things gone off the stage: kind, x, y */
+    int32_t rules_fired, rules_dropped;                   /* card runs in the mode, and those over VM_MAX_FIRES */
+    uint32_t leave_kinds[(VM_MAX_KINDS + 31) / 32];       /* kinds a leaves_screen card of the phase watches: they go
+                                                             the moment they are wholly off the stage, moving away */
     /* this step's output */
     pm_vm_list list;
     vm_event events[VM_MAX_EVENTS];
@@ -427,6 +471,23 @@ void vm_edit_seek_draw(vm_engine *e);
 /* where the play state lives in the engine (for the editor's snapshots): from `err` up to the draw list */
 #define VM_STATE_FIRST(e) ((uint8_t *)&(e)->err)
 #define VM_STATE_BYTES    (offsetof(vm_engine, list) - offsetof(vm_engine, err))
+
+/* PAD-1665, the C SDK's own step: for a maker who wants code of their own in a custom phase. The hook is called once
+ * every play step of a phase whose kind is custom, after its rule cards and before things collide, with the phase's
+ * index; it may read e->in / e->pressed and the things (e->th), and change the game through the calls below, which
+ * keep the engine's bounds (never write e->th or e->values past them). The same hook must be set wherever the mode
+ * plays (the app's player cannot run your C: it plays the cards only), so a mode that needs one says so in its
+ * objective. Set it before vm_start; NULL (the default) calls nothing. Keep it under the same rules as the engine
+ * (no malloc, no floats, no stdio). See tools/spike2_emu/modes/sdk/MODE_SDK.md, "A video mode's own step". */
+typedef void (*vm_step_hook)(struct vm_engine *e, int32_t phase, void *user);
+void vm_set_step_hook(vm_step_hook fn, void *user);
+int32_t vm_spawn_thing(struct vm_engine *e, int32_t kind, int32_t x, int32_t y);  /* stage px 16.16; its slot or -1 */
+void vm_remove_thing(struct vm_engine *e, int32_t slot);
+void vm_add_points(struct vm_engine *e, int32_t n);
+void vm_set_value(struct vm_engine *e, int32_t value, int32_t v);               /* 16.16, kept inside its range */
+void vm_end_phase(struct vm_engine *e, int won);                               /* 1 win, 0 lose: at this step's end */
+int vm_button_held(const struct vm_engine *e, int32_t btn);                    /* VM_BTN_* */
+int vm_button_pressed(const struct vm_engine *e, int32_t btn);
 
 /* fixed point helpers, shared with the bot and the harness */
 #define VM_FX(n) ((int32_t)((n) * 65536))

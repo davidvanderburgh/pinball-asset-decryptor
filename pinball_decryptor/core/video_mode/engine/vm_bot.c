@@ -289,6 +289,25 @@ static uint32_t shield(const vm_engine *e)
     const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
     return e->bk_state == VM_BK_TELL || e->bk_state == VM_BK_WINDOW ? bit(s[0]) : 0;
 }
+/* a custom phase (PAD-1665): what it is for is in its cards, so the bot only does what most such games want, keeping
+ * the player thing under whatever is coming down lowest (catch it), with Action tapped now and then */
+static uint32_t custom(vm_bot *b, const vm_engine *e)
+{
+    const vm_thing *pl = e->player >= 0 && e->th[e->player].alive ? &e->th[e->player] : 0;
+    int32_t i, best = -1, by = -0x7fffffff;
+    if (!pl) return (b->tick % 6) == 0 ? VM_IN_ACTION : 0;
+    for (i = 0; i < VM_MAX_THINGS; i++) {
+        const vm_thing *t = &e->th[i];
+        if (!t->alive || i == e->player || t->hidden || t->y > pl->y || t->y < by) continue;
+        if (b->serial[i] == t->serial && absi(t->x - b->px[i]) > (64 << 16)) continue;   /* not a thing that jumps about */
+        best = i; by = t->y;
+    }
+    if (best < 0) return 0;
+    if (e->th[best].x < pl->x - (10 << 16)) return VM_IN_LEFT;
+    if (e->th[best].x > pl->x + (10 << 16)) return VM_IN_RIGHT;
+    return 0;
+}
+
 uint32_t vm_bot_input(vm_bot *b, const vm_engine *e)
 {
     uint32_t in = 0;
@@ -319,6 +338,7 @@ uint32_t vm_bot_input(vm_bot *b, const vm_engine *e)
         case VM_K_SEQUENCE: in = sequence(b, e); break;
         case VM_K_DODGE: in = dodge(b, e); break;
         case VM_K_SHIELD: in = shield(e); break;
+        case VM_K_CUSTOM: in = custom(b, e); break;
         default: in = (b->tick % 6) == 0 ? VM_IN_ACTION : 0; break;
         }
         break;

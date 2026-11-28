@@ -126,14 +126,22 @@ def test_an_unplaced_switch_or_coil_is_refused(tmp_path):
         assert [r["name"] for r in recs] == ["SW %d" % k for k in range(5)]
 
 
-def test_an_unplaced_lamp_on_the_layout_picture_is_dropped(tmp_path):
-    """D&D's LEFT/RIGHT GI sit on its own layout drawing with no rect: kept,
-    they would be markers at 0, 0 on the artwork."""
+def test_an_unplaced_lamp_on_the_layout_picture_is_kept_with_no_picture(tmp_path):
+    """D&D's LEFT/RIGHT GI and Jaws's BOTTOM/TOP GI sit on the title's own
+    layout drawing with no rect. PAD-1687: they are the playfield GI, so they
+    are kept - as lamps on no drawing, never markers at 0, 0 on the artwork."""
     rows = _placed(5) + [(PF, 3, (0, 0, 0, 0), "LEFT GI-%d" % k, None)
                          for k in range(4)] + _speakers(3)
     recs = _records(tmp_path, rows)
-    assert not any(r["name"].startswith("LEFT GI") for r in recs)
+    gi = [r for r in recs if r["name"].startswith("LEFT GI")]
+    assert [r["name"] for r in gi] == ["LEFT GI-%d" % k for k in range(4)]
+    assert all(r["kind"] == "led" and r["image"] == devicexy.BLANK_IMAGE for r in gi)
+    assert [r["index"] for r in gi] == [5, 6, 7, 8]
     assert sum(1 for r in recs if r["name"].startswith("SPEAKER")) == 3
+    # the drawing still holds only its placed devices
+    lay = devicexy.layout_image(recs)
+    assert lay == "playfield"
+    assert [r["name"] for r in recs if r["image"] == lay] == ["SW %d" % k for k in range(5)]
 
 
 def test_unplaced_lamps_do_not_join_short_runs_into_a_table(tmp_path):

@@ -352,3 +352,20 @@ def test_an_extract_records_the_cards_hash(tmp_path, monkeypatch):
     rec = extract_source.read_extract_source(folder)
     assert rec["card_sha256"] == hashlib.sha256(card.read_bytes()).hexdigest()
     assert EE.check(str(card), folder)["kind"] == EE.SOURCE
+
+
+def test_a_makers_no_spares_reading_another_card_of_the_same_size(tmp_path, monkeypatch):
+    # every Spike 2 card is the same size: Stern's 0.2 s check refuses another card before the
+    # renamed-card hash would read all 8 GB of it
+    folder = _hashed(str(tmp_path / "proj"), _card(tmp_path))
+    other = _card(tmp_path, "pro.raw")
+    with open(other, "r+b") as f:
+        f.write(b"x")
+    read = []
+    monkeypatch.setattr(EE, "hash_match", lambda *a, **k: read.append(a) or False)
+    monkeypatch.setattr(EE, "_contents_checks", [lambda c, f: False])
+    assert EE.check(other, folder)["kind"] == EE.OTHER and read == []
+    # a renamed copy passes the maker's check, so the hash still finds it
+    monkeypatch.setattr(EE, "hash_match", lambda *a, **k: read.append(a) or True)
+    monkeypatch.setattr(EE, "_contents_checks", [lambda c, f: True])
+    assert EE.check(other, folder)["kind"] == EE.SOURCE and len(read) == 1

@@ -179,10 +179,25 @@ def check(card, folder, game_of=None, say=None):
             # nothing could read the content (an extraction from before the hash, a maker
             # without a check of its own), and the date does not back the name up
             out["kind"] = UNSURE
-    elif kind not in VIABLE and _same_size(card, rec) and hash_match(card, folder, say):
+    elif (kind not in VIABLE and _same_size(card, rec) and not _maker_says_no(card, folder)
+          and hash_match(card, folder, say)):
         # the very card file under another name (renamed, then its date changed)
         out["kind"] = SOURCE
     return out
+
+
+def _maker_says_no(card, folder):
+    """Does a maker's own check say the card's files are not the folder's?  Every Spike 2
+    card is 7,861,174,272 bytes, so the renamed-card hash above would read a whole 8 GB card
+    (38 s cold) to refuse any other card of the machine; Stern's check refuses it in 0.2 s.
+    Only a "no" counts: the very card file under another name always passes it."""
+    for fn in list(_contents_checks):
+        try:
+            if fn(card, folder) is False:
+                return True
+        except Exception:                               # noqa: BLE001
+            pass
+    return False
 
 
 def _same_size(card, rec):

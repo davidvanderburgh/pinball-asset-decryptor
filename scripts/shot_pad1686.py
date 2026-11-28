@@ -25,8 +25,9 @@ LAUNCHER = r'''
 import sys
 sys.path.insert(0, %r)
 from pinball_decryptor.webui import host
-sys.argv = ["host"] + sys.argv[1:]
-sys.exit(host.main())
+if __name__ == "__main__":         # the sound decoder's spawned workers import this file
+    sys.argv = ["host"] + sys.argv[1:]
+    sys.exit(host.main())
 '''
 
 

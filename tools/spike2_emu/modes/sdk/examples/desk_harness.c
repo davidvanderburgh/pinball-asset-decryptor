@@ -946,7 +946,7 @@ static void in_tick(void)
     static const int known[PM_BTN_N] = { 1, 1, 1, 1 };
     int lv[PM_BTN_N], k, moved = 0;
     for (k = 0; k < PM_BTN_N; k++) lv[k] = in_game && in_level[k];
-    pm__input_fold(&in_now, &in_hist, in_dp, in_dr, lv, known, in_alts, now_ms);
+    pm__input_fold(&in_now, &in_hist, in_dp, in_dr, lv, known, in_alts, now_ms, 0, 0);
     for (k = 0; k < PM_BTN_N; k++) {
         moved |= in_now.b[k].down || in_now.b[k].pressed || in_now.b[k].released;
         in_dp[k] = in_dr[k] = 0;
@@ -1019,6 +1019,8 @@ unsigned pm_screen_game(int on)
     return sg_bits;
 }
 int pm_screen_game_on(void) { return sg_owner != 0; }
+static int desk_lane;                        /* the `lane 1|0` command: a ball waits in the shooter lane */
+int pm_ball_in_shooter_lane(void) { return in_game && desk_lane; }
 static void sg_tick(void)
 {
     if (!sg_owner) return;
@@ -1505,6 +1507,9 @@ int main(int argc, char **argv)
             int b = in_button(argv[++k]);
             printf("%6lu >> %s %s\n", now_ms, c, argv[k]);
             in_edge(b, c[0] == 'p');
+        } else if (!strcmp(c, "lane")) {           /* PAD-1656: a ball waits in the shooter lane (1) or not */
+            desk_lane = atoi(argv[++k]) != 0;
+            printf("%6lu >> lane %d\n", now_ms, desk_lane);
         } else if (!strcmp(c, "tap")) {
             int b = in_button(argv[++k]);
             long ms = k + 1 < argc && argv[k + 1][0] >= '0' && argv[k + 1][0] <= '9' ? atol(argv[++k]) : 100;

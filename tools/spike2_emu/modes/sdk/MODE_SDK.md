@@ -6556,8 +6556,8 @@ meter += in->alt_step;                                      /* flippers alternat
 | `b[k].known` | 1 = the game has the button and the runtime reads it (`PM_BTN_LEFT`, `_RIGHT`, `_ACTION`, `_START`) |
 | `b[k].down` | held now |
 | `b[k].pressed`, `released` | how many presses / releases this step: a tap shorter than a step reads 1, 1 and down 0, never lost |
-| `b[k].held_steps`, `held_ms` | how long it has been down: 1 on the step it went down; a release and a new press in one step start it at 1 |
-| `b[k].last_hold_ms` | how long the last press was held, set at its release |
+| `b[k].held_steps`, `held_ms` | how long it has been down: steps (1 on the step it went down; a release and a new press in one step start it at 1), and milliseconds since the switch's own press edge, so a slow frame does not stretch it |
+| `b[k].last_hold_ms` | how long the last press was held, set at its release: edge to edge, a tap that went down and up between two steps included |
 | `b[k].per_sec` | presses in the last second: a mash at 8 a second reads 8 |
 | `b[k].presses` | presses since the game began, `pm_input_reset()` or `pm_screen_game(1)` |
 | `alternations`, `alt_step`, `alt_per_sec` | flipper presses that were the other flipper from the one before (L R L R = 3), in all, this step, in the last second |
@@ -6598,6 +6598,11 @@ flippers come back on (unless the game or another mode has them off for its own 
 kicks it out), the ball search starts its whole time again. It is left by itself, all of it given back, when the mode
 ends (its own `pm_end` or ended from outside), the ball ends, the game ends, the ball tilts, or `PM_SG_MAX_MS` (5 minutes)
 pass. Each enter calls `pm_input_reset()`.
+
+`pm_ball_in_shooter_lane()` is 1 while a ball waits in the shooter lane (the game's launch flag, or its shooter lane
+switch as the switch drain has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the
+ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
+later (Rush, Godzilla), and from the enter on that launch is held.
 
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not

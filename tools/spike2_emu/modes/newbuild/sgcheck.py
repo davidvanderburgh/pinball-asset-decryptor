@@ -23,8 +23,17 @@ def main(out, scoop=False, noaction=False):
 
     text = "\n".join(log)
     m = re.search(r"input: left flipper (\d+), right flipper (\d+), Action (\d+), Start (\d+) \(0 = none\) - ([^;]*)", text)
-    check(bool(m) and "0" not in m.groups()[:4] and "input lines" in m.group(5),
-          "the runtime read all four buttons from buttons.cfg's input lines: %s" % (m.group(0) if m else "no input line"))
+    need = (0, 1, 3) if noaction else (0, 1, 2, 3)        # no Action button: the three it has
+    check(bool(m) and all(m.group(k + 1) != "0" for k in need) and "input lines" in m.group(5),
+          "the runtime read the buttons from buttons.cfg's input lines: %s" % (m.group(0) if m else "no input line"))
+
+    def kicks(t0, t1):
+        """the plain kicks (no hold: a launch, a ball search's pulses) of coils the game was not already pulsing
+        in the 30 s before t0 (Beatles' and D&D's trough retries every 5.8 s, a toy held 10 s are its own)"""
+        coil = re.compile(r"\[coildrive\] (\d+) ms (node \d+ coil \d+): pulse \d+/255 for \d+ ms, hold (\d+)/255")
+        got = [(int(x.group(1)), x.group(2), int(x.group(3))) for x in (coil.search(ln) for ln in gz) if x]
+        idle = {c for t, c, _h in got if t0 - 30000 <= t < t0}
+        return [(t, c) for t, c, h in got if t0 + 300 <= t <= t1 - 300 and not h and c not in idle]
     ids = dict(zip("LRAS", m.groups()[:4])) if m else {}
 
     # 1. the sequence, between the trigger's SG ON and SG OFF
@@ -83,7 +92,8 @@ def main(out, scoop=False, noaction=False):
         return {c: (int(pw), int(i)) for c, pw, i in re.findall(r"8\.(\d+)=(\d+)/(\d+)", rules.get(k, ""))}
     before = coils("before")
     flips = {c for c, (_p, i) in before.items() if i in (24, 25, 26, 27)}     # the flipper buttons' board inputs
-    gone = {k: {c for c in before if coils(k).get(c, (0, 0))[0] == 0} for k in ("on", "still")}
+    gone = {k: {c for c in before if before[c][0] and coils(k).get(c, (0, 0))[0] == 0}   # a rule already at 0
+            for k in ("on", "still")}                                        # (Guardians 8.6) is no flipper
     check(bool(flips) and gone["on"] == flips and gone["still"] == flips,
           "the flipper rules (8.%s) cleared in it and 20 s on, the rest untouched: %s | %s"
           % (",".join(sorted(flips)), rules.get("on"), rules.get("still")))
@@ -112,7 +122,7 @@ def main(out, scoop=False, noaction=False):
         u0, u1 = int(log[c].split()[0]), int(log[d].split()[0])
         moved = [s for t, s in edges if u0 <= t <= u1]
         before_bh = [s for t, s in edges if t < u0]
-        pul = [ln for ln in gz if "[coildrive]" in ln and ": pulse " in ln and u0 + 300 <= int(ln.split()[1]) <= u1 - 300]
+        pul = ["%d ms %s" % k for k in kicks(u0, u1)]
         check(n_hid >= (1 if noaction else 2) and before_bh[-1:] == ["+"] and not moved and not pul,
               "a menu's hold on Action and Start (%d switches): two Action presses launched no ball, no coil pulsed%s"
               % (n_hid, (": " + pul[0][:80]) if pul else ""))
@@ -131,10 +141,9 @@ def main(out, scoop=False, noaction=False):
     # the game's clock and the runtime's start within ~0.1 s of each other: a pulse inside the screen game's window
     # (its ends 0.3 s in) is the game's own - a launch, a ball search, a kick
     t_on, t_off = (int(log[i].split()[0]) for i in (a, b))
-    pulses = [ln for ln in gz if "[coildrive]" in ln and ": pulse " in ln
-              and t_on + 300 <= int(ln.split()[1]) <= t_off - 300]
-    check(not pulses, "no coil pulsed in the %d s it lasted (no launch, no ball search): %s"
-          % ((t_off - t_on) // 1000, pulses[0][:90] if pulses else "none"))
+    pulses = ["%d ms %s" % k for k in kicks(t_on, t_off)]
+    check(not pulses, "no coil kicked in the %d s it lasted (no launch, no ball search): %s"
+          % ((t_off - t_on) // 1000, pulses[0] if pulses else "none"))
     search = [ln for ln in gz if "search" in ln.lower()]
     res.append("INFO ball search lines in the game's log: %d%s" % (len(search), (": " + search[0][:160]) if search else ""))
     res.append("INFO " + rules.get("launch", "launch ?") + " coil drives after the Action press that followed")

@@ -9,6 +9,8 @@
  * and "alt <step> <alternations>+<alt_step> aps<n>" for a step with alternations and no flipper edge of its own.
  * Trigger files in /dump (looked for every 6 ticks):
  *   sg.on / sg.off     pm_screen_game(1) / pm_screen_game(0), the bits logged
+ *   sg.arm             pm_screen_game(1) on the first step pm_ball_in_shooter_lane() reads 1 (at once where it is
+ *                      -1), logged as sg.on's: the ball held as it is served (Rush Pro launches its own ~0.55 s on)
  *   sg.cycle "<n> <steps>"   n times: enter, <steps> steps later leave, <steps> steps later the next enter
  *   sg.end             SG TEST ends itself with pm_end() while in screen game: the runtime must give it all back
  *   sg.begin           SG TEST begins again (after sg.end)
@@ -20,7 +22,7 @@
 
 static const struct pm_mode sg_test, clock_watch;
 static unsigned long ticks, in_game_ticks;
-static int begun, cyc_left, cyc_steps, cyc_at, cyc_on, cyc_done, bh_left;
+static int begun, cyc_left, cyc_steps, cyc_at, cyc_on, cyc_done, bh_left, armed;
 static unsigned prev_held[PM_BTN_N];
 
 static unsigned num(const char **s)
@@ -77,6 +79,11 @@ static void sg_tick(void)
         return;
     }
     log_input();
+    if (armed && pm_ball_in_shooter_lane()) {           /* every step: the serve's own launch comes ~0.5 s on */
+        armed = 0;
+        pm_log("SG ARMED: a ball in the shooter lane (%d)", pm_ball_in_shooter_lane());
+        enter("trigger");
+    }
     if (bh_left) {                                       /* a menu's hold, renewed every tick */
         if (!--bh_left) {
             pm_button_hide(0);
@@ -105,6 +112,7 @@ static void sg_tick(void)
         pm_log("BH ON %d", pm_button_hide(pm_shot("Action button") | pm_shot("Start button")));
     }
     if (pm_trigger("sg.on")) enter("trigger");
+    if (pm_trigger("sg.arm")) armed = 1, pm_log("SG ARM (the lane reads %d)", pm_ball_in_shooter_lane());
     if (pm_trigger("sg.off")) leave("trigger");
     if (pm_trigger_text("sg.cycle", t, sizeof t)) {
         p = t;

@@ -45,22 +45,24 @@ rules() { echo "$1 $(python3 "$HERE/sgdrive.py" rules "$DUMP/padled")" >> "$JOB_
 end() { cp "$log" "$JOB_OUT/mode.log"; [ -f "$GZ" ] && cp "$GZ" "$JOB_OUT/gzwatch.log"; }
 
 # a game, its ball left in the shooter lane (coin and Start; no plunge)
-python3 "$RIG/plunge.py" coin > /dev/null 2>&1 < /dev/null; job_sleep 1
-python3 "$RIG/plunge.py" start > /dev/null 2>&1 < /dev/null
-if ! job_wait_log "$log" 'SG TEST START' 30; then
-    job_start_game || { end; job_fail "$JOB_WHY"; }          # Guided Setup and the like: the game, launched
-    job_wait_log "$log" 'SG TEST START' 20 || { end; job_fail "SG TEST did not start"; }
-fi
+# up to three tries, never job_start_game: its launch takes the ball out of the lane (Avengers and Elvira under a
+# five-rig sweep: a Start 1 s after the coin did not take, the helper's game launched the ball before SG ON)
+for try in 1 2 3; do
+    python3 "$RIG/plunge.py" coin > /dev/null 2>&1 < /dev/null; job_sleep 1.5
+    python3 "$RIG/plunge.py" start > /dev/null 2>&1 < /dev/null
+    job_wait_log "$log" 'SG TEST START' 45 && break
+    [ "$try" = 3 ] && { end; job_fail "SG TEST did not start after three coin and Start tries"; }
+    job_guided_setup 2 && { job_say "left Guided Setup by Save & Exit"; pad_gsleep 3; }
+    job_say "no game yet (try $try): coin and Start again"
+done
 job_wait_log "$log" 'CLOCK WATCH START' 5 || true
-LIST=$(ls "$DUMP"/tables/*/switch_list.txt 2>/dev/null | head -1)
-LANE=$( [ -n "$LIST" ] && awk '!/^#/ && toupper($0) ~ /SHOOTER/ {print $1; exit}' "$LIST")
-[ -n "$LANE" ] && { job_wait_log "$JOB_OUT/watch.log" "[+]${LANE}b" 40 || job_say "no ball in the shooter lane ($LANE) yet"; }
-job_sleep 2
+LIST=$DUMP/tables/${KEY%-*}/switch_list.txt           # this title's own (godzilla_le-1.16 -> godzilla_le)
+[ -f "$LIST" ] || LIST=
 rules before
-
-# 1. the sequence in screen game state
-trig sg.on
-job_wait_log "$log" 'SG ON \(trigger\)' 10 || { end; job_fail "no SG ON"; }
+# armed, SG TEST goes into screen game on the first step a ball waits in the shooter lane (pm_ball_in_shooter_lane):
+# Rush Pro launches its served ball by itself 0.55 s on, faster than this script could see the lane and ask
+trig sg.arm
+job_wait_log "$log" 'SG ON \(trigger\)' 60 || { end; job_fail "no SG ON: no ball in the shooter lane in 60 s"; }
 job_sleep 1
 rules on
 python3 "$HERE/sgdrive.py" seq "$L" "$R" "$SEQ_A" "$ST" > "$JOB_OUT/seq.txt" 2>&1 < /dev/null

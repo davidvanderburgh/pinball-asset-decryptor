@@ -49,7 +49,17 @@ static inline void step(int k, unsigned p, unsigned r, int down, unsigned alts)
     int lv[PM_BTN_N] = {0}, kn[PM_BTN_N] = {1, 1, 1, 0};
     if (k >= 0) dp[k] = p, dr[k] = r, lv[k] = down;
     now += 16;
-    pm__input_fold(&in, &h, dp, dr, lv, kn, alts, now);
+    pm__input_fold(&in, &h, dp, dr, lv, kn, alts, now, 0, 0);
+}
+/* one step with the edges' own times (the runtime's drain stamps them) */
+static unsigned long pms[PM_BTN_N], rms[PM_BTN_N];
+static inline void step_at(int k, unsigned p, unsigned r, int down, unsigned long gap)
+{
+    unsigned dp[PM_BTN_N] = {0}, dr[PM_BTN_N] = {0};
+    int lv[PM_BTN_N] = {0}, kn[PM_BTN_N] = {1, 1, 1, 0};
+    dp[k] = p, dr[k] = r, lv[k] = down;
+    now += gap;
+    pm__input_fold(&in, &h, dp, dr, lv, kn, 0, now, pms, rms);
 }
 static inline void say(int k)
 {
@@ -87,6 +97,24 @@ def test_a_hold_counts_its_steps_and_its_release_says_how_long(tmp_path):
     assert first == "k1 d1 p1 r0 hs1 hm0 lh0 ps1 n1"
     assert held == "k1 d1 p0 r0 hs90 hm1424 lh0 ps0 n1"          # 89 steps of 16 ms; the press out of the second
     assert gone == "k1 d0 p0 r1 hs0 hm0 lh1440 ps0 n1"
+
+
+def test_holds_are_timed_from_the_edges_not_the_steps_that_saw_them(tmp_path):
+    # Led Zeppelin Pro under a busy rig: Action down at 29772 and up at 29925 (153 ms), the step after the release
+    # 85 ms late - the steps alone read 216 ms. Then a hold whose steps run late, and a tap inside one step.
+    out = fold(tmp_path, " (void)i; (void)t; now = 29778; pms[2] = 29772; step_at(PM_BTN_ACTION, 1, 0, 1, 16); say(PM_BTN_ACTION);"
+                         " rms[2] = 29925; step_at(PM_BTN_ACTION, 0, 1, 0, 216); say(PM_BTN_ACTION);"
+                         " pms[2] = 31000; step_at(PM_BTN_ACTION, 1, 0, 1, 1300); say(PM_BTN_ACTION);"
+                         " step_at(PM_BTN_ACTION, 0, 0, 1, 90); say(PM_BTN_ACTION);"
+                         " rms[2] = 31500; step_at(PM_BTN_ACTION, 0, 1, 0, 200); say(PM_BTN_ACTION);"
+                         " pms[2] = 32100; rms[2] = 32160; step_at(PM_BTN_ACTION, 1, 1, 0, 1300); say(PM_BTN_ACTION);", "")
+    first, tap, held, later, let_go, quick = out.split("|")[:6]
+    assert first == "k1 d1 p1 r0 hs1 hm22 lh0 ps1 n1"          # 22 ms since its edge as the step saw it
+    assert tap == "k1 d0 p0 r1 hs0 hm0 lh153 ps1 n1"
+    assert held == "k1 d1 p1 r0 hs1 hm310 lh153 ps1 n2"
+    assert later == "k1 d1 p0 r0 hs2 hm400 lh153 ps1 n2"
+    assert let_go == "k1 d0 p0 r1 hs0 hm0 lh500 ps1 n2"
+    assert quick == "k1 d0 p1 r1 hs0 hm0 lh60 ps1 n3"          # pressed and let go between two steps: its 60 ms
 
 
 def test_a_release_and_a_new_press_in_one_step_start_the_hold_again(tmp_path):
@@ -185,6 +213,15 @@ def test_a_ball_in_the_scoop_waits_for_the_screen_game(tmp_path):
     assert "SCOOP ball held for the screen game" in out
     kick = re.search(r"SCOOP KICK after (\d+) ms \(the game on the screen is over\)", out)
     assert kick and int(kick.group(1)) >= 20000
+
+
+def test_armed_it_goes_on_the_step_the_ball_waits_in_the_shooter_lane(tmp_path):
+    # Rush Pro launches its served ball by itself 0.55 s on: armed, the mode enters on the lane's first step
+    out = desk(tmp_path, "trigger", "sg.arm", "ms", 1000, "lane", 1, "ms", 200)
+    assert re.search(r"SG ARM \(the lane reads 0\)", out)
+    arm = out.index("SG ARM ("); lane = out.index(">> lane 1"); on = out.index("SG ON (trigger)")
+    assert arm < lane < on and "SG ARMED: a ball in the shooter lane (1)" in out
+    assert out.count("SG ON (trigger)") == 1
 
 
 def test_out_of_a_game_nothing_counts(tmp_path):

@@ -903,8 +903,10 @@ struct pm_button_level {
     unsigned char pressed;            /* presses this step (0 = none) */
     unsigned char released;           /* releases this step */
     unsigned held_steps;              /* steps it has been down, 1 on the step it went down; 0 while up */
-    unsigned held_ms;                 /* the same in milliseconds (0 on the step it went down) */
-    unsigned last_hold_ms;            /* how long the last press was held, set at its release (0: within a step) */
+    unsigned held_ms;                 /* milliseconds since its press, timed from the switch edge itself (a slow
+                                       * frame does not stretch it) */
+    unsigned last_hold_ms;            /* how long the last press was held, set at its release, edge to edge (a tap
+                                       * inside one step too) */
     unsigned per_sec;                 /* presses in the last second: the mash rate */
     unsigned presses;                 /* presses since the game began, pm_input_reset or pm_screen_game(1) */
 };
@@ -946,11 +948,17 @@ void pm_input_reset(void);               /* presses, alternations and the last s
 #define PM_SG_MAX_MS    300000u
 unsigned pm_screen_game(int on);
 int pm_screen_game_on(void);             /* 1 while a mode of yours has the game in screen game state */
+/* 1 while a ball waits in the shooter lane (the game's launch flag, or its shooter lane switch as the switch drain
+ * has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the ball is served calls
+ * pm_screen_game(1) on the first step this reads 1: the game's own launch (Rush, Godzilla: ~0.5 s after the serve)
+ * is held from then on. */
+int pm_ball_in_shooter_lane(void);
 
 #ifdef PM_INPUT_FOLD
 /* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):
  * presses[k] / releases[k] the edges since the last step, level[k] held now, known[k], alts the alternations since
- * the last step, now the step's ms. No allocation, no libc. */
+ * the last step, now the step's ms; press_ms[k] / release_ms[k] the ms of the button's latest press / release edge
+ * (0, or a null array: not known - the step's own ms stands in). No allocation, no libc. */
 #define PM__IN_RING 32
 struct pm__input_hist {
     unsigned long down_at[PM_BTN_N];
@@ -975,7 +983,7 @@ static inline void pm__input_reset(struct pm_input *in, struct pm__input_hist *h
 }
 static inline void pm__input_fold(struct pm_input *in, struct pm__input_hist *h, const unsigned *presses,
                            const unsigned *releases, const int *level, const int *known, unsigned alts,
-                           unsigned long now)
+                           unsigned long now, const unsigned long *press_ms, const unsigned long *release_ms)
 {
     int k;
     unsigned j;
@@ -984,13 +992,18 @@ static inline void pm__input_fold(struct pm_input *in, struct pm__input_hist *h,
         struct pm_button_level *b = &in->b[k];
         unsigned dp = known[k] ? presses[k] : 0u, dr = known[k] ? releases[k] : 0u;
         int was = b->down, now_down = known[k] && level[k];
+        /* PAD-1656: hold times from the edges (Led Zeppelin Pro under a busy rig: a 153 ms tap read 216 ms by the
+         * steps that saw it, the step after its release coming 85 ms late) */
+        unsigned long pt = press_ms && press_ms[k] && press_ms[k] <= now ? press_ms[k] : now;
+        unsigned long rt = release_ms && release_ms[k] && release_ms[k] <= now ? release_ms[k] : now;
+        unsigned long from = dp && rt > pt ? pt : was ? h->down_at[k] : rt;   /* the press the release ended */
         b->known = (unsigned char)(known[k] != 0);
         b->pressed = (unsigned char)(dp > 255u ? 255u : dp);
         b->released = (unsigned char)(dr > 255u ? 255u : dr);
-        if (dr) b->last_hold_ms = was ? (unsigned)(now - h->down_at[k]) : 0u;   /* a tap within the step: 0 */
+        if (dr) b->last_hold_ms = rt > from ? (unsigned)(rt - from) : 0u;   /* a tap in one step: its own edges */
         b->down = (unsigned char)(now_down != 0);
         if (!now_down) b->held_steps = 0, b->held_ms = 0;
-        else if (dp || !was) { h->down_at[k] = now; b->held_steps = 1; b->held_ms = 0; }   /* a new press */
+        else if (dp || !was) { h->down_at[k] = dp ? pt : now; b->held_steps = 1; b->held_ms = (unsigned)(now - h->down_at[k]); }
         else { b->held_steps++; b->held_ms = (unsigned)(now - h->down_at[k]); }
         b->presses += dp;
         for (j = 0; j < dp && j < PM__IN_RING; j++) h->press_at[k][h->press_w[k]++ % PM__IN_RING] = now;

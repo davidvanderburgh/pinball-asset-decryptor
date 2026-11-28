@@ -46,7 +46,27 @@ PAD-1406); the scoop held a ball 10 s at most (`pm_scoop_hold`); the ball search
 
 ## The Action launch
 
-(filled in with the route found and its proof)
+Godzilla LE 1.16's Action press reaches the auto plunger through a second, older switch layer the hider never touches
+(disassembly, C:/tmp/PAD-1656/re): the cabinet switch template table (0x7a1e50) has switch 135 LOCKDOWN BUTTON with
+its own handler (0x18d7e8), run on both edges from a per-tick poll (0x296c3c, just before the record drain), which
+reads its own button bitmap (0x7c93cc) and calls the framework's "Action launches the ball" routine 0x38bbec; that
+checks FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL and _BALL_IN_DEVICE and branches to the device eject (0x386c14, r2 = 8),
+which pulses node 8 coil 4. It is not the launch-button handler the port named (`site ball_launch` 0x386db4, a
+handler of framework event 197), which is why wrapping that alone held nothing. The flippers have the same layer
+(templates 137 / 139: PAD-1078's language keys).
+
+So the port names every routine of that shape (`portchallenge.launch_hold_lines`: a `push {..., lr}` function that
+loads both flags into r0, then `mov r2, #8` and branches to the eject most of them share; `ball_launch` itself left
+out): **three on all 53 newest builds** (Godzilla LE 0x386e30, 0x38b1d8 = the flippers launch it under adjustment 97
+FLIPPER BALL LAUNCH, 0x38bbec = Action; X-Men LE 0x133cc8, 0x13805c, 0x138a70). The runtime wraps each
+(`site launch_hold_<n>`, up to 4) and `ball_launch`; `sg_launch_held` holds them all while a screen game lasts, and
+while a menu hides the buttons only within LAUNCH_PRESS_MS (400) of a hidden button's press or while it is held, so a
+ball the game serves and launches by itself still goes. The runtime's own challenge launch passes (sg_own_launch).
+Why X-Men's hidden Action does not reach its own routine is not traced (its handler may read the record's level byte).
+
+Recipes (`ports/recipes/*.recipe.gz`) were rebuilt for the 53 changed ports, so a derived build's drafted port carries
+the sites too. Older versions' shipped ports are left as they were (the latest-versions rule David set for co-op,
+PAD-1017).
 
 ## Proof (emulator, hidden, muted, real speed)
 
@@ -54,4 +74,26 @@ PAD-1406); the scoop held a ball 10 s at most (`pm_scoop_hold`); the ball search
 `sgcheck.py` (the verdict), `sdk/screen_game_test_mode.c` (SG TEST logs the block; CLOCK WATCH, a layer beside it,
 logs `pm_paused`). Each card's buttons.cfg is the one the app's own Try it build writes.
 
-(results table filled in from the final run)
+The job: a game with its ball left in the shooter lane; screen game on; the sequence (taps of all four, Action held
+1.5 s, the left flipper held 0.7 s, Action mashed 24 times at 8 a second, 24 alternating flipper presses), 20 s more
+in it, off; twenty enters and leaves 30 steps each way with left flipper taps through them; on, then the mode ending
+itself; a menu's hold on Action and Start with presses of both; Action (or the plunger) to launch, a scoop hold of 14 s
+on Godzilla; a tilt and a drain. The flipper rules (padled v7) are read before, in it, 20 s on, after, after the
+cycles and after the outside end.
+
+| | Godzilla LE 1.16 | Uncanny X-Men LE 0.98 |
+|---|---|---|
+| presses L / R / A / S | 14 / 13 / 26 / 1 | 14 / 13 / 26 / 1 |
+| Action tap, hold (ms); hold steps | 150, 1516; 91 | 150, 1515; 91 |
+| mash, alternation rate (a second) | 8, 8 | 8, 8 |
+| alternations | 26 | 26 |
+| bits | 0x1f | 0x17 (no ball search site) |
+| flipper rules in it | 8.0, 8.5, 8.6 cleared, the rest untouched; all back after | 8.0, 8.5, 8.6 the same |
+| coil pulses in its 36 s | none | none |
+| twenty in and out; layer paused | 20 / 20; 23 times | 20 / 20; 22 times |
+| scoop | held 13.2 s, let go as it ended | (no scoop) |
+| menu hold | no launch, no pulse | the same |
+| next ball | player 1 | player 1 |
+
+Run 1 (before the holds) had Godzilla's ball launched by the first hidden Action press and a player added by the hidden
+Start; run 3 (with them) 24 of 24 checks, X-Men 23 of 23.

@@ -820,8 +820,10 @@ static void *hook_wrap_at(unsigned addr, void *wrapper, int opens_with_push)
         unsigned w = p[i];
         if (i == 1 && opens_with_push && (w & 0xFF000000u) == 0xEB000000u) continue;   /* PAD-1022: a bl, below */
         if ((w & 0x0C000000u) == 0x04000000u && ((w >> 16) & 0xF) == 15) return 0;   /* ldr/str [pc, ..] */
-        if ((w & 0x0C000000u) == 0x00000000u                                 /* data processing: */
-            && (((w >> 16) & 0xF) == 15 || (!(w & 0x02000000u) && (w & 0xF) == 15))) return 0;   /* pc in */
+        if ((w & 0x0C000000u) == 0x00000000u && (w & 0xFFB00000u) != 0xE3000000u   /* data processing (PAD-1656: */
+            && (((w >> 16) & 0xF) == 15 || (!(w & 0x02000000u) && (w & 0xF) == 15))) return 0;   /* pc in; a movw or
+             * movt reads no register - bits 16-19 are its immediate's top: Deadpool LE 1.16's `movw r4, #0xfe04` was
+             * refused as reading pc) */
         if (((w >> 12) & 0xF) == 15) return 0;                          /* writes pc */
     }
     t = tramp + tramp_used++ * 16;
@@ -19791,6 +19793,7 @@ static unsigned btn_press_seen[N_SWITCH_IDS], btn_release_seen[N_SWITCH_IDS];
 static volatile unsigned char btn_watch[N_SWITCH_IDS];
 static volatile unsigned char btn_down[N_SWITCH_IDS];   /* its press counted: its release will */
 static volatile unsigned long btn_press_at[N_SWITCH_IDS];   /* PAD-1656: pm_ms() of its last counted press */
+static volatile unsigned long btn_release_at[N_SWITCH_IDS]; /* and of its last counted release (pm_input's holds) */
 static int switch_held(unsigned id);         /* the co-op section below */
 static long btn_log_left = 64;              /* the first button shots each boot, in the log (proving a build) */
 
@@ -19839,6 +19842,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity)
         in_press_edge(id);                   /* PAD-1656: the flippers alternated */
     } else if (btn_down[id]) {               /* a release only of a press that counted (not Start's that began it) */
         btn_down[id] = 0;
+        btn_release_at[id] = pm_ms() | 1u;
         __sync_fetch_and_add(&btn_release_n[id], 1u);
     }
 }
@@ -19994,6 +19998,7 @@ int pm_button_hide(uint64_t shots)
 static void in_tick(void)
 {
     unsigned dp[PM_BTN_N], dr[PM_BTN_N], a;
+    unsigned long pt[PM_BTN_N], rt[PM_BTN_N];
     int lv[PM_BTN_N], kn[PM_BTN_N], k, playing = pm_in_game();
     for (k = 0; k < PM_BTN_N; k++) {
         unsigned id = in_id[k], p = id ? btn_press_n[id] : 0u, r = id ? btn_release_n[id] : 0u;
@@ -20003,9 +20008,11 @@ static void in_tick(void)
         in_press_seen[k] = p;
         in_release_seen[k] = r;
         lv[k] = kn[k] && playing && switch_held(id);
+        pt[k] = id ? btn_press_at[id] & ~1ul : 0ul;
+        rt[k] = id ? btn_release_at[id] & ~1ul : 0ul;
     }
     a = in_alt_n;
-    pm__input_fold(&in_now, &in_hist, dp, dr, lv, kn, a - in_alt_seen, pm_ms());
+    pm__input_fold(&in_now, &in_hist, dp, dr, lv, kn, a - in_alt_seen, pm_ms(), pt, rt);
     in_alt_seen = a;
 }
 
@@ -20229,6 +20236,11 @@ unsigned pm_screen_game(int on)
 }
 
 int pm_screen_game_on(void) { return sg_owner != 0; }
+int pm_ball_in_shooter_lane(void)
+{
+    if (pm_port_value("ball_launch_flag", 0) <= 0 && dto_shooter_id() <= 0) return -1;
+    return pm_in_game() && sg_ball_waits();
+}
 
 /* every tick, before the modes': it lasts while its mode runs in a game, untilted; the search and flippers renewed */
 static void sg_tick(void)

@@ -90,7 +90,7 @@ def test_a_hold_of_ours_puts_the_games_ball_search_off_as_its_own_holds_do():
     off = _lift(src, "static void scoop_search_off(void)")
     assert 'fn("ball_search_delay")' in off and 'data("ball_search_time")' in off and "maps_has(at, 1," in off
     body = _lift(src, "static unsigned scoop_wrap(")
-    loops = re.findall(r"while \((.*?)\) \{\s*scoop_search_off\(\);\s*\(\(void \(\*\)\(unsigned\)\)\(unsigned long\)fn\(\"proc_sleep\"\)\)\(1\);",
+    loops = re.findall(r"while \((.*?)\) \{(?:(?!while \().)*?scoop_search_off\(\);\s*\(\(void \(\*\)\(unsigned\)\)\(unsigned long\)fn\(\"proc_sleep\"\)\)\(1\);",
                        body, re.S)
     assert len(loops) == 2 and "intro_on(" in loops[0] and "!scoop.release" in loops[1]
     for key, site, time in (("godzilla_le-1.16", "0x00379f0c", "0x007144f8"), ("godzilla_pro-1.16", "0x0041b188", "0x0070e904")):

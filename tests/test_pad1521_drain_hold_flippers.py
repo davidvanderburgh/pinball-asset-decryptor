@@ -113,4 +113,5 @@ def test_wired_in_the_hold():
     src = RUNTIME.read_text(encoding="utf-8")
     sec = _hold_section(src)
     assert 'fl_hold(1)' in sec and 'fl_hold(0)' in sec and 'fn("flippers_on")' not in sec
-    assert "(fl.off || fl.held)" in src and "static int fl_hold(int off)" in src
+    # PAD-1656: a screen game's flippers off answer the game's query too
+    assert "(fl.off || fl.held || sg_fl)" in src and "static int fl_hold(int off)" in src

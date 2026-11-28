@@ -69,22 +69,6 @@ def _card_rel(card, folder, details):
     return (rel or {}).get("kind") or ""
 
 
-def _card_kind(card, folder, details):
-    """How the Extract tab's card relates to the extract already in *folder* (PAD-421):
-    ``"other"`` when the folder holds the extract of a different card, so the page can say
-    the project is not this card's; ``""`` when it is (or a build of it), or nothing to
-    compare.  DragonRR picked a custom Godzilla card over a folder holding the stock card's
-    extract, and the page read as if this card were extracted."""
-    if not card or not details.get("baseline") or not details.get("source_name"):
-        return ""
-    from ...core.extract_source import card_relation
-    try:
-        rel = card_relation(card, folder, measure=True)
-    except Exception:                                   # noqa: BLE001
-        return ""
-    return "other" if rel and rel.get("kind") in ("other", "other_build") else ""
-
-
 def _card_project(card, folder, candidates):
     """The project folder *card* belongs to when it is not *folder*: the one a build
     record beside it names (a card PAD built), else a recent project extracted from it or
@@ -1845,7 +1829,8 @@ class ExtractTab(TabService):
                     and _same(cur.get("folder")) == _same(folder))
             if same and cur.get("state") == "viable":
                 self._existing_viable(card, folder, cur.get("text") or "")   # recount
-            elif not (same and cur.get("state") in ("checking", "bad")):
+            elif not (same and cur.get("state") in ("checking", "bad"))                     and not self.window._is_running():
+                # never while a job runs: the check may read the whole card (card_hash)
                 # the same checks as a folder picked in the box (Simon: "Yes, tighten it"):
                 # a name-and-size match is read by content before the box says viable
                 self._start_existing_check(card, os.path.normpath(folder))

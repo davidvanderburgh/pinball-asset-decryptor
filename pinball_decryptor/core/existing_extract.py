@@ -147,7 +147,6 @@ def check(card, folder, game_of=None, say=None):
     rec = extract_source.read_extract_source(folder) or {}
     out["source_name"] = str(rec.get("input_name") or "")
     try:
-        import time
         out["extracted"] = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(
             os.path.join(folder, extract_source.SIDE_CAR))))
     except OSError:

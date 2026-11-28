@@ -291,3 +291,64 @@ def test_open_project_is_checked_the_same_way():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs",
                            "card.js"), encoding="utf-8").read()
     assert "Not confirmed: the open project may not be this card's extraction" in js
+
+
+# -- PR #56 review: the follow-check and the recorded hash, run rather than read -------
+
+class _Tab:
+    """Just enough of ExtractTab for its "Existing extraction" follow."""
+
+    def __init__(self, running=False, existing=None):
+        import types
+        self._state = {"existing": existing} if existing else {}
+        self.started = []
+        self._existing_seq = 0
+        self.window = types.SimpleNamespace(_is_running=lambda: running)
+
+    def get(self, key):
+        return self._state.get(key)
+
+    def set(self, **kw):
+        self._state.update(kw)
+
+    def _start_existing_check(self, card, folder):
+        self.started.append((card, folder))
+
+    def _existing_viable(self, card, folder, text):
+        self.started.append(("recount", folder))
+
+
+def _follow(tab, folder, card, rel):
+    from pinball_decryptor.webui.tabs.extract import ExtractTab
+    ExtractTab._existing_follow(tab, folder, card, {"card_rel": rel})
+
+
+def test_an_open_projects_extraction_is_checked_by_itself(tmp_path):
+    tab = _Tab()
+    _follow(tab, str(tmp_path), "c:/card.raw", EE.SOURCE)
+    assert tab.started == [("c:/card.raw", os.path.normpath(str(tmp_path)))]
+
+
+def test_no_check_starts_while_a_job_runs(tmp_path):
+    # the check may read the whole card (card_hash): never beside an extract or a build
+    tab = _Tab(running=True)
+    _follow(tab, str(tmp_path), "c:/card.raw", EE.SOURCE)
+    assert tab.started == []
+
+
+def test_the_box_forgets_another_cards_answer(tmp_path):
+    tab = _Tab(existing={"card": "c:/old.raw", "folder": str(tmp_path), "state": "viable"})
+    _follow(tab, str(tmp_path), "c:/new.raw", "other")
+    assert tab.get("existing") is None and tab.started == []
+
+
+def test_an_extract_records_the_cards_hash(tmp_path, monkeypatch):
+    import hashlib
+    from pinball_decryptor.app import App
+    card = tmp_path / "card.raw"
+    card.write_bytes(b"pinball" * 1000)
+    folder = _extract(str(tmp_path / "proj"), str(card))
+    App._record_extract_facts(object(), str(card), folder, None, lambda *a: None)
+    rec = extract_source.read_extract_source(folder)
+    assert rec["card_sha256"] == hashlib.sha256(card.read_bytes()).hexdigest()
+    assert EE.check(str(card), folder)["kind"] == EE.SOURCE

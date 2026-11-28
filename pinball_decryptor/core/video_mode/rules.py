@@ -52,7 +52,7 @@ _EV = [
 _ACT = [
     ("add_health", "Add {value} health", ["value:number"], "Take some with a minus number."),
     ("score", "Score {value}", ["value:number"], "Points to the mode's score; a minus number takes them off."),
-    ("spawn", "Spawn {target} {at}", ["target:thing", "at", "count", "spread"],
+    ("spawn", "Spawn {count} {target} {at} {spread}", ["target:thing", "at", "count", "spread"],
      "On the first or second thing of the card, or at a place on the stage."),
     ("remove", "Remove {on}", ["on"], "The thing is gone (no points: score it on the same card)."),
     ("move", "Move {on} by {x}, {y}", ["on", "x", "y"], "Pixels each time the card runs; kept on the stage."),
@@ -68,10 +68,21 @@ _ACT = [
 ]
 
 
+# the pickers' own names for each (what the card waits for, what a step does)
+LABELS = {"touch": "Two things touch", "value_crosses": "A number goes over or under",
+          "timer_ends": "A timer runs out", "pressed": "A button is pressed", "held": "A button is held",
+          "mashed": "A button is mashed", "released": "A button is released", "leaves_screen": "A thing leaves the screen",
+          "phase_starts": "The phase starts",
+          "add_health": "Add or take health", "score": "Score", "spawn": "Spawn a thing", "remove": "Remove a thing",
+          "move": "Move a thing", "animate": "Play an animation", "sound": "Play a sound", "shake": "Shake the screen",
+          "flash": "Flash the screen", "change_value": "Add to a number", "set_value": "Set a number",
+          "go_to": "Go to a phase", "win": "Win the phase", "lose": "Lose the phase"}
+
+
 def catalog():
     """The cards as the editor reads them (served as vmodes.rules)."""
-    return {"events": [{"id": k, "words": w, "fields": f, "help": h} for k, w, f, h in _EV],
-            "actions": [{"id": k, "words": w, "fields": f, "help": h} for k, w, f, h in _ACT],
+    return {"events": [{"id": k, "label": LABELS[k], "words": w, "fields": f, "help": h} for k, w, f, h in _EV],
+            "actions": [{"id": k, "label": LABELS[k], "words": w, "fields": f, "help": h} for k, w, f, h in _ACT],
             "limits": {"cards": 64, "then": 8, "touch": MAX_TOUCH, "count": MAX_COUNT}}
 
 
@@ -367,8 +378,8 @@ def apple_catch(slug="apple-catch", title="Apple catch"):
         {"id": "basket", "picture": "pic_basket", "team": "player", "depth": 10},
         {"id": "apple", "picture": "pic_apple", "team": "scenery", "mover": {"type": "straight", "speed": 300, "direction": 90}}]
     doc.setdefault("values", []).extend([
-        {"id": "drop", "type": "timer", "start": 0.6, "max": 10},
-        {"id": "caught", "type": "counter", "start": 0}])
+        {"id": "drop", "type": "timer", "start": 0.6, "max": 60},
+        {"id": "caught", "type": "counter", "start": 0, "max": 9999}])
     doc["hud"].append({"id": "caught_hud", "part": "counter", "value": "caught", "x": 1332, "y": 60, "font": "hud",
                        "colour": "#f2c14e", "text": "CAUGHT {n}"})
     ph["place"] = [{"thing": "basket", "x": 680, "y": 660}]

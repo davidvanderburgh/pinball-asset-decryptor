@@ -8004,3 +8004,42 @@ the next frame, the cover with it, and its sets' textures and memory are freed. 
 and how many carried the list, quads a frame, the runtime's part of a frame in microseconds, a list's build time on
 the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
 `docs/plans/video_mode_spike2_drawing.md`.
+
+## A video mode's own step (PAD-1665)
+
+A video mode is made without code: game kinds, and for the rest rule cards (when this happens, then do that;
+docs/plans/video_mode_rules.md). A phase whose kind is `custom` is only its things and its cards. For a maker who
+wants code of their own there, the video mode engine (`pinball_decryptor/core/video_mode/engine/vm_engine.h`) calls
+a step function of yours once every play step of every custom phase, after the phase's cards and before its things
+collide:
+
+```c
+#include "vm_engine.c"
+static vm_engine E;
+/* a coin every time Action is pressed; the phase won after two seconds of play */
+static void my_step(vm_engine *e, int32_t phase, void *user)
+{
+    if (vm_button_pressed(e, VM_BTN_ACTION)) { vm_spawn_thing(e, 2, 300 << 16, 300 << 16); vm_add_points(e, 7); }
+    if (e->t >= 120) vm_end_phase(e, 1);
+}
+...
+vm_load(&E, pack, len);
+vm_set_step_hook(my_step, 0);       /* before vm_start; NULL calls nothing */
+vm_start(&E, seed, 0);
+```
+
+It may read the buttons (`vm_button_held`, `vm_button_pressed`), the play (`e->t` steps into the phase, `e->score`,
+`e->health`, `e->values[]` in 16.16, the things in `e->th[]`, `e->player`), and change it only through
+`vm_spawn_thing` (a kind's index, stage px in 16.16; its slot or -1), `vm_remove_thing`, `vm_add_points`,
+`vm_set_value` (kept inside the value's range; a timer set runs from it) and `vm_end_phase` (1 win, 0 lose, at the end
+of the step). Those keep the engine's bounds. It runs under the engine's rules: no malloc, no floats, no stdio, a
+fixed amount of work a step. Two things to know:
+
+- **Only where your C is.** The app's player and Try it play the engine built for the browser, which has no hook:
+  there a custom phase plays its cards only. Say so in the phase's objective, or keep what the hook does to what the
+  cards cannot.
+- **The same everywhere it runs.** A replay is the same only if the hook is: it must decide from the engine's state
+  and buttons alone (no clock, no other randomness).
+
+`tests/test_video_mode_rules.py::test_the_step_hook_runs_a_makers_own_c` builds the example above with the engine
+and plays it.

@@ -452,6 +452,22 @@ def test_random_buttons_never_take_the_example_out_of_bounds():
     assert "FAIL" not in out and "bad" not in out.lower(), out[-400:]
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not __import__("shutil").which("gcc"), reason="sanitizers: gcc on Linux")
+def test_cards_fuzz_under_the_address_and_undefined_behaviour_sanitizers():
+    """Apple catch and every golden case's cards, random buttons, under ASan and UBSan."""
+    build = harness._engine_build_dir()
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            exe = build.build_native(td, cc=["gcc"], extra=["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+        except RuntimeError as e:
+            pytest.skip("gcc has no sanitizers here: %s" % str(e)[-200:])
+        doc, _ = rules.apple_catch()
+        packs = [pack_of(doc)] + [pack_of(doc_with(copy.deepcopy(c), m)) for c, m, _, _ in CASES.values()]
+        for i, pk in enumerate(packs):
+            out = te.run([exe], pk, "--fuzz", 150000 if i == 0 else 20000, "--seed", 3).stdout
+            assert " ok" in out, out
+
+
 # ---- the worked example: apple catch, cards only -----------------------------------------------------------
 def _example_runs(runner):
     doc, _ = rules.apple_catch()

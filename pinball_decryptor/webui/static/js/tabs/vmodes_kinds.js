@@ -22,6 +22,8 @@ const ICON = {
   runner: "M3 20h18M7 20c1-6 4-9 7-9s5 3 6 9M9 9a2 2 0 1 0 .01 0",
   lander: "M12 4a4 4 0 0 1 4 4v3H8V8a4 4 0 0 1 4-4zM8 11l-3 6M16 11l3 6M3 20h6M15 20h6M11 14l1 3 1-3",
   route: "M12 21v-8M12 13L6 4M12 13l6-9M15 6l4-1-1 4",
+  // PAD-1665: a "when" card leading to a "then" card
+  custom: "M3 4h11v6H3zM10 14h11v6H10zM6 10v7h3M7.5 15.5L9 17l-1.5 1.5M6 7h5M13 17h5",
 };
 export function KindIcon({ kind, size = 22 }) {
   const d = ICON[kind] || "M5 5h14v14H5z";

@@ -358,5 +358,31 @@ def test_the_finder_reads_them_off_the_program(elf, want):
     from pinball_decryptor.plugins.stern import portchallenge as P
     if not os.path.isfile(elf):
         pytest.skip("no game program here")
-    got = [int(ln.split()[2], 16) for ln in P.launch_hold_lines(elf) if ln.startswith("site")]
+    got = [int(ln.split()[2], 16) for ln in P.launch_hold_lines(elf) if ln.startswith("site  launch_hold_")]
     assert tuple(got) == want
+
+
+@pytest.mark.parametrize("elf, fires, dev", [
+    (os.environ.get("PAD_GZ_ELF", "C:/tmp/PAD-1656/re/game"), (0x386888, 0x3884B4, 0x386438, 0x38800C), 0x7D3944),
+    (os.environ.get("PAD_XMEN_ELF", "C:/tmp/PAD-1656/re/xmen"), (0x133720, 0x13534C, 0x1332D0, 0x134EA4), 0x649374),
+    (os.environ.get("PAD_GOTG_ELF", "C:/tmp/PAD-1656/re/guardians"), (0x2F89F8, 0x2FA5D0, 0x2F85A8, 0x2FA128), 0x621ECC)])
+def test_the_device_fire_handlers_and_the_plunger_device(elf, fires, dev):
+    """The device kinds' fire handlers (a table's +8, kinds 0-8) and the halfword the launch routines read the auto
+    plunger's device from: Godzilla LE 1.16 through its dispatcher 0x386d60 (table 0x667eb4, the device at
+    0x7d3930 + 20), Guardians LE 1.15 with the dispatch inlined (table 0x531f20) - the route its lane timeout took."""
+    from pinball_decryptor.plugins.stern import portchallenge as P
+    if not os.path.isfile(elf):
+        pytest.skip("no game program here")
+    lines = P.launch_hold_lines(elf)
+    assert tuple(int(ln.split()[2], 16) for ln in lines if ln.startswith("site  device_fire_")) == fires
+    assert [int(ln.split()[2], 16) for ln in lines if ln.startswith("data  plunger_device")] == [dev]
+
+
+def test_every_newest_port_names_the_device_fires():
+    """Each of the 53 ports the launch holds went into names the four fire handlers and the plunger's device too."""
+    have = [p for p in PORTS.glob("*.port") if "site  launch_hold_0" in p.read_text(encoding="utf-8")]
+    assert len(have) >= 53
+    for p in have:
+        t = p.read_text(encoding="utf-8")
+        assert sum(ln.startswith("site  device_fire_") for ln in t.splitlines()) == 4, p.name
+        assert "data  plunger_device" in t, p.name

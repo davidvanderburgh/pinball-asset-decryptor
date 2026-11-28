@@ -159,18 +159,26 @@ def main(out, scoop=False, noaction=False):
               "the scoop held a ball past its own 10 s and let go as the screen game ended: %s" % (let.group(0) if let else "-"))
     sv = next((i for i, ln in enumerate(log) if "SG ON (save)" in ln), None)
     if sv is None:
-        res.append("INFO no ball came back to the shooter lane after the drain (no SG ON (save))")
+        check(False, "the screen game started for the served ball (no SG ON (save))")
     else:
         e = next((i for i in range(sv + 1, len(log)) if "SG OFF (" in log[i]), None)
         v0 = int(log[sv].split()[0])
         v1 = int(log[e].split()[0]) if e is not None else v0
         lid = lane.group(1) if lane else "x"
         sedges = [(int(t), g) for t, g in re.findall(r"\[sw\] (\d+) ms ([+-])%s[a-z]\b" % lid, wl)]
-        sheld = [ln.split("] ", 1)[-1] for ln in log[sv:(e or sv) + 1] if "held back - the ball stays" in ln or "would launch the waiting ball by itself" in ln]
-        check(e is not None and v1 - v0 >= 7000 and [g for t, g in sedges if t < v0][-1:] == ["+"]
-              and not [g for t, g in sedges if v0 + 50 <= t <= v1],
-              "a ball the game served back after a drain held in the shooter lane %d s against its own launch "
-              "(lane %s; %s)" % ((v1 - v0) // 1000, lid, sheld[0][:110] if sheld else "the game asked no launch"))
+        back = [t for t, g in sedges if v0 < t < v1 and g == "+"]
+        sheld = [ln.split("] ", 1)[-1] for ln in log[sv:(e or sv) + 1] if "held back - the ball stays" in ln
+                 or "would launch the waiting ball by itself" in ln]
+        ended = e is not None and "SG OFF (trigger)" not in log[e]
+        if not back and ended:
+            res.append("INFO no ball came back to the shooter lane after the drain (the ball ended: %s)"
+                       % log[e].split("] ", 1)[-1][:80])
+        else:
+            ta = back[0] if back else v1
+            check(back and v1 - ta >= 6000 and not [g for t, g in sedges if ta + 50 <= t <= v1],
+                  "a ball the game served back after a drain held in the shooter lane %d s against its own launch "
+                  "(lane %s, back %d ms after the screen game began; %s)"
+                  % ((v1 - ta) // 1000, lid, ta - v0, sheld[0][:110] if sheld else "the game asked no launch"))
         res.append("INFO the served ball's holds: %d (%s)" % (len(sheld), "; ".join(sorted({h.split(" held back")[0].split(" (flag")[0]
                                                                                             for h in sheld}))))
     starts = re.findall(r"SG BALL START player (\d+)", text)

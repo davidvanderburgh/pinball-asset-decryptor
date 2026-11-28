@@ -1115,3 +1115,9 @@ site coil_give        0x0005f738 0xe3510000 0xe92d4038   # PAD-1555: the earlier
 site  launch_hold_0       0x0054e104 0xe92d4010 0xe30e4ad4
 site  launch_hold_1       0x005524ac 0xe92d4030 0xe30e4ad4
 site  launch_hold_2       0x00552ec0 0xe92d4070 0xe30e4ad4
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x00786850) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x0054db5c 0xe0803100 0xe30920c4
+site  device_fire_1       0x0054f788 0xe0803100 0xe30920c4
+site  device_fire_2       0x0054d70c 0xe0803100 0xe30920c4
+site  device_fire_3       0x0054f2e0 0xe0803100 0xe30920c4
+data  plunger_device      0x0091eae8

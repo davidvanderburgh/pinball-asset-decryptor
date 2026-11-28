@@ -1025,3 +1025,9 @@ value coil_rec_size        0x70   # PAD-1555: the coil record grew in the Novemb
 site  launch_hold_0       0x0019cd5c 0xe92d4010 0xe3034f60
 site  launch_hold_1       0x001a1104 0xe92d4030 0xe3034f60
 site  launch_hold_2       0x001a1b18 0xe92d4070 0xe3034f60
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x005e295c) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x0019c7b4 0xe0803100 0xe3002b24
+site  device_fire_1       0x0019e3e0 0xe0803100 0xe3002b24
+site  device_fire_2       0x0019c364 0xe0803100 0xe3002b24
+site  device_fire_3       0x0019df38 0xe0803100 0xe3002b24
+data  plunger_device      0x006f3f74

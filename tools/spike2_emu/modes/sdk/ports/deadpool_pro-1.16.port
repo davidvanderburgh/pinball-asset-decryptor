@@ -690,3 +690,9 @@ text show_lit            45 47 75 82 88 89 91 93 94 152 179 216
 site  launch_hold_0       0x003eb29c 0xe92d4010 0xe3084618
 site  launch_hold_1       0x003ef630 0xe92d4030 0xe3084618
 site  launch_hold_2       0x003f0044 0xe92d4070 0xe3084618
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x005ccc80) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x003eacf4 0xe0803100 0xe3002640
+site  device_fire_1       0x003ec920 0xe0803100 0xe3002640
+site  device_fire_2       0x003ea8a4 0xe0803100 0xe3002640
+site  device_fire_3       0x003ec478 0xe0803100 0xe3002640
+data  plunger_device      0x006f862c

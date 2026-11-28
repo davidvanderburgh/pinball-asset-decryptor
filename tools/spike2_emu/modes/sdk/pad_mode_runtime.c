@@ -813,9 +813,14 @@ static void *hook_wrap_at(unsigned addr, void *wrapper, int opens_with_push)
     if (!addr || !wrapper || (tramp_used + 1) * 16 > TRAMP_WORDS) return 0;
     if ((p[0] & 0xFFFF4000u) == 0xE92D4000u) opens_with_push = 1;          /* push {.., lr}: hook_wrap's own case */
     if (opens_with_push && (p[0] & 0xFFFF4000u) != 0xE92D4000u) return 0;
-    for (i = 0; i < 2 && !opens_with_push; i++)                             /* plain movw / movt / push only */
+    for (i = 0; i < 2 && !opens_with_push; i++)                             /* plain movw / movt / push, or */
         if ((p[i] & 0xFFF00000u) != 0xE3000000u && (p[i] & 0xFFF00000u) != 0xE3400000u
-            && (p[i] & 0xFFFF0000u) != 0xE92D0000u) return 0;
+            && (p[i] & 0xFFFF0000u) != 0xE92D0000u
+            /* PAD-1656: a register data-processing word (the device kinds' fire handlers open `add r3, r0, r0,
+             * lsl #2 ; movw r2, ..`): always, no multiply / halfword load (bits 7 and 4 both set), no mrs / msr / bx
+             * (an S-less test); pc is refused below */
+            && !((p[i] & 0xFC000000u) == 0xE0000000u && (p[i] & 0x02000090u) != 0x00000090u
+                 && (p[i] & 0x01900000u) != 0x01000000u)) return 0;
     for (i = 0; i < 2; i++) {
         unsigned w = p[i];
         if (i == 1 && opens_with_push && (w & 0xFF000000u) == 0xEB000000u) continue;   /* PAD-1022: a bl, below */
@@ -20119,12 +20124,24 @@ static unsigned sg_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
 }
 
+/* PAD_TEST_SG_FIRE_ONLY=1 (an emulator proof only): the launch routines and the launch flag left to the game, so the
+ * device kinds' fire handlers (sg_fire_held, below) are all that keeps a screen game's ball in the shooter lane */
+static int sg_fire_only(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("PAD_TEST_SG_FIRE_ONLY");
+        v = e && *e == '1';
+    }
+    return v;
+}
+
 /* 1 = the launch routine `which` is not to fire now (the decision above) */
 static int sg_launch_held(const char *which)
 {
     static unsigned said;
     int k, menu = 0;
-    if (sg_own_launch) return 0;
+    if (sg_own_launch || sg_fire_only()) return 0;
     if (!sg_owner && btn_hide_n)
         for (k = PM_BTN_LEFT; k <= PM_BTN_ACTION && !menu; k++) {
             unsigned id = in_id[k];
@@ -20154,6 +20171,47 @@ SG_LH_WRAP(3)
 static void *const SG_LH_WRAPS[LAUNCH_HOLDS] = { (void *)sg_lh_wrap0, (void *)sg_lh_wrap1, (void *)sg_lh_wrap2,
                                                  (void *)sg_lh_wrap3 };
 
+/* The launches no routine above sees: a ball the game launches by itself goes by the ball device's own state machine
+ * (Godzilla LE 1.16 0x38a780: a ball save's serve; Guardians LE 1.15: a ball left in the lane past the game's own
+ * time, launched 13 s on with the player-control flag set until that very tick). Every route that kicks a ball out of
+ * a device - those, the eject's process, a launch routine's - fires the device's coil by its KIND's handler (device,
+ * kind), from one table of the framework's (Godzilla 0x667eb4 through 0x386d60, Guardians 0x531f20 inlined in each
+ * caller): `site device_fire_<n>`, the distinct handlers (4 on every build seen, portchallenge.device_fire_lines), and
+ * the auto plunger's device number is the halfword `data plunger_device` (the one its launch routines read). While a
+ * screen game keeps the ball those do nothing for the plunger's device (any other device's, a scoop's, a trough's,
+ * goes on); the device's state
+ * machine tries again, and once the screen game is over the game (or Action) launches the ball. The runtime's own
+ * challenge launch passes. */
+#define DEVICE_FIRES 4
+static unsigned (*sg_fire_game[DEVICE_FIRES])(unsigned, unsigned, unsigned, unsigned);
+static int sg_fire_held(unsigned dev)
+{
+    static unsigned said;
+    pm_addr d;
+    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || !(d = data("plunger_device"))
+        || !maps_has(d, 2, MAP_R) || (dev & 0xFFFFu) != *(const unsigned short *)(unsigned long)d)
+        return 0;
+    if (said < 8 && ++said)
+        say("screen game: the game's own fire of the auto plunger (device %u) held back - the ball stays in the "
+            "shooter lane", dev & 0xFFFFu);
+    return 1;
+}
+/* 1 when the plunger's fire is held here: its device named and at least one fire handler wrapped */
+static int sg_fire_ready(void)
+{
+    int k;
+    for (k = 0; k < DEVICE_FIRES; k++)
+        if (sg_fire_game[k]) return data("plunger_device") != 0;
+    return 0;
+}
+#define SG_FIRE_WRAP(n)     static unsigned sg_fire_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3)     { return sg_fire_held(r0) ? 0u : sg_fire_game[n](r0, r1, r2, r3); }
+SG_FIRE_WRAP(0)
+SG_FIRE_WRAP(1)
+SG_FIRE_WRAP(2)
+SG_FIRE_WRAP(3)
+static void *const SG_FIRE_WRAPS[DEVICE_FIRES] = { (void *)sg_fire_wrap0, (void *)sg_fire_wrap1,
+                                                   (void *)sg_fire_wrap2, (void *)sg_fire_wrap3 };
+
 static void sg_flippers_back(void)
 {
     if (!sg_fl) return;
@@ -20172,6 +20230,7 @@ static int sg_wait_was = -2;                 /* -2 untouched; 0 the game had it 
 static void sg_wait_hold(void)
 {
     long f = pm_port_value("ball_launch_wait_flag", 0);
+    if (sg_fire_only()) return;
     if (f <= 0 || !(sg.bits & PM_SG_BALL) || !sg_ball_waits() || game_flag((unsigned)f) == 1) return;
     if (sg_wait_was == -2) {
         sg_wait_was = 0;
@@ -20245,7 +20304,9 @@ unsigned pm_screen_game(int on)
         ((void (*)(void))(unsigned long)fn("flippers_off"))();
         bits |= PM_SG_FLIPPERS;
     }
-    if ((can & PM_CAN_SCOOP) || (hide && sg_ball_waits())) bits |= PM_SG_BALL;
+    /* the shooter lane: a ball waiting there now, or - with the plunger's fire held (sg_fire_held) - one the game serves
+     * there while it lasts (a ball save's serve, which would otherwise go into play with the flippers off) */
+    if ((can & PM_CAN_SCOOP) || (hide && (sg_ball_waits() || sg_fire_ready()))) bits |= PM_SG_BALL;
     if (fn("ball_search_delay") && data("ball_search_time")) {
         scoop_search_off();
         bits |= PM_SG_SEARCH;
@@ -20257,7 +20318,8 @@ unsigned pm_screen_game(int on)
         hide ? "the buttons hidden from the game" : "the game still sees the buttons (this build's drain is not traced)",
         bits & PM_SG_FLIPPERS ? "the flippers off" : "the flippers live (no flippers off/on here)",
         (can & PM_CAN_SCOOP) ? (scoop.until ? "the ball in the scoop held" : "a ball landing in the scoop held")
-            : (bits & PM_SG_BALL) ? "the ball waits in the shooter lane" : "no ball hold here",
+            : !(bits & PM_SG_BALL) ? "no ball hold here" : sg_ball_waits() ? "the ball waits in the shooter lane"
+            : "a ball served to the shooter lane held there",
         (bits & PM_SG_SEARCH) ? "the ball search put off" : "the ball search the game's", bits);
     say("screen game: the shooter lane is switch %ld (a ball waits there: %d)", dto_shooter_id(), sg_ball_waits());
     return bits;
@@ -26975,7 +27037,7 @@ static int coop_wanted(void)
 static void sg_arm(void)
 {
     struct site *a = site("coop_add_player"), *l = site("ball_launch");
-    int k, holds = 0;
+    int k, holds = 0, fires = 0;
     if (!n_in) return;
     if (a && a->ok && fn("coop_add_player") && !coop.on
         && !(sg_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_add_player"),
@@ -26995,9 +27057,20 @@ static void sg_arm(void)
         else
             say("screen game: the game's %s could not be wrapped", nm);
     }
-    say("screen game: the game's add a player %s, its ball launch %s, %d other launch routine(s) wrapped",
+    for (k = 0; k < DEVICE_FIRES && data("plunger_device"); k++) {
+        char nm[24];
+        struct site *h;
+        pm_snprintf(nm, sizeof nm, "device_fire_%d", k);
+        if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
+        if ((sg_fire_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap_at(fn(nm), SG_FIRE_WRAPS[k], 0)))
+            fires++;
+        else
+            say("screen game: the game's %s could not be wrapped - a ball it launches by itself may go", nm);
+    }
+    say("screen game: the game's add a player %s, its ball launch %s, %d other launch routine(s) wrapped, its own "
+        "launches: %d device fire handler(s) wrapped",
         coop.on ? "held back by co-op's wrap" : sg_add_game ? "wrapped" : "not named here",
-        sg_launch_game ? "wrapped" : "not named here", holds);
+        sg_launch_game ? "wrapped" : "not named here", holds, fires);
 }
 
 static void coop_arm(void)

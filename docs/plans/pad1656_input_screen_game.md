@@ -97,3 +97,30 @@ cycles and after the outside end.
 
 Run 1 (before the holds) had Godzilla's ball launched by the first hidden Action press and a player added by the hidden
 Start; run 3 (with them) 24 of 24 checks, X-Men 23 of 23.
+
+## The game's own launches (the last gap)
+
+The 53-build sweep's served-ball step failed on 10 builds; their reruns, with the logs kept, split them:
+
+- **A real gap, Guardians LE 1.15.** With the ball held in the lane, the game launched it itself during the alternating
+  flipper presses (node 8 coil 4, 70.6 s), past every launch routine, with the player-control flag set until that very
+  tick, so the flag hold (`sg_wait_hold`) could not see it coming. Every route that kicks a ball out of a ball device
+  ends in the device KIND's fire handler, (device, kind), from one framework table of 16-byte entries (handler at +8,
+  kinds 0-8): Godzilla LE 1.16 0x667eb4 through its dispatcher 0x386d60 (called by the eject's process 0x38a9dc and by
+  the serve state machine 0x38a780), Guardians LE 1.15 0x531f20 with the dispatch inlined. So the port names the four
+  distinct handlers (`site device_fire_<n>`) and the halfword the launch routines read the auto plunger's device from
+  (`data plunger_device`, Godzilla 0x7d3930 + 20; `portchallenge.device_fire_lines`: four handlers on all 53 newest
+  builds), and while a screen game keeps the ball they do nothing for the plunger's device (`sg_fire_held`). They open
+  `add r3, r0, r0, lsl #2`, so `hook_wrap_at(.., 0)` now also takes a register data-processing first word.
+  A screen game begun with the ball in play holds a ball served to the lane meanwhile the same way (`PM_SG_BALL` is
+  set whenever the fire is held), so a ball save's serve no longer goes into play with the flippers off.
+- **The job's own faults.** It armed the served-ball hold on the drain's stale lane level (the lane reads the ball ~1 s
+  after it went: Iron Maiden Pro, Jurassic Park), the game's log stamped the lane's closing 3 ms after the hold began
+  (Guardians), and slot 2 still has `dump/ballfeed.off` (a table controller's, 2026-10-27): no ball reaches its lane
+  (Beatles, Iron Maiden LE, Rush Pro, Godzilla there). Step 4a now begins the screen game with the ball in play and
+  drains it (`sg.save`); the check allows the 50 ms; the job fails at once on a slot with ballfeed.off, and the sweeps
+  park slot 2.
+
+Proof of the fire handlers alone: `PAD_TEST_SG_FIRE_ONLY=1` (launch routines and the flag left to the game) on Godzilla
+LE, Guardians LE and Rush Pro: every screen game check passed, the log saying the plunger's fire was held back each
+time; only the menu's hold failed, as it must (the switch takes the menu's launch hold away too).

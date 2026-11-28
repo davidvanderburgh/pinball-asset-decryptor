@@ -25,6 +25,8 @@ PORT=${PORT:-$MODES/sdk/ports/$KEY.port}
 [ -f "$PORT" ] && [ -f "${CFG:-}" ] || job_fail "needs PORT and CFG"
 S=$JOB_OUT/stage
 mkdir -p "$S"
+# a slot a table controller left ballfeed.off in feeds no ball to the shooter lane: every lane check would fail there
+[ -e "$DUMP/ballfeed.off" ] && job_fail "this rig's dump/ballfeed.off: no ball reaches the shooter lane here (a slot fault)"
 bash "$MODES/sdk/build_mode.sh" -o "$S/pad_mode.so" "$MODES/sdk/screen_game_test_mode.c" > "$JOB_OUT/build.txt" 2>&1 \
     || job_fail "build: $(tail -1 "$JOB_OUT/build.txt")"
 cp "$PORT" "$S/game.port" && cp "$CFG" "$S/buttons.cfg" || job_fail "could not stage"
@@ -108,18 +110,19 @@ echo "launch $(tail -n +"$((mark + 1))" "$GZ" 2>/dev/null | grep -a -c 'coildriv
 python3 "$RIG/plunge.py" plunge > /dev/null 2>&1 < /dev/null      # a manual plunger's (moves nothing if it left)
 job_sleep 1
 # 4a. a ball the game serves and launches by itself (the rig saves a drain and serves it back; Rush Pro launched a
-#     ball it found in the lane 0.5 s on): armed, the screen game holds it there against the game's own launch for
-#     8 s, then gives it back and the game (or Action, or the plunger) launches it
+#     ball it found in the lane 0.5 s on, Iron Maiden Pro 1.18 one 0.55 s on): the screen game on with the ball in
+#     play, the ball drained, and the ball served back must stay in the shooter lane against the game's own launch
+#     until the screen game is left 14 s on; then the game (or Action, or the plunger) launches it
 trig sg.save
-python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null
-if job_wait_log "$log" 'SG ON \(save\)' 30; then
-    job_sleep 8
+if job_wait_log "$log" 'SG ON \(save\)' 10; then
+    python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null
+    job_sleep 14
     trig sg.off
     job_sleep 4
     [ -n "$A" ] && job_press "$A" 200; job_sleep 2
     python3 "$RIG/plunge.py" plunge > /dev/null 2>&1 < /dev/null
 else
-    job_say "no ball came back to the shooter lane in 30 s after a drain"
+    job_say "the screen game did not start for the served ball"
 fi
 job_sleep 2
 job_press "$L" 200; job_press "$R" 200

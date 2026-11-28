@@ -6613,6 +6613,15 @@ ball at an Action press and added a player at a Start, so while a screen game la
 Action, PAD-1404) the runtime also holds back the game's own add a player (`site coop_add_player`, wrapped by co-op when
 it is on) and the auto plunger's launch. The log says `screen game: the game's add a player held back` when it does.
 
+**The game's own launches.** A ball save's serve, or a ball left in the lane past the game's own time (Guardians LE 1.15
+launched one 13 s on), goes by the ball device's own state machine, past every launch routine. Every eject fires its
+device's coil by the device kind's handler (`site device_fire_<n>`, four on all 53 newest ports) and the port names the
+auto plunger's device (`data plunger_device`), so while a screen game keeps the ball those do nothing for the plunger
+(any other device, a scoop or the trough, goes on); the log says `screen game: the game's own fire of the auto plunger
+(device N) held back`. A screen game begun with the ball in play holds a ball the game serves to the lane meanwhile the
+same way. `PAD_TEST_SG_FIRE_ONLY=1` (an emulator proof only) leaves the launch routines and the launch flag to the game,
+so the fire handlers alone keep the ball: Godzilla LE, Guardians LE and Rush Pro kept it through every screen game check.
+
 **Proven in the emulator** on Godzilla LE 1.16 and Uncanny X-Men LE 0.98 (`newbuild/sgjob.sh`, `sgdrive.py`,
 `sgcheck.py`; `screen_game_test_mode.c`): a scripted swpoke sequence (taps of all four, an Action hold of 1.5 s, a left
 flipper hold of 0.7 s, Action mashed at 8 a second, 24 alternating flipper presses) read exactly (presses 14 / 13 / 26

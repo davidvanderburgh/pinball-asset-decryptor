@@ -5464,14 +5464,19 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
     Returns the slugs written."""
     import zipfile
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     have = [s for s, _ in list_modes(project)[0]] + CM.code_slugs(project)
+    have += [s for s in VMB.video_slugs(project) if s not in have]     # PAD-1660: a video mode not built yet too
     want = [s for s in (have if slugs is None else slugs) if s in have]
     if not want:
         raise ModeProjectError("there are no modes to save")
     files = []                                  # (arc name, path, size, is media)
     for slug in want:
         top = mode_folder(project, slug)
-        for root, _dirs, names in os.walk(top):
+        video = VMB.is_video(project, slug)
+        for root, dirs, names in os.walk(top):
+            if video and os.path.normcase(root) == os.path.normcase(top) and VMB.GEN_DIR in dirs:
+                dirs.remove(VMB.GEN_DIR)             # PAD-1660: the build makes it again from the source
             for name in sorted(names):
                 if name.endswith(".tmp"):
                     continue

@@ -153,8 +153,9 @@ def code_modes(project):
         names = sorted(os.listdir(root))
     except OSError:
         return []
+    from . import video_mode_build as VMB
     return [slug for slug in names
-            if os.path.isfile(os.path.join(root, slug, slug + ".c"))
+            if (os.path.isfile(os.path.join(root, slug, slug + ".c")) or VMB.is_video(project, slug))
             and not os.path.isfile(os.path.join(root, slug, MP.MODE_FILE))]
 
 
@@ -3450,10 +3451,12 @@ def code_mode_list(project):
     naming a code mode whose assets.json does not load (never dropped quietly)."""
     from . import block_modes as BM
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not project:
         return []
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
+        VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
         return CM.list_code(project)
     except CM.CodeModeError as e:
         raise ModeWriteError(str(e)) from None
@@ -3790,6 +3793,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
     ``<slug>.assets`` per code mode naming its screen, its clip and the own sounds the engine
     carried (``result.own_sounds``). Code modes' screens and clips are already in ``result.build``."""
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not code:
         return result
     padmode = os.path.join(tree, "padmode")
@@ -3802,6 +3806,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
+        result.asset_files.extend(VMB.set_files(project, slug))     # PAD-1660: a video mode's pictures beside it
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

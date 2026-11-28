@@ -38,6 +38,7 @@
  *   words <0|1>         a screen of the game's own has its words up (PAD-662: pm_game_words, a mode's step aside)
  *   rescene             the game makes its HUD scene again (PAD-390): every node found so far is an old copy,
  *                       renamed "STALE:<name>", and the next lookups find fresh ones
+ *   clipend             PAD-1660: the clip playing comes to its end by itself (pm_clip_playing falls)
  *   lamps               print every insert held now: "HELD <name> <rrggbb> <pattern> <ms> <mode>"
  *   scoop               a ball settles in the scoop: held for the running mode's pm_scoop_hold, then kicked
  *   press <button>      PAD-1656: a cabinet button goes down (left, right, action, start): pm_input sees it from the
@@ -65,6 +66,8 @@
  * and "SCOOP KICK after <ms> ms (<why>)".
  * A screen game (PAD-1656, pm_screen_game) prints "SCREENGAME ON <bits> <mode>" and "SCREENGAME OFF <bits> <mode>
  * (<why>)": while it lasts the other modes read pm_paused() 1 and a ball settling in the scoop is held until it ends.
+ * Moving pictures (PAD-1660, pm_gfx_*) print "GFX LOAD <file> -> <set>", "GFX COVER <0|1>" when it changes, "GFX CLEAR"
+ * and "GFX FREE <set>"; the lists are counted ("END gfx lists <n> quads <n>"), never printed.
  * The last line says how many inserts are still held and the display priority still held.
  */
 #define _GNU_SOURCE
@@ -374,6 +377,44 @@ void pm_clip_stop(void)
 {
     if (clip_on) printf("%6lu CLIP STOPPED\n", now_ms);
     clip_on = 0;
+}
+
+/* ---- PAD-1660: moving pictures (pm_gfx_*), counted ---------------------------------------------------- */
+static int gfx_sets, gfx_open, gfx_cover_on = -1;
+static unsigned long gfx_lists, gfx_quads, gfx_list_n;
+int pm_gfx_load(const char *file)
+{
+    printf("%6lu GFX LOAD %s -> %d\n", now_ms, file, gfx_sets + 1);
+    return ++gfx_sets;
+}
+int pm_gfx_ready(int set) { return set > 0; }
+void pm_gfx_free(int set) { printf("%6lu GFX FREE %d\n", now_ms, set); }
+int pm_gfx_picture(int set, const char *name) { (void)set; return name && name[0] ? 1 + (int)strtol(name + 1, 0, 10) : 0; }
+int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h) { (void)pic; if (w) *w = 64; if (h) *h = 64; return 1; }
+int pm_gfx_font(int set, const char *name) { (void)set; (void)name; return 1; }
+void pm_gfx_stage(unsigned w, unsigned h) { (void)w; (void)h; }
+int pm_gfx_begin(void) { gfx_open = 1; gfx_list_n = 0; return 1; }
+int pm_gfx_quad(const struct pm_quad *q) { (void)q; if (!gfx_open) return 0; gfx_list_n++; return 1; }
+int pm_gfx_box(float x, float y, float w, float h, unsigned rgb, float alpha, float depth)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)rgb; (void)alpha; (void)depth;
+    if (!gfx_open) return 0;
+    gfx_list_n++;
+    return 1;
+}
+float pm_gfx_text(int font, const char *s, float x, float y, float size, int align, unsigned rgb, float alpha, float depth)
+{
+    (void)font; (void)s; (void)x; (void)y; (void)size; (void)align; (void)rgb; (void)alpha; (void)depth;
+    return 0;
+}
+float pm_gfx_text_width(int font, const char *s, float size) { (void)font; (void)s; (void)size; return 0; }
+int pm_gfx_end(void) { if (!gfx_open) return 0; gfx_open = 0; gfx_lists++; gfx_quads += gfx_list_n; return 1; }
+void pm_gfx_clear(void) { printf("%6lu GFX CLEAR\n", now_ms); }
+void pm_gfx_cover(int on, unsigned rgb)
+{
+    (void)rgb;
+    if (on != gfx_cover_on) printf("%6lu GFX COVER %d\n", now_ms, on);
+    gfx_cover_on = on;
 }
 /* hud-layers: the backdrop (a clip behind the HUD). PAD-658, as the runtime: the mode that asked owns it (running, or
  * showing a note); it stays behind an ending held with pm_end_holding until the hold is over */
@@ -1562,6 +1603,10 @@ int main(int argc, char **argv)
             in_game = 1;
             player = 1;
             printf("%6lu >> new_game\n", now_ms);
+        } else if (!strcmp(c, "clipend")) {     /* PAD-1660: the clip playing comes to its end by itself */
+            if (clip_on) printf("%6lu CLIP ENDED\n", now_ms);
+            clip_on = 0;
+            ticks_for_ms(50);
         } else if (!strcmp(c, "trigger")) {
             const char *eq = strchr(argv[++k], '=');
             size_t n = eq ? (size_t)(eq - argv[k]) : strlen(argv[k]);
@@ -1602,5 +1647,6 @@ int main(int argc, char **argv)
     printf("%6lu END score player 1 %llu\n", now_ms, (unsigned long long)score[1]);
     printf("%6lu END lamps held %d, display priority %u\n", now_ms, lamps_held(), disp_prio);
     if (places()) printf("%6lu END paints %lu\n", now_ms, paints);
+    if (gfx_lists) printf("%6lu END gfx lists %lu quads %lu\n", now_ms, gfx_lists, gfx_quads);
     return 0;
 }

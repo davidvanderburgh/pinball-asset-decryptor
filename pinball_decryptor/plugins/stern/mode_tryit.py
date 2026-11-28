@@ -181,8 +181,13 @@ def code_mode_sources(project):
     """``[(slug, path)]`` of the project's CODE modes: ``modes/<slug>/<slug>.c``, a blocks mode's C made again
     first when its blocks would now make it differently (PAD-457, :func:`.block_modes.refresh`)."""
     from . import block_modes as BM
+    from . import video_mode_build as VMB
     out = []
     BM.refresh(project)
+    try:
+        VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
+    except VMB.VideoModeBuildError as e:
+        raise TryItError(str(e)) from None
     try:
         names = sorted(os.listdir(MP.modes_dir(project)))
     except OSError:
@@ -291,8 +296,10 @@ def code_modes_with_assets(project):
     :class:`TryItError` naming an assets.json that does not load."""
     from . import block_modes as BM
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
+        VMB.refresh(project)                # PAD-1660: video modes built into their code modes
         return [(s, c) for s, c in CM.list_code(project) if c.has_assets()]
     except CM.CodeModeError as e:
         raise TryItError(str(e)) from None

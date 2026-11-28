@@ -2397,7 +2397,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 chip, tip = self._row_chip(slug, spec) if spec is not None else ("", "")
             rows.append({"slug": slug, "kind": "form", "name": name, "chip": chip,
                          "chip_tip": tip})
+        from ...plugins.stern import video_mode_build as VMB
         for slug, name in self._code_list:
+            if VMB.is_video(self.project(), slug):  # PAD-1660: a built video mode is its video row, not a second one
+                continue
             chip, tip = "", ""
             try:                                   # item 161: a code mode that rewrites one of the game's rules
                 from ...plugins.stern import stock_rewrite as SW
@@ -4676,6 +4679,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
             code = CM.list_code(project) if project else []
         except CM.CodeModeError as e:
             return str(e)
+        if not code:
+            return ("No code modes in this project. New code mode… starts one from the SDK's "
+                    "template.")
+        from ...plugins.stern import video_mode_build as VMB
+        code = [(s, c) for s, c in code if not VMB.is_video(project, s)]   # PAD-1660: built video modes
         if not code:
             return ("No code modes in this project. New code mode… starts one from the SDK's "
                     "template.")

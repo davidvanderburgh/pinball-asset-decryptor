@@ -31,25 +31,31 @@ on Godzilla.
    the inspector page against the schema; each new rule by its events; random buttons, broken packs and
    the sanitizers (Linux) over every kind.
 
-## What is left (next runs)
+## The editor (run 2)
 
-1. **The picker and the inspector pages in the editor** (`webui/static/js/tabs/vmodes_edit.js`,
-   `webui/tabs/vmodes.py`): `vmodes.kinds()` serves `kinds.catalog()`; "Add a phase" (Ctrl+P, the empty
-   stage's button) opens the picker grouped by `group`; picking calls `vmodes.add_phase(kind)` which runs
-   `kinds.add_phase`, draws the starter's `art` into the mode's art folder and commits as one undo step;
-   "New mode" offers the kinds too. The inspector shows the selected phase's page from `settings`
-   (choices, scrubs, thing and value pickers, the sweep path's and pads' handles on the stage), the
-   difficulty curve (speed_from, speed_to, curve, drawn as a small curve), and how it ends (win/lose
-   rows from `kinds.ENDS`). Before shots first (main's editor: empty stage, phase dropdown), after shots
-   of the picker and two inspector pages.
-2. **Placeholder art drawing**: `core/video_mode/art_placeholder.py` draws each `art` spec (shapes named in
-   `kinds.py`: gradient, waves, boat, plane, capsule, crate, heart, rocket, bar, pillar, saucer, diamond,
-   stars, hills, ring, fortress, orb, tiles, figure, blob, basket, star, rock, ground, lander, cart) with
-   PIL at the picture's frame size.
-3. **Godzilla**: no mode runs the engine on Spike 2 yet (PAD-1660 is queued, waiting on PAD-1656). The
-   proof here is a test mode beside `tools/spike2_emu/modes/sdk/gfx_test_mode.c` that links
-   `vm_engine.c` and `vm_bot.c`, loads a pack and a `.padgfx` set (`plugins/stern/gfx_set.py`
-   `placeholder_atlas`) from `/dump/`, plays it with the bot, draws `e.list` through `pm_gfx_quad` /
-   `pm_gfx_box`, and logs the engine's events and final hash to the rig log, so each kind's machine run
-   is compared with its native golden. Built with `build_mode.sh`, run on Godzilla Premium 1.16 in a real
-   game as PAD-1655 did, one rig job per kind through `rigbatch.sh`.
+6. **The picker**: Ctrl P, the Phase button beside the phase list, and the empty stage's "Pick a game kind" open
+   it; the kinds grouped, each card with its blurb and what the left flipper, Action and right flipper do; arrows
+   and Enter pick. `vmodes.edit_add_phase(kind)` merges the starter (`kinds.add_phase`), draws its art into the
+   mode's folder (`kinds.write_files`: `art_placeholder`, and PAD-1663's own files) and saves it as one undo
+   step; a new mode's untouched empty phase gives way to the first kind picked. `vmodes.new_mode(title, kind)`
+   makes a whole mode of one kind.
+7. **The kind's page** (`webui/static/js/tabs/vmodes_kinds.js`): with nothing selected the inspector shows the
+   kind's settings from the catalog in plain words (numbers two to a row, choices, things, meters, music, the
+   sight's way, weak points, attacks, pads, fixed forks; the rarely needed ones behind "more settings"), the
+   difficulty curve drawn with the engine's own easing, and how the phase is won and lost.
+8. **Proof in the app** (`scripts/shot_pad1662.py --timing`): each of the nine built from the picker in a new
+   mode, about 0.3 s from the click to a playable phase; lost with nothing pressed and won by the engine bot's
+   inputs in the app's own player, ending on the native engine's hash. Shots: the picker, the boss page, a lander
+   playing (before: main said lander phases do not play).
+
+## On the machine (run 2)
+
+9. `tools/spike2_emu/modes/sdk/vm_test_mode.c`: a test mode linking the engine and its bot, loading a pack and a
+   picture set from `/dump` (`scripts/pad1662_godzilla.py` makes both, the set naming each atlas `a<n>` and
+   drawing the placeholder font the way the app does), stepping 60 times a game second and drawing every
+   draw-list entry with `pm_gfx_*`; it logs the native runner's END line. It is a test instrument: PAD-1660
+   builds the real runtime (entry from a shot, the buttons, pays) and can start from its draw-list adapter.
+10. `tools/spike2_emu/modes/newbuild/vmkindjob.sh`, through `rigbatch.sh`, on Godzilla LE 1.16 (stock, the
+    library's newest; PAD-1655 proved the drawing on it): 18/18 pass, every kind won by the bot and lost with
+    nothing pressed, each ending on exactly the native engine's steps, score and draw-list hash, no picture
+    missing. Rig 2's stale `dump/ballfeed.off` was parked out of the batch (the job fails fast on it).

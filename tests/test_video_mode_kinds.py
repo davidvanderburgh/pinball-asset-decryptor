@@ -15,6 +15,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -421,6 +422,33 @@ def test_broken_packs_of_every_kind_are_refused_or_played_safely():
         assert r.returncode in (0, 3), (k, r.returncode, r.stdout[-300:], r.stderr[-300:])
         refused += r.returncode == 3
     assert refused >= 20
+
+
+# ---- on the machine: the Godzilla proof's own parts ---------------------------------------------------
+def test_a_kinds_picture_set_names_every_atlas_the_engine_asks_for(tmp_path):
+    sys.path.insert(0, os.path.join(eng.ROOT, "scripts"))
+    import pad1662_godzilla as G
+    from pinball_decryptor.plugins.stern import gfx_set
+    G.build("lander", str(tmp_path))
+    d = tmp_path / "lander"
+    data = open(d / "vm_test.padgfx", "rb").read()
+    names = {p["name"] for p in gfx_set.read(data)["pictures"]}
+    doc = eng.load_json(os.path.join(KDATA, "lander.json"))
+    want = {"a%d" % i for i in range(len(doc["assets"]["pictures"]))}
+    assert want <= names and any(n.startswith("a10") for n in names), names      # the pictures and the font's atlas
+    exp = eng.load_json(str(d / "expected.json"))
+    assert exp["bot"]["outcome"] == "1" and exp["idle"]["outcome"] == "0"
+
+
+@pytest.mark.skipif(not shutil.which("arm-linux-gnueabihf-gcc"), reason="needs the Spike 2 cross compiler")
+def test_the_machines_test_mode_builds_under_the_mode_rules(tmp_path):
+    sdk = os.path.join(eng.ROOT, "tools", "spike2_emu", "modes", "sdk")
+    for f in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_bot.c", "vm_bot.h"):
+        shutil.copy(os.path.join(eng.ENGINE, f), str(tmp_path))
+    shutil.copy(os.path.join(sdk, "vm_test_mode.c"), str(tmp_path))
+    r = subprocess.run(["bash", os.path.join(sdk, "build_mode.sh"), "-o", "vm_test.so", "vm_test_mode.c", "vm_engine.c", "vm_bot.c"],
+                       cwd=str(tmp_path), capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0 and (tmp_path / "vm_test.so").is_file(), r.stdout[-800:] + r.stderr[-800:]
 
 
 # ---- regenerate ----------------------------------------------------------------------------------

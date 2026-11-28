@@ -1009,7 +1009,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1675 | Spooky | PAD-1660 | queued |
 | 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
-| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route | PAD-1661 | on its branch |
+| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
 | 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | queued |
 | 4 | PAD-1666 | HUD and feel | PAD-1661 | queued |

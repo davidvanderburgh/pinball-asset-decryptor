@@ -253,7 +253,9 @@ def details(platform=SPIKE2):
             ('File added by this app', WRAPPER + ' (6 lines of sh): used only on a card that also has a boot menu '
              'or remote buttons, so the game still loads those', True),
             ('What it needs', 'Spike 2: a USB Bluetooth adapter in the machine (the author tested StarTech '
-             'USBBT2EDR4 and USBBT1EDR4). Its driver is loaded only on the kernel it was built for.', False),
+             'USBBT2EDR4 and USBBT1EDR4). Its driver is loaded only on the kernel it was built for. A stick that '
+             'is Wi-Fi and Bluetooth in one cannot do both: use a separate Bluetooth adapter, on a small powered '
+             'USB hub if the ports are full.', False),
         ]
     rows += [
         ('Which games', 'The game versions its author lists (the list is on his project page). From v0.4 the '

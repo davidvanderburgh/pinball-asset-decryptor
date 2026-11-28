@@ -39,7 +39,9 @@ BLUETOOTH_GUIDE = dict(
             'Install it here (On this computer), then tick it for your project and write the card, or use Put it '
             'on the machine now when remote access is set up.',
             'Spike 2: plug a USB Bluetooth adapter into the machine. Its author tested the StarTech USBBT2EDR4 '
-            'and USBBT1EDR4. Spike 3 uses its own radio.',
+            'and USBBT1EDR4. A stick that is Wi-Fi and Bluetooth in one cannot do both; if the ports are full, '
+            'a small powered USB hub holds the Wi-Fi adapter, the Bluetooth adapter and a USB stick. Spike 3 '
+            'uses its own radio.',
         ], shots=[]),
         dict(title='2. Pair your headphones (coin door buttons)', steps=[
             'Open the coin door and press Select to enter Service. The main menu has a new last row, Bluetooth.',

@@ -135,9 +135,15 @@ ADAPTERS = (
      'Both boxes: joins at the first try, then moves to 5 GHz. This is the adapter the figures above were '
      'measured with.'),
 )
+#: PAD-1685 (a user asked for one stick doing both).  The Bluetooth plugin's Spike 2 btusb.ko (kernel 3.14) can set
+#: up Intel and Broadcom chips but has no Realtek set-up, and these Wi-Fi drivers are all Realtek: no USB combo
+#: stick gets both halves working.  A hub needs nothing on the card (usbcore's own hub driver).
+COMBO_NOTE = ('A stick that is Wi-Fi and Bluetooth in one cannot do both on a Spike 2 machine: the Bluetooth driver '
+              'it gets cannot start the Realtek chips these Wi-Fi drivers are for. To keep a USB port free, plug '
+              'the Wi-Fi adapter, the Bluetooth adapter and a USB stick into a small powered USB hub.')
 ADAPTER_NOTE = ('These are the three kinds of USB Wi-Fi adapter a Spike 2 machine has drivers for. An adapter with a '
                 '2.4 GHz-only chip cannot join 5 GHz whatever is on the card; for 5 GHz the machine needs an AC1200 '
-                '(RTL8822BU) adapter. The first two rows were not tried on a machine.')
+                '(RTL8822BU) adapter. The first two rows were not tried on a machine. ' + COMBO_NOTE)
 #: the game program's own network-menu wording, and what it becomes with the 5 GHz choice on (each shorter, so it is
 #: written in place; plugins/stern/engine.py adds these to a build's program text)
 MENU_TEXT = (

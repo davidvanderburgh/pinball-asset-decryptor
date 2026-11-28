@@ -576,7 +576,9 @@ Each plugin has these parts:
 Made by mattlqx (<https://gitlab.com/mattlqx/spike-pinball-bluetooth>). It adds a Bluetooth entry to the game's
 own menus, a volume for each headset, and cabinet speakers that can go quiet while headphones play.
 
-- **Spike 2** needs a USB Bluetooth adapter plugged into the machine. **Spike 3** uses the machine's own radio;
+- **Spike 2** needs a USB Bluetooth adapter plugged into the machine. A stick that is Wi-Fi and Bluetooth in one
+  cannot do both (the Bluetooth driver it gets cannot start the Realtek chips the Wi-Fi drivers are for); to keep a
+  port free, put the Wi-Fi adapter, the Bluetooth adapter and a USB stick on a small powered USB hub. **Spike 3** uses the machine's own radio;
   its card must be unlocked with your own key, as for anything else written to a Spike 3 card.
 - **Which games.** The game versions its author lists on his project page. Plugin versions 0.4 and newer find what the menu
   needs in the game each time the game starts, so a game program this app has changed (Music

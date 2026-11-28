@@ -68,7 +68,7 @@ import time
 #: image inspect`` succeeds on a stale image built from an older Dockerfile,
 #: so a new package list that kept the old tag would never reach anybody who
 #: had already built one.
-IMAGE = "pad-multiboot:6"
+IMAGE = "pad-multiboot:7"
 CONTAINER = "pad-multiboot-worker"
 
 #: Named volume mounted at ``/root`` in the container so the unpacked Stern
@@ -130,6 +130,18 @@ ARCH = "amd64"
 #: who still holds it before the unmount, so it refuses up front without one
 #: ("missing tool(s): fuser") - the runtime image and the Linux installer
 #: carry it for the same reason, and this list never had it.
+#:
+#: ``qemu-arm-static.arm64`` IS THE MENU PREVIEW ON APPLE SILICON (PAD-1688).
+#: The image is x86-64, so on an M-series Mac it runs under Rosetta, and the
+#: x86-64 qemu-arm cannot reserve the 32-bit guest there (PAD-1630).  The
+#: kernel under the container is arm64, though, and it runs an arm64 static
+#: binary as itself, whatever the container's architecture: Debian's own arm64
+#: build of the same qemu-arm-static, taken out of its .deb into
+#: /usr/local/lib, draws the frame with no Rosetta and no binfmt handler in
+#: the way.  The VM's binfmt ARM handler PAD-1630 fell back on is not there on
+#: every Mac (Dustin's: "Exec format error"), so this is the route that is.
+#: Only the one binary is kept; the arm64 architecture is dropped again so
+#: no later apt run in the image goes looking for arm64 package lists.
 DOCKERFILE = """\
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \\
@@ -138,6 +150,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \\
         gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-static \\
         fonts-dejavu-core ffmpeg gnupg psmisc \\
     && rm -rf /var/lib/apt/lists/*
+RUN dpkg --add-architecture arm64 && apt-get update \\
+    && cd /tmp && apt-get download qemu-user-static:arm64 \\
+    && dpkg-deb --fsys-tarfile qemu-user-static_*_arm64.deb \\
+        | tar -xO ./usr/bin/qemu-arm-static > /usr/local/lib/qemu-arm-static.arm64 \\
+    && test -s /usr/local/lib/qemu-arm-static.arm64 \\
+    && chmod 755 /usr/local/lib/qemu-arm-static.arm64 \\
+    && rm -f qemu-user-static_*_arm64.deb && rm -rf /var/lib/apt/lists/* \\
+    && dpkg --remove-architecture arm64
 WORKDIR /tmp
 CMD ["bash"]
 """

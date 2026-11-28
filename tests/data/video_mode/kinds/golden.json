@@ -5,8 +5,8 @@
       "doc": "chase.json",
       "inputs": "chase_bot.inputs",
       "seed": 1,
-      "hash": "8d628aae554176ad",
-      "steps": 1983,
+      "hash": "8b191f7203cd121b",
+      "steps": 1993,
       "outcome": 1,
       "score": 9500
     },
@@ -14,8 +14,8 @@
       "doc": "chase.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "6f38ae4ce20f78b2",
-      "steps": 1617,
+      "hash": "efb9cf8e427d698e",
+      "steps": 1637,
       "outcome": 0,
       "score": 3000
     },
@@ -23,17 +23,17 @@
       "doc": "thrust.json",
       "inputs": "thrust_bot.inputs",
       "seed": 1,
-      "hash": "25490970933fd0a9",
-      "steps": 1959,
+      "hash": "7f01eec562738433",
+      "steps": 1970,
       "outcome": 1,
-      "score": 5200
+      "score": 6000
     },
     "thrust_lose": {
       "doc": "thrust.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "b9630a75fe48ea59",
-      "steps": 696,
+      "hash": "e89a4042e09b81fe",
+      "steps": 711,
       "outcome": 0,
       "score": 0
     },
@@ -41,7 +41,7 @@
       "doc": "aim.json",
       "inputs": "aim_bot.inputs",
       "seed": 1,
-      "hash": "0554453273c96f1c",
+      "hash": "7ef44363d77e1575",
       "steps": 1180,
       "outcome": 1,
       "score": 5500
@@ -50,7 +50,7 @@
       "doc": "aim.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "63653b295dba5cd9",
+      "hash": "b5c8f34232b792ac",
       "steps": 1075,
       "outcome": 0,
       "score": 0
@@ -59,8 +59,8 @@
       "doc": "boss.json",
       "inputs": "boss_bot.inputs",
       "seed": 1,
-      "hash": "83a54c6712e8eb5c",
-      "steps": 765,
+      "hash": "fb453863d223f0c2",
+      "steps": 807,
       "outcome": 1,
       "score": 25000
     },
@@ -68,8 +68,8 @@
       "doc": "boss.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "8b0b0fdce3078c5f",
-      "steps": 1180,
+      "hash": "f9bff953bd0928e4",
+      "steps": 1200,
       "outcome": 0,
       "score": 0
     },
@@ -77,7 +77,7 @@
       "doc": "defend.json",
       "inputs": "defend_bot.inputs",
       "seed": 1,
-      "hash": "18841bd2ecfc40ba",
+      "hash": "d626dba6e40857ef",
       "steps": 1320,
       "outcome": 1,
       "score": 4800
@@ -86,7 +86,7 @@
       "doc": "defend.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "a25b4a45486679a0",
+      "hash": "b4e662fe37124888",
       "steps": 515,
       "outcome": 0,
       "score": 0
@@ -95,7 +95,7 @@
       "doc": "catch.json",
       "inputs": "catch_bot.inputs",
       "seed": 1,
-      "hash": "1cdc664e6d285ee1",
+      "hash": "495a20205a17b504",
       "steps": 1361,
       "outcome": 1,
       "score": 8000
@@ -104,7 +104,7 @@
       "doc": "catch.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "a93062c0094c6e5b",
+      "hash": "6d4b9823a5c7f682",
       "steps": 784,
       "outcome": 0,
       "score": 1000
@@ -113,7 +113,7 @@
       "doc": "runner.json",
       "inputs": "runner_bot.inputs",
       "seed": 1,
-      "hash": "790a0ba1389bb5e9",
+      "hash": "830422b7fb39ebc9",
       "steps": 1932,
       "outcome": 1,
       "score": 0
@@ -122,8 +122,8 @@
       "doc": "runner.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "05ccf155cc9b13d7",
-      "steps": 501,
+      "hash": "dd99defa95e6be7b",
+      "steps": 511,
       "outcome": 0,
       "score": 0
     },
@@ -131,7 +131,7 @@
       "doc": "lander.json",
       "inputs": "lander_bot.inputs",
       "seed": 1,
-      "hash": "3b7428de1e4b4faf",
+      "hash": "bafa8736d2b3d717",
       "steps": 473,
       "outcome": 1,
       "score": 3000
@@ -140,7 +140,7 @@
       "doc": "lander.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "61df22e89a51255e",
+      "hash": "7ef30d35f089ef60",
       "steps": 279,
       "outcome": 0,
       "score": 0
@@ -149,7 +149,7 @@
       "doc": "route.json",
       "inputs": "route_bot.inputs",
       "seed": 1,
-      "hash": "4339638c48c88a38",
+      "hash": "c52abcdfabe6129f",
       "steps": 1035,
       "outcome": 1,
       "score": 8000
@@ -158,8 +158,8 @@
       "doc": "route.json",
       "inputs": "idle",
       "seed": 1,
-      "hash": "da1a419426d2fe8e",
-      "steps": 525,
+      "hash": "69343c44e1c0d850",
+      "steps": 535,
       "outcome": 0,
       "score": 0
     }

@@ -88,7 +88,12 @@ def bot_inputs(mode_dir, seed, card):
     exe = Hs.native_runner(os.path.join(tempfile.gettempdir(), "pad1662_vmrun"))
     with open(os.path.join(mode_dir, "video_mode.json"), encoding="utf-8") as f:
         doc = D.migrate(json.load(f))
-    pk = C.compile_doc(doc, mode_dir).pack
+    from pinball_decryptor.core.video_mode import fonts as F
+    try:   # compiled the way the app's player compiles it: with the fonts as baked (PAD-1666)
+        _, metrics = F.sheets(mode_dir, doc, os.path.join(tempfile.gettempdir(), "pad1662_fonts"))
+    except Exception:  # noqa: BLE001 - a face that will not bake: the stand-in grid, as the app does
+        metrics = {}
+    pk = C.compile_doc(doc, mode_dir, fonts=metrics).pack
     with tempfile.TemporaryDirectory() as td:
         pp, rec = os.path.join(td, "m.pack"), os.path.join(td, "bot.inputs")
         with open(pp, "wb") as f:

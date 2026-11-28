@@ -9,6 +9,7 @@
  * Built -nostdlib: libc is declared by hand below and resolved from the game's own libc
  * when the object loads. There is no allocator, so everything is static.
  */
+#define PM_INPUT_FOLD           /* PAD-1656: pm__input_fold, the input block's one step */
 #include "pad_mode.h"
 #include "pad_stock.h"          /* item 161: the game's own rules in C */
 
@@ -1037,6 +1038,13 @@ static int layer_of(const struct pm_mode *m)
 static int runs_now(const struct pm_mode *m) { return m && (m == running || layer_of(m) >= 0); }
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
+/* PAD-1656: the mode that has the game in screen game state (pm_screen_game, the buttons section below); 0 = none.
+ * Here, early, because the layers, the scoop, the flippers and the switch drain all ask it. */
+static const struct pm_mode *volatile sg_owner;
+static volatile int sg_hide;                 /* its buttons are hidden from the game (PM_SG_BUTTONS) */
+static volatile int sg_fl;                   /* its flippers are off (PM_SG_FLIPPERS) */
+static int sg_own_launch;                    /* launch_tick calls the game's launch itself (the buttons section) */
+static unsigned sg_leave(const char *why);   /* gives all of it back */
 /* where m runs: -1 not running, 0 the base, above that a layer (its priority, then the later begun over) */
 static long layer_rank(const struct pm_mode *m)
 {
@@ -1177,6 +1185,7 @@ static void layers_end_lets_go(void)
 static void show_owner_ended(const struct pm_mode *m);   /* PAD-1476, with the game's shows below */
 void pm_end(void)
 {
+    if (sg_owner && sg_owner == current) sg_leave("the mode ended");   /* PAD-1656: before anything else lets go */
     show_owner_ended(current);               /* PAD-1476: its show by number ends with it (its end show follows) */
     int was_taker = running && running == current;
     int li = layer_of(current);
@@ -1270,6 +1279,7 @@ int pm_paused(void)
     long r = layer_rank(current);
     int i;
     if (r < 0) return 0;
+    if (sg_owner && current != sg_owner) return 1;   /* PAD-1656: a game on the screen: the others' clocks wait */
     for (i = 0; i < n_layers; i++)
         if ((layers[i].flags & PM_LAYER_PAUSE_BELOW) && layer_rank(layers[i].m) > r) return 1;
     return 0;
@@ -8701,6 +8711,7 @@ static void scoop_search_off(void)
 
 static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
 {
+    int held_sg = 0;                        /* PAD-1656: a screen game held it */
     unsigned r, e;
     unsigned long t0;
     const char *why;
@@ -8725,19 +8736,25 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         pick_at = 0;
         return r;
     }
-    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on())) return r;   /* PAD-707: or the last one's finish */
+    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner)   /* PAD-707: or the last one's finish */
+        return r;                                                                  /* PAD-1656: or a screen game */
     t0 = pm_ms();
     scoop.until = t0 + (any_ours() ? scoop.hold_ms : SCOOP_MAX_MS);
     scoop.release = 0;
-    if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
+    if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
+    else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
-    while (!scoop.release && pm_in_game() && pm_ms() - t0 < SCOOP_MAX_MS
-           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()))) {
+    while (!scoop.release && pm_in_game() && pm_ms() - t0 < (sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)
+           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner)) {
+        if (sg_owner && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656: scoop_tick
+                                                                                         * must not drop it */
+        if (sg_owner) held_sg = 1;
         scoop_search_off();
         ((void (*)(unsigned))(unsigned long)fn("proc_sleep"))(1);
     }
     why = scoop.release ? "the mode let go" : !pm_in_game() ? "the game ended or tilted"
+        : sg_owner ? "the most a screen game holds it" : held_sg ? "the game on the screen is over"
         : pm_ms() - t0 >= SCOOP_MAX_MS ? "the most a ball is held" : any_ours() ? "its time ran out"
         : fin.seen ? "the mode's finish is over" : "the mode ended";
     say("scoop: let go after %lu ms (%s) - the game kicks it out", pm_ms() - t0, why);
@@ -12484,6 +12501,8 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void in_tick(void);                     /* PAD-1656: the buttons section */
+static void sg_tick(void);                     /* PAD-1656: the same section */
 static void on_tick(pm_reg *r)
 {
     static int started, said;
@@ -12509,6 +12528,8 @@ static void on_tick(pm_reg *r)
     event_census();                           /* PAD-420: `value event_census 1` */
     switches_deliver();
     btn_tick();                               /* PAD-1403: the cabinet buttons' shots */
+    in_tick();                                /* PAD-1656: the buttons right now, before the modes' ticks */
+    sg_tick();                                /* PAD-1656: a screen game lasts, or is given back */
     spare_tick();                             /* PAD-826: spare inputs' closes as shots; spare outputs' ends */
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
@@ -12677,6 +12698,7 @@ static void on_ball_end(pm_reg *r)
     const struct pm_mode *m;
     (void)r;
     note_thread("ball_end", &said);
+    if (sg_owner) sg_leave("the ball ended");   /* PAD-1656: before the modes hear of it */
     stock_ball_ends++;
     ball_end_at = pm_ms() | 1;                /* PAD-411: no show of the game's starts now */
     beh.ms = 0;
@@ -18047,6 +18069,7 @@ static void launch_tick(void)
     int in, wait;
     if (!lch.armed) return;
     if (chg_state() != 2 || !pm_in_game()) { lch.armed = 0; return; }   /* its mode ended, or the game */
+    if (sg_owner) return;                    /* PAD-1656: the ball waits while a game plays on the screen */
     if (!lch.due) {
         if (!launch_due(lch.how, now - lch.began, clip.on)) return;
         lch.due = now;
@@ -18072,7 +18095,9 @@ static void launch_tick(void)
     }
     lch.calls++;
     lch.last = now;
+    sg_own_launch = 1;                       /* PAD-1656: ours, past a menu's hold on the game's launch */
     ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
 }
 
 static void game_flag_set(unsigned id)
@@ -18805,7 +18830,7 @@ static int fl_query_armed;               /* 0 not yet, 1 the call wrapped, -1 no
 
 static unsigned long fl_query(unsigned long id, unsigned long args, unsigned long a2, unsigned long a3)
 {
-    if (id == 0x40u && (fl.off || fl.held) && args) {
+    if (id == 0x40u && (fl.off || fl.held || sg_fl) && args) {   /* PAD-1656: a screen game's too */
         ((volatile unsigned *)args)[1] = 1u;         /* off: the policy switches this flipper off */
         return 1u;
     }
@@ -19346,6 +19371,7 @@ static int coop_live;                        /* PAD-1031: co-op characters watch
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_hides(unsigned id);
 static int n_btn;                            /* PAD-1403: button shots from buttons.cfg (btn_edge counts their edges) */
+static int n_in;                             /* PAD-1656: the buttons pm_input reads (btn_edge counts theirs too) */
 static volatile int btn_hide_n;              /* PAD-1404: a menu's buttons held back from the game (pm_button_hide) */
 static void btn_edge(unsigned id, unsigned level, unsigned polarity);
 
@@ -19522,8 +19548,8 @@ static void on_switch_edge(pm_reg *r)
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
-    if (n_btn) btn_edge(id, level, pol);                   /* PAD-1403: a button shot's press or release */
-    if (coop_live || edge_hid_n || btn_hide_n)             /* PAD-1051: a press the game is not to see, or sees again */
+    if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1051: a press the game is not to see, or sees again */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -19628,7 +19654,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
-    if (n_btn) btn_edge(id, level, pol);                   /* PAD-1403: a button shot's press or release */
+    if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
     if (edge_log_left > 0 && __sync_sub_and_fetch(&edge_log_left, 1) >= 0)
         say("edge: switch %u level %u (flags 0x%04x, polarity 0x%04x, mode mask 0x%04x, in game %d)%s", id, level,
@@ -19764,8 +19790,42 @@ static volatile unsigned btn_press_n[N_SWITCH_IDS], btn_release_n[N_SWITCH_IDS];
 static unsigned btn_press_seen[N_SWITCH_IDS], btn_release_seen[N_SWITCH_IDS];
 static volatile unsigned char btn_watch[N_SWITCH_IDS];
 static volatile unsigned char btn_down[N_SWITCH_IDS];   /* its press counted: its release will */
+static volatile unsigned long btn_press_at[N_SWITCH_IDS];   /* PAD-1656: pm_ms() of its last counted press */
 static int switch_held(unsigned id);         /* the co-op section below */
 static long btn_log_left = 64;              /* the first button shots each boot, in the log (proving a build) */
+
+/* ---- PAD-1656: the buttons right now (pad_mode.h pm_input) -----------------------------------------------------
+ * The same edges the button shots count (btn_edge, on the drain's thread: btn_press_n / btn_release_n per switch,
+ * while a game is played), read once a tick before the modes' ticks (in_tick) against seen counts of its own, the
+ * level from switch_held (the true level even while a hider has it from the game: edge_hid[].held). The four
+ * buttons' switches come from buttons.cfg's `input <left|right|action|start> <id>` lines (cabinet_buttons.py writes
+ * one for each button the card's own program names), or, on a card written before those, from the names of its
+ * button shots and of the port's own `switch` lines (Godzilla's "Left flipper button" ...). An alternation is counted
+ * on the drain's thread at each counted flipper press, so the order is the drain's, never the tick's. */
+static const char *const IN_NAMES[PM_BTN_N] = { "left", "right", "action", "start" };
+static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right flipper button", "Action button",
+                                                "Start button" };
+static unsigned in_id[PM_BTN_N];
+static int in_from_cfg;                      /* the ids came from `input` lines */
+static unsigned in_press_seen[PM_BTN_N], in_release_seen[PM_BTN_N], in_alt_seen;
+static volatile unsigned in_alt_n, in_last_flip;
+static struct pm_input in_now;
+static struct pm__input_hist in_hist;
+
+const struct pm_input *pm_input(void) { return &in_now; }
+void pm_input_reset(void)
+{
+    pm__input_reset(&in_now, &in_hist);
+    in_last_flip = 0;                        /* the next flipper press starts a new run */
+}
+
+/* the drain's thread: a counted press of switch `id` (btn_edge) */
+static void in_press_edge(unsigned id)
+{
+    if (!n_in || !id || (id != in_id[PM_BTN_LEFT] && id != in_id[PM_BTN_RIGHT])) return;
+    if (in_last_flip && in_last_flip != id) __sync_fetch_and_add(&in_alt_n, 1u);
+    in_last_flip = id;
+}
 
 /* the drain's thread: one edge of a watched button (level: the switch's level after this edge). Only while a game is
  * played at the edge itself: the press that starts a game (X-Men's Action button in attract) is not a shot of it. */
@@ -19775,6 +19835,8 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity)
     if ((level & 1u) == ((polarity & 4u) ? 1u : 0u)) {
         if (!(btn_down[id] = (unsigned char)(pm_in_game() != 0))) return;
         __sync_fetch_and_add(&btn_press_n[id], 1u);
+        btn_press_at[id] = pm_ms() | 1u;
+        in_press_edge(id);                   /* PAD-1656: the flippers alternated */
     } else if (btn_down[id]) {               /* a release only of a press that counted (not Start's that began it) */
         btn_down[id] = 0;
         __sync_fetch_and_add(&btn_release_n[id], 1u);
@@ -19928,6 +19990,258 @@ int pm_button_hide(uint64_t shots)
     return n;
 }
 
+/* PAD-1656: the input block's step, before the modes' ticks (on_tick) */
+static void in_tick(void)
+{
+    unsigned dp[PM_BTN_N], dr[PM_BTN_N], a;
+    int lv[PM_BTN_N], kn[PM_BTN_N], k, playing = pm_in_game();
+    for (k = 0; k < PM_BTN_N; k++) {
+        unsigned id = in_id[k], p = id ? btn_press_n[id] : 0u, r = id ? btn_release_n[id] : 0u;
+        kn[k] = n_in && id;
+        dp[k] = p - in_press_seen[k];
+        dr[k] = r - in_release_seen[k];
+        in_press_seen[k] = p;
+        in_release_seen[k] = r;
+        lv[k] = kn[k] && playing && switch_held(id);
+    }
+    a = in_alt_n;
+    pm__input_fold(&in_now, &in_hist, dp, dr, lv, kn, a - in_alt_seen, pm_ms());
+    in_alt_seen = a;
+}
+
+/* the buttons' switches, by name, where buttons.cfg gave no `input` line for one: a button shot of its own (press,
+ * release or hold: "Left flipper button held 1 s") or a `switch` line of the port's ("Left flipper button") */
+static void in_ids_by_name(void)
+{
+    int k, j;
+    for (k = 0; k < PM_BTN_N; k++) {
+        unsigned n = 0;
+        if (in_id[k]) continue;
+        while (IN_SHOTS[k][n]) n++;
+        for (j = 0; j < n_btn && !in_id[k]; j++)
+            if (btn[j].kind != BTN_COMBO && str_starts(btn[j].name, IN_SHOTS[k])
+                && (btn[j].name[n] == 0 || btn[j].name[n] == ' '))
+                in_id[k] = btn[j].id;
+        for (j = 0; j < port.n_switch && !in_id[k]; j++) {
+            const char *nm = pm_shot_name(port.sw[j].mask);
+            if (nm && str_eq(nm, IN_SHOTS[k])) in_id[k] = port.sw[j].id;
+        }
+    }
+}
+
+/* one `input <button> <id>` line of buttons.cfg; 0 when it is not one */
+static int in_line(const char *s)
+{
+    char nm[16];
+    int ok = 1, k;
+    unsigned id;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!str_starts(s, "input ")) return 0;
+    s = word(s + 6, nm, sizeof nm);
+    id = (unsigned)number(&s, &ok);
+    if (!ok || !id || id >= N_SWITCH_IDS) return 0;
+    for (k = 0; k < PM_BTN_N; k++)
+        if (str_eq(nm, IN_NAMES[k])) {
+            in_id[k] = id;
+            in_from_cfg = 1;
+            return 1;
+        }
+    return 0;
+}
+
+/* ---- PAD-1656: screen game state (pad_mode.h pm_screen_game) -----------------------------------------------------
+ * One call for a game played on the screen, wrapping what is here already: the four buttons hidden from the game
+ * (PAD-1051's hider, which pm_button_hide uses; sg_hides answers for them while it lasts, so nothing lapses), the
+ * flippers dead (the framework's all-flippers off, PAD-1406's route, with the flipper policy's query answered off:
+ * sg_fl), a ball in the scoop held (scoop_wrap's loop runs on while sg_owner is set, past SCOOP_MAX_MS) and one in the
+ * shooter lane left there (Action is hidden; the runtime's own challenge launch waits: launch_tick), the ball search
+ * put off every tick (ball_search_delay, as the scoop's holds do: PAD-733), and the other modes of ours paused
+ * (pm_paused). Left, with everything given back, by pm_screen_game(0), the owner's pm_end, the owner no longer
+ * running (ended from outside), the ball's end, the game's end, a tilt, or PM_SG_MAX_MS. */
+static struct { unsigned bits; unsigned long since; char by[40]; } sg;
+
+static int sg_hides(unsigned id)
+{
+    int k;
+    if (!sg_owner || !id) return 0;
+    for (k = 0; k < PM_BTN_N; k++)
+        if (in_id[k] == id) return 1;
+    return 0;
+}
+
+/* a ball waits in the shooter lane now (the port's launch flag, or its shooter lane switch) */
+static int sg_ball_waits(void)
+{
+    long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
+    int lv = -1;
+    if (sw > 0 && sw < N_SWITCH_IDS && edge.records) lv = switch_held((unsigned)sw);   /* the drain's own record */
+    else if (sw > 0) lv = sw_level(sw);      /* X-Men 0.98: the switch service's table read 0 with the ball there */
+    return (f > 0 && game_flag((unsigned)f) == 1) || lv > 0;
+}
+
+/* PAD-1656: THE OTHER INPUT PATH. Godzilla LE 1.16 hears Action and Start a second way, past the hider (as its
+ * flipper buttons reach the language select as the cabinet keys 137 / 139, PAD-1078): in the emulator, with switches
+ * 34 and 36 held back, the first hidden Action press fired the auto plunger (node 8 coil 4) 32 ms later and the
+ * ball left the lane, and a hidden Start in ball 1 added player 2. So while a screen game lasts the game's own add
+ * a player (`site coop_add_player`: co-op's wrap asks sg_holds_add, else this one) does nothing and answers 0, and
+ * so do the framework's routines that fire the auto plunger for a waiting ball: the launch button's handler
+ * (`site ball_launch`, PAD-643's) and the others (`site launch_hold_<n>`, portchallenge.launch_hold_lines: Godzilla
+ * 0x38bbec is Action's, reached from the cabinet switch's own handler, 0x38b1d8 the flippers' under FLIPPER BALL
+ * LAUNCH). While a mode's menu hides the buttons (pm_button_hide, PAD-1404, whose "Start adds no player, Action
+ * launches no ball" was proven on X-Men alone) the same holds, but a launch only within LAUNCH_PRESS_MS of a hidden
+ * button's press (or while it is held): a ball the game serves and launches by itself meanwhile still goes. The
+ * runtime's own challenge launch (launch_tick) always passes (sg_own_launch). Uncanny X-Men 0.98 hears neither another
+ * way (26 hidden Action presses left the ball in the lane, a hidden Start added no one). */
+#define LAUNCH_PRESS_MS 400ul
+
+static unsigned (*sg_add_game)(unsigned, unsigned, unsigned, unsigned);
+static unsigned (*sg_launch_game)(unsigned, unsigned, unsigned, unsigned);
+
+static int sg_holds_add(void)
+{
+    static unsigned said;
+    if (!sg_owner && !(btn_hide_n && btn_hides(in_id[PM_BTN_START]))) return 0;
+    if (said < 8 && ++said)
+        say("%s: the game's add a player held back (a Start the game heard another way)", sg_owner ? "screen game"
+            : "button hide");
+    return 1;
+}
+
+static unsigned sg_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
+}
+
+/* 1 = the launch routine `which` is not to fire now (the decision above) */
+static int sg_launch_held(const char *which)
+{
+    static unsigned said;
+    int k, menu = 0;
+    if (sg_own_launch) return 0;
+    if (!sg_owner && btn_hide_n)
+        for (k = PM_BTN_LEFT; k <= PM_BTN_ACTION && !menu; k++) {
+            unsigned id = in_id[k];
+            menu = id && btn_hides(id) && (switch_held(id) || (btn_press_at[id] && pm_ms() - btn_press_at[id] < LAUNCH_PRESS_MS));
+        }
+    if (!sg_owner && !menu) return 0;
+    if (said < 8 && ++said)
+        say("%s: the game's %s held back - the ball stays in the shooter lane", sg_owner ? "screen game" : "button hide",
+            which);
+    return 1;
+}
+
+static unsigned sg_launch_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    return sg_launch_held("ball launch") ? 0u : sg_launch_game(r0, r1, r2, r3);
+}
+
+#define LAUNCH_HOLDS 4
+static unsigned (*sg_lh_game[LAUNCH_HOLDS])(unsigned, unsigned, unsigned, unsigned);
+#define SG_LH_WRAP(n) \
+    static unsigned sg_lh_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3) \
+    { return sg_launch_held("launch_hold_" #n) ? 0u : sg_lh_game[n](r0, r1, r2, r3); }
+SG_LH_WRAP(0)
+SG_LH_WRAP(1)
+SG_LH_WRAP(2)
+SG_LH_WRAP(3)
+static void *const SG_LH_WRAPS[LAUNCH_HOLDS] = { (void *)sg_lh_wrap0, (void *)sg_lh_wrap1, (void *)sg_lh_wrap2,
+                                                 (void *)sg_lh_wrap3 };
+
+static void sg_flippers_back(void)
+{
+    if (!sg_fl) return;
+    sg_fl = 0;
+    if (fl.off || fl.held || dto.state || !pm_in_game() || og.tilted || ball_tilted()) return;   /* theirs to give */
+    ((void (*)(void))(unsigned long)fn("flippers_on"))();
+}
+
+static unsigned sg_leave(const char *why)
+{
+    unsigned bits = sg.bits;
+    if (!sg_owner) return 0;
+    sg_owner = 0;                            /* first: the scoop's hold and pm_paused see it at once */
+    sg_hide = 0;                             /* each button is the game's from its next press or release */
+    if (bits & PM_SG_FLIPPERS) sg_flippers_back();
+    if (bits & PM_SG_SEARCH) scoop_search_off();   /* its countdown from its whole time */
+    sg.bits = 0;
+    say("screen game: %s left it after %lu ms (%s) - the buttons, flippers, ball, ball search and clocks are the "
+        "game's again (a ball waits in the shooter lane: %d)", sg.by, pm_ms() - sg.since, why, sg_ball_waits());
+    return bits;
+}
+
+unsigned pm_screen_game(int on)
+{
+    const char *who = current && current->name ? current->name : "a mode", *no = 0;
+    unsigned bits = PM_SG_CLOCK;
+    int hide;
+    if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    if (sg_owner == current && current) return sg.bits;
+#if PM_A64
+    no = "not on Spike 3 yet";
+#endif
+    if (!no && sg_owner) no = "another mode of ours has it";
+    if (!no && !runs_now(current)) no = "only a running mode may";
+    if (!no && !pm_in_game()) no = "no game in play";
+    if (!no && (og.tilted || ball_tilted())) no = "the ball is tilted";
+    if (no) {
+        say("screen game: %s asked for it - refused (%s)", who, no);
+        return 0;
+    }
+#if PM_A64
+    hide = 0;
+#else
+    hide = n_in && edge_hooked && edge.desc_via >= 0 && !edge.level_before;
+#endif
+    pm_input_reset();
+    pm_snprintf(sg.by, sizeof sg.by, "%s", who);
+    sg.since = pm_ms();
+    sg_owner = current;
+    if (hide) {
+        int k;
+        sg_hide = 1;
+        bits |= PM_SG_BUTTONS;
+#if !PM_A64
+        for (k = 0; k < PM_BTN_N; k++) edge_take_held(in_id[k]);   /* one already held as it begins */
+#else
+        (void)k;
+#endif
+    }
+    if (fl_sites() && !dto.state) {
+        fl_query_arm();
+        sg_fl = 1;
+        ((void (*)(void))(unsigned long)fn("flippers_off"))();
+        bits |= PM_SG_FLIPPERS;
+    }
+    if ((can & PM_CAN_SCOOP) || (hide && sg_ball_waits())) bits |= PM_SG_BALL;
+    if (fn("ball_search_delay") && data("ball_search_time")) {
+        scoop_search_off();
+        bits |= PM_SG_SEARCH;
+    }
+    sg.bits = bits;
+    say("screen game: %s - %s, %s, %s, %s, the other modes of ours paused (bits 0x%02x)", who,
+        hide ? "the buttons hidden from the game" : "the game still sees the buttons (this build's drain is not traced)",
+        bits & PM_SG_FLIPPERS ? "the flippers off" : "the flippers live (no flippers off/on here)",
+        (can & PM_CAN_SCOOP) ? (scoop.until ? "the ball in the scoop held" : "a ball landing in the scoop held")
+            : (bits & PM_SG_BALL) ? "the ball waits in the shooter lane" : "no ball hold here",
+        (bits & PM_SG_SEARCH) ? "the ball search put off" : "the ball search the game's", bits);
+    say("screen game: the shooter lane is switch %ld (a ball waits there: %d)", dto_shooter_id(), sg_ball_waits());
+    return bits;
+}
+
+int pm_screen_game_on(void) { return sg_owner != 0; }
+
+/* every tick, before the modes': it lasts while its mode runs in a game, untilted; the search and flippers renewed */
+static void sg_tick(void)
+{
+    if (!sg_owner) return;
+    if (!runs_now(sg_owner)) { sg_leave("its mode is not running"); return; }
+    if (!pm_in_game()) { sg_leave("the game ended"); return; }
+    if (og.tilted || ball_tilted()) { sg_leave("the ball tilted"); return; }
+    if (pm_ms() - sg.since >= PM_SG_MAX_MS) { sg_leave("the most a screen game lasts"); return; }
+    if (sg.bits & PM_SG_SEARCH) scoop_search_off();
+    if (sg_fl) ((void (*)(void))(unsigned long)fn("flippers_off"))();   /* a listener of the game's may say on */
+}
+
 /* one buttons.cfg line; 0 when it is not a button line the runtime can take */
 static int btn_line(const char *s)
 {
@@ -19985,30 +20299,34 @@ static void buttons_arm(void)
     struct site *e = site("switch_edge");
     for (k = 0; k < sizeof BUTTON_FILES / sizeof BUTTON_FILES[0] && n < 0; k++)
         n = pm_read_file(BUTTON_FILES[k], raw, sizeof raw - 1);
-    if (n <= 0) return;
+    if (n < 0) n = 0;                                /* PAD-1656: none - the port's own button lines may still name them */
     raw[n] = 0;
     for (i = 0; i < port.n_shot; i++) used |= port.shot[i].mask;
     for (i = 0; i < port.n_switch; i++) used |= port.sw[i].mask;
     for (i = 0; i <= n; i++)
         if (i == n || raw[i] == '\n' || raw[i] == '\r') {
             raw[i] = 0;
-            btn_line(raw + start);
+            if (!in_line(raw + start)) btn_line(raw + start);   /* PAD-1656: an `input` line, or a button shot */
             start = i + 1;
         }
-    if (!n_btn) return;
     for (j = 0; j < n_btn; j++)
         if (btn[j].mask & used) {                    /* the port's own shot's bit: not ours to give */
             say("button shots: %s's bit 0x%016llx is a shot of the port's - left out", btn[j].name,
                 (unsigned long long)btn[j].mask);
             btn[j--] = btn[--n_btn];
         }
-    if (!n_btn) return;
+    in_ids_by_name();                                /* PAD-1656: a button with no `input` line */
+    for (j = 0, n_in = 0; j < PM_BTN_N; j++) n_in += in_id[j] != 0;
+    if (!n_btn && !n_in) return;
     if (!e || !e->ok || !edge_arm(&why) || !edge_hook(e)) {
         say("button shots off: the buttons cannot be read (%s)", !e ? "the port has no switch_edge"
             : !e->ok ? "switch_edge does not match this build" : why ? why : "switch_edge could not be hooked");
         n_btn = 0;
+        n_in = 0;
+        for (j = 0; j < PM_BTN_N; j++) in_id[j] = 0;
         return;
     }
+    for (j = 0; j < PM_BTN_N; j++) btn_watch_id(in_id[j]);   /* PAD-1656 */
     for (j = 0; j < n_btn; j++) {
         btn_watch_id(btn[j].id);
         if (btn[j].kind == BTN_COMBO) btn_watch_id(btn[j].id2);
@@ -20023,8 +20341,14 @@ static void buttons_arm(void)
         btn_press_seen[btn_ids[k]] = btn_press_n[btn_ids[k]];
         btn_release_seen[btn_ids[k]] = btn_release_n[btn_ids[k]];
     }
-    say("button shots: %d from buttons.cfg on %d switch(es) (%d named), from the switch drain's edges (switch_edge "
-        "0x%08" PMA ")", n_btn, n_btn_ids, added, e->addr);
+    for (j = 0; j < PM_BTN_N; j++)
+        if (in_id[j]) in_press_seen[j] = btn_press_n[in_id[j]], in_release_seen[j] = btn_release_n[in_id[j]];
+    if (n_btn)
+        say("button shots: %d from buttons.cfg on %d switch(es) (%d named), from the switch drain's edges (switch_edge "
+            "0x%08" PMA ")", n_btn, n_btn_ids, added, e->addr);
+    say("input: left flipper %u, right flipper %u, Action %u, Start %u (0 = none) - %s; pm_input reads them every tick",
+        in_id[PM_BTN_LEFT], in_id[PM_BTN_RIGHT], in_id[PM_BTN_ACTION], in_id[PM_BTN_START],
+        in_from_cfg ? "buttons.cfg's input lines" : "by the button shots' names");
 }
 
 /* ---- PAD-1017: co-op play (MODE_SDK.md "Co-op play"; docs/plans/pad1017_coop.md) ------------------------------
@@ -22694,6 +23018,7 @@ static int coop_hides(unsigned id)
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
+    if (sg_hide && sg_hides(id)) return 1;       /* PAD-1656: a game on the screen has the buttons */
     /* PAD-1114: from the intro to the end of the language window the flippers and Action are ours: a skip is not a
      * language flip (nor the game's skip of its film), and the ball waits in the lane for the language and the pick */
     if (coop_live && ci.phase >= CI_PLAY && id && (id == coop_left || id == coop.button || id == coop_action))
@@ -25933,9 +26258,11 @@ static void coop_join_tick(void)
     }
 }
 
+static int sg_holds_add(void);                  /* PAD-1656: a screen game holds Start back */
 static unsigned coop_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), ret, solo = n == 1u && !coop.teams;
+    if (sg_holds_add()) return 0;
     if (n && coop.standard) {                                 /* PAD-1224: Enhanced Standard - the game's own add */
         ret = coop_add_game(r0, r1, r2, r3);
         if (ret && *coop_players_byte > coop.n && *coop_players_byte <= 4) {
@@ -26601,6 +26928,35 @@ static int coop_wanted(void)
     for (i = 0; i < n; i++)
         if ((!i || raw[i - 1] == '\n') && str_starts(raw + i, "coop on")) return 1;
     return 0;
+}
+
+/* at the gate, after co-op's (which wraps the add itself when it is on) */
+static void sg_arm(void)
+{
+    struct site *a = site("coop_add_player"), *l = site("ball_launch");
+    int k, holds = 0;
+    if (!n_in) return;
+    if (a && a->ok && fn("coop_add_player") && !coop.on
+        && !(sg_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_add_player"),
+                                                                                         (void *)sg_add_wrap)))
+        say("screen game: the game's add a player could not be wrapped - a Start may add one");
+    if (l && l->ok && fn("ball_launch")
+        && !(sg_launch_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("ball_launch"),
+                                                                                            (void *)sg_launch_wrap)))
+        say("screen game: the game's ball launch could not be wrapped");
+    for (k = 0; k < LAUNCH_HOLDS; k++) {
+        char nm[24];
+        struct site *h;
+        pm_snprintf(nm, sizeof nm, "launch_hold_%d", k);
+        if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
+        if ((sg_lh_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn(nm), SG_LH_WRAPS[k])))
+            holds++;
+        else
+            say("screen game: the game's %s could not be wrapped", nm);
+    }
+    say("screen game: the game's add a player %s, its ball launch %s, %d other launch routine(s) wrapped",
+        coop.on ? "held back by co-op's wrap" : sg_add_game ? "wrapped" : "not named here",
+        sg_launch_game ? "wrapped" : "not named here", holds);
 }
 
 static void coop_arm(void)
@@ -35116,6 +35472,7 @@ static void pad_mode_start(void)
     challenges_arm();                               /* PAD-615: the game's Challenge list */
     attract_arm();                                  /* PAD-782: the owner's attract items */
     coop_arm();                                     /* PAD-1017: co-op play */
+    sg_arm();                                       /* PAD-1656: after co-op's wrap of the add a player */
     rec_arm();                                      /* PAD-1280: the owner's records on the high scores */
     if (pm_hit_sounds()) {                          /* PAD-415: the game's own hit sounds */
         char key[20];

@@ -914,3 +914,8 @@ text  wizard_film_2   Dragon and Gelatinous Cube multiballs, a dungeon
 # its code, unique in both programs; its slot by its neighbours' shift, globals.py) ----
 site scoop_handler    0x0019f08c 0xe92d4070 0xe30f4f46
 data scoop_slot             0x00726ab0   # PAD-1555: the earlier build's + 0x4598, its neighbours' shift (globals.py)
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x002bb12c 0xe92d4010 0xe3024d6c
+site  launch_hold_1       0x002bfe68 0xe92d4030 0xe3024d6c
+site  launch_hold_2       0x002c08a0 0xe92d4070 0xe3024d6c

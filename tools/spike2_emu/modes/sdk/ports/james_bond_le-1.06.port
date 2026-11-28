@@ -1187,3 +1187,8 @@ text show_reeled         1-7 9-10 13-18 20 24 35-43 46-52 63 66-68 74 76 79 81 8
 # PAD-1475: the shows that stop the game when one of ours starts them by number (the show reel: the game logs
 # nothing more after its "on"; Bond LE 1.06: 12 and 19, 2026-11-21) - the runtime never plays them, the Modes tab says so
 text show_hangs          12 19
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003f38a8 0xe92d4010 0xe30b44d4
+site  launch_hold_1       0x003f7c3c 0xe92d4030 0xe30b44d4
+site  launch_hold_2       0x003f8650 0xe92d4070 0xe30b44d4

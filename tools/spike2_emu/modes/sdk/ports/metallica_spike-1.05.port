@@ -931,3 +931,8 @@ data scoop_slot             0x06f81508   # PAD-1555: the earlier build's + 0x281
 
 # ---- PAD-1555: held coils on the November 2026 builds ----
 value coil_rec_size        0x70   # PAD-1555: the coil record grew in the November 2026 builds (its coil_count code: x * 7 * 16)
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003852b0 0xe92d4010 0xe30c4b98
+site  launch_hold_1       0x00389658 0xe92d4030 0xe30c4b98
+site  launch_hold_2       0x0038a06c 0xe92d4070 0xe30c4b98

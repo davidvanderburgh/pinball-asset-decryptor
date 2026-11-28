@@ -401,6 +401,61 @@ def launch_lines(e, names):
             "value ball_launch_wait_flag  %d" % wait]
 
 
+def _branch_target(va, w):
+    """The target of an unconditional `b` or `bl` at `va`, else None."""
+    if w & 0xFE000000 != 0xEA000000:
+        return None
+    return (va + 8 + (((w & 0xFFFFFF) << 8 & 0xFFFFFFFF) - ((w & 0x800000) << 9) >> 6)) & 0xFFFFFFFF
+
+
+def launch_hold_lines(elf):
+    """PAD-1656: `site launch_hold_<n>` - every OTHER routine of the framework's that fires the auto plunger when a
+    ball waits in it, besides the launch-button handler (:func:`launch_lines`): Godzilla LE 1.16 0x38bbec (Action
+    launches the ball, reached from the cabinet switch's own handler past the switch records PAD-1051's hider holds
+    back) and 0x38b1d8 (the flippers launch it, adjustment FLIPPER BALL LAUNCH); Uncanny X-Men LE 0.98 0x138a70. One
+    shape: a function (`push {..., lr}`) that loads FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL and _BALL_IN_DEVICE into r0
+    and then, `mov r2, #8`, branches to the device eject (the target most of them share). The runtime holds them
+    while a screen game lasts and while a menu hides the buttons (pad_mode_runtime.c "THE OTHER INPUT PATH")."""
+    e = elf if isinstance(elf, Elf) else Elf(elf)
+    names = flag_names(e)
+    try:
+        wait, ball = names.index("FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL"), names.index("FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE")
+    except ValueError:
+        return []
+    w, base = e.words, e.text_va
+    found = []                                   # (function index, eject target)
+    for k in range(len(w) - 2):
+        if w[k] & 0xFFFF4000 != 0xE92D4000:      # push {..., lr}
+            continue
+        win = []
+        for x in w[k + 1:k + 90]:
+            if x & 0xFFFF0000 == 0xE92D0000:     # the next function's push
+                break
+            win.append(x)
+        if not (any(x in mov_r0(wait) for x in win) and any(x in mov_r0(ball) for x in win)):
+            continue
+        for j, x in enumerate(win):
+            if x != 0xE3A02008:                  # mov r2, #8
+                continue
+            t = next((_branch_target(base + 4 * (k + 1 + j + d), win[j + d]) for d in (1, 2, 3)
+                      if j + d < len(win) and _branch_target(base + 4 * (k + 1 + j + d), win[j + d]) is not None), None)
+            if t is not None:
+                found.append((k, t))
+                break
+    if not found:
+        return []
+    targets = [t for _k, t in found]
+    eject = max(set(targets), key=targets.count)
+    skip = {int(ln.split()[2], 16) for ln in launch_lines(e, names) if ln.startswith("site")}
+    ks = [k for k, t in found if t == eject and base + 4 * k not in skip]
+    if not ks or len(ks) > 4:
+        return []
+    return (["# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the "
+             "flippers): held while a screen game lasts or a menu hides the buttons"]
+            + ["site  launch_hold_%d       0x%08x 0x%08x 0x%08x" % (n, base + 4 * k, w[k], w[k + 1])
+               for n, k in enumerate(ks)])
+
+
 def plain_lines(e, names, on_flag):
     """PAD-643: `site challenge_plain_<k>` - the game's ball-start handlers that set its skill shot up only OUTSIDE a
     challenge game (James Bond LE / Pro 1.06, bus 34: the super skill shot whose process opens the top control gate

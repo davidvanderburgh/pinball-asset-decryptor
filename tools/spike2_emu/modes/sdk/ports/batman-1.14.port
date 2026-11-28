@@ -646,3 +646,8 @@ value show_count          493
 text show_hangs          293
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            113 115 117 118 132 133 135 137 138 147 150 151 152 153 155 168 170 171 183 185 186 198 200 201 215 217 220 222 236 238 240 241 254 255 256 258 259 271 273 295 296 449 450
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x004d2d90 0xe92d4010 0xe3024de8
+site  launch_hold_1       0x004d7124 0xe92d4030 0xe3024de8
+site  launch_hold_2       0x004d7b38 0xe92d4070 0xe3024de8

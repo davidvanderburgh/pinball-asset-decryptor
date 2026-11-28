@@ -857,3 +857,8 @@ data ball_device_count    0x00505f74
 # running-show list and ends each record whose number matches) and how many numbers the starter's table has
 site show_stop_number     0x003d9e04 0xe92d4070 0xe30661a0   # (n): every show numbered n ends
 value show_count          274
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003c1fe8 0xe92d4010 0xe3054944
+site  launch_hold_1       0x003c6418 0xe92d4030 0xe3054944
+site  launch_hold_2       0x003c6e2c 0xe92d4070 0xe3054944

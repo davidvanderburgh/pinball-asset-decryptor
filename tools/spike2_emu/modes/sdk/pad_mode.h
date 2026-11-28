@@ -873,6 +873,138 @@ int pm_lit_claim(uint64_t shots);
  * `shots`, not in a game, or a build whose switch drain the runtime cannot hide from: the game sees them too). */
 int pm_button_hide(uint64_t shots);
 
+/* ---- PAD-1656: the cabinet buttons as levels (MODE_SDK.md "The buttons right now") ---------------------------------
+ * The button shots above say that something happened; a game played on the screen (a video mode) asks what the
+ * buttons are doing NOW: is the left flipper button down this step, how long has Action been held, how fast is it
+ * being mashed, are the flippers being alternated. pm_input() answers, filled once a step (each tick, before your
+ * .tick runs) from the same press and release edges the button shots count (the framework's switch drain, PAD-1403):
+ *
+ *   const struct pm_input *in = pm_input();
+ *   if (in->b[PM_BTN_ACTION].down && in->b[PM_BTN_ACTION].held_steps > 30) ...   held half a second
+ *   if (in->b[PM_BTN_LEFT].pressed) ...                                            a press this step
+ *   meter += in->alt_step;                                                         flippers alternated this step
+ *
+ * pressed / released COUNT the edges this step, so a tap shorter than a step reads pressed 1, released 1, down 0
+ * (never lost), and a mash faster than the steps still counts every press. held_steps is 1 on the step the button
+ * goes down and counts on while it stays down; a release and a new press in one step start it again at 1. per_sec
+ * is the presses in the last second (a mash at 8 a second reads 8). An alternation is a flipper button press that is
+ * the OTHER flipper from the flipper press before it (L R L R = 3), counted in the order the drain saw them. Only
+ * while a game is played: out of one every button reads up and nothing counts. presses and alternations count up
+ * from the game's start, pm_input_reset() or pm_screen_game(1). A button the game has not (three titles have no
+ * Action button), or a build whose buttons cannot be read, reads known 0 and never moves. Spike 2 only for now. */
+#define PM_BTN_LEFT   0
+#define PM_BTN_RIGHT  1
+#define PM_BTN_ACTION 2
+#define PM_BTN_START  3
+#define PM_BTN_N      4
+struct pm_button_level {
+    unsigned char known;              /* 1 = this game has the button and the runtime reads it */
+    unsigned char down;               /* held now */
+    unsigned char pressed;            /* presses this step (0 = none) */
+    unsigned char released;           /* releases this step */
+    unsigned held_steps;              /* steps it has been down, 1 on the step it went down; 0 while up */
+    unsigned held_ms;                 /* the same in milliseconds (0 on the step it went down) */
+    unsigned last_hold_ms;            /* how long the last press was held, set at its release (0: within a step) */
+    unsigned per_sec;                 /* presses in the last second: the mash rate */
+    unsigned presses;                 /* presses since the game began, pm_input_reset or pm_screen_game(1) */
+};
+struct pm_input {
+    struct pm_button_level b[PM_BTN_N];
+    unsigned long step;               /* steps filled so far (one a tick) */
+    unsigned alternations;            /* flipper presses that were the other flipper from the one before */
+    unsigned alt_step;                /* of those, this step */
+    unsigned alt_per_sec;             /* in the last second */
+};
+const struct pm_input *pm_input(void);   /* never 0 */
+void pm_input_reset(void);               /* presses, alternations and the last second's counts back to 0 */
+
+/* ---- PAD-1656: screen game state (MODE_SDK.md "A game on the screen") -------------------------------------------
+ * While a game plays on the screen the pinball game must wait. pm_screen_game(1) puts it there, for the calling mode
+ * (running, base or layer, in a game), wrapping what the SDK already has:
+ *   PM_SG_BUTTONS   the flipper buttons, Action and Start are hidden from the game (pm_button_hide's hider, held for
+ *                   you while it lasts: Start adds no player, Action launches no ball, a flipper press changes no
+ *                   lanes) - pm_input and your button shots still see every press;
+ *   PM_SG_FLIPPERS  the flippers are dead (the game's all-flippers off; slings, pops and ball devices play on);
+ *   PM_SG_BALL      a ball in the scoop, or one that lands there, is held (past pm_scoop_hold's 10 s, for as long as
+ *                   it lasts, up to PM_SG_MAX_MS); a ball waiting in the shooter lane stays there, since Action is
+ *                   the game's no more (a cabinet's manual plunger is the player's own hand);
+ *   PM_SG_SEARCH    the game's ball search is put off every step, as its own holds put it off;
+ *   PM_SG_CLOCK     the other modes of yours that run (the base under a layer, the layers beside it) read pm_paused()
+ *                   1: their clocks wait, they score nothing (mode_file.c's modes do so by themselves). Your own clock
+ *                   is yours to stop: pm_screen_game_on() says it lasts.
+ * It returns the PM_SG_ bits that took (0 = refused: not the running mode, no game, a tilt, or another mode has it;
+ * a part this port lacks is simply missing from the bits). pm_screen_game(0) leaves it and puts all of it back: the
+ * buttons are the game's from their next press or release, the flippers on (unless the game or a mode has them off
+ * for its own reason), the ball let go (the game kicks it out), the search's own countdown from its whole time. It
+ * is left by itself, all of it given back, when the mode ends (pm_end, or ended from outside), the game ends, the
+ * ball tilts, or PM_SG_MAX_MS pass. Returns the bits given back. Spike 2 only for now. */
+#define PM_SG_BUTTONS   0x01u
+#define PM_SG_FLIPPERS  0x02u
+#define PM_SG_BALL      0x04u
+#define PM_SG_SEARCH    0x08u
+#define PM_SG_CLOCK     0x10u
+#define PM_SG_MAX_MS    300000u
+unsigned pm_screen_game(int on);
+int pm_screen_game_on(void);             /* 1 while a mode of yours has the game in screen game state */
+
+#ifdef PM_INPUT_FOLD
+/* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):
+ * presses[k] / releases[k] the edges since the last step, level[k] held now, known[k], alts the alternations since
+ * the last step, now the step's ms. No allocation, no libc. */
+#define PM__IN_RING 32
+struct pm__input_hist {
+    unsigned long down_at[PM_BTN_N];
+    unsigned long press_at[PM_BTN_N][PM__IN_RING];
+    unsigned press_w[PM_BTN_N];
+    unsigned long alt_at[PM__IN_RING];
+    unsigned alt_w;
+};
+static inline unsigned pm__in_last_second(const unsigned long *ring, unsigned w, unsigned long now)
+{
+    unsigned i, n = 0, have = w < PM__IN_RING ? w : PM__IN_RING;
+    for (i = 0; i < have; i++)
+        if (now - ring[i] < 1000ul) n++;
+    return n;
+}
+static inline void pm__input_reset(struct pm_input *in, struct pm__input_hist *h)
+{
+    int k;
+    for (k = 0; k < PM_BTN_N; k++) in->b[k].presses = 0, in->b[k].per_sec = 0, h->press_w[k] = 0;
+    in->alternations = in->alt_step = in->alt_per_sec = 0;
+    h->alt_w = 0;
+}
+static inline void pm__input_fold(struct pm_input *in, struct pm__input_hist *h, const unsigned *presses,
+                           const unsigned *releases, const int *level, const int *known, unsigned alts,
+                           unsigned long now)
+{
+    int k;
+    unsigned j;
+    in->step++;
+    for (k = 0; k < PM_BTN_N; k++) {
+        struct pm_button_level *b = &in->b[k];
+        unsigned dp = known[k] ? presses[k] : 0u, dr = known[k] ? releases[k] : 0u;
+        int was = b->down, now_down = known[k] && level[k];
+        b->known = (unsigned char)(known[k] != 0);
+        b->pressed = (unsigned char)(dp > 255u ? 255u : dp);
+        b->released = (unsigned char)(dr > 255u ? 255u : dr);
+        if (dr) b->last_hold_ms = was ? (unsigned)(now - h->down_at[k]) : 0u;   /* a tap within the step: 0 */
+        b->down = (unsigned char)(now_down != 0);
+        if (!now_down) b->held_steps = 0, b->held_ms = 0;
+        else if (dp || !was) { h->down_at[k] = now; b->held_steps = 1; b->held_ms = 0; }   /* a new press */
+        else { b->held_steps++; b->held_ms = (unsigned)(now - h->down_at[k]); }
+        b->presses += dp;
+        for (j = 0; j < dp && j < PM__IN_RING; j++) h->press_at[k][h->press_w[k]++ % PM__IN_RING] = now;
+        if (h->press_w[k] >= 2u * PM__IN_RING) h->press_w[k] = PM__IN_RING + h->press_w[k] % PM__IN_RING;
+        b->per_sec = pm__in_last_second(h->press_at[k], h->press_w[k], now);
+    }
+    in->alt_step = alts;
+    in->alternations += alts;
+    for (j = 0; j < alts && j < PM__IN_RING; j++) h->alt_at[h->alt_w++ % PM__IN_RING] = now;
+    if (h->alt_w >= 2u * PM__IN_RING) h->alt_w = PM__IN_RING + h->alt_w % PM__IN_RING;
+    in->alt_per_sec = pm__in_last_second(h->alt_at, h->alt_w, now);
+}
+#endif
+
 /* ---- the game's own status bar (PAD-521; MODE_SDK.md "The game's status bar") ------------------------------------
  * James Bond LE shows each of its own modes in a coloured bar under the TV: the mode's name, the bar in the mode's
  * colour, and its clock as a progress wipe draining along it (Goldfinger's Jackpot: gold). pm_status_bar puts a mode

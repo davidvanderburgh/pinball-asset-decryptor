@@ -145,10 +145,22 @@ def cfg_lines(shots, ids):
     return lines, missing
 
 
+#: PAD-1656: the buttons the runtime reads as levels (pad_mode.h pm_input), in its order
+INPUT_BUTTONS = ("left", "right", "action", "start")
+
+
+def input_lines(ids):
+    """PAD-1656: ``input <button> <switch id>`` for each button *ids* (:func:`switch_ids`) names: the switches
+    pm_input reads every step, whichever button shots the title had room for."""
+    return ["input %s %d" % (b, int(ids[b])) for b in INPUT_BUTTONS if ids.get(b)]
+
+
 def cfg_text(shots, ids):
-    """The whole ``buttons.cfg`` (:func:`cfg_lines`)."""
+    """The whole ``buttons.cfg``: the buttons' ``input`` lines (:func:`input_lines`), then the button shots
+    (:func:`cfg_lines`)."""
     lines, _missing = cfg_lines(shots, ids)
-    return "# PAD-1403: the cabinet buttons as shots\n" + "".join(line + "\n" for line in lines)
+    return ("# PAD-1403: the cabinet buttons as shots; PAD-1656: the buttons as levels\n"
+            + "".join(line + "\n" for line in input_lines(ids) + lines))
 
 
 def used_names(text):

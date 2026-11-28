@@ -963,3 +963,8 @@ site show_stop_number     0x001037b0 0xe92d4070 0xe30d6958   # (n): every show n
 value show_count          129
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            90 99 105 106 118
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x00135010 0xe92d4010 0xe30146a4
+site  launch_hold_1       0x00139440 0xe92d4030 0xe30146a4
+site  launch_hold_2       0x00139e54 0xe92d4070 0xe30146a4

@@ -168,7 +168,7 @@ def test_the_runtime_counts_only_presses_in_a_game_and_their_releases():
     src = RUNTIME.read_text(encoding="utf-8")
     edge = _lift(src, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
     assert "pm_in_game()" in edge and "btn_down[id]" in edge
-    assert src.count("if (n_btn) btn_edge(id, level, pol);") == 2          # both drain hooks (Spike 2, Spike 3)
+    assert src.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2   # both drain hooks (PAD-1656: pm_input too)
     assert "    switches_deliver();\n    btn_tick();" in src and "    switches_arm();" in src and "    buttons_arm();" in src
     assert '"/usr/local/padmode/buttons.cfg", "/dump/buttons.cfg"' in src
 

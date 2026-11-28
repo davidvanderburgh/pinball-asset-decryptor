@@ -6521,6 +6521,12 @@ kit_menu_open(&menu, "CHOOSE YOUR EPISODE", EPISODES, 3, 0 /* the default */, 10
 say where it is. The assets.json of a C mode names its menus for the build: `"menus": [{"title": "CHOOSE YOUR EPISODE",
 "color": "#ffb000"}]`.
 
+**Godzilla hears Action and Start a second way (PAD-1656).** With switches 34 and 36 held back, Godzilla LE 1.16 still
+launched the ball at the first hidden Action press and added a player at a hidden Start (emulator), as its flipper
+buttons reach the language select as cabinet keys (PAD-1078). While a menu hides Start, the runtime now also holds back
+the game's own add a player (`site coop_add_player`), and while it hides Action the game's launch; Uncanny X-Men hears
+neither another way. See "A game on the screen" below.
+
 **Proven in the emulator**, each card built by the app's own Write: on Uncanny X-Men LE and Pro 0.98 every way of
 picking (the flippers wrapping and scrolling, Action, Start - no player added - its time, and the launched ball's first
 hit) with the ball waiting in the shooter lane meanwhile; and on all 53 newest Spike 2 builds the menu drawn, a flipper
@@ -6528,6 +6534,87 @@ move and Action (Start on the three with no Action button) and its time each tak
 (`docs/plans/pad1404_flipper_menus.md`).
 
 **A menu at the game's start (PAD-1410, PAD-1464).** Many games play a film of their own when Start is pressed, over the whole glass with their HUD taken off, so over every screen of the modes' (Uncanny X-Men 0.98's GameIntro about 15 s, Avengers' splash and GameIntro 14 s, Jurassic Park's island flight 24 s, Jaws', King Kong's, Black Knight's title, Godzilla's intro, Foo Fighters', The Beatles', Star Wars ELG's crawl, Stranger Things LE's title). No flipper press skips it, and `pm_display_covered` and `pm_game_words` read 0 through it. `pm_start_film()` is 1 while it plays: the runtime watches the clips the game asks for as its game starts (the video bank's surface, `clip_play`, the video layer), and a port can name its films (`text start_film_clips <names>`, a trailing `*` a prefix) or say its Start plays none over the HUD (`text start_film_clips -`: James Bond, John Wick, Jurassic Park The Pin). The kit's menu waits for it by itself: a `kit_menu_open` under the film (a whole-game mode's roster on the game's first ball; a blocks mode's Open the menu at its start) is not drawn, its time does not run and its buttons stay the game's until the film is over, then it comes up with its whole time; a lane menu's plunge meanwhile takes the one it opened on. In the first 1.5 s of a game, before the game has asked for its film, it reads 1 too, so a menu opened on the game's start tick waits that long at most where there is none. A menu opened later in a game (a mode's start, a scoop) is not affected. Census and proof: `docs/plans/pad1464_start_film.md`.
+
+## The buttons right now (PAD-1656)
+
+The button shots say that something happened. A game played on the screen (a video mode: steer with the flippers,
+hold Action to thrust, mash it to pull away, alternate the flippers to charge a meter) asks what the buttons are doing
+NOW. `pm_input()` answers, filled once a step (every tick, before your `.tick` runs) from the same press and release
+edges the button shots count:
+
+```c
+const struct pm_input *in = pm_input();
+const struct pm_button_level *act = &in->b[PM_BTN_ACTION];
+if (act->down && act->held_steps > 30) thrust();            /* held half a second */
+if (in->b[PM_BTN_LEFT].pressed) steer(-1);                  /* a press this step */
+if (act->per_sec >= 6) pull_away();                         /* mashed */
+meter += in->alt_step;                                      /* flippers alternated this step */
+```
+
+| Field | What it is |
+|---|---|
+| `b[k].known` | 1 = the game has the button and the runtime reads it (`PM_BTN_LEFT`, `_RIGHT`, `_ACTION`, `_START`) |
+| `b[k].down` | held now |
+| `b[k].pressed`, `released` | how many presses / releases this step: a tap shorter than a step reads 1, 1 and down 0, never lost |
+| `b[k].held_steps`, `held_ms` | how long it has been down: 1 on the step it went down; a release and a new press in one step start it at 1 |
+| `b[k].last_hold_ms` | how long the last press was held, set at its release |
+| `b[k].per_sec` | presses in the last second: a mash at 8 a second reads 8 |
+| `b[k].presses` | presses since the game began, `pm_input_reset()` or `pm_screen_game(1)` |
+| `alternations`, `alt_step`, `alt_per_sec` | flipper presses that were the other flipper from the one before (L R L R = 3), in all, this step, in the last second |
+
+Only while a game is played: out of one every button reads up and nothing counts. A button the title has not (no Action
+button on The Beatles, Iron Maiden, Jurassic Park The Pin, Star Wars ELG) reads `known` 0 and never moves. Spike 2
+only for now.
+
+The card's `buttons.cfg` names the four switches first, from the card's own program (`cabinet_buttons.input_lines`),
+whatever button shots the title had bits for:
+
+    input left 60
+    input right 59
+    input action 34
+    input start 36
+
+A card written before these lines still works: the runtime finds each button by the names of its button shots and the
+port's own `switch` lines. Its log says `input: left flipper 60, right flipper 59, Action 34, Start 36 (0 = none) -
+buttons.cfg's input lines` at the gate. The desk harness has the same block, run by the same code (`pm__input_fold` in
+`pad_mode.h`), with `press`, `release`, `tap <button> [ms]`, `mash <button> <per_s> <secs>`, `alternate <per_s> <secs>`
+and `inputlog 1`.
+
+## A game on the screen (PAD-1656)
+
+While a game plays on the screen the pinball game waits. `pm_screen_game(1)` puts it there for the calling mode (it must
+be running, as the base or a layer, in an untilted game) and returns the `PM_SG_` bits that took (0 = refused):
+
+| Bit | While it lasts |
+|---|---|
+| `PM_SG_BUTTONS` | the flipper buttons, Action and Start are hidden from the game (PAD-1051's hider, as `pm_button_hide`; no lapse to renew): Start adds no player, Action launches no ball, a flipper press changes no lanes. `pm_input` and your button shots still see every press |
+| `PM_SG_FLIPPERS` | the flippers are dead (the game's all-flippers off, PAD-1406's route; slings, pops and ball devices play on) |
+| `PM_SG_BALL` | a ball in the scoop, or one that lands there, is held past `pm_scoop_hold`'s 10 s, for as long as it lasts; a ball in the shooter lane stays there (a cabinet's manual plunger is the player's own hand) |
+| `PM_SG_SEARCH` | the game's ball search is put off every step, as its own holds put it off |
+| `PM_SG_CLOCK` | the other modes of yours that run (the base under a layer, the layers beside it) read `pm_paused()` 1: their clocks wait (mode_file.c's modes do so by themselves). Your own clock is yours: `pm_screen_game_on()` says it lasts |
+
+`pm_screen_game(0)` leaves it and gives everything back: each button is the game's from its next press or release, the
+flippers come back on (unless the game or another mode has them off for its own reason), the ball is let go (the game
+kicks it out), the ball search starts its whole time again. It is left by itself, all of it given back, when the mode
+ends (its own `pm_end` or ended from outside), the ball ends, the game ends, the ball tilts, or `PM_SG_MAX_MS` (5 minutes)
+pass. Each enter calls `pm_input_reset()`.
+
+A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
+ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
+search with the ball in the lane. Spike 2 only for now.
+
+**Godzilla hears Action and Start a second way.** With switches 34 and 36 hidden, Godzilla LE 1.16 still launched the
+ball at an Action press and added a player at a Start, so while a screen game lasts (and while a menu hides Start or
+Action, PAD-1404) the runtime also holds back the game's own add a player (`site coop_add_player`, wrapped by co-op when
+it is on) and the auto plunger's launch. The log says `screen game: the game's add a player held back` when it does.
+
+**Proven in the emulator** on Godzilla LE 1.16 and Uncanny X-Men LE 0.98 (`newbuild/sgjob.sh`, `sgdrive.py`,
+`sgcheck.py`; `screen_game_test_mode.c`): a scripted swpoke sequence (taps of all four, an Action hold of 1.5 s, a left
+flipper hold of 0.7 s, Action mashed at 8 a second, 24 alternating flipper presses) read exactly (presses 14 / 13 / 26
+/ 1, holds 150 / 1501 / 700 ms, 90 steps, mash 8 a second, 26 alternations at 8 a second); the flipper rules cleared in
+it and back after; twenty enters and leaves, a layer beside it pausing each time; an end from outside giving it all back;
+the scoop holding a ball 13 s and letting go as it ended; and the next ball the same player's. Details:
+`docs/plans/pad1656_input_screen_game.md`.
 
 ## Co-op play (PAD-1017)
 

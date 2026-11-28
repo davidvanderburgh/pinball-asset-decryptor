@@ -1005,3 +1005,8 @@ data typeinfo_vmi           0x005ba694   # any multiple-inheritance typeinfo: it
 
 # ---- PAD-1555: held coils on the November 2026 builds ----
 value coil_rec_size        0x70   # PAD-1555: the coil record grew in the November 2026 builds (its coil_count code: x * 7 * 16)
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003794e0 0xe92d4010 0xe3054a50
+site  launch_hold_1       0x0037d888 0xe92d4030 0xe3054a50
+site  launch_hold_2       0x0037e29c 0xe92d4070 0xe3054a50

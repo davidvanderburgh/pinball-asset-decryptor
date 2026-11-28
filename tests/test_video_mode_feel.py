@@ -94,7 +94,7 @@ def test_format_3_reads_on_as_format_4_unchanged_but_its_number():
         raw = json.load(f)
     doc = D.migrate(raw)
     want = copy.deepcopy(raw)
-    want["format"] = 4
+    want["format"] = D.FORMAT          # 4 (PAD-1666), and on: 5 (PAD-1662) also changes nothing a format 3 file holds
     assert doc == want and D.check(doc) == []
 
 

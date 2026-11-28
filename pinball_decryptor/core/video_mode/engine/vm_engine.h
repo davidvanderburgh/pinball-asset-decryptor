@@ -27,10 +27,10 @@
 #include <stdint.h>
 
 #define VM_PACK_MAGIC   0x31504D56u   /* "VMP1" little end first */
-#define VM_PACK_VERSION 4   /* 2 (PAD-1667): phases carry their music's fade, cues their fade; 3 (PAD-1663): the notes
+#define VM_PACK_VERSION 5   /* 2 (PAD-1667): phases carry their music's fade, cues their fade; 3 (PAD-1663): the notes
                               table, after PAD-1664's timeline tables; 4 (PAD-1666): fonts' outline and gradient glyphs,
                               the HUD's looks and text styles, particle emitters (after the notes), a thing's trail,
-                              the feel (shake, hit-stop, transitions, CRT) */
+                              the feel (shake, hit-stop, transitions, CRT); 5 (PAD-1662): a phase's ramp curve and bomb */
 
 /* ---- limits: sized from the largest column of the plan's budgets (section 5) ---- */
 #define VM_MAX_THINGS     512   /* alive at once (the desk budget is 300) */
@@ -128,6 +128,8 @@ enum { VM_S_CLEAR, VM_S_FAILED, VM_S_TRY_AGAIN, VM_S_STEER, VM_S_FIRE, VM_S_LEFT
        VM_S_GLYPH_A, VM_S_ALTERNATE, VM_S_PULL,
        /* PAD-1666: the prompts' words in the buttons' places (left, Action, right) for chase, thrust and boss */
        VM_S_UP, VM_S_DOWN, VM_S_SHOOT, VM_S_THRUST, VM_S_MOVE,
+       /* the steer, strike, jump and fly kinds' own words (PAD-1662) */
+       VM_S_OVERHEAT, VM_S_STRIKE, VM_S_JUMP, VM_S_LANDED, VM_S_CRASHED, VM_S_PHASE, VM_S_WAVE,
        VM_S_COUNT };
 
 /* ---- events for the pinball side, and the triggers sounds are cued on ---- */
@@ -212,7 +214,8 @@ typedef struct { int32_t x, y, cum; } vm_pathpt;
 typedef struct { int32_t kind, title, objective, length, music, bg0, nbg, place0, nplace,
                  spawn0, nspawn, win0, nwin, lose0, nlose, layout, ramp_from, ramp_to, settings,
                  music_fade,            /* steps its music fades in (and out) over */
-                 track0, ntrack, tsnd0, ntsnd; } vm_phase;
+                 track0, ntrack, tsnd0, ntsnd,
+                 ramp_curve, bomb_button, bomb_uses; } vm_phase;   /* PAD-1662: the difficulty curve, the bomb */
 /* PAD-1664: a track drives one property of one placed thing (place: its index among the phase's places) through
  * its keys. A key holds its time (steps into the phase's play), its value (a: x, scale, turn, alpha 0..1 or the tint
  * 0xRRGGBBAA; b: y), the easing into the next key (a preset, or curve >= 0: a baked curve), and for motion the
@@ -306,6 +309,7 @@ typedef struct {
     int32_t alpha;               /* 0..255, its tracks' own */
     int32_t tint;                /* 0xRRGGBBAA, its tracks' own; -1 (0xFFFFFFFF) none */
     int32_t keyed;               /* 1: a motion track places it, and it is not lost off the stage */
+    int32_t lane;                /* defend: the side or column it comes down */
 } vm_thing;
 enum { VM_ROLE_NONE, VM_ROLE_PLAYER, VM_ROLE_BOSS, VM_ROLE_SIGHT };
 typedef struct { int32_t alive, x, y, vx, vy, life, life0, em; } vm_particle;
@@ -342,6 +346,16 @@ typedef struct vm_engine {
     int32_t hud_box[VM_MAX_HUD][5];  /* drawn, x0, y0, x1, y1 (stage px 16.16) of each part in the editor's still */
     int32_t callout, callout_t;      /* a string shown big, steps left */
     int32_t music, music_fade;       /* the music bed playing (-1 none) and the steps it fades out over */
+    int32_t callout_n;               /* > 0: shown after the callout ("PHASE 2", "WAVE 3") */
+    /* the game kinds' own state (PAD-1662) */
+    int32_t bombs;                   /* screen clears left */
+    int32_t jump_t;                  /* chase: steps left in the air */
+    int32_t heat_lock, aim_u, aim_dir; /* aim: overheat steps left; the sight's place along its way, 0..1 */
+    int32_t strike_t[3], strike_cd[3], spawned_n, through; /* defend */
+    int32_t lane_x[VM_LANES_MAX];    /* catch: the columns */
+    int32_t air, air_t, air_g, air_long, wave, wave_t0; /* runner */
+    int32_t fuel, landed, thrusting; /* lander */
+    int32_t fork_i, fork_dist, fork_choice, fork_right, fork_slide, fork_side, veh_x0, travel; /* route */
     int32_t spawned[VM_MAX_SPAWNS];
     int32_t place_th[VM_MAX_PLACES]; /* PAD-1664: the thing slot each of the phase's places went to, -1 none */
     int32_t edit_flags;              /* PAD-1664: the editor's seek (VM_SEEK_*); 0 in a game */

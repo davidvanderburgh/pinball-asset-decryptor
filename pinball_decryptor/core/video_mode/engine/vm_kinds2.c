@@ -44,12 +44,12 @@ static int check_kinds2(const vm_doc *d, int32_t kind, const int32_t *s)
     case VM_K_TUG:
         return !IDX(s[0], d->nvalue) || !RANGE(s[1], 0, 2) || s[2] < 0 || s[5] < 0 || !RANGE(s[6], 0, 50);
     case VM_K_RHYTHM:
-        if (!OPT(s[0], d->nsounds) || s[1] < 0 || s[2] < 1 || s[1] + s[2] > d->nnote || s[3] < 0 || s[4] < s[3]
+        if (!OPT(s[0], d->nsounds) || s[2] < 1 || !SPAN(s[1], s[2], d->nnote) || s[3] < 0 || s[4] < s[3]
             || s[5] < 1 || s[6] < 1 || s[9] < 1) return 1;
         for (i = 0; i < s[2]; i++) if (!RANGE(d->note[s[1] + i].button, 0, 2) || d->note[s[1] + i].hold < 0) return 1;
         return 0;
     case VM_K_SEQUENCE:
-        if (s[1] < 0 || s[1] > VM_MAX_SEQ || s[0] < 0 || s[0] + s[1] > d->nnote || !RANGE(s[2], 0, VM_MAX_SEQ)
+        if (s[1] < 0 || s[1] > VM_MAX_SEQ || !SPAN(s[0], s[1], d->nnote) || !RANGE(s[2], 0, VM_MAX_SEQ)
             || (s[1] == 0 && s[2] < 1) || s[4] < 0 || s[5] < 1 || s[6] < 1) return 1;
         for (i = 0; i < s[1]; i++) if (!RANGE(d->note[s[0] + i].button, 0, 2)) return 1;
         return 0;

@@ -20162,12 +20162,38 @@ static void sg_flippers_back(void)
     ((void (*)(void))(unsigned long)fn("flippers_on"))();
 }
 
+/* A ball the game means to launch by itself (a ball save's serve: FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL clear, the
+ * port's ball_launch_wait_flag) goes by the ball device's own state machine, no launch routine and no call of the
+ * eject (Godzilla LE 1.16 0x38a780: the flag read at 0x38a990). While a screen game holds a waiting ball the flag is
+ * kept set - the player's to launch, which the player cannot while it lasts. Left with the ball still there it stays
+ * the player's (Action or the plunger launches it: the flag cleared again would leave Action no launch of its own);
+ * left with the ball gone, the flag is as the game had it. */
+static int sg_wait_was = -2;                 /* -2 untouched; 0 the game had it clear and we set it */
+static void sg_wait_hold(void)
+{
+    long f = pm_port_value("ball_launch_wait_flag", 0);
+    if (f <= 0 || !(sg.bits & PM_SG_BALL) || !sg_ball_waits() || game_flag((unsigned)f) == 1) return;
+    if (sg_wait_was == -2) {
+        sg_wait_was = 0;
+        say("screen game: the game would launch the waiting ball by itself (flag %ld clear) - kept the player's to "
+            "launch while it lasts", f);
+    }
+    game_flag_set((unsigned)f);
+}
+
 static unsigned sg_leave(const char *why)
 {
     unsigned bits = sg.bits;
     if (!sg_owner) return 0;
     sg_owner = 0;                            /* first: the scoop's hold and pm_paused see it at once */
     sg_hide = 0;                             /* each button is the game's from its next press or release */
+    if (sg_wait_was == 0) {
+        if (sg_ball_waits())
+            say("screen game: the waiting ball stays the player's to launch (Action or the plunger)");
+        else
+            game_flag_clear((unsigned)pm_port_value("ball_launch_wait_flag", 0));
+    }
+    sg_wait_was = -2;
     if (bits & PM_SG_FLIPPERS) sg_flippers_back();
     if (bits & PM_SG_SEARCH) scoop_search_off();   /* its countdown from its whole time */
     sg.bits = 0;
@@ -20225,6 +20251,8 @@ unsigned pm_screen_game(int on)
         bits |= PM_SG_SEARCH;
     }
     sg.bits = bits;
+    sg_wait_was = -2;
+    sg_wait_hold();
     say("screen game: %s - %s, %s, %s, %s, the other modes of ours paused (bits 0x%02x)", who,
         hide ? "the buttons hidden from the game" : "the game still sees the buttons (this build's drain is not traced)",
         bits & PM_SG_FLIPPERS ? "the flippers off" : "the flippers live (no flippers off/on here)",
@@ -20252,6 +20280,7 @@ static void sg_tick(void)
     if (pm_ms() - sg.since >= PM_SG_MAX_MS) { sg_leave("the most a screen game lasts"); return; }
     if (sg.bits & PM_SG_SEARCH) scoop_search_off();
     if (sg_fl) ((void (*)(void))(unsigned long)fn("flippers_off"))();   /* a listener of the game's may say on */
+    sg_wait_hold();                          /* the game may clear it again */
 }
 
 /* one buttons.cfg line; 0 when it is not a button line the runtime can take */

@@ -106,6 +106,21 @@ mark=$(grep -c "" "$GZ" 2>/dev/null || echo 0)
 [ -n "$A" ] && job_press "$A" 200; job_sleep 3
 echo "launch $(tail -n +"$((mark + 1))" "$GZ" 2>/dev/null | grep -a -c 'coildrive')" >> "$JOB_OUT/rules.txt"
 python3 "$RIG/plunge.py" plunge > /dev/null 2>&1 < /dev/null      # a manual plunger's (moves nothing if it left)
+job_sleep 1
+# 4a. a ball the game serves and launches by itself (the rig saves a drain and serves it back; Rush Pro launched a
+#     ball it found in the lane 0.5 s on): armed, the screen game holds it there against the game's own launch for
+#     8 s, then gives it back and the game (or Action, or the plunger) launches it
+trig sg.save
+python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null
+if job_wait_log "$log" 'SG ON \(save\)' 30; then
+    job_sleep 8
+    trig sg.off
+    job_sleep 4
+    [ -n "$A" ] && job_press "$A" 200; job_sleep 2
+    python3 "$RIG/plunge.py" plunge > /dev/null 2>&1 < /dev/null
+else
+    job_say "no ball came back to the shooter lane in 30 s after a drain"
+fi
 job_sleep 2
 job_press "$L" 200; job_press "$R" 200
 if [ -n "${SCOOP:-}" ]; then

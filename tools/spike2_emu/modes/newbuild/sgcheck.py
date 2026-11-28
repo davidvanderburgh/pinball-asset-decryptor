@@ -59,8 +59,26 @@ def main(out, scoop=False, noaction=False):
     check(all(p == r for p, r in pr.values()), "every press has its release: %s" % pr)
     rel_a = [int(r.group(8)) for r in by[act] if int(r.group(4))][(1 if noaction else 0):]
     rel_l = [int(r.group(8)) for r in by["L"] if int(r.group(4))]
-    check(len(rel_a) == 26 and 1400 <= rel_a[1] <= 1600 and 120 <= rel_a[0] <= 200,
-          "Action's tap held ~150 ms and its hold ~1500 ms: %s" % rel_a[:2])
+    # held against the rig's own edges (watch.log): the tap and the hold as the switch was down, plus however late
+    # the step that saw the release came - a starved rig stalls the whole game (Led Zeppelin LE under five rigs: a
+    # 153 ms tap, its release drained 82 ms late, read 230 ms; that is what the game itself saw)
+    wl_p = os.path.join(out, "watch.log")
+    wtxt = open(wl_p, encoding="utf-8", errors="replace").read() if os.path.exists(wl_p) else ""
+    s0, s1 = int(log[a].split()[0]), int(log[b].split()[0])
+    sid = ids.get(act, "x")
+    ed = [(int(t), g) for t, g in re.findall(r"\[sw\] (\d+) ms ([+-])%s[a-z]\b" % sid, wtxt) if s0 <= int(t) <= s1]
+    holds = [(tp, tr) for (tp, gp), (tr, gr) in zip(ed, ed[1:]) if gp == "+" and gr == "-"][(1 if noaction else 0):]
+    seen = [int(ln.split()[0]) for ln in seg if (lambda r: r and r.group(2) == act and int(r.group(4)))(IN.search(ln))]
+    seen = seen[(1 if noaction else 0):]
+    def near(i, want_ms):
+        if len(holds) > i and len(seen) > i:
+            tp, tr = holds[i]
+            return tr - tp - 40 <= rel_a[i] <= tr - tp + max(0, seen[i] - tr) + 40
+        return want_ms - 100 <= rel_a[i] <= want_ms + 100
+    check(len(rel_a) == 26 and near(0, 150) and near(1, 1500),
+          "Action's tap held ~150 ms and its hold ~1500 ms, as the switch was down (and the release seen): %s, "
+          "switch %s, released seen +%s ms" % (rel_a[:2], [tr - tp for tp, tr in holds[:2]],
+                                                [sn - tr for sn, (_tp, tr) in zip(seen[:2], holds[:2])]))
     was_a = [int(r.group(7)) for r in by[act] if int(r.group(4))][(1 if noaction else 0):]
     check(len(was_a) > 1 and 80 <= was_a[1] <= 100, "the hold counted ~90 steps down: %s" % was_a[:2])
     check(len(rel_l) > 1 and 600 <= rel_l[1] <= 800, "the left flipper's hold ~700 ms: %s" % rel_l[:2])
@@ -90,15 +108,19 @@ def main(out, scoop=False, noaction=False):
           % (lane.group(1) if lane else "?"))
     def coils(k):
         return {c: (int(pw), int(i)) for c, pw, i in re.findall(r"8\.(\d+)=(\d+)/(\d+)", rules.get(k, ""))}
-    before = coils("before")
-    flips = {c for c, (_p, i) in before.items() if i in (24, 25, 26, 27)}     # the flipper buttons' board inputs
-    gone = {k: {c for c in before if before[c][0] and coils(k).get(c, (0, 0))[0] == 0}   # a rule already at 0
-            for k in ("on", "still")}                                        # (Guardians 8.6) is no flipper
-    check(bool(flips) and gone["on"] == flips and gone["still"] == flips,
+    before, after = coils("before"), coils("off")
+    # the flipper buttons' board inputs; a rule already at 0 (Guardians 8.6) is no flipper. Rush Pro 1.19 turns its
+    # flippers on only once the served ball is launched: none before, so they are read from after it
+    flips = {c for c, (p, i) in (before if any(i in (24, 25, 26, 27) for _p, i in before.values()) else after).items()
+             if p and i in (24, 25, 26, 27)}
+    rest = {c: v for c, v in before.items() if c not in flips}
+    check(bool(flips) and all(not coils(k).get(c, (0, 0))[0] for k in ("on", "still") for c in flips)
+          and all({c: v for c, v in coils(k).items() if c not in flips} == rest for k in ("on", "still")),
           "the flipper rules (8.%s) cleared in it and 20 s on, the rest untouched: %s | %s"
           % (",".join(sorted(flips)), rules.get("on"), rules.get("still")))
-    check(all(coils(k) == before for k in ("off", "cycled", "ended")),
-          "the flipper rules back as before after it, the cycles and the outside end: %s" % rules.get("before"))
+    want = before if flips <= set(before) else after
+    check(all(coils(k) == want for k in ("off", "cycled", "ended")),
+          "the flipper rules back after it, the cycles and the outside end: %s" % rules.get("off"))
 
     # 2. twenty in and out
     ons = [ln for ln in log if "SG ON (cycle)" in ln]
@@ -135,6 +157,22 @@ def main(out, scoop=False, noaction=False):
         let = re.search(r"scoop: let go after (\d+) ms \(the game on the screen is over\)", text)
         check(held and let and int(let.group(1)) >= 12000,
               "the scoop held a ball past its own 10 s and let go as the screen game ended: %s" % (let.group(0) if let else "-"))
+    sv = next((i for i, ln in enumerate(log) if "SG ON (save)" in ln), None)
+    if sv is None:
+        res.append("INFO no ball came back to the shooter lane after the drain (no SG ON (save))")
+    else:
+        e = next((i for i in range(sv + 1, len(log)) if "SG OFF (" in log[i]), None)
+        v0 = int(log[sv].split()[0])
+        v1 = int(log[e].split()[0]) if e is not None else v0
+        lid = lane.group(1) if lane else "x"
+        sedges = [(int(t), g) for t, g in re.findall(r"\[sw\] (\d+) ms ([+-])%s[a-z]\b" % lid, wl)]
+        sheld = [ln.split("] ", 1)[-1] for ln in log[sv:(e or sv) + 1] if "held back - the ball stays" in ln or "would launch the waiting ball by itself" in ln]
+        check(e is not None and v1 - v0 >= 7000 and [g for t, g in sedges if t < v0][-1:] == ["+"]
+              and not [g for t, g in sedges if v0 + 50 <= t <= v1],
+              "a ball the game served back after a drain held in the shooter lane %d s against its own launch "
+              "(lane %s; %s)" % ((v1 - v0) // 1000, lid, sheld[0][:110] if sheld else "the game asked no launch"))
+        res.append("INFO the served ball's holds: %d (%s)" % (len(sheld), "; ".join(sorted({h.split(" held back")[0].split(" (flag")[0]
+                                                                                            for h in sheld}))))
     starts = re.findall(r"SG BALL START player (\d+)", text)
     check(bool(starts) and starts[-1] == "1" and "2" not in starts,
           "the next ball is player 1's (Start in the screen game added no player): %s" % starts)

@@ -6589,7 +6589,7 @@ be running, as the base or a layer, in an untilted game) and returns the `PM_SG_
 |---|---|
 | `PM_SG_BUTTONS` | the flipper buttons, Action and Start are hidden from the game (PAD-1051's hider, as `pm_button_hide`; no lapse to renew): Start adds no player, Action launches no ball, a flipper press changes no lanes. `pm_input` and your button shots still see every press |
 | `PM_SG_FLIPPERS` | the flippers are dead (the game's all-flippers off, PAD-1406's route; slings, pops and ball devices play on) |
-| `PM_SG_BALL` | a ball in the scoop, or one that lands there, is held past `pm_scoop_hold`'s 10 s, for as long as it lasts; a ball in the shooter lane stays there (a cabinet's manual plunger is the player's own hand) |
+| `PM_SG_BALL` | a ball in the scoop, or one that lands there, is held past `pm_scoop_hold`'s 10 s, for as long as it lasts; a ball in the shooter lane stays there (a cabinet's manual plunger is the player's own hand), and one the game would launch by itself (a ball save's serve) is kept the player's to launch: left with it still there, Action or the plunger launches it |
 | `PM_SG_SEARCH` | the game's ball search is put off every step, as its own holds put it off |
 | `PM_SG_CLOCK` | the other modes of yours that run (the base under a layer, the layers beside it) read `pm_paused()` 1: their clocks wait (mode_file.c's modes do so by themselves). Your own clock is yours: `pm_screen_game_on()` says it lasts |
 

@@ -69,6 +69,13 @@ def test_another_card_of_the_same_game_says_so(tmp_path):
     assert "a different card of the same game" in EE.message(v, "Godzilla LE")
     v["game"] = "Godzilla 2"
     assert "same game" not in EE.message(v, "Godzilla LE")
+    # PR #56 review: the Pro 1.16 card picked against the LE 1.16 extraction
+    for game, chip in (("Godzilla LE", "Godzilla Pro"), ("Godzilla LE 1.16", "Godzilla Premium"),
+                       ("Jaws 50th Anniversary Edition", "Jaws Pro")):
+        v["game"] = game
+        assert "a different card of the same game" in EE.message(v, chip), (game, chip)
+    v["game"] = "Venom LE"
+    assert "same game" not in EE.message(v, "Godzilla Pro")
 
 
 def test_extraction_without_a_source_record(tmp_path):

@@ -17,6 +17,7 @@ Reset dialog's kinds (:mod:`project_reset`).
 """
 
 import os
+import re
 import time
 
 from . import extract_source
@@ -229,6 +230,20 @@ def changes(folder):
     return [(PR.LABELS[k], int(counts.get(k) or 0)) for k in PR.KEYS if counts.get(k)]
 
 
+#: edition words a game's caption can end in ("Godzilla LE", "Jaws 50th Anniversary Edition")
+_EDITION_WORDS = {"le", "pro", "premium", "limited", "edition", "ce", "se", "collector's",
+                  "collectors", "anniversary", "50th", "70th", "home", "standard"}
+
+
+def _game_name(caption):
+    """*caption* without the edition words it ends in, lower case."""
+    words = (caption or "").lower().split()
+    while len(words) > 1 and (words[-1] in _EDITION_WORDS
+                              or re.fullmatch(r"v?\d+(\.\d+)+", words[-1])):
+        words.pop()                                     # "... LE 1.16": the version too
+    return " ".join(words)
+
+
 def message(verdict, card_caption=""):
     """The line the Select card tab shows for *verdict* (``{"kind", ...}``, :func:`check`)."""
     kind = verdict.get("kind")
@@ -254,8 +269,10 @@ def message(verdict, card_caption=""):
                     "it came from. Please select a valid folder.")
         whose = "%s (%s)" % (game, name) if game else name
         # "Godzilla" (the folder's) and "Godzilla LE" (the card's chip) are one game
-        a, b = (card_caption or "").lower(), game.lower()
-        same = bool(a and b) and (a == b or a.startswith(b + " ") or b.startswith(a + " "))
+        # and so are "Godzilla LE" and "Godzilla Pro" (PR #56 review: the Pro card picked
+        # against the LE extraction did not say so)
+        a, b = _game_name(card_caption), _game_name(game)
+        same = bool(a and b) and a == b
         return ("The selected folder contains %s%s. Please select a valid folder."
                 % (whose, ", a different card of the same game" if same else ""))
     what = game or name or "this card"

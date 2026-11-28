@@ -401,6 +401,124 @@ def launch_lines(e, names):
             "value ball_launch_wait_flag  %d" % wait]
 
 
+def _branch_target(va, w):
+    """The target of an unconditional `b` or `bl` at `va`, else None."""
+    if w & 0xFE000000 != 0xEA000000:
+        return None
+    return (va + 8 + (((w & 0xFFFFFF) << 8 & 0xFFFFFFFF) - ((w & 0x800000) << 9) >> 6)) & 0xFFFFFFFF
+
+
+def launch_hold_lines(elf):
+    """PAD-1656: `site launch_hold_<n>` - every OTHER routine of the framework's that fires the auto plunger when a
+    ball waits in it, besides the launch-button handler (:func:`launch_lines`): Godzilla LE 1.16 0x38bbec (Action
+    launches the ball, reached from the cabinet switch's own handler past the switch records PAD-1051's hider holds
+    back) and 0x38b1d8 (the flippers launch it, adjustment FLIPPER BALL LAUNCH); Uncanny X-Men LE 0.98 0x138a70. One
+    shape: a function (`push {..., lr}`) that loads FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL and _BALL_IN_DEVICE into r0
+    and then, `mov r2, #8`, branches to the device eject (the target most of them share). The runtime holds them
+    while a screen game lasts and while a menu hides the buttons (pad_mode_runtime.c "THE OTHER INPUT PATH")."""
+    e = elf if isinstance(elf, Elf) else Elf(elf)
+    names = flag_names(e)
+    try:
+        wait, ball = names.index("FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL"), names.index("FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE")
+    except ValueError:
+        return []
+    w, base = e.words, e.text_va
+    found = []                                   # (function index, eject target)
+    for k in range(len(w) - 2):
+        if w[k] & 0xFFFF4000 != 0xE92D4000:      # push {..., lr}
+            continue
+        win = []
+        for x in w[k + 1:k + 90]:
+            if x & 0xFFFF0000 == 0xE92D0000:     # the next function's push
+                break
+            win.append(x)
+        if not (any(x in mov_r0(wait) for x in win) and any(x in mov_r0(ball) for x in win)):
+            continue
+        for j, x in enumerate(win):
+            if x != 0xE3A02008:                  # mov r2, #8
+                continue
+            t = next((_branch_target(base + 4 * (k + 1 + j + d), win[j + d]) for d in (1, 2, 3)
+                      if j + d < len(win) and _branch_target(base + 4 * (k + 1 + j + d), win[j + d]) is not None), None)
+            if t is not None:
+                found.append((k, t))
+                break
+    if not found:
+        return []
+    targets = [t for _k, t in found]
+    eject = max(set(targets), key=targets.count)
+    skip = {int(ln.split()[2], 16) for ln in launch_lines(e, names) if ln.startswith("site")}
+    ks = [k for k, t in found if t == eject and base + 4 * k not in skip]
+    if not ks or len(ks) > 4:
+        return []
+    return (["# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the "
+             "flippers): held while a screen game lasts or a menu hides the buttons"]
+            + ["site  launch_hold_%d       0x%08x 0x%08x 0x%08x" % (n, base + 4 * k, w[k], w[k + 1])
+               for n, k in enumerate(ks)]
+            + device_fire_lines(e, [base + 4 * k for k in ks]))
+
+
+def device_fire_lines(e, holds):
+    """PAD-1656: `site device_fire_<n>` and `data plunger_device` - the calls every route that kicks a ball out of a
+    ball device ends in, and the auto plunger's device number. Godzilla LE 1.16: the launch routines read the
+    plunger's device from its object (`ldrh r0, [r4, #20]`, r4 = 0x7d3930) and hand it to the eject (0x386c14), which
+    starts a process (0x38a9dc); that process, and the device's own state machine (0x38a780: a ball save's serve, a
+    ball left in the lane past the game's own time - Guardians LE 1.15 launched one 13 s on), fire the device's coil
+    by its KIND's handler, (device, kind), from a table of 16-byte entries (the handler at +8, kinds 0-8; Godzilla
+    0x667eb4 through 0x386d60, Guardians LE 1.15 0x531f20 inlined in each caller):
+        movw r3, #lo ; movt r3, #hi ; add r3, r3, rN, lsl #4 ; ldr r3, [r3, #8]
+    The table is the one most of those name; each distinct handler in it is a site (4 on every build seen). All the
+    lines or none (the halfword is the same one in every launch routine found)."""
+    w, base = e.words, e.text_va
+    tabs = []
+    for k in range(2, len(w) - 1):
+        if w[k] & 0xFFFFFFF0 == 0xE0833200 and w[k + 1] == 0xE5933008                 and w[k - 2] & 0xFFF0F000 == 0xE3003000 and w[k - 1] & 0xFFF0F000 == 0xE3403000:
+            lo, hi = w[k - 2], w[k - 1]
+            tabs.append(((((hi >> 4) & 0xF000) | (hi & 0xFFF)) << 16) | (((lo >> 4) & 0xF000) | (lo & 0xFFF)))
+    if not tabs:
+        return []
+    tab = max(set(tabs), key=tabs.count)
+    end = base + 4 * len(w)
+    fns = []
+    for i in range(9):
+        try:
+            h = e.word(tab + 16 * i + 8)
+        except Exception:  # noqa: BLE001 - not in the file
+            return []
+        if h and h not in fns:
+            if not base <= h < end - 8:
+                return []
+            fns.append(h)
+    if not fns or len(fns) > 4:
+        return []
+    dev = set()
+    for va in holds:
+        k = (va - base) // 4
+        regs = {}
+        for x in w[k + 1:k + 90]:
+            if x & 0xFFFF0000 == 0xE92D0000:
+                break
+            if x & 0xFFF00000 == 0xE3000000:                     # movw rd, #imm16
+                regs[(x >> 12) & 15] = ((x >> 4) & 0xF000) | (x & 0xFFF)
+            elif x & 0xFFF00000 == 0xE3400000:                   # movt rd, #imm16
+                rd = (x >> 12) & 15
+                regs[rd] = (regs.get(rd, 0) & 0xFFFF) | ((((x >> 4) & 0xF000) | (x & 0xFFF)) << 16)
+            elif x & 0xFFF0F0F0 == 0xE1D000B0:                   # ldrh r0, [rn, #imm8]
+                rn = (x >> 16) & 15
+                if rn in regs:
+                    dev.add(regs[rn] + (((x >> 4) & 0xF0) | (x & 0xF)))
+            elif x == 0xE3A02008:                                # mov r2, #8: the eject's call
+                break
+    if len(dev) != 1:
+        return []
+    out = ["# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own "
+           "launch of a ball left in the lane, table 0x%08x) and the auto plunger's device number: its fire held "
+           "while a screen game keeps the ball" % tab]
+    for n, h in enumerate(fns):
+        k = (h - base) // 4
+        out.append("site  device_fire_%d       0x%08x 0x%08x 0x%08x" % (n, h, w[k], w[k + 1]))
+    return out + ["data  plunger_device      0x%08x" % dev.pop()]
+
+
 def plain_lines(e, names, on_flag):
     """PAD-643: `site challenge_plain_<k>` - the game's ball-start handlers that set its skill shot up only OUTSIDE a
     challenge game (James Bond LE / Pro 1.06, bus 34: the super skill shot whose process opens the top control gate

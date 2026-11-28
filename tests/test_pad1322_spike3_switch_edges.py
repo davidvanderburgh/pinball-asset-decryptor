@@ -115,7 +115,7 @@ static int have_values(const char *const *n) { for (; *n; n++) if (pm_port_value
 static pm_addr data(const char *n) { return !strcmp(n, "mode_mask") ? (pm_addr)&mask_word : 0; }
 static int maps_has(pm_addr a, unsigned n, int how) { return 1; }
 @HIT@
-static int n_btn;                                          /* PAD-1403's button shots, not under test here */
+static int n_btn, n_in;                                       /* PAD-1403's button shots, not under test here */
 static void btn_edge(unsigned id, unsigned level, unsigned polarity) {}
 @EDGE@
 /* ELG 1.10's records (0x30 bytes here) and descriptors, the flag words its rig run showed */

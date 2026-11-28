@@ -931,3 +931,14 @@ data scoop_slot             0x06f81508   # PAD-1555: the earlier build's + 0x281
 
 # ---- PAD-1555: held coils on the November 2026 builds ----
 value coil_rec_size        0x70   # PAD-1555: the coil record grew in the November 2026 builds (its coil_count code: x * 7 * 16)
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003852b0 0xe92d4010 0xe30c4b98
+site  launch_hold_1       0x00389658 0xe92d4030 0xe30c4b98
+site  launch_hold_2       0x0038a06c 0xe92d4070 0xe30c4b98
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x005d17b4) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x00384d08 0xe0803100 0xe301245c
+site  device_fire_1       0x00386934 0xe0803100 0xe301245c
+site  device_fire_2       0x003848b8 0xe0803100 0xe301245c
+site  device_fire_3       0x0038648c 0xe0803100 0xe301245c
+data  plunger_device      0x0700cbac

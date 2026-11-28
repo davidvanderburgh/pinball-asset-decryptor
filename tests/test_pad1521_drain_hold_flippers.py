@@ -29,6 +29,7 @@ static const struct pm_mode game = { "CRAB KEY" };
 static const struct pm_mode *current = &game;
 static struct { const struct pm_mode *owner; int tilted; } og;
 static struct { int state; } dto;
+static int sg_fl;                                            /* PAD-1656: no screen game here */
 static unsigned can = PM_CAN_BALL_END_HOLD;
 static unsigned long now = 1000;
 static int in_game = 1, has_sites = 1, tilt_events, sleeps, offs, tilt_at = -1;
@@ -113,4 +114,5 @@ def test_wired_in_the_hold():
     src = RUNTIME.read_text(encoding="utf-8")
     sec = _hold_section(src)
     assert 'fl_hold(1)' in sec and 'fl_hold(0)' in sec and 'fn("flippers_on")' not in sec
-    assert "(fl.off || fl.held)" in src and "static int fl_hold(int off)" in src
+    # PAD-1656: a screen game's flippers off answer the game's query too
+    assert "(fl.off || fl.held || sg_fl)" in src and "static int fl_hold(int off)" in src

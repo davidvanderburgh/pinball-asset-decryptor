@@ -1165,7 +1165,7 @@ def buttons_into(result, game_elf, scratch, prof, modes=(), code=()):
         if name in used:
             raise ModeWriteError(CB.NO_BUTTON % (prof.label, " and ".join(
                 "the %s button" % b for b in CB.buttons_of(name) if b not in ids), name))
-    if not lines:
+    if not lines and not CB.input_lines(ids):      # PAD-1656: the buttons as levels need the file too
         return result
     os.makedirs(scratch, exist_ok=True)
     path = os.path.join(scratch, CB.CFG_NAME)

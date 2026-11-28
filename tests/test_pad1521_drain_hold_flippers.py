@@ -29,6 +29,7 @@ static const struct pm_mode game = { "CRAB KEY" };
 static const struct pm_mode *current = &game;
 static struct { const struct pm_mode *owner; int tilted; } og;
 static struct { int state; } dto;
+static int sg_fl;                                            /* PAD-1656: no screen game here */
 static unsigned can = PM_CAN_BALL_END_HOLD;
 static unsigned long now = 1000;
 static int in_game = 1, has_sites = 1, tilt_events, sleeps, offs, tilt_at = -1;

@@ -798,6 +798,7 @@ The mode reads it with `pad_mode_assets.h` (a header, nothing added to the runti
 | every tick, running or not | `pa_tick(&own)` (an end call outlives the mode; the game's music comes back after) |
 | the mode starts | `pa_start(&own)`: the carriers' priorities, the music (the game's fades out 250 ms first), the start clip half a second later |
 | an event | `pa_call(&own, "sever")`: 1 if the card carries that cue, else 0 (play the game's own call then) |
+| another bed, with a fade | `pa_music_change(&own, "swamp", 1500)` (PAD-1667): the bed playing fades out over the ms, then this one starts and fades in over the same; `"music"` is its own first bed; `NULL` fades the music out and keeps it quiet while the mode plays on (the game's music comes back only at `pa_end`); the same bed again plays on. A video mode's music changes this way (`vm_sound.h`) |
 | the mode ends | `pa_end(&own)`: the music fades (400 ms), the carrier's list is put back, the game's music plays again |
 
 It follows mode_file.c's rules (the section above): no steal flag on any carrier, the game's lower
@@ -806,7 +807,8 @@ speech faded before a call, a call the bus refuses waits (1.5 s, 0.8 s at priori
 mode's own that still sounds is faded (30 ms) for the next one (the newest event speaks), and a
 priority-4 call played again while its previous play still sounds starts over (the sound engine
 does not restart a request that is still playing; without the fade the second event is silent).
-It logs every play, and what holds the music bus
+A call ducks the mode's music while it plays unless its line in the file ends `noduck` (PAD-1667: a
+code mode's `assets.json` call with `"duck": false`; a video mode's effects that do not duck). It logs every play, and what holds the music bus
 whenever that changes and a second after the end (`own sound: the music bus now holds: 125`).
 
 On the card the files sit beside `mode.so` in `/usr/local/padmode` (`mode_install.py --asset`); a
@@ -8055,3 +8057,51 @@ port drafts its own), never a recipe's. On a rig, run_game.sh answers node 2 whe
 **Emulator-proven** (docs/plans/pad1448_added_cabinet_lights.md): on all 21 latest builds that take them, 23 added
 speaker lights (Godzilla's layout) - 69 channel configs on node 2, and a show's red, green and blue on every pixel in
 the game's own colour frames (cmd b6 / 96).
+
+## Moving pictures (PAD-1655)
+
+A mode can draw pictures of its own over the game's display, placed freely every frame: position, scale, turn,
+alpha, tint and depth per quad, words in the card's own font, and a switch that covers the game's display. It is
+the drawing half of a video mode (the video mode maker, PAD-1654). The calls are in `pad_mode.h` ("moving
+pictures"); `gfx_test_mode.c` is a whole example.
+
+```c
+static int set, orb, font;
+static void on_tick(void)
+{
+    if (!set) { set = pm_gfx_load("my_mode.padgfx"); orb = pm_gfx_picture(set, "orb"); font = pm_gfx_font(set, ""); }
+    if (pm_gfx_begin()) {
+        struct pm_quad q = { 0 };
+        q.pic = orb; q.x = 680; q.y = 384; q.ax = q.ay = 0.5f; q.turn = pm_ms() / 10 % 360; q.alpha = 1;
+        q.tint = PM_RGB(255, 128, 0);
+        pm_gfx_quad(&q);
+        pm_gfx_text(font, "HIT THE TARGET", 680, 40, 48, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 1);
+        pm_gfx_end();
+    }
+}
+```
+
+**The picture set** is one `.padgfx` file beside `mode.so` (or in `/dump` in the emulator), written by
+`pinball_decryptor/plugins/stern/gfx_set.py`: PNGs (each named after its file), PAD's own placeholder shapes
+(`--placeholder`), and a font - the card's own from an extract (`--card-font <extract>`, laid out by the same
+rule the Scenes preview uses, so the letters are the game's) or a desktop one (`--ttf`). A picture is at most 2048
+a side; many small ones go in one sheet, and a quad draws a part of it (`sx, sy, sw, sh`). A quad's anchor
+(`ax, ay`, 0..1 inside that part, 0, 0 its top left) lands at `x, y` and it turns and scales about it; `blend`
+`PM_GFX_ADD` adds its light (glows, sparks) where `PM_GFX_NORMAL` lays it over. This is the backend contract of the
+video mode engine's draw list (docs/plans/video_mode_maker.md section 4): pictures are drawn premultiplied, a set
+says whether it stores them so.
+
+**Where it draws.** At the end of every frame the game builds, in its own `eglSwapBuffers` (the import slot is
+found from the game program's relocations the first time a mode loads a set, so no port names a site for it). The
+pictures go to the GPU there, a few MB a frame; then the newest list the tick finished is drawn with a program of
+the runtime's own and every piece of GL state touched is put back. The game's display is never held back: its frame
+is built as before and the quads go on top, so nothing of the game (a magnet's hold, a coil) ever waits on a mode's
+drawing. A list not replaced is drawn again; `pm_gfx_clear` takes it off.
+
+**When it ends.** When the mode stops running (`pm_end`, its ball, the game's end) its list comes off the glass at
+the next frame, the cover with it, and its sets' textures and memory are freed. `pm_gfx_free` frees one sooner.
+
+**The budget**, logged once a minute while armed (`gfx: in the last 60 s ...`): the frames that went to the glass
+and how many carried the list, quads a frame, the runtime's part of a frame in microseconds, a list's build time on
+the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
+`docs/plans/video_mode_spike2_drawing.md`.

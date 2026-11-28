@@ -312,6 +312,7 @@ def test_the_launch_is_held_in_a_screen_game_and_after_a_hidden_press_in_a_menu(
             "static unsigned in_id[4] = { 60, 59, 34, 36 };\nstatic unsigned long now = 10000, btn_press_at[N_SWITCH_IDS];\n"
             "static unsigned long pm_ms(void) { return now; }\n"
             "static int btn_hides(unsigned id) { return hidden && id == 34; }\n"
+            "static int sg_fire_only(void) { return 0; }\n"   # PAD_TEST_SG_FIRE_ONLY unset
             "static int switch_held(unsigned id) { return held && id == 34; }\n"
             + held + "\nint main(void) {\n"
             " printf(\"%d\", sg_launch_held(\"x\"));\n"                          # nothing: the game launches

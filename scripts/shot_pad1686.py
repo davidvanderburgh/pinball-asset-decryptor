@@ -134,6 +134,9 @@ def shots(repo, out, card, project, other, prefix):
             shot("card_viable")
             if other:
                 verdicts["other_card"] = other_card(url, other, project, existing)
+                # the card switch offers "New project for this card" (PAD-435): close it
+                pg.keyboard.press("Escape")
+                time.sleep(1)
                 shot("card_other")
             b.close()
     finally:

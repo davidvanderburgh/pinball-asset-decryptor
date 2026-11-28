@@ -16,6 +16,7 @@ import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Se
          mediaUrl } from "../core/ui.js";
 import { GLStage, TEAM_HEX, newEngine, loadImage, placeholderSheet, glyphSheet, fontTexture, b64bytes } from "./vmodes_play.js";
 import { KindPicker, KindPage, CurvePage, EndsPage, KindIcon } from "./vmodes_kinds.js";
+import { RulesPage, NumbersPage, newCard, newNumber } from "./vmodes_rules.js";
 import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTracks } from "./vmodes_timeline.js";
 import { Storyboard } from "./vmodes_story.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
@@ -1304,7 +1305,8 @@ function Inspector({ ed, pics, cat }) {
           <div class="vme-kind"><span class="chip sm">${cat && cat.kinds[ph.kind] ? cat.kinds[ph.kind].label : ph.kind}</span></div>
         </div>
       <//>
-      ${cat ? html`<${KindPage} ed=${ed} cat=${cat} ui=${UI} /><${CurvePage} ed=${ed} cat=${cat} ui=${UI} /><${EndsPage} ed=${ed} cat=${cat} ui=${UI} />` : null}
+      ${cat ? html`<${KindPage} ed=${ed} cat=${cat} ui=${UI} /><${CurvePage} ed=${ed} cat=${cat} ui=${UI} /><${EndsPage} ed=${ed} cat=${cat} ui=${UI} />
+        <${RulesPage} ed=${ed} cat=${cat} ui=${UI} /><${NumbersPage} ed=${ed} ui=${UI} />` : null}
       <${Group} label="Stage">
         <div class="vme-row"><span class="vme-k">Background</span>
           <input type="color" class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
@@ -1632,6 +1634,10 @@ function commands(ed, ctx) {
   for (const p of ((doc.assets || {}).pictures || [])) if (!(doc.things || []).some((t) => t.id === p.id)) add("Add " + p.id + " (picture)", () => ed.add("picture", p.id));
   doc.phases.forEach((p, i) => add("Phase: " + (p.title || p.id) + " · " + p.kind, () => ed.setPhase(i), "", i !== ed.ph));
   add("Add a phase…", () => ctx.picker(), "Ctrl P");
+  // PAD-1665: a rule card and the numbers the cards use
+  add("Add a rule card", () => ed.edit("Add a card", (d, p) => { p.rules = (p.rules || []).concat([newCard(d)]); }), "", (ed.phase().rules || []).length < 64);
+  for (const [t, l] of [["counter", "counter"], ["meter", "meter"], ["timer", "timer"]])
+    add("Add a " + l, () => ed.edit("Add a " + l, (d) => { d.values = (d.values || []).concat([newNumber(d, t)]); }));
   for (const [k, v] of Object.entries((ctx.cat && ctx.cat.kinds) || {}))
     add("Add a " + v.label.toLowerCase() + " phase", () => ed.addKind(k), "", (ctx.cat.played || []).includes(k));
   add("Select everything", () => ed.setSel(ed.places().map((_, i) => i)), "Ctrl A");

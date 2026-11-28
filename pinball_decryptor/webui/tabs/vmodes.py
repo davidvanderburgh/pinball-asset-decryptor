@@ -174,6 +174,8 @@ class VideoModesTab(TabService):
         from ...core.video_mode import kinds as K, compiler as C
         out = K.catalog()
         out["played"] = sorted(C.PLAYED_KINDS)
+        from ...core.video_mode import rules as RU       # PAD-1665: the rule cards' events and steps
+        out["rules"] = RU.catalog()
         return out
 
     @rpc

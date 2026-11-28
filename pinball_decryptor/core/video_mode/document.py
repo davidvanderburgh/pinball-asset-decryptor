@@ -27,7 +27,7 @@ import json
 import os
 import re
 
-FORMAT = 5
+FORMAT = 6
 KIND = "pad-video-mode"
 FILE_NAME = "video_mode.json"
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_mode.schema.json")
@@ -65,8 +65,16 @@ def _format_4_to_5(doc):
     return doc
 
 
+def _format_5_to_6(doc):
+    """PAD-1665: rule cards play (a phase's ``rules``: a when gained ``dir``, a then-step ``on``, ``at``, ``x``, ``y``,
+    ``spread``, ``count``, ``colour``, ``animation`` and the ``move`` step), values gained ``timer``, and a custom
+    phase its ``health``. A format 5 file's cards keep their shape; they were kept unplayed and now play."""
+    doc["format"] = 6
+    return doc
+
+
 # n -> function(doc) returning the doc in format n+1.
-MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4, 4: _format_4_to_5}
+MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4, 4: _format_4_to_5, 5: _format_5_to_6}
 
 TRACK_NEEDS = {"motion": ("x", "y"), "scale": ("v",), "turn": ("v",), "alpha": ("v",), "tint": ("tint",)}
 TRACK_RANGE = {"scale": (0, 16), "turn": (-3600, 3600), "alpha": (0, 1)}
@@ -374,6 +382,8 @@ def reference_problems(doc):
                     of = cond["of"]
                     if not any(of in by_kind.get(k, {}) for k in ("thing", "value")):
                         out.append((base + [key, i, "of"], 'names "%s", but there is no thing or value with that id' % of))
+    from . import rules as _rules     # PAD-1665: the rule cards' references
+    out.extend(_rules.problems(doc, by_kind))
     for n, part in enumerate(doc.get("hud") or []):
         if not isinstance(part, dict):
             continue

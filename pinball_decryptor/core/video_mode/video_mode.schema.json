@@ -18,7 +18,7 @@
   "additionalProperties": false,
   "properties": {
     "format": {
-      "const": 5,
+      "const": 6,
       "description": "The document's format number. A later PAD migrates an older number step by step; an older PAD refuses a newer one."
     },
     "kind": {
@@ -572,7 +572,8 @@
         "type": {
           "enum": [
             "meter",
-            "counter"
+            "counter",
+            "timer"
           ]
         },
         "start": {
@@ -589,7 +590,8 @@
           "minimum": 0,
           "maximum": 10000
         }
-      }
+      },
+      "description": "A meter, counter or timer the phases, HUD and rule cards read and change."
     },
     "thing": {
       "type": "object",
@@ -941,7 +943,15 @@
               "$ref": "#/$defs/button"
             },
             "value": {
-              "type": "number"
+              "type": "number",
+              "description": "value_crosses: the level; held: seconds held (0: every step held); mashed: presses in a second."
+            },
+            "dir": {
+              "enum": [
+                "up",
+                "down"
+              ],
+              "description": "value_crosses: over the level going up, or under it going down."
             }
           }
         },
@@ -970,17 +980,62 @@
                   "set_value",
                   "go_to",
                   "win",
-                  "lose"
+                  "lose",
+                  "move"
                 ]
               },
               "target": {
-                "$ref": "#/$defs/id"
+                "$ref": "#/$defs/id",
+                "description": "The thing, value, sound or phase the step names."
               },
               "value": {
                 "type": "number"
+              },
+              "on": {
+                "enum": [
+                  "a",
+                  "b",
+                  "all"
+                ],
+                "description": "remove, move, animate: the card's first thing, its second, or every one of target."
+              },
+              "at": {
+                "enum": [
+                  "a",
+                  "b",
+                  "xy"
+                ],
+                "description": "spawn: on the card's first thing, its second, or at x, y."
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "spread": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4096,
+                "description": "spawn: a random spread across, px."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "colour": {
+                "$ref": "#/$defs/colour"
+              },
+              "animation": {
+                "$ref": "#/$defs/id"
               }
             }
           }
+        },
+        "off": {
+          "type": "boolean",
+          "description": "Kept but not played (the editor's switch)."
         }
       }
     },
@@ -2033,7 +2088,14 @@
     "k_custom": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {}
+      "properties": {
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Lives (0: the player thing's health, or none)."
+        }
+      }
     },
     "flow": {
       "type": "object",

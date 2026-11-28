@@ -1,0 +1,111 @@
+{
+  "runs": {
+    "add_health": {
+      "hash": "14e9a3391b753535",
+      "steps": 130
+    },
+    "animate": {
+      "hash": "fb9a4d33ab3dbd65",
+      "steps": 110
+    },
+    "apple_catch_bot": {
+      "hash": "2bbe786c80e3f087",
+      "outcome": 1,
+      "score": 3100
+    },
+    "apple_catch_idle": {
+      "hash": "786b1e889206e816",
+      "outcome": 0,
+      "score": 200
+    },
+    "flash": {
+      "hash": "90431ded33d6ac13",
+      "steps": 110
+    },
+    "go_to": {
+      "hash": "ff192611eb82b530",
+      "steps": 110
+    },
+    "held_every_step": {
+      "hash": "b985151596cd09f8",
+      "steps": 130
+    },
+    "held_for_a_time": {
+      "hash": "a909109e0d9a1823",
+      "steps": 210
+    },
+    "leaves_screen": {
+      "hash": "4d938ead38c39b92",
+      "steps": 150
+    },
+    "lose": {
+      "hash": "b306fe3acc86ead9",
+      "steps": 161
+    },
+    "mashed": {
+      "hash": "ed0b231e54991f2e",
+      "steps": 390
+    },
+    "move": {
+      "hash": "a48590f8fc0d0a0f",
+      "steps": 190
+    },
+    "phase_starts": {
+      "hash": "069bb2ecf653ce3e",
+      "steps": 150
+    },
+    "pressed": {
+      "hash": "3945039d16e87123",
+      "steps": 150
+    },
+    "released": {
+      "hash": "a7c17cc1a933a991",
+      "steps": 150
+    },
+    "remove_all": {
+      "hash": "a140eca2f09588d6",
+      "steps": 110
+    },
+    "remove_touched": {
+      "hash": "1784970e99a587e9",
+      "steps": 210
+    },
+    "score": {
+      "hash": "17c5afaf5ab06036",
+      "steps": 130
+    },
+    "set_value": {
+      "hash": "6efecc83f4f97972",
+      "steps": 110
+    },
+    "shake": {
+      "hash": "dacf71a2fd670825",
+      "steps": 110
+    },
+    "sound": {
+      "hash": "d0db7318dc7b0ded",
+      "steps": 110
+    },
+    "spawn": {
+      "hash": "de90c1663c289faa",
+      "steps": 110
+    },
+    "timer_ends": {
+      "hash": "b794ad2d7371e459",
+      "steps": 190
+    },
+    "touch": {
+      "hash": "94b354b6914c18d5",
+      "steps": 210
+    },
+    "value_crosses": {
+      "hash": "361d003ed86ce4e8",
+      "steps": 150
+    },
+    "win": {
+      "hash": "ff030aa8ae057154",
+      "steps": 290
+    }
+  },
+  "what": "PAD-1665 rule cards: one golden replay per event and then-step, and apple catch"
+}

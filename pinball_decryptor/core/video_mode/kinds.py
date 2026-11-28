@@ -57,7 +57,8 @@ class _Starter:
     def __init__(self, taken):
         self.taken = set(taken)
         self.ids = {}
-        self.pictures, self.things, self.values, self.art, self.hud = [], [], [], {}, []
+        self.pictures, self.things, self.values, self.art, self.hud, self.sounds = [], [], [], {}, [], []
+        self.files = {}   # other files to make: {relative path: [what, args]} (kinds_buttons.make_files)
 
     def id(self, want):
         if want in self.ids:
@@ -99,7 +100,15 @@ class _Starter:
     def done(self, phase, hud=()):
         phase["id"] = self.id(phase["id"])
         return {"pictures": self.pictures, "things": self.things, "values": self.values, "phase": phase,
-                "hud": list(hud), "art": self.art}
+                "hud": list(hud), "art": self.art, "sounds": self.sounds, "files": self.files}
+
+    def sound(self, sid, **kw):
+        """A sound the starter brings (its file made by ``files``, PAD-1663's rhythm loop)."""
+        i = self.id(sid)
+        snd = {"id": i}
+        snd.update(kw)
+        self.sounds.append(snd)
+        return i
 
 
 def box(x, y, w, h):
@@ -467,6 +476,15 @@ KINDS = {
 
 GROUPS = ["Steer and shoot", "Strike and catch", "Jump and fly"]
 
+# PAD-1663's kinds (mash, alternate, tug, rhythm, sequence, dodge, shield, timing, pick) live in their own file in
+# the same shape, so the two tickets never edit each other's entries.
+try:
+    from .kinds_buttons import KINDS2, GROUP2
+    KINDS.update(KINDS2)
+    GROUPS.append(GROUP2)
+except ImportError:
+    pass
+
 # what every kind's page shows beside its own settings: the difficulty curve and how it ends
 CURVE_CHOICES = CH(("linear", "Steady"), ("in", "Gentle, then steep"), ("out", "Steep, then gentle"), ("in_out", "Gentle at both ends"))
 ENDS = CH(("time_up", "The clock runs out"), ("survive_s", "Survive a time"), ("score", "Score"), ("kills", "Kills"),
@@ -507,6 +525,23 @@ def _taken(doc):
     return ids
 
 
+def _drop_untouched_start(doc):
+    """A new mode's one empty phase (document.new), never changed: the first kind picked takes its place."""
+    phs = doc.get("phases") or []
+    if len(phs) != 1:
+        return
+    ph = phs[0]
+    if ph.get("kind") != "custom" or ph.get("place") or ph.get("spawns") or ph.get("background") or ph.get("rules")             or ph.get("title") or ph.get("objective"):
+        return
+    fresh = document.new(doc.get("id", "x"), "x")["phases"][0]
+    if {k: v for k, v in ph.items() if k != "id"} != {k: v for k, v in fresh.items() if k != "id"}:
+        return
+    doc["phases"] = []
+    flow = doc.get("flow") or {}
+    flow["cards"] = [c for c in flow.get("cards", []) if c.get("phase") != ph["id"]]
+    flow["start"] = None
+
+
 def starter(kind, doc=None):
     """The kind's starter, with ids that are free in ``doc``."""
     if kind not in KINDS:
@@ -518,12 +553,16 @@ def add_phase(doc, kind):
     """``doc`` with a ``kind`` phase added, ready to play: its things, pictures and values, its HUD parts, and
     its card last in the storyboard. Returns (new doc, phase id, art) where art is {picture id: drawing}."""
     out = copy.deepcopy(doc)
+    _drop_untouched_start(out)
     st = starter(kind, out)
     a = out.setdefault("assets", {})
     a.setdefault("pictures", []).extend(st["pictures"])
     fonts = a.setdefault("fonts", [])
     have = {f["id"] for f in fonts}
     fonts.extend(copy.deepcopy(f) for f in BASE_FONTS if f["id"] not in have)
+    sounds = st.get("sounds") or []
+    if sounds:
+        a.setdefault("sounds", []).extend(sounds)
     out.setdefault("things", []).extend(st["things"])
     if st["values"]:
         out.setdefault("values", []).extend(st["values"])
@@ -558,7 +597,20 @@ def add_phase(doc, kind):
     cards.insert(len([c for c in cards if c.get("card") != "end"]), card)
     if not flow.get("start"):
         flow["start"] = cid
-    return out, ph["id"], st["art"]
+    art = dict(st["art"])
+    if st.get("files"):   # other files the starter needs (a sound loop): {relative path: [what, args]}
+        art["_files"] = st["files"]
+    return out, ph["id"], art
+
+
+def write_files(mode_dir, doc, art):
+    """Everything a starter brings onto the disk: its placeholder pictures, and its other files (PAD-1663)."""
+    from . import art_placeholder
+    paths = art_placeholder.write_all(mode_dir, doc, art)
+    if art.get("_files"):
+        from . import kinds_buttons
+        paths += list(kinds_buttons.make_files(mode_dir, art["_files"]) or [])
+    return paths
 
 
 def new_doc(kind, slug, title):

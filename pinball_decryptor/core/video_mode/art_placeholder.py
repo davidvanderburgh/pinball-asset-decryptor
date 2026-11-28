@@ -175,6 +175,8 @@ def write_all(mode_dir, doc, art):
     pics = {p["id"]: p for p in doc.get("assets", {}).get("pictures", [])}
     out = []
     for pid, spec in art.items():
+        if pid.startswith("_"):   # not a picture (kinds.write_files makes those)
+            continue
         pc = pics.get(pid)
         if not pc or not pc.get("file"):
             continue

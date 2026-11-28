@@ -147,6 +147,50 @@ def test_a_starter_art_is_drawn_at_its_frame_size(kind, tmp_path):
     assert r.ok and not [n for n in r.notes if "placeholder" in n]
 
 
+def test_the_first_kind_takes_a_new_modes_empty_phase_and_the_next_comes_after():
+    doc, pid, _ = kinds.add_phase(document.new("m", "M"), "aim")
+    assert [p["id"] for p in doc["phases"]] == ["aim"] and doc["flow"]["start"] == "c_aim"
+    doc, pid, _ = kinds.add_phase(doc, "route")
+    assert [p["id"] for p in doc["phases"]] == ["aim", "route"] and document.check(doc) == []
+    changed = document.new("m", "M")
+    changed["phases"][0]["title"] = "Mine"     # touched: kept
+    doc, _, _ = kinds.add_phase(changed, "aim")
+    assert [p["id"] for p in doc["phases"]] == ["main", "aim"]
+
+
+def test_the_picker_in_the_app_adds_a_kind_as_one_undo_step(tmp_path):
+    from tests.webui_harness import web_app
+    project = tmp_path / "proj"
+    (project / "modes").mkdir(parents=True)
+    with web_app(tmp_path, mfr="stern") as w:
+        w.run(lambda: w.window.write_assets_var.set(str(project)))
+        w.drain()
+        cat = w.call("vmodes.kinds")
+        assert set(MINE) <= set(cat["kinds"]) and set(MINE) <= set(cat["played"])
+        assert all("starter" not in v for v in cat["kinds"].values())
+        slug = w.call("vmodes.new_mode", "Picker test")     # before the tab ever loaded the project
+        assert slug == "picker-test" and (project / "modes" / slug / document.FILE_NAME).is_file()
+        op = w.call("vmodes.edit_open")
+        assert op["ok"], (slug, op)
+        r = w.call("vmodes.edit_add_phase", "lander")
+        assert r["ok"] and r["pack"] and r["pictures"] and r["phase"] == 0, r.get("problems")
+        assert [p["kind"] for p in r["doc"]["phases"]] == ["lander"]
+        md = project / "modes" / slug
+        for pc in r["doc"]["assets"]["pictures"]:
+            assert (md / pc["file"]).is_file(), pc["file"]
+        assert w.state("vmodes")["history"]["undo_label"] == "Add a lander phase"
+        r = w.call("vmodes.edit_add_phase", "boss")
+        assert r["ok"] and r["phase"] == 1
+        r = w.call("vmodes.edit_undo")
+        assert r["ok"] and [p["kind"] for p in r["doc"]["phases"]] == ["lander"]
+        assert w.call("vmodes.edit_add_phase", "nonsense")["ok"] is False
+        # a new mode made from a kind opens playable, its art on the disk
+        slug2 = w.call("vmodes.new_mode", "Runner from the start", "runner")
+        doc2 = document.load(str(project / "modes" / slug2 / document.FILE_NAME))
+        assert [p["kind"] for p in doc2["phases"]] == ["runner"]
+        assert compiler.compile_doc(doc2, str(project / "modes" / slug2)).ok
+
+
 # ---- every starter: the bot wins it, an idle player loses it, on both engines ---------------------
 @pytest.mark.parametrize("kind", MINE)
 def test_the_bot_wins_the_starter_and_an_idle_player_loses_it(kind):

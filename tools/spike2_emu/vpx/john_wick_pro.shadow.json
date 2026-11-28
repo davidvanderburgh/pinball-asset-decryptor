@@ -18,7 +18,11 @@
     "Pro has neither (its locks are virtual), nor the drop target at the pops.",
     "PAD-1098: the table's own arch lock stays shut (checkarche quiet, its KArche CreateBalls",
     "neutered): with three ramp diamonds lit (the machine's lights now) it swung the diverter open,",
-    "destroyed the ball at Karche and made one behind lockarche that nothing ever lets go."
+    "destroyed the ball at Karche and made one behind lockarche that nothing ever lets go.",
+    "GI (PAD-1687): the device table names the playfield GI with no place on its drawing - BOTTOM GI (X16) 8/0, TOP LEFT GI (X14) 8/1, TOP RIGHT GI (X9) 8/2, TOP GI-RED/GRN/BLU (X9) 9/0-2 -",
+    "and the reader used to drop those, so JP's GIUpdateTimer (ball count) kept every aGiLights bulb on.",
+    "Now 42 of them follow the machine's strings by region (taken: lights the map already wires);",
+    "GIUpdateTimer, GiOn and GiOff are quieted and their DOF 118 follows the machine's first string (8/0)."
   ],
   "title": "john_wick_pro",
   "model": "Pro",
@@ -102,7 +106,7 @@
     "KArche2.CreateBall",
     "KArche3.CreateBall"
   ],
-  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the Pro has no drop target at the pops' entrance\nTargetclub.IsDropped = 1\n",
+  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the Pro has no drop target at the pops' entrance\nTargetclub.IsDropped = 1\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n",
   "retrofit_triggers": {
     "_": "switches with no table object: a Trigger cloned from `clone`, given `shape` (its drag points), live and drawn as nothing",
     "PadCarHit": {"clone": "Tclub6", "shape": [[478, 474], [557, 449], [571, 492], [492, 517]], "name": "the car's nose (the table's invisible wall Ramp034 in front of the car), 5 to 50 units out"}
@@ -205,7 +209,52 @@
     "Lkatia1": {"leds": [[8, 47]], "name": "RIGHT RAMP DIAMOND (PAD-859: beside it, 0 px)"},
     "bumperlight1": {"leds": [[9, 32], [9, 33], [9, 34]], "rgb": true, "name": "POP BUMPER (the bumper's own light)"},
     "bumperlight2": {"leds": [[9, 32], [9, 33], [9, 34]], "rgb": true, "name": "POP BUMPER (the bumper's own light)"},
-    "bumperlight3": {"leds": [[9, 32], [9, 33], [9, 34]], "rgb": true, "name": "POP BUMPER (the bumper's own light)"}
+    "bumperlight3": {"leds": [[9, 32], [9, 33], [9, 34]], "rgb": true, "name": "POP BUMPER (the bumper's own light)"},
+    "gi2": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi003": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi004": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi4": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi1": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi002": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi005": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi5": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi006": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi001": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi3": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi6": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi008": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi9": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi009": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi7": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi007": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi010": {"leds": [[8, 0]], "name": "BOTTOM GI (X16) (PAD-1687: GUESS by region, the lower half)"},
+    "gi10": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi8": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi21": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi27": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi14": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi24": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi11": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi012": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi23": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi25": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi011": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi20": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi19": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi22": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi18": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi13": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi26": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi013": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi17": {"leds": [[8, 1], [9, 0], [9, 1], [9, 2]], "name": "TOP LEFT GI (X14) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi15": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi12": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi015": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi014": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"},
+    "gi16": {"leds": [[8, 2], [9, 0], [9, 1], [9, 2]], "name": "TOP RIGHT GI (X9) + TOP GI-RED/GRN/BLU (PAD-1687: GUESS by region; lit when any is)"}
+  },
+  "lamp_calls": {
+    "PadGiChange": {"leds": [[8, 0]], "call": "PadGiChange", "arg": 118, "name": "the GI's DOF event, on the machine's first GI string", "show": ["gi1"]}
   },
   "retrofit_lights": {
     "_": "inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io place through the fit, vpxlamps.py suggest)",
@@ -273,7 +322,10 @@
     "GiEffect",
     "LightEffect",
     "FlashEffect",
-    "checkarche"
+    "checkarche",
+    "GIUpdateTimer_Timer",
+    "GiOn",
+    "GiOff"
   ],
   "orig_hits": false,
   "orig_keep": [
@@ -289,6 +341,7 @@
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1066) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1066) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
-    {"old": "If KeyCode = PlungerKey Then Controller.Switch(1034) = True", "why": "the plunger key pressed the Action Button: only the auto plunger launched, and the manual plunger never pulled", "since": "PAD-1128: the plunger key pulls the table's plunger, the Action Button is the lockbar key"}
+    {"old": "If KeyCode = PlungerKey Then Controller.Switch(1034) = True", "why": "the plunger key pressed the Action Button: only the auto plunger launched, and the manual plunger never pulled", "since": "PAD-1128: the plunger key pulls the table's plunger, the Action Button is the lockbar key"},
+    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
   ]
 }

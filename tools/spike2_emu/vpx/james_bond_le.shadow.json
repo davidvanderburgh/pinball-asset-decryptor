@@ -16,7 +16,11 @@
     "PadRFlip set it. B2SOff: the bridge replaces Controller, so a running B2S server",
     "would get every DOF call (B2SSetData) and stop the sling subs with an error.",
     "quiet_subs: its attract light shows; GI is left to its GIUpdateTimer (ball count)",
-    "because the LE's GI LEDs have no names in led_io.txt."
+    "because the LE's GI LEDs have no names in led_io.txt.",
+    "GI (PAD-1687): the device table names the playfield GI with no place on its drawing - LOWER GI 8/0, LOWER MID GI 8/1, UPPER MID GI 9/0, UPPER GI 9/1 -",
+    "and the reader used to drop those, so JP's GIUpdateTimer (ball count) kept every aGiLights bulb on.",
+    "Now 52 of them follow the machine's strings by region (taken: lights the map already wires);",
+    "GIUpdateTimer, GiOn and GiOff are quieted and their DOF 118 and relay click follows the machine's first string (8/0)."
   ],
   "title": "james_bond_le",
   "model": "LE",
@@ -97,7 +101,7 @@
     "BallRelease.Kick",
     "PlungerIM.AutoFire"
   ],
-  "extra_vbs": "B2SOff = True   ' PAD: the bridge owns Controller; DOF calls must not reach it\nSub PadLFlip(e)\n\tbFlippersEnabled = True\n\tSolLFlipper e\nEnd Sub\nSub PadRFlip(e)\n\tbFlippersEnabled = True\n\tSolRFlipper e\nEnd Sub\nSub PadScoopOut(e)   ' the RIGHT VUK: the ball sank into scoop, it comes back out of scoop1\n\tIf e Then\n\t\tController.Switch(1101) = False\n\t\tIf scoop.BallCntOver > 0 Then\n\t\t\tscoop.DestroyBall\n\t\t\tscoop1.CreateSizedBallWithMass BallSize / 2, BallMass\n\t\t\tscoop1.Kick 270, 3\n\t\t\tPlaySoundAt \"fx_popper\", scoop\n\t\tEnd If\n\tEnd If\nEnd Sub\nSub PadMagnet(e)   ' the JET PACK MAGNET: the tribute's magnet by the captive ball\n\tIf e Then\n\t\tmMagnet.MagnetOn = True\n\tElse\n\t\tReleaseMagnetBalls\n\tEnd If\nEnd Sub\n",
+  "extra_vbs": "B2SOff = True   ' PAD: the bridge owns Controller; DOF calls must not reach it\nSub PadLFlip(e)\n\tbFlippersEnabled = True\n\tSolLFlipper e\nEnd Sub\nSub PadRFlip(e)\n\tbFlippersEnabled = True\n\tSolRFlipper e\nEnd Sub\nSub PadScoopOut(e)   ' the RIGHT VUK: the ball sank into scoop, it comes back out of scoop1\n\tIf e Then\n\t\tController.Switch(1101) = False\n\t\tIf scoop.BallCntOver > 0 Then\n\t\t\tscoop.DestroyBall\n\t\t\tscoop1.CreateSizedBallWithMass BallSize / 2, BallMass\n\t\t\tscoop1.Kick 270, 3\n\t\t\tPlaySoundAt \"fx_popper\", scoop\n\t\tEnd If\n\tEnd If\nEnd Sub\nSub PadMagnet(e)   ' the JET PACK MAGNET: the tribute's magnet by the captive ball\n\tIf e Then\n\t\tmMagnet.MagnetOn = True\n\tElse\n\t\tReleaseMagnetBalls\n\tEnd If\nEnd Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then PlaySoundAt \"fx_GiOn\", li036 Else PlaySoundAt \"fx_GiOff\", li036   ' JP's relay click\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n",
   "retrofit_timers": {
     "PinMAMETimer": {"clone": "PulseTimer", "interval_ms": 1},
     "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100}
@@ -188,7 +192,62 @@
     "li025": {"leds": [[9, 60]], "name": "DOMINO"},
     "li024": {"leds": [[9, 61]], "name": "PUSSY GALORE"},
     "li023": {"leds": [[9, 62]], "name": "TATIANA ROMANOVA"},
-    "li022": {"leds": [[9, 63]], "name": "HONEY RYDER"}
+    "li022": {"leds": [[9, 63]], "name": "HONEY RYDER"},
+    "gi015": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi016": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi002": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi011": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi006": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi003": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi034": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi004": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi010": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi033": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi007": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi005": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi001": {"leds": [[8, 0]], "name": "LOWER GI (PAD-1687: GUESS by region, below y 1500)"},
+    "gi028": {"leds": [[8, 1]], "name": "LOWER MID GI (PAD-1687: GUESS by region, y 1000-1500)"},
+    "gi008": {"leds": [[8, 1]], "name": "LOWER MID GI (PAD-1687: GUESS by region, y 1000-1500)"},
+    "gi035": {"leds": [[8, 1]], "name": "LOWER MID GI (PAD-1687: GUESS by region, y 1000-1500)"},
+    "gi009": {"leds": [[8, 1]], "name": "LOWER MID GI (PAD-1687: GUESS by region, y 1000-1500)"},
+    "gi053": {"leds": [[8, 1]], "name": "LOWER MID GI (PAD-1687: GUESS by region, y 1000-1500)"},
+    "gi037": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi012": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi014": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi051": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi038": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi019": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi013": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi052": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi026": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi046": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi027": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi039": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi017": {"leds": [[9, 0]], "name": "UPPER MID GI (PAD-1687: GUESS by region, y 500-1000)"},
+    "gi029": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi047": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi048": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi032": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi018": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi025": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi050": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi042": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi024": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi023": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi045": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi049": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi021": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi040": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi020": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi044": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi043": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi022": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi041": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi030": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi031": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"}
+  },
+  "lamp_calls": {
+    "PadGiChange": {"leds": [[8, 0]], "call": "PadGiChange", "arg": 118, "name": "the GI's DOF event, on the machine's first GI string", "show": ["gi001"]}
   },
   "retrofit_lights": {
     "_": "LE inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io position through the fit, PAD-859)",
@@ -213,7 +272,10 @@
     "StartRainbow",
     "GiEffect",
     "LightEffect",
-    "FlashEffect"
+    "FlashEffect",
+    "GIUpdateTimer_Timer",
+    "GiOn",
+    "GiOff"
   ],
   "orig_hits": false,
   "orig_keep": [
@@ -223,6 +285,7 @@
   "repatch": [
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1066) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1066) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
-    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"}
+    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
+    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
   ]
 }

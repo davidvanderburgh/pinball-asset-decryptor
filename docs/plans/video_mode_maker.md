@@ -227,7 +227,14 @@ machines (section 1b).
 A single press after a charge ("UNLEASH", "THROW IT") is a `timing` phase with a wide
 window; title cards are part of every phase (its `title` and `objective`).
 
-## 3 The document: video_mode.json, format 1
+## 3 The document: video_mode.json, format 3
+
+Format 2 (PAD-1667) added the music's `fade_s` and beat grid (`tempo_bpm`, `beat_offset_s`,
+`beats_per_bar`) to `sounds` and let a `rhythm` phase take its tempo from its music; a format 1
+file migrates unchanged but for its number.
+
+Format 3 (PAD-1664) added a phase's `tracks` and `sound_track` (below); a format 2 file migrates
+unchanged but for its number.
 
 One file per video mode: `<project>/modes/<slug>/video_mode.json`, beside the mode's art,
 sound and clip files. The schema is
@@ -249,7 +256,7 @@ A picture and the thing drawn with it may share a name. The mode's own `id` is i
 
 ### Versions: how a later PAD reads an older file
 
-- `format` is a whole number, 2 today (1 was the first; 2 added the chase jump, the ramp curve, aim fire_per_s and catch fall_speed, PAD-1662). **Any** change to what a file may hold bumps it,
+- `format` is a whole number, 4 today (format 4, PAD-1662, added the chase jump, the ramp curve, aim fire_per_s and catch fall_speed). **Any** change to what a file may hold bumps it,
   even an added optional field: the schema refuses unknown keys, so an older PAD would
   refuse such a file anyway, and a plain refusal beats a field dropped in silence.
 - A newer PAD reads an older file by running `MIGRATIONS[n]` for each step n to n+1, in
@@ -266,7 +273,7 @@ A picture and the thing drawn with it may share a name. The mode's own `id` is i
 
 | Field | Meaning |
 |---|---|
-| `format` | 2 |
+| `format` | 4 (format 3, PAD-1664, is the same without a chase's `jump`, a ramp's `curve`, an aim's `fire_per_s` and a catch's `fall_speed`, PAD-1662; format 2, PAD-1667, also without a phase's `tracks` and `sound_track`; format 1 also without the music's fade and beat grid) |
 | `kind` | Always `"pad-video-mode"`, so a stray JSON file is refused |
 | `id` | The mode's slug, its folder name |
 | `title` | Shown in the modes list and on the card (40 characters) |
@@ -307,7 +314,10 @@ A `hitbox` has a `shape` (`box` with `x`, `y`, `w`, `h`, or `circle` with `x`, `
 relative to the anchor.
 
 `sounds`: `id`, `file`, `role` (`music`, `effect` or `callout`), `volume` (0..1), `loop`,
-`loop_start_s` (where a looping music bed loops back to).
+`loop_start_s` (where a looping music bed loops back to). Music only (format 2): `fade_s`
+(how long the bed fades in when it takes over, and out when it stops; absent 1 s), and its
+beat grid: `tempo_bpm`, `beat_offset_s` (where the first beat falls in the file) and
+`beats_per_bar` (absent 4), which a `rhythm` phase on that music and the timeline read.
 
 `fonts`: `id`, `face` (the card's own font, written `card:<name>`, or a font file in the
 mode folder named in `file`), `size` in stage pixels. The app draws the same face.
@@ -349,8 +359,10 @@ world), `orbit` (`radius`). `easing` is one of `linear`, `in`, `out`, `in_out`,
 | `rules` | When-this-then-that cards (PAD-1665): `when` (`event`, `a`, `b`, `button`, `value`) and `then`, a list of (`do`, `target`, `value`) |
 | `win`, `lose` | Conditions, any one of which ends the phase: `when` (`time_up`, `survive_s`, `score`, `kills`, `pickups`, `goal`, `health_gone`, `misses`, `boss_down`, `hits`, `accuracy`, `ammo_out`, `landed`, `crashed`, `cashed_out`, `busted`), `value`, `of` (a thing or a value) |
 | `layout` | `per_play` (spawns, forks and picks drawn from a new seed each play) or `fixed` (the same every time, so it can be learned) |
-| `ramp` | The difficulty curve: speed over the phase, `speed_from` at the start to `speed_to` at the end (1 = as set), eased by `curve` (`linear`, `in`, `out`, `in_out`; format 2) |
+| `ramp` | The difficulty curve: speed over the phase, `speed_from` at the start to `speed_to` at the end (1 = as set), eased by `curve` (`linear`, `in`, `out`, `in_out`; format 4) |
 | `bomb` | A once-or-few-times screen clear: `button` and `uses` |
+| `tracks` | The timeline's keyframed motion of placed things (format 3, below) |
+| `sound_track` | The timeline's sounds at set times: `at_s` and `sound` (format 3) |
 
 Rule events: `touch`, `value_crosses`, `timer_ends`, `pressed`, `held`, `mashed`,
 `released`, `leaves_screen`, `phase_starts`. Rule actions: `add_health`, `score`,
@@ -366,13 +378,13 @@ Buttons are `left`, `right` and `action` everywhere.
   (`action` or `none`), `shot` (the thing fired), `fire_per_s`, `ammo` (0 or absent:
   unlimited), `gears` (1 to 5 speeds, each faster and paying more) shifted with
   `gear_button`, `scroll_speed`, `health`, `hurt_blink_s`, `jump` (a button or `none`: in the air for
-  `jump_s` the player passes over enemies and their shots and still catches pickups; format 2).
+  `jump_s` the player passes over enemies and their shots and still catches pickups; format 4).
 - `thrust`: `player`, `thrust_button`, `fire_button` (or `none`), `shot`, `ammo`,
   `gravity`, `thrust`, `max_fall`, `scroll_speed`, `health`.
 - `aim`: `sight` (a thing), `move` (`sweep` along `sweep_path` over `sweep_s`, or
   `steer` at `steer_speed`), `fire` (`press`, `hold`, or `auto`: it fires by itself and
   the player only aims), `ammo`, `heat` (a meter), `heat_per_s`, `cool_per_s`,
-  `overheat_lock_s`, `fire_per_s` (held or automatic fire; format 2).
+  `overheat_lock_s`, `fire_per_s` (held or automatic fire; format 4).
 - `boss`: `boss` (a thing), `hit_with` (`sight` or `shots`), `sight`, `weak_points`
   (`x`, `y` relative to the boss, `r`, `hits`, and the open pattern `open_s`,
   `closed_s`, `offset_s`), `attacks` (`thing`, `every_s`, `aim`: `player` or
@@ -384,8 +396,9 @@ Buttons are `left`, `right` and `action` everywhere.
 - `tug`: `meter`, `hold` (`left`, `right`, or `shown`: the screen names it and it
   changes every `switch_every_s`), `per_press`, `pull_back_per_s`, and the second threat
   `shake_every_s` / `shake_pairs` (alternations to shake it off), `goal`.
-- `rhythm`: `music`, `tempo_bpm`, `offset_ms`, `travel_beats` (how early a prompt
-  appears), `chart` (`beat`, `button`, `hold_beats`), `perfect_ms`, `good_ms`.
+- `rhythm`: `music`, `tempo_bpm`, `offset_ms` (both absent: the music's own beat grid,
+  format 2), `travel_beats` (how early a prompt appears), `chart` (`beat`, `button`,
+  `hold_beats`), `perfect_ms`, `good_ms`.
 - `sequence`: `buttons` (a fixed run) or `length` (random from the seed), `shown`,
   `flash_s` (shown this long, then hidden: enter it from memory), `per_press_s`,
   `rounds`.
@@ -398,7 +411,7 @@ Buttons are `left`, `right` and `action` everywhere.
   `top`), `speed`, `every_s`, `count`, `reach` (how far a strike lands), `let_through`
   (how many may pass before it is lost).
 - `catch`: `catcher` (a thing), `move` (`lanes` or `free`), `lanes`, `speed`,
-  `misses_allowed`, `fall_speed` (for falling things with no mover of their own; format 2); what
+  `misses_allowed`, `fall_speed` (for falling things with no mover of their own; format 4); what
   falls comes from the phase's `spawns`.
 - `runner`: `runner` (a thing), `jump` (a button), `long_jump` (`both_flippers`, a
   button, or `none`), `jump_px`, `long_jump_px`, `scroll_speed`, `waves`.
@@ -412,6 +425,28 @@ Buttons are `left`, `right` and `action` everywhere.
   (the button that banks and ends it, or `none`), `rounds`. With `layout` `fixed` the
   draws are the same every play, which tournament settings need.
 - `custom`: no settings; things and rules only.
+
+### `tracks` and `sound_track` (format 3, PAD-1664)
+
+A phase's timeline. Each track drives one property of one placed thing over the phase's play:
+`place` (its index in the phase's `place` list), `prop` and `keys`. `prop` is `motion` (where its anchor is),
+`scale` (times the thing's own), `turn` (degrees), `alpha` (0..1) or `tint` (a colour multiplied over the
+picture). A thing has at most one track of each `prop`.
+
+A key: `at_s` (seconds into the play, after the title card; keys run in time order, at least a step apart), its
+value (`x` and `y` for motion, `v` for scale, turn and alpha, `tint` for tint), and how it moves on to the next:
+`ease`, one of the easings, or `curve`, an easing of its own written as CSS cubic-bezier `[x1, y1, x2, y2]`
+(x within 0..1, y within -1..2, so it may overshoot). A motion key may carry bezier handles about itself, `out`
+(towards the next key) and `in` (from the one before), each `[dx, dy]` in stage px: the path between two keys is
+the cubic through key, key + out, next + in, next, so a motion path is drawn with handles like any vector path.
+Before its first key a property holds the first key's value, after its last the last's. A motion track takes the
+thing off its mover; keyed things are not lost off the stage (the engine keeps them within a stage's width and
+height of it). A motion track on a kind's player overrides its steering, and the compiler says so.
+
+`sound_track` entries play a `sound` at `at_s`, as the step's sound cues (and so on the machine, PAD-1667's route).
+
+Markers and the loop region are the editor's: markers (`at_s`, `label`) live in `editor.markers` by phase id, so
+they need no format bump; the loop region is the user's view, kept in the browser.
 
 ### `flow`
 
@@ -461,7 +496,8 @@ the end: `time_left_s`, `health_left`, `ammo_left`, or a value's id).
 
 `pinball_decryptor/core/video_mode/examples/night_harbour.json`, an original boat chase
 shaped like the reference's first mode, with placeholder art paths (PAD-1670 makes the
-art). It checks clean and is the frozen format 1 fixture. In short:
+art). It checks clean, in format 3 (`tests/data/video_mode/format_1.json`, `format_2.json` and
+`format_3.json` are the frozen fixtures). In short:
 
 ```
 flow:   c_intro (clip "intro")
@@ -663,7 +699,11 @@ skipped), `PHASE_START` (phase, try), `PHASE_WON` (phase, steps left, health),
 `PHASE_LOST` (phase, tries left), `SCORE` (added, total), `KILL` (thing, points),
 `PICKUP` (thing, so far), `HURT` (health left), `FIRE`, `HIT` (weak point, hits left),
 `FINISHED` (won, score, no hit taken). What `pays` makes of them is PAD-1668's. **Sound
-cues**: play a sound (from `cues`), start a phase's music, stop it.
+cues** (`sound`, `op`, `duck`, `fade`): play a sound (from `cues`); the music is this bed from
+now, fading in over `fade` steps as the one before fades out; the music stops, fading out
+(PAD-1667: only a change is cued, so the music plays on through a result card, a phase tried
+again and a next phase with the same bed; a cutscene, a phase without music and the end stop
+it).
 
 **A step**: the input's edges; the kind's own play; spawns; movers; collisions by team;
 meters draining; the win conditions, then the lose ones (so a boss downed on the step the
@@ -745,7 +785,7 @@ by the page. The cadence is rule 8: steps as wall time passes, at most 4 a frame
 Buttons: Left Shift / Right Shift / Space / Enter, a gamepad's LB / RB / A / Start (triggers too), and on-screen
 buttons. Start begins again when the play is over, or ends a clip (the host's `VM_IN_CLIP_DONE`); a clip with a
 file plays as video over the stage, one without stands 2 s as a card. Sounds go through Web Audio, off until turned
-on: `music` cues loop (from `loop_start_s`), effects play once and `duck_music` dips the music under them.
+on, by the machine's rules (section "Sound" below).
 
 Every play keeps its input word a step. **Replay** plays them again from the same card and seed and must end on the
 same draw list hash; **Save** keeps them as `<mode>/replays/<time>.inputs` with a `.json` (seed, card, steps, hash).
@@ -815,6 +855,105 @@ at about 0.5 ms of work a frame; a phase laid out from nothing with the mouse on
 aligned and distributed) and with the keyboard only (the palette, Tab, arrows, Ctrl D, align), and the keyboard one
 undone, after a reload of the page, back to an empty stage.
 
+### Sound (PAD-1667)
+
+**One set of rules, written once** in `core/video_mode/sound.py` and followed by the player (Web Audio) and the
+machine (`pad_mode_assets.h`), so what the editor plays is what the machine plays:
+
+- **One music voice.** The machine's music is one carrier playing one bed at a time, so a music change is the
+  bed playing fading out over the new bed's `fade_s`, then the new one fading in over the same; a stop fades
+  the playing bed out over its own; from quiet a bed fades in. The engine cues only a change (music plays on
+  through result cards, retries and a next phase on the same bed); a cutscene, a phase without music and the
+  end stop it. A looping bed goes back to `loop_start_s`.
+- **Ducking.** A sound ducks the music wherever it plays when it is a `callout` or any cue of it says
+  `duck_music` (the machine ducks per call, not per event): 28 volume steps of 1/3 dB (about 9.3 dB), down over
+  150 ms, back over 400 ms, the machine's own dip.
+- **One voice for effects and callouts**, as a mode's calls share the voice bus: a new one fades the one still
+  sounding (30 ms) and starts once it is gone (167 ms, the emulator's median); an effect (a priority 3 call) whose previous play still sounds is
+  skipped; a callout (priority 4) played again starts over. `sound.cue_log` is this rule in step time, and
+  the player's log and the rig's are held to it.
+- **Volumes** are each sound's `volume`; on the machine it is baked into the sound's file.
+
+**The Sound card** on the Video modes tab: each sound with its waveform (`sound.peaks`, made off the page's thread;
+the timeline's sound track is the same `<Wave>`), its loop point dragged on it, a music bed's fade shaded and its
+beat grid drawn (bars strong); its role, volume, loop, fade, tempo, first beat and beats a bar; **Find the beat**
+(`sound.find_beat`: onsets matched against themselves a beat later, 60 to 200 a minute, then the first beat's
+phase; within 0.25 a minute and 12 ms on the test beds); music per phase; sounds on events; and the count against
+the machine picked (`sound.machine_plan`), with what is left. A sound with no file yet plays a placeholder the app
+makes (`sound.placeholder_wav`: a blip, a two-note chime, or bars of bass and click on the bed's own grid), as a
+picture without one is a placeholder. Each sound change is one named step in the editor's undo history
+(PAD-1661), undone from the tab's head or the editor alike (Ctrl+Z, Ctrl+Y).
+
+**On the machine** (Spike 2; Spike 3 has the same mode runtime): `sound.machine_plan` puts the first music a phase
+plays on the mode's own music, every other bed on a further bed by name (`pa_music_bed`'s), and each effect and
+callout a cue plays on a call of the mode's own; a sound nothing plays is left off. The route carries **16 calls and
+the mode's own music plus 6 more beds**; Night Harbour uses 5 and 2. No cap was raised: a mode that needs more is
+told so (cue fewer sounds, let phases share music) - one sound can serve several events. `sound.machine_files`
+writes the machine's 48 kHz WAVs and the code mode's `assets.json` sound fields; because the machine loops a record
+from its start, each bed is baked: the whole file once, then its loop body again and again until it outlasts every
+phase that plays it, each try with its cards (`sound.bed_seconds`, 150 s at most, the build's own cap on a bed). `engine/vm_sound.h` plays each
+step's cues: `pa_call` for a sound, `pa_music_change` for the music. `pad_mode_assets.h` gained `pa_music_change`
+(fade out, then the new bed in; or quiet without giving the game's music back, which `pa_end` does) and a call line's
+`noduck` (the build writes it for a sound that does not duck; every other call ducks the music, as before).
+Jersey Jack, Spooky and the dot-matrix machines count the sounds with no cap until their tickets set one.
+
+**Proved by** `tests/test_video_mode_sound.py` (format 2 and its checks; the engine's music cues by phase, retries
+and cutscenes; ducking per sound; the plan, its names and its over-the-cap words; baked beds; the machine's files;
+`noduck` in the .assets file; `pa_music_change` and `noduck` on the desk against stand-ins of the runtime; the
+placeholder and the beat finder; the player's Sounds class against `cue_log`; the tab's edits, undo and redo),
+`scripts/shot_pad1667.py` (the shots, and the bot's winning run replayed in the app's player with sound on in Edge,
+muted at the process: its 55 cues the native build's, step for step, 52 sounds and 2 beds played through Web Audio)
+and `scripts/proof_pad1667_rig.py` (the same run on James Bond LE 1.06 in the emulator, muted: see the ticket).
+
+### The storyboard and the timeline (PAD-1664)
+
+**The storyboard** (`webui/static/js/tabs/vmodes_story.js`; the toolbar's Storyboard button, Ctrl B) shows the whole
+mode's `flow` as a board over the stage: cards laid out left to right by their distance from the start, the ends on
+a row below, wires coloured by what takes them (won `--ok`, lost `--err`, a clip's then `--ink-3`, a phase's tries a
+dashed `--info` loop). Clicking a phase card opens it on the stage. A wire is made by dragging from a card's won,
+lost or then port (or W / L and the arrows from the keyboard); while it is dragged, only the cards that leave a flow
+the checker accepts light up, and each of the others says why not, by the same rules as `document.py`'s flow check
+(ported to `flowProblems`), so the board cannot be wired wrong. A "+" on any wire inserts a clip (from the mode's
+clips, made with the tab's clip tools) or a phase of any of the 19 kinds (`document.phase_template`, through
+`vmodes.phase_template`, which adds the placeholder things, meters and pictures the kind needs so it checks and
+compiles); the new phase's loss goes where the card before it sends its own. Deleting a card sends what led to it
+to where it led. The side panel holds a card's settings (title, objective, tries, clip, outcome, the start).
+
+**The timeline** (`webui/static/js/tabs/vmodes_timeline.js`, a dock under the stage) shows the phase's seconds:
+markers, then each placed thing with its tracks (position, scale, turn, fade, tint), its spawn waves and the sounds.
+Keys are dragged in time (snapped to quarter seconds, the music's beats when it has a tempo, markers, other keys and
+the playhead; Ctrl: by single steps) and double-clicked into a track; K adds keys at the playhead for the picked
+things. Picking a key opens it in the inspector: its value, its time, the eight easing presets or a curve of its own
+(two handles, as CSS cubic-bezier), and for position the path's handles (Smooth, Straight). The picked things'
+motion paths are drawn on the stage as dashed `--info` beziers with their keys as diamonds and the picked key's
+handles; dragging a key or handle there reshapes the path (Alt: one handle on its own). Moving a thing that has a
+position track, at any playhead, makes or moves its key there instead of its place. Spawn waves are bars with a
+tick per spawn: dragged to move, their end dragged to change the count, painted by dragging across an empty
+stretch of a thing's row. Shift drag on the ruler marks a loop region (L turns it off and on), and the play button
+(or a tap of Space) plays the phase in the editor with nothing pressed, looping there. Markers live in
+`editor.markers`; the loop and the snap are the user's, in the browser.
+
+**Scrubbing is replaying.** At the playhead the stage is the engine's own replay of the phase from its card's start
+with nothing pressed (`vm_edit_seek_begin`, `vm_edit_seek_step`, `vm_edit_seek_draw`; the title card's steps are not
+played, since their only lasting work is a flash that is gone by their end), never a second drawing of it. The
+WebAssembly side keeps a snapshot of the play state every second (`vmw_seek`), so a seek restores the one at or
+before it and plays at most 59 steps; a change to the tables throws away only the snapshots it can have changed
+(`vmw_seek_dirty`). With the flag `VM_SEEK_ENDLESS` the phase never ends, so the whole timeline can be seen past a
+loss. Live drags of keys put them into the loaded tables (`vmw_key_set`, `vmw_key_at`, `vmw_key_insert`) and the
+stage follows every frame; the change is committed as one undo step when the pointer lets go, and a refused change
+puts the last pack back.
+
+**Proved by** `tests/test_video_mode_timeline.py` (the document's rules in plain words; the compiler's tables and
+refusals; keyed things where the keys say, against the same maths in floats; a scrub word for word the game's list at
+that step, on native and WebAssembly in any order; 60 s of timeline scrubbed: ~10 ms for the first seek to the end,
+then ~0.1 ms a seek; the keyframe goldens on the Spike 2's ARM build of the engine under qemu, the same hashes as
+native and WebAssembly), `tests/test_video_mode_story.py` (every kind's template checks and compiles, in Night
+Harbour's flow and a new mode's), the keyframe goldens in `test_video_mode_engine.py`, and `scripts/shot_pad1664.py`
+in Edge: the boat chase rebuilt on the board (intro, chase, boss with two tries, aim, charge, won or lost) with the
+board's own insert; in the app, 300 seeks across a minute at ~0.05 ms each, the stage at a scrub the same list as
+the game at that step, the app's engine replaying the keyframe golden to the hash the ARM build gives, a path key
+dragged on the stage and a thing dragged at 14 s making a key exactly where it was dropped, both undone.
+
 ## 5 Budgets per machine
 
 **Spike 2 is measured** (PAD-1655 in the emulator, `video_mode_spike2_drawing.md`; checked
@@ -850,7 +989,7 @@ two in step (memory, largest atlas, card space, texel format, how the card holds
 | Picture sets loaded at once | 8, up to 96 MB a set | to measure | to measure | to measure | to measure | Spike 2: the runtime's own limits (PAD-1655); same |
 | Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform |
 | Card space for one video mode (pictures, sounds, clips) | 128 MB | 256 MB | 256 MB | 256 MB | 16 MB | PAD-1658 / each platform |
-| Sounds | 16 sounds, 6 music beds (today's mode cap) | as Spike 2 | per runtime | per runtime | per runtime | PAD-1667 |
+| Sounds | 16 calls, its own music and 6 more beds (the mode sound route; not raised) | as Spike 2 | per runtime | per runtime | per runtime | PAD-1667 |
 
 The engine itself is fixed-size (no malloc): its tables are sized from the largest
 column above at compile time (`VM_MAX_*` in `vm_engine.h`: 512 things alive, 1024 placed things, 3072 draw
@@ -997,10 +1136,10 @@ Status is kept current here as tickets land.
 | 1 | PAD-1656 | Mode SDK: held buttons, mash and alternate rates; screen-game state | - | queued |
 | 1 | PAD-1657 | The engine: one C core, native and WebAssembly; the compiler from this format | PAD-1654 | released (v1.646.0) |
 | 1 | PAD-1658 | Pictures: sprite sheets, animations, backgrounds, atlases, the cost report | PAD-1654 | released (v1.643.0; Spike 2 card cost checked by PAD-1679, v1.644.0) |
-| 2 | PAD-1659 | In the app: play it at 60 fps with keyboard or gamepad | PAD-1657, 1658 | on its branch |
+| 2 | PAD-1659 | In the app: play it at 60 fps with keyboard or gamepad | PAD-1657, 1658 | released (v1.647.0) |
 | 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | queued |
-| 3 | PAD-1661 | Editor: the stage, the layers and the inspector | PAD-1659 | done, waiting to ship |
-| 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | queued |
+| 3 | PAD-1661 | Editor: the stage, the layers and the inspector | PAD-1659 | released (v1.648.0) |
+| 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | on its branch |
 | 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | queued |
 | 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | queued |
 | 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | queued |
@@ -1011,7 +1150,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
-| 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | queued |
+| 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | done, waiting to ship (format 3) |
 | 4 | PAD-1666 | HUD and feel | PAD-1661 | queued |
 | 5 | PAD-1665 | Rule cards | PAD-1662, 1663 | queued |
 | 5 | PAD-1670 | Starter games, guide page, limits page | PAD-1662, 1663, 1664, 1666, 1667, 1668 | queued |
@@ -1056,6 +1195,12 @@ that order; two tickets that bump at once take numbers in merge order.
   (with a format bump) when a kind needs it.
 - **Win before lose on the same step**, and a clock that runs out with no condition met
   loses the phase.
+- **A key without a handle has it a third of the way to its neighbour** (PAD-1664), so an unhandled motion segment
+  is a straight line travelled at the pace its ease says; a cubic with its handles on its ends would ease in and out
+  by itself, and a "linear" key would not be.
+- **Scrubbing replays from the phase's start with nothing pressed**, through snapshots a second apart, rather than
+  interpolating a recorded run: what the timeline shows is the game, so a key's effect on collisions and spawns is
+  seen too.
 - **Pictures without a file yet are drawn as placeholders** the size of their hitbox, and
   fonts use monospace placeholder metrics, until PAD-1658 packs the real atlases and
   glyphs; the compiler takes both as inputs, so nothing in the engine changes then.

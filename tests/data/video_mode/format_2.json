@@ -3,7 +3,7 @@
   "kind": "pad-video-mode",
   "id": "night-harbour",
   "title": "Night Harbour",
-  "notes": "The plan's worked example (docs/plans/video_mode_maker.md). Original placeholder art only. Format 2 (PAD-1662): a chase jump and a curved ramp.",
+  "notes": "The plan's worked example (docs/plans/video_mode_maker.md). Original placeholder art only.",
   "seed": 1654,
   "stage": {
     "width": 1360,
@@ -183,14 +183,22 @@
         "role": "music",
         "volume": 0.8,
         "loop": true,
-        "loop_start_s": 4.0
+        "loop_start_s": 4.0,
+        "fade_s": 1.5,
+        "tempo_bpm": 120,
+        "beat_offset_s": 0.25,
+        "beats_per_bar": 4
       },
       {
         "id": "boss_music",
         "file": "sound/boss.ogg",
         "role": "music",
         "volume": 0.8,
-        "loop": true
+        "loop": true,
+        "fade_s": 1.5,
+        "tempo_bpm": 120,
+        "beat_offset_s": 0.25,
+        "beats_per_bar": 4
       },
       {
         "id": "zap",
@@ -411,9 +419,7 @@
         "fire_per_s": 6,
         "scroll_speed": 420,
         "health": 6,
-        "hurt_blink_s": 1.0,
-        "jump": "none",
-        "jump_s": 0.7
+        "hurt_blink_s": 1.0
       },
       "place": [
         {
@@ -472,8 +478,7 @@
       "layout": "per_play",
       "ramp": {
         "speed_from": 1.0,
-        "speed_to": 1.5,
-        "curve": "in_out"
+        "speed_to": 1.5
       }
     },
     {

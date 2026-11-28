@@ -549,12 +549,24 @@ def starter(kind, doc=None):
     return KINDS[kind]["starter"](_Starter(_taken(doc or {})))
 
 
-def add_phase(doc, kind):
-    """``doc`` with a ``kind`` phase added, ready to play: its things, pictures and values, its HUD parts, and
-    its card last in the storyboard. Returns (new doc, phase id, art) where art is {picture id: drawing}."""
+def merge_starter(doc, kind):
+    """``doc`` with a ``kind`` phase's starter merged in (its things, pictures, values, sounds, fonts and HUD parts,
+    the phase last of the phases) and the flow left alone: the storyboard's Add a phase wires it in where it was
+    asked for (PAD-1664). Returns (new doc, phase id, art)."""
     out = copy.deepcopy(doc)
-    _drop_untouched_start(out)
     st = starter(kind, out)
+    ph = _merge(out, st)
+    return out, ph["id"], _art(st)
+
+
+def _art(st):
+    art = dict(st["art"])
+    if st.get("files"):   # other files the starter needs (a sound loop): {relative path: [what, args]}
+        art["_files"] = st["files"]
+    return art
+
+
+def _merge(out, st):
     a = out.setdefault("assets", {})
     a.setdefault("pictures", []).extend(st["pictures"])
     fonts = a.setdefault("fonts", [])
@@ -574,6 +586,16 @@ def add_phase(doc, kind):
         h["phases"] = [ph["id"]]
         hud.append(h)
     out.setdefault("phases", []).append(ph)
+    return ph
+
+
+def add_phase(doc, kind):
+    """``doc`` with a ``kind`` phase added, ready to play: its things, pictures and values, its HUD parts, and
+    its card last in the storyboard. Returns (new doc, phase id, art) where art is {picture id: drawing}."""
+    out = copy.deepcopy(doc)
+    _drop_untouched_start(out)
+    st = starter(kind, out)
+    ph = _merge(out, st)
     flow = out.setdefault("flow", {"start": None, "cards": []})
     cards = flow.setdefault("cards", [])
     ends = {c["outcome"]: c["id"] for c in cards if c.get("card") == "end"}
@@ -597,10 +619,7 @@ def add_phase(doc, kind):
     cards.insert(len([c for c in cards if c.get("card") != "end"]), card)
     if not flow.get("start"):
         flow["start"] = cid
-    art = dict(st["art"])
-    if st.get("files"):   # other files the starter needs (a sound loop): {relative path: [what, args]}
-        art["_files"] = st["files"]
-    return out, ph["id"], art
+    return out, ph["id"], _art(st)
 
 
 def write_files(mode_dir, doc, art):

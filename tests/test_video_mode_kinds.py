@@ -185,6 +185,14 @@ def test_the_picker_in_the_app_adds_a_kind_as_one_undo_step(tmp_path):
         r = w.call("vmodes.edit_undo")
         assert r["ok"] and [p["kind"] for p in r["doc"]["phases"]] == ["lander"]
         assert w.call("vmodes.edit_add_phase", "nonsense")["ok"] is False
+        # the storyboard's Add a phase (PAD-1664) gets the same starter, art drawn, and wires it in itself
+        cur = w.call("vmodes.edit_open")["doc"]
+        t = w.call("vmodes.phase_template", cur, "route")
+        assert t["ok"] and t["doc"]["phases"][-1]["kind"] == "route" and t["doc"]["flow"] == cur["flow"]
+        assert t["doc"]["phases"][-1]["settings"]["vehicle"] in {x["id"] for x in t["doc"]["things"]}
+        for pc in t["doc"]["assets"]["pictures"]:
+            assert (md / pc["file"]).is_file(), pc["file"]
+        assert w.call("vmodes.phase_template", cur, "custom")["ok"]          # kinds outside the catalog: its own
         # a new mode made from a kind opens playable, its art on the disk
         slug2 = w.call("vmodes.new_mode", "Runner from the start", "runner")
         doc2 = document.load(str(project / "modes" / slug2 / document.FILE_NAME))

@@ -179,7 +179,7 @@ def main():
         with sync_playwright() as p:
             b = p.chromium.launch(channel="msedge", args=["--mute-audio"])
             pg = b.new_page(viewport={"width": 1600, "height": 1000})
-            pg.on("pageerror", lambda e: print("PAGE ERROR:", e))
+            pg.on("pageerror", lambda e: print("PAGE ERROR:", e, (getattr(e, "stack", "") or "")[:600]))
             pg.on("console", lambda m: m.type in ("error", "warning") and "Failed to load resource" not in m.text and print("CONSOLE:", m.text[:200]))
             pg.goto(url)
             pg.wait_for_function("window.__padReady === true", timeout=90000)

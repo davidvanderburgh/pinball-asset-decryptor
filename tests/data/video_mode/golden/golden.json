@@ -7,7 +7,7 @@
       "seed": 1,
       "level": 0,
       "max": 200000,
-      "hash": "ba2f9d026d2fb887",
+      "hash": "e300a3b540ed8acd",
       "steps": 3101,
       "outcome": 1,
       "score": 33000
@@ -18,7 +18,7 @@
       "seed": 9,
       "level": 2,
       "max": 40000,
-      "hash": "ed86b0fc1abca8e7",
+      "hash": "e9d69439670a9313",
       "steps": 1249,
       "outcome": 0,
       "score": 1000
@@ -29,8 +29,30 @@
       "seed": 4,
       "level": 0,
       "max": 6000,
-      "hash": "ef96db641f113174",
+      "hash": "0b628718fee07068",
       "steps": 1533,
+      "outcome": 0,
+      "score": 0
+    },
+    "keyframes_idle": {
+      "doc": "tests/data/video_mode/keyframes.json",
+      "inputs": "random:0:0",
+      "seed": 1,
+      "level": 0,
+      "max": 6000,
+      "hash": "222f9bd2fb9ac894",
+      "steps": 2639,
+      "outcome": 0,
+      "score": 0
+    },
+    "keyframes_random": {
+      "doc": "tests/data/video_mode/keyframes.json",
+      "inputs": "random:1664:6000",
+      "seed": 3,
+      "level": 1,
+      "max": 6000,
+      "hash": "573940c8fdfe5548",
+      "steps": 2640,
       "outcome": 0,
       "score": 0
     }

@@ -6,7 +6,7 @@
  * that: entry from a shot, the flipper buttons, what it pays).
  *
  * In a game, /dump/vm_test.start begins it: it reads /dump/vm_test.pack (compiler.py's pack) and loads
- * /dump/vm_test.padgfx, a picture set naming each of the engine's atlases "a<n>" (scripts/pad1662_godzilla.py
+ * /dump/vm_test.padgfx (built with every engine source beside it: vm_engine.c includes vm_kinds2.c), a picture set naming each of the engine's atlases "a<n>" (scripts/pad1662_godzilla.py
  * makes both). /dump/vm_test.how holds "bot" (the default) or "idle" (nothing pressed). The engine steps 60 times a
  * second of the game's clock (at most 4 a tick); every step's draw list is drawn. At the end it logs
  *

@@ -8,6 +8,15 @@
 #include "vm_engine.h"
 #include "vm_tables.h"
 
+struct vm_engine;
+static int check_kinds2(const vm_doc *d, int32_t kind, const int32_t *s);   /* vm_kinds2.c (PAD-1663) */
+static void bk_begin(struct vm_engine *e);
+static void bk_tick(struct vm_engine *e);
+static void play_kinds2(struct vm_engine *e);
+static void draw_kinds2(struct vm_engine *e);
+static void bk_prompts(struct vm_engine *e, int32_t cx, int32_t y);
+static int bk_kind(int32_t k);
+
 #define ONE      65536
 #define NONE     ((int32_t)0x80000000)
 #define DEG(n)   ((int32_t)(n) * ONE)
@@ -153,6 +162,8 @@ static int32_t table(rd *r, void *dst, int32_t max, int32_t words_each)
 #define IDX(v, n)  ((v) >= 0 && (v) < (n))
 #define OPT(v, n)  ((v) == -1 || IDX(v, n))
 #define RANGE(v, a, b) ((v) >= (a) && (v) <= (b))
+/* a run of n from a inside a table of max: never a + n, which a broken pack can overflow */
+#define SPAN(a, n, max) ((a) >= 0 && (n) >= 0 && (a) <= (max) && (n) <= (max) - (a))
 
 static int check_doc(const vm_doc *d)
 {
@@ -177,10 +188,12 @@ static int check_doc(const vm_doc *d)
     }
     for (i = 0; i < d->nanim; i++) {
         const vm_anim *a = &d->anim[i];
-        if (a->fps < 0 || a->count < 1 || a->first < 0 || a->first + a->count > d->nframe) return 1;
+        if (a->fps < 0 || a->count < 1 || !SPAN(a->first, a->count, d->nframe)) return 1;
     }
     for (i = 0; i < d->nframe; i++) if (d->frame[i] < 0 || d->frame[i] > 4095) return 1;
-    for (i = 0; i < d->nvalue; i++) if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, 0, 1)) return 1;
+    for (i = 0; i < d->nvalue; i++)
+        if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, 0, 1)
+            || !RANGE(d->value[i].start, d->value[i].min, d->value[i].max)) return 1;   /* a meter starts inside its range */
     for (i = 0; i < d->nkind; i++) {
         const vm_kind *k = &d->kind[i];
         if (!IDX(k->picture, d->npic) || !OPT(k->anim, d->nanim) || !RANGE(k->team, 0, 6) || !OPT(k->mover, d->nmover)
@@ -190,7 +203,7 @@ static int check_doc(const vm_doc *d)
     for (i = 0; i < d->nmover; i++) {
         const vm_mover *m = &d->mover[i];
         if (!RANGE(m->type, 0, 8) || !RANGE(m->easing, 0, 7) || !OPT(m->target, d->nkind) || m->npath < 0
-            || m->path0 < 0 || m->path0 + m->npath > d->npath) return 1;
+            || !SPAN(m->path0, m->npath, d->npath)) return 1;
         if (m->type == VM_MV_PATH && m->npath < 2) return 1;
     }
     for (i = 1; i < d->npath; i++) if (d->path[i].cum < 0) return 1;
@@ -198,21 +211,21 @@ static int check_doc(const vm_doc *d)
         const vm_phase *p = &d->phase[i];
         if (!RANGE(p->kind, 0, VM_K_CUSTOM) || !IDX(p->title, d->nstr) || !IDX(p->objective, d->nstr) || p->length < 0
             || !OPT(p->music, d->nsounds) || !IDX(p->settings, d->nsettings) || !RANGE(p->music_fade, 0, 600)) return 1;
-        if (p->bg0 < 0 || p->nbg < 0 || p->bg0 + p->nbg > d->nlayer) return 1;
-        if (p->place0 < 0 || p->nplace < 0 || p->place0 + p->nplace > d->nplace) return 1;
-        if (p->spawn0 < 0 || p->nspawn < 0 || p->spawn0 + p->nspawn > d->nspawn) return 1;
-        if (p->win0 < 0 || p->nwin < 0 || p->win0 + p->nwin > d->ncond) return 1;
-        if (p->lose0 < 0 || p->nlose < 0 || p->lose0 + p->nlose > d->ncond) return 1;
+        if (!SPAN(p->bg0, p->nbg, d->nlayer)) return 1;
+        if (!SPAN(p->place0, p->nplace, d->nplace)) return 1;
+        if (!SPAN(p->spawn0, p->nspawn, d->nspawn)) return 1;
+        if (!SPAN(p->win0, p->nwin, d->ncond)) return 1;
+        if (!SPAN(p->lose0, p->nlose, d->ncond)) return 1;
         if (p->ramp_from <= 0 || p->ramp_to <= 0 || p->ramp_from > DEG(16) || p->ramp_to > DEG(16)) return 1;
-        if (p->track0 < 0 || p->ntrack < 0 || p->track0 + p->ntrack > d->ntrack) return 1;
-        if (p->tsnd0 < 0 || p->ntsnd < 0 || p->tsnd0 + p->ntsnd > d->ntsnd) return 1;
+        if (!SPAN(p->track0, p->ntrack, d->ntrack)) return 1;
+        if (!SPAN(p->tsnd0, p->ntsnd, d->ntsnd)) return 1;
         for (j = 0; j < p->ntrack; j++) if (!IDX(d->track[p->track0 + j].place, p->nplace)) return 1;
         if (!RANGE(p->ramp_curve, 0, VM_EASE_STEP) || !RANGE(p->bomb_button, -1, 2) || !RANGE(p->bomb_uses, 0, 9)) return 1;
     }
     for (i = 0; i < d->ntrack; i++) {
         const vm_track *t = &d->track[i];
         int32_t k, lo = -DEG(d->stage_w) - MARGIN, hi = DEG(2 * d->stage_w) + MARGIN;
-        if (!RANGE(t->prop, VM_TK_MOTION, VM_TK_TINT) || t->nkey < 1 || t->key0 < 0 || t->key0 + t->nkey > d->nkey) return 1;
+        if (!RANGE(t->prop, VM_TK_MOTION, VM_TK_TINT) || t->nkey < 1 || !SPAN(t->key0, t->nkey, d->nkey)) return 1;
         for (k = 0; k < t->nkey; k++) {
             const vm_key *y = &d->key[t->key0 + k];
             if (y->at < 0 || (k > 0 && y->at <= d->key[t->key0 + k - 1].at) || !RANGE(y->ease, 0, 7) || !OPT(y->curve, d->ncurve))
@@ -273,8 +286,8 @@ static int check_doc(const vm_doc *d)
                 || !RANGE(s[8], -SPD, SPD)) return 1;
             break;
         case VM_K_BOSS:
-            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !OPT(s[2], d->nkind) || s[3] < 0 || s[4] < 0
-                || s[3] + s[4] > d->nweak || s[5] < 0 || s[6] < 0 || s[5] + s[6] > d->natk || s[7] < 1
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !OPT(s[2], d->nkind) || !SPAN(s[3], s[4], d->nweak)
+                || !SPAN(s[5], s[6], d->natk) || s[7] < 1
                 || !OPT(s[9], d->nkind) || s[10] < 1 || !RANGE(s[8], 0, SPD)) return 1;
             break;
         case VM_K_MASH:
@@ -305,7 +318,7 @@ static int check_doc(const vm_doc *d)
             break;
         case VM_K_LANDER:
             if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, SPD) || !RANGE(s[2], 0, SPD) || !RANGE(s[3], 0, 1) || !RANGE(s[4], 0, SPD)
-                || !RANGE(s[5], 0, 36000) || !RANGE(s[6], 0, SPD) || s[7] < 0 || s[8] < 0 || s[7] + s[8] > d->nweak
+                || !RANGE(s[5], 0, 36000) || !RANGE(s[6], 0, SPD) || !SPAN(s[7], s[8], d->nweak)
                 || !RANGE(s[9], -FAR, FAR)) return 1;
             break;
         case VM_K_ROUTE:
@@ -314,6 +327,7 @@ static int check_doc(const vm_doc *d)
             break;
         default: break;
         }
+        if (check_kinds2(d, d->phase[i].kind, s)) return 1;
     }
     return 0;
 }
@@ -371,6 +385,7 @@ int vm_load(vm_engine *e, const uint8_t *pack, uint32_t len)
     d->nkey = table(&r, d->key, VM_MAX_KEYS, 9);
     d->ncurve = table(&r, d->curve, VM_MAX_CURVES, VM_CURVE_PTS);
     d->ntsnd = table(&r, d->tsnd, VM_MAX_TSOUNDS, 2);
+    d->nnote = table(&r, d->note, VM_MAX_NOTES, 3);
     if (!r.err && (uint32_t)word(&r) != 0x21444e45u) r.err = VM_ERR_SHORT;   /* "END!" */
     if (!r.err && r.at != len) r.err = VM_ERR_SHORT;
     if (!r.err && check_doc(d)) r.err = VM_ERR_INDEX;
@@ -798,6 +813,7 @@ static void phase_begin(vm_engine *e)
         e->fork_right = route_side(e, 0);
         e->veh_x0 = e->player >= 0 ? e->th[e->player].x : DEG(e->doc.stage_w / 2);
     }
+    bk_begin(e);
     for (i = 0; i < p->ntrack; i++) {
         const vm_track *tr = &e->doc.track[p->track0 + i];
         int32_t k = e->place_th[tr->place];
@@ -814,7 +830,12 @@ static void phase_start(vm_engine *e, int32_t phase, int32_t try_no)
     phase_begin(e);
     e->state = VM_ST_TITLE; e->state_t = 0;
     e->callout = p->title; e->callout_t = TITLE_STEPS; e->callout_n = 0;
-    music_to(e, p->music, p->music_fade);       /* the bed first: a phase_start callout ducks the new one */
+    if (p->kind == VM_K_RHYTHM && e->music >= 0) {   /* a rhythm's music starts from its top, now: its chart is timed from it */
+        sound(e, e->music, VM_SND_MUSIC_STOP, 0, 0);
+        e->music = -1;
+    }
+    music_to(e, p->music, p->kind == VM_K_RHYTHM ? 0 : p->music_fade);   /* the bed first: a phase_start callout ducks the new one */
+    e->song_steps = 0;
     emit(e, VM_EV_PHASE_START, phase, try_no, 0);
 }
 static void phase_end(vm_engine *e, int won)
@@ -955,6 +976,7 @@ static void play_kind(vm_engine *e)
         if (e->doc.style & 2) { e->flash_col = (int32_t)0xffffffffu; e->flash_a = 200; }
         shake(e, 14);
     }
+    bk_tick(e);
     switch (p->kind) {
     case VM_K_CHASE: {
         int32_t target;
@@ -1286,6 +1308,9 @@ static void play_kind(vm_engine *e)
         }
         break;
     }
+    case VM_K_TUG: case VM_K_RHYTHM: case VM_K_SEQUENCE: case VM_K_DODGE: case VM_K_SHIELD:
+        play_kinds2(e);
+        break;
     default:
         steer_x(e, FREE_STEER);
         break;
@@ -1485,12 +1510,18 @@ static int cond_met(const vm_engine *e, const vm_cond *c, int lose)
         return n == 0;
     case VM_W_CRASHED: return e->crashed;
     case VM_W_LANDED: return e->landed;
-    case VM_W_ACCURACY: {   /* judged once the shooting is over: the clock, the ammo or the last spawn */
-        int over = (p->length > 0 && e->t >= p->length) || (e->ammo_max > 0 && e->ammo <= 0) || (p->nspawn > 0 && spawns_done(e));
-        if (!over || e->shots <= 0) return 0;
-        return lose ? (int64_t)e->hits * 100 < (int64_t)c->value * e->shots : (int64_t)e->hits * 100 >= (int64_t)c->value * e->shots;
-    }
-    default: return 0;    /* cashed_out, busted: the pick kind comes with PAD-1663 */
+    case VM_W_ACCURACY:
+        if (p->kind == VM_K_TUG || p->kind == VM_K_RHYTHM || p->kind == VM_K_SEQUENCE || p->kind == VM_K_DODGE || p->kind == VM_K_SHIELD) {
+            /* a button kind (PAD-1663): judged once its run is over, good presses out of all it asked for */
+            if (!e->bk_done || e->hits + e->misses <= 0) return 0;
+            return lose ? (int64_t)e->hits * 100 < (int64_t)c->value * (e->hits + e->misses)
+                        : (int64_t)e->hits * 100 >= (int64_t)c->value * (e->hits + e->misses);
+        } else {   /* shooting (PAD-1662): judged once it is over, the clock, the ammo or the last spawn; hits out of shots */
+            int over = (p->length > 0 && e->t >= p->length) || (e->ammo_max > 0 && e->ammo <= 0) || (p->nspawn > 0 && spawns_done(e));
+            if (!over || e->shots <= 0) return 0;
+            return lose ? (int64_t)e->hits * 100 < (int64_t)c->value * e->shots : (int64_t)e->hits * 100 >= (int64_t)c->value * e->shots;
+        }
+    default: return 0;    /* cashed_out, busted: the pick kind is still to come */
     }
 }
 static void judge(vm_engine *e)
@@ -1499,6 +1530,7 @@ static void judge(vm_engine *e)
     int32_t i;
     for (i = 0; i < p->nwin; i++) if (cond_met(e, &e->doc.cond[p->win0 + i], 0)) { phase_end(e, 1); return; }
     if (e->kind_won) { phase_end(e, 1); return; }
+    if (e->kind_lost || e->bk_done) { phase_end(e, 0); return; }   /* a button kind's run is over and nothing asked of it was met */
     if (p->kind == VM_K_MASH && S(e)[5] > 0 && e->rival >= S(e)[4]) { phase_end(e, 0); return; }
     for (i = 0; i < p->nlose; i++) if (cond_met(e, &e->doc.cond[p->lose0 + i], 1)) { phase_end(e, 0); return; }
     if (e->kind_lost) { phase_end(e, 0); return; }
@@ -1597,6 +1629,8 @@ static int32_t font_line(const vm_engine *e, int32_t font)
     return font < e->doc.nfont ? e->doc.font[font].line_h : DEG(32);
 }
 
+#include "vm_kinds2.c"
+
 static void draw_bar(vm_engine *e, const vm_hud *h, int32_t frac, uint32_t colour)
 {
     int32_t w = h->w > 0 ? h->w : DEG(200), hh = h->h > 0 ? h->h : DEG(12);
@@ -1690,7 +1724,8 @@ static void draw_hud(vm_engine *e)
         case VM_HUD_PROMPTS: {
             int32_t cx = h->x + (h->w > 0 ? h->w : DEG(e->doc.stage_w)) / 2, y = h->y + DEG(4), gapx = DEG(160);
             if (e->state != VM_ST_PLAY) break;
-            if (p->kind == VM_K_ALTERNATE) {
+            if (bk_kind(p->kind)) bk_prompts(e, cx, h->y + (h->h > 0 ? h->h : DEG(40)));
+            else if (p->kind == VM_K_ALTERNATE) {
                 int32_t next = e->alt_last < 0 ? -1 : 1 - e->alt_last;
                 text_str(e, h->font, VM_S_LEFT, cx - gapx, y, 0, col, next == 1 ? 90 : 255, ONE);
                 text_str(e, h->font, VM_S_RIGHT, cx + gapx, y, 0, col, next == 0 ? 90 : 255, ONE);
@@ -1901,6 +1936,7 @@ static void build_list(vm_engine *e)
         const vm_particle *q = &e->pt[i];
         if (q->alive) box(e, q->x - DEG(3), q->y - DEG(3), DEG(6), DEG(6), with_alpha((uint32_t)q->colour, (q->life * 255) / 30), PM_BLEND_ADD);
     }
+    draw_kinds2(e);
     draw_hud(e);
     draw_callout(e);
     if (e->state == VM_ST_TITLE && e->state_t < TRANS_STEPS) {   /* the phase's opening transition */
@@ -2020,7 +2056,7 @@ uint32_t vm_list_words(const vm_engine *e, int32_t *out, uint32_t cap)
 static void advance(vm_engine *e, uint32_t input)
 {
     int32_t i;
-    if (!e->held_events) { e->nevents = 0; e->ncues = 0; e->events_dropped = 0; }
+    if (!e->held_events) { e->nevents = 0; e->ncues = 0; e->events_dropped = 0; e->song_steps++; }
     e->held_events = 0;
     e->in_prev = e->in; e->in = input;
     e->pressed = e->in & ~e->in_prev; e->released = e->in_prev & ~e->in;
@@ -2055,7 +2091,7 @@ static void advance(vm_engine *e, uint32_t input)
         for (i = 0; i < e->doc.nvalue; i++) {   /* meters drain by themselves, but not one a kind drives */
             const vm_value *v = &e->doc.value[i];
             int32_t pk = e->doc.phase[e->phase].kind;
-            int driven = ((pk == VM_K_MASH || pk == VM_K_ALTERNATE) && S(e)[0] == i) || (pk == VM_K_AIM && S(e)[6] == i);
+            int driven = ((pk == VM_K_MASH || pk == VM_K_ALTERNATE || pk == VM_K_TUG) && S(e)[0] == i) || (pk == VM_K_AIM && S(e)[6] == i);
             if (v->type == 0 && v->drain > 0 && !driven) e->values[i] = clampi(e->values[i] - v->drain, v->min, v->max);
         }
         if (e->combo_t > 0 && --e->combo_t == 0) e->combo = 0;

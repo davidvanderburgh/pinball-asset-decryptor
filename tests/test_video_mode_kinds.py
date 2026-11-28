@@ -451,8 +451,9 @@ def test_a_kinds_picture_set_names_every_atlas_the_engine_asks_for(tmp_path):
 @pytest.mark.skipif(not shutil.which("arm-linux-gnueabihf-gcc"), reason="needs the Spike 2 cross compiler")
 def test_the_machines_test_mode_builds_under_the_mode_rules(tmp_path):
     sdk = os.path.join(eng.ROOT, "tools", "spike2_emu", "modes", "sdk")
-    for f in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_bot.c", "vm_bot.h"):
-        shutil.copy(os.path.join(eng.ENGINE, f), str(tmp_path))
+    for f in os.listdir(eng.ENGINE):   # the engine and every file it includes (PAD-1663's vm_kinds2.c, vm_sound.h)
+        if f.endswith((".c", ".h")) and f not in ("vm_cli.c", "vm_wasm.c"):
+            shutil.copy(os.path.join(eng.ENGINE, f), str(tmp_path))
     shutil.copy(os.path.join(sdk, "vm_test_mode.c"), str(tmp_path))
     r = subprocess.run(["bash", os.path.join(sdk, "build_mode.sh"), "-o", "vm_test.so", "vm_test_mode.c", "vm_engine.c", "vm_bot.c"],
                        cwd=str(tmp_path), capture_output=True, text=True, timeout=600)

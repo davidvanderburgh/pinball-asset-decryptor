@@ -172,6 +172,9 @@ def test_fixed_strings_match_the_engine():
     k = names.index("VM_S_UP")          # the prompts' words in the buttons' places (PAD-1666)
     assert names[k:k + 5] == ["VM_S_%s" % n for n in ("UP", "DOWN", "SHOOT", "THRUST", "MOVE")]
     assert compiler.FIXED_STRINGS[k:k + 5] == ["UP", "DOWN", "FIRE", "THRUST", "MOVE"]
+    k = names.index("VM_S_OVERHEAT")    # the steer, strike, jump and fly kinds' own words (PAD-1662), after them
+    assert names[k:] == ["VM_S_%s" % n for n in ("OVERHEAT", "STRIKE", "JUMP", "LANDED", "CRASHED", "PHASE", "WAVE")]
+    assert compiler.FIXED_STRINGS[k:k + 2] == ["OVERHEAT!", "STRIKE"]
     assert len(compiler.FIXED_STRINGS) == len(header_enum("VM_S_CLEAR")) - 1
 
 
@@ -232,14 +235,15 @@ def test_compiler_notes_what_does_not_play_yet():
     d = _doc()
     d["phases"][2]["kind"] = "custom"
     d["phases"][2]["settings"] = {}
-    d["phases"][2]["win"] = [{"when": "accuracy", "value": 50}]
+    d["phases"][2]["win"] = [{"when": "accuracy", "value": 50}, {"when": "busted"}]
     d["phases"][0]["rules"] = [{"when": {"event": "phase_starts"}, "then": [{"do": "score", "value": 10}]}]
     probs = document.check(d)
     assert not probs, probs
     res = compiler.compile_doc(d)
     assert res.ok, res.problems
-    assert any("'accuracy' is judged when a rhythm, sequence, dodge or shield run is over, so it never ends a custom phase" in n
-               for n in res.notes)
+    assert any("'accuracy' is judged when a rhythm, sequence, dodge or shield run is over, or when a phase that shoots or strikes" in n
+               and n.endswith("so it never ends a custom phase") for n in res.notes)
+    assert any("'busted' never ends the phase" in n for n in res.notes)
     assert any("rule cards are kept but not played yet (PAD-1665)" in n for n in res.notes)
 
 

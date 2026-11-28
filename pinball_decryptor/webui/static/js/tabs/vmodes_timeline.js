@@ -795,7 +795,7 @@ export function Timeline({ ed }) {
         ${empty ? html`<div class="vtl-empty"><${Empty} icon="clock" title="Nothing on the timeline yet"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
               <${Button} size="sm" icon="plus" onClick=${(e) => setMenu({ kind: "add-wave", x: e.currentTarget.getBoundingClientRect().left })}>Add a spawn wave<//>
-              <${Button} size="sm" icon="plus" disabled=${!ph.place.length} onClick=${() => { if (!ed.sel.length && ph.place.length) ed.setSel([0]); tlc.addKeys(); }}>Add a keyframe<//></div>`}>
+              <${Button} size="sm" icon="plus" disabled=${!(ph.place || []).length} onClick=${() => { if (!ed.sel.length && (ph.place || []).length) ed.setSel([0]); tlc.addKeys(); }}>Add a keyframe<//></div>`}>
             Pick a thing on the stage and add keyframes to move it, or paint spawn waves.<//></div>` : null}
       </div>
     </div>

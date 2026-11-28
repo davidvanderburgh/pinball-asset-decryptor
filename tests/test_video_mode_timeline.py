@@ -79,7 +79,7 @@ def quads(words):
 def test_keyframes_document_and_the_format_3_fixture_check_clean():
     assert problems(doc_of()) == []
     assert problems(doc_of(os.path.join(DATA, "format_3.json"))) == []
-    assert document.FORMAT >= 3 and doc_of()["format"] == document.FORMAT   # PAD-1666 took format 4
+    assert document.FORMAT >= 3 and doc_of()["format"] == document.FORMAT   # PAD-1666 took format 4, PAD-1662 format 5
 
 
 @pytest.mark.parametrize("n", [1, 2])

@@ -169,8 +169,21 @@ class VideoModesTab(TabService):
         return True
 
     @rpc
-    def new_mode(self, title):
+    def kinds(self):
+        """The game kinds' catalog (PAD-1662): what the phase picker offers and what each kind's inspector page shows."""
+        from ...core.video_mode import kinds as K, compiler as C
+        out = K.catalog()
+        out["played"] = sorted(C.PLAYED_KINDS)
+        return out
+
+    @rpc
+    def new_mode(self, title, kind=None):
         _, _, D, _ = _mods()
+        # the project as it is now: a mode made before the tab ever loaded it went into the working folder
+        if not self._project or self._project != self._folder():
+            self.refresh()
+        if not self._project or not os.path.isdir(self._project):
+            return ""
         import re
         title = (title or "").strip() or "My video mode"
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "video-mode"
@@ -181,7 +194,13 @@ class VideoModesTab(TabService):
             slug = "%s-%d" % (base[:44], n)
             n += 1
         os.makedirs(self._mode_dir(slug), exist_ok=True)
-        D.save(self._doc_path(slug), D.new(slug, title))
+        if kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
+            from ...core.video_mode import kinds as K
+            doc, art = K.new_doc(str(kind), slug, title)
+            K.write_files(self._mode_dir(slug), doc, art)
+            D.save(self._doc_path(slug), doc)
+        else:
+            D.save(self._doc_path(slug), D.new(slug, title))
         self._slug = slug
         self.refresh()
         return slug
@@ -1129,6 +1148,32 @@ class VideoModesTab(TabService):
             return {"ok": False, "problems": ["The change was not saved."], "doc": self._doc}
         return self._edit_reply(self._doc, assets_changed=assets_changed)
 
+    @rpc
+    def edit_add_phase(self, kind):
+        """The phase picker (PAD-1662): a ``kind`` phase added to the mode, already playable: its things, pictures
+        (placeholder art drawn into the mode's art folder), values and HUD parts, its card last in the storyboard.
+        Saved as one undo step; the reply carries the document and the new phase's index."""
+        from ...core.video_mode import kinds as K, compiler as C
+        _, _, D, _ = _mods()
+        if self._doc is None:
+            return {"ok": False, "problems": ["Pick a video mode first."]}
+        if kind not in K.KINDS:
+            return {"ok": False, "problems": ["There is no game kind called %s." % kind]}
+        doc, pid, art = K.add_phase(self._doc, kind)
+        probs = D.check(doc)
+        if not probs:
+            K.write_files(self._mode_dir(), doc, art)
+            comp = C.compile_doc(doc, self._mode_dir())
+            probs = [] if comp.ok else comp.problems
+        if probs:
+            return {"ok": False, "problems": probs[:12]}
+        self._doc = doc
+        if not self._save("Add a %s phase" % K.KINDS[kind]["label"].lower()):
+            return {"ok": False, "problems": ["The change was not saved."]}
+        out = self._edit_reply(self._doc, with_doc=True, assets_changed=True)
+        out["phase"] = [p["id"] for p in doc["phases"]].index(pid)
+        return out
+
     def _edit_move(self, which):
         _, _, D, _ = _mods()
         if self._doc is None or self._hist is None:
@@ -1170,9 +1215,17 @@ class VideoModesTab(TabService):
         """PAD-1664, the storyboard's Add a phase: ``doc`` (the page's copy) with a new playable phase of game kind
         ``kind`` and the placeholder things it needs. Nothing is saved: the page wires the phase into the flow and
         commits the whole change as one step."""
+        from ...core.video_mode import kinds as K
         _, _, D, _ = _mods()
         try:
-            new = D.phase_template(D.migrate(doc), str(kind or ""))
+            doc = D.migrate(doc)
+            if kind in K.KINDS and self._doc is not None:
+                # PAD-1662: a kind of the catalog drops in its own starter, playable at once with its placeholder
+                # art drawn into the mode's folder (pictures nothing names are harmless if the page does not commit)
+                new, _, art = K.merge_starter(doc, kind)
+                K.write_files(self._mode_dir(), new, art)
+            else:
+                new = D.phase_template(doc, str(kind or ""))
         except ValueError as e:
             return {"ok": False, "problems": list(getattr(e, "problems", None) or [str(e)])}
         return {"ok": True, "doc": new, "phase": new["phases"][-1]["id"]}

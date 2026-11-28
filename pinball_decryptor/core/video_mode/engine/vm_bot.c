@@ -4,6 +4,7 @@
 #define ONE 65536
 
 static int32_t absi(int32_t v) { return v < 0 ? -v : v; }
+static int32_t clampb(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 void vm_bot_init(vm_bot *b, int32_t clip_steps)
 {
@@ -108,6 +109,148 @@ static uint32_t boss(vm_bot *b, const vm_engine *e)
     return in;
 }
 
+/* ---- PAD-1662's kinds ---- */
+static int32_t speed_x(const vm_bot *b, const vm_engine *e, int32_t i)   /* px a step it moved last step */
+{
+    return b->serial[i] == e->th[i].serial ? e->th[i].x - b->px[i] : 0;
+}
+static int32_t pic_h(const vm_engine *e, const vm_thing *t)
+{
+    const vm_kind *k = &e->doc.kind[t->kind];
+    const vm_picture *p = &e->doc.pic[k->picture];
+    return k->hit.shape == 0 ? k->hit.h : p->hit.shape == 0 ? p->hit.h : p->h * ONE;
+}
+static uint32_t aim(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    const vm_thing *si;
+    int32_t i, best = -1, bd = 0x7fffffff, heat_ok = 1;
+    uint32_t in = 0;
+    if (e->sight < 0) return 0;
+    si = &e->th[e->sight];
+    for (i = 0; i < VM_MAX_THINGS; i++) {   /* the lowest one: it lands first */
+        const vm_thing *t = &e->th[i];
+        int32_t d;
+        if (!t->alive || t->role != VM_ROLE_NONE || (t->team != VM_TEAM_ENEMY && t->team != VM_TEAM_PICKUP)) continue;
+        if (t->y < 0) continue;
+        d = -t->y;
+        if (d < bd) { bd = d; best = i; }
+    }
+    if (s[6] >= 0) {
+        const vm_value *v = &e->doc.value[s[6]];
+        heat_ok = e->values[s[6]] < v->min + (v->max - v->min) * 3 / 4;
+    }
+    if (best >= 0) {
+        const vm_thing *t = &e->th[best];
+        int32_t dx = t->x - si->x, near = absi(dx) < 14 * ONE && absi(t->y - si->y) < 24 * ONE;
+        if (s[1] == 1) { if (dx > 6 * ONE) in |= VM_IN_RIGHT; else if (dx < -6 * ONE) in |= VM_IN_LEFT; }
+        if (near && e->heat_lock == 0 && heat_ok) in |= s[5] == 0 ? tap(b, VM_IN_ACTION) : VM_IN_ACTION;
+    }
+    return in;
+}
+static uint32_t defend(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    static const uint32_t side_bit[2] = { VM_IN_LEFT, VM_IN_RIGHT }, top_bit[3] = { VM_IN_LEFT, VM_IN_ACTION, VM_IN_RIGHT };
+    int32_t i, j, lanes = s[1] == 0 ? 2 : 3;
+    uint32_t in = 0;
+    for (j = 0; j < lanes; j++)
+        for (i = 0; i < VM_MAX_THINGS; i++) {
+            const vm_thing *t = &e->th[i];
+            int32_t dd;
+            if (!t->alive || t->kind != s[0] || t->role != VM_ROLE_NONE || t->lane != j) continue;
+            dd = s[1] == 0 ? absi(t->x - s[7]) : s[8] - t->y;
+            if (dd >= 0 && dd <= s[5] * 7 / 10) { in |= tap(b, s[1] == 0 ? side_bit[j] : top_bit[j]); break; }
+        }
+    return in;
+}
+static uint32_t catcher(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    const vm_thing *pl;
+    int32_t i, best = -1, by = -0x7fffffff, want, l, bl = 0, bld = 0x7fffffff;
+    if (e->player < 0) return 0;
+    pl = &e->th[e->player];
+    for (i = 0; i < VM_MAX_THINGS; i++) {   /* the lowest pickup still above the catcher */
+        const vm_thing *t = &e->th[i];
+        if (!t->alive || (t->team != VM_TEAM_PICKUP && t->team != VM_TEAM_HEALTH) || t->y > pl->y) continue;
+        if (t->y > by) { by = t->y; best = i; }
+    }
+    want = best >= 0 ? e->th[best].x : pl->x;
+    if (s[1] == 0) {
+        for (l = 0; l < e->nlanes; l++) {
+            int32_t d = absi(e->lane_x[l] - want), danger = 0;
+            for (i = 0; i < VM_MAX_THINGS; i++) {
+                const vm_thing *t = &e->th[i];
+                if (t->alive && t->team == VM_TEAM_ENEMY && absi(t->x - e->lane_x[l]) < 60 * ONE && t->y > pl->y - 260 * ONE && t->y < pl->y) danger = 1;
+            }
+            if (danger) d += 4000 * ONE;
+            if (d < bld) { bld = d; bl = l; }
+        }
+        if (bl < e->lane) return tap(b, VM_IN_LEFT);
+        if (bl > e->lane) return tap(b, VM_IN_RIGHT);
+        return 0;
+    }
+    if (want > pl->x + 10 * ONE) return VM_IN_RIGHT;
+    if (want < pl->x - 10 * ONE) return VM_IN_LEFT;
+    return 0;
+}
+static uint32_t runner(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    const vm_thing *pl;
+    int32_t i;
+    int64_t hs, hl;
+    if (e->player < 0 || e->air) return 0;
+    pl = &e->th[e->player];
+    hs = s[4] > 0 ? ((int64_t)s[3] * s[3]) / (2 * (int64_t)s[4]) : 0;   /* jump heights, 16.16 */
+    hl = s[6] > 0 ? ((int64_t)s[5] * s[5]) / (2 * (int64_t)s[6]) : 0;
+    for (i = 0; i < VM_MAX_THINGS; i++) {
+        const vm_thing *t = &e->th[i];
+        int32_t v, arrive, h, longj, half;
+        if (!t->alive || (t->team != VM_TEAM_ENEMY && t->team != VM_TEAM_ENEMY_SHOT) || t->x < pl->x) continue;
+        v = -speed_x(b, e, i);
+        if (v <= 0) continue;
+        arrive = (t->x - pl->x) / v;
+        h = pic_h(e, t);
+        longj = s[2] >= 0 && h > hs * 7 / 10;
+        half = longj ? (s[6] > 0 ? s[5] / s[6] : 0) : (s[4] > 0 ? s[3] / s[4] : 0);   /* steps to the top of the jump */
+        if (arrive <= half) {
+            if (!longj) return tap(b, 1u << s[1]);
+            if (s[2] == 3) return tap(b, VM_IN_LEFT) ? VM_IN_LEFT | VM_IN_RIGHT : 0;
+            return tap(b, 1u << s[2]);
+        }
+        (void)hl;
+    }
+    return 0;
+}
+static uint32_t lander(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    const vm_thing *pl;
+    int32_t k, best = -1, bp = -1, tx, h, want_vy, want_vx;
+    uint32_t in = 0;
+    if (e->player < 0) return 0;
+    pl = &e->th[e->player];
+    for (k = 0; k < s[8]; k++) if (e->doc.weak[s[7] + k].hits > bp) { bp = e->doc.weak[s[7] + k].hits; best = k; }
+    if (best < 0) return 0;
+    tx = e->doc.weak[s[7] + best].x + e->doc.weak[s[7] + best].r / 2;
+    h = s[9] - pl->y;
+    want_vx = clampb((tx - pl->x) / 70, -3 * ONE, 3 * ONE);
+    if (pl->vx < want_vx - ONE / 8) in |= VM_IN_RIGHT;
+    else if (pl->vx > want_vx + ONE / 8) in |= VM_IN_LEFT;
+    /* down slowly near the ground, and hold height until over the pad */
+    want_vy = absi(tx - pl->x) > 60 * ONE && h < 260 * ONE ? -ONE / 2 : h > 200 * ONE ? 3 * ONE : s[6] / 2;
+    if (pl->vy > want_vy) in |= s[3] == 0 ? VM_IN_ACTION : (VM_IN_LEFT | VM_IN_RIGHT);
+    return in;
+}
+static uint32_t route(vm_bot *b, const vm_engine *e)
+{
+    const int32_t *s = e->doc.settings[e->doc.phase[e->phase].settings];
+    if (e->fork_i >= s[1] || e->fork_dist > s[9] || e->fork_choice >= 0) return 0;   /* waits for the closed way to show */
+    return tap(b, e->fork_right ? VM_IN_RIGHT : VM_IN_LEFT);
+}
+
 /* the button kinds (PAD-1663): a good player, not a perfect one where the kind has no timing to it */
 static uint32_t bit(int32_t btn) { return btn == VM_BTN_LEFT ? VM_IN_LEFT : btn == VM_BTN_RIGHT ? VM_IN_RIGHT : VM_IN_ACTION; }
 static uint32_t tug(vm_bot *b, const vm_engine *e)
@@ -165,6 +308,12 @@ uint32_t vm_bot_input(vm_bot *b, const vm_engine *e)
             if (e->player >= 0 && e->th[e->player].y > (e->doc.stage_h / 2) * ONE) in = VM_IN_ACTION;
             in |= (b->tick & 1) ? VM_IN_RIGHT : 0;
             break;
+        case VM_K_AIM: in = aim(b, e); break;
+        case VM_K_DEFEND: in = defend(b, e); break;
+        case VM_K_CATCH: in = catcher(b, e); break;
+        case VM_K_RUNNER: in = runner(b, e); break;
+        case VM_K_LANDER: in = lander(b, e); break;
+        case VM_K_ROUTE: in = route(b, e); break;
         case VM_K_TUG: in = tug(b, e); break;
         case VM_K_RHYTHM: in = rhythm(b, e); break;
         case VM_K_SEQUENCE: in = sequence(b, e); break;

@@ -27,7 +27,7 @@ import json
 import os
 import re
 
-FORMAT = 4
+FORMAT = 5
 KIND = "pad-video-mode"
 FILE_NAME = "video_mode.json"
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_mode.schema.json")
@@ -58,8 +58,15 @@ def _format_3_to_4(doc):
     return doc
 
 
+def _format_4_to_5(doc):
+    """PAD-1662: a chase gained jump and jump_s, a ramp its curve, an aim fire_per_s and a catch fall_speed. A format
+    4 file has none of them, and plays the same without them (no jump, a straight ramp, the defaults)."""
+    doc["format"] = 5
+    return doc
+
+
 # n -> function(doc) returning the doc in format n+1.
-MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4}
+MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4, 4: _format_4_to_5}
 
 TRACK_NEEDS = {"motion": ("x", "y"), "scale": ("v",), "turn": ("v",), "alpha": ("v",), "tint": ("tint",)}
 TRACK_RANGE = {"scale": (0, 16), "turn": (-3600, 3600), "alpha": (0, 1)}

@@ -28,6 +28,9 @@ static int bk_kind(int32_t k);
 #define SQUASH_STEPS  14          /* squash and stretch after a hit */
 #define HOME_LIFE     600         /* a homer gives up after 10 s */
 #define FREE_STEER    (ONE * 15)  /* 900 px/s: a player thing a kind does not steer itself */
+#define SPD           DEG(512)    /* the fastest a kind's own speed may be, px a step */
+#define FAR           DEG(8192)
+#define FORK_SLIDE    24          /* route: steps out to the side taken and back */
 
 /* ---- fixed point ---------------------------------------------------------------- */
 int32_t vm_fxmul(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) / ONE); }
@@ -160,6 +163,8 @@ static int32_t table(rd *r, void *dst, int32_t max, int32_t words_each)
 #define IDX(v, n)  ((v) >= 0 && (v) < (n))
 #define OPT(v, n)  ((v) == -1 || IDX(v, n))
 #define RANGE(v, a, b) ((v) >= (a) && (v) <= (b))
+/* a run of n from a inside a table of max: never a + n, which a broken pack can overflow */
+#define SPAN(a, n, max) ((a) >= 0 && (n) >= 0 && (a) <= (max) && (n) <= (max) - (a))
 
 static int check_doc(const vm_doc *d)
 {
@@ -189,10 +194,12 @@ static int check_doc(const vm_doc *d)
     }
     for (i = 0; i < d->nanim; i++) {
         const vm_anim *a = &d->anim[i];
-        if (a->fps < 0 || a->count < 1 || a->first < 0 || a->first + a->count > d->nframe) return 1;
+        if (a->fps < 0 || a->count < 1 || !SPAN(a->first, a->count, d->nframe)) return 1;
     }
     for (i = 0; i < d->nframe; i++) if (d->frame[i] < 0 || d->frame[i] > 4095) return 1;
-    for (i = 0; i < d->nvalue; i++) if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, 0, 1)) return 1;
+    for (i = 0; i < d->nvalue; i++)
+        if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, 0, 1)
+            || !RANGE(d->value[i].start, d->value[i].min, d->value[i].max)) return 1;   /* a meter starts inside its range */
     for (i = 0; i < d->nkind; i++) {
         const vm_kind *k = &d->kind[i];
         if (!IDX(k->picture, d->npic) || !OPT(k->anim, d->nanim) || !RANGE(k->team, 0, 6) || !OPT(k->mover, d->nmover)
@@ -202,7 +209,7 @@ static int check_doc(const vm_doc *d)
     for (i = 0; i < d->nmover; i++) {
         const vm_mover *m = &d->mover[i];
         if (!RANGE(m->type, 0, 8) || !RANGE(m->easing, 0, 7) || !OPT(m->target, d->nkind) || m->npath < 0
-            || m->path0 < 0 || m->path0 + m->npath > d->npath) return 1;
+            || !SPAN(m->path0, m->npath, d->npath)) return 1;
         if (m->type == VM_MV_PATH && m->npath < 2) return 1;
     }
     for (i = 1; i < d->npath; i++) if (d->path[i].cum < 0) return 1;
@@ -210,20 +217,21 @@ static int check_doc(const vm_doc *d)
         const vm_phase *p = &d->phase[i];
         if (!RANGE(p->kind, 0, VM_K_CUSTOM) || !IDX(p->title, d->nstr) || !IDX(p->objective, d->nstr) || p->length < 0
             || !OPT(p->music, d->nsounds) || !IDX(p->settings, d->nsettings) || !RANGE(p->music_fade, 0, 600)) return 1;
-        if (p->bg0 < 0 || p->nbg < 0 || p->bg0 + p->nbg > d->nlayer) return 1;
-        if (p->place0 < 0 || p->nplace < 0 || p->place0 + p->nplace > d->nplace) return 1;
-        if (p->spawn0 < 0 || p->nspawn < 0 || p->spawn0 + p->nspawn > d->nspawn) return 1;
-        if (p->win0 < 0 || p->nwin < 0 || p->win0 + p->nwin > d->ncond) return 1;
-        if (p->lose0 < 0 || p->nlose < 0 || p->lose0 + p->nlose > d->ncond) return 1;
+        if (!SPAN(p->bg0, p->nbg, d->nlayer)) return 1;
+        if (!SPAN(p->place0, p->nplace, d->nplace)) return 1;
+        if (!SPAN(p->spawn0, p->nspawn, d->nspawn)) return 1;
+        if (!SPAN(p->win0, p->nwin, d->ncond)) return 1;
+        if (!SPAN(p->lose0, p->nlose, d->ncond)) return 1;
         if (p->ramp_from <= 0 || p->ramp_to <= 0 || p->ramp_from > DEG(16) || p->ramp_to > DEG(16)) return 1;
-        if (p->track0 < 0 || p->ntrack < 0 || p->track0 + p->ntrack > d->ntrack) return 1;
-        if (p->tsnd0 < 0 || p->ntsnd < 0 || p->tsnd0 + p->ntsnd > d->ntsnd) return 1;
+        if (!SPAN(p->track0, p->ntrack, d->ntrack)) return 1;
+        if (!SPAN(p->tsnd0, p->ntsnd, d->ntsnd)) return 1;
         for (j = 0; j < p->ntrack; j++) if (!IDX(d->track[p->track0 + j].place, p->nplace)) return 1;
+        if (!RANGE(p->ramp_curve, 0, VM_EASE_STEP) || !RANGE(p->bomb_button, -1, 2) || !RANGE(p->bomb_uses, 0, 9)) return 1;
     }
     for (i = 0; i < d->ntrack; i++) {
         const vm_track *t = &d->track[i];
         int32_t k, lo = -DEG(d->stage_w) - MARGIN, hi = DEG(2 * d->stage_w) + MARGIN;
-        if (!RANGE(t->prop, VM_TK_MOTION, VM_TK_TINT) || t->nkey < 1 || t->key0 < 0 || t->key0 + t->nkey > d->nkey) return 1;
+        if (!RANGE(t->prop, VM_TK_MOTION, VM_TK_TINT) || t->nkey < 1 || !SPAN(t->key0, t->nkey, d->nkey)) return 1;
         for (k = 0; k < t->nkey; k++) {
             const vm_key *y = &d->key[t->key0 + k];
             if (y->at < 0 || (k > 0 && y->at <= d->key[t->key0 + k - 1].at) || !RANGE(y->ease, 0, 7) || !OPT(y->curve, d->ncurve))
@@ -289,22 +297,54 @@ static int check_doc(const vm_doc *d)
         switch (d->phase[i].kind) {
         case VM_K_CHASE:
             if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 2) || !RANGE(s[2], 1, VM_LANES_MAX) || !OPT(s[5], d->nkind)
-                || s[6] < 1 || s[7] < 0 || !RANGE(s[8], 1, 5) || !RANGE(s[9], -1, 2) || s[11] < 0 || s[12] < 0) return 1;
+                || s[6] < 1 || s[7] < 0 || !RANGE(s[8], 1, 5) || !RANGE(s[9], -1, 2) || s[11] < 0 || s[12] < 0
+                || !RANGE(s[15], -1, 2) || !RANGE(s[16], 0, 600) || !RANGE(s[3], 0, SPD) || !RANGE(s[10], -SPD, SPD)
+                || !RANGE(s[13], -FAR, FAR) || !RANGE(s[14], -FAR, FAR)) return 1;
             break;
         case VM_K_THRUST:
             if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 2) || !RANGE(s[2], -1, 2) || !OPT(s[3], d->nkind) || s[4] < 0
-                || s[10] < 1 || s[9] < 0 || s[12] < 0) return 1;
+                || s[10] < 1 || s[9] < 0 || s[12] < 0 || !RANGE(s[5], 0, SPD) || !RANGE(s[6], 0, SPD) || !RANGE(s[7], 0, SPD)
+                || !RANGE(s[8], -SPD, SPD)) return 1;
             break;
         case VM_K_BOSS:
-            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !OPT(s[2], d->nkind) || s[3] < 0 || s[4] < 0
-                || s[3] + s[4] > d->nweak || s[5] < 0 || s[6] < 0 || s[5] + s[6] > d->natk || s[7] < 1
-                || !OPT(s[9], d->nkind) || s[10] < 1) return 1;
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !OPT(s[2], d->nkind) || !SPAN(s[3], s[4], d->nweak)
+                || !SPAN(s[5], s[6], d->natk) || s[7] < 1
+                || !OPT(s[9], d->nkind) || s[10] < 1 || !RANGE(s[8], 0, SPD)) return 1;
             break;
         case VM_K_MASH:
             if (!IDX(s[0], d->nvalue) || !RANGE(s[1], 0, 2)) return 1;
             break;
         case VM_K_ALTERNATE:
             if (!IDX(s[0], d->nvalue) || !RANGE(s[3], 0, 2)) return 1;
+            break;
+        case VM_K_AIM:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !OPT(s[2], d->nmover) || !RANGE(s[3], 1, 36000) || !RANGE(s[4], 0, SPD)
+                || !RANGE(s[5], 0, 2) || !OPT(s[6], d->nvalue) || !RANGE(s[7], 0, DEG(1000)) || !RANGE(s[8], 0, DEG(1000))
+                || !RANGE(s[9], 0, 36000) || !RANGE(s[10], 0, 999) || !RANGE(s[11], 1, 600) || !RANGE(s[12], 0, DEG(1000))) return 1;
+            if (s[2] >= 0 && (d->mover[s[2]].type != VM_MV_PATH || d->mover[s[2]].npath < 2)) return 1;
+            break;
+        case VM_K_DEFEND:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !RANGE(s[2], 0, SPD) || !RANGE(s[3], 1, 36000) || !RANGE(s[4], 0, 999)
+                || !RANGE(s[5], 0, FAR) || !RANGE(s[6], 0, 99) || !RANGE(s[7], -FAR, FAR) || !RANGE(s[8], -FAR, FAR)
+                || !RANGE(s[9], 0, 600) || !RANGE(s[10], 0, FAR)) return 1;
+            break;
+        case VM_K_CATCH:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 1) || !RANGE(s[2], 1, VM_LANES_MAX) || !RANGE(s[3], 0, SPD)
+                || !RANGE(s[4], 0, 99) || !RANGE(s[5], -FAR, FAR) || !RANGE(s[6], 0, SPD)) return 1;
+            break;
+        case VM_K_RUNNER:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 2) || !RANGE(s[2], -1, 3) || !RANGE(s[3], 0, SPD) || !RANGE(s[4], 0, SPD)
+                || !RANGE(s[5], 0, SPD) || !RANGE(s[6], 0, SPD) || !RANGE(s[7], 0, SPD) || !RANGE(s[8], 1, 20)
+                || !RANGE(s[9], -FAR, FAR) || !RANGE(s[10], -FAR, FAR)) return 1;
+            break;
+        case VM_K_LANDER:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, SPD) || !RANGE(s[2], 0, SPD) || !RANGE(s[3], 0, 1) || !RANGE(s[4], 0, SPD)
+                || !RANGE(s[5], 0, 36000) || !RANGE(s[6], 0, SPD) || !SPAN(s[7], s[8], d->nweak)
+                || !RANGE(s[9], -FAR, FAR)) return 1;
+            break;
+        case VM_K_ROUTE:
+            if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 64) || !RANGE(s[2], 0, SPD) || !RANGE(s[3], 0, 100) || !RANGE(s[6], 0, 1)
+                || !RANGE(s[7], DEG(1), FAR) || !RANGE(s[8], -FAR, FAR) || !RANGE(s[9], 0, FAR) || !RANGE(s[10], 0, FAR)) return 1;
             break;
         default: break;
         }
@@ -354,7 +394,7 @@ int vm_load(vm_engine *e, const uint8_t *pack, uint32_t len)
     d->nkind = table(&r, d->kind, VM_MAX_KINDS, 17);
     d->nmover = table(&r, d->mover, VM_MAX_MOVERS, 10);
     d->npath = table(&r, d->path, VM_MAX_PATHPTS, 3);
-    d->nphase = table(&r, d->phase, VM_MAX_PHASES, 24);
+    d->nphase = table(&r, d->phase, VM_MAX_PHASES, 27);
     d->nlayer = table(&r, d->layer, VM_MAX_LAYERS, 5);
     d->nplace = table(&r, d->place, VM_MAX_PLACES, 7);
     d->nspawn = table(&r, d->spawn, VM_MAX_SPAWNS, 9);
@@ -454,7 +494,7 @@ static int32_t spawn(vm_engine *e, int32_t kind, int32_t x, int32_t y, int32_t m
     t->place = -1; t->alpha = 255; t->tint = -1; t->keyed = 0; t->squash = 0;
     t->mover = mover >= 0 ? mover : k->mover;
     t->heading = t->mover >= 0 ? e->doc.mover[t->mover].dir : 0;
-    t->target = -1;
+    t->target = -1; t->lane = 0;
     if (t->mover >= 0) {
         const vm_mover *m = &e->doc.mover[t->mover];
         if (m->type == VM_MV_PATH) {
@@ -641,10 +681,45 @@ static int32_t world_speed(const vm_engine *e)    /* the ramp and the level, 16.
 {
     const vm_phase *p = &e->doc.phase[e->phase];
     int32_t r = p->ramp_from;
-    if (p->length > 0) r = p->ramp_from + (int32_t)(((int64_t)(p->ramp_to - p->ramp_from) * clampi(e->t, 0, p->length)) / p->length);
+    if (p->length > 0 && p->ramp_curve == VM_EASE_LINEAR)
+        r = p->ramp_from + (int32_t)(((int64_t)(p->ramp_to - p->ramp_from) * clampi(e->t, 0, p->length)) / p->length);
+    else if (p->length > 0) {   /* the difficulty curve: eased from the start's speed to the end's */
+        int32_t u = (int32_t)(((int64_t)clampi(e->t, 0, p->length) * ONE) / p->length);
+        r = p->ramp_from + (int32_t)(((int64_t)(p->ramp_to - p->ramp_from) * vm_ease(p->ramp_curve, u)) / ONE);
+    }
     r = (int32_t)(((int64_t)r * e->speed_pct) / 100);
     if (p->kind == VM_K_CHASE && e->gear > 1) r = (int32_t)(((int64_t)r * (100 + 25 * (e->gear - 1))) / 100);
-    return r;
+    if (p->kind == VM_K_RUNNER && e->wave > 0) r = (int32_t)(((int64_t)r * (100 + 15 * e->wave)) / 100);
+    if (p->kind == VM_K_ROUTE && e->fork_i > 0) r = (int32_t)(((int64_t)r * (100 + S(e)[3] * e->fork_i)) / 100);
+    return clampi(r, 0, DEG(16));
+}
+/* the kinds that steer a player thing named in their settings' first word */
+static int drives_player(int32_t k)
+{
+    return k == VM_K_CHASE || k == VM_K_THRUST || k == VM_K_CATCH || k == VM_K_RUNNER || k == VM_K_LANDER || k == VM_K_ROUTE;
+}
+/* every spawn has come and nothing it brought is still on the stage */
+static int spawns_done(const vm_engine *e)
+{
+    const vm_phase *p = &e->doc.phase[e->phase];
+    int32_t i;
+    for (i = 0; i < p->nspawn; i++) {
+        const vm_spawn *s = &e->doc.spawn[p->spawn0 + i];
+        int32_t want = s->every > 0 ? s->count : 1;
+        if (want <= 0 || e->spawned[p->spawn0 + i] < want) return 0;
+    }
+    for (i = 0; i < VM_MAX_THINGS; i++) {
+        const vm_thing *t = &e->th[i];
+        if (t->alive && t->role == VM_ROLE_NONE && (t->team == VM_TEAM_ENEMY || t->team == VM_TEAM_ENEMY_SHOT
+                                                   || t->team == VM_TEAM_PICKUP || t->team == VM_TEAM_HEALTH)) return 0;
+    }
+    return 1;
+}
+static int32_t route_side(vm_engine *e, int32_t i)   /* 1: the right-hand way is open at fork i */
+{
+    const int32_t *s = S(e);
+    if (s[6]) return rnd_range(e, 0, 1);
+    return (int32_t)(((uint32_t)(i < 32 ? s[4] : s[5]) >> (i & 31)) & 1u);
 }
 static int32_t settings_health(const vm_engine *e)
 {
@@ -772,12 +847,23 @@ static void phase_begin(vm_engine *e)
         if (pl->depth != NONE) e->th[k].depth = pl->depth;
     }
     /* who is who */
-    if (p->kind == VM_K_CHASE || p->kind == VM_K_THRUST) e->player = find_kind(e, s[0]);
+    if (drives_player(p->kind)) e->player = find_kind(e, s[0]);
     if (p->kind == VM_K_BOSS) { e->boss = find_kind(e, s[0]); e->sight = find_kind(e, s[2]); }
+    if (p->kind == VM_K_AIM) {
+        e->sight = find_kind(e, s[0]);
+        if (e->sight < 0 && s[0] >= 0) e->sight = spawn(e, s[0], DEG(e->doc.stage_w / 2), DEG(e->doc.stage_h / 2), -1);
+        if (e->sight >= 0) e->th[e->sight].mover = -1;
+    }
     if (e->player < 0)
         for (i = 0; i < VM_MAX_THINGS; i++) if (e->th[i].alive && e->th[i].team == VM_TEAM_PLAYER) { e->player = i; break; }
-    if (e->player < 0 && (p->kind == VM_K_CHASE || p->kind == VM_K_THRUST) && s[0] >= 0)
-        e->player = spawn(e, s[0], DEG(e->doc.stage_w / 4), DEG(e->doc.stage_h / 2), -1);
+    if (e->player < 0 && drives_player(p->kind) && s[0] >= 0) {
+        int32_t x = DEG(e->doc.stage_w / 4), y = DEG(e->doc.stage_h / 2);
+        if (p->kind == VM_K_CATCH) { x = DEG(e->doc.stage_w / 2); y = s[5]; }
+        else if (p->kind == VM_K_RUNNER) { x = s[10]; y = s[9]; }
+        else if (p->kind == VM_K_LANDER) { x = DEG(e->doc.stage_w / 2); y = DEG(120); }
+        else if (p->kind == VM_K_ROUTE) { x = DEG(e->doc.stage_w / 2); y = s[8]; }
+        e->player = spawn(e, s[0], x, y, -1);
+    }
     if (e->player >= 0) e->th[e->player].role = VM_ROLE_PLAYER;
     if (e->boss >= 0) e->th[e->boss].role = VM_ROLE_BOSS;
     if (e->sight >= 0) e->th[e->sight].role = VM_ROLE_SIGHT;
@@ -787,10 +873,11 @@ static void phase_begin(vm_engine *e)
         e->health_max = n > 0 ? n : (e->doc.kind[e->th[e->player].kind].health > 0 ? e->doc.kind[e->th[e->player].kind].health : 3);
         e->th[e->player].mover = -1;
     }
+    if (p->kind == VM_K_DEFEND) e->health_max = s[6] + 1;   /* the pips are how many more may get through */
     e->health = e->health_max;
-    e->blink_steps = p->kind == VM_K_CHASE ? s[12] : p->kind == VM_K_THRUST ? s[12] : 60;
+    e->blink_steps = p->kind == VM_K_CHASE ? s[12] : p->kind == VM_K_THRUST ? s[12] : p->kind == VM_K_ROUTE ? 20 : 60;
     if (e->blink_steps <= 0) e->blink_steps = 60;
-    e->ammo_max = p->kind == VM_K_CHASE ? s[7] : p->kind == VM_K_THRUST ? s[4] : 0;
+    e->ammo_max = p->kind == VM_K_CHASE ? s[7] : p->kind == VM_K_THRUST ? s[4] : p->kind == VM_K_AIM ? s[10] : 0;
     e->ammo = e->ammo_max;
     e->nlanes = 0;
     if (p->kind == VM_K_CHASE) {
@@ -805,6 +892,30 @@ static void phase_begin(vm_engine *e)
         e->lane = best;
     }
     if (p->kind == VM_K_MASH || p->kind == VM_K_ALTERNATE) e->values[s[0]] = e->doc.value[s[0]].start;
+    e->kind_won = e->kind_lost = 0; e->bombs = p->bomb_uses; e->callout_n = 0;
+    e->jump_t = 0; e->heat_lock = 0; e->aim_u = 0; e->aim_dir = 1; e->spawned_n = 0; e->through = 0;
+    for (i = 0; i < 3; i++) e->strike_t[i] = e->strike_cd[i] = 0;
+    e->air = e->air_t = e->air_g = e->air_long = 0; e->wave = 0; e->wave_t0 = 0;
+    e->fuel = 0; e->landed = 0; e->thrusting = 0;
+    e->fork_i = 0; e->fork_dist = 0; e->fork_choice = -1; e->fork_right = 0; e->fork_slide = 0; e->fork_side = 0;
+    e->veh_x0 = 0; e->travel = 0;
+    if (p->kind == VM_K_CATCH) {
+        int32_t best = 0, bestd = 0x7fffffff;
+        e->nlanes = clampi(s[2], 1, VM_LANES_MAX);
+        for (i = 0; i < e->nlanes; i++) e->lane_x[i] = (int32_t)(((int64_t)DEG(e->doc.stage_w) * (2 * i + 1)) / (2 * e->nlanes));
+        if (e->player >= 0)
+            for (i = 0; i < e->nlanes; i++) {
+                int32_t dd = absi(e->lane_x[i] - e->th[e->player].x);
+                if (dd < bestd) { bestd = dd; best = i; }
+            }
+        e->lane = best;
+    }
+    if (p->kind == VM_K_LANDER) e->fuel = s[5];
+    if (p->kind == VM_K_ROUTE) {
+        e->fork_dist = s[7];
+        e->fork_right = route_side(e, 0);
+        e->veh_x0 = e->player >= 0 ? e->th[e->player].x : DEG(e->doc.stage_w / 2);
+    }
     bk_begin(e);
     for (i = 0; i < p->ntrack; i++) {
         const vm_track *tr = &e->doc.track[p->track0 + i];
@@ -822,7 +933,7 @@ static void phase_start(vm_engine *e, int32_t phase, int32_t try_no)
     p = &e->doc.phase[phase];
     phase_begin(e);
     e->state = VM_ST_TITLE; e->state_t = 0;
-    e->callout = p->title; e->callout_t = TITLE_STEPS;
+    e->callout = p->title; e->callout_t = TITLE_STEPS; e->callout_n = 0;
     if (p->kind == VM_K_RHYTHM && e->music >= 0) {   /* a rhythm's music starts from its top, now: its chart is timed from it */
         sound(e, e->music, VM_SND_MUSIC_STOP, 0, 0);
         e->music = -1;
@@ -839,13 +950,13 @@ static void phase_end(vm_engine *e, int won)
     e->state = VM_ST_OUTRO; e->state_t = 0;
     if (won) {
         emit(e, VM_EV_PHASE_WON, e->phase, p->length > 0 ? clampi(p->length - e->t, 0, p->length) : 0, e->health);
-        e->callout = e->boss_down ? VM_S_BOSS_DOWN : VM_S_CLEAR;
+        e->callout = e->boss_down ? VM_S_BOSS_DOWN : e->landed ? VM_S_LANDED : VM_S_CLEAR;
     } else {
         int32_t left = c->tries - 1 - e->try_no;
         emit(e, VM_EV_PHASE_LOST, e->phase, left > 0 ? left : 0, 0);
         e->callout = left > 0 ? VM_S_TRY_AGAIN : VM_S_FAILED;
     }
-    e->callout_t = OUTRO_STEPS;
+    e->callout_t = OUTRO_STEPS; e->callout_n = 0;
 }
 static void go_card(vm_engine *e, int32_t c)
 {
@@ -874,7 +985,7 @@ void vm_start(vm_engine *e, uint32_t play_seed, int32_t level)
     e->in = e->in_prev = e->pressed = e->released = 0;
     e->hash = 0xcbf29ce484222325ull;
     e->shake = e->shake_x = e->shake_y = 0; e->flash_a = 0; e->flash_col = 0;
-    e->callout = -1; e->callout_t = 0; e->serial = 0;
+    e->callout = -1; e->callout_t = 0; e->callout_n = 0; e->serial = 0;
     e->music = -1; e->music_fade = 0;
     e->phase = 0; e->player = e->boss = e->sight = -1; e->nthings = 0;
     for (i = 0; i < VM_MAX_THINGS; i++) e->th[i].alive = 0;
@@ -911,13 +1022,65 @@ static void steer_x(vm_engine *e, int32_t speed)
     dir = (held(e, VM_BTN_RIGHT) ? 1 : 0) - (held(e, VM_BTN_LEFT) ? 1 : 0);
     pl->x = clampi(pl->x + dir * speed, DEG(32), DEG(e->doc.stage_w - 32));
 }
+/* a point on a path mover's way, d px from its start (stage px, not offset) */
+static void path_at(const vm_engine *e, const vm_mover *m, int32_t d, int32_t *x, int32_t *y)
+{
+    const vm_pathpt *pp = &e->doc.path[m->path0];
+    int32_t s, seg, f;
+    for (s = 0; s < m->npath - 2 && pp[s + 1].cum <= d; s++) {}
+    seg = pp[s + 1].cum - pp[s].cum;
+    f = seg > 0 ? clampi(fxdiv(d - pp[s].cum, seg), 0, ONE) : 0;
+    *x = pp[s].x + vm_fxmul(pp[s + 1].x - pp[s].x, f);
+    *y = pp[s].y + vm_fxmul(pp[s + 1].y - pp[s].y, f);
+}
+/* aim: what is under the sight (the front-most enemy or pickup), -1 nothing */
+static int32_t aim_target(const vm_engine *e, const vm_thing *si)
+{
+    vm_hitbox pt, b;
+    int32_t i, best = -1, bd = -0x7fffffff;
+    pt.shape = 1; pt.x = si->x; pt.y = si->y; pt.w = DEG(8); pt.h = 0;
+    for (i = 0; i < VM_MAX_THINGS; i++) {
+        const vm_thing *t = &e->th[i];
+        if (!t->alive || t->hidden || t->role != VM_ROLE_NONE) continue;
+        if (t->team != VM_TEAM_ENEMY && t->team != VM_TEAM_PICKUP && t->team != VM_TEAM_HEALTH) continue;
+        hitbox(e, t, &b);
+        if (overlap(&pt, &b) && t->depth > bd) { bd = t->depth; best = i; }
+    }
+    return best;
+}
+static void aim_shot(vm_engine *e, const vm_thing *si)
+{
+    int32_t k = aim_target(e, si);
+    e->shots++;
+    emit(e, VM_EV_FIRE, si->kind, 0, 0);
+    if (k < 0) {   /* a press that hit nothing is a miss; held and automatic fire only miss by escapes */
+        if (S(e)[5] == 0) e->misses++;
+        particles(e, e->doc.burst[VM_BURST_FIRE], si->x, si->y, 0);
+        return;
+    }
+    e->hits++;
+    if (e->th[k].team != VM_TEAM_ENEMY) { collect(e, k); return; }
+    if (--e->th[k].health <= 0) kill(e, k, 1);
+    else { e->th[k].blink = 8; emit(e, VM_EV_HIT, e->th[k].kind, e->th[k].health, 0); shake(e, 3); }
+}
 static void play_kind(vm_engine *e)
 {
     const vm_phase *p = &e->doc.phase[e->phase];
     const int32_t *s = S(e);
     vm_thing *pl = e->player >= 0 ? &e->th[e->player] : 0;
-    int32_t i;
+    int32_t i, ws = world_speed(e);
     if (e->fire_cd > 0) e->fire_cd--;
+    if (p->bomb_button >= 0 && e->bombs > 0 && pressed(e, p->bomb_button)) {   /* the screen clear */
+        e->bombs--;
+        for (i = 0; i < VM_MAX_THINGS; i++) {
+            vm_thing *t = &e->th[i];
+            if (!t->alive || t->role != VM_ROLE_NONE) continue;
+            if (t->team == VM_TEAM_ENEMY) kill(e, i, 1);
+            else if (t->team == VM_TEAM_ENEMY_SHOT) kill(e, i, 0);
+        }
+        if (e->doc.style & VM_FX_FLASH) { e->flash_col = (int32_t)0xffffffffu; e->flash_a = 200; }
+        shake(e, 14);
+    }
     bk_tick(e);
     switch (p->kind) {
     case VM_K_CHASE: {
@@ -939,6 +1102,8 @@ static void play_kind(vm_engine *e)
             else if (pl->y > target) pl->y = pl->y - s[3] < target ? target : pl->y - s[3];
         }
         if (s[4] == 1 && held(e, VM_BTN_ACTION)) fire(e, s[5], s[6]);
+        if (e->jump_t > 0) e->jump_t--;
+        else if (s[15] >= 0 && s[16] > 0 && pressed(e, s[15])) e->jump_t = s[16];   /* over what is on the water */
         break;
     }
     case VM_K_THRUST:
@@ -992,13 +1157,20 @@ static void play_kind(vm_engine *e)
             if (left == 0 && s[4] > 0) {
                 e->stage_no++;
                 if (e->stage_no >= s[7]) { e->boss_down = 1; kill(e, e->boss, 1); e->boss = -1; }
-                else for (i = 0; i < s[4]; i++) e->weak_hits[s[3] + i] = e->doc.weak[s[3] + i].hits;
+                else {   /* its next phase: the weak points close up again and it attacks faster */
+                    for (i = 0; i < s[4]; i++) e->weak_hits[s[3] + i] = e->doc.weak[s[3] + i].hits;
+                    e->callout = VM_S_PHASE; e->callout_n = e->stage_no + 1; e->callout_t = 60;
+                    if (e->doc.style & VM_FX_FLASH) { e->flash_col = (int32_t)0xffffffffu; e->flash_a = 160; }
+                    shake(e, 10);
+                }
             }
         }
         if (e->boss >= 0)
             for (i = 0; i < s[6]; i++) {
                 const vm_attack *a = &e->doc.atk[s[5] + i];
-                if (a->every > 0 && e->t > 0 && e->t % a->every == 0) {
+                int32_t every = a->every > 0 ? (a->every * 4) / (4 + e->stage_no) : 0;
+                if (a->every > 0 && every < 1) every = 1;
+                if (every > 0 && e->t > 0 && e->t % every == 0) {
                     int32_t k = spawn(e, a->kind, e->th[e->boss].x, e->th[e->boss].y, -1);
                     if (k >= 0) {
                         if (a->aim == 0 && pl) e->th[k].heading = vm_atan2(pl->y - e->th[k].y, pl->x - e->th[k].x);
@@ -1030,6 +1202,217 @@ static void play_kind(vm_engine *e)
         if (e->values[s[0]] >= s[4]) e->goal_hit = 1;
         break;
     }
+    case VM_K_AIM: {
+        vm_thing *si = e->sight >= 0 && e->th[e->sight].alive ? &e->th[e->sight] : 0;
+        int32_t heat = s[6], add = 0, fire_now = 0;
+        if (si && s[2] >= 0) {
+            const vm_mover *m = &e->doc.mover[s[2]];
+            int32_t L = e->doc.path[m->path0 + m->npath - 1].cum, x, y;
+            if (s[1] == 0) {          /* sweep: there and back, slowing at each end */
+                e->aim_u += e->aim_dir * vm_fxmul(ONE / s[3], ws);
+                if (e->aim_u >= ONE) { e->aim_u = ONE; e->aim_dir = -1; }
+                else if (e->aim_u <= 0) { e->aim_u = 0; e->aim_dir = 1; }
+                path_at(e, m, vm_fxmul(vm_ease(VM_EASE_IN_OUT, e->aim_u), L), &x, &y);
+            } else {                  /* steer: the flippers move it back and forth along its way */
+                int32_t dir = (held(e, VM_BTN_RIGHT) ? 1 : 0) - (held(e, VM_BTN_LEFT) ? 1 : 0);
+                if (L > 0) e->aim_u = clampi(e->aim_u + dir * fxdiv(s[4], L), 0, ONE);
+                path_at(e, m, vm_fxmul(e->aim_u, L), &x, &y);
+            }
+            si->x = x; si->y = y;
+        }
+        if (e->heat_lock > 0) e->heat_lock--;
+        else if (si && (e->ammo_max <= 0 || e->ammo > 0)) {
+            if (s[5] == 0) fire_now = pressed(e, VM_BTN_ACTION);
+            else if (s[5] == 1) fire_now = held(e, VM_BTN_ACTION) && e->fire_cd == 0;
+            else fire_now = e->fire_cd == 0 && aim_target(e, si) >= 0;
+        }
+        if (fire_now) {
+            aim_shot(e, si);
+            e->fire_cd = s[11];
+            if (e->ammo_max > 0) e->ammo--;
+            if (s[5] != 1) add = s[12];
+        }
+        if (heat >= 0) {              /* holding too long overheats: no fire until it has cooled */
+            const vm_value *v = &e->doc.value[heat];
+            if (s[5] == 1 && held(e, VM_BTN_ACTION) && e->heat_lock == 0) add += s[7];
+            e->values[heat] = clampi(e->values[heat] + (add > 0 ? add : -s[8]), v->min, v->max);
+            if (e->heat_lock == 0 && add > 0 && e->values[heat] >= v->max) {
+                e->heat_lock = s[9] > 0 ? s[9] : 1;
+                e->callout = VM_S_OVERHEAT; e->callout_n = 0; e->callout_t = 45;
+                shake(e, 5);
+            }
+        }
+        break;
+    }
+    case VM_K_DEFEND: {
+        static const int32_t side_btn[2] = { VM_BTN_LEFT, VM_BTN_RIGHT };
+        static const int32_t top_btn[3] = { VM_BTN_LEFT, VM_BTN_ACTION, VM_BTN_RIGHT };
+        int32_t cx = s[7], cy = s[8], lanes = s[1] == 0 ? 2 : 3, j, k;
+        if (s[0] >= 0 && e->spawned_n < s[4] && (e->t - 1) % s[3] == 0) {   /* the next one comes */
+            int32_t lane = rnd_range(e, 0, lanes - 1), x, y;
+            if (s[1] == 0) { x = lane ? DEG(e->doc.stage_w + 60) : -DEG(60); y = cy; }
+            else { x = cx + (lane - 1) * s[10]; y = -DEG(60); }
+            k = spawn(e, s[0], x, y, -1);
+            if (k >= 0) {
+                vm_thing *t = &e->th[k];
+                t->mover = -1; t->lane = lane;
+                if (s[1] == 0) t->vx = lane ? -s[2] : s[2]; else t->vy = s[2];
+            }
+            e->spawned_n++;
+        }
+        for (j = 0; j < lanes; j++) {   /* a strike lands on the nearest one inside the reach, or is wasted */
+            int32_t btn = s[1] == 0 ? side_btn[j] : top_btn[j], best = -1, bd = 0x7fffffff;
+            if (e->strike_t[j] > 0) e->strike_t[j]--;
+            if (e->strike_cd[j] > 0) { e->strike_cd[j]--; continue; }
+            if (!pressed(e, btn)) continue;
+            e->shots++; e->strike_t[j] = 10;
+            for (k = 0; k < VM_MAX_THINGS; k++) {
+                const vm_thing *t = &e->th[k];
+                int32_t dd;
+                if (!t->alive || t->kind != s[0] || t->role != VM_ROLE_NONE || t->lane != j) continue;
+                dd = s[1] == 0 ? absi(t->x - cx) : cy - t->y;
+                if (dd >= 0 && dd <= s[5] && dd < bd) { bd = dd; best = k; }
+            }
+            emit(e, VM_EV_FIRE, s[0], j, 0);
+            if (best >= 0) { e->hits++; kill(e, best, 1); }
+            else e->strike_cd[j] = s[9];
+        }
+        for (k = 0; k < VM_MAX_THINGS; k++) {   /* one that reaches the middle has got through */
+            vm_thing *t = &e->th[k];
+            int through;
+            if (!t->alive || t->kind != s[0] || t->role != VM_ROLE_NONE || (t->vx == 0 && t->vy == 0)) continue;
+            through = s[1] == 0 ? (t->vx > 0 ? t->x >= cx - DEG(24) : t->x <= cx + DEG(24)) : t->y >= cy;
+            if (!through) continue;
+            t->alive = 0; e->through++; e->misses++; e->flawless = 0;
+            particles(e, e->doc.burst[VM_BURST_HURT], t->x, t->y, 0);
+            if (e->health > 0) e->health--;
+            emit(e, VM_EV_HURT, e->health, 0, 0);
+            shake(e, 8);
+            if (e->health <= 0) e->kind_lost = 1;
+        }
+        if (s[4] > 0 && e->spawned_n >= s[4]) {
+            for (k = 0; k < VM_MAX_THINGS; k++)
+                if (e->th[k].alive && e->th[k].kind == s[0] && e->th[k].role == VM_ROLE_NONE) break;
+            if (k == VM_MAX_THINGS) e->goal_hit = 1;
+        }
+        break;
+    }
+    case VM_K_CATCH:
+        if (!pl) break;
+        if (s[1] == 0) {              /* lanes: a press moves one column */
+            int32_t want;
+            if (pressed(e, VM_BTN_LEFT) && e->lane > 0) e->lane--;
+            if (pressed(e, VM_BTN_RIGHT) && e->lane < e->nlanes - 1) e->lane++;
+            want = e->lane_x[e->lane];
+            if (pl->x < want) pl->x = pl->x + s[3] > want ? want : pl->x + s[3];
+            else if (pl->x > want) pl->x = pl->x - s[3] < want ? want : pl->x - s[3];
+        } else steer_x(e, s[3]);
+        if (e->misses > s[4]) e->kind_lost = 1;
+        if (spawns_done(e)) e->goal_hit = 1;
+        break;
+    case VM_K_RUNNER: {
+        int32_t lj;
+        if (!pl) break;
+        lj = s[2] == 3 ? ((e->in & 3u) == 3u && (e->pressed & 3u) != 0) : pressed(e, s[2]);
+        if (!e->air) {
+            if (lj || pressed(e, s[1])) {
+                e->air = 1; e->air_t = 0; e->air_long = lj;
+                pl->vy = -(lj ? s[5] : s[3]); e->air_g = lj ? s[6] : s[4];
+            }
+        } else if (!e->air_long && lj && e->air_t < 8) {   /* the second flipper soon after: a long jump */
+            e->air_long = 1; pl->vy = -s[5] + e->air_t * s[6]; e->air_g = s[6];
+        }
+        if (e->air) {
+            pl->vy += e->air_g; pl->y += pl->vy; e->air_t++;
+            if (pl->y >= s[9]) { pl->y = s[9]; pl->vy = 0; e->air = 0; }
+            else if (pl->y < -FAR) { pl->y = -FAR; pl->vy = 0; }
+        }
+        if (e->t > e->wave_t0 + 30 && spawns_done(e)) {   /* a wave cleared: the next comes faster */
+            if (e->wave + 1 < s[8]) {
+                e->wave++; e->wave_t0 = e->t;
+                for (i = 0; i < p->nspawn; i++) e->spawned[p->spawn0 + i] = 0;
+                e->callout = VM_S_WAVE; e->callout_n = e->wave + 1; e->callout_t = 60;
+            } else e->goal_hit = 1;
+        }
+        break;
+    }
+    case VM_K_LANDER: {
+        int32_t up, l, r, k, on = -1;
+        vm_hitbox hb;
+        if (!pl || e->landed || e->crashed) break;
+        up = s[3] == 0 ? held(e, VM_BTN_ACTION) : (e->in & 3u) == 3u;
+        l = held(e, VM_BTN_LEFT) && !(s[3] == 1 && up);
+        r = held(e, VM_BTN_RIGHT) && !(s[3] == 1 && up);
+        e->thrusting = 0;
+        if (e->fuel > 0) {
+            if (up) { pl->vy -= s[4]; e->thrusting |= 1; }
+            if (l) { pl->vx -= s[2]; e->thrusting |= 2; }
+            if (r) { pl->vx += s[2]; e->thrusting |= 4; }
+            if (e->thrusting) e->fuel--;
+        }
+        pl->vy += vm_fxmul(s[1], ws);
+        pl->vx = clampi(pl->vx, -DEG(64), DEG(64)); pl->vy = clampi(pl->vy, -DEG(64), DEG(64));
+        pl->x += pl->vx; pl->y += pl->vy;
+        if (pl->x < DEG(40)) { pl->x = DEG(40); pl->vx = 0; }
+        if (pl->x > DEG(e->doc.stage_w - 40)) { pl->x = DEG(e->doc.stage_w - 40); pl->vx = 0; }
+        if (pl->y < DEG(20)) { pl->y = DEG(20); if (pl->vy < 0) pl->vy = 0; }
+        pl->turn = clampi(pl->vx * 4, -DEG(20), DEG(20));
+        hitbox(e, pl, &hb);
+        if (hb.y + hb.h >= s[9]) {   /* touchdown: soft on a pad lands, anything else is a crash */
+            pl->y -= hb.y + hb.h - s[9];
+            for (k = 0; k < s[8]; k++) {
+                const vm_weakpt *pd = &e->doc.weak[s[7] + k];
+                if (pl->x >= pd->x && pl->x <= pd->x + pd->r) on = k;
+            }
+            if (on >= 0 && pl->vy <= s[6] && absi(pl->vx) <= s[6]) {
+                e->landed = 1; e->kind_won = 1; e->hits++;
+                emit(e, VM_EV_HIT, on, 0, 0);
+                add_score(e, e->doc.weak[s[7] + on].hits);
+            } else {
+                e->crashed = 1; e->kind_lost = 1; e->misses++; e->flawless = 0;
+                if (e->health > 0) e->health--;
+                emit(e, VM_EV_HURT, e->health, 0, 0);
+                particles(e, e->doc.burst[VM_BURST_HURT], pl->x, pl->y, 0);
+                shake(e, 14);
+            }
+            pl->vx = pl->vy = 0; pl->turn = 0; e->thrusting = 0;
+        }
+        break;
+    }
+    case VM_K_ROUTE: {
+        int32_t sp = vm_fxmul(s[2], ws);
+        if (!pl) break;
+        if (e->fork_slide > 0) {      /* after a fork: out along the way taken, then back to the middle */
+            int32_t h = FORK_SLIDE / 2, f;
+            e->fork_slide--;
+            f = e->fork_slide > h ? ((FORK_SLIDE - e->fork_slide) * ONE) / h : (e->fork_slide * ONE) / h;
+            pl->x = e->veh_x0 + (e->fork_side ? 1 : -1) * vm_fxmul(s[10], vm_ease(VM_EASE_IN_OUT, clampi(f, 0, ONE)));
+        } else pl->x = e->veh_x0;
+        e->travel = (int32_t)(((int64_t)e->travel + sp) % DEG(96));
+        if (e->fork_i >= s[1]) break;
+        if (pressed(e, VM_BTN_LEFT)) e->fork_choice = 0;
+        else if (pressed(e, VM_BTN_RIGHT)) e->fork_choice = 1;
+        e->fork_dist -= sp;
+        if (e->fork_dist <= 0) {
+            if (e->fork_choice == e->fork_right) {
+                e->hits++;
+                add_score(e, e->doc.kind[pl->kind].points);
+                emit(e, VM_EV_HIT, e->fork_i, s[1] - e->fork_i - 1, 0);
+                e->fork_side = e->fork_choice;
+            } else {                  /* the closed way, or no pick at all */
+                e->misses++;
+                hurt(e);
+                particles(e, e->doc.burst[VM_BURST_HURT], pl->x, pl->y - DEG(30), 0);
+                e->fork_side = 1 - e->fork_right;
+            }
+            e->fork_slide = FORK_SLIDE;
+            e->fork_i++; e->fork_choice = -1; e->fork_dist += s[7];
+            if (e->fork_dist < DEG(1)) e->fork_dist = DEG(1);
+            if (e->fork_i >= s[1]) e->goal_hit = 1;
+            else e->fork_right = route_side(e, e->fork_i);
+        }
+        break;
+    }
     case VM_K_TUG: case VM_K_RHYTHM: case VM_K_SEQUENCE: case VM_K_DODGE: case VM_K_SHIELD:
         play_kinds2(e);
         break;
@@ -1049,20 +1432,30 @@ static void spawns(vm_engine *e)
         if (s->count > 0 && n >= s->count) continue;
         due = s->at + (s->every > 0 ? n * s->every : 0);
         if (s->every <= 0 && n > 0) continue;
-        if (e->t - 1 != due) continue;   /* t counts this step; due is the time before it */
+        if (e->t - 1 - e->wave_t0 != due) continue;   /* t counts this step; due is the time before it */
         e->spawned[p->spawn0 + i] = n + 1;
         x = s->x; y = s->y;
-        if (s->lane >= 0 && e->nlanes > 0) y = e->lane_y[s->lane < e->nlanes ? s->lane : e->nlanes - 1];
+        if (s->lane >= 0 && e->nlanes > 0) {
+            int32_t l = s->lane < e->nlanes ? s->lane : e->nlanes - 1;
+            if (p->kind == VM_K_CATCH) x = e->lane_x[l]; else y = e->lane_y[l];
+        }
         if (s->spread > 0) {
             int32_t d = rnd_range(e, -s->spread, s->spread);
-            if (y == NONE) y = DEG(e->doc.stage_h / 2);
-            y += d;
+            if (p->kind == VM_K_CATCH) { if (x == NONE) x = DEG(e->doc.stage_w / 2); x += d; }
+            else { if (y == NONE) y = DEG(e->doc.stage_h / 2); y += d; }
         }
+        if (p->kind == VM_K_CATCH && y == NONE) y = -DEG(40);
+        if (p->kind == VM_K_RUNNER && y == NONE) y = S(e)[9];
         k = spawn(e, s->kind, x, y, s->mover);
-        (void)k;
+        if (k >= 0 && p->kind == VM_K_CATCH && e->th[k].mover < 0) e->th[k].vy = S(e)[6];   /* it falls */
     }
 }
 
+/* a pickup that got away is a miss; so is an enemy that got away from the sight */
+static int escapes_count(const vm_engine *e, const vm_thing *t)
+{
+    return t->team == VM_TEAM_PICKUP || (t->team == VM_TEAM_ENEMY && e->doc.phase[e->phase].kind == VM_K_AIM);
+}
 static void particles_tick(vm_engine *e);
 static void move_things(vm_engine *e)
 {
@@ -1070,6 +1463,7 @@ static void move_things(vm_engine *e)
     const vm_phase *p = &e->doc.phase[e->phase];
     if (p->kind == VM_K_CHASE) scroll = S(e)[10];
     else if (p->kind == VM_K_THRUST) scroll = S(e)[8];
+    else if (p->kind == VM_K_RUNNER) scroll = S(e)[7];
     for (i = 0; i < VM_MAX_THINGS; i++) {
         vm_thing *t = &e->th[i];
         const vm_mover *m;
@@ -1078,9 +1472,12 @@ static void move_things(vm_engine *e)
         if (t->blink > 0) t->blink--;
         if (t->squash > 0) t->squash--;
         trail(e, t);
-        if (t->mover < 0) continue;
-        m = &e->doc.mover[t->mover];
-        switch (m->type) {
+        if (t->mover < 0 && (t->role != VM_ROLE_NONE || (t->vx == 0 && t->vy == 0))) continue;
+        if (t->mover < 0) {   /* moved by its kind (defend, catch): velocity, at the world's speed */
+            t->x += vm_fxmul(t->vx, ws); t->y += vm_fxmul(t->vy, ws);
+            m = 0;
+        } else m = &e->doc.mover[t->mover];
+        switch (m ? m->type : VM_MV_NONE) {
         case VM_MV_STRAIGHT:
             t->x += vm_fxmul(m->speed, vm_cos(t->heading)); t->y += vm_fxmul(m->speed, vm_sin(t->heading));
             break;
@@ -1094,7 +1491,7 @@ static void move_things(vm_engine *e)
             if (L <= 0 || m->speed <= 0) break;
             raw = ((int64_t)t->age * m->speed * ONE) / L;
             if (raw >= ONE) {
-                if (!m->loop) { t->alive = 0; if (t->team == VM_TEAM_PICKUP) e->misses++; break; }
+                if (!m->loop) { t->alive = 0; if (escapes_count(e, t)) e->misses++; break; }
                 raw %= ONE;
             }
             u = (int32_t)raw;
@@ -1126,7 +1523,7 @@ static void move_things(vm_engine *e)
         }
         if (t->alive && t->role == VM_ROLE_NONE && !t->keyed
             && (t->x < -MARGIN || t->x > DEG(e->doc.stage_w) + MARGIN || t->y < -MARGIN || t->y > DEG(e->doc.stage_h) + MARGIN)) {
-            if (t->team == VM_TEAM_PICKUP) e->misses++;
+            if (escapes_count(e, t)) e->misses++;
             t->alive = 0;
         }
     }
@@ -1153,7 +1550,7 @@ static void collide(vm_engine *e)
     int32_t ns = 0, nf = 0, i, j;
     const int32_t *s = S(e);
     vm_hitbox ph, a, b;
-    int have_player = e->player >= 0 && e->th[e->player].alive;
+    int have_player = e->player >= 0 && e->th[e->player].alive && e->doc.phase[e->phase].kind != VM_K_DEFEND;
     if (have_player) hitbox(e, &e->th[e->player], &ph);
     for (i = 0; i < VM_MAX_THINGS; i++) {
         vm_thing *t = &e->th[i];
@@ -1165,6 +1562,7 @@ static void collide(vm_engine *e)
             hitbox(e, t, &a);
             if (!overlap(&a, &ph)) continue;
             if (t->team == VM_TEAM_PICKUP || t->team == VM_TEAM_HEALTH) collect(e, i);
+            else if (e->jump_t > 0) continue;   /* a chase jump clears it */
             else {
                 hurt(e);
                 if (t->role != VM_ROLE_BOSS) { kill(e, i, 0); if (t->team == VM_TEAM_ENEMY) nf--; }
@@ -1207,7 +1605,7 @@ static void collide(vm_engine *e)
     }
 }
 
-static int cond_met(const vm_engine *e, const vm_cond *c)
+static int cond_met(const vm_engine *e, const vm_cond *c, int lose)
 {
     const vm_phase *p = &e->doc.phase[e->phase];
     int32_t i, n;
@@ -1229,20 +1627,31 @@ static int cond_met(const vm_engine *e, const vm_cond *c)
         for (i = 0, n = 0; i < VM_MAX_THINGS; i++) if (e->th[i].alive && e->th[i].team == VM_TEAM_PLAYER_SHOT) n++;
         return n == 0;
     case VM_W_CRASHED: return e->crashed;
-    case VM_W_ACCURACY:   /* judged once the kind's run is over: good presses out of all it asked for */
-        return e->bk_done && e->hits + e->misses > 0 && (int64_t)e->hits * 100 >= (int64_t)c->value * (e->hits + e->misses);
-    default: return 0;    /* landed, cashed_out, busted: their kinds come with PAD-1662 */
+    case VM_W_LANDED: return e->landed;
+    case VM_W_ACCURACY:
+        if (p->kind == VM_K_TUG || p->kind == VM_K_RHYTHM || p->kind == VM_K_SEQUENCE || p->kind == VM_K_DODGE || p->kind == VM_K_SHIELD) {
+            /* a button kind (PAD-1663): judged once its run is over, good presses out of all it asked for */
+            if (!e->bk_done || e->hits + e->misses <= 0) return 0;
+            return lose ? (int64_t)e->hits * 100 < (int64_t)c->value * (e->hits + e->misses)
+                        : (int64_t)e->hits * 100 >= (int64_t)c->value * (e->hits + e->misses);
+        } else {   /* shooting (PAD-1662): judged once it is over, the clock, the ammo or the last spawn; hits out of shots */
+            int over = (p->length > 0 && e->t >= p->length) || (e->ammo_max > 0 && e->ammo <= 0) || (p->nspawn > 0 && spawns_done(e));
+            if (!over || e->shots <= 0) return 0;
+            return lose ? (int64_t)e->hits * 100 < (int64_t)c->value * e->shots : (int64_t)e->hits * 100 >= (int64_t)c->value * e->shots;
+        }
+    default: return 0;    /* cashed_out, busted: the pick kind is still to come */
     }
 }
 static void judge(vm_engine *e)
 {
     const vm_phase *p = &e->doc.phase[e->phase];
     int32_t i;
-    for (i = 0; i < p->nwin; i++) if (cond_met(e, &e->doc.cond[p->win0 + i])) { phase_end(e, 1); return; }
+    for (i = 0; i < p->nwin; i++) if (cond_met(e, &e->doc.cond[p->win0 + i], 0)) { phase_end(e, 1); return; }
     if (e->kind_won) { phase_end(e, 1); return; }
     if (e->kind_lost || e->bk_done) { phase_end(e, 0); return; }   /* a button kind's run is over and nothing asked of it was met */
     if (p->kind == VM_K_MASH && S(e)[5] > 0 && e->rival >= S(e)[4]) { phase_end(e, 0); return; }
-    for (i = 0; i < p->nlose; i++) if (cond_met(e, &e->doc.cond[p->lose0 + i])) { phase_end(e, 0); return; }
+    for (i = 0; i < p->nlose; i++) if (cond_met(e, &e->doc.cond[p->lose0 + i], 1)) { phase_end(e, 0); return; }
+    if (e->kind_lost) { phase_end(e, 0); return; }
     if (p->length > 0 && e->t >= p->length) phase_end(e, 0);   /* the clock ran out: nothing was won */
 }
 
@@ -1683,6 +2092,24 @@ static void draw_hud(vm_engine *e)
                 if (S(e)[4] == 1) sid[1] = VM_S_SHOOT;
             } else if (p->kind == VM_K_THRUST) sid[1] = VM_S_THRUST;
             else if (p->kind == VM_K_BOSS) { sid[0] = VM_S_MOVE; sid[1] = VM_S_SHOOT; sid[2] = VM_S_MOVE; }
+            /* PAD-1662's kinds: their words in the buttons' places */
+            else if (p->kind == VM_K_AIM) {
+                if (S(e)[1] == 1) { sid[0] = VM_S_MOVE; sid[2] = VM_S_MOVE; }
+                sid[1] = VM_S_SHOOT;
+                if (e->heat_lock > 0) lit[1] = 90;
+            } else if (p->kind == VM_K_DEFEND) {
+                sid[0] = VM_S_STRIKE; sid[2] = VM_S_STRIKE;
+                if (S(e)[1] == 1) sid[1] = VM_S_STRIKE;
+            } else if (p->kind == VM_K_CATCH) { sid[0] = VM_S_MOVE; sid[2] = VM_S_MOVE; }
+            else if (p->kind == VM_K_RUNNER) {
+                int32_t jb = S(e)[1], lj = S(e)[2];
+                sid[jb == VM_BTN_LEFT ? 0 : jb == VM_BTN_ACTION ? 1 : 2] = VM_S_JUMP;
+                if (lj == 3) { sid[0] = VM_S_JUMP; sid[2] = VM_S_JUMP; }
+                else if (lj >= 0) sid[lj == VM_BTN_LEFT ? 0 : lj == VM_BTN_ACTION ? 1 : 2] = VM_S_JUMP;
+            } else if (p->kind == VM_K_LANDER) {
+                sid[0] = VM_S_MOVE; sid[2] = VM_S_MOVE; sid[1] = VM_S_THRUST;
+                if (e->fuel <= 0) lit[0] = lit[1] = lit[2] = 90;
+            } else if (p->kind == VM_K_ROUTE) { sid[0] = VM_S_LEFT; sid[2] = VM_S_RIGHT; }
             else sid[1] = VM_S_ACTION;
             st = style_of(h, col);
             for (k = 0; k < 3; k++) {
@@ -1750,7 +2177,15 @@ static void draw_callout(vm_engine *e)
     } else { st.fill = 0xffffffffu; st.outline = st.shadow = st.gradient = 0; }
     if (h) i = (int32_t)(h - e->doc.hud);
     n0 = e->list.n;
-    if (IDX(e->callout, e->doc.nstr))
+    if (IDX(e->callout, e->doc.nstr) && e->callout_n > 0) {   /* "PHASE 2", "WAVE 3" (PAD-1662) */
+        char buf[96];
+        int32_t nb = 0, j;
+        const vm_str *cs = &e->doc.str[e->callout];
+        for (j = 0; j < cs->len && nb < 64; j++) buf[nb++] = e->doc.strbytes[cs->off + j];
+        buf[nb++] = ' ';
+        nb += number(buf + nb, e->callout_n, 0);
+        text_fx(e, font, buf, nb, x, y, 0, &st, a, sc);
+    } else if (IDX(e->callout, e->doc.nstr))
         text_fx(e, font, e->doc.strbytes + e->doc.str[e->callout].off, e->doc.str[e->callout].len, x, y, 0, &st, a, sc);
     if (e->state == VM_ST_TITLE) {
         vm_tstyle sub = st;
@@ -1774,6 +2209,79 @@ static void sort_things(vm_engine *e)
             e->order[j + 1] = e->order[j];
         }
         e->order[j + 1] = k;
+    }
+}
+static void draw_kind_under(vm_engine *e)
+{
+    const vm_doc *d = &e->doc;
+    const vm_phase *p = &d->phase[e->phase];
+    const int32_t *s = S(e);
+    int32_t i, W = DEG(d->stage_w), H = DEG(d->stage_h);
+    if (p->kind == VM_K_LANDER) {   /* the ground and its pads */
+        box(e, 0, s[9], W, H - s[9], 0x23262bffu, PM_BLEND_NORMAL);
+        for (i = 0; i < s[8]; i++) {
+            const vm_weakpt *pd = &d->weak[s[7] + i];
+            box(e, pd->x, s[9] - DEG(4), pd->r, DEG(10), 0x5ee07affu, PM_BLEND_NORMAL);
+        }
+    } else if (p->kind == VM_K_ROUTE) {   /* the way in, the split, and the closed way once it shows */
+        uint32_t road = 0x3a3f47ffu;
+        int32_t x0 = e->veh_x0, rw = DEG(120), off = s[10], fy, k;
+        fy = s[8] - (int32_t)(((int64_t)(s[8] - DEG(60)) * clampi(e->fork_dist, 0, s[7])) / s[7]);
+        box(e, x0 - rw / 2, fy, rw, H - fy, road, PM_BLEND_NORMAL);
+        if (e->fork_i < s[1]) {
+            box(e, x0 - off - rw / 2, fy - DEG(40), 2 * off + rw, DEG(40), road, PM_BLEND_NORMAL);
+            box(e, x0 - off - rw / 2, 0, rw, fy - DEG(40), road, PM_BLEND_NORMAL);
+            box(e, x0 + off - rw / 2, 0, rw, fy - DEG(40), road, PM_BLEND_NORMAL);
+            if (e->fork_dist <= s[9])
+                box(e, x0 + (e->fork_right ? -off : off) - rw / 2 - DEG(10), fy - DEG(150), rw + DEG(20), DEG(36), 0xf0705fffu, PM_BLEND_NORMAL);
+        }
+        for (k = e->travel - DEG(96); k < H; k += DEG(96))
+            if (k > fy) box(e, x0 - DEG(4), k, DEG(8), DEG(40), 0xe9eae760u, PM_BLEND_NORMAL);
+    }
+}
+static void draw_kind_over(vm_engine *e)
+{
+    const vm_doc *d = &e->doc;
+    const vm_phase *p = &d->phase[e->phase];
+    const int32_t *s = S(e);
+    int32_t i;
+    if (p->kind == VM_K_BOSS && e->boss >= 0) {
+        for (i = 0; i < s[4]; i++) {
+            const vm_weakpt *w = &d->weak[s[3] + i];
+            if (e->weak_hits[s[3] + i] <= 0 || !weak_open(e, s[3] + i)) continue;
+            box(e, e->th[e->boss].x + w->x - w->r / 2, e->th[e->boss].y + w->y - w->r / 2, w->r, w->r, 0xf0705f90u, PM_BLEND_ADD);
+        }
+    } else if (p->kind == VM_K_DEFEND) {   /* the reach of each strike, lit as it lands */
+        int32_t cx = s[7], cy = s[8], lanes = s[1] == 0 ? 2 : 3, j;
+        for (j = 0; j < lanes; j++) {
+            int32_t a = e->strike_t[j] * 14;
+            if (s[1] == 0) {
+                int32_t x = j == 0 ? cx - s[5] : cx;
+                box(e, j == 0 ? cx - s[5] : cx + s[5] - DEG(2), cy - DEG(70), DEG(2), DEG(140), 0xffffff40u, PM_BLEND_NORMAL);
+                if (a > 0) box(e, x, cy - DEG(70), s[5], DEG(140), with_alpha(0xffffffffu, a), PM_BLEND_ADD);
+            } else {
+                int32_t x = cx + (j - 1) * s[10] - DEG(60);
+                box(e, x, cy - s[5], DEG(120), DEG(2), 0xffffff40u, PM_BLEND_NORMAL);
+                if (a > 0) box(e, x, cy - s[5], DEG(120), s[5], with_alpha(0xffffffffu, a), PM_BLEND_ADD);
+            }
+        }
+    } else if (p->kind == VM_K_LANDER && e->player >= 0 && e->th[e->player].alive) {
+        const vm_thing *pl = &e->th[e->player];
+        vm_hitbox hb;
+        int32_t fl = DEG(14 + (int32_t)(e->step_no & 3) * 4);
+        hitbox(e, pl, &hb);
+        if (e->thrusting & 1) box(e, pl->x - DEG(8), hb.y + hb.h, DEG(16), fl, 0xf2c14ee0u, PM_BLEND_ADD);
+        if (e->thrusting & 2) box(e, hb.x + hb.w, pl->y - DEG(4), fl, DEG(8), 0xf2c14ee0u, PM_BLEND_ADD);
+        if (e->thrusting & 4) box(e, hb.x - fl, pl->y - DEG(4), fl, DEG(8), 0xf2c14ee0u, PM_BLEND_ADD);
+        if (s[5] > 0) {   /* the fuel left */
+            int32_t W = DEG(d->stage_w), bw = DEG(320);
+            box(e, W / 2 - bw / 2, DEG(60), bw, DEG(10), 0xffffff30u, PM_BLEND_NORMAL);
+            box(e, W / 2 - bw / 2, DEG(60), (int32_t)(((int64_t)bw * e->fuel) / s[5]), DEG(10),
+                e->fuel * 4 < s[5] ? 0xf0705fffu : 0xf2c14effu, PM_BLEND_NORMAL);
+        }
+    } else if (p->kind == VM_K_AIM && e->sight >= 0 && e->heat_lock > 0 && ((e->step_no >> 2) & 1)) {
+        const vm_thing *si = &e->th[e->sight];
+        box(e, si->x - DEG(30), si->y - DEG(30), DEG(60), DEG(60), 0xf0705f60u, PM_BLEND_ADD);
     }
 }
 /* particles: a box (or the emitter's picture) that grows from size0 to size1 and turns from col0 to col1 as it
@@ -1867,12 +2375,17 @@ static void build_list(vm_engine *e)
             }
         }
     }
+    draw_kind_under(e);
     for (i = 0; i < e->nthings; i++) {
         const vm_thing *t = &e->th[e->order[i]];
         const vm_kind *k = &d->kind[t->kind];
         const vm_picture *p = &d->pic[k->picture];
-        int32_t f = 0, alpha = 255;
+        int32_t f = 0, alpha = 255, sc = vm_fxmul(t->scale, p->texel), ty = t->y;
         if (t->hidden) continue;
+        if (e->order[i] == e->player && e->jump_t > 0 && d->phase[e->phase].kind == VM_K_CHASE && S(e)[16] > 0) {
+            int32_t arc = vm_sin((int32_t)(((int64_t)(S(e)[16] - e->jump_t) * DEG(180)) / S(e)[16]));
+            sc = vm_fxmul(sc, ONE + vm_fxmul(arc, ONE * 3 / 10)); ty -= vm_fxmul(arc, DEG(36));
+        }
         if (k->anim >= 0) {
             const vm_anim *a = &d->anim[k->anim];
             int32_t no = (int32_t)(((int64_t)t->age * a->fps) / ((int64_t)d->sps * ONE));
@@ -1883,24 +2396,17 @@ static void build_list(vm_engine *e)
         alpha = t->alpha;
         if (t->blink > 0 && (d->style & VM_FX_BLINK) && ((t->blink >> 2) & 1)) alpha = (alpha * 70) / 255;
         {
-            int32_t sx = vm_fxmul(t->scale, p->texel), sy = sx;
+            int32_t sx = sc, sy = sc;   /* sc: the scale with a chase jump's lift (PAD-1662) */
             if (t->squash > 0 && (d->style & VM_FX_SQUASH)) {   /* squash and stretch: a wobble that dies away */
                 int32_t age = SQUASH_STEPS - t->squash;
                 int32_t a = vm_fxmul(ONE / 4, vm_fxmul(vm_sin(DEG(age * 45)), (t->squash * ONE) / SQUASH_STEPS));
                 sx = vm_fxmul(sx, ONE + a); sy = vm_fxmul(sy, ONE - a);
             }
             quad2(e, p->atlas, k->blend, p->sx0 + (f % p->cols) * p->w, p->sy0 + (f / p->cols) * p->h, p->w, p->h,
-                  t->x, t->y, p->ax, p->ay, sx, sy, t->turn, (uint32_t)t->tint, alpha, t->depth);
+                  t->x, ty, p->ax, p->ay, sx, sy, t->turn, (uint32_t)t->tint, alpha, t->depth);
         }
     }
-    if (d->phase[e->phase].kind == VM_K_BOSS && e->boss >= 0) {
-        const int32_t *s = S(e);
-        for (i = 0; i < s[4]; i++) {
-            const vm_weakpt *w = &d->weak[s[3] + i];
-            if (e->weak_hits[s[3] + i] <= 0 || !weak_open(e, s[3] + i)) continue;
-            box(e, e->th[e->boss].x + w->x - w->r / 2, e->th[e->boss].y + w->y - w->r / 2, w->r, w->r, 0xf0705f90u, PM_BLEND_ADD);
-        }
-    }
+    draw_kind_over(e);
     draw_particles(e);
     if (e->editing) for (i = 0; i < VM_MAX_HUD; i++) e->hud_box[i][0] = 0;
     draw_kinds2(e);
@@ -2096,8 +2602,8 @@ static void advance(vm_engine *e, uint32_t input)
         collide(e);
         for (i = 0; i < e->doc.nvalue; i++) {   /* meters drain by themselves, but not one a kind drives */
             const vm_value *v = &e->doc.value[i];
-            int driven = (e->doc.phase[e->phase].kind == VM_K_MASH || e->doc.phase[e->phase].kind == VM_K_ALTERNATE
-                          || e->doc.phase[e->phase].kind == VM_K_TUG) && S(e)[0] == i;
+            int32_t pk = e->doc.phase[e->phase].kind;
+            int driven = ((pk == VM_K_MASH || pk == VM_K_ALTERNATE || pk == VM_K_TUG) && S(e)[0] == i) || (pk == VM_K_AIM && S(e)[6] == i);
             if (v->type == 0 && v->drain > 0 && !driven) e->values[i] = clampi(e->values[i] - v->drain, v->min, v->max);
         }
         if (e->combo_t > 0 && --e->combo_t == 0) { e->combo = 0; e->mult = 1; }

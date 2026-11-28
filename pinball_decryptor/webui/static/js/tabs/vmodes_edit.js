@@ -15,6 +15,7 @@
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Select, Icon, Empty, tip, call, cx,
          mediaUrl } from "../core/ui.js";
 import { GLStage, TEAM_HEX, newEngine, loadImage, placeholderSheet, glyphSheet, fontTexture, b64bytes } from "./vmodes_play.js";
+import { KindPicker, KindPage, CurvePage, EndsPage, KindIcon } from "./vmodes_kinds.js";
 import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTracks } from "./vmodes_timeline.js";
 import { Storyboard } from "./vmodes_story.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
@@ -938,6 +939,20 @@ class Ed {
     if (out === false) return null;
     return this.commit(doc, label, Array.isArray(out) ? out : sel);
   }
+  // the phase picker (PAD-1662): a ready-made phase of a game kind, its art drawn by Python, one undo step
+  async addKind(kind) {
+    await this.queue;
+    this.status = { kind: "busy", text: "Adding…" }; this.notify.panels();
+    let r;
+    try { r = await call("vmodes.edit_add_phase", kind); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
+    if (!r || !r.ok) { this.status = { kind: "err", text: "Not kept", why: (r && r.problems) || [] }; this.notify.panels(); return false; }
+    this.doc = r.doc;
+    await this.applyReply(r, r.doc);
+    this.setDoc(r.doc, []);
+    this.setPhase(r.phase);
+    this.status = { kind: "ok", text: "Saved" }; this.notify.panels();
+    return true;
+  }
   setPhase(i) {
     const was = this.ph;
     this.ph = clamp(i, 0, this.doc.phases.length - 1);
@@ -1264,10 +1279,10 @@ function TextIn({ value, onCommit, placeholder, max = 60 }) {
 
 export const Group = ({ label, children, extra }) => html`<div class="vme-group">
   <div class="vme-lab"><span>${label}</span>${extra || null}</div>${children}</div>`;
-const UI = { Scrub, TextIn, Group };    // the HUD panels (vmodes_hud.js) use the inspector's own fields
+const UI = { Scrub, TextIn, Group };    // the HUD panels (vmodes_hud.js) and the kinds' pages (vmodes_kinds.js) use the inspector's own fields
 
 // ---- the inspector -------------------------------------------------------------------------------------------
-function Inspector({ ed, pics }) {
+function Inspector({ ed, pics, cat }) {
   const doc = ed.doc, ph = ed.phase(), pls = ph.place || [], sel = ed.sel;
   const live = (i, patch) => (v) => {
     if (v == null) { ed.preview = null; ed.dirty(); return; }
@@ -1286,9 +1301,10 @@ function Inspector({ ed, pics }) {
           <${Scrub} label="Length" unit="s" value=${ph.length_s || 0} step=${0.5} min=${0} max=${600}
             title="How long the phase runs; 0: until it is won or lost"
             onCommit=${(v) => ed.edit("Change the length", (d, p) => { if (v > 0) p.length_s = v; else delete p.length_s; })} />
-          <div class="vme-kind"><span class="chip sm">${ph.kind}</span></div>
+          <div class="vme-kind"><span class="chip sm">${cat && cat.kinds[ph.kind] ? cat.kinds[ph.kind].label : ph.kind}</span></div>
         </div>
       <//>
+      ${cat ? html`<${KindPage} ed=${ed} cat=${cat} ui=${UI} /><${CurvePage} ed=${ed} cat=${cat} ui=${UI} /><${EndsPage} ed=${ed} cat=${cat} ui=${UI} />` : null}
       <${Group} label="Stage">
         <div class="vme-row"><span class="vme-k">Background</span>
           <input type="color" class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
@@ -1437,6 +1453,7 @@ function Inspector({ ed, pics }) {
     <//>
   </div>`;
 }
+
 
 const ALIGN_SVG = {
   left: "M2 1v14M5 4h9v3H5zM5 9h6v3H5z", centre: "M8 1v14M3 4h10v3H3zM5 9h6v3H5z", right: "M14 1v14M2 4h9v3H2zM5 9h6v3H5z",
@@ -1614,6 +1631,9 @@ function commands(ed, ctx) {
   for (const t of doc.things || []) add("Add " + t.id, () => ed.add("thing", t.id));
   for (const p of ((doc.assets || {}).pictures || [])) if (!(doc.things || []).some((t) => t.id === p.id)) add("Add " + p.id + " (picture)", () => ed.add("picture", p.id));
   doc.phases.forEach((p, i) => add("Phase: " + (p.title || p.id) + " · " + p.kind, () => ed.setPhase(i), "", i !== ed.ph));
+  add("Add a phase…", () => ctx.picker(), "Ctrl P");
+  for (const [k, v] of Object.entries((ctx.cat && ctx.cat.kinds) || {}))
+    add("Add a " + v.label.toLowerCase() + " phase", () => ed.addKind(k), "", (ctx.cat.played || []).includes(k));
   add("Select everything", () => ed.setSel(ed.places().map((_, i) => i)), "Ctrl A");
   add("Undo" + (ed.hist.undo_label ? ": " + ed.hist.undo_label : ""), () => ed.undoRedo("undo"), "Ctrl Z", ed.hist.can_undo);
   add("Redo" + (ed.hist.redo_label ? ": " + ed.hist.redo_label : ""), () => ed.undoRedo("redo"), "Ctrl Shift Z", ed.hist.can_redo);
@@ -1698,7 +1718,8 @@ const SHORTCUTS = [
   ["Ctrl wheel / Ctrl 0 / Ctrl 1", "Zoom at the pointer / to fit / to 100%"],
   ["Drag out of a ruler", "A guide; drag it back to remove it"],
   ["H", "Show hit boxes"],
-  ["Ctrl K / Ctrl P", "Commands / phases"],
+  ["Ctrl K", "Commands, and phases by name"],
+  ["Ctrl P", "Add a phase: pick its game kind"],
   ["F6", "The next panel: stage, inspector, layers"],
   ["F5", "Play this phase"],
   ["Ctrl B", "The storyboard: the whole mode's flow"],
@@ -1727,6 +1748,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   const [, setVer] = useState(0);
   const [pal, setPal] = useState(null);
   const [keys, setKeys] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [cat, setCat] = useState(null);
   const [story, setStory] = useState(false);       // PAD-1664: the storyboard over the stage
   const [docks, setDocks] = useState(loadDocks);
   const [pics, setPics] = useState([]);
@@ -1742,6 +1765,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
       try {
         const inf = await call("vmodes.edit_open");
         if (!live) return;
+        call("vmodes.kinds").then((c) => { if (live && c && c.kinds) setCat(c); }).catch(() => {});
         if (!inf || !inf.doc) { setErr(((inf && inf.problems) || ["The editor did not open."]).join("\n")); return; }
         const eng = await newEngine(inf.engine_js || s.engine_js, inf.engine_wasm || s.engine_wasm);
         gl = new GLStage(canvas.current, inf.stage[0], inf.stage[1]);
@@ -1779,6 +1803,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
           toPage: (x, y) => { const r = e.els.view.getBoundingClientRect(), [a, b] = e.toView(x, y); return [r.left + a, r.top + b]; },
           perf: () => e.perf(), perfReset: () => e.perfReset(),
           canUndo: () => !!e.hist.can_undo, settled: () => e.queue.then(() => true),
+          phaseKind: () => (e.doc.phases[e.ph] || {}).kind, packOk: () => !!e.packOk, addKind: (k) => e.addKind(k),
           // PAD-1666
           selectHud: (id) => e.setHud((e.doc.hud || []).findIndex((h) => h.id === id)),
           hudBox: (id) => e.hudBox((e.doc.hud || []).findIndex((h) => h.id === id)),
@@ -1837,19 +1862,20 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     e.info.machine = key;
     if (!e.opts.bezel) toggleOpt("bezel"); else { e.dirty(); bump(); }
   };
-  const ctx = { toggleOpt, play, keys: () => setKeys(true), machines: s.machines || [], setMachine, story: () => setStory(true) };
+  const ctx = { toggleOpt, play, keys: () => setKeys(true), machines: s.machines || [], setMachine, cat, picker: () => setPicker(true), story: () => setStory(true) };
 
   // the keyboard: the editor's shortcuts, not while typing in a field
   useEffect(() => {
     const kd = (ev) => {
       const e = edRef.current;
       if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); } return; }
+      if (picker) return;   // the picker has the keys
       if (e && (ev.ctrlKey || ev.metaKey) && (ev.key === "b" || ev.key === "B")) { ev.preventDefault(); setStory((v) => !v); return; }
       if (!e || pal || story) return;                // the storyboard keeps its own keys while it is open
       if (!root.current || !document.body.contains(root.current)) return;
       const mod = ev.ctrlKey || ev.metaKey, k = ev.key, inField = typing(ev.target);
       if (mod && (k === "k" || k === "K")) { ev.preventDefault(); setPal({ start: "" }); return; }
-      if (mod && (k === "p" || k === "P")) { ev.preventDefault(); setPal({ start: "phase " }); return; }
+      if (mod && (k === "p" || k === "P")) { ev.preventDefault(); setPicker(true); return; }
       if (k === "F5") { ev.preventDefault(); play(); return; }
       if (k === "F6") {
         ev.preventDefault();
@@ -1921,7 +1947,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     return () => { window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); };
-  }, [pal, keys, story]);
+  }, [pal, keys, picker, story]);
 
   const resize = (side) => (e) => {
     e.preventDefault();
@@ -1962,6 +1988,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
       ${ed ? html`<${Select} sm cls="vme-phase-pick" value=${String(ed.ph)} title="The phase on the stage (Ctrl P)"
         options=${doc.phases.map((p, i) => ({ value: String(i), label: (i + 1) + " · " + (p.title || p.id) + " · " + p.kind }))}
         onChange=${(v) => ed.setPhase(Number(v))} />` : null}
+      <${Button} kind="ghost" size="sm" icon="plus" disabled=${!ed || !cat} title="Add a phase: pick its game kind (Ctrl P)" onClick=${() => setPicker(true)}>Phase<//>
       <span class="vme-vsep"></span>
       <${Button} kind="ghost" size="sm" icon="undo" disabled=${!ed || !ed.hist.can_undo} title=${T.undo(ed && ed.hist.undo_label)} onClick=${() => ed.undoRedo("undo")} />
       <${Button} kind="ghost" size="sm" icon="redo" disabled=${!ed || !ed.hist.can_redo} title=${T.redo(ed && ed.hist.redo_label)} onClick=${() => ed.undoRedo("redo")} />
@@ -2008,8 +2035,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         ${empty ? html`<div class="vme-empty"><${Empty} icon="image" title="Drop pictures here, or pick a game kind"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
               <${Button} kind="primary" icon="plus" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
-              <${Button} icon="list" onClick=${() => setPal({ start: "phase " })}>Pick a phase<//></div>`}>
-            Drag a thing or a picture from Assets onto the stage. Game kinds are picked for a phase on the storyboard.<//></div>` : null}
+              <${Button} icon="blocks" disabled=${!cat} onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
+            Drag a thing or a picture from Assets onto the stage, or add a ready-made phase that opens playable.<//></div>` : null}
         ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span>${ed.packErr || "This phase cannot be drawn yet."}</span></div>` : null}
         ${err ? html`<div class="vme-stage-note"><${Icon} name="error" /><span>${err}</span></div>` : null}
       </div>
@@ -2028,7 +2055,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         </div>
         <div class="vme-dock-scroll">${!ed ? null : ed.hudSel >= 0 ? html`<${HudInspector} ed=${ed} ui=${UI} />`
           : kt ? html`<${KeyInspector} ed=${ed} />`
-          : ed.panel === "style" && !ed.sel.length ? html`<${StylePanel} ed=${ed} ui=${UI} />` : html`<${Inspector} ed=${ed} pics=${pics} />`}</div>`
+          : ed.panel === "style" && !ed.sel.length ? html`<${StylePanel} ed=${ed} ui=${UI} />` : html`<${Inspector} ed=${ed} pics=${pics} cat=${cat} />`}</div>`
       : html`<button type="button" class="vme-rail" onClick=${() => dockOpen("right", true)} ...${tip("The inspector")}><${Icon} name="edit" /></button>`}
     </div>
     <div class=${cx("vme-tl", !tlDock.tlOpen && "shut")}>
@@ -2054,5 +2081,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         onClose=${() => { setStory(false); setTimeout(() => view.current && view.current.focus(), 0); }} /></div>` : null}
     ${pal && ed ? html`<${Palette} ed=${ed} ctx=${ctx} start=${pal.start} onClose=${() => { setPal(null); if (view.current) view.current.focus(); }} />` : null}
     ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} />` : null}
+    ${picker && cat && ed ? html`<${KindPicker} cat=${cat} onPick=${(k) => ed.addKind(k)}
+        onClose=${() => { setPicker(false); if (view.current) view.current.focus(); }} />` : null}
   </div>`;
 }

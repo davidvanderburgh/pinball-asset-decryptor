@@ -380,3 +380,40 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-pchip { cursor: pointer; }
 .vme-pchip.on { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
 @media (prefers-reduced-motion: reduce) { .vme-hud-tile, .vme-preset, .vme-budget i { transition: none; } }
+
+/* ---- the game kinds (PAD-1662): the phase picker and each kind's page ---- */
+.vme-kinds { width: min(820px, 94vw); }
+.vme-kinds-h { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 10px; }
+.vme-kinds-h b { font-size: 15px; }
+.vme-kinds-b { max-height: 62vh; overflow: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.vme-kinds-g { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.vme-kinds-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vme-kind-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--ink); cursor: pointer; min-height: 112px;
+  transition: border-color 120ms cubic-bezier(.2,.75,.25,1), background 120ms cubic-bezier(.2,.75,.25,1); }
+.vme-kind-card:hover { background: var(--panel-2); }
+.vme-kind-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.vme-kind-card:disabled { opacity: .45; cursor: default; }
+.vme-kind-top { display: flex; align-items: center; gap: 8px; }
+.vme-kind-ic { color: var(--ink-2); flex: none; }
+.vme-kind-card.on .vme-kind-ic { color: var(--accent); }
+.vme-kind-t { font-weight: 600; font-size: 13px; }
+.vme-kind-d { font-size: 12px; line-height: 1.4; color: var(--ink-2); flex: 1; }
+.vme-kind-btns { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ink-3); }
+.vme-kind-btns.line { margin-top: -2px; }
+.vme-kind-btn { display: inline-flex; align-items: center; gap: 4px; }
+.vme-kind-btn .kbd { height: 16px; padding: 0 4px; font-size: 10px; }
+.vme-kind-pill { display: inline-flex; color: var(--ink-3); }
+.vme-group.sub { gap: 6px; }
+.vme-more { align-self: flex-start; }
+.vme-list { display: flex; flex-direction: column; gap: 6px; }
+.vme-list-item { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.vme-list-h { display: flex; align-items: center; color: var(--ink-3); }
+.vme-sides { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.vme-end { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 24px; gap: 6px; align-items: center; }
+.vme-curve { display: block; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.vme-curve .base { stroke: var(--line-2); stroke-dasharray: 3 3; stroke-width: 1; }
+.vme-curve .line { fill: none; stroke: var(--info); stroke-width: 2; }
+.vme-curve .lab { fill: var(--ink-3); font: 400 9px var(--sans); }
+.vme-curve .lab.end { text-anchor: end; }
+@media (prefers-reduced-motion: reduce) { .vme-kind-card { transition: none; } }

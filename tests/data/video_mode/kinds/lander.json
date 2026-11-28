@@ -1,0 +1,225 @@
+{
+  "format": 5,
+  "kind": "pad-video-mode",
+  "id": "lander",
+  "title": "Lander",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_moon_sky",
+        "file": "art/pic_moon_sky.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_moon_stars",
+        "file": "art/pic_moon_stars.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_lander",
+        "file": "art/pic_lander.png",
+        "frame_w": 80,
+        "frame_h": 80,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -30,
+          "y": -32,
+          "w": 60,
+          "h": 64
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "lander",
+      "picture": "pic_lander",
+      "team": "player",
+      "health": 1,
+      "depth": 10
+    }
+  ],
+  "phases": [
+    {
+      "id": "landing",
+      "kind": "lander",
+      "title": "Touch down",
+      "objective": "Land softly on a pad",
+      "length_s": 0,
+      "background": [
+        {
+          "picture": "pic_moon_sky",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_moon_stars",
+          "speed": 0,
+          "y": 0
+        }
+      ],
+      "settings": {
+        "ship": "lander",
+        "gravity": 240,
+        "side_thrust": 400,
+        "up": "action",
+        "up_thrust": 620,
+        "fuel_s": 14,
+        "max_land_speed": 150,
+        "pads": [
+          {
+            "x": 160,
+            "w": 150,
+            "points": 1000
+          },
+          {
+            "x": 640,
+            "w": 110,
+            "points": 3000
+          },
+          {
+            "x": 1060,
+            "w": 170,
+            "points": 500
+          }
+        ]
+      },
+      "place": [
+        {
+          "thing": "lander",
+          "x": 300,
+          "y": 110
+        }
+      ],
+      "win": [
+        {
+          "when": "landed"
+        }
+      ],
+      "lose": [
+        {
+          "when": "crashed"
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_landing",
+    "cards": [
+      {
+        "id": "c_landing",
+        "card": "phase",
+        "phase": "landing",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

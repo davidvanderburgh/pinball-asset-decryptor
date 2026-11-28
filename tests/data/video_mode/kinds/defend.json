@@ -1,0 +1,237 @@
+{
+  "format": 5,
+  "kind": "pad-video-mode",
+  "id": "defend",
+  "title": "Defend",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_crypt",
+        "file": "art/pic_crypt.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_floor",
+        "file": "art/pic_floor.png",
+        "frame_w": 1360,
+        "frame_h": 200,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_guard",
+        "file": "art/pic_guard.png",
+        "frame_w": 90,
+        "frame_h": 120,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -30,
+          "y": -56,
+          "w": 60,
+          "h": 112
+        }
+      },
+      {
+        "id": "pic_ghoul",
+        "file": "art/pic_ghoul.png",
+        "frame_w": 80,
+        "frame_h": 96,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -28,
+          "y": -40,
+          "w": 56,
+          "h": 80
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "guard",
+      "picture": "pic_guard",
+      "team": "player",
+      "depth": 10
+    },
+    {
+      "id": "ghoul",
+      "picture": "pic_ghoul",
+      "team": "enemy",
+      "health": 1,
+      "points": 300
+    }
+  ],
+  "phases": [
+    {
+      "id": "defend",
+      "kind": "defend",
+      "title": "Hold the door",
+      "objective": "Strike the side they come from",
+      "length_s": 0,
+      "background": [
+        {
+          "picture": "pic_crypt",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_floor",
+          "speed": 0,
+          "y": 540
+        }
+      ],
+      "settings": {
+        "enemy": "ghoul",
+        "from": "sides",
+        "speed": 260,
+        "every_s": 1.1,
+        "count": 16,
+        "reach": 230,
+        "let_through": 3
+      },
+      "place": [
+        {
+          "thing": "guard",
+          "x": 680,
+          "y": 476
+        }
+      ],
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.4,
+        "curve": "linear"
+      }
+    }
+  ],
+  "flow": {
+    "start": "c_defend",
+    "cards": [
+      {
+        "id": "c_defend",
+        "card": "phase",
+        "phase": "defend",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

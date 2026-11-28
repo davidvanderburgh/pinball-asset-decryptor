@@ -18,7 +18,7 @@
   "additionalProperties": false,
   "properties": {
     "format": {
-      "const": 4,
+      "const": 5,
       "description": "The document's format number. A later PAD migrates an older number step by step; an older PAD refuses a newer one."
     },
     "kind": {
@@ -1101,6 +1101,15 @@
               "type": "number",
               "maximum": 10,
               "exclusiveMinimum": 0.1
+            },
+            "curve": {
+              "enum": [
+                "linear",
+                "in",
+                "out",
+                "in_out"
+              ],
+              "description": "The difficulty curve: how the speed moves from speed_from to speed_to over the phase. in: slow at first, out: fast at first."
             }
           }
         },
@@ -1514,6 +1523,19 @@
         },
         "gear_button": {
           "$ref": "#/$defs/button"
+        },
+        "jump": {
+          "enum": [
+            "left",
+            "right",
+            "action",
+            "none"
+          ],
+          "description": "The button that jumps over whatever is on the water: in the air the player passes over enemies and their shots, and still catches pickups."
+        },
+        "jump_s": {
+          "$ref": "#/$defs/seconds",
+          "description": "How long a jump stays in the air."
         }
       }
     },
@@ -1636,6 +1658,12 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 999
+        },
+        "fire_per_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 30,
+          "description": "Shots a second while Action is held (fire: hold) or when it fires by itself (fire: auto)."
         }
       }
     },
@@ -2718,6 +2746,12 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 99
+        },
+        "fall_speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8000,
+          "description": "How fast things with no mover of their own fall, pixels a second."
         }
       },
       "required": [

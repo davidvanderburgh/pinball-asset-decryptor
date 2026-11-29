@@ -347,6 +347,55 @@ class VideoModesTab(VmMachineMixin, TabService):
         self.refresh()
         return slug
 
+    @rpc
+    def delete_mode(self, slug=None, ask=True):
+        """PAD-1702: Delete: the video mode gone, its folder (document, pictures, sounds, what was built for the
+        machine) and, on a JJP or Spooky title, the .mode files that play it. Asks first. Returns True when deleted."""
+        _, _, D, _ = _mods()
+        slug = str(slug or self._slug or "")
+        if not slug or os.sep in slug or "/" in slug or slug.startswith(".") or not self._project:
+            return False
+        folder = self._mode_dir(slug)
+        if not os.path.isfile(os.path.join(folder, D.FILE_NAME)):
+            return False
+        title = slug
+        try:
+            title = D.load(os.path.join(folder, D.FILE_NAME)).get("title") or slug
+        except (OSError, ValueError):
+            pass
+        if ask and not compat.messagebox.askyesno(
+                "Delete video mode", "Delete %s, with its pictures and sounds? This cannot be undone." % title):
+            return False
+        try:
+            if self._place:                     # a JJP or Spooky title: the modes that play it go with it
+                CM, VM = self._place_mods()
+                label = self._place["label"]
+                for fn in list(CM.mode_files(label)):
+                    if CM.read_mode(label, fn).get("video_mode", "") == slug:
+                        CM.delete_mode(label, fn)
+                if os.path.isdir(folder):
+                    VM.delete(label, slug)
+            else:
+                from ...plugins.stern import mode_project as MP
+                if os.path.isfile(os.path.join(folder, MP.MODE_FILE)):   # never a form mode's folder
+                    return False
+                shutil.rmtree(folder)
+        except OSError as e:
+            compat.messagebox.showerror("Video modes", "Not deleted: %s" % e)
+            return False
+        if slug == self._slug:
+            self._slug, self._doc, self._hist = "", None, None
+            self._draft = None
+            self.set(draft=None)
+        self.refresh()
+        modes = self.window.service("modes")    # the Modes tab lists video modes too (PAD-1659)
+        if modes is not None and hasattr(modes, "_publish_rows") and not self._place:
+            try:
+                modes._publish_rows()
+            except Exception:                   # noqa: BLE001 - its list catches up when it is next shown
+                pass
+        return True
+
     # -- the document ------------------------------------------------------------------------------------------
     def _save(self, what=""):
         _, _, D, _ = _mods()

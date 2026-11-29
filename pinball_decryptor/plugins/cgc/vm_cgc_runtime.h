@@ -125,8 +125,16 @@ static vmc_loop_fn vmc_real_loop, vmc_real_post_sleep;
 static uint32_t *vmc_hooks;             /* z5_gameloop's hooks: game_gameloop, ..._post_flip, ..._post_sleep */
 static uint32_t vmc_loop_fn_at, vmc_flip_fn_at, vmc_sleep_fn_at;
 static uint8_t *vmc_sysv;               /* "sys": the game's state (+0x4e flippers on, +0x11c tilt, +0x11d game over,
-                                           +0x11f player up) */
+                                           +0x11f player up, +0x112 the task loop's heartbeat: below) */
 static int vmc_flips_were_on;
+/* sys_exec (the game's task loop) zeroes sys+0x112 every pass; its 1 ms IRQ adds one every 8 ms and, at 128 (about a
+ * second), calls fatal(ER_EXEC_LOCKUP_DETECTED_BY_IRQ, 8074) - so a play that holds the tasks still beats it itself */
+#define VMC_Z5_EXEC_ALIVE 0x112
+/* the switch edges its IRQ debounces for the task loop to act on, measured against sw_logical (one byte a column, the
+ * ninth the cabinet: Start, the flipper buttons). While a play runs they are dropped: Start is our Action button, and a
+ * press the game acted on after the play would add a player (found on the rig: 2 players became 3) */
+#define VMC_Z5_SW_BYTES 9
+static uint8_t *vmc_sw_edges[3];        /* sw_1_hit, sw_valid_hit, sw_return */
 #else
 static vmc_sys_fn vmc_get_sys;
 static vmc_pf_fn vmc_get_pf;
@@ -288,9 +296,13 @@ static void vmc_z5_loop(int a)
 
 static void vmc_z5_post_sleep(int a)
 {
+    int i;
     if (!vmc_on) { vmc_real_post_sleep(a); return; }
+    if (vmc_sysv) vmc_sysv[VMC_Z5_EXEC_ALIVE] = 0;    /* what sys_exec would do: the game is paused, not locked up */
     if (!(a & 7)) vmc_zero_cross();
     vmc_irq();
+    for (i = 0; i < 3; i++)                            /* what was pressed while it played never reaches the game */
+        memset(vmc_sw_edges[i], 0, VMC_Z5_SW_BYTES);
 }
 
 /* the three hooks side by side in pin's memory (set at power-up, before the first frame): take the first and last */
@@ -733,11 +745,15 @@ static int vmc_glue(void)
     vmc_irq = (vmc_void_fn)(uintptr_t)vmc_sym("sys_irq_handler");
     vmc_zero_cross = (vmc_void_fn)(uintptr_t)vmc_sym("cgc_asic_fake_zero_cross");
     vmc_sysv = (uint8_t *)(uintptr_t)vmc_sym("sys");
+    vmc_sw_edges[0] = (uint8_t *)(uintptr_t)vmc_sym("sw_1_hit");
+    vmc_sw_edges[1] = (uint8_t *)(uintptr_t)vmc_sym("sw_valid_hit");
+    vmc_sw_edges[2] = (uint8_t *)(uintptr_t)vmc_sym("sw_return");
     vmc_loop_fn_at = vmc_sym("game_gameloop") | 1;
     vmc_flip_fn_at = vmc_sym("game_gameloop_post_flip") | 1;
     vmc_sleep_fn_at = vmc_sym("game_gameloop_post_sleep") | 1;
     return vmc_spi_errors && vmc_menu_active && vmc_sw_get && vmc_swmap && vmc_nvram_read && vmc_scores && vmc_flips_off &&
-           vmc_flips_on && vmc_irq && vmc_zero_cross && vmc_sysv && vmc_loop_fn_at > 1 && vmc_flip_fn_at > 1 &&
+           vmc_flips_on && vmc_irq && vmc_zero_cross && vmc_sysv && vmc_sw_edges[0] && vmc_sw_edges[1] &&
+           vmc_sw_edges[2] && vmc_loop_fn_at > 1 && vmc_flip_fn_at > 1 &&
            vmc_sleep_fn_at > 1;
 #else
     vmc_spi_errors = (vmc_int_fn)(uintptr_t)vmc_sym("sam_spi_need_show_errors");

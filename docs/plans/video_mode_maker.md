@@ -760,7 +760,7 @@ nothing new asked of the machine:
   this runtime uses; the game's own lit rule is what earns it.
 - **Pays**: through PAD-1668's `vm_pays.h`, the app player's own calculator (the document's `pays` compiled by
   `pays.py` into the library), its points into the player up's score in the ROM's own BCD (RAM 0x16A0, 5 bytes a
-  player; player up 0x1166). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
+  player; player up 0x03B2, PAD-1695: 0x1166 is not it). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
   below). Then the freeze lifts and the game kicks the ball out of the popper by its own rules.
 - **Ends from outside**: CGC's menu or an error screen coming up, or the game no longer in play, end the play with no
   award.
@@ -775,7 +775,9 @@ nothing new asked of the machine:
   a player puts in the title's hold starts one (AFM left popper, MB right popper, CC saloon popper). Cactus Canyon runs
   CGC's own engine (`pin`): the runtime reads it through its own functions by name (`z5_sw_get` and its WPC switch
   map, `nvram_read`, `NVP_get_scores`, `sys`), pauses it by swapping two of its game loop's hooks (the game's tasks
-  stand still, its 1 ms IRQ still times every coil) and turns its flippers off with its own `sys_flippers_off`; its
+  stand still, its 1 ms IRQ still times every coil; the paused loop feeds its lockup watchdog, `sys+0x112`, as
+  `sys_exec` would, and drops the switch presses the IRQ saw, or Start, its Action button, adds a player after the play)
+  and turns its flippers off with its own `sys_flippers_off`; its
   256 x 64 panel shows each dot as 2 x 2 of its own lamps. Found on the way: the WPC titles keep their players' scores
   6 bytes apart (Attack From Mars 7, with 6-byte scores), not 5, so PAD-1676's Medieval Madness paid players 2-4 into
   the wrong bytes; fixed and proven on the rig.

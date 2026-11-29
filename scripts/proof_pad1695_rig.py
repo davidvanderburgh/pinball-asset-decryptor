@@ -38,7 +38,7 @@ TITLES = {
     # Medieval Madness (PAD-1676's title): its own video mode lights ours; here only its pay to player 2 is proven
     # (PAD-1676 paid players 2-4 five bytes apart, not six)
     "mm": dict(build="MedievalMadness300Installer-c0dc3282", hold=None, coil=3, launch="11", cell=10,
-               score=0x16A0, nbytes=5, stride=6, players=0x170D, up=0x1166),
+               score=0x16A0, nbytes=5, stride=6, players=0x170D, up=0x03B2),
     # build, hold switch (WPC), its coil, launch switch, cell, score base / players / up (6809 RAM), the probe
     "afm": dict(build="AttackFromMars100Installer-68c56b50", hold="LEFT POPPER", coil=3, launch="11", cell=10,
                 score=0x16A0, nbytes=6, stride=7, players=0x1711, up=0x03B5),
@@ -87,9 +87,9 @@ class Rig:
             return {"players": int(m.group(1)), "up": int(m.group(2)), "tilt": int(m.group(3)),
                     "over": int(m.group(4)), "scores": scores}
         self.sh("rm -f {r}/tmp/pad_ram.bin; echo > {r}/tmp/pad_ramdump.req; for i in $(seq 1 50); do "
-                "[ -f {r}/tmp/pad_ram.bin ] && break; sleep 0.1; done; sleep 0.2; cp {r}/tmp/pad_ram.bin {s}/ram.bin"
-                .format(r=self.rig, s=STORE))
-        ram = bytes.fromhex(self.sh("xxd -p -c 99999 %s/ram.bin | head -c 16384" % STORE).strip() or "00")
+                "[ -f {r}/tmp/pad_ram.bin ] && break; sleep 0.1; done; sleep 0.2; cp {r}/tmp/pad_ram.bin {s}/ram{n}.bin"
+                .format(r=self.rig, s=STORE, n=self.slot))
+        ram = bytes.fromhex(self.sh("xxd -p -c 99999 %s/ram%d.bin | head -c 16384" % (STORE, self.slot)).strip() or "00")
         t = self.t
         def bcd(b):
             return int(b.hex()) if b.hex().isdigit() else -1
@@ -266,9 +266,15 @@ def main():
     sols = [ln.split()[-1] for ln in ev_play.splitlines() if " sol " in ln]
     nat["coil_pulses_during"] = len(sols)
     nat["coils_during"] = sorted(set(sols), key=int)
-    time.sleep(12)
-    ev_after = rig.events_since(ev0)[len(ev_play):]
-    nat["kicked_after"] = [ln for ln in ev_after.splitlines() if ln.endswith(" sol %d" % t["coil"])][:2] if t["hold"] else []
+    nat["kicked_after"], t_end = [], time.time()
+    while t["hold"] and time.time() - t_end < 40 and not nat["kicked_after"]:   # the game's own kickout, its own time
+        time.sleep(1)
+        ev_after = rig.events_since(ev0)[len(ev_play):]
+        nat["kicked_after"] = [ln for ln in ev_after.splitlines() if ln.endswith(" sol %d" % t["coil"])][:2]
+    nat["kicked_after_s"] = round(time.time() - t_end) if nat["kicked_after"] else None
+    print("  after the play: %s" % ("kicked out of the %s after %d s" % (t["hold"], nat["kicked_after_s"])
+                                    if nat["kicked_after"] else "no kick out of the hold in 40 s"), flush=True)
+    time.sleep(2)
     g = rig.game()
     nat["after"] = g
     rig.shot(os.path.join(out, "natural_after.png"))

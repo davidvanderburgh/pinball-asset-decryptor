@@ -80,7 +80,7 @@ def test_wpc_numbers_are_cactus_canyons_own_input_numbers():
     ("cc", ["VMC_ENGINE_Z5 1", "VMC_LIGHT_EVERY 3", 'VMC_PROGRAM "pin"', "VMC_HOLD_LINEAR 34",
             "VMC_LEFT_LINEAR 132", "VMC_RIGHT_LINEAR 130", "VMC_ACTION_LINEAR 11", 'VMC_HOLD_NAME "SALOON POPPER"',
             "VMC_DMD_PITCH 10", "VMC_DMD_CELL 5", 'VMC_GAME "Cactus Canyon"']),
-    ("mm", ["VMC_ENGINE_Z5 0", "VMC_LIGHT_EVERY 0", "VMC_RAM_LIT 0x02CB", "VMC_LIT_MASK 0x08", "VMC_RAM_UP 0x1166", "VMC_SCORE_STRIDE 6",
+    ("mm", ["VMC_ENGINE_Z5 0", "VMC_LIGHT_EVERY 0", "VMC_RAM_LIT 0x02CB", "VMC_LIT_MASK 0x08", "VMC_RAM_UP 0x03B2", "VMC_SCORE_STRIDE 6",
             "VMC_DMD_CELL 10"]),
 ])
 def test_each_remake_gets_its_own_map(key, want):
@@ -145,3 +145,19 @@ def test_the_runtime_compiles_for_both_engines(key):
                             "-Werror=implicit-function-declaration", "-fsyntax-only", "-I", gen,
                             os.path.join(gen, "pad_video_modes.c")], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-2000:]
+
+
+def test_cactus_canyons_pause_feeds_its_watchdog_and_drops_presses():
+    """pin's 1 ms IRQ counts sys+0x112 up every 8 ms and calls fatal(ER_EXEC_LOCKUP_DETECTED_BY_IRQ) at 128; only
+    sys_exec (the task loop a play holds still) zeroes it. Found on the rig: without this every play over a second
+    left the game to die after it (the proof's tilt to player 2 found it gone)."""
+    src = open(os.path.join(os.path.dirname(VM.__file__), "vm_cgc_runtime.h"), encoding="utf-8").read()
+    assert "#define VMC_Z5_EXEC_ALIVE 0x112" in src
+    hook = src[src.index("static void vmc_z5_post_sleep"):]
+    hook = hook[:hook.index("\n}\n")]
+    assert "vmc_sysv[VMC_Z5_EXEC_ALIVE] = 0" in hook
+    # Start is its Action button: the IRQ's switch edges (sw_1_hit, sw_valid_hit, sw_return) are dropped while a play
+    # runs, or the game adds a player for every press when it resumes (found on the rig: 2 players became 3)
+    assert "memset(vmc_sw_edges[i], 0, VMC_Z5_SW_BYTES)" in hook
+    for name in ("sw_1_hit", "sw_valid_hit", "sw_return"):
+        assert 'vmc_sym("%s")' % name in src

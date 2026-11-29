@@ -29,7 +29,7 @@ T = "/mnt/c/Users/david/Documents/development/pad-triage/work/tickets/PAD-1676/t
 BUILD = "/var/tmp/pad_cgc/cache/MedievalMadness300Installer-c0dc3282"
 SLUG = "night_harbour"
 DMD_X, DMD_Y, PITCH = 0, 150, 10
-SCORE, PLAYERS, UP, LIT = 0x16A0, 0x170D, 0x1166, 0x02CB
+SCORE, PLAYERS, UP, LIT = 0x16A0, 0x170D, 0x03B2, 0x02CB
 
 
 def wsl_path(p):

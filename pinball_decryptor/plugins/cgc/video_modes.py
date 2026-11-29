@@ -53,7 +53,7 @@ DATA_DIRS = ("appdata", "afmdata", "mbdata", "ccdata")   # each remake's data fo
 TITLES = {
     "mm_10.rom": {
         "game": "Medieval Madness", "program": "emumm", "engine": "wpc",
-        "ram_score": 0x16A0, "score_bytes": 5, "score_stride": 6, "ram_players": 0x170D, "ram_up": 0x1166,
+        "ram_score": 0x16A0, "score_bytes": 5, "score_stride": 6, "ram_players": 0x170D, "ram_up": 0x03B2,
         "lit": (0x02CB, 0x08), "lit_rule": "the game's own video mode is lit (spell F-I-R-E as often as its LANE "
                                            "VIDEO setting asks)",
         "hold_sw": 36, "hold_opto": True, "hold_name": "LEFT POPPER",

@@ -166,14 +166,18 @@ def test_every_unity_title_names_its_cabinets_three_buttons():
 
 def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     mk = SM.mk()
-    assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo",)}
+    assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo",), "proc": ("proc",)}
     assert SV.can_play(SCOOBY) == (True, "")
     for label in ("jetsons-V004", "dominos-V006", "rob_zombie-V026"):
         ok, why = SV.can_play(label)
         assert not ok and "dot-matrix display run by a chip of its own" in why
     ok, why = SV.can_play("alice_cooper-1.1.0.5")
     assert not ok and "separate player" in why
-    for label in [t for t in UNITY_TITLES if t != SCOOBY] + ["rick_and_morty-2022.09.02", "legends_of_tera-2025.10.08"]:
+    assert SV.can_play("rick_and_morty-2022.09.02") == (True, "")
+    assert SV.buttons("rick_and_morty-2022.09.02") == ("flipperLwL", "flipperLwR", "startButton", "START")
+    assert SV.holder_switches("rick_and_morty-2022.09.02")[0] == "scoop"
+    assert SV.clip_format("rick_and_morty-2022.09.02")[0] == "mp4" and SV.clip_format(SCOOBY)[0] == "webm"
+    for label in [t for t in UNITY_TITLES if t != SCOOBY] + ["legends_of_tera-2025.10.08"]:
         ok, why = SV.can_play(label)
         assert not ok and "not on" in why and "yet" in why, label
 
@@ -290,3 +294,63 @@ def test_the_spooky_page_offers_new_video_mode_and_opens_the_editor_on_the_title
         assert v["slug"] == "ghost_dash"
         spooky = next(m for m in w.window.manufacturers if m.key == "spooky")
         assert w.window._gate(spooky)["Video Modes"]          # the Video modes tab shows on a Spooky game
+
+
+# ------------------------------------------------------------------------------------ the P-ROC runtime
+PROC = os.path.join(REPO, "tools", "spooky_emu", "modes", "proc")
+
+
+def _pv():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad_padvideo_proc", os.path.join(PROC, "padvideo_proc.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rick_and_mortys_try_it_folder_carries_the_play(modes_dir):
+    label = "rick_and_morty-2022.09.02"
+    slug, _fn = SV.new_video_mode(label, "Portal Chase", "chase")
+    pad = SM.stage_try(label, str(modes_dir.parent / "try"))
+    for n in ("__init__.py", "padmodes_proc.py", "padvideo_proc.py", "libpadvm.so"):
+        assert os.path.isfile(os.path.join(pad, n)), n
+    td = SM.title_dir(label)
+    v = _pv().read_files(td, slug)
+    assert v["err"] is None and v["buttons"] == ["flipperLwL", "flipperLwR", "startButton"]
+    assert v["pics"] and all(os.path.getsize(os.path.join(td, f)) == w * h * 4 for _a, f, w, h, _n in v["pics"])
+    assert _pv().read_files(td, "nope")["err"].startswith("no nope.vmcfg")
+
+
+def test_the_proc_coil_gate_holds_back_the_games_coils_and_kicks_the_one_it_asked_for_most():
+    PV = _pv()
+    fired = []
+
+    class Driver(object):
+        def __init__(self, name):
+            self.name = name
+
+        def pulse(self, ms=None):
+            fired.append((self.name, "pulse"))
+
+        def schedule(self, *a):
+            fired.append((self.name, "schedule"))
+
+        def disable(self):
+            fired.append((self.name, "disable"))
+
+    class Game(object):
+        coils = [Driver("scoop"), Driver("slingL")]
+    g = Game()
+    logs = []
+    gate = PV.Gate(g, logs.append)
+    gate.open()
+    for _ in range(3):
+        g.coils[0].pulse(30)
+    g.coils[1].schedule(0xff, 1)
+    g.coils[1].disable()                     # turning a coil off still goes
+    assert fired == [("slingL", "disable")]
+    assert gate.most() == [("scoop", 3), ("slingL", 1)]
+    gate.close()
+    assert gate.kick("scoop") and fired[-1] == ("scoop", "pulse")
+    g.coils[1].pulse()                       # closed: the game's own calls go again, the class as it was
+    assert fired[-1] == ("slingL", "pulse") and "pulse" in Driver.__dict__ and not getattr(Driver.pulse, "_pad_gated", False)

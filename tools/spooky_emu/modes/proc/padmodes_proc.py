@@ -56,6 +56,21 @@ import traceback
 VERSION = "1"
 _HERE = os.path.dirname(os.path.abspath(__file__))
 MODE_DIR = os.path.join(_HERE, "modes")
+try:                                    # PAD-1675: a video mode's play (beside this file in pad/)
+    from . import padvideo_proc as PV
+except (ImportError, ValueError):
+    try:
+        import padvideo_proc as PV
+    except ImportError:                 # loaded as a lone file (the tests): its sibling by path
+        _pv = os.path.join(_HERE, "padvideo_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            PV = imp.load_source("padvideo_proc", _pv)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padvideo_proc", _pv)
+            PV = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
@@ -198,6 +213,14 @@ def load_modes(game, d):
         spike2_rules(game, fn, m, cfg)
         m["dir"] = d
         lamps_coils_balls(game, fn, m, cfg)
+        if cfg.get("video_mode"):            # PAD-1675: a video mode (padvideo_proc.py)
+            m["video"] = PV.read_files(d, cfg["video_mode"])
+            m["cooldown"] = max(int(m.get("cooldown") or 0), 5)
+            v = m["video"]
+            log("%s: FAIL - video mode %s: %s" % (fn, v["slug"], v["err"]) if v["err"] else
+                "%s: video mode %s (%s): %d picture sheet(s), %d sound(s), %d clip(s); buttons %s" % (
+                    fn, v["slug"], v["title"], len(v["pics"]), len(v["sounds"]), len(v["clips"]),
+                    " ".join(b or "-" for b in v["buttons"])))
         out.append(m)
         log('mode %s "%s": start %s x%d, shots %s, %d points, %s, complete %d (+%d)' % (
             fn, m["name"], " ".join(m["start"]) or "-", m["start_count"], " ".join(m["shots"]) or "-",
@@ -468,6 +491,20 @@ def _runtime_class(base):
                         seen.append(n)
                         self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
             self.layer = None
+            self.pad_video = None           # PAD-1675: the video mode playing, if one is
+            # PAD-1675: while a video mode plays, its three buttons are its own: the game never sees them (Start
+            # would add a player, a flipper button changes the game's lanes)
+            vb = []
+            for m in modes:
+                for n in ((m.get("video") or {}).get("buttons") or ()):
+                    if n and n not in vb:
+                        vb.append(n)
+            for n in vb:
+                try:
+                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_swallow)
+                    self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.pad_swallow)
+                except Exception:
+                    log("video mode button %s: no such switch on this game" % n)
             log("switch handlers on %s" % (" ".join(seen) or "-"))
             if any(m.get("in_place_of") for m in modes):
                 self.pad_hook_queue()
@@ -564,7 +601,12 @@ def _runtime_class(base):
             sm = getattr(g, "service_mode", None)
             return not (sm is not None and sm in g.modes)
 
+        def pad_swallow(self, sw):
+            return True if self.pad_video is not None else None     # True: SwitchStop, the game's modes never see it
+
         def pad_switch(self, sw):
+            if self.pad_video is not None:          # PAD-1675: the ball is held; the buttons are the video mode's
+                return None
             try:
                 if self.pad_playing():
                     now = time.time()
@@ -753,7 +795,31 @@ def _runtime_class(base):
             if m.get("mb_balls") and not m.get("mb_on"):
                 self.pad_multiball(m)
             self.shown = m
+            if m.get("video") and not m["video"].get("err") and self.pad_video is None:   # PAD-1675
+                try:
+                    play = PV.Play(self, m, log)
+                    if play.begin():
+                        self.pad_video = play
+                except Exception:
+                    log("%s: the video mode failed to start: %s" % (m["name"], traceback.format_exc()))
+                    self.pad_video = None
             self.pad_draw()
+
+        # PAD-1675: what a video mode's play asks of the runtime
+        def pad_award_points(self, points):
+            return pad_award(self.game, points)
+
+        def pad_register_file(self, m, name, music=False):
+            snd = self.game.sound
+            key = "pad_%s_%s" % ("music" if music else "sound", name)
+            known = getattr(snd, "music" if music else "sounds", {}) or {}
+            if key not in known:
+                path = os.path.join(m["dir"], name)
+                if music:
+                    snd.register_music(key, path)
+                else:
+                    snd.register_sound(key, path)
+            return key
 
         def pad_value(self, m, name):
             """What a hit of name pays while m runs, or None when it does not score: the first
@@ -804,6 +870,10 @@ def _runtime_class(base):
         def pad_stop(self, m, why):
             if not m["running"]:
                 return
+            if self.pad_video is not None and self.pad_video.m is m:     # PAD-1675: from outside, or its own end
+                play, self.pad_video = self.pad_video, None
+                play.finish(why or "the mode ended", why not in ("won", "lost"))
+                self.layer = None
             m["running"] = False
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
             for x in self.pad_modes:              # a mode inside this one ends with it (PAD-1508)
@@ -855,6 +925,13 @@ def _runtime_class(base):
                 if self.shown is not None and self.shown["running"] and (
                         self.shown["seconds"] > 0 or unity_client(self.game) is not None):
                     self.pad_draw(timer_only=True)
+                if self.pad_video is not None:          # PAD-1675: the play's steps and its newest frame
+                    play = self.pad_video
+                    play.clip_tick()
+                    word = play.tick()
+                    self.layer = play.layer
+                    if word:
+                        self.pad_stop(play.m, word)
             except Exception:
                 log("tick failed: %s" % traceback.format_exc())
             return super(PadRuntime, self).mode_tick()
@@ -1225,6 +1302,9 @@ def _runtime_class(base):
 
         # ------------------------------------------------------------ the panel
         def pad_draw(self, timer_only=False):
+            if self.pad_video is not None:          # PAD-1675: the video mode's layer is the screen
+                self.layer = self.pad_video.layer
+                return
             try:
                 self._pad_draw(timer_only)
             except Exception:

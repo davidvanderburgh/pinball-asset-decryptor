@@ -17,7 +17,7 @@ and a software drawing backend, one native library) and show the frames it draws
                             premultiplied RGBA and its size), each sound and clip by the engine's numbers
     <slug>.a<N>.rgba        each picture and font sheet, atlas N, premultiplied (the library reads them as they are)
     <slug>.s<N>.wav         each sound the engine cues (48 kHz; a bed baked to keep its loop)
-    <slug>.v<N>.webm        each clip with a file, as VP8 (the only codec Unity's VideoPlayer plays on Linux)
+    <slug>.v<N>.webm|mp4    each clip with a file, in the runtime's codec (Unity on Linux: VP8; P-ROC: H.264)
 
 Which titles take one (``mkspkmodes.VIDEO_RUNTIMES``, the plan's verdict table in docs/plans/video_mode_maker.md): a runtime whose
 glue gives the play the flippers, the switch levels and the ball hold. pinHeck cannot (its display is a separate
@@ -39,7 +39,7 @@ from . import custom_modes as SM
 from ..jjp import video_modes as JV
 
 DOC_FILE = JV.DOC_FILE
-BUILD_VERSION = 1
+BUILD_VERSION = 2          # 2: clips in the runtime's codec (P-ROC: H.264)
 STAMP_DIR = "spooky"              # under the document's folder: the build's own (fonts baked, the stamp)
 SEED = JV.SEED
 MACHINE = "spooky"
@@ -250,19 +250,29 @@ def premultiplied(img):
         return Image.merge("RGBA", (ImageChops.multiply(r, a), ImageChops.multiply(g, a), ImageChops.multiply(b, a), a)).tobytes()
 
 
-def _webm(src, dst, log):
-    """A clip as VP8 webm (Unity's VideoPlayer on Linux plays no other); True when it was written."""
+#: the clip each runtime plays (mkspkmodes.MEDIA's video_file): Unity's VideoPlayer on Linux VP8 webm only,
+#: SkeletonGame's movie layer (ffpyplayer) H.264 mp4
+CLIP_FORMATS = {"unity": ("webm", ["-c:v", "libvpx", "-b:v", "2M", "-crf", "10", "-deadline", "good"]),
+                "proc": ("mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-preset", "medium"])}
+
+
+def clip_format(label):
+    return CLIP_FORMATS.get(runtime_of(label)[0], CLIP_FORMATS["unity"])
+
+
+def _webm(src, dst, log, args=None):
+    """A clip in the runtime's codec (VP8 webm for Unity by default); True when it was written."""
     from ...core.video_mode import sound as SND
     ff = SND._ffmpeg()
     try:
-        r = subprocess.run([ff, "-y", "-v", "error", "-i", src, "-an", "-c:v", "libvpx", "-b:v", "2M", "-crf", "10",
-                            "-deadline", "good", dst], capture_output=True, timeout=600,
+        r = subprocess.run([ff, "-y", "-v", "error", "-i", src, "-an"] + (args or CLIP_FORMATS["unity"][1]) + [dst],
+                           capture_output=True, timeout=600,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode == 0 and os.path.isfile(dst) and os.path.getsize(dst) > 0:
             return True
-        log("a clip could not be made VP8 (%s): its card stands 2 s on the machine" % (r.stderr or b"").decode("utf-8", "replace")[-200:])
+        log("a clip could not be made for the machine (%s): its card stands 2 s there" % (r.stderr or b"").decode("utf-8", "replace")[-200:])
     except (OSError, subprocess.SubprocessError) as e:
-        log("a clip could not be made VP8 (%s): its card stands 2 s on the machine" % e)
+        log("a clip could not be made for the machine (%s): its card stands 2 s there" % e)
     return False
 
 
@@ -347,14 +357,17 @@ def build(label, slug, force=False, log=None):
     shutil.rmtree(tmp, ignore_errors=True)
     by_id = {c.get("id"): c for c in (doc.get("assets") or {}).get("clips") or []}
     nclip = 0
+    ext, cargs = clip_format(label)
     for i, cid in enumerate(comp.names.get("clips") or []):
         rel = str((by_id.get(cid) or {}).get("file") or "")
         src = os.path.join(folder, *rel.split("/")) if rel else ""
         if src and os.path.isfile(src):
-            fn = "%s.v%d.webm" % (slug, i)
-            cache = os.path.join(stamp_dir, "clips", "%s.%s.webm" % (hashlib.sha1(open(src, "rb").read()).hexdigest()[:16], i))
+            fn = "%s.v%d.%s" % (slug, i, ext)
+            with open(src, "rb") as f:
+                sig = hashlib.sha1(f.read()).hexdigest()[:16]
+            cache = os.path.join(stamp_dir, "clips", "%s.%s.%s" % (sig, i, ext))
             os.makedirs(os.path.dirname(cache), exist_ok=True)
-            if os.path.isfile(cache) or _webm(src, cache, say):
+            if os.path.isfile(cache) or _webm(src, cache, say, cargs):
                 shutil.copyfile(cache, os.path.join(root, fn))
                 lines.append("clip %d %s" % (i, fn))
                 nclip += 1

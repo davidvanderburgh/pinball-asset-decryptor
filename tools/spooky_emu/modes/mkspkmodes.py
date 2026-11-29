@@ -150,7 +150,7 @@ KEYS = collections.OrderedDict([
 #: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
 #: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
-VIDEO_RUNTIMES = {"unity": ("scooby_doo",)}
+VIDEO_RUNTIMES = {"unity": ("scooby_doo",), "proc": ("proc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -270,7 +270,7 @@ def _int(v):
 
 def video_ok(port):
     """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
-    if not port:
+    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
         return False
     eng = engine(port)
     build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
@@ -628,7 +628,8 @@ def pad_files(mode_dir, port):
         out = [("pad_modes.gd", rt[0], 0o644)]
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
-        out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644)]
+        out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
+               ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644)]     # PAD-1675
     else:
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))

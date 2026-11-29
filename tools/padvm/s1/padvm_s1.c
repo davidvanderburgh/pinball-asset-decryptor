@@ -33,7 +33,12 @@
 #include "s1_data.h"
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
+#if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
+extern void g_show_pdi(unsigned a, unsigned b) __asm__("_Z28sys_display_show_buffers_pdijj");
+extern unsigned char g_packed[2048] __asm__("_ZL16g_display_packed");
+#else
 extern void g_pack4(unsigned char *src, unsigned char *dst) __asm__("_ZL28display_pack_buffer_4_planesPhS_");
+#endif
 extern void g_inputs(unsigned char node, const unsigned char *b) __asm__("_Z42sys_node_board_device_switch_update_inputshPKh");
 extern void g_flippers_off(void) __asm__("_Z20sys_flippers_off_pdiv");
 extern void g_flippers_on(void) __asm__("_Z19sys_flippers_on_pdiv");
@@ -338,6 +343,30 @@ static void tick(void)
  * of shades instead of the game's; the game's own buffers are never touched. */
 static uint8_t shades[VMD_W * VMD_H];
 
+#if S1_PDI_PACK
+/* the DMD's 4 bit-planes of 128 x 32 (plane p: 512 bytes, a dot's bit 7 - x % 8 of byte x / 8 of its row), as the
+ * display thread writes g_display_packed to /dev/dmd and tools/spike1_emu/s1dmd.py reads it back */
+static void own_pack4(const uint8_t *sh, uint8_t *dst)
+{
+    memset(dst, 0, 2048);
+    for (int i = 0; i < VMD_W * VMD_H; i++)
+        for (int p = 0; p < 4; p++)
+            if (sh[i] >> p & 1) dst[p * 512 + (i >> 3)] |= (uint8_t)(0x80 >> (i & 7));
+}
+
+void pad_show_pdi(unsigned a, unsigned b)
+{
+    static int ready;
+    if (!ready) { load_set(); ready = 1; SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); }
+    tick();
+    g_show_pdi(a, b);                                    /* the game packs its own frame first */
+    if (playing && have_dots) {
+        frames++;
+        for (int i = 0; i < VMD_W * VMD_H; i++) shades[i] = (uint8_t)(dots[i * 3] / 17);
+        own_pack4(shades, g_packed);
+    }
+}
+#else
 void pad_pack4(unsigned char *src, unsigned char *dst)
 {
     static int ready;
@@ -351,6 +380,7 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
     }
     g_pack4(src, dst);
 }
+#endif
 
 /* a node board's switch bytes: the play's levels and presses, its buttons handed on open while it runs */
 void pad_update_inputs(unsigned char node, const unsigned char *b)
@@ -390,12 +420,14 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
 void pad_game_start(void)
 {
     in_game = 1;
+    SAY("%s: a game starts", S1_SLUG);
     g_game_start();
 }
 
 void pad_game_end(void)
 {
     in_game = 0;
+    SAY("%s: the game is over", S1_SLUG);
     if (playing) end_why = 3;
     g_game_end();
 }

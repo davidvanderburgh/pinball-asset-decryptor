@@ -87,6 +87,8 @@ def _c_bytes(b):
 #: the game program's own names this runtime links against that differ between Spike 1 frameworks
 PLUNGER = "_Z26auto_plunger_event_handlerhhh"
 SCORE64, SCORE32 = "_Z29sys_score_add_player_up_scorey", "_Z29sys_score_add_player_up_scorem"
+PACK4, SHOW_PDI, PACKED = ("_ZL28display_pack_buffer_4_planesPhS_", "_Z28sys_display_show_buffers_pdijj",
+                           "_ZL16g_display_packed")
 
 
 def variant(game_elf):
@@ -98,7 +100,10 @@ def variant(game_elf):
         names = set(s1grow.symbols(f.read()))
     if SCORE64 not in names and SCORE32 not in names:
         raise Spike1VideoModeError("this game program has no score call PAD knows (%s / %s)" % (SCORE64, SCORE32))
-    return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names}
+    pdi = PACK4 not in names                    # WWE LE: the packer inlined into show_buffers_pdi
+    if pdi and not (SHOW_PDI in names and PACKED in names):
+        raise Spike1VideoModeError("this game program has no DMD packer PAD knows (%s / %s)" % (PACK4, SHOW_PDI))
+    return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names, "pdi_pack": pdi}
 
 
 def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=None):
@@ -116,6 +121,7 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_START_MS %d" % START_MS, "#define S1_MONO_RGB 0x%06X" % MONO_RGB,
              "#define S1_SCORE32 %d" % int(bool((var or {}).get("score32"))),
              "#define S1_NO_PLUNGER %d" % int(bool((var or {}).get("no_plunger"))),
+             "#define S1_PDI_PACK %d" % int(bool((var or {}).get("pdi_pack"))),
              "#define S1_PACK " + _c_bytes(pack), "#define S1_SET " + _c_bytes(set_blob)]
     return "\n".join(lines) + "\n"
 
@@ -157,6 +163,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None):
     s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf)
     os.makedirs(os.path.join(out_dir, "padvm"), exist_ok=True)
     hooks = [h for h in HOOKS if not (var["no_plunger"] and h.startswith(PLUNGER + "="))]
+    if var.get("pdi_pack"):
+        hooks = [SHOW_PDI + "=pad_show_pdi" if h.startswith(PACK4 + "=") else h for h in hooks]
     r = s1grow.grow(game_elf, blob_elf, hooks, os.path.join(out_dir, "game"))
     say("Video mode %s: grown into %s's game program at %#x (%d bytes, %d in memory); calls retargeted: %s" % (
         slug, title, r["base"], r["size"], r["memsz"], r["calls"]))

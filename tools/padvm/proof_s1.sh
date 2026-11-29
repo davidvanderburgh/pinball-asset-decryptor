@@ -43,7 +43,7 @@ open(p + ".tmp", "wb").write(b); os.replace(p + ".tmp", p)
 PY
 }
 if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
-    python3 "$T/s1ball.py" coin 4 --work "$S1_WORK" >/dev/null 2>&1; sleep 3                          # the ball keeper's own pulses
+    python3 "$T/s1ball.py" coin ${S1_COINS:-4} --work "$S1_WORK" >/dev/null 2>&1; sleep $(( ${S1_COINS:-4} / 2 + 1 ))   # S1_COINS: KISS LE counts 1 in 4                          # the ball keeper's own pulses
     python3 "$T/s1ball.py" start --work "$S1_WORK" >/dev/null 2>&1                                   # it serves the ball to the lane
     press 8 2 1; press 8 3 1                                                     # held as the ball comes
     for _ in $(seq 1 90); do grep -q "begins" "$LOG" && break; sleep 1; done

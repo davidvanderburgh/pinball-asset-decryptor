@@ -653,3 +653,19 @@ def test_spike1_frameworks_old_and_big(tmp_path):
         p = tmp_path / ("g%x" % end)
         p.write_bytes(bytes(elf))
         assert s1grow.base_for(str(p)) == want
+
+
+def test_spike1_wwe_packs_its_own_planes():
+    """WWE LE has no 4-plane packer (inlined into show_buffers_pdi): the runtime hooks show_buffers_pdi and packs the
+    mode's shades into g_display_packed itself, in the layout the DMD capture decodes (s1dmd.py)."""
+    from pinball_decryptor.plugins.stern import spike1_video_modes as SV
+    wire = {"left": (8, 2), "right": (8, 3), "action": (1, 11), "hold": (8, 4), "hide": [], "ends": []}
+    h = SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire, {"pdi_pack": True})
+    assert "#define S1_PDI_PACK 1" in h and "#define S1_PDI_PACK 0" in SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire)
+    src = open(os.path.join(REPO, "tools", "padvm", "s1", "padvm_s1.c"), encoding="utf-8").read()
+    assert "void pad_show_pdi(unsigned a, unsigned b)" in src and "_ZL16g_display_packed" in src
+    assert "dst[p * 512 + (i >> 3)] |= (uint8_t)(0x80 >> (i & 7))" in src            # MSB first, plane p at p*512
+    dmd = open(os.path.join(REPO, "tools", "spike1_emu", "s1dmd.py"), encoding="utf-8").read()
+    assert "plane p at byte offset" in dmd and "MSB first" in dmd
+    plug = open(os.path.join(REPO, "pinball_decryptor", "plugins", "stern", "spike1_video_modes.py"), encoding="utf-8").read()
+    assert 'SHOW_PDI + "=pad_show_pdi"' in plug

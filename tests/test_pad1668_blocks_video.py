@@ -214,3 +214,40 @@ def test_desk_the_operator_turned_video_modes_off(desk):
     assert "not started (asked for by a mode): the operator's VIDEO MODES is Off" in log
     assert "video mode scoop-raid is over: played 0, 0 phase(s) won" in log
     assert "VIDEO SCOOP: no phase won - no multiball" in log and "MULTIBALL" not in log
+
+
+def test_desk_a_mode_finishing_plays_it_and_still_hears_how_it_went(desk, tmp_path):
+    """The record's 'from another mode finishing': When the mode ends plays the video mode, which then runs as the base
+    (nothing of ours is running), and the finished mode's When the video mode is over still runs."""
+    import shutil
+    import subprocess
+    proj = str(tmp_path / "proj")
+    os.makedirs(os.path.join(proj, "modes"))
+    P.make(proj)
+    prog = BM.load(proj, P.BLOCKS)
+    n = lambda v: {"k": "num", "v": v}                                         # noqa: E731
+    prog["scripts"] = [
+        {"hat": {"kind": "shot", "shot": "Right scoop", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "mode_start"}, "do": [{"op": "end_mode"}]},
+        {"hat": {"kind": "mode_end"}, "do": [{"op": "log", "text": "FINISHED: the video mode next"},
+                                             {"op": "video_play", "video": P.VIDEO, "multiplier": n(1)}]},
+        {"hat": {"kind": "video_done", "video": P.VIDEO}, "do": [
+            {"op": "if", "cond": {"k": "cmp", "op": "=", "a": {"k": "video_result", "video": P.VIDEO, "what": "phase_won",
+                                                                "phase": 2}, "b": n(1)},
+             "then": [{"op": "log", "text": "HEARD: the charge was won"}],
+             "else": [{"op": "log", "text": "HEARD: the charge was lost"}]}]}]
+    BM.save(proj, P.BLOCKS, prog)
+    VMB.refresh(proj)
+    exe = str(tmp_path / "desk2")
+    cc = shutil.which("gcc") or shutil.which("cc")
+    r = subprocess.run([cc, "-std=gnu17", "-O1", "-w", "-I", SDK, "-o", exe, os.path.join(SDK, "examples", "desk_harness.c"),
+                        os.path.join(proj, "modes", P.VIDEO, P.VIDEO + ".c"),
+                        os.path.join(proj, "modes", P.BLOCKS, P.BLOCKS + ".c")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
+    log = subprocess.run([exe, "new_game", "secs", "1", "shot", "Right scoop", "secs", "70"], capture_output=True,
+                         text=True, timeout=300, env=dict(os.environ, HARNESS_DUMP=str(desk["dump"])),
+                         cwd=str(tmp_path)).stdout
+    assert "FINISHED: the video mode next" in log
+    assert "runs as the mode of ours" in log and "runs as a layer" not in log
+    assert re.search(r"END steps=\d+ hash=\w+ outcome=0", log)        # nothing pressed: the charge is lost
+    assert "HEARD: the charge was lost" in log

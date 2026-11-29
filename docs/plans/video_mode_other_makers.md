@@ -17,7 +17,7 @@ original placeholder art) played and matched; where one is no, the wall, with it
 | Pinball Brothers (Alien, ABBA, Queen; Predator) | yes: native x86-64 programs; the rigs already preload `pbioshim.so` / `pbshim.so`; a `.upd` is a plain tar the app writes (`plugins/pb/pipeline.py`) | yes: vidprog presents with `SDL_RenderPresent` (both rigs hook it) | yes: pinprog reads the boards over USB serial (PB I/O frames `0x54 0x31 sw state`; Predator's FAST lines) | **runtime built, played and matched on Alien; pays into the game's score where the program keeps its symbols** (below) |
 | Dutch Pinball: The Big Lebowski | yes: the multi-boot `start` script (`padselect_dp.sh`) runs the game; a preload goes on its line | yes: pygame on SDL 1.2's software surface: `SDL_Flip` / `SDL_UpdateRect` | yes: libpinproc's events (`dpprocsw.c` already reads them through the game's own library); in the game's own Python, its `dp` modes' SWITCH_STOP | **runtime built, played and matched; pays into the game's score** (below) |
 | Dutch Pinball: Alice's Adventures in Wonderland | **no route onto the machine today**: `/opt/pinterface` is a stripped native program and no writer of the app's reaches `/opt/pinterface`, an init script or `/etc/ld.so.preload` (the SSD writer stops at `/opt/assets/alice`; re-imaging is out of scope, `plugins/dp/pipeline.py`) | yes in the emulator (SDL2) | yes in the emulator (`ftdi_read_data`) | wall until a writer reaches its root |
-| American Pinball (Houdini, Hot Wheels, Oktoberfest, Legends of Valhalla, Galactic Tank Force) | yes: SkeletonGame (PyProcGameHD) Python; the `.pkg` writer re-zips the game folder with no signature (`plugins/ap/pipeline.py`), so a module of ours goes in beside the game's | yes: SDL2 through pySDL2 (`SDL_RenderPresent`); Hot Wheels on draw through the native `apiav` | yes: a procgame mode above the game's, `SwitchStop`; `enable_flippers` | to build |
+| American Pinball (Houdini, Hot Wheels, Oktoberfest, Legends of Valhalla, Galactic Tank Force) | yes: SkeletonGame (PyProcGameHD) Python; the `.pkg` writer re-zips the game folder with no signature (`plugins/ap/pipeline.py`), so a module of ours goes in beside the game's | yes: SDL2 through pySDL2 (`SDL_RenderPresent`); Hot Wheels on draw through the native `apiav` | yes: a procgame mode above the game's, `SwitchStop`; `enable_flippers` | **runtime built, played and matched on Houdini; pays into the game's score**; Hot Wheels and Tank draw through `apiav`, not yet (below) |
 | Spike 1 (2015-2016 DMD titles) | yes, but not by a preload: the game is a **static** armel program (no `PT_INTERP`, so `LD_PRELOAD` is ignored); our code has to be grown into the game file as Spike 2's game program was (PAD's ELF ext segment), and the card writer refreshes `/spk/index/*.sidx` | yes: the DMD frame is one 2048-byte `write()` to `/dev/spi0` (4 planes of 128x32) | yes: the flipper and Start buttons are the CPU expander's `SPI_IOC_MESSAGE` read (`CPUSPI_read_inputs`) | to build (the heaviest: a grown ARM program, the dots renderer from PAD-1676) |
 
 Multimorphic is out of scope: there is no plugin or emulator for it.
@@ -176,23 +176,60 @@ switch is pressed as the ball would). The same two recordings, the same chosen s
 | paying | a play the engine ended in a game: "paid 500000 into the game's score: Player 1 0 -> 500000", and the game's own screen showed 500,000 |
 | drawing | its own thread in the screen's process, about 6 ms a 1366x512 frame; pygame blits it |
 
+## American Pinball: the runtime
+
+AP's games are Python 2.7 SkeletonGame (PyProcGameHD) programs, the game and its procgame in the `.pkg`. The runtime is
+The Big Lebowski's Python file (`tools/padvm/padvm_proc.py`), which also speaks procgame, run in the game's own
+interpreter by the same door (`padvm_py.so`); on AP it is one process, the rules and the screen together:
+
+- **Rules: on GameController.tick.** A procgame Mode at priority 100000 whose handlers on the play's buttons answer
+  SwitchStop while a play runs (put back when a game clears the queue). Each field of the `.vmcfg` names the games'
+  alternatives (`flipperLwL|leftFlipper|flipperL`, `ActionButton|...|startButton`, `shooter|shooterLane|...`) and
+  the runtime takes the first the running game has, so one folder fits every title; Houdini, a manual plunger with
+  no Action button, plays with Start as Action. The flippers off with the game's `enable_flippers(False)`, the launch
+  coil (`autoFire`) held off, ends on the engine, `tilt` / `slamTilt` or the ball leaving the lane, a finished play
+  paid into `current_player().score`.
+- **Screen: on the HD display manager's flip.** SkeletonGame's `sdl2_DisplayManager.flip()` presents its renderer;
+  just before, libpadvm's newest frame (through ctypes) goes into a streaming texture of ours and is copied over the
+  main window's picture, the renderer's target, scale, viewport and clip put back after. Houdini's second display
+  (its own window) is the game's.
+- **Not yet: Hot Wheels, Galactic Tank Force** (and Barry-O's BBQ). They draw through `apiav`, AP's native A/V
+  program, not the game's renderer: the rules part works there as on Houdini, but the picture needs a native screen
+  part inside `apiav` (as Pinball Brothers' vidprog has).
+
+## Proof on Houdini (emulator, hidden, muted; `tools/padvm/proof_ap.sh`)
+
+Night Harbour built by `plugins/ap/video_modes.py`, Houdini 21.10.25 on rig slot 1 (the rig serves the ball to the
+shooter lane as SkeletonGame's trough does). The same two recordings, the same chosen steps.
+
+| | Houdini 21.10.25 (American Pinball) |
+|---|---|
+| win replay END | 3141 steps, 01442fa9ef7e2654, won, 33000: the native's |
+| loss replay END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's |
+| frames vs the app's player (the 1366x768 main screen, 680x384) | win 0.55 to 1.49 of 255 at 5 steps; loss 0.82 to 1.53 at 6 steps |
+| started the player's way | both flipper buttons held 1.6 s with the ball in the lane, in a game: "begins (both flippers held, the ball in the shooter lane)" |
+| the buttons | the taps reached the engine; 3 presses kept from the game's modes (SwitchStop) |
+| a tilt | ended the play, the flippers back; the game ran on |
+| paying | each replay, played in a game, paid its 500,000 (the floor): "Magician 1 0 -> 500000", shown on the game's own score panel |
+| drawing | its own thread, about 11 ms a 1366x768 frame; SDL copies it |
+
 ## Budgets
 
 The machines here draw in software (`vm_host.c`) and upload one frame a display refresh; their columns are
 placeholders until each is measured, as the plan's section 5 says of the others. `budgets.OTHER_PLAN_COLUMN` names
 each column and `tests/test_pad1677_other_makers.py` keeps this table and `budgets.py` in step.
 
-| Budget | Barrels of Fun | Pinball Brothers | Dutch Pinball |
-|---|---| --- | --- |
-| Pictures in memory (packed atlases, after premultiply) | 96 MB | 96 MB | 96 MB |
-| Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes |
-| Atlases on the card | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) |
-| Largest atlas | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 |
-| Things alive at once | 400 | 400 | 400 |
-| Quads drawn a frame (things + glyphs + particles) | 2000 | 2000 | 2000 |
-| Draw calls a frame (one per atlas and blend run) | n/a | n/a | n/a |
-| Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB | 256 MB |
-| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) | its own thread in the screen's process; pygame blits it (about 6 ms a 1366x512 frame in the emulator) |
+| Budget | Barrels of Fun | Pinball Brothers | Dutch Pinball | American Pinball |
+|---|---| --- | --- | --- |
+| Pictures in memory (packed atlases, after premultiply) | 96 MB | 96 MB | 96 MB | 96 MB |
+| Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes |
+| Atlases on the card | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) |
+| Largest atlas | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 |
+| Things alive at once | 400 | 400 | 400 | 400 |
+| Quads drawn a frame (things + glyphs + particles) | 2000 | 2000 | 2000 | 2000 |
+| Draw calls a frame (one per atlas and blend run) | n/a | n/a | n/a | n/a |
+| Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB | 256 MB | 256 MB |
+| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) | its own thread in the screen's process; pygame blits it (about 6 ms a 1366x512 frame in the emulator) | its own thread; the frame drawn on the HD display's renderer before it presents (about 11 ms a 1366x768 frame in the emulator) |
 
 ## What is left (in this ticket)
 
@@ -200,10 +237,8 @@ In the order they are being done; each ends with its own played and matched work
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
 1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
-2. **American Pinball.** The Python runtime (`tools/padvm/padvm_proc.py`) taught procgame / SkeletonGame, as
-   AP's games are, and run by a module the `.pkg` carries: its mode above the game's (SwitchStop,
-   `enable_flippers`), libpadvm through ctypes, its frame drawn through pySDL2 (SkeletonGame titles) or
-   `apiav` (Hot Wheels on); it pays through `player.score`.
+2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
+   `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
 3. **Spike 1.** The engine and a dots backend (PAD-1676's dots style) built for armel and grown into the static game
    program as a new segment (as Spike 2's grown game program), hooking the `/dev/spi0` frame write and the
    CPU expander's switch read; the card writer refreshes `.sidx`.

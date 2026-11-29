@@ -424,9 +424,11 @@ static int sdl_bind(void)
     return 1;
 }
 
+static uint32_t last_presses[3];          /* the presses counted at the last step (reset as a play begins) */
+
 static uint32_t shared_buttons(void)
 {
-    static uint32_t last[3];
+    uint32_t *last = last_presses;
     uint32_t in = 0;
     int sw[3] = {C.sw_left, C.sw_right, C.sw_action};
     for (int k = 0; k < 3; k++) {
@@ -444,6 +446,8 @@ static void screen_tick(void)
         seen_start_v = S->start_seq;
         seen_stop_v = S->stop_seq;
         if (P.on) play_end("a new play was asked for", NULL);
+        last_presses[0] = S->presses[C.sw_left]; last_presses[1] = S->presses[C.sw_right];
+        last_presses[2] = S->presses[C.sw_action];          /* presses before the play are not its taps */
         if (play_begin(S->why)) { S->outcome = -1; S->done_seq++; }
         have_frame = 0;
         return;

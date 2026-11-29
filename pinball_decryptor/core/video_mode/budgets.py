@@ -46,6 +46,8 @@ MACHINES = {
            "backend": "pb", "card_atlas": "raw"},
     "dp": {"label": "Dutch Pinball", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
            "backend": "dp", "card_atlas": "raw"},
+    "ap": {"label": "American Pinball", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
+           "backend": "ap", "card_atlas": "raw"},
 }
 #: What the screen draws each frame and the engine keeps alive (the plan's "Things alive at once", "Quads drawn a
 #: frame" and "Draw calls a frame" rows; 0 = not limited there). The app's player (PAD-1659) meters against them.
@@ -58,19 +60,20 @@ PLAY = {
     "bof": {"things": 400, "quads": 2000, "draw_calls": 0},
     "pb": {"things": 400, "quads": 2000, "draw_calls": 0},
     "dp": {"things": 400, "quads": 2000, "draw_calls": 0},
+    "ap": {"things": 400, "quads": 2000, "draw_calls": 0},
 }
 for _k, _v in PLAY.items():
     MACHINES[_k].update(_v)
 del _k, _v
 
-ORDER = ("spike2", "spike3", "jjp", "spooky", "dots", "bof", "pb", "dp")
+ORDER = ("spike2", "spike3", "jjp", "spooky", "dots", "bof", "pb", "dp", "ap")
 DEFAULT = "spike2"
 
 #: The plan's column heading for each machine, so the test can find it.
 PLAN_COLUMN = {"spike2": "Spike 2", "spike3": "Spike 3", "jjp": "JJP", "spooky": "Spooky",
                "dots": "Dots (CGC, Spike 1)"}
 #: PAD-1677's machines: their columns are in docs/plans/video_mode_other_makers.md's "Budgets" table instead
-OTHER_PLAN_COLUMN = {"bof": "Barrels of Fun", "pb": "Pinball Brothers", "dp": "Dutch Pinball"}
+OTHER_PLAN_COLUMN = {"bof": "Barrels of Fun", "pb": "Pinball Brothers", "dp": "Dutch Pinball", "ap": "American Pinball"}
 
 #: Spike 2's set file (``.padgfx``, pinball_decryptor/plugins/stern/gfx_set.py from PAD-1655): a 24-byte header,
 #: 40 bytes a picture and a font, 16 a glyph, then each picture's texels, 4-aligned.

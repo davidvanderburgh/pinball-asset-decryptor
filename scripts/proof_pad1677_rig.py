@@ -30,8 +30,9 @@ SLUG = RUNS.SLUG
 #: where the stage is in a machine's window shot, per maker and title: the main display's box in the window, then
 #: the stage fitted in it at one scale, centred (vm_host.c)
 SCREENS = {("bof", "labyrinth"): (0, 0, 1280, 720), ("pb", "alien"): (0, 0, 1366, 768),
-           ("dp", "tbl"): (0, 0, 1366, 512)}
-SCRIPTS = {"bof": "proof_bof.sh", "pb": "proof_pbio.sh", "dp": "proof_dp.sh"}
+           ("dp", "tbl"): (0, 0, 1366, 512),
+           ("ap", "houdini"): (0, 0, 1366, 768)}
+SCRIPTS = {"bof": "proof_bof.sh", "pb": "proof_pbio.sh", "dp": "proof_dp.sh", "ap": "proof_ap.sh"}
 #: makers whose shots are the whole display, the game's window somewhere in it (the others shoot the screen itself)
 WINDOWED = {"bof"}
 

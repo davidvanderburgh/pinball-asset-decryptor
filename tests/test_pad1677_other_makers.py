@@ -204,9 +204,26 @@ def test_python_runtime_compiles():
     """padvm_proc.py runs in the game's own Python 2.7 (and must stay plain enough for 3 as well)."""
     src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
     compile(src, "padvm_proc.py", "exec")
-    assert "f\"" not in src and "nonlocal" not in src
+    assert not re.search(r"(?<![\w])[fF][\"']", src) and "nonlocal" not in src      # no f-strings: Python 2.7
 
 
 def test_dp_rig_runs_the_door_in_front():
     sh = open(os.path.join(REPO, "tools", "dp_emu", "run_game.sh"), encoding="utf-8").read()
     assert 'LD_PRELOAD="$VM_PRE$DP_SHIM"' in sh and "PADVM_DIR=$DP_RIG/vm" in sh
+
+
+def test_ap_lines_resolve_in_the_game():
+    """One AP folder fits every title: each field names the games' alternatives, the runtime picks the one it has."""
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    left, right, action, _ = AV.buttons()
+    assert left.split("|")[0] == "flipperLwL" and right.split("|")[0] == "flipperLwR"
+    assert action.split("|")[-1] == "startButton"                  # Houdini: a manual plunger, no Action button
+    lines = dict(ln.split(" ", 1) for ln in AV.cfg_lines())
+    assert lines["hold"].startswith("shooter|") and lines["block"].startswith("autoFire|")
+    assert lines["ends"].split()[0] == "tilt" and lines["start"] == "1000"
+
+
+def test_python_runtime_speaks_both_frameworks():
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
+    assert "def _install_procgame" in src and "sdl2_DisplayManager" in src     # American Pinball
+    assert "dp.main" in src and "pygame.display.flip" in src                  # Dutch Pinball

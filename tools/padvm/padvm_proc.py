@@ -116,17 +116,56 @@ class Rules(object):
         self.end_why = None
         self.presses = [0, 0, 0]
 
-    def install(self, g):
-        import dp.mode
-        rules = self
+    def make_mode(self, g):
+        """A mode of ours above every mode of the game's: dp's (Dutch Pinball) or procgame's (American Pinball)."""
+        if "dp.mode" in sys.modules:
+            import dp.mode
 
-        class PadVideoMode(dp.mode.Mode):
+            class PadVideoMode(dp.mode.Mode):
+                """PAD's video mode: above every mode of the game's; its buttons are the play's while it runs."""
+
+                def __init__(self):
+                    dp.mode.Mode.__init__(self, 100000, False, False)   # always (attract too); a tilt keeps it
+            return PadVideoMode()
+        import procgame.game
+
+        class PadVideoModePG(procgame.game.Mode):
             """PAD's video mode: above every mode of the game's; its buttons are the play's while it runs."""
 
             def __init__(self):
-                dp.mode.Mode.__init__(self, 100000, False, False)   # always (attract too); a tilt keeps it
+                procgame.game.Mode.__init__(self, g, 100000)
+        return PadVideoModePG()
 
-        m = PadVideoMode()
+    def add_mode(self, g):
+        if hasattr(self.mode, "add_self"):
+            self.mode.add_self()
+        else:
+            g.modes.add(self.mode)
+
+    def has(self, g, name):
+        for get in (lambda: getattr(g.switches, name), lambda: g.switches[name]):
+            try:
+                if get() is not None:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def pick(self, g, names):
+        """The first of `a|b|c` the game has a switch (or coil) by: one .vmcfg fits every title of a maker."""
+        for n in names.split("|"):
+            if self.has(g, n) or self.coil(g, n) is not None:
+                return n
+        return None
+
+    def install(self, g):
+        self.left, self.right, self.action = [self.pick(g, n) for n in (self.left, self.right, self.action)]
+        self.hide = [x for x in (self.pick(g, n) for n in self.hide) if x and x not in (self.left, self.right,
+                                                                                       self.action)]
+        self.ends = [x for x in (self.pick(g, n) for n in self.ends) if x]
+        self.block = [x for x in (self.pick(g, n) for n in self.block) if x]
+        self.hold = self.pick(g, self.hold) if self.hold else None
+        m = self.make_mode(g)
         owned = [self.left, self.right, self.action] + self.hide
         for name in owned:
             for ev in ("active", "inactive"):
@@ -135,8 +174,8 @@ class Rules(object):
             m.add_switch_handler(name, "active", None, self._end_handler(name))
         if self.hold:
             m.add_switch_handler(self.hold, "inactive", None, self._lane_handler())
-        m.add_self()
         self.mode = m
+        self.add_mode(g)
         self.seen_done = self.S.field("done")
         say("%s: the rules' part is in the game (its mode above the game's, buttons %s %s %s, ball held in %s)" % (
             self.cfg["slug"], self.left, self.right, self.action, self.hold), "[rules]")
@@ -174,10 +213,12 @@ class Rules(object):
         return h
 
     def level(self, g, name):
-        try:
-            return 1 if g.switches[name].is_active() else 0
-        except Exception:
-            return 0
+        for get in (lambda: getattr(g.switches, name), lambda: g.switches[name]):
+            try:
+                return 1 if get().is_active() else 0
+            except Exception:
+                pass
+        return 0
 
     def token_new(self):
         try:
@@ -191,10 +232,15 @@ class Rules(object):
         return False
 
     def coil(self, g, name):
-        try:
-            return g.coils[name]
-        except Exception:
-            return getattr(g.coils, name, None)
+        """The game's coil by name, or None (procgame's collections raise KeyError, not AttributeError)."""
+        for get in (lambda: getattr(g.coils, name), lambda: g.coils[name]):
+            try:
+                c = get()
+                if c is not None:
+                    return c
+            except Exception:
+                pass
+        return None
 
     def begin(self, g, why):
         self.playing = True
@@ -249,7 +295,7 @@ class Rules(object):
         if self.mode is None:
             self.install(g)
         elif self.mode not in g.modes.modes:                 # a game's start clears the queue (clear_modes): back in
-            self.mode.add_self()
+            self.add_mode(g)
         lv = [self.level(g, n) for n in (self.left, self.right, self.action)]
         self.S.update(l=lv[0], r=lv[1], a=lv[2], pl=self.presses[0], pr=self.presses[1], pa=self.presses[2])
         if not self.playing:
@@ -328,7 +374,11 @@ class Screen(object):
             if L.pvm_atlas_file(int(n), os.path.join(DIR, fn).encode("utf-8"), int(w_), int(h_), near) == 0:
                 ok += 1
         L.pvm_start(seed, 0)
+        if isinstance(self.surf, tuple):
+            import sdl2
+            sdl2.SDL_DestroyTexture(self.surf[0])
         self.on, self.steps, self.t0, self.clip, self.clip_step = True, 0, time.time(), -1, 0
+        self.last = list(self.S.get()[9:12])                       # presses before the play are not its taps
         self.held, self.held_at, self.frames, self.draw_ms, self.last_sub, self.nchg, self.last_in = (
             False, 0, 0, 0.0, None, 0, 0)
         self.surf = None
@@ -346,6 +396,9 @@ class Screen(object):
         say("%s: END steps=%d hash=%016x outcome=%d score=%d" % (self.slug, self.steps, L.pvm_hash(),
                                                                  L.pvm_outcome(), L.pvm_score()))
         L.pvm_free()
+        if isinstance(self.surf, tuple):                           # the SDL2 path's texture
+            import sdl2
+            sdl2.SDL_DestroyTexture(self.surf[0])
         self.surf = None
 
     def holding(self):
@@ -464,6 +517,54 @@ class Screen(object):
         if self.surf is not None:
             screen.blit(self.surf, (0, 0))
 
+    def draw_sdl2(self, renderer):
+        """The frame over a pySDL2 renderer's picture, just before it is presented (SkeletonGame's flip): its own
+        streaming texture, the renderer's target, scale, viewport and clip put back after."""
+        import sdl2
+        L = self.lib
+        if not self.on:
+            return
+        r = getattr(renderer, "sdlrenderer", None) or getattr(renderer, "renderer", None) or renderer
+        tgt = sdl2.SDL_GetRenderTarget(r)
+        sdl2.SDL_SetRenderTarget(r, None)
+        w, h = ctypes.c_int(0), ctypes.c_int(0)
+        sdl2.SDL_GetRendererOutputSize(r, ctypes.byref(w), ctypes.byref(h))
+        W, H = w.value, h.value
+        sn = L.pvm_step_no()
+        if sn != self.last_sub and L.pvm_submit(W, H, 2):             # straight alpha: SDL's BLEND
+            self.last_sub = sn
+        st = ctypes.c_uint32(0)
+        px = L.pvm_take(ctypes.byref(st))
+        if self.surf is None or self.surf[1:] != (r, W, H):
+            if self.surf is not None:
+                sdl2.SDL_DestroyTexture(self.surf[0])
+            t = sdl2.SDL_CreateTexture(r, sdl2.SDL_PIXELFORMAT_ABGR8888, sdl2.SDL_TEXTUREACCESS_STREAMING, W, H)
+            sdl2.SDL_SetTextureBlendMode(t, sdl2.SDL_BLENDMODE_BLEND)
+            self.surf, self.have = (t, r, W, H), False
+        if px:
+            sdl2.SDL_UpdateTexture(self.surf[0], None, ctypes.c_void_p(px), W * 4)
+            self.have = True
+            self.frames += 1
+            self.draw_ms += L.pvm_draw_ms()
+            if self.frames == 1:
+                say("%s: first frame at step %d, drawn in %.2f ms (%dx%d)" % (self.slug, st.value, L.pvm_draw_ms(),
+                                                                              W, H))
+        if self.have:
+            sx, sy = ctypes.c_float(1), ctypes.c_float(1)
+            vp, clip = sdl2.SDL_Rect(), sdl2.SDL_Rect()
+            sdl2.SDL_RenderGetScale(r, ctypes.byref(sx), ctypes.byref(sy))
+            sdl2.SDL_RenderGetViewport(r, ctypes.byref(vp))
+            sdl2.SDL_RenderGetClipRect(r, ctypes.byref(clip))
+            clipped = clip.w > 0 and clip.h > 0
+            sdl2.SDL_RenderSetScale(r, 1.0, 1.0)
+            sdl2.SDL_RenderSetViewport(r, None)
+            sdl2.SDL_RenderSetClipRect(r, None)
+            sdl2.SDL_RenderCopy(r, self.surf[0], None, sdl2.SDL_Rect(0, 0, W, H))
+            sdl2.SDL_RenderSetScale(r, sx.value, sy.value)
+            sdl2.SDL_RenderSetViewport(r, ctypes.byref(vp))
+            sdl2.SDL_RenderSetClipRect(r, ctypes.byref(clip) if clipped else None)
+        sdl2.SDL_SetRenderTarget(r, tgt)
+
 
 # ================================================================================================ putting it in
 def _install():
@@ -473,6 +574,9 @@ def _install():
         say("no video mode in %s" % DIR)
         return
     shared = Shared()
+    if "procgame.game" in sys.modules and "dp.main" not in sys.modules:
+        _install_procgame(cfg, shared)
+        return
     if multiprocessing.current_process().name == "MainProcess":
         import dp.main
         rules = Rules(cfg, shared)
@@ -511,6 +615,39 @@ def _install():
             return update(*a)
         pygame.display.flip, pygame.display.update = flip_, update_
         say("%s: %s ready in the screen's process" % (cfg["slug"], " ".join(cfg.get("title", []))), "[screen]")
+
+
+
+def _install_procgame(cfg, shared):
+    """American Pinball (SkeletonGame on procgame): one process; the rules' part on GameController.tick, the screen's
+    on the HD display manager's flip (its renderer, just before it is presented)."""
+    import procgame.game
+    from procgame.dmd import sdl2_displaymanager as SDM
+    rules = Rules(cfg, shared)
+    screen = Screen(cfg, shared)
+    gc_cls, dm_cls = procgame.game.GameController, SDM.sdl2_DisplayManager
+    tick0, flip0 = gc_cls.tick, dm_cls.flip
+
+    def tick(self, *a, **k):
+        r = tick0(self, *a, **k)
+        try:
+            rules.tick(self)
+        except Exception as e:                                       # never into the game
+            say("the rules' part stopped: %r" % (e,), "[rules]")
+            gc_cls.tick = tick0
+        return r
+
+    def flip(self, *a, **k):
+        try:
+            screen.tick()
+            screen.draw_sdl2(self.texture_renderer)
+        except Exception as e:
+            say("the screen's part stopped: %r" % (e,), "[screen]")
+            dm_cls.flip = flip0
+        return flip0(self, *a, **k)
+    gc_cls.tick, dm_cls.flip = tick, flip
+    say("%s: %s ready in the game (procgame: the rules on its tick, the picture on its display's flip)" % (
+        cfg["slug"], " ".join(cfg.get("title", []))))
 
 
 _install()

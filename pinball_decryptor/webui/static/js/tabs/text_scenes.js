@@ -541,15 +541,17 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
           <${Field} sm value=${s.search} placeholder="Search text" onChange=${(v) => call("text_scenes.set_search", v)}
             delay=${200} prefix=${html`<${Icon} name="search" />`} title=${FIND_TIP}
             suffix=${html`${find && searching ? html`<span class="small muted nw sc-find-n">${find.n ? (find.pos ? `${find.pos} of ${find.n}` : `${find.n} found`) : "none"}</span>` : null}
-              ${(s.search || "") !== "" ? html`<button type="button" class="field-clear" aria-label="Clear the search"
-                ...${tip("Clear the search")} onMouseDown=${(e) => e.preventDefault()} onClick=${(e) => {
+              ${html`<button type="button" class="field-clear" aria-label="Clear the search" disabled=${(s.search || "") === ""}
+                ...${tip((s.search || "") === "" ? "Clear the search (nothing typed)" : "Clear the search")}
+                onMouseDown=${(e) => e.preventDefault()} onClick=${(e) => {
                   // Simon (2026-11-29): "In the scene search add a "X" to that the user can clear the search box";
-                  // emptied as if typed (the box's own value and the search together), the box keeps the cursor
+                  // emptied as if typed (the box's own value and the search together), the box keeps the cursor.
+                  // Always there, greyed while nothing is typed (Simon: "there's no "X""; greyed, not hidden)
                   const i = e.currentTarget.closest(".field").querySelector("input");
                   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "");
                   i.dispatchEvent(new Event("input", { bubbles: true }));
                   i.focus();
-                }}><${Icon} name="x" /></button>` : null}`} />
+                }}><${Icon} name="x" /></button>`}`} />
           ${find ? html`<${Button} size="xs" kind="ghost" icon="up" label="Previous match" disabled=${!find.n}
               title=${searching ? "Previous match (Shift+Enter)"
                 : `Previous line of text (Shift+Enter): every line of every scene in turn (${find.n} lines)`}

@@ -589,5 +589,6 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 /* a search box's clear X (Simon, 2026-11-29: the scene search) */
 .field-clear { display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; padding: 2px;
   margin-right: -4px; border-radius: 4px; color: var(--ink-3); cursor: pointer; flex: 0 0 auto; }
-.field-clear:hover { color: var(--ink); background: var(--panel-2); }
+.field-clear:hover:not(:disabled) { color: var(--ink); background: var(--panel-2); }
+.field-clear:disabled { opacity: .35; cursor: default; }
 .field-clear svg.i { width: 14px; height: 14px; stroke-width: 2.4; }

@@ -34,7 +34,10 @@ GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
               "jetsons": "Jetsons", "dominos": "Domino's Spectacular Pinball Adventure",
               "rob_zombie": "Rob Zombie's Spookshow International"}
 MAX_MODES = 24
-#: the form's groups: every key of mkspkmodes.KEYS once
+#: mode keys the form does not show: PAD-1675's video_mode is written by New video mode, and the mode's own page
+#: says what it plays
+NOT_ON_FORM = ("video_mode",)
+#: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points")),
@@ -332,7 +335,7 @@ def list_modes(label):
     for fn in mode_files(label):
         v = read_cfg(os.path.join(d, fn))
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": mk().start_text(v), "kind": "form", "code": ""})
+                    "starts": mk().start_text(v), "kind": "video" if v.get("video_mode") else "form", "code": ""})
     return out
 
 
@@ -413,8 +416,22 @@ def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
 
 
+def refresh_video(label):
+    """PAD-1675: every video mode of the title built where it changed -> the problems that stop one, or []."""
+    from . import video_modes as SV
+    if not SV.video_slugs(label):
+        return []
+    try:
+        SV.refresh(label)
+    except SV.VideoModeError as e:
+        return [str(e)]
+    return []
+
+
 def check(label):
-    return mk().check_modes(title_dir(label), load_port(label))
+    built = refresh_video(label)                     # PAD-1675: as the runtime will read the folder
+    modes, problems = mk().check_modes(title_dir(label), load_port(label))
+    return modes, built + problems
 
 
 def is_pinheck(label):
@@ -557,6 +574,7 @@ def default_out(stock, folder):
 def stage_try(label, base, stock=None):
     """The Try it folder (the runtime + the modes as the update's pad/ holds them) -> its path;
     on a pinHeck title the modes PRG made from *stock* (the update zip) -> that file's path."""
+    refresh_video(label)                             # PAD-1675: the check names one that did not build
     return mk().stage(title_dir(label), os.path.join(base, label, "pad"), load_port(label), stock)
 
 
@@ -620,6 +638,9 @@ def write_pad_modes(label, folder=None):
     d = title_dir(label, seed=False)
     if not os.path.isdir(d) or not any(f.endswith(".mode") for f in os.listdir(d)):
         return None
+    broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
+    if broken:
+        raise ValueError("the modes have problems:\n  " + "\n  ".join(broken))
     m = mk()
     port = load_port(label)
     if m.engine(port) == "pinheck":

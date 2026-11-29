@@ -19,7 +19,7 @@
 // back, the overlay gone. The last line of a play is vmrun's END line.
 //
 // Proofs: <slug>.replay (`seed N level N offset N`), <slug>.inputs (one byte a step) and <slug>.holds (step numbers)
-// in the mode folder replay a recording instead of the buttons, held at each listed step until <slug>.go appears.
+// in the mode folder replay a recording instead of the buttons, held at each listed step until <slug>.go names it.
 
 using System;
 using System.Collections.Generic;
@@ -157,6 +157,7 @@ public static class PadVideo {
     static Texture2D tex;
     static VideoPlayer vp;
     static int fw, fh;
+    static uint lastSub = uint.MaxValue, heldAt;
     static AudioSource fx, bed;
     static List<AudioSource> muted = new List<AudioSource>();
     static readonly int[] evbuf = new int[4 * 64], cuebuf = new int[4 * 16];
@@ -213,7 +214,7 @@ public static class PadVideo {
         for (int i = 0; i < 3; i++) btn[i] = vf.Buttons[i].Length > 0 ? PadRuntime.FindSwitch(vf.Buttons[i]) : -1;
         on = m;
         began = t0 = lastSearch = statT = Time.unscaledTime;
-        steps = behind = frames = 0; drawMs = drawMax = 0; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
+        steps = behind = frames = 0; drawMs = drawMax = 0; lastSub = uint.MaxValue; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
         outcome = -1; paid = 0;
         // the ball held, the flippers dead, the ball search waiting, the game's music quiet
         if (gateBound) pGate(1);
@@ -276,15 +277,18 @@ public static class PadVideo {
 
     static bool Holding(PadRuntime r) {
         if (held) {
-            if (!File.Exists(Trigger(r, "go"))) return true;
-            try { File.Delete(Trigger(r, "go")); } catch (Exception) { }
+            // <slug>.go naming the held step lets it go on (the proof's driver writes it; the game may not be able to
+            // delete a file the driver made, so the step it names is the token, not the file being there)
+            string go = "";
+            try { if (File.Exists(Trigger(r, "go"))) go = File.ReadAllText(Trigger(r, "go")).Trim(); } catch (Exception) { }
+            if (go != heldAt.ToString()) return true;
             held = false;
             t0 = Time.unscaledTime - steps / 60f;          // the held time is not owed
             Loader.Log("vm " + vf.Slug + ": goes on from step " + pStepNo());
             return false;
         }
         uint sn = pStepNo();
-        if (holds.Remove(sn)) { held = true; Loader.Log("vm " + vf.Slug + ": held at step " + sn); return true; }
+        if (holds.Remove(sn)) { held = true; heldAt = sn; Loader.Log("vm " + vf.Slug + ": held at step " + sn); return true; }
         return false;
     }
 
@@ -336,7 +340,8 @@ public static class PadVideo {
     static void Draw() {
         if (pCover == null) return;
         bool clipOurs = clip >= 0 && vp != null;
-        pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT);
+        uint sn = pStepNo();
+        if (sn != lastSub && pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) lastSub = sn;   // a new list only
         uint step;
         IntPtr px = pTake(out step);
         if (px != IntPtr.Zero && !clipOurs) {

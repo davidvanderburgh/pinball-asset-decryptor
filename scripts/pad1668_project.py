@@ -8,7 +8,7 @@ Writes into <project folder>/modes:
                  the chase (survive 20 s) then the charge (alternate the flippers to 100 in 10 s), no clips. Losing the
                  chase still plays the charge. Each phase won pays an add-a-ball; it pays its score, 250,000 to start
                  and at least 500,000 once played; the saved value scoop_raid_wins is set to 1 on a win.
-  video-scoop/   the blocks mode VIDEO SCOOP: each ball lights the scoop (--scoop: the card's shot name; Godzilla
+  video_scoop/   the blocks mode VIDEO SCOOP: each ball lights the scoop (--scoop: the card's shot name; Godzilla
                  "Right scoop"); the scoop made while it is not running starts it, which plays SCOOP RAID with a multiplier of 2 passed in;
                  when the video mode is over it starts a multiball of 1 + the phases won (2 or 3 balls; none when no
                  phase was won), keeps the best points in a saved variable, and ends when the multiball is over.
@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import vm_demo_art  # noqa: E402
 
 VIDEO = "scoop-raid"
-BLOCKS = "video-scoop"
+BLOCKS = "video_scoop"
 
 
 def video_doc(doc):

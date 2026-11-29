@@ -637,6 +637,10 @@ int pm_balls_in_play(void);
  * 0 = the game refused (no game in play, a tilt) or the port lacks the call. During the game's
  * own multiball it only lengthens that multiball's save (the framework keeps the longer). */
 int pm_ball_save(unsigned seconds);
+/* PAD-1668: an extra ball for the player up, played as the game's own (its take-an-extra-ball count one higher: the
+ * port's `site challenge_extra_ball`, or `data extra_ball_count`). 1 = given; 0 = no game, a tilt, nine waiting, or
+ * not on this game. */
+int pm_extra_ball(void);
 /* PAD-733: drain to one ball - a multiball that ends with two or more balls still up (MODE_SDK.md "Drain to one
  * ball"). The game's flippers go dead (the flippers alone: pops, slings and the ball devices keep working) until the
  * balls drain; the last one's drain is a ball save's - the game serves it back to the shooter lane and the SAME ball
@@ -1204,6 +1208,13 @@ int pm_spare_output(unsigned node, unsigned output);
 long long pm_saved_get(const char *key, unsigned player, long long dflt);
 int pm_saved_put(const char *key, unsigned player, long long value);
 unsigned pm_saved_stamp(unsigned player);
+
+/* ---- PAD-1668: the operator's VIDEO MODES -------------------------------------------------------------------------
+ * A card that carries a video mode has VIDEO MODES in the game's own service menu (Adjustments, beside CO-OP PLAY):
+ * the operator's say over how the video modes play. pm_video_modes: 0 Off, 1 Short, 2 Normal, 3 Long - read from
+ * the row each call, so a change in the menu counts at once; 2 when the card has no such setting (or its value cannot
+ * be read). Never outside 0..3. */
+int pm_video_modes(void);
 
 /* ---- PAD-1479: online co-op - counts sent with each game's report ----------------------------------------------
  * The score feed (PAD-1204; MODE_SDK.md "Online co-op") posts each game's report to the owner's server; with online

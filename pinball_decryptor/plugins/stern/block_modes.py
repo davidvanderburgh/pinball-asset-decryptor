@@ -2844,7 +2844,7 @@ class _Gen:
                 if isinstance(b.get("balls"), dict):      # PAD-1668: worked out as it runs, kept to 2..6
                     out.append(pad + "{ long long nb_ = (long long)(%s); unsigned b_ = nb_ < 2 ? 2u : nb_ > 6 ? 6u : (unsigned)nb_;"
                                % self.num(b.get("balls")))
-                    out.append(pad + "  pm_log(\"multiball: %%u balls (worked out: %%lld)\", b_, nb_);")
+                    out.append(pad + "  pm_log(\"multiball: %u balls (worked out: %lld)\", b_, nb_);")
                     out.append(pad + "  if (run.on && pm_multiball_start(b_, %du)) run.own_mball = 1; }" % save)
                 else:
                     try:

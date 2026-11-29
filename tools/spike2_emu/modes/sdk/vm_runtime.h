@@ -125,7 +125,7 @@ static unsigned vmr_svc0;
 static vm_pay_table vmr_pt;
 static vm_pays vmr_py;
 static long long vmr_paid;
-static int vmr_asked, vmr_layer, vmr_level, vmr_len_pct = 100, vmr_save_said;
+static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
 static unsigned vmr_ask_no;
 static unsigned long vmr_save_t;
 static int32_t vmr_len0[VM_MAX_PHASES];
@@ -220,7 +220,7 @@ static void vmr_answer(int played)
         k->answered = vmr_ask_no;
         pm_log("vm %s: answered the mode that asked: %s, %d phase(s) won, %d lost, %lld points, %d add-a-ball(s), "
                "%d extra ball(s), %d jackpot(s)", VM_FOLDER, played > 0 ? (k->won ? "won" : "lost")
-               : played < 0 ? "cut short" : "not played", k->phases_won, k->phases_lost, k->points, k->add_a_balls,
+               : played < 0 ? "cut short" : "not played", k->phases_won, k->phases_lost, (long long)k->points, k->add_a_balls,
                k->extra_balls, k->jackpots);
     }
 }
@@ -238,7 +238,7 @@ static void vmr_pay_end(void)
     for (i = 0; i < vmr_py.extra_balls && i < 9; i++)
         if (!pm_extra_ball()) { pm_log("vm %s: an extra ball earned, but this game would not give it", VM_FOLDER); break; }
     pm_log("vm %s: paid %lld points (x%d in, level %d), %d add-a-ball(s), %d extra ball(s), %d jackpot(s), %d phase(s) won, "
-           "%d lost", VM_FOLDER, vmr_py.points, vmr_py.mult, vmr_py.level, vmr_py.add_a_balls, vmr_py.extra_balls,
+           "%d lost", VM_FOLDER, (long long)vmr_py.points, vmr_py.mult, vmr_py.level, vmr_py.add_a_balls, vmr_py.extra_balls,
            vmr_py.jackpots, vmr_py.phases_won, vmr_py.phases_lost);
 }
 

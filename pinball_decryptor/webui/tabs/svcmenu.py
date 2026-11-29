@@ -50,6 +50,8 @@ SETTINGS = (
     ("brightness", "Picture settings", "Brightness, Contrast and Saturation (Write tab)."),
     ("saved_progress", "Saved Progress", "On the card when the project keeps progress between games (a variable "
                                          "saved between games). Clear clears it; so does a factory reset."),
+    ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
+                                   "picks 0 Off, 1 Short, 2 Normal (to start with) or 3 Long."),
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab): the operator's switch for the right "
@@ -190,6 +192,9 @@ class ServiceMenuTab(TabService):
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: nothing in the project is saved between "
                                                      "games.")
+            elif key == "video_modes":                  # PAD-1668: follows the video modes, not switched here
+                on = key in has
+                row.update(on=on, note="" if on else "Not on the card: the project has no video mode.")
             out.append(row)
         mine = SM.load(project)
         rank = {k: n for n, k in enumerate(mine["order"])}

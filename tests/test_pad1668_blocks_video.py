@@ -1,6 +1,7 @@
 """PAD-1668: a blocks mode plays a video mode (Play the video mode, When the video mode is over, how it went), a
 multiball's balls worked out from it, and the desk's simulator, rules sheet and read-only words know the step."""
 import json
+import re
 import os
 import sys
 
@@ -124,3 +125,90 @@ def test_the_video_mode_build_carries_the_pays_and_the_link(project):
         data = f.read()
     assert "#define VM_NPAYS 40" in data and '"shared:scoop_raid_wins"' in data
     assert os.path.isfile(os.path.join(folder, "machine", "vm_pays.h"))
+
+
+# ---- the desk: the blocks mode and the video mode in one mode.so, against the desk harness (Linux C only) ----------
+SDK = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk")
+
+
+@pytest.fixture(scope="module")
+def desk(tmp_path_factory):
+    import shutil
+    import subprocess
+    cc = shutil.which("gcc") or shutil.which("cc")
+    if not cc or os.name == "nt":
+        pytest.skip("the desk harness builds with a Linux C compiler")
+    from pinball_decryptor.core.video_mode import document as D, harness as Hs, pays as VP
+    tmp = tmp_path_factory.mktemp("p1668desk")
+    proj = str(tmp / "proj")
+    os.makedirs(os.path.join(proj, "modes"))
+    P.make(proj)
+    BM.save(proj, P.BLOCKS, BM.load(proj, P.BLOCKS))
+    VMB.refresh(proj)
+    vf, bf = os.path.join(proj, "modes", P.VIDEO), os.path.join(proj, "modes", P.BLOCKS)
+    exe = str(tmp / "desk")
+    r = subprocess.run([cc, "-std=gnu17", "-O1", "-Wall", "-Wno-unused-parameter", "-Wno-unused-function", "-I", SDK,
+                        "-o", exe, os.path.join(SDK, "examples", "desk_harness.c"),
+                        os.path.join(vf, P.VIDEO + ".c"), os.path.join(bf, P.BLOCKS + ".c")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-3000:]
+    doc = D.load(os.path.join(vf, "video_mode.json"))
+    comp, _ = VMB.compile_for_machine(vf, doc)
+    pack, paysf = str(tmp / "m.pack"), str(tmp / "m.pays")
+    with open(pack, "wb") as f:
+        f.write(comp.pack)
+    with open(paysf, "wb") as f:
+        f.write(VP.compile_pays(doc).blob())
+    vmrun = Hs.native_runner(str(tmp / "vmrun"))
+    if not vmrun:
+        pytest.skip("no native engine build here")
+    dump = tmp / "dump"
+    dump.mkdir()
+    return {"exe": exe, "pack": pack, "pays": paysf, "vmrun": vmrun, "dump": dump, "tmp": tmp}
+
+
+def _desk_play(desk, bot, *more, video_modes="2"):
+    import subprocess
+    rec = str(desk["tmp"] / ("bot.inputs" if bot else "idle.inputs"))
+    out = subprocess.run(desk["vmrun"] + [desk["pack"], "--record", rec, "--quiet", "--pays", desk["pays"], "--mult", "2"]
+                         + (["--bot"] if bot else []), capture_output=True, text=True, check=True).stdout.splitlines()
+    want = dict(kv.split("=") for kv in out[-1].split()[1:])
+    pays = {k: int(v) for k, v in (kv.split("=") for kv in out[-2].split()[1:])}
+    import shutil
+    shutil.copy(rec, str(desk["dump"] / (P.VIDEO + ".inputs")))
+    (desk["dump"] / (P.VIDEO + ".replay")).write_text("seed 1 level 0 offset 0\n")
+    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), HARNESS_VIDEO_MODES=video_modes)
+    try:
+        log = subprocess.run([desk["exe"], "new_game", "secs", "1", "event", "ball_start", "secs", "1",
+                              "shot", "Right scoop", "secs", "70"] + [str(a) for a in more],
+                             capture_output=True, text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
+    finally:
+        for n in (".replay", ".inputs"):
+            p = desk["dump"] / (P.VIDEO + n)
+            if p.exists():
+                p.unlink()
+    return log, want, pays
+
+
+@pytest.mark.parametrize("bot, balls", [(True, 3), (False, 2)])
+def test_desk_the_scoop_plays_it_and_the_phases_won_make_the_multiball(desk, bot, balls):
+    log, want, pays = _desk_play(desk, bot)
+    assert "VIDEO SCOOP: the scoop starts SCOOP RAID" in log, log[-3000:]
+    assert "vm scoop-raid: asked for by a mode of ours (x2 in)" in log
+    assert "runs as a layer over the mode of ours running" in log
+    m = re.search(r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+)", log)
+    assert m and (m.group(1), m.group(2)) == (want["steps"], want["hash"]), log[-3000:]
+    m = re.search(r"vm scoop-raid: paid (\d+) points \(x2 in, level 0\), (\d+) add-a-ball", log)
+    assert m and int(m.group(1)) == pays["points"] and int(m.group(2)) == pays["add_a_balls"] == balls - 1
+    assert "video mode scoop-raid is over: played 1, %d phase(s) won" % (balls - 1) in log
+    assert "MULTIBALL %d balls, save 10 s" % balls in log
+    if bot:
+        assert "SAVED shared:scoop_raid_wins player 1 = 1" in log     # set on a win, the blocks' shared saved variable
+    assert re.search(r"SAVED video_scoop:best player 1 = %d" % pays["points"], log)   # the best kept by the blocks
+
+
+def test_desk_the_operator_turned_video_modes_off(desk):
+    log, _want, _pays = _desk_play(desk, True, video_modes="0")
+    assert "not started (asked for by a mode): the operator's VIDEO MODES is Off" in log
+    assert "video mode scoop-raid is over: played 0, 0 phase(s) won" in log
+    assert "VIDEO SCOOP: no phase won - no multiball" in log and "MULTIBALL" not in log

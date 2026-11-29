@@ -309,9 +309,14 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
-3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
-   their switches wire already; each needs its game program grown and booted once (the hooked functions are the
-   framework's, so the same names are expected).
+3. **Spike 1, the rest.** Five of the six other titles grow (`spike1_video_modes.variant` reads each program: KISS LE
+   and Ghostbusters LE as Game of Thrones; Whoa Nellie, can crusher and Primus are the older framework - a 32-bit
+   `sys_score_add_player_up_score(unsigned long)` and no `auto_plunger_event_handler`, their ball simply waits in
+   the lane; Ghostbusters LE's program ends past 0x500000, so the blob goes on the next megabyte, `s1grow.base_for`).
+   KISS LE in the rig: the win replay's five held DMD frames match the native dots exactly (0 dots differ), END at
+   the native hash. Left: starting a real game on each (the ball keeper has no curated map for a fresh work
+   folder: KISS LE's hold-start run began no game), the pay proven on each, and WWE LE, whose display is a
+   framebuffer (`lcd_display_begin_frame` / `end_frame`) with no 4-plane packer to hook.
 
 ## Delivery: the update carries the mode (done)
 

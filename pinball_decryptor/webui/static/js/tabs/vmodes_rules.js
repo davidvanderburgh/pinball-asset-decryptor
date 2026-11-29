@@ -84,12 +84,12 @@ function WhenPickers({ ed, ui, c, set }) {
   const things = ids(doc.things), values = ids(doc.values), timers = ids((doc.values || []).filter((v) => v.type === "timer"));
   const put = (k) => (v) => set(Object.assign({}, w, { [k]: v }));
   return (f) => {
-    if (f === "a" && (w.event === "touch" || w.event === "leaves_screen")) return html`<${Select} sm value=${w.a || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("a")} />`;
-    if (f === "b") return html`<${Select} sm value=${w.b || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("b")} />`;
-    if (f === "a" && w.event === "timer_ends") return html`<${Select} sm value=${w.a || ""} options=${[{ value: "", label: timers.length ? "a timer…" : "(add a timer first)" }].concat(timers)} onChange=${put("a")} />`;
-    if (f === "a") return html`<${Select} sm value=${w.a || ""} options=${[{ value: "", label: values.length ? "a number…" : "(add a number first)" }].concat(values)} onChange=${put("a")} />`;
-    if (f === "dir") return html`<${Select} sm value=${w.dir || "up"} options=${DIRS} onChange=${put("dir")} />`;
-    if (f === "button") return html`<${Select} sm value=${w.button || "action"} options=${BUTTONS} onChange=${put("button")} />`;
+    if (f === "a" && (w.event === "touch" || w.event === "leaves_screen")) return html`<${Select} title=${"The thing this card watches"} sm value=${w.a || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("a")} />`;
+    if (f === "b") return html`<${Select} title=${"The other thing: the card fires when the two touch"} sm value=${w.b || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("b")} />`;
+    if (f === "a" && w.event === "timer_ends") return html`<${Select} title=${"The timer this card waits for. Timers are made under Numbers, below"} sm value=${w.a || ""} options=${[{ value: "", label: timers.length ? "a timer…" : "(add a timer first)" }].concat(timers)} onChange=${put("a")} />`;
+    if (f === "a") return html`<${Select} title=${"The number this card watches. Numbers are made under Numbers, below"} sm value=${w.a || ""} options=${[{ value: "", label: values.length ? "a number…" : "(add a number first)" }].concat(values)} onChange=${put("a")} />`;
+    if (f === "dir") return html`<${Select} title=${"Which way the number has to cross the mark: going over it, or coming under it"} sm value=${w.dir || "up"} options=${DIRS} onChange=${put("dir")} />`;
+    if (f === "button") return html`<${Select} title=${"Which button the card waits for"} sm value=${w.button || "action"} options=${BUTTONS} onChange=${put("button")} />`;
     if (f === "value" && w.event === "held") return html`<span class="vmr-w">for</span><${Num} ui=${ui} value=${w.value || 0} unit="s" step=${0.1} min=${0} max=${600} digits=${2}
       title="0 s: every moment it is held (to move a thing). More: once a hold, when it has been held that long." onCommit=${put("value")} />`;
     if (f === "value" && w.event === "mashed") return html`<${Num} ui=${ui} value=${w.value || 5} min=${2} max=${99} onCommit=${(v) => put("value")(Math.round(v))} />`;
@@ -110,19 +110,19 @@ function StepPickers({ ed, ui, c, s, set }) {
   return (f) => {
     switch (f) {
       case "target":
-        if (s.do === "sound") return html`<${Select} sm value=${s.target || ""} options=${[{ value: "", label: "a sound…" }].concat(ids((doc.assets || {}).sounds))} onChange=${put("target")} />`;
-        if (s.do === "go_to") return html`<${Select} sm value=${s.target || ""} options=${ids(doc.phases)} onChange=${put("target")} />`;
-        if (s.do === "change_value" || s.do === "set_value") return html`<${Select} sm value=${s.target || ""} options=${[{ value: "", label: "a number…" }].concat(values)} onChange=${put("target")} />`;
-        return html`<${Select} sm value=${s.target || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("target")} />`;
+        if (s.do === "sound") return html`<${Select} title=${"The sound to play. Sounds come in on the mode's page, under Sounds"} sm value=${s.target || ""} options=${[{ value: "", label: "a sound…" }].concat(ids((doc.assets || {}).sounds))} onChange=${put("target")} />`;
+        if (s.do === "go_to") return html`<${Select} title=${"The phase to jump to"} sm value=${s.target || ""} options=${ids(doc.phases)} onChange=${put("target")} />`;
+        if (s.do === "change_value" || s.do === "set_value") return html`<${Select} title=${"The number to change"} sm value=${s.target || ""} options=${[{ value: "", label: "a number…" }].concat(values)} onChange=${put("target")} />`;
+        return html`<${Select} title=${"The thing this step is about"} sm value=${s.target || ""} options=${[{ value: "", label: "a thing…" }].concat(things)} onChange=${put("target")} />`;
       case "value":
         if (s.do === "shake") return html`<${Num} ui=${ui} value=${s.value == null ? 8 : s.value} unit="px" min=${0} max=${64} onCommit=${put("value")} />`;
         return html`<${Num} ui=${ui} value=${s.value || 0} step=${s.do === "change_value" || s.do === "set_value" ? 0.1 : 1}
           digits=${s.do === "change_value" || s.do === "set_value" ? 2 : 0} min=${-1e6} max=${1e6} onCommit=${put("value")} />`;
       case "on":
-        return html`<${Select} sm value=${s.on || "a"} options=${onOpts} onChange=${(v) => set(Object.assign({}, s, { on: v }, v === "all" ? { target: s.target || (things[0] || {}).value } : {}))} />
-          ${(s.on || "a") === "all" ? html`<${Select} sm value=${s.target || ""} options=${things} onChange=${put("target")} />` : null}`;
+        return html`<${Select} title=${"Which thing the step is done to: the ones that set the card off, or every one of a kind"} sm value=${s.on || "a"} options=${onOpts} onChange=${(v) => set(Object.assign({}, s, { on: v }, v === "all" ? { target: s.target || (things[0] || {}).value } : {}))} />
+          ${(s.on || "a") === "all" ? html`<${Select} title=${"Every thing of this kind"} sm value=${s.target || ""} options=${things} onChange=${put("target")} />` : null}`;
       case "at":
-        return html`<${Select} sm value=${s.at || "xy"} options=${atOpts} onChange=${put("at")} />
+        return html`<${Select} title=${"Where it happens: at a point of the stage, or where the thing that set the card off is"} sm value=${s.at || "xy"} options=${atOpts} onChange=${put("at")} />
           ${(s.at || "xy") === "xy" ? html`<span class="vmr-grp"><span class="vmr-w">x</span><${Num} ui=${ui} value=${s.x == null ? 680 : s.x} min=${-2000} max=${4000} onCommit=${put("x")} />
             <span class="vmr-w">y</span><${Num} ui=${ui} value=${s.y == null ? 384 : s.y} min=${-2000} max=${4000} onCommit=${put("y")} /></span>` : null}`;
       case "count":
@@ -134,10 +134,10 @@ function StepPickers({ ed, ui, c, s, set }) {
       case "y": return html`<${Num} ui=${ui} value=${s.y || 0} unit="px" min=${-500} max=${500} onCommit=${put("y")} />`;
       case "animation": {
         const anims = animsOf(doc, (s.on || "a") === "all" ? s.target : (s.on === "b" ? w.b : w.a));
-        return html`<${Select} sm value=${s.animation || ""} options=${anims.length ? anims : [{ value: "", label: "(its picture has none)" }]} onChange=${put("animation")} />`;
+        return html`<${Select} title=${"Which of its picture's animations to play"} sm value=${s.animation || ""} options=${anims.length ? anims : [{ value: "", label: "(its picture has none)" }]} onChange=${put("animation")} />`;
       }
       case "colour":
-        return html`<input type="color" class="vme-colour" value=${(s.colour || "#ffffff").slice(0, 7)} onChange=${(e) => put("colour")(e.target.value)} />`;
+        return html`<input type="color" ...${tip("The color to flash")} class="vme-colour" value=${(s.colour || "#ffffff").slice(0, 7)} onChange=${(e) => put("colour")(e.target.value)} />`;
       default: return null;
     }
   };
@@ -163,7 +163,7 @@ function Card({ ed, ui, cat, i, c, n, setCard, move, dup, remove }) {
         <button type="button" class="btn ghost icon xs" onClick=${remove} ...${tip("Take the card out")}><${Icon} name="trash" /></button>
       </span>
     </div>
-    <${Select} sm cls="vmr-ev" value=${ev.id} options=${evs.map((e) => ({ value: e.id, label: e.label }))}
+    <${Select} title=${"What sets this card off. A card reads: when this happens, do these steps, in order"} sm cls="vmr-ev" value=${ev.id} options=${evs.map((e) => ({ value: e.id, label: e.label }))}
       title=${{ head: "What the card waits for", lines: [ev.help] }}
       onChange=${(v) => setCard(Object.assign({}, newCard(ed.doc, v), { then: then }, c.off ? { off: true } : {}), "Change what a card waits for")} />
     ${/\{[a-z]+\}/.test(ev.words) ? html`<div class="vmr-when">
@@ -175,7 +175,7 @@ function Card({ ed, ui, cat, i, c, n, setCard, move, dup, remove }) {
         const setStep = (x) => setThen(then.map((y, k) => (k === j ? x : y)));
         return html`<div class="vmr-step" key=${j}>
           <span class="vmr-k">${j === 0 ? "Then" : "and"}</span>
-          <${Select} sm cls="vmr-do" value=${a.id} options=${acts.map((x) => ({ value: x.id, label: x.label }))}
+          <${Select} title=${"What this step does"} sm cls="vmr-do" value=${a.id} options=${acts.map((x) => ({ value: x.id, label: x.label }))}
             onChange=${(v) => setThen(then.map((y, k) => (k === j ? newStep(ed.doc, c, v) : y)), "Change what a card does")} />
           <button type="button" class="btn ghost icon xs vmr-x" disabled=${then.length <= 1} onClick=${() => setThen(then.filter((_, k) => k !== j), "Take a step off a card")}
             ...${tip(then.length <= 1 ? "A card does one thing at least" : "Take this step off")}><${Icon} name="x" /></button>
@@ -205,7 +205,7 @@ export function RulesPage({ ed, cat, ui }) {
       dup=${() => { const next = list.slice(); next.splice(i + 1, 0, clone(c)); put("Copy a card", next); }}
       remove=${() => put("Take a card out", list.filter((_, k) => k !== i))} />`)}
     ${probs.map((p) => html`<div class="vmr-prob"><${Icon} name="warn" /><span>${p.replace(/^.*?rules\[\d+\][^:]*: /, "")}</span></div>`)}
-    ${list.length < MAX_CARDS ? html`<${Button} size="sm" kind="ghost" icon="plus" onClick=${() => put("Add a card", list.concat([newCard(ed.doc)]))}>Add a card<//>` : null}
+    ${list.length < MAX_CARDS ? html`<${Button} size="sm" kind="ghost" icon="plus" title="A rule of your own: when this happens, do these steps" onClick=${() => put("Add a card", list.concat([newCard(ed.doc)]))}>Add a card<//>` : null}
   <//>`;
 }
 
@@ -246,13 +246,13 @@ export function NumbersPage({ ed, ui }) {
   return html`<${ui.Group} label="Numbers">
     <div class="vme-hint">The mode's own counters, meters and timers, for the cards to read and change.</div>
     ${list.map((v, i) => html`<div class="vmr-val" key=${v.id}>
-      <span class="vmr-name"><${ui.TextIn} value=${v.id} max=${40} onCommit=${(name) => {
+      <span class="vmr-name"><${ui.TextIn} title=${"The number's name: rule cards and HUD parts know it by this"} value=${v.id} max=${40} onCommit=${(name) => {
         const id = String(name || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^[^a-z]+/, "").slice(0, 40);
         if (!id || id === v.id || [...(doc.things || []), ...list, ...(doc.phases || [])].some((x) => x.id === id)) return;
         edit("Rename a number", (d) => { rename(d, v.id, id); d.values[i].id = id; for (const h of d.hud || []) if (h.id === v.id + "_hud") h.id = id + "_hud"; });
       }} /></span>
       <span ...${tip({ head: (TYPES.find((t) => t.value === (v.type || "meter")) || {}).label, lines: [TYPE_HELP[v.type || "meter"]] })}>
-        <${Select} sm value=${v.type || "meter"} options=${TYPES} onChange=${(t) => edit("Change a number's kind", (d) => {
+        <${Select} title=${"Counter: a whole number kept for the whole mode. Meter: fills and drains, and starts again each phase. Timer: seconds counting down by themselves"} sm value=${v.type || "meter"} options=${TYPES} onChange=${(t) => edit("Change a number's kind", (d) => {
           const nv = Object.assign(newNumber(d, t), { id: v.id });
           d.values[i] = nv;
           const shown = hudOf(d, v.id).length > 0;
@@ -268,7 +268,7 @@ export function NumbersPage({ ed, ui }) {
         ...${tip("Take it out")}><${Icon} name="trash" /></button>
     </div>`)}
     ${list.length < 48 ? html`<div class="vmr-adds">
-      ${TYPES.map((t) => html`<${Button} size="sm" kind="ghost" icon="plus" onClick=${() => edit("Add a " + t.label.toLowerCase(), (d) => d.values.push(newNumber(d, t.value)))}>${t.label}<//>`)}
+      ${TYPES.map((t) => html`<${Button} size="sm" kind="ghost" icon="plus" title=${{ head: "Add a " + t.label.toLowerCase(), lines: [TYPE_HELP[t.value]] }} onClick=${() => edit("Add a " + t.label.toLowerCase(), (d) => d.values.push(newNumber(d, t.value)))}>${t.label}<//>`)}
     </div>` : null}
   <//>`;
 }

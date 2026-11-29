@@ -724,12 +724,31 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
       const right = r2.right / z + 2, left = r2.left / z - 242;
       setSub({ items: it.submenu, top: r2.top / z - 6, left: right + 240 > vw && left > 8 ? left : right, key: it.label });
     };
-    return html`<div class="menu" ref=${ref} role="menu" style="left:-9999px;top:0">
+    // PAD-1671: the arrow keys walk a menu, as in every other program (Tab still does); Right opens a submenu,
+    // Left comes back out of it
+    const onKey = (e) => {
+      const k = e.key;
+      if (k !== "ArrowDown" && k !== "ArrowUp" && k !== "Home" && k !== "End" && k !== "ArrowLeft") return;
+      const here = document.activeElement && document.activeElement.closest(".menu");
+      if (!here || !ref.current || !ref.current.contains(here)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (k === "ArrowLeft") {
+        if (here !== ref.current) { const b = ref.current.querySelector(":scope > button[aria-haspopup]"); setSub(null); if (b) b.focus(); }
+        return;
+      }
+      const btns = [...here.querySelectorAll(":scope > button:not(:disabled)")];
+      if (!btns.length) return;
+      const at = btns.indexOf(document.activeElement);
+      const to = k === "Home" ? 0 : k === "End" ? btns.length - 1 : (at + (k === "ArrowDown" ? 1 : -1) + btns.length) % btns.length;
+      btns[to].focus();
+    };
+    return html`<div class="menu" ref=${ref} role="menu" style="left:-9999px;top:0" onKeyDown=${onKey}>
       ${items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
         : it.header ? html`<div class="mh eyebrow">${it.header}</div>`
         : it.submenu ? html`<button type="button" role="menuitem" aria-haspopup="true" class="mi" disabled=${!!it.disabled}
             onMouseEnter=${(e) => openSub(e, it)} onClick=${(e) => openSub(e, it)}
-            onKeyDown=${(e) => { if (e.key === "ArrowRight") openSub(e, it); }}>
+            onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = e.currentTarget; openSub(e, it);
+              setTimeout(() => { const f = b.parentElement && b.parentElement.querySelector(".menu button:not(:disabled)"); if (f) f.focus(); }, 0); } }}>
             ${it.icon ? html`<${Icon} name=${it.icon} />` : null}<span>${it.label}</span><span class="k">▸</span></button>`
         : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
             onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>

@@ -90,7 +90,12 @@
 .vtl-head::before { content: ""; position: absolute; top: 0; left: -6px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
 .vtl-head::after { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 9px; }
 
-.vtl-empty { position: absolute; left: 0; right: 0; top: 46px; display: flex; justify-content: center; pointer-events: none; }
+/* PAD-1671: one compact line that fits the smallest timeline (its two buttons used to hang below the dock's edge) */
+.vtl-empty { position: absolute; left: 0; right: 0; top: 24px; bottom: 0; display: flex; justify-content: center; align-items: center; pointer-events: none; overflow: hidden; }
+.vtl-empty .empty { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; padding: 4px 16px; max-height: 100%; }
+.vtl-empty .empty > svg { display: none; }
+.vtl-empty .empty .h2 { font-size: 13px; font-weight: 600; }
+.vtl-empty .empty .small { max-width: none !important; }
 .vtl-empty > * { pointer-events: auto; }
 
 .vtl-scrim { background: transparent; }

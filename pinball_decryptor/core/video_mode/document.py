@@ -548,6 +548,13 @@ def save(path, doc):
     tmp = path + ".part"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(dumps(doc))
+        try:
+            # PAD-1671: on the disk before the swap, so a kill or a power cut leaves the old file or the new one,
+            # never a short one
+            f.flush()
+            os.fsync(f.fileno())
+        except OSError:
+            pass
     os.replace(tmp, path)
     return path
 

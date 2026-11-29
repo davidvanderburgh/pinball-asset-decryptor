@@ -409,7 +409,7 @@ def test_browser_modules_parse(tmp_path, name):
 def test_the_editor_keeps_the_design_languages_shortcuts():
     src = open(os.path.join(JS, "vmodes_edit.js"), encoding="utf-8").read()
     for keys in ("Ctrl Z / Ctrl Shift Z", "Ctrl C / Ctrl V / Ctrl D", "Arrows / Shift arrows", "Ctrl G / Ctrl Shift G",
-                 "Ctrl A", "Ctrl wheel / Ctrl 0 / Ctrl 1", "Ctrl K", "Ctrl P", "F5", "H"):
+                 "Ctrl A", "Ctrl wheel / Ctrl 0 / Ctrl 1", "Ctrl K", "Ctrl P", "F5 / Shift F5", "H"):
         assert '["%s"' % keys in src, keys
     tab = open(os.path.join(JS, "vmodes.js"), encoding="utf-8").read()
     assert "VideoModeEditor" in tab and ">Edit<//>" in tab

@@ -13,7 +13,7 @@
 // are the editor's own state, in the document's free-form `editor` object.
 
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Select, Icon, Empty, tip, call, cx,
-         mediaUrl } from "../core/ui.js";
+         mediaUrl, openMenu, closeMenu, menuOpen } from "../core/ui.js";
 import { GLStage, TEAM_HEX, newEngine, loadImage, placeholderSheet, glyphSheet, fontTexture, b64bytes } from "./vmodes_play.js";
 import { KindPicker, KindPage, CurvePage, EndsPage, KindIcon } from "./vmodes_kinds.js";
 import { RulesPage, NumbersPage, newCard, newNumber } from "./vmodes_rules.js";
@@ -21,6 +21,7 @@ import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTrack
 import { Storyboard } from "./vmodes_story.js";
 import { EditorTour, tourSeen } from "./vmodes_tour.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
+import { HistoryPanel, thingItems, stageItems, assetItems, hudItems, menuAt, hasFiles, dropWords } from "./vmodes_more.js";
 
 const TEAMS = ["player", "enemy", "enemy_shot", "player_shot", "pickup", "health", "scenery"];
 const TEAM_LABEL = { player: "Player", enemy: "Enemy", enemy_shot: "Enemy shot", player_shot: "Player shot",
@@ -34,11 +35,13 @@ const EASINGS = ["linear", "in", "out", "in_out", "back_out", "bounce_out", "ela
 const HANDLE = 8, TURN_GAP = 24, SNAP_PX = 6, RULER = 20, NUDGE_BIG = 10, PASTE_OFF = 16;
 const DOCKS = { left: [240, 200, 360], right: [300, 260, 420], tl: [220, 120, 560] };
 
+const VIEW_OPTS = [["grid", "Grid"], ["snap", "Snap"], ["safe", "Safe area"], ["bezel", "Glass"], ["hits", "Hit boxes", "H"], ["title", "Title"]];
 const T = {
+  history: "Every change made to this mode, newest first, and the versions you kept: go back to any of them",
   done: "Back to the mode's pictures and backgrounds",
   undo: (l) => (l ? "Undo: " + l + " (Ctrl Z)" : "Nothing to undo"),
   redo: (l) => (l ? "Redo: " + l + " (Ctrl Shift Z)" : "Nothing to redo"),
-  play: "Play this phase in the app's player (F5)",
+  play: { head: "Play this phase", lines: ["In the app's player: the machine's own engine", ["F5", "this phase"], ["Shift F5", "the whole mode from its start"]] },
   saved: "Every change is saved as you make it, and every change is a step you can undo, even after a reload",
   grid: "Show the grid; things snap to it while Snap is on",
   snap: "Snap to the grid, the guides, the stage, the safe area and to other things, with the distance shown. Hold Ctrl while dragging to place freely",
@@ -844,6 +847,13 @@ class Ed {
 
   // -- selection ---------------------------------------------------------------------------------------------------
   setSel(list, quiet = false) {
+    // PAD-1671: the last thing clicked owns the Delete key. A wave, marker or sound picked on the timeline used to
+    // keep it, so picking a thing in Layers and pressing Delete removed the wave instead (found in the hallway test).
+    if (list.length && this.tlc) {
+      this.tlc.pick = null;
+      const k = this.tlc.key, tr = k && (this.phase().tracks || [])[k.tr];
+      if (k && (!tr || !list.includes(tr.place))) this.tlc.key = null;
+    }
     const n = this.places().length;
     this.sel = [...new Set(list)].filter((i) => i >= 0 && i < n);
     if (this.sel.length) { this.hudSel = -1; this.panel = null; }
@@ -925,14 +935,58 @@ class Ed {
     this.dirty(true);
     this.notify.panels();
   }
-  async undoRedo(which) {
-    await this.queue;
-    const r = await call(which === "undo" ? "vmodes.edit_undo" : "vmodes.edit_redo");
-    if (!r || !r.ok) { if (r && r.problems) { this.status = { kind: "err", text: "Not kept", why: r.problems }; this.notify.panels(); } return; }
-    this.status = { kind: "ok", text: (which === "undo" ? "Undid: " : "Redid: ") + (r.label || "a change") };
-    this.doc = r.doc;
-    await this.applyReply(r, r.doc);
-    this.setDoc(r.doc);
+  // A change Python makes to the whole document (undo, redo, a step far back, a version, dropped files): after the
+  // changes still waiting their turn, its reply taken as the document. `text(r)`: the status chip's words.
+  remote(method, args, text, busy = "") {
+    // on the queue, like any change: a change made while this is on its way waits for it, and settled() means it too
+    const run = this.queue.then(async () => {
+      if (busy) { this.status = { kind: "busy", text: busy }; this.notify.panels(); }
+      let r;
+      try { r = await call(method, ...args); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
+      if (!r || !r.ok || !r.doc) {
+        if (r && r.problems && r.problems.length) this.status = { kind: "err", text: "Not kept", why: r.problems };
+        else if (busy) this.status = { kind: "ok", text: "Saved" };
+        this.notify.panels();
+        return r || { ok: false };
+      }
+      this.status = { kind: "ok", text: text(r) };
+      this.adopt(r.doc);
+      await this.applyReply(r, r.doc);
+      this.setDoc(r.doc);
+      return r;
+    });
+    this.queue = run.then(() => {}, () => {});
+    return run;
+  }
+  // The document Python sent back, before its pack is loaded: what is picked is cut to what is still there at once.
+  // The panels draw again while the pictures load, and a step back that takes away the picked thing used to leave
+  // the inspector reading a thing that was gone (PAD-1671: add a thing, Ctrl Z, and the editor stopped).
+  adopt(doc) {
+    this.doc = doc;
+    if (this.ph >= doc.phases.length) this.ph = 0;
+    const n = this.places().length;
+    this.sel = this.sel.filter((i) => i < n);
+    if (this.hudSel >= (doc.hud || []).length) this.hudSel = -1;
+    if (this.hover >= n) this.hover = -1;
+    this.preview = null; this.hudPrev = null;
+  }
+  undoRedo(which) {
+    return this.remote(which === "undo" ? "vmodes.edit_undo" : "vmodes.edit_redo", [], (r) => (which === "undo" ? "Undid: " : "Redid: ") + (r.label || "a change"));
+  }
+  // PAD-1671: the History panel's moves
+  goto(pos) { return this.remote("vmodes.edit_goto", [pos], (r) => "Moved " + (r.label || "in the history")); }
+  restore(vid) { return this.remote("vmodes.edit_version_restore", [vid], () => "Went back to that version", "Going back…"); }
+  // PAD-1671: files dropped from the desktop. With a point (the stage) each picture is placed there as a thing.
+  async dropFiles(names, x, y) {
+    const at = x == null ? [null, null, null] : [this.phase().id, r2(x), r2(y)];
+    const r = await this.remote("vmodes.drop_art", [names, ...at], (q) => dropWords(q) || "Saved", "Bringing in…");
+    if (r && r.ok && r.placed && r.placed.length) this.setSel(r.placed);
+    if (r && r.ok && r.skipped && r.skipped.length) {
+      this.status = { kind: "err", text: (dropWords(r) || "Nothing brought in") + " · " + r.skipped.length + " left out",
+                      why: r.skipped.map((k) => k.name + ": " + k.why) };
+      this.notify.panels();
+    }
+    return r;
   }
   edit(label, fn, sel) {
     const doc = clone(this.doc), ph = doc.phases[this.ph];
@@ -948,7 +1002,7 @@ class Ed {
     let r;
     try { r = await call("vmodes.edit_add_phase", kind); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
     if (!r || !r.ok) { this.status = { kind: "err", text: "Not kept", why: (r && r.problems) || [] }; this.notify.panels(); return false; }
-    this.doc = r.doc;
+    this.adopt(r.doc);
     await this.applyReply(r, r.doc);
     this.setDoc(r.doc, []);
     this.setPhase(r.phase);
@@ -1104,10 +1158,19 @@ class Ed {
     this.status = { kind: "ok", text: "Copied " + pls.length };
     this.notify.panels();
   }
-  paste(off = true) {
+  canPaste() {
+    if (clipboard) return clipboard.places.length > 0;
+    try { const c = JSON.parse(localStorage.getItem("vme.clip") || "null"); return !!(c && c.places && c.places.length); } catch (e) { return false; }
+  }
+  // (px, py): paste with the copied things' middle at that point of the stage (the right-click menu's Paste here)
+  paste(off = true, px = null, py = null) {
     let clip = clipboard;
     try { if (!clip) clip = JSON.parse(localStorage.getItem("vme.clip") || "null"); } catch (e) { clip = null; }
     if (!clip || !clip.places.length) return;
+    if (px != null) {
+      const mx = clip.places.reduce((a, q) => a + q.x, 0) / clip.places.length, my = clip.places.reduce((a, q) => a + q.y, 0) / clip.places.length;
+      clip = { things: clip.things, from: "", places: clip.places.map((q) => Object.assign({}, q, { x: q.x + px - mx, y: q.y + py - my })) };
+    }
     this.edit("Paste " + clip.places.length, (doc, ph) => {
       const added = [];
       for (const t of clip.things) {
@@ -1263,7 +1326,8 @@ export function Scrub({ label, value, unit, step = 1, min = -1e9, max = 1e9, dig
     setText(null);
     if (text.trim() !== "" && Number.isFinite(v) && v !== Number(value)) onCommit(clamp(v, min, max));
   };
-  return html`<label class=${cx("vme-nf", disabled && "disabled")} ...${tip(title || T.scrub)}>
+  const help = !title ? T.scrub : typeof title === "string" ? { head: title, lines: [T.scrub] } : title;
+  return html`<label class=${cx("vme-nf", disabled && "disabled")} ...${tip(help)}>
     <span class="l" onPointerDown=${down}>${label}</span>
     <input class="mono" inputmode="decimal" disabled=${disabled} value=${text != null ? text : shown} placeholder=${mixed ? "mixed" : ""}
       onFocus=${(e) => { setText(shown); e.target.select(); }} onInput=${(e) => setText(e.target.value)} onBlur=${commit}
@@ -1280,10 +1344,10 @@ export function Scrub({ label, value, unit, step = 1, min = -1e9, max = 1e9, dig
   </label>`;
 }
 
-function TextIn({ value, onCommit, placeholder, max = 60 }) {
+function TextIn({ value, onCommit, placeholder, max = 60, title }) {
   const [t, setT] = useState(null);
   const done = () => { if (t != null && t !== (value || "")) onCommit(t.slice(0, max)); setT(null); };
-  return html`<div class="field sm"><input value=${t != null ? t : value || ""} placeholder=${placeholder} maxlength=${max}
+  return html`<div class="field sm" ...${tip(title)}><input value=${t != null ? t : value || ""} placeholder=${placeholder} maxlength=${max}
     onInput=${(e) => setT(e.target.value)} onBlur=${done} onKeyDown=${(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { setT(null); e.target.blur(); } }} /></div>`;
 }
 
@@ -1293,7 +1357,7 @@ const UI = { Scrub, TextIn, Group };    // the HUD panels (vmodes_hud.js) and th
 
 // ---- the inspector -------------------------------------------------------------------------------------------
 function Inspector({ ed, pics, cat }) {
-  const doc = ed.doc, ph = ed.phase(), pls = ph.place || [], sel = ed.sel;
+  const doc = ed.doc, ph = ed.phase(), pls = ph.place || [], sel = ed.sel.filter((i) => pls[i]);
   const live = (i, patch) => (v) => {
     if (v == null) { ed.preview = null; ed.dirty(); return; }
     ed.preview = new Map(i.map((k) => [k, Object.assign({}, pls[k], patch(pls[k], v))]));
@@ -1303,9 +1367,9 @@ function Inspector({ ed, pics, cat }) {
     const st = doc.stage || {};
     return html`<div class="vme-dock-b">
       <${Group} label="Phase">
-        <div class="vme-row"><span class="vme-k">Title</span><${TextIn} value=${ph.title} max=${40} placeholder=${ph.id}
+        <div class="vme-row"><span class="vme-k">Title</span><${TextIn} title=${"The phase's name: on its title card, in the storyboard and in the phase picker"} value=${ph.title} max=${40} placeholder=${ph.id}
           onCommit=${(v) => ed.edit("Name the phase", (d, p) => { if (v) p.title = v; else delete p.title; })} /></div>
-        <div class="vme-row"><span class="vme-k">Objective</span><${TextIn} value=${ph.objective} placeholder="What the player does"
+        <div class="vme-row"><span class="vme-k">Objective</span><${TextIn} title=${"One line telling the player what to do, shown under the title when the phase opens"} value=${ph.objective} placeholder="What the player does"
           onCommit=${(v) => ed.edit("Change the objective", (d, p) => { if (v) p.objective = v; else delete p.objective; })} /></div>
         <div class="vme-two">
           <${Scrub} label="Length" unit="s" value=${ph.length_s || 0} step=${0.5} min=${0} max=${600}
@@ -1325,13 +1389,13 @@ function Inspector({ ed, pics, cat }) {
         <${RulesPage} ed=${ed} cat=${cat} ui=${UI} /><${NumbersPage} ed=${ed} ui=${UI} />` : null}
       <${Group} label="Stage">
         <div class="vme-row"><span class="vme-k">Background</span>
-          <input type="color" class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
+          <input type="color" ...${tip("The color behind everything, where no background picture covers the stage")} class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
             onChange=${(e) => ed.edit("Change the background color", (d) => { d.stage.background = e.target.value; })} /></div>
         ${st.safe ? html`<div class="vme-two">
-          <${Scrub} label="Safe X" value=${st.safe.x} min=${0} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.x = v; })} />
-          <${Scrub} label="Y" value=${st.safe.y} min=${0} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.y = v; })} />
-          <${Scrub} label="W" value=${st.safe.w} min=${1} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.w = v; })} />
-          <${Scrub} label="H" value=${st.safe.h} min=${1} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.h = v; })} />
+          <${Scrub} title=${"The safe area's left edge. Keep what the player must see inside the safe area: every machine's glass shows it"} label="Safe X" value=${st.safe.x} min=${0} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.x = v; })} />
+          <${Scrub} title=${"The safe area's top edge"} label="Y" value=${st.safe.y} min=${0} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.y = v; })} />
+          <${Scrub} title=${"The safe area's width"} label="W" value=${st.safe.w} min=${1} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.w = v; })} />
+          <${Scrub} title=${"The safe area's height"} label="H" value=${st.safe.h} min=${1} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.h = v; })} />
         </div>` : html`<${Button} size="sm" icon="plus" title="Mark the part of the stage every machine's glass shows"
             onClick=${() => ed.edit("Add a safe area", (d) => { d.stage.safe = { x: 40, y: 24, w: 1280, h: 720 }; })}>Safe area<//>`}
         <div class="vme-two">
@@ -1354,13 +1418,13 @@ function Inspector({ ed, pics, cat }) {
       <//>
       <${Group} label="Place">
         <div class="vme-two">
-          <${Scrub} label="X" unit="px" disabled=${!b} value=${b ? r2(b.l) : 0} onLive=${live(sel, (p, v) => ({ x: p.x + v - b.l }))}
+          <${Scrub} title=${"The left edge of everything picked, in stage pixels: they all move together"} label="X" unit="px" disabled=${!b} value=${b ? r2(b.l) : 0} onLive=${live(sel, (p, v) => ({ x: p.x + v - b.l }))}
             onCommit=${(v) => ed.setPlaces("Move " + sel.length + " things", (p) => ({ x: p.x + v - b.l }))} />
-          <${Scrub} label="Y" unit="px" disabled=${!b} value=${b ? r2(b.t) : 0} onLive=${live(sel, (p, v) => ({ y: p.y + v - b.t }))}
+          <${Scrub} title=${"The top edge of everything picked, in stage pixels: they all move together"} label="Y" unit="px" disabled=${!b} value=${b ? r2(b.t) : 0} onLive=${live(sel, (p, v) => ({ y: p.y + v - b.t }))}
             onCommit=${(v) => ed.setPlaces("Move " + sel.length + " things", (p) => ({ y: p.y + v - b.t }))} />
-          <${Scrub} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${same("scale", 1)} mixed=${same("scale", 1) == null}
+          <${Scrub} title=${"The size of each picked thing on the stage, as a multiple of its picture"} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${same("scale", 1)} mixed=${same("scale", 1) == null}
             onLive=${live(sel, (p, v) => ({ scale: v }))} onCommit=${(v) => ed.setPlaces("Scale", () => ({ scale: v }))} />
-          <${Scrub} label="Turn" unit="°" min=${-360} max=${360} value=${same("turn", 0)} mixed=${same("turn", 0) == null}
+          <${Scrub} title=${"How far each picked thing is turned, in degrees clockwise"} label="Turn" unit="°" min=${-360} max=${360} value=${same("turn", 0)} mixed=${same("turn", 0) == null}
             onLive=${live(sel, (p, v) => ({ turn: v }))} onCommit=${(v) => ed.setPlaces("Turn", () => ({ turn: v }))} />
         </div>
         <div class="vme-chip-row"><span class="chip sm mono">${b ? Math.round(b.r - b.l) + " × " + Math.round(b.b - b.t) + " px" : ""}</span></div>
@@ -1390,11 +1454,11 @@ function Inspector({ ed, pics, cat }) {
   return html`<div class="vme-dock-b">
     <${Group} label="Place">
       <div class="vme-two">
-        <${Scrub} label="X" unit="px" value=${one.x} onLive=${live([i0], (p, v) => ({ x: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ x: v }))} />
-        <${Scrub} label="Y" unit="px" value=${one.y} onLive=${live([i0], (p, v) => ({ y: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ y: v }))} />
-        <${Scrub} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${pscale} digits=${3}
+        <${Scrub} title=${"Where it starts across the stage, in stage pixels from the left edge (the stage is 1360 wide)"} label="X" unit="px" value=${one.x} onLive=${live([i0], (p, v) => ({ x: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ x: v }))} />
+        <${Scrub} title=${"Where it starts down the stage, in stage pixels from the top edge (the stage is 768 high)"} label="Y" unit="px" value=${one.y} onLive=${live([i0], (p, v) => ({ y: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ y: v }))} />
+        <${Scrub} title=${"This one's size on the stage, as a multiple of its picture. Size, below, scales every one of its kind"} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${pscale} digits=${3}
           onLive=${live([i0], (p, v) => ({ scale: v }))} onCommit=${(v) => ed.setPlaces("Scale " + one.thing, () => ({ scale: v }))} />
-        <${Scrub} label="Turn" unit="°" min=${-360} max=${360} value=${one.turn || 0}
+        <${Scrub} title=${"How far this one is turned, in degrees clockwise"} label="Turn" unit="°" min=${-360} max=${360} value=${one.turn || 0}
           onLive=${live([i0], (p, v) => ({ turn: v }))} onCommit=${(v) => ed.setPlaces("Turn " + one.thing, () => ({ turn: v }))} />
         <${Scrub} label="W" unit="px" min=${1} max=${8192} value=${Math.round(fw * tscale * pscale)} title="Its width on the stage: sets the scale, keeping its shape"
           onLive=${live([i0], (p, v) => ({ scale: clamp(v / (fw * tscale), 0.01, 16) }))} onCommit=${(v) => ed.setPlaces("Size " + one.thing, () => ({ scale: clamp(v / (fw * tscale), 0.01, 16) }))} />
@@ -1414,12 +1478,12 @@ function Inspector({ ed, pics, cat }) {
       <div class="vme-pic">
         <${Thumb} p=${pinfo} />
         <div class="stack" style="gap:6px;flex:1;min-width:0">
-          <${Select} sm value=${th.picture} options=${((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id + (p.frames > 1 ? " · " + p.frames + " frames" : "") }))}
+          <${Select} title=${"The picture every thing of this kind is drawn with"} sm value=${th.picture} options=${((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id + (p.frames > 1 ? " · " + p.frames + " frames" : "") }))}
             onChange=${(v) => ed.setThing("Change " + th.id + "'s picture", th.id, (t, d) => {
               t.picture = v; const np = pictureOf(d, v) || {};
               if (t.animation && !(np.animations || []).some((a) => a.id === t.animation)) delete t.animation;
             })} />
-          <${Select} sm value=${th.animation || ""} disabled=${!(pic.animations || []).length}
+          <${Select} title=${"Which of the picture's animations plays; without one it shows the first frame"} sm value=${th.animation || ""} disabled=${!(pic.animations || []).length}
             options=${[{ value: "", label: (pic.animations || []).length ? "No animation: frame 1" : "No animations" },
                        ...(pic.animations || []).map((a) => ({ value: a.id, label: a.id + " · " + a.fps + " fps" + (a.loop === false ? "" : " · loop") }))]}
             onChange=${(v) => ed.setThing("Change " + th.id + "'s animation", th.id, (t) => { if (v) t.animation = v; else delete t.animation; })} />
@@ -1427,20 +1491,20 @@ function Inspector({ ed, pics, cat }) {
       </div>
     <//>
     <${Group} label="Team, health and points">
-      <${Select} sm value=${th.team} options=${TEAMS.map((t) => ({ value: t, label: TEAM_LABEL[t] }))}
+      <${Select} title=${"What it is in the game: teams decide what hits what, what is collected and what scores. Its dot in Layers and its hit box take the team's color"} sm value=${th.team} options=${TEAMS.map((t) => ({ value: t, label: TEAM_LABEL[t] }))}
         onChange=${(v) => ed.setThing("Change " + th.id + "'s team", th.id, (t) => { t.team = v; })} />
       <div class="vme-two">
-        <${Scrub} label="Health" min=${1} max=${999} value=${th.health || 1} onCommit=${(v) => ed.setThing("Change health", th.id, (t) => { t.health = Math.round(v); })} />
-        <${Scrub} label="Points" min=${0} max=${1000000} step=${10} value=${th.points || 0}
+        <${Scrub} title=${"How many hits one of these takes before it is gone"} label="Health" min=${1} max=${999} value=${th.health || 1} onCommit=${(v) => ed.setThing("Change health", th.id, (t) => { t.health = Math.round(v); })} />
+        <${Scrub} title=${"What the player scores for destroying or collecting one"} label="Points" min=${0} max=${1000000} step=${10} value=${th.points || 0}
           onCommit=${(v) => ed.setThing("Change points", th.id, (t) => { if (v > 0) t.points = Math.round(v); else delete t.points; })} />
         <${Scrub} label="Size" unit="×" step=${0.01} min=${0.01} max=${16} value=${tscale} digits=${3} title="Every one of this kind, placed or spawned"
           onCommit=${(v) => ed.setThing("Scale every " + th.id, th.id, (t) => { if (v === 1) delete t.scale; else t.scale = v; })} />
-        <${Select} sm value=${th.blend || "normal"} options=${[{ value: "normal", label: "Normal" }, { value: "add", label: "Glow (add)" }]}
+        <${Select} title=${"Normal draws it over what is behind; Glow adds its light to it, for fire, beams and sparks"} sm value=${th.blend || "normal"} options=${[{ value: "normal", label: "Normal" }, { value: "add", label: "Glow (add)" }]}
           onChange=${(v) => ed.setThing("Change blend", th.id, (t) => { if (v === "normal") delete t.blend; else t.blend = v; })} />
       </div>
     <//>
     <${Group} label="Hit box">
-      <${Select} sm value=${hb ? hb.shape : ""} options=${[{ value: "", label: "The picture's own" }, { value: "box", label: "A box" }, { value: "circle", label: "A circle" }]}
+      <${Select} title=${"The shape the game tests for hits. The picture's own is the one drawn or found when the art came in; a box or a circle here is this kind's alone. Press H to see them"} sm value=${hb ? hb.shape : ""} options=${[{ value: "", label: "The picture's own" }, { value: "box", label: "A box" }, { value: "circle", label: "A circle" }]}
         onChange=${(v) => ed.setThing("Change the hit box", th.id, (t) => {
           const ax = (pic.anchor || [0.5, 0.5]);
           if (!v) delete t.hitbox;
@@ -1448,31 +1512,31 @@ function Inspector({ ed, pics, cat }) {
           else t.hitbox = { shape: "circle", x: r2((0.5 - ax[0]) * fw), y: r2((0.5 - ax[1]) * fh), r: r2(Math.min(fw, fh) / 2) };
         })} />
       ${hb ? html`<div class="vme-two">
-        <${Scrub} label="X" value=${hb.x || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.x = v; })} />
-        <${Scrub} label="Y" value=${hb.y || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.y = v; })} />
+        <${Scrub} title=${"The hit box's place across, in picture pixels from the picture's anchor"} label="X" value=${hb.x || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.x = v; })} />
+        <${Scrub} title=${"The hit box's place down, in picture pixels from the picture's anchor"} label="Y" value=${hb.y || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.y = v; })} />
         ${hb.shape === "box" ? html`
-          <${Scrub} label="W" min=${0.5} max=${4096} value=${hb.w} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.w = v; })} />
-          <${Scrub} label="H" min=${0.5} max=${4096} value=${hb.h} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.h = v; })} />`
-        : html`<${Scrub} label="R" min=${0.5} max=${4096} value=${hb.r} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.r = v; })} />`}
+          <${Scrub} title=${"The hit box's width, in picture pixels"} label="W" min=${0.5} max=${4096} value=${hb.w} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.w = v; })} />
+          <${Scrub} title=${"The hit box's height, in picture pixels"} label="H" min=${0.5} max=${4096} value=${hb.h} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.h = v; })} />`
+        : html`<${Scrub} title=${"The hit circle's radius, in picture pixels"} label="R" min=${0.5} max=${4096} value=${hb.r} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.r = v; })} />`}
       </div>` : null}
     <//>
     <${Group} label="How it moves">
-      <${Select} sm value=${mv.type} options=${MOVERS.map(([v, l]) => ({ value: v, label: l }))}
+      <${Select} title=${"How one of these moves by itself once the phase runs. A game kind may steer its player whatever is set here"} sm value=${mv.type} options=${MOVERS.map(([v, l]) => ({ value: v, label: l }))}
         onChange=${(v) => setMover(v === "path" ? { type: v, path: mv.path || [[0, 0], [240, 0]], speed: mv.speed || 200 }
           : v === "home" ? { type: v, target: mv.target || (doc.things.find((t) => t.team === "player") || doc.things[0]).id, path: null }
           : v === "orbit" ? { type: v, radius: mv.radius || 80, speed: mv.speed || 160, path: null, target: null }
           : { type: v, path: null, target: null, easing: null, loop: null, radius: null, turn_per_s: null })} />
       ${mv.type !== "none" && mv.type !== "lanes" && mv.type !== "free" && mv.type !== "thrust" ? html`<div class="vme-two">
-        <${Scrub} label="Speed" unit="px/s" min=${0} max=${8000} step=${5} value=${mv.speed || 0} onCommit=${(v) => setMover({ speed: v })} />
-        ${mv.type === "straight" ? html`<${Scrub} label="Heading" unit="°" min=${-360} max=${360} value=${mv.direction || 0} onCommit=${(v) => setMover({ direction: v })} />` : null}
-        ${mv.type === "orbit" ? html`<${Scrub} label="Radius" unit="px" min=${1} max=${4096} value=${mv.radius || 80} onCommit=${(v) => setMover({ radius: v })} />` : null}
-        ${mv.type === "home" ? html`<${Scrub} label="Turns" unit="°/s" min=${0} max=${3600} value=${mv.turn_per_s ?? 90} onCommit=${(v) => setMover({ turn_per_s: v })} />` : null}
+        <${Scrub} title=${"How fast it moves, in stage pixels a second"} label="Speed" unit="px/s" min=${0} max=${8000} step=${5} value=${mv.speed || 0} onCommit=${(v) => setMover({ speed: v })} />
+        ${mv.type === "straight" ? html`<${Scrub} title=${"Which way it heads, in degrees: 0 is to the right, 180 to the left"} label="Heading" unit="°" min=${-360} max=${360} value=${mv.direction || 0} onCommit=${(v) => setMover({ direction: v })} />` : null}
+        ${mv.type === "orbit" ? html`<${Scrub} title=${"How wide its circle is, in stage pixels, around where it starts"} label="Radius" unit="px" min=${1} max=${4096} value=${mv.radius || 80} onCommit=${(v) => setMover({ radius: v })} />` : null}
+        ${mv.type === "home" ? html`<${Scrub} title=${"How sharply it can turn toward its target, in degrees a second: low is easy to dodge"} label="Turns" unit="°/s" min=${0} max=${3600} value=${mv.turn_per_s ?? 90} onCommit=${(v) => setMover({ turn_per_s: v })} />` : null}
       </div>` : null}
       ${mv.type === "path" ? html`<div class="vme-two">
-        <${Select} sm value=${mv.easing || "linear"} options=${EASINGS.map((x) => ({ value: x, label: "Ease: " + x.replace("_", " ") }))} onChange=${(v) => setMover({ easing: v === "linear" ? null : v })} />
-        <label class="vme-chk"><input type="checkbox" checked=${!!mv.loop} onChange=${(e) => setMover({ loop: e.target.checked || null })} /> Loop the path</label>
+        <${Select} title=${"How it speeds up and slows down along its path"} sm value=${mv.easing || "linear"} options=${EASINGS.map((x) => ({ value: x, label: "Ease: " + x.replace("_", " ") }))} onChange=${(v) => setMover({ easing: v === "linear" ? null : v })} />
+        <label class="vme-chk"><input type="checkbox" ...${tip("At the end of the path, start it again; off, it stops at the last point")} checked=${!!mv.loop} onChange=${(e) => setMover({ loop: e.target.checked || null })} /> Loop the path</label>
       </div><div class="vme-hint">${(mv.path || []).length} points, from where it starts.</div>` : null}
-      ${mv.type === "home" ? html`<${Select} sm value=${mv.target} options=${doc.things.map((t) => ({ value: t.id, label: "Homes on " + t.id }))} onChange=${(v) => setMover({ target: v })} />` : null}
+      ${mv.type === "home" ? html`<${Select} title=${"The thing it chases"} sm value=${mv.target} options=${doc.things.map((t) => ({ value: t.id, label: "Homes on " + t.id }))} onChange=${(v) => setMover({ target: v })} />` : null}
     <//>
   </div>`;
 }
@@ -1572,19 +1636,44 @@ function Layers({ ed }) {
     };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", upf);
   };
+  // the keyboard: up and down walk the rows (the row walked to is picked, Shift adds it), Enter and F2 go to its
+  // settings, Space hides or shows, the Menu key (or Shift F10) opens its menu
+  const rowKey = (e, list) => {
+    const k = e.key;
+    if (k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End") {
+      e.preventDefault(); e.stopPropagation();
+      const els = [...listRef.current.querySelectorAll(".vme-lay")];
+      const at = els.indexOf(e.currentTarget);
+      const to = els[k === "Home" ? 0 : k === "End" ? els.length - 1 : clamp(at + (k === "ArrowDown" ? 1 : -1), 0, els.length - 1)];
+      if (!to || to === e.currentTarget) return;
+      const next = to.dataset.i != null ? (to.classList.contains("child") ? [Number(to.dataset.i)] : ed.groupOf(Number(to.dataset.i))) : groups[Number(to.dataset.g)] || [];
+      ed.setSel(e.shiftKey ? [...new Set([...next, ...ed.sel])] : next);
+      setTimeout(() => { const el = listRef.current && (to.isConnected ? to : listRef.current.querySelector(".vme-lay.on")); if (el) el.focus(); }, 0);
+    } else if (k === " ") { e.preventDefault(); e.stopPropagation(); if (!list.every((i) => ed.sel.includes(i))) ed.setSel(list); ed.toggle("hidden"); }
+    else if (k === "Enter" || k === "F2") {
+      e.preventDefault(); e.stopPropagation();
+      if (!list.every((i) => ed.sel.includes(i))) ed.setSel(list);
+      const f = document.querySelector(".vme-dock.right .vme-dock-b input, .vme-dock.right .vme-dock-b select");
+      if (f) f.focus();
+    }
+  };
   let rowNo = -1;
-  return html`<div class="vme-layers" ref=${listRef} role="listbox" aria-multiselectable="true">
+  return html`<div class="vme-layers" ref=${listRef} role="listbox" aria-multiselectable="true" aria-label="Layers: the things on the stage, front first">
     ${rows.map((r) => {
       if (r.group != null) {
         const on = r.members.every((k) => ed.sel.includes(k));
-        return html`<div class=${cx("vme-lay grp", on && "on")} onPointerDown=${(e) => startDrag(e, r.members)} onClick=${(e) => pick(e, r.members)}>
+        return html`<div class=${cx("vme-lay grp", on && "on")} onPointerDown=${(e) => startDrag(e, r.members)} onClick=${(e) => pick(e, r.members)}
+            tabindex=${on ? 0 : -1} data-g=${r.group} onKeyDown=${(e) => rowKey(e, r.members)}
+            onContextMenu=${(e) => { if (!on) ed.setSel(r.members); menuAt(e, thingItems(ed)); }}>
           <span class="ic"><${Icon} name="down" /></span><span class="nm">Group ${r.group + 1}</span><span class="d mono">${r.members.length}</span></div>`;
       }
       const i = r.i, pl = pls[i], th = thingOf(doc, pl.thing) || {}, on = ed.sel.includes(i);
       rowNo++;
       const k = rowNo;
       return html`<div class=${cx("vme-lay", r.child && "child", on && "on", pl.hidden && "dim", dragging && dragging.includes(i) && "drag",
-          over === k && "drop-before")} data-i=${i} role="option" aria-selected=${on}
+          over === k && "drop-before")} data-i=${i} role="option" aria-selected=${on} tabindex=${on && i === ed.sel[0] || (!ed.sel.length && k === 0) ? 0 : -1}
+        onKeyDown=${(e) => rowKey(e, r.child ? [i] : ed.groupOf(i))}
+        onContextMenu=${(e) => { if (!on) ed.setSel(r.child ? [i] : ed.groupOf(i)); menuAt(e, thingItems(ed)); }}
         onPointerDown=${(e) => { if (!e.target.closest("button")) startDrag(e, r.child ? [i] : ed.groupOf(i)); }}
         onClick=${(e) => { if (!e.target.closest("button")) pick(e, r.child || e.altKey ? [i] : ed.groupOf(i)); }}
         onMouseEnter=${() => { ed.hover = i; ed.dirty(); }} onMouseLeave=${() => { ed.hover = -1; ed.dirty(); }}>
@@ -1631,13 +1720,15 @@ function Assets({ ed, pics }) {
   const tile = (kind, id, p, team, label) => html`<button type="button" class="vme-asset" data-id=${id} data-kind=${kind}
       onPointerDown=${(e) => startDrag(e, kind, id)} onDblClick=${() => ed.add(kind, id)}
       onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); ed.add(kind, id); } }}
+      onContextMenu=${(e) => menuAt(e, assetItems(ed, kind, id))}
       ...${tip({ head: label, lines: [kind === "thing" ? TEAM_LABEL[team] + " · drag it onto the stage, or press Enter to put one in the middle" : "A picture: dragged onto the stage it becomes a thing of its own"] })}>
     <${Thumb} p=${Object.assign({}, p, { team })} size=${40} />
     <span class="nm">${id}</span>
     ${kind === "thing" ? html`<span class="team" style=${{ background: ed.teamColour(team) }}></span>` : null}
   </button>`;
   if (!things.length && !loose.length) {
-    return html`<div class="vme-empty-s">No pictures yet. <${Button} size="sm" kind="ghost" icon="plus" onClick=${() => call("vmodes.pick")}>Bring art in…<//></div>`;
+    return html`<div class="vme-empty-s">No pictures yet. Drop picture files here from a folder, or pick them.
+      <${Button} size="sm" kind="ghost" icon="plus" title="Pick a picture, a GIF, a sprite sheet or a video to bring into the mode" onClick=${() => call("vmodes.pick")}>Bring art in…<//></div>`;
   }
   return html`<div class="vme-assets">
     ${things.length ? html`<div class="vme-lab"><span>Things</span></div><div class="vme-asset-grid">
@@ -1697,6 +1788,15 @@ function commands(ed, ctx) {
   add("Timeline: add a keyframe at the playhead", () => ed.tlc.addKeys(), "K");
   add("Timeline: play or pause", () => ed.tlc.toggle(), "Space");
   add("Shortcuts", () => ctx.keys(), "?");
+  // PAD-1671
+  add("History: every change, and the versions kept", () => ctx.history(), "Ctrl H");
+  add("Keep this version", () => { ed.queue.then(() => call("vmodes.edit_version_keep", "")).then((r) => { if (r && r.ok) { ed.status = { kind: "ok", text: "Version kept" }; ed.notify.panels(); } }); });
+  add("Play the whole mode from its start", () => ctx.playAll(), "Shift F5", ed.packOk);
+  add("Bring art in…", () => call("vmodes.pick"));
+  add("Fold or open the layers", () => ctx.dock("left"));
+  add("Fold or open the inspector", () => ctx.dock("right"));
+  add("Fold or open the timeline", () => ctx.dock("tl"));
+  add("Done: back to the mode's page", () => ctx.done());
   return out;
 }
 
@@ -1711,7 +1811,8 @@ function Palette({ ed, ctx, onClose, start = "" }) {
   const run = (c) => { onClose(); if (c) setTimeout(() => c.run(), 0); };
   return html`<div class="vme-scrim" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="vme-palette" role="dialog" aria-label="Commands">
-      <input autofocus class="vme-pal-in" placeholder="Type a command: add drone, align top, zoom…" value=${q}
+      <input autofocus class="vme-pal-in" placeholder="Type a command: add drone, align top, zoom…" value=${q} aria-label="Type a command"
+        ...${tip({ head: "Every command, by name", lines: ["Type a few letters of what you want", ["↑ ↓", "choose"], ["Enter", "do it"], ["Escape", "close"]] })}
         ref=${inRef}
         onInput=${(e) => { setQ(e.target.value); setAt(0); }}
         onKeyDown=${(e) => {
@@ -1748,8 +1849,12 @@ const SHORTCUTS = [
   ["H", "Show hit boxes"],
   ["Ctrl K", "Commands, and phases by name"],
   ["Ctrl P", "Add a phase: pick its game kind"],
-  ["F6", "The next panel: stage, inspector, layers"],
-  ["F5", "Play this phase"],
+  ["F6 / Shift F6", "The next / the last panel: stage, inspector, layers, timeline"],
+  ["F5 / Shift F5", "Play this phase / the whole mode from its start"],
+  ["Ctrl H", "History: every change and the versions kept, with the way back"],
+  ["Right-click / Shift F10", "What can be done with the thing under the pointer, or the one picked (the Menu key too)"],
+  ["Layers: ↑ ↓ / Space / Enter", "Walk the things / hide or show / go to its settings"],
+  ["Drop files from a folder", "Pictures dropped on the stage become things there; on Assets they come in to use later"],
   ["Ctrl B", "The storyboard: the whole mode's flow"],
   ["Space (tap)", "Play / pause the timeline"],
   [", / .", "One step back / on"],
@@ -1782,6 +1887,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   const [tour, setTour] = useState(false);     // PAD-1670: the first-run tour (vmodes_tour.js)
   const [cat, setCat] = useState(null);
   const [story, setStory] = useState(false);       // PAD-1664: the storyboard over the stage
+  const [hist, setHist] = useState(false);         // PAD-1671: the history panel (every step, and the versions kept)
   const [docks, setDocks] = useState(loadDocks);
   const [pics, setPics] = useState([]);
   const edRef = useRef(null);
@@ -1894,27 +2000,87 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     e.info.machine = key;
     if (!e.opts.bezel) toggleOpt("bezel"); else { e.dirty(); bump(); }
   };
-  const ctx = { toggleOpt, play, tour: () => setTour(true), keys: () => setKeys(true), machines: s.machines || [], setMachine, cat, picker: () => setPicker(true), story: () => setStory(true) };
+  const playAll = () => { const e = edRef.current; if (e) e.queue.then(() => onPlay(null)); };
+  const done = () => { const e = edRef.current; (e ? e.queue : Promise.resolve()).then(onClose); };
+  const ctx = { toggleOpt, play, playAll, done, tour: () => setTour(true), keys: () => setKeys(true), machines: s.machines || [], setMachine, cat, picker: () => setPicker(true), story: () => setStory(true),
+                history: () => setHist(true), palette: () => setPal({ start: "" }), viewItems: () => viewItems(),
+                dock: (side) => setDocks((d) => Object.assign({}, d, { [side + "Open"]: !(side === "tl" ? tlDock.tlOpen : d[side + "Open"]) })) };
+
+  // PAD-1671: files dropped from the desktop. On the stage each picture becomes a thing where it was dropped; on
+  // the left dock it comes into Assets. Listened for on the window, ahead of the app window's own drop handler
+  // (which must still see the drop: it is what knows where the files live), so nothing is stopped here.
+  const [dropOn, setDropOn] = useState("");          // "stage" | "assets" while files are over one of them
+  useEffect(() => {
+    const where = (ev) => {
+      const t = ev.target && ev.target.closest ? ev.target : null;
+      if (!t || !root.current || !root.current.contains(t) || !edRef.current) return "";
+      return t.closest(".vme-stage") ? "stage" : t.closest(".vme-dock.left") ? "assets" : "";
+    };
+    const over = (ev) => {
+      if (!hasFiles(ev)) return;
+      const w = where(ev);
+      setDropOn(w);
+      if (w) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; }
+    };
+    const leave = (ev) => { if (!ev.relatedTarget) setDropOn(""); };
+    const drop = (ev) => {
+      setDropOn("");
+      if (!hasFiles(ev)) return;
+      const w = where(ev), e = edRef.current;
+      if (!w || !e) return;
+      ev.preventDefault();
+      const names = [...ev.dataTransfer.files].map((f) => f.name);
+      if (!names.length) return;
+      if (w === "stage") { const r = view.current.getBoundingClientRect(), [x, y] = e.toStage(ev.clientX - r.left, ev.clientY - r.top); e.dropFiles(names, x, y); }
+      else e.dropFiles(names);
+    };
+    window.addEventListener("dragover", over, true); window.addEventListener("dragleave", leave, true);
+    window.addEventListener("drop", drop, true); window.addEventListener("dragend", leave, true);
+    return () => { window.removeEventListener("dragover", over, true); window.removeEventListener("dragleave", leave, true);
+                   window.removeEventListener("drop", drop, true); window.removeEventListener("dragend", leave, true); };
+  }, []);
+  // the stage's right-click (and the Menu key on it): the thing under the pointer, a HUD part, or the stage itself
+  const stageMenu = (ev) => {
+    const e = edRef.current;
+    if (!e) { ev.preventDefault(); return; }
+    if (ev.button !== 2) {
+      // from the keyboard: the picked things' menu at their middle, or the stage's at its own
+      const r = view.current.getBoundingClientRect(), b = e.sel.length ? e.selBounds() : null;
+      const [vx, vy] = b ? e.toView((b.l + b.r) / 2, (b.t + b.b) / 2) : [r.width / 2, r.height / 2];
+      const at = { clientX: r.left + clamp(vx, 8, r.width - 8), clientY: r.top + clamp(vy, 8, r.height - 8), preventDefault: () => ev.preventDefault(), stopPropagation: () => ev.stopPropagation() };
+      const [sx, sy] = e.toStage(at.clientX - r.left, at.clientY - r.top);
+      menuAt(at, e.hudSel >= 0 ? hudItems(e, e.hudSel) : e.sel.length ? thingItems(e) : stageItems(e, ctx, sx, sy));
+      return;
+    }
+    const [lx, ly] = e.local(ev), [x, y] = e.toStage(lx, ly);
+    const hi = e.hudAt(x, y);
+    if (hi >= 0) { e.setHud(hi); menuAt(ev, hudItems(e, hi)); return; }
+    const i = e.hitTest(x, y, true);
+    if (i >= 0) { if (!e.sel.includes(i)) e.setSel(e.groupOf(i)); if (e.hudSel >= 0) e.setHud(-1); menuAt(ev, thingItems(e)); return; }
+    menuAt(ev, stageItems(e, ctx, x, y));
+  };
 
   // the keyboard: the editor's shortcuts, not while typing in a field
   useEffect(() => {
     const kd = (ev) => {
       const e = edRef.current;
       if (tour) return;     // the tour has the keys
-      if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); } return; }
+      if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); if (view.current) view.current.focus(); } return; }
       if (picker) return;   // the picker has the keys
       if (e && (ev.ctrlKey || ev.metaKey) && (ev.key === "b" || ev.key === "B")) { ev.preventDefault(); setStory((v) => !v); return; }
-      if (!e || pal || story) return;                // the storyboard keeps its own keys while it is open
+      if (!e || pal || story || menuOpen()) return;  // the storyboard keeps its own keys while it is open; an open menu has them too
       if (!root.current || !document.body.contains(root.current)) return;
       const mod = ev.ctrlKey || ev.metaKey, k = ev.key, inField = typing(ev.target);
       if (mod && (k === "k" || k === "K")) { ev.preventDefault(); setPal({ start: "" }); return; }
       if (mod && (k === "p" || k === "P")) { ev.preventDefault(); setPicker(true); return; }
-      if (k === "F5") { ev.preventDefault(); play(); return; }
+      if (k === "F5") { ev.preventDefault(); if (ev.shiftKey) playAll(); else play(); return; }
+      if (mod && (k === "h" || k === "H") && !ev.shiftKey && !inField) { ev.preventDefault(); setHist((v) => !v); return; }
       if (k === "F6") {
         ev.preventDefault();
         const spots = [view.current, root.current.querySelector(".vme-dock.right .vme-dock-b input, .vme-dock.right .vme-dock-b button, .vme-dock.right select"),
-                       root.current.querySelector(".vme-layers .vme-lay, .vme-asset")].filter(Boolean);
-        const cur = spots.findIndex((el) => el.contains(document.activeElement) || el === document.activeElement || (el.closest(".vme-dock") || el).contains(document.activeElement));
+                       root.current.querySelector(".vme-layers .vme-lay[tabindex='0'], .vme-layers .vme-lay, .vme-asset"),
+                       root.current.querySelector(".vtl-h button")].filter(Boolean);
+        const cur = spots.findIndex((el) => el.contains(document.activeElement) || el === document.activeElement || (el.closest(".vme-dock, .vme-tl") || el).contains(document.activeElement));
         spots[(cur + (ev.shiftKey ? spots.length - 1 : 1)) % spots.length].focus();
         return;
       }
@@ -1980,7 +2146,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     return () => { window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); };
-  }, [pal, keys, picker, story]);
+  }, [pal, keys, picker, story, hist]);
 
   const resize = (side) => (e) => {
     e.preventDefault();
@@ -2000,6 +2166,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   const optBtn = (k, icon, label, title) => html`<button type="button" class=${cx("btn ghost sm vme-opt", ed && ed.opts[k] && "on")}
     onClick=${() => toggleOpt(k)} aria-pressed=${!!(ed && ed.opts[k])} ...${tip(title)}>${icon ? html`<${Icon} name=${icon} />` : null}${label}</button>`;
   const zoomPct = ed ? Math.round(ed.view.k * 100) : 100;
+  const viewItems = () => VIEW_OPTS.map(([k, l, kbd]) => ({ label: l, checked: !!(ed && ed.opts[k]), kbd, title: T[k], onClick: () => toggleOpt(k) }));
   const kt = ed && keyTitle(ed);
   const tlResize = (e) => {
     e.preventDefault();
@@ -2012,34 +2179,37 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   return html`<div class="vme" ref=${root} style=${{ "--vme-left": (docks.leftOpen ? docks.left : 28) + "px", "--vme-right": (docks.rightOpen ? docks.right : 28) + "px",
                                                    "--vme-tl": (tlDock.tlOpen ? tlDock.tl : 28) + "px" }}>
     <div class="vme-top">
-      <${Button} kind="ghost" size="sm" icon="left" title=${T.done} onClick=${() => { const e = edRef.current; (e ? e.queue : Promise.resolve()).then(onClose); }}>Done<//>
+      <${Button} kind="ghost" size="sm" icon="left" title=${T.done} onClick=${done}>Done<//>
       <span class="vme-name">${(doc && doc.title) || s.title || s.slug}</span><span class="vme-crumb">video mode</span>
       <span class="vme-vsep"></span>
       <button type="button" class=${cx("btn sm vme-story-btn", story ? "primary" : "ghost")} disabled=${!ed} aria-pressed=${story}
         onClick=${() => setStory((v) => !v)} ...${tip({ head: story ? "Back to the stage" : "The storyboard", lines: ["The flow of the whole mode: clips, phases, won and lost", "Ctrl B"] })}>
-        <${Icon} name="blocks" />Storyboard</button>
+        <${Icon} name="blocks" /><span class="vme-lbl">Storyboard</span></button>
       ${ed ? html`<${Select} sm cls="vme-phase-pick" value=${String(ed.ph)} title="The phase on the stage (Ctrl P)"
         options=${doc.phases.map((p, i) => ({ value: String(i), label: (i + 1) + " · " + (p.title || p.id) + " · " + p.kind }))}
         onChange=${(v) => ed.setPhase(Number(v))} />` : null}
-      <${Button} kind="ghost" size="sm" icon="plus" disabled=${!ed || !cat} title="Add a phase: pick its game kind (Ctrl P)" onClick=${() => setPicker(true)}>Phase<//>
+      <${Button} kind="ghost" size="sm" icon="plus" disabled=${!ed || !cat} label="Add a phase" title="Add a phase: pick its game kind (Ctrl P)" onClick=${() => setPicker(true)}><span class="vme-lbl">Phase</span><//>
       <span class="vme-vsep"></span>
       <${Button} kind="ghost" size="sm" icon="undo" disabled=${!ed || !ed.hist.can_undo} title=${T.undo(ed && ed.hist.undo_label)} onClick=${() => ed.undoRedo("undo")} />
       <${Button} kind="ghost" size="sm" icon="redo" disabled=${!ed || !ed.hist.can_redo} title=${T.redo(ed && ed.hist.redo_label)} onClick=${() => ed.undoRedo("redo")} />
       <span class="sp"></span>
       <span class=${cx("chip sm vme-status", st.kind === "ok" ? "ok" : st.kind === "err" ? "err" : "")}
-        ...${tip(st.kind === "err" ? { head: "That change was not kept", lines: st.why || [] } : T.saved)}>${st.text}</span>
+        ...${tip(st.kind === "err" ? { head: "That change was not kept", lines: [...(st.why || []), "The mode is as it was before: nothing is lost. Put right what is named here and make the change again."] } : T.saved)}>${st.text}</span>
       <span class="vme-vsep"></span>
-      ${optBtn("grid", "", "Grid", T.grid)}${optBtn("snap", "", "Snap", T.snap)}${optBtn("safe", "", "Safe area", T.safe)}${optBtn("bezel", "", "Glass", T.bezel)}${optBtn("hits", "", "Hit boxes", T.hits)}${optBtn("title", "", "Title", T.title)}
+      <span class="vme-opts">${VIEW_OPTS.map(([k, l]) => optBtn(k, "", l, T[k]))}</span>
+      <button type="button" class="btn ghost sm vme-opt vme-view-btn" aria-haspopup="menu" onClick=${(e) => openMenu(e.currentTarget, viewItems(), { align: "right" })}
+        ...${tip({ head: "What the stage shows", lines: ["Grid, snapping, safe area, the machine's glass, hit boxes, the title card"] })}><${Icon} name="eye" />View<${Icon} name="down" /></button>
       <span class="vme-vsep"></span>
       <div class="seg sm vme-zoom">
         <button type="button" class=${cx(ed && ed.view.fit && "on")} onClick=${() => ed && ed.fit()} ...${tip(T.fit)}>Fit</button>
         <button type="button" class=${cx(ed && !ed.view.fit && "on", "mono")} onClick=${() => ed && ed.zoomTo(ed.view.k * 1.25)} ...${tip("Zoom in (Ctrl +); Ctrl wheel zooms at the pointer")}>${zoomPct}%</button>
-        <button type="button" class=${cx(zoomPct === 100 && "on")} onClick=${() => ed && ed.zoomTo(1)} ...${tip(T.one)}>100%</button>
+        <button type="button" class=${cx(zoomPct === 100 && "on", "vme-z100")} onClick=${() => ed && ed.zoomTo(1)} ...${tip(T.one)}>100%</button>
       </div>
       <${Button} kind="ghost" size="sm" icon="search" title=${T.palette} onClick=${() => setPal({ start: "" })} />
       <${Button} kind="ghost" size="sm" icon="question" title=${T.keys} onClick=${() => setKeys(true)} />
-      <${Button} kind="ghost" size="sm" icon="palette" cls=${cx("vme-opt", ed && ed.panel === "style" && "on")} title=${T.feel} onClick=${() => ed && ed.showStyle()}>Style<//>
-      <${Button} kind="primary" size="sm" icon="play" title=${T.play} disabled=${!ed || !ed.packOk} onClick=${play}>Play<//>
+      <${Button} kind="ghost" size="sm" icon="clock" cls=${cx("vme-opt vme-hist-btn", hist && "on")} label="History" title=${T.history} disabled=${!ed} onClick=${() => setHist((v) => !v)} />
+      <${Button} kind="ghost" size="sm" icon="palette" cls=${cx("vme-opt", ed && ed.panel === "style" && "on")} label="Look and feel" title=${T.feel} onClick=${() => ed && ed.showStyle()}><span class="vme-lbl">Style</span><//>
+      <${Button} kind="primary" size="sm" icon="play" cls="vme-play-btn" title=${T.play} disabled=${!ed || !ed.packOk} onClick=${play}>Play<//>
     </div>
     <div class=${cx("vme-dock left", !docks.leftOpen && "shut")}>
       ${docks.leftOpen ? html`
@@ -2048,6 +2218,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         <div class="vme-dock-scroll">${ed ? html`<${Layers} ed=${ed} /><div class="vme-lab"><span>HUD</span></div><${HudLayers} ed=${ed} />` : null}</div>
         <div class="vme-dock-h sub"><span class="t">Assets</span></div>
         <div class="vme-dock-scroll assets">${ed ? html`<${Assets} ed=${ed} pics=${pics} /><div class="vme-lab"><span>HUD</span></div><${HudPalette} ed=${ed} />` : null}</div>
+        ${dropOn === "assets" ? html`<div class="vme-dropzone"><div><${Icon} name="download" cls="xl" /><b>Drop to bring it in</b><span>Pictures and sounds come into the mode</span></div></div>` : null}
         <div class="vme-split" onPointerDown=${resize("left")}></div>`
       : html`<button type="button" class="vme-rail" onClick=${() => dockOpen("left", true)} ...${tip("Layers and assets")}><${Icon} name="list" /></button>`}
     </div>
@@ -2062,16 +2233,17 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
           if (!ed) return;
           const [cx2, cy2] = ed.local(e), [x, y] = ed.toStage(cx2, cy2), i = ed.hitTest(x, y);
           if (i >= 0) ed.setSel([i]);                  // into a group: just the one
-        }} onContextMenu=${(e) => e.preventDefault()}>
+        }} onContextMenu=${stageMenu}>
         <canvas class="vme-gl" ref=${canvas}></canvas>
         <canvas class="vme-over" ref=${over}></canvas>
         ${empty ? html`<div class="vme-empty"><${Empty} icon="image" title="Drop pictures here, or pick a game kind"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
-              <${Button} kind="primary" icon="plus" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
-              <${Button} icon="blocks" disabled=${!cat} onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
+              <${Button} kind="primary" icon="plus" title="Pick one of the mode's things by name; it lands in the middle of the stage" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
+              <${Button} icon="blocks" disabled=${!cat} title="Add a ready-made phase (a chase, a boss, a rhythm game and more) that plays at once (Ctrl P)" onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
             Drag a thing or a picture from Assets onto the stage, or add a ready-made phase that opens playable.<//></div>` : null}
-        ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span>${ed.packErr || "This phase cannot be drawn yet."}</span></div>` : null}
-        ${err ? html`<div class="vme-stage-note"><${Icon} name="error" /><span>${err}</span></div>` : null}
+        ${dropOn === "stage" ? html`<div class="vme-dropzone"><div><${Icon} name="download" cls="xl" /><b>Drop to put it on the stage</b><span>Each picture becomes a thing right here</span></div></div>` : null}
+        ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span><b>The stage cannot draw this mode yet.</b><br />${ed.packErr || "This phase cannot be drawn yet."}<br />Everything else still works: put right what is named here (Layers and the storyboard take things and phases away) and the stage comes back.</span></div>` : null}
+        ${err ? html`<div class="vme-stage-note"><${Icon} name="error" /><span><b>The editor could not open this mode.</b><br />${err}<br />Press Done, then Read again on the mode's page; if it still will not open, send this with Report a problem.</span></div>` : null}
       </div>
     </div>
     <div class=${cx("vme-dock right", !docks.rightOpen && "shut")}>
@@ -2100,7 +2272,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     <div class="vme-bar">
       <span class="mono vme-xy" ref=${coords}></span>
       <span class="vme-vsep"></span>
-      <span class="mono">${ed && ed.hudSel >= 0 && (doc.hud || [])[ed.hudSel] ? "HUD · " + doc.hud[ed.hudSel].id : ed && ed.sel.length ? (() => { const b = ed.selBounds(); return b ? ed.sel.length + " picked · " + Math.round(b.r - b.l) + " × " + Math.round(b.b - b.t) + " px" : ""; })() : "Nothing picked"}</span>
+      <span class="mono vme-pick">${ed && ed.hudSel >= 0 && (doc.hud || [])[ed.hudSel] ? "HUD · " + doc.hud[ed.hudSel].id : ed && ed.sel.length ? (() => { const b = ed.selBounds(); return b ? ed.sel.length + " picked · " + Math.round(b.r - b.l) + " × " + Math.round(b.b - b.t) + " px" : ""; })() : "Nothing picked"}</span>
       <span class="sp"></span>
       <span class="mono muted">${doc ? doc.stage.width + " × " + doc.stage.height : ""}</span>
       <span class="vme-vsep"></span>
@@ -2113,7 +2285,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         onPlay=${(card) => { setStory(false); ed.queue.then(() => onPlay(card)); }}
         onClose=${() => { setStory(false); setTimeout(() => view.current && view.current.focus(), 0); }} /></div>` : null}
     ${pal && ed ? html`<${Palette} ed=${ed} ctx=${ctx} start=${pal.start} onClose=${() => { setPal(null); if (view.current) view.current.focus(); }} />` : null}
-    ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} onTour=${() => { setKeys(false); setTour(true); }} />` : null}
+    ${hist && ed ? html`<${HistoryPanel} ed=${ed} onClose=${() => { setHist(false); if (view.current) view.current.focus(); }} />` : null}
+    ${keys ? html`<${KeySheet} onClose=${() => { setKeys(false); if (view.current) view.current.focus(); }} onTour=${() => { setKeys(false); setTour(true); }} />` : null}
     ${tour && ed ? html`<${EditorTour} root=${root.current} starter=${s.starter} onClose=${() => { setTour(false); if (view.current) view.current.focus(); }} />` : null}
     ${picker && cat && ed ? html`<${KindPicker} cat=${cat} onPick=${(k) => ed.addKind(k)}
         onClose=${() => { setPicker(false); if (view.current) view.current.focus(); }} />` : null}

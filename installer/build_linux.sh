@@ -281,6 +281,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
     --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
     --hidden-import "pinball_decryptor.core.video_mode.dots" \

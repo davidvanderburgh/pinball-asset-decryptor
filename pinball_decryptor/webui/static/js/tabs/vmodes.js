@@ -10,7 +10,7 @@ import { html, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Fie
          Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { PixelEditor } from "./pixel_edit.js";
-import { VideoModePlayer } from "./vmodes_play.js";
+import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
 import { SoundCard } from "./vmodes_sound.js";
 import { StarterCards, useStarters } from "./modes_new.js";
@@ -655,6 +655,9 @@ export default function VideoModesTab() {
     ${canPlay ? html`<${Button} icon="play" disabled=${s.running}
       title="Play this video mode here, with the keyboard, a gamepad or the mouse: the machine's own engine, built for the browser"
       onClick=${() => setPlaying({})}>Play<//>` : null}
+    ${canPlay ? html`<${Button} icon="emulate" disabled=${s.running || MACHINE_BUSY.includes((s.vm_machine || {}).state)}
+      title="Try it on the machine: built into the game on the emulator (the Modes tab's Try it), a game started and this video mode started in it at once. Play it there with the cabinet's buttons, or open Play and send a recording."
+      onClick=${() => call("vmodes.machine_try")}>Try on the machine<//>` : null}
     ${s.available && s.slug ? html`<${Button} kind="ghost" icon="undo" disabled=${!(s.history && s.history.can_undo) || s.running}
       title=${"Undo" + (s.history && s.history.undo_label ? ": " + s.history.undo_label : "") + " (Ctrl+Z)"} onClick=${() => call("vmodes.edit_undo")} />
       <${Button} kind="ghost" icon="redo" disabled=${!(s.history && s.history.can_redo) || s.running}
@@ -675,6 +678,7 @@ export default function VideoModesTab() {
   return html`<div class="page vm-page">
     ${head}
     <${PlaceBar} s=${s} />
+    <${MachineLine} m=${s.vm_machine} />
     <div class="vm-modes row" style="gap:6px;flex-wrap:wrap">
       ${modes.map((m) => html`<button type="button" class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
         onClick=${() => call("vmodes.select", m.slug)} ...${tip(m.broken ? { head: "This file does not load", lines: [m.broken] } : null)}>

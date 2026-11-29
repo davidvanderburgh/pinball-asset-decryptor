@@ -46,8 +46,12 @@ MACHINES = {
 }
 #: What the screen draws each frame and the engine keeps alive (the plan's "Things alive at once", "Quads drawn a
 #: frame" and "Draw calls a frame" rows; 0 = not limited there). The app's player (PAD-1659) meters against them.
+#: ``quads_red`` is where the machine was measured to start losing frames or quads (the meter's red line; the
+#: budget is its amber point). Spike 2 (PAD-1669, Godzilla LE 1.16 in the emulator, a minute a step): 30 frames a
+#: second held at 1200, 1500, 1800 and 2048 quads; at 2400 asked the runtime drew 2048 and dropped the rest, so the
+#: list's cap is the first loss. The budget stays 1500 for the GPU fill the emulator cannot see (PAD-575).
 PLAY = {
-    "spike2": {"things": 300, "quads": 1500, "draw_calls": 16},
+    "spike2": {"things": 300, "quads": 1500, "quads_red": 2048, "draw_calls": 16},
     "spike3": {"things": 500, "quads": 3000, "draw_calls": 32},
     "jjp": {"things": 400, "quads": 2000, "draw_calls": 24},
     "spooky": {"things": 400, "quads": 2000, "draw_calls": 24},

@@ -1077,6 +1077,12 @@ void pm_challenge_release(unsigned slot);             /* a challenge claimed, or
 int pm_challenge_menu(void);                                         /* 1 = the start menu is ours to change */
 int pm_challenge_title(unsigned slot, const char *words);            /* 1 = shown; the holder only */
 int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot)); /* its slot, or -1 */
+/* PAD-1715: a challenge the calling mode added goes in the folder `words` (in capitals; "" or 0 takes it out). Where
+ * the menu's one MODE CHALLENGE entry steps through the modes' own (Godzilla), a folder is ONE step there, under its
+ * own name: Start (or Action) on it opens it - no game begins - and the flippers step through its modes, past either
+ * end back out to the folder; Start on one of them begins it. Where the game's start cannot be held back the folder's
+ * modes are steps of their own as before. */
+int pm_challenge_folder(unsigned slot, const char *words);           /* 1 = set; the adder only */
 /* PAD-643: a challenge game's ball waits in the shooter lane as the mode starts. Where the port names the game's
  * launch (pm_ball_launch_known), the runtime launches it for the player - by default once the mode's start clip is
  * over; pm_challenge_launch(slot, ms) changes that for a challenge the calling mode holds or added: ms after the mode

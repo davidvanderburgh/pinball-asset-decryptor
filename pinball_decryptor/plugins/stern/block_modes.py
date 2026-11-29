@@ -304,6 +304,17 @@ CHALLENGE_NEW = "A new challenge of its own"
 #: PAD-643: the challenge hat's `launch` - who launches the challenge ball, and when: "clip" (the runtime, once the
 #: mode's start clip is over - the default), "player", or a number of seconds after the mode began (1 to 60)
 CHALLENGE_LAUNCH = ("clip", "player")
+#: PAD-1715: a challenge of its own may name a folder of the start menu (the runtime's pm_challenge_folder): where the
+#: menu's one MODE CHALLENGE entry steps through the modes (Godzilla), a folder is one step, opened by Start
+CHALLENGE_FOLDER_MAX = 23
+
+
+def challenge_folder(hat):
+    """PAD-1715: a challenge hat's start menu folder ("" none): a new challenge of its own only, at most 23 letters."""
+    hat = hat or {}
+    if hat.get("challenge") != CHALLENGE_NEW:
+        return ""
+    return " ".join(str(hat.get("folder") or "").split())[:CHALLENGE_FOLDER_MAX]
 
 
 def challenge_launch_ms(hat):
@@ -1822,6 +1833,11 @@ def _check_hat(hat, n, ctx):
         elif str(hat.get("launch") or "clip") not in CHALLENGE_LAUNCH and not _int_ok(hat.get("launch"), 1, 60):
             ctx["out"].append("%s's ball launch must be when its start clip is over, by the player, or 1 to 60 "
                               "seconds after it starts." % where)                       # PAD-643
+        elif len(" ".join(str(hat.get("folder") or "").split())) > CHALLENGE_FOLDER_MAX:
+            ctx["out"].append("%s's menu folder is longer than %d letters." % (where, CHALLENGE_FOLDER_MAX))   # PAD-1715
+        elif any(ord(c) < 32 or ord(c) > 126 for c in str(hat.get("folder") or "")):
+            ctx["out"].append("%s's menu folder has letters the game's display cannot show (A to Z, 0 to 9 and "
+                              "punctuation only)." % where)                                                   # PAD-1715
         else:
             ctx["picked"].add(name)
     if kind == "battle":                                                             # PAD-706
@@ -3172,6 +3188,7 @@ def to_c(program, slug):
     hat_code = {k: [] for k in HATS}
     challenge_names = []                    # PAD-615: the game's challenges its scripts take the place of
     challenge_launch = []                   # PAD-643: each one's launch (pm_challenge_launch)
+    challenge_folders = []                  # PAD-1715: each one's start menu folder (pm_challenge_folder)
     battle_slots = []                       # PAD-706: the battle selection's slots its scripts take the place of
     battle_more = set()                     # PAD-707: of those, the ones it is a monster on MORE KAIJU behind
     place_ids = []                          # PAD-710: the game's own modes its scripts take the place of
@@ -3253,6 +3270,7 @@ def to_c(program, slug):
                 if name not in challenge_names:
                     challenge_names.append(name)
                     challenge_launch.append(challenge_launch_ms(hat))      # PAD-643
+                    challenge_folders.append(challenge_folder(hat))        # PAD-1715
                 test = "(picked & %du)" % (1 << challenge_names.index(name))
             else:
                 test = None
@@ -4340,6 +4358,9 @@ def to_c(program, slug):
                  % (len(challenge_names), ", ".join(_c_str("" if n == CHALLENGE_NEW else n) for n in challenge_names)))
         L.append("static const int CHALLENGE_LAUNCH[%d] = { %s };   /* PAD-643: 0 its start clip, -1 the player, ms */"
                  % (len(challenge_names), ", ".join(str(v) for v in challenge_launch)))
+        if any(challenge_folders):          # PAD-1715
+            L.append("static const char *const CHALLENGE_FOLDER[%d] = { %s };   /* PAD-1715: its start menu folder */"
+                     % (len(challenge_names), ", ".join(_c_str(f) for f in challenge_folders)))
         L.append("static int CHALLENGE_AT[%d];" % len(challenge_names))
         L.append("static volatile unsigned challenge_picked;   /* set on the game's thread, run on the tick */")
         L.append("")
@@ -4460,6 +4481,9 @@ def to_c(program, slug):
         L.append("            CHALLENGE_AT[i] = pm_challenge_add(MODE_NAME, on_challenge);")
         L.append("            if (CHALLENGE_AT[i] < 0) pm_log(\"no challenge of its own: this game's start menu is not ours to add to\");")
         L.append("            else pm_challenge_launch((unsigned)CHALLENGE_AT[i], CHALLENGE_LAUNCH[i]);   /* PAD-643 */")
+        if any(challenge_folders):          # PAD-1715
+            L.append("            if (CHALLENGE_AT[i] >= 0 && CHALLENGE_FOLDER[i][0])")
+            L.append("                pm_challenge_folder((unsigned)CHALLENGE_AT[i], CHALLENGE_FOLDER[i]);   /* PAD-1715 */")
         L.append("            continue;")
         L.append("        }")
         L.append("        CHALLENGE_AT[i] = pm_challenge_named(CHALLENGE_NAMES[i]);")

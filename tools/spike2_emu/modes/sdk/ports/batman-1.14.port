@@ -658,3 +658,5 @@ site  device_fire_1       0x004d4414 0xe0803100 0xe30823c4
 site  device_fire_2       0x004d2398 0xe0803100 0xe30823c4
 site  device_fire_3       0x004d3f6c 0xe0803100 0xe30823c4
 data  plunger_device      0x00872dfc
+# PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
+event mystery_award   site audit_add arg 206

@@ -647,3 +647,6 @@ site coil_used             0x00239680 0xe92d43f8 0xe3058040
 site show_start           0x001ad1cc 0xe92d47f0 0xe2508000   # show_start(n) -> the show's record, or 0
 site show_stop_number     0x002586b4 0xe92d4070 0xe30365e0   # (n): every show numbered n ends
 value show_count          278
+# PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
+site  audit_add              0x0026214c 0xe92d43f0 0xe2505000
+event mystery_award   site audit_add arg 142

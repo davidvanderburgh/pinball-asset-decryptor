@@ -539,3 +539,5 @@ value show_count          493
 text show_hangs          293
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            113 114 115 117 118 119 132 133 134 135 137 138 150 152 153 155 167 168 169 170 172 185 187 198 200 202 216 221 222 235 236 237 238 240 255 256 257 258 270 271 273 295 296 449 450
+# PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
+event mystery_award   site audit_add arg 201

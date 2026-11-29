@@ -96,7 +96,7 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     # and the game-play pick is Standard's on the entry (the game re-applies the picked index's flags as it starts),
     # the game's own again off it
     assert '*gpm = (unsigned)pm_port_value("challenge_mode_plain", 1)' in frame and "*gpm = entry" in frame
-    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "16"
+    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "32"   # PAD-1715: was 16
 
 
 def test_the_port_names_the_menu_frame():

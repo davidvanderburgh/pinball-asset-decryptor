@@ -448,6 +448,7 @@ def with_framework(port, elf, scratch):
         return port
     lines = (MF.lines_for(elf, text) + MF.plain_lines_for(elf, text)   # C++ titles' framework; plain-C titles' books
              + MF.challenge_place_lines(text))                          # challenges that are one of its modes
+    lines += MF.mystery_lines(elf, text + "\n" + "\n".join(lines))   # PAD-1715: a mystery award, as an event
     if not lines:
         return port
     os.makedirs(scratch, exist_ok=True)

@@ -284,9 +284,9 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
    their switches wire already; each needs its game program grown and booted once (the hooked functions are the
    framework's, so the same names are expected).
-4. **Pinball Brothers, American Pinball and Spike 1 on the machine** (Barrels of Fun and The Big Lebowski are done,
-   below): Pinball Brothers' `.upd` and American Pinball's `.pkg` carry the runtime the same way; Spike 1's card
-   already takes the grown program (`spike1_video_modes.write_card`).
+4. **American Pinball on the machine** (Barrels of Fun, The Big Lebowski and Pinball Brothers are done, below):
+   its `.pkg` carries the runtime the same way; Spike 1's card already takes the grown program
+   (`spike1_video_modes.write_card`).
 
 ## Delivery: the update carries the mode (done)
 
@@ -303,3 +303,11 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
   run.sh and the menu): PASS, and the runtime is up in the built image's two processes ("ready in the rules'
   process", "ready in the screen's process", the mode above the game's, the ball held in the shooter lane). The
   sim's stock 1.15 fallback stops with "Cannot open self" with or without the preload (the sim's, not ours).
+- **Pinball Brothers.** `plugins/pb/video_modes.write_update(vm, title, pinprog, "pbpad_<slug>.upd")`: the machine's
+  updater (`/etc/init.d/S12zupdate.sh`) unpacks every `pb*.upd` on the USB stick over `/` with no signature, so the
+  update is small: `etc/pinball.conf` (the title's own `gamedir=` line, then the preload: both init scripts source
+  it just before `./pinprog` / `./vidprog`) and `game/<dir>/pad/` (`padvm_pbio.so`, `pinprog.size`, `vm/`). The
+  preload is exported only while pinprog is the size the mode was built for, so a later update of the maker's plays
+  as it shipped. `tools/padvm/proof_pb_update.sh` in the machine's own OS (the Alien image with 4.1.1, as an overlay):
+  its own updater installs it, pinprog starts the init script's way with the door preloaded and reaches attract with
+  the play's shared file mapped; a changed pinprog starts with no preload: OK.

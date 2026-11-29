@@ -352,3 +352,38 @@ def test_dp_update_carries_a_video_mode():
     sh = open(os.path.join(REPO, "tools", "spike2_emu", "codeselect", "padselect_dp.sh"), encoding="utf-8").read()
     i = sh.index('[ -f "$P/padvm_py.so" ] && [ -d "$P/vm" ]')
     assert 'LD_PRELOAD="$P/padvm_py.so' in sh[i:i + 300] and sh.index("exec ./start", i) > i
+
+
+def test_pb_update_carries_a_video_mode(tmp_path):
+    """plugins/pb/video_modes.write_update: a pb*.upd the machine's S12zupdate.sh unpacks over / - its pinball.conf
+    keeps the title's gamedir and preloads the runtime only for the pinprog the mode was built for."""
+    import tarfile
+    from pinball_decryptor.plugins.pb import video_modes as PV
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    (vm / "nh.vmcfg").write_text("title NH\n")
+    (vm / "nh.vmpack").write_bytes(b"pack")
+    (vm / "nh.replay").write_text("x")
+    (vm / "padvm.log").write_text("x")
+    prog = tmp_path / "pinprog"
+    prog.write_bytes(b"p" * 1234)
+    rt = tmp_path / "rt.so"
+    rt.write_bytes(b"so")
+    out = tmp_path / "pbpad_nh.upd"
+    PV.write_update(str(vm), "queen", str(prog), str(out), runtime=str(rt))
+    with tarfile.open(out, "r:gz") as tf:
+        names = tf.getnames()
+        conf = tf.extractfile("etc/pinball.conf").read().decode()
+        size = tf.extractfile("game/queen/pad/pinprog.size").read()
+        assert tf.getmember("game/queen/pad/padvm_pbio.so").mode == 0o755
+        assert all(m.uid == 0 for m in tf.getmembers())
+    assert sorted(names) == sorted(["etc/pinball.conf", "game/queen/pad", "game/queen/pad/padvm_pbio.so",
+                                    "game/queen/pad/pinprog.size", "game/queen/pad/vm", "game/queen/pad/vm/nh.vmcfg",
+                                    "game/queen/pad/vm/nh.vmpack"])
+    assert size == b"1234\n" and conf.splitlines()[:2] == [PV.CONF_MARK, "gamedir=/game/queen"]
+    assert "LD_PRELOAD=$gamedir/pad/padvm_pbio.so" in conf and "wc -c < $gamedir/pinprog" in conf
+    with pytest.raises(ValueError):
+        PV.write_update(str(vm), "queen", str(prog), str(tmp_path / "nh.upd"), runtime=str(rt))
+    (vm / "nh.vmcfg").unlink()
+    with pytest.raises(ValueError):
+        PV.write_update(str(vm), "queen", str(prog), str(out), runtime=str(rt))

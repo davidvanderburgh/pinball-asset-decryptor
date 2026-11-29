@@ -80,3 +80,68 @@ def build(folder, doc, out_dir, slug, title, log=None):
     from ...core.video_mode import host_files as H
     left, right, action, _word = buttons(title)
     return H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)
+
+
+#: the first line of the /etc/pinball.conf a PAD update writes (the machine's own holds only ``gamedir=``)
+CONF_MARK = "# PAD video mode (PAD-1677)"
+_SKIP = ("padvm.log", "padvm.shared", ".start", ".replay", ".inputs", ".holds", ".go")
+
+
+def conf_text(title):
+    """/etc/pinball.conf for the machine: its own ``gamedir=`` line, then the preload. Both init scripts (S02pinprog,
+    S11vidprog) source it just before ``cd $gamedir; ./pinprog`` / ``./vidprog``; the preload is exported only while
+    ``$gamedir/pad`` holds the runtime, a video mode and the size of the pinprog the mode was built for, so any other
+    pinprog (a later update of the maker's) plays as it shipped."""
+    d = _titles_module().TITLES[title]["dir"]
+    return "\n".join([
+        CONF_MARK,
+        "gamedir=/game/%s" % d,
+        'if [ -f $gamedir/pad/%s ] && [ -d $gamedir/pad/vm ] && [ -f $gamedir/pinprog ] && '
+        '[ "$(wc -c < $gamedir/pinprog)" = "$(cat $gamedir/pad/pinprog.size 2>/dev/null)" ]; then' % RUNTIME,
+        "    export PADVM_DIR=$gamedir/pad/vm LD_PRELOAD=$gamedir/pad/%s" % RUNTIME,
+        "fi",
+        ""])
+
+
+def write_update(vm_dir, title, pinprog, out, runtime=None):
+    """Write ``out`` (a ``pb*.upd``: the machine's own update, a gzipped tar its S12zupdate.sh unpacks over ``/`` from
+    the USB stick) carrying the video mode the app built in ``vm_dir`` for ``title``: ``etc/pinball.conf``
+    (:func:`conf_text`) and ``game/<dir>/pad/`` (the runtime, ``pinprog.size``, ``vm/``). ``pinprog`` is the game
+    program the mode is for (its size is the gate). Returns the member names."""
+    import io
+    import tarfile
+    import time
+    name = os.path.basename(out)
+    if not (name.startswith("pb") and name.endswith(".upd")):
+        raise ValueError("%s: the machine only installs pb*.upd" % name)
+    names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
+    if not any(n.endswith(".vmcfg") for n in names):
+        raise ValueError("%s holds no .vmcfg: not a video mode the app built" % vm_dir)
+    runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
+    pad = "game/%s/pad/" % _titles_module().TITLES[title]["dir"]
+    now = int(time.time())
+    members = []
+    with tarfile.open(out, "w:gz", format=tarfile.GNU_FORMAT) as tf:
+        def add(arc, data=None, mode=0o644, is_dir=False):
+            ti = tarfile.TarInfo(arc.rstrip("/"))
+            ti.uid = ti.gid = 0
+            ti.uname = ti.gname = "root"
+            ti.mtime = now
+            ti.mode = mode
+            if is_dir:
+                ti.type = tarfile.DIRTYPE
+                tf.addfile(ti)
+            else:
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+            members.append(ti.name)
+        add("etc/pinball.conf", conf_text(title).encode("ascii"))
+        add(pad, mode=0o755, is_dir=True)
+        with open(runtime, "rb") as f:
+            add(pad + RUNTIME, f.read(), 0o755)
+        add(pad + "pinprog.size", b"%d\n" % os.path.getsize(pinprog))
+        add(pad + "vm/", mode=0o777, is_dir=True)
+        for n in names:
+            with open(os.path.join(vm_dir, n), "rb") as f:
+                add(pad + "vm/" + n, f.read(), 0o666)
+    return members

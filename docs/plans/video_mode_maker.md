@@ -1465,7 +1465,8 @@ the average gap 12.4 ms and the worst 15.6 ms, the editor's own work
 file written and synced) took 86 ms; picking another thing redrew the panels
 in 8 ms and changing phase in 8 ms.
 
-The 100-phase file used to stop the editor with "Cannot read properties of undefined (reading '0')". It now opens
+The 100-phase file used to leave the editor dead, with one raw line on the stage ("Failed to fetch dynamically
+imported module"). It now opens
 (in 0.09 s) onto a note on the stage that says the stage cannot draw it yet, what is too big (100
 phases against 32, 2000 placed things against 1024, 102 cards against 96) and that everything else still works.
 It can be cut down in the editor: a mode that does not compile takes changes (it could otherwise never be made to
@@ -1513,4 +1514,4 @@ Every stumble, and what was done about it:
 | At 1280x720 there was no Play button | The toolbar ran off the edge | Line 1 |
 | The mode's name read "Night ..." on a wide window | The name gave way before anything else | The name keeps its room; the switches fold first |
 | "Add a spawn wave" and "Add a keyframe" could not be clicked on an empty timeline | They hung below the dock's edge | One compact line that fits the smallest timeline |
-| A file too big for a machine opened onto a raw error | The page read a stage size the reply did not carry | "Big projects" above |
+| A file too big for a machine opened onto a dead editor and a raw error | A mode that does not compile sent the page no engine and no stage size | "Big projects" above |

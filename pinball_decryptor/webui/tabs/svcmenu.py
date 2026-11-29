@@ -151,6 +151,8 @@ class ServiceMenuTab(TabService):
         for key, name, where in SETTINGS:
             if key == "brightness" and not PS.OFFERED:
                 continue
+            if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
+                continue
             if key == "coop_play" and preview.enabled("modes"):
                 where += COOP_STYLE_WHERE
             row = {"key": key, "name": name, "where": where, "can": False, "on": False, "note": ""}

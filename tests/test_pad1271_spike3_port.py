@@ -171,6 +171,9 @@ SCENE_SITES = {"dynamic_cast", "resource_get", "find_node", "find_text", "set_te
                "surface_duration"}
 SCENE_VALUES = {"scene_player_scene", "node_visible_vfn", "surface_playing"}
 # PAD-1285: a mode's multiball, its held coil (the right control gate) and its blocks of the game's three modes
+#: PAD-1673: the screen game's (PAD-1656) - each read off this program beside the Spike 2 build's, proven on the rig
+SCREEN_GAME_SITES = {"flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1",
+                     "launch_hold_2", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3"}
 PLAY_SITES = {"balls_in_play", "multiball_serve", "proc_sleep", "adjustment", "coil_fire", "coil_take", "coil_give",
               "block_start_0", "block_start_1", "block_start_2"}
 PLAY_DATA = {"game_flags": "0x00749630", "game_flag_count": "0x005a37c8", "coil_count": "0x0073e1d8",
@@ -192,7 +195,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                           "challenge_balls_at_2", "challenge_balls_at_3", "challenge_end_ball",
                           "challenge_extra_ball", "ball_launch",                    # PAD-1330: its own challenges
                           "attract_sleep", "attract_show", "player_advance",       # PAD-1328: the attract table
-                          } | SOUND_SITES | LIGHT_SITES | SCENE_SITES | PLAY_SITES
+                          } | SOUND_SITES | LIGHT_SITES | SCENE_SITES | PLAY_SITES | SCREEN_GAME_SITES
     for t in sites.values():
         t = t[:t.index("#")] if "#" in t else t                 # a show's line ends in a note (PAD-1283)
         assert len(t) == 5 and all(re.fullmatch(r"0x[0-9a-f]{8}", x) for x in t[2:])
@@ -211,7 +214,8 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                     "coop_player": "0x006b1a1a", "coop_players": "0x00792200",      # PAD-1326: co-op play
                     "message_table": "0x006c96e8",
                     "sw_struct": "0x007477e0", "sw_blocks": "0x00747a78",              # PAD-1329: spare inputs
-                    "attract_table": "0x006a45c0"}                                  # PAD-1328
+                    "attract_table": "0x006a45c0",                                  # PAD-1328
+                    "plunger_device": "0x007497c0"}                                 # PAD-1673: the screen game
     values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_"))
               and t[1] not in LIGHT_VALUES and not t[1].startswith("show_secs_") and t[1] not in SCENE_VALUES
               and t[1] not in PLAY_VALUES and not t[1].startswith(("switch_", "challenge_", "attract_"))}   # PAD-1322 / 1327 / 1328
@@ -263,3 +267,15 @@ def test_s3port_values_carried_are_only_the_proven_ones():
     assert S.site_ok(T(0xb40002a0), 0) == ""                     # cbz: the hook layer moves it now
     assert "bl" in S.site_ok(T(0x94000010), 0)
     assert "literal" in S.site_ok(T(0x58000050), 0)
+
+
+def test_elg_spike3_screen_game_sites_are_the_finders():
+    """PAD-1673: the screen game's lines in the ELG port are exactly what s3port.py screen_game_a64 reads off the
+    program (matched by hand against the Spike 2 build first), at the addresses proven on the rig."""
+    sites = {t[1]: t[2:5] for t in _lines("site")}
+    assert sites["flippers_off"] == ["0x003ea530", "0xa9bd53f3", "0xa9015bf5"]
+    assert sites["flippers_on"] == ["0x003ea610", "0xa9bd53f3", "0xa9015bf5"]
+    assert sites["flipper_query_call"] == ["0x003ea6e0", "0x97f8f380", "0x360000c0"]   # bl hook_dispatch, id 0x40
+    assert [sites["launch_hold_%d" % n][0] for n in range(3)] == ["0x0031b400", "0x00322630", "0x003233f0"]
+    assert [sites["device_fire_%d" % n][0] for n in range(4)] == ["0x0031c5e0", "0x0031ca80", "0x0031c0c0",
+                                                                  "0x0031cf80"]

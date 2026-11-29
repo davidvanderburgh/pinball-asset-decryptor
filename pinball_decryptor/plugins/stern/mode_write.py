@@ -1104,7 +1104,9 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         result.lines += describe_code(code, result, prof=prof, project=project)
     stock_plan(project, result, tree)
     result.mode_names = [spec.name for _s, spec in modes] + [c.name for _s, c in code]
-    if getattr(prof, "button_shots", ()):              # PAD-1403: the cabinet buttons as shots
+    # PAD-1403: the cabinet buttons as shots; PAD-1673: on Spike 3 (no button shots there) the buttons as levels alone,
+    # for a code mode's pm_input and a video mode's screen game
+    if getattr(prof, "button_shots", ()) or (arch == "a64" and code):
         buttons_into(result, game_elf, scratch, prof, modes, code)
     if variants:
         variants_into(project, result, stock_bank, tree, only=False, log=log, progress=progress,
@@ -3849,7 +3851,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
-        result.asset_files.extend(VMB.set_files(project, slug))     # PAD-1660: a video mode's pictures beside it
+        result.asset_files.extend(VMB.set_files(project, slug, arch))   # PAD-1660: its pictures; PAD-1673: sharper
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

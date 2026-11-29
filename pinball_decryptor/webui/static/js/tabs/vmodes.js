@@ -25,6 +25,8 @@ const T = {
     + "sprite with its frames.",
   anchor: "The anchor: the point of the frame that sits where the thing is placed on the stage. Drag the cross.",
   hitbox: "What collides: drag inside it to move it, drag its corner handle to size it. Relative to the anchor.",
+  sharp: "The same picture drawn larger (1 to 4 times, the same layout), for a screen that shows the stage larger than " +
+    "1360 × 768: Spike 3's 1920 × 1080 draws it at 1.41×. Only that machine's card carries it; play and sizes stay this picture's.",
   fps: "How many frames a second the animation plays (1 to 60; the machine steps 60 times a second).",
   touch: "Open this frame in the pixel editor to touch it up. Frames up to 512 pixels a side.",
   layers: "A phase's background, back to front. Still: drawn once. Tiled: repeated across the stage. Scrolling: "
@@ -330,6 +332,15 @@ function SpriteInspector({ p, running }) {
           onChange=${setShape} />
         ${hb ? html`<span></span><span class="mono small muted">${hb.shape === "circle" ? `at ${hb.x}, ${hb.y} · r ${hb.r}`
           : `${hb.x}, ${hb.y} · ${hb.w} × ${hb.h}`}</span>` : null}
+        <label class="vm-lbl" ...${tip(T.sharp)}>Sharper art</label>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          ${p.sharp ? html`<${Chip} sm title=${p.sharp.file}>${p.sharp.w} × ${p.sharp.h} · ${p.sharp.k.toFixed(2)}×<//>
+            <${Button} size="sm" kind="ghost" icon="trash" disabled=${running} title="Take the sharper art out"
+              onClick=${() => call("vmodes.set_sharp", p.id, false)} />`
+          : html`<span class="small muted">none: scaled up on larger screens</span>`}
+          <${Button} size="sm" icon="image" disabled=${running || p.missing} title=${T.sharp}
+            onClick=${() => call("vmodes.set_sharp", p.id, true)}>${p.sharp ? "Replace…" : "Add…"}<//>
+        </div>
       </div>
     </div>
     ${p.frames > 1 ? html`<div class="vm-strip-row">
@@ -532,6 +543,13 @@ function Meter({ label, used, budget, title }) {
   </div>`;
 }
 
+// PAD-1673: the machine's screen, where it is known: the 1360x768 stage is drawn on it at min(W / 1360, H / 768)
+function screenWords(sc) {
+  if (!sc) return "";
+  const k = Math.min(sc[0] / 1360, sc[1] / 768);
+  return ` · shown on its ${sc[0]} × ${sc[1]} screen ${k === 1 ? "as made" : `at ${k.toFixed(2)}×`}`;
+}
+
 // PAD-1674: the editor on a JJP title's video modes: which game, its cabinet's buttons, the screens it is fitted to
 function PlaceBar({ s }) {
   const pl = s.place;
@@ -548,7 +566,7 @@ function PlaceBar({ s }) {
     <span class="vm-place-sep" aria-hidden="true"></span>
     <span class="vm-place-k">Screens</span>
     <span class="vm-place-v small" ...${tip({ head: "Made on 1360×768, fitted to each",
-      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centred; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
+      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centered; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
     <span class="grow"></span>
     ${pl.can_play === false ? html`<span ...${tip({ head: "This game lacks what a play needs",
       lines: ["Read off its code: " + (pl.missing || []).join(", ") + ".", "It can be made and played here; on the machine it would not start."] })}>
@@ -579,7 +597,7 @@ function Pack({ s }) {
         ${(r.atlases || []).map((a, i) => html`<${Chip} sm title=${`Atlas ${i + 1}: ${fmtBytes(a.memory)} in memory, ${fmtBytes(a.card)} on the card`}>
           ${a.w} × ${a.h} · ${a.used_pct}% used<//>`)}
         <span class="muted">${r.frames} frames and glyphs, ${r.unique} kept after folding the same ones · packed in ${r.seconds} s
-          · largest atlas ${r.budget.atlas} × ${r.budget.atlas} · ${r.budget.measured ? "budgets measured in the emulator" : "budgets are estimates until this machine is measured"}</span>
+          · largest atlas ${r.budget.atlas} × ${r.budget.atlas}${screenWords(r.budget.screen)} · ${r.budget.measured ? "budgets measured in the emulator" : "budgets are estimates until this machine is measured"}</span>
       </div>` : null}
       ${(r.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">${r.problems.map((p) => html`<div>${p}</div>`)}</div><//>`
         : html`<${Note} kind="ok">Fits on ${r.label}.<//>`}

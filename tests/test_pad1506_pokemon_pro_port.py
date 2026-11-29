@@ -39,11 +39,17 @@ def _switch_names(port):
 
 def test_every_line_of_the_les_port_is_carried():
     le, pro = _port(LE), _port(PRO)
+    # PAD-1673: the Pro alone (its card is in the library, the LE 0.87's is not) gained the drain's edge point and the
+    # screen game's sites, proven on its rig; everything else is the LE's
+    sg = {"switch_edge", "flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1",
+          "launch_hold_2", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3", "plunger_device"}
     for kind in ("site", "data", "scene"):
-        assert set(le[kind]) == set(pro[kind]), kind
-    assert le["value"] == pro["value"]             # the start menu, messages, flags and layouts are the LE's
+        assert set(le[kind]) == set(pro[kind]) - sg, kind
+    assert sg <= set(pro["site"]) | set(pro["data"])
+    assert le["value"] == {k: v for k, v in pro["value"].items()
+                           if not k.startswith("switch_")}   # the start menu, messages, flags and layouts are the LE's
     assert le["scene"] == pro["scene"]             # the clip bank: 60ed7e50, its scene.radium the LE's byte for byte
-    assert "switch_edge" not in pro["site"]        # as the LE: not carried
+    assert "switch_edge" not in le["site"]
 
 
 def test_the_switch_lines_are_the_pros_own_and_the_censuss():

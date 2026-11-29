@@ -311,6 +311,25 @@ value challenge_menu_slot      -1
 value challenge_menu_caption   1921   # CHALLENGE
 value ball_launch_flag       12   # FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE
 value ball_launch_wait_flag  13   # FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL
+# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this build's program beside the Spike 2 build's:
+# the framework's all-flippers off / on (the flipper list's +6 bits, Spike 2 0x17d068 / 0x17d13c) and the flipper
+# policy's query (hook_dispatch id 0x40 with the same two-word block, Spike 2 0x17d1f8);
+site flippers_off        0x003ea530 0xa9bd53f3 0xa9015bf5
+site flippers_on         0x003ea610 0xa9bd53f3 0xa9015bf5
+site flipper_query_call  0x003ea6e0 0x97f8f380 0x360000c0
+# the routines that fire the auto plunger for a waiting ball (flags 12 / 13, then the eject 0x31b130 with w2 = 8:
+# Spike 2 0x103c04, 0x107f98, 0x1089ac);
+site launch_hold_0       0x0031b400 0xa9bf7bf3 0xd0002173
+site launch_hold_1       0x00322630 0xf0001ba1 0xf9468421
+site launch_hold_2       0x003233f0 0xa9bf7bf3 0xd0002133
+# the device kinds' fire handlers (the framework's table at 0x689810, 32-byte entries, the handler at +16: kinds 0,
+# 1 / 2 / 6 / 7, 4 and 5 - Spike 2's 16-byte table at 0x4cdfc0) and the auto plunger's device halfword they are
+# asked about (0x7497b0 + 0x10, which the launch routines read; Spike 2 0x58bab0)
+site device_fire_0       0x0031c5e0 0xd10243ff 0x52800023
+site device_fire_1       0x0031ca80 0xb0001be1 0xf9432021
+site device_fire_2       0x0031c0c0 0xd10243ff 0x92403c02
+site device_fire_3       0x0031cf80 0xb0001be1 0xf9432021
+data plunger_device      0x007497c0
 value challenge_scores_desc_size    72   # PAD-1327: the 64-bit category descriptor
 value challenge_scores_gate_id       91
 value challenge_scores_gate_cat_at   2

@@ -18,7 +18,7 @@
   "additionalProperties": false,
   "properties": {
     "format": {
-      "const": 6,
+      "const": 7,
       "description": "The document's format number. A later PAD migrates an older number step by step; an older PAD refuses a newer one."
     },
     "kind": {
@@ -316,6 +316,10 @@
         },
         "file": {
           "$ref": "#/$defs/file"
+        },
+        "sharp": {
+          "$ref": "#/$defs/file",
+          "description": "PAD-1673: the same sheet drawn larger (1 to 4 times, the same layout), for a screen that shows the stage larger than 1360x768 (Spike 3's 1920x1080); the engine and the app use the plain sheet's sizes"
         },
         "frame_w": {
           "type": "integer",

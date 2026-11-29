@@ -27,7 +27,7 @@ import json
 import os
 import re
 
-FORMAT = 6
+FORMAT = 7
 KIND = "pad-video-mode"
 FILE_NAME = "video_mode.json"
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "video_mode.schema.json")
@@ -73,8 +73,16 @@ def _format_5_to_6(doc):
     return doc
 
 
+def _format_6_to_7(doc):
+    """PAD-1673: a picture gained ``sharp``, the same sheet drawn larger for a screen that shows the stage larger
+    (Spike 3's 1920x1080). A format 6 file has none, and plays the same without it (its pictures scaled)."""
+    doc["format"] = 7
+    return doc
+
+
 # n -> function(doc) returning the doc in format n+1.
-MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4, 4: _format_4_to_5, 5: _format_5_to_6}
+MIGRATIONS = {1: _format_1_to_2, 2: _format_2_to_3, 3: _format_3_to_4, 4: _format_4_to_5, 5: _format_5_to_6,
+              6: _format_6_to_7}
 
 TRACK_NEEDS = {"motion": ("x", "y"), "scale": ("v",), "turn": ("v",), "alpha": ("v",), "tint": ("tint",)}
 TRACK_RANGE = {"scale": (0, 16), "turn": (-3600, 3600), "alpha": (0, 1)}

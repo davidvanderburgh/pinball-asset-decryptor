@@ -19455,8 +19455,13 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
  * pick) is taken mid-press by edge_take_held: its level reads released at once and its handler bits are held back,
  * its release included; given back at its first press, or release, once nothing wants it. (Godzilla's language
  * select hears the flipper BUTTONS another way, as the cabinet keys 137 / 139: coop_language_veto, below.) */
+#if PM_A64
+/* PAD-1322's edge point on Spike 3 (below): its port values, and each switch's record as its edges passed */
+static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
+static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
+#endif
 #define EDGE_HIDES 4
-static struct { volatile unsigned id; unsigned at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
+static struct { volatile unsigned id; pm_addr at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
 static volatile int edge_hid_n;              /* the slots in use so far (a free one's id is 0) */
 
 static int edge_hidden(unsigned id)
@@ -19488,24 +19493,34 @@ static void edge_give_back(int k, const char *when)
 
 /* an edge of switch `id` from the drain (`press`: to its pressed level `active`; `lv` its level byte, already the
  * new level), before the drain picks the game's handler and before the game polls it: hide it, or give it back */
-static void edge_hide_edge(unsigned id, unsigned base, unsigned desc, volatile unsigned char *lv, unsigned active,
+#if PM_A64
+static int edge64_desc_own(unsigned id, pm_addr desc);
+#endif
+static void edge_hide_edge(unsigned id, pm_addr base, pm_addr desc, volatile unsigned char *lv, unsigned active,
                            int press)
 {
     static int said;
     int k = edge_hidden(id), want = coop_hides(id);
     if (k < 0) {
+#if PM_A64
+        volatile unsigned short *f = (volatile unsigned short *)(desc + (pm_addr)edge64.flags_at);
+        int untraced = 0, own = edge64_desc_own(id, desc);
+        (void)base;
+#else
         volatile unsigned short *f = (volatile unsigned short *)(unsigned long)(desc + (unsigned)edge.flags_at);
+        int untraced = edge.desc_via < 0 || edge.level_before, own = !untraced && edge_desc_own(id, base, desc);
+#endif
         if (!press || !want) return;
-        if (edge.desc_via < 0 || edge.level_before || !edge_desc_own(id, base, desc)) {
+        if (untraced || !own) {
             if (!said++)
-                say("switch %u: the game still sees it (%s)", id, edge.desc_via < 0 || edge.level_before
+                say("switch %u: the game still sees it (%s)", id, untraced
                     ? "this framework generation's drain is not traced" : "its descriptor is shared");
             return;
         }
         for (k = 0; k < edge_hid_n && edge_hid[k].id; k++) ;
         if (k == EDGE_HIDES) return;
-        mprotect((void *)(unsigned long)((unsigned)(unsigned long)f & ~0xfffu), 0x2000, 7);
-        edge_hid[k].at = (unsigned)(unsigned long)f;
+        mprotect((void *)(unsigned long)((pm_addr)(unsigned long)f & ~(pm_addr)0xfffu), 0x2000, 7);
+        edge_hid[k].at = (pm_addr)(unsigned long)f;
         edge_hid[k].bits = (unsigned short)(*f & 0xc00u);
         *f = (unsigned short)(*f & ~0xc00u);
         edge_hid[k].held = 1;
@@ -19524,11 +19539,19 @@ static void edge_hide_edge(unsigned id, unsigned base, unsigned desc, volatile u
 
 /* PAD-1450: from the tick - switch `id`, hidden and still held, is the game's again mid-press: its level byte reads
  * pressed (the game polls it: its own hold starts from here) and its handler bits are back; its release is the game's */
+#if PM_A64
+static void edge64_give_held(unsigned id);
+static void edge64_take_held(unsigned id);
+#endif
 static void edge_give_held(unsigned id)
 {
     unsigned base, rec, st, desc, active;
     volatile unsigned char *lv;
     int k;
+#if PM_A64
+    edge64_give_held(id);
+    return;
+#endif
     if (!id || !edge.records || id >= N_SWITCH_IDS || edge.desc_via < 0 || (k = edge_hidden(id)) < 0) return;
     base = *(const unsigned *)(unsigned long)edge.records;
     if (!base) return;
@@ -19549,6 +19572,10 @@ static void edge_take_held(unsigned id)
     volatile unsigned char *lv;
     volatile unsigned short *f;
     int k;
+#if PM_A64
+    edge64_take_held(id);
+    return;
+#endif
     if (!id || !edge.records || id >= N_SWITCH_IDS || edge.desc_via < 0 || edge.level_before || edge_hidden(id) >= 0
         || !coop_hides(id))
         return;
@@ -19681,8 +19708,6 @@ static int edge_arm(const char **why)
  * shot sounds, co-op's picks). There is no drain / return-address test: the site is only ever reached in the drain.
  * Each switch's record is remembered as its edges pass, so switch_held reads a button's level byte live, as Spike 2's
  * does from its table. PAD-1051's hiding stays Spike 2's (it is traced on that generation's 32-bit tables). */
-static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
-static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 
 static void on_switch_edge64(pm_reg *r, pm_reg *x)
 {
@@ -19710,6 +19735,8 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     edge64_rec[id] = rec;
     level = *(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u;
     flags = *(const unsigned short *)(desc + (pm_addr)edge64.flags_at);
+    if (edge_hid_n && (hit = edge_hidden(id)) >= 0)          /* PAD-1673: hidden from the game, its own bits to us */
+        flags = (flags & ~0xc00u) | edge_hid[hit].bits;
     pol = *(const unsigned short *)(desc + (pm_addr)edge64.polarity_at);
     mask = edge64.mask ? *(const unsigned short *)edge64.mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge64.mask != 0, mask);
@@ -19717,6 +19744,9 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1673: Spike 2's hider at the 64-bit edge point */
+        edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
+                       level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
     if (edge_log_left > 0 && __sync_sub_and_fetch(&edge_log_left, 1) >= 0)
         say("edge: switch %u level %u (flags 0x%04x, polarity 0x%04x, mode mask 0x%04x, in game %d)%s", id, level,
@@ -19760,11 +19790,80 @@ static int edge64_arm(const char **why)
 static int edge64_held(unsigned id)
 {
     pm_addr rec, desc;
+    int k;
     if (!id || id >= N_SWITCH_IDS || !(rec = edge64_rec[id])) return 0;
+    if (edge_hid_n && (k = edge_hidden(id)) >= 0) return edge_hid[k].held;   /* the game reads it released */
     desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
     if (desc < 0x10000u) return 0;
     return (*(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u)
            == ((*(const unsigned short *)(desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u);
+}
+
+/* PAD-1673: PAD-1051's hider on Spike 3. The drain (ELG 0x3085c0) writes an edge's level into the record and then, past
+ * the edge point, loads the descriptor's handler bits (+0x2e, `ldrh w28, [x24, #0x2e]` right after the site) to pick
+ * the game's handler: so, as on Spike 2, a hidden press has the bits cleared before the drain reads them and the level
+ * byte left reading released (what the game polls). A descriptor another switch's record points at is never touched:
+ * the records seen so far are the ones there are to compare (a button's own record has passed by the time it is
+ * hidden: its press, or the take below). */
+static int edge64_desc_own(unsigned id, pm_addr desc)
+{
+    unsigned i;
+    for (i = 1; i < N_SWITCH_IDS; i++) {
+        pm_addr r = edge64_rec[i];
+        if (i != id && r && *(const pm_addr *)(r + (pm_addr)edge64.desc_via) == desc) return 0;
+    }
+    return 1;
+}
+
+/* the descriptor, level byte and pressed level of switch `id` (0 until an edge of it has passed) */
+static int edge64_parts(unsigned id, pm_addr *desc, volatile unsigned char **lv, unsigned *active)
+{
+    pm_addr rec;
+    if (!id || id >= N_SWITCH_IDS || !(rec = edge64_rec[id])) return 0;
+    *desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
+    if (*desc < 0x10000u) return 0;
+    *lv = (volatile unsigned char *)(rec + (pm_addr)edge64.level_at);
+    *active = (*(const unsigned short *)(*desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u;
+    return 1;
+}
+
+static void edge64_take_held(unsigned id)
+{
+    pm_addr desc;
+    volatile unsigned char *lv;
+    volatile unsigned short *f;
+    unsigned active;
+    int k;
+    if (edge_hidden(id) >= 0 || !coop_hides(id) || !edge64_parts(id, &desc, &lv, &active)) return;
+    if ((*lv & 1u) != active || !edge64_desc_own(id, desc)) return;   /* not held, or not ours to hide */
+    for (k = 0; k < edge_hid_n && edge_hid[k].id; k++) ;
+    if (k == EDGE_HIDES) return;
+    f = (volatile unsigned short *)(desc + (pm_addr)edge64.flags_at);
+    mprotect((void *)((pm_addr)(unsigned long)f & ~(pm_addr)0xfffu), 0x2000, 7);
+    edge_hid[k].at = (pm_addr)(unsigned long)f;
+    edge_hid[k].bits = (unsigned short)(*f & 0xc00u);
+    edge_hid[k].held = 1;
+    edge_hid[k].id = id;
+    if (k == edge_hid_n) edge_hid_n = k + 1;
+    if ((*lv & 1u) != active) {              /* let go meanwhile: the game had that release */
+        edge_hid[k].id = 0;
+        return;
+    }
+    *f = (unsigned short)(*f & ~0xc00u);
+    *lv = (unsigned char)((*lv & ~1u) | (active ^ 1u));
+    say("switch %u: held when it came to be wanted - the game reads it released, its release is ours too "
+        "(handler bits 0x%04x held back)", id, edge_hid[k].bits);
+}
+
+static void edge64_give_held(unsigned id)
+{
+    pm_addr desc;
+    volatile unsigned char *lv;
+    unsigned active;
+    int k;
+    if ((k = edge_hidden(id)) < 0 || !edge_hid[k].held || !edge64_parts(id, &desc, &lv, &active)) return;
+    *lv = (unsigned char)((*lv & ~1u) | active);
+    edge_give_back(k, "mid-press (the game's own hold from here)");
 }
 #endif
 
@@ -20033,7 +20132,7 @@ int pm_button_hide(uint64_t shots)
     }
     n = btn_hide_ids(shots, ids, N_BUTTON_IDS);
 #if PM_A64
-    can = 0;
+    can = edge_hooked;                       /* PAD-1673: the 64-bit edge point's hider */
 #else
     can = edge_hooked && edge.desc_via >= 0 && !edge.level_before;
 #endif
@@ -20053,9 +20152,7 @@ int pm_button_hide(uint64_t shots)
         say("button hide: switches %u %u %u %u (of %d) held back from the game while the mode asks", ids[0],
             n > 1 ? ids[1] : 0u, n > 2 ? ids[2] : 0u, n > 3 ? ids[3] : 0u, n);
     }
-#if !PM_A64
     for (k = 0; k < n; k++) edge_take_held(ids[k]);  /* one already held as the menu opened */
-#endif
     return n;
 }
 
@@ -20167,8 +20264,8 @@ static int sg_ball_waits(void)
  * way (26 hidden Action presses left the ball in the lane, a hidden Start added no one). */
 #define LAUNCH_PRESS_MS 400ul
 
-static unsigned (*sg_add_game)(unsigned, unsigned, unsigned, unsigned);
-static unsigned (*sg_launch_game)(unsigned, unsigned, unsigned, unsigned);
+static pm_reg (*sg_add_game)(pm_reg, pm_reg, pm_reg, pm_reg);
+static pm_reg (*sg_launch_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 
 static int sg_holds_add(void)
 {
@@ -20180,7 +20277,7 @@ static int sg_holds_add(void)
     return 1;
 }
 
-static unsigned sg_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+static pm_reg sg_add_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
 }
@@ -20215,15 +20312,15 @@ static int sg_launch_held(const char *which)
     return 1;
 }
 
-static unsigned sg_launch_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+static pm_reg sg_launch_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_launch_held("ball launch") ? 0u : sg_launch_game(r0, r1, r2, r3);
 }
 
 #define LAUNCH_HOLDS 4
-static unsigned (*sg_lh_game[LAUNCH_HOLDS])(unsigned, unsigned, unsigned, unsigned);
+static pm_reg (*sg_lh_game[LAUNCH_HOLDS])(pm_reg, pm_reg, pm_reg, pm_reg);
 #define SG_LH_WRAP(n) \
-    static unsigned sg_lh_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3) \
+    static pm_reg sg_lh_wrap##n(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3) \
     { return sg_launch_held("launch_hold_" #n) ? 0u : sg_lh_game[n](r0, r1, r2, r3); }
 SG_LH_WRAP(0)
 SG_LH_WRAP(1)
@@ -20244,8 +20341,8 @@ static void *const SG_LH_WRAPS[LAUNCH_HOLDS] = { (void *)sg_lh_wrap0, (void *)sg
  * machine tries again, and once the screen game is over the game (or Action) launches the ball. The runtime's own
  * challenge launch passes. */
 #define DEVICE_FIRES 4
-static unsigned (*sg_fire_game[DEVICE_FIRES])(unsigned, unsigned, unsigned, unsigned);
-static int sg_fire_held(unsigned dev)
+static pm_reg (*sg_fire_game[DEVICE_FIRES])(pm_reg, pm_reg, pm_reg, pm_reg);
+static int sg_fire_held(pm_reg dev)
 {
     static unsigned said;
     pm_addr d;
@@ -20254,7 +20351,7 @@ static int sg_fire_held(unsigned dev)
         return 0;
     if (said < 8 && ++said)
         say("screen game: the game's own fire of the auto plunger (device %u) held back - the ball stays in the "
-            "shooter lane", dev & 0xFFFFu);
+            "shooter lane", (unsigned)(dev & 0xFFFFu));
     return 1;
 }
 /* 1 when the plunger's fire is held here: its device named and at least one fire handler wrapped */
@@ -20265,7 +20362,7 @@ static int sg_fire_ready(void)
         if (sg_fire_game[k]) return data("plunger_device") != 0;
     return 0;
 }
-#define SG_FIRE_WRAP(n)     static unsigned sg_fire_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3)     { return sg_fire_held(r0) ? 0u : sg_fire_game[n](r0, r1, r2, r3); }
+#define SG_FIRE_WRAP(n)     static pm_reg sg_fire_wrap##n(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)     { return sg_fire_held(r0) ? 0u : sg_fire_game[n](r0, r1, r2, r3); }
 SG_FIRE_WRAP(0)
 SG_FIRE_WRAP(1)
 SG_FIRE_WRAP(2)
@@ -20329,9 +20426,6 @@ unsigned pm_screen_game(int on)
     int hide;
     if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
     if (sg_owner == current && current) return sg.bits;
-#if PM_A64
-    no = "not on Spike 3 yet";
-#endif
     if (!no && sg_owner) no = "another mode of ours has it";
     if (!no && !runs_now(current)) no = "only a running mode may";
     if (!no && !pm_in_game()) no = "no game in play";
@@ -20341,7 +20435,7 @@ unsigned pm_screen_game(int on)
         return 0;
     }
 #if PM_A64
-    hide = 0;
+    hide = n_in && edge_hooked;              /* PAD-1673: the 64-bit edge point's hider */
 #else
     hide = n_in && edge_hooked && edge.desc_via >= 0 && !edge.level_before;
 #endif
@@ -20353,11 +20447,7 @@ unsigned pm_screen_game(int on)
         int k;
         sg_hide = 1;
         bits |= PM_SG_BUTTONS;
-#if !PM_A64
         for (k = 0; k < PM_BTN_N; k++) edge_take_held(in_id[k]);   /* one already held as it begins */
-#else
-        (void)k;
-#endif
     }
     if (fl_sites() && !dto.state) {
         fl_query_arm();
@@ -27103,11 +27193,11 @@ static void sg_arm(void)
     int k, holds = 0, fires = 0;
     if (!n_in) return;
     if (a && a->ok && fn("coop_add_player") && !coop.on
-        && !(sg_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_add_player"),
+        && !(sg_add_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("coop_add_player"),
                                                                                          (void *)sg_add_wrap)))
         say("screen game: the game's add a player could not be wrapped - a Start may add one");
     if (l && l->ok && fn("ball_launch")
-        && !(sg_launch_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("ball_launch"),
+        && !(sg_launch_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("ball_launch"),
                                                                                             (void *)sg_launch_wrap)))
         say("screen game: the game's ball launch could not be wrapped");
     for (k = 0; k < LAUNCH_HOLDS; k++) {
@@ -27115,7 +27205,7 @@ static void sg_arm(void)
         struct site *h;
         pm_snprintf(nm, sizeof nm, "launch_hold_%d", k);
         if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
-        if ((sg_lh_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn(nm), SG_LH_WRAPS[k])))
+        if ((sg_lh_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn(nm), SG_LH_WRAPS[k])))
             holds++;
         else
             say("screen game: the game's %s could not be wrapped", nm);
@@ -27125,7 +27215,7 @@ static void sg_arm(void)
         struct site *h;
         pm_snprintf(nm, sizeof nm, "device_fire_%d", k);
         if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
-        if ((sg_fire_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap_at(fn(nm), SG_FIRE_WRAPS[k], 0)))
+        if ((sg_fire_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap_at(fn(nm), SG_FIRE_WRAPS[k], 0)))
             fires++;
         else
             say("screen game: the game's %s could not be wrapped - a ball it launches by itself may go", nm);
@@ -35875,7 +35965,9 @@ static float gfx_stage_w = 1360, gfx_stage_h = 768;
 
 /* pictures and fonts. [0] of the pictures is the plain colour: one white texel. Entries of a set are the main
  * thread's until the set is LOADED, then the renderer writes `tex`; the renderer clears them when it frees the set. */
-struct gfx_pic { unsigned short w, h; unsigned char set, pm; unsigned tex; const unsigned char *px; char name[24]; };
+/* w, h: its texels; lw, lh: its size as the mode's boxes name it (PAD-1673: a sharper picture's texels are its texel
+ * scale times that - the set file's spare word, 16.16 - and a quad samples the same box from them) */
+struct gfx_pic { unsigned short w, h, lw, lh; unsigned char set, pm; unsigned tex; const unsigned char *px; char name[24]; };
 struct gfx_font { unsigned short pic, size, line_h; short ascent; unsigned first, n; unsigned char set; char name[24]; };
 struct gfx_glyph { unsigned short cp, x, y, w, h; short ox, oy, adv; };   /* ox, oy, adv in 1/8 px of the baked size */
 static struct gfx_pic gfx_pic[GFX_PICS + 1];
@@ -36022,13 +36114,28 @@ static struct {
 } gx;
 static unsigned gx_prog, gx_buf, gx_vao, gx_white;
 static int gx_u_xf, gx_u_tex, gx_u_pm, gx_max_side = 2048;
+#if PM_A64
+static void *(*gx_proc)(const char *);
+static void *gx_sym(void *lib, const char *n)
+{
+    void *f = dlsym(lib, n);
+    return f ? f : gx_proc ? gx_proc(n) : 0;
+}
+#endif
 
 static int gfx_gl_load(void)
 {
     void *gles = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
     void *egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
     if (!gles) { say("gfx: off - libGLESv2.so.2 is not loaded in the game"); return 0; }
+#if PM_A64
+    /* PAD-1673: the Spike 3 game loads its GL through eglGetProcAddress (it imports two GL calls by name), so a call the
+     * library does not export by name is asked of EGL the same way */
+    *(void **)&gx_proc = egl ? dlsym(egl, "eglGetProcAddress") : 0;
+#define GL1(f, n) if (!(*(void **)&gx.f = gx_sym(gles, n))) { say("gfx: off - no %s", n); return 0; }
+#else
 #define GL1(f, n) if (!(*(void **)&gx.f = dlsym(gles, n))) { say("gfx: off - no %s", n); return 0; }
+#endif
     GL1(GetIntegerv, "glGetIntegerv") GL1(IsEnabled, "glIsEnabled") GL1(Enable, "glEnable") GL1(Disable, "glDisable")
     GL1(BlendFuncSeparate, "glBlendFuncSeparate") GL1(Viewport, "glViewport") GL1(UseProgram, "glUseProgram")
     GL1(BindBuffer, "glBindBuffer") GL1(GenBuffers, "glGenBuffers") GL1(BufferData, "glBufferData")
@@ -36043,19 +36150,25 @@ static int gfx_gl_load(void)
     GL1(TexImage2D, "glTexImage2D") GL1(TexParameteri, "glTexParameteri")
 #undef GL1
     /* our own vertex array object, so the game's attribute state is never touched: GLES 3, or the OES extension */
-    *(void **)&gx.GenVertexArrays = dlsym(gles, "glGenVertexArrays");
-    *(void **)&gx.BindVertexArray = dlsym(gles, "glBindVertexArray");
+#if PM_A64
+#define GXSYM gx_sym
+#else
+#define GXSYM dlsym
+#endif
+    *(void **)&gx.GenVertexArrays = GXSYM(gles, "glGenVertexArrays");
+    *(void **)&gx.BindVertexArray = GXSYM(gles, "glBindVertexArray");
     if (!gx.GenVertexArrays || !gx.BindVertexArray) {
-        *(void **)&gx.GenVertexArrays = dlsym(gles, "glGenVertexArraysOES");
-        *(void **)&gx.BindVertexArray = dlsym(gles, "glBindVertexArrayOES");
+        *(void **)&gx.GenVertexArrays = GXSYM(gles, "glGenVertexArraysOES");
+        *(void **)&gx.BindVertexArray = GXSYM(gles, "glBindVertexArrayOES");
     }
     if (!gx.GenVertexArrays || !gx.BindVertexArray) {
         say("gfx: off - this GL has no vertex array objects, and without one the game's attribute state would change");
         return 0;
     }
-    *(void **)&gx.BlendEquationSeparate = dlsym(gles, "glBlendEquationSeparate");
-    *(void **)&gx.GetBooleanv = dlsym(gles, "glGetBooleanv");
-    *(void **)&gx.ColorMask = dlsym(gles, "glColorMask");
+    *(void **)&gx.BlendEquationSeparate = GXSYM(gles, "glBlendEquationSeparate");
+    *(void **)&gx.GetBooleanv = GXSYM(gles, "glGetBooleanv");
+    *(void **)&gx.ColorMask = GXSYM(gles, "glColorMask");
+#undef GXSYM
     if (!gx.GetBooleanv) gx.ColorMask = 0;
     *(void **)&gx.QuerySurface = egl ? dlsym(egl, "eglQuerySurface") : 0;
     return 1;
@@ -36063,12 +36176,18 @@ static int gfx_gl_load(void)
 
 /* ---- arming: the slot re-pointed, the first time a mode loads a set -------------------------------------------- */
 static unsigned gfx_swap(void *dpy, void *surf);
+#if PM_A64
+static int flip_arm(void);
+#endif
 static int gfx_arm(void)
 {
     unsigned long v;
     if (gfx_armed) return gfx_armed > 0;
     gfx_armed = -1;
     gfx_slot = gfx_import_slot("eglSwapBuffers");
+#if PM_A64
+    if (!gfx_slot) return flip_arm();                          /* PAD-1673: Spike 3 presents by KMS page flip */
+#endif
     if (!gfx_slot || !maps_has(gfx_slot, sizeof(pm_addr), MAP_R | MAP_GAME)) {
         say("gfx: off - the game program has no import slot for eglSwapBuffers (its relocations name none)");
         return 0;
@@ -36219,7 +36338,20 @@ static unsigned gfx_pic_tex(unsigned pic)
     return st == GFX_LOADED || st == GFX_READY ? p->tex : 0;
 }
 
-static unsigned gfx_cur_pm, gfx_cur_add;               /* renderer: what the program and blend are set to now */
+static unsigned gfx_cur_pm, gfx_cur_add;
+#if PM_A64
+static int gfx_flip_y;                                       /* PAD-1673: drawing into a buffer the game flips */
+static int (*flip_next)(int, unsigned, unsigned, unsigned, void *);
+static unsigned flip_target(int *w, int *h);
+static void flip_forget(void);
+#define FLIP_FBS 6
+#define GX_COLOR_ATTACHMENT0 0x8CE0
+#define GX_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GX_READ_FRAMEBUFFER 0x8CA8
+#define GX_DRAW_FRAMEBUFFER 0x8CA9
+#define GX_READ_FRAMEBUFFER_BINDING 0x8CAA
+static struct { unsigned fb, w, h; void *img; unsigned tex, fbo; int bad; } flip_fb[FLIP_FBS];
+#endif               /* renderer: what the program and blend are set to now */
 static void gfx_draw(struct gfx_list *L, int sw, int sh)
 {
     float k = (float)sw / L->stage_w, ox, oy;
@@ -36242,6 +36374,11 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     gx.VertexAttribPointer(0, 2, GX_FLOAT, 0, sizeof(struct gfx_vert), (const void *)0);
     gx.VertexAttribPointer(1, 2, GX_FLOAT, 0, sizeof(struct gfx_vert), (const void *)8);
     gx.VertexAttribPointer(2, 4, GX_UNSIGNED_BYTE, 1, sizeof(struct gfx_vert), (const void *)16);
+#if PM_A64
+    if (gfx_flip_y)                                          /* PAD-1673: a scanout buffer's row 0 is the glass's top */
+        gx.Uniform4f(gx_u_xf, 2 * k / (float)sw, 2 * k / (float)sh, 2 * ox / (float)sw - 1, 2 * oy / (float)sh - 1);
+    else
+#endif
     gx.Uniform4f(gx_u_xf, 2 * k / (float)sw, -2 * k / (float)sh, 2 * ox / (float)sw - 1, 1 - 2 * oy / (float)sh);
     gx.Uniform1f(gx_u_pm, 1);
     gfx_cur_pm = 1;
@@ -36269,12 +36406,18 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
+#if PM_A64
+    int rfb = 0;
+#endif
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
+#if PM_A64
+    gx.GetIntegerv(GX_READ_FRAMEBUFFER_BINDING, &rfb);
+#endif
     gx.GetIntegerv(GX_VIEWPORT, vp);
     gx.GetIntegerv(GX_VERTEX_ARRAY_BINDING, &vao);
     gx.GetIntegerv(GX_ACTIVE_TEXTURE, &unit);
@@ -36297,11 +36440,24 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
         gx.BindBuffer(GX_ARRAY_BUFFER, gx_buf);
         sent = gfx_sets_work();
         gfx_up_bytes += sent;
+#if PM_A64
+        if (flip_next && !draw && flip_fb[0].fb) flip_forget();   /* PAD-1673: nothing to draw: the game's buffers let go */
+        gfx_flip_y = 0;
+#endif
         if (draw) {
+#if PM_A64
+            if (flip_next) {                                  /* PAD-1673: into the buffer the game flips (0 x 0: none) */
+                unsigned t = flip_target(&w, &h);
+                if (t) gx.BindFramebuffer(GX_FRAMEBUFFER, t), gfx_flip_y = 1;
+            } else {
+#endif
             gx.BindFramebuffer(GX_FRAMEBUFFER, 0);
             if (!gx.QuerySurface || !gx.QuerySurface(dpy, surf, GX_EGL_WIDTH, &w) ||
                 !gx.QuerySurface(dpy, surf, GX_EGL_HEIGHT, &h) || w <= 0 || h <= 0)
                 w = vp[2], h = vp[3];
+#if PM_A64
+            }
+#endif
             if (w > 0 && h > 0) {
                 gx.Viewport(0, 0, w, h);
                 if (gx.ColorMask) gx.ColorMask(1, 1, 1, 1);
@@ -36336,6 +36492,9 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
     if (gx.ColorMask) gx.ColorMask(cm[0], cm[1], cm[2], cm[3]);
     gx.Viewport(vp[0], vp[1], vp[2], vp[3]);
     gx.BindFramebuffer(GX_FRAMEBUFFER, (unsigned)fb);
+#if PM_A64
+    if (rfb != fb) gx.BindFramebuffer(GX_READ_FRAMEBUFFER, (unsigned)rfb), gx.BindFramebuffer(GX_DRAW_FRAMEBUFFER, (unsigned)fb);
+#endif
 }
 
 static unsigned gfx_swap(void *dpy, void *surf)
@@ -36364,6 +36523,205 @@ static unsigned gfx_swap(void *dpy, void *surf)
     }
     return gfx_next(dpy, surf);
 }
+
+#if PM_A64
+/* ---- PAD-1673: Spike 3's route, at the game's own drmModePageFlip ----------------------------------------------------
+ * A Spike 3 game (Godot 4 under Stern's glWindow) has no window surface and never calls eglSwapBuffers: it renders
+ * each frame into a GBM buffer it wraps as an EGL image, glFinish()es, and shows the buffer with drmModePageFlip
+ * through its own import slot. Every Spike 3 build imports the same calls (drmModeAddFB, drmModePageFlip, gbm_bo_*,
+ * glFinish), so the route is generic like Spike 2's: the slot from the program's relocations, re-pointed the first
+ * time a mode loads a set. In the wrapper, on the thread that flips (the game's GL thread: its context is current, or
+ * nothing is drawn), the buffer the flip shows is found from its fb (drmModeGetFB: its GEM handle), exported
+ * (drmPrimeHandleToFD) and imported as an EGL image of our own, bound to a texture of ours behind a framebuffer of
+ * ours (kept per fb: the game keeps two or three buffers for good); gfx_frame draws into it with every piece of GL
+ * state put back as on Spike 2 (and the read framebuffer as well), glFinish, then the real flip. Only the main
+ * screen's crtc is drawn on (the largest buffer the game flips; Fallout flips a second, smaller one). Nothing is
+ * looked up until a mode draws, and with nothing to draw the wrapper calls on at once.
+ * A buffer's rows run top down on the glass (scanout reads memory row 0 first), while GL draws row 0 at the bottom
+ * of a framebuffer: so the stage goes in upside down (gfx_flip_y). */
+typedef struct { unsigned fb_id, width, height, pitch, bpp, depth, handle; } flip_drm_fb;   /* libdrm's drmModeFB */
+static unsigned flip_main_crtc, flip_main_area, flip_cur_fb, flip_said_ctx;
+static int flip_cur_fd;
+static struct {
+    flip_drm_fb *(*GetFB)(int, unsigned);
+    void (*FreeFB)(flip_drm_fb *);
+    int (*PrimeHandleToFD)(int, unsigned, unsigned, int *);
+    void *(*CurrentContext)(void), *(*CurrentDisplay)(void);
+    void *(*CreateImage)(void *, void *, unsigned, void *, const int *);
+    unsigned (*DestroyImage)(void *, void *);
+    void (*ImageTargetTexture)(unsigned, void *);
+    void (*GenFramebuffers)(int, unsigned *), (*DeleteFramebuffers)(int, const unsigned *);
+    void (*FramebufferTexture2D)(unsigned, unsigned, unsigned, unsigned, int);
+    unsigned (*CheckFramebufferStatus)(unsigned);
+    void (*Finish)(void);
+} fx;
+extern int close(int);
+
+static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data);
+static int flip_arm(void)
+{
+    unsigned long v;
+    void *egl, *gles;
+    gfx_slot = gfx_import_slot("drmModePageFlip");
+    if (!gfx_slot || !maps_has(gfx_slot, sizeof(pm_addr), MAP_R | MAP_GAME)) {
+        say("gfx: off - the game program has no import slot for eglSwapBuffers or drmModePageFlip");
+        return 0;
+    }
+    if (!gfx_gl_load()) return 0;
+    egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    gles = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    /* libdrm's: from the game's own scope (a preloaded display library first, as the game's own calls go) */
+    *(void **)&fx.GetFB = dlsym(0, "drmModeGetFB");
+    *(void **)&fx.FreeFB = dlsym(0, "drmModeFreeFB");
+    *(void **)&fx.PrimeHandleToFD = dlsym(0, "drmPrimeHandleToFD");
+    *(void **)&fx.CurrentContext = egl ? dlsym(egl, "eglGetCurrentContext") : 0;
+    *(void **)&fx.CurrentDisplay = egl ? dlsym(egl, "eglGetCurrentDisplay") : 0;
+    *(void **)&fx.CreateImage = gx_proc ? gx_proc("eglCreateImageKHR") : 0;
+    *(void **)&fx.DestroyImage = gx_proc ? gx_proc("eglDestroyImageKHR") : 0;
+    *(void **)&fx.ImageTargetTexture = gx_proc ? gx_proc("glEGLImageTargetTexture2DOES") : 0;
+    *(void **)&fx.GenFramebuffers = gles ? gx_sym(gles, "glGenFramebuffers") : 0;
+    *(void **)&fx.DeleteFramebuffers = gles ? gx_sym(gles, "glDeleteFramebuffers") : 0;
+    *(void **)&fx.FramebufferTexture2D = gles ? gx_sym(gles, "glFramebufferTexture2D") : 0;
+    *(void **)&fx.CheckFramebufferStatus = gles ? gx_sym(gles, "glCheckFramebufferStatus") : 0;
+    *(void **)&fx.Finish = gles ? gx_sym(gles, "glFinish") : 0;
+    {
+        static const char *const nm[] = { "drmModeGetFB", "drmModeFreeFB", "drmPrimeHandleToFD", "eglGetCurrentContext",
+            "eglGetCurrentDisplay", "eglCreateImageKHR", "eglDestroyImageKHR", "glEGLImageTargetTexture2DOES",
+            "glGenFramebuffers", "glDeleteFramebuffers", "glFramebufferTexture2D", "glCheckFramebufferStatus", "glFinish" };
+        void **f = (void **)&fx;
+        unsigned k;
+        for (k = 0; k < sizeof fx / sizeof(void *); k++)
+            if (!f[k]) { say("gfx: off - no %s for drawing into the game's flipped buffers", nm[k]); return 0; }
+    }
+    v = (unsigned long)*(volatile const pm_addr *)(unsigned long)gfx_slot;
+    if (!v || maps_has(v, 4, MAP_R | MAP_X | MAP_GAME))
+        flip_next = (int (*)(int, unsigned, unsigned, unsigned, void *))dlsym(0, "drmModePageFlip");
+    else
+        flip_next = (int (*)(int, unsigned, unsigned, unsigned, void *))v;
+    if (!flip_next) { say("gfx: off - no drmModePageFlip to call on"); return 0; }
+    mprotect((void *)(unsigned long)(gfx_slot & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */
+    __sync_synchronize();
+    *(volatile pm_addr *)(unsigned long)gfx_slot = (pm_addr)(unsigned long)flip_wrap;
+    gfx_armed = 1;
+    gfx_minute = pm_ms();
+    say("gfx: armed - drmModePageFlip's slot 0x%08" PMA " now draws our pictures into each frame the game shows (it "
+        "calls on to 0x%08lx)", gfx_slot, (unsigned long)flip_next);
+    return 1;
+}
+
+/* our framebuffer on the buffer fb shows, made the first time (GL context current, the game's state saved) */
+static unsigned flip_target(int *w, int *h)
+{
+    int i, free_i = -1, dmafd = -1;
+    flip_drm_fb *f;
+    unsigned fourcc;
+    for (i = 0; i < FLIP_FBS; i++) {
+        if (flip_fb[i].fb == flip_cur_fb && flip_fb[i].fb) {
+            if (flip_fb[i].bad) return 0;
+            *w = (int)flip_fb[i].w; *h = (int)flip_fb[i].h;
+            return flip_fb[i].fbo;
+        }
+        if (!flip_fb[i].fb && free_i < 0) free_i = i;
+    }
+    if (free_i < 0) {                                          /* more buffers than we keep: forget the oldest */
+        for (i = 0; i < FLIP_FBS - 1; i++) flip_fb[i] = flip_fb[i + 1];
+        free_i = FLIP_FBS - 1;
+        flip_fb[free_i].fb = 0;
+    }
+    i = free_i;
+    flip_fb[i].fb = flip_cur_fb;
+    flip_fb[i].bad = 1;
+    flip_fb[i].img = 0; flip_fb[i].tex = flip_fb[i].fbo = 0;
+    if (!(f = fx.GetFB(flip_cur_fd, flip_cur_fb))) { say("gfx: fb %u could not be read back - not drawn on", flip_cur_fb); return 0; }
+    flip_fb[i].w = f->width; flip_fb[i].h = f->height;
+    fourcc = f->depth == 32 ? 0x34325241u : 0x34325258u;      /* DRM_FORMAT_ARGB8888 : XRGB8888 */
+    if (fx.PrimeHandleToFD(flip_cur_fd, f->handle, 02000000 /* DRM_CLOEXEC */, &dmafd) || dmafd < 0)
+        say("gfx: fb %u's buffer could not be exported - not drawn on", flip_cur_fb);
+    else {
+        const int at[] = { GX_EGL_WIDTH, (int)f->width, GX_EGL_HEIGHT, (int)f->height, 0x3271, (int)fourcc,
+                           0x3272, dmafd, 0x3273, 0, 0x3274, (int)f->pitch, 0x3038 };
+        flip_fb[i].img = fx.CreateImage(fx.CurrentDisplay(), 0, 0x3270 /* EGL_LINUX_DMA_BUF_EXT */, 0, at);
+        close(dmafd);
+        if (!flip_fb[i].img) say("gfx: fb %u's buffer could not be made an EGL image - not drawn on", flip_cur_fb);
+        else {
+            gx.GenTextures(1, &flip_fb[i].tex);
+            gx.BindTexture(GX_TEXTURE_2D, flip_fb[i].tex);
+            fx.ImageTargetTexture(GX_TEXTURE_2D, flip_fb[i].img);
+            fx.GenFramebuffers(1, &flip_fb[i].fbo);
+            gx.BindFramebuffer(GX_FRAMEBUFFER, flip_fb[i].fbo);
+            fx.FramebufferTexture2D(GX_FRAMEBUFFER, GX_COLOR_ATTACHMENT0, GX_TEXTURE_2D, flip_fb[i].tex, 0);
+            if (fx.CheckFramebufferStatus(GX_FRAMEBUFFER) != GX_FRAMEBUFFER_COMPLETE)
+                say("gfx: fb %u's buffer is not a complete framebuffer for us - not drawn on", flip_cur_fb);
+            else
+                flip_fb[i].bad = 0;
+            say("gfx: drawing into fb %u (%ux%u, depth %u, pitch %u): framebuffer %u on texture %u", flip_cur_fb,
+                f->width, f->height, f->depth, f->pitch, flip_fb[i].fbo, flip_fb[i].tex);
+        }
+    }
+    fx.FreeFB(f);
+    if (flip_fb[i].bad) return 0;
+    *w = (int)flip_fb[i].w; *h = (int)flip_fb[i].h;
+    return flip_fb[i].fbo;
+}
+
+/* our framebuffers and images let go (nothing drawn any more: a game buffer must not be held by us) */
+static void flip_forget(void)
+{
+    int i;
+    for (i = 0; i < FLIP_FBS; i++) {
+        if (flip_fb[i].fbo) fx.DeleteFramebuffers(1, &flip_fb[i].fbo);
+        if (flip_fb[i].tex) gx.DeleteTextures(1, &flip_fb[i].tex);
+        if (flip_fb[i].img) fx.DestroyImage(fx.CurrentDisplay(), flip_fb[i].img);
+        flip_fb[i].fb = flip_fb[i].fbo = flip_fb[i].tex = 0;
+        flip_fb[i].img = 0;
+    }
+}
+
+static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
+{
+    struct gfx_list *L;
+    int s, work = 0, held = 0;
+    flip_drm_fb *f;
+    if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
+        unsigned area = f->width * f->height;
+        fx.FreeFB(f);
+        if (area > flip_main_area) {
+            if (flip_main_crtc) say("gfx: crtc %u shows the larger picture - drawn on instead of crtc %u", crtc, flip_main_crtc);
+            flip_main_crtc = crtc, flip_main_area = area;
+        }
+    }
+    if (crtc != flip_main_crtc) return flip_next(fd, crtc, fb, flags, data);
+    gfx_swaps++;
+    if (gfx_ready & GFX_FRESH) {
+        gfx_front = __sync_lock_test_and_set(&gfx_ready, gfx_front) & 3u;
+        gfx_lists_taken++;
+    }
+    L = &gfx_list[gfx_front];
+    for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
+    for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || held)) {
+        unsigned long long t = gfx_now_us(), dt;
+        int draw = L->n_v > 6 || L->cover;
+        if (!fx.CurrentContext()) {
+            if (!flip_said_ctx++) say("gfx: the game flips with no GL context current on this thread - nothing drawn");
+            return flip_next(fd, crtc, fb, flags, data);
+        }
+        flip_cur_fd = fd;
+        flip_cur_fb = fb;
+        gfx_frame(0, 0, L, draw);
+        if (draw) {
+            gfx_drawn++;
+            gfx_quads_sum += L->quads;
+            if (L->quads > gfx_quads_max) gfx_quads_max = L->quads;
+        }
+        fx.Finish();                                          /* ours in the buffer before it goes to the glass */
+        dt = gfx_now_us() - t;
+        gfx_us_sum += dt;
+        if (dt > gfx_us_max) gfx_us_max = dt;
+    }
+    return flip_next(fd, crtc, fb, flags, data);
+}
+#endif
 
 /* ---- the tick's part ------------------------------------------------------------------------------------------- */
 static void gfx_publish(unsigned n_v, unsigned n_b, unsigned quads)
@@ -36509,6 +36867,8 @@ int pm_gfx_load(const char *file)
         if (!w || !h || w > GFX_SIDE_MAX || h > GFX_SIDE_MAX || (off & 3) ||
             (unsigned long)off + (unsigned long)w * h * 4 > (unsigned long)len)
             GFX_BAD("a picture's size or place is wrong");
+        if (gfx_u32(e + 36) && (gfx_u32(e + 36) < 65536u || gfx_u32(e + 36) > 4u * 65536u))
+            GFX_BAD("a picture's texel scale is not 1 to 4");     /* PAD-1673: the sharper art's */
     }
     for (i = 0; i < n_fonts; i++) {
         const unsigned char *e = m + 24 + 40 * (n_pics + i);
@@ -36524,6 +36884,9 @@ int pm_gfx_load(const char *file)
         p->h = (unsigned short)gfx_u16(e + 26);
         p->px = m + gfx_u32(e + 28);
         p->pm = (unsigned char)(gfx_u32(e + 32) & 1u);       /* flags bit 0: its colours are premultiplied */
+        k = gfx_u32(e + 36);                                 /* PAD-1673: its texel scale, 16.16 (0: 1) */
+        p->lw = k ? (unsigned short)(((unsigned long)p->w * 65536u + (unsigned)k / 2u) / (unsigned)k) : p->w;
+        p->lh = k ? (unsigned short)(((unsigned long)p->h * 65536u + (unsigned)k / 2u) / (unsigned)k) : p->h;
         p->tex = 0;
         p->set = (unsigned char)(s + 1);
     }
@@ -36586,8 +36949,8 @@ int pm_gfx_picture(int set, const char *name)
 int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h)
 {
     if (pic < 1 || pic > GFX_PICS || !gfx_pic[pic].set) return 0;
-    if (w) *w = gfx_pic[pic].w;
-    if (h) *h = gfx_pic[pic].h;
+    if (w) *w = gfx_pic[pic].lw;
+    if (h) *h = gfx_pic[pic].lh;
     return 1;
 }
 
@@ -36655,10 +37018,10 @@ int pm_gfx_quad(const struct pm_quad *q)
         const struct gfx_pic *p;
         if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
         p = &gfx_pic[q->pic];
-        sw = q->sw > 0 ? q->sw : p->w;
-        sh = q->sh > 0 ? q->sh : p->h;
-        u0 = (q->sw > 0 ? q->sx : 0) / p->w; u1 = u0 + sw / p->w;
-        v0 = (q->sh > 0 ? q->sy : 0) / p->h; v1 = v0 + sh / p->h;
+        sw = q->sw > 0 ? q->sw : p->lw;
+        sh = q->sh > 0 ? q->sh : p->lh;
+        u0 = (q->sw > 0 ? q->sx : 0) / p->lw; u1 = u0 + sw / p->lw;
+        v0 = (q->sh > 0 ? q->sy : 0) / p->lh; v1 = v0 + sh / p->lh;
     } else {
         sw = q->sw;
         sh = q->sh;

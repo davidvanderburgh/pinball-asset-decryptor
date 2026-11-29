@@ -230,6 +230,25 @@ def pictures(folder, doc, comp, font_files):
     return out
 
 
+#: PAD-1673: the picture set with the sharper art (a Spike 3 card's, under the plain set's name)
+SHARP_SUFFIX = ".sharp.padgfx"
+
+
+def sharp_pictures(folder, doc, comp, pics):
+    """``(pictures, {name: k})``: :func:`pictures` with each picture that has sharper art (``sharp``) taking its
+    sharper sheet, k times larger; ``{}`` when none has (the plain set is the only one)."""
+    from ...core.video_mode import art as ART
+    by_id = {p["id"]: p for p in (doc.get("assets") or {}).get("pictures") or []}
+    out, scales = list(pics), {}
+    for i, pid in enumerate(comp.names.get("pictures") or []):
+        got = ART.sharp_sheet(folder, by_id.get(pid) or {})
+        if got:
+            name = "a%d" % i
+            out = [(n, got[0] if n == name else im) for n, im in out]
+            scales[name] = got[1]
+    return out, scales
+
+
 def _face(size):
     from PIL import ImageFont
     for p in (r"C:\Windows\Fonts\consolab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"):
@@ -307,6 +326,12 @@ def build(project, slug, force=False, log=None, engine=True):
         shutil.copyfile(os.path.join(engine_dir(), n), os.path.join(gen, n))
     pics = pictures(folder, doc, comp, font_files)
     gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics)
+    sharp, scales = sharp_pictures(folder, doc, comp, pics)       # PAD-1673: Spike 3's set, with the sharper art
+    sharp_path = os.path.join(gen, slug + SHARP_SUFFIX)
+    if scales:
+        gfx_set.write(sharp_path, sharp, scales=scales, max_side=4096)
+    elif os.path.isfile(sharp_path):
+        os.remove(sharp_path)
     for n in os.listdir(gen):                                 # the sound files of an earlier build
         if n.endswith(".wav"):
             os.remove(os.path.join(gen, n))
@@ -360,8 +385,13 @@ def refresh(project, log=None):
     return out
 
 
-def set_files(project, slug):
+def set_files(project, slug, arch="arm"):
     """``[(card name, path)]``: the files of a code mode that go beside mode.so besides its ``.assets``: a video
-    mode's picture set."""
-    p = os.path.join(MP.mode_folder(project, slug), GEN_DIR, slug + ".padgfx")
+    mode's picture set. PAD-1673: a Spike 3 card (*arch* ``a64``) takes the set with the sharper art where the mode
+    has any, under the same name."""
+    gen = os.path.join(MP.mode_folder(project, slug), GEN_DIR)
+    sharp = os.path.join(gen, slug + SHARP_SUFFIX)
+    if arch == "a64" and os.path.isfile(sharp):
+        return [(slug + ".padgfx", sharp)]
+    p = os.path.join(gen, slug + ".padgfx")
     return [(slug + ".padgfx", p)] if os.path.isfile(p) else []

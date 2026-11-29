@@ -125,3 +125,8 @@ chosen picture's prompt and seed). The pictures are not in the repo: `gz_vm_art2
   in front of the monster, so it wades), the bay as two strips mirrored to tile, gunboat, mine, barrel, bomb.
 - **Explosions** are a generated sprite a burst throws (`particles` with a `picture`), not coloured squares.
 - The HUD portrait is the generated monster's own head.
+
+Proved on the generated art (2026-11-29, rig 1, hidden, muted, Godzilla LE 1.16; every mode's picture set built
+inside the machine's budget): Tokyo Twilight won in 3017 steps (153338fe90013a10), Titan Clash 2477
+(edbc60ffb82dbfcf), Block City 4387 (d1ad7b6c47fc7985), Bay Run 3557 (05698c2a6825c62b), each the native engine's
+steps and hash. The app's player replays each to its native hash; the films and the 49 s cut are from those plays.

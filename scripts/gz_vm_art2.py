@@ -477,7 +477,7 @@ def portrait2(look):
         head = fr["idle0"].crop((424, 22, 576, 174))
         back, edge = (30, 70, 150, 255), (240, 240, 250, 255)
     else:
-        head = gz_b_frames2()["idle0"].crop((318, 0, 470, 152))
+        head = gz_b_frames2()["idle0"].crop((250, 0, 402, 152))
         back, edge = (53, 40, 121, 255), (108, 94, 181, 255)
     box = Image.new("RGBA", (88, 88), back)
     box.alpha_composite(head.resize((80, 80), Image.LANCZOS), (4, 4))

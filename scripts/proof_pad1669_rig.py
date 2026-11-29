@@ -258,6 +258,11 @@ def main():
         except Exception as e:                        # noqa: BLE001
             print("stop:", e, flush=True)
         proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except Exception:                             # noqa: BLE001
+            pass
+        shutil.rmtree(scratch, ignore_errors=True)    # the built card: 3.6 GB a run, on a C: that fills
 
 
 if __name__ == "__main__":

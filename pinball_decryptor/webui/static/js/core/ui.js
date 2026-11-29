@@ -446,6 +446,20 @@ export function Check({ checked, onChange, ns, k, label, disabled, title, wrap, 
   </label>`;
 }
 
+// Simon (2026-11-29): "Replace the checkbox with a padlock which is locked or unlocked graphically. Make the padlock
+// bold/ clearly representing locked and unlocked (like the check mark does)" and "Change the preview checkboxes to eye
+// graphics but make them obvious - just as clear as the nice bold tick". A checkbox drawn as an icon in the tick's own
+// box: on = the accent-filled box with the *on* icon in white (as a ticked box), off = an outlined box with the *off*
+// icon. The real checkbox stays underneath (keyboard, screen readers), only hidden from view.
+export function IconCheck({ checked, onChange, label, disabled, title, on, off, cls = "", aria }) {
+  return html`<label class=${cx("chk icheck", checked && "is-on", disabled && "disabled", cls)} ...${tip(title)}>
+    <input type="checkbox" checked=${!!checked} disabled=${!!disabled} aria-label=${aria || label}
+      onChange=${(e) => onChange && onChange(e.target.checked)} />
+    <span class="icheck-box" aria-hidden="true"><${Icon} name=${checked ? on : off} /></span>
+    ${label ? html`<span>${label}</span>` : null}
+  </label>`;
+}
+
 export function Radio({ checked, onChange, name, label, disabled, title, value }) {
   return html`<label class=${cx("chk", disabled && "disabled")} ...${tip(title)}>
     <input type="radio" name=${name} value=${value} checked=${!!checked} disabled=${!!disabled}

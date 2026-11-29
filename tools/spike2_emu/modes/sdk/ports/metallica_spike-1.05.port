@@ -797,6 +797,7 @@ text  challenge_name_6  The Unforgiven
 value challenge_name_msg_6  3656
 site  challenge_balls     0x00209dc0 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x0031b13c 0xe3043868 0xe3403700
+site  extra_ball_award   0x0031b470 0xe92d4070 0xe1a06000
 site  challenge_end_ball  0x003893d8 0xe30b2e62 0xe3402700
 site  challenge_scores       0x001aa968 0xe92d4ff0 0xe24dd0bc
 site  challenge_score_entry  0x001a9e9c 0xe1a03000 0xe30f0100

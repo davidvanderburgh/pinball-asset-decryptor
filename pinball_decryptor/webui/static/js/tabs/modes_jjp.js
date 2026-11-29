@@ -279,15 +279,31 @@ export const JJP_KINDS = [
           "Its panel, sounds, lamps, picture, video, balls and coils"],
     cant: ["Rules of your own: no variables, no If"],
     workIn: "Boxes to fill in; nothing to learn." },
+  // PAD-1674: the Stern tab's video mode, the same document and editor, played by the same engine on this game
+  { key: "video", icon: "play", title: "Video mode", badge: "New", badgeKind: "",
+    pitch: "A short video game on the screen, played with the flipper buttons and this cabinet's third button while the ball is held.",
+    level: 2, levelWords: "No coding",
+    can: ["Phases of ready-made game kinds: chase, boss, mash, thrust…",
+          "Its own pictures, animations, sounds and clips",
+          "Played right here with the keyboard, a gamepad or the mouse",
+          "Pays into the game; its code can read whether it was won"],
+    cant: ["Shots and lamps on the playfield: it plays while the ball is held"],
+    workIn: "Made and played on the Video modes tab." },
 ];
-const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""] };
+const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
+                    video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
 function NewJjpMode({ j, onClose }) {
   const [kind, setKind] = useState("");
   const [name, setName] = useState("");
   const k = JJP_KINDS.find((x) => x.key === kind);
   const named = !!name.trim();
-  const make = () => { if (!k || !named) return; call(R("new"), name.trim(), kind); onClose(); };
+  const make = () => {
+    if (!k || !named) return;
+    if (kind === "video") call(R("new_video_mode"), name.trim());     // PAD-1674: opens on the Video modes tab
+    else call(R("new"), name.trim(), kind);
+    onClose();
+  };
   const full = (j.modes || []).length >= (j.max || 24);
   const offOf = () => (full ? "A game takes 24 custom modes: delete one first." : "");
   const how = {
@@ -298,6 +314,9 @@ function NewJjpMode({ j, onClose }) {
           "Edit it here; Save builds it in the app's Linux and Check says if it built.",
           "Its Settings page is the form: start, scoring shots, seconds, sounds, lamps, the panel."],
     form: ["It starts from this game's starter picks.", "Fill in the boxes: every name is picked from the game's own."],
+    video: ["It opens on the Video modes tab: add phases, pictures and sounds there, and play it with the keyboard.",
+            "It starts when a ball goes into " + (((j.video_place || {}).holders || [])[0] || "a VUK or scoop") + ", held there while it plays; its Settings page changes what starts it.",
+            "Its third button is this cabinet's " + ((j.video_place || {}).button === "START" ? "Start button (there is no Action button)" : "Action button") + ", and its prompts say so."],
   }[kind] || [];
   const footer = !k ? html`<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
     : html`<${Button} kind="ghost" icon="left" onClick=${() => setKind("")}>Back<//><span class="grow"></span>
@@ -322,6 +341,30 @@ function NewJjpMode({ j, onClose }) {
   <//>`;
 }
 
+// PAD-1675: on a Spooky game New mode makes a form mode; a video mode has its own button, offered only where the
+// title's runtime plays one (the plan's verdict per runtime and title), its name asked for in place
+function SpkNewVideo({ j, full }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  if (!j.video_ok) {
+    return html`<div class="small muted jjpm-novideo" ...${tip({ head: "No video modes on this game", lines: [j.video_why || ""] })}>
+      <${Icon} name="play" /> No video modes on this game</div>`;
+  }
+  const go = () => { if (!name.trim()) return; call(R("new_video_mode"), name.trim()); setOpen(false); setName(""); };
+  if (!open) {
+    return html`<${Button} size="sm" icon="play" disabled=${full}
+      title=${full ? "A game takes 24 custom modes" : "A short video game on the screen, played with the flipper buttons and " +
+        ((j.video_place || {}).button === "START" ? "Start" : "Action") + " while the ball is held"}
+      onClick=${() => setOpen(true)}>New video mode<//>`;
+  }
+  return html`<div class="row nw" style="gap:6px;width:100%">
+    <${Field} sm value=${name} placeholder="Its name" autoFocus width="160px" onChange=${setName} maxLength=${40} />
+    <${Button} size="sm" kind="primary" disabled=${!name.trim()} onClick=${go}>Make it<//>
+    <${Button} size="sm" kind="ghost" onClick=${() => { setOpen(false); setName(""); }}>Cancel<//>
+    <${EnterKey} onEnter=${go} />
+  </div>`;
+}
+
 function ModeList({ j, onNew }) {
   const modes = j.modes || [];
   const full = modes.length >= (j.max || 24);
@@ -338,6 +381,7 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
       </div>
+      ${j.ns === "spk" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
     </div>
   </section>`;
@@ -401,7 +445,34 @@ const PAGES = {
   blocks: [["blocks", "Blocks", "Its rules as snapped blocks"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"],
            ["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]],
   cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"]],
+  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
 };
+
+// PAD-1674: a video mode's page: what it is, how it plays on this cabinet, the way to its editor
+function JjpVideo({ j }) {
+  const v = j.video || {};
+  const pl = v.place || {};
+  const b = v.built;
+  const screens = (pl.screens || []).map((s) => s.w + "×" + s.h + (s.bars === "none" ? "" : " (bars " + s.bars + ")")).join(", ");
+  return html`<div class="stack jjpm-video">
+    ${v.broken ? html`<${Note} kind="warn">Its video_mode.json does not load: ${v.broken}<//>` : null}
+    <div class="row wrap" style="gap:10px;align-items:center">
+      <span class="grow"><span class="h3">${v.title || v.slug}</span>
+        <span class="muted small"> · ${v.phases} phase${v.phases === 1 ? "" : "s"}</span></span>
+      <${Button} kind="primary" icon="play" onClick=${() => call(R("open_video"))}>Open in the Video modes editor<//>
+    </div>
+    <div class="jjpm-vm-facts">
+      <div><span class="jjpm-lbl">Buttons</span><span>Left flipper, right flipper and ${pl.button === "START"
+        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
+      <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
+        ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
+      <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centred</span></div>
+      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${j.ns === "spk" ? "Build, Write or Try it" : "Build or the stick"}`
+        : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
+      ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
+    </div>
+  </div>`;
+}
 
 function Editor({ j, have }) {
   const f = j.form || {};
@@ -413,13 +484,14 @@ function Editor({ j, have }) {
     <div class="hd"><span class="h2">${f.name || j.open}</span>${KIND_PILL[j.kind]
       ? html`<span class=${cx("pill", KIND_PILL[j.kind][2])} title=${KIND_PILL[j.kind][1]}>${KIND_PILL[j.kind][0]}</span>` : null}
       <span class="muted small mono">${j.open}${f.code ? " + " + f.code + (j.kind === "blocks" ? ".blocks.json" : ".cpp") : ""}</span>
-      ${j.kind !== "form" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
+      ${j.kind !== "form" && j.kind !== "video" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
         onClick=${() => call(R("open_api"))}>C++ API<//>` : null}</div>
     ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div></div>` : null}
     <div class="bd">
       ${page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
+        : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
         : j.kind === "blocks" && page === "blocks" ? html`<${JjpBlocks} j=${j} key=${j.open} />`
         : j.kind === "blocks" ? html`<${BlocksCpp} j=${j} />`
         : html`<${CEditor} c=${{ slug: j.open }} key=${j.open} textRpc="modes.jjp_code_text" saveRpc="modes.jjp_code_save"

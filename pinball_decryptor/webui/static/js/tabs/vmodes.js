@@ -478,12 +478,37 @@ function Meter({ label, used, budget, title }) {
   </div>`;
 }
 
+// PAD-1674: the editor on a JJP title's video modes: which game, its cabinet's buttons, the screens it is fitted to
+function PlaceBar({ s }) {
+  const pl = s.place;
+  if (!pl) return null;
+  const sizes = (pl.screens || []).map((x) => x.w + "×" + x.h).join(" · ");
+  return html`<div class="vm-place row" role="note">
+    <span class="vm-place-tag">${pl.maker || "Jersey Jack"}</span>
+    <span class="vm-place-game">${pl.game}</span>
+    <span class="vm-place-sep" aria-hidden="true"></span>
+    <span class="vm-place-k">Buttons</span>
+    <span class="vm-place-v"><kbd>Left flipper</kbd> <kbd>${pl.button === "START" ? "Start" : "Action"}</kbd> <kbd>Right flipper</kbd></span>
+    ${pl.button === "START" ? html`<span class="muted small" ...${tip({ head: "No Action button on this cabinet",
+      lines: ["Its third button is Start: the prompts say START where they say ACTION on Stern,", "and the engine reads Start as Action. Play it here with the same keys."] })}>(Start is its third button)</span>` : null}
+    <span class="vm-place-sep" aria-hidden="true"></span>
+    <span class="vm-place-k">Screens</span>
+    <span class="vm-place-v small" ...${tip({ head: "Made on 1360×768, fitted to each",
+      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centred; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
+    <span class="grow"></span>
+    ${pl.can_play === false ? html`<span ...${tip({ head: "This game lacks what a play needs",
+      lines: ["Read off its code: " + (pl.missing || []).join(", ") + ".", "It can be made and played here; on the machine it would not start."] })}>
+      <${Chip} kind="warn">Not on this game<//></span>` : null}
+    <${Button} size="sm" kind="ghost" icon="left" onClick=${() => call("ui.select_tab", "modes")}>Its modes<//>
+  </div>`;
+}
+
 function Pack({ s }) {
   const r = s.report;
   return html`<${Card} title="Pack for the machine" sub="Trim the empty edges, pack into atlases, premultiply, and see what it costs" cls="vm-pack">
     <div class="row" style="gap:8px;flex-wrap:wrap">
-      <${Seg} value=${s.machine} disabled=${s.packing} onChange=${(v) => call("vmodes.set_machine", v)}
-        options=${(s.machines || []).map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />
+      <${Seg} value=${s.machine} disabled=${s.packing || !!s.place} onChange=${(v) => call("vmodes.set_machine", v)}
+        options=${(s.machines || []).filter((m) => !s.place || m.key === (s.place.kind === "spooky" ? "spooky" : "jjp")).map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />
       <span class="sp"></span>
       <${Button} icon="search" disabled=${s.packing || !(s.pictures || []).length} busy=${s.packing} title=${T.check}
         onClick=${() => call("vmodes.pack", false)}>Check the cost<//>
@@ -549,7 +574,9 @@ export default function VideoModesTab() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [playing, editing]);
-  const head = html`<${PageHead} title="Video modes" sub=${s.intro}>
+  // PAD-1674: on a JJP cabinet whose third button is Start, the intro names it so
+  const intro = s.place && s.place.button === "START" ? (s.intro || "").replace(/Action/g, "Start") : s.intro;
+  const head = html`<${PageHead} title="Video modes" sub=${intro}>
     ${canPlay ? html`<${Button} kind="primary" icon="edit" disabled=${s.running}
       title="Lay out its phases on the stage: drag things on, move, scale and turn them, with layers and an inspector"
       onClick=${() => setEditing(true)}>Edit<//>` : null}
@@ -568,13 +595,14 @@ export default function VideoModesTab() {
   }
   const modes = s.modes || [];
   if (!modes.length) {
-    return html`<div class="page vm-page">${head}
+    return html`<div class="page vm-page">${head}<${PlaceBar} s=${s} />
       <${Empty} title="No video modes yet" icon="play" action=${html`<${NewMode} />`}>
         A video mode is a short game on the screen, played with the flipper buttons and Action while the ball is held.
         Make one, then bring its pictures in.<//></div>`;
   }
   return html`<div class="page vm-page">
     ${head}
+    <${PlaceBar} s=${s} />
     <div class="vm-modes row" style="gap:6px;flex-wrap:wrap">
       ${modes.map((m) => html`<button type="button" class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
         onClick=${() => call("vmodes.select", m.slug)} ...${tip(m.broken ? { head: "This file does not load", lines: [m.broken] } : null)}>

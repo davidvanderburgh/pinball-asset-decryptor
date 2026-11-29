@@ -68,10 +68,15 @@ def main():
     desk = os.path.join(out, "desk")
     os.makedirs(desk, exist_ok=True)
     res = {"band_top": band, "phase_bands": bands, "set_bytes": len(blob)}
+    from pinball_decryptor.core.video_mode import document as D
+    from pinball_decryptor.core.video_mode import pays as PAYS
+    with open(os.path.join(out, "pays.bin"), "wb") as f:          # PAD-1668's table: what the card pays
+        f.write(PAYS.compile_pays(D.load(os.path.join(md, "video_mode.json"))).blob())
     for run in ("win", "loss"):
         steps = dot_steps(runs, run)
         r = subprocess.run(exe + [os.path.join(out, SLUG + ".pack"), "--inputs", os.path.join(out, run + ".inputs"),
-                                  "--seed", "1", "--quiet", "--dots", os.path.join(out, "dots.set"),
+                                  "--seed", "1", "--quiet", "--pays", os.path.join(out, "pays.bin"),
+                                  "--dots", os.path.join(out, "dots.set"),
                                   "--dots-at", ",".join(str(s) for s in steps), "--dots-out", os.path.join(desk, run),
                                   "--band", str(band)] + [a for i, top in bands for a in ("--band-phase", "%d:%d" % (i, top))],
                            capture_output=True, text=True, check=True)
@@ -81,8 +86,9 @@ def main():
         for s in steps:
             with open(os.path.join(desk, "%s_%d.rgb" % (run, s)), "rb") as f:
                 panel_png(f.read(), os.path.join(desk, "%s_%d.png" % (run, s)))
-        res[run] = {"end": end, "dots": dots}
-        print(run, end, "dots at", steps)
+        pays = dict(kv.split("=") for kv in [x for x in lines if x.startswith("PAYS")][-1].split()[1:])
+        res[run] = {"end": end, "dots": dots, "pays": pays}
+        print(run, end, "pays", pays.get("points"), "dots at", steps)
     with open(os.path.join(out, "dots.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)
 

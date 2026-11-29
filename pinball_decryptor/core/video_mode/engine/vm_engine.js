@@ -90,6 +90,25 @@ export class VideoModeEngine {
   outcome() { return this.x.vmw_outcome(); }
   score() { return this.x.vmw_score(); }
   check() { return this.x.vmw_check(); }
+  // PAD-1668: what the play pays into the pinball game (vm_pays.h, the machine's calculator). Load the pays table
+  // (Int32Array of pays.py's words; empty = pays nothing) and the multiplier passed in before start(); pays() any time.
+  paysLoad(words) {
+    const w = words || [];
+    if (w.length > this.x.vmw_pays_max()) return false;
+    new Int32Array(this.mem(), this.x.vmw_pays_buf(), w.length).set(w);
+    return this.x.vmw_pays_load(w.length) !== 0;
+  }
+  paysMult(m) { this.x.vmw_pays_mult(m | 0); }
+  lengthPct(pct) { this.x.vmw_length_pct(pct | 0); }   // the operator's length setting, from the next start
+  pays(names = []) {
+    const o = new Int32Array(this.mem(), this.x.vmw_pays_out(), 20).slice();
+    const saved = {};
+    names.forEach((n, i) => { if ((o[6] >>> i) & 1) saved[n] = this.x.vmw_pays_saved(i); });
+    return { points: (o[1] >>> 0) * 4294967296 + (o[0] >>> 0), add_a_balls: o[2], extra_balls: o[3], jackpots: o[4],
+      multiplier: o[5], saved_set: o[6] >>> 0, saved, outcome: o[7], finished: o[8], flawless: o[9], video_score: o[10],
+      kills: o[11], pickups: o[12], best_combo: o[13], phases_won: o[14], phases_lost: o[15], won_mask: o[16] >>> 0,
+      lost_mask: o[17] >>> 0, mult: o[18], level: o[19] };
+  }
   botInit(clipSteps) { this.x.vmw_bot_init(clipSteps); }
   botInput() { return this.x.vmw_bot_input() >>> 0; }
   // PAD-1661, the editor: a phase's still (its first step, past the opening transition; flags 1 = the title card

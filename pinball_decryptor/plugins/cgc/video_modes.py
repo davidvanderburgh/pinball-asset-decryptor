@@ -82,20 +82,9 @@ def _c_text(s):
     return "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "?" for ch in str(s))
 
 
-def pays(doc):
-    """What the play pays into the player's score, as whole numbers for the C (pays in video_mode.json): ``start``,
-    ``scale_milli``, ``floor``, and the flat score awards ``on_start``, ``on_won``, ``on_lost``, ``flawless``."""
-    p = (doc or {}).get("pays") or {}
-    out = {"start": int(p.get("start_score", 0) or 0), "scale_milli": int(round(float(p.get("score_scale", 1) or 0) * 1000)),
-           "floor": int(p.get("floor", 0) or 0), "on_start": 0, "on_won": 0, "on_lost": 0, "flawless": 0}
-    key = {"start": "on_start", "won": "on_won", "lost": "on_lost", "flawless": "flawless"}
-    for a in p.get("awards") or []:
-        if a.get("award") == "score" and a.get("when") in key and not a.get("per"):
-            out[key[a["when"]]] += int(a.get("amount", 0) or 0)
-    return out
-
-
-def data_text(slug, title, t, pack, set_blob, band_top, bands, pay):
+def data_text(slug, title, t, pack, set_blob, band_top, bands, pays):
+    """vmc_data.h. ``pays``: core/video_mode/pays.py's table (PAD-1668), the words vm_pays.h reads: the same
+    calculator as the app's player and every machine runtime, so the remake pays what the player's Pays panel says."""
     lx, ly, pitch = t["dmd"]
     lines = ["/* vmc_data.h - %s: the video mode %s for %s. */" % (GEN_MARK, slug, t["game"]),
              "#include <stdint.h>",
@@ -112,20 +101,19 @@ def data_text(slug, title, t, pack, set_blob, band_top, bands, pay):
              "#define VMC_DMD_X %d" % lx, "#define VMC_DMD_Y %d" % ly, "#define VMC_DMD_PITCH %d" % pitch,
              "#define VMC_BAND_TOP %d" % band_top,
              "#define VMC_PHASE_BANDS { %s }" % (", ".join("{ %d, %d }" % b for b in bands) or "{ -1, -1 }"),
-             "#define VMC_PAY_START %dLL" % pay["start"], "#define VMC_PAY_SCALE_MILLI %dLL" % pay["scale_milli"],
-             "#define VMC_PAY_FLOOR %dLL" % pay["floor"], "#define VMC_PAY_ON_START %dLL" % pay["on_start"],
-             "#define VMC_PAY_ON_WON %dLL" % pay["on_won"], "#define VMC_PAY_ON_LOST %dLL" % pay["on_lost"],
-             "#define VMC_PAY_FLAWLESS %dLL" % pay["flawless"], ""]
+             "#define VMC_NPAYS %d" % len(pays.words),
+             "static const int32_t VMC_PAYS[%d] = { %s };" % (max(1, len(pays.words)),
+                                                             ", ".join(str(w) for w in pays.words) or "0"), ""]
     return "\n".join(lines) + _c_bytes("VMC_PACK", pack) + _c_bytes("VMC_SET", set_blob)
 
 
 SOURCE = ("/* pad_video_modes.c - %s. Every Write writes it again: change the video mode in the Video modes tab. */\n"
           "#define _DEFAULT_SOURCE\n"
-          "#include \"include/vm_engine.c\"\n#include \"include/vm_dots.c\"\n"
+          "#include \"include/vm_engine.c\"\n#include \"include/vm_pays.h\"\n#include \"include/vm_dots.c\"\n"
           "#include \"include/vmc_data.h\"\n#include \"include/vm_cgc_runtime.h\"\n" % GEN_MARK)
 
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c",
-                "vm_dots.c", "vm_dots.h", "vm_dots_tables.h")
+                "vm_pays.h", "vm_dots.c", "vm_dots.h", "vm_dots_tables.h")
 
 
 def _write(path, data):
@@ -176,6 +164,7 @@ def refresh(assets_dir, log=None):
     from ...core.video_mode import document as D
     from ...core.video_mode import dots as DT
     from ...core.video_mode import pack as PK
+    from ...core.video_mode import pays as PAYS
     from ..stern import video_mode_build as VMB
     say = log or (lambda *a, **k: None)
     gen = os.path.join(assets_dir, *GEN_DIR.split("/"))
@@ -210,6 +199,10 @@ def refresh(assets_dir, log=None):
         raise
     except Exception as e:                                   # noqa: BLE001 - the cost check never breaks a build
         say("Video mode %s: its cost could not be checked (%s) - built without it." % (slug, e), "warning")
+    pays = PAYS.compile_pays(doc)
+    if pays.problems:
+        raise CGCVideoModeError("video mode %s cannot go on a card: what it pays %s" % (
+            slug, "; ".join(w for _p, w in pays.problems[:4])))
     pset = DT.picture_set(VMB.pictures(md, doc, comp, font_files))
     blob = DT.set_blob(pset)
     title = doc.get("title") or slug
@@ -222,7 +215,7 @@ def refresh(assets_dir, log=None):
                     os.path.join(gen, "include", "vm_cgc_runtime.h"))
     _write(os.path.join(gen, "include", "vmc_data.h"),
            data_text(slug, title, t, comp.pack, blob, DT.band_top(doc), DT.phase_bands(doc, comp.names.get("phases")),
-                     pays(doc)))
+                     pays))
     _write(os.path.join(gen, "pad_video_modes.c"), SOURCE)
     _write(os.path.join(gen, "include", "build.json"), json.dumps(
         {"slug": slug, "game": t["game"], "rom": rom, "pack_bytes": len(comp.pack), "dots_set_bytes": len(blob),

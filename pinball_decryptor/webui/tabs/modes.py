@@ -2355,6 +2355,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if vm is None or not self.project():
             return False
         self._save_if_edited()
+        vm.use_stern()                 # PAD-1674: the editor may have been on a JJP title's
         vm.refresh()
         vm.select(slug)
         self.window.select_tab("vmodes")
@@ -2373,6 +2374,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if vm is None:
             return None
         self._save_if_edited()
+        vm.use_stern()
         vm.refresh()
         slug = vm.new_mode(str(name).strip())
         self._publish_rows()
@@ -4888,6 +4890,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 "info_line": p is None or bool(p.can("screen")),
                 # PAD-600: the project's other blocks modes, whose light a Put out the light of block may put out
                 "modes": [{"slug": s, "name": n} for s, n in self._blocks_modes() if s != self._code_slug],
+                # PAD-1668: the project's video modes a Play video mode block plays ({slug, name, phases})
+                "videos": self._video_modes(),
                 # PAD-1401: the names the project's other modes run under: one of them a layer may run inside
                 "my_modes": self._my_mode_names(),
                 "game_wizards_off": ("Not on this game: " + p.why_not("wizard")) if p is not None and not p.can("wizard")
@@ -4917,6 +4921,22 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
             specs = []
         out += [str(getattr(sp, "name", "") or "") for _s, sp in specs]
         return sorted({n.strip() for n in out if n and n.strip()}, key=str.lower)
+
+    def _video_modes(self):
+        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by folder."""
+        project = self.project()
+        if not project:
+            return []
+        out = []
+        for slug in sorted(BM.project_videos(os.path.join(MP.modes_dir(project), "x")) or ()):
+            try:
+                with open(os.path.join(MP.modes_dir(project), slug, "video_mode.json"), encoding="utf-8") as f:
+                    doc = json.load(f)
+            except (OSError, ValueError):
+                continue
+            out.append({"slug": slug, "name": str(doc.get("title") or slug),
+                        "phases": [str(ph.get("title") or ph.get("id") or "") for ph in doc.get("phases") or []]})
+        return out
 
     def _blocks_modes(self):
         """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks."""

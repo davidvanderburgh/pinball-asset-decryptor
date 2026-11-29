@@ -21,6 +21,10 @@ remakes (PAD-1676)"; this file is the ticket's findings and proof.
 - Rig: `tools/cgc_emu/run_game.sh` takes `CGC_PRELOAD` (libraries in front of the shim, as `launch.sh` preloads on the
   card); `tools/cgc_emu/ramdump.c` (a probe: the 6809's memory on request).
 
+Re-proven after merging main (PAD-1668 released the shared pays calculator, `vm_pays.h`; the runtime now pays through
+it instead of its own sum): the same END lines, 0 of 4096 dots differing at all 15 held steps, each play paying
+exactly the points vmrun's `--pays` reports, and the natural trigger as below.
+
 ## Findings on the way
 
 1. **CGC's menu freezes the Williams game.** `exec_loop` skips `Exec6809`/`Irq6809` while `sam_dmd_need_override()`
@@ -57,7 +61,7 @@ the LCD was read: every one of the 4096 dots at the middle of its cell against t
 | END on the desk (vmrun) and in the app (WebAssembly) | the same | the same |
 | dots on the LCD vs the desk, at each held step | 0 of 4096 differ at all 7 (60 ... 2904) | 0 of 4096 differ at all 8 (60 ... 4959) |
 | the app's WebAssembly dots vs the desk's | identical at all 8 chosen steps | identical at all 9 |
-| paid into player 1's score (the ROM's BCD) | 0 -> 500,000 (the document's floor) | 500,000 -> 1,000,000 |
+| paid into player 1's score (the ROM's BCD), by PAD-1668's calculator | 3,688,500 (0 -> 3,688,500): vmrun's PAYS points | 500,000 (the document's floor; 3,688,500 -> 4,188,500): vmrun's PAYS points |
 | coil pulses while it played | 0 | 0 |
 
 **The game's own way in** (`--natural --natural-only`, a fresh FRAM, a one-player game): F-I-R-E spelt eight times lit

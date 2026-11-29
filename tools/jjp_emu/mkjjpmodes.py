@@ -311,6 +311,9 @@ KEYS = collections.OrderedDict([
     ("start_count_reset", ("game", "ball")), ("start_once", ("no", "ball", "game")),
     # PAD-1384: its own C++ - <name>.cpp, built to <name>.so in the mode folder (modes/sdk/jjp_mode.h)
     ("code", "code"),
+    # PAD-1674: a video mode (the app's Video modes editor; <slug>.vmpack / .vmcfg and its files beside it), and
+    # where its ball is held: a ball holder's global (BallHolder: vuk_tv...), none, or empty (the start switch's)
+    ("video_mode", "code"), ("video_hold", "code"),
     # PAD-1508: Spike 2's rules, carried over (MODES.md "Spike 2's rules")
     ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
     ("penalty", "penalty"), ("start_max", "int"), ("cooldown", "int"), ("start_also", "start_also"),
@@ -819,6 +822,7 @@ def check_modes(mode_dir, port=None):
         code = m.get("code", "")
         if code and CODE_NAME.match(code):
             problems.extend(code_problems(mode_dir, fn, code, port, shot_switches))
+        problems.extend(video_problems(mode_dir, fn, m))
         if not any(m.get(k) for k in START_RULES) and not (code and code_starts_itself(mode_dir, code)):
             problems.append("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all or "
                             "game_type%s): the mode would never start"
@@ -1032,15 +1036,45 @@ def strip_modes_hook(text):
     return "\n".join(out)
 
 
+def video_problems(mode_dir, fn, m):
+    """PAD-1674: a video mode's built files are there, and every file its .vmcfg names (jjp_vmode.c reads them)."""
+    slug = m.get("video_mode", "")
+    if not slug:
+        return ["%s: video_hold without video_mode" % fn] if m.get("video_hold") else []
+    if not CODE_NAME.match(slug):
+        return []
+    out = []
+    cfg = os.path.join(mode_dir, slug + ".vmcfg")
+    for ext in (".vmpack", ".vmcfg"):
+        if not os.path.isfile(os.path.join(mode_dir, slug + ext)):
+            out.append("%s: video_mode = %s, but %s%s is not in the mode folder (the app builds it from %s/video_mode.json)"
+                       % (fn, slug, slug, ext, slug))
+    if os.path.isfile(cfg):
+        with open(cfg, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                w = line.split()
+                at = {"pic": 2, "clip": 2, "sound": 3, "quiet": 1}.get(w[0] if w else "")    # the file's word
+                names = [w[at]] if at is not None and len(w) > at else []
+                if w and w[0] == "clip" and len(w) > 3:
+                    names.append(w[3])                                   # the clip's own sound
+                for name in names:
+                    if not os.path.isfile(os.path.join(mode_dir, name)):
+                        out.append("%s: video mode %s names %s, which is not in the mode folder" % (fn, slug, name))
+    if m.get("code"):
+        pass                    # its code reads the play's outcome (jm_video_outcome): both may be on one mode
+    return out
+
+
 # ============================================================================= build
 def folder_files(mode_dir):
     """The files a mode folder carries to the machine: title.cfg, every .mode and .stock, every
-    sound, picture and video file (a mode's own media, PAD-1352) and every mode's built code
-    (<name>.so, PAD-1384; its .cpp and blocks stay home)."""
+    sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
+    (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
+    <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so",)) or fn == "title.cfg" or media_kind(fn)):
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn == "title.cfg" or media_kind(fn)):
             out.append((fn, p))
     return out
 

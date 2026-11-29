@@ -78,7 +78,8 @@ FORM_GROUPS = (
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
 #: (the New mode window, PAD-1384) and shown as how the mode is made
-NOT_ON_FORM = ("code", "penalty", "inside")   # PAD-1508: JJP cannot take points away, and runs ours one at a time
+NOT_ON_FORM = ("code", "penalty", "inside",   # PAD-1508: JJP cannot take points away, and runs ours one at a time
+               "video_mode", "video_hold")   # PAD-1674: the app writes them (New video mode); its page says where
 #: the runtime's defaults (MODES.md "Mode keys"): what an empty key means
 DEFAULTS = {
     "start_count": "1", "points": "1000000", "seconds": "20", "complete": "0", "complete_points": "0",
@@ -129,6 +130,7 @@ LABELS = {
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",
     "start_once": "Starts at most once a", "code": "Its own code",
+    "video_mode": "Its video mode", "video_hold": "Hold its ball in",
     # PAD-1508
     "shot_points": "Points per shot (one a line: switches points)", "points_ladder": "Each shot pays",
     "end_shots": "Shots that end it", "penalty": "Shots that take points (one a line: switches points)",
@@ -371,8 +373,10 @@ def list_modes(label):
         code = v.get("code", "")
         if not starts and code and mk().code_starts_itself(d, code):
             starts = "its own code"
+        video = v.get("video_mode", "")
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": starts, "kind": kind_of(d, code), "code": code})
+                    "starts": starts, "kind": "video" if video else kind_of(d, code), "code": code,
+                    "video": video})
     return out
 
 
@@ -397,7 +401,10 @@ def kind_of(folder, code):
 
 
 def mode_kind(label, fn):
-    return kind_of(title_dir(label), read_mode(label, fn).get("code", ""))
+    v = read_mode(label, fn)
+    if v.get("video_mode"):            # PAD-1674: a video mode (its game in the Video modes editor)
+        return "video"
+    return kind_of(title_dir(label), v.get("code", ""))
 
 
 def code_of(label, fn):
@@ -599,7 +606,11 @@ def duplicate_mode(label, fn):
 
 def delete_mode(label, fn):
     code = code_of(label, fn)
+    video = read_mode(label, fn).get("video_mode", "")
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
+    if video and not any(read_mode(label, f).get("video_mode") == video for f in mode_files(label)):
+        from . import video_modes as JV            # PAD-1674: its document and machine files go with it
+        JV.delete(label, video)
     if code and code not in _codes_used(label):     # its code, unless another mode shares it
         for ext in (".cpp", ".so", BM.SUFFIX):
             p = os.path.join(title_dir(label), code + ext)
@@ -609,8 +620,16 @@ def delete_mode(label, fn):
 
 def check(label):
     """(modes, problems) - the build's own check of the title's folder against its port
-    report."""
-    return mk().check_modes(title_dir(label), load_port(label))
+    report.  Its video modes are built for the machine first where they changed (PAD-1674), so
+    every path that checks (the tab, Try it, Build, the stick) carries them as they are now."""
+    from . import video_modes as JV
+    first = []
+    try:
+        JV.refresh(label)
+    except JV.VideoModeError as e:
+        first.append(str(e))
+    modes, problems = mk().check_modes(title_dir(label), load_port(label))
+    return modes, first + list(problems)
 
 
 def key_kind(key):
@@ -767,8 +786,12 @@ def runtime_path(iso):
     st = os.stat(iso)
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
-    for src in ("jjpmodes.c", os.path.join("modes", "sdk", "jjp_mode.h")):    # PAD-1384: its API too
-        with open(os.path.join(tools_dir(), src), "rb") as f:
+    eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "buildmods.sh",
+                                                   os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
+    srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
+    for src in srcs:                   # PAD-1674: the video mode engine it links
+        with open(src, "rb") as f:
             h.update(f.read())
     stem = re.sub(r"\.iso$", "", os.path.basename(iso), flags=re.I)
     return os.path.join(modes_root(), ".runtime", "%s-%s.so" % (stem, h.hexdigest()[:12]))

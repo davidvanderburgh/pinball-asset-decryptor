@@ -5,6 +5,7 @@
  * game folder's launch.sh preloads it (LD_PRELOAD, the program only). pad_video_modes.c, written by the build, is
  *
  *     #include "include/vm_engine.c"      the engine, the same C the app's player is built from
+ *     #include "include/vm_pays.h"        what a play pays (PAD-1668): the app player's own calculator
  *     #include "include/vm_dots.c"        the dots renderer, the same C as the app's dots preview
  *     #include "include/vmc_data.h"       the compiled pack, its dots picture set, its bands, what it pays, the title's
  *                                         addresses (cgc/video_modes.py TITLES)
@@ -32,8 +33,8 @@
  *   each frame the buttons: the left and right flipper buttons and the launch button as Action, read as levels from
  *              the program's own switch state (the Williams game sees none of it while frozen).
  *   the end    the engine's flow ends (won or lost): its score is paid into the player's score (the ROM's own BCD, as
- *              the document's pays say: start_score + score_scale x the mode's score, at least floor, and the flat
- *              score awards for won, lost, flawless and start), the freeze lifts, and the game goes on where it
+ *              vm_pays.h reckons the document's pays from every step's events, as the app's player does: its points; the
+ *              add-a-balls, extra balls and jackpots it counts are logged, not given: each needs the ROM's own rules), the freeze lifts, and the game goes on where it
  *              stood - the ball kicked out of the hold by the game's own rules.
  *   from outside  CGC's menu or an error screen coming up, or the game no longer in play: the play ends with the
  *              same clean-up and no award.
@@ -77,7 +78,8 @@ static int vmc_ready, vmc_on;
 static unsigned long vmc_t0, vmc_steps, vmc_hold_since;
 static int32_t vmc_clip = -1;
 static uint32_t vmc_clip_step;
-static int vmc_flawless;
+static vm_pay_table vmc_pt;          /* PAD-1668: the document's pays, compiled */
+static vm_pays vmc_py;
 /* the proof's replay and holds */
 static unsigned char vmc_rec[VMC_REPLAY_CAP];
 static unsigned long vmc_nrec, vmc_hold[VMC_HOLDS_MAX];
@@ -206,14 +208,6 @@ static void vmc_pay(uint64_t points, int player)
     }
 }
 
-static uint64_t vmc_award(int won, int32_t score)
-{
-    int64_t v = (int64_t)VMC_PAY_START + (int64_t)score * VMC_PAY_SCALE_MILLI / 1000;
-    if (v < (int64_t)VMC_PAY_FLOOR) v = VMC_PAY_FLOOR;
-    v += VMC_PAY_ON_START + (won ? VMC_PAY_ON_WON : VMC_PAY_ON_LOST) + (won && vmc_flawless ? VMC_PAY_FLAWLESS : 0);
-    return v < 0 ? 0 : (uint64_t)v;
-}
-
 /* ------------------------------------------------------------------ the buttons -- */
 
 static int vmc_sys(int bank, int bit) { return vmc_get_sys ? vmc_get_sys(bank, bit) != 0 : 0; }
@@ -242,7 +236,6 @@ static void vmc_events(void)
         const vm_event *ev = &vmc_e.events[k];
         if (ev->type == VM_EV_CLIP_START) { vmc_clip = ev->a; vmc_clip_step = vmc_e.step_no; }
         else if (ev->type == VM_EV_CLIP_STOP) vmc_clip = -1;
-        else if (ev->type == VM_EV_FINISHED) vmc_flawless = ev->c == 1;
     }
 }
 
@@ -273,7 +266,8 @@ static void vmc_start(const char *why)
     }
     vmc_read_replay();
     vm_start(&vmc_e, VMC_SEED, 0);
-    vmc_clip = -1; vmc_flawless = 0; vmc_steps = 0;
+    vm_pays_begin(&vmc_py, &vmc_pt, 1, 0, vmc_e.doc.sps);
+    vmc_clip = -1; vmc_steps = 0;
     vmc_t0 = vmc_ms();
     vmc_on = 1;
     vmc_log("vm %s: START (%s) player %d of %d%s", VMC_SLUG, why, vmc_player_up(), vmc_ram ? vmc_ram[VMC_RAM_PLAYERS] : 0,
@@ -284,12 +278,15 @@ static void vmc_end(const char *why, int pay)
 {
     uint64_t paid = 0;
     vmc_on = 0;
-    if (pay && vmc_ram) {
-        paid = vmc_award(vmc_e.outcome == 1, vmc_e.score);
+    if (pay && vmc_ram && vmc_py.points > 0) {
+        paid = (uint64_t)vmc_py.points;
         vmc_pay(paid, vmc_player_up());
     }
     vmc_log("vm %s: END steps=%lu hash=%016llx outcome=%d score=%d paid=%llu (%s)", VMC_SLUG, (unsigned long)vmc_e.step_no,
             (unsigned long long)vmc_e.hash, vmc_e.outcome, vmc_e.score, (unsigned long long)paid, why);
+    if (pay && (vmc_py.add_a_balls || vmc_py.extra_balls || vmc_py.jackpots))
+        vmc_log("vm %s: earned %d add-a-ball(s), %d extra ball(s), %d jackpot(s): not given on this remake yet", VMC_SLUG,
+                vmc_py.add_a_balls, vmc_py.extra_balls, vmc_py.jackpots);
 }
 
 static int vmc_holding(void)
@@ -341,6 +338,7 @@ static void vmc_frame(void)
         } else
             in = vmc_buttons() | vmc_clip_bit();
         more = vm_step(&vmc_e, in);
+        vm_pays_step(&vmc_py, &vmc_pt, &vmc_e);
         vmc_steps++;
         vmc_events();
     }
@@ -541,6 +539,7 @@ __attribute__((constructor)) static void vmc_init(void)
     err = vm_load(&vmc_e, VMC_PACK, (uint32_t)sizeof VMC_PACK);
     if (err) { vmc_log("vm %s: the pack did not load (%d at %d): the video mode stays off", VMC_SLUG, err, vmc_e.err_at); return; }
     vmc_load_set();
+    if (!vm_pays_load(&vmc_pt, VMC_PAYS, VMC_NPAYS)) vm_pays_load(&vmc_pt, 0, 0);
     vm_dots_cfg_init(&vmc_cfg, VMC_BAND_TOP, VMD_COLOUR, 0);
     for (k = 0; k < sizeof bands / sizeof bands[0]; k++)
         if (bands[k][0] >= 0 && bands[k][0] < VM_MAX_PHASES) vmc_cfg.band_phase[bands[k][0]] = bands[k][1];

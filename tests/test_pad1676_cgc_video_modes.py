@@ -184,7 +184,7 @@ def test_the_write_builds_the_video_mode_into_pad_mods_and_clears_it_when_gone()
             data = f.read()
         for want in ("VMC_RAM_SCORE 0x16A0", "VMC_RAM_LIT 0x02CB", "VMC_HOLD_SW 36", "VMC_BAND_TOP 300",
                      "VMC_PHASE_BANDS { { 0, 428 }, { 1, 200 }, { 2, 400 } }", 'VMC_PROGRAM "emumm"',
-                     "VMC_PAY_FLOOR 500000LL"):
+                     "VMC_NPAYS"):
             assert want in data
         plan = M.mod_sources(tmp)
         assert list(plan) == [VM.LIB]                                 # include/ is #included, never built alone
@@ -205,9 +205,21 @@ def test_a_remake_pad_has_not_mapped_is_refused_by_name():
             VM.refresh(tmp)
 
 
-def test_what_the_worked_example_pays():
-    assert VM.pays(document.load(EXAMPLE)) == {"start": 250000, "scale_milli": 1000, "floor": 500000,
-                                                "on_start": 0, "on_won": 0, "on_lost": 0, "flawless": 5000000}
+def test_the_card_pays_with_the_app_players_own_calculator():
+    """PAD-1668's pays table goes in the library as the words vm_pays.h reads, so the remake pays what the player shows."""
+    from pinball_decryptor.core.video_mode import pays as PAYS
+    with tempfile.TemporaryDirectory() as tmp:
+        _project(tmp)
+        VM.refresh(tmp)
+        gen = os.path.join(tmp, *VM.GEN_DIR.split("/"))
+        words = PAYS.compile_pays(document.load(os.path.join(tmp, "modes", "night_harbour", "video_mode.json"))).words
+        with open(os.path.join(gen, "include", "vmc_data.h"), encoding="utf-8") as f:
+            data = f.read()
+        assert "#define VMC_NPAYS %d" % len(words) in data and len(words) > 10
+        assert "{ %s }" % ", ".join(str(w) for w in words) in data
+        assert os.path.isfile(os.path.join(gen, "include", "vm_pays.h"))
+        with open(os.path.join(gen, "pad_video_modes.c"), encoding="utf-8") as f:
+            assert '#include "include/vm_pays.h"' in f.read()
 
 
 def test_the_modes_folder_and_the_sources_never_go_on_the_card():

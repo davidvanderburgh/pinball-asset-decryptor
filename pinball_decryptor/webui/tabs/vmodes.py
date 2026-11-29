@@ -57,6 +57,7 @@ class VideoModesTab(TabService):
         super().__init__(window)
         self._project = ""
         self._slug = ""
+        self._place = None            # PAD-1674/1675: a JJP or Spooky title's mode folder ({"kind": "jjp"|"spooky", "label", ...}), else the Stern project
         self._doc = None
         self._draft = None            # (path, kind, opts, Sprite)
         self._draft_id = 0
@@ -65,7 +66,7 @@ class VideoModesTab(TabService):
         self._peaks = {}                  # (path, mtime) -> {"seconds", "peaks"}
         self._beat_busy = set()
         self.set(project="", available=False, why="", intro=INTRO, modes=[], slug="", title="", problems=[],
-                 pictures=[], phases=[], draft=None, machine="spike2", machines=[], report=None, packing=False,
+                 pictures=[], phases=[], draft=None, machine="spike2", machines=[], place=None, report=None, packing=False,
                  written="", kinds=[], bg_kinds=[], running=False, stage_bg="#000000", play_mem=None, history=None,
                  sounds=[], cues=[], cue_on=[], sound_plan=None, music_phases=[], peaks={}, beat_busy=[])
         self._play_id = 0
@@ -73,22 +74,117 @@ class VideoModesTab(TabService):
         self._saved = None            # the document as last written, what the next step is measured from
 
     # -- the project -------------------------------------------------------------------------------------------
+    def _place_mods(self, kind=None):
+        """``(custom_modes, video_modes)`` of the place's maker: JJP's (PAD-1674) or Spooky's (PAD-1675)."""
+        kind = kind or (self._place or {}).get("kind", "jjp")
+        if kind == "spooky":
+            from ...plugins.spooky import custom_modes as CM
+            from ...plugins.spooky import video_modes as VM
+        else:
+            from ...plugins.jjp import custom_modes as CM
+            from ...plugins.jjp import video_modes as VM
+        return CM, VM
+
     def _folder(self):
+        if self._place:                       # PAD-1674/1675: a JJP or Spooky title's mode folder
+            CM, _VM = self._place_mods()
+            return CM.title_dir(self._place["label"])
         var = getattr(self.window, "write_assets_var", None) or getattr(self.window, "extract_output_var", None)
         return ((var.get() if var is not None else "") or "").strip()
 
+    # -- the place: the Stern project, or a JJP title (PAD-1674) ------------------------------------------------
+    def use_jjp(self, label):
+        """The editor on a JJP title's video modes (the JJP Modes tab's New video mode and its video rows): their
+        documents in the title's mode folder, packed for the JJP machine, compiled with the title's button words."""
+        self._use_place("jjp", label)
+
+    def use_spooky(self, label):
+        """PAD-1675: the editor on a Spooky title's video modes (the Spooky Modes page's New video mode and its video
+        rows), packed for the Spooky machine, compiled with the cabinet's button words."""
+        self._use_place("spooky", label)
+
+    def _use_place(self, kind, label):
+        _CM, VM = self._place_mods(kind)
+        pl = VM.place(label)
+        if self._place != pl:
+            self._place = pl
+            self._slug = ""
+            self._doc = None
+        self.set(place=pl, machine="spooky" if kind == "spooky" else "jjp", report=None, written="")
+
+    def use_stern(self):
+        """Back on the Stern project (the Stern Modes tab's video modes)."""
+        if self._place is not None:
+            self._place = None
+            self._slug = ""
+            self._doc = None
+            self.set(place=None, machine="spike2", report=None, written="")
+
+    def _words(self):
+        if not self._place:
+            return None
+        _CM, VM = self._place_mods()
+        return VM.button_words(self._place["label"]) or None
+
     def on_project(self, folder):
-        if self.shown():
+        if self.shown() and not self._place:
             self.refresh()
 
     def on_running(self, running, mode):
         self.set(running=bool(running))
 
     def on_show(self):
+        self._follow_maker()
         if self._folder() != self._project or self._doc is None:
             self.refresh()
 
+    def _follow_maker(self):
+        """PAD-1674: on a JJP card the tab is that card's title's video modes; PAD-1675: on a Spooky update, its
+        title's (where its runtime plays them); on any other, the Stern project's."""
+        mfr = getattr(self.window, "current_mfr", None)
+        if mfr is None and self._place is not None:
+            return                    # no maker picked: the title a Modes page handed over stays (PAD-1675)
+        spooky = mfr is not None and getattr(mfr.capabilities, "spooky_modes", False)
+        if mfr is None or not (getattr(mfr.capabilities, "jjp_modes", False) or spooky):
+            self.use_stern()
+            return
+        CM, VM = self._place_mods("spooky" if spooky else "jjp")
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (v.get() if v is not None else "").strip()
+        except Exception:                                   # noqa: BLE001
+            card = ""
+        label = CM.label_for_card(card) if card else ""
+        if label and spooky and VM.can_play(label)[0]:
+            self.use_spooky(label)
+        elif label and not spooky and (CM.load_port(label) or {}).get("can_run_modes"):
+            self.use_jjp(label)
+        elif self._place is not None:
+            self._place = None
+            self._slug, self._doc = "", None
+            self.set(place=None, report=None, written="")
+
+    def _spooky_why(self):
+        """PAD-1675: why the tab is empty on this Spooky update: which titles take video modes, or why this one cannot."""
+        from ...plugins.spooky import custom_modes as SM
+        from ...plugins.spooky import video_modes as SV
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (v.get() if v is not None else "").strip()
+        except Exception:                                   # noqa: BLE001
+            card = ""
+        label = SM.label_for_card(card) if card else ""
+        if label:
+            ok, why = SV.can_play(label)
+            if not ok:
+                return "No video modes on %s: %s." % (SM.display_name(label), why)
+        names = sorted({SM.display_name(t["label"]) for t in SM.titles() if SV.can_play(t["label"])[0]})
+        return ("Select the update of a Spooky game that plays video modes (%s): its video modes are kept with its "
+                "other modes." % (", ".join(names) or "none yet"))
+
     def _modes_dir(self):
+        if self._place:                       # a JJP or Spooky title: each video mode a folder beside its .mode files
+            return self._project
         return os.path.join(self._project, "modes")
 
     def _mode_dir(self, slug=None):
@@ -112,10 +208,22 @@ class VideoModesTab(TabService):
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
                  bg_kinds=list(A.BACKGROUND_KINDS),
                  machines=[{"key": k, "label": B.MACHINES[k]["label"]} for k in B.ORDER])
+        mfr = getattr(self.window, "current_mfr", None)
+        if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
+            self._doc = None
+            self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="",
+                     why="Select the card of a Jersey Jack game that can run modes (its stock install ISO): its video "
+                         "modes are kept with its other modes.")
+            return False
+        if self._place is None and mfr is not None and getattr(mfr.capabilities, "spooky_modes", False):
+            self._doc = None
+            self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="", why=self._spooky_why())
+            return False
         if not folder or not os.path.isdir(folder):
             self._doc = None
             self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="",
-                     why="Set the project folder on the Extract tab first: these games are kept in the project.")
+                     why="Pick the game on the Modes tab first." if self._place else
+                     "Set the project folder on the Extract tab first: these games are kept in the project.")
             return False
         modes = []
         try:
@@ -123,6 +231,8 @@ class VideoModesTab(TabService):
         except OSError:
             names = []
         for slug in names:
+            if slug.startswith("."):
+                continue
             p = os.path.join(self._modes_dir(), slug, D.FILE_NAME)
             if not os.path.isfile(p):
                 continue
@@ -186,6 +296,12 @@ class VideoModesTab(TabService):
             self.refresh()
         if not self._project or not os.path.isdir(self._project):
             return ""
+        if self._place:                    # PAD-1674/1675: a JJP or Spooky title's video mode, and the .mode that plays it
+            _CM, VM = self._place_mods()
+            slug, _fn = VM.new_video_mode(self._place["label"], title, kind)
+            self._slug = slug
+            self.refresh()
+            return slug
         import re
         title = (title or "").strip() or "My video mode"
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "video-mode"
@@ -898,7 +1014,7 @@ class VideoModesTab(TabService):
             files, metrics = F.sheets(self._mode_dir(), doc, os.path.join(self._tmpdir(), "fonts"))
         except Exception:       # noqa: BLE001 - a face that will not bake: the compiler's stand-in grid draws instead
             files, metrics = {}, {}
-        comp = C.compile_doc(doc, self._mode_dir(), fonts=metrics)
+        comp = C.compile_doc(doc, self._mode_dir(), fonts=metrics, words=self._words())
         comp.font_files = files
         return comp
 
@@ -915,6 +1031,15 @@ class VideoModesTab(TabService):
                            stand_in=bool(ff["stand_in"]))
             out.append(row)
         return out
+
+    @staticmethod
+    def _play_pays(doc):
+        """PAD-1668: what the play pays into the pinball game, as the machine works it out (engine/vm_pays.h): its
+        table, the saved values it sets, and its rules in words for the panel's tip."""
+        from pinball_decryptor.core.video_mode import pays as vm_pays
+        p = vm_pays.compile_pays(doc)
+        return {"words": p.words, "names": p.names, "lines": vm_pays.describe(doc),
+                "multiplier_in": bool((doc.get("pays") or {}).get("multiplier_in"))}
 
     @rpc
     def play_open(self):
@@ -1012,6 +1137,7 @@ class VideoModesTab(TabService):
             "machine": {"key": machine, "label": m["label"], "things": m.get("things", 0), "quads": m.get("quads", 0),
                         "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
             "recordings": self._recordings(),
+            "pays": self._play_pays(doc),
         }
 
     @rpc
@@ -1185,7 +1311,7 @@ class VideoModesTab(TabService):
         probs = D.check(doc)
         if not probs:
             K.write_files(self._mode_dir(), doc, art)
-            comp = C.compile_doc(doc, self._mode_dir())
+            comp = C.compile_doc(doc, self._mode_dir(), words=self._words())
             probs = [] if comp.ok else comp.problems
         if probs:
             return {"ok": False, "problems": probs[:12]}

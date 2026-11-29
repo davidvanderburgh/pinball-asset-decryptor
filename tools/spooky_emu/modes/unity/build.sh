@@ -44,5 +44,5 @@ for d in "$MAN"/*.dll; do
 done
 rm -f "$OUT/PadModes.dll"
 mcs -nologo -target:library -nostdlib -noconfig $DEF -r:"$MAN/mscorlib.dll" $refs \
-    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/$GLUE" 2>&1 | grep -v 'warning CS' || true
+    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadVideo.cs" "$HERE/$GLUE" 2>&1 | grep -v 'warning CS' || true
 ls -l "$OUT/padunity.so" "$OUT/padunity_dllmap.so" "$OUT/PadModes.dll"

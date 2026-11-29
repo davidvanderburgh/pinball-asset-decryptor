@@ -160,6 +160,13 @@
 .vmp-log .s { display: inline-block; width: 44px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .vmp-kv { display: grid; grid-template-columns: 80px 1fr; gap: 4px 8px; font-size: 12.5px; }
 .vmp-kv > span { color: var(--ink-3); }
+/* PAD-1668: what it pays into the pinball game, over the video mode's own numbers */
+.vmp-kv.vmp-pays { grid-template-columns: 96px 1fr; }
+.vmp-kv.vmp-pays > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* a long saved value's name */
+.vmp-kv.vmp-pays > b:first-of-type { color: var(--accent); font-size: 14px; }
+.vmp-kv .vmp-dim { color: var(--ink-3); font-weight: 400; }
+.vmp-kv.vmp-sub { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); grid-template-columns: 96px 1fr; }
+.vmp-mult { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .vmp-recs { display: flex; flex-direction: column; gap: 2px; }
 .vmp-recs .li { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; background: none; border: 0; color: var(--ink); font: 12px var(--sans); cursor: pointer; text-align: left; }
 .vmp-recs .li:hover { background: var(--panel-2); }
@@ -422,3 +429,14 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-curve .lab { fill: var(--ink-3); font: 400 9px var(--sans); }
 .vme-curve .lab.end { text-anchor: end; }
 @media (prefers-reduced-motion: reduce) { .vme-kind-card { transition: none; } }
+
+/* PAD-1674: the editor on a JJP title: its game, the cabinet's buttons, the screens it is fitted to */
+.vm-place { gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); font-size: 13px; }
+.vm-place-tag { font-family: var(--cond); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 600;
+  color: var(--ink-3); }
+.vm-place-game { font-weight: 600; color: var(--ink); }
+.vm-place-sep { width: 1px; height: 16px; background: var(--line-2); }
+.vm-place-k { color: var(--ink-3); }
+.vm-place-v kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--panel-2); font: 12px/1.4 var(--mono, monospace); color: var(--ink-2); }

@@ -189,8 +189,12 @@ def main():
             result[run] = r
             break
         r["desk_end"] = rj[run]["end"]
+        r["desk_pays"] = int(dj[run]["pays"]["points"])                # vmrun's vm_pays.h, the app player's calculator
+        r["paid_as_desk"] = ("paid=%d " % r["desk_pays"]) in r.get("end_line", "") and \
+            r.get("score_after", -1) - r.get("score_before", 0) == r["desk_pays"]
         print(" ", r.get("end_line"), "| desk:", rj[run]["end"], "| score", r["score_before"], "->", r["score_after"],
-              "| coil pulses while it played:", r["coil_pulses_during"], flush=True)
+              "| coil pulses while it played:", r["coil_pulses_during"], "| desk pays", r["desk_pays"],
+              "paid as the desk:", r["paid_as_desk"], flush=True)
         result[run] = r
         time.sleep(3)
     if "--natural" in sys.argv:

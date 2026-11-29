@@ -593,6 +593,7 @@ text  wizard_name_2      Restore Power
 value challenge_on_flag   18
 site  challenge_balls     0x0022cdfc 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x002cfb40 0xe30534f4 0xe340305a
+site  extra_ball_award   0x002cfe74 0xe92d4070 0xe1a06000
 site  challenge_menu      0x00043334 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x00043518 0xe2433001 0xe3530005
 value challenge_menu_list_at   252

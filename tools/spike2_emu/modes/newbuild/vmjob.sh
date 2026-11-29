@@ -87,10 +87,18 @@ start_vm() {
     return 1
 }
 # the cabinet's tilt and slam (a home edition, Jurassic Park The Pin, has neither: its live play ends by itself, no slam)
-IDS=$(python3 "$HERE/vmdrive.py" ids "$CFG" 2>/dev/null < /dev/null)
+# read from the run's switch table, which the rig writes in the background after boot (Led Zeppelin's came late, and
+# a read before it said no tilt and no slam): wait for it, up to 120 game seconds. Never written: both taken as there,
+# so a missing switch fails the job by name rather than skipping its check
+for i in $(seq 24); do
+    IDS=$(python3 "$HERE/vmdrive.py" ids "$CFG" 2>/dev/null < /dev/null)
+    case " $IDS " in *" switches=0 "*|"") job_sleep 5 ;; *) break ;; esac
+done
+[ -n "$IDS" ] || IDS="switches=0"
 HAS_TILT=0; HAS_SLAM=0
-case " $IDS " in *" tilt="*) HAS_TILT=1 ;; esac
-case " $IDS " in *" slam="*) HAS_SLAM=1 ;; esac
+case " $IDS " in *" tilt="*|*" switches=0 "*) HAS_TILT=1 ;; esac
+case " $IDS " in *" slam="*|*" switches=0 "*) HAS_SLAM=1 ;; esac
+echo "ids $IDS" >> "$JOB_OUT/rules.txt"
 coin_start
 rules before
 echo "cabinet tilt=$HAS_TILT slam=$HAS_SLAM" >> "$JOB_OUT/rules.txt"

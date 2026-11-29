@@ -134,8 +134,8 @@ def main():
         for n, i in sorted(switch_names().items(), key=lambda kv: kv[1]):
             print(i, n)
         return 0
-    if what == "ids":
-        print(" ".join("%s=%d" % kv for kv in sorted(k.items())))
+    if what == "ids":     # switches=<n>: how many switch names the run's table has (0 until it is written)
+        print(" ".join("%s=%d" % kv for kv in sorted(k.items())), "switches=%d" % len(switch_names()))
         return 0
     m = padsw.open_block()
     if m is None:

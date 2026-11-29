@@ -56,6 +56,39 @@ shows the pinball side of a play exactly as the machine pays it.
   `1 + phases_won` balls.
 - `blocks_sim` and the printable rules sheet know the step ("plays the video mode X; when it ends ...").
 
+## What was built
+
+1. **Pays** (`core/video_mode/pays.py`, `engine/vm_pays.h`): the table and the calculator; vmrun and the WebAssembly
+   take `--pays/--mult/--length` and print the same `PAYS` line (tests: `test_pad1668_video_mode_pays.py`).
+2. **The player** shows "Pays into the game" under Phases, with a "Multiplier in" choice (shots `vmodes_pays`).
+3. **The machine** (`vm_runtime.h`, `vm_link.h`): pays as it plays, answers an ask, runs as a layer over the asker,
+   keeps a ball save up, scales to VIDEO MODES, carries levels. A video mode played on its own makes a multiball of
+   its add-a-balls. `video_mode_build.py` writes `VM_PAYS`, `VM_PAY_NAMES` (as `shared:<name>`), `VM_IDENT`, the
+   operator and level defines.
+4. **Blocks** (`block_modes.py`): `video_play`, `video_done`, `video_result`; a multiball's `balls` may be a number
+   worked out (kept to 2..6). The editor's palette has a Video modes group (shots `blocks_video`); the read-only views
+   and `tools/mode_views/describe.py` word them. `blocks_sim` plays a video step (its length, the mode's clock still,
+   every phase won); the rules sheet says "plays the video mode X, then a multiball of up to N balls" and gives a
+   video mode a row of its own: its phases and what it pays (shots `rules_sheet`).
+5. **VIDEO MODES** (`video_modes_setting.py`, `menu_settings.py`, `engine.py`, `mode_write.py`): a row on Custom Code
+   of a card that carries a video mode, `videomodes.cfg` beside the runtime, `pm_video_modes()` (shots `service_menu`).
+6. **The extra ball** (`pm_extra_ball`): the game's own take-an-extra-ball count one higher (PAD-619's
+   `site challenge_extra_ball` movw/movt). The newest builds (D&D, King Kong, Bond 60th, X-Men) had the same test but
+   no port line: `portchallenge.find()` dropped it on a build with no challenge route; fixed, the 13 ports carry it.
+
+## Findings
+
+1. A blocks mode's folder is its C name (`<slug>_mode`): a folder with a dash does not compile. Video mode folders may
+   have one (`VM_IDENT` makes the link's C name).
+2. The game's ball end drops the screen game before modes hear of it (PAD-1656) and a ball-end hold lasts 10 s at most,
+   so a drain by accident is answered with a ball save kept up while the video mode plays, not by holding the ball end.
+3. The blocks simulator fires no game events (`ball_start` hats): a mode lit only at a ball's start reads as "When the
+   game: ball_start" on the sheet; the proof program starts on the scoop made while it is idle.
+4. On the desk (WSL, `desk_harness.c` + both modes' C in one binary): the scoop starts VIDEO SCOOP, SCOOP RAID runs as a
+   layer, ends on the native hash, pays what vmrun pays (points, add-a-balls, the extra ball), the saved values are the
+   blocks' shared ones, and the multiball is 3 balls after both phases, 2 after one; VIDEO MODES Off plays nothing and
+   serves no multiball; a mode finishing plays it as the base and still hears how it went.
+
 ## Steps
 
 1. pays.py + vm_pays.h + vmrun `--pays`, tests.                         

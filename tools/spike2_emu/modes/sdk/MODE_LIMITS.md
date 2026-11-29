@@ -44,6 +44,24 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Make their screens wait for mine | No. [Why](#why-your-mode-always-gives-way) |
 | Change progression (Godzilla's cities, tier 2 battles, King of the Monsters, wizard modes) | No |
 
+### Video modes
+
+A video mode is a small game on the screen, played with the flipper buttons and Action while the ball waits: made and
+played on the Video modes tab, the same game on every machine below (one engine, so what you play in the app is what
+the machine plays). New mode > Video mode starts one from a starter: a boat chase with a boss, a thrust flight, or a
+rhythm and button-sequence fight, each whole and playable, with placeholder art, music, sounds and clips to swap for
+your own.
+
+| Platform | Plays a video mode? |
+|---|---|
+| Stern Spike 2 | Yes, on the newest version of every title (all 53 newest builds played one inside a real game in the emulator, frame for frame with the app's player). It starts as your mode says (a blocks mode's Play video mode step, a shot, Start mode now) and pays into the pinball game: points, add-a-balls, an extra ball, a lit jackpot, a multiplier. The operator's VIDEO MODES row in the service menu sets it Off, Short, Normal or Long. Older versions: no, update the game. |
+| Stern Spike 3 | Not yet. |
+| Stern Spike 1 (dot-matrix) | Not yet. |
+| Jersey Jack | Yes, on Guns N' Roses (and LE), The Wizard of Oz, Willy Wonka, The Godfather, Dialed In, Elton John, The Hobbit, Pirates of the Caribbean and Toy Story 4, from the JJP Modes page: the ball held at a VUK, scoop or saucer while it plays. Proven in the emulator on Willy Wonka; the others are read from their game programs. Not on Harry Potter, Avatar or Sonic. |
+| Spooky | Yes, on Scooby-Doo, Beetlejuice, Evil Dead, The Texas Chainsaw Massacre, Halloween, Ultraman, Rick and Morty and Looney Tunes, from the Spooky Modes page, each proven in the emulator. Not on Alice Cooper's Nightmare Castle (its screen is a separate program) or the pinHeck titles (Jetsons, Domino's, Rob Zombie: a dot-matrix display of their own). |
+| Chicago Gaming remakes | Medieval Madness: yes, as coloured dots on its dot-matrix display, in place of the game's own video mode (lit by spelling F-I-R-E, started in the left popper). Attack From Mars, Monster Bash and Cactus Canyon: not yet. |
+| American Pinball, Barrels of Fun, Dutch Pinball, Multimorphic, Pinball Brothers | Not yet. |
+
 ### The machine
 
 | I want to... | Answer |
@@ -69,7 +87,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Change settings, audits or high scores from a mode | No. Settings are on the Defaults tab. |
 | Send scores to Insider Connected | No. Players can log in, but a card with modes sends no scores, and the game awards no Insider achievements. |
 | Write modes from a Mac, or straight to an SD card | No. Write an image file on Windows or Linux. |
-| Make modes for Spike 1, Spike 3 or another maker | No. Spike 2 only. |
+| Make modes for another platform or maker | Stern Spike 2: everything on this page. Jersey Jack and Spooky: modes of their own on those games' Modes pages, video modes included (below). Chicago Gaming's remakes: a video mode on Medieval Madness (below). Spike 1, Spike 3 and the other makers: not yet. |
 
 ## Examples
 

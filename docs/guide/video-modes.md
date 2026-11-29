@@ -1,0 +1,97 @@
+# Video modes: a small game on the machine's screen
+
+[← Back to the README](../../README.md)
+
+A video mode is a short video game played on the machine's screen while the ball is held: steer and fire with the
+flipper buttons, Action to shoot, thrust or block. It is a chain of short phases (a chase, a boss, a rhythm fight...)
+with clips between them, and winning or losing pays into the pinball game: points, an add-a-ball, an extra ball, a lit
+jackpot.
+
+You make one on the **Video modes** tab and play it right there on this PC. What you play in the app is what the
+machine plays: the same game code runs in both.
+
+Which machines can play one is in [What a mode can and can't do](../../tools/spike2_emu/modes/sdk/MODE_LIMITS.md#video-modes):
+the newest version of every Stern Spike 2 title, most Jersey Jack and Spooky titles, and Medieval Madness.
+
+## Start from a starter
+
+Open the **Modes** tab, press **New**, and pick **Video mode**. Three starters are ready to start from, each a whole
+game you can play at once:
+
+| Starter | What it is |
+|---|---|
+| **Night Harbour** | A boat chase with a boss: steer between lanes and shoot the drones, hit the warship's weak points as the sight passes, then alternate the flippers to get away. |
+| **Star Hopper** | A thrust flight: hold Action to climb through a rock field while the right flipper fires, knock out the mothership's engines, then pull away from its tractor beam. |
+| **Rooftop Showdown** | A rhythm and button-sequence fight: trade blows on the beat, press a combination back from memory, dodge fast attacks and hold a shield. |
+
+Each has an intro clip, a win clip and a loss clip, music and sounds. Or pick **Empty** to start from nothing. Give it a
+name (or keep the starter's) and press **Make it**. The **New video mode** button on the Video modes tab offers the same
+choice.
+
+![The New mode wizard's Video mode step: the three starters and Empty, Night Harbour picked](../screenshots/video-modes-wizard.png)
+
+## Swap the art first
+
+Everything in a starter is a placeholder made for the app: simple shapes, made-up music and plain title cards. The
+Video modes tab says so at the top and lists every picture, sound and clip that is still a placeholder, each with a
+**Swap** button:
+
+- **A picture:** pick your own (a PNG, a GIF, a sprite sheet, a numbered run of PNGs, or a stretch of video). It takes
+  the placeholder's place everywhere it is used, and keeps its animations, its anchor and its hit box (scaled to your
+  picture's size).
+- **A sound or a clip:** pick your own file. It plays wherever the placeholder played.
+
+What you have swapped drops off the list. Hide the list with its **×** when you are done (Undo brings it back).
+Pictures still a placeholder are marked **placeholder** in the Pictures grid.
+
+![A mode made from Night Harbour: the note to swap its art, with a Swap for each placeholder, and the Pictures grid](../screenshots/video-modes-page.png)
+
+## The editor
+
+Press **Edit**. The first time you open the editor, a short tour shows where everything is: the stage, the art, the
+layers, the inspector, the storyboard, the timeline and Play. Skip it at any step with **Skip the tour** or Esc; it is
+not shown again by itself. To see it again, press **?** (the shortcuts) and **Take the tour**, or Ctrl K and type
+"tour".
+
+![The editor's first-run tour on a mode made from Night Harbour](../screenshots/video-modes-tour.png)
+
+- **The stage** is the machine's screen as the phase starts. Drag things to move them; the handles scale and turn them.
+- **Assets** (left) are the pictures; drag one onto the stage to put a thing there. **Layers** above lists everything
+  on the stage and the HUD (score, health, the clock).
+- **The inspector** (right) tunes whatever is picked. With nothing picked it is the phase: its game kind and its
+  settings in plain words, and how it is won and lost.
+- **Storyboard** (Ctrl B) shows the whole mode: the intro clip, each phase, where a win and a loss go.
+- **The timeline** (bottom) is what moves and when: keyframes, spawn waves, markers and sounds.
+
+![The editor on Night Harbour's chase: the stage, layers and assets, the inspector and the timeline](../screenshots/video-modes-editor.png)
+
+## Play it
+
+**Play** (F5 in the editor) plays it in the app: the left and right flipper buttons are Left Shift and Right Shift,
+Action is Space. A gamepad or the mouse works too. The panel beside the stage shows what the play pays into the
+pinball game and what it costs on the machine.
+
+![Night Harbour playing in the app: the warship boss](../screenshots/video-modes-play-night-harbour.png)
+
+![Star Hopper playing in the app: the mothership's engines](../screenshots/video-modes-play-star-hopper.png)
+
+![Rooftop Showdown playing in the app: a combination from memory](../screenshots/video-modes-play-rooftop-showdown.png)
+
+## On the machine
+
+On a Stern Spike 2 game a video mode goes on the card like any of your modes: **Try it** plays it in the emulator,
+**Write** puts it on the card. Another of your modes starts it (in Blocks: **Play video mode**) and hears how it went;
+the operator can set it Off, Short, Normal or Long with **VIDEO MODES** in the game's service menu. On Jersey Jack and
+Spooky games it is made from that game's Modes page.
+
+## Share it
+
+**Save to a file** on the Modes tab carries a video mode with its pictures, sounds and clips, like any mode; **Load
+from a file** brings it into another project. A file of modes picked on the Mod Pack tab is recognised and loaded on
+the Modes tab.
+
+## For C programmers
+
+None of this needs code. To read how a video mode works, play one from a C mode of your own, or add code of your own
+to a phase, see "Video modes for C authors" in the
+[Mode SDK guide](../../tools/spike2_emu/modes/sdk/MODE_SDK.md#video-modes-for-c-authors-where-to-start-pad-1670).

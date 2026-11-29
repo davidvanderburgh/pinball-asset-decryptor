@@ -8118,6 +8118,81 @@ and how many carried the list, quads a frame, the runtime's part of a frame in m
 the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
 `docs/plans/video_mode_spike2_drawing.md`.
 
+## Video modes for C authors: where to start (PAD-1670)
+
+A video mode needs no C: the Video modes tab makes one from game kinds and rule cards, and New mode > Video mode starts
+one from a whole game. This section is for a C author who wants to read how one works, drive one from a mode of their
+own, or add code of their own to one.
+
+**Start from a starter.** Three whole games ship with the app, each a `video_mode.json` with its art, sounds and clips
+(placeholders made for PAD), in `pinball_decryptor/core/video_mode/starter_games/<id>/`:
+
+| Starter | Its phases (game kinds) |
+|---|---|
+| `night-harbour` | a chase (steer between lanes, fire, dodge, pick up), a boss (hit its weak points with Action as the sight passes), alternate the flippers to get away |
+| `star-hopper` | a thrust flight (hold Action to climb, right flipper fires), a boss (the mothership's engines), a tug (hold the flipper shown and mash Action; alternate to shake off a grab) |
+| `rooftop-showdown` | rhythm (press on the beat), a sequence from memory, fast dodges, a shield held |
+
+Each runs intro clip, phases, then a won or a lost clip. The document's format is `video_mode.schema.json` beside the
+engine; each key is described in `docs/plans/video_mode_maker.md` section 3.
+
+**The engine** is one C file set, `pinball_decryptor/core/video_mode/engine/` (`vm_engine.h` says how to use it): the
+same C runs in mode.so on the machine, in the app's player (WebAssembly) and in the tests. The compiler
+(`core/video_mode/compiler.py`) turns a document into a pack; then:
+
+```c
+static vm_engine e;                 /* about 0.6 MB: keep it static */
+vm_load(&e, pack, pack_len);
+vm_start(&e, 1, 0);                 /* the play's seed (the app plays seed 1), the level */
+while (vm_step(&e, buttons)) {      /* once every 1/60 s; buttons: VM_IN_LEFT | VM_IN_RIGHT | VM_IN_ACTION held,
+                                       VM_IN_CLIP_DONE when the clip the engine asked for has ended */
+    /* e.list is this step's draw list; e.events[] and e.cues[] what happened and what to play */
+}
+```
+
+The engine never draws and never reads a clock: the same pack, seed and buttons give the same draw list, step for
+step, on every machine.
+
+**Try one without a machine.** `python -m pinball_decryptor.core.video_mode.harness <video_mode.json> --bot` plays it
+with the engine's test player and prints what happened (phases won and lost, clips, the end); `--inputs <file>` plays a
+recording (one byte of `VM_IN_*` bits a step, as the app's player saves), `--record <file>` writes one, `--engine wasm`
+runs the app's own build (needs Node).
+
+**The match check.** A run's last line is `END steps=N hash=H outcome=O score=S`: H is a hash of every step's draw
+list. The same document, seed and buttons give the same H natively, in the app's player and on the Spike 2's ARM build
+of mode.so; that is how "what you play in the app is what the machine plays" is checked, with your art in or the
+starter's (`tests/test_video_mode_starters.py` swaps every picture of each starter and checks all three). On the
+machine the runtime logs the same line (`vm <slug>: END ...`), so a recording replayed there must end on the same H
+(below, "A video mode on the machine").
+
+**Play one from your own mode.** A video mode is a code mode of its own in mode.so. Your mode asks for it and hears how
+it went through one shared struct (`vm_link.h`, the same a blocks mode's Play video mode step uses):
+
+```c
+#include "vm_link.h"
+PAD_VM_LINK(night_harbour);         /* pad_vm_night_harbour: the video mode's folder, anything not a letter, digit or _ made _ */
+static unsigned asked;
+static void play_it(void)
+{
+    if (!pad_vm_night_harbour.present) { pm_log("no video mode on this card"); return; }
+    pad_vm_night_harbour.ask_mult = 1;                  /* a multiplier earned before it, 1 none */
+    asked = ++pad_vm_night_harbour.ask;                 /* it starts over your mode, which stands still under it */
+}
+static void on_tick(void)
+{
+    if (asked && pad_vm_night_harbour.answered == asked) {
+        asked = 0;
+        if (pad_vm_night_harbour.won) pm_log("won %d phases", pad_vm_night_harbour.phases_won);
+        /* also: played, points, score, kills, pickups, add_a_balls, extra_balls, jackpots, multiplier */
+    }
+}
+```
+
+**Code of your own inside one.** A custom phase calls a step function of yours every play step: "A video mode's own
+step" below. It runs only where your C is (the machine), not in the app's player.
+
+**Its sizes and where it plays.** MODE_LIMITS.md, "Video modes": every platform and what it takes.
+
 ## A video mode on the machine (PAD-1660)
 
 A video mode (the Video modes tab, `<project>/modes/<slug>/video_mode.json`) goes on the card as a code mode of its

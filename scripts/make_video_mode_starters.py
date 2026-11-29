@@ -446,6 +446,12 @@ def night_harbour(out):
     doc = D.load(os.path.join(out, "video_mode.json"))
     doc["notes"] = ("A PAD starter: a boat chase, a warship boss, then a getaway. Every picture, sound and clip is a "
                     "placeholder made for PAD; swap them for your own.")
+    ph = {p["id"]: p for p in doc["phases"]}
+    # the boss on the harbour's swell, the getaway at full speed past the skyline (the worked example left them bare)
+    ph["boss"]["background"] = [{"picture": "skyline", "speed": 0, "y": 0},
+                                {"picture": "sea", "speed": -60, "y": 300, "tile": True}]
+    ph["charge"]["background"] = [{"picture": "skyline", "speed": -160, "y": 0, "tile": True},
+                                  {"picture": "sea", "speed": -900, "y": 300, "tile": True}]
     snd = os.path.join(out, "sound")
     beat = 60.0 / 128
     chase = song(128, 10, [(57, True), (53, False), (60, False), (55, False)], 11, intro_bars=2)

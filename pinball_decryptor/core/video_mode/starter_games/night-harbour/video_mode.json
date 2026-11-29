@@ -417,6 +417,7 @@
       "title": "Chase",
       "objective": "Reach the warship",
       "length_s": 45,
+      "dots_band_top": 428,
       "music": "chase_music",
       "background": [
         {
@@ -510,12 +511,19 @@
       "title": "Warship",
       "objective": "Hit the weak spots",
       "length_s": 40,
+      "dots_band_top": 200,
       "music": "boss_music",
       "background": [
         {
           "picture": "skyline",
           "speed": 0,
           "y": 0
+        },
+        {
+          "picture": "sea",
+          "speed": -60,
+          "y": 300,
+          "tile": true
         }
       ],
       "settings": {
@@ -598,6 +606,7 @@
       "title": "Full speed",
       "objective": "Left, right, left, right!",
       "length_s": 10,
+      "dots_band_top": 400,
       "settings": {
         "meter": "charge",
         "per_pair": 9,
@@ -620,6 +629,20 @@
       "lose": [
         {
           "when": "time_up"
+        }
+      ],
+      "background": [
+        {
+          "picture": "skyline",
+          "speed": -160,
+          "y": 0,
+          "tile": true
+        },
+        {
+          "picture": "sea",
+          "speed": -900,
+          "y": 300,
+          "tile": true
         }
       ]
     }

@@ -118,6 +118,10 @@ static unsigned long vmr_nrec, vmr_hold[VMR_HOLDS_MAX];
 static int vmr_replay, vmr_nhold, vmr_held;
 static uint32_t vmr_last_in;
 static unsigned vmr_svc0;
+/* PAD-1672: the button that plays Action's part. A cabinet with no Action button (The Beatles, Iron Maiden, Jurassic
+ * Park The Pin, Star Wars ELG: buttons.cfg names none, so pm_input's Action is never known) plays it with Start, which
+ * a screen game hides from the game too (and the game's add a player is held while it lasts, PAD-1656). */
+static int vmr_act = PM_BTN_ACTION;
 /* PAD-1668: what it pays, the ask it answers, its levels, the ball save */
 #define VMR_LAYER_PRIO 240       /* over any mode of ours that asked for it */
 #define VMR_SAVE_EVERY_MS 10000ul
@@ -368,6 +372,9 @@ static int vmr_begin(const char *why, int mult, int asked)
             offset = vmr_word_after(line, "offset", -1);
         }
     }
+    vmr_act = pm_input()->b[PM_BTN_ACTION].known || !pm_input()->b[PM_BTN_START].known ? PM_BTN_ACTION : PM_BTN_START;
+    if (vmr_act == PM_BTN_START)
+        pm_log("vm %s: this cabinet has no Action button: Start plays its part", VM_FOLDER);
     vmr_svc0 = pm_service_presses();
     vmr_sg_bits = (int)pm_screen_game(1);
     if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
@@ -425,7 +432,7 @@ static uint32_t vmr_buttons(int first)
     uint32_t v = 0;
     if (in->b[PM_BTN_LEFT].down || (first && in->b[PM_BTN_LEFT].pressed)) v |= VM_IN_LEFT;
     if (in->b[PM_BTN_RIGHT].down || (first && in->b[PM_BTN_RIGHT].pressed)) v |= VM_IN_RIGHT;
-    if (in->b[PM_BTN_ACTION].down || (first && in->b[PM_BTN_ACTION].pressed)) v |= VM_IN_ACTION;
+    if (in->b[vmr_act].down || (first && in->b[vmr_act].pressed)) v |= VM_IN_ACTION;
     return v;
 }
 

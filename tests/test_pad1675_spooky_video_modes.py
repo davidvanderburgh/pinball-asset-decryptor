@@ -167,7 +167,7 @@ def test_every_unity_title_names_its_cabinets_three_buttons():
 def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     mk = SM.mk()
     assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78",
-                                           "ultraman"), "proc": ("proc",)}
+                                           "ultraman"), "proc": ("proc",), "godot": ("godot",)}
     for label in UNITY_TITLES:
         assert SV.can_play(label) == (True, ""), label
     assert SV.can_play(SCOOBY) == (True, "")
@@ -180,13 +180,16 @@ def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     assert SV.buttons("rick_and_morty-2022.09.02") == ("flipperLwL", "flipperLwR", "startButton", "START")
     assert SV.holder_switches("rick_and_morty-2022.09.02")[0] == "scoop"
     assert SV.clip_format("rick_and_morty-2022.09.02")[0] == "mp4" and SV.clip_format(SCOOBY)[0] == "webm"
-    for label in ["legends_of_tera-2025.10.08"]:
-        ok, why = SV.can_play(label)
-        assert not ok and "not on" in why and "yet" in why, label
+    for label in ("legends_of_tera-2025.10.08", "legends_of_tera-2025.03.01"):
+        assert SV.can_play(label) == (True, ""), label
+    assert SV.clip_format("legends_of_tera-2025.10.08")[0] == "ogv"
 
 
 def test_scooby_doos_ball_holders_are_its_vuks():
     assert SV.holder_switches(SCOOBY)[:2] == ["left_vuk", "right_vuk"]
+    # where the ball rests, not a sensor beside it (Texas Chainsaw's VUK_good says a ball made it up)
+    assert SV.holder_switches("texas_chainsaw-1.00")[0] == "back_right_VUK"
+    assert SV.holder_switches("legends_of_tera-2025.10.08")[0] == "vuk"
 
 
 # ------------------------------------------------------------------------------------ the build
@@ -231,9 +234,9 @@ def test_an_unbuilt_video_mode_is_named_and_a_title_without_them_is_refused(mode
     assert any("video_mode ghost is not built" in p for p in problems)
     with pytest.raises(ValueError, match="No video modes on this game"):
         SV.new_video_mode("jetsons-V004", "Nope")
-    port = SM.load_port("legends_of_tera-2025.10.08")
+    port = SM.load_port("alice_cooper-1.1.0.5")
     why = SM.mk()._not_here("video_mode", port, "x")
-    assert why and "not on" in why
+    assert why and "separate player" in why
 
 
 # ------------------------------------------------------------------------------------ the runtime's sources
@@ -360,3 +363,18 @@ def test_the_proc_coil_gate_holds_back_the_games_coils_and_kicks_the_one_it_aske
     assert gate.kick("scoopEject") and fired[-1] == ("scoopEject", "pulse")
     g.coils[1].pulse()                       # closed: the game's own calls go again, the class as it was
     assert fired[-1] == ("slingL", "pulse") and "pulse" in Driver.__dict__ and not getattr(Driver.pulse, "_pad_gated", False)
+
+
+def test_looney_tunes_try_it_folder_carries_the_godot_play(modes_dir):
+    label = "legends_of_tera-2025.10.08"
+    slug, _fn = SV.new_video_mode(label, "Carrot Chase", "chase")
+    pad = SM.stage_try(label, str(modes_dir.parent / "try"))
+    for n in ("pad_modes.gd", "pad_video.gd", "padvm_gd.so", "padvm.gdextension"):
+        assert os.path.isfile(os.path.join(pad, n)), n
+    assert not os.path.isfile(os.path.join(pad, "libpadvm.so"))       # the extension carries the engine itself
+    with open(os.path.join(pad, "padvm.gdextension")) as f:
+        g = f.read()
+    assert 'entry_symbol = "padvm_gd_init"' in g and 'linux.x86_64 = "padvm_gd.so"' in g
+    with open(os.path.join(pad, "padvm_gd.so"), "rb") as f:
+        data = f.read()
+    assert data[:4] == b"ELF" and b"padvm_gd_init" in data and b"classdb_register_extension_class" in data

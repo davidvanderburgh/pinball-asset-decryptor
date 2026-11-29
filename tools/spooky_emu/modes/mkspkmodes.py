@@ -151,7 +151,7 @@ KEYS = collections.OrderedDict([
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
 #: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
 VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
-                  "proc": ("proc",)}
+                  "proc": ("proc",), "godot": ("godot",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
@@ -627,6 +627,10 @@ def pad_files(mode_dir, port):
     rt = runtime_files(port)
     if engine(port) == "godot":
         out = [("pad_modes.gd", rt[0], 0o644)]
+        if any(m.get("video_mode") for m in modes):    # PAD-1675: the play and the engine as a GDExtension
+            out += [("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644),
+                    ("padvm_gd.so", os.path.join(GODOT, "prebuilt", "padvm_gd.so"), 0o755),
+                    ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
@@ -635,7 +639,7 @@ def pad_files(mode_dir, port):
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
     sent = set()
-    if any(m.get("video_mode") for m in modes):       # PAD-1675: the engine the runtime loads
+    if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
         out.append(("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))

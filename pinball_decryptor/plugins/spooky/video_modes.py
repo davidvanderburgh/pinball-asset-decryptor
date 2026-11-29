@@ -50,6 +50,8 @@ ACTION = ("action_button", "actionButton", "action")
 START = ("start_button", "startButton")
 #: the screens a Spooky title's game runs on (its cabinet's monitor); the stage is fitted to whatever it is, centred
 SCREENS = ((1920, 1080),)
+#: words of a switch near a holder that is not where the ball rests (a lock, the trough, a made-it or entry sensor)
+NOT_HOLDERS = ("lock", "trough", "entry", "exit", "good", "made", "opto", "enter")
 
 
 class VideoModeError(JV.VideoModeError):
@@ -115,7 +117,7 @@ def holder_switches(label):
     def rank(s):
         return next(i for i, w in enumerate(JV.HOLDER_WORDS) if w in s.lower()), s
     return sorted((s for s in _switches(label) if any(w in s.lower() for w in JV.HOLDER_WORDS)
-                   and "lock" not in s.lower() and "trough" not in s.lower() and "entry" not in s.lower()), key=rank)
+                   and not any(w in s.lower() for w in NOT_HOLDERS)), key=rank)
 
 
 def place(label):
@@ -251,9 +253,10 @@ def premultiplied(img):
 
 
 #: the clip each runtime plays (mkspkmodes.MEDIA's video_file): Unity's VideoPlayer on Linux VP8 webm only,
-#: SkeletonGame's movie layer (ffpyplayer) H.264 mp4
+#: SkeletonGame's movie layer (ffpyplayer) H.264 mp4, Godot 4.1's VideoStreamPlayer Theora ogv
 CLIP_FORMATS = {"unity": ("webm", ["-c:v", "libvpx", "-b:v", "2M", "-crf", "10", "-deadline", "good"]),
-                "proc": ("mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-preset", "medium"])}
+                "proc": ("mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-preset", "medium"]),
+                "godot": ("ogv", ["-c:v", "libtheora", "-q:v", "7"])}
 
 
 def clip_format(label):

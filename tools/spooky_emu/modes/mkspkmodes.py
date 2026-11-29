@@ -144,7 +144,17 @@ KEYS = collections.OrderedDict([
     # PAD-1508 run 2: a mode inside another of ours (every engine: ours run side by side); a mode
     # in a game mode's place (where the runtime sees the game start its modes)
     ("inside", "inside"), ("in_place_of", "in_place"),
+    # PAD-1675: a video mode (its game made on the Video modes tab, built beside the .mode by the app)
+    ("video_mode", "video_mode"),
 ])
+#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
+#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
+#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
+VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
+                  "proc": ("proc",), "godot": ("godot",)}
+#: where the library is built (core/video_mode/engine/build.py host)
+LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                        "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
 #: PAD-1508: Spike 2's rules, and the engines whose runtime runs them so far
 SPIKE2_KEYS = ("shot_points", "points_ladder", "end_shots", "penalty", "start_max", "cooldown", "start_also",
                "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")
@@ -259,10 +269,21 @@ def _int(v):
     return int(v.replace(",", "").replace("_", "")) if MJ._INT.match(v or "") else None
 
 
+def video_ok(port):
+    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
+    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
+        return False
+    eng = engine(port)
+    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
+    return build in VIDEO_RUNTIMES.get(eng, ())
+
+
 def keys_not_here(port):
     """Every key *port*'s runtime cannot do: its port's ``keys_not_here`` (a pinHeck DMD: no fonts,
     no colours, no files of a mode's own, no game modes to start after; PAD-1469 runs the rest)."""
     out = set((port or {}).get("keys_not_here") or ())
+    if port is not None and not video_ok(port):
+        out.add("video_mode")                    # PAD-1675
     if port is not None and engine(port) not in SPIKE2_ENGINES:
         out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
     if port is not None and engine(port) not in PENALTY_ENGINES:
@@ -281,6 +302,14 @@ def _not_here(k, port, v=""):
     if k == "start_hold" and (v or "").strip().lower() != "yes":
         return None                               # "no" is every title's
     t = port.get("title", "this game")
+    if k == "video_mode":
+        if engine(port) == "pinheck":
+            return ("video_mode is not on %s: its screen is a dot-matrix display run by a chip of its own, which "
+                    "plays the card's videos and lines of text, so a video mode cannot be drawn on it" % t)
+        if port.get("screen") == "unity_player":
+            return ("video_mode is not on %s: its screen is a separate player the game sends commands to, so a "
+                    "video mode cannot be drawn on it" % t)
+        return "video_mode is not on %s yet: its runtime does not play video modes" % t
     if k == "start_hold":
         return ("start_hold is not on %s: holding its Start button does not play a game of a mode "
                 "it can be given; start, start_on, start_after, start_score or start_combo can start "
@@ -462,6 +491,11 @@ def check_modes(mode_dir, port=None):
             if why:
                 problems.append("%s:%d: %s" % (fn, n, why))
                 continue
+            if kind == "video_mode":                  # PAD-1675: the built files are checked below
+                if not re.match(r"^[a-z][a-z0-9_]{0,59}$", v):
+                    problems.append("%s:%d: video_mode %s: a video mode's name is lower case letters, digits and _" % (fn, n, v))
+                m[k] = v
+                continue
             p = check_value(kind, v, port)
             if p:
                 problems.append("%s:%d: %s %s" % (fn, n, k, p))
@@ -510,6 +544,8 @@ def check_modes(mode_dir, port=None):
             tp = ph().title_problem(m.get("title") or m.get("name"), port.get("prg"))
             if tp:
                 problems.append("%s: title %s" % (fn, tp))
+        if m.get("video_mode"):                         # PAD-1675: what the runtime reads is there
+            problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"]))
         complete = _int(m.get("complete") or "0") or 0
         if complete > 0 and not m.get("shots"):
             problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
@@ -554,6 +590,35 @@ def title_cfg_text(mode_dir, port):
     return text + "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
 
 
+def video_files(mode_dir, slug):
+    """PAD-1675: the built files a video mode plays from (its .vmcfg, .vmpack and what the .vmcfg names), by name."""
+    out = [slug + ".vmcfg", slug + ".vmpack"]
+    try:
+        with open(os.path.join(mode_dir, slug + ".vmcfg"), encoding="utf-8") as f:
+            for line in f:
+                w = line.split()
+                if len(w) >= 3 and w[0] in ("pic", "clip"):
+                    out.append(w[2])
+                elif len(w) >= 4 and w[0] == "sound":
+                    out.append(w[3])
+    except OSError:
+        pass
+    return out
+
+
+def video_problems(mode_dir, slug):
+    """PAD-1675: why video mode *slug* cannot play from *mode_dir* (its files not built), or []."""
+    if not os.path.isfile(os.path.join(mode_dir, slug + ".vmcfg")) or not os.path.isfile(os.path.join(mode_dir, slug + ".vmpack")):
+        return ["video_mode %s is not built (the app builds it when it checks the modes; the Video modes tab makes "
+                "it)" % slug]
+    gone = [n for n in video_files(mode_dir, slug) if not os.path.isfile(os.path.join(mode_dir, n))]
+    if gone:
+        return ["video_mode %s: %s missing from the mode folder (build it again)" % (slug, ", ".join(gone[:4]))]
+    if not os.path.isfile(LIBPADVM):
+        return ["video_mode %s: the engine library is not built (%s)" % (slug, LIBPADVM)]
+    return []
+
+
 def pad_files(mode_dir, port):
     """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder."""
     modes, problems = check_modes(mode_dir, port)
@@ -562,15 +627,27 @@ def pad_files(mode_dir, port):
     rt = runtime_files(port)
     if engine(port) == "godot":
         out = [("pad_modes.gd", rt[0], 0o644)]
+        if any(m.get("video_mode") for m in modes):    # PAD-1675: the play and the engine as a GDExtension
+            out += [("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644),
+                    ("padvm_gd.so", os.path.join(GODOT, "prebuilt", "padvm_gd.so"), 0o755),
+                    ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
-        out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644)]
+        out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
+               ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644)]     # PAD-1675
     else:
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
     sent = set()
+    if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
+        out.append(("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
+        if m.get("video_mode"):
+            for n in video_files(mode_dir, m["video_mode"]):
+                if n not in sent:
+                    sent.add(n)
+                    out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
         for k in MEDIA_KEYS:
             v = m.get(k, "")
             if v and v not in sent and os.path.isfile(os.path.join(mode_dir, v)):

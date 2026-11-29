@@ -13,6 +13,8 @@
  *
  * Children the game forks (bash, its housekeeping) inherit LD_PRELOAD; the
  * constructor does nothing unless the program is a Unity player.
+ *
+ * PAD-1675: padgate.c, the coil gate a video mode holds the ball with (write and Mono's write_serial pass through it).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -61,6 +63,8 @@ static void plog(const char *fmt, ...)
     fputc('\n', f);
     fclose(f);
 }
+
+#include "padgate.c"           /* PAD-1675: the ball held while a video mode plays */
 
 static char mono_path[512];
 static int find_mono(struct dl_phdr_info *i, size_t n, void *d)

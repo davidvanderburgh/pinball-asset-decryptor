@@ -589,8 +589,8 @@ flow:   c_intro (clip "intro")
 
 The engine (PAD-1657) never draws. Each step it fills a **draw list**; a thin backend per
 place draws it: WebGL in the app (PAD-1659), the game's GL frame on Spike 2 (PAD-1655)
-and Spike 3 (PAD-1673), the Allegro draw hook on JJP (PAD-1674), each Spooky runtime's
-own (PAD-1675), a dots renderer on CGC and Spike 1 dot-matrix titles (PAD-1676/1677).
+and Spike 3 (PAD-1673), the Allegro draw hook on JJP (PAD-1674), on Spooky one software backend in a
+native library every runtime that can loads (PAD-1675, `pad1675_video_modes_on_spooky.md`), a dots renderer on CGC and Spike 1 dot-matrix titles (PAD-1676/1677).
 
 ### Determinism
 
@@ -1087,14 +1087,14 @@ two in step (memory, largest atlas, card space, texel format, how the card holds
 |---|---|---|---|---|---|---|
 | Pictures in memory (packed atlases, after premultiply) | 48 MB | 128 MB | 96 MB | 96 MB | 4 MB | Spike 2 measured (12 MB run, 48 MB kept); PAD-1673 / 1674 / 1675 / 1676 |
 | Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | Spike 2 measured; same |
-| Atlases on the card | raw (`.padgfx`, mapped in) | compressed | compressed (a PNG a picture, Allegro premultiplies as it loads) | compressed | compressed | Spike 2 measured; same |
+| Atlases on the card | raw (`.padgfx`, mapped in) | compressed | compressed (a PNG a picture, Allegro premultiplies as it loads) | raw, premultiplied (`<slug>.a<N>.rgba`: libpadvm reads them as they are) | compressed | Spike 2 measured; same |
 | Largest atlas | 2048 x 2048 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 512 x 512 | Spike 2 measured (the emulator's GL takes 4096); same |
 | Things alive at once | 300 | 500 | 400 | 400 | 100 | desk measured (PAD-1657: 306 alive, ~33 us a step on x86); then each platform |
 | Quads drawn a frame (things + glyphs + particles) | 1500 | 3000 | 2000 | 2000 | 400 | Spike 2 measured (1500 at 30 a second); same |
 | Draw calls a frame (one per atlas and blend run) | 16 | 32 | 24 | 24 | n/a | Spike 2 measured (4 to 6 for packed art, 512 still held); same |
-| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | to measure | 0.2 to 0.7 ms measured | to measure | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); PAD-1673 / 1674 / 1675 / 1676; PAD-1674 measured on Wonka (Mesa's software GL: a real GPU is faster) |
+| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | to measure | 0.2 to 0.7 ms measured | none on the game's thread but a texture upload: libpadvm draws on a thread of its own, 12.6 to 15.1 ms a frame measured (software, PAD-1675) | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); PAD-1673 / 1674 / 1675 / 1676; PAD-1674 measured on Wonka (Mesa's software GL: a real GPU is faster) |
 | Draw list build on the tick | 0.75 ms | to measure | in the engine step | to measure | to measure | Spike 2 measured (0.12 to 0.15 ms at 300 quads, 0.55 to 0.75 at 1500); same; PAD-1674: the list is built by the step itself (no tick of its own) |
-| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | to measure | 2 pictures a frame (a 7.6 MB set in 0.25 to 0.5 s) | to measure | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); same; PAD-1674 measured on Wonka |
+| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | to measure | 2 pictures a frame (a 7.6 MB set in 0.25 to 0.5 s) | one frame a frame (the stage at its own size, 4 MB), the GPU scales it | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); same; PAD-1674 measured on Wonka |
 | Picture sets loaded at once | 8, up to 96 MB a set | to measure | 1 on the GPU (one play at a time), every video mode's in memory | to measure | to measure | Spike 2: the runtime's own limits (PAD-1655); same; PAD-1674: the runtime's own |
 | Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform; PAD-1674 on JJP: 0.03 to 0.05 ms measured on Wonka (x86 in the emulator) |
 | Card space for one video mode (pictures, sounds, clips) | 128 MB | 256 MB | 256 MB | 256 MB | 16 MB | PAD-1658 / each platform |
@@ -1246,7 +1246,7 @@ Status is kept current here as tickets land.
 | 1 | PAD-1657 | The engine: one C core, native and WebAssembly; the compiler from this format | PAD-1654 | released (v1.646.0) |
 | 1 | PAD-1658 | Pictures: sprite sheets, animations, backgrounds, atlases, the cost report | PAD-1654 | released (v1.643.0; Spike 2 card cost checked by PAD-1679, v1.644.0) |
 | 2 | PAD-1659 | In the app: play it at 60 fps with keyboard or gamepad | PAD-1657, 1658 | released (v1.647.0) |
-| 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | queued |
+| 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | released (v1.660.0) |
 | 3 | PAD-1661 | Editor: the stage, the layers and the inspector | PAD-1659 | released (v1.648.0) |
 | 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | on its branch |
 | 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | queued |
@@ -1254,7 +1254,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | done, waiting to ship (`pad1672_video_modes_every_spike2_title.md`) |
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
-| 3 | PAD-1675 | Spooky | PAD-1660 | queued |
+| 3 | PAD-1675 | Spooky | PAD-1660 | done on its branch: every Unity title, Rick and Morty (P-ROC) and Looney Tunes (Godot) play, proven; pinHeck and Alice Cooper cannot (`pad1675_video_modes_on_spooky.md`) |
 | 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |

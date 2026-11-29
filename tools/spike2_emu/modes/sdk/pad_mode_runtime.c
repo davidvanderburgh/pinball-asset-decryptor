@@ -35906,13 +35906,28 @@ static struct {
 } gx;
 static unsigned gx_prog, gx_buf, gx_vao, gx_white;
 static int gx_u_xf, gx_u_tex, gx_u_pm, gx_max_side = 2048;
+#if PM_A64
+static void *(*gx_proc)(const char *);
+static void *gx_sym(void *lib, const char *n)
+{
+    void *f = dlsym(lib, n);
+    return f ? f : gx_proc ? gx_proc(n) : 0;
+}
+#endif
 
 static int gfx_gl_load(void)
 {
     void *gles = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
     void *egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
     if (!gles) { say("gfx: off - libGLESv2.so.2 is not loaded in the game"); return 0; }
+#if PM_A64
+    /* PAD-1673: the Spike 3 game loads its GL through eglGetProcAddress (it imports two GL calls by name), so a call the
+     * library does not export by name is asked of EGL the same way */
+    *(void **)&gx_proc = egl ? dlsym(egl, "eglGetProcAddress") : 0;
+#define GL1(f, n) if (!(*(void **)&gx.f = gx_sym(gles, n))) { say("gfx: off - no %s", n); return 0; }
+#else
 #define GL1(f, n) if (!(*(void **)&gx.f = dlsym(gles, n))) { say("gfx: off - no %s", n); return 0; }
+#endif
     GL1(GetIntegerv, "glGetIntegerv") GL1(IsEnabled, "glIsEnabled") GL1(Enable, "glEnable") GL1(Disable, "glDisable")
     GL1(BlendFuncSeparate, "glBlendFuncSeparate") GL1(Viewport, "glViewport") GL1(UseProgram, "glUseProgram")
     GL1(BindBuffer, "glBindBuffer") GL1(GenBuffers, "glGenBuffers") GL1(BufferData, "glBufferData")
@@ -35927,19 +35942,25 @@ static int gfx_gl_load(void)
     GL1(TexImage2D, "glTexImage2D") GL1(TexParameteri, "glTexParameteri")
 #undef GL1
     /* our own vertex array object, so the game's attribute state is never touched: GLES 3, or the OES extension */
-    *(void **)&gx.GenVertexArrays = dlsym(gles, "glGenVertexArrays");
-    *(void **)&gx.BindVertexArray = dlsym(gles, "glBindVertexArray");
+#if PM_A64
+#define GXSYM gx_sym
+#else
+#define GXSYM dlsym
+#endif
+    *(void **)&gx.GenVertexArrays = GXSYM(gles, "glGenVertexArrays");
+    *(void **)&gx.BindVertexArray = GXSYM(gles, "glBindVertexArray");
     if (!gx.GenVertexArrays || !gx.BindVertexArray) {
-        *(void **)&gx.GenVertexArrays = dlsym(gles, "glGenVertexArraysOES");
-        *(void **)&gx.BindVertexArray = dlsym(gles, "glBindVertexArrayOES");
+        *(void **)&gx.GenVertexArrays = GXSYM(gles, "glGenVertexArraysOES");
+        *(void **)&gx.BindVertexArray = GXSYM(gles, "glBindVertexArrayOES");
     }
     if (!gx.GenVertexArrays || !gx.BindVertexArray) {
         say("gfx: off - this GL has no vertex array objects, and without one the game's attribute state would change");
         return 0;
     }
-    *(void **)&gx.BlendEquationSeparate = dlsym(gles, "glBlendEquationSeparate");
-    *(void **)&gx.GetBooleanv = dlsym(gles, "glGetBooleanv");
-    *(void **)&gx.ColorMask = dlsym(gles, "glColorMask");
+    *(void **)&gx.BlendEquationSeparate = GXSYM(gles, "glBlendEquationSeparate");
+    *(void **)&gx.GetBooleanv = GXSYM(gles, "glGetBooleanv");
+    *(void **)&gx.ColorMask = GXSYM(gles, "glColorMask");
+#undef GXSYM
     if (!gx.GetBooleanv) gx.ColorMask = 0;
     *(void **)&gx.QuerySurface = egl ? dlsym(egl, "eglQuerySurface") : 0;
     return 1;
@@ -35947,12 +35968,18 @@ static int gfx_gl_load(void)
 
 /* ---- arming: the slot re-pointed, the first time a mode loads a set -------------------------------------------- */
 static unsigned gfx_swap(void *dpy, void *surf);
+#if PM_A64
+static int flip_arm(void);
+#endif
 static int gfx_arm(void)
 {
     unsigned long v;
     if (gfx_armed) return gfx_armed > 0;
     gfx_armed = -1;
     gfx_slot = gfx_import_slot("eglSwapBuffers");
+#if PM_A64
+    if (!gfx_slot) return flip_arm();                          /* PAD-1673: Spike 3 presents by KMS page flip */
+#endif
     if (!gfx_slot || !maps_has(gfx_slot, sizeof(pm_addr), MAP_R | MAP_GAME)) {
         say("gfx: off - the game program has no import slot for eglSwapBuffers (its relocations name none)");
         return 0;
@@ -36103,7 +36130,20 @@ static unsigned gfx_pic_tex(unsigned pic)
     return st == GFX_LOADED || st == GFX_READY ? p->tex : 0;
 }
 
-static unsigned gfx_cur_pm, gfx_cur_add;               /* renderer: what the program and blend are set to now */
+static unsigned gfx_cur_pm, gfx_cur_add;
+#if PM_A64
+static int gfx_flip_y;                                       /* PAD-1673: drawing into a buffer the game flips */
+static int (*flip_next)(int, unsigned, unsigned, unsigned, void *);
+static unsigned flip_target(int *w, int *h);
+static void flip_forget(void);
+#define FLIP_FBS 6
+#define GX_COLOR_ATTACHMENT0 0x8CE0
+#define GX_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GX_READ_FRAMEBUFFER 0x8CA8
+#define GX_DRAW_FRAMEBUFFER 0x8CA9
+#define GX_READ_FRAMEBUFFER_BINDING 0x8CAA
+static struct { unsigned fb, w, h; void *img; unsigned tex, fbo; int bad; } flip_fb[FLIP_FBS];
+#endif               /* renderer: what the program and blend are set to now */
 static void gfx_draw(struct gfx_list *L, int sw, int sh)
 {
     float k = (float)sw / L->stage_w, ox, oy;
@@ -36126,6 +36166,11 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     gx.VertexAttribPointer(0, 2, GX_FLOAT, 0, sizeof(struct gfx_vert), (const void *)0);
     gx.VertexAttribPointer(1, 2, GX_FLOAT, 0, sizeof(struct gfx_vert), (const void *)8);
     gx.VertexAttribPointer(2, 4, GX_UNSIGNED_BYTE, 1, sizeof(struct gfx_vert), (const void *)16);
+#if PM_A64
+    if (gfx_flip_y)                                          /* PAD-1673: a scanout buffer's row 0 is the glass's top */
+        gx.Uniform4f(gx_u_xf, 2 * k / (float)sw, 2 * k / (float)sh, 2 * ox / (float)sw - 1, 2 * oy / (float)sh - 1);
+    else
+#endif
     gx.Uniform4f(gx_u_xf, 2 * k / (float)sw, -2 * k / (float)sh, 2 * ox / (float)sw - 1, 1 - 2 * oy / (float)sh);
     gx.Uniform1f(gx_u_pm, 1);
     gfx_cur_pm = 1;
@@ -36153,12 +36198,18 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
+#if PM_A64
+    int rfb = 0;
+#endif
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
+#if PM_A64
+    gx.GetIntegerv(GX_READ_FRAMEBUFFER_BINDING, &rfb);
+#endif
     gx.GetIntegerv(GX_VIEWPORT, vp);
     gx.GetIntegerv(GX_VERTEX_ARRAY_BINDING, &vao);
     gx.GetIntegerv(GX_ACTIVE_TEXTURE, &unit);
@@ -36181,11 +36232,24 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
         gx.BindBuffer(GX_ARRAY_BUFFER, gx_buf);
         sent = gfx_sets_work();
         gfx_up_bytes += sent;
+#if PM_A64
+        if (flip_next && !draw && flip_fb[0].fb) flip_forget();   /* PAD-1673: nothing to draw: the game's buffers let go */
+        gfx_flip_y = 0;
+#endif
         if (draw) {
+#if PM_A64
+            if (flip_next) {                                  /* PAD-1673: into the buffer the game flips (0 x 0: none) */
+                unsigned t = flip_target(&w, &h);
+                if (t) gx.BindFramebuffer(GX_FRAMEBUFFER, t), gfx_flip_y = 1;
+            } else {
+#endif
             gx.BindFramebuffer(GX_FRAMEBUFFER, 0);
             if (!gx.QuerySurface || !gx.QuerySurface(dpy, surf, GX_EGL_WIDTH, &w) ||
                 !gx.QuerySurface(dpy, surf, GX_EGL_HEIGHT, &h) || w <= 0 || h <= 0)
                 w = vp[2], h = vp[3];
+#if PM_A64
+            }
+#endif
             if (w > 0 && h > 0) {
                 gx.Viewport(0, 0, w, h);
                 if (gx.ColorMask) gx.ColorMask(1, 1, 1, 1);
@@ -36220,6 +36284,9 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
     if (gx.ColorMask) gx.ColorMask(cm[0], cm[1], cm[2], cm[3]);
     gx.Viewport(vp[0], vp[1], vp[2], vp[3]);
     gx.BindFramebuffer(GX_FRAMEBUFFER, (unsigned)fb);
+#if PM_A64
+    if (rfb != fb) gx.BindFramebuffer(GX_READ_FRAMEBUFFER, (unsigned)rfb), gx.BindFramebuffer(GX_DRAW_FRAMEBUFFER, (unsigned)fb);
+#endif
 }
 
 static unsigned gfx_swap(void *dpy, void *surf)
@@ -36248,6 +36315,205 @@ static unsigned gfx_swap(void *dpy, void *surf)
     }
     return gfx_next(dpy, surf);
 }
+
+#if PM_A64
+/* ---- PAD-1673: Spike 3's route, at the game's own drmModePageFlip ----------------------------------------------------
+ * A Spike 3 game (Godot 4 under Stern's glWindow) has no window surface and never calls eglSwapBuffers: it renders
+ * each frame into a GBM buffer it wraps as an EGL image, glFinish()es, and shows the buffer with drmModePageFlip
+ * through its own import slot. Every Spike 3 build imports the same calls (drmModeAddFB, drmModePageFlip, gbm_bo_*,
+ * glFinish), so the route is generic like Spike 2's: the slot from the program's relocations, re-pointed the first
+ * time a mode loads a set. In the wrapper, on the thread that flips (the game's GL thread: its context is current, or
+ * nothing is drawn), the buffer the flip shows is found from its fb (drmModeGetFB: its GEM handle), exported
+ * (drmPrimeHandleToFD) and imported as an EGL image of our own, bound to a texture of ours behind a framebuffer of
+ * ours (kept per fb: the game keeps two or three buffers for good); gfx_frame draws into it with every piece of GL
+ * state put back as on Spike 2 (and the read framebuffer as well), glFinish, then the real flip. Only the main
+ * screen's crtc is drawn on (the largest buffer the game flips; Fallout flips a second, smaller one). Nothing is
+ * looked up until a mode draws, and with nothing to draw the wrapper calls on at once.
+ * A buffer's rows run top down on the glass (scanout reads memory row 0 first), while GL draws row 0 at the bottom
+ * of a framebuffer: so the stage goes in upside down (gfx_flip_y). */
+typedef struct { unsigned fb_id, width, height, pitch, bpp, depth, handle; } flip_drm_fb;   /* libdrm's drmModeFB */
+static unsigned flip_main_crtc, flip_main_area, flip_cur_fb, flip_said_ctx;
+static int flip_cur_fd;
+static struct {
+    flip_drm_fb *(*GetFB)(int, unsigned);
+    void (*FreeFB)(flip_drm_fb *);
+    int (*PrimeHandleToFD)(int, unsigned, unsigned, int *);
+    void *(*CurrentContext)(void), *(*CurrentDisplay)(void);
+    void *(*CreateImage)(void *, void *, unsigned, void *, const int *);
+    unsigned (*DestroyImage)(void *, void *);
+    void (*ImageTargetTexture)(unsigned, void *);
+    void (*GenFramebuffers)(int, unsigned *), (*DeleteFramebuffers)(int, const unsigned *);
+    void (*FramebufferTexture2D)(unsigned, unsigned, unsigned, unsigned, int);
+    unsigned (*CheckFramebufferStatus)(unsigned);
+    void (*Finish)(void);
+} fx;
+extern int close(int);
+
+static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data);
+static int flip_arm(void)
+{
+    unsigned long v;
+    void *egl, *gles;
+    gfx_slot = gfx_import_slot("drmModePageFlip");
+    if (!gfx_slot || !maps_has(gfx_slot, sizeof(pm_addr), MAP_R | MAP_GAME)) {
+        say("gfx: off - the game program has no import slot for eglSwapBuffers or drmModePageFlip");
+        return 0;
+    }
+    if (!gfx_gl_load()) return 0;
+    egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    gles = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    /* libdrm's: from the game's own scope (a preloaded display library first, as the game's own calls go) */
+    *(void **)&fx.GetFB = dlsym(0, "drmModeGetFB");
+    *(void **)&fx.FreeFB = dlsym(0, "drmModeFreeFB");
+    *(void **)&fx.PrimeHandleToFD = dlsym(0, "drmPrimeHandleToFD");
+    *(void **)&fx.CurrentContext = egl ? dlsym(egl, "eglGetCurrentContext") : 0;
+    *(void **)&fx.CurrentDisplay = egl ? dlsym(egl, "eglGetCurrentDisplay") : 0;
+    *(void **)&fx.CreateImage = gx_proc ? gx_proc("eglCreateImageKHR") : 0;
+    *(void **)&fx.DestroyImage = gx_proc ? gx_proc("eglDestroyImageKHR") : 0;
+    *(void **)&fx.ImageTargetTexture = gx_proc ? gx_proc("glEGLImageTargetTexture2DOES") : 0;
+    *(void **)&fx.GenFramebuffers = gles ? gx_sym(gles, "glGenFramebuffers") : 0;
+    *(void **)&fx.DeleteFramebuffers = gles ? gx_sym(gles, "glDeleteFramebuffers") : 0;
+    *(void **)&fx.FramebufferTexture2D = gles ? gx_sym(gles, "glFramebufferTexture2D") : 0;
+    *(void **)&fx.CheckFramebufferStatus = gles ? gx_sym(gles, "glCheckFramebufferStatus") : 0;
+    *(void **)&fx.Finish = gles ? gx_sym(gles, "glFinish") : 0;
+    {
+        static const char *const nm[] = { "drmModeGetFB", "drmModeFreeFB", "drmPrimeHandleToFD", "eglGetCurrentContext",
+            "eglGetCurrentDisplay", "eglCreateImageKHR", "eglDestroyImageKHR", "glEGLImageTargetTexture2DOES",
+            "glGenFramebuffers", "glDeleteFramebuffers", "glFramebufferTexture2D", "glCheckFramebufferStatus", "glFinish" };
+        void **f = (void **)&fx;
+        unsigned k;
+        for (k = 0; k < sizeof fx / sizeof(void *); k++)
+            if (!f[k]) { say("gfx: off - no %s for drawing into the game's flipped buffers", nm[k]); return 0; }
+    }
+    v = (unsigned long)*(volatile const pm_addr *)(unsigned long)gfx_slot;
+    if (!v || maps_has(v, 4, MAP_R | MAP_X | MAP_GAME))
+        flip_next = (int (*)(int, unsigned, unsigned, unsigned, void *))dlsym(0, "drmModePageFlip");
+    else
+        flip_next = (int (*)(int, unsigned, unsigned, unsigned, void *))v;
+    if (!flip_next) { say("gfx: off - no drmModePageFlip to call on"); return 0; }
+    mprotect((void *)(unsigned long)(gfx_slot & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */
+    __sync_synchronize();
+    *(volatile pm_addr *)(unsigned long)gfx_slot = (pm_addr)(unsigned long)flip_wrap;
+    gfx_armed = 1;
+    gfx_minute = pm_ms();
+    say("gfx: armed - drmModePageFlip's slot 0x%08" PMA " now draws our pictures into each frame the game shows (it "
+        "calls on to 0x%08lx)", gfx_slot, (unsigned long)flip_next);
+    return 1;
+}
+
+/* our framebuffer on the buffer fb shows, made the first time (GL context current, the game's state saved) */
+static unsigned flip_target(int *w, int *h)
+{
+    int i, free_i = -1, dmafd = -1;
+    flip_drm_fb *f;
+    unsigned fourcc;
+    for (i = 0; i < FLIP_FBS; i++) {
+        if (flip_fb[i].fb == flip_cur_fb && flip_fb[i].fb) {
+            if (flip_fb[i].bad) return 0;
+            *w = (int)flip_fb[i].w; *h = (int)flip_fb[i].h;
+            return flip_fb[i].fbo;
+        }
+        if (!flip_fb[i].fb && free_i < 0) free_i = i;
+    }
+    if (free_i < 0) {                                          /* more buffers than we keep: forget the oldest */
+        for (i = 0; i < FLIP_FBS - 1; i++) flip_fb[i] = flip_fb[i + 1];
+        free_i = FLIP_FBS - 1;
+        flip_fb[free_i].fb = 0;
+    }
+    i = free_i;
+    flip_fb[i].fb = flip_cur_fb;
+    flip_fb[i].bad = 1;
+    flip_fb[i].img = 0; flip_fb[i].tex = flip_fb[i].fbo = 0;
+    if (!(f = fx.GetFB(flip_cur_fd, flip_cur_fb))) { say("gfx: fb %u could not be read back - not drawn on", flip_cur_fb); return 0; }
+    flip_fb[i].w = f->width; flip_fb[i].h = f->height;
+    fourcc = f->depth == 32 ? 0x34325241u : 0x34325258u;      /* DRM_FORMAT_ARGB8888 : XRGB8888 */
+    if (fx.PrimeHandleToFD(flip_cur_fd, f->handle, 02000000 /* DRM_CLOEXEC */, &dmafd) || dmafd < 0)
+        say("gfx: fb %u's buffer could not be exported - not drawn on", flip_cur_fb);
+    else {
+        const int at[] = { GX_EGL_WIDTH, (int)f->width, GX_EGL_HEIGHT, (int)f->height, 0x3271, (int)fourcc,
+                           0x3272, dmafd, 0x3273, 0, 0x3274, (int)f->pitch, 0x3038 };
+        flip_fb[i].img = fx.CreateImage(fx.CurrentDisplay(), 0, 0x3270 /* EGL_LINUX_DMA_BUF_EXT */, 0, at);
+        close(dmafd);
+        if (!flip_fb[i].img) say("gfx: fb %u's buffer could not be made an EGL image - not drawn on", flip_cur_fb);
+        else {
+            gx.GenTextures(1, &flip_fb[i].tex);
+            gx.BindTexture(GX_TEXTURE_2D, flip_fb[i].tex);
+            fx.ImageTargetTexture(GX_TEXTURE_2D, flip_fb[i].img);
+            fx.GenFramebuffers(1, &flip_fb[i].fbo);
+            gx.BindFramebuffer(GX_FRAMEBUFFER, flip_fb[i].fbo);
+            fx.FramebufferTexture2D(GX_FRAMEBUFFER, GX_COLOR_ATTACHMENT0, GX_TEXTURE_2D, flip_fb[i].tex, 0);
+            if (fx.CheckFramebufferStatus(GX_FRAMEBUFFER) != GX_FRAMEBUFFER_COMPLETE)
+                say("gfx: fb %u's buffer is not a complete framebuffer for us - not drawn on", flip_cur_fb);
+            else
+                flip_fb[i].bad = 0;
+            say("gfx: drawing into fb %u (%ux%u, depth %u, pitch %u): framebuffer %u on texture %u", flip_cur_fb,
+                f->width, f->height, f->depth, f->pitch, flip_fb[i].fbo, flip_fb[i].tex);
+        }
+    }
+    fx.FreeFB(f);
+    if (flip_fb[i].bad) return 0;
+    *w = (int)flip_fb[i].w; *h = (int)flip_fb[i].h;
+    return flip_fb[i].fbo;
+}
+
+/* our framebuffers and images let go (nothing drawn any more: a game buffer must not be held by us) */
+static void flip_forget(void)
+{
+    int i;
+    for (i = 0; i < FLIP_FBS; i++) {
+        if (flip_fb[i].fbo) fx.DeleteFramebuffers(1, &flip_fb[i].fbo);
+        if (flip_fb[i].tex) gx.DeleteTextures(1, &flip_fb[i].tex);
+        if (flip_fb[i].img) fx.DestroyImage(fx.CurrentDisplay(), flip_fb[i].img);
+        flip_fb[i].fb = flip_fb[i].fbo = flip_fb[i].tex = 0;
+        flip_fb[i].img = 0;
+    }
+}
+
+static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
+{
+    struct gfx_list *L;
+    int s, work = 0, held = 0;
+    flip_drm_fb *f;
+    if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
+        unsigned area = f->width * f->height;
+        fx.FreeFB(f);
+        if (area > flip_main_area) {
+            if (flip_main_crtc) say("gfx: crtc %u shows the larger picture - drawn on instead of crtc %u", crtc, flip_main_crtc);
+            flip_main_crtc = crtc, flip_main_area = area;
+        }
+    }
+    if (crtc != flip_main_crtc) return flip_next(fd, crtc, fb, flags, data);
+    gfx_swaps++;
+    if (gfx_ready & GFX_FRESH) {
+        gfx_front = __sync_lock_test_and_set(&gfx_ready, gfx_front) & 3u;
+        gfx_lists_taken++;
+    }
+    L = &gfx_list[gfx_front];
+    for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
+    for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || held)) {
+        unsigned long long t = gfx_now_us(), dt;
+        int draw = L->n_v > 6 || L->cover;
+        if (!fx.CurrentContext()) {
+            if (!flip_said_ctx++) say("gfx: the game flips with no GL context current on this thread - nothing drawn");
+            return flip_next(fd, crtc, fb, flags, data);
+        }
+        flip_cur_fd = fd;
+        flip_cur_fb = fb;
+        gfx_frame(0, 0, L, draw);
+        if (draw) {
+            gfx_drawn++;
+            gfx_quads_sum += L->quads;
+            if (L->quads > gfx_quads_max) gfx_quads_max = L->quads;
+        }
+        fx.Finish();                                          /* ours in the buffer before it goes to the glass */
+        dt = gfx_now_us() - t;
+        gfx_us_sum += dt;
+        if (dt > gfx_us_max) gfx_us_max = dt;
+    }
+    return flip_next(fd, crtc, fb, flags, data);
+}
+#endif
 
 /* ---- the tick's part ------------------------------------------------------------------------------------------- */
 static void gfx_publish(unsigned n_v, unsigned n_b, unsigned quads)

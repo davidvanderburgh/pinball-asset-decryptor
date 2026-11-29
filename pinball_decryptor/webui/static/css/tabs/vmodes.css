@@ -584,3 +584,8 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vmp { container: vmp / inline-size; grid-template-rows: 44px minmax(0, 1fr) auto; }
 .vmp-bar { flex-wrap: wrap; row-gap: 2px; min-height: 36px; padding-top: 3px; padding-bottom: 3px; overflow: visible; }
 @container vmp (max-width: 1500px) { .vmp-bar .vmp-lbl { display: none; } .vmp-bar { gap: 6px; } }
+
+/* the shortcut sheet: a key's label never runs into its words (PAD-1671: the longest one did) */
+.vme-keys { width: min(700px, 94vw); }
+.vme-key-row { grid-template-columns: 236px minmax(0, 1fr); }
+.vme-key-row .kbd { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

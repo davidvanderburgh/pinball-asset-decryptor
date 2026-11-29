@@ -261,3 +261,227 @@ def test_a_broken_version_file_is_passed_over(tmp_path):
     with open(os.path.join(mode_dir, V.DIR_NAME, "notes.txt"), "w", encoding="utf-8") as f:
         f.write("mine")
     assert [r["name"] for r in V.listing(mode_dir)] == ["Good"]
+
+
+# ---- through the tab's own calls -------------------------------------------------------------------------------------
+JS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs")
+
+
+def _project(tmp_path, doc=None):
+    project = tmp_path / "proj"
+    md = project / "modes" / "edit-me"
+    md.mkdir(parents=True)
+    if doc is None:
+        doc = D.new("edit-me", "Edit me")
+        doc["assets"]["pictures"] = json.load(open(EXAMPLE, encoding="utf-8"))["assets"]["pictures"]
+        doc["things"] = [{"id": "boat", "picture": "boat", "team": "player"}]
+        doc["phases"][0]["place"] = [{"thing": "boat", "x": 100, "y": 100}]
+    D.save(str(md / D.FILE_NAME), doc)
+    return project, md, doc
+
+
+def _open(w, project):
+    w.run(lambda: w.window.write_assets_var.set(str(project)))
+    w.drain()
+    assert w.call("vmodes.refresh") is True
+    return w.call("vmodes.edit_open")
+
+
+def _moved(doc, x):
+    d = copy.deepcopy(doc)
+    d["phases"][0]["place"][0]["x"] = x
+    return d
+
+
+def test_history_panel_moves_through_the_tab(tmp_path):
+    """The panel's calls: the steps listed, any step reached in one call (the file follows), and a kill between the
+    history's write and the file's leaves the tab opening onto the step the file holds."""
+    from tests.webui_harness import web_app
+    project, md, d0 = _project(tmp_path)
+    with web_app(tmp_path, mfr="stern") as w:
+        info = _open(w, project)
+        assert info["ok"] and info["pack"]
+        docs = [info["doc"]]
+        for n in range(1, 7):
+            docs.append(_moved(docs[-1], 100 + n * 10))
+            assert w.call("vmodes.edit_commit", docs[-1], "Move %d" % n)["ok"]
+        h = w.call("vmodes.edit_history")
+        assert [x["label"] for x in h["steps"]] == ["Move %d" % n for n in range(1, 7)] and h["pos"] == 6
+        r = w.call("vmodes.edit_goto", 2)
+        assert r["ok"] and r["doc"] == docs[2] and r["history"]["pos"] == 2 and r["pack"]
+        assert D.load(str(md / D.FILE_NAME)) == docs[2]
+        assert w.call("vmodes.edit_goto", 6)["doc"] == docs[6]
+        assert w.call("vmodes.edit_goto", 6)["ok"] is False and w.call("vmodes.edit_goto", 99)["ok"] is False
+        assert w.call("vmodes.edit_goto", "x")["ok"] is False
+        assert w.call("vmodes.edit_goto", 0)["doc"] == docs[0]
+        assert w.call("vmodes.edit_redo")["doc"] == docs[1]
+
+
+def test_versions_through_the_tab(tmp_path):
+    """Opening the editor keeps how the mode was; a version kept by hand is gone back to as one more undo step; a
+    version whose picture file has gone still comes back, and says so."""
+    from tests.webui_harness import web_app
+    project, md, d0 = _project(tmp_path)
+    with web_app(tmp_path, mfr="stern") as w:
+        info = _open(w, project)
+        h = w.call("vmodes.edit_history")
+        assert len(h["versions"]) == 1 and h["versions"][0]["auto"] and h["versions"][0]["same"]
+        d1 = _moved(info["doc"], 400)
+        assert w.call("vmodes.edit_commit", d1, "Move")["ok"]
+        k = w.call("vmodes.edit_version_keep", "Before the wreck")
+        assert k["ok"] and k["version"]["name"] == "Before the wreck" and [v["name"] for v in k["versions"]][0] == "Before the wreck"
+        d2 = copy.deepcopy(d1)
+        d2["phases"][0]["place"] = []
+        d2["title"] = "Wrecked"
+        assert w.call("vmodes.edit_commit", d2, "Wreck it")["ok"]
+        vid = k["version"]["id"]
+        r = w.call("vmodes.edit_version_restore", vid)
+        assert r["ok"] and r["doc"] == d1 and r["history"]["undo_label"] == "Go back to: Before the wreck"
+        assert D.load(str(md / D.FILE_NAME)) == d1
+        assert w.call("vmodes.edit_version_restore", vid)["ok"] is False          # it is that version already
+        assert w.call("vmodes.edit_undo")["doc"] == d2                             # going back is itself undone
+        assert w.call("vmodes.edit_version_restore", "777")["ok"] is False
+        assert w.call("vmodes.edit_version_rename", vid, "Renamed")["versions"][0]["name"] == "Renamed"
+        auto = [v for v in w.call("vmodes.edit_history")["versions"] if v["auto"]][0]
+        assert w.call("vmodes.edit_version_remove", auto["id"])["ok"]
+        assert [v["name"] for v in w.call("vmodes.edit_history")["versions"]] == ["Renamed"]
+
+
+def test_dropped_files_become_pictures_things_and_sounds(tmp_path):
+    """What the page's drop handler asks for, with the paths the app window would hand in: pictures (a numbered run
+    as one), placed as things where they were dropped, as one undo step; what is not art is named, not brought in."""
+    from PIL import Image
+    from tests.webui_harness import web_app
+    project, md, d0 = _project(tmp_path)
+    drops = tmp_path / "drops"
+    drops.mkdir()
+    for name, size in (("gull.png", (40, 30)), ("flare_1.png", (16, 16)), ("flare_2.png", (16, 16)), ("flare_3.png", (16, 16))):
+        Image.new("RGBA", size, (200, 40, 40, 255)).save(str(drops / name))
+    (drops / "notes.txt").write_text("not art", encoding="utf-8")
+    with web_app(tmp_path, mfr="stern") as w:
+        info = _open(w, project)
+        base = copy.deepcopy(info["doc"])            # the harness hands back the tab's own object: keep a copy
+        n_pics = len(base["assets"]["pictures"])
+        tab = w.window._by_ns["vmodes"]
+        paths = [str(drops / n) for n in ("gull.png", "flare_2.png", "flare_1.png", "flare_3.png", "notes.txt")]
+        r = w.run(lambda: tab._drop_paths(paths, "main", 300, 200))
+        assert r["ok"] and r["added"] == ["gull", "flare"], r
+        assert r["skipped"] == [{"name": "notes.txt", "why": "not a picture, a GIF, a video or a sound"}]
+        doc = r["doc"]
+        assert len(doc["assets"]["pictures"]) == n_pics + 2
+        assert [p for p in doc["assets"]["pictures"] if p["id"] == "flare"][0]["frames"] == 3
+        assert doc["phases"][0]["place"][-2:] == [{"thing": "gull", "x": 300.0, "y": 200.0}, {"thing": "flare", "x": 324.0, "y": 224.0}]
+        assert r["placed"] == [1, 2] and r["pack"] and r["pictures"]
+        assert r["history"]["undo_label"] == "Drop 2 pictures onto the stage"
+        assert w.call("vmodes.edit_undo")["doc"] == base                           # the whole drop is one step
+        # onto Assets (no place): pictures only
+        r = w.run(lambda: tab._drop_paths([str(drops / "gull.png")]))
+        assert r["ok"] and r["added"] == ["gull"] and r["placed"] == [] and r["doc"]["phases"][0]["place"] == base["phases"][0]["place"]
+        # nothing usable: refused, in words, nothing changed
+        before = D.load(str(md / D.FILE_NAME))
+        r = w.run(lambda: tab._drop_paths([str(drops / "notes.txt")], "main", 10, 10))
+        assert r["ok"] is False and "Nothing dropped could be brought in." in r["problems"] and D.load(str(md / D.FILE_NAME)) == before
+        # a browser has no window to say where the files live: said, not guessed
+        r = w.call("vmodes.drop_art", ["gull.png"], "main", 10, 10)
+        assert r["ok"] is False and "could not tell where the dropped files are" in r["problems"][0]
+
+
+def test_a_mode_too_big_for_a_machine_opens_and_can_be_cut_down(tmp_path):
+    """100 phases and 2000 placed things: more than the engine holds. The editor's open still answers (no pack, the
+    reasons, the stage's size and the engine), a change that leaves it too big is kept, and one that brings it within
+    the limits compiles again. A mode that compiles is still never let slip into one that does not."""
+    sys.path.insert(0, os.path.join(ROOT, "tests", "data", "video_mode"))
+    from make_big_project import big_doc
+    from tests.webui_harness import web_app
+    big = big_doc(100, 20, "edit-me", "Edit me")
+    project, md, _ = _project(tmp_path, big)
+    with web_app(tmp_path, mfr="stern") as w:
+        info = _open(w, project)
+        assert info["ok"] and info["pack"] is None and info["stage"] == [1360, 768] and info["engine_wasm"].endswith("vm_engine.wasm")
+        assert any("100 phases" in p for p in info["problems"]) and any("2000 placed things" in p for p in info["problems"])
+
+        def cut(doc, n):
+            d = copy.deepcopy(doc)
+            keep = {p["id"] for p in d["phases"][:n]}
+            d["phases"] = d["phases"][:n]
+            d["flow"]["cards"] = [c for c in d["flow"]["cards"] if c["card"] != "phase" or c["phase"] in keep]
+            ids = {c["id"] for c in d["flow"]["cards"]}
+            for c in d["flow"]["cards"]:
+                if c.get("won") and c["won"] not in ids:
+                    c["won"] = "e_won"
+            return d
+        r = w.call("vmodes.edit_commit", cut(info["doc"], 60), "Cut to 60")
+        assert r["ok"] and r["pack"] is None and any("60 phases" in p for p in r["problems"])      # kept, still too big
+        r = w.call("vmodes.edit_commit", cut(info["doc"], 30), "Cut to 30")
+        assert r["ok"] and r["pack"] and not r["problems"]
+        assert len(D.load(str(md / D.FILE_NAME))["phases"]) == 30
+        r = w.call("vmodes.edit_commit", cut(info["doc"], 60), "Back to 60")
+        assert r["ok"] is False and any("60 phases" in p for p in r["problems"])                   # refused: it compiled
+        assert w.call("vmodes.edit_undo")["ok"] and w.call("vmodes.edit_undo")["ok"]               # and every cut undoes
+        assert len(D.load(str(md / D.FILE_NAME))["phases"]) == 100
+
+
+def test_the_biggest_mode_a_machine_holds_stays_quick():
+    """32 phases, 1024 placed things: checked, compiled, saved and one change diffed in well under the time a frame
+    budget would notice (the app's own numbers are in docs/plans/video_mode_maker.md, section 9)."""
+    import tempfile
+    sys.path.insert(0, os.path.join(ROOT, "tests", "data", "video_mode"))
+    from make_big_project import big_doc
+    from pinball_decryptor.core.video_mode import compiler as C
+    doc = big_doc(32, 32)
+    assert sum(len(p["place"]) for p in doc["phases"]) == 1024 and D.check(doc) == []
+    with tempfile.TemporaryDirectory() as td:
+        t0 = time.perf_counter()
+        comp = C.compile_doc(doc, td)
+        D.save(os.path.join(td, D.FILE_NAME), doc)
+        after = _edit(doc, 3)
+        h = H.History(td).open(doc)
+        H.save_step(h, os.path.join(td, D.FILE_NAME), doc, after, "move")
+        took = time.perf_counter() - t0
+    assert comp.ok, comp.problems
+    assert len(h.steps[0]["ops"]) <= 3                      # a moved thing costs a few numbers, not the document
+    assert took < 2.0, took
+
+
+def test_a_shared_modes_file_leaves_the_working_files_at_home(tmp_path):
+    import zipfile
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    project, md, doc = _project(tmp_path)
+    h = H.History(str(md)).open(doc)
+    H.save_step(h, str(md / D.FILE_NAME), doc, _moved(doc, 300), "move")
+    V.keep(str(md), doc, "Kept")
+    (md / (D.FILE_NAME + ".part")).write_text("{", encoding="utf-8")
+    assert os.path.isfile(h.path) and os.path.isdir(md / V.DIR_NAME)
+    z = tmp_path / "pad_modes.zip"
+    assert MP.export_modes(str(project), str(z)) == ["edit-me"]
+    names = zipfile.ZipFile(z).namelist()
+    assert "modes/edit-me/video_mode.json" in names
+    assert not [n for n in names if "/." in n or n.endswith(".part")], names
+
+
+# ---- the page's own files --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["vmodes_more.js", "vmodes_story.js", "vmodes_timeline.js", "vmodes_rules.js", "vmodes_sound.js"])
+def test_browser_modules_parse(tmp_path, name):
+    import shutil
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no Node")
+    mod = tmp_path / (name[:-3] + ".mjs")
+    mod.write_text(open(os.path.join(JS, name), encoding="utf-8").read(), encoding="utf-8")
+    r = subprocess.run([node, "--check", str(mod)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_page_keeps_what_the_finish_pass_put_in():
+    edit = open(os.path.join(JS, "vmodes_edit.js"), encoding="utf-8").read()
+    for keys in ("F5 / Shift F5", "Ctrl H", "Right-click / Shift F10", "F6 / Shift F6", "Drop files from a folder"):
+        assert '["%s"' % keys in edit, keys
+    assert "onContextMenu=${stageMenu}" in edit and "this.adopt(r.doc)" in edit
+    tab = open(os.path.join(JS, "vmodes.js"), encoding="utf-8").read()
+    # the page's undo keys are a hook: it must come before the page's early returns, or its listener outlives them
+    assert tab.index("// PAD-1667: undo / redo on the tab too") < tab.index("if (playing && canPlay) {")
+    for name in ("vmodes_story.js", "vmodes_timeline.js", "vmodes_hud.js", "vmodes.js"):
+        assert "onContextMenu" in open(os.path.join(JS, name), encoding="utf-8").read(), name
+    css = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "tabs", "vmodes.css"), encoding="utf-8").read()
+    assert "container: vme / inline-size" in css and "@container vme (max-width: 1500px)" in css
+

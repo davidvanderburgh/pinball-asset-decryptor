@@ -1007,7 +1007,7 @@ function TreeTop({ s, onMenu, open = true, setOpen }) {
   return html`<div class=${cx("scenes-top tree-panel tree-layers-panel", !open && "shut")}>
     <div class="sc-views">
     <${Button} size="xs" icon=${open ? "up" : "down"} cls="sc-views-open"
-      title=${open ? "Show only the first two lines, leaving the room to the selection above" : "Show the whole list"}
+      title=${open ? "Give the room to the selection above first: the list keeps what it leaves, never less than two lines" : "Show the whole list"}
       onClick=${() => setOpen && setOpen(!open)}>${open ? "Less" : "More"}<//>
     <${Seg} value=${view} onChange=${setView} options=${[
       { value: "layers", label: html`<${Icon} name="scenes" />Layers`,

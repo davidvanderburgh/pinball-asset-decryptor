@@ -242,26 +242,30 @@ function Stepper({ value, min, max, onCommit, label, title }) {
 // ---- the kind picker: Add a phase ---------------------------------------------------------------------------------
 function KindSheet({ where, onPick, onClose }) {
   const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(null);       // null: whatever matches what was typed best
   const inp = useRef(null);
   useEffect(() => { if (inp.current) inp.current.focus(); }, []);
   const words = q.trim().toLowerCase();
   const groups = KIND_GROUPS.map(([g, ks]) => [g, ks.filter((k) => !words || (k[0] + " " + k[1] + " " + k[2]).toLowerCase().includes(words))])
     .filter(([, ks]) => ks.length);
   const flat = groups.flatMap(([, ks]) => ks);
-  const cur = flat[clamp(at, 0, Math.max(0, flat.length - 1))];
+  // PAD-1671: the kind whose name matches what was typed is the one picked, not merely the first shown
+  const named = (test) => flat.findIndex((k) => words && words.split(/\s+/).every((w) => test((k[0] + " " + k[1]).toLowerCase(), w)));
+  const best = Math.max(0, [named((n, w) => n.split(" ").some((x) => x.startsWith(w))), named((n, w) => n.includes(w))].find((i) => i >= 0) ?? 0);
+  const idx = at == null ? best : clamp(at, 0, Math.max(0, flat.length - 1));
+  const cur = flat[idx];
   const key = (e) => {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); setAt((a) => Math.min(flat.length - 1, a + (e.key === "ArrowDown" ? 2 : 1))); }
-    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); setAt((a) => Math.max(0, a - (e.key === "ArrowUp" ? 2 : 1))); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); setAt(Math.min(flat.length - 1, idx + (e.key === "ArrowDown" ? 2 : 1))); }
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); setAt(Math.max(0, idx - (e.key === "ArrowUp" ? 2 : 1))); }
     else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur[0]); }
   };
   return html`<div class="vms-sheet" role="dialog" aria-label="Add a phase" onKeyDown=${key}>
     <div class="vms-sheet-h"><span class="t">Add a phase</span>${where ? html`<span class="chip acc sm">${where}</span>` : null}<span class="sp"></span>
       <${Button} kind="ghost" size="xs" icon="x" title="Close (Esc)" onClick=${onClose} /></div>
     <div class="vms-sheet-find"><div class="field sm"><${Icon} name="search" /><input ref=${inp} value=${q} placeholder="Find a game kind: boss, rhythm, hold…"
-      aria-label="Find a game kind" onInput=${(e) => { setQ(e.target.value); setAt(0); }} /></div></div>
+      aria-label="Find a game kind" onInput=${(e) => { setQ(e.target.value); setAt(null); }} /></div></div>
     <div class="vms-kinds">
       ${groups.map(([g, ks]) => html`<div class="vms-grp-h">${g}<span>${ks.length}</span></div>
         ${ks.map((k) => html`<button type="button" class=${cx("vms-kind", cur && cur[0] === k[0] && "on")} onClick=${() => onPick(k[0])}

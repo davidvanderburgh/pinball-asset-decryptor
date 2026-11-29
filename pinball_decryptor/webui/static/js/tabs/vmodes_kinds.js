@@ -34,7 +34,7 @@ export function KindIcon({ kind, size = 22 }) {
 // ---- the picker ----------------------------------------------------------------------------------------------
 export function KindPicker({ cat, onPick, onClose }) {
   const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(null);       // null: whatever matches what was typed best
   const inRef = useRef(null);
   useLayoutEffect(() => { if (inRef.current) inRef.current.focus(); }, []);
   const played = new Set(cat.played || []);
@@ -43,7 +43,11 @@ export function KindPicker({ cat, onPick, onClose }) {
   const groups = (cat.groups || []).concat([...new Set(all.map(([, v]) => v.group))].filter((g) => !(cat.groups || []).includes(g)));
   const flat = [];
   for (const g of groups) for (const kv of all) if (kv[1].group === g) flat.push(kv);
-  const cur = Math.min(at, Math.max(0, flat.length - 1));
+  // what is picked before an arrow key says otherwise: the kind whose name starts with what was typed, then one
+  // whose name holds it, then the first shown (a kind found only by its description never jumps the queue)
+  const named = (test) => flat.findIndex(([k, v]) => words.length && words.every((w) => test((k + " " + v.label).toLowerCase(), w)));
+  const best = Math.max(0, [named((n, w) => n.split(" ").some((x) => x.startsWith(w))), named((n, w) => n.includes(w))].find((i) => i >= 0) ?? 0);
+  const cur = at == null ? best : Math.min(at, Math.max(0, flat.length - 1));
   const pick = (k) => { if (!played.has(k)) return; onClose(); onPick(k); };
   const cols = 3;
   return html`<div class="vme-scrim" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -55,7 +59,7 @@ export function KindPicker({ cat, onPick, onClose }) {
       </div>
       <input class="vme-pal-in" ref=${inRef} placeholder="Find a kind: chase, jump, land, boss…" value=${q} aria-label="Find a game kind"
         ...${tip({ head: "Find a game kind", lines: ["Type a few letters of what the player does", ["Arrows", "choose"], ["Enter", "add it"], ["Escape", "close"]] })}
-        onInput=${(e) => { setQ(e.target.value); setAt(0); }}
+        onInput=${(e) => { setQ(e.target.value); setAt(null); }}
         onKeyDown=${(e) => {
           const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
           if (mv) { e.preventDefault(); setAt(Math.max(0, Math.min(flat.length - 1, cur + mv))); }

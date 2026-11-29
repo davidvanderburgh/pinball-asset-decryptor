@@ -578,3 +578,9 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vmh-step.more { color: var(--ink-2); font-size: 12px; justify-content: center; }
 .vmh-step:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .vmh { animation: none; } }
+
+/* the player's bar (PAD-1671): at 1280 wide its right half (Save, Replay, hit boxes, the frame cost) ran off under
+   the edge. The words on its buttons go first; what still does not fit wraps to a second line. Nothing is cut. */
+.vmp { container: vmp / inline-size; grid-template-rows: 44px minmax(0, 1fr) auto; }
+.vmp-bar { flex-wrap: wrap; row-gap: 2px; min-height: 36px; padding-top: 3px; padding-bottom: 3px; overflow: visible; }
+@container vmp (max-width: 1500px) { .vmp-bar .vmp-lbl { display: none; } .vmp-bar { gap: 6px; } }

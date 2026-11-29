@@ -1195,15 +1195,15 @@ export function VideoModePlayer({ s, onClose, startCard }) {
       <span ...${tip(T.fps)}><${Seg} value=${fps} onChange=${set.fps} options=${[{ value: 60, label: "60 fps" }, { value: MACHINE_FPS, label: "Machine · " + MACHINE_FPS + " fps" }]} /></span>
       <span ...${tip(T.view)}><${Seg} value=${view} onChange=${set.view} options=${[{ value: "stage", label: "Stage" }, { value: "dots", label: "Dots" }]} /></span>
       <span class="vsep"></span>
-      <span class="vmp-meter" ...${tip(T.calib)}>Sound offset <b class="mono">${calib > 0 ? "+" : ""}${calib} ms</b></span>
-      <${Button} kind="ghost" icon="audio" title="Measure this computer's sound offset with a short tap-along" onClick=${() => { set.paused(true); setCalOpen(true); }}>Calibrate<//>
+      <span class="vmp-meter" ...${tip(T.calib)}><span class="vmp-lbl">Sound offset </span><b class="mono">${calib > 0 ? "+" : ""}${calib} ms</b></span>
+      <${Button} kind="ghost" icon="audio" title="Measure this computer's sound offset with a short tap-along" label="Calibrate" onClick=${() => { set.paused(true); setCalOpen(true); }}><span class="vmp-lbl">Calibrate</span><//>
       ${ui.sync && ui.sync.drift ? html`<span class="vmp-meter" ...${tip("A rhythm phase steps by its music's clock: how far the engine is from the music right now")}>Music <b class="mono">${ui.sync.drift.ms > 0 ? "+" : ""}${ui.sync.drift.ms} ms</b></span>` : null}
       <span class="vsep"></span>
       ${ui.verdict ? html`<span class=${cx("vmp-rec", ui.verdict.same ? "ok" : "bad")} ...${tip(ui.verdict.same ? "The replay ended on the recorded draw list hash, " + ui.verdict.hash : "Recorded " + ui.verdict.wantSteps + " steps, hash " + ui.verdict.want + "; the replay " + ui.verdict.steps + " steps, hash " + ui.verdict.hash)}>
           <${Icon} name=${ui.verdict.same ? "check" : "warn"} />${ui.verdict.same ? "Replay matched" : "Replay differs"} · <span class="mono">${ui.verdict.steps}</span> steps</span>`
         : html`<span class="vmp-rec" ...${tip(T.rec)}><span class=${cx("dot", !ui.replay && ui.alive && "on")}></span>${ui.replay ? "Replaying" : "Recording"} · <span class="mono">${ui.nrec || 0}</span> steps</span>`}
-      <${Button} kind="ghost" icon="save" title=${T.rec} disabled=${!ui.nrec || ui.replay} onClick=${save}>Save<//>
-      <${Button} kind="ghost" icon="refresh" title=${T.replay} disabled=${!ui.nrec || ui.replay} onClick=${replayThis}>Replay<//>
+      <${Button} kind="ghost" icon="save" title=${T.rec} disabled=${!ui.nrec || ui.replay} label="Save the recording" onClick=${save}><span class="vmp-lbl">Save</span><//>
+      <${Button} kind="ghost" icon="refresh" title=${T.replay} disabled=${!ui.nrec || ui.replay} label="Replay the recording" onClick=${replayThis}><span class="vmp-lbl">Replay</span><//>
       <${Check} checked=${hits} onChange=${set.hits} title=${T.hits} label=${html`Hit boxes <span class="kbd">H</span>`} />
       <span class="grow"></span>
       <span class="vmp-meter" ...${tip(T.step_cost)}>Step <b>${(pf.step_ms || 0).toFixed(3)}</b> Draw <b>${(pf.draw_ms || 0).toFixed(2)} ms</b></span>

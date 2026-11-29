@@ -847,6 +847,13 @@ class Ed {
 
   // -- selection ---------------------------------------------------------------------------------------------------
   setSel(list, quiet = false) {
+    // PAD-1671: the last thing clicked owns the Delete key. A wave, marker or sound picked on the timeline used to
+    // keep it, so picking a thing in Layers and pressing Delete removed the wave instead (found in the hallway test).
+    if (list.length && this.tlc) {
+      this.tlc.pick = null;
+      const k = this.tlc.key, tr = k && (this.phase().tracks || [])[k.tr];
+      if (k && (!tr || !list.includes(tr.place))) this.tlc.key = null;
+    }
     const n = this.places().length;
     this.sel = [...new Set(list)].filter((i) => i >= 0 && i < n);
     if (this.sel.length) { this.hudSel = -1; this.panel = null; }

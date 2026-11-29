@@ -169,7 +169,7 @@ class Play(object):
     def __init__(self, runtime, m, log):
         self.rt, self.m, self.log = runtime, m, log
         self.game = runtime.game
-        self.v = m["video"]
+        self.v = m["vmode"]
         self.L = None
         self.layer = None
 

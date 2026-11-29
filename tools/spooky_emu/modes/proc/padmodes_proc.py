@@ -214,9 +214,9 @@ def load_modes(game, d):
         m["dir"] = d
         lamps_coils_balls(game, fn, m, cfg)
         if cfg.get("video_mode"):            # PAD-1675: a video mode (padvideo_proc.py)
-            m["video"] = PV.read_files(d, cfg["video_mode"])
+            m["vmode"] = PV.read_files(d, cfg["video_mode"])
             m["cooldown"] = max(int(m.get("cooldown") or 0), 5)
-            v = m["video"]
+            v = m["vmode"]
             log("%s: FAIL - video mode %s: %s" % (fn, v["slug"], v["err"]) if v["err"] else
                 "%s: video mode %s (%s): %d picture sheet(s), %d sound(s), %d clip(s); buttons %s" % (
                     fn, v["slug"], v["title"], len(v["pics"]), len(v["sounds"]), len(v["clips"]),
@@ -496,7 +496,7 @@ def _runtime_class(base):
             # would add a player, a flipper button changes the game's lanes)
             vb = []
             for m in modes:
-                for n in ((m.get("video") or {}).get("buttons") or ()):
+                for n in ((m.get("vmode") or {}).get("buttons") or ()):
                     if n and n not in vb:
                         vb.append(n)
             for n in vb:
@@ -795,7 +795,7 @@ def _runtime_class(base):
             if m.get("mb_balls") and not m.get("mb_on"):
                 self.pad_multiball(m)
             self.shown = m
-            if m.get("video") and not m["video"].get("err") and self.pad_video is None:   # PAD-1675
+            if m.get("vmode") and not m["vmode"].get("err") and self.pad_video is None:   # PAD-1675
                 try:
                     play = PV.Play(self, m, log)
                     if play.begin():

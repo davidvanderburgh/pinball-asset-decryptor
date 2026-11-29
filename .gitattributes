@@ -72,3 +72,4 @@ pinball_decryptor/resources/remote/padgrow/e2fsck binary
 tools/padvm/*.c text eol=lf
 tools/padvm/*.h text eol=lf
 tools/padvm/*.py text eol=lf
+tools/padvm/s1/*.c text eol=lf

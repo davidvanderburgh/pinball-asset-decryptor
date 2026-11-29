@@ -2,7 +2,9 @@
 
 import io
 import os
+import shlex
 import sys
+from pathlib import Path
 from textwrap import dedent
 from types import SimpleNamespace
 
@@ -135,3 +137,45 @@ def test_windows_worker_uses_embedded_console_python_without_a_window(monkeypatc
     assert command == [os.path.join("app", "python", "python.exe"), "-m",
                        "pinball_decryptor.core.transcribe_cuda", "--whisper-cuda-worker"]
     assert options["creationflags"] == 0x08000000
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a Linux-style executable shim")
+@pytest.mark.parametrize("device", ["available", "absent"])
+def test_frozen_linux_dispatch_uses_cuda_or_cpu(tmp_path, monkeypatch, fake_cuda,
+                                               device):
+    # Stand in for the AppImage's bootloader while exercising its real entry
+    # point, the worker pipes, and the pipeline's platform selection.
+    root = Path(__file__).resolve().parents[1]
+    launcher = tmp_path / "pinball-decryptor"
+    launcher.write_text(f'#!/bin/sh\ncd {shlex.quote(str(root))}\n'
+                        f'exec {shlex.quote(sys.executable)} -m installer.pyinstaller_entry "$@"\n')
+    launcher.chmod(0o755)
+    monkeypatch.setattr(transcribe_worker, "sys", SimpleNamespace(
+        platform="linux", executable=str(launcher), frozen=True))
+    monkeypatch.setattr(transcribe, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(transcribe.transcribe_metal, "available", lambda _: False)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=object))
+    monkeypatch.setenv("FAKE_CUDA", device)
+    (tmp_path / "idx0001.wav").touch()
+    logs, done, cpu_calls = [], [], []
+    pipe = transcribe.TranscribePipeline(
+        str(tmp_path), lambda text, level: logs.append(text), lambda *a: None,
+        lambda *a: None, lambda *a: done.append(a))
+    monkeypatch.setattr(pipe, "_resolve_model_dir", lambda: "cached-model")
+
+    def transcribe_on_cpu(wavs):
+        cpu_calls.extend(wavs)
+        counts = transcribe._new_counts()
+        counts["speech"] = 1
+        return [("idx0001.wav", "speech", "cpu")], counts
+
+    monkeypatch.setattr(pipe, "_transcribe_serial", transcribe_on_cpu)
+    pipe.run()
+    assert done and done[0][0], (done, logs)
+    output = (tmp_path / "callouts.csv").read_text()
+    if device == "available":
+        assert not cpu_calls and "speech,gpu" in output
+        assert any("NVIDIA CUDA device 1" in log for log in logs)
+    else:
+        assert len(cpu_calls) == 1 and "speech,cpu" in output
+        assert any("NVIDIA CUDA transcription unavailable" in log for log in logs)

@@ -152,6 +152,14 @@ manufacturer runs without Docker, and Windows and Linux never need it.
   the script prints both spellings when it finds neither manager.
 - **Run the app as yourself**, not with `sudo`.
 
+**GPU-accelerated Auto-name call-outs** automatically uses a compatible NVIDIA
+GPU when the driver and CUDA 12 libraries are available. Install cuBLAS for
+CUDA 12 and, if your CTranslate2 build needs it, cuDNN 9 for CUDA 12. If you
+install the libraries outside the system loader’s search path, set
+`LD_LIBRARY_PATH` before launching PAD, including when running the AppImage.
+The run log reports `NVIDIA CUDA` when active. PAD falls back to CPU if CUDA
+is unavailable or fails. See [faster-whisper’s GPU requirements](https://github.com/SYSTRAN/faster-whisper#gpu).
+
 ### On a server, from a browser
 
 To run it in Docker on a server (Unraid, a NAS) and use it from any PC in

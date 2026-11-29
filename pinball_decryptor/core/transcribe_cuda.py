@@ -1,4 +1,4 @@
-"""Run faster-whisper on Windows CUDA outside the app process."""
+"""Run faster-whisper on CUDA outside the app process."""
 
 import json
 import sys

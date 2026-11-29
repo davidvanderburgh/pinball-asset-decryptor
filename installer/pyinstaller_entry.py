@@ -26,6 +26,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.transcribe_metal import worker_main
         sys.exit(worker_main(sys.argv[2]))
 
+    if sys.argv[1:2] == ["--whisper-cuda-worker"]:
+        from pinball_decryptor.core.transcribe_cuda import worker_main
+        sys.exit(worker_main())
+
     # Elevated flash-helper re-invocation (see core.elevated_flash): the frozen
     # binary re-execs itself as root to run the raw card write, with no GUI.
     if "--flash-helper" in sys.argv:

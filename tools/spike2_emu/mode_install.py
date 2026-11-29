@@ -102,7 +102,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                *(("cabrec%d.bin" % _n, 0o100644) for _n in range(8)),
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
-               ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644))
+               ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
+               ("videomodes.cfg", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
 #: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the
@@ -113,6 +114,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: alone: it comes with the modes that use them.
 #: PAD-1402: saved.cfg, the modes' saved progress (pad_mode_runtime.c "SAVED PROGRESS") - never alone: it comes with
 #: the modes that keep it. The progress itself (/dump/pad_saved_progress) is the machine's and no install touches it.
+#: PAD-1668: videomodes.cfg, where the service menu's VIDEO MODES row keeps its value (pad_mode_runtime.c "VIDEO
+#: MODES") - never alone: it comes with the video modes that read it.
 #: the extra file that is enough for an install without a mode (PAD-446)
 CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)

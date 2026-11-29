@@ -4528,5 +4528,37 @@
    "pulse": true,
    "hold": false
   }
- ]
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "ComaLockup",
+   "Autoplunger",
+   "GuitarLockup",
+   "VUKCenterScoop",
+   "MultiballDevice",
+   "Trough",
+   "VUKUPF",
+   "TroughJam"
+  ],
+  "ball_holder": true,
+  "hold": true,
+  "third_button": "dswitch_action_button",
+  "third_button_level": "",
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

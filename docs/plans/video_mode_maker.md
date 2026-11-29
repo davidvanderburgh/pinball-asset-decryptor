@@ -695,13 +695,17 @@ scale `s = min(W / 1360, H / 768)`, centred: a stage point `(x, y)` lands at
 `clear`. Never stretched.
 
 - Spike 2 is 1360x768: `s = 1`, no bars.
-- A 1920x1080 screen (Spike 3): `s = min(1.4118, 1.40625) = 1.40625`, the height decides: the stage is
-  1912.5 x 1080 with bars of 3.75 px at the sides. The runtime draws the whole stage at that scale with linear
-  filtering (PAD-1673); sharper art for it is in `video_mode_spike3.md`.
+- A 1920x1080 screen (Spike 3): `s = 1080 / 768 = 1.40625` (16:9 is a hair wider than the stage's 1360:768,
+  so the stage is 1912.5 x 1080 with 3.75 px bars left and right; PAD-1674 found the earlier `1.4118` here was
+  the width's ratio, which would cut 8 px off the stage's top and bottom). The runtime draws the whole stage at
+  that scale with linear filtering (PAD-1673); sharper art for it is in `video_mode_spike3.md`.
+- A 1680x1050 screen (16:10, a JJP cabinet's second choice): `s = 1.2353`, 51 px bars top and bottom.
 - A screen the game turns (portrait glass): the backend rotates the whole stage; the
   document does not change.
 - Titles whose screen differs (PAD-1672, 1674) get their own `W`, `H` in that ticket's
-  verdict table.
+  verdict table. On JJP the screen is the cabinet's monitor, not the title's: the game takes the best
+  the monitor offers of 1920x1080, 1680x1050, 1366x768 and 1360x768 (the image's `setdisplayconf`),
+  and the runtime reads the display's size each frame (`pad1674_video_modes_on_jjp.md`).
 
 **Dot-matrix screens** (128x32: CGC remakes, Spike 1 dot-matrix titles, PAD-1676/1677).
 They show a 4:1 band of the stage: 1360x340 from `stage.dots.band_top` (default 214,
@@ -1080,7 +1084,7 @@ is the real GPU's fill (PAD-575): 1500 quads draw about 6.8 screens of pixels a 
 runtime's budget line ("frames went to the glass") is the meter on a real machine. **Spike 3 is measured** (PAD-1673 in the emulator, `video_mode_spike3.md`): the same runtime and set
 file in `mode64.so`, drawn at the game's own page flip; the worked example held 7,753 KB on GL, the runtime read
 a largest picture side of 4096, and our part of a frame was 0.07 to 0.09 ms. Its GPU (the CM4's V3D) keeps
-pictures in system memory, not a carve-out, so 128 MB stays a share of what the game leaves. **The other
+pictures in system memory, not a carve-out, so 128 MB stays a share of what the game leaves. **JJP is measured where it says so** (PAD-1674, on Wonka 03.03 in the emulator: `pad1674_video_modes_on_jjp.md`). **The other
 columns are placeholders** until each
 platform ticket measures its own and replaces its column; PAD-1658's cost report and PAD-1669's
 budget meter read this table through `budgets.py`, and `tests/test_video_mode_pack.py` keeps the
@@ -1090,16 +1094,16 @@ two in step (memory, largest atlas, card space, texel format, how the card holds
 |---|---|---|---|---|---|---|
 | Pictures in memory (packed atlases, after premultiply) | 48 MB | 128 MB | 96 MB | 96 MB | 4 MB | Spike 2 measured (12 MB run, 48 MB kept); Spike 3 measured (PAD-1673: 7.6 MB run, 128 MB kept, its GPU's pictures in system memory); PAD-1674 / 1675 / 1676 |
 | Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | Spike 2 measured; same |
-| Atlases on the card | raw (`.padgfx`, mapped in) | raw (`.padgfx`, mapped in) | compressed | compressed | compressed | Spike 2 measured; Spike 3 measured (the same set file and loader, mode64.so); same |
-| Largest atlas | 2048 x 2048 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 512 x 512 | Spike 2 measured (the emulator's GL takes 4096); Spike 3 measured (the runtime read 4096 off its GL; the CM4's V3D 4.2 takes 4096); same |
+| Atlases on the card | raw (`.padgfx`, mapped in) | raw (`.padgfx`, mapped in) | compressed (a PNG a picture, Allegro premultiplies as it loads) | compressed | compressed | Spike 2 measured; Spike 3 measured (the same set file and loader, mode64.so); same |
+| Largest atlas | 2048 x 2048 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 512 x 512 | Spike 2 measured (the emulator's GL takes 4096); Spike 3 measured (the runtime read 4096 off its GL, and the CM4's V3D 4.2 takes 4096); same |
 | Things alive at once | 300 | 500 | 400 | 400 | 100 | desk measured (PAD-1657: 306 alive, ~33 us a step on x86); then each platform |
 | Quads drawn a frame (things + glyphs + particles) | 1500 | 3000 | 2000 | 2000 | 400 | Spike 2 measured (1500 at 30 a second); same |
 | Draw calls a frame (one per atlas and blend run) | 16 | 32 | 24 | 24 | n/a | Spike 2 measured (4 to 6 for packed art, 512 still held); same |
-| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | 0.3 ms | to measure | to measure | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); Spike 3 measured (0.07 ms at 338 quads, 0.08 to 0.09 at 150 to 170; 6.4 ms worst); PAD-1674 / 1675 / 1676 |
-| Draw list build on the tick | 0.75 ms | 0.75 ms | to measure | to measure | to measure | Spike 2 measured (0.12 to 0.15 ms at 300 quads, 0.55 to 0.75 at 1500); Spike 3 measured (0.10 ms at 338 quads, 0.03 at 150 to 250); same |
-| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | 6 MB | to measure | to measure | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); Spike 3: the same runtime's limit; same |
-| Picture sets loaded at once | 8, up to 96 MB a set | 8, up to 96 MB a set | to measure | to measure | to measure | Spike 2 and Spike 3: the runtime's own limits (PAD-1655); same |
-| Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform |
+| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | 0.3 ms | 0.2 to 0.7 ms measured | to measure | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); Spike 3 measured (0.07 ms at 338 quads, 0.08 to 0.09 at 150 to 170; PAD-1673 / 1674 / 1675 / 1676; PAD-1674 measured on Wonka (Mesa's software GL: a real GPU is faster) |
+| Draw list build on the tick | 0.75 ms | 0.75 ms | in the engine step | to measure | to measure | Spike 2 measured (0.12 to 0.15 ms at 300 quads, 0.55 to 0.75 at 1500); Spike 3 measured (0.10 ms at 338 quads, 0.03 at 150 to 250); same; PAD-1674: the list is built by the step itself (no tick of its own) |
+| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | 6 MB | 2 pictures a frame (a 7.6 MB set in 0.25 to 0.5 s) | to measure | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); Spike 3: the same runtime's limit; same; PAD-1674 measured on Wonka |
+| Picture sets loaded at once | 8, up to 96 MB a set | 8, up to 96 MB a set | 1 on the GPU (one play at a time), every video mode's in memory | to measure | to measure | Spike 2 and Spike 3: the runtime's own limits (PAD-1655); same; PAD-1674: the runtime's own |
+| Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform; PAD-1674 on JJP: 0.03 to 0.05 ms measured on Wonka (x86 in the emulator) |
 | Card space for one video mode (pictures, sounds, clips) | 128 MB | 256 MB | 256 MB | 256 MB | 16 MB | PAD-1658 / each platform |
 | Sounds | 16 calls, its own music and 6 more beds (the mode sound route; not raised) | as Spike 2 | per runtime | per runtime | per runtime | PAD-1667 |
 
@@ -1256,7 +1260,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | queued |
 | 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | queued |
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
-| 3 | PAD-1674 | JJP | PAD-1660 | queued |
+| 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
 | 3 | PAD-1675 | Spooky | PAD-1660 | queued |
 | 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |

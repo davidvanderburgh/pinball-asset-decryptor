@@ -7333,6 +7333,55 @@ int pm_ball_save(unsigned seconds)
     return r ? 1 : 0;
 }
 
+/* PAD-1668: an extra ball for the player up. The framework's own take-an-extra-ball test (PAD-619's `site
+ * challenge_extra_ball`: movw/movt <count> ; ldrb ; non-zero takes one and the ball is played again) is asked at the
+ * ball's end; one more in its count byte is an extra ball the game plays as its own. The byte's address is the site's
+ * movw/movt pair, or the port's `data extra_ball_count` (with `value extra_ball_count_at` when it is a field of what that
+ * points at) on a build compiled otherwise. 1 = given; 0 = no game, a tilt, nine waiting already, or not on this game. */
+static int extra_ball_tilted(void);   /* below, by the tilt's own checks */
+static volatile unsigned char *extra_ball_byte(void)
+{
+    struct site *x = site("challenge_extra_ball");
+    pm_addr d = data("extra_ball_count");
+    if (x && x->ok) {   /* the port's words, not the live ones: a challenge game hooks the test (its first words a branch) */
+        unsigned w0 = x->w0, w1 = x->w1;
+        if ((w0 & 0xFFF00000u) == 0xE3000000u && (w1 & 0xFFF00000u) == 0xE3400000u) {
+            unsigned lo = ((w0 >> 4) & 0xF000u) | (w0 & 0x0FFFu), hi = ((w1 >> 4) & 0xF000u) | (w1 & 0x0FFFu);
+            return (volatile unsigned char *)(unsigned long)((hi << 16) | lo);
+        }
+    }
+    if (d) {
+        long at = pm_port_value("extra_ball_count_at", -1);
+        if (at < 0) return (volatile unsigned char *)d;
+        d = *(volatile pm_addr *)d;
+        return d ? (volatile unsigned char *)(d + (pm_addr)at) : 0;
+    }
+    return 0;
+}
+
+int pm_extra_ball(void)
+{
+    static int said;
+    volatile unsigned char *cnt = extra_ball_byte();
+    if (!cnt) {
+        if (!said++) say("extra ball: not on this game (the port names no take-an-extra-ball count)");
+        return 0;
+    }
+    if (!pm_in_game() || extra_ball_tilted()) return 0;
+    if (*cnt >= 9) return 0;
+    if (fn("extra_ball_award")) {   /* the game's own award: its audit, the player's count, the shoot-again lamp, and
+                                       its own limits (AD_EXTRA_BALL_LIMIT...): 1 given, 2 refused for points, 0 not */
+        unsigned r;
+        OG_SELF(r = ((unsigned (*)(unsigned))(unsigned long)fn("extra_ball_award"))(0));
+        say("extra ball: the game's own award for player %u - %s (%u to play)", pm_player(),
+            r == 1 ? "given" : r == 2 ? "refused by the game's rules (its points instead)" : "refused", (unsigned)*cnt);
+        return r == 1;
+    }
+    *cnt = (unsigned char)(*cnt + 1);
+    say("extra ball: given to player %u - %u to play", pm_player(), (unsigned)*cnt);
+    return 1;
+}
+
 int pm_multiball_add(unsigned n, unsigned ballsave_s)
 {
     int now = pm_balls_in_play();
@@ -12648,6 +12697,7 @@ static int ball_tilted(void)
     return pm_event("tilt") >= 0 && event_count(pm_event("tilt")) != beh.tilts;
 }
 
+
 int pm_ball_end_hold(unsigned ms)
 {
     if (!(can & PM_CAN_BALL_END_HOLD) || !beh.asking || !ms) return 0;
@@ -12841,6 +12891,9 @@ static struct {
     int tiltw_id, tilt_id, game_id, ball_id;     /* the bus ids of the port's events, -1 = none */
     unsigned balls;
 } og = { .fresh = 1, .tiltw_id = -1, .tilt_id = -1, .game_id = -1, .ball_id = -1 };
+
+/* PAD-1668: pm_extra_ball's tilt check (up there, before og and ball_tilted are) */
+static int extra_ball_tilted(void) { return og.tilted || ball_tilted(); }
 
 
 /* a return address in this object (its code, or one of its trampolines) */
@@ -34443,6 +34496,69 @@ static void saved_arm(void)
     say("saved progress: armed - %u value(s) in %s (%ld of %u bytes); %s; %s", k, SAVED_FILE, sv_len, SAVED_MAX,
         sv_clear_at ? "the service menu's SAVED PROGRESS clears it" : "no SAVED PROGRESS row: nothing clears it",
         sv_mgr ? "an Insider-logged-in player's is their own" : "each player's is their slot's");
+}
+
+/* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
+ * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu
+ * (menu_settings.VIDEO_MODES, video_modes_setting.py): 0 Off, 1 Short, 2 Normal, 3 Long, Normal to start with. The
+ * Write puts videomodes.cfg beside the runtime with where the row keeps its value, and pm_video_modes() reads it there
+ * each call (an operator's change counts at once). Read on the first call (a mode's, long after the arm: its row may
+ * be one of the shared MORE SETTINGS rows, PAD-1382, whose words mset_arm has read by then).
+ *
+ * videomodes.cfg (/usr/local/padmode on a card, /games/pad/padmode on Spike 3, /dump in the rig; cfg_text):
+ *   setting <the row's value>   an address, or MSET_BASE + 4k on the shared rows
+ * No file, no line, or an address that is not mapped: no row - 2 (Normal), the video modes as made. */
+#define VIDEO_NORMAL 2u
+#define VIDEO_LONG   3u
+#if PM_A64
+static const char *const VIDEO_CFGS[] = { "/games/pad/padmode/videomodes.cfg", "/dump/videomodes.cfg" };
+#else
+static const char *const VIDEO_CFGS[] = { "/usr/local/padmode/videomodes.cfg", "/dump/videomodes.cfg" };
+#endif
+static int vmset_read;                            /* videomodes.cfg read (once) */
+static pm_addr vmset_at;                          /* the VIDEO MODES row's value (0: no row) */
+
+/* the row's stored value as pm_video_modes answers it: 0..3, anything past Long is Long (tests lift it verbatim) */
+static int vmset_clamp(unsigned v)
+{
+    return (int)(v > VIDEO_LONG ? VIDEO_LONG : v);
+}
+
+static void vmset_load(void)
+{
+    static char raw[256];
+    long n = -1, i, start = 0;
+    unsigned k;
+    vmset_read = 1;
+    for (k = 0; k < sizeof VIDEO_CFGS / sizeof VIDEO_CFGS[0] && n < 0; k++)
+        n = pm_read_file(VIDEO_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            char *s = raw + start;
+            raw[i] = 0;
+            start = i + 1;
+            while (*s == ' ' || *s == '\t') s++;
+            if (str_starts(s, "setting ")) {
+                const char *p = s + 8;
+                int ok;
+                pm_addr a = (pm_addr)number(&p, &ok);
+                vmset_at = ok && a ? setting_addr(a) : 0;
+            }
+        }
+    if (vmset_at && !maps_has(vmset_at, 4, MAP_R)) {
+        say("video modes: the VIDEO MODES setting's value 0x%08" PMA " is not mapped - Normal", vmset_at);
+        vmset_at = 0;
+    }
+    say("video modes: %s", vmset_at ? "the service menu's VIDEO MODES says (0 Off, 1 Short, 2 Normal, 3 Long)"
+                                    : "no VIDEO MODES row - Normal");
+}
+
+int pm_video_modes(void)
+{
+    if (!vmset_read) vmset_load();
+    if (!vmset_at) return (int)VIDEO_NORMAL;
+    return vmset_clamp(*(volatile const unsigned *)(unsigned long)vmset_at);
 }
 
 /* ---- IMAGE SETS: a scene of the game's, one of several, by a setting of the operator's -------------------------

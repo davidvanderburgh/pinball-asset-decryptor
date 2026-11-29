@@ -56,4 +56,16 @@ tab's **Load from a file** takes `godzilla_showcase_modes.zip` (made with the sa
   it builds the card with the four modes, a game is started, each mode is played by the same buttons inside the
   game and must end won on the native engine's steps and hash; two frames a phase are shot off the machine's screen.
 
-Results are in the ticket's record.
+## Results (2026-11-29)
+
+| Mode | Bot's play | App's player (Edge) | Godzilla LE 1.16 in the emulator (rig 1, hidden, muted) |
+|---|---|---|---|
+| Tokyo Twilight | won, 18,900, 3049 steps | replay ends on the native hash | won, 3049 steps, hash e3acdbff56155061: the native's |
+| Titan Clash | won, 26,600 | the same | won, 2437 steps, 1de0336ba494ed93: the native's |
+| Block City | won, 22,050, 4399 steps | the same | won, 4399 steps, 2b32b9646eba97f4: the native's |
+| Bay Run | won, 7,750 | the same | won, 3557 steps, afc58f8804f90dbf: the native's |
+
+The app plays the document's own seed and the machine's replay file seed 1, so the two columns are two plays (the
+first emulator run fed the machine the other seed's buttons: all four ran to their ends, two lost; the proof now
+records its bot run with seed 1). Films: one a mode (41 to 73 s, 1360 x 768, 30 frames a second, with sound) and a
+49 s cut of all twelve phases (`scripts/pad1711_trailer.py`).

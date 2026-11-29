@@ -772,10 +772,10 @@ export function Timeline({ ed }) {
           ...${tip(k === "beat" ? (music && music.tempo_bpm ? "Snap to the beats of " + music.id : "Beats come from the phase's music, once it has a tempo") : k === "off" ? "Keys snap only to markers, other keys and the playhead" : "Snap to quarter seconds")}>${l}</button>`)}
       </div>
       <span class="vme-vsep"></span>
-      <button type="button" class="btn ghost xs" onClick=${(e) => setMenu({ kind: "add-wave", x: e.currentTarget.getBoundingClientRect().left })} ...${tip("Add a spawn wave at the playhead")}><${Icon} name="plus" />Spawn wave</button>
-      <button type="button" class="btn ghost xs" disabled=${!ed.sel.length} onClick=${() => tlc.addKeys()} ...${tip({ head: "Add a keyframe at the playhead", lines: ["K · for the picked things: each of their tracks, or their position"] })}><${Icon} name="plus" />Keyframe <span class="kbd">K</span></button>
-      <button type="button" class="btn ghost xs" onClick=${addMarker} ...${tip("Add a marker at the playhead")}><${Icon} name="flag" />Marker</button>
-      <button type="button" class="btn ghost xs" disabled=${!sounds.length} onClick=${(e) => setMenu({ kind: "add-sound", x: e.currentTarget.getBoundingClientRect().left })} ...${tip(sounds.length ? "Play a sound at the playhead" : "The mode has no sounds yet")}><${Icon} name="music" />Sound</button>
+      <button type="button" class="btn ghost xs" onClick=${(e) => setMenu({ kind: "add-wave", x: e.currentTarget.getBoundingClientRect().left })} ...${tip("Add a spawn wave at the playhead")}><${Icon} name="plus" /><span class="vtl-lbl">Spawn wave</span></button>
+      <button type="button" class="btn ghost xs" disabled=${!ed.sel.length} onClick=${() => tlc.addKeys()} ...${tip({ head: "Add a keyframe at the playhead", lines: ["K · for the picked things: each of their tracks, or their position"] })}><${Icon} name="plus" /><span class="vtl-lbl">Keyframe</span> <span class="kbd">K</span></button>
+      <button type="button" class="btn ghost xs" onClick=${addMarker} ...${tip("Add a marker at the playhead")}><${Icon} name="flag" /><span class="vtl-lbl">Marker</span></button>
+      <button type="button" class="btn ghost xs" disabled=${!sounds.length} onClick=${(e) => setMenu({ kind: "add-sound", x: e.currentTarget.getBoundingClientRect().left })} ...${tip(sounds.length ? "Play a sound at the playhead" : "The mode has no sounds yet")}><${Icon} name="music" /><span class="vtl-lbl">Sound</span></button>
     </div>
     <div class="vtl-b">
       <div class="vtl-names">

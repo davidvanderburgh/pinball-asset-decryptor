@@ -8,6 +8,7 @@
 // it over the stage (vm_edit_burst). Nothing here draws a HUD of its own.
 
 import { html, useState, Button, Select, Icon, Check, tip, cx } from "../core/ui.js";
+import { hudItems, menuAt } from "./vmodes_more.js";
 
 export const PARTS = [
   ["health", "Health", "Health as pips, hearts, a bar or a ring, turning the danger color when low"],
@@ -116,6 +117,8 @@ export function HudLayers({ ed }) {
   return html`<div class="vme-layers">${hud.map((h, i) => {
     const here = !h.phases || !h.phases.length || h.phases.includes(phid);
     return html`<div class=${cx("vme-lay", ed.hudSel === i && "on", !here && "dim")} role="option" aria-selected=${ed.hudSel === i}
+        tabindex="0" onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); ed.setHud(i); } }}
+        onContextMenu=${(e) => { ed.setHud(i); menuAt(e, hudItems(ed, i)); }}
         onClick=${() => ed.setHud(i)} onMouseEnter=${() => { ed.hudHover = i; ed.dirty(); }} onMouseLeave=${() => { ed.hudHover = -1; ed.dirty(); }}
         ...${tip(here ? PART_NAME[h.part] : PART_NAME[h.part] + ": not shown in this phase")}>
       <span class="team hud"></span><span class="nm">${h.id}</span><span class="d">${PART_NAME[h.part] || h.part}</span></div>`;

@@ -50,11 +50,16 @@ class MetalModel:
 
     def __init__(self, path):
         command = [sys.executable]
+        cwd = None
         if not getattr(sys, "frozen", False):
             command += ["-m", "pinball_decryptor.core.transcribe_metal"]
+            # `-m` finds the package from the working folder: run from the
+            # checkout that holds it, whatever folder PAD was started from.
+            cwd = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
         self.process = subprocess.Popen(
             [*command, WORKER_FLAG, path], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, text=True, encoding="utf-8")
+            stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=cwd)
         try:
             self._receive()
         except BaseException:

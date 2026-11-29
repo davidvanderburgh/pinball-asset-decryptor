@@ -543,7 +543,7 @@ class TranscribePipeline(BasePipeline):
                     f"internet available — the model is downloaded once "
                     f"and cached.")
 
-    def _start_download_watcher(self, approx_mb):
+    def _start_download_watcher(self, approx_mb, cache_dir=None):
         """Live feedback while ``snapshot_download`` blocks: a daemon thread
         polls the model's growing cache dir and rewrites ONE keyed log line
         ("… 340 / 1500 MB") every couple of seconds, so a multi-GB model
@@ -554,7 +554,7 @@ class TranscribePipeline(BasePipeline):
         stop = threading.Event()
 
         def _dir_mb():
-            d = _whisper_cache_dir(self.model_size)
+            d = cache_dir() if cache_dir else _whisper_cache_dir(self.model_size)
             if not d:
                 return 0
             total = 0
@@ -675,7 +675,17 @@ class TranscribePipeline(BasePipeline):
                 self._log(f"  Downloading the {self.model_size} Metal model "
                           f"(~{approx} MB, one-time)...", "info")
                 _disable_hf_progress_bars()
-                path = transcribe_metal.model_path(self.model_size)
+                # The same live "N / ~M MB" line as the CPU download: medium
+                # is ~1.5 GB and would otherwise look like a hang.
+                watcher = self._start_download_watcher(
+                    approx, cache_dir=transcribe_metal.cache_dir)
+                try:
+                    path = transcribe_metal.model_path(self.model_size)
+                finally:
+                    watcher()
+                self._log_line("whisper-dl",
+                               f"  Model downloaded ({self.model_size}).",
+                               "success")
             self._check_cancel()
             model = transcribe_metal.MetalModel(path)
         except PipelineError:

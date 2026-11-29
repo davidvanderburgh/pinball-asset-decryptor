@@ -100,8 +100,23 @@ def main():
             rules[k] = v
     except OSError:
         pass
-    check(rules.get("before") and rules.get("before") == rules.get("after_playon"),
-          "flipper rules back after the play on (%s / %s)" % (rules.get("before", "?")[:60], rules.get("after_playon", "?")[:60]))
+    # the flipper rules (padled) in a game after the two plays ended and after the play on: the same, and the rules
+    # before the first play when they were read in a game (a Start the game took late leaves them empty: no flippers)
+    def rl(k):
+        v = rules.get(k, "")
+        return v[len("rules"):].strip() if v.startswith("rules") else v.strip()
+    before, mid, after = rl("before"), rl("after_replays"), rl("after_playon")
+    check(bool(after) and after == mid and (not before or before == mid),
+          "flipper rules back after the plays and the play on (%s / %s / %s)" % (before[:50] or "-", mid[:50], after[:50]))
+    # the pinball game went on through the play on: the slam's play began at the first Start mode now, with no new
+    # game asked for (coin and Start). The runtime reads a tilted ball as out of a game until the next ball is served
+    # (pm_in_game: the game busy), so the live play's end says "the game is over" on some titles while the game goes on
+    try:
+        steps = open(os.path.join(out, "steps.txt"), errors="replace").read()
+    except OSError:
+        steps = ""
+    on = " slam begins:" in steps and " slam try " not in steps
+    check(on, "the game went on through the play on (the slam's play began with no new game)")
     pc = int((rules.get("playon_coils") or "0").split()[0] or 0)
     check(pc > 0, "the game played on: %d coil drives in its minute" % pc)
     faults = []

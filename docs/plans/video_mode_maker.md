@@ -1246,7 +1246,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | on its branch |
 | 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | queued |
 | 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | queued |
-| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | queued |
+| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | done, waiting to ship (`pad1672_video_modes_every_spike2_title.md`) |
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | queued |
 | 3 | PAD-1675 | Spooky | PAD-1660 | queued |

@@ -387,9 +387,11 @@ html.bp-1180 .scenes-card { flex: 0 0 auto; height: 980px; }
 .sc-views { display: flex; align-items: stretch; gap: 6px; }
 .sc-views > .seg { flex: 1 1 auto; min-width: 0; }
 .sc-views > .sc-views-open { order: 2; flex: none; }
-.insp-top.insp-top-full { flex: 1 1 auto; max-height: none; }
-.scenes-inspector > .scenes-top.shut { flex: 0 0 auto; min-height: 0; }
-.scenes-top.shut > .scenes-contents { flex: 0 0 auto; min-height: 0; height: var(--layers-shut-h, 84px); }
+/* PAD-1694: the selection takes only the height it needs (scrolling when it needs more than is left), and the
+   list takes the rest: never less than its first two lines, never a blank gap above it when little is picked */
+.insp-top.insp-top-full { flex: 0 1 auto; max-height: none; min-height: 0; }
+.scenes-inspector > .scenes-top.shut { flex: 1 1 0; min-height: auto; }
+.scenes-top.shut > .scenes-contents { flex: 1 0 auto; min-height: 0; height: var(--layers-shut-h, 84px); }
 .tree-game.off { padding: 2px 8px; }
 .tree-game.off .tg-head { min-height: 22px; }
 /* Simon (2026-11-20): Filled in / Painted by the game boxes of their own, shaped as the panels round them */

@@ -157,6 +157,28 @@ def test_golden_wins_on_the_machines_arm_build():
         assert _arm_hash(machine_pack(sid), inputs_of(sid)) == gold()[sid]["hash"], sid
 
 
+def test_the_pack_is_the_same_whatever_pillow_measures(monkeypatch, tmp_path):
+    """PAD-1698: Pillow 12 measures a glyph's advance hinted (6.0), Pillow 10 unhinted (5.9375), and the pack carries
+    those widths, so the goldens failed on a computer with the other Pillow. The bake rounds to whole pixels: a
+    Pillow giving the unhinted fractions builds the same pack, byte for byte, as one giving whole pixels."""
+    from PIL import ImageFont
+    sid = IDS[0]
+    real = ImageFont.FreeTypeFont.getlength
+    monkeypatch.setattr(ImageFont.FreeTypeFont, "getlength",
+                        lambda self, text, *a, **k: float(round(real(self, text, *a, **k))))
+    hinted = machine_pack(sid, _scratch_copy(sid, tmp_path / "hinted"))
+    for nudge in (-0.4375, 0.296875):                   # what Pillow 10.4 gives for ' ' and '#' at 28 px
+        monkeypatch.setattr(ImageFont.FreeTypeFont, "getlength",
+                            lambda self, text, *a, n=nudge, **k: float(round(real(self, text, *a, **k))) + n)
+        assert machine_pack(sid, _scratch_copy(sid, tmp_path / str(nudge))) == hinted, nudge
+
+
+def _scratch_copy(sid, where):
+    md = str(where / "modes" / sid)
+    ST.copy_into(sid, md, sid, "")
+    return md
+
+
 @pytest.mark.parametrize("sid", IDS)
 def test_it_builds_for_the_machine(sid, tmp_path):
     from pinball_decryptor.core.video_mode import pays as P

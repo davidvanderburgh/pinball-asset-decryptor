@@ -1,0 +1,516 @@
+"""padvm_proc.py - a video mode inside a Python pinball game: Dutch Pinball's The Big Lebowski (PAD-1677, epic PAD-1654).
+
+The Big Lebowski is a frozen Python 2.7 program on Dutch Pinball's own `dp` framework, pygame on SDL 1.2, a P3-ROC
+(or, in the emulator, the framework's own fake board). tools/padvm/padvm_py.so runs this file in the game's own
+interpreter, in each of its two processes (dp's `multiprocessed`: the screen is drawn by a forked child), early, so
+it only installs itself; the rest happens as the game runs:
+
+  THE RULES' PROCESS (MainProcess): a dp Mode of ours above every mode of the game's, its switch handlers on the play's
+  buttons, which while a play runs answer SWITCH_STOP, so no mode of the game's sees them. A play starts when the
+  ball is in the shooter lane, a ball is in progress and both flipper buttons are held `start` ms, or
+  when <slug>.start names a token not started on yet. It turns the flippers off with the game's own enable_flippers
+  (and back as they were), and keeps the launch coil from firing (`block`), so the ball waits in the lane. It ends on
+  the engine's end, a tilt or slam (`ends`), or the ball leaving the lane; a play the engine ended itself, in a game,
+  is paid into the player's score (its score times its scale, at least its floor).
+  THE SCREEN'S PROCESS: the engine (libpadvm, the same code as every runtime's) steps as wall time passes at each
+  pygame.display.flip / update, the buttons read from the shared levels, and its newest frame is blitted over the
+  game's picture. Its last log line for a play is vmrun's END line.
+
+The two share the play through $PADVM_DIR/padvm.shared (mmap). Proofs: <slug>.replay / .inputs / .holds / .go, as
+every runtime reads them (tools/padvm/padvm_play.h). The log is $PADVM_DIR/padvm.log.
+"""
+import ctypes
+import mmap
+import os
+import struct
+import sys
+import time
+
+DIR = os.environ.get("PADVM_DIR", "")
+MAGIC = 0x50564d32
+#: magic, start_seq, stop_seq, done_seq, outcome, score, levels L R A, presses L R A, why, stop_why
+FMT = "<IIIIii3B3I96s96s"
+SIZE = struct.calcsize(FMT)
+IN_CLIP_DONE = 8
+
+
+def say(msg, who=""):
+    line = "%s\n" % msg
+    try:
+        sys.stderr.write("padvm%s: %s" % (who, line))
+        with open(os.path.join(DIR, "padvm.log"), "a") as f:
+            f.write(line)
+    except Exception:
+        pass
+
+
+def read_cfg():
+    """The first <slug>.vmcfg: its lines as a dict of word lists."""
+    for n in sorted(os.listdir(DIR)):
+        if n.endswith(".vmcfg"):
+            slug = n[:-6]
+            cfg = {"slug": slug}
+            with open(os.path.join(DIR, n)) as f:
+                for ln in f:
+                    w = ln.split()
+                    if w and not w[0].startswith("#"):
+                        if w[0] == "pic":
+                            cfg.setdefault("pics", []).append(w[1:])
+                        else:
+                            cfg[w[0]] = w[1:]
+            return cfg
+    return None
+
+
+class Shared(object):
+    """The play as both processes see it."""
+
+    def __init__(self):
+        p = os.path.join(DIR, "padvm.shared")
+        fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o666)
+        if os.fstat(fd).st_size < SIZE:
+            os.write(fd, b"\0" * SIZE)
+        self.m = mmap.mmap(fd, SIZE)
+        os.close(fd)
+        if self.get()[0] != MAGIC:
+            self.put(MAGIC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, b"", b"")
+
+    def get(self):
+        return list(struct.unpack(FMT, self.m[:SIZE]))
+
+    def put(self, *v):
+        self.m[:SIZE] = struct.pack(FMT, *v)
+
+    def update(self, **kw):
+        v = self.get()
+        names = ["magic", "start", "stop", "done", "outcome", "score", "l", "r", "a", "pl", "pr", "pa", "why", "stop_why"]
+        for k, x in kw.items():
+            v[names.index(k)] = x.encode("utf-8")[:95] if isinstance(x, str) and k in ("why", "stop_why") else x
+        self.put(*v)
+
+    def field(self, name):
+        names = ["magic", "start", "stop", "done", "outcome", "score", "l", "r", "a", "pl", "pr", "pa", "why", "stop_why"]
+        x = self.get()[names.index(name)]
+        return x.rstrip(b"\0").decode("utf-8", "replace") if name in ("why", "stop_why") else x
+
+
+# ================================================================================================ the rules' process
+class Rules(object):
+    def __init__(self, cfg, shared):
+        self.cfg, self.S = cfg, shared
+        self.left, self.right, self.action = cfg["buttons"][:3]
+        self.hide = cfg.get("hide", [])
+        self.hold = (cfg.get("hold") or [None])[0]
+        self.ends = cfg.get("ends", [])
+        self.block = cfg.get("block", [])
+        self.start_ms = int((cfg.get("start") or ["1000"])[0])
+        self.scale, self.floor = [int(x) for x in (cfg.get("pay") or ["1", "0"])[:2]]
+        self.playing = False
+        self.mode = None
+        self.both_since = 0
+        self.token = None
+        self.seen_done = 0
+        self.flippers_were = None
+        self.blocked = {}
+        self.kept = 0
+        self.end_why = None
+        self.presses = [0, 0, 0]
+
+    def install(self, g):
+        import dp.mode
+        rules = self
+
+        class PadVideoMode(dp.mode.Mode):
+            """PAD's video mode: above every mode of the game's; its buttons are the play's while it runs."""
+
+            def __init__(self):
+                dp.mode.Mode.__init__(self, 100000, False, False)   # always (attract too); a tilt keeps it
+
+        m = PadVideoMode()
+        owned = [self.left, self.right, self.action] + self.hide
+        for name in owned:
+            for ev in ("active", "inactive"):
+                m.add_switch_handler(name, ev, None, self._handler(name, ev == "active"))
+        for name in self.ends:
+            m.add_switch_handler(name, "active", None, self._end_handler(name))
+        if self.hold:
+            m.add_switch_handler(self.hold, "inactive", None, self._lane_handler())
+        m.add_self()
+        self.mode = m
+        self.seen_done = self.S.field("done")
+        say("%s: the rules' part is in the game (its mode above the game's, buttons %s %s %s, ball held in %s)" % (
+            self.cfg["slug"], self.left, self.right, self.action, self.hold), "[rules]")
+
+    def _handler(self, name, active):
+        rules = self
+        idx = {self.left: 0, self.right: 1, self.action: 2}.get(name)
+
+        def h(sw):
+            if active and idx is not None:
+                rules.presses[idx] += 1
+            if rules.playing:
+                if active:
+                    rules.kept += 1
+                return True                                  # SWITCH_STOP: no mode of the game's sees it
+            return False
+        return h
+
+    def _end_handler(self, name):
+        rules = self
+
+        def h(sw):
+            if rules.playing:
+                rules.end_why = "switch %s (an end switch) went active" % name
+            return False
+        return h
+
+    def _lane_handler(self):
+        rules = self
+
+        def h(sw):
+            if rules.playing:
+                rules.end_why = "the ball left the shooter lane"
+            return False
+        return h
+
+    def level(self, g, name):
+        try:
+            return 1 if g.switches[name].is_active() else 0
+        except Exception:
+            return 0
+
+    def token_new(self):
+        try:
+            with open(os.path.join(DIR, self.cfg["slug"] + ".start")) as f:
+                t = f.read().strip()
+        except (IOError, OSError):
+            return False
+        if t and t != self.token:
+            self.token = t
+            return True
+        return False
+
+    def coil(self, g, name):
+        try:
+            return g.coils[name]
+        except Exception:
+            return getattr(g.coils, name, None)
+
+    def begin(self, g, why):
+        self.playing = True
+        self.kept = 0
+        self.end_why = None
+        self.flippers_were = bool(getattr(g, "flippers_enabled", True))
+        g.enable_flippers(False)
+        for name in self.block:                              # the launch coil fires nothing while it plays
+            c = self.coil(g, name)
+            if c is not None:
+                self.blocked[name] = {k: c.__dict__.get(k) for k in ("pulse", "future_pulse", "enable", "patter",
+                                                                      "pulsed_patter", "schedule")}
+                for k in self.blocked[name]:
+                    setattr(c, k, lambda *a, **kw: None)
+        self.seen_done = self.S.field("done")
+        self.S.update(why=why, start=self.S.field("start") + 1)
+        say("%s: the flippers off, %s held off; asked the screen to play it (%s)" % (
+            self.cfg["slug"], " ".join(self.block) or "nothing", why), "[rules]")
+
+    def finish(self, g, why, from_outside):
+        self.playing = False
+        if self.flippers_were is not None:
+            g.enable_flippers(self.flippers_were)
+        for name, kept in self.blocked.items():
+            c = self.coil(g, name)
+            for k, v in kept.items():
+                if v is None:
+                    c.__dict__.pop(k, None)
+                else:
+                    setattr(c, k, v)
+        self.blocked = {}
+        if from_outside:
+            self.S.update(stop_why=why, stop=self.S.field("stop") + 1)
+        note = ""
+        if not from_outside and self.S.field("outcome") >= 0:
+            pts = max(self.S.field("score") * self.scale, self.floor)
+            try:
+                p = g.current_player()
+            except Exception:
+                p = None
+            if p is not None and getattr(g, "ball", 0):
+                before = p.score
+                p.score += pts
+                note = "; paid %d into the game's score: %s %d -> %d" % (pts, getattr(p, "name", "the player"),
+                                                                        before, p.score)
+            else:
+                note = "; not paid (%d): no game" % pts
+        say("%s: the play is over for the rules (%s); %d presses of its buttons kept from the game; the flippers back "
+            "(%s)%s" % (self.cfg["slug"], why, self.kept, self.flippers_were, note), "[rules]")
+
+    def tick(self, g):
+        if self.mode is None:
+            self.install(g)
+        elif self.mode not in g.modes.modes:                 # a game's start clears the queue (clear_modes): back in
+            self.mode.add_self()
+        lv = [self.level(g, n) for n in (self.left, self.right, self.action)]
+        self.S.update(l=lv[0], r=lv[1], a=lv[2], pl=self.presses[0], pr=self.presses[1], pa=self.presses[2])
+        if not self.playing:
+            if self.token_new():
+                self.begin(g, "asked for")
+                return
+            # in a game: a ball in progress (The Big Lebowski keeps the flippers off until the ball is launched, so
+            # the flippers' state does not say it)
+            ready = lv[0] and lv[1] and (not self.hold or self.level(g, self.hold)) and getattr(g, "ball", 0) > 0
+            now = time.time()
+            if self.start_ms <= 0 or not ready:
+                self.both_since = 0
+            elif not self.both_since:
+                self.both_since = now
+            elif (now - self.both_since) * 1000 >= self.start_ms:
+                self.both_since = 0
+                self.begin(g, "both flippers held, the ball in the shooter lane")
+            return
+        if self.S.field("done") != self.seen_done:
+            self.seen_done = self.S.field("done")
+            self.finish(g, "won" if self.S.field("outcome") == 1 else "lost", False)
+        elif self.end_why:
+            self.finish(g, self.end_why, True)
+
+
+# ================================================================================================ the screen's process
+class Screen(object):
+    def __init__(self, cfg, shared):
+        self.cfg, self.S = cfg, shared
+        self.slug = cfg["slug"]
+        self.lib = ctypes.CDLL(os.path.join(DIR, "libpadvm.so"))
+        L = self.lib
+        L.pvm_load.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+        L.pvm_atlas_file.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        L.pvm_start.argtypes = [ctypes.c_uint32, ctypes.c_int32]
+        L.pvm_step.argtypes = [ctypes.c_uint32]
+        L.pvm_step_no.restype = ctypes.c_uint32
+        L.pvm_hash.restype = ctypes.c_uint64
+        L.pvm_events.argtypes = [ctypes.POINTER(ctypes.c_int32), ctypes.c_int]
+        L.pvm_submit.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint32]
+        L.pvm_take.argtypes = [ctypes.POINTER(ctypes.c_uint32)]
+        L.pvm_take.restype = ctypes.c_void_p
+        L.pvm_draw_ms.restype = ctypes.c_double
+        with open(os.path.join(DIR, self.slug + ".vmpack"), "rb") as f:
+            self.pack = f.read()
+        self.on = False
+        self.seen_start = shared.field("start")
+        self.seen_stop = shared.field("stop")
+        self.last = [0, 0, 0]
+        self.surf = None
+        self.ev = (ctypes.c_int32 * 256)()
+
+    def path(self, ext):
+        return os.path.join(DIR, "%s.%s" % (self.slug, ext))
+
+    def begin(self, why):
+        L = self.lib
+        self.rec, self.holds, seed = None, [], int((self.cfg.get("seed") or ["1"])[0])
+        try:
+            w = open(self.path("replay")).read().split()
+            seed = int(w[1])
+            self.rec = bytearray(open(self.path("inputs"), "rb").read())
+            if os.path.exists(self.path("holds")):
+                self.holds = [int(x) for x in open(self.path("holds")).read().split()]
+            say("%s: replay of %d steps, %d hold(s)" % (self.slug, len(self.rec), len(self.holds)))
+        except (IOError, OSError, IndexError, ValueError):
+            self.rec = None
+        err = L.pvm_load(self.pack, len(self.pack))
+        if err:
+            say("%s: not started: the engine refused its pack (%d)" % (self.slug, err))
+            self.S.update(outcome=-1, done=self.S.field("done") + 1)
+            return
+        ok = 0
+        for n, fn, w_, h_ in [p[:4] for p in self.cfg.get("pics", [])]:
+            near = 1 if [p for p in self.cfg["pics"] if p[0] == n and len(p) > 4 and p[4] == "nearest"] else 0
+            if L.pvm_atlas_file(int(n), os.path.join(DIR, fn).encode("utf-8"), int(w_), int(h_), near) == 0:
+                ok += 1
+        L.pvm_start(seed, 0)
+        self.on, self.steps, self.t0, self.clip, self.clip_step = True, 0, time.time(), -1, 0
+        self.held, self.held_at, self.frames, self.draw_ms, self.last_sub, self.nchg, self.last_in = (
+            False, 0, 0, 0.0, None, 0, 0)
+        self.surf = None
+        say("%s: begins (%s) - %s, seed %d, %d of %d picture sheets, %s" % (
+            self.slug, why, " ".join(self.cfg.get("title", [])), seed, ok, len(self.cfg.get("pics", [])),
+            "buttons from the replay" if self.rec is not None else "the cabinet's buttons"))
+
+    def end(self, why):
+        L = self.lib
+        if not self.on:
+            return
+        self.on = False
+        say("%s: ends - %s; %d steps, %d frames, %.2f ms a frame to draw" % (
+            self.slug, why, self.steps, self.frames, self.draw_ms / self.frames if self.frames else 0.0))
+        say("%s: END steps=%d hash=%016x outcome=%d score=%d" % (self.slug, self.steps, L.pvm_hash(),
+                                                                 L.pvm_outcome(), L.pvm_score()))
+        L.pvm_free()
+        self.surf = None
+
+    def holding(self):
+        if self.held:
+            try:
+                go = open(self.path("go")).read().strip()
+            except (IOError, OSError):
+                go = ""
+            if go != str(self.held_at):
+                return True
+            self.held = False
+            self.t0 = time.time() - self.steps / 60.0
+            say("%s: goes on from step %d" % (self.slug, self.lib.pvm_step_no()))
+            return False
+        sn = self.lib.pvm_step_no()
+        if sn in self.holds:
+            self.holds.remove(sn)
+            self.held, self.held_at = True, sn
+            say("%s: held at step %d" % (self.slug, sn))
+            return True
+        return False
+
+    def buttons(self):
+        v = self.S.get()
+        lv, pr = v[6:9], v[9:12]
+        b = 0
+        for k in range(3):
+            if lv[k] or pr[k] != self.last[k]:
+                b |= 1 << k
+            self.last[k] = pr[k]
+        return b
+
+    def events(self):
+        L = self.lib
+        n = L.pvm_events(self.ev, 64)
+        for k in range(n):
+            t, a, b, c = self.ev[k * 4:k * 4 + 4]
+            sn = L.pvm_step_no()
+            if t == 1:
+                self.clip, self.clip_step = a, sn
+                say("%s: step %d clip %d (no file: it stands 120 steps)" % (self.slug, sn, a))
+            elif t == 2:
+                self.clip = -1
+            elif t == 3:
+                say("%s: step %d phase %d starts (try %d)" % (self.slug, sn, a, b + 1))
+            elif t == 4:
+                say("%s: step %d phase %d WON, health %d" % (self.slug, sn, a, c))
+            elif t == 5:
+                say("%s: step %d phase %d LOST, %d tries left" % (self.slug, sn, a, b))
+
+    def tick(self):
+        L = self.lib
+        if self.S.field("start") != self.seen_start:
+            self.seen_start = self.S.field("start")
+            self.seen_stop = self.S.field("stop")
+            self.end("a new play was asked for")
+            self.begin(self.S.field("why"))
+            return
+        if not self.on:
+            return
+        if self.S.field("stop") != self.seen_stop:
+            self.seen_stop = self.S.field("stop")
+            self.end(self.S.field("stop_why"))
+            return
+        due = int((time.time() - self.t0) * 60)
+        more = 1
+        k = 0
+        while k < 4 and self.steps < due and more:
+            k += 1
+            if self.rec is not None and self.holding():
+                break
+            if self.rec is not None:
+                if self.steps >= len(self.rec):
+                    return self.finish(-1, "out of replayed buttons")
+                b = self.rec[self.steps]
+            else:
+                b = self.buttons()
+                if self.clip >= 0 and L.pvm_step_no() - self.clip_step >= 120:
+                    b |= IN_CLIP_DONE
+                if (b & 7) != self.last_in and self.nchg < 64:
+                    self.nchg += 1
+                    say("%s: step %d buttons %s%s%s" % (self.slug, L.pvm_step_no(), "L" if b & 1 else "-",
+                                                        "R" if b & 2 else "-", "A" if b & 4 else "-"))
+                self.last_in = b & 7
+            more = L.pvm_step(b)
+            self.steps += 1
+            self.events()
+        if not self.held and self.steps + 4 < due:
+            self.t0 = time.time() - self.steps / 60.0                  # a stall: not owed
+        if not more:
+            self.finish(L.pvm_outcome(), "won" if L.pvm_outcome() == 1 else "lost")
+
+    def finish(self, outcome, why):
+        self.S.update(outcome=outcome, score=self.lib.pvm_score())
+        self.end(why)
+        self.S.update(done=self.S.field("done") + 1)
+
+    def draw(self, screen):
+        import pygame
+        L = self.lib
+        if not self.on or screen is None:
+            return
+        W, H = screen.get_size()
+        sn = L.pvm_step_no()
+        if sn != self.last_sub and L.pvm_submit(W, H, 2):             # PVM_STRAIGHT: pygame blends straight alpha
+            self.last_sub = sn
+        st = ctypes.c_uint32(0)
+        px = L.pvm_take(ctypes.byref(st))
+        if px:
+            self.surf = pygame.image.frombuffer(ctypes.string_at(px, W * H * 4), (W, H), "RGBA")
+            self.frames += 1
+            self.draw_ms += L.pvm_draw_ms()
+            if self.frames == 1:
+                say("%s: first frame at step %d, drawn in %.2f ms (%dx%d)" % (self.slug, st.value, L.pvm_draw_ms(),
+                                                                              W, H))
+        if self.surf is not None:
+            screen.blit(self.surf, (0, 0))
+
+
+# ================================================================================================ putting it in
+def _install():
+    import multiprocessing
+    cfg = read_cfg()
+    if not cfg or "buttons" not in cfg:
+        say("no video mode in %s" % DIR)
+        return
+    shared = Shared()
+    if multiprocessing.current_process().name == "MainProcess":
+        import dp.main
+        rules = Rules(cfg, shared)
+        cls = dp.main.Main
+        orig = cls.tick
+
+        def tick(self, *a, **k):
+            r = orig(self, *a, **k)
+            try:
+                rules.tick(self)
+            except Exception as e:                                   # never into the game
+                say("the rules' part stopped: %r" % (e,), "[rules]")
+                cls.tick = orig
+            return r
+        cls.tick = tick
+        say("%s: %s ready in the rules' process" % (cfg["slug"], " ".join(cfg.get("title", []))), "[rules]")
+    else:
+        import pygame
+        screen = Screen(cfg, shared)
+        flip, update = pygame.display.flip, pygame.display.update
+
+        def overlay():
+            try:
+                screen.tick()
+                screen.draw(pygame.display.get_surface())
+            except Exception as e:
+                say("the screen's part stopped: %r" % (e,), "[screen]")
+                pygame.display.flip, pygame.display.update = flip, update
+
+        def flip_(*a):
+            overlay()
+            return flip(*a)
+
+        def update_(*a):
+            overlay()
+            return update(*a)
+        pygame.display.flip, pygame.display.update = flip_, update_
+        say("%s: %s ready in the screen's process" % (cfg["slug"], " ".join(cfg.get("title", []))), "[screen]")
+
+
+_install()

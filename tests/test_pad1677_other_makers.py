@@ -126,6 +126,7 @@ def test_premultiply_maths():
 @pytest.mark.parametrize("name,hooks", [
     ("fast", (b"glXSwapBuffers", b"eglSwapBuffers", b"dlsym", b"__read_chk", b"openat")),
     ("pbio", (b"SDL_RenderPresent", b"read", b"write", b"open64")),
+    ("py", (b"select", b"PyRun_SimpleString", b"PyGILState_Ensure")),
 ])
 def test_checked_in_runtime_is_built_from_its_sources(name, hooks):
     """tools/padvm/build.py stamps the sources' hash beside each object: a source changed without a rebuild fails."""
@@ -174,3 +175,38 @@ def test_rig_preloads_the_runtime_in_front():
     sh = open(os.path.join(REPO, "tools", "bof_emu", "run_game.sh"), encoding="utf-8").read()
     assert 'LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in sh
     assert "PADVM_DIR=$BOF_RIG/vm" in sh
+
+
+def test_dp_lines_are_the_games_own_names():
+    from pinball_decryptor.plugins.dp import video_modes as DV
+    assert DV.buttons() == ("flipperLwL", "flipperLwR", "launchButton", "LAUNCH")
+    lines = dict(ln.split(" ", 1) for ln in DV.cfg_lines())
+    assert lines == {"hide": "flipperUpR", "hold": "shooterLane", "ends": "tilt slamTilt", "block": "autoFire",
+                     "start": "1000"}
+
+
+def test_dp_folder_carries_the_runtime_and_the_engine(tmp_path):
+    import vm_demo_art
+    from pinball_decryptor.core.video_mode import document as D
+    from pinball_decryptor.plugins.dp import video_modes as DV
+    md = tmp_path / "night_harbour"
+    md.mkdir()
+    vm_demo_art.make_mode(str(md))
+    out = tmp_path / "vm"
+    r = DV.build(str(md), D.load(str(md / "video_mode.json")), str(out), "night_harbour")
+    assert {"padvm_proc.py", "libpadvm.so", "night_harbour.vmpack", "night_harbour.vmcfg"} <= set(r["files"])
+    cfg = (out / "night_harbour.vmcfg").read_text(encoding="utf-8").splitlines()
+    assert "buttons flipperLwL flipperLwR launchButton" in cfg
+    assert (out / "libpadvm.so").read_bytes()[:4] == b"\x7fELF"
+
+
+def test_python_runtime_compiles():
+    """padvm_proc.py runs in the game's own Python 2.7 (and must stay plain enough for 3 as well)."""
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
+    compile(src, "padvm_proc.py", "exec")
+    assert "f\"" not in src and "nonlocal" not in src
+
+
+def test_dp_rig_runs_the_door_in_front():
+    sh = open(os.path.join(REPO, "tools", "dp_emu", "run_game.sh"), encoding="utf-8").read()
+    assert 'LD_PRELOAD="$VM_PRE$DP_SHIM"' in sh and "PADVM_DIR=$DP_RIG/vm" in sh

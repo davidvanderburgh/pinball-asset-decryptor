@@ -18,10 +18,16 @@ ENG = os.path.join(HERE, "..", "..", "pinball_decryptor", "core", "video_mode", 
 RUNTIMES = {
     "fast": ("padvm_fast.c", "2.33", "Barrels of Fun: the game itself needs 2.33"),
     "pbio": ("padvm_pbio.c", "2.30", "Pinball Brothers' Buildroot root is glibc 2.30"),
+    # the door into a frozen Python game (The Big Lebowski): no engine of its own (padvm_proc.py loads libpadvm)
+    "py": ("padvm_py.c", "2.17", "Dutch Pinball's machine OS is old; the door needs nothing newer"),
 }
+#: the runtimes that link the engine in
+ENGINE = ("fast", "pbio")
 
 
 def sources(name):
+    if name not in ENGINE:
+        return [os.path.join(HERE, RUNTIMES[name][0])]
     return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_play.h"),
             os.path.join(ENG, "vm_engine.h"), os.path.join(ENG, "vm_engine.c"), os.path.join(ENG, "vm_host.c")]
 
@@ -39,8 +45,10 @@ def build(name):
     out = os.path.join(HERE, "padvm_%s.so" % name)
     cmd = [sys.executable, "-m", "ziglang", "cc", "--target=x86_64-linux-gnu." + glibc, "-shared", "-fPIC", "-O2",
            "-std=gnu11", "-fvisibility=hidden", "-fno-stack-protector", "-D_FORTIFY_SOURCE=0", "-s", "-I", ENG,
-           "-o", out, os.path.join(HERE, src), os.path.join(ENG, "vm_engine.c"), os.path.join(ENG, "vm_host.c"),
-           "-ldl", "-lpthread", "-lm"]
+           "-o", out, os.path.join(HERE, src)]
+    if name in ENGINE:
+        cmd += [os.path.join(ENG, "vm_engine.c"), os.path.join(ENG, "vm_host.c")]
+    cmd += ["-ldl", "-lpthread", "-lm"]
     subprocess.run(cmd, check=True)
     with open(out + ".sha", "w", newline="\n") as f:
         f.write(source_hash(name) + "\n")

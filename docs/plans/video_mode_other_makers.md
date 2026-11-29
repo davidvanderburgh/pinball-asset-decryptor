@@ -15,7 +15,7 @@ original placeholder art) played and matched; where one is no, the wall, with it
 |---|---|---|---|---|
 | Barrels of Fun (Labyrinth, Dune, Winchester; Godot 4) | yes: a preload. The multi-boot update already preloads PAD's `padmenu.so` into the game on real machines (`mkbofmulti.py` HOOK_BLOCK) | yes: Godot finds `glXSwapBuffers` / `eglSwapBuffers` through dlsym; ours is handed back and draws over the frame | yes: the FAST Neuron's `-L:` / `/L:` lines, read and rewritten in `read()`; the flipper rules turned off with `TL:` | **runtime built, played and matched on Labyrinth** (below) |
 | Pinball Brothers (Alien, ABBA, Queen; Predator) | yes: native x86-64 programs; the rigs already preload `pbioshim.so` / `pbshim.so`; a `.upd` is a plain tar the app writes (`plugins/pb/pipeline.py`) | yes: vidprog presents with `SDL_RenderPresent` (both rigs hook it) | yes: pinprog reads the boards over USB serial (PB I/O frames `0x54 0x31 sw state`; Predator's FAST lines) | **runtime built, played and matched on Alien; pays into the game's score where the program keeps its symbols** (below) |
-| Dutch Pinball: The Big Lebowski | yes: the multi-boot `start` script (`padselect_dp.sh`) runs the game; a preload goes on its line | yes: pygame on SDL 1.2's software surface: `SDL_Flip` / `SDL_UpdateRect` | yes: libpinproc's events (`dpprocsw.c` already reads them through the game's own library) | to build |
+| Dutch Pinball: The Big Lebowski | yes: the multi-boot `start` script (`padselect_dp.sh`) runs the game; a preload goes on its line | yes: pygame on SDL 1.2's software surface: `SDL_Flip` / `SDL_UpdateRect` | yes: libpinproc's events (`dpprocsw.c` already reads them through the game's own library); in the game's own Python, its `dp` modes' SWITCH_STOP | **runtime built, played and matched; pays into the game's score** (below) |
 | Dutch Pinball: Alice's Adventures in Wonderland | **no route onto the machine today**: `/opt/pinterface` is a stripped native program and no writer of the app's reaches `/opt/pinterface`, an init script or `/etc/ld.so.preload` (the SSD writer stops at `/opt/assets/alice`; re-imaging is out of scope, `plugins/dp/pipeline.py`) | yes in the emulator (SDL2) | yes in the emulator (`ftdi_read_data`) | wall until a writer reaches its root |
 | American Pinball (Houdini, Hot Wheels, Oktoberfest, Legends of Valhalla, Galactic Tank Force) | yes: SkeletonGame (PyProcGameHD) Python; the `.pkg` writer re-zips the game folder with no signature (`plugins/ap/pipeline.py`), so a module of ours goes in beside the game's | yes: SDL2 through pySDL2 (`SDL_RenderPresent`); Hot Wheels on draw through the native `apiav` | yes: a procgame mode above the game's, `SwitchStop`; `enable_flippers` | to build |
 | Spike 1 (2015-2016 DMD titles) | yes, but not by a preload: the game is a **static** armel program (no `PT_INTERP`, so `LD_PRELOAD` is ignored); our code has to be grown into the game file as Spike 2's game program was (PAD's ELF ext segment), and the card writer refreshes `/spk/index/*.sidx` | yes: the DMD frame is one 2048-byte `write()` to `/dev/spi0` (4 planes of 128x32) | yes: the flipper and Start buttons are the CPU expander's `SPI_IOC_MESSAGE` read (`CPUSPI_read_inputs`) | to build (the heaviest: a grown ARM program, the dots renderer from PAD-1676) |
@@ -132,23 +132,67 @@ slot 4; the same two recordings, the same chosen steps, the app's player's frame
 | paying (Alien 4.1.1, its symbols) | the win replay in a game: "paid 500000 into the game's score: player 1 0 -> 500000" (the mode's floor), and the game's own score panel showed PLAYER 1 500,000 |
 | drawing | its own thread, 14 to 28 ms a 1366x768 frame on the emulator's software renderer; vidprog copies it |
 
+## Dutch Pinball, The Big Lebowski: the runtime
+
+The game is a frozen Python 2.7 program (PyInstaller) on Dutch Pinball's own `dp` framework, pygame on SDL 1.2: it reads
+no PYTHONPATH and no sitecustomize. So the runtime is Python, run inside the game's own interpreter:
+
+- **The door.** `tools/padvm/padvm_py.so` (5 KB, built by `build.py`) is preloaded into the game; the first time a
+  process's main thread sleeps with its interpreter up (select: every pass of the game's loops) it takes the
+  interpreter's lock and runs `$PADVM_DIR/padvm_proc.py` there, once a process (a forked child runs it for itself).
+  Running it from inside SDL_Flip crashed the screen's process (pygame re-entered mid-flip): the sleep is the safe
+  moment.
+- **Two processes.** dp is `multiprocessed`: the screen is drawn by a forked child. `tools/padvm/padvm_proc.py`
+  installs itself in each and the two share the play through a mapped file, as Pinball Brothers' do.
+- **The rules' process: buttons, flippers, ball, start and end, score.** A dp Mode of ours at priority 100000, above
+  every mode of the game's, with switch handlers on the play's buttons (flipperLwL, flipperLwR, launchButton, and
+  flipperUpR) that answer SWITCH_STOP while a play runs. A game's start clears the mode queue, so the rules' tick
+  puts the mode back. The flippers go off with the game's own `enable_flippers(False)` and come back as they were;
+  the launch coil (`autoFire`) fires nothing while it plays, so the ball waits in the shooter lane, which also stops
+  the game's ball search (`ballsearch_stop_switches`). A play starts on both flipper buttons held 1 s with the ball
+  in the lane and a ball in progress (the game keeps the flippers off until the ball is launched), or on
+  `<slug>.start`; it ends on the engine's end, `tilt` or `slamTilt`, or the
+  ball leaving the lane. A play the engine ended itself, in a game, is paid into the current player's score.
+- **The screen's process: the engine and the picture.** libpadvm (the same engine and software backend as every
+  runtime's, loaded through ctypes) steps as wall time passes at each `pygame.display.flip` / `update`, the buttons
+  read from the shared levels, and its newest frame (straight alpha) is blitted over the game's 1366x512 picture, the
+  stage fitted at one scale (907x512), centred.
+
+## Proof on The Big Lebowski (emulator, hidden, muted; `tools/padvm/proof_dp.sh`)
+
+Night Harbour built by `plugins/dp/video_modes.py` for The Big Lebowski 1.15 (the machine's disk image with
+`TBL-v1.15.zip` over it), on rig slot 2, the game on its own fake board (this rig has no ball model: the shooter lane's
+switch is pressed as the ball would). The same two recordings, the same chosen steps.
+
+| | The Big Lebowski 1.15 (Dutch Pinball) |
+|---|---|
+| win replay END | 3141 steps, 01442fa9ef7e2654, won, 33000: the native's (and again on the final runtime) |
+| loss replay END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's |
+| frames vs the app's player (the stage cut from the 1366x512 screen, 680x384) | win 1.64 to 2.63 of 255 at 5 steps; loss 1.96 to 2.60 at 6 steps (the stage is drawn at 907x512 here, then compared up-scaled) |
+| started the player's way | both flipper buttons held 1.6 s with the ball in the lane and a ball in progress: "begins (both flippers held, the ball in the shooter lane)" |
+| the buttons | the taps reached the engine; 4 presses kept from the game's modes (SWITCH_STOP) |
+| the flippers, the launch coil | `enable_flippers(False)` and `autoFire` held off for the play; the flippers back as they were |
+| a tilt | ended the play, everything given back; the game ran on |
+| paying | a play the engine ended in a game: "paid 500000 into the game's score: Player 1 0 -> 500000", and the game's own screen showed 500,000 |
+| drawing | its own thread in the screen's process, about 6 ms a 1366x512 frame; pygame blits it |
+
 ## Budgets
 
 The machines here draw in software (`vm_host.c`) and upload one frame a display refresh; their columns are
 placeholders until each is measured, as the plan's section 5 says of the others. `budgets.OTHER_PLAN_COLUMN` names
 each column and `tests/test_pad1677_other_makers.py` keeps this table and `budgets.py` in step.
 
-| Budget | Barrels of Fun | Pinball Brothers |
-|---|---| --- |
-| Pictures in memory (packed atlases, after premultiply) | 96 MB | 96 MB |
-| Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes |
-| Atlases on the card | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) |
-| Largest atlas | 4096 x 4096 | 4096 x 4096 |
-| Things alive at once | 400 | 400 |
-| Quads drawn a frame (things + glyphs + particles) | 2000 | 2000 |
-| Draw calls a frame (one per atlas and blend run) | n/a | n/a |
-| Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB |
-| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) |
+| Budget | Barrels of Fun | Pinball Brothers | Dutch Pinball |
+|---|---| --- | --- |
+| Pictures in memory (packed atlases, after premultiply) | 96 MB | 96 MB | 96 MB |
+| Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes |
+| Atlases on the card | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) |
+| Largest atlas | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 |
+| Things alive at once | 400 | 400 | 400 |
+| Quads drawn a frame (things + glyphs + particles) | 2000 | 2000 | 2000 |
+| Draw calls a frame (one per atlas and blend run) | n/a | n/a | n/a |
+| Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB | 256 MB |
+| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) | its own thread in the screen's process; pygame blits it (about 6 ms a 1366x512 frame in the emulator) |
 
 ## What is left (in this ticket)
 
@@ -156,14 +200,14 @@ In the order they are being done; each ends with its own played and matched work
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
 1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
-2. **Dutch Pinball, The Big Lebowski.** A preload on the multi-boot `start` line: `SDL_Flip` / `SDL_UpdateRect` of
-   SDL 1.2's software surface to draw; libpinproc's event read (`PRGetEvents`) to read and drop the buttons; the
-   flipper rules through the same library. Alice: the wall above.
-3. **American Pinball.** A procgame mode of ours above the game's (SwitchStop, `enable_flippers`), libpadvm through
-   ctypes, its frame drawn through pySDL2 (SkeletonGame titles) or `apiav` (Hot Wheels on); pays through
-   `player.score`. Carried in the `.pkg` (`plugins/ap/pipeline.py`).
-4. **Spike 1.** The engine and a dots backend (PAD-1676's dots style) built for armel and grown into the static game
+2. **American Pinball.** The Python runtime (`tools/padvm/padvm_proc.py`) taught procgame / SkeletonGame, as
+   AP's games are, and run by a module the `.pkg` carries: its mode above the game's (SwitchStop,
+   `enable_flippers`), libpadvm through ctypes, its frame drawn through pySDL2 (SkeletonGame titles) or
+   `apiav` (Hot Wheels on); it pays through `player.score`.
+3. **Spike 1.** The engine and a dots backend (PAD-1676's dots style) built for armel and grown into the static game
    program as a new segment (as Spike 2's grown game program), hooking the `/dev/spi0` frame write and the
    CPU expander's switch read; the card writer refreshes `.sidx`.
-5. **Barrels of Fun on the machine.** The multi-boot update (`mkbofmulti.py`) carries `padvm_fast.so` and a title's
-   built folder, adds it to the hook's `LD_PRELOAD` and passes `--rendering-method gl_compatibility` to the game.
+4. **Barrels of Fun and The Big Lebowski on the machine.** The multi-boot update (`mkbofmulti.py`) carries
+   `padvm_fast.so` and a title's built folder, adds it to the hook's `LD_PRELOAD` and passes
+   `--rendering-method gl_compatibility` to the game; The Big Lebowski's multi-boot `start`
+   (`padselect_dp.sh`) puts `padvm_py.so` in `LD_PRELOAD` with the folder beside it.

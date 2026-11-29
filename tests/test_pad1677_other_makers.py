@@ -729,3 +729,32 @@ def test_apiav_title_launcher_is_its_own():
     assert AV.find_launcher(names) == "bbq/launcher.py"
     assert AV.find_launcher(["launcher.py", "houdini.py"]) == "houdini.py"
     assert AV.find_launcher(["launcher.py", "x/launcher.py"]) == "launcher.py"
+
+
+def test_tank_both_launchers_load_the_mode(tmp_path):
+    """Galactic Tank Force has a real launcher at the top and in its title folder: the package puts the loader in
+    both, each pointing at the one pad/vm beside the title's launcher."""
+    import zipfile
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    from pinball_decryptor.plugins.ap.crypto import decrypt_aes_pkg, encrypt_aes_pkg
+    z = tmp_path / "in.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("launcher.py", "import os\n")
+        zf.writestr("tank/launcher.py", "import os\n")
+        zf.writestr("tank/assets/defs/screens.json", "{}")
+        zf.writestr("apiav", b"\x7fELF")
+    pkg = tmp_path / "tank-gamecode_1.pkg"
+    encrypt_aes_pkg(str(z), str(pkg))
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    for n, d in (("nh.vmcfg", "t"), ("nh.vmpack", "p"), ("padvm_proc.py", "x = 1\n")):
+        (vm / n).write_text(d)
+    out = tmp_path / "out.pkg"
+    assert AV.write_pkg(str(vm), str(pkg), str(out)) == "tank/launcher.py"
+    plain = tmp_path / "out.zip"
+    decrypt_aes_pkg(str(out), str(plain))
+    with zipfile.ZipFile(plain) as zf:
+        top, own = zf.read("launcher.py").decode(), zf.read("tank/launcher.py").decode()
+        assert "tank/pad/vm/nh.vmcfg" in zf.namelist()
+    assert '"tank", "pad", "vm"' in top and AV.MARK in top
+    assert '"pad", "vm"' in own and '"tank", "pad"' not in own

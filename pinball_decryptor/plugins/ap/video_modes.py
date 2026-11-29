@@ -80,7 +80,7 @@ _SKIP = ("padvm.log", ".start", ".replay", ".inputs", ".holds", ".go")
 LOADER = MARK + '''
 def _pad_video_mode():
     import os, sys
-    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad", "vm")
+    d = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad", "vm"))
     p = os.path.join(d, "padvm_proc.py")
     if not os.path.isfile(p):
         return
@@ -110,7 +110,7 @@ _pad_video_mode()
 ''' + MARK_END + "\n"
 
 
-def add_loader(src):
+def add_loader(src, rel="pad/vm"):
     """The launcher's source with the loader at its top (after a shebang, coding line, docstring and any
     ``from __future__`` lines, which must stay first); a loader already there is replaced."""
     lines = src.splitlines(True)
@@ -133,7 +133,8 @@ def add_loader(src):
     if at == 0:
         while at < len(lines) and (lines[at].startswith("#!") or "coding" in lines[at][:40] and lines[at].startswith("#")):
             at += 1
-    return "".join(lines[:at]) + LOADER + "".join(lines[at:])
+    loader = LOADER.replace('"pad", "vm"', ", ".join('"%s"' % x for x in rel.split("/"))) if rel != "pad/vm" else LOADER
+    return "".join(lines[:at]) + loader + "".join(lines[at:])
 
 
 #: an apiav title's A/V program: the package puts this script where it was and keeps it as apiav.pad (it is started
@@ -185,14 +186,20 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
             if not launcher:
                 raise ValueError("%s has none of %s: not a game-code package PAD knows" % (src_pkg, ", ".join(LAUNCHERS)))
             pad = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + "pad/vm/"
+            # Galactic Tank Force has a real launcher at the top and in its title folder: whichever the machine starts
+            # loads the mode (each loader points at the one pad/vm)
+            launchers = {launcher} | {n for n in have if n == "launcher.py" or
+                                      (n.count("/") == 1 and n.endswith("/launcher.py") and
+                                       n.split("/")[0] + "/assets/defs/screens.json" in have)}
             native = "apiav" in have or "apiav.pad" in have      # an apiav title: the picture is drawn in apiav
             with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
                 for info in zin.infolist():
                     if info.filename.startswith(pad):
                         continue                                   # an older mode of ours
-                    if info.filename == launcher:
+                    if info.filename in launchers:          # each launcher the machine might start: one mode folder
                         src = zin.read(info).decode("utf-8")
-                        zout.writestr(info, add_loader(src).encode("utf-8"))
+                        rel = os.path.relpath(pad[:-1], os.path.dirname(info.filename) or ".").replace(os.sep, "/")
+                        zout.writestr(info, add_loader(src, rel).encode("utf-8"))
                         continue
                     if native and info.filename in ("apiav", "apiav.pad", pad[:-3] + "padvm_pbio.so"):
                         if info.filename == "apiav" and "apiav.pad" not in have:   # the real program, kept

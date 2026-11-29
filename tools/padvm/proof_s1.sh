@@ -48,8 +48,11 @@ if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
     # the game's own start first (the runtime logs it): the older framework (Whoa Nellie, can crusher, Primus) takes
     # both flipper buttons held at Start as something else, and starts no game
     for _ in $(seq 1 ${S1_START_WAIT:-5}); do grep -q "a game starts" "$LOG" && break; sleep 1; done
+    # S1_ASK=1: once the game runs, the play is asked for (the start token) rather than started by the flippers held
+    # as the ball comes - the older framework's single-ball titles serve the ball before a game has begun
+    [ "${S1_ASK:-0}" = 1 ] && { echo "$PFX" > "$G/padvm/$SLUG.start"; chmod 666 "$G/padvm/$SLUG.start"; }
     # the title's flipper buttons (node index): S1_L / S1_R, Game of Thrones' by default (Ghostbusters LE: 8 25 / 8 24)
-    press ${S1_L:-8 2} 1; press ${S1_R:-8 3} 1                                   # held as the ball comes
+    [ "${S1_ASK:-0}" = 1 ] || { press ${S1_L:-8 2} 1; press ${S1_R:-8 3} 1; }   # held as the ball comes
     for _ in $(seq 1 90); do grep -q "begins" "$LOG" && break; sleep 1; done
     sleep 0.5; press ${S1_L:-8 2} 0; press ${S1_R:-8 3} 0
     say "a game started, both flipper buttons held as the ball came"

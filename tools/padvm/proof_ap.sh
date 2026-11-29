@@ -20,8 +20,8 @@ if [ "${PROOF_DELIVERED:-0}" = 1 ]; then
     # loader at its top); the rig is given no PADVM_DIR and no preload, as on the machine
     rm -rf "$R/vm"
     env -u PADVM_DIR bash "$T/watch.sh" "$PKG" > "$OUT/${PFX}_watch.log" 2>&1
-    VMR=$R/game/$(dirname "$(cat "$AP_CACHE/$(basename "$PKG" .pkg | sed 's/-gamecode//')/launcher")")/pad/vm
-    VMR=${VMR/\/.\//\/}
+    # wherever the package put it (beside the title's own launcher: Galactic Tank Force's, not the top one)
+    VMR=$(find "$R/game" -maxdepth 3 -path "*/pad/vm" -type d | head -1)
     grep -q "LD_PRELOAD=.*padvm" /proc/$(pgrep -f aprun.py | head -1)/environ 2>/dev/null && say "the game has a preload: not a delivered run"
 else
     PADVM_DIR=$VMD bash "$T/watch.sh" "$PKG" > "$OUT/${PFX}_watch.log" 2>&1

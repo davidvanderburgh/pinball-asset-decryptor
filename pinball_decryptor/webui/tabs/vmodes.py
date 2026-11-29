@@ -1572,6 +1572,11 @@ class VideoModesTab(VmMachineMixin, TabService):
         if not probs:
             comp = self._compile(doc)
             probs = [] if comp.ok else comp.problems
+            # PAD-1671: a mode that already does not compile (a file bigger than a machine holds, brought in or
+            # written by hand) can still be changed, or it could never be cut down to fit: the change is kept and
+            # the reply says what is still wrong. A mode that compiles is never let slip into one that does not.
+            if probs and not self._compile(self._doc).ok:
+                probs = []
         if probs:
             return {"ok": False, "problems": probs[:12], "doc": self._doc}
         assets_changed = (doc.get("assets") or {}) != (self._doc.get("assets") or {})

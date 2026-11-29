@@ -644,14 +644,9 @@ export default function VideoModesTab() {
   const sel = pics.find((p) => p.id === pick) || pics[0];
   const canPlay = s.available && s.slug && !(s.problems || []).length;
   useEffect(() => { if (!canPlay) { setPlaying(false); setEditing(false); } }, [canPlay, s.slug]);
-  if (playing && canPlay) {
-    return html`<div class="page vm-page vm-playing"><${VideoModePlayer} s=${s} startCard=${playing.card || null}
-      onClose=${() => { setPlaying(false); if (playing.from === "edit") setEditing(true); }} /></div>`;
-  }
-  if (editing && canPlay) {
-    return html`<div class="page vm-page vm-editing"><${VideoModeEditor} s=${s} onClose=${() => setEditing(false)}
-      onPlay=${(card) => { setEditing(false); setPlaying({ card, from: "edit" }); }} /></div>`;
-  }
+  // PAD-1671: this effect sat below the two early returns, so while the editor or the player was open the hook was
+  // never reached and its listener was never taken off: one Ctrl Z in the editor undid twice (the page's undo and
+  // the editor's own). Hooks come before any return.
   useEffect(() => {                    // PAD-1667: undo / redo on the tab too, on the editor's history (PAD-1661)
     if (playing || editing) return undefined;
     const onKey = (e) => {
@@ -665,6 +660,14 @@ export default function VideoModesTab() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [playing, editing]);
+  if (playing && canPlay) {
+    return html`<div class="page vm-page vm-playing"><${VideoModePlayer} s=${s} startCard=${playing.card || null}
+      onClose=${() => { setPlaying(false); if (playing.from === "edit") setEditing(true); }} /></div>`;
+  }
+  if (editing && canPlay) {
+    return html`<div class="page vm-page vm-editing"><${VideoModeEditor} s=${s} onClose=${() => setEditing(false)}
+      onPlay=${(card) => { setEditing(false); setPlaying({ card, from: "edit" }); }} /></div>`;
+  }
   // PAD-1674: on a JJP cabinet whose third button is Start, the intro names it so
   const intro = s.place && s.place.button === "START" ? (s.intro || "").replace(/Action/g, "Start") : s.intro;
   const head = html`<${PageHead} title="Video modes" sub=${intro}>

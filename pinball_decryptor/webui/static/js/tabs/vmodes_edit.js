@@ -930,22 +930,38 @@ class Ed {
   }
   // A change Python makes to the whole document (undo, redo, a step far back, a version, dropped files): after the
   // changes still waiting their turn, its reply taken as the document. `text(r)`: the status chip's words.
-  async remote(method, args, text, busy = "") {
-    await this.queue;
-    if (busy) { this.status = { kind: "busy", text: busy }; this.notify.panels(); }
-    let r;
-    try { r = await call(method, ...args); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
-    if (!r || !r.ok || !r.doc) {
-      if (r && r.problems && r.problems.length) this.status = { kind: "err", text: "Not kept", why: r.problems };
-      else if (busy) this.status = { kind: "ok", text: "Saved" };
-      this.notify.panels();
-      return r || { ok: false };
-    }
-    this.status = { kind: "ok", text: text(r) };
-    this.doc = r.doc;
-    await this.applyReply(r, r.doc);
-    this.setDoc(r.doc);
-    return r;
+  remote(method, args, text, busy = "") {
+    // on the queue, like any change: a change made while this is on its way waits for it, and settled() means it too
+    const run = this.queue.then(async () => {
+      if (busy) { this.status = { kind: "busy", text: busy }; this.notify.panels(); }
+      let r;
+      try { r = await call(method, ...args); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
+      if (!r || !r.ok || !r.doc) {
+        if (r && r.problems && r.problems.length) this.status = { kind: "err", text: "Not kept", why: r.problems };
+        else if (busy) this.status = { kind: "ok", text: "Saved" };
+        this.notify.panels();
+        return r || { ok: false };
+      }
+      this.status = { kind: "ok", text: text(r) };
+      this.adopt(r.doc);
+      await this.applyReply(r, r.doc);
+      this.setDoc(r.doc);
+      return r;
+    });
+    this.queue = run.then(() => {}, () => {});
+    return run;
+  }
+  // The document Python sent back, before its pack is loaded: what is picked is cut to what is still there at once.
+  // The panels draw again while the pictures load, and a step back that takes away the picked thing used to leave
+  // the inspector reading a thing that was gone (PAD-1671: add a thing, Ctrl Z, and the editor stopped).
+  adopt(doc) {
+    this.doc = doc;
+    if (this.ph >= doc.phases.length) this.ph = 0;
+    const n = this.places().length;
+    this.sel = this.sel.filter((i) => i < n);
+    if (this.hudSel >= (doc.hud || []).length) this.hudSel = -1;
+    if (this.hover >= n) this.hover = -1;
+    this.preview = null; this.hudPrev = null;
   }
   undoRedo(which) {
     return this.remote(which === "undo" ? "vmodes.edit_undo" : "vmodes.edit_redo", [], (r) => (which === "undo" ? "Undid: " : "Redid: ") + (r.label || "a change"));
@@ -979,7 +995,7 @@ class Ed {
     let r;
     try { r = await call("vmodes.edit_add_phase", kind); } catch (err) { r = { ok: false, problems: [String(err && err.message || err)] }; }
     if (!r || !r.ok) { this.status = { kind: "err", text: "Not kept", why: (r && r.problems) || [] }; this.notify.panels(); return false; }
-    this.doc = r.doc;
+    this.adopt(r.doc);
     await this.applyReply(r, r.doc);
     this.setDoc(r.doc, []);
     this.setPhase(r.phase);
@@ -1334,7 +1350,7 @@ const UI = { Scrub, TextIn, Group };    // the HUD panels (vmodes_hud.js) and th
 
 // ---- the inspector -------------------------------------------------------------------------------------------
 function Inspector({ ed, pics, cat }) {
-  const doc = ed.doc, ph = ed.phase(), pls = ph.place || [], sel = ed.sel;
+  const doc = ed.doc, ph = ed.phase(), pls = ph.place || [], sel = ed.sel.filter((i) => pls[i]);
   const live = (i, patch) => (v) => {
     if (v == null) { ed.preview = null; ed.dirty(); return; }
     ed.preview = new Map(i.map((k) => [k, Object.assign({}, pls[k], patch(pls[k], v))]));
@@ -2171,7 +2187,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
       <${Button} kind="ghost" size="sm" icon="redo" disabled=${!ed || !ed.hist.can_redo} title=${T.redo(ed && ed.hist.redo_label)} onClick=${() => ed.undoRedo("redo")} />
       <span class="sp"></span>
       <span class=${cx("chip sm vme-status", st.kind === "ok" ? "ok" : st.kind === "err" ? "err" : "")}
-        ...${tip(st.kind === "err" ? { head: "That change was not kept", lines: st.why || [] } : T.saved)}>${st.text}</span>
+        ...${tip(st.kind === "err" ? { head: "That change was not kept", lines: [...(st.why || []), "The mode is as it was before: nothing is lost. Put right what is named here and make the change again."] } : T.saved)}>${st.text}</span>
       <span class="vme-vsep"></span>
       <span class="vme-opts">${VIEW_OPTS.map(([k, l]) => optBtn(k, "", l, T[k]))}</span>
       <button type="button" class="btn ghost sm vme-opt vme-view-btn" aria-haspopup="menu" onClick=${(e) => openMenu(e.currentTarget, viewItems(), { align: "right" })}

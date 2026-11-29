@@ -512,7 +512,7 @@ function PlaceBar({ s }) {
     <span class="vm-place-sep" aria-hidden="true"></span>
     <span class="vm-place-k">Screens</span>
     <span class="vm-place-v small" ...${tip({ head: "Made on 1360×768, fitted to each",
-      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centred; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
+      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centered; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
     <span class="grow"></span>
     ${pl.can_play === false ? html`<span ...${tip({ head: "This game lacks what a play needs",
       lines: ["Read off its code: " + (pl.missing || []).join(", ") + ".", "It can be made and played here; on the machine it would not start."] })}>

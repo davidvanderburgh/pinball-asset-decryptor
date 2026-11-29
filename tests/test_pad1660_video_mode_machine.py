@@ -163,8 +163,8 @@ def _cc():
 @pytest.fixture(scope="module")
 def desk(tmp_path_factory):
     cc = _cc()
-    if not cc or os.name == "nt":
-        pytest.skip("the desk harness builds with a Linux C compiler")
+    if not cc or os.name == "nt" or sys.platform == "darwin":
+        pytest.skip("the desk harness builds with a Linux C compiler (an ELF linker: __start_pm_modes)")
     from pinball_decryptor.core.video_mode import harness as Hs
     tmp = tmp_path_factory.mktemp("pad1660")
     proj = _project(tmp)

@@ -216,3 +216,26 @@ def test_board_fire_is_published_for_the_playfield(tmp_path):
     led.frame(8, bytes.fromhex("400100"))                  # a short 40 is the rule's, not counted here
     assert led.m[s3leds.COIL + 8 * s3leds.COILS + 1] == 0
     led.close()
+
+
+def test_the_short_clear_of_the_newer_frameworks_drops_the_rule(monkeypatch):
+    """PAD-1673: Fallout LE 0.82, Pokemon Pro 0.87 and Transformers LE 0.96 drop a flipper's rule with the short
+    `41 <coil> <checksum>` (read off Fallout's wire at its flippers off: `41 05 ef`, `41 00 f4`, `41 07 ed` to node 8).
+    The board's flipper is dead after it, and the full frame arms it again."""
+    br, fired, clk = _rig(monkeypatch)
+    _send(br, 8, RIGHT_FLIPPER)
+
+    def short(coil):
+        return bytes([0x41, coil, (-(0xC8 + 3 + 0x41 + coil)) & 0xFF])
+    assert short(5) == bytes.fromhex("4105ef") and short(0) == bytes.fromhex("4100f4")   # Fallout's own bytes
+    _send(br, 8, short(0))
+    _sw(br, 8, 24, True)
+    br.rules.tick()
+    assert fired == []                                     # cleared: the button fires nothing
+    _sw(br, 8, 24, False)
+    br.rules.tick()
+    _send(br, 8, RIGHT_FLIPPER)                           # flippers on: the rule again
+    _sw(br, 8, 24, True)
+    br.rules.tick()
+    assert fired == [(8, 0, 0xF5)]
+    _send(br, 8, short(5))                                # a coil with no rule: nothing to drop

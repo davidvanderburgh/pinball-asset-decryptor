@@ -15,7 +15,8 @@ The file, little-endian::
     0   "PADGFX1\\0"
     8   u32 pictures, u32 fonts, u32 glyphs (all fonts'), u32 0
     24  pictures x 40: name[24] (NUL-padded), u16 w, u16 h, u32 offset of its pixels, u32 flags (bit 0: its
-                       colours are premultiplied by its alpha), u32 0
+                       colours are premultiplied by its alpha), u32 texel scale (16.16; 0 = 1; PAD-1673: sharper
+                       art, its texels k times the boxes the mode names)
         fonts x 40:    name[24], u16 picture (index in this file), u16 size (px), u16 line height, i16 ascent,
                        u32 first glyph, u32 glyphs
         glyphs x 16:   u16 code point, u16 x, y, w, h (in the font's picture), i16 x offset from the pen,
@@ -50,10 +51,13 @@ def _name(n):
     return b + b"\0" * (24 - len(b))
 
 
-def pack(pictures, fonts=(), premultiplied=False):
+def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE):
     """The file's bytes. *pictures*: ``[(name, PIL image)]``; *fonts*: font specs from :func:`card_font` /
     :func:`ttf_font` (each adds its atlas as a picture named after the font). *premultiplied*: store every picture's
-    colours multiplied by its alpha (and say so in its flags)."""
+    colours multiplied by its alpha (and say so in its flags). PAD-1673: *scales* ``{name: k}`` marks a picture drawn k
+    times its size (sharper art, 1 to 4): its texels are k times the boxes the mode names, the runtime samples them so;
+    *max_side* lets such a set exceed Spike 2's side limit (Spike 3's GPU takes 4096)."""
+    scales = dict(scales or {})
     pics = [(str(n), im.convert("RGBA")) for n, im in pictures]
     fonts = list(fonts)
     if len(pics) + len(fonts) > MAX_PICTURES:
@@ -70,13 +74,17 @@ def pack(pictures, fonts=(), premultiplied=False):
     if len(glyph_rows) > MAX_GLYPHS:
         raise ValueError("a set's fonts hold at most %d glyphs" % MAX_GLYPHS)
     for n, im in pics:
-        if max(im.size) > MAX_SIDE or min(im.size) < 1:
-            raise ValueError("picture %s is %dx%d - 1 to %d a side" % (n, im.size[0], im.size[1], MAX_SIDE))
+        if max(im.size) > max_side or min(im.size) < 1:
+            raise ValueError("picture %s is %dx%d - 1 to %d a side" % (n, im.size[0], im.size[1], max_side))
+        if n in scales and not 1.0 <= float(scales[n]) <= 4.0:
+            raise ValueError("picture %s: its texel scale %s is not 1 to 4" % (n, scales[n]))
     head = 24 + 40 * (len(pics) + len(font_rows)) + 16 * len(glyph_rows)
     out = bytearray(MAGIC + struct.pack("<4I", len(pics), len(font_rows), len(glyph_rows), 0))
     off = head
     for n, im in pics:
-        out += _name(n) + struct.pack("<HHIII", im.size[0], im.size[1], off, 1 if premultiplied else 0, 0)
+        k = float(scales.get(n, 1.0))
+        out += _name(n) + struct.pack("<HHIII", im.size[0], im.size[1], off, 1 if premultiplied else 0,
+                                      0 if k == 1.0 else int(round(k * 65536)))
         off += im.size[0] * im.size[1] * 4
     for n, pic, size, line_h, asc, first, count in font_rows:
         out += _name(n) + struct.pack("<HHHhII", pic, int(round(size)), int(round(line_h)), int(round(asc)), first,
@@ -104,8 +112,8 @@ def _eighths(v):
     return max(-32768, min(32767, int(round(v * 8))))
 
 
-def write(path, pictures, fonts=(), premultiplied=False):
-    data = pack(pictures, fonts, premultiplied)
+def write(path, pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE):
+    data = pack(pictures, fonts, premultiplied, scales, max_side)
     with open(path, "wb") as f:
         f.write(data)
     return len(data)
@@ -123,10 +131,12 @@ def read(data):
     for i in range(n_p):
         e = 24 + 40 * i
         name = data[e:e + 24].split(b"\0")[0].decode("utf-8", "replace")
-        w, h, off, flags = struct.unpack_from("<HHII", data, e + 24)
+        w, h, off, flags, k = struct.unpack_from("<HHIII", data, e + 24)
         if not w or not h or off % 4 or off + w * h * 4 > len(data):
             raise ValueError("picture %s: its size or place is wrong" % name)
-        pics.append({"name": name, "w": w, "h": h, "premultiplied": bool(flags & 1),
+        if k and not 65536 <= k <= 4 * 65536:
+            raise ValueError("picture %s: its texel scale is not 1 to 4" % name)
+        pics.append({"name": name, "w": w, "h": h, "premultiplied": bool(flags & 1), "scale": k / 65536.0 if k else 1.0,
                      "rgba": data[off:off + w * h * 4]})
     g0 = 24 + 40 * (n_p + n_f)
     for i in range(n_f):

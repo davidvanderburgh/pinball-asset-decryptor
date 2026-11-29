@@ -185,3 +185,51 @@ def test_asset_holder_releases_are_marked_prerelease(workflow):
             % workflow)
     # ...and a tag created before we knew this gets corrected on a re-run.
     assert "gh release edit" in publish and "--prerelease" in publish
+
+
+# ------------------------------------------------- PAD-1697 ready fallback --
+
+def _mac_arm(monkeypatch):
+    import platform
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+
+
+def _no_mac(tag):
+    return _release(tag, assets=[a for a in ASSETS
+                                 if "macos" not in a["name"].lower()])
+
+
+def test_a_mac_is_offered_the_newest_release_that_is_ready(monkeypatch):
+    """The reporter's feed: v1.669.2 public with Windows and Linux up, its
+    DMGs still building; v1.669.1's Apple Silicon DMG long since up.  A Mac
+    on v1.625.1 used to hear only "being published"; it now gets v1.669.1,
+    and v1.669.2 is still named as on its way."""
+    _mac_arm(monkeypatch)
+    withheld = []
+    _feed(monkeypatch, [_no_mac("v1.669.2"), _release("v1.669.1"),
+                        _release("v1.669.0")])
+    got = updater.check_for_update("1.625.1", not_ready_cb=withheld.append)
+    assert got[0] == "1.669.1"
+    assert got[1] == "https://example.com/v1.669.1"
+    assert withheld == ["1.669.2"]
+
+
+def test_the_fallback_skips_releases_that_are_not_ready_either(monkeypatch):
+    _mac_arm(monkeypatch)
+    _feed(monkeypatch, [_no_mac("v1.669.2"), _no_mac("v1.669.1"),
+                        _release("v1.668.0", prerelease=True),
+                        _release("v1.667.0")])
+    assert updater.check_for_update("1.625.1")[0] == "1.667.0"
+
+
+def test_the_fallback_never_offers_this_copy_or_older(monkeypatch):
+    """Nothing ready newer than the running version is still "no update
+    yet" with the newest named, exactly as before."""
+    _mac_arm(monkeypatch)
+    withheld = []
+    _feed(monkeypatch, [_no_mac("v1.669.2"), _release("v1.669.1"),
+                        _release("v1.669.0")])
+    assert updater.check_for_update(
+        "1.669.1", not_ready_cb=withheld.append) is None
+    assert withheld == ["1.669.2"]

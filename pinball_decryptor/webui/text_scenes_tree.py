@@ -547,6 +547,12 @@ class TreeEditMixin:
                 log.exception("scenes theme pictures")
         return pics
 
+    def on_image_set(self, n):
+        """The themes picker (Images or Scenes, one theme for both: Simon, 2026-11-29) picked theme *n*: the scenes
+        are drawn as it shows them."""
+        if int(n or 1) != getattr(self, "_preview_theme", 1):
+            self.set_preview_theme(n)
+
     @rpc
     def set_preview_theme(self, n):
         """The Scenes tab's theme drop-down: draw the scenes as theme *n* will show them (a
@@ -2486,7 +2492,7 @@ class TreeEditMixin:
         if not n_all or set(targets) == {card} and targets[card] == {node}:
             self.window.toast(
                 "There are no other lines of text to give it to: the game's own lines are "
-                "locked until Unlock extracted images and text is ticked (under Advanced)."
+                "locked until the Text padlock is opened (under Advanced)."
                 if not self._tree_lines_unlocked() else
                 "There are no other lines of text to give it to.", "info")
             return False

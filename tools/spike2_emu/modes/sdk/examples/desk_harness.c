@@ -68,7 +68,11 @@
  * A screen game (PAD-1656, pm_screen_game) prints "SCREENGAME ON <bits> <mode>" and "SCREENGAME OFF <bits> <mode>
  * (<why>)": while it lasts the other modes read pm_paused() 1 and a ball settling in the scoop is held until it ends.
  * Moving pictures (PAD-1660, pm_gfx_*) print "GFX LOAD <file> -> <set>", "GFX COVER <0|1>" when it changes, "GFX CLEAR"
- * and "GFX FREE <set>"; the lists are counted ("END gfx lists <n> quads <n>"), never printed.
+ * and "GFX FREE <set>"; the lists are counted ("END gfx lists <n> quads <n>"), never printed - except, with
+ * HARNESS_GFX_LISTS=1 (PAD-1669's desk match check), the list on the glass while a video mode is held at a step (the
+ * first list ended after it logs "held at step <n>", the one a shot of the machine sees):
+ * "GFXLIST <n> <entries>", "GFXC <cover> <rrggbb>", then one line per call in call order, "GFXQ pic sx sy sw sh x y ax
+ * ay kx ky turn alpha <tint hex> depth add" (a box is a quad of picture 0 and its colour, as pm_gfx_box makes it).
  * The last line says how many inserts are still held and the display priority still held.
  */
 #define _GNU_SOURCE
@@ -135,14 +139,18 @@ static void *fake(const char *path)
     return &nodes[n_nodes++];
 }
 
+static unsigned long gfx_held_step;    /* PAD-1669: a hold was logged (its step + 1): print the next list ended */
+static void gfx_print_held(unsigned long step);
 void pm_log(const char *fmt, ...)
 {
     va_list ap;
-    printf("%6lu [%s] ", now_ms, current && current->name ? current->name : "?");
+    char line[1024];
+    const char *h;
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    putchar('\n');
+    printf("%6lu [%s] %s\n", now_ms, current && current->name ? current->name : "?", line);
+    if ((h = strstr(line, ": held at step ")) != 0) gfx_held_step = strtoul(h + 15, 0, 10) + 1;
 }
 int pm_snprintf(char *o, unsigned long cap, const char *fmt, ...)
 {
@@ -397,14 +405,44 @@ int pm_gfx_picture(int set, const char *name) { (void)set; return name && name[0
 int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h) { (void)pic; if (w) *w = 64; if (h) *h = 64; return 1; }
 int pm_gfx_font(int set, const char *name) { (void)set; (void)name; return 1; }
 void pm_gfx_stage(unsigned w, unsigned h) { (void)w; (void)h; }
-int pm_gfx_begin(void) { gfx_open = 1; gfx_list_n = 0; return 1; }
-int pm_gfx_quad(const struct pm_quad *q) { (void)q; if (!gfx_open) return 0; gfx_list_n++; return 1; }
-int pm_gfx_box(float x, float y, float w, float h, unsigned rgb, float alpha, float depth)
+/* PAD-1669: the calls of the list being made, and of the last one ended (the one on the glass) */
+#define GFX_CAP 4096
+static struct pm_quad gfx_cur[GFX_CAP], gfx_last[GFX_CAP];
+static unsigned gfx_ncur, gfx_nlast;
+static int gfx_cov_cur, gfx_cov_last;
+static unsigned gfx_covrgb_cur, gfx_covrgb_last;
+int pm_gfx_begin(void) { gfx_open = 1; gfx_list_n = 0; gfx_ncur = 0; return 1; }
+int pm_gfx_quad(const struct pm_quad *q)
 {
-    (void)x; (void)y; (void)w; (void)h; (void)rgb; (void)alpha; (void)depth;
     if (!gfx_open) return 0;
+    if (q && gfx_ncur < GFX_CAP) gfx_cur[gfx_ncur++] = *q;
     gfx_list_n++;
     return 1;
+}
+int pm_gfx_box(float x, float y, float w, float h, unsigned rgb, float alpha, float depth)
+{
+    struct pm_quad q = { 0 };
+    if (!gfx_open) return 0;
+    q.sw = w; q.sh = h; q.x = x; q.y = y; q.alpha = alpha; q.depth = depth;
+    q.tint = rgb ? rgb : 0x000001u;          /* as the runtime's pm_gfx_box: a box's 0 is black */
+    if (gfx_ncur < GFX_CAP) gfx_cur[gfx_ncur++] = q;
+    gfx_list_n++;
+    return 1;
+}
+static void gfx_print_held(unsigned long step)
+{
+    unsigned i;
+    const char *on = getenv("HARNESS_GFX_LISTS");
+    if (!on || !on[0] || on[0] == '0') return;
+    printf("GFXLIST %lu %u\n", step, gfx_nlast);
+    printf("GFXC %d %06x\n", gfx_cov_last, gfx_covrgb_last & 0xffffffu);
+    for (i = 0; i < gfx_nlast; i++) {
+        const struct pm_quad *q = &gfx_last[i];
+        printf("GFXQ %d %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g %06x %.6g %d\n", q->pic, q->sx, q->sy,
+               q->sw, q->sh, q->x, q->y, q->ax, q->ay, q->scale_x, q->scale_y, q->turn, q->alpha, q->tint & 0xffffffu,
+               q->depth, q->blend == PM_GFX_ADD);
+    }
+    printf("GFXEND %lu\n", step);
 }
 float pm_gfx_text(int font, const char *s, float x, float y, float size, int align, unsigned rgb, float alpha, float depth)
 {
@@ -412,11 +450,20 @@ float pm_gfx_text(int font, const char *s, float x, float y, float size, int ali
     return 0;
 }
 float pm_gfx_text_width(int font, const char *s, float size) { (void)font; (void)s; (void)size; return 0; }
-int pm_gfx_end(void) { if (!gfx_open) return 0; gfx_open = 0; gfx_lists++; gfx_quads += gfx_list_n; return 1; }
+int pm_gfx_end(void)
+{
+    if (!gfx_open) return 0;
+    gfx_open = 0; gfx_lists++; gfx_quads += gfx_list_n;
+    memcpy(gfx_last, gfx_cur, gfx_ncur * sizeof gfx_cur[0]);
+    gfx_nlast = gfx_ncur;
+    gfx_cov_last = gfx_cov_cur; gfx_covrgb_last = gfx_covrgb_cur;
+    if (gfx_held_step) { gfx_print_held(gfx_held_step - 1); gfx_held_step = 0; }   /* the list drawn after the hold */
+    return 1;
+}
 void pm_gfx_clear(void) { printf("%6lu GFX CLEAR\n", now_ms); }
 void pm_gfx_cover(int on, unsigned rgb)
 {
-    (void)rgb;
+    gfx_cov_cur = on; gfx_covrgb_cur = rgb;
     if (on != gfx_cover_on) printf("%6lu GFX COVER %d\n", now_ms, on);
     gfx_cover_on = on;
 }
@@ -484,6 +531,46 @@ int pm_multiball_add(unsigned n, unsigned save_s)
     return 1;
 }
 int pm_balls_in_play(void) { return balls_in_play; }
+/* PAD-1668: an extra ball given (counted, said); the operator's VIDEO MODES (HARNESS_VIDEO_MODES, 2 Normal unless
+ * said); the card's saved progress, kept in memory for the run (one value a key and player) */
+static int extra_balls_given;
+int pm_extra_ball(void)
+{
+    printf("%6lu EXTRA BALL (%d given)\n", now_ms, ++extra_balls_given);
+    return 1;
+}
+int pm_video_modes(void)
+{
+    const char *e = getenv("HARNESS_VIDEO_MODES");
+    return e && *e >= '0' && *e <= '3' ? *e - '0' : 2;
+}
+#define DESK_SAVED_MAX 32
+static struct { char key[48]; unsigned p; long long v; } desk_saved[DESK_SAVED_MAX];
+static int desk_nsaved;
+long long pm_saved_get(const char *key, unsigned player, long long dflt)
+{
+    int i;
+    for (i = 0; i < desk_nsaved; i++)
+        if (desk_saved[i].p == player && !strcmp(desk_saved[i].key, key)) return desk_saved[i].v;
+    return dflt;
+}
+int pm_saved_put(const char *key, unsigned player, long long value)
+{
+    int i;
+    if (!key || strlen(key) > 47) return 0;
+    for (i = 0; i < desk_nsaved; i++)
+        if (desk_saved[i].p == player && !strcmp(desk_saved[i].key, key)) break;
+    if (i == desk_nsaved) {
+        if (desk_nsaved >= DESK_SAVED_MAX) return 0;
+        snprintf(desk_saved[i].key, sizeof desk_saved[i].key, "%s", key);
+        desk_saved[i].p = player;
+        desk_nsaved++;
+    }
+    if (desk_saved[i].v != value) printf("%6lu SAVED %s player %u = %lld\n", now_ms, key, player, value);
+    desk_saved[i].v = value;
+    return 1;
+}
+unsigned pm_saved_stamp(unsigned player) { (void)player; return 1; }
 int pm_ball_save(unsigned seconds)
 {
     printf("%6lu BALL SAVE %u s\n", now_ms, seconds);
@@ -975,7 +1062,7 @@ int pm_status_bar(const char *words, unsigned rgb, int percent)
 }
 /* ---- PAD-1656: the buttons right now (pm_input) and screen game state (pm_screen_game) ------------------------
  * The same pm__input_fold the runtime runs, fed from the press / release commands: the edges since the last tick and
- * the level now, all four buttons known; alternations counted at each flipper press, in command order. */
+ * the level now, all four buttons known (Action not with HARNESS_NO_ACTION=1); alternations counted at each flipper press, in command order. */
 static const char *const IN_NAMES[PM_BTN_N] = { "left", "right", "action", "start" };
 static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right flipper button", "Action button",
                                                 "Start button" };
@@ -988,8 +1075,10 @@ void pm_input_reset(void) { pm__input_reset(&in_now, &in_hist); in_last_flip = -
 
 static void in_tick(void)
 {
-    static const int known[PM_BTN_N] = { 1, 1, 1, 1 };
+    /* PAD-1672: HARNESS_NO_ACTION=1 is a cabinet with no Action button (The Beatles': buttons.cfg names none) */
+    static int known[PM_BTN_N] = { 1, 1, 1, 1 };
     int lv[PM_BTN_N], k, moved = 0;
+    { const char *e = getenv("HARNESS_NO_ACTION"); known[PM_BTN_ACTION] = !(e && e[0] == '1'); }
     for (k = 0; k < PM_BTN_N; k++) lv[k] = in_game && in_level[k];
     pm__input_fold(&in_now, &in_hist, in_dp, in_dr, lv, known, in_alts, now_ms, 0, 0);
     for (k = 0; k < PM_BTN_N; k++) {

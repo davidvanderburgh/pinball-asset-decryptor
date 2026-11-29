@@ -22,6 +22,18 @@
 #                                  [a-z0-9_] only: a code mode reads only its own trigger)
 #   tryit.sh push <file> <K>       an edited mode file in as slot K while the game runs; the
 #                                  runtime re-reads its files twice a second (hot reload)
+#   tryit.sh game                  PAD-1669: put a game in play (a coin, Start, the ball plunged: plunge.py game)
+#   tryit.sh replay <name> <inputs> <seed> <level> <offset> [STEP...]
+#                                  PAD-1669: the video mode <name> plays a recording when it next starts:
+#                                  <inputs> (one byte a step) to $DUMP/<name>.inputs, its seed, level and sound
+#                                  offset (ms; the player's calibration, which a rhythm phase steps by) to
+#                                  <name>.replay, the steps it holds at (the match check's frames) to <name>.holds
+#   tryit.sh noreplay <name>       that recording taken back (its next start is played on the buttons)
+#   tryit.sh go <name>             a video mode held at a step goes on (<name>.go)
+#   tryit.sh shot <png>            the machine's screen now, as a PNG (glshot.sh: the guest's own framebuffer)
+#   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on, after a first line
+#                                  "@@modelog SIZE" (the file's size: where the next read starts; what WSL itself
+#                                  prints around a command must not move it)
 #   tryit.sh armed                 did the runtime hook the running game? Reads nothing but
 #                                  $ROOT/dump/mode.log (install clears it, so it is this
 #                                  run's): its "armed:" line and exit 0, its "NOT THIS
@@ -50,12 +62,13 @@ put() {   # put <src> <dest>
     local t="$2.tryit.$$.$RANDOM.tmp"
     cp "$1" "$t" && mv -f "$t" "$2" || { rm -f "$t"; return 1; }
 }
-code_mode_name() {   # code_mode_name <name>  -> dies unless it is a plain [a-z0-9_] folder name
+code_mode_name() {   # code_mode_name <name>  -> dies unless it is a plain [a-z0-9_-] folder name
     case "$1" in
         # letters spelled out, not a-z: macOS's bash 3.2 matches a range by the
         # locale's collation, where a-z also takes capitals
-        ""|*[!abcdefghijklmnopqrstuvwxyz0123456789_]*)
-            die "a code mode's trigger name is [a-z0-9_] only, not '$1'" ;;
+        # a dash too (PAD-1669: a video mode made in the app has its title's dashes, night-harbour), never first
+        ""|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*)
+            die "a code mode's trigger name is [a-z0-9_-] only, not '$1'" ;;
     esac
 }
 slot_name() {   # slot_name <K> <suffix>
@@ -123,7 +136,7 @@ case "$cmd" in
         # have a later stock run take THOSE out.
         rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/mode.start "$DUMP"/mode[1-7].start \
               "$DUMP"/mode.stop "$DUMP"/mode.clip "$DUMP"/mode.log "$DUMP"/cardmodes.from \
-              "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/buttons.cfg "$DUMP"/padmenu.cfg "$DUMP"/gamecheck.on \
+              "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/buttons.cfg "$DUMP"/padmenu.cfg "$DUMP"/gamecheck.on \
               "$DUMP"/census.mark "$DUMP"/soundlog.only
         put "$S/pad_mode.so" "$LIB/pad_mode.so" || die "could not copy the mode object into $LIB"
         put "$S/game.port" "$DUMP/game.port" || die "could not copy the port into $DUMP"
@@ -223,6 +236,10 @@ case "$cmd" in
         if [ -f "$S/saved.cfg" ]; then
             put "$S/saved.cfg" "$DUMP/saved.cfg" || die "could not copy saved.cfg"
         fi
+        # PAD-1668: the service menu's VIDEO MODES row, read by the video modes (pm_video_modes)
+        if [ -f "$S/videomodes.cfg" ]; then
+            put "$S/videomodes.cfg" "$DUMP/videomodes.cfg" || die "could not copy videomodes.cfg"
+        fi
         # PAD-1403: the cabinet buttons as shots (the switch ids the card's own program names)
         if [ -f "$S/buttons.cfg" ]; then
             put "$S/buttons.cfg" "$DUMP/buttons.cfg" || die "could not copy buttons.cfg"
@@ -243,7 +260,7 @@ case "$cmd" in
         # game reads them as root), so it is said, not fatal.
         if [ "$(id -u)" = 0 ]; then
             given=("$LIB/pad_mode.so" "$DUMP/game.port")
-            for f in "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/buttons.cfg "$DUMP"/padmenu.cfg "$DUMP"/gamecheck.on "$DUMP"/soundlog.only; do
+            for f in "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/buttons.cfg "$DUMP"/padmenu.cfg "$DUMP"/gamecheck.on "$DUMP"/soundlog.only; do
                 [ -f "$f" ] && given+=("$f")
             done
             pad_give_back "${given[@]}"
@@ -266,6 +283,47 @@ case "$cmd" in
         code_mode_name "$n"
         touch "$DUMP/$n.start" || die "could not write $DUMP/$n.start"
         echo "[tryit] $n.start"
+        ;;
+    game)
+        python3 "$HERE/../plunge.py" game || die "could not start a game"
+        ;;
+    replay)
+        n=${2:-}; src=${3:-}; seed=${4:-1}; level=${5:-0}; offset=${6:-0}
+        code_mode_name "$n"
+        [ -f "$src" ] || die "no recording at $src"
+        case "$seed$level$offset" in *[!0-9-]*) die "a seed, a level and an offset are numbers" ;; esac
+        shift 6 2>/dev/null || shift $#
+        for s in "$@"; do case "$s" in ""|*[!0-9]*) die "a step to hold at is a number, not '$s'" ;; esac; done
+        rm -f "$DUMP/$n.go"
+        put "$src" "$DUMP/$n.inputs" || die "could not write $DUMP/$n.inputs"
+        echo "seed $seed level $level offset $offset" > "$DUMP/$n.replay.tmp" && mv -f "$DUMP/$n.replay.tmp" "$DUMP/$n.replay"
+        if [ $# -gt 0 ]; then echo "$*" > "$DUMP/$n.holds"; else rm -f "$DUMP/$n.holds"; fi
+        chmod 666 "$DUMP/$n.inputs" "$DUMP/$n.replay" 2>/dev/null
+        echo "[tryit] $n.replay ($(stat -c %s "$DUMP/$n.inputs") steps, holds: ${*:-none})"
+        ;;
+    noreplay)
+        n=${2:-}
+        code_mode_name "$n"
+        rm -f "$DUMP/$n.replay" "$DUMP/$n.inputs" "$DUMP/$n.holds" "$DUMP/$n.go"
+        echo "[tryit] $n: no replay"
+        ;;
+    go)
+        n=${2:-}
+        code_mode_name "$n"
+        rm -f "$DUMP/$n.go"
+        touch "$DUMP/$n.go" || die "could not write $DUMP/$n.go"
+        echo "[tryit] $n.go"
+        ;;
+    shot)
+        [ -n "${2:-}" ] || die "where does the shot go?"
+        bash "$HERE/../glshot.sh" "$2"
+        ;;
+    modelog)
+        from=${2:-0}
+        case "$from" in ""|*[!0-9]*) from=0 ;; esac
+        size=$(stat -c %s "$DUMP/mode.log" 2>/dev/null || echo 0)
+        echo "@@modelog $size"
+        [ "$size" -gt "$from" ] && head -c "$size" "$DUMP/mode.log" 2>/dev/null | tail -c +$(( from + 1 ))
         ;;
     stop)
         shift
@@ -302,6 +360,6 @@ case "$cmd" in
         exit 2
         ;;
     *)
-        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed"
+        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | modelog [BYTES]"
         ;;
 esac

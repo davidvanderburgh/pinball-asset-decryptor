@@ -2733,5 +2733,42 @@
    "pulse": false,
    "hold": false
   }
- ]
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "Autoplunger",
+   "VUKRadagast",
+   "MultiballDevice",
+   "Trough",
+   "VUKBalin",
+   "TroughJam"
+  ],
+  "ball_holder": false,
+  "hold": true,
+  "third_button": "dswitch_action_button",
+  "third_button_level": "",
+  "third_button_names": [
+   "_Z28jjpe_is_start_button_pressedv",
+   "_Z29start_button_count_held_ticksb",
+   "_Z42start_button_left_flipper_count_held_ticksb",
+   "_ZN9Windlance21action_button_pressedEv",
+   "_ZN9Windlance24do_action_button_pressedEv"
+  ],
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

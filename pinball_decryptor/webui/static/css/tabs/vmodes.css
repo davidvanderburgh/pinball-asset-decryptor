@@ -122,6 +122,11 @@
 .vmp-stage > canvas, .vmp-stage > .vmp-clip { grid-area: 1 / 1; display: block; }
 .vmp-gl { box-shadow: 0 0 0 1px var(--line), 0 8px 28px rgba(0, 0, 0, .35); border-radius: 2px; background: #000; }
 .vmp-over { pointer-events: none; }
+/* PAD-1676: the dot-matrix panel under the stage */
+.vmp-dotsrow { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.vmp-dotsrow[hidden] { display: none; }
+.vmp-dots { display: block; width: 100%; aspect-ratio: 4 / 1; background: #000; border-radius: var(--r-sm, 4px); }
+.vmp-dots-cap { color: var(--text-3, var(--muted)); }
 .vmp-clip { position: relative; background: #000; display: grid; place-items: center; }
 .vmp-clip[hidden] { display: none; }
 .vmp-clip video { width: 100%; height: 100%; object-fit: contain; }
@@ -155,6 +160,13 @@
 .vmp-log .s { display: inline-block; width: 44px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .vmp-kv { display: grid; grid-template-columns: 80px 1fr; gap: 4px 8px; font-size: 12.5px; }
 .vmp-kv > span { color: var(--ink-3); }
+/* PAD-1668: what it pays into the pinball game, over the video mode's own numbers */
+.vmp-kv.vmp-pays { grid-template-columns: 96px 1fr; }
+.vmp-kv.vmp-pays > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* a long saved value's name */
+.vmp-kv.vmp-pays > b:first-of-type { color: var(--accent); font-size: 14px; }
+.vmp-kv .vmp-dim { color: var(--ink-3); font-weight: 400; }
+.vmp-kv.vmp-sub { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); grid-template-columns: 96px 1fr; }
+.vmp-mult { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .vmp-recs { display: flex; flex-direction: column; gap: 2px; }
 .vmp-recs .li { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; background: none; border: 0; color: var(--ink); font: 12px var(--sans); cursor: pointer; text-align: left; }
 .vmp-recs .li:hover { background: var(--panel-2); }
@@ -177,7 +189,8 @@
 .vmp-hash { font-size: 11.5px; font-weight: 400; }
 .vmp-budgets { display: flex; flex-direction: column; gap: 6px; }
 .vmp-bud { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
-.vmp-bud .bar { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.vmp-bud .bar { position: relative; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.vmp-bud .bar s { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--ink-3); opacity: .7; }
 .vmp-bud .bar i { display: block; height: 100%; transition: width .12s cubic-bezier(.2, .75, .25, 1); }
 .vmp-bud b { font-family: var(--mono); font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 112px; text-align: right; }
 .vmp-rec.ok { color: var(--ok); }
@@ -417,3 +430,70 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-curve .lab { fill: var(--ink-3); font: 400 9px var(--sans); }
 .vme-curve .lab.end { text-anchor: end; }
 @media (prefers-reduced-motion: reduce) { .vme-kind-card { transition: none; } }
+
+/* PAD-1669: the machine - Try on the machine's line, the recording sent there, the match check */
+.vm-mline { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 7px 10px; margin: 0 0 10px;
+  border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2); }
+.vm-mline.compact { margin: 0 0 6px; padding: 6px 8px; font-size: 12px; align-items: flex-start; }
+.vm-mline.ok { color: var(--ok); border-color: var(--ok); }
+.vm-mline.bad { color: var(--err); border-color: var(--err); }
+.vm-mline .grow { flex: 1; min-width: 0; }
+.vmp-mbtns { gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.vmp-match { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.vmp-mrow { display: flex; gap: 8px; align-items: center; width: 100%; padding: 4px 6px; border-radius: 5px;
+  background: none; border: 1px solid transparent; color: var(--ink-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.vmp-mrow:hover:not(:disabled) { border-color: var(--line); }
+.vmp-mrow:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vmp-mrow .r { margin-left: auto; }
+.vmp-pair { display: block; width: 100%; height: auto; border-radius: 6px; image-rendering: auto; }
+.err-t { color: var(--err); }
+.vmp-kv-wide { grid-template-columns: 118px 1fr; }
+
+/* PAD-1674: the editor on a JJP title: its game, the cabinet's buttons, the screens it is fitted to */
+.vm-place { gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); font-size: 13px; }
+.vm-place-tag { font-family: var(--cond); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 600;
+  color: var(--ink-3); }
+.vm-place-game { font-weight: 600; color: var(--ink); }
+.vm-place-sep { width: 1px; height: 16px; background: var(--line-2); }
+.vm-place-k { color: var(--ink-3); }
+.vm-place-v kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--panel-2); font: 12px/1.4 var(--mono, monospace); color: var(--ink-2); }
+
+/* PAD-1670: a mode made from a starter game: the note that its art is placeholder, with a Swap for each */
+.vm-starter-note { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin-bottom: 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.vm-starter-ic { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.vm-ph-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.vm-ph-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--ink-2); }
+.vm-ph-chip .icon { width: 14px; height: 14px; margin: 0 4px; }
+.vm-ph-thumb { width: 26px; height: 20px; border-radius: 3px; background: var(--panel) center / contain no-repeat; }
+.vm-ph-swap { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; cursor: pointer; color: #1b1d1f;
+  background: var(--accent); border: 0; }
+.vm-ph-swap:hover:not(:disabled) { filter: brightness(1.08); }
+.vm-ph-swap:disabled { opacity: .5; cursor: not-allowed; }
+.vm-ph-badge { position: absolute; left: 6px; top: 6px; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 85%, black); color: #fff; letter-spacing: .02em; }
+
+/* PAD-1670: the editor's first-run tour (vmodes_tour.js) */
+.vmt-tour { position: fixed; inset: 0; z-index: 400; pointer-events: auto; }
+.vmt-dim { position: fixed; inset: 0; background: rgba(8, 10, 14, .62); }
+.vmt-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(8, 10, 14, .62), 0 0 0 2px var(--accent) inset;
+  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease; pointer-events: none; }
+.vmt-card { position: fixed; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  transition: left .22s ease, top .22s ease; color: var(--ink); }
+.vmt-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.vmt-head .sp { flex: 1; }
+.vmt-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.vmt-ic .icon { width: 14px; height: 14px; }
+.vmt-say { font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.vmt-dots { display: flex; gap: 5px; }
+.vmt-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.vmt-dot.done { background: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.vmt-dot.on { background: var(--accent); width: 16px; border-radius: 3px; }
+.vmt-foot { display: flex; align-items: center; gap: 6px; }
+.vmt-foot .sp { flex: 1; }

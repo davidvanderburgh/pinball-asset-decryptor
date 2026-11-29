@@ -28,6 +28,7 @@ import time
 
 from .. import compat
 from .base import TabService, rpc
+from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ INTRO = ("Small games played on the screen with the flipper buttons and Action w
          "their pictures here and see what they cost on the machine.")
 #: PAD-1667: the sound files a video mode takes (Web Audio plays them in the app; the build makes the machine's WAVs)
 SOUND_TYPES = [("Sounds", "*.wav *.ogg *.mp3 *.flac *.m4a *.aac *.opus"), ("All files", "*.*")]
+CLIP_TYPES = [("Videos", "*.mp4 *.mov *.m4v *.webm *.mkv *.avi"), ("All files", "*.*")]
 #: a sound longer than this comes in as music, a shorter one as an effect
 MUSIC_FROM_S = 8.0
 ART_TYPES = [("Pictures, GIFs and videos", "*.png *.jpg *.jpeg *.bmp *.gif *.apng *.webp *.tif *.tiff *.mp4 *.mov "
@@ -54,7 +56,7 @@ def _deliver():
     return deliver
 
 
-class VideoModesTab(TabService):
+class VideoModesTab(VmMachineMixin, TabService):
     ns = "vmodes"
     key = "Video Modes"
     label = "Video modes"
@@ -65,6 +67,7 @@ class VideoModesTab(TabService):
         super().__init__(window)
         self._project = ""
         self._slug = ""
+        self._place = None            # PAD-1674/1675: a JJP or Spooky title's mode folder ({"kind": "jjp"|"spooky", "label", ...}), else the Stern project
         self._doc = None
         self._draft = None            # (path, kind, opts, Sprite)
         self._draft_id = 0
@@ -73,30 +76,126 @@ class VideoModesTab(TabService):
         self._peaks = {}                  # (path, mtime) -> {"seconds", "peaks"}
         self._beat_busy = set()
         self.set(project="", available=False, why="", intro=INTRO, modes=[], slug="", title="", problems=[],
-                 pictures=[], phases=[], draft=None, machine="spike2", machines=[], report=None, packing=False,
+                 pictures=[], phases=[], draft=None, machine="spike2", machines=[], place=None, report=None, packing=False,
                  written="", kinds=[], bg_kinds=[], running=False, stage_bg="#000000", play_mem=None, history=None,
                  sounds=[], cues=[], cue_on=[], sound_plan=None, music_phases=[], peaks={}, beat_busy=[])
         self._play_id = 0
         self._hist = None             # the open mode's undo history (core/video_mode/history.py, PAD-1661)
         self._saved = None            # the document as last written, what the next step is measured from
+        self._init_machine()          # PAD-1669: Try on the machine, the match check
 
     # -- the project -------------------------------------------------------------------------------------------
+    def _place_mods(self, kind=None):
+        """``(custom_modes, video_modes)`` of the place's maker: JJP's (PAD-1674) or Spooky's (PAD-1675)."""
+        kind = kind or (self._place or {}).get("kind", "jjp")
+        if kind == "spooky":
+            from ...plugins.spooky import custom_modes as CM
+            from ...plugins.spooky import video_modes as VM
+        else:
+            from ...plugins.jjp import custom_modes as CM
+            from ...plugins.jjp import video_modes as VM
+        return CM, VM
+
     def _folder(self):
+        if self._place:                       # PAD-1674/1675: a JJP or Spooky title's mode folder
+            CM, _VM = self._place_mods()
+            return CM.title_dir(self._place["label"])
         var = getattr(self.window, "write_assets_var", None) or getattr(self.window, "extract_output_var", None)
         return ((var.get() if var is not None else "") or "").strip()
 
+    # -- the place: the Stern project, or a JJP title (PAD-1674) ------------------------------------------------
+    def use_jjp(self, label):
+        """The editor on a JJP title's video modes (the JJP Modes tab's New video mode and its video rows): their
+        documents in the title's mode folder, packed for the JJP machine, compiled with the title's button words."""
+        self._use_place("jjp", label)
+
+    def use_spooky(self, label):
+        """PAD-1675: the editor on a Spooky title's video modes (the Spooky Modes page's New video mode and its video
+        rows), packed for the Spooky machine, compiled with the cabinet's button words."""
+        self._use_place("spooky", label)
+
+    def _use_place(self, kind, label):
+        _CM, VM = self._place_mods(kind)
+        pl = VM.place(label)
+        if self._place != pl:
+            self._place = pl
+            self._slug = ""
+            self._doc = None
+        self.set(place=pl, machine="spooky" if kind == "spooky" else "jjp", report=None, written="")
+
+    def use_stern(self):
+        """Back on the Stern project (the Stern Modes tab's video modes)."""
+        if self._place is not None:
+            self._place = None
+            self._slug = ""
+            self._doc = None
+            self.set(place=None, machine="spike2", report=None, written="")
+
+    def _words(self):
+        if not self._place:
+            return None
+        _CM, VM = self._place_mods()
+        return VM.button_words(self._place["label"]) or None
+
     def on_project(self, folder):
-        if self.shown():
+        if self.shown() and not self._place:
             self.refresh()
 
     def on_running(self, running, mode):
         self.set(running=bool(running))
 
     def on_show(self):
+        self._follow_maker()
         if self._folder() != self._project or self._doc is None:
             self.refresh()
 
+    def _follow_maker(self):
+        """PAD-1674: on a JJP card the tab is that card's title's video modes; PAD-1675: on a Spooky update, its
+        title's (where its runtime plays them); on any other, the Stern project's."""
+        mfr = getattr(self.window, "current_mfr", None)
+        if mfr is None and self._place is not None:
+            return                    # no maker picked: the title a Modes page handed over stays (PAD-1675)
+        spooky = mfr is not None and getattr(mfr.capabilities, "spooky_modes", False)
+        if mfr is None or not (getattr(mfr.capabilities, "jjp_modes", False) or spooky):
+            self.use_stern()
+            return
+        CM, VM = self._place_mods("spooky" if spooky else "jjp")
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (v.get() if v is not None else "").strip()
+        except Exception:                                   # noqa: BLE001
+            card = ""
+        label = CM.label_for_card(card) if card else ""
+        if label and spooky and VM.can_play(label)[0]:
+            self.use_spooky(label)
+        elif label and not spooky and (CM.load_port(label) or {}).get("can_run_modes"):
+            self.use_jjp(label)
+        elif self._place is not None:
+            self._place = None
+            self._slug, self._doc = "", None
+            self.set(place=None, report=None, written="")
+
+    def _spooky_why(self):
+        """PAD-1675: why the tab is empty on this Spooky update: which titles take video modes, or why this one cannot."""
+        from ...plugins.spooky import custom_modes as SM
+        from ...plugins.spooky import video_modes as SV
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (v.get() if v is not None else "").strip()
+        except Exception:                                   # noqa: BLE001
+            card = ""
+        label = SM.label_for_card(card) if card else ""
+        if label:
+            ok, why = SV.can_play(label)
+            if not ok:
+                return "No video modes on %s: %s." % (SM.display_name(label), why)
+        names = sorted({SM.display_name(t["label"]) for t in SM.titles() if SV.can_play(t["label"])[0]})
+        return ("Select the update of a Spooky game that plays video modes (%s): its video modes are kept with its "
+                "other modes." % (", ".join(names) or "none yet"))
+
     def _modes_dir(self):
+        if self._place:                       # a JJP or Spooky title: each video mode a folder beside its .mode files
+            return self._project
         return os.path.join(self._project, "modes")
 
     def _mode_dir(self, slug=None):
@@ -117,14 +216,27 @@ class VideoModesTab(TabService):
         A, B, D, _ = _mods()
         folder = self._folder()
         self._project = folder
+        from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
-                 bg_kinds=list(A.BACKGROUND_KINDS),
+                 starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
                  machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
                            for k in B.ORDER])
+        mfr = getattr(self.window, "current_mfr", None)
+        if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
+            self._doc = None
+            self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="",
+                     why="Select the card of a Jersey Jack game that can run modes (its stock install ISO): its video "
+                         "modes are kept with its other modes.")
+            return False
+        if self._place is None and mfr is not None and getattr(mfr.capabilities, "spooky_modes", False):
+            self._doc = None
+            self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="", why=self._spooky_why())
+            return False
         if not folder or not os.path.isdir(folder):
             self._doc = None
             self.set(project="", available=False, modes=[], pictures=[], phases=[], slug="",
-                     why="Set the project folder on the Extract tab first: these games are kept in the project.")
+                     why="Pick the game on the Modes tab first." if self._place else
+                     "Set the project folder on the Extract tab first: these games are kept in the project.")
             return False
         modes = []
         try:
@@ -132,6 +244,8 @@ class VideoModesTab(TabService):
         except OSError:
             names = []
         for slug in names:
+            if slug.startswith("."):
+                continue
             p = os.path.join(self._modes_dir(), slug, D.FILE_NAME)
             if not os.path.isfile(p):
                 continue
@@ -188,13 +302,27 @@ class VideoModesTab(TabService):
         return out
 
     @rpc
-    def new_mode(self, title, kind=None):
+    def starters(self):
+        """The starter games a new video mode can start from (PAD-1670): id, title, kind, blurb, phases, preview."""
+        from ...core.video_mode import starters as ST
+        return ST.catalog()
+
+    @rpc
+    def new_mode(self, title, kind=None, starter=None):
+        """A new video mode named ``title``: empty, a whole mode of one ready-made ``kind`` phase (PAD-1662), or a copy
+        of one of the starter games (``starter``, PAD-1670: its art, sounds and clips come with it). Returns its slug."""
         _, _, D, _ = _mods()
         # the project as it is now: a mode made before the tab ever loaded it went into the working folder
         if not self._project or self._project != self._folder():
             self.refresh()
         if not self._project or not os.path.isdir(self._project):
             return ""
+        if self._place:                    # PAD-1674/1675: a JJP or Spooky title's video mode, and the .mode that plays it
+            _CM, VM = self._place_mods()
+            slug, _fn = VM.new_video_mode(self._place["label"], title, kind, starter=starter)
+            self._slug = slug
+            self.refresh()
+            return slug
         import re
         title = (title or "").strip() or "My video mode"
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "video-mode"
@@ -205,7 +333,10 @@ class VideoModesTab(TabService):
             slug = "%s-%d" % (base[:44], n)
             n += 1
         os.makedirs(self._mode_dir(slug), exist_ok=True)
-        if kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
+        if starter:   # PAD-1670: a starter game copied in, under this mode's own id and title
+            from ...core.video_mode import starters as ST
+            ST.copy_into(str(starter), self._mode_dir(slug), slug, title)
+        elif kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
             from ...core.video_mode import kinds as K
             doc, art = K.new_doc(str(kind), slug, title)
             K.write_files(self._mode_dir(slug), doc, art)
@@ -276,12 +407,18 @@ class VideoModesTab(TabService):
                          "fps": anim.get("fps", A.DEFAULT_FPS), "loop": anim.get("loop", True),
                          "anim": anim.get("id", ""), "anim_frames": anim.get("frames") or [0],
                          "anchor": p.get("anchor") or [0.5, 0.5], "hitbox": p.get("hitbox"),
-                         "uses": self._uses(p["id"]), "file": p.get("file")})
+                         "uses": self._uses(p["id"]), "file": p.get("file"), "sharp": self._sharp_info(md, p)})
         phases = []
         for ph in doc.get("phases") or []:
             phases.append({"id": ph["id"], "title": ph.get("title") or ph["id"], "kind": ph.get("kind"),
                            "layers": [dict(lay, kind=A.layer_kind(lay)) for lay in ph.get("background") or []]})
-        self.set(pictures=pics, phases=phases, title=doc.get("title", ""),
+        # PAD-1670: a mode made from a starter game: what is still the starter's placeholder (swapping the art is the
+        # first thing the page suggests; a picture replaced drops off by itself)
+        from ...core.video_mode import starters as ST
+        held = ST.placeholders(md, doc)
+        for row in pics:
+            row["placeholder"] = bool(held and row["id"] in held["pictures"])
+        self.set(pictures=pics, phases=phases, title=doc.get("title", ""), starter=held,
                  stage_bg=(doc.get("stage") or {}).get("background") or "#000000")
         self._paint_sounds()
 
@@ -358,6 +495,54 @@ class VideoModesTab(TabService):
         if not path:
             return False
         return self.add_sound_file(os.path.normpath(path))
+
+    @rpc
+    def swap_file(self, kind, aid, path=None):
+        """PAD-1670: put a file of the person's own in place of sound or clip ``aid`` (``kind`` "sounds" or "clips"),
+        keeping its id and settings, so every cue, phase and card that names it plays the new one. The file is copied
+        in as sound/<id><ext> or clips/<id><ext>; the old one goes when nothing else names it. ``path`` empty: ask."""
+        if self._doc is None or kind not in ("sounds", "clips"):
+            return False
+        assets = self._doc.setdefault("assets", {})
+        entry = next((a for a in assets.get(kind) or [] if a.get("id") == aid), None)
+        if entry is None:
+            return False
+        if not path:
+            key = "vmodes_sound" if kind == "sounds" else "vmodes_clip"
+            start = self.window.last_browse_dir(key) if hasattr(self.window, "last_browse_dir") else ""
+            got = compat.filedialog.askopenfilename(
+                title=("Swap the sound %s" if kind == "sounds" else "Swap the clip %s") % aid,
+                filetypes=SOUND_TYPES if kind == "sounds" else CLIP_TYPES,
+                initialdir=start if start and os.path.isdir(start) else "")
+            path = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not path:
+                return False
+            if hasattr(self.window, "remember_browse_dir"):
+                self.window.remember_browse_dir(key, os.path.dirname(path))
+        path = os.path.normpath(str(path))
+        if not os.path.isfile(path):
+            return False
+        if kind == "sounds" and SND.seconds(path) <= 0:
+            compat.messagebox.showerror("Video modes", "%s does not read as a sound." % os.path.basename(path))
+            return False
+        sub = "sound" if kind == "sounds" else "clips"
+        ext = os.path.splitext(path)[1].lower() or (".wav" if kind == "sounds" else ".mp4")
+        rel = "%s/%s%s" % (sub, re.sub(r"[^0-9A-Za-z_.-]+", "_", str(aid))[:40], ext)
+        dest = os.path.join(self._mode_dir(), *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        old = str(entry.get("file") or "")
+        if os.path.normcase(os.path.abspath(path)) != os.path.normcase(os.path.abspath(dest)):
+            tmp = dest + ".part"
+            shutil.copyfile(path, tmp)
+            os.replace(tmp, dest)
+        entry["file"] = rel
+        named = {str(a.get("file") or "") for k in ("pictures", "sounds", "clips") for a in assets.get(k) or []}
+        if old and old != rel and old not in named:
+            try:
+                os.remove(os.path.join(self._mode_dir(), *old.split("/")))
+            except OSError:
+                pass
+        return self._save(("Swap the sound %s" if kind == "sounds" else "Swap the clip %s") % aid)
 
     @rpc
     def add_sound_file(self, path):
@@ -539,8 +724,9 @@ class VideoModesTab(TabService):
 
     # -- bringing art in ---------------------------------------------------------------------------------------
     @rpc
-    def pick(self):
-        """Choose a file; it opens as a draft with its kind guessed and a preview."""
+    def pick(self, replace=None):
+        """Choose a file; it opens as a draft with its kind guessed and a preview. ``replace``: the picture it is to
+        replace (Swap on a starter's placeholder, PAD-1670): the draft takes that id, so Add puts it in its place."""
         A, _, _, _ = _mods()
         if self._doc is None:
             return False
@@ -553,7 +739,16 @@ class VideoModesTab(TabService):
         path = os.path.normpath(path)
         if hasattr(self.window, "remember_browse_dir"):
             self.window.remember_browse_dir("vmodes", os.path.dirname(path))
-        return self.draft(path, A.guess_kind(path), {})
+        return self.draft(path, A.guess_kind(path), {"_id": replace} if replace else {})
+
+    @rpc
+    def starter_note(self, dismiss=True):
+        """Hide (or bring back) the note on a mode made from a starter that its art is still placeholder."""
+        st = ((self._doc or {}).get("editor") or {}).get("starter")
+        if not isinstance(st, dict):
+            return False
+        st["dismissed"] = bool(dismiss)
+        return self._save("Hide the starter note" if dismiss else "Show the starter note")
 
     @rpc
     def draft(self, path, kind, opts=None):
@@ -692,6 +887,38 @@ class VideoModesTab(TabService):
                         lay["picture"] = new
             p["id"] = new
         return self._save("Change a picture")
+
+    @staticmethod
+    def _sharp_info(md, p):
+        """PAD-1673: a picture's sharper art for the inspector: {file, w, h, k}, or None."""
+        A, _, _, _ = _mods()
+        got = A.sharp_sheet(md, p) if p.get("sharp") else None
+        if not got:
+            return None
+        return {"file": p["sharp"], "w": got[0].width, "h": got[0].height, "k": round(got[1], 4)}
+
+    @rpc
+    def set_sharp(self, pid, on=True, path=None):
+        """PAD-1673: bring in (a file chosen, or ``path``) or take out picture ``pid``'s sharper art."""
+        A, _, _, _ = _mods()
+        if self._doc is None or self._picture(pid) is None:
+            return False
+        if not on:
+            A.set_sharp(self._mode_dir(), self._doc, pid, None)
+            return self._save("Take out sharper art")
+        if not path:
+            start = self.window.last_browse_dir("vmodes") if hasattr(self.window, "last_browse_dir") else ""
+            got = compat.filedialog.askopenfilename(title="Sharper art for %s" % pid, filetypes=ART_TYPES,
+                                                    initialdir=start if start and os.path.isdir(start) else "")
+            path = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not path:
+                return False
+        try:
+            k = A.set_sharp(self._mode_dir(), self._doc, pid, os.path.normpath(path))
+        except A.ArtError as e:
+            compat.messagebox.showerror("Video modes", str(e))
+            return False
+        return k if self._save("Add sharper art") else False
 
     @rpc
     def remove_picture(self, pid):
@@ -947,7 +1174,7 @@ class VideoModesTab(TabService):
             files, metrics = F.sheets(self._mode_dir(), doc, os.path.join(self._tmpdir(), "fonts"))
         except Exception:       # noqa: BLE001 - a face that will not bake: the compiler's stand-in grid draws instead
             files, metrics = {}, {}
-        comp = C.compile_doc(doc, self._mode_dir(), fonts=metrics)
+        comp = C.compile_doc(doc, self._mode_dir(), fonts=metrics, words=self._words())
         comp.font_files = files
         return comp
 
@@ -964,6 +1191,15 @@ class VideoModesTab(TabService):
                            stand_in=bool(ff["stand_in"]))
             out.append(row)
         return out
+
+    @staticmethod
+    def _play_pays(doc):
+        """PAD-1668: what the play pays into the pinball game, as the machine works it out (engine/vm_pays.h): its
+        table, the saved values it sets, and its rules in words for the panel's tip."""
+        from pinball_decryptor.core.video_mode import pays as vm_pays
+        p = vm_pays.compile_pays(doc)
+        return {"words": p.words, "names": p.names, "lines": vm_pays.describe(doc),
+                "multiplier_in": bool((doc.get("pays") or {}).get("multiplier_in"))}
 
     @rpc
     def play_open(self):
@@ -1059,9 +1295,30 @@ class VideoModesTab(TabService):
             "start": (doc.get("flow") or {}).get("start", ""),
             "skip_clips": (doc.get("entry") or {}).get("skip_clips", "none"),
             "machine": {"key": machine, "label": m["label"], "things": m.get("things", 0), "quads": m.get("quads", 0),
-                        "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
+                        "quads_red": m.get("quads_red", 0), "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
             "recordings": self._recordings(),
+            "pays": self._play_pays(doc),
         }
+
+    @rpc
+    def play_dots(self):
+        """PAD-1676: what the player's dots preview needs, made as the dot-matrix machines get it: the band (the
+        stage's and each phase's own), and the dots picture set (core/video_mode/dots.py, from the pictures the
+        machine build takes), the same bytes the CGC Write puts in its library."""
+        from ...core.video_mode import dots as DT
+        from ...plugins.stern import video_mode_build as VMB
+        if self._doc is None:
+            return {"problems": ["Pick a video mode first."]}
+        md, doc = self._mode_dir(), self._doc
+        try:
+            comp, font_files = VMB.compile_for_machine(md, doc)
+            if not comp.ok:
+                return {"problems": comp.problems[:20]}
+            blob = DT.set_blob(DT.picture_set(VMB.pictures(md, doc, comp, font_files)))
+        except Exception as e:                       # noqa: BLE001 - the preview says why rather than breaking the player
+            return {"problems": ["The dots could not be made: %s" % e]}
+        return {"problems": [], "band_top": DT.band_top(doc), "bands": DT.phase_bands(doc, comp.names.get("phases")),
+                "set": base64.b64encode(blob).decode("ascii"), "set_bytes": len(blob), "mono": DT.MONO_RGB}
 
     @rpc
     def play_save(self, data_b64, meta):
@@ -1214,7 +1471,7 @@ class VideoModesTab(TabService):
         probs = D.check(doc)
         if not probs:
             K.write_files(self._mode_dir(), doc, art)
-            comp = C.compile_doc(doc, self._mode_dir())
+            comp = C.compile_doc(doc, self._mode_dir(), words=self._words())
             probs = [] if comp.ok else comp.problems
         if probs:
             return {"ok": False, "problems": probs[:12]}

@@ -1,0 +1,82 @@
+{
+ "format": 1,
+ "starters": [
+  {
+   "id": "night-harbour",
+   "title": "Night Harbour",
+   "kind": "A boat chase with a boss",
+   "blurb": "Steer between lanes and shoot the drones, hit the warship's weak points as the sight passes, then alternate the flippers to get away.",
+   "phases": [
+    {
+     "id": "chase",
+     "kind": "chase",
+     "title": "Chase"
+    },
+    {
+     "id": "boss",
+     "kind": "boss",
+     "title": "Warship"
+    },
+    {
+     "id": "charge",
+     "kind": "alternate",
+     "title": "Full speed"
+    }
+   ],
+   "preview": "night-harbour/preview.png"
+  },
+  {
+   "id": "star-hopper",
+   "title": "Star Hopper",
+   "kind": "A thrust flight",
+   "blurb": "Hold Action to climb through a rock field while the right flipper fires, knock out the mothership's engines, then pull away from its tractor beam.",
+   "phases": [
+    {
+     "id": "flight",
+     "kind": "thrust",
+     "title": "Rock field"
+    },
+    {
+     "id": "boss",
+     "kind": "boss",
+     "title": "The mothership"
+    },
+    {
+     "id": "tug",
+     "kind": "tug",
+     "title": "Tractor beam!"
+    }
+   ],
+   "preview": "star-hopper/preview.png"
+  },
+  {
+   "id": "rooftop-showdown",
+   "title": "Rooftop Showdown",
+   "kind": "A rhythm and button-sequence fight",
+   "blurb": "Trade blows on the beat, press a combination back from memory, dodge fast attacks and hold a shield.",
+   "phases": [
+    {
+     "id": "rhythm",
+     "kind": "rhythm",
+     "title": "Trade blows"
+    },
+    {
+     "id": "sequence",
+     "kind": "sequence",
+     "title": "Combination"
+    },
+    {
+     "id": "dodge",
+     "kind": "dodge",
+     "title": "Dodge!"
+    },
+    {
+     "id": "shield",
+     "kind": "shield",
+     "title": "Block!"
+    }
+   ],
+   "preview": "rooftop-showdown/preview.png"
+  }
+ ]
+}

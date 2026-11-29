@@ -36,6 +36,12 @@ cd "$ROOT_DIR"
 # install must abort the build, not silently ship a broken bundle.
 pip3 install -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.txt" -r "$ROOT_DIR/requirements-ui.txt"
 
+WHISPER_METAL_ARGS=()
+if [ "$(python3 -c 'import platform; print(platform.machine())')" = "arm64" ]; then
+    # The native extension loads its Metal libraries from pywhispercpp/.dylibs.
+    WHISPER_METAL_ARGS=(--hidden-import _pywhispercpp --collect-binaries pywhispercpp)
+fi
+
 # The e2fsprogs tools every CGC extract/write and every Stern card write on a
 # Mac runs (debugfs, e2fsck, ...): a Mac has none of them, so the app ships
 # its own instead of sending the user to Homebrew (PAD-573).  Built from the
@@ -170,6 +176,12 @@ pyinstaller \
     `# the video mode player (PAD-1659): the engine built for the browser, loaded by the page` \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.wasm:pinball_decryptor/core/video_mode/engine" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.js:pinball_decryptor/core/video_mode/engine" \
+    `# the starter video modes (PAD-1670): whole games to start from, copied into a project by New mode` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/starter_games:pinball_decryptor/core/video_mode/starter_games" \
+    `# the engine's C, which the machine builds compile (PAD-1660 Spike 2; PAD-1676 CGC, with the dots renderer)` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.c:pinball_decryptor/core/video_mode/engine" \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.h:pinball_decryptor/core/video_mode/engine" \
+    --add-data "$ROOT_DIR/pinball_decryptor/plugins/cgc/vm_cgc_runtime.h:pinball_decryptor/plugins/cgc" \
     `# Spike 3 LUKS2 verifier/decryptor: stern/spike3.py loads it by path at run` \
     `# time (_luks_otp(), four parents up from the plugin then` \
     `# stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
@@ -307,6 +319,10 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
+    --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
+    --hidden-import "pinball_decryptor.core.video_mode.dots" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \
@@ -321,6 +337,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mode_project" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_records" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_flip" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_runtime" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_sounds" \
@@ -429,6 +447,7 @@ pyinstaller \
     `# DATA so PyInstaller never analyses its import - collect it explicitly.` \
     --collect-all "zstandard" \
     --collect-all "faster_whisper" \
+    ${WHISPER_METAL_ARGS[@]+"${WHISPER_METAL_ARGS[@]}"} \
     --collect-all "ctranslate2" \
     --collect-all "onnxruntime" \
     --collect-all "av" \

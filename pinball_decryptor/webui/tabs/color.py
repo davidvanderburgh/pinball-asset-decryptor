@@ -1469,8 +1469,8 @@ class ColorTab(TabService):
     def _none_left(self, kind, prefix):
         """The toast for no file of *kind* to give a profile to."""
         if kind == "text":
-            return ("%s: add lines in Scenes, or tick Unlock extracted images "
-                    "and text (Advanced, beside Preview colors)." % prefix)
+            return ("%s: add lines in Scenes, or open the Text padlock "
+                    "(Advanced, beside Preview colors)." % prefix)
         return ("%s: choose replacements on the %s tab, or unlock %s."
                 % (prefix, "Video" if kind == "videos" else "Images",
                    self._ALL_UNLOCK[kind]))

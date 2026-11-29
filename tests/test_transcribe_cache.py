@@ -29,6 +29,7 @@ def test_clear_whisper_cache_removes_only_whisper_dirs(tmp_path, monkeypatch):
     tiny = _mk(base, "models--Systran--faster-whisper-tiny.en", 100)
     corrupt = _mk(base, "models--Systran--faster-whisper-medium.en.corrupt",
                   50)
+    metal = _mk(base, transcribe.transcribe_metal.CACHE_FOLDER, 25)
     other = _mk(base, "models--stabilityai--stable-diffusion-xl-base-1.0",
                 999)
     loose = os.path.join(base, "version.txt")
@@ -36,10 +37,11 @@ def test_clear_whisper_cache_removes_only_whisper_dirs(tmp_path, monkeypatch):
         f.write("1")
 
     n, freed = transcribe.clear_whisper_cache()
-    assert n == 2
-    assert freed == 150
+    assert n == 3
+    assert freed == 175
     assert not os.path.exists(tiny)
     assert not os.path.exists(corrupt)
+    assert not os.path.exists(metal)
     assert os.path.isdir(other)          # unrelated models untouched
     assert os.path.exists(loose)
 

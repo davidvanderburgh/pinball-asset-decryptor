@@ -11,7 +11,7 @@
 // hit boxes, and what a step and a frame cost against the machine's budgets. Sounds play through Web Audio,
 // muted until turned on. Python half: webui/tabs/vmodes.py play_open / play_save / play_recording.
 
-import { html, useEffect, useRef, useState, Button, Seg, Chip, Check, Note, Icon, Spinner, tip, call, cx,
+import { html, useEffect, useRef, useState, Button, Seg, Chip, Check, Note, Icon, Spinner, Modal, tip, call, cx,
          mediaUrl } from "../core/ui.js";
 
 const IN = { LEFT: 1, RIGHT: 2, ACTION: 4, CLIP_DONE: 8 };
@@ -219,6 +219,36 @@ export class GLStage {
   }
 }
 
+// PAD-1668: what the play pays into the pinball game, worked out by the machine's own calculator (vm_pays.h) from
+// every step: the points the player is given, the add-a-balls and extra balls, jackpots lit, saved values, and what
+// the pinball side reads back (phases won and lost). A multiplier earned before it can be tried when the mode takes one.
+const fmtN = (n) => (n || 0).toLocaleString();
+export function PaysPanel({ ui, info, status, cur, mult, setMult }) {
+  const p = ui.pays || {}, pinf = (info && info.pays) || {}, lines = pinf.lines || [];
+  const nph = ((info && info.phases) || []).length;
+  const saved = Object.entries(p.saved || {});
+  const row = (label, v, title, dim) => html`<span ...${tip(title)}>${label}</span><b class=${cx("mono", dim && "vmp-dim")}>${v}</b>`;
+  return html`<div class="vmp-group vmp-paysgroup"><span class="lab" ...${tip(lines.length ? { head: "What it pays", lines } : "It pays nothing into the pinball game but its score")}>Pays into the game</span>
+    <div class="vmp-kv vmp-pays">
+      ${row("Points", fmtN(p.points), "The points the player is given, as the machine adds them: the score scaled, every award, the multiplier passed in" + (p.finished ? "" : "; the floor is topped up when it ends"))}
+      ${row("Add-a-balls", p.add_a_balls || 0, "Balls the next multiball adds: the mode that started this one starts it with them", !p.add_a_balls)}
+      ${row("Extra balls", p.extra_balls || 0, "Extra balls given to the player", !p.extra_balls)}
+      ${row("Jackpots", p.jackpots || 0, "Jackpots lit for the mode that started it", !p.jackpots)}
+      ${p.multiplier ? row("Multiplier", "+" + p.multiplier, "Steps added to the mode's multiplier") : null}
+      ${saved.map(([k, v]) => row(k, fmtN(v), "A saved value it sets (kept between games): " + k))}
+      ${row("Phases", html`${p.phases_won || 0} won · ${p.phases_lost || 0} lost${nph ? html` <span class="vmp-dim">of ${nph}</span>` : null}`, "Phases won and lost for good: the mode that started it reads these (a multiball of one ball a phase won)")}
+    </div>
+    <div class="vmp-kv vmp-sub">
+      ${row("Score", fmtN(ui.score), "The video mode's own score")}
+      ${row("Hits", ui.kills || 0, "Things shot down")}${row("Pickups", ui.pickups || 0, "Things collected")}
+      ${row("Now", html`${status}${cur.label && ui.alive ? " · " + cur.label : ""}`, "Where the play is")}
+    </div>
+    ${pinf.multiplier_in ? html`<div class="vmp-mult" ...${tip("A multiplier earned in the pinball game before it starts: it multiplies everything it pays. Picking one plays it again.")}>
+      <span class="small muted">Multiplier in</span>
+      <${Seg} value=${mult} onChange=${setMult} options=${[1, 2, 3, 5].map((m) => ({ value: m, label: m + "×" }))} /></div>` : null}
+  </div>`;
+}
+
 // ---- pictures and glyphs as the engine names them -------------------------------------------------------------
 export function loadImage(src) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
@@ -412,6 +442,7 @@ class Run {
     // a replay runs with the one it was recorded with, so it ends on the same hash
     this.offset = replay ? (replay.audio_offset || 0) : (this.sounds.on ? this.sounds.latencyMs() : 0) + this.calib;
     this.e.audioOffset(this.offset); this.wait = 0; this.drift = null; this.latch = 0;
+    this.e.paysMult(this.mult || 1);   // PAD-1668: the multiplier the pinball game passes in
     if (c == null) this.e.start(seed, 0); else this.e.startAt(seed, 0, c);
     this.seed = seed; this.card = c; this.replay = replay; this.rec = new Uint8Array(1 << 14); this.nrec = 0;
     this.alive = true; this.done = null; this.log = []; this.score = 0; this.kills = 0; this.pickups = 0;
@@ -473,7 +504,7 @@ class Run {
     else if (ev.type === 10) return;                 // fire: too many to list
     else if (ev.type === 11) say = "weak point " + ev.a + " hit · " + ev.b + " left";
     else if (ev.type >= 13 && ev.type <= 15) {       // the button kinds' prompts (PAD-1663)
-      const btn = ["left", "right", "Action"][ev.a] || "";
+      const btn = ["left", "right", this.third || "Action"][ev.a] || "";
       say = ev.type === 15 ? "miss · " + btn : ev.type === 14 ? "perfect · " + btn : (ev.c === 1 ? "early · " : ev.c === 2 ? "late · " : "good · ") + btn;
     }
     else if (ev.type === 12) say = (ev.a ? "WON" : "LOST") + " · " + ev.b.toLocaleString() + (ev.c ? " · no hit taken" : "");
@@ -551,6 +582,7 @@ class Run {
     const t0 = performance.now();
     const d = this.stage.draw(this.lastList);
     this.drawOverlay(d);
+    if (this.dots) this.drawDots();
     const ms = performance.now() - t0;
     const pf = this.pf;
     if (this.lastDraw && now) { const gap = now - this.lastDraw; pf.gaps.push(gap); if (pf.gaps.length > 600) pf.gaps.shift(); }
@@ -559,12 +591,39 @@ class Run {
     pf.things = this.e.things(); pf.maxThings = Math.max(pf.maxThings, pf.things); pf.maxQuads = Math.max(pf.maxQuads, d.quads);
     this.lastDrawn = d;
   }
+  // PAD-1676: the dot-matrix panel, 128 x 32 dots from the machines' own renderer (vm_dots.c in the WebAssembly),
+  // round dots on black as the remake's LCD shows them
+  drawDots() {
+    const cv = this.dots.canvas;
+    if (!cv || !cv.clientWidth) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), h = Math.round(w / 4);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const px = this.e.dots(), g = cv.getContext("2d"), p = w / 128, rad = p * 0.436;
+    g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 128; x++) {
+        const o = (y * 128 + x) * 3;
+        if (!(px[o] | px[o + 1] | px[o + 2])) continue;
+        g.fillStyle = "rgb(" + px[o] + "," + px[o + 1] + "," + px[o + 2] + ")";
+        g.beginPath(); g.arc((x + 0.5) * p, (y + 0.5) * p, rad, 0, 6.2832); g.fill();
+      }
+    this.dotsDrawn = px;
+  }
   drawOverlay(d) {
     const cv = this.overlay;
     if (!cv) return;
     const g = cv.getContext("2d");
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, cv.width, cv.height);
+    if (this.dots) {                 // PAD-1676: the 4:1 band of the stage the dot-matrix panel shows
+      const kb = cv.width / this.info.stage[0], top = this.e.dotsBand() * kb, dpr = Math.max(1, window.devicePixelRatio || 1);
+      g.fillStyle = "rgba(0,0,0,0.45)";
+      g.fillRect(0, 0, cv.width, top); g.fillRect(0, top + 340 * kb, cv.width, cv.height - top - 340 * kb);
+      g.strokeStyle = getComputedStyle(cv).getPropertyValue("--accent").trim() || "#f5a623";
+      g.lineWidth = dpr; g.setLineDash([6 * dpr, 4 * dpr]);
+      g.strokeRect(dpr / 2, top + dpr / 2, cv.width - dpr, 340 * kb - dpr);
+      g.setLineDash([]);
+    }
     if (!this.hits) return;
     const k = cv.width / this.info.stage[0];
     g.setTransform(k, 0, 0, k, d.shx * k, d.shy * k);
@@ -632,12 +691,51 @@ class Run {
 const KEYS = { ShiftLeft: IN.LEFT, ShiftRight: IN.RIGHT, Space: IN.ACTION };
 const fmtTime = (steps) => { const s = Math.max(0, steps) / 60; return String(Math.floor(s / 60)).padStart(2, "0") + ":" + (s % 60).toFixed(2).padStart(5, "0"); };
 
-function Meter({ label, used, budget, fmt = (v) => v.toLocaleString(), title }) {
-  const pct = budget ? Math.min(100, (100 * used) / budget) : 0;
-  const tone = !budget ? "var(--ink-3)" : pct > 100 * 0.999 ? "var(--err)" : pct > 75 ? "var(--warn)" : "var(--ok)";
-  return html`<div class="vmp-bud" ...${tip(title)}><span>${label}</span>
-    <span class="bar"><i style=${`width:${pct}%;background:${tone}`}></i></span>
-    <b>${fmt(used)}${budget ? " / " + fmt(budget) : ""}</b></div>`;
+// PAD-1669: what the machine is doing with this video mode (vmodes_machine.py's vm_machine), one line
+export const MACHINE_BUSY = ["building", "booting", "starting", "playing"];
+export function MachineLine({ m, compact }) {
+  if (!m || !m.state) return null;
+  const busy = MACHINE_BUSY.includes(m.state);
+  const bad = m.state === "failed" || (m.state === "ended" && m.app_hash && m.same === false);
+  return html`<div class=${cx("vm-mline", compact && "compact", bad ? "bad" : m.state === "ended" ? "ok" : "")} role="status">
+    ${busy ? html`<${Spinner} />` : html`<${Icon} name=${bad ? "warn" : "check"} />`}
+    <span class="grow">${m.text}</span>
+    ${busy ? html`<${Button} size="xs" kind="ghost" icon="stop" title="End it on the machine" onClick=${() => call("vmodes.machine_stop")}>Stop<//>` : null}
+  </div>`;
+}
+const waitUntil = (ok, ms = 600000) => new Promise((res) => {
+  const t0 = performance.now();
+  const go = () => (ok() || performance.now() - t0 > ms ? res() : setTimeout(go, 30));
+  go();
+});
+// The player's frame at the stage's own size (PAD-1669): the canvas is drawn at whatever size the page shows it, and
+// a frame taken there (1068 px wide in the proof's window) blurred every thin edge differently from the machine's,
+// so the match check marked hearts and letters both drew the same. Drawn at the stage size for the shot, then back.
+function stageShot(r) {
+  const c = r.stage.canvas, w = c.width, h = c.height, [W, H] = r.info.stage, view = r.stage.view;
+  r.stage.view = null;
+  r.stage.resize(W, H);
+  r.draw(0);
+  const url = c.toDataURL("image/png");
+  r.stage.view = view;
+  r.stage.resize(w, h);
+  r.draw(0);
+  return url;
+}
+const frames = (n) => new Promise((res) => { const f = (k) => (k ? requestAnimationFrame(() => f(k - 1)) : res()); f(n); });
+
+// A budget meter. With a measured red line (red: where the machine was seen to start losing frames or quads,
+// PAD-1669) the bar runs to it, goes amber past the budget (its tick) and red at the line; without one it is red at
+// the budget and amber past three quarters of it.
+function Meter({ label, used, budget, red = 0, fmt = (v) => v.toLocaleString(), title }) {
+  const top = red > budget ? red : budget;
+  const pct = top ? Math.min(100, (100 * used) / top) : 0;
+  const amber = red > budget ? budget : 0.75 * budget;
+  const tone = !budget ? "var(--ink-3)" : used >= top * 0.999 ? "var(--err)" : used > amber ? "var(--warn)" : "var(--ok)";
+  const words = red > budget ? title + ". Amber past " + fmt(budget) + ", red at " + fmt(red) + ": where the machine was measured to start dropping" : title;
+  return html`<div class="vmp-bud" ...${tip(words)}><span>${label}</span>
+    <span class="bar"><i style=${`width:${pct}%;background:${tone}`}></i>${red > budget ? html`<s style=${`left:${(100 * budget) / red}%`}></s>` : null}</span>
+    <b>${fmt(used)}${top ? " / " + fmt(top) : ""}</b></div>`;
 }
 
 // ---- sound calibration (PAD-1663): how late this computer's sound is heard, from a tap-along ------------------
@@ -737,12 +835,20 @@ function CalibPanel({ onDone, onCancel }) {
 }
 
 const T = {
+  on_machine: "Play this recording on the machine: the emulator, in a real game (Try it builds it in when it is not), the same buttons step for step. It must end where it ended here.",
+  match: "The match check: this play's frames taken here at six steps, the same play on the machine held at each for a shot of its screen, and the two compared. Any area that differs is marked.",
+  m_list: "The largest draw list the machine's runtime built in its last play, against the quads it draws a frame",
+  m_quads: "Quads the machine drew a frame at most (its runtime's budget line, once a minute of play)",
+  m_dropped: "Steps the machine's clock skipped because the game stalled it: more than none means the mode fell behind",
+  m_fps: "Frames that went to the glass a second on the machine while the mode drew (its runtime's budget line)",
+  m_frame: "The mode's own drawing, a frame, on the machine's GL (its runtime's budget line)",
   calib: "Sound offset: how late this computer's sound reaches you, on top of the latency it reports. A rhythm phase judges your presses against the beat as you hear it. Calibrate measures it from a tap-along; a replay keeps the offset it was played with.",
   back: "Back to the pictures and backgrounds. The play stops.",
   pause: "Pause, or carry on (P)",
   step: "One engine step, a sixtieth of a second, while paused (.)",
   restart: "Play again from where this play started (Home)",
   speed: "Slow motion: the engine still takes its 60 steps a second of game time, just fewer of them a second of yours.",
+  view: "Dots: the dot-matrix panel under the stage, 128 x 32 dots as Chicago Gaming's remakes show it, from the same renderer the machine runs; the band of the stage it shows is outlined, and words are drawn in its dot font",
   fps: "How often the screen is drawn. The engine always steps 60 times a second; a real Spike 2 draws about 29 frames a second, so the same steps are shown about every other one.",
   rec: "Every play keeps the buttons it was given, step by step. Save keeps this one beside the mode (its replays folder) with the run's draw list hash.",
   replay: "Play the buttons of this play (or the recording picked) again from the same start. It must end on the same draw list hash: the engine is the same code as the machine's, so the native build gives that hash too.",
@@ -752,9 +858,14 @@ const T = {
 };
 
 export function VideoModePlayer({ s, onClose, startCard }) {
+  // PAD-1674: on a JJP title with no Action button its third button is Start (the prompts say START); the player's own
+  // play-again button, Start on a Stern cabinet, is then called Again so the two never share a name
+  const third = s.place && s.place.button === "START" ? "Start" : "Action";
+  const again = third === "Start" ? "Again" : "Start";
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");
   const [ui, setUi] = useState({});
+  const [mult, setMult] = useState(1);               // PAD-1668: the multiplier passed in, to try what it pays
   const [sound, setSound] = useState(false);
   const [calib, setCalib] = useState(readCalib());
   const [calOpen, setCalOpen] = useState(false);
@@ -762,9 +873,12 @@ export function VideoModePlayer({ s, onClose, startCard }) {
   const [speed, setSpeed] = useState(1);
   const [fps, setFps] = useState(60);
   const [hits, setHits] = useState(false);
+  const [view, setView] = useState("stage");
+  const [dotsNote, setDotsNote] = useState("");
   const [saved, setSaved] = useState("");
   const [recs, setRecs] = useState([]);
   const wrap = useRef(null), canvas = useRef(null), over = useRef(null), clipEl = useRef(null), run = useRef(null);
+  const dotsEl = useRef(null), dotsSet = useRef(null);
 
   // open: compile, load the engine and the pictures, start
   useEffect(() => {
@@ -777,6 +891,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
         const eng = await newEngine(inf.engine_js, inf.engine_wasm);
         const verdict = eng.load(b64bytes(inf.pack));
         if (verdict) { setErr("The engine refused the compiled mode (" + verdict + " at word " + eng.errAt() + ")."); return; }
+        if (inf.pays) eng.paysLoad(inf.pays.words);   // PAD-1668: the machine's calculator, fed by every step
         stage = new GLStage(canvas.current, inf.stage[0], inf.stage[1]);
         await Promise.all(inf.pictures.map(async (p, i) => {
           let src;
@@ -789,6 +904,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
         if (!live) { stage.dispose(); return; }
         setInfo(inf); setRecs(inf.recordings || []);
         const r = new Run(inf, eng, stage, over.current, clipEl.current, null);
+        r.third = third;                               // PAD-1674: the cabinet's third button, by its own name
         run.current = r;
         if (startCard) { const ci = r.cardIndex(startCard); if (ci >= 0) r.restart(ci); }   // PAD-1661: Play from the editor's phase
         const loop = (t) => { r.frame(t); r.raf = requestAnimationFrame(loop); };
@@ -828,7 +944,8 @@ export function VideoModePlayer({ s, onClose, startCard }) {
       setUi({ step: r.e.stepNo(), card: r.e.card(), phase: r.e.phase(), t: r.e.phaseT(), len: r.e.phaseLen(),
               state: r.e.state(), alive: r.alive, done: r.done, verdict: r.verdict, replay: !!r.replay, nrec: r.nrec,
               log: r.log.slice(0, 14), score: r.e.score(), kills: r.kills, pickups: r.pickups, pad: r.padName,
-              hash: r.e.hash(), pf, clip: r.clip, sync: { drift: r.drift } });
+              hash: r.e.hash(), pf, clip: r.clip, sync: { drift: r.drift },
+              pays: r.e.pays((r.info.pays || {}).names || []) });
     }, 200);
     return () => clearInterval(id);
   }, []);
@@ -880,6 +997,23 @@ export function VideoModePlayer({ s, onClose, startCard }) {
     speed: (v) => { setSpeed(v); if (r) r.speed = v; },
     fps: (v) => { setFps(v); if (r) r.fps = v; },
     hits: (v) => { setHits(v); if (r) r.hits = v; },
+    // PAD-1676: the dot-matrix panel under the stage, as CGC's remakes (and Spike 1's dot-matrix titles) show it
+    view: async (v) => {
+      setView(v);
+      if (!r) return;
+      if (v !== "dots") { r.dots = null; r.draw(0); return; }
+      if (!dotsSet.current) {
+        setDotsNote("Making the dots…");
+        const d = await call("vmodes.play_dots");
+        if (!d || (d.problems || []).length) { setDotsNote((d && d.problems || ["The dots could not be made."]).join(" ")); return; }
+        r.e.dotsLoad(b64bytes(d.set));
+        r.e.dotsPanel(d.band_top, 0, d.mono, d.bands || []);
+        dotsSet.current = d;
+      }
+      setDotsNote("");
+      r.dots = { canvas: dotsEl.current };
+      r.draw(0);
+    },
     sound: (v) => { setSound(v); if (r) r.setSound(v); },
   };
   const save = async () => {
@@ -893,6 +1027,36 @@ export function VideoModePlayer({ s, onClose, startCard }) {
     const x = await call("vmodes.play_recording", name);
     if (x && r) r.restart(null, Object.assign({}, x, { data: b64bytes(x.data) }));
   };
+  // PAD-1669: this play's recording sent to the machine, and the match check (the player's frames, then the machine's)
+  const vm = s.vm_machine || {}, mt = s.vm_match;
+  const mBusy = MACHINE_BUSY.includes(vm.state) || !!(mt && (mt.state === "app" || mt.state === "machine"));
+  const asSent = (x) => Object.assign({}, x, { data: bytesB64(x.data) });
+  const sendRec = () => { if (r && r.nrec) call("vmodes.machine_try", asSent(r.recording())); };
+  const matchCheck = async () => {
+    if (!r || !r.nrec) return;
+    const x = r.recording();
+    if (x.card >= 0) { call("vmodes.machine_try", asSent(x)); return; }    // refused there, in words
+    await call("vmodes.match_begin");
+    // six steps spread over the play, none while a clip (or a clip's card) is up: that frame is the clip's, not
+    // the game's, and says nothing of the drawing
+    const want = [], n = 12, total = x.steps;
+    for (let k = 0; k < n; k++) want.push(Math.round(150 + Math.max(0, total - 210) * (k + 0.5) / n));
+    const steps = [], was = r.speed;
+    r.speed = 8;
+    for (const st of [...new Set(want)]) {
+      if (steps.length >= 6) break;
+      if (st <= 0 || st >= total) continue;
+      r.restart(null, Object.assign({}, x, { data: x.data.slice(0, st), steps: st, hash: undefined }));
+      await waitUntil(() => r.verdict);
+      if (r.clip) continue;
+      await frames(2);
+      if (await call("vmodes.match_frame", st, stageShot(r))) steps.push(st);
+    }
+    r.speed = was;
+    r.restart(null, x);
+    call("vmodes.machine_match", asSent(x), steps);
+  };
+  const [pairShown, setPairShown] = useState(null);
   const hold = (bit) => ({
     onPointerDown: (e) => { if (r) r.mouse |= bit; e.currentTarget.setPointerCapture(e.pointerId); },
     onPointerUp: () => { if (r) r.mouse &= ~bit; }, onPointerCancel: () => { if (r) r.mouse &= ~bit; },
@@ -936,13 +1100,17 @@ export function VideoModePlayer({ s, onClose, startCard }) {
             onDone=${(ms) => { setCalOpen(false); setCalib(ms); set.paused(false); if (r) { r.setCalib(ms); r.restart(r.card); } else writeCalib(ms); }} />` : null}
           ${ui.done && !ui.replay ? html`<div class="vmp-done">
             <div class="vmp-done-t">${ui.done.outcome === 1 ? "Won" : "Lost"} · ${ui.done.score.toLocaleString()}</div>
-            <div class="small">Press Enter (or Start) to play again.</div></div>` : null}
+            <div class="small">Press Enter (or ${again}) to play again.</div></div>` : null}
+        </div>
+        <div class="vmp-dotsrow" hidden=${view !== "dots"}>
+          <canvas ref=${dotsEl} class="vmp-dots"></canvas>
+          <div class="vmp-dots-cap small">${dotsNote || "Dot-matrix panel · 128 × 32 · the outlined band of the stage, words in the panel's dot font"}</div>
         </div>
         <div class="vmp-pads">
           <button type="button" class="vmp-pad" ...${hold(IN.LEFT)} ...${tip("Left flipper button (Left Shift, LB)")}><span class="kbd">L Shift</span>Left flipper</button>
-          <button type="button" class="vmp-pad act" ...${hold(IN.ACTION)} ...${tip("Action (Space, A)")}><span class="kbd">Space</span>Action</button>
+          <button type="button" class="vmp-pad act" ...${hold(IN.ACTION)} ...${tip(third === "Start" ? "Start, this cabinet's third button: it has no Action button (Space, A)" : "Action (Space, A)")}><span class="kbd">Space</span>${third}</button>
           <button type="button" class="vmp-pad" ...${hold(IN.RIGHT)} ...${tip("Right flipper button (Right Shift, RB)")}><span class="kbd">R Shift</span>Right flipper</button>
-          <button type="button" class="vmp-pad start" onClick=${() => r && r.startPressed()} ...${tip("Start (Enter): play again when it is over, or end a clip")}><span class="kbd">Enter</span>Start</button>
+          <button type="button" class="vmp-pad start" onClick=${() => r && r.startPressed()} ...${tip(again + " (Enter): play again when it is over, or end a clip")}><span class="kbd">Enter</span>${again}</button>
         </div>
       </div>
       <aside class="vmp-dock">
@@ -954,9 +1122,11 @@ export function VideoModePlayer({ s, onClose, startCard }) {
                 : html`<${Button} size="xs" title=${"Play from " + c.label + " (the engine starts at this card)"} onClick=${() => { setSaved(""); r && r.restart(i); }}>Start here<//>`}</span></div>`; })}
           </div>
         </div>
+        <${PaysPanel} ui=${ui} info=${info} status=${status} cur=${cur} mult=${mult}
+          setMult=${(m) => { setMult(m); if (r) { r.mult = m; setSaved(""); r.restart(r.card); } }} />
         <div class="vmp-group"><span class="lab">Budgets · ${m.label || ""}</span>
           <div class="vmp-budgets">
-            <${Meter} label="Quads" used=${pf.quads || 0} budget=${m.quads} title=${"Quads drawn this frame, against what " + (m.label || "the machine") + " draws a frame"} />
+            <${Meter} label="Quads" used=${pf.quads || 0} budget=${m.quads} red=${m.quads_red || 0} title=${"Quads drawn this frame, against what " + (m.label || "the machine") + " draws a frame"} />
             <${Meter} label="Draws" used=${pf.draw_calls || 0} budget=${m.draw_calls} title=${pf.draw_calls_as_machine
               ? "Draw calls this frame as " + (m.label || "the machine") + " makes them: one per run of the same packed atlas and blend (this computer made " + (pf.app_draw_calls || 0) + ")"
               : "Draw calls this frame on this computer, until the pictures are packed as " + (m.label || "the machine") + " packs them"} />
@@ -964,14 +1134,40 @@ export function VideoModePlayer({ s, onClose, startCard }) {
             <${Meter} label="Pictures" used=${s.play_mem ? s.play_mem.used : 0} budget=${m.memory} fmt=${(v) => memMB(v) + " MB"} title=${s.play_mem ? "The pictures packed as " + (m.label || "the machine") + " holds them in memory" : "Working out what the pictures cost…"} />
           </div>
         </div>
+        <div class="vmp-group"><span class="lab">On the machine</span>
+          ${vm.state ? html`<${MachineLine} m=${vm} compact />`
+            : html`<div class="small muted">Send this play to the emulator, in a real game, or check the machine draws what you see here.</div>`}
+          <div class="row vmp-mbtns">
+            <${Button} size="sm" icon="emulate" disabled=${mBusy || !(r && r.nrec)} title=${T.on_machine} onClick=${sendRec}>Play it there<//>
+            <${Button} size="sm" icon="compare" disabled=${mBusy || !(r && r.nrec)} title=${T.match} onClick=${matchCheck}>Match check<//>
+          </div>
+          ${vm.stats ? html`<div class="vmp-budgets">
+            <${Meter} label="Largest list" used=${vm.stats.largest_list || 0} budget=${m.quads} red=${m.quads_red || 0} title=${T.m_list} />
+            ${vm.stats.quads_max != null ? html`<${Meter} label="Quads" used=${vm.stats.quads_max} budget=${m.quads} red=${m.quads_red || 0} title=${T.m_quads} />` : null}
+            <div class="vmp-kv vmp-kv-wide">
+              <span ...${tip(T.m_dropped)}>Steps dropped</span><b class=${cx("mono", vm.stats.dropped > 0 && "err-t")}>${vm.stats.dropped || 0}</b>
+              ${vm.stats.fps != null ? html`<span ...${tip(T.m_fps)}>Frames a second</span><b class="mono">${vm.stats.fps}</b>` : null}
+              ${vm.stats.frame_us != null ? html`<span ...${tip(T.m_frame)}>Its part of a frame</span><b class="mono">${(vm.stats.frame_us / 1000).toFixed(2)} ms</b>` : null}
+            </div></div>` : null}
+          ${mt && mt.state ? html`<div class="vmp-match">
+            <div class=${cx("vmp-verdict", mt.state === "done" ? (mt.ok ? "ok" : "bad") : mt.state === "failed" ? "bad" : "")}>
+              ${mt.state === "done" || mt.state === "failed" ? html`<${Icon} name=${mt.ok ? "check" : "warn"} />` : html`<${Spinner} />`}
+              <span>${mt.text}</span></div>
+            ${(mt.steps || []).map((row) => html`<button type="button" class="li vmp-mrow" key=${row.step} disabled=${!row.pair}
+                onClick=${() => setPairShown(row)} ...${tip(row.pair ? "The app's frame and the machine's side by side, the areas that differ marked" : row.text)}>
+              <span class=${cx("chip sm", row.ok ? "ok" : "err")}>${row.ok ? "Same" : "Differs"}</span>
+              <span class="mono">Step ${row.step} · ${fmtTime(row.step)}</span>
+              <span class="r mono small">${row.mean != null ? row.mean.toFixed(2) + " / 255" : ""}</span></button>`)}
+          </div>` : null}
+        </div>
+        ${pairShown ? html`<${Modal} title=${"Step " + pairShown.step + ": the app and the machine"} icon="compare" xwide
+            onClose=${() => setPairShown(null)}>
+          <img class="vmp-pair" alt="" src=${mediaUrl(pairShown.pair)} />
+          <p class="small muted">${pairShown.ok ? "The same within the check's tolerance." : "Marked in red: what the machine draws differently. " + (pairShown.areas || []).length + " area(s), mean difference " + pairShown.mean + " of 255."}</p>
+        <//>` : null}
         <div class="vmp-group"><span class="lab">What happened</span>
           <div class="vmp-log">${(ui.log || []).map((l, i) => html`<div key=${i}><span class="s">${l.s}</span>${l.say}</div>`)}
             ${!(ui.log || []).length ? html`<div class="muted">Nothing yet.</div>` : null}</div>
-        </div>
-        <div class="vmp-group"><span class="lab">Pays so far</span>
-          <div class="vmp-kv"><span>Score</span><b class="mono">${(ui.score || 0).toLocaleString()}</b>
-            <span>Hits</span><b class="mono">${ui.kills || 0}</b><span>Pickups</span><b class="mono">${ui.pickups || 0}</b>
-            <span>Now</span><b>${status}${cur.label && ui.alive ? " · " + cur.label : ""}</b></div>
         </div>
         <div class="vmp-group"><span class="lab">Recordings</span>
           ${ui.verdict ? html`<div class=${cx("vmp-verdict", ui.verdict.same ? "ok" : "bad")}>
@@ -997,6 +1193,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
       <span class="vsep"></span>
       <span ...${tip(T.speed)}><${Seg} value=${speed} onChange=${set.speed} options=${[{ value: 0.25, label: "¼×" }, { value: 0.5, label: "½×" }, { value: 1, label: "1×" }]} /></span>
       <span ...${tip(T.fps)}><${Seg} value=${fps} onChange=${set.fps} options=${[{ value: 60, label: "60 fps" }, { value: MACHINE_FPS, label: "Machine · " + MACHINE_FPS + " fps" }]} /></span>
+      <span ...${tip(T.view)}><${Seg} value=${view} onChange=${set.view} options=${[{ value: "stage", label: "Stage" }, { value: "dots", label: "Dots" }]} /></span>
       <span class="vsep"></span>
       <span class="vmp-meter" ...${tip(T.calib)}>Sound offset <b class="mono">${calib > 0 ? "+" : ""}${calib} ms</b></span>
       <${Button} kind="ghost" icon="audio" title="Measure this computer's sound offset with a short tap-along" onClick=${() => { set.paused(true); setCalOpen(true); }}>Calibrate<//>

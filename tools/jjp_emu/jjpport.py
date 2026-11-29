@@ -705,6 +705,44 @@ def v_own(v):
     return 0 if v["points"] != "Mode::score_and_total" else 1
 
 
+#: PAD-1674: what a video mode's play uses of the game (jjp_vmode.c), by its exported name
+VIDEO_PIECES = collections.OrderedDict([
+    ("buttons", ["_Z28jjpe_is_left_flipper_pressedv", "_Z29jjpe_is_right_flipper_pressedv"]),
+    ("flippers_off", ["_Z20jjpe_flippers_activeb"]),
+    ("ball_search_pause", ["_Z29ball_search_pause_ball_searchv"]),
+])
+#: and of its Allegro (the libraries in the image's root), for the pictures and the drawing
+VIDEO_ALLEGRO = ("al_clone_bitmap", "al_load_bitmap", "al_hold_bitmap_drawing",
+                 "al_draw_tinted_scaled_rotated_bitmap_region", "al_draw_filled_rectangle", "al_set_blender",
+                 "al_use_transform", "al_get_display_width")
+
+
+def video(e, allegro_names=None):
+    """PAD-1674: can a video mode play on this title? The pieces jjp_vmode.c takes from the game: the flipper buttons
+    as levels, the flippers off, the ball search paused, the tilt hook, a place to hold the ball (a ball device with a
+    kick(int) - MultiballDevice, VUK... - or a BallHolder), the third button; and Allegro's calls when the root's
+    libraries are given (``allegro_names``: the names they export)."""
+    names = set(e.syms)
+    out = collections.OrderedDict((k, all(n in names for n in v)) for k, v in VIDEO_PIECES.items())
+    out["tilt_hook"] = any(n.startswith("_ZN4HookI9HookTilt_") and n.endswith("4listE") for n in names)
+    kicks = sorted({n.split("4kickEi")[0] for n in names if n.endswith("4kickEi") and n.startswith("_ZN")})
+    out["kick_classes"] = [re.sub(r"^_ZN\d+", "", k) for k in kicks]
+    out["ball_holder"] = "_ZN10BallHolder4holdEv" in names and "_ZN10BallHolder7releaseEv" in names
+    out["hold"] = bool(kicks) or out["ball_holder"]
+    sw = set(n for n in names if n.startswith("dswitch_"))
+    out["third_button"] = "dswitch_action_button" if "dswitch_action_button" in sw else "dswitch_start"
+    lvl = "_Z29jjpe_is_action_button_pressedv" if out["third_button"] == "dswitch_action_button" else "_Z28jjpe_is_start_button_pressedv"
+    out["third_button_level"] = lvl if lvl in names else ""       # held as a level; else a press reads as a tap
+    out["third_button_names"] = sorted(n for n in names if ("action_button" in n or "start_button" in n)
+                                       and ("press" in n or "held" in n or "down" in n))[:16]
+    if allegro_names is not None:
+        out["allegro"] = collections.OrderedDict((n, n in allegro_names) for n in VIDEO_ALLEGRO)
+    need = [k for k in VIDEO_PIECES] + ["tilt_hook", "hold"]
+    out["missing"] = [k for k in need if not out[k]] + [n for n, ok in (out.get("allegro") or {}).items() if not ok]
+    out["can_play"] = not out["missing"]
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("elf")
@@ -716,7 +754,29 @@ def main(argv=None):
     ap.add_argument("--stock-example", help="write a starter .stock folder here")
     ap.add_argument("--wizard-example", help="write only the wizard example (3_wizard.mode, PAD-1512) here, e.g. modes/wizard_examples/<title>")
     ap.add_argument("--live", help="a running game's mode globals and shot table (jjpstock.py live) to fold in")
+    ap.add_argument("--video-into", help="PAD-1674: only the video section, added to this existing port report")
+    ap.add_argument("--allegro", nargs="*", help="the root's Allegro libraries, for the video section's Allegro check")
     a = ap.parse_args(argv)
+    if a.video_into:
+        names = None
+        if a.allegro:
+            import subprocess
+            names = set()
+            for lib in a.allegro:
+                r = subprocess.run(["nm", "-D", "--defined-only", lib], capture_output=True, text=True)
+                names |= {ln.split()[-1].split("@")[0] for ln in r.stdout.splitlines() if ln.strip()}
+        v = video(GameElf(a.elf), names)
+        with open(a.video_into) as f:
+            rep_ = json.load(f, object_pairs_hook=collections.OrderedDict)
+        rep_["video"] = v
+        with open(a.video_into, "w", newline="\n") as f:
+            json.dump(rep_, f, indent=1)
+            f.write("\n")
+        print("%s: video modes %s%s; third button %s; holds by %s" % (
+            os.path.basename(a.video_into), "CAN play" if v["can_play"] else "can NOT play",
+            (" (missing " + " ".join(v["missing"]) + ")") if v["missing"] else "", v["third_button"],
+            ", ".join(v["kick_classes"][:6]) or ("BallHolder" if v["ball_holder"] else "nothing")))
+        return 0 if v["can_play"] else 1
     live = json.load(open(a.live)) if a.live else None
     p = port(a.elf, a.gamename, live)
     if a.out:

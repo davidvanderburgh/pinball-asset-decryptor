@@ -74,6 +74,9 @@ def wanted(project, honour_off=True):
     from . import saved_progress as SP
     if SP.project_wants(project):                       # PAD-1402: SAVED PROGRESS, when a mode keeps progress
         jobs.append(E._SavedProgressMenu(log))
+    from . import video_modes_setting as VMS
+    if VMS.project_wants(project):                      # PAD-1668: VIDEO MODES, when the project has a video mode
+        jobs.append(E._VideoModesMenu(log))
     if FLIP_KEY in on_keys(project):                    # Simon: BOOT MENU FLIPPER, when ticked on the Service menu tab
         jobs.append(E._BootFlipMenu(log))
     if SHOW_KEY in on_keys(project):                    # Simon (2026-11-27): BOOT MENU and BOOT MENU TIMER

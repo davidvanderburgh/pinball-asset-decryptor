@@ -33,7 +33,7 @@ exactly the points vmrun's `--pays` reports, and the natural trigger as below.
 2. **The flip is `drmModeSetCrtc`** (emumm's `drm_flip`), on three RGB565 dumb buffers: a preloaded library can draw on
    the frame without patching any code. Medieval Madness draws its DMD at x 0-1279, y 150-469, 10 px a dot.
 3. **Medieval Madness's RAM** (read on the rig with `ramdump.so`, each proven): player scores 0x16A0 (5 BCD bytes a
-   player; 12,345 written there showed on the DMD), players 0x170D (0 in attract), player up 0x1166, its own video mode
+   player; 12,345 written there showed on the DMD), players 0x170D (0 in attract), player up 0x03B2 (PAD-1695 read it off four turns; 0x1166, taken here, only looked right on player 1), its own video mode
    lit at 0x02CB bit 3 (set by the 8th F-I-R-E, "FIRE 8 - VIDEO MODE ENABLED", MM's LANE VIDEO default), F-I-R-E
    completions at 0x0954 and 0x1917.
 4. **The RAM is the NVRAM.** WPC's 8 KiB RAM is what the FRAM keeps: a video mode left lit when a game was killed is

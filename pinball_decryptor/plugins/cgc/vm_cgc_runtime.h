@@ -11,8 +11,18 @@
  *                                         addresses (cgc/video_modes.py TITLES)
  *     #include "include/vm_cgc_runtime.h" this file
  *
- * The remake's program (emumm) is a WPC-95 emulator: a 6809 running the Williams ROM, CGC's LCD, menus and sound on top,
- * one thread. Everything here happens on that thread, at the two places the program already calls:
+ * Two engines (VMC_ENGINE_Z5, PAD-1695). Medieval Madness, Attack From Mars and Monster Bash run emumm, below. Cactus
+ * Canyon runs pin, CGC's own C engine (a FreeWPC-like game, no 6809): it is read through its own functions by name
+ * (its switches by WPC number through its own map, its players, its 64-bit scores, its "sys" state), paused by taking
+ * two of its game loop's hooks (vmc_z5_loop, vmc_z5_post_sleep: the game's tasks stand still, its 1 ms IRQ still ends
+ * every coil pulse) with its flippers off by its own sys_flippers_off, and drawn the same way at drmModeSetCrtc.
+ *
+ * What lights one (VMC_LIGHT_EVERY): Medieval Madness's own video mode (below); the other three have none to take over
+ * (Attack From Mars's SAUCER ATTACK is a random scoop award played on the spot), so every VMC_LIGHT_EVERYth ball a
+ * player puts in the title's hold, counted from the game's start, starts one.
+ *
+ * The 6809 remakes' program (emumm) is a WPC-95 emulator: a 6809 running the Williams ROM, CGC's LCD, menus and sound
+ * on top, one thread. Everything here happens on that thread, at the two places the program already calls:
  *
  *   sam_dmd_need_override()  CGC's own check "is my menu (or an error screen) up?". While it says yes, the main loop
  *                            stops stepping the 6809 and draws CGC's overlay instead: the Williams game is frozen where
@@ -85,14 +95,53 @@ static unsigned char vmc_rec[VMC_REPLAY_CAP];
 static unsigned long vmc_nrec, vmc_hold[VMC_HOLDS_MAX];
 static int vmc_replay, vmc_nhold, vmc_held;
 
+#ifndef VMC_ENGINE_Z5
+#define VMC_ENGINE_Z5 0                 /* 1: Cactus Canyon's pin (CGC's own engine), 0: emumm (a 6809 and the ROM) */
+#endif
+#ifndef VMC_LIGHT_EVERY
+#define VMC_LIGHT_EVERY 0               /* 0: the game's own video mode lights ours; N: every Nth ball in the hold */
+#endif
+#ifndef VMC_DMD_CELL
+#define VMC_DMD_CELL VMC_DMD_PITCH      /* one lamp of the remake's grid: 5 on Cactus Canyon's 256 x 64 panel */
+#endif
+#define VMC_MAX_PLAYERS 4
+
 /* the program's own functions and memory, found by name */
 typedef int (*vmc_int_fn)(void);
 typedef int (*vmc_sys_fn)(int, int);
 typedef int (*vmc_pf_fn)(int);
+typedef void (*vmc_void_fn)(void);
+typedef void (*vmc_loop_fn)(int);
 static vmc_int_fn vmc_spi_errors, vmc_menu_active;
+#if VMC_ENGINE_Z5
+typedef uint32_t (*vmc_nvr_fn)(int, int);
+typedef uint8_t *(*vmc_ptr_fn)(void);
+static vmc_pf_fn vmc_sw_get;            /* z5_sw_get(input): the logical state the game reads, 1 = active */
+static int32_t *vmc_swmap;              /* z5_sw_wms_to_cgc_map[WPC linear number]: the input, -1 for none */
+static vmc_nvr_fn vmc_nvram_read;       /* nvram_read(0x44, 1): the players in this game */
+static vmc_ptr_fn vmc_scores;           /* NVP_get_scores(): 16 bytes a player, the score an int64 first */
+static vmc_void_fn vmc_flips_off, vmc_flips_on, vmc_irq, vmc_zero_cross;
+static vmc_loop_fn vmc_real_loop, vmc_real_post_sleep;
+static uint32_t *vmc_hooks;             /* z5_gameloop's hooks: game_gameloop, ..._post_flip, ..._post_sleep */
+static uint32_t vmc_loop_fn_at, vmc_flip_fn_at, vmc_sleep_fn_at;
+static uint8_t *vmc_sysv;               /* "sys": the game's state (+0x4e flippers on, +0x11c tilt, +0x11d game over,
+                                           +0x11f player up, +0x112 the task loop's heartbeat: below) */
+static int vmc_flips_were_on;
+/* sys_exec (the game's task loop) zeroes sys+0x112 every pass; its 1 ms IRQ adds one every 8 ms and, at 128 (about a
+ * second), calls fatal(ER_EXEC_LOCKUP_DETECTED_BY_IRQ, 8074) - so a play that holds the tasks still beats it itself */
+#define VMC_Z5_EXEC_ALIVE 0x112
+/* the switch edges its IRQ debounces for the task loop to act on, measured against sw_logical (one byte a column, the
+ * ninth the cabinet: Start, the flipper buttons). While a play runs they are dropped: Start is our Action button, and a
+ * press the game acted on after the play would add a player (found on the rig: 2 players became 3) */
+#define VMC_Z5_SW_BYTES 9
+static uint8_t *vmc_sw_edges[3];        /* sw_1_hit, sw_valid_hit, sw_return */
+#else
 static vmc_sys_fn vmc_get_sys;
 static vmc_pf_fn vmc_get_pf;
 static uint8_t *vmc_ram;                /* CPU1Memory: the 6809's address space */
+#endif
+static unsigned vmc_count[VMC_MAX_PLAYERS + 1];   /* balls settled in the hold this game, a player (VMC_LIGHT_EVERY) */
+static int vmc_settled;
 
 /* the frame buffers, followed from libdrm's calls */
 static int vmc_drm_fd = -1;
@@ -180,11 +229,141 @@ static int vmc_patch(uint32_t a, void *fn)
 
 /* ------------------------------------------------------------------ the game, read and paid -- */
 
+#if VMC_ENGINE_Z5
+/* Cactus Canyon: pin is a C program (a FreeWPC-like engine, no 6809), read through its own functions and its "sys" */
+
+static int vmc_players(void)
+{
+    int n = vmc_nvram_read ? (int)(vmc_nvram_read(0x44, 1) & 0xff) : 0;
+    return n >= 1 && n <= VMC_MAX_PLAYERS ? n : 0;
+}
+
 static int vmc_in_game(void)
 {
-    int n = vmc_ram ? vmc_ram[VMC_RAM_PLAYERS] : 0;
-    return n >= 1 && n <= 4;
+    return vmc_sysv && !vmc_sysv[0x11d] && !vmc_sysv[0x11c] && vmc_players();
 }
+
+static int vmc_player_up(void)
+{
+    int up = vmc_sysv ? vmc_sysv[0x11f] : 1, n = vmc_players();
+    return up >= 1 && up <= n ? up : 1;
+}
+
+/* add `points` to the player's score: pin keeps it as a 64-bit number, its own sys_add_points adds the same way */
+static void vmc_pay(uint64_t points, int player)
+{
+    uint8_t *s = vmc_scores ? vmc_scores() : NULL;
+    int64_t v;
+    if (!s) return;
+    s += 16 * (player - 1);
+    memcpy(&v, s, 8);
+    v += (int64_t)points;
+    memcpy(s, &v, 8);
+}
+
+/* a switch by its WPC number as pin reads it (the WPC linear numbering: matrix 11..88 = 9..72, flippers 0x81..) */
+static int vmc_switch(int linear)
+{
+    int32_t in = vmc_swmap && linear > 0 && linear < 0x100 ? vmc_swmap[linear] : -1;
+    return in >= 0 && in <= 0x60 && vmc_sw_get ? vmc_sw_get(in) == 1 : 0;
+}
+
+static int vmc_in_hold(void) { return vmc_switch(VMC_HOLD_LINEAR); }
+
+static uint32_t vmc_buttons(void)
+{
+    uint32_t in = 0;
+    if (vmc_switch(VMC_LEFT_LINEAR)) in |= VM_IN_LEFT;
+    if (vmc_switch(VMC_RIGHT_LINEAR)) in |= VM_IN_RIGHT;
+    if (vmc_switch(VMC_ACTION_LINEAR)) in |= VM_IN_ACTION;
+    return in;
+}
+
+static int vmc_game_lit(void) { return 0; }
+static void vmc_put_out(void) { }
+static int vmc_outside(void) { return (vmc_menu_active && vmc_menu_active()) || (vmc_spi_errors && vmc_spi_errors()); }
+
+/* The freeze. z5_gameloop calls the game through three hooks it keeps in memory: game_gameloop (the game's tasks
+ * set up, its DMD drawn, its sounds asked for), game_gameloop_post_flip and game_gameloop_post_sleep (the game's 1 ms
+ * IRQ - switches scanned, coils timed, lamps - then its tasks run). While a play runs the first does nothing and the
+ * last runs only the IRQ, exactly as the game's own: the game's rules, its timers, its kickouts and its ball search
+ * stand still where they are while every coil still ends its pulse; pin's own layer (the boards, the sound mixer,
+ * CGC's menu) runs on. */
+static void vmc_z5_loop(int a)
+{
+    if (!vmc_on) vmc_real_loop(a);
+}
+
+static void vmc_z5_post_sleep(int a)
+{
+    int i;
+    if (!vmc_on) { vmc_real_post_sleep(a); return; }
+    if (vmc_sysv) vmc_sysv[VMC_Z5_EXEC_ALIVE] = 0;    /* what sys_exec would do: the game is paused, not locked up */
+    if (!(a & 7)) vmc_zero_cross();
+    vmc_irq();
+    for (i = 0; i < 3; i++)                            /* what was pressed while it played never reaches the game */
+        memset(vmc_sw_edges[i], 0, VMC_Z5_SW_BYTES);
+}
+
+/* the three hooks side by side in pin's memory (set at power-up, before the first frame): take the first and last */
+static int vmc_take_freeze(void)
+{
+    int fd, i;
+    off_t size;
+    uint8_t *m;
+    Elf32_Ehdr *eh;
+    Elf32_Phdr *ph;
+    if (vmc_hooks) return 1;
+    if ((fd = open("/proc/self/exe", O_RDONLY)) < 0) return 0;
+    size = lseek(fd, 0, SEEK_END);
+    m = mmap(NULL, (size_t)size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) return 0;
+    eh = (Elf32_Ehdr *)m;
+    ph = (Elf32_Phdr *)(m + eh->e_phoff);
+    for (i = 0; i < eh->e_phnum && !vmc_hooks; i++) {
+        uint32_t *w, *end;
+        if (ph[i].p_type != PT_LOAD || !(ph[i].p_flags & PF_W)) continue;
+        w = (uint32_t *)(uintptr_t)(ph[i].p_vaddr & ~3u);
+        end = (uint32_t *)(uintptr_t)(ph[i].p_vaddr + ph[i].p_memsz - 8);
+        for (; w < end; w++)
+            if ((w[0] | 1) == vmc_loop_fn_at && (w[1] | 1) == vmc_flip_fn_at && (w[2] | 1) == vmc_sleep_fn_at) {
+                vmc_hooks = w;
+                break;
+            }
+    }
+    munmap(m, (size_t)size);
+    if (!vmc_hooks) return 0;
+    vmc_real_loop = (vmc_loop_fn)(uintptr_t)vmc_hooks[0];
+    vmc_real_post_sleep = (vmc_loop_fn)(uintptr_t)vmc_hooks[2];
+    vmc_hooks[0] = (uint32_t)(uintptr_t)vmc_z5_loop;
+    vmc_hooks[2] = (uint32_t)(uintptr_t)vmc_z5_post_sleep;
+    vmc_log("vm %s: the game's loop is ours to pause (its hooks at %p)", VMC_SLUG, (void *)vmc_hooks);
+    return 1;
+}
+
+/* the flippers off for the play (the game's own sys_flippers_off), back on after it if they were */
+static void vmc_freeze_begin(void)
+{
+    vmc_flips_were_on = vmc_sysv && vmc_sysv[0x4e];
+    vmc_flips_off();
+}
+
+static void vmc_freeze_end(void)
+{
+    if (vmc_flips_were_on) vmc_flips_on();
+}
+
+#else
+/* the 6809 remakes (emumm): the Williams ROM's RAM, CGC's switch reads */
+
+static int vmc_players(void)
+{
+    int n = vmc_ram ? vmc_ram[VMC_RAM_PLAYERS] : 0;
+    return n >= 1 && n <= VMC_MAX_PLAYERS ? n : 0;
+}
+
+static int vmc_in_game(void) { return vmc_players() != 0; }
 
 static int vmc_player_up(void)
 {
@@ -192,11 +371,14 @@ static int vmc_player_up(void)
     return up >= 1 && up <= n ? up : 1;
 }
 
-/* add `points` to the player's score: the ROM's own 5 BCD bytes, most significant first */
+/* add `points` to the player's score: the ROM's own BCD, most significant byte first, VMC_SCORE_BYTES of it from
+ * VMC_RAM_SCORE + VMC_SCORE_STRIDE a player (a carry out of the top byte - a score past ten billion - is dropped) */
 static void vmc_pay(uint64_t points, int player)
 {
-    uint8_t *s = vmc_ram + VMC_RAM_SCORE + (player - 1) * VMC_SCORE_BYTES;
+    uint8_t *s;
     int i, carry = 0;
+    if (!vmc_ram) return;
+    s = vmc_ram + VMC_RAM_SCORE + (player - 1) * VMC_SCORE_STRIDE;
     for (i = VMC_SCORE_BYTES - 1; i >= 0; i--) {
         int lo = (s[i] & 0x0f) + (int)(points % 10) + carry, hi;
         points /= 10;
@@ -220,6 +402,27 @@ static uint32_t vmc_buttons(void)
     if (vmc_get_pf && vmc_get_pf(VMC_ACTION_SW)) in |= VM_IN_ACTION;
     return in;
 }
+
+/* a ball in the hold: its switch closed, or an opto's beam broken (an opto's bit is set while its beam is clear: the
+ * program's switch state, as the board gives it) */
+static int vmc_in_hold(void) { return vmc_get_pf && ((vmc_get_pf(VMC_HOLD_SW) != 0) != (VMC_HOLD_OPTO != 0)); }
+
+static int vmc_game_lit(void) { return VMC_RAM_LIT && vmc_ram && (vmc_ram[VMC_RAM_LIT] & VMC_LIT_MASK); }
+
+static void vmc_put_out(void)
+{
+    if (!vmc_game_lit()) return;
+    vmc_ram[VMC_RAM_LIT] &= (uint8_t)~VMC_LIT_MASK;         /* the game's own video mode is ours now */
+    vmc_log("vm %s: the game's own video mode put out", VMC_SLUG);
+}
+
+static int vmc_outside(void) { return (vmc_menu_active && vmc_menu_active()) || (vmc_spi_errors && vmc_spi_errors()); }
+
+/* the freeze is CGC's own (vmc_need_override, below): nothing to take or give back here */
+static int vmc_take_freeze(void) { return 1; }
+static void vmc_freeze_begin(void) { }
+static void vmc_freeze_end(void) { }
+#endif
 
 /* the clip the engine waits on: no clips on a dots panel, so its card stands VMC_NO_FILE_CLIP_STEPS (the app's
  * player does the same for a clip with no file) */
@@ -260,17 +463,15 @@ static void vmc_read_replay(void)
 
 static void vmc_start(const char *why)
 {
-    if (vmc_ram && (vmc_ram[VMC_RAM_LIT] & VMC_LIT_MASK)) {
-        vmc_ram[VMC_RAM_LIT] &= (uint8_t)~VMC_LIT_MASK;     /* the game's own video mode is ours now */
-        vmc_log("vm %s: the game's own video mode put out", VMC_SLUG);
-    }
+    vmc_put_out();
+    vmc_freeze_begin();
     vmc_read_replay();
     vm_start(&vmc_e, VMC_SEED, 0);
     vm_pays_begin(&vmc_py, &vmc_pt, 1, 0, vmc_e.doc.sps);
     vmc_clip = -1; vmc_steps = 0;
     vmc_t0 = vmc_ms();
     vmc_on = 1;
-    vmc_log("vm %s: START (%s) player %d of %d%s", VMC_SLUG, why, vmc_player_up(), vmc_ram ? vmc_ram[VMC_RAM_PLAYERS] : 0,
+    vmc_log("vm %s: START (%s) player %d of %d%s", VMC_SLUG, why, vmc_player_up(), vmc_players(),
             vmc_replay ? ", buttons from the replay" : "");
 }
 
@@ -278,7 +479,8 @@ static void vmc_end(const char *why, int pay)
 {
     uint64_t paid = 0;
     vmc_on = 0;
-    if (pay && vmc_ram && vmc_py.points > 0) {
+    vmc_freeze_end();
+    if (pay && vmc_py.points > 0) {
         paid = (uint64_t)vmc_py.points;
         vmc_pay(paid, vmc_player_up());
     }
@@ -311,22 +513,30 @@ static void vmc_frame(void)
     unsigned long now = vmc_ms(), due;
     int k, more = 1;
     if (!vmc_ready) return;
+    if (!vmc_take_freeze()) return;
     if (!vmc_on) {
-        /* a ball in the hold: its switch closed, or an opto's beam broken (an opto's bit is set while its beam is
-         * clear: the program's switch state, as the board gives it) */
-        int in_hold = vmc_get_pf && ((vmc_get_pf(VMC_HOLD_SW) != 0) != (VMC_HOLD_OPTO != 0));
+        int in_game = vmc_in_game(), in_hold = vmc_in_hold(), settled;
         if (!in_hold) vmc_hold_since = 0;
         else if (!vmc_hold_since) vmc_hold_since = now ? now : 1;
+        settled = in_game && in_hold && vmc_hold_since && now - vmc_hold_since >= VMC_HOLD_SETTLE_MS;
+        if (!in_game) memset(vmc_count, 0, sizeof vmc_count);     /* a new game counts from nothing */
         if (vmc_exists(VMC_DIR "/start")) {
             unlink(VMC_DIR "/start");
-            if (vmc_in_game()) vmc_start("start now");
+            if (in_game) vmc_start("start now");
             else vmc_log("vm %s: start now asked out of a game: not started", VMC_SLUG);
-        } else if (vmc_in_game() && in_hold && vmc_hold_since && now - vmc_hold_since >= VMC_HOLD_SETTLE_MS &&
-                   (vmc_ram[VMC_RAM_LIT] & VMC_LIT_MASK))
+        } else if (VMC_LIGHT_EVERY && settled && !vmc_settled) {
+            /* a title with no video mode of its own to take over: every VMC_LIGHT_EVERYth ball the player puts in
+             * the hold starts one (counted a player, from the game's start) */
+            int up = vmc_player_up();
+            vmc_count[up]++;
+            vmc_log("vm %s: player %d's ball %u in the %s", VMC_SLUG, up, vmc_count[up], VMC_HOLD_NAME);
+            if (vmc_count[up] % (VMC_LIGHT_EVERY ? VMC_LIGHT_EVERY : 1) == 0 && !vmc_outside()) vmc_start("its ball in the hold, the lit one");
+        } else if (!VMC_LIGHT_EVERY && settled && vmc_game_lit() && !vmc_outside())
             vmc_start("the game's video mode, the ball in its hold");
+        vmc_settled = settled;
         if (!vmc_on) return;
     }
-    if ((vmc_menu_active && vmc_menu_active()) || (vmc_spi_errors && vmc_spi_errors())) { vmc_end("CGC's menu came up", 0); return; }
+    if (vmc_outside()) { vmc_end("CGC's menu came up", 0); return; }
     if (!vmc_in_game()) { vmc_end("the game is over", 0); return; }
     due = (now - vmc_t0) * 60ul / 1000ul;
     for (k = 0; k < VMC_STEPS_PER_FRAME && vmc_steps < due && more; k++) {
@@ -349,20 +559,22 @@ static void vmc_frame(void)
 
 /* ------------------------------------------------------------------ drawing on the LCD -- */
 
-/* the dots over the DMD's place: VMC_DMD_PITCH px a dot from (VMC_DMD_X, VMC_DMD_Y), round dots on black, RGB565 */
+/* the dots over the DMD's place: VMC_DMD_PITCH px a dot from (VMC_DMD_X, VMC_DMD_Y), round lamps on black, RGB565.
+ * A lamp is the remake's own: VMC_DMD_CELL px (= the pitch on the 128 x 32 panels; 5 on Cactus Canyon's 256 x 64, where
+ * each dot lights the 2 x 2 lamps it covers). */
 static void vmc_paint(uint8_t *fb, uint32_t pitch, uint32_t w, uint32_t h)
 {
     static uint8_t mask[VMC_DMD_PITCH][VMC_DMD_PITCH];
     static int made;
     int r, c, y, x;
-    if (!made) {   /* a round dot, its edge softened: coverage of each pixel of the cell, 4 x 4 samples */
-        int R2 = (VMC_DMD_PITCH * VMC_DMD_PITCH * 16 * 16 * 19) / 100;   /* radius 0.436 of the pitch, squared, x 16^2 x 4 */
+    if (!made) {   /* a round lamp, its edge softened: coverage of each pixel of the cell, 4 x 4 samples */
+        int R2 = (VMC_DMD_CELL * VMC_DMD_CELL * 16 * 16 * 19) / 100;     /* radius 0.436 of the cell, squared, x 16^2 x 4 */
         for (y = 0; y < VMC_DMD_PITCH; y++)
             for (x = 0; x < VMC_DMD_PITCH; x++) {
-                int n = 0, sy, sx;
+                int n = 0, sy, sx, cy = y % VMC_DMD_CELL, cx = x % VMC_DMD_CELL;
                 for (sy = 0; sy < 4; sy++)
                     for (sx = 0; sx < 4; sx++) {
-                        int dy = (y * 4 + sy) * 2 + 1 - VMC_DMD_PITCH * 4, dx = (x * 4 + sx) * 2 + 1 - VMC_DMD_PITCH * 4;
+                        int dy = (cy * 4 + sy) * 2 + 1 - VMC_DMD_CELL * 4, dx = (cx * 4 + sx) * 2 + 1 - VMC_DMD_CELL * 4;
                         if (dx * dx * 4 + dy * dy * 4 <= R2) n++;
                     }
                 mask[y][x] = (uint8_t)(n * 255 / 16);
@@ -491,11 +703,13 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
 
+#if !VMC_ENGINE_Z5
 /* CGC's own "freeze the game?" (sam_dmd_need_override): its menu or an error screen, and now a video mode */
 static int vmc_need_override(void)
 {
     return vmc_on || (vmc_spi_errors && vmc_spi_errors()) || (vmc_menu_active && vmc_menu_active());
 }
+#endif
 
 /* ------------------------------------------------------------------ at load -- */
 
@@ -516,23 +730,52 @@ static void vmc_load_set(void)
     }
 }
 
-__attribute__((constructor)) static void vmc_init(void)
+/* the program's names this title needs; 0 when one is missing (another program, another version) */
+static int vmc_glue(void)
 {
-    char exe[256];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    uint32_t need, k;
-    int err;
-    static const int16_t bands[][2] = VMC_PHASE_BANDS;
-    if (n <= 0) return;
-    exe[n] = 0;
-    if (!strstr(exe, VMC_PROGRAM)) return;                  /* launch.sh's nice, and anything else: nothing */
-    need = vmc_sym("sam_dmd_need_override");
+#if VMC_ENGINE_Z5
+    vmc_spi_errors = (vmc_int_fn)(uintptr_t)vmc_sym("z5_spi_need_show_errors");
+    vmc_menu_active = (vmc_int_fn)(uintptr_t)vmc_sym("z5_need_override");
+    vmc_sw_get = (vmc_pf_fn)(uintptr_t)vmc_sym("z5_sw_get");
+    vmc_swmap = (int32_t *)(uintptr_t)vmc_sym("z5_sw_wms_to_cgc_map");
+    vmc_nvram_read = (vmc_nvr_fn)(uintptr_t)vmc_sym("nvram_read");
+    vmc_scores = (vmc_ptr_fn)(uintptr_t)vmc_sym("NVP_get_scores");
+    vmc_flips_off = (vmc_void_fn)(uintptr_t)vmc_sym("sys_flippers_off");
+    vmc_flips_on = (vmc_void_fn)(uintptr_t)vmc_sym("sys_flippers_on");
+    vmc_irq = (vmc_void_fn)(uintptr_t)vmc_sym("sys_irq_handler");
+    vmc_zero_cross = (vmc_void_fn)(uintptr_t)vmc_sym("cgc_asic_fake_zero_cross");
+    vmc_sysv = (uint8_t *)(uintptr_t)vmc_sym("sys");
+    vmc_sw_edges[0] = (uint8_t *)(uintptr_t)vmc_sym("sw_1_hit");
+    vmc_sw_edges[1] = (uint8_t *)(uintptr_t)vmc_sym("sw_valid_hit");
+    vmc_sw_edges[2] = (uint8_t *)(uintptr_t)vmc_sym("sw_return");
+    vmc_loop_fn_at = vmc_sym("game_gameloop") | 1;
+    vmc_flip_fn_at = vmc_sym("game_gameloop_post_flip") | 1;
+    vmc_sleep_fn_at = vmc_sym("game_gameloop_post_sleep") | 1;
+    return vmc_spi_errors && vmc_menu_active && vmc_sw_get && vmc_swmap && vmc_nvram_read && vmc_scores && vmc_flips_off &&
+           vmc_flips_on && vmc_irq && vmc_zero_cross && vmc_sysv && vmc_sw_edges[0] && vmc_sw_edges[1] &&
+           vmc_sw_edges[2] && vmc_loop_fn_at > 1 && vmc_flip_fn_at > 1 &&
+           vmc_sleep_fn_at > 1;
+#else
     vmc_spi_errors = (vmc_int_fn)(uintptr_t)vmc_sym("sam_spi_need_show_errors");
     vmc_menu_active = (vmc_int_fn)(uintptr_t)vmc_sym("sam_menu_active");
     vmc_get_sys = (vmc_sys_fn)(uintptr_t)vmc_sym("emu_getSys_Sw");
     vmc_get_pf = (vmc_pf_fn)(uintptr_t)vmc_sym("emu_getPF_Sw");
     vmc_ram = (uint8_t *)(uintptr_t)vmc_sym("CPU1Memory");
-    if (!need || !vmc_spi_errors || !vmc_menu_active || !vmc_get_sys || !vmc_get_pf || !vmc_ram) {
+    return vmc_sym("sam_dmd_need_override") && vmc_spi_errors && vmc_menu_active && vmc_get_sys && vmc_get_pf && vmc_ram;
+#endif
+}
+
+__attribute__((constructor)) static void vmc_init(void)
+{
+    char exe[256];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    uint32_t k;
+    int err;
+    static const int16_t bands[][2] = VMC_PHASE_BANDS;
+    if (n <= 0) return;
+    exe[n] = 0;
+    if (!strstr(exe, VMC_PROGRAM)) return;                  /* the start script's nice, and anything else: nothing */
+    if (!vmc_glue()) {
         vmc_log("vm %s: this program is not the remake it was built for (a name is missing): the video mode stays off", VMC_SLUG);
         return;
     }
@@ -543,7 +786,12 @@ __attribute__((constructor)) static void vmc_init(void)
     vm_dots_cfg_init(&vmc_cfg, VMC_BAND_TOP, VMD_COLOUR, 0);
     for (k = 0; k < sizeof bands / sizeof bands[0]; k++)
         if (bands[k][0] >= 0 && bands[k][0] < VM_MAX_PHASES) vmc_cfg.band_phase[bands[k][0]] = bands[k][1];
-    if (!vmc_patch(need, (void *)vmc_need_override)) { vmc_log("vm %s: could not take CGC's freeze: off", VMC_SLUG); return; }
+#if !VMC_ENGINE_Z5
+    if (!vmc_patch(vmc_sym("sam_dmd_need_override"), (void *)vmc_need_override)) {
+        vmc_log("vm %s: could not take CGC's freeze: off", VMC_SLUG);
+        return;
+    }
+#endif
     vmc_ready = 1;
     vmc_log("vm %s: ready on %s - %s, %u bytes of pack, %u bytes of dots pictures", VMC_SLUG, VMC_GAME, VMC_TITLE,
             (unsigned)sizeof VMC_PACK, (unsigned)sizeof VMC_SET);

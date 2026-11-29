@@ -142,8 +142,15 @@ if start_vm live; then
     python3 "$HERE/vmdrive.py" play "$CFG" 3 > "$JOB_OUT/live.txt" 2>&1 < /dev/null
     job_shot "$JOB_OUT/rig_live.png"
     if [ "$HAS_TILT" = 1 ]; then
-        python3 "$HERE/vmdrive.py" tilt "$CFG" > /dev/null 2>&1 < /dev/null
-        wait_after "$m0" "vm $SLUG: ended" 30 && step "tilt ${WAITED##*vm $SLUG: }"
+        # three pendulum hits a round; a round the game missed (a starved rig: Elvira and Metallica once ran the play
+        # on to its own end) is followed by another, up to three, each one logged in tilt.txt
+        for r in 1 2 3; do
+            echo "round $r" >> "$JOB_OUT/tilt.txt"
+            python3 "$HERE/vmdrive.py" tilt "$CFG" >> "$JOB_OUT/tilt.txt" 2>&1 < /dev/null
+            if wait_after "$m0" "vm $SLUG: ended" 30; then
+                step "tilt ${WAITED##*vm $SLUG: }"; [ "$r" -gt 1 ] && step "tilt took round $r"; break
+            fi
+        done
     else
         wait_after "$m0" "vm $SLUG: ended" 150 && step "no tilt on this cabinet: ${WAITED##*vm $SLUG: }"
     fi

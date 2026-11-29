@@ -4,6 +4,11 @@
     python build.py native OUTDIR   vmrun, the native runner, for tests and the text harness
     python build.py arm OUTDIR      vm_engine.o with mode.so's own flags (-nostdlib, armhf), checked
                                     for calls the mode rules ban
+    python build.py host OUT [linux|native]
+                                    libpadvm: the engine and its software drawing backend as a native
+                                    library (vm_host.c, PAD-1675) for the runtimes that load one (Spooky's
+                                    Unity, P-ROC and Godot); linux is x86-64 against glibc 2.17, so every
+                                    Spooky image loads it
 
 A compiler is found in this order: $VM_CC; zig from the ziglang wheel or PATH (one toolchain
 for every target, Windows included); cc / gcc / clang. WebAssembly needs zig or a clang
@@ -97,6 +102,43 @@ def build_wasm(out=WASM):
     return out
 
 
+HOST_LINUX = os.path.join(HERE, "prebuilt", "libpadvm.so")
+
+
+def build_host(out=HOST_LINUX, target="linux"):
+    """libpadvm (vm_engine.c + vm_host.c) as a shared library: ``linux`` (x86-64, glibc 2.17, needs zig) for the
+    machines, ``native`` for this machine's tests (a .dll on Windows)."""
+    if target == "linux":
+        z = zig()
+        if z:
+            cc = z + ["cc", "--target=x86_64-linux-gnu.2.17"]
+        elif sys.platform.startswith("linux") and native_cc():
+            cc = native_cc()
+        else:
+            raise RuntimeError("the Linux libpadvm needs zig (pip install ziglang)")
+    else:
+        cc = native_cc()
+        if not cc:
+            raise RuntimeError("no C compiler (cc, gcc, clang or zig) on this machine")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    flags = ["-shared", "-fPIC", "-fvisibility=hidden"] if target == "linux" or os.name != "nt" else ["-shared"]
+    run(cc + CFLAGS + flags + ["-o", out, os.path.join(HERE, "vm_engine.c"), os.path.join(HERE, "vm_host.c")]
+        + (["-lm", "-lpthread"] if target == "linux" or os.name != "nt" else []))
+    if target == "linux":
+        with open(out + ".sha", "w", newline="\n") as f:
+            f.write(host_hash() + "\n")
+    return out
+
+
+def host_hash():
+    """The hash of the sources libpadvm is built from (the committed prebuilt names it in libpadvm.so.sha)."""
+    h = hashlib.sha256()
+    for n in [x for x in SOURCES if x not in ("vm_bot.h", "vm_bot.c", "vm_wasm.c")] + ["vm_host.c"]:
+        with open(os.path.join(HERE, n), "rb") as f:
+            h.update(n.encode() + b"\0" + f.read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
+
+
 def build_arm(outdir, cc="arm-linux-gnueabihf-gcc", nm=None):
     """The object the mode runtime links, under mode.so's flags; returns (path, undefined symbols)."""
     os.makedirs(outdir, exist_ok=True)
@@ -121,5 +163,7 @@ if __name__ == "__main__":
         print(build_native(sys.argv[2]))
     elif what == "arm":
         print(build_arm(sys.argv[2]))
+    elif what == "host":
+        print(build_host(sys.argv[2] if len(sys.argv) > 2 else HOST_LINUX, sys.argv[3] if len(sys.argv) > 3 else "linux"))
     else:
         sys.exit("python build.py wasm | native OUTDIR | arm OUTDIR")

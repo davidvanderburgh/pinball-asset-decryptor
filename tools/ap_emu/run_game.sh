@@ -200,7 +200,8 @@ cd "$GM${ADIR#$G}" || exit 1
 GAME=\$!
 if [ -n "$AV" ]; then
     PAD_SLOT=$AP_SLOT . "$AP_TOOLS/appath.sh"
-    while kill -0 \$GAME 2>/dev/null && pgrep -f '^$GM/apiav ' >/dev/null; do sleep 1; done
+    # apiav.pad: a PAD video mode package's apiav behind its starting script (PAD-1677)
+    while kill -0 \$GAME 2>/dev/null && pgrep -f '^$GM/apiav(\.pad)? ' >/dev/null; do sleep 1; done
     for p in \$(ap_slot_pids); do kill -TERM \$p 2>/dev/null; done
 fi
 wait \$GAME

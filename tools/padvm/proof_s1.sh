@@ -43,8 +43,11 @@ open(p + ".tmp", "wb").write(b); os.replace(p + ".tmp", p)
 PY
 }
 if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
-    python3 "$T/s1ball.py" coin ${S1_COINS:-4} --work "$S1_WORK" >/dev/null 2>&1; sleep $(( ${S1_COINS:-4} * 12 / 10 + 2 ))   # the keeper spaces its coin pulses: Start once they have all counted                          # the ball keeper's own pulses
+    python3 "$T/s1ball.py" coin ${S1_COINS:-4} --work "$S1_WORK" >/dev/null 2>&1; sleep ${S1_COIN_WAIT:-$(( ${S1_COINS:-4} * 12 / 10 + 2 ))}   # the keeper spaces its coin pulses: Start once they have all counted                          # the ball keeper's own pulses
     python3 "$T/s1ball.py" start --work "$S1_WORK" >/dev/null 2>&1                                   # it serves the ball to the lane
+    # the game's own start first (the runtime logs it): the older framework (Whoa Nellie, can crusher, Primus) takes
+    # both flipper buttons held at Start as something else, and starts no game
+    for _ in $(seq 1 ${S1_START_WAIT:-5}); do grep -q "a game starts" "$LOG" && break; sleep 1; done
     # the title's flipper buttons (node index): S1_L / S1_R, Game of Thrones' by default (Ghostbusters LE: 8 25 / 8 24)
     press ${S1_L:-8 2} 1; press ${S1_R:-8 3} 1                                   # held as the ball comes
     for _ in $(seq 1 90); do grep -q "begins" "$LOG" && break; sleep 1; done

@@ -6,7 +6,7 @@
  * that fires a coil (the game's eject of that holder, its ball search, its rumble) and keeps the last one per coil.
  * The board's own flipper rules are not messages: the runtime turns the flippers off through the game's own call.
  * When the play ends the gate opens and the runtime kicks the ball out: pad_gate_kick() sends the kept message of the
- * coil the game asked most for while the ball sat (the holder's eject), unless the game ejected it itself.
+ * coil the game asked most for in the hold's first seconds (the holder's eject retries), unless the game ejected it itself.
  *
  *   Warden  (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead): 0x3E <op> <args>, the arg count per op (WARDEN_ARGS,
  *           the rig's spkwarden.py ARGS). Fires: pulses 132 133 148 149 166, holds 129 186 187, 191 (pulse then hold
@@ -14,7 +14,8 @@
  *   Pinotaur (Halloween, Ultraman): 0x3C <op> <len> <args>, len = 0x81 + 2 x args. Fires: 23 pulse, 18 patter on (its
  *           second arg not 0); the coil is the first arg.
  *
- * Exported for PadModes.cs: pad_gate(on), pad_gate_dropped(), pad_gate_coils(coils, counts, cap), pad_gate_kick(coil).
+ * Exported for PadModes.cs: pad_gate(on), pad_gate_dropped(), pad_gate_coils(coils, counts, cap), pad_gate_holder(),
+ * pad_gate_kick(coil).
  */
 #include <errno.h>
 #include <sys/types.h>
@@ -29,6 +30,9 @@ static int gate_fd = -1;                       /* the board's fd, the last one a
 static int gate_board;                          /* 1 Warden, 2 Pinotaur: the first message the gate read says */
 static long gate_dropped;
 static int gate_count[GATE_COILS];
+static int gate_early[GATE_COILS];              /* asked in the first GATE_EARLY_MS of the hold: the holder's eject */
+static struct timespec gate_t0;
+#define GATE_EARLY_MS 5000
 static unsigned char gate_last[GATE_COILS][GATE_MSG];
 static int gate_last_n[GATE_COILS];
 static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -80,6 +84,9 @@ static size_t gate_filter(const unsigned char *b, size_t n, unsigned char *out)
             pthread_mutex_lock(&gate_mu);
             gate_dropped++;
             if (coil < GATE_COILS) {
+                struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+                long ms = (now.tv_sec - gate_t0.tv_sec) * 1000L + (now.tv_nsec - gate_t0.tv_nsec) / 1000000L;
+                if (ms < GATE_EARLY_MS) gate_early[coil]++;
                 gate_count[coil]++;
                 size_t c = len < GATE_MSG ? len : GATE_MSG;
                 memcpy(gate_last[coil], b + i, c); gate_last_n[coil] = (int)c;
@@ -135,7 +142,10 @@ __attribute__((visibility("default"))) void pad_gate(int on)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
     pthread_mutex_lock(&gate_mu);
-    if (on && !gate_on) { gate_dropped = 0; memset(gate_count, 0, sizeof gate_count); memset(gate_last_n, 0, sizeof gate_last_n); }
+    if (on && !gate_on) {
+        gate_dropped = 0; memset(gate_count, 0, sizeof gate_count); memset(gate_early, 0, sizeof gate_early);
+        memset(gate_last_n, 0, sizeof gate_last_n); clock_gettime(CLOCK_MONOTONIC, &gate_t0);
+    }
     gate_on = on ? 1 : 0;
     pthread_mutex_unlock(&gate_mu);
     plog("coil gate %s%s", on ? "ON: the game's coil messages are held back" : "off",
@@ -160,6 +170,18 @@ __attribute__((visibility("default"))) int pad_gate_coils(int *coils, int *count
     }
     pthread_mutex_unlock(&gate_mu);
     return n;
+}
+
+/* the coil to kick the ball out with: the one asked most in the hold's first seconds (a holder retries its eject
+ * then; a flasher or the ball search comes later), else the one asked most; -1 none */
+__attribute__((visibility("default"))) int pad_gate_holder(void)
+{
+    int best = -1;
+    pthread_mutex_lock(&gate_mu);
+    for (int c = 0; c < GATE_COILS; c++) if (gate_early[c] && (best < 0 || gate_early[c] > gate_early[best])) best = c;
+    if (best < 0) for (int c = 0; c < GATE_COILS; c++) if (gate_count[c] && (best < 0 || gate_count[c] > gate_count[best])) best = c;
+    pthread_mutex_unlock(&gate_mu);
+    return best;
 }
 
 /* the kept message of `coil` sent to the board now (the gate off): 1 when it went */

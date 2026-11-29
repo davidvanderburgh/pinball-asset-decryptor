@@ -38,11 +38,23 @@ public class Hook : Mode {
 
 public static class Glue {
 
-    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs): not on this framework yet ----
-    public static bool FlippersOff() { return false; }
-    public static void FlippersOn() { }
-    public static bool SwitchHeld(int n) { return false; }
-    public static void SearchPause(bool on) { }
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
+    static bool flipWas;
+    // off through the game's own call; back only if they were on (Warden.flippers_are_enabled)
+    public static bool FlippersOff() { flipWas = Warden.flippers_are_enabled; Warden.disable_flippers(); return true; }
+    public static void FlippersOn() { if (flipWas) Warden.enable_flippers(); }
+    // the game turns them on again by itself (its watchdog answer while BaseMode runs): off again while we play
+    public static void FlippersKeepOff() { if (Warden.flippers_are_enabled) Warden.disable_flippers(); }
+    public static bool SwitchHeld(int n) { var s = global::Switches.get_switch_by_number(n); return s != null && s.isActive; }
+    const int SearchKey = 1675001;          // our request in the game's own list of ball search holds
+    public static void SearchPause(bool on) {
+        try {
+            var l = Game.DisableBallSearchRequests;
+            if (l == null) return;
+            l.Remove(SearchKey);
+            if (on) l.Add(SearchKey);
+        } catch (Exception) { }
+    }
     public const string Framework = "beetlejuice";
     static Hook hook;
     static List<Sw> sw;

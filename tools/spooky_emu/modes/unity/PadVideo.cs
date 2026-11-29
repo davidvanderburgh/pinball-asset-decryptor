@@ -97,6 +97,7 @@ public static class PadVideo {
     static FLoad pLoad; static FStart pStart; static FInt pOffset, pGate; static FStep pStep; static FList pEvents, pCues;
     static FHash pHash; static FU pStepNo; static FI pScore, pOutcome, pCover; static FAtlas pAtlas; static FSubmit pSubmit;
     static FTake pTake; static FV pFree; static FD pDrawMs; static FL pDropped; static FCoils pCoils; static FKick pKick;
+    static FI pHolder;
     static bool bound, gateBound;
     static string bindErr = "";
 
@@ -126,6 +127,7 @@ public static class PadVideo {
             if (g != IntPtr.Zero) {
                 pGate = Fn<FInt>(g, "pad_gate"); pDropped = Fn<FL>(g, "pad_gate_dropped");
                 pCoils = Fn<FCoils>(g, "pad_gate_coils"); pKick = Fn<FKick>(g, "pad_gate_kick");
+                pHolder = Fn<FI>(g, "pad_gate_holder");
                 gateBound = true;
             }
         } catch (Exception e) { Loader.Log("video modes: the coil gate is not there (" + e.Message + "): the ball is not held"); }
@@ -164,6 +166,8 @@ public static class PadVideo {
 
     public static bool Playing(CMode m) { return on != null && on == m; }
     public static bool Any() { return on != null; }
+    // while a play runs its three buttons are its own: a framework that lets a mode stop a switch stops these
+    public static bool Owns(int sw) { return on != null && sw >= 0 && (sw == btn[0] || sw == btn[1] || sw == btn[2]); }
 
     public static string Prepare(PadRuntime r, CMode m) {
         var slug = m.Get("video_mode", "");
@@ -295,7 +299,7 @@ public static class PadVideo {
     public static void Tick(PadRuntime r) {
         if (on == null) return;
         float now = Time.unscaledTime;
-        if (now - lastSearch >= 2f) { lastSearch = now; Glue.SearchPause(true); }
+        if (now - lastSearch >= 2f) { lastSearch = now; Glue.SearchPause(true); if (flippersOff) Glue.FlippersKeepOff(); }
         long due = (long)((now - t0) * 60f);
         int more = 1;
         for (int k = 0; k < 4 && steps < due && more != 0; k++) {
@@ -439,7 +443,8 @@ public static class PadVideo {
             if (n > 0) {
                 kick = "; the game asked to fire " + string.Join(", ", Enumerable.Range(0, n).Select(i => "coil " + coils[i] + " x" + counts[i]).ToArray()) +
                     " while it held, " + pDropped() + " message(s) held back";
-                if (!outside || true) kick += pKick(coils[0]) != 0 ? "; coil " + coils[0] + " fired now (the ball kicked out)" : "; the kick did not go";
+                int hc = pHolder();
+                kick += hc >= 0 && pKick(hc) != 0 ? "; coil " + hc + " fired now (the ball kicked out)" : "; the kick did not go";
             } else kick = "; the game asked to fire nothing while it held";
         }
         if (flippersOff && !(outside && why.Contains("tilt"))) Glue.FlippersOn();

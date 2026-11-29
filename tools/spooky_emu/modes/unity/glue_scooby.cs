@@ -46,6 +46,7 @@ public static class Glue {
         if (flipWas == Warden.Flipper_States.ENABLED) Warden.enable_flippers();
         else if (flipWas == Warden.Flipper_States.LOWER) Warden.enable_only_lower_flippers();
     }
+    public static void FlippersKeepOff() { if (Warden.flipper_state != Warden.Flipper_States.DISABLED) Warden.disable_flippers(); }
     // a switch's level as the game keeps it (Switches.active, set by the board's switch messages)
     public static bool SwitchHeld(int n) { var a = global::Switches.active; return a != null && n >= 0 && n < a.Count && a[n]; }
     // the game's ball search held off (Base_mode's own disable_ball_search, mode 9), and given back as it was

@@ -150,7 +150,8 @@ KEYS = collections.OrderedDict([
 #: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
 #: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
-VIDEO_RUNTIMES = {"unity": ("scooby_doo",), "proc": ("proc",)}
+VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
+                  "proc": ("proc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")

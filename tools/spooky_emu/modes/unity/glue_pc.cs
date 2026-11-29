@@ -39,6 +39,7 @@ public class Hook : Mode {
 
 #if !TCM
     public override bool sw_any(int sw, string name, int state) {
+        if (PadVideo.Owns(sw)) return false;     // PAD-1675: a play's buttons are its own (Start would add a player)
         try {
             if (state == 1 && name == "startButton") Glue.StartPressed();
             if (state == 1) Loader.Runtime.OnSwitch(sw);
@@ -55,6 +56,7 @@ public class Hook : Mode {
 
     // Texas Chainsaw's generated handlers call this (one per switch, the number baked in)
     public static bool Hit(int sw) {
+        if (PadVideo.Owns(sw)) return false;     // PAD-1675: a play's buttons are its own
         try { Loader.Runtime.OnSwitch(sw); } catch (Exception e) { Loader.Log("switch: " + e); }
         return true;
     }
@@ -77,11 +79,38 @@ public class Hook : Mode {
 
 public static class Glue {
 
-    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs): not on this framework yet ----
-    public static bool FlippersOff() { return false; }
-    public static void FlippersOn() { }
-    public static bool SwitchHeld(int n) { return false; }
-    public static void SearchPause(bool on) { }
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
+#if TCM
+    public static bool FlippersOff() { G.flippermode.disable_flippers(); return true; }
+    public static void FlippersOn() { G.flippermode.enable_flippers(); }
+    public static bool SwitchHeld(int n) { return n >= 0 && n < 256 && G.getSwitchState((byte)n) == 1; }
+    static bool searchWas = true, searchMine;
+    public static void SearchPause(bool on) {
+        try {
+            var b = G.ballsearch;
+            if (b == null) return;
+            if (on) { if (!searchMine) { searchWas = b.searchEnabled; searchMine = true; } b.searchEnabled = false; }
+            else if (searchMine) { b.searchEnabled = searchWas; searchMine = false; }
+        } catch (Exception) { }
+    }
+#else
+    // Halloween, Ultraman: one call for all four flippers; the game keeps no state of them (on while a ball plays)
+    public static bool FlippersOff() { G.disable_flippers(); return true; }
+    public static void FlippersOn() { G.enable_flippers(); }
+    public static bool SwitchHeld(int n) {
+        var k = Pinotar.keystates;
+        return k != null && n >= 0 && n < k.Count && SwitchConfig.getState((byte)n, (byte)k[n]) == 1;
+    }
+    static bool searchMine;
+    public static void SearchPause(bool on) {
+        try {
+            if (G.ballsearch == null) return;
+            if (on) { G.ballsearch.disableSearch(); searchMine = true; }
+            else if (searchMine) { G.ballsearch.reset_search(); searchMine = false; }
+        } catch (Exception) { }
+    }
+#endif
+    public static void FlippersKeepOff() { }
 #if TCM
     public const string Framework = "pinballController-tcm";
 #else

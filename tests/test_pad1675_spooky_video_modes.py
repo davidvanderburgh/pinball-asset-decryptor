@@ -166,7 +166,10 @@ def test_every_unity_title_names_its_cabinets_three_buttons():
 
 def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     mk = SM.mk()
-    assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo",), "proc": ("proc",)}
+    assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78",
+                                           "ultraman"), "proc": ("proc",)}
+    for label in UNITY_TITLES:
+        assert SV.can_play(label) == (True, ""), label
     assert SV.can_play(SCOOBY) == (True, "")
     for label in ("jetsons-V004", "dominos-V006", "rob_zombie-V026"):
         ok, why = SV.can_play(label)
@@ -177,7 +180,7 @@ def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     assert SV.buttons("rick_and_morty-2022.09.02") == ("flipperLwL", "flipperLwR", "startButton", "START")
     assert SV.holder_switches("rick_and_morty-2022.09.02")[0] == "scoop"
     assert SV.clip_format("rick_and_morty-2022.09.02")[0] == "mp4" and SV.clip_format(SCOOBY)[0] == "webm"
-    for label in [t for t in UNITY_TITLES if t != SCOOBY] + ["legends_of_tera-2025.10.08"]:
+    for label in ["legends_of_tera-2025.10.08"]:
         ok, why = SV.can_play(label)
         assert not ok and "not on" in why and "yet" in why, label
 
@@ -228,7 +231,7 @@ def test_an_unbuilt_video_mode_is_named_and_a_title_without_them_is_refused(mode
     assert any("video_mode ghost is not built" in p for p in problems)
     with pytest.raises(ValueError, match="No video modes on this game"):
         SV.new_video_mode("jetsons-V004", "Nope")
-    port = SM.load_port("halloween_78-1.18.1")
+    port = SM.load_port("legends_of_tera-2025.10.08")
     why = SM.mk()._not_here("video_mode", port, "x")
     assert why and "not on" in why
 
@@ -241,7 +244,7 @@ def test_the_unity_runtime_carries_the_play_and_the_gate():
         assert '#include "padgate.c"' in f.read()
     with open(os.path.join(UNITY, "padgate.c")) as f:
         gate = f.read()
-    for sym in ("pad_gate(", "pad_gate_kick(", "pad_gate_coils(", "write_serial(", "ssize_t write("):
+    for sym in ("pad_gate(", "pad_gate_kick(", "pad_gate_coils(", "pad_gate_holder(", "write_serial(", "ssize_t write("):
         assert sym in gate, sym
     with open(os.path.join(UNITY, "PadVideo.cs")) as f:
         pv = f.read()
@@ -254,8 +257,9 @@ def test_the_unity_runtime_carries_the_play_and_the_gate():
     for g in ("glue_scooby.cs", "glue_bj.cs", "glue_pc.cs", "glue_ed.cs"):
         with open(os.path.join(UNITY, g)) as f:
             src = f.read()
-        for m in ("FlippersOff()", "FlippersOn()", "SwitchHeld(int n)", "SearchPause(bool on)"):
+        for m in ("FlippersOff()", "FlippersOn()", "FlippersKeepOff()", "SwitchHeld(int n)", "SearchPause(bool on)"):
             assert m in src, (g, m)
+        assert "not on this framework yet" not in src, g
 
 
 def test_every_title_has_its_runtime_built_with_the_play():

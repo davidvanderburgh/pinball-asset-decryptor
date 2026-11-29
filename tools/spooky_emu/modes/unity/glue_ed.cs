@@ -30,11 +30,20 @@ public class Hook : Mode {
 
 public static class Glue {
 
-    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs): not on this framework yet ----
-    public static bool FlippersOff() { return false; }
-    public static void FlippersOn() { }
-    public static bool SwitchHeld(int n) { return false; }
-    public static void SearchPause(bool on) { }
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
+    static bool lowerWas;
+    public static bool FlippersOff() { lowerWas = G.lowerPF != null && G.lowerPF.lowerPFActive; G.autoactions.disable_flippers(); return true; }
+    public static void FlippersOn() { G.autoactions.enable_flippers(); if (lowerWas) G.autoactions.enable_lower_flipper(); }
+    public static void FlippersKeepOff() { }
+    public static bool SwitchHeld(int n) { return switches.getState(n); }
+    // the game's own hold: a mode in its ball search's suppressor list (its video mode does the same)
+    public static void SearchPause(bool on) {
+        try {
+            if (hook == null || G.ballsearch == null) return;
+            G.ballsearch.removeSearchSuppressor(hook);
+            if (on) G.ballsearch.addSearchSuppressor(hook);
+        } catch (Exception) { }
+    }
     public const string Framework = "evil_dead";
     static Hook hook;
     static List<Sw> sw;

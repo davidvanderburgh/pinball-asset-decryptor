@@ -239,20 +239,24 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
-3. **Spike 1.** Proven so far (GOT LE 1.37, emulator): **our code goes into the game and draws on its DMD every
-   frame.** `tools/padvm/s1grow.py` links a blob of PAD's ARM code at 0x500000 with every symbol it leaves
-   undefined resolved to the game program's own (its static libc, ARMv5's division helpers, its C++ functions by
-   mangled name), appends it as a new RWX PT_LOAD through the program's unused PT_GNU_STACK header, and retargets
-   every A32 BL / B to a hooked function into the blob. The test blob (`tools/padvm/s1/door_test.c`) retargets the 3
-   calls to `sys_display_show_buffers_pdi(unsigned, unsigned)` and draws a box into the game's foreground buffer
-   with its own `sys_display_fill_buffer_block`: every one of 2638 captured `/dev/spi0` frames carries the box over
-   the game's attract, and the game runs on. The engine (`vm_engine.c`) builds for this ARMv5TE target as it is,
-   needing only the game's division and unwind helpers and `__aeabi_memcpy4` (ours). Left: the runtime
-   (`padvm_s1.c`): the engine stepped at that hook, the dots (PAD-1676's `vm_dots.c` style) into the game's
-   128x32 buffer, the buttons from `CPUSPI_read_inputs` (hooked the same way) kept from the game while a play runs,
-   `sys_flippers_off_pdi` / `on_pdi`, the ball in the shooter lane, `sys_score_add_player_up_score(uint64)`, the
-   pictures read with the game's own `open` / `read`; the match check; the card writer carrying the grown program
-   (and refreshing `.sidx`).
+3. **Spike 1.** Built and matched on GOT LE 1.37 in the emulator; the live ball hold is left (below).
+   `tools/padvm/s1/padvm_s1.c` with the engine and PAD-1676's dots renderer (`vm_dots.c`, brought onto this branch as
+   PAD-1676 has it, with the engine's word runs and WebAssembly rebuild), compiled for ARMv5TE with zig, linked
+   against the game program's own symbols and grown into it by `tools/padvm/s1grow.py`
+   (`plugins/stern/spike1_video_modes.py` builds it; the video mode is compiled in: pack, 1/8 dots set, bands, pay,
+   the title's switches from its switch map, which all 7 curated titles wire). The game's calls retargeted: the
+   display thread's `display_pack_buffer_4_planes` (reached through the display device table's pointer, which
+   s1grow now retargets as well as BL/B calls; `sys_display_show_buffers_pdi` misses the game's animations), the
+   node boards' `sys_node_board_device_switch_update_inputs`, and the game's own start and end processing (the
+   runtime's "in a game"; the game's end ends a play). Proof: Night Harbour's win and loss replays inside GOT LE end
+   on the native lines (3141 / 01442fa9ef7e2654 / won / 33000; 5723 / 242b9c6419f06780 / lost / 4000); at all 11 held
+   steps the runtime's dots hash is the native runner's (`vmrun --dots ... --mono` with the document's bands) and
+   the DMD frame the game sent (the /dev/spi0 capture) differs from the native dots in 0 of 4096 dots
+   (`scripts/proof_pad1677_s1.py`). Left: **the live hold.** GOT LE fires its auto-plunger as soon as the ball is
+   served, so the ball never waits in the lane for both flippers to be held: the runtime has to hold the plunger
+   coil off (a hook on the game's coil fire for the title's launch coil) when both flipper buttons are down as the
+   ball arrives, and then the live run (buttons kept, flippers off and back, tilt and game end, pay in a game). Then
+   the card writer carrying the grown program (and `.sidx`).
 4. **Barrels of Fun and The Big Lebowski on the machine.** The multi-boot update (`mkbofmulti.py`) carries
    `padvm_fast.so` and a title's built folder, adds it to the hook's `LD_PRELOAD` and passes
    `--rendering-method gl_compatibility` to the game; The Big Lebowski's multi-boot `start`

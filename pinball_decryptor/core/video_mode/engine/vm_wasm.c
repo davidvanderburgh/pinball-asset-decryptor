@@ -4,6 +4,7 @@
  * compiler emits by itself are here. */
 #include "vm_engine.h"
 #include "vm_bot.h"
+#include "vm_dots.h"
 
 #define EXPORT(name) __attribute__((export_name(#name)))
 
@@ -247,4 +248,38 @@ EXPORT(vmw_key_insert) int32_t vmw_key_insert(int32_t t, int32_t pos, int32_t at
     tr->nkey++;
     for (i = 0; i < E.doc.ntrack; i++) if (i != t && E.doc.track[i].key0 >= at_i) E.doc.track[i].key0++;
     return 1;
+}
+
+/* ---- PAD-1676: the dots preview, the same renderer as the dot-matrix machines' ----------------------------------
+ * The host copies each picture's 1/8 copy (core/video_mode/dots.py, premultiplied RGBA) into vmw_dots_mem at an
+ * offset of its choosing and names it with vmw_dots_pic; vmw_dots draws the current list into 128 x 32 RGB dots. */
+#define DOTS_MEM (4 * 1024 * 1024)            /* the dots budget's pictures in memory (budgets.py) */
+static uint8_t dots_mem[DOTS_MEM];
+static vm_dots_pic dots_pics[VMD_MAX_PICS];
+static uint8_t dots_out[VMD_W * VMD_H * 3];
+EXPORT(vmw_dots_mem) uint8_t *vmw_dots_mem(void) { return dots_mem; }
+EXPORT(vmw_dots_mem_max) int32_t vmw_dots_mem_max(void) { return DOTS_MEM; }
+EXPORT(vmw_dots_clear) void vmw_dots_clear(void) { memset(dots_pics, 0, sizeof dots_pics); }
+EXPORT(vmw_dots_pic) int32_t vmw_dots_pic(int32_t atlas, int32_t off, int32_t w, int32_t h)
+{
+    if (atlas < 0 || atlas >= VMD_MAX_PICS || off < 0 || w <= 0 || h <= 0 || (int64_t)off + (int64_t)w * h * 4 > DOTS_MEM)
+        return 0;
+    dots_pics[atlas].px = dots_mem + off; dots_pics[atlas].w = w; dots_pics[atlas].h = h;
+    return 1;
+}
+static vm_dots_cfg dots_cfg;
+/* the panel: the stage's band, colour or mono; then each phase's own band (vmw_dots_phase_band, -1 none) */
+EXPORT(vmw_dots_panel) void vmw_dots_panel(int32_t band_top, int32_t panel, uint32_t mono_rgb)
+{
+    vm_dots_cfg_init(&dots_cfg, band_top, panel, mono_rgb);
+}
+EXPORT(vmw_dots_phase_band) void vmw_dots_phase_band(int32_t phase, int32_t top)
+{
+    if (phase >= 0 && phase < VM_MAX_PHASES) dots_cfg.band_phase[phase] = (int16_t)top;
+}
+EXPORT(vmw_dots_band) int32_t vmw_dots_band(void) { return vm_dots_band(&E, &dots_cfg); }
+EXPORT(vmw_dots) uint8_t *vmw_dots(void)
+{
+    vm_dots_render(&E, dots_pics, VMD_MAX_PICS, &dots_cfg, dots_out);
+    return dots_out;
 }

@@ -227,3 +227,102 @@ def test_python_runtime_speaks_both_frameworks():
     src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
     assert "def _install_procgame" in src and "sdl2_DisplayManager" in src     # American Pinball
     assert "dp.main" in src and "pygame.display.flip" in src                  # Dutch Pinball
+
+
+# ---- Spike 1: the runtime grown into the static game program --------------------------------------------------------
+def test_spike1_every_curated_title_wires():
+    from pinball_decryptor.plugins.stern import spike1_video_modes as S1
+    titles = S1.titles()
+    assert "GOT_LE" in titles and len(titles) >= 7
+    for t in titles:
+        w = S1.wiring(t)
+        assert w["left"] != w["right"] and w["action"] and w["hold"] and w["ends"], t
+    assert S1.wiring("GOT_LE") == {"left": (8, 2), "right": (8, 3), "action": (1, 11), "hold": (9, 1),
+                                   "hide": [(8, 6), (8, 7)], "ends": [(1, 14), (1, 21)]}
+
+
+def test_spike1_data_header():
+    from pinball_decryptor.plugins.stern import spike1_video_modes as S1
+    h = S1.data_header("nh", 'Night "H"', b"\x01\x02", b"VMDS", 300, [(0, 428), (2, 400)], (2, 500),
+                       S1.wiring("GOT_LE"))
+    for want in ('#define S1_SLUG "nh"', "#define S1_TITLE \"Night 'H'\"", "#define S1_BAND_TOP 300",
+                 "#define S1_BANDS {{0,428},{2,400}}", "#define S1_PAY_SCALE 2", "#define S1_PAY_FLOOR 500",
+                 "#define S1_LEFT {8,2}", "#define S1_HOLD {9,1}", "#define S1_HIDE {{8,6},{8,7}}",
+                 "#define S1_PACK {1,2}", "#define S1_SET {86,77,68,83}"):
+        assert want in h, want
+
+
+def _elf32(text_va, text, syms, extra_load=None):
+    """A small ARM ELF32 executable: one R+X PT_LOAD of `text`, an optional R PT_LOAD, a PT_GNU_STACK, a symtab."""
+    import struct as st
+    phnum = 3
+    ehdr_sz, ph_sz = 52, 32
+    text_off = 0x1000
+    blob = bytearray(text_off) + bytearray(text)
+    ro_off = len(blob)
+    ro = extra_load[1] if extra_load else b""
+    blob += ro
+    strtab = b"\0" + b"".join(n.encode() + b"\0" for n in syms)
+    symtab = bytearray(16)
+    k = 1
+    for n, v in syms.items():
+        symtab += st.pack("<IIIBBH", k, v, 0, 0x12, 0, 1)
+        k += len(n) + 1
+    str_off = len(blob); blob += strtab
+    sym_off = len(blob); blob += symtab
+    sh_off = len(blob)
+    sh = bytearray(40)                                                     # the null section
+    sh += st.pack("<10I", 0, 1, 6, text_va, text_off, len(text), 0, 0, 4, 0)               # .text
+    sh += st.pack("<10I", 0, 2, 0, 0, sym_off, len(symtab), 3, 1, 4, 16)                   # .symtab, link .strtab
+    sh += st.pack("<10I", 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0)                    # .strtab
+    blob += sh
+    hdr = bytearray(b"\x7fELF\x01\x01\x01" + bytes(9))
+    hdr += st.pack("<HHIIIIIHHHHHH", 2, 40, 1, text_va, ehdr_sz, sh_off, 0x5000000, ehdr_sz, ph_sz, phnum, 40, 4, 0)
+    ph = st.pack("<8I", 1, text_off, text_va, text_va, len(text), len(text), 5, 0x1000)
+    ph += st.pack("<8I", 1, ro_off, extra_load[0], extra_load[0], len(ro), len(ro), 4, 0x1000) if extra_load else \
+        st.pack("<8I", 4, 0, 0, 0, 0, 0, 4, 4)                                             # a PT_NOTE stand-in
+    ph += st.pack("<8I", 0x6474E551, 0, 0, 0, 0, 0, 6, 16)
+    blob[:len(hdr)] = hdr
+    blob[ehdr_sz:ehdr_sz + len(ph)] = ph
+    return bytes(blob)
+
+
+def test_s1grow_retargets_calls_and_pointers(tmp_path):
+    """A BL and a pointer word to the game's function both reach ours; the blob is a new RWX PT_LOAD."""
+    import struct as st
+    sys.path.insert(0, os.path.join(REPO, "tools", "padvm"))
+    import s1grow
+    base, target = 0x8000, 0x8040
+
+    def bl(pc, to):
+        return 0xEB000000 | (((to - (pc + 8)) >> 2) & 0xFFFFFF)
+    text = bytearray(0x80)
+    st.pack_into("<I", text, 0x10, bl(base + 0x10, target))                 # BL their_fn
+    st.pack_into("<I", text, 0x20, 0xEA000000 | (((target - (base + 0x28)) >> 2) & 0xFFFFFF))  # B their_fn
+    st.pack_into("<I", text, 0x40, 0xE12FFF1E)                               # their_fn: BX LR
+    rodata = st.pack("<II", target, 0x1234)                                  # a device table: its pointer
+    game = tmp_path / "game"
+    game.write_bytes(_elf32(base, bytes(text), {"their_fn": target}, (0x20000, rodata)))
+    blob_va = 0x500000
+    btext = st.pack("<I", 0xE12FFF1E)
+    blob = tmp_path / "blob.elf"
+    blob.write_bytes(_elf32(blob_va, btext, {"our_fn": blob_va}))
+    out = tmp_path / "grown"
+    r = s1grow.grow(str(game), str(blob), ["their_fn=our_fn"], str(out))
+    assert r["calls"] == {"their_fn": 3} and r["base"] == blob_va
+    g = out.read_bytes()
+    loads = [h for h in s1grow.phdrs(g) if h[1] == s1grow.PT_LOAD]
+    assert any(h[3] == blob_va and h[6] == 7 for h in loads)                 # RWX at the blob's address
+    assert not [h for h in s1grow.phdrs(g) if h[1] == s1grow.PT_GNU_STACK]
+    w = st.unpack_from("<I", g, 0x1000 + 0x10)[0]
+    imm = w & 0xFFFFFF
+    assert (w >> 24) == 0xEB and base + 0x10 + 8 + (imm << 2) == blob_va     # the BL now calls ours
+    assert st.unpack_from("<I", g, 0x1000 + 0x80)[0] == blob_va             # the table's pointer too
+
+
+def test_spike1_runtime_hooks_by_their_cxx_names():
+    src = open(os.path.join(REPO, "tools", "padvm", "s1", "padvm_s1.c"), encoding="utf-8").read()
+    from pinball_decryptor.plugins.stern import spike1_video_modes as S1
+    for hook in S1.HOOKS:
+        theirs, ours = hook.split("=")
+        assert theirs in src and ("void %s(" % ours) in src, hook

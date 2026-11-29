@@ -83,6 +83,8 @@
 #define VM_MAX_FIRES      128   /* card runs in one step; past it a run is dropped (counted in rules_dropped) */
 #define VM_MAX_LEFT       64    /* things that left the screen in one step, for leaves_screen cards */
 #define VM_SPAWN_MAX      8     /* things one spawn step makes */
+#define VM_MAX_WORDRUNS   64    /* words drawn in one list, as runs (PAD-1676's dots renderer) */
+#define VM_WORDRUN_CHARS  40
 
 /* ---- input: one word a step ---- */
 #define VM_IN_LEFT      0x01u   /* left flipper button held */
@@ -222,6 +224,17 @@ typedef struct {
     uint32_t dropped;           /* entries that did not fit (VM_MAX_ENTRIES) */
     pm_vm_entry e[VM_MAX_ENTRIES];
 } pm_vm_list;
+
+/* PAD-1676: one run of words in this step's list, kept beside it (never hashed): a screen that cannot show the
+ * glyphs (a dot-matrix panel shows the stage at 1/10.625) draws the words with its own dot font on the same anchor.
+ * Its glyph quads are entries first .. first + count - 1 of the list. */
+typedef struct {
+    uint32_t first, count;
+    int32_t cx, cy, line_h;         /* the line's middle and height, stage px 16.16 */
+    uint32_t fill, outline;         /* 0xRRGGBBAA; outline 0 none */
+    int32_t alpha, n;
+    char s[VM_WORDRUN_CHARS];
+} vm_wordrun;
 
 /* ---- the packed document, as read (fields are the engine's own) ---- */
 typedef struct { int32_t shape, x, y, w, h; } vm_hitbox;  /* shape -1 none, 0 box, 1 circle (w = r) */
@@ -421,6 +434,8 @@ typedef struct vm_engine {
                                                              the moment they are wholly off the stage, moving away */
     /* this step's output */
     pm_vm_list list;
+    vm_wordrun wruns[VM_MAX_WORDRUNS];   /* PAD-1676: this list's words as runs, for the dots renderer */
+    int32_t nwruns;
     vm_event events[VM_MAX_EVENTS];
     int32_t nevents, events_dropped;
     int32_t held_events;             /* vm_start's own events, handed out with the first step */

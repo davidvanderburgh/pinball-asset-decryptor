@@ -151,6 +151,13 @@ def grow(game, blob, hooks, out):
                     raise SystemExit("s1grow: %#x is out of BL range of %#x" % (to, pc))
                 struct.pack_into("<I", raw, off + i, (w & 0xFF000000) | (d & 0x00FFFFFF))
                 n += 1
+        # and every word in the program's loaded bytes holding its address: a function reached through a pointer (a
+        # device table's packer, a callback) is called through ours the same way
+        for (_o, ty, off, va, fs, _ms, fl, _al) in loads:
+            for i in range(0, fs - 3, 4):
+                if u32(raw, off + i) == t:
+                    struct.pack_into("<I", raw, off + i, to)
+                    n += 1
         done[theirs] = n
         if not n:
             raise SystemExit("s1grow: no call to %s in the program" % theirs)

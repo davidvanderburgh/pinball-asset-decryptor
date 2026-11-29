@@ -324,6 +324,36 @@ int drmModeRmFB(int fd, uint32_t fb)
     return 0;
 }
 
+/* PAD-1673: libdrm's fb read-back and PRIME export, answered as the real libdrm answers them. The mode runtime's
+ * drawing on Spike 3 (pad_mode_runtime.c, "Spike 3's route") reads the fb a flip shows back to its buffer, exports
+ * it and imports it as an EGL image of its own; the dup of the bo's memfd is the same file, so pad_s3_bo_by_fd finds
+ * the same bo and the bridge draws into the texture the flip presents. */
+typedef struct { uint32_t fb_id, width, height, pitch, bpp, depth, handle; } drmModeFB;
+drmModeFB *drmModeGetFB(int fd, uint32_t fb)
+{
+    drmModeFB *r;
+    struct gbm_bo *bo;
+    uint32_t h = 0;
+    (void)fd;
+    pthread_mutex_lock(&mu);
+    if (fb >= 100 && fb < 356) h = fb_bo[fb - 100];
+    pthread_mutex_unlock(&mu);
+    if (!(bo = bo_by_handle(h)) || !(r = calloc(1, sizeof *r))) return NULL;
+    r->fb_id = fb; r->width = bo->w; r->height = bo->h; r->pitch = bo->stride; r->bpp = 32;
+    r->depth = bo->format == 0x34325241u ? 32 : 24;            /* AR24 : XR24 */
+    r->handle = h;
+    return r;
+}
+void drmModeFreeFB(drmModeFB *f) { free(f); }
+int drmPrimeHandleToFD(int fd, uint32_t handle, uint32_t flags, int *prime_fd)
+{
+    struct gbm_bo *bo = bo_by_handle(handle);
+    (void)fd; (void)flags;
+    if (!bo || !prime_fd) return -1;
+    *prime_fd = dup(bo->dmafd);
+    return *prime_fd < 0 ? -1 : 0;
+}
+
 /* Which window a crtc's pictures go to: 0 = the main one (the first crtc the
  * game shows), 1 = the second. An id that is no crtc of ours is the main. */
 static uint32_t disp_of(uint32_t crtc)

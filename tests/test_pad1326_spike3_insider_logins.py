@@ -293,8 +293,10 @@ def test_the_finder_names_each_ports_player_sites(key):
     for line in lines:
         assert line.split() in (carried if PORTS[key][1] else commented), line
         assert line.split() not in (commented if PORTS[key][1] else carried), line
-    if not PORTS[key][1]:                               # no switch edge: the button cannot be read
-        assert not re.search(r"^site switch_edge", text, re.M)
+    if not PORTS[key][1] and key not in ("pokemon_le", "pokemon_pro", "star_wars_2025_le",
+                                                   "star_wars_2025_pro"):
+        assert not re.search(r"^site switch_edge", text, re.M)   # no switch edge: the button cannot be read
+    # (PAD-1673 gave those three the drain's edge point for the screen game; their co-op lines stay commented: unproven)
 
 
 def test_elgs_paired_lines_are_the_finders():

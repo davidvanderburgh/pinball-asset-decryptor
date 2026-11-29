@@ -383,7 +383,7 @@ class VideoModesTab(TabService):
                          "fps": anim.get("fps", A.DEFAULT_FPS), "loop": anim.get("loop", True),
                          "anim": anim.get("id", ""), "anim_frames": anim.get("frames") or [0],
                          "anchor": p.get("anchor") or [0.5, 0.5], "hitbox": p.get("hitbox"),
-                         "uses": self._uses(p["id"]), "file": p.get("file")})
+                         "uses": self._uses(p["id"]), "file": p.get("file"), "sharp": self._sharp_info(md, p)})
         phases = []
         for ph in doc.get("phases") or []:
             phases.append({"id": ph["id"], "title": ph.get("title") or ph["id"], "kind": ph.get("kind"),
@@ -799,6 +799,38 @@ class VideoModesTab(TabService):
                         lay["picture"] = new
             p["id"] = new
         return self._save("Change a picture")
+
+    @staticmethod
+    def _sharp_info(md, p):
+        """PAD-1673: a picture's sharper art for the inspector: {file, w, h, k}, or None."""
+        A, _, _, _ = _mods()
+        got = A.sharp_sheet(md, p) if p.get("sharp") else None
+        if not got:
+            return None
+        return {"file": p["sharp"], "w": got[0].width, "h": got[0].height, "k": round(got[1], 4)}
+
+    @rpc
+    def set_sharp(self, pid, on=True, path=None):
+        """PAD-1673: bring in (a file chosen, or ``path``) or take out picture ``pid``'s sharper art."""
+        A, _, _, _ = _mods()
+        if self._doc is None or self._picture(pid) is None:
+            return False
+        if not on:
+            A.set_sharp(self._mode_dir(), self._doc, pid, None)
+            return self._save("Take out sharper art")
+        if not path:
+            start = self.window.last_browse_dir("vmodes") if hasattr(self.window, "last_browse_dir") else ""
+            got = compat.filedialog.askopenfilename(title="Sharper art for %s" % pid, filetypes=ART_TYPES,
+                                                    initialdir=start if start and os.path.isdir(start) else "")
+            path = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not path:
+                return False
+        try:
+            k = A.set_sharp(self._mode_dir(), self._doc, pid, os.path.normpath(path))
+        except A.ArtError as e:
+            compat.messagebox.showerror("Video modes", str(e))
+            return False
+        return k if self._save("Add sharper art") else False
 
     @rpc
     def remove_picture(self, pid):

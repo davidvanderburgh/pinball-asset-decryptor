@@ -1175,8 +1175,12 @@ _LANE = re.compile(r"^SHOOTER LANE( OPTO)?$")
 def _switch_named(game_elf, pattern):
     from . import portgen as G
     from . import portswitch as PS
+    from .adjustments import is_wide
     try:
-        sws = PS.switches(G.Elf(bytes(game_elf)))
+        if is_wide(bytes(game_elf[:0x40])):
+            sws = PS.switches_a64(game_elf)             # PAD-1673: a Spike 3 program's device table (its Action button)
+        else:
+            sws = PS.switches(G.Elf(bytes(game_elf)))
     except (G.PortgenError, ValueError, struct.error, IndexError):
         return None
     for sw in sws:

@@ -51,6 +51,11 @@ def val(e):
         return "ms left on %s" % (e.get("timer") or "?")
     if k == "menu_pick":                                             # PAD-1404
         return "the item picked from %s" % (e.get("menu") or "?")
+    if k == "video_result":                                          # PAD-1668
+        what = str(e.get("what") or "phases_won").replace("_", " ")
+        if e.get("what") == "phase_won":
+            what += " %s" % (e.get("phase") or 1)
+        return "%s of the video mode %s" % (what, e.get("video") or "?")
     if k == "combo_chain":                                           # PAD-708
         return "combos in a row"
     if k == "combo_steps":
@@ -105,7 +110,8 @@ SAY = {
     "add_time": lambda b: "Add %s s to the clock" % val(b.get("seconds")),
     "set_time": lambda b: ("Keep at least %s s on the clock" if b.get("at_least") else "Set the clock to %s s")
     % val(b.get("seconds")),
-    "multiball": lambda b: "%s-ball multiball, ball save %s s" % (b.get("balls"), b.get("save", 0)),
+    "multiball": lambda b: "%s-ball multiball, ball save %s s" % (
+        val(b["balls"]) if isinstance(b.get("balls"), dict) else b.get("balls"), b.get("save", 0)),   # PAD-1668: worked out
     "ball_save": lambda b: "Ball save %s s" % b.get("seconds"),
     "drain_to_one": lambda b: "Take the extra balls away (flippers off until they drain, one ball back)",
     "flippers": lambda b: "Flippers back on" if b.get("to") == "on" else "Flippers off",   # PAD-1406
@@ -154,6 +160,7 @@ SAY = {
     "roster_progress": lambda b: "Its selection screen tile shows %s of %s" % (val(b.get("done")), val(b.get("of"))),
     "hud_award": lambda b: "Award on the HUD: “%s”" % (b.get("text") or ""),
     "menu_open": lambda b: "Open the menu %s" % (b.get("menu") or "?"),                  # PAD-1404
+    "video_play": lambda b: "Play the video mode %s" % (b.get("video") or "?"),            # PAD-1668
     "menu_close": lambda b: "Close the menu %s" % (b.get("menu") or "?"),
 }
 #: the block's family, as the page colours it (modes_blocks.js STMT_CLASS)
@@ -165,7 +172,8 @@ FAMILY = {"start_mode": "mode", "light_mode": "mode", "unlight_mode": "mode", "s
           "timer_start": "timer", "timer_stop": "timer", "hud_text": "hud", "hud_counter": "hud", "hud_gauge": "hud", "hud_progress": "hud", "roster_progress": "hud",
           "hud_award": "hud", "hold": "mech", "scoop_hold": "mech", "let_go": "mech", "shield": "mech",
           "building": "mech", "shake": "mech", "shake_game": "mech", "spare_drive": "mech",
-          "menu_open": "show", "menu_close": "show"}                                       # PAD-1404
+          "menu_open": "show", "menu_close": "show",                                       # PAD-1404
+          "video_play": "mode"}                                                            # PAD-1668
 FAMILY_COLOUR = {"hat": "#c28a12", "mode": "#8b5bd6", "score": "#2f9a5b", "var": "#c8553a", "timer": "#b0457e",
                  "flow": "#d77a21", "show": "#3a78c9", "hud": "#a8457a", "own": "#b8458f", "mech": "#5d6b7e"}
 
@@ -205,6 +213,8 @@ def hat(h):
         return "When %s runs out" % (h.get("timer") or "a timer")
     if k == "menu_pick":                                             # PAD-1404
         return "When the player picks from %s" % (h.get("menu") or "a menu")
+    if k == "video_done":                                            # PAD-1668
+        return "When the video mode %s is over" % (h.get("video") or "?")
     if k == "challenge":
         return "When the player picks the challenge %s" % (h.get("challenge") or "?")
     if k == "combo":                                                 # PAD-708

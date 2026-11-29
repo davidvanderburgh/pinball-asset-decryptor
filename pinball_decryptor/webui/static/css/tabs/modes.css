@@ -833,3 +833,9 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .jjpl-pchip.moved { border-color: rgba(255, 60, 200, .7); color: var(--ink); }
 .jjpl-pchip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
 .jjpl-show { gap: 8px; align-items: center; margin: -6px 0 14px; }
+
+/* PAD-1674: a JJP video mode's row and page */
+.vm-pill { background: #1f8f83; color: #fff; border-color: #1f8f83; }
+.jjpm-video { gap: 14px; }
+.jjpm-vm-facts { display: grid; gap: 8px; }
+.jjpm-vm-facts > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: baseline; font-size: 13px; }

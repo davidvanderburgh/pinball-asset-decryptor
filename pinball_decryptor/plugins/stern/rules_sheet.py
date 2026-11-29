@@ -243,14 +243,14 @@ def _round_until(sim, shots, tries=START_TRIES, shared=()):
     return None
 
 
-def start_rule(program, others=()):
+def start_rule(program, others=(), videos=None):
     """How a blocks mode starts, played on the desk, and its first run: a dict with ``words`` (the Start column),
     ``counts`` (what the 1st, 2nd and 3rd start take), ``shots``, ``lit`` (the shot it is lit at, if it is) and
     ``run``: :func:`play`'s record of the first run. Between starts each run is played out (a mode may count a start
     only once it got somewhere: GODZILLA ANGRY's multiball) and the ball ends. ``others``: ``[(name, program)]`` of
     the project's other blocks modes, which name the modes a shared variable waits on."""
     idle = _idle_shots(program)
-    base = BS.Sim(program)
+    base = BS.Sim(program, videos)                  # PAD-1668: the video modes it may play, their lengths
     result = {"counts": [], "shots": [], "lit": "", "run": None, "words": ""}
     for hat in _idle_combos(program):           # PAD-708: a combo starts it
         sim = base.copy()
@@ -448,6 +448,9 @@ def play(program, sim, quick=False):
     record["stages"].append(cur)
     mark = _last_start(sim.events)                  # the events not yet put to a stage
     while sim.running and sim.now < end_at:
+        if sim.video_due:                           # PAD-1668: a video mode plays over it: nothing to shoot meanwhile
+            sim.advance(max(1, min(sim.video_due.values()) - sim.now))
+            continue
         if stage_of(sim) != cur["n"]:
             cur = {"n": stage_of(sim), "titles": [], "shots": [], "clock": 0, "balls": 0}
             record["stages"].append(cur)
@@ -513,7 +516,7 @@ def play(program, sim, quick=False):
             break                                       # a stage that never ends (a multiball's jackpots)
     if sim.running:
         sim.end("time")
-    record["stages"] = [st for st in record["stages"] if st["shots"]]
+    record["stages"] = [st for st in record["stages"] if st["shots"] or st.get("videos")]   # PAD-1668: or a video mode
     return record
 
 
@@ -610,6 +613,8 @@ def _note_events(st, events):
             st["clock"] = e[1]
         elif e[0] == "multiball" and not st.get("balls"):
             st["balls"] = e[1]
+        elif e[0] == "video" and e[1] not in st.setdefault("videos", []):      # PAD-1668: Play video mode
+            st["videos"].append(e[1])
 
 
 def _window(st):
@@ -689,7 +694,12 @@ def stage_line(st, mode_name, seconds=0):
     what = ", ".join(names)
     if len(shots) > 6:
         what += " and %d more" % (len(shots) - 6)
-    if st.get("balls", 0) > 1:
+    if st.get("videos"):                            # PAD-1668: the video modes this stage plays
+        vids = "plays the video mode %s" % " and ".join(_VIDEO_TITLES.get(v, v) for v in st["videos"])
+        if st.get("balls", 0) > 1:
+            vids += ", then a multiball of up to %d balls" % st["balls"]
+        what = "%s; %s" % (vids, what) if what else vids
+    elif st.get("balls", 0) > 1:
         what = "%d balls, %s" % (st["balls"], what)
     title = stage_title(st, mode_name)
     line = ("%s: %s" % (title, what)) if title else what
@@ -706,9 +716,40 @@ def stage_line(st, mode_name, seconds=0):
     return line
 
 
-def blocks_rules(program, others=()):
+#: PAD-1668: the project's video modes' titles, by folder, for the words of a stage that plays one (set by generated)
+_VIDEO_TITLES = {}
+
+
+def video_info(doc):
+    """PAD-1668: what the blocks simulator needs of a video mode: its phases and its length in seconds."""
+    phases = doc.get("phases") or []
+    return {"phases": len(phases), "seconds": int(sum(float(ph.get("length_s") or 30) for ph in phases)) or 60,
+            "title": str(doc.get("title") or doc.get("id") or "").upper()}
+
+
+def video_rules(doc):
+    """PAD-1668: the generated words of a video mode: each phase (its title, what it asks, its clock), then what it
+    pays into the pinball game."""
+    from ...core.video_mode import pays as VP
+    stages = []
+    for ph in doc.get("phases") or []:
+        line = str(ph.get("title") or ph.get("id") or "").strip()
+        if ph.get("objective"):
+            line = "%s: %s" % (line, str(ph["objective"]).strip()) if line else str(ph["objective"]).strip()
+        if ph.get("length_s"):
+            line += " (%s)" % secs(int(float(ph["length_s"]) * 1000))
+        stages.append(line)
+    pays = VP.describe(doc)
+    if pays:
+        stages.append("Pays " + "; ".join(pays))
+    return {"name": str(doc.get("title") or doc.get("id") or "").upper(), "start": "Played by another mode, with the "
+            "flipper buttons and Action while the ball is held", "stages": stages, "cash": "", "balls": 1, "seconds": 0,
+            "counts": []}
+
+
+def blocks_rules(program, others=(), videos=None):
     """The generated words of a blocks mode: ``{"name", "start", "stages": [...], "cash", "balls"}``."""
-    start = start_rule(program, others)
+    start = start_rule(program, others, videos)
     run = start.get("run") or {"stages": [], "cash": "", "balls": 1}
     name = program.get("name") or ""
     ending = end_titles(program)
@@ -873,7 +914,18 @@ def project_modes(project, profile=None):
             left.append((slug, spec.name, "it is not ready to build: " + " ".join(problems)))
             continue
         out.append((slug, "form", spec.name, spec))
+    videos = sorted(n for n in (BM.project_videos(MP.mode_folder(project, "x")) or ()))   # PAD-1668
+    for slug in videos:
+        try:
+            with open(os.path.join(MP.mode_folder(project, slug), "video_mode.json"), encoding="utf-8") as f:
+                doc = json.load(f)
+        except (OSError, ValueError) as e:
+            left.append((slug, slug, "its video_mode.json does not load (%s)" % e))
+            continue
+        out.append((slug, "video", str(doc.get("title") or slug).upper(), doc))
     for slug in CM.code_slugs(project):
+        if slug in videos:                      # PAD-1668: a video mode's built C is not a code mode of the person's
+            continue
         if BM.is_blocks(project, slug):
             try:
                 prog = BM.load(project, slug)
@@ -895,7 +947,7 @@ _CACHE = {}                              # (kind, what the words are made from) 
 
 
 def _key(kind, data, others=()):
-    if kind == "blocks":
+    if kind in ("blocks", "video"):
         body = data
     elif kind == "form":
         body = data.to_json()
@@ -910,17 +962,24 @@ def generated(modes):
     """``{slug: words}`` for every mode in ``modes`` (:func:`project_modes`). A mode's words are kept while what
     they come from is unchanged, so a sheet made again after an edit of the person's words is quick."""
     blocks = [(name, data) for _s, kind, name, data in modes if kind == "blocks"]
+    videos = {s_: video_info(data) for s_, kind, _n, data in modes if kind == "video"}   # PAD-1668
+    _VIDEO_TITLES.clear()
+    _VIDEO_TITLES.update({k: v["title"] for k, v in videos.items()})
     out = {}
     for slug, kind, name, data in modes:
         others = [(n, d) for n, d in blocks if d is not data] if kind == "blocks" else []
         key = _key(kind, data, [(n, d) for n, d in others if _modes_setting(_shared_read(data), [(n, d)])]
                    if kind == "blocks" else ())
+        if kind == "blocks" and videos:         # PAD-1668: the video modes it plays are part of its words
+            key = (key[0], key[1] + ":" + hashlib.sha1(json.dumps(videos, sort_keys=True).encode()).hexdigest()[:12])
         if key in _CACHE:
             out[slug] = dict(_CACHE[key])
             continue
         try:
             if kind == "blocks":
-                words = blocks_rules(data, others)
+                words = blocks_rules(data, others, videos)
+            elif kind == "video":                   # PAD-1668
+                words = video_rules(data)
             elif kind == "form":
                 words = form_rules(data)
             else:

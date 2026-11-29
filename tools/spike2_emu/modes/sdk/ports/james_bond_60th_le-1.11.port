@@ -617,6 +617,11 @@ text show_name_6          Small chase
 text show_kind_6          accent
 value show_secs_6         2
 
+# ---- the game's Challenge list (PAD-615, portchallenge.py): each challenge's own start on the ball's start event ----
+# PAD-1668: no challenge list on this build - only the framework's take-an-extra-ball test (its movw/movt: the count byte)
+site  challenge_extra_ball 0x0014fee4 0xe30d3940 0xe340305f
+site  extra_ball_award   0x00150218 0xe92d4070 0xe1a06000
+
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x001ca984 0xe92d4ff0 0xe24dd0bc
 

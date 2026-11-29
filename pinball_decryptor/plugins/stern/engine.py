@@ -10256,6 +10256,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import saved_progress as _SP
         _saved_modes = _SP.wanted(assets_dir, list(mode_list) + list(code_list))
         saved_menu = _SavedProgressMenu(log) if _saved_modes else None
+        # PAD-1668: VIDEO MODES, when the card carries a video mode (Off / Short / Normal / Long)
+        from . import video_modes_setting as _VMS
+        _video_modes = _VMS.wanted(assets_dir, list(mode_list) + list(code_list))
+        video_menu = _VideoModesMenu(log) if _video_modes and not _is_spike3(disk_f) else None
         # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
         from . import service_menu as _SvM_f
         flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
@@ -10282,7 +10286,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else:
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, hand_menu,
-                                              image_menu, saved_menu, cvd_menu, spk_menu, flip_menu,
+                                              image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -10292,6 +10296,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         hand_setting = 0
         image_setting = 0
         saved_setting = 0
+        video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         if (text_edits or shader_prof is not None or clip_job is not None
@@ -10333,6 +10338,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if saved_menu is not None and saved_menu.ok:
                 # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
                 saved_setting = saved_menu.setting.live
+            if video_menu is not None and video_menu.ok:
+                # PAD-1668: no VIDEO MODES row (no spare setting left): the video modes play as made (Normal)
+                video_setting = video_menu.setting.live
             if cvd_menu is not None and cvd_menu.ok:
                 # PAD-1589: no COLOR BLIND row: the project's preset always on
                 cvd_setting = cvd_menu.setting.live
@@ -10777,6 +10785,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     online_setting=online_setting,                     # Simon: ONLINE CO-OP
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
+                    video_setting=video_setting,                       # PAD-1668: VIDEO MODES
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
                     menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg) else None,   # service menu rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
@@ -13055,6 +13064,35 @@ class _SavedProgressMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so the modes' saved "
                  "progress is kept but nothing on the machine clears it." % self.why, "warning")
+
+
+class _VideoModesMenu(_MusicModeMenu):
+    """PAD-1668: VIDEO MODES in the game's own service menu (:mod:`.video_modes_setting`): 0 Off, 1 Short, 2 Normal,
+    3 Long, Normal to start with - on a card that carries a video mode. A row of its own, or one of the settings on
+    the MORE SETTINGS rows (PAD-1382). Without it the video modes play as made (pm_video_modes() answers Normal)."""
+
+    KEY = "video_modes"
+
+    def __init__(self, log):
+        from . import video_modes_setting as _VMS
+        super().__init__(_VMS.MENU_VALUES, (), log)
+
+    def wanted(self):
+        from . import video_modes_setting as _VMS
+        return self.KEY, _VMS.MENU_VALUES, (), {"default": _VMS.MENU_DEFAULT, "help_text": _VMS.MENU_HELP,
+                                                "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Video modes: VIDEO MODES is in the operator menu (%s), its help line \"%s\": Normal to start with, 0 "
+                 "turns the video modes off." % (self.setting.where, self.setting.help), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Video modes: VIDEO MODES could not be added to the operator menu (%s), so the video modes always "
+                 "play as made (Normal)." % self.why, "warning")
 
 
 class _CoopMenu(_MusicModeMenu):

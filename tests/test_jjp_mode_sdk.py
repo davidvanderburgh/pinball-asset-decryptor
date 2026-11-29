@@ -839,9 +839,12 @@ def test_the_menus_look_is_title_cfgs_and_checked(tmp_path):
 
 def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     """jjp_mode.h API 2 added game_mode after idle (a library built for 1 is read only up to it),
-    and the runtime takes 1 or 2; every read of game_mode checks the api first."""
+    and the runtime takes 1 to 3; every read of game_mode checks the api first. API 3 (PAD-1674) added calls only
+    (jm_video_*), no callback: a library built for 2 is the same struct."""
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 2 " in h
+    assert "#define JM_API 3 " in h
+    for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
+        assert re.search(r"\b%s\(void\);" % fn, h), fn
     struct = h[h.index("struct jm_mode {"):h.index("};", h.index("struct jm_mode {"))]
     fields = re.findall(r"\(\*([a-z_]+)\)", struct)
     assert fields == ["start", "shot", "scored", "tick", "end", "idle", "game_mode"]

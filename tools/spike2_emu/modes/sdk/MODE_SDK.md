@@ -7938,6 +7938,18 @@ store is cleared) and each change is kept; a game's start, a ball's end and the 
 variable may be saved too (key `shared:<name>`: every mode naming it keeps the same value); a mode's own is
 `<slug>:<name>`. New Game Plus is a Set block putting the chapter back to 0.
 
+## The operator's VIDEO MODES (PAD-1668)
+
+A card that carries a video mode (a `modes/<slug>/video_mode.json` of the Video modes tab) gets **VIDEO MODES** in the
+game's own service menu (`menu_settings.VIDEO_MODES`, beside CO-OP PLAY and HANDICAP; help line "Video modes: 0 = Off,
+1 = Short, 2 = Normal, 3 = Long"), Normal to start with. A mode reads it with
+
+    int pm_video_modes(void);   /* 0 Off, 1 Short, 2 Normal, 3 Long; 2 when the card has no such setting */
+
+read from the row each call, so an operator's change counts at once. The Write puts `videomodes.cfg` beside the
+runtime (`video_modes_setting.cfg_text`: `setting <the row's value: an address, or MSET_BASE + 4k on the shared
+rows>`); without it (no video mode, no spare row left) or with a value that is not mapped, the answer is 2.
+
 Proof (emulator, X-Men LE and Pro 0.98; `docs/plans/pad1402_saved_progress.md`): a 2-player game and a 1-player game
 counted each player's balls and everyone's total on from the store, power cycles kept them, and a factory reset (the
 title's NVRAM wiped) put the row back at Clear: the runtime cleared the store and the next game counted from 1. A

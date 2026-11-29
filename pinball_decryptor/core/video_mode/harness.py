@@ -72,6 +72,7 @@ def run_engine(runner, pack_path, args):
 
 def parse(out):
     events, cues, dumps, end = [], [], [], {}
+    pays = None
     for line in out.splitlines():
         if line.startswith("E "):
             _, s, t, a, b, c = line.split()
@@ -82,8 +83,12 @@ def parse(out):
         elif line.startswith("D "):
             parts = line.split()
             dumps.append((int(parts[1]), [int(x, 16) for x in parts[2:]]))
+        elif line.startswith("PAYS "):                 # PAD-1668: what the play paid (vm_pays.h), kept under END's
+            pays = {k: int(v) for k, v in (kv.split("=") for kv in line.split()[1:])}
         elif line.startswith("END "):
             end = dict(kv.split("=") for kv in line.split()[1:])
+    if pays is not None:
+        end["pays"] = pays
     return events, cues, dumps, end
 
 

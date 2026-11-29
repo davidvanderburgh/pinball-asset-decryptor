@@ -40,7 +40,11 @@ static void stop(const char *why)
     pm_log("vm_test: stops - %s", why);
 }
 static float fx(int32_t v) { return (float)v / 65536.0f; }
-static unsigned rgb_of(uint32_t c) { return PM_RGB((c >> 24) & 0xff, (c >> 16) & 0xff, (c >> 8) & 0xff); }
+static unsigned rgb_of(uint32_t c)        /* black as 1/255 of blue: the SDK reads 0 as no tint (PAD-1660) */
+{
+    unsigned v = PM_RGB((c >> 24) & 0xff, (c >> 16) & 0xff, (c >> 8) & 0xff);
+    return v ? v : PM_RGB(0, 0, 1);
+}
 
 static void draw(void)
 {

@@ -80,6 +80,9 @@ static unsigned vmr_nchg;
 
 static float vmr_fx(int32_t v) { return (float)v / 65536.0f; }
 static unsigned vmr_rgb(uint32_t c) { return PM_RGB((c >> 24) & 0xff, (c >> 16) & 0xff, (c >> 8) & 0xff); }
+/* A tint or a box's colour: the SDK reads 0 as "no tint" (white), so black goes as the nearest colour that is not 0
+ * (1/255 of blue: no eye sees it). The words' outline glyphs are tinted black; drawn white, the HUD's words had a halo. */
+static unsigned vmr_colour(uint32_t c) { unsigned v = vmr_rgb(c); return v ? v : PM_RGB(0, 0, 1); }
 
 static void vmr_say_end(const char *why)
 {
@@ -103,7 +106,7 @@ static void vmr_draw(int blank)
     }
     pm_gfx_cover(l->frame.cover_game ? 1 : 0, vmr_rgb(l->frame.clear));
     if (l->frame.cover_game)
-        pm_gfx_box(0, 0, (float)vmr_e.doc.stage_w, (float)vmr_e.doc.stage_h, vmr_rgb(l->frame.clear), 1, -1);
+        pm_gfx_box(0, 0, (float)vmr_e.doc.stage_w, (float)vmr_e.doc.stage_h, vmr_colour(l->frame.clear), 1, -1);
     for (i = 0; i < l->n; i++) {
         const pm_vm_entry *en = &l->e[i];
         if (en->tag == PM_VM_QUAD) {
@@ -119,18 +122,18 @@ static void vmr_draw(int blank)
             if (d.scale_y == 0) d.scale_y = 0.0001f;
             d.turn = vmr_fx(q->turn);
             d.alpha = (float)q->alpha / 255.0f * (float)(q->tint & 0xff) / 255.0f;
-            d.tint = (q->tint | 0xffu) == 0xffffffffu ? 0 : vmr_rgb(q->tint);
+            d.tint = (q->tint | 0xffu) == 0xffffffffu ? 0 : vmr_colour(q->tint);
             d.depth = (float)i;           /* the list is already in draw order */
             d.blend = q->blend == PM_BLEND_ADD ? PM_GFX_ADD : PM_GFX_NORMAL;
             pm_gfx_quad(&d);
         } else {
             const pm_vm_box *b = &en->u.b;
-            pm_gfx_box(vmr_fx(b->x) + sx, vmr_fx(b->y) + sy, vmr_fx(b->w), vmr_fx(b->h), vmr_rgb(b->colour),
+            pm_gfx_box(vmr_fx(b->x) + sx, vmr_fx(b->y) + sy, vmr_fx(b->w), vmr_fx(b->h), vmr_colour(b->colour),
                        (float)(b->colour & 0xff) / 255.0f, (float)i);
         }
     }
     if (l->frame.flash & 0xff)
-        pm_gfx_box(0, 0, (float)vmr_e.doc.stage_w, (float)vmr_e.doc.stage_h, vmr_rgb(l->frame.flash),
+        pm_gfx_box(0, 0, (float)vmr_e.doc.stage_w, (float)vmr_e.doc.stage_h, vmr_colour(l->frame.flash),
                    (float)(l->frame.flash & 0xff) / 255.0f, (float)l->n + 1);
     pm_gfx_end();
     if (l->n > vmr_stat_max_n) vmr_stat_max_n = l->n;

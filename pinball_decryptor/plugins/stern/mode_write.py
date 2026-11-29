@@ -2422,7 +2422,7 @@ class _EndSoundOnly:
 
 def _has_code_modes(project):
     from . import code_modes as CM
-    return bool(CM.code_slugs(project))
+    return bool(CM.code_slugs(project)) or bool(code_modes(project))   # PAD-1660: a video mode not built yet
 
 
 def describe_code(code, result=None, prof=None, project=None):

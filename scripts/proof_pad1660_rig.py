@@ -174,6 +174,20 @@ def wait_line(rig, pat, seconds, on_line=None):
     return None, None
 
 
+def start_mode(rig, tries=4):
+    """Start mode now (its own trigger, as tryit.sh start-code); a game first when the runtime says there is none."""
+    ln = None
+    for _ in range(tries):
+        rig.new_lines()
+        rig("touch", "night_harbour.start")
+        ln, _m = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
+        if ln and "begins" in ln:
+            return ln
+        say("start refused:", ln and ln[-90:], "- coin and Start:", rig("coin").strip()[-40:], rig("game").strip()[-90:])
+        time.sleep(30)
+    return ln
+
+
 def play_replay(rig, url, run, r, rundir, out):
     for f in ("night_harbour.go", "night_harbour.start", "night_harbour.stop"):
         rig("rm", f)
@@ -186,10 +200,8 @@ def play_replay(rig, url, run, r, rundir, out):
         f.write(" ".join(str(s) for s in r["steps_chosen"]) + "\n")
     rig.put(os.path.join(tmp, "replay"), "night_harbour.replay")
     rig.put(os.path.join(tmp, "holds"), "night_harbour.holds")
-    rig.new_lines()
-    webui_shot.api(url, "modes.start_now")
     got = {"held": [], "end": None, "begin": None}
-    ln, _ = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
+    ln = start_mode(rig)
     got["begin"] = ln
     say(run, ln)
     if not ln or "not started" in ln:
@@ -297,8 +309,6 @@ def main():
             say("app frames:", json.dumps({k: v.get("whole") for k, v in result["app"].items()}))
         webui_shot.api(url, "ui.select_tab", "modes")
         time.sleep(3)
-        webui_shot.api(url, "modes.select", SLUG, "code")
-        time.sleep(2)
         say("rig before:", rig("ps").strip() or "(nothing running)")
         webui_shot.api(url, "modes.tryit")
         t0, last, ts = time.time(), None, {}
@@ -334,9 +344,7 @@ def main():
                 and e.get("steps") == runs[run]["end"]["steps"]
             result["plays"][run]["rules_after"] = rig("rules").strip()
         # the live play on the cabinet's buttons
-        rig.new_lines()
-        webui_shot.api(url, "modes.start_now")
-        ln, _ = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
+        ln = start_mode(rig)
         say("live", ln)
         drive = rig("drive", "play", 40, timeout=400)
         live_lines = []
@@ -369,16 +377,7 @@ def main():
         # ended from outside
         result["outside"] = {}
         for how in ("tilt", "door", "slam"):
-            rig.new_lines()
-            webui_shot.api(url, "modes.start_now")
-            ln, _ = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
-            if not ln or "not started" in ln:
-                # no game: start one
-                say(how, "no game:", ln, rig("coin").strip()[-60:], rig("game").strip()[-80:])
-                time.sleep(20)
-                rig.new_lines()
-                webui_shot.api(url, "modes.start_now")
-                ln, _ = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
+            ln = start_mode(rig)
             time.sleep(8)
             if how == "tilt":
                 d = rig("drive", "tilt")

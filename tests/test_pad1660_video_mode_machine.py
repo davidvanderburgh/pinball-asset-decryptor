@@ -63,8 +63,10 @@ def test_build_writes_the_code_mode(tmp_path):
     stamp = json.loads((md / "machine" / VMB.STAMP).read_text(encoding="utf-8"))
     assert names[:10] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
     assert stamp["pictures"] == len(names)
-    # a code mode to every route; the set goes beside mode.so
+    # a code mode to every route; the set goes beside mode.so; the Modes tab lists it as the video mode it is
     assert SLUG in CM.code_slugs(str(proj))
+    from pinball_decryptor.plugins.stern import mode_tryit as MT
+    assert MT.list_all(str(proj)) == [(SLUG, "video", "NIGHT HARBOUR")]
     assert VMB.set_files(str(proj), SLUG) == [(SLUG + ".padgfx", str(md / "machine" / (SLUG + ".padgfx")))]
     # nothing changed: nothing written; the document changed: built again
     assert VMB.refresh(str(proj)) == []

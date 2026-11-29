@@ -435,3 +435,41 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vm-place-k { color: var(--ink-3); }
 .vm-place-v kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px;
   background: var(--panel-2); font: 12px/1.4 var(--mono, monospace); color: var(--ink-2); }
+
+/* PAD-1670: a mode made from a starter game: the note that its art is placeholder, with a Swap for each */
+.vm-starter-note { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin-bottom: 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.vm-starter-ic { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.vm-ph-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.vm-ph-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--ink-2); }
+.vm-ph-chip .icon { width: 14px; height: 14px; margin: 0 4px; }
+.vm-ph-thumb { width: 26px; height: 20px; border-radius: 3px; background: var(--panel) center / contain no-repeat; }
+.vm-ph-swap { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; cursor: pointer; color: #1b1d1f;
+  background: var(--accent); border: 0; }
+.vm-ph-swap:hover:not(:disabled) { filter: brightness(1.08); }
+.vm-ph-swap:disabled { opacity: .5; cursor: not-allowed; }
+.vm-ph-badge { position: absolute; left: 6px; top: 6px; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 85%, black); color: #fff; letter-spacing: .02em; }
+
+/* PAD-1670: the editor's first-run tour (vmodes_tour.js) */
+.vmt-tour { position: fixed; inset: 0; z-index: 400; pointer-events: auto; }
+.vmt-dim { position: fixed; inset: 0; background: rgba(8, 10, 14, .62); }
+.vmt-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(8, 10, 14, .62), 0 0 0 2px var(--accent) inset;
+  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease; pointer-events: none; }
+.vmt-card { position: fixed; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  transition: left .22s ease, top .22s ease; color: var(--ink); }
+.vmt-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.vmt-head .sp { flex: 1; }
+.vmt-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.vmt-ic .icon { width: 14px; height: 14px; }
+.vmt-say { font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.vmt-dots { display: flex; gap: 5px; }
+.vmt-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.vmt-dot.done { background: color-mix(in srgb, var(--accent) 55%, var(--line-2)); }
+.vmt-dot.on { background: var(--accent); width: 16px; border-radius: 3px; }
+.vmt-foot { display: flex; align-items: center; gap: 6px; }
+.vmt-foot .sp { flex: 1; }

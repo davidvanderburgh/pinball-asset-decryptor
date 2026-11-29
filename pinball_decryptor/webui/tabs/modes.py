@@ -2362,9 +2362,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         return True
 
     @rpc
-    def new_video_mode(self, name):
-        """The New mode wizard's Video mode way: a new, empty video mode in this project, opened on the Video
-        modes tab (where its pictures come in and Play plays it)."""
+    def new_video_mode(self, name, starter=None):
+        """The New mode wizard's Video mode way: a new video mode in this project, empty or a copy of one of the
+        starter games (``starter``, PAD-1670), opened on the Video modes tab (where its pictures come in and Play
+        plays it)."""
         if not self.project():
             self._tryit_note(MP.NO_PROJECT_HELP)
             return None
@@ -2376,7 +2377,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._save_if_edited()
         vm.use_stern()
         vm.refresh()
-        slug = vm.new_mode(str(name).strip())
+        slug = vm.new_mode(str(name).strip(), None, starter or None)
         self._publish_rows()
         self.window.select_tab("vmodes")
         return slug

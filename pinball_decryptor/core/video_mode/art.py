@@ -505,6 +505,23 @@ def default_hitbox(frames, anchor):
     return {"shape": "box", "x": round(x - ax, 1), "y": round(y - ay, 1), "w": max(1, w), "h": max(1, h)}
 
 
+def _scaled_hitbox(hb, before, after):
+    """A hit box set for a frame of ``before`` (w, h), for the same picture drawn at ``after``."""
+    if not before or not before[0] or not before[1]:
+        return None
+    kx, ky = after[0] / float(before[0]), after[1] / float(before[1])
+    out = dict(hb)
+    for k, f in (("x", kx), ("y", ky), ("w", kx), ("h", ky)):
+        if k in out:
+            out[k] = round(float(out[k]) * f, 1)
+    if "r" in out:
+        out["r"] = round(float(out["r"]) * min(kx, ky), 1)
+    for k in ("w", "h", "r"):
+        if k in out:
+            out[k] = max(1, out[k])
+    return out
+
+
 def picture_entry(sid, sprite, anchor=None, hitbox=None, file=None):
     fw, fh = sprite.size
     anchor = list(anchor) if anchor else [0.5, 0.5]
@@ -542,15 +559,33 @@ def free_id(doc, want):
 
 def save_sprite(mode_dir, doc, sid, sprite, anchor=None, hitbox=None):
     """Write ``sprite`` as ``art/<sid>.png`` in ``mode_dir`` and put its picture entry in
-    ``doc`` (replacing one of that id, keeping its anchor, hit box and animations' other
-    settings when the frame size is unchanged). Returns the entry. The document itself
+    ``doc`` (replacing one of that id, keeping its anchor, its hit box (scaled when the frame
+    size changed) and its animations by name, PAD-1670). Returns the entry. The document itself
     is not written; the caller saves it."""
     sid = valid_id(sid)
     pics = doc.setdefault("assets", {}).setdefault("pictures", [])
     old = next((p for p in pics if p.get("id") == sid), None)
-    if old is not None and anchor is None and _frame_size(old, mode_dir) == sprite.size:
-        anchor, hitbox = old.get("anchor"), hitbox or old.get("hitbox")
+    if old is not None and anchor is None:
+        # PAD-1670: a picture swapped for one of the person's own keeps how it was set up, at any size: its anchor
+        # (a share of the frame), its hit box (scaled to the new frame), and below, its animations
+        before = _frame_size(old, mode_dir)
+        anchor = old.get("anchor")
+        if hitbox is None and old.get("hitbox"):
+            hitbox = old["hitbox"] if before == sprite.size else _scaled_hitbox(old["hitbox"], before, sprite.size)
     entry = picture_entry(sid, sprite, anchor, hitbox)
+    if old is not None and old.get("animations"):
+        # the things that play one of its animations by name still find it: each keeps its id, fps and loop, with
+        # the frames the new picture has (all of them in turn when it has fewer than the animation named)
+        n = len(sprite.frames)
+        kept = []
+        for an in old["animations"]:
+            fr = [int(f) for f in an.get("frames") or [] if 0 <= int(f) < n]
+            if len(fr) < len(an.get("frames") or []):
+                fr = list(range(n))
+            kept.append(dict(an, frames=fr or [0]))
+        if n > 1 and not any(a.get("id") == "play" for a in kept):
+            kept += entry.get("animations") or []
+        entry["animations"] = kept
     path = os.path.join(mode_dir, *entry["file"].split("/"))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     sheet = make_sheet(sprite.frames)

@@ -19,6 +19,7 @@ import { KindPicker, KindPage, CurvePage, EndsPage, KindIcon } from "./vmodes_ki
 import { RulesPage, NumbersPage, newCard, newNumber } from "./vmodes_rules.js";
 import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTracks } from "./vmodes_timeline.js";
 import { Storyboard } from "./vmodes_story.js";
+import { EditorTour, tourSeen } from "./vmodes_tour.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
 
 const TEAMS = ["player", "enemy", "enemy_shot", "player_shot", "pickup", "health", "scenery"];
@@ -1755,6 +1756,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   const [pal, setPal] = useState(null);
   const [keys, setKeys] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [tour, setTour] = useState(false);     // PAD-1670: the first-run tour (vmodes_tour.js)
   const [cat, setCat] = useState(null);
   const [story, setStory] = useState(false);       // PAD-1664: the storyboard over the stage
   const [docks, setDocks] = useState(loadDocks);
@@ -1800,8 +1802,9 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         edRef.current = e;
         e.fit();
         bump();
+        if (!tourSeen()) setTour(true);
         window.__vmEditor = {
-          ready: true, ed: e,
+          ready: true, ed: e, tour: () => setTour(true),
           doc: () => e.doc,
           phase: (id) => e.setPhase(Math.max(0, e.doc.phases.findIndex((p) => p.id === id))),
           selectIndex: (i) => e.setSel(Array.isArray(i) ? i : [i]),
@@ -1874,6 +1877,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   useEffect(() => {
     const kd = (ev) => {
       const e = edRef.current;
+      if (tour) return;     // the tour has the keys
       if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); } return; }
       if (picker) return;   // the picker has the keys
       if (e && (ev.ctrlKey || ev.metaKey) && (ev.key === "b" || ev.key === "B")) { ev.preventDefault(); setStory((v) => !v); return; }
@@ -2010,6 +2014,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         <button type="button" class=${cx(zoomPct === 100 && "on")} onClick=${() => ed && ed.zoomTo(1)} ...${tip(T.one)}>100%</button>
       </div>
       <${Button} kind="ghost" size="sm" icon="search" title=${T.palette} onClick=${() => setPal({ start: "" })} />
+      <${Button} kind="ghost" size="sm" icon="map" cls="vme-tour-btn" title="The tour: where everything is in the editor, in seven short steps" onClick=${() => setTour(true)} />
       <${Button} kind="ghost" size="sm" icon="question" title=${T.keys} onClick=${() => setKeys(true)} />
       <${Button} kind="ghost" size="sm" icon="palette" cls=${cx("vme-opt", ed && ed.panel === "style" && "on")} title=${T.feel} onClick=${() => ed && ed.showStyle()}>Style<//>
       <${Button} kind="primary" size="sm" icon="play" title=${T.play} disabled=${!ed || !ed.packOk} onClick=${play}>Play<//>
@@ -2087,6 +2092,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         onClose=${() => { setStory(false); setTimeout(() => view.current && view.current.focus(), 0); }} /></div>` : null}
     ${pal && ed ? html`<${Palette} ed=${ed} ctx=${ctx} start=${pal.start} onClose=${() => { setPal(null); if (view.current) view.current.focus(); }} />` : null}
     ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} />` : null}
+    ${tour && ed ? html`<${EditorTour} root=${root.current} starter=${s.starter} onClose=${() => { setTour(false); if (view.current) view.current.focus(); }} />` : null}
     ${picker && cat && ed ? html`<${KindPicker} cat=${cat} onPick=${(k) => ed.addKind(k)}
         onClose=${() => { setPicker(false); if (view.current) view.current.focus(); }} />` : null}
   </div>`;

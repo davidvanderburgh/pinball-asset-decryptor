@@ -1,0 +1,20 @@
+{
+ "night-harbour": {
+  "hash": "e5462dfe53b3040a",
+  "steps": 3141,
+  "score": 33000,
+  "shot_step": 2462
+ },
+ "star-hopper": {
+  "hash": "119c9c46b2568bc2",
+  "steps": 3717,
+  "score": 31000,
+  "shot_step": 2463
+ },
+ "rooftop-showdown": {
+  "hash": "e6b577c83758b40f",
+  "steps": 5965,
+  "score": 26000,
+  "shot_step": 3509
+ }
+}

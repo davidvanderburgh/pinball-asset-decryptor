@@ -184,10 +184,15 @@ func _overlay() -> void:
 	layer.add_child(player)
 	fx = AudioStreamPlayer.new()
 	bed = AudioStreamPlayer.new()
-	bed.finished.connect(func(): if bed.stream != null and not ended: bed.play())
+	bed.finished.connect(_bed_done)
 	layer.add_child(fx)
 	layer.add_child(bed)
 	rt.add_child(layer)
+
+
+func _bed_done() -> void:          # a bed plays on until the engine changes it
+	if bed.stream != null and not ended:
+		bed.play()
 
 
 # the Warden's queue, coil-firing messages taken out (the last kept per coil)
@@ -286,7 +291,7 @@ func _process(_delta: float) -> void:
 		var pts: int = int(vm.call("info", 1)) * int(v["pay"][0])
 		if pts < v["pay"][1]:
 			pts = v["pay"][1]
-		var paid := rt._award(pts) if pts > 0 else 0
+		var paid: int = rt._award(pts) if pts > 0 else 0
 		m["total"] += paid
 		rt.plog("vm %s: pays %d (%d x %d)" % [v["slug"], paid, vm.call("info", 1), v["pay"][0]])
 		var word := "won" if o == 1 else "lost"
@@ -375,6 +380,19 @@ func _events() -> void:
 			12: rt.plog("vm %s: step %d FINISHED %s, score %d" % [v["slug"], sn, "WON" if a else "LOST", b])
 
 
+# the coil named after the holder that started the play (its switch "vuk" -> Coils.VUK), else -1
+func named_coil() -> int:
+	if m["start"].is_empty():
+		return -1
+	var stem: String = str(Switches.items[m["start"][0]].name).to_lower().replace("_", "")
+	var consts: Dictionary = Coils.get_script().get_script_constant_map()
+	for k in consts:
+		var n := str(k).to_lower().replace("_", "")
+		if typeof(consts[k]) == TYPE_INT and (n == stem or (stem.length() >= 3 and n.contains(stem))):
+			return int(consts[k])
+	return -1
+
+
 func holder_coil() -> int:
 	var best := -1
 	for c in early:
@@ -400,10 +418,15 @@ func finish(why: String, outside: bool) -> void:
 		parts.append("coil %d x%d" % [c, count[c]])
 	var asked := ", ".join(parts)
 	var kick := "; the game asked to fire nothing while it held"
-	var hc := holder_coil()
-	if hc >= 0:
+	var named := named_coil()
+	var hc := named if named >= 0 else holder_coil()
+	if hc >= 0 and last.has(hc):
 		Warden.outbound_message_queue.append(last[hc])
 		kick = "; the game asked to fire %s while it held; coil %d fired now (the ball kicked out)" % [asked, hc]
+	elif hc >= 0:
+		Coils.pulse(hc)
+		kick = "; the game asked to fire %s while it held; its holder's coil %d pulsed (the ball kicked out)" % [
+			asked if asked != "" else "nothing", hc]
 	var tilt := outside and why.contains("tilt")
 	if flippers_were and not tilt:
 		Flippers.enable()

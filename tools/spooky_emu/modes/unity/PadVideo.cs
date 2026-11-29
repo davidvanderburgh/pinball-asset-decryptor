@@ -436,6 +436,11 @@ public static class PadVideo {
         on = null;
         m.EndedAt = Time.unscaledTime;
         string kick = "";
+        // the coil named after the holder that started the play goes first; the game's own asks are the fallback
+        string hold = m.Start.Count > 0 ? Glue.SwitchName(m.Start[0]) : "";
+        string stem = PadRuntime.Tok(hold).Replace("_", "");
+        string named = stem.Length < 3 ? null : Glue.CoilNames().FirstOrDefault(c => {
+            string n = PadRuntime.Tok(c).Replace("_", ""); return n == stem || n.Contains(stem); });
         if (gateBound) {
             pGate(0);
             var coils = new int[4]; var counts = new int[4];
@@ -443,14 +448,12 @@ public static class PadVideo {
             if (n > 0) {
                 kick = "; the game asked to fire " + string.Join(", ", Enumerable.Range(0, n).Select(i => "coil " + coils[i] + " x" + counts[i]).ToArray()) +
                     " while it held, " + pDropped() + " message(s) held back";
-                int hc = pHolder();
-                kick += hc >= 0 && pKick(hc) != 0 ? "; coil " + hc + " fired now (the ball kicked out)" : "; the kick did not go";
+                int hc = named != null ? -1 : pHolder();
+                if (hc >= 0) kick += pKick(hc) != 0 ? "; coil " + hc + " fired now (the ball kicked out)" : "; the kick did not go";
             } else kick = "; the game asked to fire nothing while it held";
         }
-        if (!kick.Contains("kicked out")) {        // the game asked for no eject while it held: its holder's own coil
-            string hold = m.Start.Count > 0 ? Glue.SwitchName(m.Start[0]) : "";
-            string stem = PadRuntime.Tok(hold).Replace("_", "");
-            string coil = stem.Length < 3 ? null : Glue.CoilNames().FirstOrDefault(c => PadRuntime.Tok(c).Replace("_", "").Contains(stem));
+        if (!kick.Contains("kicked out")) {        // its holder's own coil (by name), else the only coil of its kind
+            string coil = named;
             if (coil == null && stem.Length >= 3)    // "rightscoop" -> a coil named scoop, if it is the only one
                 foreach (var w in new[] { "scoop", "vuk", "saucer", "kick", "eject", "popper" })
                     if (stem.Contains(w)) {

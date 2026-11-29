@@ -10,9 +10,10 @@ import { html, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Fie
          Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { PixelEditor } from "./pixel_edit.js";
-import { VideoModePlayer } from "./vmodes_play.js";
+import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
 import { SoundCard } from "./vmodes_sound.js";
+import { StarterCards, useStarters } from "./modes_new.js";
 
 export const css = true;
 
@@ -32,6 +33,9 @@ const T = {
     + "tiled and moving at its own speed (minus is to the left); layers at different speeds give depth.",
   check: "Trim, pack and premultiply every picture as the machine would load it, and say what it costs. Nothing is "
     + "written.",
+  files: "From the game's own file you bring (its update or game-code package), make what this machine takes: a "
+    + "Pinball Brothers update for a USB stick, an American Pinball package, or the folder the Multi-boot tab puts "
+    + "in a Barrels of Fun or Big Lebowski update. Written into the mode's build folder.",
   write: "Pack and write the atlases the machine loads into the mode's build folder. Refused, naming the sprites "
     + "to shrink, when the mode is over a budget.",
   memory: "Every packed atlas as the machine holds it in memory: 4 bytes a texel (RGBA, premultiplied).",
@@ -117,16 +121,68 @@ function SheetPlayer({ src, cols, fw, fh, seq, fps, loop, playing = true, box = 
 }
 
 // ---- the list of video modes ----------------------------------------------------------------------------------
+// PAD-1670: a new video mode starts from one of the starter games (whole and playable, placeholder art made for PAD)
+// or empty, as in the Modes tab's New mode wizard
 function NewMode() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const starters = useStarters();
+  const [pick, setPick] = useState(null);
   if (!open) return html`<${Button} icon="plus" onClick=${() => setOpen(true)}>New video mode<//>`;
-  const go = () => { call("vmodes.new_mode", name); setOpen(false); setName(""); };
-  return html`<div class="row" style="gap:6px">
-    <${Field} sm value=${name} placeholder="Its name" autoFocus width="180px" onChange=${setName}
-      onCommit=${(v) => { setName(v); }} maxLength=${40} />
-    <${Button} size="sm" kind="primary" onClick=${go}>Make it<//>
-    <${Button} size="sm" kind="ghost" onClick=${() => setOpen(false)}>Cancel<//>
+  const sid = pick === null ? (starters[0] ? starters[0].id : "") : pick;
+  const st = starters.find((x) => x.id === sid);
+  const title = name.trim() || (st ? st.title : "");
+  const close = () => { setOpen(false); setName(""); setPick(null); };
+  const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null); close(); };
+  return html`<${Modal} title="New video mode" icon="play" wide cls="vm-new" onClose=${close}
+      footer=${html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
+        <${Button} kind="primary" icon="play" disabled=${!title} onClick=${go}>Make it<//>`}>
+    <div class="stack" style="gap:12px">
+      <div class="nmw-sub">Start from this</div>
+      <${StarterCards} list=${starters} pick=${sid} onPick=${setPick} />
+      <label class="stack" style="gap:4px"><span class="lbl">What is it called?</span>
+        <${Field} value=${name} placeholder=${st ? st.title : "Its name"} autoFocus onChange=${setName} maxLength=${40}
+          onKeyDown=${(e) => { if (e.key === "Enter") go(); }} /></label>
+      <div class="small muted wrap">${st ? "A copy of " + st.title + ", whole and playable: its phases, intro, win and loss clips, music and sounds. Its art is placeholder made for PAD; swap it for your own first."
+        : "An empty mode: one blank phase. Bring your pictures in and pick game kinds for its phases."}</div>
+    </div>
+  <//>`;
+}
+
+// PAD-1670: a mode made from a starter: its art is placeholder, so swapping it is the first thing suggested. Each
+// picture, sound and clip still the starter's own has a Swap; one swapped drops off by itself.
+function StarterNote({ s, pics, onShow }) {
+  const st = s.starter;
+  if (!st || st.dismissed || !st.left) return null;
+  const byId = Object.fromEntries((pics || []).map((p) => [p.id, p]));
+  const n = (k, one, many) => (st[k].length ? st[k].length + " " + (st[k].length === 1 ? one : many) : "");
+  const what = [n("pictures", "picture", "pictures"), n("sounds", "sound", "sounds"), n("clips", "clip", "clips")].filter(Boolean);
+  const chip = (kind, id) => {
+    const p = kind === "pictures" ? byId[id] : null;
+    const swap = () => (kind === "pictures" ? call("vmodes.pick", id) : call("vmodes.swap_file", kind, id));
+    return html`<span class="vm-ph-chip" key=${kind + id}>
+      ${p && !p.missing ? html`<span class="vm-ph-thumb" style=${{ backgroundImage: "url(" + srcOf(p.path, p.v) + ")" }}></span>`
+        : html`<${Icon} name=${kind === "sounds" ? "music" : kind === "clips" ? "film" : "image"} />`}
+      <span class="mono small">${id}</span>
+      <button type="button" class="vm-ph-swap" disabled=${s.running} onClick=${swap}
+        ...${tip(kind === "pictures" ? "Bring your own picture in to take this one's place: its things and backgrounds use it at once"
+          : kind === "sounds" ? "Pick a sound file of your own to play wherever this one plays" : "Pick a video of your own to play where this clip plays")}>Swap</button>
+    </span>`;
+  };
+  return html`<div class="vm-starter-note" role="note">
+    <div class="row" style="gap:10px;align-items:flex-start">
+      <span class="vm-starter-ic"><${Icon} name="image" /></span>
+      <div class="stack grow" style="gap:4px;min-width:0">
+        <b>Make ${st.title} your own: swap its art first</b>
+        <div class="small muted wrap">It plays as it is, but everything in it is placeholder made for PAD. Still to swap: ${what.join(", ")} (of ${st.of}). Bring your own in for each: anything that uses it, uses yours.</div>
+      </div>
+      <${Button} size="sm" kind="ghost" onClick=${onShow}>Show the pictures<//>
+      <${Button} size="sm" kind="ghost" icon="x" title="Hide this note (it stays hidden for this mode; Undo brings it back)"
+        onClick=${() => call("vmodes.starter_note", true)} />
+    </div>
+    <div class="vm-ph-list">
+      ${st.pictures.map((id) => chip("pictures", id))}${st.sounds.map((id) => chip("sounds", id))}${st.clips.map((id) => chip("clips", id))}
+    </div>
   </div>`;
 }
 
@@ -140,6 +196,7 @@ function SpriteCard({ p, on, onPick }) {
             loop=${p.loop} box=${[112, 84]} />`}
     </div>
     <div class="vm-sprite-name ellip">${p.id}</div>
+    ${p.placeholder ? html`<span class="vm-ph-badge" ...${tip("Still the starter's placeholder: swap it for your own")}>placeholder</span>` : null}
     <div class="vm-sprite-meta small muted mono">
       ${p.frames > 1 ? `${p.frames} fr · ${p.fps} fps` : "still"} · ${p.fw}×${p.fh}
     </div>
@@ -512,7 +569,7 @@ function PlaceBar({ s }) {
     <span class="vm-place-sep" aria-hidden="true"></span>
     <span class="vm-place-k">Screens</span>
     <span class="vm-place-v small" ...${tip({ head: "Made on 1360×768, fitted to each",
-      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centred; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
+      lines: ["The game runs on the cabinet's monitor: " + sizes + ".", "The stage is drawn at one scale, centered; a 16:10 screen gets bars top and bottom."] })}>${sizes}</span>
     <span class="grow"></span>
     ${pl.can_play === false ? html`<span ...${tip({ head: "This game lacks what a play needs",
       lines: ["Read off its code: " + (pl.missing || []).join(", ") + ".", "It can be made and played here; on the machine it would not start."] })}>
@@ -532,7 +589,10 @@ function Pack({ s }) {
         onClick=${() => call("vmodes.pack", false)}>Check the cost<//>
       <${Button} kind="primary" icon="save" disabled=${s.packing || !(s.pictures || []).length || s.running} title=${T.write}
         onClick=${() => call("vmodes.pack", true)}>Pack for the card<//>
+      ${((s.machines || []).find((m) => m.key === s.machine) || {}).files ? html`<${Button} icon="folder" disabled=${s.packing || !(s.pictures || []).length || s.running} title=${T.files}
+        onClick=${() => call("vmodes.make_files")}>Make the machine's files…<//>` : null}
     </div>
+    ${!r && s.written ? html`<div class=${cx("small", /^Not /.test(s.written) ? "err" : "muted")}>${s.written}</div>` : null}
     ${!r ? html`<div class="small muted vm-none">Check the cost to see what the pictures take on ${((s.machines || []).find((m) => m.key === s.machine) || {}).label || "the machine"}.</div>`
       : html`<div class="vm-report">
       ${r.budget ? html`<div class="vm-meters">
@@ -547,7 +607,7 @@ function Pack({ s }) {
       </div>` : null}
       ${(r.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">${r.problems.map((p) => html`<div>${p}</div>`)}</div><//>`
         : html`<${Note} kind="ok">Fits on ${r.label}.<//>`}
-      ${s.written ? html`<div class=${cx("small", r.ok ? "ok" : "err")}>${s.written}</div>` : null}
+      ${s.written ? html`<div class=${cx("small", r.ok && !/^Not /.test(s.written) ? "ok" : "err")}>${s.written}</div>` : null}
       ${(r.sprites || []).length ? html`<table class="vm-cost">
         <thead><tr><th>Sprite</th><th class="n">Frames</th><th class="n">Kept</th><th class="n">Memory</th><th class="n">Card</th><th class="n">Share</th></tr></thead>
         <tbody>${r.sprites.map((sp) => html`<tr class=${cx(sp.font && "muted")}>
@@ -601,6 +661,9 @@ export default function VideoModesTab() {
     ${canPlay ? html`<${Button} icon="play" disabled=${s.running}
       title="Play this video mode here, with the keyboard, a gamepad or the mouse: the machine's own engine, built for the browser"
       onClick=${() => setPlaying({})}>Play<//>` : null}
+    ${canPlay ? html`<${Button} icon="emulate" disabled=${s.running || MACHINE_BUSY.includes((s.vm_machine || {}).state)}
+      title="Try it on the machine: built into the game on the emulator (the Modes tab's Try it), a game started and this video mode started in it at once. Play it there with the cabinet's buttons, or open Play and send a recording."
+      onClick=${() => call("vmodes.machine_try")}>Try on the machine<//>` : null}
     ${s.available && s.slug ? html`<${Button} kind="ghost" icon="undo" disabled=${!(s.history && s.history.can_undo) || s.running}
       title=${"Undo" + (s.history && s.history.undo_label ? ": " + s.history.undo_label : "") + " (Ctrl+Z)"} onClick=${() => call("vmodes.edit_undo")} />
       <${Button} kind="ghost" icon="redo" disabled=${!(s.history && s.history.can_redo) || s.running}
@@ -621,6 +684,7 @@ export default function VideoModesTab() {
   return html`<div class="page vm-page">
     ${head}
     <${PlaceBar} s=${s} />
+    <${MachineLine} m=${s.vm_machine} />
     <div class="vm-modes row" style="gap:6px;flex-wrap:wrap">
       ${modes.map((m) => html`<button type="button" class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
         onClick=${() => call("vmodes.select", m.slug)} ...${tip(m.broken ? { head: "This file does not load", lines: [m.broken] } : null)}>
@@ -629,6 +693,7 @@ export default function VideoModesTab() {
     ${(s.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">
       <b>This video mode's file does not load:</b>${s.problems.slice(0, 12).map((p) => html`<div>${p}</div>`)}</div><//>` : null}
     ${s.slug && !(s.problems || []).length ? html`
+      <${StarterNote} s=${s} pics=${pics} onShow=${() => { const el = document.querySelector(".vm-pics"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
       <${Card} title="Pictures" sub="Sprites with their frames, and the pictures backgrounds are made of" cls="vm-pics"
         extra=${html`<${Button} kind="primary" icon="plus" disabled=${s.running} title=${T.add} onClick=${() => call("vmodes.pick")}>Bring art in…<//>`}>
         ${pics.length ? html`<div class="vm-grid">

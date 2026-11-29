@@ -119,6 +119,9 @@ class MultibootBackend:
     #: stick.  A BOF update is ONE FILE copied onto a FAT32 stick, which the
     #: tab says in words instead
     flash: bool = True
+    #: a video mode can ride in the update (PAD-1677: the builder's --video-mode, a folder the video mode editor's
+    #: "Make the machine's files" wrote): Barrels of Fun and The Big Lebowski
+    video_mode: bool = False
     #: the subtitle under the tab's heading
     tab_sub: str = ("Several game images on one SD card, with a boot menu the "
                     "machine shows on power-up.")
@@ -360,7 +363,7 @@ JJP = MultibootBackend(
 #: file system's 4 GiB, which the plan checks.
 _BOF = "tools/bof_emu"
 BOF = MultibootBackend(
-    key="bof", label="Barrels of Fun",
+    key="bof", label="Barrels of Fun", video_mode=True,
     tool_dir=_BOF, tool=_BOF + "/mkbofmulti.py",
     media_tool=(_BOF + "/mkbofmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_BOF + "/ensurebofselect.sh",
@@ -412,7 +415,7 @@ BOF = MultibootBackend(
 #: (ensuredpselect.sh), the static menu also drawing the preview.
 _DP = "tools/dp_emu"
 DP = MultibootBackend(
-    key="dp", label="Dutch Pinball",
+    key="dp", label="Dutch Pinball", video_mode=True,
     tool_dir=_DP, tool=_DP + "/mkdpmulti.py",
     media_tool=(_DP + "/mkdpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_DP + "/ensuredpselect.sh",

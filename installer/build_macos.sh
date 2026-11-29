@@ -36,6 +36,12 @@ cd "$ROOT_DIR"
 # install must abort the build, not silently ship a broken bundle.
 pip3 install -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.txt" -r "$ROOT_DIR/requirements-ui.txt"
 
+WHISPER_METAL_ARGS=()
+if [ "$(python3 -c 'import platform; print(platform.machine())')" = "arm64" ]; then
+    # The native extension loads its Metal libraries from pywhispercpp/.dylibs.
+    WHISPER_METAL_ARGS=(--hidden-import _pywhispercpp --collect-binaries pywhispercpp)
+fi
+
 # The e2fsprogs tools every CGC extract/write and every Stern card write on a
 # Mac runs (debugfs, e2fsck, ...): a Mac has none of them, so the app ships
 # its own instead of sending the user to Homebrew (PAD-573).  Built from the
@@ -43,6 +49,10 @@ pip3 install -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.tx
 E2FS_DIR="$SCRIPT_DIR/build/e2fsprogs"
 rm -rf "$E2FS_DIR"
 bash "$SCRIPT_DIR/build_mac_e2fsprogs.sh" "$E2FS_DIR"
+
+# The bundled and system FFmpeg builds can both lack the Chromaprint muxer.
+FPCALC_DIR="$SCRIPT_DIR/build/chromaprint"
+bash "$SCRIPT_DIR/fetch_mac_fpcalc.sh" "$FPCALC_DIR"
 
 # --add-data lines bundle the per-plugin Dockerfiles so the macOS
 # DockerExecutor in spooky / jjp can find them at runtime.
@@ -94,6 +104,10 @@ pyinstaller \
     --add-binary "$E2FS_DIR/dumpe2fs:e2fsprogs" \
     --add-binary "$E2FS_DIR/mke2fs:e2fsprogs" \
     --add-data "$E2FS_DIR/NOTICE:e2fsprogs" \
+    --add-binary "$FPCALC_DIR/fpcalc:chromaprint" \
+    --add-data "$FPCALC_DIR/LICENSE.md:chromaprint" \
+    --add-data "$FPCALC_DIR/COPYING.LGPLv2.1:chromaprint" \
+    --add-data "$FPCALC_DIR/SOURCE:chromaprint" \
     --add-data "$E2FS_DIR/SOURCE:e2fsprogs" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/Dockerfile:pinball_decryptor/plugins/spooky" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/Dockerfile:pinball_decryptor/plugins/jjp" \
@@ -170,6 +184,8 @@ pyinstaller \
     `# the video mode player (PAD-1659): the engine built for the browser, loaded by the page` \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.wasm:pinball_decryptor/core/video_mode/engine" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.js:pinball_decryptor/core/video_mode/engine" \
+    `# the starter video modes (PAD-1670): whole games to start from, copied into a project by New mode` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/starter_games:pinball_decryptor/core/video_mode/starter_games" \
     `# the engine's C, which the machine builds compile (PAD-1660 Spike 2; PAD-1676 CGC, with the dots renderer)` \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.c:pinball_decryptor/core/video_mode/engine" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.h:pinball_decryptor/core/video_mode/engine" \
@@ -311,6 +327,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
     --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
     --hidden-import "pinball_decryptor.core.video_mode.dots" \
@@ -438,6 +455,7 @@ pyinstaller \
     `# DATA so PyInstaller never analyses its import - collect it explicitly.` \
     --collect-all "zstandard" \
     --collect-all "faster_whisper" \
+    ${WHISPER_METAL_ARGS[@]+"${WHISPER_METAL_ARGS[@]}"} \
     --collect-all "ctranslate2" \
     --collect-all "onnxruntime" \
     --collect-all "av" \
@@ -483,6 +501,7 @@ for t in debugfs e2fsck dumpe2fs mke2fs; do
     fi
 done
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/e2fsprogs/debugfs" -V
+env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/chromaprint/fpcalc" -version
 
 # --- Ad-hoc code signing so macOS doesn't flag the app as "damaged" ------
 echo "Ad-hoc code signing..."

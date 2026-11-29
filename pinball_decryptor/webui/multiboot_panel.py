@@ -837,6 +837,7 @@ class WebMultibootPanel(_Base):
             "read_card": bool(be.read_card),
             "extract": bool(be.extract),
             "compact": bool(be.compact),
+            "video_mode": bool(getattr(be, "video_mode", False)),   # PAD-1677: the Video mode row
             "groups": bool(be.groups),
             "machine_volume": bool(be.machine_volume),
             "settings_tile": bool(be.settings_tile),

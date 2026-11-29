@@ -150,6 +150,7 @@ These are the Spike 2 column of `video_mode_maker.md` section 5, the epic's budg
 | Budget | Spike 2, measured | How |
 |---|---|---|
 | Quads drawn a frame | **1500** at the game's 30 a second (things, glyphs, boxes; 2048 is a list's cap) | run 4, Godzilla Premium and X-Men LE, 5 min each |
+| Where it starts dropping (the meter's red line) | **2048**: 30 a second held at 1200, 1500, 1800 and 2048; at 2400 asked the runtime drew 2048 and dropped the rest | PAD-1669 ramp, Godzilla LE 1.16, a minute a step |
 | Draw calls a frame | **16** keeps the margin; 4 to 6 measured for packed art, and 512 still held 30 a second | runs 3 and 4 |
 | The runtime's part of a frame (GL thread) | 0.1 ms at 300 quads, 0.1 to 0.3 ms at 1500, on average | the budget line, every minute |
 | A list's build on the tick | 0.12 to 0.15 ms at 300, 0.55 to 0.75 ms at 1500 | the budget line |

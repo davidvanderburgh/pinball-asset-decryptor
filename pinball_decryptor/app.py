@@ -6901,6 +6901,13 @@ class App:
                 f"Update available: v{version} (you're on v{__version__}).",
                 "success")
             self.window.append_log_link(f"  Download: {url}", url)
+            if publishing and publishing != version:
+                # PAD-1697: offered the newest release that is ready while a
+                # newer one's download for this computer is still uploading
+                self.window.append_log(
+                    f"v{publishing} is out too, but its download for this "
+                    "computer is still being built - the app will offer it "
+                    "once it's up.", "info")
         elif failed:
             # Network/API error — don't claim "up to date" when we couldn't
             # actually check.

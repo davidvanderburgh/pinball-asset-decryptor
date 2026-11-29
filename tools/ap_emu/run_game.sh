@@ -164,6 +164,16 @@ if [ $AVC = 1 ] && [ -x "$G/apiav" ]; then
     fi
     [ -f "$QUIT" ] && AV_PRELOAD="LD_PRELOAD=$QUIT" || AV_PRELOAD=""
 fi
+# PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_py.so is preloaded into the
+# game's Python and runs the folder's padvm_proc.py there (the runtime: buttons, flippers, ball, play, picture,
+# score), from the folder plugins/ap/video_modes.py builds, copied into the rig as the game's user's: $AP_RIG/vm.
+VM_ENV=""
+if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
+    rm -rf "$AP_RIG/vm"; cp -r "$PADVM_DIR" "$AP_RIG/vm"; chown -R "$AP_USER": "$AP_RIG/vm"
+    cp -f "${PADVM_SO:-$AP_TOOLS/../padvm/padvm_py.so}" "$AP_RIG/padvm_py.so" && chmod 755 "$AP_RIG/padvm_py.so"
+    VM_ENV="PADVM_DIR=$AP_RIG/vm LD_PRELOAD=$AP_RIG/padvm_py.so"
+    echo "run_game.sh: video mode folder $AP_RIG/vm (from $PADVM_DIR)"
+fi
 cat > "$AP_RIG/ns.sh" <<EOF
 mount -t tmpfs -o mode=755 tmpfs /game || exit 1
 mkdir -p "$GM" /game/local_config
@@ -182,7 +192,7 @@ if [ -n "$AV" ]; then
 fi
 cd "$GM${ADIR#$G}" || exit 1
 \$RUN PYTHONPATH="$PYP" PYSDL2_DLL_PATH="$AP_PY/lib" \\
-    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" \\
+    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV \\
     "$GPY" -u "$AP_TOOLS/py/aprun.py" "$(realpath --relative-to="$ADIR" "$G/$LAUNCHER")" &
 # The game and apiav go together: when either ends - the game's window X
 # (aprun.py quits on it), apiav's window closed, a crash - the other is
@@ -190,7 +200,8 @@ cd "$GM${ADIR#$G}" || exit 1
 GAME=\$!
 if [ -n "$AV" ]; then
     PAD_SLOT=$AP_SLOT . "$AP_TOOLS/appath.sh"
-    while kill -0 \$GAME 2>/dev/null && pgrep -f '^$GM/apiav ' >/dev/null; do sleep 1; done
+    # apiav.pad: a PAD video mode package's apiav behind its starting script (PAD-1677)
+    while kill -0 \$GAME 2>/dev/null && pgrep -f '^$GM/apiav(\.pad)? ' >/dev/null; do sleep 1; done
     for p in \$(ap_slot_pids); do kill -TERM \$p 2>/dev/null; done
 fi
 wait \$GAME

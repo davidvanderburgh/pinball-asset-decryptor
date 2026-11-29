@@ -979,6 +979,32 @@ def test_keep_built_screen_names_only_the_screen_the_build_made():
 
 
 @pytest.mark.usefixtures("preview_modes_on")
+def test_try_it_record_follows_its_own_launch_when_the_run_comes_up(tmp_path, monkeypatch):
+    """PAD-1669: Try it's record of what the game carries is made before the emulator launches, so it held the run
+    before that launch; once the run came up the next look at it took the run as gone, and the video mode editor's
+    try rebuilt and rebooted a game that carried its mode. The run going live now hands the record its launch."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    with web_app(tmp_path, mfr="stern") as w:
+        _project(w, project)
+        _no_wsl(monkeypatch)
+        svc = _svc(w)
+        launch, up = [6], [False]
+        svc._running_fn = lambda: up[0]
+        svc._run_id_fn = lambda: launch[0]
+        svc._tryit_live = {"project": str(project), "slots": {}, "signatures": {}, "stage": "", "run": 6,
+                           "codes": ["night-harbour"]}
+        w.run(lambda: svc._tryit_set("starting"))
+        launch[0], up[0] = 7, True                       # the emulator's launch is up
+        w.run(svc._tryit_tick)
+        assert svc._tryit["state"] == "live" and svc._tryit["run"] == 7
+        live = w.run(svc._tryit_live_now)
+        assert live is not None and live["run"] == 7 and live["codes"] == ["night-harbour"]
+        launch[0] = 8                                    # another Start: the record is not this run's
+        assert w.run(svc._tryit_live_now) is None
+
+
+@pytest.mark.usefixtures("preview_modes_on")
 def test_modes_tab_start_mode_now_reaches_only_a_mode_the_running_game_has(tmp_path, monkeypatch):
     """Start mode now names a SLOT, and the game's slot K is whatever Try it installed
     there. A mode added after Try it (BRAVO, between ALPHA and CHARLIE) would take

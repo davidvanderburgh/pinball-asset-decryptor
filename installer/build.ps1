@@ -25,7 +25,13 @@ param(
     # right after the deps install) and key.txt (the fingerprint it was made
     # from); a fingerprint that does not match is rebuilt.  The folder is
     # CONSUMED on a hit (moved into build\, not copied).  Empty = no cache.
-    [string]$PythonCache = ""
+    [string]$PythonCache = "",
+    # PAD-1700: make (or check) the -PythonCache bundle and stop - no app
+    # files, no Inno Setup.  The release-caches workflow runs this on main:
+    # a release runs on its v* tag, and a tag's run can restore only caches
+    # saved on that tag or on main, so a bundle saved by a release was never
+    # found by the next one.
+    [switch]$PythonCacheOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -59,7 +65,11 @@ if (-not $InnoSetupPath) {
         if (Test-Path $c) { $InnoSetupPath = $c; break }
     }
 }
-if (-not $InnoSetupPath -or -not (Test-Path $InnoSetupPath)) {
+if ($PythonCacheOnly -and -not $PythonCache) {
+    Write-Error "-PythonCacheOnly needs -PythonCache"
+    exit 1
+}
+if (-not $PythonCacheOnly -and (-not $InnoSetupPath -or -not (Test-Path $InnoSetupPath))) {
     Write-Error "Inno Setup compiler (ISCC.exe) not found. Install Inno Setup 6 or pass -InnoSetupPath."
     exit 1
 }
@@ -218,6 +228,12 @@ if (-not $cacheHit) {
         Copy-Item -Path $PythonDir -Destination $cachePython -Recurse -Force
         Set-Content -Path $cacheKeyFile -Value $fingerprint -Encoding UTF8 -NoNewline
     }
+}
+
+if ($PythonCacheOnly) {
+    if ($cacheHit) { Write-Host "Bundled Python cache was already current" -ForegroundColor Green }
+    else { Write-Host "Bundled Python cache made in $PythonCache" -ForegroundColor Green }
+    exit 0
 }
 
 # --- Visual C++ runtime, app-local ----------------------------------------

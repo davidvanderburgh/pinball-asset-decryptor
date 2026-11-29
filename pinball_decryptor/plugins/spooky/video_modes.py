@@ -178,8 +178,9 @@ def _new_slug(label, title):
     return s
 
 
-def new_video_mode(label, title="My video mode", kind=None):
-    """A new video mode on the title: its document and the ``.mode`` that plays it. Returns ``(slug, mode file)``."""
+def new_video_mode(label, title="My video mode", kind=None, starter=None):
+    """A new video mode on the title: its document (a copy of a starter game when ``starter`` is given, PAD-1670) and
+    the ``.mode`` that plays it. Returns ``(slug, mode file)``."""
     from ...core.video_mode import document as D
     ok, why = can_play(label)
     if not ok:
@@ -191,7 +192,10 @@ def new_video_mode(label, title="My video mode", kind=None):
     md = doc_dir(label, slug)
     os.makedirs(md, exist_ok=True)
     doc_id = slug.replace("_", "-")
-    if kind:
+    if starter:
+        from ...core.video_mode import starters as ST
+        ST.copy_into(str(starter), md, doc_id, title)
+    elif kind:
         from ...core.video_mode import kinds as K
         doc, art = K.new_doc(str(kind), doc_id, title)
         K.write_files(md, doc, art)

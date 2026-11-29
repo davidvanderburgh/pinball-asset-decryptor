@@ -43,26 +43,46 @@ MACHINES = {
                "backend": "spooky", "card_atlas": "raw"},   # PAD-1675: <slug>.a<N>.rgba, read as they are
     "dots": {"label": "Dot-matrix screens (CGC, Spike 1)", "memory": 4 * MB, "atlas": 512, "card": 16 * MB,
              "texel_bytes": 4, "backend": "dots", "art_scale": 0.125},
+    # PAD-1677: the makers with no mode runtime of their own get one each that links the engine and its software
+    # drawing backend (vm_host.c); their table is docs/plans/video_mode_other_makers.md, "Budgets"
+    "bof": {"label": "Barrels of Fun", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
+            "backend": "bof", "card_atlas": "raw"},
+    "pb": {"label": "Pinball Brothers", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
+           "backend": "pb", "card_atlas": "raw"},
+    "dp": {"label": "Dutch Pinball", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
+           "backend": "dp", "card_atlas": "raw"},
+    "ap": {"label": "American Pinball", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
+           "backend": "ap", "card_atlas": "raw"},
 }
 #: What the screen draws each frame and the engine keeps alive (the plan's "Things alive at once", "Quads drawn a
 #: frame" and "Draw calls a frame" rows; 0 = not limited there). The app's player (PAD-1659) meters against them.
+#: ``quads_red`` is where the machine was measured to start losing frames or quads (the meter's red line; the
+#: budget is its amber point). Spike 2 (PAD-1669, Godzilla LE 1.16 in the emulator, a minute a step): 30 frames a
+#: second held at 1200, 1500, 1800 and 2048 quads; at 2400 asked the runtime drew 2048 and dropped the rest, so the
+#: list's cap is the first loss. The budget stays 1500 for the GPU fill the emulator cannot see (PAD-575).
 PLAY = {
-    "spike2": {"things": 300, "quads": 1500, "draw_calls": 16},
+    "spike2": {"things": 300, "quads": 1500, "quads_red": 2048, "draw_calls": 16},
     "spike3": {"things": 500, "quads": 3000, "draw_calls": 32},
     "jjp": {"things": 400, "quads": 2000, "draw_calls": 24},
     "spooky": {"things": 400, "quads": 2000, "draw_calls": 24},
     "dots": {"things": 100, "quads": 400, "draw_calls": 0},
+    "bof": {"things": 400, "quads": 2000, "draw_calls": 0},
+    "pb": {"things": 400, "quads": 2000, "draw_calls": 0},
+    "dp": {"things": 400, "quads": 2000, "draw_calls": 0},
+    "ap": {"things": 400, "quads": 2000, "draw_calls": 0},
 }
 for _k, _v in PLAY.items():
     MACHINES[_k].update(_v)
 del _k, _v
 
-ORDER = ("spike2", "spike3", "jjp", "spooky", "dots")
+ORDER = ("spike2", "spike3", "jjp", "spooky", "dots", "bof", "pb", "dp", "ap")
 DEFAULT = "spike2"
 
 #: The plan's column heading for each machine, so the test can find it.
 PLAN_COLUMN = {"spike2": "Spike 2", "spike3": "Spike 3", "jjp": "JJP", "spooky": "Spooky",
                "dots": "Dots (CGC, Spike 1)"}
+#: PAD-1677's machines: their columns are in docs/plans/video_mode_other_makers.md's "Budgets" table instead
+OTHER_PLAN_COLUMN = {"bof": "Barrels of Fun", "pb": "Pinball Brothers", "dp": "Dutch Pinball", "ap": "American Pinball"}
 
 #: Spike 2's set file (``.padgfx``, pinball_decryptor/plugins/stern/gfx_set.py from PAD-1655): a 24-byte header,
 #: 40 bytes a picture and a font, 16 a glyph, then each picture's texels, 4-aligned.

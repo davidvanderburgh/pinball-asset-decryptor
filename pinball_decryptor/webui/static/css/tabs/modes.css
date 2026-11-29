@@ -839,3 +839,19 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .jjpm-video { gap: 14px; }
 .jjpm-vm-facts { display: grid; gap: 8px; }
 .jjpm-vm-facts > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: baseline; font-size: 13px; }
+
+/* PAD-1670: the Video mode step's "Start from this": the starter games and Empty */
+.nmw-starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.nmw-starters.compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nmw-starter { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; text-align: left; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-md, 8px);
+  transition: border-color .12s, background .12s; }
+.nmw-starter:hover, .nmw-starter:focus-visible { border-color: var(--accent); outline: none; }
+.nmw-starter.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); box-shadow: 0 0 0 1px var(--accent) inset; }
+.nmw-starter-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border-radius: 5px; background: var(--panel); color: var(--ink-3); }
+.nmw-starter-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nmw-starter-pic .icon { width: 22px; height: 22px; }
+.nmw-starter-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nmw-starter-phases { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.nmw-starter-phase { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--panel); color: var(--ink-2); border: 1px solid var(--line); }
+.nmw-starter.compact { padding: 6px; gap: 6px; }

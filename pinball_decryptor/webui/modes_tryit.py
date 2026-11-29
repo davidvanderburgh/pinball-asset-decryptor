@@ -430,6 +430,10 @@ class TryItMixin:
         if st == "starting" and up:
             self._tryit_set("live")
             self._tryit["run"] = self._run_id_fn()
+            if self._tryit_live is not None:
+                # PAD-1669: the record was made before the launch, so it held the run before this one, and the next
+                # look at it took the run as gone (the editor's try rebuilt and rebooted a game that carried its mode)
+                self._tryit_live["run"] = self._tryit["run"]
             self._down_ticks = 0
             self._armed_tries = 0
         elif st == "live" and up:

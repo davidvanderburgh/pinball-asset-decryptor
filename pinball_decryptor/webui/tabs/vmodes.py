@@ -19,6 +19,7 @@ The rules live in :mod:`...core.video_mode.art` and :mod:`...core.video_mode.pac
 import base64
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -27,12 +28,16 @@ import time
 
 from .. import compat
 from .base import TabService, rpc
+from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
+
+log = logging.getLogger(__name__)
 
 INTRO = ("Small games played on the screen with the flipper buttons and Action while the ball is held. Bring in "
          "their pictures here and see what they cost on the machine.")
 #: PAD-1667: the sound files a video mode takes (Web Audio plays them in the app; the build makes the machine's WAVs)
 SOUND_TYPES = [("Sounds", "*.wav *.ogg *.mp3 *.flac *.m4a *.aac *.opus"), ("All files", "*.*")]
+CLIP_TYPES = [("Videos", "*.mp4 *.mov *.m4v *.webm *.mkv *.avi"), ("All files", "*.*")]
 #: a sound longer than this comes in as music, a shorter one as an effect
 MUSIC_FROM_S = 8.0
 ART_TYPES = [("Pictures, GIFs and videos", "*.png *.jpg *.jpeg *.bmp *.gif *.apng *.webp *.tif *.tiff *.mp4 *.mov "
@@ -46,7 +51,12 @@ def _mods():
     return A, B, D, P
 
 
-class VideoModesTab(TabService):
+def _deliver():
+    from ...core.video_mode import deliver
+    return deliver
+
+
+class VideoModesTab(VmMachineMixin, TabService):
     ns = "vmodes"
     key = "Video Modes"
     label = "Video modes"
@@ -72,6 +82,7 @@ class VideoModesTab(TabService):
         self._play_id = 0
         self._hist = None             # the open mode's undo history (core/video_mode/history.py, PAD-1661)
         self._saved = None            # the document as last written, what the next step is measured from
+        self._init_machine()          # PAD-1669: Try on the machine, the match check
 
     # -- the project -------------------------------------------------------------------------------------------
     def _place_mods(self, kind=None):
@@ -205,9 +216,11 @@ class VideoModesTab(TabService):
         A, B, D, _ = _mods()
         folder = self._folder()
         self._project = folder
+        from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
-                 bg_kinds=list(A.BACKGROUND_KINDS),
-                 machines=[{"key": k, "label": B.MACHINES[k]["label"]} for k in B.ORDER])
+                 starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
+                 machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+                           for k in B.ORDER])
         mfr = getattr(self.window, "current_mfr", None)
         if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
             self._doc = None
@@ -289,7 +302,15 @@ class VideoModesTab(TabService):
         return out
 
     @rpc
-    def new_mode(self, title, kind=None):
+    def starters(self):
+        """The starter games a new video mode can start from (PAD-1670): id, title, kind, blurb, phases, preview."""
+        from ...core.video_mode import starters as ST
+        return ST.catalog()
+
+    @rpc
+    def new_mode(self, title, kind=None, starter=None):
+        """A new video mode named ``title``: empty, a whole mode of one ready-made ``kind`` phase (PAD-1662), or a copy
+        of one of the starter games (``starter``, PAD-1670: its art, sounds and clips come with it). Returns its slug."""
         _, _, D, _ = _mods()
         # the project as it is now: a mode made before the tab ever loaded it went into the working folder
         if not self._project or self._project != self._folder():
@@ -298,7 +319,7 @@ class VideoModesTab(TabService):
             return ""
         if self._place:                    # PAD-1674/1675: a JJP or Spooky title's video mode, and the .mode that plays it
             _CM, VM = self._place_mods()
-            slug, _fn = VM.new_video_mode(self._place["label"], title, kind)
+            slug, _fn = VM.new_video_mode(self._place["label"], title, kind, starter=starter)
             self._slug = slug
             self.refresh()
             return slug
@@ -312,7 +333,10 @@ class VideoModesTab(TabService):
             slug = "%s-%d" % (base[:44], n)
             n += 1
         os.makedirs(self._mode_dir(slug), exist_ok=True)
-        if kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
+        if starter:   # PAD-1670: a starter game copied in, under this mode's own id and title
+            from ...core.video_mode import starters as ST
+            ST.copy_into(str(starter), self._mode_dir(slug), slug, title)
+        elif kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
             from ...core.video_mode import kinds as K
             doc, art = K.new_doc(str(kind), slug, title)
             K.write_files(self._mode_dir(slug), doc, art)
@@ -388,7 +412,13 @@ class VideoModesTab(TabService):
         for ph in doc.get("phases") or []:
             phases.append({"id": ph["id"], "title": ph.get("title") or ph["id"], "kind": ph.get("kind"),
                            "layers": [dict(lay, kind=A.layer_kind(lay)) for lay in ph.get("background") or []]})
-        self.set(pictures=pics, phases=phases, title=doc.get("title", ""),
+        # PAD-1670: a mode made from a starter game: what is still the starter's placeholder (swapping the art is the
+        # first thing the page suggests; a picture replaced drops off by itself)
+        from ...core.video_mode import starters as ST
+        held = ST.placeholders(md, doc)
+        for row in pics:
+            row["placeholder"] = bool(held and row["id"] in held["pictures"])
+        self.set(pictures=pics, phases=phases, title=doc.get("title", ""), starter=held,
                  stage_bg=(doc.get("stage") or {}).get("background") or "#000000")
         self._paint_sounds()
 
@@ -465,6 +495,54 @@ class VideoModesTab(TabService):
         if not path:
             return False
         return self.add_sound_file(os.path.normpath(path))
+
+    @rpc
+    def swap_file(self, kind, aid, path=None):
+        """PAD-1670: put a file of the person's own in place of sound or clip ``aid`` (``kind`` "sounds" or "clips"),
+        keeping its id and settings, so every cue, phase and card that names it plays the new one. The file is copied
+        in as sound/<id><ext> or clips/<id><ext>; the old one goes when nothing else names it. ``path`` empty: ask."""
+        if self._doc is None or kind not in ("sounds", "clips"):
+            return False
+        assets = self._doc.setdefault("assets", {})
+        entry = next((a for a in assets.get(kind) or [] if a.get("id") == aid), None)
+        if entry is None:
+            return False
+        if not path:
+            key = "vmodes_sound" if kind == "sounds" else "vmodes_clip"
+            start = self.window.last_browse_dir(key) if hasattr(self.window, "last_browse_dir") else ""
+            got = compat.filedialog.askopenfilename(
+                title=("Swap the sound %s" if kind == "sounds" else "Swap the clip %s") % aid,
+                filetypes=SOUND_TYPES if kind == "sounds" else CLIP_TYPES,
+                initialdir=start if start and os.path.isdir(start) else "")
+            path = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not path:
+                return False
+            if hasattr(self.window, "remember_browse_dir"):
+                self.window.remember_browse_dir(key, os.path.dirname(path))
+        path = os.path.normpath(str(path))
+        if not os.path.isfile(path):
+            return False
+        if kind == "sounds" and SND.seconds(path) <= 0:
+            compat.messagebox.showerror("Video modes", "%s does not read as a sound." % os.path.basename(path))
+            return False
+        sub = "sound" if kind == "sounds" else "clips"
+        ext = os.path.splitext(path)[1].lower() or (".wav" if kind == "sounds" else ".mp4")
+        rel = "%s/%s%s" % (sub, re.sub(r"[^0-9A-Za-z_.-]+", "_", str(aid))[:40], ext)
+        dest = os.path.join(self._mode_dir(), *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        old = str(entry.get("file") or "")
+        if os.path.normcase(os.path.abspath(path)) != os.path.normcase(os.path.abspath(dest)):
+            tmp = dest + ".part"
+            shutil.copyfile(path, tmp)
+            os.replace(tmp, dest)
+        entry["file"] = rel
+        named = {str(a.get("file") or "") for k in ("pictures", "sounds", "clips") for a in assets.get(k) or []}
+        if old and old != rel and old not in named:
+            try:
+                os.remove(os.path.join(self._mode_dir(), *old.split("/")))
+            except OSError:
+                pass
+        return self._save(("Swap the sound %s" if kind == "sounds" else "Swap the clip %s") % aid)
 
     @rpc
     def add_sound_file(self, path):
@@ -646,8 +724,9 @@ class VideoModesTab(TabService):
 
     # -- bringing art in ---------------------------------------------------------------------------------------
     @rpc
-    def pick(self):
-        """Choose a file; it opens as a draft with its kind guessed and a preview."""
+    def pick(self, replace=None):
+        """Choose a file; it opens as a draft with its kind guessed and a preview. ``replace``: the picture it is to
+        replace (Swap on a starter's placeholder, PAD-1670): the draft takes that id, so Add puts it in its place."""
         A, _, _, _ = _mods()
         if self._doc is None:
             return False
@@ -660,7 +739,16 @@ class VideoModesTab(TabService):
         path = os.path.normpath(path)
         if hasattr(self.window, "remember_browse_dir"):
             self.window.remember_browse_dir("vmodes", os.path.dirname(path))
-        return self.draft(path, A.guess_kind(path), {})
+        return self.draft(path, A.guess_kind(path), {"_id": replace} if replace else {})
+
+    @rpc
+    def starter_note(self, dismiss=True):
+        """Hide (or bring back) the note on a mode made from a starter that its art is still placeholder."""
+        st = ((self._doc or {}).get("editor") or {}).get("starter")
+        if not isinstance(st, dict):
+            return False
+        st["dismissed"] = bool(dismiss)
+        return self._save("Hide the starter note" if dismiss else "Show the starter note")
 
     @rpc
     def draft(self, path, kind, opts=None):
@@ -949,6 +1037,46 @@ class VideoModesTab(TabService):
         threading.Thread(target=work, daemon=True, name="vmodes-pack").start()
         return True
 
+    @rpc
+    def make_files(self):
+        """Make the machine's files (PAD-1677): from the game's own file the user brings, what the machine picked
+        takes - a Pinball Brothers update, an American Pinball package, or the folder a Barrels of Fun / Big
+        Lebowski multi-boot update carries. Packed first, and refused over budget as Pack for the card is."""
+        _, _, _, P = _mods()
+        V = _deliver()
+        machine = self.get("machine") or "spike2"
+        if self._doc is None or machine not in V.SOURCES:
+            return False
+        what, types = V.SOURCES[machine]
+        start = self.window.last_browse_dir("vmodes_game") if hasattr(self.window, "last_browse_dir") else ""
+        got = compat.filedialog.askopenfilename(title="Bring %s" % what, filetypes=types,
+                                                initialdir=start if start and os.path.isdir(start) else "")
+        src = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not src:
+            return False
+        self._pack_id += 1
+        pid = self._pack_id
+        md, doc, slug = self._mode_dir(), self._doc, self._slug
+        self.set(packing=True, written="Making the machine's files from %s…" % os.path.basename(src))
+
+        def work():
+            written, report = "", None
+            try:
+                pk = P.for_card(md, doc, machine)
+                report = pk.report
+                written = V.make(machine, md, doc, slug, src)["msg"]
+            except P.OverBudget as e:
+                report = e.report
+                written = "Not made: the mode is over what the machine takes."
+            except V.Refused as e:
+                written = "Not made: %s" % e
+            except Exception as e:                       # noqa: BLE001 - said on the page
+                log.exception("vmodes: make the machine's files")
+                written = "Not made: %s" % e
+            self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
+        threading.Thread(target=work, daemon=True, name="vmodes-files").start()
+        return True
+
     def _pack_done(self, pid, report, written):
         if pid != self._pack_id:
             return
@@ -1167,7 +1295,7 @@ class VideoModesTab(TabService):
             "start": (doc.get("flow") or {}).get("start", ""),
             "skip_clips": (doc.get("entry") or {}).get("skip_clips", "none"),
             "machine": {"key": machine, "label": m["label"], "things": m.get("things", 0), "quads": m.get("quads", 0),
-                        "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
+                        "quads_red": m.get("quads_red", 0), "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
             "recordings": self._recordings(),
             "pays": self._play_pays(doc),
         }

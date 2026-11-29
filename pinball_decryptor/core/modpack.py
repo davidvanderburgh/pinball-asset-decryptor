@@ -858,9 +858,10 @@ def _modes_about(head, read):
         if not isinstance(slug, str):
             continue
         name = ""
-        for leaf in ("mode.json", "assets.json"):
+        # PAD-1670: a video mode not built yet has only its video_mode.json, whose "title" names it
+        for leaf, key in (("mode.json", "name"), ("assets.json", "name"), ("video_mode.json", "title")):
             try:
-                name = json.loads(read("modes/%s/%s" % (slug, leaf)).decode("utf-8")).get("name")
+                name = json.loads(read("modes/%s/%s" % (slug, leaf)).decode("utf-8")).get(key)
             except (KeyError, OSError, ValueError, AttributeError):
                 name = ""
             if isinstance(name, str) and name.strip():

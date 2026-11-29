@@ -68,6 +68,8 @@ printf '#!/bin/bash\nexit 0\n' > $H/updater/main
 cat > $H/startgame <<'EOF'
 #!/bin/bash
 echo "boot $(stat -c '%i %s' /home/pinball/craze/GDCraze.x86_64) $(cat /home/pinball/craze/GAMEFILESIZE)" >> /home/pinball/boots.log
+# PAD-1677: what the game would be started with - the preloads, a video mode's folder, Godot's override.cfg
+echo "env LD_PRELOAD=${LD_PRELOAD:-} PADVM_DIR=${PADVM_DIR:-} PADVM_ONLY=${PADVM_ONLY:-} override=$(head -1 /home/pinball/craze/override.cfg 2>/dev/null)" >> /home/pinball/env.log
 EOF
 chmod 755 $H/stopgame $H/updater/main $H/startgame
 export PATH="$W/bin:$PATH"
@@ -153,6 +155,18 @@ boot E
 check "E no button: the countdown boots the remembered image 1" "game_is pad_image1.bin"
 check "E ...from the menu's own countdown" "grep -q 'countdown expired' $P/bofselect.log"
 # G (PAD-1585) - the update guard: a normal update over the menu is refused ----------------
+# H (PAD-1677) ---------------------------------------------------------------------
+# a multi-boot update carrying a video mode (mkbofmulti --video-mode): the game is started with the runtime preloaded
+# in front, pointed at its folder, and on Godot's GL renderer through override.cfg beside the program
+if [ -d $P/vm ]; then
+    check "H the video mode is installed with the menu" "ls $P/vm/*.vmcfg >/dev/null 2>&1 && [ -f $P/padvm_fast.so ]"
+    check "H the game is started with the video mode runtime preloaded first" \
+        "tail -1 $H/env.log | grep -q 'LD_PRELOAD=$P/padvm_fast.so[: ]'"
+    check "H ...pointed at its folder, and only in the game program" \
+        "tail -1 $H/env.log | grep -q 'PADVM_DIR=$P/vm PADVM_ONLY=GDCraze'"
+    check "H ...and Godot's override.cfg asks for its GL renderer" \
+        "grep -q 'rendering_method=\"gl_compatibility\"' $H/craze/override.cfg && tail -1 $H/env.log | grep -q 'override=; PAD video mode'"
+fi
 check "G the machine's updater carries the update guard" "grep -q 'PAD update guard (PAD-1585)' $H/updatecode.sh"
 rm -f "$W/usb/PAD-UPDATE-NOT-INSTALLED.txt" "$W/usb/bof-update-ok.txt"
 usb_install "$STOCK"
@@ -172,6 +186,7 @@ check "F a normal update: its own profile is back (no hook)" "! grep -q 'PAD mul
 boot F
 check "F power-up after it: the stock program, no menu" \
     "[ \"\$(tail -1 $H/boots.log | cut -d' ' -f3)\" = \"\$(stat -c %s $H/extracted/decrypt/GDCraze.x86_64)\" ] && [ ! -e $H/extracted/decrypt/padselect/bofselect.log ]"
+check "F a video mode's override.cfg went with the menu (PAD-1677)" "! grep -qs 'PAD video mode (PAD-1677)' $H/craze/override.cfg"
 
 echo "== sudo.log (what the machine's scripts asked for, as root)"
 sort $H/sudo.log | uniq -c | sort -rn | head -12 | sed 's/^/   /'

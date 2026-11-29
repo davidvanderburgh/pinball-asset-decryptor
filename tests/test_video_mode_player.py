@@ -244,6 +244,7 @@ def test_play_open_save_and_recordings(tmp_path):
         assert [c["id"] for c in info["clips"]] == comp.names["clips"]
         m = info["machine"]
         assert m["key"] == "spike2" and m["things"] == 300 and m["quads"] == 1500 and m["draw_calls"] == 16
+        assert m["quads_red"] == 2048   # PAD-1669: measured where the emulator starts dropping
         assert info["recordings"] == []
         # what the pictures cost, worked out off the page's thread
         t0 = time.time()

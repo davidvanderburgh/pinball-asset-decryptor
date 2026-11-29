@@ -299,10 +299,41 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
         if not _release_ready(release):
             if not_ready_cb:
                 not_ready_cb(tag.lstrip("v"))
-            return None
+            # PAD-1697: the Mac and Linux installers upload from their own
+            # CI jobs, 20 to 85 minutes after Windows', and on a day of
+            # releases every few minutes the newest one is ALWAYS still
+            # uploading for a Mac - a v1.625.1 user sat on "v1.669.2 is
+            # being published" while v1.669.1's DMG had been up for half an
+            # hour.  So offer the newest release that IS ready and still
+            # newer than this copy; the not-ready one stays named above,
+            # and the app moves on to it once its download is up.
+            release = _newest_ready_release(payload, current, latest)
+            if release is None:
+                return None
+            tag = release.get("tag_name", "")
+            html_url = release.get("html_url", "")
+            if not tag or not html_url:
+                return None
         return (tag.lstrip("v"), html_url, release.get("body", "") or "",
                 _pick_installer_asset(release.get("assets")))
     return None
+
+
+def _newest_ready_release(releases, current, below):
+    """The newest app release in *releases* newer than *current*, older
+    than *below*, whose installer for this platform is up, or None."""
+    best = None
+    for data in releases:
+        if not isinstance(data, dict):
+            continue
+        if data.get("draft") or data.get("prerelease"):
+            continue
+        version = _parse_version(data.get("tag_name") or "")
+        if (version and current < version < below
+                and (best is None or version > best[0])
+                and _release_ready(data)):
+            best = (version, data)
+    return best[1] if best else None
 
 
 def download_installer(url, dest_path, *, expected_sha256=None,

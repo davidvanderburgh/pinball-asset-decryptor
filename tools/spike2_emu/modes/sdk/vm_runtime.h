@@ -108,7 +108,7 @@ static struct vm_sound vmr_snd = { &vmr_own, VM_SOUND_NAMES, VM_NSOUNDS, 0, 0, 0
 static int vmr_pack_ok, vmr_on, vmr_set, vmr_handle[VMR_ATLAS_MAX];
 static int vmr_pics_ready, vmr_sg_bits, vmr_finished;
 static unsigned long vmr_t0, vmr_steps, vmr_last_check, vmr_began, vmr_stat_t, vmr_stat_steps, vmr_stat_max_n;
-static unsigned long vmr_behind;
+static unsigned long vmr_behind, vmr_max_n_all;   /* PAD-1669: the play's largest list, for its summary */
 /* the clip the engine asked for */
 static int vmr_clip = -1, vmr_clip_seen, vmr_clip_ours;
 static unsigned long vmr_clip_ms, vmr_clip_step;
@@ -185,9 +185,17 @@ static void vmr_draw(int blank)
             d.blend = q->blend == PM_BLEND_ADD ? PM_GFX_ADD : PM_GFX_NORMAL;
             pm_gfx_quad(&d);
         } else {
+            /* a box is a quad of no picture (what pm_gfx_box makes), here with its blend: pm_gfx_box has none, and
+             * an added box (a boss's weak-point glow) drawn over was a dull square (PAD-1669's match check) */
             const pm_vm_box *b = &en->u.b;
-            pm_gfx_box(vmr_fx(b->x) + sx, vmr_fx(b->y) + sy, vmr_fx(b->w), vmr_fx(b->h), vmr_colour(b->colour),
-                       (float)(b->colour & 0xff) / 255.0f, (float)i);
+            struct pm_quad d = { 0 };
+            d.sw = vmr_fx(b->w); d.sh = vmr_fx(b->h);
+            d.x = vmr_fx(b->x) + sx; d.y = vmr_fx(b->y) + sy;
+            d.alpha = (float)(b->colour & 0xff) / 255.0f;
+            d.tint = vmr_colour(b->colour);
+            d.depth = (float)i;
+            d.blend = b->blend == PM_BLEND_ADD ? PM_GFX_ADD : PM_GFX_NORMAL;
+            pm_gfx_quad(&d);
         }
     }
     if (l->frame.flash & 0xff)
@@ -195,6 +203,7 @@ static void vmr_draw(int blank)
                    (float)(l->frame.flash & 0xff) / 255.0f, (float)l->n + 1);
     pm_gfx_end();
     if (l->n > vmr_stat_max_n) vmr_stat_max_n = l->n;
+    if (l->n > vmr_max_n_all) vmr_max_n_all = l->n;
 }
 
 /* Every way a play ends comes here: nothing of it stays behind. */
@@ -253,6 +262,9 @@ static void vmr_finish(const char *why)
     if (!vmr_on) return;
     vmr_on = 0;
     vmr_say_end(why);
+    /* PAD-1669: what the play cost, for the editor's budget meter (the minute lines miss a play under a minute) */
+    pm_log("vm %s: the play: %lu steps, %lu dropped by stalls, the largest draw list %lu entries", VM_FOLDER,
+           vmr_steps, vmr_behind, vmr_max_n_all);
     played = vmr_py.finished ? 1 : -1;
     if (played > 0) vmr_pay_end();
     else vmr_pay_points();               /* cut short: what it earned so far stays given; no floor */
@@ -408,7 +420,7 @@ static int vmr_begin(const char *why, int mult, int asked)
     vmr_save_t = 0; vmr_save_said = 0;
     vm_sound_start(&vmr_snd);
     vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0;
-    vmr_steps = 0; vmr_behind = 0;
+    vmr_steps = 0; vmr_behind = 0; vmr_max_n_all = 0;
     vmr_clip = -1; vmr_clip_ours = 0; vmr_last_in = 0; vmr_nchg = 0;
     vmr_began = vmr_t0 = vmr_stat_t = pm_ms();
     vmr_stat_steps = 0; vmr_stat_max_n = 0;

@@ -19,6 +19,7 @@ import { KindPicker, KindPage, CurvePage, EndsPage, KindIcon } from "./vmodes_ki
 import { RulesPage, NumbersPage, newCard, newNumber } from "./vmodes_rules.js";
 import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTracks } from "./vmodes_timeline.js";
 import { Storyboard } from "./vmodes_story.js";
+import { EditorTour, tourSeen } from "./vmodes_tour.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
 
 const TEAMS = ["player", "enemy", "enemy_shot", "player_shot", "pickup", "health", "scenery"];
@@ -1691,6 +1692,7 @@ function commands(ed, ctx) {
   for (const [k, l] of PARTS) add("Add HUD part: " + l, () => ed.addHud(k));
   add("Remove the HUD part", () => ed.removeHud(), "Delete", ed.hudSel >= 0);
   add("Play this phase", () => ctx.play(), "F5");
+  add("Take the tour: where everything is", () => ctx.tour());
   add("Storyboard: the flow of the whole mode", () => ctx.story(), "Ctrl B");
   add("Timeline: add a keyframe at the playhead", () => ed.tlc.addKeys(), "K");
   add("Timeline: play or pause", () => ed.tlc.toggle(), "Space");
@@ -1759,10 +1761,12 @@ const SHORTCUTS = [
   ["Escape", "Clear the selection"],
 ];
 
-function KeySheet({ onClose }) {
+function KeySheet({ onClose, onTour }) {
   return html`<div class="vme-scrim" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="vme-palette vme-keys" role="dialog" aria-label="Shortcuts">
-      <div class="vme-keys-h"><b>Shortcuts</b><span class="sp"></span><${Button} kind="ghost" size="sm" icon="x" title="Close (Escape)" onClick=${onClose} /></div>
+      <div class="vme-keys-h"><b>Shortcuts</b><span class="sp"></span>
+        ${onTour ? html`<${Button} kind="ghost" size="sm" icon="map" cls="vme-tour-btn" title="Where everything is in the editor, in seven short steps (PAD-1670)" onClick=${onTour}>Take the tour<//>` : null}
+        <${Button} kind="ghost" size="sm" icon="x" title="Close (Escape)" onClick=${onClose} /></div>
       <div class="vme-keys-b">${SHORTCUTS.map(([k, d]) => html`<div class="vme-key-row"><span class="kbd">${k}</span><span>${d}</span></div>`)}</div>
     </div>
   </div>`;
@@ -1775,6 +1779,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
   const [pal, setPal] = useState(null);
   const [keys, setKeys] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [tour, setTour] = useState(false);     // PAD-1670: the first-run tour (vmodes_tour.js)
   const [cat, setCat] = useState(null);
   const [story, setStory] = useState(false);       // PAD-1664: the storyboard over the stage
   const [docks, setDocks] = useState(loadDocks);
@@ -1820,8 +1825,9 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         edRef.current = e;
         e.fit();
         bump();
+        if (!tourSeen()) setTour(true);
         window.__vmEditor = {
-          ready: true, ed: e,
+          ready: true, ed: e, tour: () => setTour(true),
           doc: () => e.doc,
           phase: (id) => e.setPhase(Math.max(0, e.doc.phases.findIndex((p) => p.id === id))),
           selectIndex: (i) => e.setSel(Array.isArray(i) ? i : [i]),
@@ -1888,12 +1894,13 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     e.info.machine = key;
     if (!e.opts.bezel) toggleOpt("bezel"); else { e.dirty(); bump(); }
   };
-  const ctx = { toggleOpt, play, keys: () => setKeys(true), machines: s.machines || [], setMachine, cat, picker: () => setPicker(true), story: () => setStory(true) };
+  const ctx = { toggleOpt, play, tour: () => setTour(true), keys: () => setKeys(true), machines: s.machines || [], setMachine, cat, picker: () => setPicker(true), story: () => setStory(true) };
 
   // the keyboard: the editor's shortcuts, not while typing in a field
   useEffect(() => {
     const kd = (ev) => {
       const e = edRef.current;
+      if (tour) return;     // the tour has the keys
       if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); } return; }
       if (picker) return;   // the picker has the keys
       if (e && (ev.ctrlKey || ev.metaKey) && (ev.key === "b" || ev.key === "B")) { ev.preventDefault(); setStory((v) => !v); return; }
@@ -2106,7 +2113,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         onPlay=${(card) => { setStory(false); ed.queue.then(() => onPlay(card)); }}
         onClose=${() => { setStory(false); setTimeout(() => view.current && view.current.focus(), 0); }} /></div>` : null}
     ${pal && ed ? html`<${Palette} ed=${ed} ctx=${ctx} start=${pal.start} onClose=${() => { setPal(null); if (view.current) view.current.focus(); }} />` : null}
-    ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} />` : null}
+    ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} onTour=${() => { setKeys(false); setTour(true); }} />` : null}
+    ${tour && ed ? html`<${EditorTour} root=${root.current} starter=${s.starter} onClose=${() => { setTour(false); if (view.current) view.current.focus(); }} />` : null}
     ${picker && cat && ed ? html`<${KindPicker} cat=${cat} onPick=${(k) => ed.addKind(k)}
         onClose=${() => { setPicker(false); if (view.current) view.current.focus(); }} />` : null}
   </div>`;

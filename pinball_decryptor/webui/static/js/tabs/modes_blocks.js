@@ -597,8 +597,17 @@ function StmtBody({ b, path, ed }) {
     case "set_time": return b.at_least   // PAD-658: Keep at least N seconds on the clock
       ? html`<span class="bk-w" ...${tip(TIP.atLeast)}>Keep at least</span><${Slot} kind="num" value=${b.seconds} path=${[...path, "seconds"]} ed=${ed} /><span class="bk-w">seconds on the clock</span>`
       : html`<span class="bk-w" ...${tip(TIP.setTime)}>Set the clock to</span><${Slot} kind="num" value=${b.seconds} path=${[...path, "seconds"]} ed=${ed} /><span class="bk-w">seconds</span>`;
-    case "multiball": return html`<span class="bk-w">Multiball of</span><${Num} value=${b.balls} width=${44} onChange=${(v) => set("balls", v)} />
+    case "multiball": {
+      // PAD-1668: a fixed count, or one worked out as it runs (1 + the phases a video mode won), kept to 2..6
+      const worked = b.balls && typeof b.balls === "object";
+      return html`<span class="bk-w">Multiball of</span>${worked
+        ? html`<${Slot} kind="num" value=${b.balls} path=${[...path, "balls"]} ed=${ed} />`
+        : html`<${Num} value=${b.balls} width=${44} onChange=${(v) => set("balls", v)} />`}
+      <button type="button" class="bk-x" aria-label=${worked ? "A fixed number of balls" : "Balls worked out as it runs"}
+        ...${tip(worked ? "A fixed number of balls instead" : "Work the balls out as it runs: 1 + the phases a video mode won, a variable... (kept to 2 to 6)")}
+        onClick=${() => set("balls", worked ? 2 : { k: "op", op: "+", a: num(1), b: null })}>${worked ? "#" : "ƒ"}</button>
       <span class="bk-w">balls, ball save</span><${Num} value=${b.save} width=${44} onChange=${(v) => set("save", v)} /><span class="bk-w">s</span>`;
+    }
     case "drain_to_one": return html`<span class="bk-w">Take the extra balls away (the flippers off until they drain, one ball back to the plunger)</span>`;
     case "ball_save": return html`<span class="bk-w">Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
     case "log": return html`<span class="bk-w">Write</span><${Text} value=${b.text} onChange=${(v) => set("text", v)} placeholder="a line" /><span class="bk-w">in the log</span>`;

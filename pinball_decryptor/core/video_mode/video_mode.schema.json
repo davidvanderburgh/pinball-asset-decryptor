@@ -1091,6 +1091,12 @@
         "length_s": {
           "$ref": "#/$defs/seconds"
         },
+        "dots_band_top": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 428,
+          "description": "Dot-matrix screens (PAD-1676): this phase's own band of the stage (1360x340 from here); none: the stage's."
+        },
         "music": {
           "$ref": "#/$defs/id"
         },

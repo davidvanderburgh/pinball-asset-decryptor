@@ -1,0 +1,89 @@
+"""Video modes on a Barrels of Fun game (PAD-1677, epic PAD-1654).
+
+A BoF title has no mode runtime of its own, so PAD brings one: ``tools/padvm/padvm_fast.so``, preloaded into the game
+(the multi-boot launcher on the machine, ``run_game.sh`` in the emulator; see its header for how it reads and holds the
+buttons, turns the flippers off, holds the ball in the shooter lane and draws over the game). It reads the files
+:func:`build` writes (``core/video_mode/host_files.py``) from ``$PADVM_DIR``, plus these lines of its own:
+
+    hide <sw...>     other flipper buttons the play owns (the game never sees them pressed while it runs)
+    screen x y w h W H   the main display inside the game's one window (the play is drawn there)
+    hold <sw>        the shooter lane: the ball waits there; it leaving ends the play
+    ends <sw...>     a tilt, the coin door's EXIT: going active ends the play
+    block <drv...>   the launch driver: anything the game sends it is turned off while the play runs
+    start <ms>       both flipper buttons held this long with the ball in the shooter lane starts a play
+
+The buttons are each title's own (its profile in ``tools/bof_emu/profiles``, read off the game): the two flipper
+buttons, and Action - the cabinet's ACTION button where it has one (Dune, Winchester), else the launch button
+(Labyrinth). The launch button is always the play's, so nothing launches the held ball.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+MACHINE = "bof"
+RUNTIME = "padvm_fast.so"
+START_MS = 1000
+#: where the play goes in the game's one window: its main display, (x, y, w, h) of the window's (W, H). A BoF game
+#: draws every display it has into one window (tools/spike2_emu/vpx/padsplit.py LAYOUTS, read off live runs, PAD-1308)
+SCREENS = {"labyrinth": ((0, 0, 1280, 720), (1280, 1110)), "dune": ((0, 0, 1280, 720), (1280, 1110)),
+           "winchester": ((0, 0, 1366, 768), (3286, 768))}
+_TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                      "tools")
+
+
+def profiles_dir():
+    """The titles' profiles: the app's own (beside the rig it ships), whichever rig a run points at."""
+    return os.path.join(_TOOLS, "bof_emu", "profiles")
+
+
+def runtime_path():
+    return os.path.join(_TOOLS, "padvm", RUNTIME)
+
+
+def titles():
+    """Every title a profile exists for (``labyrinth``, ``dune``, ``winchester``)."""
+    try:
+        return sorted(n[:-5] for n in os.listdir(profiles_dir()) if n.endswith(".json"))
+    except OSError:
+        return []
+
+
+def profile(title):
+    with open(os.path.join(profiles_dir(), title + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def buttons(title):
+    """``(left, right, action, word)``: the title's switch numbers for the play's three buttons, and what Action is."""
+    k = profile(title).get("keys") or {}
+    if "action" in k:
+        return k["flipper_left"], k["flipper_right"], k["action"], "ACTION"
+    return k["flipper_left"], k["flipper_right"], k["launch"], "LAUNCH"
+
+
+def cfg_lines(title):
+    """The runtime's own lines for the title (above)."""
+    p = profile(title)
+    k = p.get("keys") or {}
+    left, right, action, _word = buttons(title)
+    hide = [k[n] for n in ("flipper_upper_left", "flipper_upper_right", "launch") if n in k and k[n] != action]
+    ends = [k[n] for n in ("tilt", "exit") if n in k]
+    lines = ["hide %s" % " ".join(str(x) for x in hide) if hide else "",
+             "hold %d" % p["shooter_switch"] if p.get("shooter_switch") is not None else "",
+             "ends %s" % " ".join(str(x) for x in ends) if ends else "",
+             "block %d" % p["launch_driver"] if p.get("launch_driver") is not None else "",
+             "start %d" % START_MS]
+    if title in SCREENS:
+        (x, y, w, h), (ww, wh) = SCREENS[title]
+        lines.append("screen %d %d %d %d %d %d" % (x, y, w, h, ww, wh))
+    return [x for x in lines if x]
+
+
+def build(folder, doc, out_dir, slug, title, log=None):
+    """Write the video mode ``slug`` (its folder and loaded document) for ``title`` into ``out_dir``: what
+    ``$PADVM_DIR`` holds on the machine and in the emulator. Returns :func:`host_files.write`'s summary."""
+    from ...core.video_mode import host_files as H
+    left, right, action, _word = buttons(title)
+    return H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)

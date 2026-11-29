@@ -4,9 +4,9 @@ import importlib.util
 import json
 import os
 import platform
-import subprocess
 import sys
-from types import SimpleNamespace
+
+from .transcribe_worker import WhisperWorker, WhisperWorkerError, send_reply
 
 
 MODEL_SIZES = frozenset({"tiny.en", "small.en", "medium.en"})
@@ -41,68 +41,17 @@ def cached_model_path(model_size):
         return None
 
 
-class MetalError(RuntimeError):
-    """The worker failed to start or can no longer run inference."""
+class MetalError(WhisperWorkerError):
+    pass
 
 
-class MetalModel:
+class MetalModel(WhisperWorker):
     """Keep the GPU model loaded across clips, outside PAD's GUI process."""
 
+    error_type = MetalError
+
     def __init__(self, path):
-        command = [sys.executable]
-        cwd = None
-        if not getattr(sys, "frozen", False):
-            command += ["-m", "pinball_decryptor.core.transcribe_metal"]
-            # `-m` finds the package from the working folder: run from the
-            # checkout that holds it, whatever folder PAD was started from.
-            cwd = os.path.dirname(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__))))
-        self.process = subprocess.Popen(
-            [*command, WORKER_FLAG, path], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=cwd)
-        try:
-            self._receive()
-        except BaseException:
-            self.close()
-            raise
-
-    def _receive(self):
-        try:
-            line = self.process.stdout.readline()
-            if not line:
-                status = self.process.wait()
-                raise MetalError(f"Whisper worker exited with status {status}")
-            reply = json.loads(line)
-        except (OSError, ValueError) as exc:
-            raise MetalError(f"Could not read from the Whisper worker: {exc}") from exc
-        if "fatal" in reply:
-            raise MetalError(reply["fatal"])
-        return reply
-
-    def transcribe(self, path, *, vad_parameters, **_options):
-        try:
-            self.process.stdin.write(json.dumps([path, vad_parameters]) + "\n")
-            self.process.stdin.flush()
-        except OSError as exc:
-            raise MetalError(f"Could not send audio to the Whisper worker: {exc}") from exc
-        reply = self._receive()
-        if "error" in reply:
-            raise RuntimeError(reply["error"])
-        return ([SimpleNamespace(text=text) for text in reply["segments"]],
-                SimpleNamespace(duration=reply["duration"]))
-
-    def close(self):
-        try:
-            self.process.stdin.close()
-        except BrokenPipeError:
-            pass
-        try:
-            self.process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-        finally:
-            self.process.stdout.close()
+        super().__init__("pinball_decryptor.core.transcribe_metal", WORKER_FLAG, path)
 
 
 def _load_whisper(path, whisper):
@@ -127,9 +76,6 @@ def _load_whisper(path, whisper):
 
 def worker_main(path):
     """Speak newline-delimited JSON over the parent's private pipes."""
-    def send(**reply):
-        print(json.dumps(reply), flush=True)
-
     try:
         import _pywhispercpp as whisper
         import numpy as np
@@ -145,19 +91,20 @@ def worker_main(path):
         params.print_progress = params.print_realtime = params.print_timestamps = False
         context = _load_whisper(path, whisper)
     except Exception as exc:
-        send(fatal=str(exc))
+        send_reply(fatal=str(exc))
         return 1
 
     rate = whisper.WHISPER_SAMPLE_RATE
     try:
-        send(ready=True)
+        send_reply(ready=True)
         for line in sys.stdin:
             try:
-                audio_path, vad_parameters = json.loads(line)
+                audio_path, options = json.loads(line)
+                vad_parameters = options["vad_parameters"]
                 audio = decode_audio(audio_path, sampling_rate=rate)
                 speech = get_speech_timestamps(audio, VadOptions(**vad_parameters))
             except Exception as exc:
-                send(error=str(exc))
+                send_reply(error=str(exc))
                 continue
             segments = []
             if speech:
@@ -168,9 +115,9 @@ def worker_main(path):
                 segments = [whisper.whisper_full_get_segment_text(context, i)
                             .decode("utf-8", errors="replace")
                             for i in range(whisper.whisper_full_n_segments(context))]
-            send(segments=segments, duration=audio.size / rate)
+            send_reply(segments=segments, duration=audio.size / rate)
     except Exception as exc:
-        send(fatal=str(exc))
+        send_reply(fatal=str(exc))
         return 1
     finally:
         whisper.whisper_free(context)

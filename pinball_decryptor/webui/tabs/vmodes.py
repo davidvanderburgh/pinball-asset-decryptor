@@ -19,6 +19,7 @@ The rules live in :mod:`...core.video_mode.art` and :mod:`...core.video_mode.pac
 import base64
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ from .. import compat
 from .base import TabService, rpc
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
+
+log = logging.getLogger(__name__)
 
 INTRO = ("Small games played on the screen with the flipper buttons and Action while the ball is held. Bring in "
          "their pictures here and see what they cost on the machine.")
@@ -46,6 +49,11 @@ TOUCH_MAX = 512          # the pixel editor's canvas: a frame up to this a side
 def _mods():
     from ...core.video_mode import art as A, budgets as B, document as D, pack as P
     return A, B, D, P
+
+
+def _deliver():
+    from ...core.video_mode import deliver
+    return deliver
 
 
 class VideoModesTab(VmMachineMixin, TabService):
@@ -211,7 +219,8 @@ class VideoModesTab(VmMachineMixin, TabService):
         from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
                  starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
-                 machines=[{"key": k, "label": B.MACHINES[k]["label"]} for k in B.ORDER])
+                 machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+                           for k in B.ORDER])
         mfr = getattr(self.window, "current_mfr", None)
         if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
             self._doc = None
@@ -337,6 +346,55 @@ class VideoModesTab(VmMachineMixin, TabService):
         self._slug = slug
         self.refresh()
         return slug
+
+    @rpc
+    def delete_mode(self, slug=None, ask=True):
+        """PAD-1702: Delete: the video mode gone, its folder (document, pictures, sounds, what was built for the
+        machine) and, on a JJP or Spooky title, the .mode files that play it. Asks first. Returns True when deleted."""
+        _, _, D, _ = _mods()
+        slug = str(slug or self._slug or "")
+        if not slug or os.sep in slug or "/" in slug or slug.startswith(".") or not self._project:
+            return False
+        folder = self._mode_dir(slug)
+        if not os.path.isfile(os.path.join(folder, D.FILE_NAME)):
+            return False
+        title = slug
+        try:
+            title = D.load(os.path.join(folder, D.FILE_NAME)).get("title") or slug
+        except (OSError, ValueError):
+            pass
+        if ask and not compat.messagebox.askyesno(
+                "Delete video mode", "Delete %s, with its pictures and sounds? This cannot be undone." % title):
+            return False
+        try:
+            if self._place:                     # a JJP or Spooky title: the modes that play it go with it
+                CM, VM = self._place_mods()
+                label = self._place["label"]
+                for fn in list(CM.mode_files(label)):
+                    if CM.read_mode(label, fn).get("video_mode", "") == slug:
+                        CM.delete_mode(label, fn)
+                if os.path.isdir(folder):
+                    VM.delete(label, slug)
+            else:
+                from ...plugins.stern import mode_project as MP
+                if os.path.isfile(os.path.join(folder, MP.MODE_FILE)):   # never a form mode's folder
+                    return False
+                shutil.rmtree(folder)
+        except OSError as e:
+            compat.messagebox.showerror("Video modes", "Not deleted: %s" % e)
+            return False
+        if slug == self._slug:
+            self._slug, self._doc, self._hist = "", None, None
+            self._draft = None
+            self.set(draft=None)
+        self.refresh()
+        modes = self.window.service("modes")    # the Modes tab lists video modes too (PAD-1659)
+        if modes is not None and hasattr(modes, "_publish_rows") and not self._place:
+            try:
+                modes._publish_rows()
+            except Exception:                   # noqa: BLE001 - its list catches up when it is next shown
+                pass
+        return True
 
     # -- the document ------------------------------------------------------------------------------------------
     def _save(self, what=""):
@@ -1119,6 +1177,46 @@ class VideoModesTab(VmMachineMixin, TabService):
                 report = {"ok": False, "problems": ["The pack failed: %s" % e], "sprites": [], "atlases": []}
             self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
         threading.Thread(target=work, daemon=True, name="vmodes-pack").start()
+        return True
+
+    @rpc
+    def make_files(self):
+        """Make the machine's files (PAD-1677): from the game's own file the user brings, what the machine picked
+        takes - a Pinball Brothers update, an American Pinball package, or the folder a Barrels of Fun / Big
+        Lebowski multi-boot update carries. Packed first, and refused over budget as Pack for the card is."""
+        _, _, _, P = _mods()
+        V = _deliver()
+        machine = self.get("machine") or "spike2"
+        if self._doc is None or machine not in V.SOURCES:
+            return False
+        what, types = V.SOURCES[machine]
+        start = self.window.last_browse_dir("vmodes_game") if hasattr(self.window, "last_browse_dir") else ""
+        got = compat.filedialog.askopenfilename(title="Bring %s" % what, filetypes=types,
+                                                initialdir=start if start and os.path.isdir(start) else "")
+        src = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not src:
+            return False
+        self._pack_id += 1
+        pid = self._pack_id
+        md, doc, slug = self._mode_dir(), self._doc, self._slug
+        self.set(packing=True, written="Making the machine's files from %s…" % os.path.basename(src))
+
+        def work():
+            written, report = "", None
+            try:
+                pk = P.for_card(md, doc, machine)
+                report = pk.report
+                written = V.make(machine, md, doc, slug, src)["msg"]
+            except P.OverBudget as e:
+                report = e.report
+                written = "Not made: the mode is over what the machine takes."
+            except V.Refused as e:
+                written = "Not made: %s" % e
+            except Exception as e:                       # noqa: BLE001 - said on the page
+                log.exception("vmodes: make the machine's files")
+                written = "Not made: %s" % e
+            self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
+        threading.Thread(target=work, daemon=True, name="vmodes-files").start()
         return True
 
     def _pack_done(self, pid, report, written):

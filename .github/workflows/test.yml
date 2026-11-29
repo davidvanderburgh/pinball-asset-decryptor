@@ -1,7 +1,8 @@
 name: Tests
 
 # Runs the test suite on push to main and every pull request, on Linux
-# and macOS.  Per-platform setup installs whatever extra tooling those
+# and macOS (macOS on a push to main only for a release commit,
+# PAD-1700).  Per-platform setup installs whatever extra tooling those
 # tests need (gpg).
 #
 # THERE IS NO GUI LANE.  The Tk UI and its tests were removed at the web
@@ -63,8 +64,29 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # PAD-1700: the macOS leg runs on pull requests, manual runs and a
+      # RELEASE commit ("v1.2.3 - ...", the push /release watches as its
+      # tripwire), not on every push to main.  Every merge used to start a
+      # 35-45 minute macOS leg, the account runs at most 5 macOS jobs at
+      # once, and the release's own Mac DMG builds queued behind them for
+      # 68-84 minutes (2026-11-29: 14 merges + 14 releases, 11 test legs
+      # queued ahead of three releases' DMGs).  A merge's code is tested on
+      # macOS by the release commit that follows it - the tripwire run, the
+      # only one anything reads - and on Linux at once, as before.
+      # GitHub expressions have no regex: "v<digit>" is the release prefix.
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name != 'push'
+              || startsWith(github.event.head_commit.message, 'v0')
+              || startsWith(github.event.head_commit.message, 'v1')
+              || startsWith(github.event.head_commit.message, 'v2')
+              || startsWith(github.event.head_commit.message, 'v3')
+              || startsWith(github.event.head_commit.message, 'v4')
+              || startsWith(github.event.head_commit.message, 'v5')
+              || startsWith(github.event.head_commit.message, 'v6')
+              || startsWith(github.event.head_commit.message, 'v7')
+              || startsWith(github.event.head_commit.message, 'v8')
+              || startsWith(github.event.head_commit.message, 'v9'))
+              && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
 
     steps:
       - uses: actions/checkout@v4

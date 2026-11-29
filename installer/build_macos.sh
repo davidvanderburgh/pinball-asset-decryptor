@@ -50,6 +50,10 @@ E2FS_DIR="$SCRIPT_DIR/build/e2fsprogs"
 rm -rf "$E2FS_DIR"
 bash "$SCRIPT_DIR/build_mac_e2fsprogs.sh" "$E2FS_DIR"
 
+# The bundled and system FFmpeg builds can both lack the Chromaprint muxer.
+FPCALC_DIR="$SCRIPT_DIR/build/chromaprint"
+bash "$SCRIPT_DIR/fetch_mac_fpcalc.sh" "$FPCALC_DIR"
+
 # --add-data lines bundle the per-plugin Dockerfiles so the macOS
 # DockerExecutor in spooky / jjp can find them at runtime.
 #
@@ -100,6 +104,10 @@ pyinstaller \
     --add-binary "$E2FS_DIR/dumpe2fs:e2fsprogs" \
     --add-binary "$E2FS_DIR/mke2fs:e2fsprogs" \
     --add-data "$E2FS_DIR/NOTICE:e2fsprogs" \
+    --add-binary "$FPCALC_DIR/fpcalc:chromaprint" \
+    --add-data "$FPCALC_DIR/LICENSE.md:chromaprint" \
+    --add-data "$FPCALC_DIR/COPYING.LGPLv2.1:chromaprint" \
+    --add-data "$FPCALC_DIR/SOURCE:chromaprint" \
     --add-data "$E2FS_DIR/SOURCE:e2fsprogs" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/Dockerfile:pinball_decryptor/plugins/spooky" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/Dockerfile:pinball_decryptor/plugins/jjp" \
@@ -493,6 +501,7 @@ for t in debugfs e2fsck dumpe2fs mke2fs; do
     fi
 done
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/e2fsprogs/debugfs" -V
+env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/chromaprint/fpcalc" -version
 
 # --- Ad-hoc code signing so macOS doesn't flag the app as "damaged" ------
 echo "Ad-hoc code signing..."

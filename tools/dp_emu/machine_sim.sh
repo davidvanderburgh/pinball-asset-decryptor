@@ -220,6 +220,17 @@ grep -q "key: right" "$G/$V/pad/dpselect.log" && grep -q "key: start" "$G/$V/pad
 [ -f "$G/$B1/assets/pad_mark.txt" ] && say "4. the build's own file is in $B1 (assets/pad_mark.txt)"
 say "4. RIGHT + START: $B1 ($(sed -n 's/.*making it from \([^ ]*\) .*/\1/p' "$G/$V/pad/padselect.log") + the build's files, made by the launcher) is running in attract"
 cp "$G/$V/pad/padselect.log" "$OUT/padselect_1.log"; cp "$G/$V/pad/dpselect.log" "$OUT/dpselect_1.log"
+# PAD-1677: an update carrying a video mode (mkdpmulti --video-mode): the launcher preloads the door, and the
+# runtime is up inside the running game, in both its processes
+if [ -d "$G/$V/pad/vm" ]; then
+    grep -q "video mode: .*preloaded" "$G/$V/pad/padselect.log" || verdict "FAIL the launcher did not preload the video mode"
+    for _ in $(seq 1 60); do grep -q "ready in the screen" "$G/$V/pad/vm/padvm.log" 2>/dev/null && break; sleep 1; done
+    grep -q "ready in the rules' process" "$G/$V/pad/vm/padvm.log" 2>/dev/null \
+        && grep -q "ready in the screen's process" "$G/$V/pad/vm/padvm.log" \
+        || verdict "FAIL the video mode's runtime is not up in the game ($(tail -2 "$G/$V/pad/vm/padvm.log" 2>/dev/null))"
+    cp "$G/$V/pad/vm/padvm.log" "$OUT/padvm_1.log"
+    say "4. the video mode's runtime is up in $B1: $(grep -c ready "$G/$V/pad/vm/padvm.log") process(es) ready"
+fi
 
 # ---- 5. the next power-up: nothing pressed ------------------------------------------
 pkill -f "^\./start fakepinproc"; sleep 2

@@ -431,7 +431,20 @@ function CardCard({ s, w, busy }) {
       <span class=${cx("small", bad ? "err-ink" : "muted")}>${s.card_detail || "Enter reads a card at that path; a new name is where the card is written."}</span>
     </div>
     <${SizeStrip} s=${s} w=${w} />
+    ${w.video_mode ? html`<${VideoModeRow} s=${s} />` : null}
   <//>`;
+}
+
+// PAD-1677: a video mode the update carries (Barrels of Fun, The Big Lebowski): it plays in the game
+function VideoModeRow({ s }) {
+  const vm = s.video_mode || "";
+  const short = vm.split(String.fromCharCode(92)).join("/").split("/").filter(Boolean).slice(-2).join("/");
+  return html`<div class="row wrap mb-vmode" style="gap:8px">
+    <span class="lbl nw" ...${tip({ head: "Video mode", lines: ["A video mode made in the video mode editor (Make the machine's files) plays inside the game this update carries.", "None: the game as it shipped."] })}>Video mode</span>
+    <span class=${cx("small mono", !vm && "dim")}>${vm ? short : "none"}</span>
+    <${Button} size="sm" icon="folder" onClick=${() => call("multiboot.video_mode_pick")}>Choose…<//>
+    ${vm ? html`<${Button} size="sm" onClick=${() => setField(NS, "video_mode", "", { flush: true })}>Remove<//>` : null}
+  </div>`;
 }
 
 function SizeStrip({ s, w }) {

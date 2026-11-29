@@ -77,7 +77,7 @@ def test_metal_failure_retries_current_clip_and_keeps_completed_rows(tmp_path,
                                              lambda *a: None, lambda *a: None,
                                              lambda *a: None)
     monkeypatch.setattr(pipeline, "_load_cpu_model", lambda: cpu)
-    rows, counts = pipeline._transcribe_in_order(wavs, gpu)
+    rows, counts = pipeline._transcribe_in_order(wavs, gpu, accelerator="Metal")
     assert rows == [(p.name, "speech", p.stem) for p in wavs]
     assert counts["speech"] == 3
     assert gpu.closed and gpu.calls == wavs[:2]

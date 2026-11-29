@@ -166,7 +166,7 @@ def recordings(project, out):
     return res
 
 
-def one_play(rig, run, r, start_sw, press_ms, out, plunge_first):
+def one_play(rig, run, r, start_sw, press_ms, out, plunge_first, drain_during=False):
     """One recording played from the start shot: the video mode's END and pays, the blocks mode's answer and the
     multiball's balls, counted by draining them."""
     got = {"run": run}
@@ -192,7 +192,7 @@ def one_play(rig, run, r, start_sw, press_ms, out, plunge_first):
         return got
     time.sleep(6)
     rig.shot("rig_%s_playing.png" % run)
-    if not plunge_first:
+    if drain_during:
         got["drain_during"] = rig("drain").strip()[-120:]   # a drain by accident while it plays (X-Men: the ball was up)
     ln, m = wait_line(rig, r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+) \((.*)\)", 600, lines)
     if m:
@@ -308,13 +308,19 @@ def main():
         say("start shot", shot, "switch", sw)
         if sw is None:
             return 3
-        say("coin", rig("coin").strip()[-120:])
-        say("game", rig("game").strip()[-200:])
-        time.sleep(25)
+        for k in range(6):                            # a game in play (X-Men can take a while to come to attract)
+            say("coin", rig("coin").strip()[-80:])
+            say("game", rig("game").strip()[-120:])
+            time.sleep(25)
+            if re.search(r"in_game 0 -> 1", rig("modelog")):
+                break
+            say("no game yet: again in 30 s")
+            time.sleep(30)
+        result["game_started"] = bool(re.search(r"in_game 0 -> 1", rig("modelog")))
         rig.shot("rig_game.png")
         result["plays"] = {}
         for run in ("both", "one"):
-            got = one_play(rig, run, runs[run], sw, press_ms, out, plunge_first=(card_key == "godzilla"))
+            got = one_play(rig, run, runs[run], sw, press_ms, out, plunge_first=True, drain_during=(card_key == "xmen"))
             e, n = got.get("end") or {}, runs[run]["end"]
             got["same_as_native"] = bool(e) and e.get("hash") == n["hash"] and e.get("steps") == n["steps"]
             got["want_balls"] = 1 + runs[run]["pays"]["phases_won"]

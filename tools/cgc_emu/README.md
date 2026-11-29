@@ -11,7 +11,7 @@ and muted.
 | title | card image | status (2026-09-30) |
 |---|---|---|
 | Medieval Madness 3.0 | `MedievalMadness300Installer.img` | attract, coins, serve, launch, drain, ball save |
-| Attack From Mars 1.0 | `AttackFromMars100Installer.img` | attract, coins, serve (bootcheck pass) |
+| Attack From Mars 1.0 | `AttackFromMars100Installer.img` | attract, coins, serve, launch, poppers, tilt, player 2 (PAD-1695) |
 | Monster Bash 1.03 | `MonsterBash103Installer.img` | attract, coins, serve, launch, poppers, Dracula, drain, ball 2 (PAD-1174, below) |
 | Cactus Canyon 1.13 | `CactusCanyon_cc113_9-2-25_card.img` | attract, coins, serve, plunge, poppers, drain, full games (PAD-1170, Z5 engine below) |
 
@@ -171,7 +171,10 @@ bash tools/cgc_emu/bootcheck.sh <build>      # VERDICT: attract, coins booked, a
 RAM: built against the card's glibc like the shim and preloaded beside the game, a file `/tmp/pad_ramdump.req` in the
 rig's private /tmp makes it write the 6809's memory to `/tmp/pad_ram.bin` (a line `w ADDR HEX...` in the request writes
 first). `scripts/proof_pad1676_rig.py` is the video mode's proof on Medieval Madness; `docs/plans/pad1676_cgc_video_modes.md`
-has the addresses and the results.
+has the addresses and the results. `scripts/proof_pad1695_rig.py` proves the other three (and Medieval Madness's pay to
+player 2); `docs/plans/pad1695_cgc_video_modes_other_remakes.md` has their maps, how each was read and the results.
+AFM's ball saves every early drain: a player's ball is ended on the rig by tilting it (`sw.py tap 14 120` four times,
+then `sw.py drain`).
 
 ## Not done yet
 

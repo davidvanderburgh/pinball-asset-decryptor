@@ -1767,20 +1767,39 @@ function startMain() {
   const typing = (e) => { const t = e.target; return t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA"); };
   // Pause and F9 freeze and resume the game (PAD-204), as in the game window
   const PLAY_CODES = /^(Key[A-Z]|Digit\d|Space|Enter|NumpadEnter|Backspace|Escape|Equal|Minus|Arrow(Left|Right|Up|Down)|Pause|F9)$/;
+  // PAD-1693: the key the user's LAYOUT typed, not where it sits on a US
+  // board. e.code names the physical position, so on AZERTY the key printed A
+  // arrived as KeyQ and pressed the Q switch. A typed letter or digit wins;
+  // anything else (AZERTY's unshifted digit row &é"'(, a dead key, a
+  // Cyrillic letter) keeps the position, so digits still need no Shift and a
+  // non-Latin layout still plays as before. Every host reads these code names.
+  const layoutCode = (e) => {
+    const k = e.key || "";
+    if (/^[a-z]$/i.test(k)) return "Key" + k.toUpperCase();
+    if (/^\d$/.test(k) && !/^Numpad/.test(e.code)) return "Digit" + k;
+    return e.code;
+  };
+  // the code a key went DOWN as is the code it comes UP as: Shift let go
+  // first must not turn a held "1" into an unheld "&"
+  const downAs = {};
   addEventListener("keydown", (e) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!PLAY_CODES.test(e.code)) return;
+    const code = downAs[e.code] || layoutCode(e);
+    if (!PLAY_CODES.test(code)) return;
     e.preventDefault();
     if (e.repeat) return;           // auto-repeat: the key is still held
-    api("key", e.code, e.key, true);
+    downAs[e.code] = code;
+    api("key", code, e.key, true);
   });
   addEventListener("keyup", (e) => {
-    if (typing(e) || !PLAY_CODES.test(e.code)) return;
+    const code = downAs[e.code] || layoutCode(e);
+    delete downAs[e.code];
+    if (typing(e) || !PLAY_CODES.test(code)) return;
     e.preventDefault();
-    api("key", e.code, e.key, false);
+    api("key", code, e.key, false);
   });
   // a window that loses focus never hears the key come up: release it all
-  addEventListener("blur", () => api("blur"));
+  addEventListener("blur", () => { for (const c in downAs) delete downAs[c]; api("blur"); });
 
   load().then(listen);
 }

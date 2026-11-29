@@ -2181,6 +2181,13 @@ static void pause_poll(void)
 }
 
 /* One key edge. Called for EVERY key event, before the binds[] lookup. */
+static int cab_has(unsigned long sym)
+{
+    int i;
+    for (i = 0; i < NCAB_KEYS; i++) if (cab_keys[i].sym == sym) return 1;
+    return 0;
+}
+
 static void cab_key(unsigned long sym, int press)
 {
     int i, changed = 0;
@@ -3453,6 +3460,15 @@ static void win_pump(void)
             }
             {
                 unsigned long sym = XLookupKeysym(&ev, 0);
+                /* PAD-1693: a layout whose digit row types symbols unshifted
+                 * (AZERTY: & e-acute " ' () has the digit one level up. Take
+                 * it when the unshifted keysym does nothing here, so 1 Start
+                 * and 5 coin work without Shift as on the page. Level 0 and 1
+                 * ignore the modifier state, so press and release agree. */
+                if (bind_for(sym) < 0 && !cab_has(sym)) {
+                    unsigned long up = XLookupKeysym(&ev, 1);
+                    if (up >= 0x30 && up <= 0x39) sym = up;
+                }
                 /* PAD-204: Pause / F9 freeze and resume; they press nothing */
                 if (sym == 0xff13 || sym == 0xffc6) {
                     if (press) pause_toggle();

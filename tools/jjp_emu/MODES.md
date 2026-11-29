@@ -558,7 +558,7 @@ check (the tab's, Try it's, Build's and the stick's) builds the document for the
     <slug>.vmcfg             its picture, sound and clip files by the engine's numbers, the seed, the third button, the pay
     <slug>.a<N>.png          each picture and font sheet (straight alpha; Allegro premultiplies as it loads)
     <slug>.s<N>.wav          each sound a cue plays (48 kHz; a bed baked to keep its loop), <slug>.quiet.wav
-    <slug>.v<N>.<ext>        each clip
+    <slug>.v<N>.<ext>        each clip, and <slug>.v<N>.wav its own sound when it has one
 
 and an ISO and a stick carry those (never the document).
 
@@ -593,7 +593,8 @@ play, so the ball leaving the device it was held in never starts it again). Then
 * **The engine** steps 60 times a second of wall time in the mode's own run proc (~125 a second; at most 4 steps a
   tick), its sound cues through the game's sound engine (our files as `SoundEffect`s of the game's: a call on the
   mode's channel, a bed as the game's music through our rule at the head of its music list), a clip played full screen
-  through the game's FFmpeg (its end is the engine's clip-ended bit).
+  through the game's FFmpeg (its end is the engine's clip-ended bit) with its own sound beside it (the build takes a
+  clip's sound track out as `<slug>.v<N>.wav`; a skipped clip's sound stops with it).
 * **The drawing**, in the `al_flip_display` hook on the render thread: the newest list, the 1360x768 stage fitted to the
   display at one scale and centred (a 1920x1080 screen: x1.4062, 4 px bars left and right; 1680x1050: x1.2353, 51 px
   top and bottom), filled with the stage's colour when it covers the game; each quad an

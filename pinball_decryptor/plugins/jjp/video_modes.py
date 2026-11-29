@@ -123,7 +123,9 @@ def place(label):
     sw, word = third_button(label)
     return {"kind": "jjp", "label": label, "game": CM.display_name(label, p), "button": word, "switch": sw,
             "screens": [screen(w, h) for w, h in SCREENS],
-            "holders": holder_switches(label), "can_run": bool(p.get("can_run_modes"))}
+            "holders": holder_switches(label), "can_run": bool(p.get("can_run_modes")),
+            # PAD-1674: what a play uses of the game, read off its binary (jjpport.py --video-into): None = not read
+            "can_play": (p.get("video") or {}).get("can_play"), "missing": list((p.get("video") or {}).get("missing") or [])}
 
 
 # ------------------------------------------------------------------------------------------------ a new video mode
@@ -244,6 +246,24 @@ def _wav_name(sid):
     return re.sub(r"[^0-9A-Za-z_]+", "_", sid)[:40] + ".wav"      # what sound.machine_files names each
 
 
+def _clip_sound(src, out):
+    """A clip's own sound as the machine's 48 kHz stereo WAV (the JJP runtime plays a clip's picture through the game's
+    FFmpeg, and its sound as a call beside it), or "" when the clip has no sound track (or ffmpeg is missing)."""
+    import subprocess
+    from ...core.video_mode import sound as SND
+    try:
+        r = subprocess.run([SND._ffmpeg(), "-v", "error", "-y", "-i", src, "-vn", "-ar", "48000", "-ac", "2",
+                            "-c:a", "pcm_s16le", out], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if r.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) <= 44:
+        if os.path.isfile(out):
+            os.remove(out)
+        return ""
+    return out
+
+
 def build(label, slug, force=False, log=None):
     """Build the video mode ``slug`` of the title for the machine (above). Returns True when it wrote anything. Raises
     :class:`VideoModeError` naming what stops it going on the machine."""
@@ -329,7 +349,8 @@ def build(label, slug, force=False, log=None):
         if src and os.path.isfile(src):
             fn = "%s.v%d%s" % (slug, i, os.path.splitext(src)[1].lower())
             shutil.copyfile(src, os.path.join(root, fn))
-            lines.append("clip %d %s" % (i, fn))
+            wav = _clip_sound(src, os.path.join(root, "%s.v%d.wav" % (slug, i)))
+            lines.append("clip %d %s%s" % (i, fn, (" " + os.path.basename(wav)) if wav else ""))
             nclip += 1
     _write(os.path.join(root, slug + ".vmpack"), comp.pack)
     _write(os.path.join(root, slug + ".vmcfg"), "\n".join(lines) + "\n")

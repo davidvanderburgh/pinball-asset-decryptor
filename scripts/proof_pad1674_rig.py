@@ -1,6 +1,6 @@
 """PAD-1674 emulator proof: a video mode played inside a real JJP game, frame for frame with the app.
 
-    python scripts/proof_pad1674_rig.py app <out dir>          the app's player's frames (Edge, Playwright)
+    python scripts/proof_pad1674_rig.py app <out dir> [--masher] the app's player's frames (Edge, Playwright)
     python scripts/proof_pad1674_rig.py pairs <out dir> <WxH>   app | machine pairs and their distances
 
 The worked example, Night Harbour (original placeholder art, sounds and clips), built for Wonka 03.03 as the app builds
@@ -37,11 +37,17 @@ sys.exit(host.main())
 ISO = r"D:\Pinball\images\JJP\Wonka-v03.03.iso"
 
 
-def app(out):
+def app(out, masher=False):
     import proof_pad1660_rig as P60
     rundir = os.path.join(os.path.dirname(out), "runs")
-    with open(os.path.join(rundir, "runs.json"), encoding="utf-8") as f:
-        runs = json.load(f)["runs"]
+    if masher:       # Masher (one mash phase): its prompt names the cabinet's third button (MASH START! on Wonka)
+        P60.SLUG = "masher"
+        with open(os.path.join(rundir, "masher.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        runs = {"masher": {"inputs": "masher_win.inputs", "end": m["end"], "steps_chosen": [160]}}
+    else:
+        with open(os.path.join(rundir, "runs.json"), encoding="utf-8") as f:
+            runs = json.load(f)["runs"]
     scratch = tempfile.mkdtemp(prefix="pad1674app-")
     modes = os.path.join(scratch, "jjp_modes")
     shutil.copytree(os.path.join(rundir, "jjp_modes"), modes)
@@ -69,7 +75,7 @@ def app(out):
     for run, r in res.items():
         r["native"] = runs[run]["end"]
         r["same_as_native"] = (r.get("whole") or {}).get("hash") == runs[run]["end"]["hash"]
-    with open(os.path.join(out, "app.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "app_masher.json" if masher else "app.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)
     print(json.dumps({k: (v.get("whole"), v["same_as_native"]) for k, v in res.items()}, indent=1))
 
@@ -87,7 +93,7 @@ def pairs(out, size):
     rig = os.path.join(r"C:\tmp\PAD-1674\rig1", size)
     res = {}
     for name in sorted(os.listdir(rig)):
-        if not (name.startswith("rig_") and name.endswith(".png") and name[4:8] in ("loss", "win_")):
+        if not (name.startswith("rig_") and name.endswith(".png") and name[4:8] in ("loss", "win_", "mash")):
             continue
         run, step = name[4:-4].split("_")
         a = os.path.join(out, "app_%s_%05d.png" % (run, int(step)))
@@ -120,6 +126,6 @@ if __name__ == "__main__":
     what, out = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     if what == "app":
-        app(out)
+        app(out, "--masher" in sys.argv)
     else:
         pairs(out, sys.argv[3])

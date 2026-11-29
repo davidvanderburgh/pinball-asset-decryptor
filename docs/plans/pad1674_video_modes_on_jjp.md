@@ -117,6 +117,13 @@ one the pictures went to the GPU on; Night Harbour draws about 150 quads in 4 to
 game's CPU 0.03 to 0.05 ms on average; the pictures in memory 7.6 MB (12 sheets, read in 56 ms at boot) and on the GPU
 245 to 500 ms after a play began, two sheets a frame.
 
+**The cabinet's word on the machine.** Masher (one mash phase, made with New video mode on Wonka) played from its
+engine-bot recording through the runtime: END 228 steps, 39471099f751549d, won, the native's and the app's; held at
+step 160 the machine drew `MASH START!` with an S on the button, 0.61 of 255 from the app's player's frame
+(`proof_pair_masher_start_prompt.png`). **A clip's own sound**: Night Harbour's intro clip given a sound track, played
+live: "clip 0 plays full screen, its sound with it" (the build's `night_harbour.v0.wav`, a SoundEffect of the game's on
+the mode's channel), the clip ended at step 116 and the play went on; Start held 1.5 s read as held for 91 steps.
+
 ## The verdict per title
 
 {{TITLES}}

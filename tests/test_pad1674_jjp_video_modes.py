@@ -241,3 +241,53 @@ def test_the_video_modes_tab_on_a_jjp_title(modes_dir, tmp_path):
         w.run(vm.use_stern)
         w.drain()
         assert w.state("vmodes")["place"] is None and w.state("vmodes")["machine"] == "spike2"
+
+
+# ------------------------------------------------------------------------------------ every title, statically
+def test_the_port_reports_video_section_names_what_a_play_needs():
+    import sys
+    sys.path.insert(0, EMU)
+    import jjpport
+
+    class E:
+        def __init__(self, names):
+            self.syms = {n: (0x1000, 8) for n in names}
+    full = ["_Z28jjpe_is_left_flipper_pressedv", "_Z29jjpe_is_right_flipper_pressedv", "_Z20jjpe_flippers_activeb",
+            "_Z29ball_search_pause_ball_searchv", "_ZN4HookI9HookTilt_iE4listE", "_ZN3VUK4kickEi",
+            "_ZN15MultiballDevice4kickEi", "dswitch_start", "_Z28jjpe_is_start_button_pressedv"]
+    v = jjpport.video(E(full), set(jjpport.VIDEO_ALLEGRO))
+    assert v["can_play"] and v["missing"] == []
+    assert v["kick_classes"] == ["MultiballDevice", "VUK"] and v["third_button"] == "dswitch_start"
+    assert v["third_button_level"] == "_Z28jjpe_is_start_button_pressedv"
+    v = jjpport.video(E([n for n in full if "flippers_active" not in n and "kick" not in n]), {"al_load_bitmap"})
+    assert not v["can_play"]
+    assert "flippers_off" in v["missing"] and "hold" in v["missing"] and "al_clone_bitmap" in v["missing"]
+    # every symbol the report checks is one the runtime asks the game for
+    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    for names in jjpport.VIDEO_PIECES.values():
+        for n in names:
+            assert '"%s"' % n in rt, n
+    for n in jjpport.VIDEO_ALLEGRO:
+        assert n in rt or n in open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read(), n
+
+
+def test_a_clips_own_sound_goes_beside_it(tmp_path):
+    import shutil
+    import subprocess
+    from pinball_decryptor.core.video_mode import sound as SND
+    ff = SND._ffmpeg()
+    if not shutil.which(ff) and not os.path.isfile(ff):
+        pytest.skip("no ffmpeg")
+    quiet, loud = str(tmp_path / "quiet.mp4"), str(tmp_path / "loud.mp4")
+    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=64x36:d=1", "-pix_fmt", "yuv420p", quiet],
+                   check=True)
+    subprocess.run([ff, "-v", "error", "-y", "-i", quiet, "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-shortest",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", loud], check=True)
+    assert JV._clip_sound(quiet, str(tmp_path / "q.wav")) == ""
+    assert not os.path.exists(tmp_path / "q.wav")
+    out = JV._clip_sound(loud, str(tmp_path / "l.wav"))
+    import wave
+    with wave.open(out) as w:
+        assert (w.getframerate(), w.getnchannels()) == (48000, 2) and w.getnframes() > 40000
+    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    assert "vm_clip_sound(ev->a, 1)" in rt and "v->clip_wav[c]" in rt

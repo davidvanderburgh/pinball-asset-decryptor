@@ -75,7 +75,8 @@ typedef struct vmode {
     int npic; struct { int atlas, nearest; char file[96]; void *mem, *bmp; int w, h; } pic[VMJ_PICS];
     int nsnd; struct { int role; char file[96]; void *se; } snd[VM_MAX_SOUNDS];
     char quiet[96]; void *quiet_se;
-    char clip[VM_MAX_CLIPS][96];
+    char clip[VM_MAX_CLIPS][96], clip_wav[VM_MAX_CLIPS][96];   /* a clip's file, and its own sound (the build's WAV) */
+    void *clip_se[VM_MAX_CLIPS];
     int loaded;                          /* 1 = its pictures are in memory (the loader thread) */
 } vmode_t;
 
@@ -92,7 +93,7 @@ static struct {
     double draw_ms, draw_max, step_ms, step_max;
     int pics_ready, finished, outcome, flippers_off, started, probe;
     long long score, paid;
-    void *holder, *holder_coil; char holder_name[64]; int coil_was, coil_fires, holder_kicker; volatile int kicks_kept; long kick_n;
+    void *holder, *holder_coil; char holder_name[64]; int coil_was, coil_fires, holder_kicker; volatile int kicks_kept; int kick_n;
     int act_si; volatile int act_down, act_pressed; unsigned act_calls; long act_at;
     uint32_t last_in;
     /* the clip the engine asked for */
@@ -228,8 +229,11 @@ static int vm_load_files(pm_t *m)
         } else if (!strcmp(k, "quiet")) snprintf(v->quiet, sizeof v->quiet, "%s", vm_word(&p));
         else if (!strcmp(k, "clip")) {
             int i = (int)vm_num(vm_word(&p), NULL);
-            char *fn = vm_word(&p);
-            if (i >= 0 && i < VM_MAX_CLIPS) snprintf(v->clip[i], sizeof v->clip[0], "%s", fn);
+            char *fn = vm_word(&p), *wav = vm_word(&p);
+            if (i >= 0 && i < VM_MAX_CLIPS) {
+                snprintf(v->clip[i], sizeof v->clip[0], "%s", fn);
+                snprintf(v->clip_wav[i], sizeof v->clip_wav[0], "%s", wav);
+            }
         }
     }
     fclose(f);
@@ -260,7 +264,7 @@ static int vm_load_files(pm_t *m)
  * game asks for is kept, and made when the play ends, so the ball leaves as the game meant it to, only later. */
 static struct { uintptr_t *vt; int slot; uintptr_t orig; } vm_kvts[VMJ_HOLDERS];
 static int vm_nkvts;
-static long vm_kick_gate(void *self, long n);
+static long vm_kick_gate(void *self, int n);
 static int vm_sym_is(const void *p, const char *pre, char *out, size_t n)
 {
     Dl_info di;
@@ -328,8 +332,9 @@ known:
     vm_nholders++;
 }
 
-/* every device's kick, while no play holds it: the game's own, as it was */
-static long vm_kick_gate(void *self, long n)
+/* every device's kick, while no play holds it: the game's own, as it was (kick(int): the argument is an int, so
+ * only its low 32 bits mean anything) */
+static long vm_kick_gate(void *self, int n)
 {
     uintptr_t *vt = *(uintptr_t **)self;
     uintptr_t orig = 0;
@@ -337,16 +342,16 @@ static long vm_kick_gate(void *self, long n)
     if (vmp.on && vmp.holder == self) {
         vmp.kicks_kept++;
         if (n > vmp.kick_n) vmp.kick_n = n;
-        if (vmp.kicks_kept <= 4) lg("vm %s: the game asked %s to kick (%ld): kept until the play ends", vmp.v->slug, vmp.holder_name, n);
+        if (vmp.kicks_kept <= 4) lg("vm %s: the game asked %s to kick (%d): kept until the play ends", vmp.v->slug, vmp.holder_name, n);
         return 1;
     }
-    return orig ? ((long (*)(void *, long))orig)(self, n) : 0;
+    return orig ? ((long (*)(void *, int))orig)(self, n) : 0;
 }
-static void vm_kick_now(void *self, long n)
+static void vm_kick_now(void *self, int n)
 {
     uintptr_t *vt = *(uintptr_t **)self;
     for (int k = 0; k < vm_nkvts; k++)
-        if (vm_kvts[k].vt == vt) { ((long (*)(void *, long))vm_kvts[k].orig)(self, n); return; }
+        if (vm_kvts[k].vt == vt) { ((long (*)(void *, int))vm_kvts[k].orig)(self, n); return; }
 }
 
 static void vm_tilt_hook(int arg);
@@ -473,6 +478,8 @@ static void vm_make_sounds(void)
             made += v->snd[s].se != NULL;
         }
         if (*v->quiet) v->quiet_se = make_own_sound(&pms[i], v->quiet, 1, pms[i].music_like);
+        for (int c = 0; c < VM_MAX_CLIPS; c++)              /* a clip's own sound, played beside its picture */
+            if (*v->clip_wav[c]) { want++; v->clip_se[c] = make_own_sound(&pms[i], v->clip_wav[c], pms[i].sound_kind, pms[i].sound_like); made += v->clip_se[c] != NULL; }
         lg("video mode %s: %d of %d sounds made", v->slug, made, want);
     }
 }
@@ -611,6 +618,7 @@ static void vm_begin(pm_t *m)
        vmp.replay ? "buttons from the replay" : "the cabinet's buttons");
 }
 
+static void vm_clip_sound(int clip, int on);
 /* every way a play ends comes here (the game's proc thread): nothing of it stays behind */
 static void vm_finish(const char *why, int outside)
 {
@@ -618,7 +626,8 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     vm_say_end(why);
     vmp.on = 0;
-    m->ended_at = now_ms() | 1;           /* its cooldown from now: the frame hook that marks a mode's end may be late */
+    m->ended_at = now_ms() | 1;
+    if (vmp.clip >= 0) vm_clip_sound(vmp.clip, 0);           /* its cooldown from now: the frame hook that marks a mode's end may be late */
     vmp.clip_kill = 1;
     vm_last.outcome = vmp.finished ? vmp.outcome : -1;
     vm_last.score = vme.score; vm_last.paid = vmp.paid;
@@ -717,6 +726,16 @@ static struct video *vm_clip_open(const char *file)
     return c;
 }
 
+static void vm_clip_sound(int clip, int on)
+{
+    static void (*stop)(void *);
+    vmode_t *v = vmp.v;
+    if (!v || clip < 0 || clip >= VM_MAX_CLIPS || !v->clip_se[clip]) return;
+    if (on) { play(v->clip_se[clip]); return; }
+    if (!stop) stop = (void (*)(void *))sym("_ZN11SoundEffect4stopEv");
+    if (stop) stop(v->clip_se[clip]);
+}
+
 static void vm_events(void)
 {
     vmode_t *v = vmp.v;
@@ -731,12 +750,15 @@ static void vm_events(void)
             pthread_mutex_lock(&vm_mu);
             vmp.clip_v = c; vmp.clip_ours = c != NULL; vmp.clip_kill = 0;
             pthread_mutex_unlock(&vm_mu);
-            lg("vm %s: step %lu clip %d %s", v->slug, (unsigned long)vme.step_no, (int)ev->a,
-               c ? "plays full screen" : vmp.replay ? "(the replay says when it ends)" : "has no file: its card stands 2 s");
+            if (c) vm_clip_sound(ev->a, 1);
+            lg("vm %s: step %lu clip %d %s%s", v->slug, (unsigned long)vme.step_no, (int)ev->a,
+               c ? "plays full screen" : vmp.replay ? "(the replay says when it ends)" : "has no file: its card stands 2 s",
+               c && v->clip_se[ev->a] ? ", its sound with it" : "");
             break;
         }
         case VM_EV_CLIP_STOP:
             lg("vm %s: step %lu clip %d %s", v->slug, (unsigned long)vme.step_no, (int)ev->a, ev->b ? "skipped" : "ended");
+            if (ev->b) vm_clip_sound(ev->a, 0);             /* skipped: its sound stops with its picture */
             vmp.clip = -1; vmp.clip_ours = 0; vmp.clip_kill = 1;
             break;
         case VM_EV_PHASE_START:

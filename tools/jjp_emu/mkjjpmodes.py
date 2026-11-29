@@ -1054,9 +1054,12 @@ def video_problems(mode_dir, fn, m):
             for line in f:
                 w = line.split()
                 at = {"pic": 2, "clip": 2, "sound": 3, "quiet": 1}.get(w[0] if w else "")    # the file's word
-                name = w[at] if at is not None and len(w) > at else ""
-                if name and not os.path.isfile(os.path.join(mode_dir, name)):
-                    out.append("%s: video mode %s names %s, which is not in the mode folder" % (fn, slug, name))
+                names = [w[at]] if at is not None and len(w) > at else []
+                if w and w[0] == "clip" and len(w) > 3:
+                    names.append(w[3])                                   # the clip's own sound
+                for name in names:
+                    if not os.path.isfile(os.path.join(mode_dir, name)):
+                        out.append("%s: video mode %s names %s, which is not in the mode folder" % (fn, slug, name))
     if m.get("code"):
         pass                    # its code reads the play's outcome (jm_video_outcome): both may be on one mode
     return out

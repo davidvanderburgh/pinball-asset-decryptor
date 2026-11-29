@@ -733,6 +733,8 @@ def video(e, allegro_names=None):
     out["third_button"] = "dswitch_action_button" if "dswitch_action_button" in sw else "dswitch_start"
     lvl = "_Z29jjpe_is_action_button_pressedv" if out["third_button"] == "dswitch_action_button" else "_Z28jjpe_is_start_button_pressedv"
     out["third_button_level"] = lvl if lvl in names else ""       # held as a level; else a press reads as a tap
+    out["third_button_names"] = sorted(n for n in names if ("action_button" in n or "start_button" in n)
+                                       and ("press" in n or "held" in n or "down" in n))[:16]
     if allegro_names is not None:
         out["allegro"] = collections.OrderedDict((n, n in allegro_names) for n in VIDEO_ALLEGRO)
     need = [k for k in VIDEO_PIECES] + ["tilt_hook", "hold"]

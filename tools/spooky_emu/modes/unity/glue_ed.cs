@@ -35,6 +35,7 @@ public static class Glue {
     public static bool FlippersOff() { lowerWas = G.lowerPF != null && G.lowerPF.lowerPFActive; G.autoactions.disable_flippers(); return true; }
     public static void FlippersOn() { G.autoactions.enable_flippers(); if (lowerWas) G.autoactions.enable_lower_flipper(); }
     public static void FlippersKeepOff() { }
+    public static List<string> CoilNames() { return coilControl.coils != null ? coilControl.coils.Keys.ToList() : new List<string>(); }
     public static bool SwitchHeld(int n) { return switches.getState(n); }
     // the game's own hold: a mode in its ball search's suppressor list (its video mode does the same)
     public static void SearchPause(bool on) {

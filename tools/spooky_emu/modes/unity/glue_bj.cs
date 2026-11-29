@@ -44,6 +44,9 @@ public static class Glue {
     public static bool FlippersOff() { flipWas = Warden.flippers_are_enabled; Warden.disable_flippers(); return true; }
     public static void FlippersOn() { if (flipWas) Warden.enable_flippers(); }
     // the game turns them on again by itself (its watchdog answer while BaseMode runs): off again while we play
+    public static List<string> CoilNames() {
+        return typeof(Coils).GetFields(BindingFlags.Static | BindingFlags.Public).Where(f => f.FieldType == typeof(Coil)).Select(f => f.Name).ToList();
+    }
     public static void FlippersKeepOff() { if (Warden.flippers_are_enabled) Warden.disable_flippers(); }
     public static bool SwitchHeld(int n) { var s = global::Switches.get_switch_by_number(n); return s != null && s.isActive; }
     const int SearchKey = 1675001;          // our request in the game's own list of ball search holds

@@ -112,6 +112,11 @@ public static class Glue {
 #endif
     public static void FlippersKeepOff() { }
 #if TCM
+    public static List<string> CoilNames() { return coilControl.coils != null ? coilControl.coils.Keys.ToList() : new List<string>(); }
+#else
+    public static List<string> CoilNames() { return G.Coils != null ? G.Coils.Keys.ToList() : new List<string>(); }
+#endif
+#if TCM
     public const string Framework = "pinballController-tcm";
 #else
     public const string Framework = "pinballController";

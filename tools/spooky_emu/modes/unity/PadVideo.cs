@@ -447,6 +447,20 @@ public static class PadVideo {
                 kick += hc >= 0 && pKick(hc) != 0 ? "; coil " + hc + " fired now (the ball kicked out)" : "; the kick did not go";
             } else kick = "; the game asked to fire nothing while it held";
         }
+        if (!kick.Contains("kicked out")) {        // the game asked for no eject while it held: its holder's own coil
+            string hold = m.Start.Count > 0 ? Glue.SwitchName(m.Start[0]) : "";
+            string stem = PadRuntime.Tok(hold).Replace("_", "");
+            string coil = stem.Length < 3 ? null : Glue.CoilNames().FirstOrDefault(c => PadRuntime.Tok(c).Replace("_", "").Contains(stem));
+            if (coil == null && stem.Length >= 3)    // "rightscoop" -> a coil named scoop, if it is the only one
+                foreach (var w in new[] { "scoop", "vuk", "saucer", "kick", "eject", "popper" })
+                    if (stem.Contains(w)) {
+                        var c = Glue.CoilNames().Where(x => PadRuntime.Tok(x).Contains(w)).ToList();
+                        if (c.Count == 1) coil = c[0];
+                    }
+            string how = coil != null ? Glue.CoilPulse(coil, 0) : null;
+            kick += how != null ? "; " + coil + " pulsed (" + how + "): the ball kicked out by its holder's coil" :
+                "; no coil of the game's is named after " + hold + ": the game ejects it as it does";
+        }
         if (flippersOff && !(outside && why.Contains("tilt"))) Glue.FlippersOn();
         Glue.SearchPause(false);
         foreach (var s in muted) if (s != null) s.mute = false;

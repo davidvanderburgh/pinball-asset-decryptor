@@ -46,6 +46,8 @@ public static class Glue {
         if (flipWas == Warden.Flipper_States.ENABLED) Warden.enable_flippers();
         else if (flipWas == Warden.Flipper_States.LOWER) Warden.enable_only_lower_flippers();
     }
+    // PAD-1675: every coil of the game by name (a play's kick when the game asked for none)
+    public static List<string> CoilNames() { CoilNum(""); return coilNums.Keys.ToList(); }
     public static void FlippersKeepOff() { if (Warden.flipper_state != Warden.Flipper_States.DISABLED) Warden.disable_flippers(); }
     // a switch's level as the game keeps it (Switches.active, set by the board's switch messages)
     public static bool SwitchHeld(int n) { var a = global::Switches.active; return a != null && n >= 0 && n < a.Count && a[n]; }

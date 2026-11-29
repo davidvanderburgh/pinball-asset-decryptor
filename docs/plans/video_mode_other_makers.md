@@ -99,3 +99,26 @@ each column and `tests/test_pad1677_other_makers.py` keeps this table and `budge
 | Draw calls a frame (one per atlas and blend run) | n/a |
 | Card space for one video mode (pictures, sounds, clips) | 256 MB |
 | Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it |
+
+## What is left (in this ticket)
+
+In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
+column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
+
+1. **Pinball Brothers.** Two native programs. A vidprog preload draws (`SDL_RenderPresent`, the rigs already hook it:
+   `pbioshim.c`, `pbshim.c`); a pinprog preload reads the buttons and keeps them from the rules (Alien, ABBA, Queen:
+   the PB I/O board's `0x54 0x31 <sw> <state>` frames; Predator: FAST lines, as `padvm_fast.c` reads them) and turns
+   the flippers off (`0x14` coils / `0x57` rules; Predator `TL:`); the two share the play through shared memory.
+   Score: FreeWPC's `score_add` has its symbol in pinprog (not stripped), so a play can pay. Ball hold: the shooter
+   lane (the launch button is the play's). Carried by a `.upd` (plain tar, `plugins/pb/pipeline.py`).
+2. **Dutch Pinball, The Big Lebowski.** A preload on the multi-boot `start` line: `SDL_Flip` / `SDL_UpdateRect` of
+   SDL 1.2's software surface to draw; libpinproc's event read (`PRGetEvents`) to read and drop the buttons; the
+   flipper rules through the same library. Alice: the wall above.
+3. **American Pinball.** A procgame mode of ours above the game's (SwitchStop, `enable_flippers`), libpadvm through
+   ctypes, its frame drawn through pySDL2 (SkeletonGame titles) or `apiav` (Hot Wheels on); pays through
+   `player.score`. Carried in the `.pkg` (`plugins/ap/pipeline.py`).
+4. **Spike 1.** The engine and a dots backend (PAD-1676's dots style) built for armel and grown into the static game
+   program as a new segment (as Spike 2's grown game program), hooking the `/dev/spi0` frame write and the
+   CPU expander's switch read; the card writer refreshes `.sidx`.
+5. **Barrels of Fun on the machine.** The multi-boot update (`mkbofmulti.py`) carries `padvm_fast.so` and a title's
+   built folder, adds it to the hook's `LD_PRELOAD` and passes `--rendering-method gl_compatibility` to the game.

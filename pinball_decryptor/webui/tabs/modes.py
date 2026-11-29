@@ -2355,6 +2355,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if vm is None or not self.project():
             return False
         self._save_if_edited()
+        vm.use_stern()                 # PAD-1674: the editor may have been on a JJP title's
         vm.refresh()
         vm.select(slug)
         self.window.select_tab("vmodes")
@@ -2373,6 +2374,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if vm is None:
             return None
         self._save_if_edited()
+        vm.use_stern()
         vm.refresh()
         slug = vm.new_mode(str(name).strip())
         self._publish_rows()

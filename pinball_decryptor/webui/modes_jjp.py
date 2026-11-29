@@ -32,6 +32,7 @@ the tab is this instead (``JjpModesMixin``, the ``jjp`` key of the ``modes`` sta
 
 The Stern half of the tab is untouched: every Stern hook returns early on JJP (``_jjp_on``).
 """
+import json
 import os
 import subprocess
 import sys
@@ -134,6 +135,9 @@ class JjpModesMixin:
                 st["form"] = dict(CM.read_mode(self._jjp_label, self._jjp_file)) if self._jjp_file else {}
                 st["kind"] = CM.mode_kind(self._jjp_label, self._jjp_file) if self._jjp_file else ""
                 st["blocks"] = self._jjp_blocks_state(port) if st["kind"] == "blocks" else None
+                st["video"] = self._jjp_video_state() if st["kind"] == "video" else None   # PAD-1674
+                from ..plugins.jjp import video_modes as JV
+                st["video_place"] = JV.place(self._jjp_label)
                 st["code"] = self._jjp_code_state()
                 st["api"] = CM.api_header()
                 st["title_cfg"] = dict(CM.read_title(self._jjp_label))
@@ -283,6 +287,57 @@ class JjpModesMixin:
         if how in ("blocks", "cpp"):
             self.jjp_build_code()
         return self._jjp_file
+
+    # ------------------------------------------------------------------ video modes (PAD-1674)
+    @rpc
+    def jjp_new_video_mode(self, name="My video mode", kind=None):
+        """New mode's Video mode way: the document (one ready-made phase when ``kind`` is given) in the title's
+        mode folder and the .mode that plays it, opened in the Video modes editor."""
+        from ..plugins.jjp import video_modes as JV
+        label = self._jjp_need()
+        slug, fn = JV.new_video_mode(label, (name or "").strip() or "My video mode", kind or None)
+        self._jjp_file = fn
+        self.jjp_refresh()
+        self._jjp_open_editor(label, slug)
+        return fn
+
+    @rpc
+    def jjp_open_video(self):
+        """The open mode's video mode, in the Video modes editor (its game: phases, art, sounds, Play)."""
+        label = self._jjp_need()
+        slug = CM.read_mode(label, self._jjp_file).get("video_mode", "") if self._jjp_file else ""
+        if not slug:
+            raise ValueError("This mode plays no video mode")
+        return self._jjp_open_editor(label, slug)
+
+    def _jjp_open_editor(self, label, slug):
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return False
+        vm.use_jjp(label)
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    def _jjp_video_state(self):
+        """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
+        from ..plugins.jjp import video_modes as JV
+        label = self._jjp_label
+        slug = CM.read_mode(label, self._jjp_file).get("video_mode", "")
+        out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": JV.place(label), "broken": ""}
+        try:
+            from ..core.video_mode import document as D
+            doc = D.load(JV.doc_path(label, slug))
+            out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
+        except Exception as e:                              # noqa: BLE001 - said on the page
+            out["broken"] = str(e)[:300]
+        try:
+            with open(os.path.join(JV.doc_dir(label, slug), JV.STAMP_DIR, "build.json"), encoding="utf-8") as f:
+                out["built"] = json.load(f)
+        except (OSError, ValueError):
+            pass
+        return out
 
     @rpc
     def jjp_duplicate(self):

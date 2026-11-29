@@ -71,7 +71,6 @@ static unsigned long vmr_behind;
 /* the clip the engine asked for */
 static int vmr_clip = -1, vmr_clip_seen, vmr_clip_ours;
 static unsigned long vmr_clip_ms, vmr_clip_step;
-static uint32_t vmr_clip_done;
 /* the proof's replay and holds */
 static unsigned char vmr_rec[VMR_REPLAY_CAP];
 static unsigned long vmr_nrec, vmr_hold[VMR_HOLDS_MAX];
@@ -252,12 +251,13 @@ static void vmr_begin(const char *why)
     vm_sound_start(&vmr_snd);
     vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0;
     vmr_steps = 0; vmr_behind = 0;
-    vmr_clip = -1; vmr_clip_ours = 0; vmr_clip_done = 0; vmr_last_in = 0; vmr_nchg = 0;
+    vmr_clip = -1; vmr_clip_ours = 0; vmr_last_in = 0; vmr_nchg = 0;
     vmr_began = vmr_t0 = vmr_stat_t = pm_ms();
     vmr_stat_steps = 0; vmr_stat_max_n = 0;
-    pm_log("vm %s: begins (%s) - %s, seed %ld level %ld, %d phase(s), %d picture(s), %d font(s), %d missing from the set; "
+    pm_log("vm %s: begins (%s) - %s, seed %ld level %ld, %d phase(s), %d picture(s), %d font(s), %s; "
            "screen game bits 0x%x; %s", VM_FOLDER, why, VM_TITLE, seed, level, (int)vmr_e.doc.nphase, (int)vmr_e.doc.npic,
-           (int)vmr_e.doc.nfont, missing, vmr_sg_bits,
+           (int)vmr_e.doc.nfont, vmr_set ? (missing ? "SOME MISSING from the set" : "every one in the set") : "NO picture set",
+           vmr_sg_bits,
            vmr_replay ? "buttons from the replay" : "the cabinet's buttons");
     if (vmr_replay) pm_log("vm %s: replay of %lu steps, %d hold(s)", VM_FOLDER, vmr_nrec, vmr_nhold);
 }
@@ -368,10 +368,15 @@ static void vmr_tick(void)
     if (!pm_in_game()) { vmr_finish("the game is over"); return; }
     if (vmr_sg_bits && !pm_screen_game_on()) { vmr_finish("the game took its wait back (a tilt, the ball's end or the cap)"); return; }
     if (!vmr_pics_ready) {
+        now = pm_ms();                    /* the play may have begun on this very tick */
         if (vmr_set && !pm_gfx_ready(vmr_set) && now - vmr_began < VMR_PICS_WAIT_MS) return;
         vmr_pics_ready = 1;
         vmr_t0 = vmr_stat_t = now;
-        pm_log("vm %s: pictures on the GPU after %lu ms: the play starts", VM_FOLDER, now - vmr_began);
+        if (vmr_set)
+            pm_log("vm %s: pictures %s after %lu ms: the play starts", VM_FOLDER,
+                   pm_gfx_ready(vmr_set) ? "on the GPU" : "still going to the GPU", now - vmr_began);
+        else
+            pm_log("vm %s: the play starts without its pictures", VM_FOLDER);
     }
     due = (now - vmr_t0) * 60ul / 1000ul;
     for (k = 0; k < VMR_STEPS_PER_TICK && vmr_steps < due && more; k++) {

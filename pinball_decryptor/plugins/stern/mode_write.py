@@ -2464,7 +2464,7 @@ def pending_lines(project, modes=None):
         except ModeWriteError:
             code = []
         return (["%s: not put on the card. %s" % (spec.name, refused) for _s, spec in modes]
-                + ["%s (code mode): not put on the card. %s" % (c.name, refused)
+                + ["%s (%s): not put on the card. %s" % (c.name, _code_kind(c), refused)
                    for _s, c in code])
     chosen = choose_end_sound(project, modes, sound_gate())
     own = choose_own_sounds(project, modes, sound_gate(), end_sound=chosen)
@@ -2479,7 +2479,7 @@ def pending_lines(project, modes=None):
         cprof = prof or (_title_profile(modes[0][1]) if modes else None) or _code_title(code)
         if cprof is None:
             from . import code_modes as CM
-            return lines + ["%s (code mode): not put on the card. %s" % (c.name, CM.NO_TITLE)
+            return lines + ["%s (%s): not put on the card. %s" % (c.name, CM.kind_word(c), CM.NO_TITLE)
                             for _s, c in code]
         req, beds = own_sounds_taken(own)
         if chosen and chosen.get("request"):
@@ -2488,6 +2488,11 @@ def pending_lines(project, modes=None):
         lines += describe_code(code, _EndSoundOnly(chosen, list(own) + carried), prof=cprof, project=project)
     lines += stock_lines(project, carried=True, prof=prof)
     return lines
+
+
+def _code_kind(spec):
+    from . import code_modes as CM
+    return CM.kind_word(spec)
 
 
 def _code_title(code):

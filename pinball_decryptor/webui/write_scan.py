@@ -817,7 +817,7 @@ def mode_rows(mfr, assets_path, *, direct):
         elif mode_write.host_refusal():
             why = mode_write.host_refusal()
         if why:
-            lines = [ln for ln in lines if "(code mode)" not in ln]
+            lines = [ln for ln in lines if "(code mode)" not in ln and "(video mode)" not in ln]
             lines = list(lines) + ["Modes — %s"
                                    % mode_write.code_modes_note(code, why)]
     return [(line, "mode", PENDING_MODE, "pending") for line in lines]

@@ -49,7 +49,8 @@ RIG=%(rig)s
 cd "$RIG" || exit 9
 . "$RIG/padpath.sh"
 ROOT=$PAD_HOME/padslots/%(slot)s/root
-CFG=$ROOT/usr/local/padmode/buttons.cfg
+CFG=$ROOT/dump/buttons.cfg                       # Try it puts it in /dump; a written card beside mode.so
+[ -f "$CFG" ] || CFG=$ROOT/usr/local/padmode/buttons.cfg
 case "$1" in
     shot)    bash glshot.sh "$2" ;;
     coin)    python3 plunge.py coin 8 ;;
@@ -62,7 +63,7 @@ case "$1" in
     put)     cp "$2" "$ROOT/dump/$3" && chmod 666 "$ROOT/dump/$3" ;;
     rm)      rm -f "$ROOT/dump/$2" ;;
     touch)   touch "$ROOT/dump/$2" ;;
-    ls)      ls -la "$ROOT/usr/local/padmode/" ;;
+    ls)      ls -la "$ROOT/dump/" "$ROOT/usr/local/padmode/" 2>/dev/null | grep -E "night_harbour|buttons|mode|:$" ;;
     rules)   python3 modes/newbuild/sgdrive.py rules "$ROOT/dump/padled" 2>&1 | tail -3 ;;
     drive)   shift; python3 modes/newbuild/vmdrive.py "$1" "$CFG" "${@:2}" ;;
     ps)      ps -eo pid,etime,args | grep -E 'qemu|padglhost|watch.sh' | grep "padslots/%(slot)s" | grep -v grep | cut -c1-160 ;;

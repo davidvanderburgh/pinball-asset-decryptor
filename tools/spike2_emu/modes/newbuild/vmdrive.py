@@ -59,12 +59,10 @@ def ids(cfg):
             got["slam"] = i
         elif n in ("SHOOTER LANE", "SHOOTER LANE OPTO") and "shooter" not in got:
             got["shooter"] = i
-    for key, words in (("select", ("SELECT", "ENTER")), ("back", ("BACK",)), ("plus", ("PLUS", "UP")),
-                       ("minus", ("MINUS", "DOWN"))):
-        for n, i in sorted(names.items()):
-            if key not in got and any(n == w or n.endswith(" " + w) or n.startswith(w + " ") for w in words) \
-                    and "FLIPPER" not in n and "LANE" not in n:
-                got[key] = i
+    for key in ("select", "back", "plus", "minus"):       # the coin door's service buttons (SERVICE SELECT ...)
+        for n, i in names.items():
+            if n in ("SERVICE " + key.upper(), "SERVICE " + {"select": "ENTER"}.get(key, key.upper())):
+                got.setdefault(key, i)
     return got
 
 
@@ -132,6 +130,10 @@ def playon(m, k, secs):
 def main():
     what, cfg = sys.argv[1], sys.argv[2]
     k = ids(cfg)
+    if what == "names":
+        for n, i in sorted(switch_names().items(), key=lambda kv: kv[1]):
+            print(i, n)
+        return 0
     if what == "ids":
         print(" ".join("%s=%d" % kv for kv in sorted(k.items())))
         return 0

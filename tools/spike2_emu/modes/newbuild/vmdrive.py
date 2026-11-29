@@ -77,7 +77,7 @@ def press(m, sw, ms, said=None):
 def play(m, k, secs):
     """The live play: every button the video mode reads, as levels and as taps."""
     t0 = time.time()
-    L, R, A = k["left"], k["right"], k["action"]
+    L, R, A = k["left"], k["right"], k.get("action", k.get("start"))   # PAD-1672: no Action button, Start
     while time.time() - t0 < secs / max(padsw.speed(m), 0.01):
         press(m, A, 1200, "action held")
         padsw.game_sleep(m, 0.3)

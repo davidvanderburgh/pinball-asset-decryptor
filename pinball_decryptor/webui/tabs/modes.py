@@ -2336,6 +2336,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         except OSError:
             return []
         rows = []
+        # PAD-1672: a title a video mode cannot play on says so on the row (Write and Try it refuse it there)
+        prof = self._shown or self._profile
+        cannot = prof.why_not("video") if prof is not None and hasattr(prof, "why_not") else ""
         for slug in names:
             path = os.path.join(base, slug, VD.FILE_NAME)
             if not os.path.isfile(path):
@@ -2346,8 +2349,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 chip, tip = "", "A video mode: a short game on the screen while the ball is held. Opens on the Video modes tab."
             except (OSError, ValueError, AttributeError):
                 title, chip, tip = slug, "to fix", "Its video_mode.json does not load. Opens on the Video modes tab."
+            if cannot and not chip:
+                chip, tip = "not on this game", ("Not on this game: %s Write and Try it refuse a project with it for "
+                                                 "this card. Opens on the Video modes tab." % cannot)
             rows.append({"slug": slug, "kind": "video", "name": str(title), "chip": chip, "chip_tip": tip,
-                         "video": True})
+                         "video": True, "warn": bool(chip)})
         return rows
 
     def _open_video_mode(self, slug):

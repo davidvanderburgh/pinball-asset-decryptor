@@ -3872,8 +3872,8 @@ def modes_games_rows(ports=None):
                                 ("shows", "light shows"), ("wizard", "mini-wizards"), ("roster", "battle slot"),
                                 ("challenge", "challenges"), ("place", "game mode places"),
                                 ("done", "starts on game modes completed"),
-                                ("with", "intros and outros for game modes"))
-                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747
+                                ("with", "intros and outros for game modes"), ("video", "video modes"))
+                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747; PAD-1672
         if p.stack_note and p.can("stack"):
             also.append("waits for multiballs only")
         if not p.can("stack"):
@@ -3925,6 +3925,8 @@ def _modes_which_games():
                      "in its own color. **Real LEDs** previews that (give each insert its color "
                      "under Insert colors; white = not set); **All RGB** paints every insert in the "
                      "show's colors.\n"
+                     "- **Video modes:** a video mode (the Video modes tab) plays here, inside a game, on the "
+                     "flipper buttons and Action (Start where the cabinet has no Action button).\n"
                      "- **Never waits:** a mode can't be set to wait for the game's modes.\n\n"
                      "> **Not listed?** Pick the card anyway: the app works out its hooks. "
                      "Press Check this game (about two minutes) before trusting them. "

@@ -975,7 +975,7 @@ int pm_status_bar(const char *words, unsigned rgb, int percent)
 }
 /* ---- PAD-1656: the buttons right now (pm_input) and screen game state (pm_screen_game) ------------------------
  * The same pm__input_fold the runtime runs, fed from the press / release commands: the edges since the last tick and
- * the level now, all four buttons known; alternations counted at each flipper press, in command order. */
+ * the level now, all four buttons known (Action not with HARNESS_NO_ACTION=1); alternations counted at each flipper press, in command order. */
 static const char *const IN_NAMES[PM_BTN_N] = { "left", "right", "action", "start" };
 static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right flipper button", "Action button",
                                                 "Start button" };
@@ -988,8 +988,10 @@ void pm_input_reset(void) { pm__input_reset(&in_now, &in_hist); in_last_flip = -
 
 static void in_tick(void)
 {
-    static const int known[PM_BTN_N] = { 1, 1, 1, 1 };
+    /* PAD-1672: HARNESS_NO_ACTION=1 is a cabinet with no Action button (The Beatles': buttons.cfg names none) */
+    static int known[PM_BTN_N] = { 1, 1, 1, 1 };
     int lv[PM_BTN_N], k, moved = 0;
+    { const char *e = getenv("HARNESS_NO_ACTION"); known[PM_BTN_ACTION] = !(e && e[0] == '1'); }
     for (k = 0; k < PM_BTN_N; k++) lv[k] = in_game && in_level[k];
     pm__input_fold(&in_now, &in_hist, in_dp, in_dr, lv, known, in_alts, now_ms, 0, 0);
     for (k = 0; k < PM_BTN_N; k++) {

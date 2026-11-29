@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""vmcheck.py <job out> <runs.json> - PAD-1672's verdict on vmjob.sh's run of Night Harbour on one build.
+
+PASS/FAIL lines, then a summary line; exit 0 when every check passed. The plays are read from mode.log in order (each
+from its `begins` line, named by the job's steps.txt): win, loss (replays: the END must be the native engine's, every
+chosen step held and shot), door (ended by Service Select), live (ended by a tilt), slam (ended by the game's end). A play that needs the screen
+game must have had the buttons hidden, the flippers off and the ball kept (bits 0x07); the flipper rules after the
+play on must be the rules before; no fault line in the game's log.
+"""
+import json
+import os
+import re
+import sys
+
+SLUG = "night_harbour"
+NEED_BITS = 0x07          # PM_SG_BUTTONS | PM_SG_FLIPPERS | PM_SG_BALL
+FAULT = re.compile(r"SIGSEGV|segfault|Segmentation|Tech Alert|TECH ALERT|core dumped|terminate called", re.I)
+
+
+def main():
+    out, runs_path = sys.argv[1], sys.argv[2]
+    noaction = "--noaction" in sys.argv[3:]
+    runs = json.load(open(runs_path))
+    res = []
+
+    def check(ok, what):
+        res.append(("PASS" if ok else "FAIL", what))
+
+    try:
+        lines = open(os.path.join(out, "mode.log"), errors="replace").read().splitlines()
+    except OSError:
+        print("FAIL no mode.log")
+        return 1
+    ready = [x for x in lines if ("vm %s: ready" % SLUG) in x]
+    check(bool(ready), "ready: " + (ready[0].split("vm %s: " % SLUG)[1][:120] if ready else
+                                    "; ".join(x.split("] ", 1)[-1] for x in lines if "vm %s" % SLUG in x)[:200]))
+    if noaction:
+        check(any("no Action button: Start plays its part" in x for x in lines),
+              "no Action button: Start plays Action's part")
+    plays, cur = [], None
+    for x in lines:
+        if ("vm %s: begins" % SLUG) in x:
+            cur = {"begins": x, "lines": []}
+            plays.append(cur)
+        elif cur is not None:
+            cur["lines"].append(x)
+    # the plays in the job's own order (steps.txt: "<s> <name> begins: ..."), every one of the five expected
+    names = []
+    try:
+        for x in open(os.path.join(out, "steps.txt"), errors="replace"):
+            f = x.split()
+            if len(f) > 2 and f[2] == "begins:" and f[1] not in names:
+                names.append(f[1])
+    except OSError:
+        pass
+    names += [n for n in ("win", "loss", "door", "live", "slam") if n not in names]
+    info = {"plays": len(plays)}
+    for i, name in enumerate(names):
+        if i >= len(plays):
+            check(False, "%s: never began" % name)
+            continue
+        p = plays[i]
+        m = re.search(r"screen game bits 0x([0-9a-f]+)", p["begins"])
+        bits = int(m.group(1), 16) if m else 0
+        info.setdefault("bits", bits)
+        check(bits & NEED_BITS == NEED_BITS, "%s: screen game bits 0x%x (buttons, flippers, ball: 0x07)" % (name, bits))
+        check("0 missing from the set" in p["begins"] or "every one in the set" in p["begins"],
+              "%s: its pictures all in the set" % name)
+        ended = next((x for x in p["lines"] if ("vm %s: ended" % SLUG) in x), "")
+        why = ended.split("vm %s: ended" % SLUG)[-1].strip(" -")[:140]
+        if name in ("win", "loss"):
+            end = next((x for x in p["lines"] if "END steps=" in x), "")
+            me = re.search(r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+)", end)
+            want = runs[name]["end"]
+            got = me and {"steps": me.group(1), "hash": me.group(2), "outcome": me.group(3), "score": me.group(4)}
+            check(got == want, "%s: END %s (native %s)" % (name, got, want))
+            held = [int(v) for v in re.findall(r"held at step (\d+)", "\n".join(p["lines"]))]
+            want_h = runs[name]["steps_chosen"]
+            shots = [s for s in want_h if os.path.isfile(os.path.join(out, "rig_%s_%05d.png" % (name, s)))]
+            check(held == want_h and shots == want_h, "%s: held at %s, shot %d of %d" % (name, held, len(shots), len(want_h)))
+            left = next((x for x in p["lines"] if "screen game:" in x and "left it" in x), "")
+            check("a ball waits in the shooter lane: 1" in left or (bits & 0x04 and "scoop" in left),
+                  "%s: the ball still waiting as the game got it back (%s)" % (name, left.split("(")[-1][:60]))
+            info[name] = got
+        check(bool(ended) and ("given back" in ended or "back" in ended),
+              "%s: ended, everything given back (%s)" % (name, why))
+        # who ended it: Service Select the door play, the slam the game; the tilt the live play (the game reads it as
+        # the ball's end, or the game's on its last ball), never the mode itself (won or lost)
+        if name == "live":
+            check(bool(why) and not why.startswith(("won", "lost")), "live: ended from outside by the tilt (%s)" % why[:40])
+        by = {"door": ("the service menu was opened",), "slam": ("the game is over",)}.get(name)
+        if by:
+            check(any(w in why for w in by), "%s: ended from outside by %s" % (name, " or ".join(by)))
+        info[name + "_why"] = why
+    # the flipper rules: before == after the play on
+    rules = {}
+    try:
+        for x in open(os.path.join(out, "rules.txt")):
+            k, _, v = x.strip().partition(" ")
+            rules[k] = v
+    except OSError:
+        pass
+    check(rules.get("before") and rules.get("before") == rules.get("after_playon"),
+          "flipper rules back after the play on (%s / %s)" % (rules.get("before", "?")[:60], rules.get("after_playon", "?")[:60]))
+    pc = int((rules.get("playon_coils") or "0").split()[0] or 0)
+    check(pc > 0, "the game played on: %d coil drives in its minute" % pc)
+    faults = []
+    for f in ("gzwatch.log", "mode.log"):
+        try:
+            faults += [x for x in open(os.path.join(out, f), errors="replace") if FAULT.search(x)]
+        except OSError:
+            pass
+    check(not faults, "no fault line in the game's log%s" % (": " + faults[0].strip()[:120] if faults else ""))
+    for r in res:
+        print("%s %s" % r)
+    nf = sum(1 for r in res if r[0] == "FAIL")
+    json.dump(info, open(os.path.join(out, "vmcheck.json"), "w"), indent=1)
+    print("%d of %d checks passed; bits 0x%x" % (len(res) - nf, len(res), info.get("bits", 0)))
+    return 1 if nf else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

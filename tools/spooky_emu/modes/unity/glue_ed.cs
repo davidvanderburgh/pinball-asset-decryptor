@@ -29,6 +29,12 @@ public class Hook : Mode {
 }
 
 public static class Glue {
+
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs): not on this framework yet ----
+    public static bool FlippersOff() { return false; }
+    public static void FlippersOn() { }
+    public static bool SwitchHeld(int n) { return false; }
+    public static void SearchPause(bool on) { }
     public const string Framework = "evil_dead";
     static Hook hook;
     static List<Sw> sw;

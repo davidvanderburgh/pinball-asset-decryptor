@@ -130,8 +130,8 @@ def test_the_apps_webassembly_pays_the_same(packed, args):
 def test_describe_words():
     words = pays.describe(_doc())
     assert words[0] == "250,000 points for starting it"
-    assert "1 add-a-ball when the phase boss is won" in words
-    assert "100,000 points a second left when the phase boss is won" in words
+    assert "1 add-a-ball when the phase Warship is won" in words
+    assert "100,000 points a second left when the phase Warship is won" in words
     assert words[-1] == "at least 500,000 points once it is played"
     doc = copy.deepcopy(_doc())
     doc["pays"] = {}

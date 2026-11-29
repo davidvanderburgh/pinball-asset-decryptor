@@ -62,6 +62,10 @@ const TIP = {
   menus: "A list the player picks from with the flippers, as the game's own choose screens: the left flipper button moves up, the right one down, Action or Start takes the one highlighted, and when its seconds run out the one highlighted is taken (it opens on the default). Open it with Open the menu; When the player picks from it runs on the pick, and \"the item picked\" is its number (1 = the first). While it is open its buttons are its own (the game sees no Start, no launch, no lane change from them) and the mode's clock waits. Up to two menus, twelve items each; five show at once and the rest scroll.",
   menuHold: "How the ball waits while it is open. In the shooter lane: for a menu at a ball's start, the launch button is the menu's and a plunge takes the one highlighted. In the scoop: the ball is held there (a title with a scoop, while the mode runs; 9 seconds at most). Not held: the ball plays on.",
   menusOff: "This card's game cannot take a mode's screens, so its menus would not show: they still run and pick, unseen.",
+  videoPlay: "Plays one of the project's video modes (made in the Video modes tab) over this mode: the ball is held where it is, the flippers and Action play the video game, and this mode stands still underneath (its clock too) until it is over. What it pays goes to the player as it plays. When the video mode is over runs then, and \"how a video mode went\" reads its phases won, the add-a-balls it earned and the rest - start a multiball of one ball more for each phase won, light a jackpot, keep a best score.",
+  videoMult: "A multiplier earned before it starts (1 = none): a video mode that takes one (its Pays: Multiplier in) multiplies everything it pays by it.",
+  videoDone: "Runs once a video mode this mode played is over: played to its end, cut short (a tilt, the game's end) or not played at all (the operator's VIDEO MODES is Off, or it is not on this card). Read how it went with \"how a video mode went\".",
+  videoResult: "How the last play of the video mode went: phases won and lost, whether a phase was won, won or lost, the points it paid, its own score, the add-a-balls, extra balls and jackpots it earned. 0 before it has been played.",
   menuOpen: "Shows the menu in the middle of the screen until the player picks or its time runs out. The mode's clock waits meanwhile. Its end or the ball's closes it with nothing picked.",
   menuClose: "Takes the menu away with nothing picked.",
   menuPick: "The number of the item the player picked from the menu (1 = the first), the player up's last pick this game; 0 before they pick.",
@@ -214,6 +218,7 @@ export function hatTemplates(ch, timers, menus = []) {
     { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "event", event: ev, when: "any" },
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },          // PAD-1404
+    { kind: "video_done", video: ((ch.videos || [])[0] || {}).slug || "" },   // PAD-1668
     // PAD-708: a combo of two shots (an ordered one: add shots to it), and a chain of lit shots
     { kind: "combo", shots: [shot, (ch.shots || [])[1] || shot], seconds: 3, when: "running" },
     { kind: "combo", shots: ["lit", "lit"], seconds: 3, when: "running" },
@@ -280,6 +285,7 @@ export function stmtTemplates(ch, vars, prog = {}) {
     ["Timers", [{ op: "timer_start", timer: t, ms: num(5000) }, { op: "timer_stop", timer: t }]],
     ["Menus", [{ op: "menu_open", menu: ((prog.menus || [])[0] || {}).name || "" },          // PAD-1404
       { op: "menu_close", menu: ((prog.menus || [])[0] || {}).name || "" }]],
+    ["Video modes", [{ op: "video_play", video: ((ch.videos || [])[0] || {}).slug || "", multiplier: num(1) }]],   // PAD-1668
     ["Control", [{ op: "if", cond: null, then: [], else: null }, { op: "if", cond: null, then: [], else: [] }]],
     ["Show and sound", [{ op: "callout", role: "ten_seconds" }, { op: "words", text: "JACKPOT", value: null },
       { op: "light_shot", shot, color: "#ffd000", pattern: "blink", rate: null }, { op: "lights_off", shot: "*" }, { op: "gi", gi: "dark" },
@@ -302,6 +308,7 @@ function valueTemplates(ch, vars, timers, prog = {}) {
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
     { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },          // PAD-708
     { k: "menu_pick", menu: ((prog.menus || [])[0] || {}).name || "" },                     // PAD-1404
+    ...((ch.videos || []).length ? [{ k: "video_result", video: ch.videos[0].slug, what: "phases_won" }] : []),   // PAD-1668
     { k: "balls" }, { k: "player" },
     ...(ch.bond_women ? [{ k: "women_mult" }] : []),                                      // PAD-889: Bond LE / Pro only
     { k: "op", op: "+", a: null, b: null }];
@@ -321,7 +328,8 @@ const condTemplates = (ch) => isJjp(ch) ? [{ k: "cmp", op: ">=", a: null, b: nul
 const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot this ball", mode_hits: "hits of a shot since it started", scored: "times it has scored",
   total: "points so far", secs_left: "seconds left", timer_left: "ms left on a timer", balls: "balls in play",
   player: "the player up", op: "a sum", combo_chain: "combos in a row", combo_steps: "shots made of a combo",
-  women_mult: "the Bond Women multiplier", menu_pick: "the item picked from a menu" };
+  women_mult: "the Bond Women multiplier", menu_pick: "the item picked from a menu",
+  video_result: "how a video mode went" };
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
   shields_away: "the shield targets face away" };
@@ -330,7 +338,7 @@ export const STMT_CLASS = { start_mode: "mode", light_mode: "mode", unlight_mode
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
   shake: "mech", shake_game: "mech", spare_drive: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
-  menu_open: "show", menu_close: "show",
+  menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show" };
 const WHICH = [["title", "title"], ["line", "instruction line"]];
 const COUNTERS = [[1, "counter 1"], [2, "counter 2"], [3, "counter 3"]];
@@ -406,6 +414,15 @@ function LightPick({ b, path, ed, every }) {
 }
 
 // PAD-1404: one of the mode's menus, by its name
+// PAD-1668: one of the project's video modes (the Video modes tab's), by folder; what a result value reads
+function VideoPick({ value, ed, onChange }) {
+  return html`<${Pick} value=${value} options=${(ed.ch.videos || []).map((v) => [v.slug, v.name])} missing="(no such video mode)" width=${180} onChange=${onChange} />`;
+}
+const VIDEO_WHAT = [["phases_won", "phases won"], ["phases_lost", "phases lost"], ["phase_won", "phase N won (1 or 0)"],
+  ["won", "won it (1 or 0)"], ["points", "points it paid"], ["score", "its own score"], ["add_a_balls", "add-a-balls"],
+  ["extra_balls", "extra balls"], ["jackpots", "jackpots lit"], ["multiplier", "multiplier steps"], ["kills", "hits"],
+  ["pickups", "pickups"], ["best_combo", "best combo"], ["played", "played (1 end, 0 not, -1 cut short)"]];
+
 function MenuPick({ value, ed, onChange }) {
   return html`<${Pick} value=${value} options=${(ed.prog.menus || []).map((m) => m.name)} missing="(no such menu)" onChange=${onChange} />`;
 }
@@ -464,6 +481,9 @@ function Val({ e, path, ed }) {
     case "mode_hits": return html`<span class="bk-w" ...${tip(TIP.modeHits)}>hits since it started of</span><${ShotPick} value=${e.shot} ed=${ed} onChange=${(v) => set("shot", v)} />`;
     case "timer_left": return html`<span class="bk-w" ...${tip(TIP.timerLeft)}>ms left on</span><${TimerPick} value=${e.timer} ed=${ed} onChange=${(v) => set("timer", v)} />`;
     case "menu_pick": return html`<span class="bk-w" ...${tip(TIP.menuPick)}>the item picked from</span><${MenuPick} value=${e.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
+    case "video_result": return html`<${Pick} value=${e.what || "phases_won"} options=${VIDEO_WHAT} width=${150} onChange=${(v) => set("what", v)} />
+      ${e.what === "phase_won" ? html`<${Pick} value=${String(e.phase || 1)} options=${Array.from({ length: 8 }, (_, i) => [String(i + 1), String(i + 1)])} width=${54} onChange=${(v) => set("phase", Number(v))} />` : null}
+      <span class="bk-w" ...${tip(TIP.videoResult)}>of the last play of</span><${VideoPick} value=${e.video} ed=${ed} onChange=${(v) => set("video", v)} />`;
     case "combo_steps": return html`<span class="bk-w" ...${tip(TIP.comboSteps)}>shots made of</span><${Pick} value=${e.combo} options=${comboNames(ed.prog)} missing="(no combo has that name)" onChange=${(v) => set("combo", v)} />`;
     case "op": return html`<span class="bk-w">(</span><${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
       <${Pick} value=${e.op} options=${OPS} width=${54} onChange=${(v) => set("op", v)} />
@@ -592,6 +612,8 @@ function StmtBody({ b, path, ed }) {
       <${Check} checked=${b.label != null} label="and its label to" onChange=${(on) => set("label", on ? "" : null)} />
       ${b.label != null ? html`<${Text} value=${b.label} max=${16} width=${110} onChange=${(v) => set("label", v)} placeholder="label" />` : null}`;
     case "menu_open": return html`<span class="bk-w" ...${tip(TIP.menuOpen)}>Open the menu</span><${MenuPick} value=${b.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
+    case "video_play": return html`<span class="bk-w" ...${tip(TIP.videoPlay)}>Play the video mode</span><${VideoPick} value=${b.video} ed=${ed} onChange=${(v) => set("video", v)} />
+      <span class="bk-w" ...${tip(TIP.videoMult)}>with a multiplier of</span><${Slot} kind="num" value=${b.multiplier} path=${[...path, "multiplier"]} ed=${ed} />`;
     case "menu_close": return html`<span class="bk-w" ...${tip(TIP.menuClose)}>Close the menu</span><${MenuPick} value=${b.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
     case "fade": return html`<span class="bk-w" ...${tip(TIP.fade)}>Fade the screen to</span>
       <input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The color it fades to")} />
@@ -838,6 +860,7 @@ export function HatBody({ h, path, ed }) {
     case "event": return html`<span class="bk-w b">When</span><${Pick} value=${h.event} options=${(ed.ch.events || []).map((x) => [x.name, x.label])} onChange=${(v) => set("event", v)} />${when}`;
     case "timer_done": return html`<span class="bk-w b">When timer</span><${TimerPick} value=${h.timer} ed=${ed} onChange=${(v) => set("timer", v)} /><span class="bk-w b">runs out</span>`;
     case "menu_pick": return html`<span class="bk-w b" ...${tip(TIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
+    case "video_done": return html`<span class="bk-w b" ...${tip(TIP.videoDone)}>When the video mode</span><${VideoPick} value=${h.video} ed=${ed} onChange=${(v) => set("video", v)} /><span class="bk-w b">is over</span>`;
     case "combo": return html`<span class="bk-w b" ...${tip(TIP.combo)}>When</span><${ComboSteps} h=${h} path=${path} ed=${ed} />
       <span class="bk-w b">${(h.shots || []).length > 2 ? "each within" : "within"}</span><${Secs} value=${h.seconds} title="Seconds from one shot to the next (0.5 to 60)" onChange=${(v) => set("seconds", v)} /><span class="bk-w b">s</span>${when}
       <span class="bk-w" ...${tip(TIP.comboName)}>called</span><${Text} value=${h.name} max=${24} width=${110} placeholder="(no name)" title=${TIP.comboName} onChange=${(v) => set("name", v)} />`;
@@ -916,7 +939,7 @@ export function hatLabel(h) {
   return { mode_start: "When the mode starts", mode_end: "When the mode ends", shot: "When a shot is made",
     any_shot: "When any shot is made", switch: "When any playfield switch is hit", every: "Every N seconds", seconds_left: "When N seconds are left",
     ball_end: "When the ball drains", drain: "When a ball goes into the trough", event: "When the game does…", timer_done: "When a timer runs out",
-    menu_pick: "When the player picks from a menu",
+    menu_pick: "When the player picks from a menu", video_done: "When a video mode is over",
     challenge: "When the player picks a challenge", battle: "When the player picks a battle",
     game_mode: "When the game starts one of its modes",
     completed: "When the player has completed some of the game's modes",
@@ -943,6 +966,7 @@ export function stmtLabel(b) {
     online_add: "Add to an online count",
     shake: "Shake the cabinet for", shake_game: "Shake it the game's way", game_wizard: "The game's mini-wizard",
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
+    video_play: "Play a video mode",
     jjp_sound: "Play a game sound", jjp_lamp: "Light a lamp", jjp_lamp_off: "Hand back a lamp", jjp_coil: "Fire a coil", jjp_title: "Title the panel",
     if: b.else ? "If … else" : "If" }[b.op] || b.op;
 }

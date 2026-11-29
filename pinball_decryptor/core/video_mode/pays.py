@@ -113,14 +113,15 @@ def describe(doc):
         out.append("%s points for each point scored in it" % "{:,}".format(scale))
     if pays.get("multiplier_in"):
         out.append("a multiplier earned before it multiplies what it pays")
+    titles = {ph.get("id"): ph.get("title") or ph.get("id") for ph in doc.get("phases") or []}
     for a in pays.get("awards") or []:
-        out.append(award_words(a))
+        out.append(award_words(a, titles))
     if pays.get("floor"):
         out.append("at least %s points once it is played" % "{:,}".format(int(pays["floor"])))
     return out
 
 
-def award_words(a):
+def award_words(a, titles=None):
     amount = a.get("amount", 1)
     award = a.get("award")
     what = {
@@ -134,7 +135,7 @@ def award_words(a):
     when = {
         "won": "when it is won", "lost": "when it is lost", "start": "for starting it",
         "flawless": "for no hit taken", "each_kill": "for each hit",
-        "phase_won": "when the phase %s is won" % a.get("phase"),
+        "phase_won": "when the phase %s is won" % (titles or {}).get(a.get("phase"), a.get("phase")),
         "pickups_reach": "at %s pickups" % a.get("at"),
         "collected": "for each %s collected" % a.get("of"),
     }.get(a.get("when"), a.get("when") or "?")

@@ -71,6 +71,35 @@ buttons' switch events for itself (SwitchStop): Start would otherwise add a play
 game's lanes. Sounds go through the game's sound controller (the beds as its music), a clip through SkeletonGame's
 `MovieLayer` (H.264 mp4: the build writes each runtime's codec), pays through `game.score`.
 
+## The glue per Unity framework (what the play asks of the game)
+
+| Framework | Flippers off / back | A switch's level | Ball search held |
+|---|---|---|---|
+| Scooby-Doo | `Warden.disable_flippers()`; back as `Warden.flipper_state` was (all, or the lower pair) | `Switches.active[n]` | `Base_mode.disable_ball_search` (private: reflection), as it was |
+| Beetlejuice | `Warden.disable_flippers()`; back only if `Warden.flippers_are_enabled` was; kept off while the game turns them on (its watchdog answer) | `Switches.get_switch_by_number(n).isActive` | a request of ours in the game's own `Game.DisableBallSearchRequests` |
+| Evil Dead | `autoactions.disable_flippers()`; back with `enable_flippers()`, and the lower playfield's when it was on | `switches.getState(n)` | our Mode in the ball search's suppressor list (`addSearchSuppressor`), as the game's own video mode does |
+| Halloween, Ultraman | the controller's `disable_flippers()` / `enable_flippers()` (one call for all four) | `SwitchConfig.getState(n, Pinotar.keystates[n])` | `ballsearch.disableSearch()`, back with `reset_search()` |
+| Texas Chainsaw | `flippermode.disable_flippers()` / `enable_flippers()` | `getSwitchState((byte)n)` | `ballsearch.searchEnabled`, as it was |
+
+Where the framework lets a mode stop a switch (Halloween, Ultraman, Texas Chainsaw), a play's three buttons go to it only:
+Start, the third button on Halloween and Ultraman, would otherwise add a player.
+
+**The kick** at a play's end is the coil named after the holder that started it (Scooby-Doo `left_vuk`, Looney Tunes
+`VUK`), else the coil the game asked for most in the hold's first five seconds (a holder retries its eject then; a
+flasher or the ball search later), else the only coil of the holder's kind (Ultraman's `rightscoop` switch is ejected by
+its `middle_scoop` coil, as its house mode does).
+
+## A play on Godot (Looney Tunes)
+
+`tools/spooky_emu/modes/godot/pad_video.gd`, beside the Godot runtime. The engine is `padvm_gd.so` (`padgd.c`: libpadvm
+as a GDExtension registering the class PadVM against Godot 4.1's C interface, written out in the file as far as it is
+used), loaded at run time with `GDExtensionManager.load_extension(padvm.gdextension)` and made with
+`ClassDB.instantiate`, its methods called by name. **The hold is the Warden's own queue**: Looney's Warden collects every
+board message in `outbound_message_queue` and sends them in its `_process`; the play's node runs before every other node
+(`process_priority`) and takes the coil-firing ones out first (the Warden opcodes as on the Unity Warden titles). The
+flippers go off through `Flippers.disable()`, the buttons are `Warden.switch_states`, the frames an `ImageTexture` on a
+CanvasLayer (layer 200) over the game, clips Theora `.ogv` through `VideoStreamPlayer`.
+
 ## Buttons per title
 
 | Title | Left | Right | Third (the prompts say) |
@@ -80,16 +109,17 @@ game's lanes. Sounds go through the game's sound controller (the beds as its mus
 | Evil Dead, Texas Chainsaw Massacre | `leftFlipper` | `rightFlipper` | `actionButton` (ACTION) |
 | Halloween, Ultraman | `leftFlipper` | `rightFlipper` | `startButton` (START: no Action button) |
 | Rick and Morty | `flipperLwL` | `flipperLwR` | `startButton` (START: no Action button) |
+| Looney Tunes | `flipper_button_ll` | `flipper_button_lr` | `action` (ACTION) |
 
 ## The verdict per runtime and title
 
 | Runtime | Title | Verdict |
 |---|---|---|
 | Unity | **Scooby-Doo 2025.12.01.09** | **plays**: proven in the emulator (below); New video mode offered |
-| Unity | Beetlejuice, Evil Dead, Texas Chainsaw Massacre (Warden), Halloween, Ultraman (Pinotaur) | can take it: the runtime carries the play and the gate covers both boards; each framework's glue (flippers, switch levels, ball search) is next on this branch, then each is offered |
+| Unity | **Beetlejuice 2026.09.15.11, Evil Dead 2026.07.15, Texas Chainsaw Massacre 1.00 (Warden), Halloween 1.18.1, Ultraman 1.18 (Pinotaur)** | **plays**: each proven in the emulator (below); New video mode offered |
 | P-ROC | **Rick and Morty 2022.09.02** | **plays**: proven in the emulator (below); New video mode offered |
 | P-ROC | Alice Cooper's Nightmare Castle | **cannot**: its screen is a separate Unity player the game sends commands to (`||{'cmd':...}` over TCP, `spooky_modes.md` ticket 5); nothing the game's program runs can put a frame on it |
-| Godot | Looney Tunes (both builds) | to try: a GDExtension loaded by the autoload (`GDExtensionManager`), if Spooky's custom 4.1 build allows one; if it does not, it stops there (no second engine) |
+| Godot | **Looney Tunes 2025.10.08** (and 2025.03.01, the same runtime) | **plays**: proven on 2025.10.08 in the emulator (below), libpadvm loaded as a GDExtension; New video mode offered on both builds |
 | pinHeck | Jetsons, Domino's, Rob Zombie's Spookshow | **cannot**: the screen is a 128x32 dot-matrix display run by a Propeller chip of its own, which takes 16-byte commands from the game's PIC (a card video by name, a line of text, a score); nothing can be drawn on it from the PIC |
 
 The Modes page offers New video mode for exactly the titles marked plays (`mkspkmodes.VIDEO_RUNTIMES`); the others say
@@ -109,7 +139,15 @@ why on the page and in the check.
    now, and the kick is the holder's own coil.
 5. A play's settings were kept under the mode's `video` key, which the P-ROC runtime already reads as a mode's own
    video file: it tried to play them as a clip. They have a key of their own.
-6. In the app's test harness no maker is picked, and the editor's follow-the-maker step undid the title the Modes page
+6. **Looney Tunes' Godot takes a native extension at run time**: its binary carries `GDExtensionManager.load_extension`
+   and 4.1's interface functions, so the engine goes in as a GDExtension (the header could not be fetched by this ticket's
+   run: the interface is written out in `padgd.c`, and the rig proves it).
+7. **A holder's eject is not always asked for while the ball sits**: Ultraman's game asked for no coil during the play,
+   and Looney Tunes asked for its drop target, vault and crate coils, never its VUK's; the count-based kick fired the
+   drop target. The kick is now the holder's own coil by name first.
+8. **A sensor beside a holder is not a holder**: New video mode put Texas Chainsaw's start on `VUK_good` (a ball made it
+   up the VUK); it now skips such names (`NOT_HOLDERS`) and starts on `back_right_VUK`.
+9. In the app's test harness no maker is picked, and the editor's follow-the-maker step undid the title the Modes page
    had just handed it; it now keeps it.
 
 ## Proof (emulator, Scooby-Doo 2025.12.01.09, hidden, muted, real speed)
@@ -151,3 +189,24 @@ put in the scoop (its switch held closed), replayed and held for screen grabs (`
 | drawing | 13.1 ms a frame on average on the drawing thread |
 | loss END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's and the app's; frames 1.46, 1.6, 0.96, 1.0, 0.96, 1.0 of 255 at steps 450, 1560, 3300, 3643, 4616, 4959 |
 | live play on the cabinet's buttons | the rig pressed the lower flippers and Start every 7 s: 45 changes reached the engine as held levels, no player was added (Start was the play's), the intro clip and the lost clip played full screen through the movie layer, and the play ended lost by itself with `scoopEject` held back and fired at the end; the flippers back |
+
+### Every other Unity title, and Looney Tunes (Godot): hidden, muted, real speed
+
+The same recordings (the draw lists are the same on every title), each stock update with the Try it folder, a game
+started, the ball put in the title's holder (its switch held closed), the winning recording replayed and held for screen
+grabs (`C:/tmp/PAD-1675/rig/run.sh`, the update, the holder and the third button as arguments).
+
+| Title (holder) | win END | frames vs the app (steps 450, 1187, 2507, 2554, 2904) | the ball |
+|---|---|---|---|
+| Beetlejuice 2026.09.15.11 (`juno_scoop`) | 3141, 01442fa9ef7e2654, won, 33000 | 1.38, 1.50, 1.15, 1.14, 0.58 | coil 29 asked 166 times, held back; fired at the end |
+| Evil Dead 2026.07.15 (`cabin_vuk`) | the same | the same | coil 29 asked 1473 times, held back; fired at the end |
+| Texas Chainsaw 1.00 (`back_right_VUK`) | the same | the same | held |
+| Halloween 1.18.1 (`rightscoop`) | the same | the same | held (the game asked for no coil) |
+| Ultraman 1.18 (`rightscoop`) | the same | the same | the game asked for no coil; `middle_scoop` pulsed at the end |
+| Scooby-Doo 2025.12.01.09, again on the final runtime (`left_vuk`) | the same | the same | coil 24 asked 53 times, held back; `left_vuk` pulsed at the end |
+| Looney Tunes 2025.10.08 (`vuk`, Godot) | the same | 1.42, 1.52, 1.06, 1.06, 0.68 | it asked for its drop target, vault and crate coils (held back), never the VUK's; `VUK` (coil 19) pulsed at the end |
+
+Live on Halloween (Start its third button): 21 changes of the three buttons reached the engine as held levels, the intro
+clip played full screen and its end moved the engine on, Start added no player, the play ended by itself. Live on Looney Tunes: 64 changes reached the engine, the intro clip (Theora) played full
+screen and its end moved the engine on, the play ended lost by itself.
+Drawing on the drawing thread: 11 to 16 ms a frame on average (the rig's CPU, software GL beside it).

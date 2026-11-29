@@ -79,8 +79,7 @@ def _vmrun(pack, args):
 
 def test_the_library_plays_a_recording_to_the_native_runners_hash(lib):
     pack = _pack("chase")
-    (end, _ev), p = _vmrun(pack, ["--bot", "--record", "rec"])
-    rec_path = os.path.join(os.path.dirname(p), "rec")
+    rec_path = os.path.join(tempfile.mkdtemp(prefix="pad1675_rec_"), "rec")
     (end, _ev), _ = _vmrun(pack, ["--bot", "--record", rec_path])
     with open(rec_path, "rb") as f:
         rec = f.read()

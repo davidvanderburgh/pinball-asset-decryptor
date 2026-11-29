@@ -90,12 +90,18 @@
    other only when even that does not fit */
 .scenes-lookbar .look-row, .scenes-lookbar .unlock-box { flex-wrap: nowrap; padding: 4px 10px; gap: 4px 12px;
   min-width: 0; }
-.scenes-lookbar .look-row { flex: 1 1 520px; max-width: max-content; }
+/* PR #57 review: each switch's box shrank as a whole, so its label was cut with its name (at a
+   1600 px window "Whole screen overl...", and that item's "none set" slid under the next eye).
+   The items are flattened into the row instead: the labels never shrink, the three names share
+   the cut down to 24 px each, and the boxes stack while the names would be squeezed (basis 700 =
+   the row with its names whole, about) */
+.scenes-lookbar .look-row { flex: 1 1 700px; max-width: max-content; }
 .scenes-lookbar .unlock-box { flex: 0 1 auto; }
 .scenes-lookbar .look-head { white-space: nowrap; flex: none; }
-.scenes-lookbar .look-item { flex: 0 1 auto; min-width: 0; }
-.scenes-lookbar .look-name { flex: 0 1 auto; min-width: 24px; max-width: 160px; }
-.scenes-lookbar .chk { min-width: 0; flex: 0 0.01 auto; }
+.scenes-lookbar .look-item { display: contents; }
+.scenes-lookbar .look-item.unset > * { opacity: .55; }
+.scenes-lookbar .look-name { flex: 0 1 auto; min-width: 24px; max-width: 160px; margin-left: -6px; }
+.scenes-lookbar .chk { flex: none; }
 .scenes-lookbar .chk > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .scenes-lookbar .unlock-box > span { min-width: 0; flex: 0 1 auto; display: inline-flex; }
 .scenes-unlock { display: flex; align-items: center; gap: 6px 12px; padding: 8px 12px; border-radius: 8px;

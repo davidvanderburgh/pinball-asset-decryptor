@@ -3555,6 +3555,8 @@ class SendPipeline(BasePipeline):
                                                 lambda: self._cancelled)
             if hasattr(machine, "widen"):
                 machine.widen(self._log)
+            # PAD-1690: what the machine has stored now, before the Send changes anything
+            settings_note = self._settings_note(machine)
             # only when set: a test card replacing a PAD multi-boot card (the Test card tab asked)
             more = {"replace_menu_card": True} if self.replace_menu_card else {}
             summary = send_image(self.image, machine, self._log, self._send_progress, lambda: self._cancelled,
@@ -3564,4 +3566,30 @@ class SendPipeline(BasePipeline):
         finally:
             machine.close()
         self._log(summary, "success")
+        for text, level in settings_note:
+            self._log(text, level)
         self._done(True, summary)
+
+    def _settings_note(self, machine):
+        """PAD-1690: the log lines naming the settings this card gives a new default that the machine will keep
+        its own value for (changed on it), read off the machine's settings store before the Send.  A Stern card
+        only; [] when there is nothing to say or it can't be read (never fails the Send)."""
+        from . import remote_send_jjp
+        if remote_send_jjp.is_build(self.image) or _is_iso(self.image):
+            return []
+        try:
+            from ..plugins.stern import machine_settings
+            got = machine_settings.card_table(self.image)
+            if got is None:
+                return []
+            table, title = got
+            store = machine_settings.read_machine_store(machine, title)
+            if not store:
+                return []
+            # the card it was built from: which defaults this build changed
+            from ..plugins.stern import engine
+            stock = ((engine.read_build_manifest(self.image) or {}).get("stock") or {}).get("path")
+            got = machine_settings.card_table(stock) if stock and os.path.isfile(stock) else None
+            return machine_settings.describe(machine_settings.compare(table, store, got[0] if got else None))
+        except Exception:                                   # noqa: BLE001 - a note, never the Send's failure
+            return []

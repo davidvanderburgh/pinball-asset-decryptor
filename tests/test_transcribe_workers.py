@@ -10,6 +10,7 @@ over-subscribe memory.
 """
 from pinball_decryptor.core import transcribe
 from pinball_decryptor.core.transcribe import _plan_workers
+from types import SimpleNamespace
 
 
 def test_heavy_model_capped_by_ram():
@@ -49,3 +50,35 @@ def test_available_ram_gb_never_raises():
     # Whatever the platform, the live reader must be None-safe.
     v = transcribe._available_ram_gb()
     assert v is None or (isinstance(v, float) and v > 0)
+
+
+def test_metal_failure_retries_current_clip_and_keeps_completed_rows(tmp_path,
+                                                              monkeypatch):
+    class Engine:
+        def __init__(self, fail_on=None):
+            self.fail_on = fail_on
+            self.calls = []
+            self.closed = False
+
+        def transcribe(self, path, **options):
+            assert not self.closed
+            self.calls.append(path)
+            if path == self.fail_on:
+                raise transcribe.transcribe_metal.MetalError("worker exited")
+            return [SimpleNamespace(text=path.stem)], SimpleNamespace(duration=1)
+
+        def close(self):
+            self.closed = True
+
+    wavs = [tmp_path / f"idx{i}.wav" for i in range(3)]
+    gpu = Engine(fail_on=wavs[1])
+    cpu = Engine()
+    pipeline = transcribe.TranscribePipeline(str(tmp_path), lambda *a: None,
+                                             lambda *a: None, lambda *a: None,
+                                             lambda *a: None)
+    monkeypatch.setattr(pipeline, "_load_cpu_model", lambda: cpu)
+    rows, counts = pipeline._transcribe_in_order(wavs, gpu)
+    assert rows == [(p.name, "speech", p.stem) for p in wavs]
+    assert counts["speech"] == 3
+    assert gpu.closed and gpu.calls == wavs[:2]
+    assert cpu.calls == wavs[1:]

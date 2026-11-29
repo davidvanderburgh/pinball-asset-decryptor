@@ -76,6 +76,9 @@ SELECTOR_FILES = collections.OrderedDict([      # name in --selector-dir -> (mod
     ("dpprocsw", (0o755, True)),
     ("padselect.sh", (0o755, True)),
     ("font.ttf", (0o644, False)),
+    # PAD-1677: the door that runs a video mode's Python runtime in the game (tools/padvm/padvm_py.so); the launcher
+    # preloads it when --video-mode put a folder in pad/vm
+    ("padvm_py.so", (0o755, False)),
 ])
 VOLUME_DEFAULT = 50
 HOST_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -372,7 +375,22 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
         if name == "padselect.sh":
             continue
         src = _font_src(a.selector_dir) if name == "font.ttf" else os.path.join(a.selector_dir, name)
+        if not _req and name != "font.ttf" and not os.path.isfile(src):
+            continue
         _write_file(zout, pad + name, src, mode)
+    if getattr(a, "video_mode", None):                     # PAD-1677: the app's built video mode -> pad/vm
+        names = sorted(n for n in os.listdir(a.video_mode) if not n.startswith("padvm.") and
+                       not n.endswith((".start", ".replay", ".inputs", ".holds", ".go")))
+        if not any(n.endswith(".vmcfg") for n in names):
+            raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
+        if not os.path.isfile(os.path.join(a.selector_dir, "padvm_py.so")):   # the app's menu dir: ours
+            rt = os.path.join(HERE, "..", "padvm", "padvm_py.so")
+            if not os.path.isfile(rt):
+                raise Refused("--video-mode needs padvm_py.so (tools/padvm) in the selector dir")
+            _write_file(zout, pad + "padvm_py.so", rt, 0o755)
+        zout.writestr(_info(pad + "vm/", 0o777, is_dir=True), b"")
+        for n in names:
+            _write_file(zout, pad + "vm/" + n, os.path.join(a.video_mode, n), 0o666)
     _write_bytes(zout, pad + "images.conf", conf.encode("utf-8"))
     _write_bytes(zout, pad + "builds.txt", builds_txt.encode("utf-8"))
     _write_bytes(zout, pad + mkc.BUILD_MANIFEST, (json.dumps(manifest, indent=1) + "\n").encode("utf-8"))
@@ -664,7 +682,8 @@ def inject_zip(a):
                 _write_menu(zout, v, sa, conf, b_txt, man, media, media_dir)
                 pad = v + "/" + PAD + "/"
                 for info in zin.infolist():
-                    if not re.match(r"^%sb\d+/" % re.escape(pad), info.filename):
+                    # the builds, and a video mode's folder (PAD-1677): a menu rewrite keeps both
+                    if not re.match(r"^%s(b\d+|vm)/" % re.escape(pad), info.filename):
                         continue
                     with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
                         shutil.copyfileobj(s, d, 1 << 20)
@@ -729,6 +748,9 @@ def _add_conf_flags(s):
     s.add_argument("--selector-dir", help="a directory holding dpselect, dpprocsw, padselect.sh and "
                                           "optionally font.ttf (ensuredpselect.sh installs one)")
     s.add_argument("--media-dir", help="directory holding media.json (mkdpmulti.py media) and the files it names")
+    s.add_argument("--video-mode", dest="video_mode", metavar="DIR",
+                   help="a video mode the app built for The Big Lebowski (plugins/dp/video_modes.py): it plays in the "
+                        "game (PAD-1677; padvm_py.so must be in the selector dir)")
     s.add_argument("--titles", help="';'-separated titles, one per image (index order)")
     s.add_argument("--subtitles", help="';'-separated subtitles, one per image")
     s.add_argument("--timeout", type=int, help="images.conf timeout in seconds (default 15; 0 = wait for ever)")

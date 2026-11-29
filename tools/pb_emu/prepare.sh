@@ -114,7 +114,11 @@ EOF
 done
 [ -f "$DEST.tmp/pinprog" ] && [ -f "$DEST.tmp/vidprog" ] ||
     { rm -rf "$DEST.tmp"; echo "prepare.sh: no pinprog/vidprog in the update" >&2; exit 5; }
-for b in pinprog vidprog; do
+# PAD-1677: a PAD video mode update puts the game's programs beside themselves as <prog>.pad and a starting script
+# in their place: the programs are patched where they are, a script is left as it is
+for b in pinprog vidprog pinprog.pad vidprog.pad; do
+    [ -f "$DEST.tmp/$b" ] || continue
+    [ "$(head -c 4 "$DEST.tmp/$b" | od -An -c | tr -d ' ')" = '177ELF' ] || { chmod 755 "$DEST.tmp/$b"; continue; }
     "$PB_ENV/bin/patchelf" --set-interpreter /lib64/ld-linux-x86-64.so.2 "$DEST.tmp/$b" ||
         { rm -rf "$DEST.tmp"; echo "prepare.sh: patching $b failed" >&2; exit 5; }
     chmod 755 "$DEST.tmp/$b"

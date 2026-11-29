@@ -104,12 +104,25 @@ fi
 
 # Detached whole (setsid -f OUTSIDE runuser, stdin closed): a child of
 # runuser dies with the wsl.exe that started this (tools/bof_emu learned it).
+# PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_py.so goes in front of the input
+# shim and, at the game's first screen flip, runs the folder's padvm_proc.py in the game's own Python (the runtime:
+# buttons, flippers, ball, play, picture, score). The folder (plugins/dp/video_modes.py's) is copied into the rig,
+# the game's own user's: $DP_RIG/vm.
+VM_PRE=""
+VM_ENV=""
+if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
+    rm -rf "$DP_RIG/vm"; cp -r "$PADVM_DIR" "$DP_RIG/vm"; chown -R "$DP_USER" "$DP_RIG/vm"
+    cp -f "${PADVM_SO:-$DP_TOOLS/../padvm/padvm_py.so}" "$DP_RIG/padvm_py.so" && chmod 755 "$DP_RIG/padvm_py.so"
+    VM_PRE="$DP_RIG/padvm_py.so:"
+    VM_ENV="PADVM_DIR=$DP_RIG/vm"
+    echo "run_game.sh: video mode folder $DP_RIG/vm (from $PADVM_DIR)"
+fi
 cd "$G/$VER" || exit 3
 # shellcheck disable=SC2086
 setsid -f runuser -u "$DP_USER" -- env -i \
     PATH=/usr/local/bin:/usr/bin:/bin HOME="$DP_RIG" USER="$DP_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV DPEMU_LABEL="${PAD_LABEL:-PAD}" \
-    DPEMU_FIFO="$DP_RIG/input" DPEMU_LOG="$DP_RIG/rig.log" LD_PRELOAD="$DP_SHIM" \
+    DPEMU_FIFO="$DP_RIG/input" DPEMU_LOG="$DP_RIG/rig.log" $VM_ENV LD_PRELOAD="$VM_PRE$DP_SHIM" \
     ./start fakepinproc dev < /dev/null > "$DP_RIG/game.out" 2>&1
 
 # The PyInstaller bootloader re-executes itself: the game is the child whose

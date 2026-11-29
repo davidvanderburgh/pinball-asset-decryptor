@@ -760,14 +760,27 @@ nothing new asked of the machine:
   this runtime uses; the game's own lit rule is what earns it.
 - **Pays**: through PAD-1668's `vm_pays.h`, the app player's own calculator (the document's `pays` compiled by
   `pays.py` into the library), its points into the player up's score in the ROM's own BCD (RAM 0x16A0, 5 bytes a
-  player; player up 0x1166). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
+  player; player up 0x03B2, PAD-1695: 0x1166 is not it). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
   below). Then the freeze lifts and the game kicks the ball out of the popper by its own rules.
 - **Ends from outside**: CGC's menu or an error screen coming up, or the game no longer in play, end the play with no
   award.
 - **On the card**: the Write builds `pad_video_modes.so` beside the program (one video mode a card, the first by name)
   and puts one preload line in `launch.sh`, before the line that starts the program (and takes it out when the project
   has no video mode); `modes/` never ships. Titles are a table (`plugins/cgc/video_modes.py` TITLES): what was read
-  off each title on the rig. Only Medieval Madness is mapped; the others are refused by name.
+  off each title on the rig. Since PAD-1695 every remake is mapped (Attack From Mars, Monster Bash and Cactus Canyon
+  below); another version of a card is refused naming the ones that are.
+- **The other remakes (PAD-1695, `pad1695_cgc_video_modes_other_remakes.md`).** Attack From Mars and Monster Bash run
+  the same emumm, so they take the same runtime with their own RAM read off the rig. None of the three has a lit video
+  mode to take over (Attack From Mars's SAUCER ATTACK is a random scoop award played on the spot), so every third ball
+  a player puts in the title's hold starts one (AFM left popper, MB right popper, CC saloon popper). Cactus Canyon runs
+  CGC's own engine (`pin`): the runtime reads it through its own functions by name (`z5_sw_get` and its WPC switch
+  map, `nvram_read`, `NVP_get_scores`, `sys`), pauses it by swapping two of its game loop's hooks (the game's tasks
+  stand still, its 1 ms IRQ still times every coil; the paused loop feeds its lockup watchdog, `sys+0x112`, as
+  `sys_exec` would, and drops the switch presses the IRQ saw, or Start, its Action button, adds a player after the play)
+  and turns its flippers off with its own `sys_flippers_off`; its
+  256 x 64 panel shows each dot as 2 x 2 of its own lamps. Found on the way: the WPC titles keep their players' scores
+  6 bytes apart (Attack From Mars 7, with 6-byte scores), not 5, so PAD-1676's Medieval Madness paid players 2-4 into
+  the wrong bytes; fixed and proven on the rig.
 
 The proof (rig, hidden, muted; `scripts/proof_pad1676_rig.py`, results in `pad1676_cgc_video_modes.md`): Night Harbour
 in dots style inside Medieval Madness 3.0, the win and the loss replayed from the app's recordings, ended on the desk's
@@ -776,10 +789,8 @@ app's WebAssembly dots the native's at every one of them.
 
 **What a full mode maker on CGC would take beyond this:**
 
-1. **Every remake mapped.** Attack From Mars, Monster Bash and Cactus Canyon each need their table row read off the
-   rig: scores, players, player up, their own video-mode flag (where they have one) and the hole that holds the ball,
-   the DMD's place on the LCD. Cactus Canyon runs CGC's own engine (`pin`, no 6809): its freeze, switches and scores
-   are other names (`z5_*`), and Pulp Fiction (SDL/GLES, no DMD) would need a backend of its own.
+1. **Every remake mapped** - done by PAD-1695 for Attack From Mars, Monster Bash and Cactus Canyon (above). Pulp
+   Fiction (SDL/GLES, no DMD) would need a backend of its own.
 2. **The game's own collect shot.** Starting exactly where the game would collect its video mode needs that shot per
    title (on Medieval Madness it is not one of the three holes the rig models), so the ball is held where the game
    itself would hold it.
@@ -1343,8 +1354,9 @@ Status is kept current here as tickets land.
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
 | 3 | PAD-1675 | Spooky | PAD-1660 | done on its branch: every Unity title, Rick and Morty (P-ROC) and Looney Tunes (Godot) play, proven; pinHeck and Alice Cooper cannot (`pad1675_video_modes_on_spooky.md`) |
-| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done, waiting to ship (the dots renderer, the app's Dots view, Medieval Madness) |
-| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
+| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done (the dots renderer, the app's Dots view, Medieval Madness) |
+| 3 | PAD-1695 | The other CGC remakes | PAD-1676 | done, waiting to ship: Attack From Mars, Monster Bash, Cactus Canyon (`pad1695_cgc_video_modes_other_remakes.md`) |
+| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | done, waiting to ship: every title plays and pays in the emulator; Alice is a wall (`video_mode_other_makers.md`) |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
 | 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | done, waiting to ship (format 3) |

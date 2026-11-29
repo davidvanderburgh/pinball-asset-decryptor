@@ -95,6 +95,7 @@ class MultibootTab(TabService):
     _BOUND = (
         ("card", "_out_var"), ("compact", "_compact_var"),
         ("pv_gain", "_pv_gain_var"), ("pv_mute", "_pv_mute_var"),
+        ("video_mode", "_vmode_var"),
     )
 
     #: Edit image…'s fields.  Published, but NOT bound: a page edit reaches
@@ -702,6 +703,16 @@ class MultibootTab(TabService):
         if not paths or panel._dialog_group()[1] is None:
             return False
         return self._members_done(panel.group_add_members(list(paths)) > 0)
+
+    @rpc
+    def video_mode_pick(self):
+        """Video mode's Choose…: the folder the video mode editor's Make the machine's files wrote (PAD-1677)."""
+        panel = self._live()
+        folder = mbp._FILEDIALOG.askdirectory(title="Pick the video mode folder (the video mode editor made it)")
+        if not folder:
+            return False
+        panel._vmode_var.set(folder)
+        return True
 
     @rpc
     def member_add_folder(self):

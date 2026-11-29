@@ -4,8 +4,9 @@ Asset extraction yields audio as many WAVs named only by index — when
 you want to mod "the callout where the witch laughs" you'd otherwise
 have to open WAVs blind because nothing maps index -> spoken text.
 
-This module runs `faster-whisper`_ (tiny.en, int8 CPU) across every
-WAV under an assets directory, with the built-in Silero VAD filter
+This module runs Whisper (Metal on Apple Silicon when available,
+`faster-whisper`_ on CPU) across every WAV under an assets directory,
+with the built-in Silero VAD filter
 enabled so non-speech samples (sound effects, music beds, crowd
 ambience) skip Whisper entirely and just get logged as ``[no speech]``.
 
@@ -29,7 +30,7 @@ import shutil
 import sys
 
 from .pipeline_base import BasePipeline, PipelineError
-from . import name_memory
+from . import name_memory, transcribe_metal
 
 
 WHISPER_IMPORT_HINT = (
@@ -98,6 +99,8 @@ def whisper_model_cached(model_size):
     """True if the voice model for *model_size* is fully downloaded (the ⚙
     quality picker logs this so a quality bump doesn't silently imply a
     multi-GB download on the next extract)."""
+    if transcribe_metal.available(model_size):
+        return transcribe_metal.cached_model_path(model_size) is not None
     return _local_model_dir(model_size) is not None
 
 # Transcribe in parallel (one Whisper model per process) only once there are at
@@ -282,24 +285,24 @@ class TranscribePipeline(BasePipeline):
         self._log(f"  Found {len(wavs)} WAV file(s) to scan.", "info")
         self._check_cancel()
 
-        # Whisper-on-CPU is the slow part — fan the per-file transcription out
-        # across processes (one model per worker) when there's enough work to
-        # amortise the per-worker model load.  Below the threshold, or if a
-        # pool can't start, fall back to the single-process loop.  Both paths
-        # produce the SAME rows (same VAD + music tag + ordering) so the
-        # callouts.csv is identical.  Each loads the model under phase 0 ("Load
-        # model"), then advances to phase 1 ("Transcribe") for the per-file loop.
         result = None
-        if len(wavs) >= _PARALLEL_MIN_WAVS and (os.cpu_count() or 1) > 1:
+        if transcribe_metal.available(self.model_size):
+            result = self._transcribe_metal(wavs)
+
+        # Fan out CPU inference when there is enough work to amortise the
+        # cost of loading a separate model in each worker.
+        pooled = False
+        if (result is None and len(wavs) >= _PARALLEL_MIN_WAVS
+                and (os.cpu_count() or 1) > 1):
             try:
                 result = self._transcribe_parallel(wavs)
+                pooled = result is not None
             except PipelineError:
                 raise                       # cancel / fatal — don't retry
             except Exception as e:
                 self._log(f"  Parallel transcribe unavailable ({e}); using a "
                           f"single process.", "info")
                 result = None
-        pooled = result is not None
         if result is None:
             result = self._transcribe_serial(wavs)
         rows, counts = result
@@ -663,12 +666,41 @@ class TranscribePipeline(BasePipeline):
         counts["oom"] = []
         return rows
 
-    def _transcribe_serial(self, wavs):
-        """Single-process transcription loop (the original path; also the
-        fallback when a pool can't start).  Returns ``(rows, counts)``."""
+    def _transcribe_metal(self, wavs):
+        self._log("Loading Whisper model for Apple Silicon (Metal)...", "info")
+        try:
+            path = transcribe_metal.cached_model_path(self.model_size)
+            if path is None:
+                approx = _MODEL_APPROX_MB[self.model_size]
+                self._log(f"  Downloading the {self.model_size} Metal model "
+                          f"(~{approx} MB, one-time)...", "info")
+                _disable_hf_progress_bars()
+                path = transcribe_metal.model_path(self.model_size)
+            self._check_cancel()
+            model = transcribe_metal.MetalModel(path)
+        except PipelineError:
+            raise
+        except Exception as e:
+            self._check_cancel()
+            self._log(f"  Metal transcription unavailable ({e}). Using CPU.", "info")
+            return None
+        try:
+            self._log(f"  Model loaded ({self.model_size}, Apple Silicon Metal).",
+                      "success")
+            return self._transcribe_in_order(wavs, model)
+        finally:
+            model.close()
+
+    def _load_cpu_model(self):
         self._log("Loading faster-whisper model...", "info")
         model = self._load_model()
         self._log(f"  Model loaded ({self.model_size}, int8 CPU).", "success")
+        return model
+
+    def _transcribe_serial(self, wavs):
+        return self._transcribe_in_order(wavs, self._load_cpu_model())
+
+    def _transcribe_in_order(self, wavs, model):
         self._set_phase(1)
         self._log(f"Transcribing {len(wavs)} sample(s) "
                   f"(non-speech files skip Whisper via VAD)...", "info")
@@ -678,8 +710,17 @@ class TranscribePipeline(BasePipeline):
         for i, abs_path in enumerate(wavs):
             self._check_cancel()
             rel = os.path.relpath(abs_path, self.assets_dir).replace("\\", "/")
-            _rel, kind, text, errored = _transcribe_one(
-                model, rel, abs_path, self.music_min_seconds)
+            try:
+                _rel, kind, text, errored = _transcribe_one(
+                    model, rel, abs_path, self.music_min_seconds)
+            except transcribe_metal.MetalError as e:
+                self._check_cancel()
+                model.close()
+                self._log(f"  Metal transcription stopped ({e}). Continuing on CPU.",
+                          "info")
+                model = self._load_cpu_model()
+                _rel, kind, text, errored = _transcribe_one(
+                    model, rel, abs_path, self.music_min_seconds)
             rows.append(self._emit_file_row(i + 1, total, rel, kind, text,
                                             errored, counts))
         return rows, counts
@@ -855,6 +896,8 @@ def _transcribe_one(model, rel, abs_path, music_min_seconds, oom_retries=2):
             segments = list(segments)
             last = None
             break
+        except transcribe_metal.MetalError:
+            raise
         except Exception as e:
             last = e
             if attempt >= oom_retries or not _looks_like_out_of_memory(e):
@@ -958,7 +1001,7 @@ def _whisper_cache_dir(model_size):
 
 
 def clear_whisper_cache():
-    """Delete every cached faster-whisper model — all sizes, plus any
+    """Delete every cached PAD voice model — all sizes, plus any
     ``.corrupt`` dirs the self-heal set aside.  Returns ``(n_dirs,
     bytes_freed)``; the next Auto-name call-outs run re-downloads its model.
     Backs the ⚙ menu's "Clear downloaded voice models" (a tester's ask:
@@ -973,7 +1016,8 @@ def clear_whisper_cache():
         return 0, 0
     n = freed = 0
     for fn in os.listdir(base):
-        if not fn.startswith("models--Systran--faster-whisper-"):
+        if not (fn.startswith("models--Systran--faster-whisper-")
+                or fn == transcribe_metal.CACHE_FOLDER):
             continue
         d = os.path.join(base, fn)
         if not os.path.isdir(d):

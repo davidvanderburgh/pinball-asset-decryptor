@@ -36,6 +36,12 @@ cd "$ROOT_DIR"
 # install must abort the build, not silently ship a broken bundle.
 pip3 install -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.txt" -r "$ROOT_DIR/requirements-ui.txt"
 
+WHISPER_METAL_ARGS=()
+if [ "$(python3 -c 'import platform; print(platform.machine())')" = "arm64" ]; then
+    # The native extension loads its Metal libraries from pywhispercpp/.dylibs.
+    WHISPER_METAL_ARGS=(--hidden-import _pywhispercpp --collect-binaries pywhispercpp)
+fi
+
 # The e2fsprogs tools every CGC extract/write and every Stern card write on a
 # Mac runs (debugfs, e2fsck, ...): a Mac has none of them, so the app ships
 # its own instead of sending the user to Homebrew (PAD-573).  Built from the
@@ -380,6 +386,7 @@ pyinstaller \
     `# DATA so PyInstaller never analyses its import - collect it explicitly.` \
     --collect-all "zstandard" \
     --collect-all "faster_whisper" \
+    ${WHISPER_METAL_ARGS[@]+"${WHISPER_METAL_ARGS[@]}"} \
     --collect-all "ctranslate2" \
     --collect-all "onnxruntime" \
     --collect-all "av" \

@@ -4,6 +4,8 @@
  *   vmrun PACK [--inputs FILE | --bot] [--record FILE] [--seed N] [--level N] [--max N]
  *              [--dump N] [--quiet] [--clip N] [--card N] [--fuzz N] [--bench N] [--audio-offset MS]
  *   vmrun PACK --seek PHASE --at S1,S2,... [--endless]   (PAD-1664: the editor's scrub; "D step ..." per step)
+ *   vmrun PACK --inputs FILE --lists N1,N2,...           (PAD-1669: the match check; "L n w0 w1 ..." for the list on
+ *                                                        the glass after n steps, the one the runtime holds at step n)
  *
  * Prints one line per event ("E step type a b c") and sound cue ("C step sound op duck fade"),
  * the draw list every N steps with --dump ("D step w0 w1 ..." in hex), and last
@@ -37,7 +39,7 @@ static double now_us(void) { return (double)clock() * 1e6 / CLOCKS_PER_SEC; }
 int main(int argc, char **argv)
 {
     long seek = -1;
-    const char *at = 0;
+    const char *at = 0, *lists = 0;
     int endless = 0;
     const char *pack = 0, *inputs = 0, *record = 0;
     long plen = 0, ilen = 0, i;
@@ -63,6 +65,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--quiet")) quiet = 1;
         else if (!strcmp(argv[i], "--seek") && i + 1 < argc) seek = strtol(argv[++i], 0, 0);
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = argv[++i];
+        else if (!strcmp(argv[i], "--lists") && i + 1 < argc) lists = argv[++i];
         else if (!strcmp(argv[i], "--endless")) endless = 1;
         else if (!pack) pack = argv[i];
         else { fprintf(stderr, "vmrun: what is %s?\n", argv[i]); return 2; }
@@ -151,6 +154,22 @@ int main(int argc, char **argv)
                 printf("E %lu %d %d %d %d\n", step, E.events[k].type, E.events[k].a, E.events[k].b, E.events[k].c);
             for (k = 0; k < E.ncues; k++)
                 printf("C %lu %d %d %d %d\n", step, E.cues[k].sound, E.cues[k].op, E.cues[k].duck, E.cues[k].fade);
+        }
+        if (lists) {                       /* after step+1 steps: is it one asked for? */
+            const char *p = lists;
+            while (*p) {
+                char *e;
+                unsigned long want = strtoul(p, &e, 10);
+                if (e == p) break;
+                if (want == step + 1) {
+                    uint32_t n = vm_list_words(&E, words, sizeof(words) / sizeof(words[0])), w;
+                    printf("L %lu", step + 1);
+                    for (w = 0; w < n; w++) printf(" %x", (unsigned)words[w]);
+                    printf("\n");
+                    break;
+                }
+                p = *e == ',' ? e + 1 : e;
+            }
         }
         if (dump && (step % dump == 0 || !running)) {
             uint32_t n = vm_list_words(&E, words, sizeof(words) / sizeof(words[0])), w;

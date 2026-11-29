@@ -129,9 +129,17 @@ static void vmr_draw(int blank)
             d.blend = q->blend == PM_BLEND_ADD ? PM_GFX_ADD : PM_GFX_NORMAL;
             pm_gfx_quad(&d);
         } else {
+            /* a box is a quad of no picture (what pm_gfx_box makes), here with its blend: pm_gfx_box has none, and
+             * an added box (a boss's weak-point glow) drawn over was a dull square (PAD-1669's match check) */
             const pm_vm_box *b = &en->u.b;
-            pm_gfx_box(vmr_fx(b->x) + sx, vmr_fx(b->y) + sy, vmr_fx(b->w), vmr_fx(b->h), vmr_colour(b->colour),
-                       (float)(b->colour & 0xff) / 255.0f, (float)i);
+            struct pm_quad d = { 0 };
+            d.sw = vmr_fx(b->w); d.sh = vmr_fx(b->h);
+            d.x = vmr_fx(b->x) + sx; d.y = vmr_fx(b->y) + sy;
+            d.alpha = (float)(b->colour & 0xff) / 255.0f;
+            d.tint = vmr_colour(b->colour);
+            d.depth = (float)i;
+            d.blend = b->blend == PM_BLEND_ADD ? PM_GFX_ADD : PM_GFX_NORMAL;
+            pm_gfx_quad(&d);
         }
     }
     if (l->frame.flash & 0xff)

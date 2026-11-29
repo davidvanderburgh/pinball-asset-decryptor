@@ -1,7 +1,7 @@
 """PAD-1711, third pass: the Godzilla showcase's art from generated pictures, cut out and animated.
 
 The pictures come from an open image model run on the maker's own PC (scripts/pad1711_imagegen.py and its prompts,
-scripts/pad1711_art_prompts.json); the chosen ones sit in a folder (``ART``, by default C:/tmp/PAD-1711/imagegen/picks)
+scripts/pad1711_art_prompts.json); the chosen ones sit in a folder (``ART``, by default C:/Users/david/Documents/development/imagegen/picks)
 that is not part of PAD. This module turns them into what a mode needs:
 
   cutout(path)            a sprite cut from its flat backdrop (magenta for look A, black for look B)
@@ -15,7 +15,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-ART = os.environ.get("PAD1711_ART", r"C:\tmp\PAD-1711\imagegen\picks")
+ART = os.environ.get("PAD1711_ART", r"C:\Users\david\Documents\development\imagegen\picks")
 
 
 def src(name):

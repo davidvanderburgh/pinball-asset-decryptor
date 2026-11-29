@@ -130,3 +130,6 @@ Proved on the generated art (2026-11-29, rig 1, hidden, muted, Godzilla LE 1.16;
 inside the machine's budget): Tokyo Twilight won in 3017 steps (153338fe90013a10), Titan Clash 2477
 (edbc60ffb82dbfcf), Block City 4387 (d1ad7b6c47fc7985), Bay Run 3557 (05698c2a6825c62b), each the native engine's
 steps and hash. The app's player replays each to its native hash; the films and the 49 s cut are from those plays.
+
+The generator, its model and every picture it made live in `C:\Users\david\Documents\development\imagegen` (moved
+from the ticket's scratch at David's ask; its README says how to run it). `gz_vm_art2.py` reads `picks\` there.

@@ -144,7 +144,7 @@ def main():
                 if litter(i.filename) or i.is_dir():
                     continue
                 z.extract(i, dest)
-                if i.filename.rsplit("/", 1)[-1] == "apiav":     # the zip keeps no modes
+                if i.filename.rsplit("/", 1)[-1] in ("apiav", "apiav.pad"):   # the zip keeps no modes (apiav.pad: PAD-1677)
                     os.chmod(os.path.join(dest, i.filename), 0o755)
                 n += 1
     finally:

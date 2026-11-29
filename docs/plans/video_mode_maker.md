@@ -760,14 +760,27 @@ nothing new asked of the machine:
   this runtime uses; the game's own lit rule is what earns it.
 - **Pays**: through PAD-1668's `vm_pays.h`, the app player's own calculator (the document's `pays` compiled by
   `pays.py` into the library), its points into the player up's score in the ROM's own BCD (RAM 0x16A0, 5 bytes a
-  player; player up 0x1166). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
+  player; player up 0x03B2, PAD-1695: 0x1166 is not it). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
   below). Then the freeze lifts and the game kicks the ball out of the popper by its own rules.
 - **Ends from outside**: CGC's menu or an error screen coming up, or the game no longer in play, end the play with no
   award.
 - **On the card**: the Write builds `pad_video_modes.so` beside the program (one video mode a card, the first by name)
   and puts one preload line in `launch.sh`, before the line that starts the program (and takes it out when the project
   has no video mode); `modes/` never ships. Titles are a table (`plugins/cgc/video_modes.py` TITLES): what was read
-  off each title on the rig. Only Medieval Madness is mapped; the others are refused by name.
+  off each title on the rig. Since PAD-1695 every remake is mapped (Attack From Mars, Monster Bash and Cactus Canyon
+  below); another version of a card is refused naming the ones that are.
+- **The other remakes (PAD-1695, `pad1695_cgc_video_modes_other_remakes.md`).** Attack From Mars and Monster Bash run
+  the same emumm, so they take the same runtime with their own RAM read off the rig. None of the three has a lit video
+  mode to take over (Attack From Mars's SAUCER ATTACK is a random scoop award played on the spot), so every third ball
+  a player puts in the title's hold starts one (AFM left popper, MB right popper, CC saloon popper). Cactus Canyon runs
+  CGC's own engine (`pin`): the runtime reads it through its own functions by name (`z5_sw_get` and its WPC switch
+  map, `nvram_read`, `NVP_get_scores`, `sys`), pauses it by swapping two of its game loop's hooks (the game's tasks
+  stand still, its 1 ms IRQ still times every coil; the paused loop feeds its lockup watchdog, `sys+0x112`, as
+  `sys_exec` would, and drops the switch presses the IRQ saw, or Start, its Action button, adds a player after the play)
+  and turns its flippers off with its own `sys_flippers_off`; its
+  256 x 64 panel shows each dot as 2 x 2 of its own lamps. Found on the way: the WPC titles keep their players' scores
+  6 bytes apart (Attack From Mars 7, with 6-byte scores), not 5, so PAD-1676's Medieval Madness paid players 2-4 into
+  the wrong bytes; fixed and proven on the rig.
 
 The proof (rig, hidden, muted; `scripts/proof_pad1676_rig.py`, results in `pad1676_cgc_video_modes.md`): Night Harbour
 in dots style inside Medieval Madness 3.0, the win and the loss replayed from the app's recordings, ended on the desk's
@@ -776,10 +789,8 @@ app's WebAssembly dots the native's at every one of them.
 
 **What a full mode maker on CGC would take beyond this:**
 
-1. **Every remake mapped.** Attack From Mars, Monster Bash and Cactus Canyon each need their table row read off the
-   rig: scores, players, player up, their own video-mode flag (where they have one) and the hole that holds the ball,
-   the DMD's place on the LCD. Cactus Canyon runs CGC's own engine (`pin`, no 6809): its freeze, switches and scores
-   are other names (`z5_*`), and Pulp Fiction (SDL/GLES, no DMD) would need a backend of its own.
+1. **Every remake mapped** - done by PAD-1695 for Attack From Mars, Monster Bash and Cactus Canyon (above). Pulp
+   Fiction (SDL/GLES, no DMD) would need a backend of its own.
 2. **The game's own collect shot.** Starting exactly where the game would collect its video mode needs that shot per
    title (on Medieval Madness it is not one of the three holes the rig models), so the ball is held where the game
    itself would hold it.
@@ -1305,7 +1316,10 @@ keyframe". The `Empty` part of ui.js, one sentence, one button, no illustration.
 | K | Add a keyframe at the playhead |
 | Ctrl+P | Phase picker |
 | Ctrl+K | Command palette |
-| F5 | Play from the start; Shift+F5 from this phase |
+| F5 / Shift+F5 | Play this phase / the whole mode from its start (PAD-1671: as built, F5 is the phase on the stage) |
+| Ctrl+H | History: every change and the versions kept (PAD-1671) |
+| F6 / Shift+F6 | The next / the last panel: stage, inspector, layers, timeline |
+| Right-click, the Menu key, Shift+F10 | The menu of what is under the pointer, or of what is picked (PAD-1671) |
 | ? | The shortcut sheet |
 | Left Shift / Right Shift / Space / Enter | While playing: left flipper / right flipper / Action / Start |
 
@@ -1343,15 +1357,16 @@ Status is kept current here as tickets land.
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
 | 3 | PAD-1675 | Spooky | PAD-1660 | done on its branch: every Unity title, Rick and Morty (P-ROC) and Looney Tunes (Godot) play, proven; pinHeck and Alice Cooper cannot (`pad1675_video_modes_on_spooky.md`) |
-| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done, waiting to ship (the dots renderer, the app's Dots view, Medieval Madness) |
-| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
+| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done (the dots renderer, the app's Dots view, Medieval Madness) |
+| 3 | PAD-1695 | The other CGC remakes | PAD-1676 | done, waiting to ship: Attack From Mars, Monster Bash, Cactus Canyon (`pad1695_cgc_video_modes_other_remakes.md`) |
+| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | done, waiting to ship: every title plays and pays in the emulator; Alice is a wall (`video_mode_other_makers.md`) |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
 | 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | done, waiting to ship (format 3) |
 | 4 | PAD-1666 | HUD and feel | PAD-1661 | done, waiting to ship (format 4) |
 | 5 | PAD-1665 | Rule cards | PAD-1662, 1663 | queued |
 | 5 | PAD-1670 | Starter games, guide page, limits page | PAD-1662, 1663, 1664, 1666, 1667, 1668 | queued |
-| 6 | PAD-1671 | The professional finish pass | PAD-1665, 1669, 1670 | queued |
+| 6 | PAD-1671 | The professional finish pass | PAD-1665, 1669, 1670 | done, waiting to ship (the checklist, each line proven, is section 9) |
 
 Format changes: a ticket that needs a field this format lacks adds it in its own
 branch with a format bump, a migration, a frozen fixture and its rows in section 3, in
@@ -1405,6 +1420,111 @@ that order; two tickets that bump at once take numbers in merge order.
   stay and a later preset is a new step, not a theme that overrides.
 - **The HUD and its effects are on the engine's list, inside the machine's quad budget**, each switchable and costed,
   rather than a second layer a backend draws.
+- **The machine's limits stand** (PAD-1671): the finish pass asked for a 100-phase, 2000-thing project at 60 fps,
+  and the engine holds 32 phases and 1024 placed things. The limits are the machines' memory, in every runtime
+  built so far, so they were not raised for the editor's sake: speed is proven at the engine's capacity, and a
+  bigger file opens, says what is too big and can be cut down (section 9).
+- **A step is written before its document** (PAD-1671), so a kill between the two leaves a history that still
+  leads to the file; the other order lost every undo.
+- **Going back to a version is one more step**, not a rewind: the history is never cut, and going back can be
+  undone like any change.
+- **F5 plays the phase on the stage, Shift+F5 the whole mode** (PAD-1671): the plan had them the other way
+  round, but the editor shipped with F5 on the phase and that is what a maker tuning a phase presses most.
 - **Pictures without a file yet are drawn as placeholders** the size of their hitbox, and
   fonts use monospace placeholder metrics, until PAD-1658 packs the real atlases and
   glyphs; the compiler takes both as inputs, so nothing in the engine changes then.
+
+## 9 The finish pass (PAD-1671): the checklist, each line proven
+
+One pass over the whole editor against section 6, after its parts existed. Everything found was fixed in the same
+ticket. Two scripts are the proof and stay in the repo: `scripts/proof_pad1671.py` drives the running app through
+each line below and writes `pad1671_proof.json` (the numbers here are that file's, from the final run), and
+`scripts/hallway_pad1671.py` is the hallway sitting. `scripts/shot_pad1671.py` shoots every editor screen at any
+window size, scaling and theme, with an audit of what runs off the window, what is cut by its own box and which
+settings have no hover help. `tests/test_video_mode_finish.py` holds what lives in Python.
+
+| # | The line | How it was proven | Result |
+|---|---|---|---|
+| 1 | Every screen from 1280x720 to 4K, at 100, 150 and 200 percent | 12 screens shot and audited at 1280x720, 1920x1080 and 3840x2160 at 100%, 1920x1080 at 150% and 2560x1440 at 200% (both 1280x720 in page pixels), 4K at 150% and at 200% | Nothing off the window or cut at any of the seven. Before: at 1280x720 the toolbar ran off the right edge (zoom, commands, shortcuts, Style and Play could not be reached), the player's bar lost Save, Replay and the frame cost, the empty timeline's two buttons hung below the dock |
+| 2 | Dark and light | All 17 screens shot in both | Clean in both; the new parts are drawn with the app's tokens |
+| 3 | No layout jump on any state change | The frame's 15 boxes (toolbar, docks, stage, timeline, status bar, the toolbar's right cluster) measured before and after 21 state changes: picking, saving, undo, History, palette, sheet, phases, playing, zoom, a menu | None moved by a pixel |
+| 4 | Every action by keyboard, listed in a sheet (press ?) | A sitting with the keyboard only, 31 steps: F6 round the four panels, Tab and arrows, the menu by Shift F10 walked with the arrows, Ctrl K, History, a version kept by typing, the phase picker, the storyboard, a keyframe, F5 and Shift F5 | All 31 pass; the sheet lists every key the editor takes. New: Layers walk with the arrows (Space hides, Enter goes to the settings), menus walk with the arrows, Shift F5 plays the whole mode, Ctrl H opens History, closing the sheet gives the keys back |
+| 5 | A command palette | Ctrl K; it gained History, Keep this version, Play the whole mode, the three docks, Bring art in, Done | Runs a command by name in the keys-only sitting |
+| 6 | Right-click menus everywhere a thing can be clicked | A right-click on 13 kinds of target: a thing, the empty stage and a HUD part on the stage; a layer, a HUD part and an asset in the docks; a keyframe, a spawn wave and a marker on the timeline; a phase card and an end on the storyboard; a mode and a picture on the mode's page | Each opens its own menu (before: none anywhere). The Menu key and Shift F10 open the same menu for what is picked |
+| 7 | Files dropped from Explorer onto the stage and the assets | Two pictures dropped on the stage, a numbered run and a text file on Assets, a text file alone | On the stage each picture becomes a thing where it was dropped, picked, as one undo step; a numbered run comes in as one animation; what is not art is named and left out; nothing usable is refused in words with nothing changed. Before: the stage said "Drop pictures here" and a drop did nothing |
+| 8 | Empty, loading and error states with a way forward | The empty stage, Layers, Assets, timeline and History read; a refused change; a mode too big for a machine | Each says what goes there and offers the first step; a refused change is put back and says why and that nothing is lost; see line 11 for the too-big file |
+| 9 | Hover help on every setting | The audit lists every input and select with no help of its own, on every screen | None left (about 110 gained their own words; a numeric field says what it is, then how to scrub it). Buttons whose label did not say enough gained help too |
+| 10 | Focus rings | Tab pressed 140 times through the editor; each stop's ring read from its computed style | 140 stops over 54 kinds of control, every one with a ring. The stage, layer rows, number fields and the rails were strengthened to the app's 2px accent ring |
+| 11 | A 100-phase, 2000-thing project opens in under two seconds and edits at 60 fps | See "Big projects" below | Opens in 0.08 s at worst over nine opens; dragging runs at 80 frames a second, worst gap 15.6 ms |
+| 12 | Crash safety: kill the app mid-edit, nothing lost | The app's process killed (not closed) during a run of edits, then started again on the same project; and `test_killed_mid_edit_nothing_saved_is_lost`, eight kills of a process editing flat out | In the app: 25 edits had been reported saved, the file held 26, the history held every step and walked back to the start. See "Crash safety" below for what was wrong |
+| 13 | Version history of a mode with restore | Five edits, one click back to the second and forward to the fifth, a version kept, the mode wrecked, the version gone back to, that undone, then all the way back | Every document matched what it had been at that point |
+| 14 | The hallway test | See "The hallway test" below | The boat chase built in 2.2 minutes of clicks, keys and dropped files, 22 steps, and won |
+
+### Big projects
+
+The engine holds 32 phases, 1024 placed things and 96 storyboard cards (`vm_engine.h`): that is the biggest mode
+any machine can run, so it is the project the speed was measured on (32 phases of 32 things). A 100-phase,
+2000-thing file is more than a machine holds and cannot be drawn; it is measured for opening, and for what the
+editor does with it.
+
+| | Night Harbour | 32 phases, 1024 things | 100 phases, 2000 things |
+|---|---|---|---|
+| Edit pressed to the editor ready, three opens | 0.06, 0.06, 0.06 s | 0.08, 0.06, 0.06 s | 0.07, 0.06, 0.06 s |
+
+On the 1024-thing mode: a thing dragged for three seconds drew 240 frames, 80 a second,
+the average gap 12.4 ms and the worst 15.6 ms, the editor's own work
+0.36 ms a frame; a change (a nudge, from the key to Saved: checked, compiled, the step and the
+file written and synced) took 86 ms; picking another thing redrew the panels
+in 8 ms and changing phase in 8 ms.
+
+The 100-phase file used to leave the editor dead, with one raw line on the stage ("Failed to fetch dynamically
+imported module"). It now opens
+(in 0.09 s) onto a note on the stage that says the stage cannot draw it yet, what is too big (100
+phases against 32, 2000 placed things against 1024, 102 cards against 96) and that everything else still works.
+It can be cut down in the editor: a mode that does not compile takes changes (it could otherwise never be made to
+fit), and the stage came back when it was cut to 30 phases (0.39 s for that change). A mode that
+compiles is still never let slip into one that does not.
+
+### Crash safety
+
+What was wrong: a change wrote the document first and its undo step second. Killed between the two, the file led
+nowhere in the history, and the next open threw the whole undo history away; a history line cut short by the kill
+did the same. Now the step is written before the document, both are synced to the disk, opening looks the file's
+fingerprint up among every step (so the cursor lands where the file really is, and the step being saved is a redo
+away), and a torn last line is dropped rather than the history. The document itself was already swapped in whole.
+
+### Version history
+
+`core/video_mode/versions.py`: a version is the whole document kept beside the mode (`.versions/`), by hand with a
+name, or by the app each time the editor opens a mode that has changed since the last one (the newest 20 of the
+app's own are kept; one kept by hand stays until removed). History (the clock, Ctrl H) lists the versions and every
+change, newest first; a click on a change goes back to just after it in one move, and Go back on a version puts it
+in as one more step, so Ctrl Z undoes going back. A shared modes file carries neither the undo history nor the
+versions: they are the maker's working files (it used to carry the history).
+
+### The hallway test
+
+The reference's boat chase, built from the Night Harbour starter in one sitting in the app, with clicks, keys and
+two picture files dropped from a folder: New video mode from the starter; the first-run tour read; a health pickup
+and a torpedo dropped onto the chase, given their teams, a mover and spawn waves; a Mash, a Quick dodge and an Aim
+and fire phase (Action held, a sight steered, heat that locks it out) put in on the storyboard between the boss
+and the charge; the aim phase named; the result kept as a version. Then the whole mode was played from its start by
+the engine's test player, natively and in the app: won on both, 5517 steps, score
+40100, the same draw list hash (7be9835168ce44d5). 16 undo steps, no page
+error.
+
+Every stumble, and what was done about it:
+
+| The stumble | What it was | Now |
+|---|---|---|
+| One Ctrl Z took back two changes | The mode page's undo keys were a hook below the page's early returns, so its listener stayed on while the editor was open: the page undid, then the editor undid again (on main since the page gained undo) | One Ctrl Z, one step (`proof_pad1671.py undo`, run against main and the branch) |
+| A thing added, then Ctrl Z: the inspector broke and the editor stopped answering | The step back took away the picked thing, and the panels drew once more with the old selection while the pictures loaded | The selection is cut to what is still there before anything draws |
+| A thing clicked in Layers, Delete pressed: a spawn wave vanished instead | The wave just added on the timeline kept the Delete key | The last thing clicked owns Delete |
+| "dodge" typed in the phase picker, Enter: a Chase was added | The kind listed first was the one picked, and Chase's description says "dodge" | The kind whose name matches what was typed is picked, in both pickers |
+| A picture dragged in from a folder did nothing, though the stage says "Drop pictures here" | No drop handler | Line 7 |
+| The shortcut sheet closed and the keys did nothing until the stage was clicked | Focus was left on nothing | Closing it gives the keys back to the stage |
+| At 1280x720 there was no Play button | The toolbar ran off the edge | Line 1 |
+| The mode's name read "Night ..." on a wide window | The name gave way before anything else | The name keeps its room; the switches fold first |
+| "Add a spawn wave" and "Add a keyframe" could not be clicked on an empty timeline | They hung below the dock's edge | One compact line that fits the smallest timeline |
+| New video mode opened with its starter cards as a heap of bare pictures and run-together words | The cards' styles were in the Modes tab's stylesheet, which the Video modes tab never loads (found by David at the gate: the pair was shot and not looked at) | The cards bring their own stylesheet, whichever tab draws them |
+| A file too big for a machine opened onto a dead editor and a raw error | A mode that does not compile sent the page no engine and no stage size | "Big projects" above |

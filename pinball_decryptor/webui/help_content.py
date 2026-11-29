@@ -4545,6 +4545,28 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
     ]),
 ]
 
+# PAD-1671: finding your way round the editor
+PREVIEW_HELP["modes"]["Video Modes"] += [
+    ("The editor", [
+        "**Edit** opens the editor: the stage in the middle, Layers and Assets on the left, the inspector on the "
+        "right, the timeline below. Every change is saved as you make it.",
+        "- **Right-click** anything (a thing on the stage, a layer, an asset, a HUD part, a storyboard card, a key or "
+        "a wave on the timeline) for what can be done with it. The Menu key or Shift F10 opens the same menu for "
+        "whatever is picked.\n"
+        "- **Drop files from a folder** onto the stage and each picture becomes a thing right there; onto Assets "
+        "and it comes in to use later. A numbered run of pictures comes in as one animation, sounds come in as "
+        "sounds, and a video dropped on its own opens **Bring art in** to pick the stretch to use.\n"
+        "- **Ctrl K** finds every command by name, and **?** lists every shortcut. **F6** walks the panels, and "
+        "in Layers the arrow keys walk the things, so the whole editor works from the keyboard.\n"
+        "- **History** (the clock, or Ctrl H) lists every change, newest first: click one to go back to just after "
+        "it. **Keep** stores the whole mode as a version, with a name if you give it one, and **Go back** returns "
+        "to it; going back is itself one step, so Ctrl Z undoes it. The app also keeps how the mode was each time "
+        "you sit down to it.\n"
+        "- Nothing is lost if the app is closed or stops in the middle of a change: the mode and its whole undo "
+        "history are on disk after every step.",
+    ]),
+]
+
 
 def _play_options_intro():
     """The Play Options tab's opening section. The tab rides the game's modes

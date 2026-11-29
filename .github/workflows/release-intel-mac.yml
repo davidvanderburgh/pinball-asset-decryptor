@@ -16,6 +16,8 @@ name: Build Intel Mac Installer
 # fallback source if the retries run out.
 #
 # macos-15-intel is a standard (free-tier) x64 label, unlike -large.
+# Its pip cache is made on main by release-caches.yml (PAD-1700): a cache
+# this tag's run saved could not be restored by the next release's.
 # Note the Intel wheel floors: onnxruntime resolves to 1.23.x there
 # (last release with a macOS x86_64 wheel), which needs macOS 13+.
 

@@ -41,8 +41,10 @@ TITLES = {
         "title": "Attack From Mars (CGC)",
         "program": "emumm",
         "verified": False,
-        "optos": [],
-        "holes": {},
+        # 36 left popper and 37 right popper are optos the program powers up
+        # reading clear (PAD-1695): kicked out by coils 3 and 4
+        "optos": [36, 37],
+        "holes": {"LEFT POPPER": "LEFT POPPER", "RIGHT POPPER": "RIGHT POPPER"},
     },
     "mb": {
         "title": "Monster Bash (CGC)",

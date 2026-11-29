@@ -73,6 +73,10 @@ jobs:
       # saves at the end of the job - after the installer is attached, off
       # the release's critical path.  The Inno Setup compress (~60 s) is NOT
       # cacheable: ISCC re-compresses its whole solid stream every build.
+      # PAD-1700: release-caches.yml makes this cache (and every release
+      # job's pip cache) on main under the same key.  A release runs on its
+      # tag, which can restore only main's caches or its own, so a copy
+      # saved here was never found by the next release.
       - name: Bundled Python cache key
         id: pybundle
         shell: pwsh

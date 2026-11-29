@@ -107,7 +107,8 @@ NO_KEY_HINT = (
 FFMPEG_HINT = (
     "Auto-name music needs fpcalc or FFmpeg with the Chromaprint muxer.\n"
     "Install the chromaprint package (brew install chromaprint on macOS), "
-    "or install an FFmpeg build that includes the muxer.")
+    "or install an FFmpeg build that includes the muxer (on Windows, the "
+    "full build: winget install Gyan.FFmpeg, not Essentials).")
 
 # Fingerprint shapes to try, in order.  ``-fp_format base64`` is the explicit
 # form on ffmpeg >= 4.4; some newer builds dropped the option (the muxer's

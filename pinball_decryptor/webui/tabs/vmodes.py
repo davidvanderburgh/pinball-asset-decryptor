@@ -19,6 +19,7 @@ The rules live in :mod:`...core.video_mode.art` and :mod:`...core.video_mode.pac
 import base64
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ from .. import compat
 from .base import TabService, rpc
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
+
+log = logging.getLogger(__name__)
 
 INTRO = ("Small games played on the screen with the flipper buttons and Action while the ball is held. Bring in "
          "their pictures here and see what they cost on the machine.")
@@ -46,6 +49,11 @@ TOUCH_MAX = 512          # the pixel editor's canvas: a frame up to this a side
 def _mods():
     from ...core.video_mode import art as A, budgets as B, document as D, pack as P
     return A, B, D, P
+
+
+def _deliver():
+    from ...core.video_mode import deliver
+    return deliver
 
 
 class VideoModesTab(VmMachineMixin, TabService):
@@ -211,7 +219,8 @@ class VideoModesTab(VmMachineMixin, TabService):
         from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
                  starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
-                 machines=[{"key": k, "label": B.MACHINES[k]["label"]} for k in B.ORDER])
+                 machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+                           for k in B.ORDER])
         mfr = getattr(self.window, "current_mfr", None)
         if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
             self._doc = None
@@ -338,18 +347,67 @@ class VideoModesTab(VmMachineMixin, TabService):
         self.refresh()
         return slug
 
+    @rpc
+    def delete_mode(self, slug=None, ask=True):
+        """PAD-1702: Delete: the video mode gone, its folder (document, pictures, sounds, what was built for the
+        machine) and, on a JJP or Spooky title, the .mode files that play it. Asks first. Returns True when deleted."""
+        _, _, D, _ = _mods()
+        slug = str(slug or self._slug or "")
+        if not slug or os.sep in slug or "/" in slug or slug.startswith(".") or not self._project:
+            return False
+        folder = self._mode_dir(slug)
+        if not os.path.isfile(os.path.join(folder, D.FILE_NAME)):
+            return False
+        title = slug
+        try:
+            title = D.load(os.path.join(folder, D.FILE_NAME)).get("title") or slug
+        except (OSError, ValueError):
+            pass
+        if ask and not compat.messagebox.askyesno(
+                "Delete video mode", "Delete %s, with its pictures and sounds? This cannot be undone." % title):
+            return False
+        try:
+            if self._place:                     # a JJP or Spooky title: the modes that play it go with it
+                CM, VM = self._place_mods()
+                label = self._place["label"]
+                for fn in list(CM.mode_files(label)):
+                    if CM.read_mode(label, fn).get("video_mode", "") == slug:
+                        CM.delete_mode(label, fn)
+                if os.path.isdir(folder):
+                    VM.delete(label, slug)
+            else:
+                from ...plugins.stern import mode_project as MP
+                if os.path.isfile(os.path.join(folder, MP.MODE_FILE)):   # never a form mode's folder
+                    return False
+                shutil.rmtree(folder)
+        except OSError as e:
+            compat.messagebox.showerror("Video modes", "Not deleted: %s" % e)
+            return False
+        if slug == self._slug:
+            self._slug, self._doc, self._hist = "", None, None
+            self._draft = None
+            self.set(draft=None)
+        self.refresh()
+        modes = self.window.service("modes")    # the Modes tab lists video modes too (PAD-1659)
+        if modes is not None and hasattr(modes, "_publish_rows") and not self._place:
+            try:
+                modes._publish_rows()
+            except Exception:                   # noqa: BLE001 - its list catches up when it is next shown
+                pass
+        return True
+
     # -- the document ------------------------------------------------------------------------------------------
     def _save(self, what=""):
         _, _, D, _ = _mods()
+        from ...core.video_mode import history as H
         try:
-            D.save(self._doc_path(), self._doc)
-        except ValueError as e:
+            # PAD-1671, crash safety: the step goes into the history BEFORE the document is written (history.py)
+            H.save_step(self._hist, self._doc_path(), self._saved, self._doc, what or "Change")
+        except (ValueError, OSError) as e:
             # the change is not kept: read the file back as it is on disk
             self._open(self._slug)
             compat.messagebox.showerror("Video modes", "Not saved: %s" % e)
             return False
-        if self._hist is not None and self._saved is not None:
-            self._hist.push(what or "Change", self._saved, self._doc)
         self._saved = copy.deepcopy(self._doc)
         self._hist_state()
         self.set(report=None, written="")
@@ -732,6 +790,99 @@ class VideoModesTab(VmMachineMixin, TabService):
             self.window.remember_browse_dir("vmodes", os.path.dirname(path))
         return self.draft(path, A.guess_kind(path), {"_id": replace} if replace else {})
 
+    # -- PAD-1671: files dropped from the desktop onto the editor's stage or its assets -----------------------
+    @rpc
+    def drop_art(self, names, phase_id=None, x=None, y=None):
+        """Files dropped on the editor (``names``: each dropped file's name; the window's own drop handler knows
+        where they live). Pictures, GIFs and numbered runs come in as pictures at once, as one undo step; with
+        ``phase_id`` and a point (a drop on the stage) each also becomes a thing placed there. Sounds come in as
+        sounds. A video or anything else that needs choices opens Bring art in on it when it was dropped alone,
+        and is otherwise named in ``skipped`` with the way forward. The reply is the editor's, with ``added``,
+        ``sounds``, ``placed`` (indices in the phase) and ``skipped`` ([{"name", "why"}])."""
+        if self._doc is None:
+            return {"ok": False, "problems": ["Pick a video mode first."]}
+        paths = self.ctx.drops.take(names or [])
+        if not paths:
+            return {"ok": False, "problems": ["This window could not tell where the dropped files are. "
+                                              "Use Bring art in… to pick them instead."]}
+        return self._drop_paths(paths, phase_id, x, y)
+
+    def _drop_paths(self, paths, phase_id=None, x=None, y=None):
+        A, _, D, _ = _mods()
+        added, sounds, placed, skipped, seen_runs = [], [], [], [], set()
+        sound_ext = tuple(e.lstrip("*") for e in SOUND_TYPES[0][1].split())
+        pictures, alone = [], len(paths) == 1
+        for path in paths:
+            base = os.path.basename(path)
+            ext = os.path.splitext(base)[1].lower()
+            if os.path.isdir(path):
+                skipped.append({"name": base, "why": "a folder: drop the pictures inside it"})
+            elif ext in sound_ext:
+                sounds.append(path)
+            elif ext in A.VIDEO_EXT:
+                if alone:
+                    self.draft(path, "video")
+                    return {"ok": True, "draft": True, "added": [], "sounds": [], "placed": [], "skipped": []}
+                skipped.append({"name": base, "why": "a video: drop it on its own to pick the stretch to use"})
+            elif ext in A.PICTURE_EXT or ext in A.ANIM_EXT:
+                pictures.append(path)
+            else:
+                skipped.append({"name": base, "why": "not a picture, a GIF, a video or a sound"})
+        before = copy.deepcopy(self._doc)
+        for path in pictures:
+            base = os.path.basename(path)
+            try:
+                kind = A.guess_kind(path)
+                if kind == "numbered":
+                    run = tuple(os.path.normcase(q) for q in A.numbered_run(path))
+                    if run in seen_runs:
+                        continue                     # the run came in with its first file
+                    seen_runs.add(run)
+                sp = A.import_art(kind, path)
+                name = os.path.splitext(base)[0]
+                if kind == "numbered":
+                    name = re.sub(r"[_\-. ]*\d+$", "", name) or name
+                pid = A.free_id(self._doc, name)
+                A.save_sprite(self._mode_dir(), self._doc, pid, sp)
+                added.append(pid)
+            except (A.ArtError, OSError, ValueError) as e:
+                skipped.append({"name": base, "why": str(e)})
+        ph = next((q for q in self._doc.get("phases") or [] if q.get("id") == phase_id), None)
+        if added and ph is not None and x is not None and y is not None:
+            things = self._doc.setdefault("things", [])
+            taken = {t.get("id") for t in things}
+            for k, pid in enumerate(added):
+                tid, n = pid, 2
+                while tid in taken:
+                    tid = "%s_%d" % (pid, n)
+                    n += 1
+                taken.add(tid)
+                things.append({"id": tid, "picture": pid, "team": "scenery"})
+                ph.setdefault("place", []).append({"thing": tid, "x": round(float(x) + 24 * k, 2),
+                                                   "y": round(float(y) + 24 * k, 2)})
+                placed.append(len(ph["place"]) - 1)
+        if added:
+            probs = D.check(self._doc)
+            if probs:
+                self._doc = before
+                return {"ok": False, "problems": probs[:12]}
+            what = ("Drop %s" % added[0]) if len(added) == 1 else "Drop %d pictures" % len(added)
+            if not self._save(what + (" onto the stage" if placed else "")):
+                return {"ok": False, "problems": ["The pictures were not saved."]}
+        got = []
+        for path in sounds:
+            n0 = len((self._doc.get("assets") or {}).get("sounds") or [])
+            if self.add_sound_file(path):
+                got.append(self._doc["assets"]["sounds"][n0]["id"])
+            else:
+                skipped.append({"name": os.path.basename(path), "why": "does not read as a sound"})
+        if not added and not got:
+            return {"ok": False, "skipped": skipped,
+                    "problems": ["Nothing dropped could be brought in."] + ["%s: %s" % (k["name"], k["why"]) for k in skipped[:8]]}
+        out = self._edit_reply(self._doc, with_doc=True, assets_changed=True)
+        out.update(added=added, sounds=got, placed=placed, skipped=skipped)
+        return out
+
     @rpc
     def starter_note(self, dismiss=True):
         """Hide (or bring back) the note on a mode made from a starter that its art is still placeholder."""
@@ -1026,6 +1177,46 @@ class VideoModesTab(VmMachineMixin, TabService):
                 report = {"ok": False, "problems": ["The pack failed: %s" % e], "sprites": [], "atlases": []}
             self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
         threading.Thread(target=work, daemon=True, name="vmodes-pack").start()
+        return True
+
+    @rpc
+    def make_files(self):
+        """Make the machine's files (PAD-1677): from the game's own file the user brings, what the machine picked
+        takes - a Pinball Brothers update, an American Pinball package, or the folder a Barrels of Fun / Big
+        Lebowski multi-boot update carries. Packed first, and refused over budget as Pack for the card is."""
+        _, _, _, P = _mods()
+        V = _deliver()
+        machine = self.get("machine") or "spike2"
+        if self._doc is None or machine not in V.SOURCES:
+            return False
+        what, types = V.SOURCES[machine]
+        start = self.window.last_browse_dir("vmodes_game") if hasattr(self.window, "last_browse_dir") else ""
+        got = compat.filedialog.askopenfilename(title="Bring %s" % what, filetypes=types,
+                                                initialdir=start if start and os.path.isdir(start) else "")
+        src = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not src:
+            return False
+        self._pack_id += 1
+        pid = self._pack_id
+        md, doc, slug = self._mode_dir(), self._doc, self._slug
+        self.set(packing=True, written="Making the machine's files from %s…" % os.path.basename(src))
+
+        def work():
+            written, report = "", None
+            try:
+                pk = P.for_card(md, doc, machine)
+                report = pk.report
+                written = V.make(machine, md, doc, slug, src)["msg"]
+            except P.OverBudget as e:
+                report = e.report
+                written = "Not made: the mode is over what the machine takes."
+            except V.Refused as e:
+                written = "Not made: %s" % e
+            except Exception as e:                       # noqa: BLE001 - said on the page
+                log.exception("vmodes: make the machine's files")
+                written = "Not made: %s" % e
+            self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
+        threading.Thread(target=work, daemon=True, name="vmodes-files").start()
         return True
 
     def _pack_done(self, pid, report, written):
@@ -1347,6 +1538,16 @@ class VideoModesTab(VmMachineMixin, TabService):
             out.update(parts)
         else:
             out["pack"] = None
+            if with_doc:
+                # PAD-1671: a mode that does not compile (a file bigger than a machine holds) still opens: the page
+                # gets the engine and the stage's size, draws no still, and says what is wrong in plain words. It
+                # used to get none of them and die on the first thing it read.
+                from ...core.video_mode import compiler as C
+                eng = os.path.join(os.path.dirname(C.__file__), "engine")
+                stage = doc.get("stage") or {}
+                out.update(engine_js=os.path.join(eng, "vm_engine.js"), engine_wasm=os.path.join(eng, "vm_engine.wasm"),
+                           stage=[int(stage.get("width", 1360)), int(stage.get("height", 768))], pictures=[], fonts=[],
+                           place0=[], phases=[], track_keys=[])
         if with_doc:
             out["doc"] = doc
         return out
@@ -1366,7 +1567,87 @@ class VideoModesTab(VmMachineMixin, TabService):
         out["switches"] = [{"key": key, "label": FEEL.SWITCH_WORDS[key][0], "about": FEEL.SWITCH_WORDS[key][1], "on": on}
                            for _bit, key, on in FEEL.SWITCHES]
         out["particle_presets"] = FEEL.PARTICLE_PRESETS
+        # PAD-1671: how the mode was when this sitting began is a version to go back to (kept once, and only when
+        # it differs from the newest version)
+        try:
+            from ...core.video_mode import versions as V
+            V.keep(self._mode_dir(), self._doc, auto=True)
+        except OSError:
+            pass
         return out
+
+    # -- PAD-1671: the History panel: every step, and the versions kept ---------------------------------------
+    @rpc
+    def edit_history(self):
+        """What the History panel lists: the steps (oldest first, each with the cursor's place after it), where the
+        document is among them, and the versions (newest first)."""
+        from ...core.video_mode import versions as V
+        if self._doc is None or self._hist is None:
+            return {"ok": False, "steps": [], "pos": 0, "versions": []}
+        return {"ok": True, "steps": self._hist.listing(), "pos": self._hist.pos, "total": len(self._hist.steps),
+                "versions": V.listing(self._mode_dir(), self._doc)}
+
+    @rpc
+    def edit_goto(self, pos):
+        """The document as step ``pos`` left it (0: before the first step): as many undos or redos as that takes,
+        in one go. The reply is undo's."""
+        return self._edit_move("goto", pos)
+
+    @rpc
+    def edit_version_keep(self, name=""):
+        """Keep the document as it is now as a version called ``name``."""
+        from ...core.video_mode import versions as V
+        if self._doc is None:
+            return {"ok": False, "problems": ["Pick a video mode first."]}
+        try:
+            row = V.keep(self._mode_dir(), self._doc, name)
+        except OSError as e:
+            return {"ok": False, "problems": ["The version could not be written: %s" % e]}
+        return {"ok": True, "version": row, "versions": V.listing(self._mode_dir(), self._doc)}
+
+    @rpc
+    def edit_version_rename(self, vid, name):
+        from ...core.video_mode import versions as V
+        if self._doc is None:
+            return {"ok": False}
+        try:
+            ok = V.rename(self._mode_dir(), vid, name)
+        except OSError:
+            ok = False
+        return {"ok": ok, "versions": V.listing(self._mode_dir(), self._doc)}
+
+    @rpc
+    def edit_version_remove(self, vid):
+        from ...core.video_mode import versions as V
+        if self._doc is None:
+            return {"ok": False}
+        return {"ok": V.remove(self._mode_dir(), vid), "versions": V.listing(self._mode_dir(), self._doc)}
+
+    @rpc
+    def edit_version_restore(self, vid):
+        """Version ``vid`` put back as the document: one more undo step, so going back can itself be undone. Refused
+        in plain words when the version no longer checks (a picture file it uses has gone from the mode's folder)."""
+        from ...core.video_mode import versions as V
+        if self._doc is None:
+            return {"ok": False, "problems": ["Pick a video mode first."]}
+        rec = V.load(self._mode_dir(), vid)
+        if rec is None:
+            return {"ok": False, "problems": ["That version is no longer in the mode's folder."]}
+        doc = copy.deepcopy(rec["doc"])
+        doc["id"] = self._doc.get("id", doc.get("id"))        # the mode is the folder it is in, whatever it was called
+        if doc == self._doc:
+            return {"ok": False, "problems": ["The mode is already as that version has it."]}
+        missing = [pc.get("id") for pc in (doc.get("assets") or {}).get("pictures") or []
+                   if pc.get("file") and not os.path.isfile(os.path.join(self._mode_dir(), pc["file"]))]
+        r = self.edit_commit(doc, "Go back to: " + V.label(V._row(rec)))
+        if r.get("ok"):
+            r["doc"] = self._doc
+            r["versions"] = V.listing(self._mode_dir(), self._doc)
+            if missing:
+                r["notes"] = (["These pictures' files are no longer in the mode's folder, so they show as "
+                               "placeholders until they are brought in again: " + ", ".join(missing[:8])]
+                              + list(r.get("notes") or []))
+        return r
 
     @rpc
     def edit_preset(self, name):
@@ -1399,6 +1680,11 @@ class VideoModesTab(VmMachineMixin, TabService):
         if not probs:
             comp = self._compile(doc)
             probs = [] if comp.ok else comp.problems
+            # PAD-1671: a mode that already does not compile (a file bigger than a machine holds, brought in or
+            # written by hand) can still be changed, or it could never be cut down to fit: the change is kept and
+            # the reply says what is still wrong. A mode that compiles is never let slip into one that does not.
+            if probs and not self._compile(self._doc).ok:
+                probs = []
         if probs:
             return {"ok": False, "problems": probs[:12], "doc": self._doc}
         assets_changed = (doc.get("assets") or {}) != (self._doc.get("assets") or {})
@@ -1433,23 +1719,29 @@ class VideoModesTab(VmMachineMixin, TabService):
         out["phase"] = [p["id"] for p in doc["phases"]].index(pid)
         return out
 
-    def _edit_move(self, which):
+    def _edit_move(self, which, pos=None):
         _, _, D, _ = _mods()
         if self._doc is None or self._hist is None:
             return {"ok": False}
-        label = self._hist.undo_label() if which == "undo" else self._hist.redo_label()
-        doc = self._hist.undo(self._doc) if which == "undo" else self._hist.redo(self._doc)
+        was = self._hist.pos
+        if which == "goto":
+            try:
+                pos = int(pos)
+            except (TypeError, ValueError):
+                return {"ok": False}
+            label = "%d steps" % abs(pos - was)
+            doc = self._hist.goto(self._doc, pos)
+        else:
+            label = self._hist.undo_label() if which == "undo" else self._hist.redo_label()
+            doc = self._hist.undo(self._doc) if which == "undo" else self._hist.redo(self._doc)
         if doc is None:
             return {"ok": False}
         assets_changed = (doc.get("assets") or {}) != (self._doc.get("assets") or {})
         try:
             D.save(self._doc_path(), doc)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             # a step that no longer leads to a document that checks: step back over it and say so
-            if which == "undo":
-                self._hist.redo(doc)
-            else:
-                self._hist.undo(doc)
+            self._hist.goto(doc, was)
             return {"ok": False, "problems": list(getattr(e, "problems", None) or [str(e)])}
         self._doc = doc
         self._saved = copy.deepcopy(doc)

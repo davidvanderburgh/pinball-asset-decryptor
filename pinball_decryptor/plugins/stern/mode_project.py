@@ -5535,8 +5535,12 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
         for root, dirs, names in os.walk(top):
             if video and os.path.normcase(root) == os.path.normcase(top) and VMB.GEN_DIR in dirs:
                 dirs.remove(VMB.GEN_DIR)             # PAD-1660: the build makes it again from the source
+            if video:
+                # PAD-1671: a video mode's working files stay at home: its undo history (every step ever made) and
+                # the versions kept (.video_mode_history.jsonl, .versions/) are the maker's, not part of the mode
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
             for name in sorted(names):
-                if name.endswith(".tmp"):
+                if name.endswith(".tmp") or (video and (name.startswith(".") or name.endswith(".part"))):
                     continue
                 path = os.path.join(root, name)
                 rel = os.path.relpath(path, top).replace(os.sep, "/")

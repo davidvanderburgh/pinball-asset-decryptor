@@ -202,8 +202,8 @@ function Cues({ s, disabled }) {
         const ch = (k, v) => put(cues.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
         const callout = (others.find((r) => r.id === c.sound) || {}).role === "callout";
         return html`<tr>
-          <td><${Select} sm value=${c.on} options=${ons} disabled=${disabled} onChange=${(v) => ch("on", v)} /></td>
-          <td><${Select} sm value=${c.sound} options=${snds} disabled=${disabled} onChange=${(v) => ch("sound", v)} /></td>
+          <td><${Select} sm value=${c.on} options=${ons} disabled=${disabled} title="What happens in the game to set this sound off" onChange=${(v) => ch("on", v)} /></td>
+          <td><${Select} sm value=${c.sound} options=${snds} disabled=${disabled} title="The sound it plays" onChange=${(v) => ch("sound", v)} /></td>
           <td><${Check} checked=${c.duck_music || callout} disabled=${disabled || callout}
             title=${callout ? "A callout always ducks the music" : T.duck} onChange=${(v) => ch("duck_music", v)} /></td>
           <td class="n"><${Button} kind="ghost" size="sm" icon="x" title="Take this cue off" disabled=${disabled}

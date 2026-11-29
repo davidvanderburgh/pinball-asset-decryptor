@@ -8,6 +8,7 @@
 // it over the stage (vm_edit_burst). Nothing here draws a HUD of its own.
 
 import { html, useState, Button, Select, Icon, Check, tip, cx } from "../core/ui.js";
+import { hudItems, menuAt } from "./vmodes_more.js";
 
 export const PARTS = [
   ["health", "Health", "Health as pips, hearts, a bar or a ring, turning the danger color when low"],
@@ -116,6 +117,8 @@ export function HudLayers({ ed }) {
   return html`<div class="vme-layers">${hud.map((h, i) => {
     const here = !h.phases || !h.phases.length || h.phases.includes(phid);
     return html`<div class=${cx("vme-lay", ed.hudSel === i && "on", !here && "dim")} role="option" aria-selected=${ed.hudSel === i}
+        tabindex="0" onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); ed.setHud(i); } }}
+        onContextMenu=${(e) => { ed.setHud(i); menuAt(e, hudItems(ed, i)); }}
         onClick=${() => ed.setHud(i)} onMouseEnter=${() => { ed.hudHover = i; ed.dirty(); }} onMouseLeave=${() => { ed.hudHover = -1; ed.dirty(); }}
         ...${tip(here ? PART_NAME[h.part] : PART_NAME[h.part] + ": not shown in this phase")}>
       <span class="team hud"></span><span class="nm">${h.id}</span><span class="d">${PART_NAME[h.part] || h.part}</span></div>`;
@@ -124,9 +127,9 @@ export function HudLayers({ ed }) {
 
 // ---- small fields -----------------------------------------------------------------------------------------------
 function ColourField({ label, value, optional, onCommit, title }) {
-  return html`<div class="vme-row" ...${tip(title || "")}><span class="vme-k">${label}</span>
+  return html`<div class="vme-row" ...${tip(title || label + ": click the swatch to pick the color")}><span class="vme-k">${label}</span>
     <div class="vme-col-pair">
-      ${value || !optional ? html`<input type="color" class="vme-colour" value=${hex6(value)}
+      ${value || !optional ? html`<input type="color" class="vme-colour" value=${hex6(value)} aria-label=${label}
           onChange=${(e) => onCommit(withHex(value, e.target.value))} />` : html`<span class="vme-none">None</span>`}
       ${optional ? (value
         ? html`<button type="button" class="btn ghost icon xs" onClick=${() => onCommit(null)} ...${tip("Take it off")}><${Icon} name="x" /></button>`
@@ -151,22 +154,22 @@ export function HudInspector({ ed, ui }) {
   return html`<div class="vme-dock-b">
     <${Group} label=${PART_NAME[h.part] || h.part} extra=${html`<span class="chip sm mono">${h.id}</span>`}>
       <div class="vme-two">
-        <${Scrub} label="X" unit="px" value=${h.x} min=${-2000} max=${4000} onLive=${live("x")} onCommit=${(v) => set("Move " + h.id, { x: r2(v) })} />
-        <${Scrub} label="Y" unit="px" value=${h.y} min=${-2000} max=${4000} onLive=${live("y")} onCommit=${(v) => set("Move " + h.id, { y: r2(v) })} />
+        <${Scrub} title=${"Where the part sits across the stage, in stage pixels. Dragging it on the stage does the same"} label="X" unit="px" value=${h.x} min=${-2000} max=${4000} onLive=${live("x")} onCommit=${(v) => set("Move " + h.id, { x: r2(v) })} />
+        <${Scrub} title=${"Where the part sits down the stage, in stage pixels"} label="Y" unit="px" value=${h.y} min=${-2000} max=${4000} onLive=${live("y")} onCommit=${(v) => set("Move " + h.id, { y: r2(v) })} />
         ${SIZED.has(h.part) ? html`
-          <${Scrub} label="W" unit="px" value=${h.w || 0} min=${0} max=${4000} onLive=${live("w")} onCommit=${(v) => set("Size " + h.id, { w: r2(v) })} />
-          <${Scrub} label="H" unit="px" value=${h.h || 0} min=${0} max=${2000} onLive=${live("h")} onCommit=${(v) => set("Size " + h.id, { h: r2(v) })} />` : null}
+          <${Scrub} title=${"How wide the part is drawn, in stage pixels"} label="W" unit="px" value=${h.w || 0} min=${0} max=${4000} onLive=${live("w")} onCommit=${(v) => set("Size " + h.id, { w: r2(v) })} />
+          <${Scrub} title=${"How high the part is drawn, in stage pixels"} label="H" unit="px" value=${h.h || 0} min=${0} max=${2000} onLive=${live("h")} onCommit=${(v) => set("Size " + h.id, { h: r2(v) })} />` : null}
       </div>
       <div class="vme-chip-row"><span class="chip sm mono">${box ? Math.round(box.x1 - box.x0) + " × " + Math.round(box.y1 - box.y0) + " px drawn" : "not drawn in this phase"}</span></div>
       ${LOOKS[h.part] ? html`<div class="vme-row"><span class="vme-k">Look</span>
-        <${Select} sm value=${h.look || LOOKS[h.part][0][0]} options=${LOOKS[h.part].map(([v, l]) => ({ value: v, label: l }))}
+        <${Select} title=${"How the part is drawn"} sm value=${h.look || LOOKS[h.part][0][0]} options=${LOOKS[h.part].map(([v, l]) => ({ value: v, label: l }))}
           onChange=${(v) => set("Look of " + h.id, { look: v })} /></div>` : null}
       ${h.part === "meter" || h.part === "counter" ? html`<div class="vme-row"><span class="vme-k">Shows</span>
-        <${Select} sm value=${h.value || ""} options=${[{ value: "", label: h.part === "counter" ? "Pick-ups" : "Pick a meter" },
+        <${Select} title=${"Which of the mode's numbers this part shows"} sm value=${h.value || ""} options=${[{ value: "", label: h.part === "counter" ? "Pick-ups" : "Pick a meter" },
           ...vals.map((v) => ({ value: v.id, label: v.id }))]} onChange=${(v) => set("What " + h.id + " shows", { value: v || null })} /></div>` : null}
       ${(h.look === "pips" || h.look === "hearts" || (!h.look && (h.part === "health" || h.part === "lives"))) ? html`<div class="vme-row"
           ...${tip("A picture for each pip: its frame 1 full, frame 2 empty; none: drawn")}><span class="vme-k">Picture</span>
-        <${Select} sm value=${h.picture || ""} options=${[{ value: "", label: "Drawn" }, ...((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id }))]}
+        <${Select} title=${"A picture of the mode's to draw it with, instead of the built-in drawing"} sm value=${h.picture || ""} options=${[{ value: "", label: "Drawn" }, ...((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id }))]}
           onChange=${(v) => set("Picture of " + h.id, { picture: v || null })} /></div>` : null}
       <${ColourField} label="Color" value=${h.colour || "#ffffff"} onCommit=${(v) => set("Color of " + h.id, { colour: v })} />
       ${h.part !== "popup" && h.part !== "text" ? html`<${ColourField} label=${h.part === "prompts" ? "Held" : "Frame"} optional value=${h.accent}
@@ -175,13 +178,13 @@ export function HudInspector({ ed, ui }) {
     <//>
     ${WORDS.has(h.part) && (h.part !== "health" && h.part !== "lives" || h.look === "number") ? html`<${Group} label="Words">
       ${h.part !== "prompts" && h.part !== "callout" ? html`<div class="vme-row" ...${tip("{n} is the number")}><span class="vme-k">Text</span>
-        <${TextIn} value=${h.text} placeholder=${h.part === "popup" ? "+{n}" : h.part === "combo" || h.part === "multiplier" ? "x{n}" : "{n}"}
+        <${TextIn} title=${"The words it shows; {n} is where the number goes"} value=${h.text} placeholder=${h.part === "popup" ? "+{n}" : h.part === "combo" || h.part === "multiplier" ? "x{n}" : "{n}"}
           onCommit=${(v) => set("Words of " + h.id, { text: v || null })} /></div>` : null}
       <div class="vme-row"><span class="vme-k">Font</span>
-        <${Select} sm value=${h.font || ""} options=${[{ value: "", label: "The first font" }, ...fonts.map((f) => ({ value: f.id, label: f.id + " · " + f.size + " px" }))]}
+        <${Select} title=${"The font its words are drawn in"} sm value=${h.font || ""} options=${[{ value: "", label: "The first font" }, ...fonts.map((f) => ({ value: f.id, label: f.id + " · " + f.size + " px" }))]}
           onChange=${(v) => set("Font of " + h.id, { font: v || null })} /></div>
       ${h.part !== "prompts" && h.part !== "popup" && h.part !== "callout" ? html`<div class="vme-row"><span class="vme-k">Align</span>
-        <${Select} sm value=${h.align || "auto"} options=${[{ value: "auto", label: "By its place" }, { value: "left", label: "Left" },
+        <${Select} title=${"Which side its words line up on; By its place lines up toward the nearer edge of the stage"} sm value=${h.align || "auto"} options=${[{ value: "auto", label: "By its place" }, { value: "left", label: "Left" },
           { value: "centre", label: "Center" }, { value: "right", label: "Right" }]} onChange=${(v) => set("Align " + h.id, { align: v === "auto" ? null : v })} /></div>` : null}
       <${ColourField} label="Outline" optional value=${h.outline} title="An outline round each letter, from the font's own outline glyphs"
         onCommit=${(v) => set("Outline of " + h.id, { outline: v })} />
@@ -190,7 +193,7 @@ export function HudInspector({ ed, ui }) {
         onCommit=${(v) => set("Gradient of " + h.id, { gradient: v })} />
       ${NUMBERS.has(h.part) ? html`<${Scrub} label="Count-up" unit="s" step=${0.05} min=${0} max=${10} value=${h.count_up || 0}
         title="How long the number takes to roll up to a new one; 0: at once" onCommit=${(v) => set("Count-up of " + h.id, { count_up: v || null })} />` : null}
-      ${POPS.has(h.part) ? html`<${Check} label="Pop when it goes up" checked=${!!h.pop} onChange=${(v) => set("Pop of " + h.id, { pop: v || null })} />` : null}
+      ${POPS.has(h.part) ? html`<${Check} title=${"Swell for a moment each time the number goes up"} label="Pop when it goes up" checked=${!!h.pop} onChange=${(v) => set("Pop of " + h.id, { pop: v || null })} />` : null}
     <//>` : null}
     ${DANGER.has(h.part) ? html`<${Group} label="Danger">
       <${ColourField} label="Color" optional value=${h.danger} title="The color it turns, pulsing, when it is low"
@@ -201,28 +204,28 @@ export function HudInspector({ ed, ui }) {
     ${h.part === "meter" || h.part === "progress" ? html`<${Group} label="Danger zones" extra=${zones.length < 4 ? html`<button type="button" class="btn ghost icon xs"
         onClick=${() => set("Add a danger zone", { zones: [...zones, { from: 0.8, to: 1, colour: "#f0705f" }] })} ...${tip("Add a zone")}><${Icon} name="plus" /></button>` : null}>
       ${zones.length ? zones.map((z, k) => html`<div class="vme-zone">
-        <${Scrub} label="From" unit="%" min=${0} max=${100} value=${Math.round(z.from * 100)}
+        <${Scrub} title=${"Where this zone starts, as a share of the meter"} label="From" unit="%" min=${0} max=${100} value=${Math.round(z.from * 100)}
           onCommit=${(v) => set("Danger zone", { zones: zones.map((q, j) => (j === k ? Object.assign({}, q, { from: r2(v / 100) }) : q)) })} />
-        <${Scrub} label="To" unit="%" min=${0} max=${100} value=${Math.round(z.to * 100)}
+        <${Scrub} title=${"Where this zone ends, as a share of the meter"} label="To" unit="%" min=${0} max=${100} value=${Math.round(z.to * 100)}
           onCommit=${(v) => set("Danger zone", { zones: zones.map((q, j) => (j === k ? Object.assign({}, q, { to: r2(v / 100) }) : q)) })} />
-        <input type="color" class="vme-colour sm" value=${hex6(z.colour, "#f0705f")}
+        <input type="color" ...${tip("The color the meter takes inside this zone")} class="vme-colour sm" value=${hex6(z.colour, "#f0705f")}
           onChange=${(e) => set("Danger zone color", { zones: zones.map((q, j) => (j === k ? Object.assign({}, q, { colour: e.target.value }) : q)) })} />
         <button type="button" class="btn ghost icon xs" onClick=${() => set("Remove a danger zone", { zones: zones.filter((_, j) => j !== k) })} ...${tip("Remove the zone")}><${Icon} name="trash" /></button>
       </div>`) : html`<div class="vme-hint">A zone is a band of the bar: the fill takes its color and pulses inside it (overheating, too low).</div>`}
     <//>` : null}
     ${h.part === "popup" ? html`<${Group} label="When">
-      <div class="vme-checks">${HAPPENINGS.map(([k, l]) => html`<${Check} label=${l} checked=${(h.on || ["kill"]).includes(k)}
+      <div class="vme-checks">${HAPPENINGS.map(([k, l]) => html`<${Check} title=${"Show this part when that happens in the game"} label=${l} checked=${(h.on || ["kill"]).includes(k)}
         onChange=${(v) => { const on = new Set(h.on || ["kill"]); if (v) on.add(k); else on.delete(k); set("When " + h.id + " pops up", { on: HAPPENINGS.map(([q]) => q).filter((q) => on.has(q)) }); }} />`)}</div>
       <div class="vme-two">
-        <${Scrub} label="Rise" unit="px" min=${-1000} max=${1000} value=${h.rise == null ? 60 : h.rise} onCommit=${(v) => set("Rise of " + h.id, { rise: v })} />
-        <${Scrub} label="Lasts" unit="s" step=${0.05} min=${0.1} max=${10} value=${h.life_s == null ? 0.8 : h.life_s} onCommit=${(v) => set("How long " + h.id + " lasts", { life_s: v })} />
+        <${Scrub} title=${"How far it floats up before it fades, in stage pixels (below zero: it sinks)"} label="Rise" unit="px" min=${-1000} max=${1000} value=${h.rise == null ? 60 : h.rise} onCommit=${(v) => set("Rise of " + h.id, { rise: v })} />
+        <${Scrub} title=${"How long it stays before it has faded away"} label="Lasts" unit="s" step=${0.05} min=${0.1} max=${10} value=${h.life_s == null ? 0.8 : h.life_s} onCommit=${(v) => set("How long " + h.id + " lasts", { life_s: v })} />
       </div>
       <div class="vme-hint">The sample on the stage stands at the part's own place; in play the words rise from where it happened.</div>
     <//>` : null}
     <${Group} label="Phases">
       <div class="vme-checks">
-        <${Check} label="Every phase" checked=${!h.phases || !h.phases.length} onChange=${(v) => set("Phases of " + h.id, { phases: v ? null : [ed.phase().id] })} />
-        ${h.phases && h.phases.length ? doc.phases.map((p) => html`<${Check} label=${p.title || p.id} checked=${h.phases.includes(p.id)}
+        <${Check} title=${"Show this part in every phase; off, pick the phases it shows in"} label="Every phase" checked=${!h.phases || !h.phases.length} onChange=${(v) => set("Phases of " + h.id, { phases: v ? null : [ed.phase().id] })} />
+        ${h.phases && h.phases.length ? doc.phases.map((p) => html`<${Check} title=${"Show this part in that phase"} label=${p.title || p.id} checked=${h.phases.includes(p.id)}
           onChange=${(v) => { const s = new Set(h.phases); if (v) s.add(p.id); else s.delete(p.id); set("Phases of " + h.id, { phases: doc.phases.map((q) => q.id).filter((q) => s.has(q)) }); }} />`) : null}
       </div>
     <//>
@@ -247,6 +250,14 @@ const PFIELDS = [
   ["glow", "Glow", "", 1, 1, 3],
 ];
 
+const PHELP = {
+  count: "How many particles one burst throws", life_s: "How long each particle lives before it has faded",
+  size: "How big a particle is when it leaves, in stage pixels", size_end: "How big it is by the end of its life: smaller shrinks it away, bigger puffs it up",
+  direction: "Which way the burst is thrown, in degrees: 0 is to the right", spread: "How wide the burst fans out around its aim: 360 goes every way",
+  gravity: "How hard the particles are pulled down (below zero: they rise)", drag: "The share of its speed a particle keeps after a second: 1 never slows, 0 stops at once",
+  streak: "How far each particle is stretched along its path: 0 is a dot, more is a streak", glow: "How soft its edge is: 1 is a plain box, 3 the softest glow",
+};
+
 function ParticleEditor({ ed, ui, id, presets }) {
   const { Scrub, Group } = ui;
   const list = ((ed.doc.assets || {}).particles || []);
@@ -263,18 +274,18 @@ function ParticleEditor({ ed, ui, id, presets }) {
       <button type="button" class="btn ghost icon xs" onClick=${() => ed.editDoc("Remove the particle " + id, (d) => { d.assets.particles = d.assets.particles.filter((x) => x.id !== id); if (!d.assets.particles.length) delete d.assets.particles; })}
         ...${tip("Remove it (bursts and trails that name it go back to their preset)")}><${Icon} name="trash" /></button></span>`}>
     <div class="vme-row"><span class="vme-k">Preset</span>
-      <${Select} sm value=${p.preset || "spark"} options=${PRESET_PARTICLES.map((k) => ({ value: k, label: k }))}
+      <${Select} title=${"The ready-made particle this one starts from; the numbers below change it from there"} sm value=${p.preset || "spark"} options=${PRESET_PARTICLES.map((k) => ({ value: k, label: k }))}
         onChange=${(v) => set("Preset of " + id, { preset: v })} /></div>
     <div class="vme-two">
-      <${Scrub} label="Speed" unit="px/s" step=${10} min=${0} max=${12000} value=${sp[0]} onCommit=${(v) => set("Speed of " + id, { speed: [v, Math.max(v, sp[1])] })} />
-      <${Scrub} label="to" unit="px/s" step=${10} min=${0} max=${12000} value=${sp[1]} onCommit=${(v) => set("Speed of " + id, { speed: [Math.min(v, sp[0]), v] })} />
-      ${PFIELDS.map(([k, l, u, st, lo, hi]) => html`<${Scrub} label=${l} unit=${u} step=${st} min=${lo} max=${hi} value=${full[k]}
+      <${Scrub} title=${"The slowest a particle leaves, in stage pixels a second"} label="Speed" unit="px/s" step=${10} min=${0} max=${12000} value=${sp[0]} onCommit=${(v) => set("Speed of " + id, { speed: [v, Math.max(v, sp[1])] })} />
+      <${Scrub} title=${"The fastest a particle leaves, in stage pixels a second"} label="to" unit="px/s" step=${10} min=${0} max=${12000} value=${sp[1]} onCommit=${(v) => set("Speed of " + id, { speed: [Math.min(v, sp[0]), v] })} />
+      ${PFIELDS.map(([k, l, u, st, lo, hi]) => html`<${Scrub} label=${l} unit=${u} step=${st} min=${lo} max=${hi} value=${full[k]} title=${PHELP[k]}
         onCommit=${(v) => set(l + " of " + id, { [k]: k === "count" || k === "glow" ? Math.round(v) : v })} />`)}
     </div>
     <${ColourField} label="Color" value=${full.colour} onCommit=${(v) => set("Color of " + id, { colour: v })} />
     <${ColourField} label="Fades to" value=${full.colour_end} onCommit=${(v) => set("End color of " + id, { colour_end: v })} />
     <div class="vme-row"><span class="vme-k">Blend</span>
-      <${Select} sm value=${full.blend || "normal"} options=${[{ value: "normal", label: "Over" }, { value: "add", label: "Add (light)" }]}
+      <${Select} title=${"Over draws the particles on top; Add makes them light, brighter where they pile up"} sm value=${full.blend || "normal"} options=${[{ value: "normal", label: "Over" }, { value: "add", label: "Add (light)" }]}
         onChange=${(v) => set("Blend of " + id, { blend: v })} /></div>
   <//>`;
 }
@@ -321,11 +332,11 @@ export function StylePanel({ ed, ui }) {
         return html`<div class="vme-fx">
           <${Check} label=${s.label} title=${s.about} checked=${on} onChange=${(v) => setStyle((v ? "Turn on " : "Turn off ") + s.label.toLowerCase(), { [s.key]: v })} />
           <${CostChip} row=${row} />
-          ${s.key === "shake" && on ? html`<${Scrub} label="Amount" unit="×" step=${0.1} min=${0} max=${4} value=${st.shake_amount == null ? 1 : st.shake_amount}
+          ${s.key === "shake" && on ? html`<${Scrub} title=${"How hard the screen shakes"} label="Amount" unit="×" step=${0.1} min=${0} max=${4} value=${st.shake_amount == null ? 1 : st.shake_amount}
               onCommit=${(v) => setStyle("Shake amount", { shake_amount: v })} />` : null}
-          ${s.key === "hit_stop" && on ? html`<${Scrub} label="Frames" step=${1} min=${0} max=${30} value=${st.hit_stop_frames == null ? 3 : st.hit_stop_frames}
+          ${s.key === "hit_stop" && on ? html`<${Scrub} title=${"How many frames the game freezes on a hit: a few make a hit feel heavy"} label="Frames" step=${1} min=${0} max=${30} value=${st.hit_stop_frames == null ? 3 : st.hit_stop_frames}
               onCommit=${(v) => setStyle("Hit-stop frames", { hit_stop_frames: Math.round(v) })} />` : null}
-          ${s.key === "crt" && on ? html`<${Scrub} label="Strength" unit="%" step=${1} min=${0} max=${100} value=${Math.round((st.crt_strength == null ? 0.35 : st.crt_strength) * 100)}
+          ${s.key === "crt" && on ? html`<${Scrub} title=${"How strong the old-screen look is"} label="Strength" unit="%" step=${1} min=${0} max=${100} value=${Math.round((st.crt_strength == null ? 0.35 : st.crt_strength) * 100)}
               onCommit=${(v) => setStyle("CRT strength", { crt_strength: r2(v / 100) })} />` : null}
         </div>`;
       })}
@@ -333,14 +344,14 @@ export function StylePanel({ ed, ui }) {
     <//>
     <${Group} label="Between phases">
       <div class="vme-row"><span class="vme-k">Transition</span>
-        <${Select} sm value=${st.transition || "cut"} options=${TRANSITIONS.map(([v, l]) => ({ value: v, label: l }))}
+        <${Select} title=${"How one phase gives way to the next"} sm value=${st.transition || "cut"} options=${TRANSITIONS.map(([v, l]) => ({ value: v, label: l }))}
           onChange=${(v) => setStyle("Transition", { transition: v })} /></div>
       ${(st.transition || "cut") !== "cut" ? html`<${Scrub} label="Length" unit="s" step=${0.05} min=${0.05} max=${4} value=${st.transition_s == null ? 0.3 : st.transition_s}
         title="The way out of a phase, and the way into the next" onCommit=${(v) => setStyle("Transition length", { transition_s: v })} />` : null}
     <//>
     <${Group} label="Bursts">
       ${BURSTS.map(([k, l]) => html`<div class="vme-row"><span class="vme-k">${l}</span>
-        <${Select} sm value=${bursts[k] || "none"} options=${burstOpts}
+        <${Select} title=${"The particles thrown when that happens"} sm value=${bursts[k] || "none"} options=${burstOpts}
           onChange=${(v) => setStyle("Burst on " + l.toLowerCase(), { bursts: Object.assign({}, st.bursts || {}, { [k]: v }) })} /></div>`)}
     <//>
     <${Group} label="Combo and multiplier">
@@ -349,11 +360,11 @@ export function StylePanel({ ed, ui }) {
           title="Kills this close together chain a combo" onCommit=${(v) => ed.editDoc("Combo window", (d) => { d.combo = Object.assign({}, d.combo || {}, { window_s: v }); })} />
         <${Scrub} label="Every" step=${1} min=${0} max=${1000} value=${combo.every || 0}
           title="Every this many kills in a combo adds 1 to the multiplier; 0: no multiplier" onCommit=${(v) => ed.editDoc("Combo steps", (d) => { d.combo = Object.assign({}, d.combo || {}, { every: Math.round(v) }); })} />
-        <${Scrub} label="Up to" unit="×" step=${1} min=${1} max=${100} value=${combo.max || 5}
+        <${Scrub} title=${"The highest the multiplier goes"} label="Up to" unit="×" step=${1} min=${1} max=${100} value=${combo.max || 5}
           onCommit=${(v) => ed.editDoc("Most multiplier", (d) => { d.combo = Object.assign({}, d.combo || {}, { max: Math.round(v) }); })} />
       </div>
     <//>
-    <${Group} label="Particles" extra=${html`<${Select} sm value="" options=${[{ value: "", label: "New from…" }, ...PRESET_PARTICLES.map((k) => ({ value: k, label: k }))]}
+    <${Group} label="Particles" extra=${html`<${Select} title=${"Make a particle of your own, starting from a ready-made one"} sm value="" options=${[{ value: "", label: "New from…" }, ...PRESET_PARTICLES.map((k) => ({ value: k, label: k }))]}
         onChange=${(v) => v && newParticle(v)} />`}>
       <div class="vme-btns">
         ${PRESET_PARTICLES.map((k) => html`<${Button} size="sm" kind="ghost" icon="play" title=${"Burst the " + k + " preset in the middle of the stage"} onClick=${() => ed.previewBurst(k)}>${k}<//>`)}

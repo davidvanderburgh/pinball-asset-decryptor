@@ -18,6 +18,7 @@ backend features (plan section 4).
 """
 import hashlib
 import json
+import math
 import os
 
 ONE = 65536
@@ -154,7 +155,9 @@ def _bake_ttf(path_or_none, size, ow):
     glyphs = {}
     for ch in GLYPHS:
         l, t, r, b = font.getbbox(ch)
-        adv = float(font.getlength(ch))
+        # whole pixels (PAD-1698): Pillow 12 gives the hinted advance, 10.x the unhinted one (5.94 for 6), so the
+        # pack, and every hash played on it, would differ by the Pillow a computer has; rounded, they agree
+        adv = float(math.floor(float(font.getlength(ch)) + 0.5))
         g = {"adv": adv, "x": float(l), "y": float(t), "fill": None, "outline": None, "ramp": None}
         if r > l and b > t and ch != " ":
             img = Image.new("L", (r - l, b - t), 0)

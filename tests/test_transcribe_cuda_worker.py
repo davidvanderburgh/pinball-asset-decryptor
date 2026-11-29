@@ -43,6 +43,16 @@ def fake_cuda(tmp_path, monkeypatch):
                 self.feature_extractor = SimpleNamespace(sampling_rate=16000)
 
             def transcribe(self, audio, **options):
+                if not isinstance(audio, str):
+                    # The start-up warm-up: one second of silence, no VAD.
+                    assert len(audio) == 16000 and not options.get("vad_filter")
+
+                    def warmup():
+                        if os.getenv("FAKE_CUDA") == "first-inference":
+                            raise RuntimeError("Library cublas64_12.dll is not found")
+                        return iter(())
+
+                    return warmup(), SimpleNamespace(duration=1.0)
                 assert options["language"] == "en" and options["vad_filter"]
                 assert options["vad_parameters"] == {"min_silence_duration_ms": 250}
 
@@ -67,7 +77,7 @@ def fake_cuda(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "frozen", False, raising=False)
 
 
-@pytest.mark.parametrize("failure", ["absent", "missing-library"])
+@pytest.mark.parametrize("failure", ["absent", "missing-library", "first-inference"])
 def test_windows_run_falls_back_to_cpu_on_startup(tmp_path, monkeypatch, fake_cuda,
                                                   failure):
     monkeypatch.setenv("FAKE_CUDA", failure)

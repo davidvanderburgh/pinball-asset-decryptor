@@ -40,7 +40,7 @@ BLUETOOTH_GUIDE = dict(
             'on the machine now when remote access is set up.',
             'Spike 2: plug a USB Bluetooth adapter into the machine. Its author tested the StarTech USBBT2EDR4 '
             "and USBBT1EDR4; this app adds Realtek ones, so a stick that is Wi-Fi and Bluetooth in one (TP-Link's "
-            'Archer T2UB Nano) does both from one USB port. Spike 3 uses its own radio.',
+            'Archer T2UB Nano or Archer TX10UB Nano) does both from one USB port. Spike 3 uses its own radio.',
         ], shots=[]),
         dict(title='2. Pair your headphones (coin door buttons)', steps=[
             'Open the coin door and press Select to enter Service. The main menu has a new last row, Bluetooth.',

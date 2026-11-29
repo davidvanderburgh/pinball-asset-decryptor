@@ -1,0 +1,158 @@
+=== old 8851b 0 0
+Kernel command line: console=ttymxc0,115200 rdinit=/init pad.drv=old pad.chip=8851b pad.combo=0 pad.key=0
+PAD1685-INIT driver=old chip=8851b
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb_1685.ko  -> ok
+PAD1685-FAKE 8851b ready (lmp_subver 8851, hci_rev 000b, rom 0, expecting 49707 bytes)
+PAD1685-FAKE read local version -> lmp_subver 8851
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8851b 0 2
+Kernel command line: console=ttymxc0,115200 rdinit=/init pad.drv=ours pad.chip=8851b pad.combo=0 pad.key=2
+PAD1685-INIT driver=ours chip=8851b
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+PAD1685-FAKE 8851b ready (lmp_subver 8851, hci_rev 000b, rom 0, expecting 49707 bytes)
+PAD1685-FAKE vendor read chip subver -> 51 88
+PAD1685-FAKE read local version -> lmp_subver 8851
+Bluetooth: hci0: RTL: examining hci_ver=0c hci_rev=000b lmp_ver=0c lmp_subver=8851
+Bluetooth: hci0: RTL: rom_version status=0 version=0
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8851bu_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8851bu_config.bin
+PAD1685-FAKE vendor read security key id -> 02 00
+Bluetooth: hci0: RTL: cfg_sz 6, total sz 49707
+PAD1685-VERDICT download MATCHES: 49707 bytes in 198 fragments, expected 49707
+Bluetooth: hci0: RTL: fw version 0x000b7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8851b 1 0
+Kernel command line: console=ttymxc0,115200 rdinit=/init pad.drv=ours pad.chip=8851b pad.combo=1 pad.key=0
+PAD1685-INIT driver=ours chip=8851b
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+usbcore: registered new interface driver rtl8851bu
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/8851bu.ko  -> ok
+PAD1685-FAKE 8851b ready (lmp_subver 8851, hci_rev 000b, rom 0, expecting 49707 bytes)
+PAD1685-FAKE vendor read chip subver -> 51 88
+PAD1685-FAKE read local version -> lmp_subver 8851
+Bluetooth: hci0: RTL: examining hci_ver=0c hci_rev=000b lmp_ver=0c lmp_subver=8851
+Bluetooth: hci0: RTL: rom_version status=0 version=0
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8851bu_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8851bu_config.bin
+PAD1685-FAKE vendor read security key id -> 00 00
+Bluetooth: hci0: RTL: cfg_sz 6, total sz 49707
+PAD1685-VERDICT download MATCHES: 49707 bytes in 198 fragments, expected 49707
+Bluetooth: hci0: RTL: fw version 0x000b7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver btusb
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8822b 0 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+PAD1685-FAKE 8822b ready (lmp_subver 8822, hci_rev 000b, rom 2, expecting 20270 bytes)
+PAD1685-FAKE vendor read chip subver -> 22 88
+PAD1685-FAKE vendor read chip rev -> 0b 00
+Bluetooth: hci0: RTL: examining hci_ver=07 hci_rev=000b lmp_ver=07 lmp_subver=8822
+Bluetooth: hci0: RTL: rom_version status=0 version=2
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8822b_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8822b_config.bin
+Bluetooth: hci0: RTL: cfg_sz 14, total sz 20270
+PAD1685-VERDICT download MATCHES: 20270 bytes in 81 fragments, expected 20270
+Bluetooth: hci0: RTL: fw version 0x000b7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8821c 0 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+PAD1685-FAKE 8821c ready (lmp_subver 8821, hci_rev 000c, rom 1, expecting 34926 bytes)
+PAD1685-FAKE vendor read chip subver -> 21 88
+Bluetooth: hci0: RTL: examining hci_ver=08 hci_rev=000c lmp_ver=08 lmp_subver=8821
+Bluetooth: hci0: RTL: rom_version status=0 version=1
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_config.bin
+Bluetooth: hci0: RTL: cfg_sz 10, total sz 34926
+PAD1685-VERDICT download MATCHES: 34926 bytes in 139 fragments, expected 34926
+Bluetooth: hci0: RTL: fw version 0x000c7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8761b 0 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+PAD1685-FAKE 8761b ready (lmp_subver 8761, hci_rev 000b, rom 1, expecting 30210 bytes)
+PAD1685-FAKE vendor read chip subver -> 61 87
+Bluetooth: hci0: RTL: examining hci_ver=0a hci_rev=000b lmp_ver=0a lmp_subver=8761
+Bluetooth: hci0: RTL: rom_version status=0 version=1
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8761bu_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8761bu_config.bin
+Bluetooth: hci0: RTL: cfg_sz 6, total sz 30210
+PAD1685-VERDICT download MATCHES: 30210 bytes in 120 fragments, expected 30210
+Bluetooth: hci0: RTL: fw version 0x000b7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8822c 0 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+PAD1685-FAKE 8822c ready (lmp_subver 8822, hci_rev 000c, rom 3, expecting 37274 bytes)
+PAD1685-FAKE vendor read chip subver -> 22 88
+PAD1685-FAKE vendor read chip rev -> 0c 00
+Bluetooth: hci0: RTL: examining hci_ver=0a hci_rev=000c lmp_ver=0a lmp_subver=8822
+Bluetooth: hci0: RTL: rom_version status=0 version=3
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8822cu_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8822cu_config.bin
+PAD1685-FAKE vendor read security key id -> 00 00
+Bluetooth: hci0: RTL: cfg_sz 6, total sz 37274
+PAD1685-VERDICT download MATCHES: 37274 bytes in 148 fragments, expected 37274
+Bluetooth: hci0: RTL: fw version 0x000c7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver (none)
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8821c 1 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+RTW: rtw_inetaddr_notifier_register
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/8821cu.ko rtw_drv_log_level=6 -> ok
+PAD1685-FAKE 8821c ready (lmp_subver 8821, hci_rev 000c, rom 1, expecting 34926 bytes)
+PAD1685-FAKE vendor read chip subver -> 21 88
+RTW: ERROR rtw_halmac_init_adapter: halmac_init_adapter fail!(status=54)
+RTW: rtw_usb_primary_adapter_init Failed!
+Bluetooth: hci0: RTL: examining hci_ver=08 hci_rev=000c lmp_ver=08 lmp_subver=8821
+Bluetooth: hci0: RTL: rom_version status=0 version=1
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_fw.bin
+Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_config.bin
+Bluetooth: hci0: RTL: cfg_sz 10, total sz 34926
+PAD1685-VERDICT download MATCHES: 34926 bytes in 139 fragments, expected 34926
+Bluetooth: hci0: RTL: fw version 0x000c7b7b
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver btusb
+PAD1685-VERDICT interface 2 driver (none)
+=== ours 8821c cd 0
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/btusb.ko  -> ok
+RTW: rtw_inetaddr_notifier_register
+PAD1685-INIT (by file) PAD1685-INIT insmod /mod/8821cu.ko rtw_drv_log_level=6 -> ok
+PAD1685-VERDICT before: interface 0 driver bound
+PAD1685-VERDICT disc: PREVENT ALLOW MEDIUM REMOVAL (allow=1)
+PAD1685-VERDICT disc: START STOP UNIT EJECT
+PAD1685-VERDICT pad-usb-switch exit 0
+BATCH-DONE
+=== ours 8851b combo=1 key=0 pad.dbg=1 (debug-logging 8851bu, test only; vendor requests forwarded)
+RTW: +rtw_dev_probe
+PAD1689-FAKE wifi reg read 00fc (1 bytes) -> 54
+PHL: [BTC], hal_btc_init(): Init 8851B!!
+PHL: hal_hci_cfg_8851bu ===>
+PAD1685-VERDICT download MATCHES: 49707 bytes in 198 fragments, expected 49707
+PAD1685-VERDICT hci0 PRESENT after 1 s
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver btusb
+PAD1685-VERDICT interface 2 driver rtl8851bu
+PAD1685-KLOG <4>RTW: +rtw_dev_probe
+PAD1685-KLOG <4>PHL: [BTC], hal_btc_init(): Init 8851B!!
+PAD1685-KLOG <4>PHL: hal_hci_cfg_8851bu ===>
+PHL: [MAC] [ERR] Power sequence polling timeout
+WARNING: CPU: 0 PID: 22 at /home/david/pad1689-8851bu/dbg/os_dep/osdep_service_linux.c:885 rtw_warn_on+0x1c/0x40 [8851bu]()
+WARNING: CPU: 0 PID: 22 at /home/david/pad1689-8851bu/dbg/os_dep/osdep_service_linux.c:885 rtw_warn_on+0x1c/0x40 [8851bu]()
+RTW: ERROR rtw_hw_init Failed!

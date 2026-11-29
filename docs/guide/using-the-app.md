@@ -578,7 +578,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 - **Spike 2** needs a USB Bluetooth adapter plugged into the machine. A stick that is Wi-Fi and Bluetooth in one
   does both from one port: with the plugin on, this app adds the drivers for Realtek RTL8821CU sticks (such as
-  TP-Link's Archer T2UB Nano, 2.4 and 5 GHz) and the Bluetooth half of RTL8822BU ones, plus Realtek Bluetooth 5
+  TP-Link's Archer T2UB Nano, 2.4 and 5 GHz), Realtek RTL8851BU Wi-Fi 6 sticks (such as TP-Link's Archer TX10UB
+  Nano, 2.4 and 5 GHz) and the Bluetooth half of RTL8822BU ones, plus Realtek Bluetooth 5
   dongles (TP-Link UB500). A stick that arrives as its "driver disc" is switched to the stick by itself. **Spike 3** uses the machine's own radio;
   its card must be unlocked with your own key, as for anything else written to a Spike 3 card.
 - **Which games.** The game versions its author lists on his project page. Plugin versions 0.4 and newer find what the menu

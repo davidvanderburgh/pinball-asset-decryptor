@@ -138,17 +138,20 @@ ADAPTERS = (
      'plugin)', '2.4 GHz and 5 GHz', '433 Mbit/s on 5 GHz, 150 Mbit/s on 2.4 GHz',
      'First box: start-up through nl80211. Second box: the helper moves it to 5 GHz (the newer AC1200 driver it '
      'also adds is not this adapter\'s). Its Bluetooth half works too.'),
+    ('AX900 Wi-Fi 6 + Bluetooth adapters: Realtek RTL8851BU (driver 8851bu.ko, put on with the Bluetooth '
+     'headphones plugin)', '2.4 GHz and 5 GHz', '600 Mbit/s on 5 GHz, 286 Mbit/s on 2.4 GHz',
+     'The same as the row above.'),
 )
 #: PAD-1685 (a user asked for one stick doing both).  The Bluetooth plugin's own Spike 2 btusb.ko cannot start a
 #: Realtek chip, and the card had no driver for the RTL8821CU, the chip in the Wi-Fi + Bluetooth sticks on sale.
-#: With the plugin on, PAD now adds both (bluetooth_rtl.py).
+#: With the plugin on, PAD now adds both (bluetooth_rtl.py); PAD-1689 added the RTL8851BU (Wi-Fi 6) sticks.
 COMBO_NOTE = ('A stick that is Wi-Fi and Bluetooth in one does both on a Spike 2 machine when the Bluetooth '
               'headphones plugin is on the card: it brings the drivers for Realtek RTL8821CU sticks (such as '
-              "TP-Link's Archer T2UB Nano) and the Bluetooth half of RTL8822BU ones. The RTL8821CU row was not tried "
-              'on a machine.')
+              "TP-Link's Archer T2UB Nano), RTL8851BU Wi-Fi 6 sticks (such as TP-Link's Archer TX10UB Nano) and "
+              'the Bluetooth half of RTL8822BU ones. The RTL8821CU and RTL8851BU rows were not tried on a machine.')
 ADAPTER_NOTE = ('These are the kinds of USB Wi-Fi adapter a Spike 2 machine has drivers for. An adapter with a '
                 '2.4 GHz-only chip cannot join 5 GHz whatever is on the card; for 5 GHz the machine needs an AC1200 '
-                '(RTL8822BU) or AC600 (RTL8821CU) adapter. The first two rows were not tried on a machine. '
+                '(RTL8822BU), AC600 (RTL8821CU) or AX900 (RTL8851BU) adapter. The first two rows were not tried on a machine. '
                 + COMBO_NOTE)
 #: the game program's own network-menu wording, and what it becomes with the 5 GHz choice on (each shorter, so it is
 #: written in place; plugins/stern/engine.py adds these to a build's program text)

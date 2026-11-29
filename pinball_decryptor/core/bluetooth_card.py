@@ -254,7 +254,8 @@ def details(platform=SPIKE2):
              'or remote buttons, so the game still loads those', True),
             ('What it needs', 'Spike 2: a USB Bluetooth adapter in the machine (the author tested StarTech '
              'USBBT2EDR4 and USBBT1EDR4). This app adds Realtek adapters: a stick that is Wi-Fi and Bluetooth in '
-             "one (TP-Link's Archer T2UB Nano and other RTL8821CU or RTL8822BU sticks) does both, and Realtek "
+             "one (TP-Link's Archer T2UB Nano or Archer TX10UB Nano, and other RTL8821CU, RTL8851BU or RTL8822BU "
+             'sticks) does both, and Realtek '
              'Bluetooth 5 dongles (TP-Link UB500) work too. The drivers are loaded only on the kernel they were '
              'built for.', False),
             ('Added by this app for Realtek adapters', RTL.DETAIL, False),

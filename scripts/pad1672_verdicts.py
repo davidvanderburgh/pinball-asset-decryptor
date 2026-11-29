@@ -96,7 +96,14 @@ def main():
         failed = [x[5:] for x in checks if x.startswith("FAIL")]
         diffs, sizes = frames(d, app_dir)
         v, why = verdict.get(key, ("-", ""))
-        ends = "/".join("yes" if any(x.startswith("PASS %s: ended from outside" % n) for x in checks) else "no"
+        cab = ""
+        try:
+            cab = next((x for x in open(os.path.join(d, "rules.txt")) if x.startswith("cabinet ")), "")
+        except OSError:
+            pass
+        absent = {"live": "tilt=0" in cab, "slam": "slam=0" in cab}
+        ends = "/".join("-" if absent.get(n) else
+                        "yes" if any(x.startswith("PASS %s: ended from outside" % n) for x in checks) else "no"
                         for n in ("door", "live", "slam"))
         rows.append({
             "key": key, "label": label(key), "verdict": v, "checks": "%d/%d" % (passed, passed + len(failed)),
@@ -112,7 +119,8 @@ def main():
           "difference of 255) | Glass | Ended by Service Select / tilt / slam | Notes |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
-        notes = ("Start plays Action. " if r["start_action"] else "") + r["why"]
+        notes = ("Start plays Action. " if r["start_action"] else "") + (
+            "No tilt or slam switch (a home edition). " if r["ends"].endswith("-/-") else "") + r["why"]
         print("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             r["label"], r["verdict"], r["checks"], r["bits"], r["win"], r["loss"], r["frames"], r["glass"], r["ends"],
             notes.strip()))

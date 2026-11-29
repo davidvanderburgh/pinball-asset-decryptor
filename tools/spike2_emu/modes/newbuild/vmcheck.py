@@ -53,7 +53,16 @@ def main():
                 names.append(f[1])
     except OSError:
         pass
-    names += [n for n in ("win", "loss", "door", "live", "slam") if n not in names]
+    rules = {}
+    try:
+        for x in open(os.path.join(out, "rules.txt")):
+            k, _, v = x.strip().partition(" ")
+            rules[k] = v
+    except OSError:
+        pass
+    cab = dict(kv.split("=") for kv in rules.get("cabinet", "tilt=1 slam=1").split() if "=" in kv)
+    has_tilt, has_slam = cab.get("tilt", "1") == "1", cab.get("slam", "1") == "1"
+    names += [n for n in ("win", "loss", "door", "live", "slam") if n not in names and (has_slam or n != "slam")]
     info = {"plays": len(plays)}
     for i, name in enumerate(names):
         if i >= len(plays):
@@ -86,28 +95,27 @@ def main():
               "%s: ended, everything given back (%s)" % (name, why))
         # who ended it: Service Select the door play, the slam the game; the tilt the live play (the game reads it as
         # the ball's end, or the game's on its last ball), never the mode itself (won or lost)
-        if name == "live":
+        if name == "live" and has_tilt:
             check(bool(why) and not why.startswith(("won", "lost")), "live: ended from outside by the tilt (%s)" % why[:40])
         by = {"door": ("the service menu was opened",), "slam": ("the game is over",)}.get(name)
         if by:
             check(any(w in why for w in by), "%s: ended from outside by %s" % (name, " or ".join(by)))
         info[name + "_why"] = why
-    # the flipper rules: before == after the play on
-    rules = {}
-    try:
-        for x in open(os.path.join(out, "rules.txt")):
-            k, _, v = x.strip().partition(" ")
-            rules[k] = v
-    except OSError:
-        pass
     # the flipper rules (padled) in a game after the two plays ended and after the play on: the same, and the rules
     # before the first play when they were read in a game (a Start the game took late leaves them empty: no flippers)
     def rl(k):
         v = rules.get(k, "")
         return v[len("rules"):].strip() if v.startswith("rules") else v.strip()
     before, mid, after = rl("before"), rl("after_replays"), rl("after_playon")
-    check(bool(after) and after == mid and (not before or before == mid),
-          "flipper rules back after the plays and the play on (%s / %s / %s)" % (before[:50] or "-", mid[:50], after[:50]))
+    # (the read before the first play is kept for the eye only: a game starting still sets its rules then). The
+    # flipper rules are those the read in the service menu (after_ends: the flippers dead) shows off or changed; a rule
+    # the game itself sets and drops in play (TMNT's 8.7) is not one of them
+    def kv(t):
+        return dict(x.split("=", 1) for x in t.split() if "=" in x)
+    m, a, dead = kv(mid), kv(after), kv(rl("after_ends"))
+    flips = sorted(k for k in m if dead.get(k) != m[k]) or sorted(m)
+    check(bool(m) and all(a.get(k) == m[k] for k in flips),
+          "flipper rules back after the plays and the play on (%s)" % " ".join("%s=%s" % (k, a.get(k, "-")) for k in flips))
     # the pinball game went on through the play on: the slam's play began at the first Start mode now, with no new
     # game asked for (coin and Start). The runtime reads a tilted ball as out of a game until the next ball is served
     # (pm_in_game: the game busy), so the live play's end says "the game is over" on some titles while the game goes on
@@ -116,6 +124,8 @@ def main():
     except OSError:
         steps = ""
     on = " slam begins:" in steps and " slam try " not in steps
+    if not has_slam:       # no slam play: the door play's game and the play on's coil drives say it (below)
+        on = " door begins:" in steps
     check(on, "the game went on through the play on (the slam's play began with no new game)")
     pc = int((rules.get("playon_coils") or "0").split()[0] or 0)
     check(pc > 0, "the game played on: %d coil drives in its minute" % pc)

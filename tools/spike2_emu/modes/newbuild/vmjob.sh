@@ -15,10 +15,10 @@
 #   2. the win and the loss: the recording in /dump, Start mode now (its own trigger file); held at each chosen step,
 #      the glass shot (rig_<run>_<step>.png); its END must be the native engine's
 #   3. started again, ended from outside by Service Select (the service menu); the menu left
-#   4. a live play on the cabinet's buttons (vmdrive.py play, 10 s: it must not end by itself first), ended from
-#      outside by a tilt (the ball's end); the ball drained
+#   4. a live play on the cabinet's buttons (vmdrive.py play, 3 s: it must not end by itself first), ended from
+#      outside by a tilt (the ball's end); the ball drained. A cabinet with no tilt (a home edition): it ends by itself
 #   5. the pinball game played on (vmdrive.py playon): the flipper rules back, balls launched and drained
-#   6. started again, ended from outside by the slam tilt (the game's end)
+#   6. started again, ended from outside by the slam tilt (the game's end), where the cabinet has one
 # Writes $JOB_OUT/{mode.log,gzwatch.log,rules.txt,steps.txt,rig_*.png,check.txt}.
 . "$(cd "$(dirname "$0")/../.." && pwd)/rigjob.sh"
 job_begin "${1:?usage: vmjob.sh <key> <card>}" "${2:?usage: vmjob.sh <key> <card>}"
@@ -86,8 +86,14 @@ start_vm() {
     done
     return 1
 }
+# the cabinet's tilt and slam (a home edition, Jurassic Park The Pin, has neither: its live play ends by itself, no slam)
+IDS=$(python3 "$HERE/vmdrive.py" ids "$CFG" 2>/dev/null < /dev/null)
+HAS_TILT=0; HAS_SLAM=0
+case " $IDS " in *" tilt="*) HAS_TILT=1 ;; esac
+case " $IDS " in *" slam="*) HAS_SLAM=1 ;; esac
 coin_start
 rules before
+echo "cabinet tilt=$HAS_TILT slam=$HAS_SLAM" >> "$JOB_OUT/rules.txt"
 # 2. the two recordings, held and shot at their chosen steps
 for run in win loss; do
     holds=$(python3 -c "import json,sys; print(' '.join(str(s) for s in json.load(open(sys.argv[1]))[sys.argv[2]]['steps_chosen']))" "$VMR/runs.json" "$run")
@@ -130,13 +136,17 @@ if start_vm door; then
 fi
 job_sleep 3
 
-# 4. a live play on the cabinet's buttons (10 s: Night Harbour ends itself lost at about 30), ended by a tilt
+# 4. a live play on the cabinet's buttons (3 s: Night Harbour may end itself lost from about 20 s), ended by a tilt
 m0=$(mark)
 if start_vm live; then
-    python3 "$HERE/vmdrive.py" play "$CFG" 10 > "$JOB_OUT/live.txt" 2>&1 < /dev/null
+    python3 "$HERE/vmdrive.py" play "$CFG" 3 > "$JOB_OUT/live.txt" 2>&1 < /dev/null
     job_shot "$JOB_OUT/rig_live.png"
-    python3 "$HERE/vmdrive.py" tilt "$CFG" > /dev/null 2>&1 < /dev/null
-    wait_after "$m0" "vm $SLUG: ended" 30 && step "tilt ${WAITED##*vm $SLUG: }"
+    if [ "$HAS_TILT" = 1 ]; then
+        python3 "$HERE/vmdrive.py" tilt "$CFG" > /dev/null 2>&1 < /dev/null
+        wait_after "$m0" "vm $SLUG: ended" 30 && step "tilt ${WAITED##*vm $SLUG: }"
+    else
+        wait_after "$m0" "vm $SLUG: ended" 150 && step "no tilt on this cabinet: ${WAITED##*vm $SLUG: }"
+    fi
 fi
 job_sleep 3
 python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null
@@ -152,7 +162,9 @@ rules after_playon
 
 # 6. the slam: the game's end
 m0=$(mark)
-if start_vm slam; then
+if [ "$HAS_SLAM" = 0 ]; then
+    step "no slam switch on this cabinet: the game's end from outside not tried"
+elif start_vm slam; then
     job_sleep 3
     python3 "$HERE/vmdrive.py" slam "$CFG" > /dev/null 2>&1 < /dev/null
     wait_after "$m0" "vm $SLUG: ended" 30 && step "slam ${WAITED##*vm $SLUG: }"

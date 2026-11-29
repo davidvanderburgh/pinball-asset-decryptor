@@ -627,3 +627,29 @@ def test_predator_update_puts_its_programs_behind_wrappers(tmp_path):
         tf.addfile(ti, io.BytesIO(b""))
     with pytest.raises(DL.Refused, match="no opt/game/pinprog"):
         DL.make("pb", md, doc, "night_harbour", str(bare))
+
+
+def test_spike1_frameworks_old_and_big(tmp_path):
+    """Spike 1's other titles: the older frameworks (Whoa Nellie, can crusher, Primus) take a 32-bit score and have no
+    auto-plunger event handler - the data header says so and the runtime compiles to match; a program that ends past
+    0x500000 (Ghostbusters LE) gets the blob on the next megabyte above it."""
+    import struct as st
+    from pinball_decryptor.plugins.stern import spike1_video_modes as SV
+    sys.path.insert(0, os.path.join(REPO, "tools", "padvm"))
+    import s1grow
+    wire = {"left": (8, 2), "right": (8, 3), "action": (1, 11), "hold": (8, 4), "hide": [], "ends": []}
+    h = SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire, {"score32": True, "no_plunger": True})
+    assert "#define S1_SCORE32 1" in h and "#define S1_NO_PLUNGER 1" in h
+    h0 = SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire)
+    assert "#define S1_SCORE32 0" in h0 and "#define S1_NO_PLUNGER 0" in h0
+    src = open(os.path.join(REPO, "tools", "padvm", "s1", "padvm_s1.c"), encoding="utf-8").read()
+    assert "_Z29sys_score_add_player_up_scorem" in src and "#if !S1_NO_PLUNGER" in src
+    for end, want in ((0x4FF000, 0x500000), (0x56AFD0, 0x600000), (0x600000, 0x600000)):
+        elf = bytearray(52 + 32)
+        elf[0:4] = bytes([0x7F]) + b"ELF"
+        st.pack_into("<I", elf, 28, 52)                                   # e_phoff
+        st.pack_into("<HH", elf, 42, 32, 1)                               # e_phentsize, e_phnum
+        st.pack_into("<8I", elf, 52, 1, 0, 0x8000, 0x8000, 0, end - 0x8000, 5, 0x1000)
+        p = tmp_path / ("g%x" % end)
+        p.write_bytes(bytes(elf))
+        assert s1grow.base_for(str(p)) == want

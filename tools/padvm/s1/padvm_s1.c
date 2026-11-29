@@ -39,9 +39,16 @@ extern void g_flippers_off(void) __asm__("_Z20sys_flippers_off_pdiv");
 extern void g_flippers_on(void) __asm__("_Z19sys_flippers_on_pdiv");
 extern unsigned char g_ball(void) __asm__("_Z27sys_player_get_ball_in_playv");
 extern void g_game_start(void) __asm__("_Z33sys_game_do_game_start_processingv");
+#if !S1_NO_PLUNGER       /* the titles with an auto-plunger event handler (not Whoa Nellie's or can crusher's frame) */
 extern void g_auto_plunger(unsigned char a, unsigned char b, unsigned char c) __asm__("_Z26auto_plunger_event_handlerhhh");
+#endif
 extern void g_game_end(void) __asm__("_Z30sys_game_do_endgame_processingv");
+#if S1_SCORE32           /* the older frameworks' scores are 32 bits (unsigned long): Whoa Nellie, can crusher, WWE LE */
+extern void g_score32(unsigned long pts) __asm__("_Z29sys_score_add_player_up_scorem");
+#define g_score(p) g_score32((unsigned long)((p) > 0xFFFFFFFFull ? 0xFFFFFFFFull : (p)))
+#else
 extern void g_score(unsigned long long pts) __asm__("_Z29sys_score_add_player_up_scorey");
+#endif
 struct ts { long s, ns; };
 extern int g_clock(int clk, struct ts *t) __asm__("__clock_gettime");
 extern int g_open(const char *p, int fl, ...) __asm__("open");
@@ -197,11 +204,13 @@ static void finish(const char *why, int pays)
     if (!playing) return;
     playing = 0;
     g_flippers_on();
+#if !S1_NO_PLUNGER
     if (plunger_kept) {                                  /* the ball goes on as the game meant it to: launched */
         plunger_kept = 0;
         g_auto_plunger(plunger_args[0], plunger_args[1], plunger_args[2]);
         SAY("%s: the game's auto-plunger event handed back", S1_SLUG);
     }
+#endif
     SAY("%s: ends - %s; %u steps, %u frames; %d switch updates with its buttons pressed kept from the game; the flippers back",
         S1_SLUG, why, steps, frames, kept);
     SAY("%s: END steps=%u hash=%08x%08x outcome=%d score=%d", S1_SLUG, steps, (unsigned)(E.hash >> 32),
@@ -393,6 +402,7 @@ void pad_game_end(void)
 
 /* the game's auto-plunger deciding to launch the ball in the lane: kept back while a play is asked for or runs, handed
  * back to the game when it ends */
+#if !S1_NO_PLUNGER
 void pad_auto_plunger(unsigned char a, unsigned char b, unsigned char c)
 {
     if (playing || start_req) {
@@ -403,3 +413,4 @@ void pad_auto_plunger(unsigned char a, unsigned char b, unsigned char c)
     }
     g_auto_plunger(a, b, c);
 }
+#endif

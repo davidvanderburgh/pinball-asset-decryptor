@@ -85,6 +85,15 @@ def undefined(obj_paths):
     return sorted(undef - defined)
 
 
+def base_for(game, floor=0x500000, step=0x100000):
+    """Where the blob goes in ``game``: above the program's end, on a megabyte, never below ``floor`` (0x500000, where
+    Game of Thrones LE's went; Ghostbusters LE's program ends past it). The heap follows the highest segment, ours."""
+    with open(game, "rb") as f:
+        raw = f.read()
+    top = max(va + ms for (_o, t, _off, va, _fs, ms, _fl, _al) in phdrs(raw) if t == PT_LOAD)
+    return max(floor, (top + step - 1) // step * step)
+
+
 def link(objs, game, base, out, entry=None):
     graw = open(game, "rb").read()
     gsyms = symbols(graw)

@@ -27,7 +27,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Make my own game: switch Stern's rules off and have mine be the whole game | Yes, on every Spike 2 game (tested in the emulator on 52 of the 53 newest builds; Dungeons & Dragons LE could not be tested there). Mode > The game's own modes > *are off: this is the whole game* (or the same choice in Blocks). It starts with every game, lasts every ball and every player (each keeps their own count), and ends with the game. While a ball is in play none of Stern's rules does anything: no points, calls, award screens, light shows, modes, multiballs or ball saves of the game's, so every point scored in play is yours. The game still runs the balls, the trough, ball search, tilt and the high scores, and its own end-of-ball bonus (on some games it counts every switch hit, so it adds points of the game's). A ball that lands in a lock stays there until your mode lets it go (Blocks: *The ... lets its balls go*) or the game's ball search frees it; a scoop kicks it out at once unless your mode holds it. A few of the game's light shows and award screens still play, where its own code needs them. On older versions more of them still play, and its features may still count your shots quietly. Your own modes run inside it as layers (Run two of mine at once, above) |
 | Take points away | Form modes only (a minus number under Points per shot) |
 | Give it sounds of its own | Yes, up to 16. Each rides on a game sound that never plays; the card has a fixed number of those (21 on Godzilla), shared by every mode on it. |
-| Make a video mode: a small game on the screen, played with the flipper buttons and Action while the ball waits | Yes, on the newest version of every Spike 2 title (all 53 played one inside a real game in the emulator, frame for frame with the app's player). On The Beatles, Iron Maiden, Jurassic Park The Pin and Star Wars ELG, which have no Action button, Start plays its part. Not on an older version the app has not found how to keep the ball, the flippers and the buttons from the game on (the Modes tab says so on the video mode's row, and Write and Try it refuse it there), and not on Spike 3 yet |
+| Make a video mode: a small game on the screen, played with the flipper buttons and Action while the ball waits | Yes, on the newest version of every Spike 2 title (all 53 played one inside a real game in the emulator, frame for frame with the app's player). On The Beatles, Iron Maiden, Jurassic Park The Pin and Star Wars ELG, which have no Action button, Start plays its part. Not on an older version the app has not found how to keep the ball, the flippers and the buttons from the game on (the Modes tab says so on the video mode's row, and Write and Try it refuse it there), and on Spike 3 as [Video modes](#video-modes) below says |
 
 ### The game's modes
 
@@ -43,6 +43,24 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Switch them all off for the whole game | Yes: a mode set to be the whole game (above, "Make my own game") |
 | Make their screens wait for mine | No. [Why](#why-your-mode-always-gives-way) |
 | Change progression (Godzilla's cities, tier 2 battles, King of the Monsters, wizard modes) | No |
+
+### Video modes
+
+A video mode is a small game on the screen, played with the flipper buttons and Action while the ball waits: made and
+played on the Video modes tab, the same game on every machine below (one engine, so what you play in the app is what
+the machine plays). New mode > Video mode starts one from a starter: a boat chase with a boss, a thrust flight, or a
+rhythm and button-sequence fight, each whole and playable, with placeholder art, music, sounds and clips to swap for
+your own.
+
+| Platform | Plays a video mode? |
+|---|---|
+| Stern Spike 2 | Yes, on the newest version of every title (all 53 newest builds played one inside a real game in the emulator, frame for frame with the app's player). It starts as your mode says (a blocks mode's Play video mode step, a shot, Start mode now) and pays into the pinball game: points, add-a-balls, an extra ball, a lit jackpot, a multiplier. The operator's VIDEO MODES row in the service menu sets it Off, Short, Normal or Long. Older versions: no, update the game. |
+| Stern Spike 3 | Yes, on Star Wars ELG 1.10 (played inside a real game in the emulator, frame for frame with the app's player), Star Wars 2025 LE 0.96 and Pro 0.84, The Walking Dead Remastered LE 0.92, Pokémon LE 0.82, Pokémon Pro 0.87 and Fallout LE 0.82 (the ball held and the buttons handed over, proven in the emulator). Not yet on Transformers LE 0.96. |
+| Stern Spike 1 (dot-matrix) | Not yet. |
+| Jersey Jack | Yes, on Guns N' Roses (and LE), The Wizard of Oz, Willy Wonka, The Godfather, Dialed In, Elton John, The Hobbit, Pirates of the Caribbean and Toy Story 4, from the JJP Modes page: the ball held at a VUK, scoop or saucer while it plays. Proven in the emulator on Willy Wonka; the others are read from their game programs. Not on Harry Potter, Avatar or Sonic. |
+| Spooky | Yes, on Scooby-Doo, Beetlejuice, Evil Dead, The Texas Chainsaw Massacre, Halloween, Ultraman, Rick and Morty and Looney Tunes, from the Spooky Modes page, each proven in the emulator. Not on Alice Cooper's Nightmare Castle (its screen is a separate program) or the pinHeck titles (Jetsons, Domino's, Rob Zombie: a dot-matrix display of their own). |
+| Chicago Gaming remakes | Medieval Madness: yes, as coloured dots on its dot-matrix display, in place of the game's own video mode (lit by spelling F-I-R-E, started in the left popper). Attack From Mars, Monster Bash and Cactus Canyon: not yet. |
+| American Pinball, Barrels of Fun, Dutch Pinball, Multimorphic, Pinball Brothers | Not yet. |
 
 ### The machine
 
@@ -69,7 +87,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Change settings, audits or high scores from a mode | No. Settings are on the Defaults tab. |
 | Send scores to Insider Connected | No. Players can log in, but a card with modes sends no scores, and the game awards no Insider achievements. |
 | Write modes from a Mac, or straight to an SD card | No. Write an image file on Windows or Linux. |
-| Make modes for Spike 1, Spike 3 or another maker | No. Spike 2 only. |
+| Make modes for another platform or maker | Stern Spike 2: everything on this page. Stern Spike 3: the builds marked *(Spike 3)* in [Which games](#which-games). Jersey Jack and Spooky: modes of their own on those games' Modes pages, video modes included (below). Chicago Gaming's remakes: a video mode on Medieval Madness (below). Spike 1 and the other makers: not yet. |
 
 ## Examples
 

@@ -5317,13 +5317,16 @@ def copy_modes(src, dest, slugs=None, replace=False):
     if p is None:
         raise ModeProjectError(NO_PORT_HELP % card.label())
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     found, broken = list_modes(src)
     specs, why_broken = dict(found), dict(broken)
     codes = CM.code_slugs(src)
-    want = list(slugs) if slugs is not None else [s for s, _ in found] + codes
+    # PAD-1670: a video mode not built yet (video_mode.json, no C made from it) travels as its folder too
+    videos = [s for s in VMB.video_slugs(src) if s not in codes]
+    want = list(slugs) if slugs is not None else [s for s, _ in found] + codes + videos
     report = CopyReport(src=src, dest=dest, label=p.label)
     there = list_modes(dest)[0]
-    taken = {s for s, _ in there} | set(CM.code_slugs(dest))
+    taken = {s for s, _ in there} | set(CM.code_slugs(dest)) | set(VMB.video_slugs(dest))
     room = MAX_MODES - len(there)
     there_specs = dict(there)
     for slug in want:
@@ -5381,6 +5384,22 @@ def copy_modes(src, dest, slugs=None, replace=False):
             taken.add(new_slug)
             report.modes.append(CopiedMode(slug, name, COPY_CODE, new_slug,
                                            "a build says if %s lacks a shot it names" % p.label))
+        elif slug in videos:
+            # PAD-1670: a video mode is the same game on any card that runs modes: its folder as it is (its
+            # pictures, sounds and clips with it), not the build's generated files, which the next build makes
+            name = video_title(mode_folder(src, slug)) or slug
+            if _replaces(replace, slug) and os.path.isdir(mode_folder(dest, slug)):
+                new_slug = slug
+                shutil.rmtree(mode_folder(dest, slug))
+            else:
+                new_slug = _free_slug(dest, slug, taken)
+            top = os.path.normcase(os.path.normpath(mode_folder(src, slug)))
+            shutil.copytree(mode_folder(src, slug), mode_folder(dest, new_slug),
+                            ignore=lambda d, names: [VMB.GEN_DIR] if (
+                                os.path.normcase(os.path.normpath(d)) == top and VMB.GEN_DIR in names) else [])
+            taken.add(new_slug)
+            report.modes.append(CopiedMode(slug, name, COPY_CARRIED, new_slug,
+                                           "a video mode: it plays the same on any card that runs modes"))
         elif slug in why_broken:
             report.modes.append(CopiedMode(slug, slug, COPY_SKIPPED,
                                            words="its mode file does not load: %s" % why_broken[slug]))
@@ -5388,6 +5407,16 @@ def copy_modes(src, dest, slugs=None, replace=False):
             report.modes.append(CopiedMode(slug, slug, COPY_SKIPPED,
                                            words="no mode called %s in %s" % (slug, src)))
     return report
+
+
+def video_title(folder):
+    """PAD-1670: a video mode's title, from its ``video_mode.json`` ("" when it has none or does not read)."""
+    try:
+        with open(os.path.join(folder, "video_mode.json"), encoding="utf-8") as f:
+            t = json.load(f).get("title")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return t.strip() if isinstance(t, str) else ""
 
 
 def _replaces(replace, slug):
@@ -5612,8 +5641,10 @@ def share_conflicts(zip_path, project):
             return [], []
         specs = dict(list_modes(project)[0])
         codes = set(CM.code_slugs(project))
+        from . import video_mode_build as VMB
+        videos = set(VMB.video_slugs(project))         # PAD-1670: a video mode not built yet
         for slug in data.get("modes") or ():
-            if not isinstance(slug, str) or (slug not in specs and slug not in codes):
+            if not isinstance(slug, str) or (slug not in specs and slug not in codes and slug not in videos):
                 continue
             top = "%s/%s/" % (MODES_DIRNAME, slug)
             theirs = {i.filename[len(top):]: i for i in z.infolist()
@@ -5631,6 +5662,8 @@ def share_conflicts(zip_path, project):
                 continue
             if slug in specs:
                 here = specs[slug].name
+            elif slug in videos or VMB.is_video(project, slug):
+                here = video_title(folder) or slug
             else:
                 try:
                     here = CM.load(project, slug).name
@@ -5639,7 +5672,10 @@ def share_conflicts(zip_path, project):
             try:
                 there = json.loads(z.read(top + MODE_FILE).decode("utf-8")).get("name") or here
             except (KeyError, ValueError, AttributeError):
-                there = here
+                try:
+                    there = json.loads(z.read(top + "video_mode.json").decode("utf-8")).get("title") or here
+                except (KeyError, ValueError, AttributeError):
+                    there = here
             changed = max((os.path.getmtime(p) for p in mine.values()), default=0)
             saved = max((i.date_time for i in theirs.values()), default=None)
             conflicts.append({

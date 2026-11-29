@@ -1,0 +1,790 @@
+{
+  "format": 6,
+  "kind": "pad-video-mode",
+  "id": "rooftop-showdown",
+  "title": "Rooftop Showdown",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "rooftop",
+        "file": "art/rooftop.png",
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "rooftop_hot",
+        "file": "art/rooftop_hot.png",
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "clouds",
+        "file": "art/clouds.png",
+        "anchor": [
+          0,
+          0
+        ]
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ],
+    "sounds": [
+      {
+        "id": "fight_music",
+        "file": "sound/fight.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": false,
+        "tempo_bpm": 120,
+        "beat_offset_s": 0.0,
+        "beats_per_bar": 4
+      },
+      {
+        "id": "tension_music",
+        "file": "sound/tension.ogg",
+        "role": "music",
+        "volume": 0.7,
+        "loop": true,
+        "fade_s": 1.0,
+        "tempo_bpm": 100,
+        "beat_offset_s": 0.0,
+        "beats_per_bar": 4
+      },
+      {
+        "id": "punch",
+        "file": "sound/punch.wav",
+        "role": "effect"
+      },
+      {
+        "id": "block",
+        "file": "sound/block.wav",
+        "role": "effect"
+      },
+      {
+        "id": "whoosh",
+        "file": "sound/whoosh.wav",
+        "role": "effect"
+      },
+      {
+        "id": "miss",
+        "file": "sound/miss.wav",
+        "role": "effect"
+      },
+      {
+        "id": "go",
+        "file": "sound/go.wav",
+        "role": "callout"
+      }
+    ],
+    "clips": [
+      {
+        "id": "intro",
+        "file": "clips/intro.mp4"
+      },
+      {
+        "id": "won_clip",
+        "file": "clips/won.mp4"
+      },
+      {
+        "id": "lost_clip",
+        "file": "clips/lost.mp4",
+        "skippable": true
+      }
+    ]
+  },
+  "things": [],
+  "phases": [
+    {
+      "id": "rhythm",
+      "kind": "rhythm",
+      "title": "Trade blows",
+      "objective": "Press each button as its note reaches the line",
+      "settings": {
+        "music": "fight_music",
+        "tempo_bpm": 120,
+        "offset_ms": 0,
+        "travel_beats": 2,
+        "perfect_ms": 45,
+        "good_ms": 100,
+        "chart": [
+          {
+            "beat": 4,
+            "button": "action"
+          },
+          {
+            "beat": 8,
+            "button": "action"
+          },
+          {
+            "beat": 12,
+            "button": "action"
+          },
+          {
+            "beat": 16,
+            "button": "left"
+          },
+          {
+            "beat": 18,
+            "button": "right"
+          },
+          {
+            "beat": 20,
+            "button": "left"
+          },
+          {
+            "beat": 22,
+            "button": "right"
+          },
+          {
+            "beat": 24,
+            "button": "left"
+          },
+          {
+            "beat": 26,
+            "button": "right"
+          },
+          {
+            "beat": 28,
+            "button": "action"
+          },
+          {
+            "beat": 32,
+            "button": "left"
+          },
+          {
+            "beat": 33,
+            "button": "action"
+          },
+          {
+            "beat": 34,
+            "button": "right"
+          },
+          {
+            "beat": 36,
+            "button": "left"
+          },
+          {
+            "beat": 37,
+            "button": "action"
+          },
+          {
+            "beat": 38,
+            "button": "right"
+          },
+          {
+            "beat": 40,
+            "button": "left"
+          },
+          {
+            "beat": 41,
+            "button": "action"
+          },
+          {
+            "beat": 42,
+            "button": "right"
+          },
+          {
+            "beat": 44,
+            "button": "left"
+          },
+          {
+            "beat": 45,
+            "button": "action"
+          },
+          {
+            "beat": 46,
+            "button": "right"
+          },
+          {
+            "beat": 48,
+            "button": "left"
+          },
+          {
+            "beat": 49,
+            "button": "right"
+          },
+          {
+            "beat": 50,
+            "button": "left"
+          },
+          {
+            "beat": 51,
+            "button": "action"
+          },
+          {
+            "beat": 52,
+            "button": "left"
+          },
+          {
+            "beat": 53,
+            "button": "action"
+          },
+          {
+            "beat": 54,
+            "button": "right"
+          },
+          {
+            "beat": 56,
+            "button": "left"
+          },
+          {
+            "beat": 57,
+            "button": "right"
+          },
+          {
+            "beat": 58,
+            "button": "left"
+          },
+          {
+            "beat": 59,
+            "button": "action"
+          },
+          {
+            "beat": 60,
+            "button": "left"
+          },
+          {
+            "beat": 61,
+            "button": "right"
+          },
+          {
+            "beat": 62,
+            "button": "left"
+          },
+          {
+            "beat": 63,
+            "button": "action"
+          },
+          {
+            "beat": 64,
+            "button": "left"
+          },
+          {
+            "beat": 65,
+            "button": "right"
+          },
+          {
+            "beat": 66,
+            "button": "left"
+          },
+          {
+            "beat": 67,
+            "button": "action"
+          },
+          {
+            "beat": 68,
+            "button": "left"
+          },
+          {
+            "beat": 69,
+            "button": "right"
+          },
+          {
+            "beat": 70,
+            "button": "left"
+          },
+          {
+            "beat": 71,
+            "button": "action"
+          },
+          {
+            "beat": 72,
+            "button": "left"
+          },
+          {
+            "beat": 73,
+            "button": "right"
+          },
+          {
+            "beat": 74,
+            "button": "left"
+          },
+          {
+            "beat": 75,
+            "button": "action"
+          },
+          {
+            "beat": 76,
+            "button": "left"
+          },
+          {
+            "beat": 77,
+            "button": "right"
+          },
+          {
+            "beat": 78,
+            "button": "left"
+          },
+          {
+            "beat": 79,
+            "button": "action"
+          },
+          {
+            "beat": 80,
+            "button": "action",
+            "hold_beats": 2
+          },
+          {
+            "beat": 82,
+            "button": "left"
+          },
+          {
+            "beat": 83,
+            "button": "right"
+          },
+          {
+            "beat": 84,
+            "button": "action",
+            "hold_beats": 2
+          },
+          {
+            "beat": 86,
+            "button": "left"
+          },
+          {
+            "beat": 87,
+            "button": "right"
+          },
+          {
+            "beat": 88,
+            "button": "right"
+          },
+          {
+            "beat": 88.5,
+            "button": "left"
+          },
+          {
+            "beat": 89,
+            "button": "action"
+          },
+          {
+            "beat": 90,
+            "button": "right"
+          },
+          {
+            "beat": 91,
+            "button": "left"
+          },
+          {
+            "beat": 92,
+            "button": "action",
+            "hold_beats": 2
+          },
+          {
+            "beat": 94,
+            "button": "left"
+          },
+          {
+            "beat": 95,
+            "button": "right"
+          },
+          {
+            "beat": 96,
+            "button": "action",
+            "hold_beats": 2
+          },
+          {
+            "beat": 98,
+            "button": "left"
+          },
+          {
+            "beat": 99,
+            "button": "right"
+          }
+        ]
+      },
+      "win": [
+        {
+          "when": "accuracy",
+          "value": 70
+        }
+      ],
+      "lose": [
+        {
+          "when": "misses",
+          "value": 16
+        }
+      ],
+      "background": [
+        {
+          "picture": "rooftop",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "clouds",
+          "speed": -18,
+          "y": 0,
+          "tile": true
+        }
+      ]
+    },
+    {
+      "id": "sequence",
+      "kind": "sequence",
+      "title": "Combination",
+      "objective": "Watch the combination, then press it back",
+      "settings": {
+        "length": 4,
+        "shown": false,
+        "flash_s": 2,
+        "per_press_s": 1.5,
+        "rounds": 3
+      },
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "misses",
+          "value": 3
+        }
+      ],
+      "background": [
+        {
+          "picture": "rooftop",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "clouds",
+          "speed": -18,
+          "y": 0,
+          "tile": true
+        }
+      ],
+      "music": "tension_music"
+    },
+    {
+      "id": "dodge",
+      "kind": "dodge",
+      "title": "Dodge!",
+      "objective": "Press the side the attack comes from, in time",
+      "settings": {
+        "buttons": [
+          "left",
+          "right",
+          "action"
+        ],
+        "tell_s": 0.8,
+        "window_s": 0.6,
+        "count": 8
+      },
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "misses",
+          "value": 3
+        }
+      ],
+      "background": [
+        {
+          "picture": "rooftop_hot",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "clouds",
+          "speed": -60,
+          "y": 0,
+          "tile": true
+        }
+      ],
+      "music": "tension_music"
+    },
+    {
+      "id": "shield",
+      "kind": "shield",
+      "title": "Block!",
+      "objective": "Hold Action through each attack",
+      "settings": {
+        "button": "action",
+        "tell_s": 0.8,
+        "hold_s": 1.2,
+        "count": 5
+      },
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "misses",
+          "value": 3
+        }
+      ],
+      "background": [
+        {
+          "picture": "rooftop_hot",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "clouds",
+          "speed": -60,
+          "y": 0,
+          "tile": true
+        }
+      ],
+      "music": "tension_music"
+    }
+  ],
+  "flow": {
+    "start": "c_intro",
+    "cards": [
+      {
+        "id": "c_intro",
+        "card": "clip",
+        "clip": "intro",
+        "then": "c_rhythm"
+      },
+      {
+        "id": "c_rhythm",
+        "card": "phase",
+        "phase": "rhythm",
+        "won": "c_sequence",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_sequence",
+        "card": "phase",
+        "phase": "sequence",
+        "won": "c_dodge",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_dodge",
+        "card": "phase",
+        "phase": "dodge",
+        "won": "c_shield",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_shield",
+        "card": "phase",
+        "phase": "shield",
+        "won": "c_won",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_won",
+        "card": "clip",
+        "clip": "won_clip",
+        "then": "e_won"
+      },
+      {
+        "id": "c_lost",
+        "card": "clip",
+        "clip": "lost_clip",
+        "then": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    },
+    {
+      "id": "combo",
+      "part": "combo",
+      "x": 1120,
+      "y": 18,
+      "font": "hud",
+      "colour": "#f2c14e",
+      "phases": [
+        "rhythm"
+      ]
+    },
+    {
+      "id": "combo_2",
+      "part": "combo",
+      "x": 1120,
+      "y": 18,
+      "font": "hud",
+      "colour": "#f2c14e",
+      "phases": [
+        "sequence"
+      ]
+    },
+    {
+      "id": "combo_3",
+      "part": "combo",
+      "x": 1120,
+      "y": 18,
+      "font": "hud",
+      "colour": "#f2c14e",
+      "phases": [
+        "dodge"
+      ]
+    },
+    {
+      "id": "combo_4",
+      "part": "combo",
+      "x": 1120,
+      "y": 18,
+      "font": "hud",
+      "colour": "#f2c14e",
+      "phases": [
+        "shield"
+      ]
+    }
+  ],
+  "notes": "A PAD starter: a rooftop fight on the beat, a combination from memory, fast dodges and a shield held. Every picture, sound and clip is a placeholder made for PAD; swap them for your own.",
+  "cues": [
+    {
+      "on": "prompt_perfect",
+      "sound": "punch"
+    },
+    {
+      "on": "prompt_good",
+      "sound": "punch"
+    },
+    {
+      "on": "prompt_miss",
+      "sound": "miss"
+    },
+    {
+      "on": "hurt",
+      "sound": "whoosh"
+    },
+    {
+      "on": "phase_won",
+      "sound": "block"
+    },
+    {
+      "on": "phase_start",
+      "sound": "go",
+      "duck_music": true
+    }
+  ],
+  "entry": {
+    "declinable": true,
+    "decline_score": 2000000,
+    "skip_clips": "double_flip",
+    "from_attract": true
+  },
+  "pays": {
+    "multiplier_in": true,
+    "start_score": 250000,
+    "floor": 500000,
+    "score_scale": 1,
+    "awards": [
+      {
+        "when": "phase_won",
+        "phase": "rhythm",
+        "award": "score",
+        "amount": 1000000
+      },
+      {
+        "when": "phase_won",
+        "phase": "sequence",
+        "award": "add_a_ball",
+        "amount": 1
+      },
+      {
+        "when": "won",
+        "award": "extra_ball",
+        "amount": 1
+      },
+      {
+        "when": "flawless",
+        "award": "score",
+        "amount": 5000000
+      }
+    ]
+  }
+}

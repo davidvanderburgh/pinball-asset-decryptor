@@ -1,0 +1,808 @@
+{
+  "format": 6,
+  "kind": "pad-video-mode",
+  "id": "star-hopper",
+  "title": "Star Hopper",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "space",
+        "file": "art/space.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "stars",
+        "file": "art/stars.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "ship",
+        "file": "art/ship.png",
+        "frame_w": 120,
+        "frame_h": 70,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -46,
+          "y": -22,
+          "w": 92,
+          "h": 44
+        }
+      },
+      {
+        "id": "laser",
+        "file": "art/laser.png",
+        "frame_w": 40,
+        "frame_h": 10,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -18,
+          "y": -4,
+          "w": 36,
+          "h": 8
+        }
+      },
+      {
+        "id": "rock_pillar",
+        "file": "art/rock_pillar.png",
+        "frame_w": 80,
+        "frame_h": 260,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -34,
+          "y": -128,
+          "w": 68,
+          "h": 256
+        }
+      },
+      {
+        "id": "drone",
+        "file": "art/drone.png",
+        "frame_w": 76,
+        "frame_h": 56,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 24
+        }
+      },
+      {
+        "id": "fuel_cell",
+        "file": "art/fuel_cell.png",
+        "frame_w": 44,
+        "frame_h": 44,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 18
+        }
+      },
+      {
+        "id": "nebula",
+        "file": "art/nebula.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "mothership",
+        "file": "art/mothership.png",
+        "frame_w": 520,
+        "frame_h": 220,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -250,
+          "y": -100,
+          "w": 500,
+          "h": 200
+        }
+      },
+      {
+        "id": "reticle",
+        "file": "art/reticle.png",
+        "frame_w": 76,
+        "frame_h": 76,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 10
+        }
+      },
+      {
+        "id": "gunship",
+        "file": "art/gunship.png",
+        "frame_w": 140,
+        "frame_h": 84,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.7
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -54,
+          "y": -34,
+          "w": 108,
+          "h": 48
+        }
+      },
+      {
+        "id": "plasma",
+        "file": "art/plasma.png",
+        "frame_w": 30,
+        "frame_h": 30,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 13
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ],
+    "sounds": [
+      {
+        "id": "flight_music",
+        "file": "sound/flight.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": true,
+        "fade_s": 1.0,
+        "tempo_bpm": 140,
+        "beat_offset_s": 0.0,
+        "beats_per_bar": 4
+      },
+      {
+        "id": "boss_music",
+        "file": "sound/boss.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": true,
+        "fade_s": 1.5,
+        "tempo_bpm": 110,
+        "beat_offset_s": 0.0,
+        "beats_per_bar": 4
+      },
+      {
+        "id": "laser",
+        "file": "sound/laser.wav",
+        "role": "effect",
+        "volume": 0.6
+      },
+      {
+        "id": "boom",
+        "file": "sound/boom.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "hurt",
+        "file": "sound/hurt.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "pickup",
+        "file": "sound/pickup.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "go",
+        "file": "sound/go.wav",
+        "role": "callout",
+        "volume": 1.0
+      }
+    ],
+    "clips": [
+      {
+        "id": "intro",
+        "file": "clips/intro.mp4"
+      },
+      {
+        "id": "won_clip",
+        "file": "clips/won.mp4"
+      },
+      {
+        "id": "lost_clip",
+        "file": "clips/lost.mp4",
+        "skippable": true
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "hopper",
+      "picture": "ship",
+      "team": "player",
+      "health": 4,
+      "depth": 10
+    },
+    {
+      "id": "bolt",
+      "picture": "laser",
+      "team": "player_shot",
+      "blend": "add",
+      "depth": 9,
+      "mover": {
+        "type": "straight",
+        "speed": 1500,
+        "direction": 0
+      }
+    },
+    {
+      "id": "pillar",
+      "picture": "rock_pillar",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "scroll",
+        "speed": 380
+      }
+    },
+    {
+      "id": "drone",
+      "picture": "drone",
+      "team": "enemy",
+      "health": 1,
+      "points": 400,
+      "mover": {
+        "type": "scroll",
+        "speed": 520
+      }
+    },
+    {
+      "id": "cell",
+      "picture": "fuel_cell",
+      "team": "pickup",
+      "points": 1000,
+      "mover": {
+        "type": "scroll",
+        "speed": 380
+      }
+    },
+    {
+      "id": "mothership_boss",
+      "picture": "mothership",
+      "team": "enemy",
+      "health": 6,
+      "points": 25000,
+      "depth": 2,
+      "mover": {
+        "type": "orbit",
+        "speed": 40,
+        "radius": 16
+      }
+    },
+    {
+      "id": "reticle",
+      "picture": "reticle",
+      "team": "scenery",
+      "depth": 20,
+      "blend": "add"
+    },
+    {
+      "id": "escort",
+      "picture": "gunship",
+      "team": "player",
+      "health": 5,
+      "depth": 10
+    },
+    {
+      "id": "plasma_shot",
+      "picture": "plasma",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "home",
+        "target": "escort",
+        "speed": 280,
+        "turn_per_s": 80
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "flight",
+      "kind": "thrust",
+      "title": "Rock field",
+      "objective": "Hold Action to climb, right flipper fires",
+      "length_s": 30,
+      "background": [
+        {
+          "picture": "space",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "stars",
+          "speed": -120,
+          "y": 0,
+          "tile": true
+        }
+      ],
+      "settings": {
+        "player": "hopper",
+        "thrust_button": "action",
+        "fire_button": "right",
+        "shot": "bolt",
+        "gravity": 1500,
+        "thrust": 3200,
+        "max_fall": 800,
+        "scroll_speed": 380,
+        "health": 4
+      },
+      "place": [
+        {
+          "thing": "hopper",
+          "x": 260,
+          "y": 384
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "pillar",
+          "at_s": 2,
+          "every_s": 2.2,
+          "count": 12,
+          "x": 1440,
+          "y": 110
+        },
+        {
+          "thing": "pillar",
+          "at_s": 2,
+          "every_s": 2.2,
+          "count": 12,
+          "x": 1440,
+          "y": 660
+        },
+        {
+          "thing": "drone",
+          "at_s": 3.1,
+          "every_s": 4.4,
+          "count": 6,
+          "x": 1440,
+          "y": 384,
+          "spread": 40
+        },
+        {
+          "thing": "cell",
+          "at_s": 5.3,
+          "every_s": 6.6,
+          "count": 4,
+          "x": 1440,
+          "y": 384
+        }
+      ],
+      "win": [
+        {
+          "when": "survive_s",
+          "value": 30
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.3,
+        "curve": "linear"
+      },
+      "music": "flight_music"
+    },
+    {
+      "id": "boss",
+      "kind": "boss",
+      "title": "The mothership",
+      "objective": "Hit its engines with Action as the sight passes",
+      "length_s": 45,
+      "background": [
+        {
+          "picture": "nebula",
+          "speed": 0,
+          "y": 0
+        }
+      ],
+      "settings": {
+        "boss": "mothership_boss",
+        "hit_with": "sight",
+        "sight": "reticle",
+        "stages": 2,
+        "weak_points": [
+          {
+            "x": -170,
+            "y": -20,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 0
+          },
+          {
+            "x": 0,
+            "y": -60,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 0.7
+          },
+          {
+            "x": 170,
+            "y": -20,
+            "r": 34,
+            "hits": 2,
+            "open_s": 2.0,
+            "closed_s": 1.4,
+            "offset_s": 1.4
+          }
+        ],
+        "attacks": [
+          {
+            "thing": "plasma_shot",
+            "every_s": 3.2,
+            "aim": "player"
+          }
+        ]
+      },
+      "place": [
+        {
+          "thing": "mothership_boss",
+          "x": 680,
+          "y": 300
+        },
+        {
+          "thing": "reticle",
+          "x": 680,
+          "y": 280
+        },
+        {
+          "thing": "escort",
+          "x": 680,
+          "y": 690
+        }
+      ],
+      "win": [
+        {
+          "when": "boss_down"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        },
+        {
+          "when": "time_up"
+        }
+      ],
+      "music": "boss_music"
+    },
+    {
+      "id": "tug",
+      "kind": "tug",
+      "title": "Tractor beam!",
+      "objective": "Hold the flipper shown and mash Action",
+      "length_s": 40,
+      "settings": {
+        "meter": "pull",
+        "hold": "shown",
+        "switch_every_s": 4,
+        "per_press": 2,
+        "pull_back_per_s": 8,
+        "shake_every_s": 5,
+        "shake_pairs": 4,
+        "goal": 100
+      },
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "time_up"
+        }
+      ],
+      "music": "boss_music",
+      "background": [
+        {
+          "picture": "nebula",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "stars",
+          "speed": -600,
+          "y": 0,
+          "tile": true
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_intro",
+    "cards": [
+      {
+        "id": "c_intro",
+        "card": "clip",
+        "clip": "intro",
+        "then": "c_flight"
+      },
+      {
+        "id": "c_flight",
+        "card": "phase",
+        "phase": "flight",
+        "won": "c_boss",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_boss",
+        "card": "phase",
+        "phase": "boss",
+        "won": "c_tug",
+        "lost": "c_lost",
+        "tries": 2
+      },
+      {
+        "id": "c_tug",
+        "card": "phase",
+        "phase": "tug",
+        "won": "c_won",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_won",
+        "card": "clip",
+        "clip": "won_clip",
+        "then": "e_won"
+      },
+      {
+        "id": "c_lost",
+        "card": "clip",
+        "clip": "lost_clip",
+        "then": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    },
+    {
+      "id": "meter_bar",
+      "part": "meter",
+      "x": 380,
+      "y": 120,
+      "w": 600,
+      "h": 28,
+      "value": "pull",
+      "look": "bar",
+      "colour": "#f2c14e",
+      "accent": "#f0705f",
+      "phases": [
+        "tug"
+      ]
+    },
+    {
+      "id": "clock",
+      "part": "timer",
+      "x": 28,
+      "y": 56,
+      "font": "hud",
+      "colour": "#ffffff",
+      "phases": [
+        "tug"
+      ]
+    }
+  ],
+  "values": [
+    {
+      "id": "pull",
+      "type": "meter",
+      "start": 50,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "notes": "A PAD starter: a thrust flight through a rock field, the mothership's engines, then pulling away from its tractor beam. Every picture, sound and clip is a placeholder made for PAD; swap them for your own.",
+  "cues": [
+    {
+      "on": "fire",
+      "sound": "laser"
+    },
+    {
+      "on": "kill",
+      "sound": "boom"
+    },
+    {
+      "on": "hurt",
+      "sound": "hurt"
+    },
+    {
+      "on": "pickup",
+      "sound": "pickup"
+    },
+    {
+      "on": "phase_start",
+      "sound": "go",
+      "duck_music": true
+    }
+  ],
+  "entry": {
+    "declinable": true,
+    "decline_score": 2000000,
+    "skip_clips": "double_flip",
+    "from_attract": true
+  },
+  "pays": {
+    "multiplier_in": true,
+    "start_score": 250000,
+    "floor": 500000,
+    "score_scale": 1,
+    "awards": [
+      {
+        "when": "each_kill",
+        "award": "score",
+        "amount": 500
+      },
+      {
+        "when": "phase_won",
+        "phase": "boss",
+        "award": "add_a_ball",
+        "amount": 1
+      },
+      {
+        "when": "won",
+        "award": "light_jackpot",
+        "amount": 1
+      },
+      {
+        "when": "flawless",
+        "award": "score",
+        "amount": 5000000
+      }
+    ]
+  }
+}

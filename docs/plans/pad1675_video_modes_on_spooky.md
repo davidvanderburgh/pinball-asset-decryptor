@@ -55,6 +55,22 @@ the mode ends; every end from outside (the ball's end, a tilt, the game's end) d
 **the ball kicked out by the coil the game asked most for while it held** (its kept message sent once), the flippers
 back (not after a tilt), the music back, the overlay gone, the library's pictures freed. Its last line is vmrun's END.
 
+## A play on P-ROC (Rick and Morty)
+
+`tools/spooky_emu/modes/proc/padvideo_proc.py`, beside the P-ROC runtime in the update's `pad/` package (Python 2.7,
+read by Python 3 for the tests). The machine's OS gives it ctypes, pySDL2 and numpy. libpadvm loads with ctypes; each
+finished frame goes into one SDL streaming texture (`SDL_UpdateTexture`, the display's own size: SkeletonGame's
+`ScaledLayer` scales a frame once and caches it, so it cannot show a moving picture) that is the `pySurface` of a
+SkeletonGame `Frame` on the runtime's mode layer (priority 9500, over every game mode). **The hold** is SkeletonGame's:
+while a play runs, the coil drivers' `pulse`, `patter`, `schedule` and `enable` are held back at their class (the last
+call per driver kept; `disable` still goes; a driver that only lights something, a name with light, flash, lamp, LED,
+GI or spot in it, is never held back), and at the end the ball is kicked out by **the driver named after the holder
+that started the play** (`scoop` -> `scoopEject`), else the one asked most. The flippers go off through
+`game.enable_flippers(False)`, the ball search through `game.ball_search`. While a play runs the runtime takes its three
+buttons' switch events for itself (SwitchStop): Start would otherwise add a player and a flipper button change the
+game's lanes. Sounds go through the game's sound controller (the beds as its music), a clip through SkeletonGame's
+`MovieLayer` (H.264 mp4: the build writes each runtime's codec), pays through `game.score`.
+
 ## Buttons per title
 
 | Title | Left | Right | Third (the prompts say) |
@@ -63,6 +79,7 @@ back (not after a tilt), the music back, the overlay gone, the library's picture
 | Beetlejuice | `left_flipper_button` | `right_flipper_button` | `action_button` (ACTION) |
 | Evil Dead, Texas Chainsaw Massacre | `leftFlipper` | `rightFlipper` | `actionButton` (ACTION) |
 | Halloween, Ultraman | `leftFlipper` | `rightFlipper` | `startButton` (START: no Action button) |
+| Rick and Morty | `flipperLwL` | `flipperLwR` | `startButton` (START: no Action button) |
 
 ## The verdict per runtime and title
 
@@ -70,7 +87,7 @@ back (not after a tilt), the music back, the overlay gone, the library's picture
 |---|---|---|
 | Unity | **Scooby-Doo 2025.12.01.09** | **plays**: proven in the emulator (below); New video mode offered |
 | Unity | Beetlejuice, Evil Dead, Texas Chainsaw Massacre (Warden), Halloween, Ultraman (Pinotaur) | can take it: the runtime carries the play and the gate covers both boards; each framework's glue (flippers, switch levels, ball search) is next on this branch, then each is offered |
-| P-ROC | Rick and Morty | can take it (Python 2.7's ctypes loads the library; its HD display is SkeletonGame's SDL2): next on this branch |
+| P-ROC | **Rick and Morty 2022.09.02** | **plays**: proven in the emulator (below); New video mode offered |
 | P-ROC | Alice Cooper's Nightmare Castle | **cannot**: its screen is a separate Unity player the game sends commands to (`||{'cmd':...}` over TCP, `spooky_modes.md` ticket 5); nothing the game's program runs can put a frame on it |
 | Godot | Looney Tunes (both builds) | to try: a GDExtension loaded by the autoload (`GDExtensionManager`), if Spooky's custom 4.1 build allows one; if it does not, it stops there (no second engine) |
 | pinHeck | Jetsons, Domino's, Rob Zombie's Spookshow | **cannot**: the screen is a 128x32 dot-matrix display run by a Propeller chip of its own, which takes 16-byte commands from the game's PIC (a card video by name, a line of text, a score); nothing can be drawn on it from the PIC |
@@ -87,7 +104,12 @@ why on the page and in the check.
    drawing thread a list only when the engine has stepped.
 3. **The rig's lease lapses during a long run** (a Spike 2 batch took the slot): the driver renews it every 30 s and
    stops nothing on a slot that is no longer its own.
-4. In the app's test harness no maker is picked, and the editor's follow-the-maker step undid the title the Modes page
+4. **SkeletonGame keeps its lights among its coils**: the first Rick and Morty loss "kicked" a speaker light (the
+   driver the game asked for most while the ball was held) and left the ball in the scoop. Lights are never held back
+   now, and the kick is the holder's own coil.
+5. A play's settings were kept under the mode's `video` key, which the P-ROC runtime already reads as a mode's own
+   video file: it tried to play them as a clip. They have a key of their own.
+6. In the app's test harness no maker is picked, and the editor's follow-the-maker step undid the title the Modes page
    had just handed it; it now keeps it.
 
 ## Proof (emulator, Scooby-Doo 2025.12.01.09, hidden, muted, real speed)
@@ -112,3 +134,20 @@ the app's.
 | flippers | off through `Warden.disable_flippers()`, back after |
 | live play on the cabinet's buttons | the rig pressed the left flipper, Action and the right flipper every 7 s: 20 changes reached the engine as held levels (`L--`, `L-A`, `LRA`, `-RA`...), the intro clip played full screen through VideoPlayer (VP8) and its end moved the engine on, and the play ended lost by itself at step 1713 with the ball held (35 ejects held back) and kicked out; the flippers back |
 | drawing | 12.6 to 15.1 ms a frame (14.6 in the loss) on average on the drawing thread (the rig's CPU, software GL beside it), the game's own frames going on |
+
+### Rick and Morty 2022.09.02 (P-ROC, hidden, muted, real speed)
+
+The same recordings (Night Harbour's draw lists are the same on every title: its own prompts never name the third
+button), the stock `rm-gamecode-20220902.pkg` with the Try it folder as the game's `pad/`, a game started, the ball
+put in the scoop (its switch held closed), replayed and held for screen grabs (`C:/tmp/PAD-1675/rig/run_rm.sh`).
+
+| Rick and Morty 2022.09.02 | |
+|---|---|
+| the stage on the screen | 1280x720: x0.9375 at 0,0 (the display's own size, drawn there by libpadvm) |
+| win END | 3141 steps, 01442fa9ef7e2654, won, 33000: the native's and the app's |
+| frames vs the app's player | win: 1.46, 1.58, 1.20, 1.20, 0.61 of 255 at steps 450, 1187, 2507, 2554, 2904 |
+| the ball | held in the scoop: the game's `scoopEject` held back, fired at the end |
+| pays | its start 250,000 + its floor 500,000 through `game.score`: mode total 750,000 |
+| drawing | 13.1 ms a frame on average on the drawing thread |
+| loss END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's and the app's; frames 1.46, 1.6, 0.96, 1.0, 0.96, 1.0 of 255 at steps 450, 1560, 3300, 3643, 4616, 4959 |
+| live play on the cabinet's buttons | the rig pressed the lower flippers and Start every 7 s: 45 changes reached the engine as held levels, no player was added (Start was the play's), the intro clip and the lost clip played full screen through the movie layer, and the play ended lost by itself with `scoopEject` held back and fired at the end; the flippers back |

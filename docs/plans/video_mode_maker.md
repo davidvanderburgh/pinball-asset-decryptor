@@ -1254,7 +1254,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | queued |
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
-| 3 | PAD-1675 | Spooky | PAD-1660 | in progress on its branch: Unity plays (Scooby-Doo proven), the rest per `pad1675_video_modes_on_spooky.md` |
+| 3 | PAD-1675 | Spooky | PAD-1660 | in progress on its branch: Unity (Scooby-Doo) and P-ROC (Rick and Morty) play, proven; the rest per `pad1675_video_modes_on_spooky.md` |
 | 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |

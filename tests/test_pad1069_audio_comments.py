@@ -148,6 +148,7 @@ def test_auto_name_keeps_the_comments(tmp_path, monkeypatch):
     sounds, one it renames found again by its idx number."""
     monkeypatch.setitem(sys.modules, "faster_whisper",
                         types.SimpleNamespace(WhisperModel=object))
+    monkeypatch.setattr(T.transcribe_metal, "available", lambda _size: False)
     (tmp_path / "audio").mkdir()
     _wav(str(tmp_path / "audio" / "idx0001 - Super jackpot.wav"))
     _wav(str(tmp_path / "audio" / "idx0002.wav"))

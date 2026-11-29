@@ -69,3 +69,29 @@ The app plays the document's own seed and the machine's replay file seed 1, so t
 first emulator run fed the machine the other seed's buttons: all four ran to their ends, two lost; the proof now
 records its bot run with seed 1). Films: one a mode (41 to 73 s, 1360 x 768, 30 frames a second, with sound) and a
 49 s cut of all twelve phases (`scripts/pad1711_trailer.py`).
+
+## Second pass: "a little rough around the edges" (David, 2026-11-29)
+
+Looked at again frame by frame, the first pass had: a toy-like monster with a grain texture and two near-identical
+frames; half its phases a still picture with buttons on it; no breath to be seen; a HUD floating unframed with
+small prompt words (and the tug's captions overlapping); title clips in the starters' soft-glow style. Redone:
+
+- **The monster** redrawn (150 x 120 design units): a longer tail, heavy thighs, a small head under a brow, jagged
+  back plates; cel shading with a scale pattern instead of grain; nine frames (three of breathing with the tail
+  swaying, the whip, the claw, two roaring with the plates and mouth lit, two walking). Look B draws the same
+  shapes flat, with a brace pose.
+- **Every phase moves.** The monster is a thing in every phase (never baked into the backdrop) and rule cards make
+  it answer the buttons: whip, claw and bark on the dodge; a shove a press on the mash; a step a flipper on the
+  rhythm, the sequence and the alternate (where each step also walks it 14 px ashore); a brace while Action is held
+  on the shield. Clouds drift as a layer, fires burn as animated things, the quay's guns flash.
+- **The breath is seen**: the aim phase's sight is a burning flare that trails glow, and the mouth burns too.
+- **The beam lock is live**: the beam is nine pieces from the mouth to the machine's cannon, each blue or red, and
+  a card a mark of the tug's meter turns one over and moves the flare where they meet, so the beams push back and
+  forth with the pull.
+- **The tower goes over** in four frames as the mash meter passes 30, 60 and 88, each with a shake, a flash and a
+  boom.
+- **The HUD is framed**: a strip along the top with the monster's portrait and one along the foot with a slot for
+  each button's word (plain where a kind draws its own big buttons), as two pictures placed in every phase. The
+  prompt words are 26 px (15 px in Titan Clash, for the tug's captions).
+- **The clips** are drawn in each look (`gz_vm_art.pixel_clip`): bars close in, the title's letters drop and land
+  with a jolt, the line under is typed out, blinds wipe it away; look B opens on a tape loader's stripes.

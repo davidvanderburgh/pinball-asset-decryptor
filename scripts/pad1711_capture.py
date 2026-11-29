@@ -241,7 +241,7 @@ def film(pg, folder, run, md, out, scale, fps):
     stage = pg.locator(".vmp-stage")
     silent = os.path.join(out, folder + ".silent.mp4")
     ff = subprocess.Popen([shutil.which("ffmpeg"), "-v", "error", "-y", "-f", "image2pipe", "-c:v", "png", "-r", str(fps), "-i", "-",
-                           "-vf", "scale=1360:768:flags=lanczos", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
+                           "-vf", "crop=in_w:in_h-4:0:4,scale=1360:768:flags=lanczos", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
                            "-pix_fmt", "yuv420p", silent], stdin=subprocess.PIPE)
     t0, frames, st = time.time(), 0, {"alive": True}
     ff.stdin.write(stage.screenshot(type="png"))

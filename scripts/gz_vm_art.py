@@ -159,7 +159,7 @@ def _shift(m, dx, dy):
     return out
 
 
-def shade(im, amount=34, tex=10, seed=1, keep=()):
+def shade(im, amount=34, tex=0, seed=1, keep=()):
     """Look A's finish: lit from the upper left, shadowed lower right, a little grain, a dark outline.
     ``keep``: colours left as drawn (lights, eyes)."""
     a = np.array(im).astype(np.int16)
@@ -230,8 +230,8 @@ def dither_grad(w, h, stops, levels=18):
 
 
 # ---- colours ----------------------------------------------------------------------------------------------------
-A_PAL = {"body": (62, 66, 78, 255), "belly": (96, 98, 108, 255), "dark": (38, 40, 52, 255), "fin": (40, 120, 235, 255),
-         "fin_hi": (120, 220, 255, 255), "fin_hot": (225, 250, 255, 255), "eye": (255, 190, 60, 255),
+A_PAL = {"body": (58, 66, 80, 255), "belly": (104, 108, 112, 255), "dark": (24, 28, 40, 255), "far": (40, 46, 60, 255),
+         "limb": (72, 82, 98, 255), "fin": (34, 96, 220, 255), "fin_hi": (96, 200, 255, 255), "fin_hot": (225, 250, 255, 255), "eye": (255, 190, 60, 255),
          "mouth": (190, 40, 50, 255), "tooth": (245, 245, 235, 255), "claw": (225, 222, 205, 255)}
 # the sixteen colours of look B
 C64 = {"black": (0, 0, 0), "white": (255, 255, 255), "red": (104, 55, 43), "cyan": (112, 164, 178),
@@ -244,91 +244,154 @@ def c64(name, a=255):
     return C64[name] + (a,)
 
 
-B_PAL = {"body": c64("yellow"), "belly": c64("yellow"), "dark": c64("orange"), "fin": c64("lred"),
+B_PAL = {"body": c64("yellow"), "belly": c64("yellow"), "dark": c64("orange"), "far": c64("orange"), "fin": c64("lred"),
          "fin_hi": c64("lred"), "fin_hot": c64("white"), "eye": c64("white"), "mouth": c64("red"),
          "tooth": c64("white"), "claw": c64("white")}
 B_K = dict(kx=0.375, ky=0.75, sx=8, sy=4)             # look B draws look A's shapes into fat cells
 SCAN = 0.42
 
 
-# ---- the monster, from the side (facing right; 112 x 104 design units, feet at y 100) --------------------------
-def _fins(cv, pts, P, hot):
-    """A row of back plates along ``pts`` (x, y, size), biggest in the middle."""
-    for x, y, s in pts:
-        cv.poly([(x - s * 0.55, y + s * 0.2), (x - s * 0.15, y - s), (x + s * 0.5, y + s * 0.35)], P["fin"])
-        cv.poly([(x - s * 0.3, y - s * 0.2), (x - s * 0.15, y - s), (x + s * 0.1, y - s * 0.2)],
-                P["fin_hot"] if hot else P["fin_hi"])
+# ---- the monster, from the side (facing right; 150 x 120 design units, the ground at y 116) ----------------------
+PLATE = [(-0.5, 0.3), (-0.62, -0.3), (-0.3, -0.22), (-0.36, -0.8), (-0.02, -0.5), (0.14, -1.0), (0.3, -0.45), (0.6, -0.52),
+         (0.46, 0.3)]
+PLATE_IN = [(-0.2, 0.1), (-0.2, -0.5), (0.0, -0.3), (0.12, -0.8), (0.2, -0.25), (0.25, 0.1)]
 
 
-def monster_side(cv, P, tail="down", arm="in", mouth=0, bob=0, hot=False, ox=0, oy=0):
+def _lerp(a, b, t):
+    return [(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) for (x0, y0), (x1, y1) in zip(a, b)]
+
+
+TAIL_DOWN = [(58, 60), (40, 70), (24, 84), (10, 99), (0, 112), (8, 116), (30, 112), (50, 104), (66, 96)]
+TAIL_UP = [(58, 60), (40, 48), (24, 34), (12, 18), (4, 3), (22, 14), (42, 38), (58, 62), (70, 92)]
+
+
+def monster_side(cv, P, tail=0.0, arm="in", mouth=0, bob=0, hot=False, step=0, ox=0, oy=0):
+    """``tail`` 0 (along the ground) to 1 (whipped up); ``step`` 0 standing, 1 near foot forward and up, 2 near foot
+    back (the walk); ``mouth`` 0 shut, 1 ajar, 2 roaring."""
     b = bob + oy
 
-    def T(pts):
-        return [(x + ox, y + b) for x, y in pts]
-    # tail
-    if tail == "up":
-        cv.poly(T([(44, 62), (26, 54), (10, 38), (1, 26), (3, 40), (14, 58), (30, 74), (48, 84)]), P["body"])
-        fins = [(34, 58, 7), (22, 46, 6), (12, 34, 4)]
-    else:
-        cv.poly(T([(44, 64), (26, 74), (10, 88), (0, 99), (12, 100), (30, 95), (50, 88)]), P["body"])
-        fins = [(34, 68, 7), (22, 78, 6), (11, 89, 4)]
-    # legs and feet
-    cv.ell(42 + ox, 60 + b, 74 + ox, 98 + oy, P["body"])
-    cv.rect(48 + ox, 92 + oy, 80 + ox, 101 + oy, P["body"])
-    cv.rect(62 + ox, 96 + oy, 84 + ox, 101 + oy, P["dark"])
-    for x in (70, 76, 82):
-        cv.rect(x + ox, 98 + oy, x + 2 + ox, 101 + oy, P["claw"])
-    # body, belly
-    cv.ell(36 + ox, 34 + b, 80 + ox, 92 + b, P["body"])
-    cv.ell(58 + ox, 48 + b, 80 + ox, 88 + b, P["belly"])
+    def T(pts, dy=None):
+        dy = b if dy is None else dy
+        return [(x + ox, y + dy) for x, y in pts]
+    far = P.get("far", P["dark"])
+    tl = _lerp(TAIL_DOWN, TAIL_UP, tail)
+    # the far leg, then the tail
+    fx = {0: 0, 1: -6, 2: 6}[step]
+    cv.ell(48 + ox + fx, 70 + b, 76 + ox + fx, 104 + oy, far)
+    cv.poly(T([(54 + fx, 100), (72 + fx, 100), (86 + fx, 116), (52 + fx, 116)], oy), far)
+    cv.poly(T(tl), P["body"])
+    # body
+    cv.poly(T([(58, 60), (60, 46), (68, 34), (80, 26), (96, 28), (104, 36), (108, 50), (106, 66), (100, 82), (88, 94), (66, 98)]),
+            P["body"])
+    cv.poly(T([(97, 36), (104, 48), (103, 66), (97, 80), (88, 92), (80, 92), (88, 76), (92, 58), (90, 42)]), P["belly"])
+    for y in range(44, 92, 6):                                   # the belly's plates
+        cv.line(T([(89 - (y - 44) * 0.05, y), (103 - max(0, y - 66) * 0.55, y)]), P["body"])
+    # the near leg
+    nx, lift = {0: (0, 0), 1: (8, -5), 2: (-6, 0)}[step]
+    cv.ell(60 + ox + nx * 0.5, 60 + b, 102 + ox + nx * 0.5, 106 + oy, P["dark"])     # the thigh, with a dark seam round it
+    cv.ell(62 + ox + nx * 0.5, 62 + b, 100 + ox + nx * 0.5, 104 + oy, P.get("limb", P["body"]))
+    cv.poly(T([(78 + nx, 94 + lift), (98 + nx, 94 + lift), (102 + nx, 110 + lift), (84 + nx, 112 + lift)], oy), P["body"])
+    cv.poly(T([(80 + nx, 107 + lift), (108 + nx, 107 + lift), (116 + nx, 116 + lift), (78 + nx, 116 + lift)], oy), P["body"])
+    for x in (103, 108, 113):
+        cv.poly(T([(x + nx, 116 + lift), (x + 2 + nx, 111 + lift), (x + 5 + nx, 116 + lift)], oy), P["claw"])
     # neck and head
-    cv.poly(T([(56, 44), (66, 20), (86, 16), (88, 44)]), P["body"])
-    jaw = [0, 3, 7][mouth]
-    cv.poly(T([(68, 12), (80, 6), (94, 6), (106, 12), (108, 19), (94, 22), (74, 24)]), P["body"])
+    cv.poly(T([(76, 30), (88, 14), (104, 12), (108, 36), (96, 42)]), P["body"])
+    jaw = [0, 3, 9][mouth]
     if jaw:
-        cv.poly(T([(82, 22), (106, 19), (104, 22 + jaw), (84, 24 + jaw)]), P["mouth"])
-    cv.poly(T([(80, 23 + jaw), (104, 21 + jaw), (102, 25 + jaw), (82, 29 + jaw)]), P["body"])
-    for x in (90, 95, 100, 104):
-        cv.rect(x + ox, 20 + b, x + 1.5 + ox, 22.5 + b, P["tooth"])
-    cv.rect(88 + ox, 10 + b, 93 + ox, 12 + b, P["dark"])
-    cv.rect(89 + ox, 12 + b, 92 + ox, 15 + b, P["eye"])
-    # arms
+        cv.poly(T([(102, 22), (132, 21), (129, 23 + jaw), (104, 27 + jaw)]), P["mouth"])
+        if mouth == 2 and hot:
+            cv.poly(T([(108, 23), (130, 22), (128, 22 + jaw), (110, 25 + jaw)]), P["fin_hot"])
+    cv.poly(T([(88, 14), (96, 6), (110, 3), (122, 6), (132, 12), (135, 19), (120, 22), (104, 24), (92, 24)]), P["body"])
+    cv.poly(T([(98, 25 + jaw * 0.2), (130, 22 + jaw), (128, 27 + jaw), (112, 31 + jaw), (98, 33)]), P["body"])
+    for x in (108, 113, 118, 123, 128):                          # teeth, top and bottom
+        cv.poly(T([(x, 21), (x + 1.5, 25), (x + 3, 21)]), P["tooth"])
+        if jaw:
+            cv.poly(T([(x - 1, 23 + jaw), (x + 0.5, 19.5 + jaw), (x + 2, 23 + jaw)]), P["tooth"])
+    cv.poly(T([(104, 7), (120, 8), (122, 11), (106, 10)]), P["dark"])        # the brow
+    cv.rect(111 + ox, 10 + b, 116 + ox, 13.5 + b, P["eye"])
+    cv.rect(113.5 + ox, 10 + b, 115 + ox, 13.5 + b, P["dark"])
+    cv.rect(130 + ox, 13 + b, 132 + ox, 15 + b, P["dark"])
+    # the arm
     if arm == "out":
-        cv.poly(T([(70, 44), (96, 40), (108, 44), (108, 50), (94, 50), (72, 54)]), P["body"])
-        for y in (43, 46, 49):
-            cv.rect(107 + ox, y + b, 112 + ox, y + 2 + b, P["claw"])
+        cv.poly(T([(89, 39), (104, 36), (129, 38), (137, 45), (129, 51), (104, 51), (89, 53)]), P["dark"])
+        cv.poly(T([(90, 40), (104, 37), (128, 39), (136, 45), (128, 50), (104, 50), (90, 52)]), P.get("limb", P["body"]))
+        for y in (40, 44, 48):
+            cv.poly(T([(134, y), (142, y + 1.5), (134, y + 3)]), P["claw"])
     else:
-        cv.poly(T([(70, 46), (88, 50), (94, 58), (90, 62), (82, 56), (70, 56)]), P["body"])
-        for x in (89, 92):
-            cv.rect(x + ox, 60 + b, x + 2 + ox, 64 + b, P["claw"])
-    # back plates, head to tail
-    _fins(cv, [(sx + ox, sy + b, s) for sx, sy, s in [(68, 16, 5), (60, 26, 8), (50, 34, 11), (42, 46, 12), (40, 58, 9)] + fins],
-          P, hot)
+        cv.poly(T([(89, 41), (101, 41), (115, 51), (118, 60), (110, 64), (99, 56), (89, 54)]), P["dark"])
+        cv.poly(T([(90, 42), (100, 42), (114, 52), (117, 60), (110, 63), (100, 55), (90, 53)]), P.get("limb", P["body"]))
+        for x in (110, 113, 116):
+            cv.poly(T([(x, 60), (x + 1.5, 66), (x + 3, 60)]), P["claw"])
+    # the back plates, head to tail tip
+    spine = [(86, 17, 6), (77, 25, 9), (67, 33, 13), (60, 45, 15), (57, 59, 13)]
+    for k, s in ((1, 10), (2, 8), (3, 6)):
+        spine.append((tl[k][0] + 1, tl[k][1], s))
+    for x, y, s in spine:
+        cv.poly(T([(x + px * s, y + py * s) for px, py in PLATE]), P["fin"])
+        cv.poly(T([(x + px * s, y + py * s) for px, py in PLATE_IN]), P["fin_hot"] if hot else P["fin_hi"])
+
+
+def cel(im, body, lit, dark):
+    """Look A's finish for the monster: no grain. Every pixel of a ``body`` tone within 2 px of the upper left
+    edge takes ``lit`` steps, within 3 px of the lower right ``dark``; a staggered row of scale marks; an outline."""
+    a = np.array(im).astype(np.int16)
+    m = a[:, :, 3] > 0
+    tone = np.zeros(m.shape, bool)
+    for c in body:
+        tone |= (a[:, :, 0] == c[0]) & (a[:, :, 1] == c[1]) & (a[:, :, 2] == c[2])
+    hi = tone & ~(_shift(m, 1, 1) & _shift(m, 2, 2) & _shift(m, 3, 3))
+    lo = tone & ~(_shift(m, -1, -1) & _shift(m, -2, -2) & _shift(m, -3, -3)) & ~hi
+    yy, xx = np.mgrid[0:m.shape[0], 0:m.shape[1]]
+    scales = tone & ~hi & ~lo & (yy % 4 == 0) & ((xx + (yy // 4) * 2) % 5 == 0)
+    delta = np.where(hi, lit, 0) - np.where(lo, dark, 0) - np.where(scales, 12, 0)
+    for k in range(3):
+        a[:, :, k] = np.clip(a[:, :, k] + delta, 0, 255)
+    return outline(Image.fromarray(a.astype(np.uint8), "RGBA"))
+
+
+GZ_W, GZ_H = 150, 120
 
 
 def gz_a(**kw):
-    cv = Cv(116, 104)
-    monster_side(cv, A_PAL, ox=2, **kw)
-    keep = [A_PAL[k][:3] for k in ("fin", "fin_hi", "fin_hot", "eye", "tooth", "claw", "mouth")]
-    return shade(cv.im, keep=keep, seed=4)
+    cv = Cv(GZ_W, GZ_H)
+    monster_side(cv, A_PAL, ox=3, oy=2, **kw)
+    return cel(cv.im, [A_PAL["body"][:3], A_PAL["belly"][:3], A_PAL["far"][:3], A_PAL["limb"][:3]], 40, 28)
+
+
+# look A's monster: the sheet's frames by name (600 x 480 a frame, three rows of three)
+GZ_FRAMES = ["idle0", "idle1", "idle2", "whip", "claw", "roar0", "roar1", "step1", "step2"]
+
+
+def gz_a_frames():
+    return {"idle0": gz_a(), "idle1": gz_a(bob=1, tail=0.08), "idle2": gz_a(bob=1, tail=0.16, mouth=1),
+            "whip": gz_a(tail=1.0, mouth=1), "claw": gz_a(arm="out", mouth=1),
+            "roar0": gz_a(mouth=2, hot=True), "roar1": gz_a(mouth=2, hot=True, bob=1, tail=0.1),
+            "step1": gz_a(step=1, mouth=1, tail=0.12), "step2": gz_a(step=2, mouth=1)}
 
 
 def gz_a_sheet():
-    """Look A's monster: 0, 1 breathing; 2 tail whip; 3 claw; 4, 5 roaring with its plates lit."""
-    fr = [gz_a(), gz_a(bob=1, mouth=1), gz_a(tail="up", mouth=1), gz_a(arm="out", mouth=1),
-          gz_a(mouth=2, hot=True), gz_a(mouth=2, hot=True, bob=1)]
-    return sheet([up(f) for f in fr])                  # 464 x 416 a frame
+    fr = gz_a_frames()
+    return sheet([up(fr[n]) for n in GZ_FRAMES])
 
 
 def gz_b(**kw):
-    cv = Cv(116, 104, **B_K)
-    monster_side(cv, B_PAL, ox=2, **kw)
+    cv = Cv(GZ_W, GZ_H, **B_K)
+    monster_side(cv, B_PAL, ox=3, oy=2, **kw)
     return cv.im
 
 
+GZ_B_FRAMES = ["idle0", "idle1", "whip", "claw", "roar0", "step1", "step2", "brace"]
+
+
+def gz_b_frames():
+    return {"idle0": gz_b(), "idle1": gz_b(bob=1, tail=0.1, mouth=1), "whip": gz_b(tail=1.0, mouth=1),
+            "claw": gz_b(arm="out", mouth=1), "roar0": gz_b(mouth=2, hot=True), "step1": gz_b(step=1, mouth=1, tail=0.12),
+            "step2": gz_b(step=2, mouth=1), "brace": gz_b(arm="out", mouth=0, bob=2)}
+
+
 def gz_b_sheet():
-    fr = [gz_b(), gz_b(bob=1, mouth=1), gz_b(tail="up", mouth=1), gz_b(arm="out", mouth=1), gz_b(mouth=2, hot=True)]
-    return sheet([up(f, 8, 4, SCAN) for f in fr])      # 352 x 312 a frame
+    fr = gz_b_frames()
+    return sheet([up(fr[n], 8, 4, SCAN) for n in GZ_B_FRAMES])       # 448 x 360 a frame, two rows of four
 
 
 # ---- the monster from behind (the boss fight's player, the catcher): 60 x 48 design units ------------------------
@@ -492,7 +555,7 @@ def _windows(d, rnd, x0, y0, x1, y1, lit_p=0.4, sx=5, sy=6):
             d.rectangle([x, y, x + 2, y + 3], fill=c)
 
 
-def city_a(mood="dusk", open_mid=True, seed=3):
+def city_a(mood="dusk", open_mid=True, seed=3, clouds=False, fires=False):
     """Look A's backdrop, 340 x 192: the sky, a far volcano, a lattice tower, the far city, near blocks at the
     edges and the raised road along the foot. ``mood``: dusk, night (the boss fight) or fire."""
     W, H = 340, 192
@@ -509,7 +572,7 @@ def city_a(mood="dusk", open_mid=True, seed=3):
     if mood != "dusk":
         for _ in range(60):
             d.point((rnd.randint(0, W), rnd.randint(0, 90)), fill=(255, 255, 255, int(rnd.randint(90, 255))))
-    for _ in range(7):                                           # clouds
+    for _ in range(7 if clouds else 0):                          # clouds
         x, y, w = rnd.randint(0, W), rnd.randint(14, 80), rnd.randint(24, 60)
         c = (255, 170, 190, 255) if mood == "dusk" else (70, 60, 120, 255) if mood == "night" else (255, 150, 90, 255)
         d.rectangle([x, y, x + w, y + 1], fill=c)
@@ -549,7 +612,7 @@ def city_a(mood="dusk", open_mid=True, seed=3):
         d.rectangle([x1 - 5, top, x1, 150], fill=tuple(max(0, c - 34) for c in wall[:3]) + (255,))
         d.rectangle([x0, top, x1, top + 1], fill=tuple(min(255, c + 30) for c in wall[:3]) + (255,))
         _windows(d, rnd, x0, top, x1 - 5, 150)
-        if fire:
+        if fire and fires:
             fx, fy = (x0 + x1) // 2, top + 20
             d.ellipse([fx - 6, fy - 4, fx + 6, fy + 6], fill=(30, 26, 34, 255))
             d.polygon([(fx - 5, fy + 4), (fx - 2, fy - 6), (fx, fy), (fx + 3, fy - 8), (fx + 5, fy + 4)], fill=(255, 140, 40, 255))
@@ -597,34 +660,19 @@ def scene_a(kind):
         for x in (60, 250):
             im.alpha_composite(tank_a(), (x, 135))
         return up(im)
+    if kind == "poster_a":                             # the clips' and the preview's picture: the monster over the city
+        im = city_a("fire", seed=5, clouds=True, fires=True)
+        im.alpha_composite(gz_a(mouth=2, hot=True), (96, 34))
+        return up(im)
+    if kind == "poster_titan":
+        im = city_a("night", seed=7, clouds=True)
+        im.alpha_composite(mech_a(True).resize((134, 126), Image.NEAREST), (206, 26))
+        im.alpha_composite(gz_a(mouth=1), (2, 34))
+        return up(im)
     if kind == "night":
         return up(city_a("night", seed=7))
     if kind == "fire":
         return up(city_a("fire", seed=5))
-    if kind == "topple":                               # the monster shoving a block of flats over
-        im = city_a("fire", seed=5)
-        im.alpha_composite(tower_a(lean=26), (196, 4))
-        im.alpha_composite(gz_a(arm="out", mouth=2, hot=True), (92, 52))
-        return up(im)
-    if kind in ("beams", "standoff"):                  # the two facing each other; the two beams meeting
-        im = city_a("night", seed=7)
-        d = ImageDraw.Draw(im)
-        mech = mech_a(kind == "beams").resize((134, 126), Image.NEAREST)
-        im.alpha_composite(mech, (214, 26))
-        g = gz_a(mouth=2, hot=True) if kind == "beams" else gz_a(mouth=1)
-        im.alpha_composite(g, (-6, 50))
-        if kind == "standoff":
-            return up(im)
-        for w, c in ((7, (50, 130, 255, 255)), (5, (140, 220, 255, 255)), (2, (255, 255, 255, 255))):
-            d.line([(104, 74), (176, 80)], fill=c, width=w)
-        for w, c in ((7, (220, 50, 40, 255)), (5, (255, 150, 70, 255)), (2, (255, 250, 220, 255))):
-            d.line([(248, 86), (180, 80)], fill=c, width=w)
-        for r, c in ((13, (255, 220, 120, 255)), (9, (255, 255, 255, 255))):
-            d.ellipse([178 - r, 80 - r, 178 + r, 80 + r], fill=c)
-        for a in range(0, 360, 30):
-            x1, y1 = 178 + 22 * math.cos(math.radians(a)), 80 + 22 * math.sin(math.radians(a))
-            d.line([(178, 80), (x1, y1)], fill=(255, 255, 255, 255))
-        return up(im)
     raise ValueError(kind)
 
 
@@ -675,10 +723,12 @@ def scene_b(kind):
     if kind == "city":
         return up(city_b(), 8, 4, SCAN)
     if kind == "city_dim":                             # behind the rhythm lanes and the button runs
+        return up(city_b(dim=True), 8, 4, SCAN)
+    if kind == "poster_city":
         im = city_b(dim=True)
-        im.alpha_composite(gz_b(mouth=1), (4, 108))
+        im.alpha_composite(gz_b(mouth=2, hot=True), (2, 96))
         return up(im, 8, 4, SCAN)
-    if kind == "shore":                                # the monster wading ashore under fire
+    if kind in ("shore", "poster_shore"):              # the quay and its guns (the poster: the monster wading in)
         im = Image.new("RGBA", (170, 192), c64("black"))
         d = ImageDraw.Draw(im)
         d.rectangle([0, 150, 170, 192], fill=c64("purple"))
@@ -693,7 +743,19 @@ def scene_b(kind):
         rnd = np.random.RandomState(3)
         for _ in range(26):
             d.point((rnd.randint(0, 170), rnd.randint(0, 80)), fill=c64("white" if rnd.rand() < 0.5 else "lgrey"))
-        im.alpha_composite(gz_b(mouth=2, hot=True), (2, 84))
+        d.ellipse([132, 14, 148, 46], fill=c64("lgrey"))             # the moon
+        d.ellipse([137, 18, 151, 44], fill=c64("black"))
+        x = 86                                                       # the town behind the quay
+        while x < 170:
+            bw, bh = rnd.randint(8, 16), rnd.randint(12, 34)
+            d.rectangle([x, 96 - bh, min(169, x + bw - 1), 96], fill=c64("dgrey"))
+            for wy in range(96 - bh + 3, 93, 5):
+                for wx in range(x + 2, min(168, x + bw - 2), 4):
+                    if rnd.rand() < 0.4:
+                        d.point((wx, wy), fill=c64("yellow"))
+            x += bw + 1
+        if kind == "poster_shore":
+            im.alpha_composite(gz_b(mouth=2, hot=True), (2, 66))
         return up(im, 8, 4, SCAN)
     raise ValueError(kind)
 
@@ -731,20 +793,20 @@ def bay_water_b():
 
 
 def swim_b():
-    """The monster swimming: head and plates above the water, a wake; 2 frames."""
+    """The monster swimming: head and plates above the water, a wake; 2 frames (448 x 184 a frame)."""
     out = []
     for f in (0, 1):
-        full = gz_b(mouth=1 if f else 0)
-        im = Image.new("RGBA", (44, 34), (0, 0, 0, 0))
-        im.alpha_composite(full.crop((0, 2 + f, 44, 30 + f)), (0, 0))
+        full = gz_b(mouth=1 if f else 0, tail=0.3)
+        im = Image.new("RGBA", (56, 46), (0, 0, 0, 0))
+        im.alpha_composite(full.crop((0, 2 + f, 56, 40 + f)), (0, 0))
         d = ImageDraw.Draw(im)
-        for x in range(0, 44, 4):
-            d.rectangle([x + (f * 2), 28, x + 1 + (f * 2), 28], fill=c64("white"))
-        d.rectangle([0, 30, 43, 30], fill=c64("lblue"))
-        for x in range(2 - f, 44, 6):
-            d.rectangle([x, 32, x + 2, 32], fill=c64("white"))
+        for x in range(0, 56, 4):
+            d.rectangle([x + (f * 2), 38, x + 1 + (f * 2), 38], fill=c64("white"))
+        d.rectangle([0, 40, 55, 41], fill=c64("lblue"))
+        for x in range(2 - f, 56, 6):
+            d.rectangle([x, 43, x + 2, 43], fill=c64("white"))
         out.append(up(im, 8, 4, SCAN))
-    return sheet(out)                                  # 352 x 136
+    return sheet(out)
 
 
 def gunboat_b():
@@ -798,3 +860,259 @@ def bomb_b():
     d.rectangle([1, 6, 6, 7], fill=c64("red"))
     d.polygon([(1, 13), (6, 13), (4, 17), (3, 17)], fill=c64("lred"))
     return up(cv, 8, 4, SCAN)                          # 64 x 72
+
+
+# ---- PAD-1711's second pass: things that move, and the HUD's frames ---------------------------------------------
+def clouds_a(mood="dusk"):
+    """A strip of clouds that drifts over the sky (1360 x 360, tiles sideways)."""
+    im = Image.new("RGBA", (340, 90), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rnd = np.random.RandomState(12)
+    c = {"dusk": (255, 170, 190), "night": (70, 60, 120), "fire": (255, 150, 90)}[mood]
+    c2 = tuple(min(255, v + 36) for v in c)
+    for _ in range(8):
+        x, y, w = rnd.randint(0, 280), rnd.randint(10, 80), rnd.randint(26, 58)
+        d.rectangle([x, y, x + w, y + 2], fill=c + (255,))
+        d.rectangle([x + 5, y - 2, x + w - 8, y - 1], fill=c2 + (255,))
+        d.rectangle([x + 10, y - 4, max(x + 11, x + w - 20), y - 3], fill=c2 + (255,))
+    return up(im)
+
+
+def fire_a():
+    """A building fire, 3 frames (56 x 72 a frame)."""
+    out = []
+    for f in range(3):
+        cv = Cv(14, 18)
+        h = (0, 2, 1)[f]
+        cv.ell(1, 9, 13, 18, (30, 26, 34, 255))
+        cv.poly([(2, 16), (4, 6 - h), (6, 11), (8, 3 + h), (10, 10), (12, 5 - h), (12, 16)], (255, 120, 30, 255))
+        cv.poly([(4, 16), (6, 9 + h), (7, 12), (9, 7 - h), (10, 16)], (255, 210, 80, 255))
+        cv.poly([(6, 16), (7, 12 + h), (8, 16)], (255, 250, 210, 255))
+        out.append(up(cv.im))
+    return sheet(out)
+
+
+def flare_a(col=(110, 220, 255)):
+    """Where the breath lands: 3 frames of a burning point (120 x 120 a frame)."""
+    out = []
+    for f in range(3):
+        cv = Cv(30, 30)
+        r = (9, 11, 8)[f]
+        for a in range(0, 360, 45):
+            ang = math.radians(a + f * 15)
+            cv.line([(15, 15), (15 + (r + 4) * math.cos(ang), 15 + (r + 4) * math.sin(ang))], col + (255,))
+        cv.ell(15 - r, 15 - r, 15 + r, 15 + r, col + (255,))
+        cv.ell(15 - r + 3, 15 - r + 3, 15 + r - 3, 15 + r - 3, (255, 255, 255, 255))
+        cv.d.ellipse([3, 3, 26, 26], outline=(255, 255, 255, 255))
+        out.append(up(cv.im))
+    return sheet(out)
+
+
+def beam_a(kind="blue"):
+    """A beam, 2 frames of flicker (880 x 56 a frame): the breath, or the machine's ray."""
+    cols = [(40, 110, 255), (120, 210, 255), (255, 255, 255)] if kind == "blue" else [(210, 40, 30), (255, 150, 60), (255, 250, 220)]
+    out = []
+    for f in range(2):
+        im = Image.new("RGBA", (220, 14), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for x in range(220):
+            w = 5 + ((x // 6 + f) % 2)
+            d.line([(x, 7 - w), (x, 7 + w)], fill=cols[0] + (255,))
+            d.line([(x, 7 - w + 2), (x, 7 + w - 2)], fill=cols[1] + (255,))
+            d.line([(x, 6 - (f + x // 9) % 2), (x, 8)], fill=cols[2] + (255,))
+        out.append(up(im))
+    return sheet(out)
+
+
+def clash_a():
+    """Where the two beams meet, 3 frames (176 x 176)."""
+    out = []
+    for f in range(3):
+        cv = Cv(44, 44)
+        r = (12, 15, 13)[f]
+        for a in range(0, 360, 30):
+            ang = math.radians(a + f * 10)
+            cv.line([(22, 22), (22 + 21 * math.cos(ang), 22 + 21 * math.sin(ang))], (255, 255, 255, 255))
+        cv.ell(22 - r, 22 - r, 22 + r, 22 + r, (255, 220, 120, 255))
+        cv.ell(22 - r + 3, 22 - r + 3, 22 + r - 3, 22 + r - 3, (255, 255, 255, 255))
+        out.append(up(cv.im))
+    return sheet(out)
+
+
+def tower_sheet_a():
+    """The block of flats going over, 4 frames (400 x 600 a frame; its foot at the frame's foot, left)."""
+    out = []
+    for lean in (0, 9, 19, 30):
+        t = tower_a(lean=lean, cracked=lean > 0)
+        fr = Image.new("RGBA", (100, 150), (0, 0, 0, 0))
+        fr.alpha_composite(t, (0, 0))
+        out.append(up(fr))
+    return sheet(out)
+
+
+def portrait(look):
+    """The monster's head in a box, for the HUD's corner (88 x 88)."""
+    if look == "a":
+        g = gz_a(mouth=1)
+        box = Image.new("RGBA", (22, 22), (36, 110, 200, 255))
+        box.alpha_composite(g.crop((104, 2, 142, 40)).resize((20, 20), Image.NEAREST), (1, 1))
+        d = ImageDraw.Draw(box)
+        d.rectangle([0, 0, 21, 21], outline=(240, 240, 250, 255))
+        return up(box)
+    g = gz_b(mouth=1)
+    box = Image.new("RGBA", (11, 22), c64("blue"))
+    box.alpha_composite(g.crop((39, 1, 49, 21)).resize((9, 20), Image.NEAREST), (1, 1))
+    d = ImageDraw.Draw(box)
+    d.rectangle([0, 0, 10, 21], outline=c64("lblue"))
+    return up(box, 8, 4, SCAN)
+
+
+def hud_top(look):
+    """The strip the HUD's top row stands on (1360 x 108), the portrait at its left."""
+    if look == "a":
+        im = Image.new("RGBA", (340, 27), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 0, 339, 24], fill=(12, 12, 28, 215))
+        d.rectangle([0, 25, 339, 25], fill=(240, 200, 80, 255))
+        d.rectangle([0, 26, 339, 26], fill=(20, 16, 30, 255))
+        out = up(im)
+    else:
+        im = Image.new("RGBA", (170, 27), c64("black"))
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 25, 169, 25], fill=c64("lblue"))
+        d.rectangle([0, 26, 169, 26], fill=c64("blue"))
+        out = up(im, 8, 4, SCAN)
+    out.alpha_composite(portrait(look), (12, 8))
+    return out
+
+
+def hud_foot(look, slots=(340, 680, 1020)):
+    """The strip the button prompts stand on (1360 x 72): a framed place for each button's word."""
+    if look == "a":
+        im = Image.new("RGBA", (340, 18), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 1, 339, 17], fill=(12, 12, 28, 225))
+        d.rectangle([0, 0, 339, 0], fill=(240, 200, 80, 255))
+        for x in slots:
+            cx = x // 4
+            d.rectangle([cx - 36, 3, cx + 36, 15], fill=(26, 30, 56, 255), outline=(150, 160, 200, 255))
+            d.point((cx - 36, 3), fill=(12, 12, 28, 255))
+            d.point((cx + 36, 3), fill=(12, 12, 28, 255))
+            d.point((cx - 36, 15), fill=(12, 12, 28, 255))
+            d.point((cx + 36, 15), fill=(12, 12, 28, 255))
+        return up(im)
+    im = Image.new("RGBA", (170, 18), c64("black"))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, 169, 0], fill=c64("lblue"))
+    for x in slots:
+        cx = x // 8
+        d.rectangle([cx - 18, 3, cx + 18, 15], outline=c64("blue"))
+    return up(im, 8, 4, SCAN)
+
+
+def guns_b():
+    """The quay's guns firing, 2 frames (a strip over the shore picture's batteries; 640 x 64)."""
+    out = []
+    for f in (0, 1):
+        im = Image.new("RGBA", (80, 16), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for i, x in enumerate((26, 50, 70)):
+            if (i + f) % 2 == 0:
+                d.rectangle([x - 12, 8, x - 7, 10], fill=c64("white"))
+                d.rectangle([x - 16, 7, x - 12, 11], fill=c64("yellow"))
+                d.rectangle([x - 20, 8, x - 17, 10], fill=c64("lred"))
+        out.append(up(im, 8, 4, SCAN))
+    return sheet(out)
+
+
+def moon_b():
+    im = Image.new("RGBA", (20, 34), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, 17, 33], fill=c64("lgrey"))
+    d.ellipse([6, 3, 21, 31], fill=c64("black"))
+    return up(im, 8, 4, SCAN)
+
+
+# ---- the clips, drawn as the games are (no soft glow: 340 x 192 pictures shown twice their size) ------------------
+def pixel_clip(path, scene, title, sub, accent, font_path, mood="intro", look="a", seconds=2.6, fps=30):
+    """A title card in the look of its mode: black bars close in, the title's letters drop one by one and land with
+    a jolt, the line under it is typed out, the picture is wiped away in blinds at the end. Look B opens on a tape
+    loader's striped border. ``mood``: intro, won (the colours cycle) or lost (the picture goes grey and red)."""
+    import shutil
+    import subprocess
+    from PIL import ImageFont
+    Wc, Hc = 340, 192
+    base = scene.convert("RGB").resize((Wc, Hc), Image.NEAREST).convert("RGBA")
+    if mood == "lost":
+        g = np.array(base.convert("L")).astype(np.float32)
+        base = Image.fromarray(np.dstack([np.clip(g * 1.1, 0, 255), g * 0.45, g * 0.45, np.full(g.shape, 255)]).astype(np.uint8), "RGBA")
+    dark = Image.new("RGBA", (Wc, Hc), (0, 0, 0, 130))
+    size = 24
+    big = ImageFont.truetype(font_path, size)
+    while size > 8 and big.getlength(title) > Wc - 16:
+        size -= 8
+        big = ImageFont.truetype(font_path, size)
+    small = ImageFont.truetype(font_path, 8)
+    while small.getlength(sub) > Wc - 8:
+        sub = sub[:-1]
+
+    def text(img, xy, word, font, fill):
+        mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(mask).text(xy, word, font=font, fill=255)
+        mask = mask.point(lambda v: 255 if v > 110 else 0)
+        img.paste(Image.new("RGBA", img.size, fill), (0, 0), mask)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ff = subprocess.Popen([shutil.which("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "680x384",
+                           "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
+                           "-movflags", "+faststart", path], stdin=subprocess.PIPE)
+    n = int(seconds * fps)
+    tw = big.getlength(title)
+    adv = tw / max(1, len(title))
+    x0, y0 = int((Wc - tw) / 2), 62 if size >= 24 else 70
+    stripes = [c64(k) for k in ("lblue", "yellow", "cyan", "red", "blue", "lgreen")]
+    for i in range(n):
+        t = i / fps
+        fr = Image.alpha_composite(base, dark)
+        d = ImageDraw.Draw(fr)
+        jolt = 0
+        for k, ch in enumerate(title):                               # each letter drops in 0.12 s, 0.05 s apart
+            ts = 0.25 + k * 0.05
+            if t < ts:
+                continue
+            u = min(1.0, (t - ts) / 0.12)
+            y = int(-size + (y0 + size) * u * u)
+            if 0 <= t - ts - 0.12 < 0.07:
+                jolt = 2
+            col = (255, 255, 255, 255)
+            if mood == "won" and int(t * 10 + k) % 3 == 0:
+                col = accent + (255,)
+            text(fr, (x0 + int(k * adv) + 2, y + 2), ch, big, (0, 0, 0, 255))
+            text(fr, (x0 + int(k * adv), y), ch, big, col)
+        t_sub = 0.25 + len(title) * 0.05 + 0.25
+        if t > t_sub:
+            shown = sub[:int((t - t_sub) / 0.025)]
+            sw = small.getlength(sub)
+            d.rectangle([int((Wc - sw) / 2) - 4, y0 + size + 8, int((Wc + sw) / 2) + 3, y0 + size + 20], fill=(0, 0, 0, 255))
+            text(fr, (int((Wc - sw) / 2), y0 + size + 10), shown, small, accent + (255,))
+        if jolt:
+            fr = fr.transform(fr.size, Image.Transform.AFFINE, (1, 0, 0, 0, 1, -jolt))
+            d = ImageDraw.Draw(fr)
+        bar = int(min(1.0, t / 0.25) * 20)                             # the black bars close in
+        if bar:
+            d.rectangle([0, 0, Wc, bar - 1], fill=(0, 0, 0, 255))
+            d.rectangle([0, Hc - bar, Wc, Hc], fill=(0, 0, 0, 255))
+        if look == "b" and t < 0.3:                                   # the loader's striped border
+            for y in range(0, Hc, 4):
+                d.rectangle([0, y, Wc, y + 3], fill=stripes[(y // 4 + i * 3) % len(stripes)])
+        elif look == "a" and t < 0.1:
+            fr = Image.alpha_composite(fr, Image.new("RGBA", fr.size, (255, 255, 255, 220)))
+            d = ImageDraw.Draw(fr)
+        end = seconds - 0.3
+        if t > end:                                                   # wiped away in blinds
+            k = (t - end) / 0.3
+            for y in range(0, Hc, 12):
+                d.rectangle([0, y, Wc, y + int(12 * k)], fill=(0, 0, 0, 255))
+        ff.stdin.write(fr.convert("RGB").resize((680, 384), Image.NEAREST).tobytes())
+    ff.stdin.close()
+    if ff.wait():
+        raise SystemExit("ffmpeg failed on " + path)

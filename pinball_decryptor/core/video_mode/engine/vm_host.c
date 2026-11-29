@@ -93,6 +93,8 @@ PVM_API int pvm_load(const uint8_t *pack, uint32_t len)
 }
 
 PVM_API void pvm_start(uint32_t seed, int32_t level) { vm_start(&pvm_e, seed, level); }
+PVM_API void pvm_set_audio_offset(int32_t ms) { vm_set_audio_offset(&pvm_e, ms); }
+PVM_API int32_t pvm_outcome(void) { return pvm_e.outcome; }
 PVM_API int pvm_step(uint32_t input) { return vm_step(&pvm_e, input); }
 PVM_API uint32_t pvm_step_no(void) { return pvm_e.step_no; }
 PVM_API uint32_t pvm_list_step(void) { return pvm_e.list.step; }

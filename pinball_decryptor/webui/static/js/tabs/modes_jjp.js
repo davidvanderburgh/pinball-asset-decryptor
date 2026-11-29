@@ -466,7 +466,7 @@ function JjpVideo({ j }) {
         ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
       <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
         ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
-      <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centred</span></div>
+      <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
       <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${j.ns === "spk" ? "Build, Write or Try it" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}

@@ -137,8 +137,8 @@ def desk(tmp_path_factory):
     import shutil
     import subprocess
     cc = shutil.which("gcc") or shutil.which("cc")
-    if not cc or os.name == "nt":
-        pytest.skip("the desk harness builds with a Linux C compiler")
+    if not cc or os.name == "nt" or sys.platform == "darwin":
+        pytest.skip("the desk harness builds with a Linux C compiler (an ELF linker: __start_pm_modes)")
     from pinball_decryptor.core.video_mode import document as D, harness as Hs, pays as VP
     tmp = tmp_path_factory.mktemp("p1668desk")
     proj = str(tmp / "proj")

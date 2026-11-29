@@ -131,7 +131,21 @@ the mode's channel), the clip ended at step 116 and the play went on; Start held
 
 ## The verdict per title
 
-{{TITLES}}
+Read off each title's own root, restored from its stock ISO in the app's Linux (`jjpport.py --video-into`, the `video` section of its port report, which the Video modes editor shows), with this branch's runtime built against that root's glibc. Plays = every piece a play uses is there (the flipper reads, flippers off, the ball-search pause, the tilt hook, a kick gate to hold the ball, the third button) and every Allegro call the backend draws with.
+
+| Title | Third button | Holds the ball in (the game's own devices) | Allegro calls | Runtime | Verdict |
+|---|---|---|---|---|---|
+| Guns N' Roses 03.03 | Action | ComaLockup, GuitarLockup, VUKCenterScoop, MultiballDevice, VUKUPF | all 8 | builds (421 KB) | **plays** |
+| Guns N' Roses LE (custom LOTLJ 1.0 on 3.03) | Action | ComaLockup, GuitarLockup, VUKCenterScoop, MultiballDevice, VUKUPF | all 8 | builds (409 KB) | **plays** |
+| The Wizard of Oz 08.02 | Start | RampLockup, VUKCastleDoor, VUKCrystalBall, MultiballDevice, MonkeyDoorLockup, VUKThrone, VUKWinkie | all 8 | builds (409 KB) | **plays** |
+| Willy Wonka 03.03 | Start | VUKEjectTV, LockupElevator, MultiballDevice, LockupGobstopper, VUKEjectElevator | all 8 | builds (409 KB) | **plays** |
+| The Godfather 02.03 | Action | BadGuyLock, LockupTrough, MultiballDevice, Scoop, UTurnLeft | all 8 | builds (409 KB) | **plays** |
+| Dialed In 02.02 | Start | RampLockup, VUKUnderground, MultiballDevice, VUKEject | all 8 | builds (409 KB) | **plays** |
+| Elton John 02.03 | Action | CrocLockup, CrocKickout, LeftLaneVUK, PianoLockup, MultiballDevice, RocketmanKicker | all 8 | builds (409 KB) | **plays** |
+| The Hobbit 04.02 | Action | VUKRadagast, MultiballDevice, VUKBalin | all 8 | builds (409 KB) | **plays** |
+| Pirates of the Caribbean 01.01 | Action | VUKBumpers, ChestLockup, MultiballDevice, Cannon, VUKShip, ScoopLeft | all 8 | builds (409 KB) | **plays** |
+| Toy Story 4 02.04 | Start | VUKEjectBuzz, CenterScoopVUK, MultiballDevice, VUKEjectSkillShot, Lockup | all 8 | builds (409 KB) | **plays** |
+| Harry Potter, Avatar, Sonic | | | | | **out**: blocked on keys (PAD-1355) |
 
 Harry Potter, Avatar and Sonic stay out: their binaries export no engine (233 to 246 names), so no custom mode of ours
 runs on them, and their keys are blocked (PAD-1355).

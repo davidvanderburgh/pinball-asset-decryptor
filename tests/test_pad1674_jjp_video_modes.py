@@ -305,3 +305,33 @@ def test_a_button_with_no_level_read_reports_its_releases_for_the_play():
                   "ToyStory-v02.04", "Hobbit-v04.02", "DialedIn-v02.02", "WizardOfOz-v08.02"):
         sizes[(CM.load_port(label) or {}).get("switch_object_bytes")] += 1
     assert list(sizes) == [104]                                     # one Switch class on every title
+
+
+# ------------------------------------------------------------------------------- every title's verdict, as shipped
+def _ports():
+    d = os.path.join(EMU, "modes", "ports")
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".json") and not f.endswith(".live.json"):
+            yield f[:-5], json.load(open(os.path.join(d, f), encoding="utf-8"))
+
+
+def test_every_title_that_runs_modes_carries_its_video_verdict():
+    """The Video modes editor says whether a title can play one from its port report's ``video`` section (read off the
+    title's own root by jjpport.py --video-into); a title without it shows nothing, so every mode-running title has it,
+    its third button is the one the prompts and the editor name, and the plan's table is filled in for it."""
+    plan = open(os.path.join(REPO, "docs", "plans", "pad1674_video_modes_on_jjp.md"), encoding="utf-8").read()
+    assert "{{" not in plan
+    table = plan.split("## The verdict per title", 1)[1].split("## Decisions", 1)[0]
+    seen = 0
+    for label, p in _ports():
+        v = p.get("video")
+        if not p.get("can_run_modes"):
+            assert v is None or not v.get("can_play"), label
+            continue
+        seen += 1
+        assert v is not None, label + ": no video section"
+        assert isinstance(v["can_play"], bool) and v["can_play"] == (not v["missing"]), label
+        assert v["third_button"] == JV.third_button(label)[0], label
+        assert JV.place(label)["can_play"] is v["can_play"], label
+    assert seen == 10
+    assert table.count("| **plays** |") + table.count("| does not play") == seen

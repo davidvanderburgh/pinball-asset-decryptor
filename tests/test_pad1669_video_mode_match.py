@@ -268,3 +268,43 @@ def test_tryit_sh_puts_a_recording_and_its_holds_for_the_next_start(tmp_path):
     from pinball_decryptor.webui.vmodes_machine import log_since
     noisy = "your 131072x1 screen size is bogus. expect trouble\n" + run("modelog", "4").stdout   # WSL's own words
     assert log_since(noisy, 4) == (["two"], 8) and log_since("nothing", 4) == ([], 4)
+
+
+@pytest.mark.parametrize("err", ["machine", "other"])
+def test_a_failed_machine_job_ends_the_match_check(err):
+    """A card build that failed (C: full, 2026-11-29) left the check "On the machine" for ever: the handler posted a
+    lambda naming the exception, which Python had unbound by the time the UI loop ran it."""
+    from pinball_decryptor.webui import vmodes_machine as VM
+    posted = []
+
+    class Loop:
+        def post(self, fn):
+            posted.append(fn)                                # run later, after the handler is done, as the app's loop
+
+    class Ctx:
+        loop = Loop()
+
+    class Tab(VM.VmMachineMixin):
+        ctx = Ctx()
+
+        def __init__(self):
+            self.state = {"vm_match": {"state": "machine", "text": "On the machine: Try it: building"}}
+            self._mjob, self._mbusy, self._mkind = 1, True, "match"
+
+        def get(self, k):
+            return self.state.get(k)
+
+        def set(self, **kw):
+            self.state.update(kw)
+
+        def _machine_run(self, *a):
+            raise VM.MachineError("Try it did not start: [Errno 28] No space left on device") if err == "machine" \
+                else OSError(28, "No space left on device")
+
+    t = Tab()
+    t._machine_job(1, None, "match", None, [100])
+    for fn in posted:
+        fn()
+    mt = t.state["vm_match"]
+    assert mt["state"] == "failed" and "No space left on device" in mt["text"]
+    assert t.state["vm_machine"]["state"] == "failed" and not t._mbusy

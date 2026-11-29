@@ -237,14 +237,13 @@ class VmMachineMixin:
     def _machine_job(self, job, modes, kind, rec, steps):
         try:
             self._machine_run(job, modes, kind, rec, steps)
-        except MachineError as e:
-            self._msay("failed", str(e))
-            if kind == "match":
-                self.ctx.loop.post(lambda: self.set(vm_match={"state": "failed", "text": str(e)}))
         except Exception as e:                           # noqa: BLE001 - said on the page
-            self._msay("failed", "Something went wrong: %s" % e)
+            # the words are taken NOW: Python unbinds `e` when this block ends, so a lambda posted with it raised a
+            # NameError on the UI loop, and a match check whose card build failed sat "On the machine" for ever
+            text = str(e) if isinstance(e, MachineError) else "Something went wrong: %s" % e
+            self._msay("failed", text)
             if kind == "match":
-                self.ctx.loop.post(lambda: self.set(vm_match={"state": "failed", "text": "Something went wrong: %s" % e}))
+                self.ctx.loop.post(lambda: self.set(vm_match={"state": "failed", "text": text}))
         finally:
             if job == self._mjob:
                 self._mbusy = False

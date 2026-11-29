@@ -26,6 +26,7 @@ def _select_device(ctranslate2):
 def worker_main():
     try:
         import ctranslate2
+        import numpy
         from faster_whisper import WhisperModel
         from faster_whisper.audio import decode_audio
         from .transcribe import _patch_faster_whisper_av
@@ -38,6 +39,14 @@ def worker_main():
             return 0
         model = WhisperModel(json.loads(line)["model"], device="cuda",
                              device_index=index, compute_type=compute_type)
+        # CTranslate2 loads cuBLAS and cuDNN on the first inference, not with
+        # the model. Run one on a second of silence now, so a missing runtime
+        # fails at start-up and the run takes the usual CPU route (the
+        # parallel pool on a big job) rather than finishing on one CPU model.
+        segments, _info = model.transcribe(
+            numpy.zeros(model.feature_extractor.sampling_rate, dtype=numpy.float32),
+            language="en", beam_size=1, without_timestamps=True)
+        list(segments)
         send_reply(device_index=index, compute_type=compute_type)
 
         for line in sys.stdin:

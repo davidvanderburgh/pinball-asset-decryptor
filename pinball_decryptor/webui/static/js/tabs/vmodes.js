@@ -478,6 +478,13 @@ function Meter({ label, used, budget, title }) {
   </div>`;
 }
 
+// PAD-1673: the machine's screen, where it is known: the 1360x768 stage is drawn on it at min(W / 1360, H / 768)
+function screenWords(sc) {
+  if (!sc) return "";
+  const k = Math.min(sc[0] / 1360, sc[1] / 768);
+  return ` · shown on its ${sc[0]} × ${sc[1]} screen ${k === 1 ? "as made" : `at ${k.toFixed(2)}×`}`;
+}
+
 function Pack({ s }) {
   const r = s.report;
   return html`<${Card} title="Pack for the machine" sub="Trim the empty edges, pack into atlases, premultiply, and see what it costs" cls="vm-pack">
@@ -500,7 +507,7 @@ function Pack({ s }) {
         ${(r.atlases || []).map((a, i) => html`<${Chip} sm title=${`Atlas ${i + 1}: ${fmtBytes(a.memory)} in memory, ${fmtBytes(a.card)} on the card`}>
           ${a.w} × ${a.h} · ${a.used_pct}% used<//>`)}
         <span class="muted">${r.frames} frames and glyphs, ${r.unique} kept after folding the same ones · packed in ${r.seconds} s
-          · largest atlas ${r.budget.atlas} × ${r.budget.atlas} · ${r.budget.measured ? "budgets measured in the emulator" : "budgets are estimates until this machine is measured"}</span>
+          · largest atlas ${r.budget.atlas} × ${r.budget.atlas}${screenWords(r.budget.screen)} · ${r.budget.measured ? "budgets measured in the emulator" : "budgets are estimates until this machine is measured"}</span>
       </div>` : null}
       ${(r.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">${r.problems.map((p) => html`<div>${p}</div>`)}</div><//>`
         : html`<${Note} kind="ok">Fits on ${r.label}.<//>`}

@@ -19402,8 +19402,13 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
  * pick) is taken mid-press by edge_take_held: its level reads released at once and its handler bits are held back,
  * its release included; given back at its first press, or release, once nothing wants it. (Godzilla's language
  * select hears the flipper BUTTONS another way, as the cabinet keys 137 / 139: coop_language_veto, below.) */
+#if PM_A64
+/* PAD-1322's edge point on Spike 3 (below): its port values, and each switch's record as its edges passed */
+static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
+static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
+#endif
 #define EDGE_HIDES 4
-static struct { volatile unsigned id; unsigned at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
+static struct { volatile unsigned id; pm_addr at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
 static volatile int edge_hid_n;              /* the slots in use so far (a free one's id is 0) */
 
 static int edge_hidden(unsigned id)
@@ -19435,24 +19440,34 @@ static void edge_give_back(int k, const char *when)
 
 /* an edge of switch `id` from the drain (`press`: to its pressed level `active`; `lv` its level byte, already the
  * new level), before the drain picks the game's handler and before the game polls it: hide it, or give it back */
-static void edge_hide_edge(unsigned id, unsigned base, unsigned desc, volatile unsigned char *lv, unsigned active,
+#if PM_A64
+static int edge64_desc_own(unsigned id, pm_addr desc);
+#endif
+static void edge_hide_edge(unsigned id, pm_addr base, pm_addr desc, volatile unsigned char *lv, unsigned active,
                            int press)
 {
     static int said;
     int k = edge_hidden(id), want = coop_hides(id);
     if (k < 0) {
+#if PM_A64
+        volatile unsigned short *f = (volatile unsigned short *)(desc + (pm_addr)edge64.flags_at);
+        int untraced = 0, own = edge64_desc_own(id, desc);
+        (void)base;
+#else
         volatile unsigned short *f = (volatile unsigned short *)(unsigned long)(desc + (unsigned)edge.flags_at);
+        int untraced = edge.desc_via < 0 || edge.level_before, own = !untraced && edge_desc_own(id, base, desc);
+#endif
         if (!press || !want) return;
-        if (edge.desc_via < 0 || edge.level_before || !edge_desc_own(id, base, desc)) {
+        if (untraced || !own) {
             if (!said++)
-                say("switch %u: the game still sees it (%s)", id, edge.desc_via < 0 || edge.level_before
+                say("switch %u: the game still sees it (%s)", id, untraced
                     ? "this framework generation's drain is not traced" : "its descriptor is shared");
             return;
         }
         for (k = 0; k < edge_hid_n && edge_hid[k].id; k++) ;
         if (k == EDGE_HIDES) return;
-        mprotect((void *)(unsigned long)((unsigned)(unsigned long)f & ~0xfffu), 0x2000, 7);
-        edge_hid[k].at = (unsigned)(unsigned long)f;
+        mprotect((void *)(unsigned long)((pm_addr)(unsigned long)f & ~(pm_addr)0xfffu), 0x2000, 7);
+        edge_hid[k].at = (pm_addr)(unsigned long)f;
         edge_hid[k].bits = (unsigned short)(*f & 0xc00u);
         *f = (unsigned short)(*f & ~0xc00u);
         edge_hid[k].held = 1;
@@ -19471,11 +19486,19 @@ static void edge_hide_edge(unsigned id, unsigned base, unsigned desc, volatile u
 
 /* PAD-1450: from the tick - switch `id`, hidden and still held, is the game's again mid-press: its level byte reads
  * pressed (the game polls it: its own hold starts from here) and its handler bits are back; its release is the game's */
+#if PM_A64
+static void edge64_give_held(unsigned id);
+static void edge64_take_held(unsigned id);
+#endif
 static void edge_give_held(unsigned id)
 {
     unsigned base, rec, st, desc, active;
     volatile unsigned char *lv;
     int k;
+#if PM_A64
+    edge64_give_held(id);
+    return;
+#endif
     if (!id || !edge.records || id >= N_SWITCH_IDS || edge.desc_via < 0 || (k = edge_hidden(id)) < 0) return;
     base = *(const unsigned *)(unsigned long)edge.records;
     if (!base) return;
@@ -19496,6 +19519,10 @@ static void edge_take_held(unsigned id)
     volatile unsigned char *lv;
     volatile unsigned short *f;
     int k;
+#if PM_A64
+    edge64_take_held(id);
+    return;
+#endif
     if (!id || !edge.records || id >= N_SWITCH_IDS || edge.desc_via < 0 || edge.level_before || edge_hidden(id) >= 0
         || !coop_hides(id))
         return;
@@ -19628,8 +19655,6 @@ static int edge_arm(const char **why)
  * shot sounds, co-op's picks). There is no drain / return-address test: the site is only ever reached in the drain.
  * Each switch's record is remembered as its edges pass, so switch_held reads a button's level byte live, as Spike 2's
  * does from its table. PAD-1051's hiding stays Spike 2's (it is traced on that generation's 32-bit tables). */
-static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
-static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 
 static void on_switch_edge64(pm_reg *r, pm_reg *x)
 {
@@ -19657,6 +19682,8 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     edge64_rec[id] = rec;
     level = *(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u;
     flags = *(const unsigned short *)(desc + (pm_addr)edge64.flags_at);
+    if (edge_hid_n && (hit = edge_hidden(id)) >= 0)          /* PAD-1673: hidden from the game, its own bits to us */
+        flags = (flags & ~0xc00u) | edge_hid[hit].bits;
     pol = *(const unsigned short *)(desc + (pm_addr)edge64.polarity_at);
     mask = edge64.mask ? *(const unsigned short *)edge64.mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge64.mask != 0, mask);
@@ -19664,6 +19691,9 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1673: Spike 2's hider at the 64-bit edge point */
+        edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
+                       level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
     if (edge_log_left > 0 && __sync_sub_and_fetch(&edge_log_left, 1) >= 0)
         say("edge: switch %u level %u (flags 0x%04x, polarity 0x%04x, mode mask 0x%04x, in game %d)%s", id, level,
@@ -19707,11 +19737,80 @@ static int edge64_arm(const char **why)
 static int edge64_held(unsigned id)
 {
     pm_addr rec, desc;
+    int k;
     if (!id || id >= N_SWITCH_IDS || !(rec = edge64_rec[id])) return 0;
+    if (edge_hid_n && (k = edge_hidden(id)) >= 0) return edge_hid[k].held;   /* the game reads it released */
     desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
     if (desc < 0x10000u) return 0;
     return (*(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u)
            == ((*(const unsigned short *)(desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u);
+}
+
+/* PAD-1673: PAD-1051's hider on Spike 3. The drain (ELG 0x3085c0) writes an edge's level into the record and then, past
+ * the edge point, loads the descriptor's handler bits (+0x2e, `ldrh w28, [x24, #0x2e]` right after the site) to pick
+ * the game's handler: so, as on Spike 2, a hidden press has the bits cleared before the drain reads them and the level
+ * byte left reading released (what the game polls). A descriptor another switch's record points at is never touched:
+ * the records seen so far are the ones there are to compare (a button's own record has passed by the time it is
+ * hidden: its press, or the take below). */
+static int edge64_desc_own(unsigned id, pm_addr desc)
+{
+    unsigned i;
+    for (i = 1; i < N_SWITCH_IDS; i++) {
+        pm_addr r = edge64_rec[i];
+        if (i != id && r && *(const pm_addr *)(r + (pm_addr)edge64.desc_via) == desc) return 0;
+    }
+    return 1;
+}
+
+/* the descriptor, level byte and pressed level of switch `id` (0 until an edge of it has passed) */
+static int edge64_parts(unsigned id, pm_addr *desc, volatile unsigned char **lv, unsigned *active)
+{
+    pm_addr rec;
+    if (!id || id >= N_SWITCH_IDS || !(rec = edge64_rec[id])) return 0;
+    *desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
+    if (*desc < 0x10000u) return 0;
+    *lv = (volatile unsigned char *)(rec + (pm_addr)edge64.level_at);
+    *active = (*(const unsigned short *)(*desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u;
+    return 1;
+}
+
+static void edge64_take_held(unsigned id)
+{
+    pm_addr desc;
+    volatile unsigned char *lv;
+    volatile unsigned short *f;
+    unsigned active;
+    int k;
+    if (edge_hidden(id) >= 0 || !coop_hides(id) || !edge64_parts(id, &desc, &lv, &active)) return;
+    if ((*lv & 1u) != active || !edge64_desc_own(id, desc)) return;   /* not held, or not ours to hide */
+    for (k = 0; k < edge_hid_n && edge_hid[k].id; k++) ;
+    if (k == EDGE_HIDES) return;
+    f = (volatile unsigned short *)(desc + (pm_addr)edge64.flags_at);
+    mprotect((void *)((pm_addr)(unsigned long)f & ~(pm_addr)0xfffu), 0x2000, 7);
+    edge_hid[k].at = (pm_addr)(unsigned long)f;
+    edge_hid[k].bits = (unsigned short)(*f & 0xc00u);
+    edge_hid[k].held = 1;
+    edge_hid[k].id = id;
+    if (k == edge_hid_n) edge_hid_n = k + 1;
+    if ((*lv & 1u) != active) {              /* let go meanwhile: the game had that release */
+        edge_hid[k].id = 0;
+        return;
+    }
+    *f = (unsigned short)(*f & ~0xc00u);
+    *lv = (unsigned char)((*lv & ~1u) | (active ^ 1u));
+    say("switch %u: held when it came to be wanted - the game reads it released, its release is ours too "
+        "(handler bits 0x%04x held back)", id, edge_hid[k].bits);
+}
+
+static void edge64_give_held(unsigned id)
+{
+    pm_addr desc;
+    volatile unsigned char *lv;
+    unsigned active;
+    int k;
+    if ((k = edge_hidden(id)) < 0 || !edge_hid[k].held || !edge64_parts(id, &desc, &lv, &active)) return;
+    *lv = (unsigned char)((*lv & ~1u) | active);
+    edge_give_back(k, "mid-press (the game's own hold from here)");
 }
 #endif
 
@@ -19980,7 +20079,7 @@ int pm_button_hide(uint64_t shots)
     }
     n = btn_hide_ids(shots, ids, N_BUTTON_IDS);
 #if PM_A64
-    can = 0;
+    can = edge_hooked;                       /* PAD-1673: the 64-bit edge point's hider */
 #else
     can = edge_hooked && edge.desc_via >= 0 && !edge.level_before;
 #endif
@@ -20000,9 +20099,7 @@ int pm_button_hide(uint64_t shots)
         say("button hide: switches %u %u %u %u (of %d) held back from the game while the mode asks", ids[0],
             n > 1 ? ids[1] : 0u, n > 2 ? ids[2] : 0u, n > 3 ? ids[3] : 0u, n);
     }
-#if !PM_A64
     for (k = 0; k < n; k++) edge_take_held(ids[k]);  /* one already held as the menu opened */
-#endif
     return n;
 }
 
@@ -20114,8 +20211,8 @@ static int sg_ball_waits(void)
  * way (26 hidden Action presses left the ball in the lane, a hidden Start added no one). */
 #define LAUNCH_PRESS_MS 400ul
 
-static unsigned (*sg_add_game)(unsigned, unsigned, unsigned, unsigned);
-static unsigned (*sg_launch_game)(unsigned, unsigned, unsigned, unsigned);
+static pm_reg (*sg_add_game)(pm_reg, pm_reg, pm_reg, pm_reg);
+static pm_reg (*sg_launch_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 
 static int sg_holds_add(void)
 {
@@ -20127,7 +20224,7 @@ static int sg_holds_add(void)
     return 1;
 }
 
-static unsigned sg_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+static pm_reg sg_add_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
 }
@@ -20162,15 +20259,15 @@ static int sg_launch_held(const char *which)
     return 1;
 }
 
-static unsigned sg_launch_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+static pm_reg sg_launch_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_launch_held("ball launch") ? 0u : sg_launch_game(r0, r1, r2, r3);
 }
 
 #define LAUNCH_HOLDS 4
-static unsigned (*sg_lh_game[LAUNCH_HOLDS])(unsigned, unsigned, unsigned, unsigned);
+static pm_reg (*sg_lh_game[LAUNCH_HOLDS])(pm_reg, pm_reg, pm_reg, pm_reg);
 #define SG_LH_WRAP(n) \
-    static unsigned sg_lh_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3) \
+    static pm_reg sg_lh_wrap##n(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3) \
     { return sg_launch_held("launch_hold_" #n) ? 0u : sg_lh_game[n](r0, r1, r2, r3); }
 SG_LH_WRAP(0)
 SG_LH_WRAP(1)
@@ -20191,8 +20288,8 @@ static void *const SG_LH_WRAPS[LAUNCH_HOLDS] = { (void *)sg_lh_wrap0, (void *)sg
  * machine tries again, and once the screen game is over the game (or Action) launches the ball. The runtime's own
  * challenge launch passes. */
 #define DEVICE_FIRES 4
-static unsigned (*sg_fire_game[DEVICE_FIRES])(unsigned, unsigned, unsigned, unsigned);
-static int sg_fire_held(unsigned dev)
+static pm_reg (*sg_fire_game[DEVICE_FIRES])(pm_reg, pm_reg, pm_reg, pm_reg);
+static int sg_fire_held(pm_reg dev)
 {
     static unsigned said;
     pm_addr d;
@@ -20201,7 +20298,7 @@ static int sg_fire_held(unsigned dev)
         return 0;
     if (said < 8 && ++said)
         say("screen game: the game's own fire of the auto plunger (device %u) held back - the ball stays in the "
-            "shooter lane", dev & 0xFFFFu);
+            "shooter lane", (unsigned)(dev & 0xFFFFu));
     return 1;
 }
 /* 1 when the plunger's fire is held here: its device named and at least one fire handler wrapped */
@@ -20212,7 +20309,7 @@ static int sg_fire_ready(void)
         if (sg_fire_game[k]) return data("plunger_device") != 0;
     return 0;
 }
-#define SG_FIRE_WRAP(n)     static unsigned sg_fire_wrap##n(unsigned r0, unsigned r1, unsigned r2, unsigned r3)     { return sg_fire_held(r0) ? 0u : sg_fire_game[n](r0, r1, r2, r3); }
+#define SG_FIRE_WRAP(n)     static pm_reg sg_fire_wrap##n(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)     { return sg_fire_held(r0) ? 0u : sg_fire_game[n](r0, r1, r2, r3); }
 SG_FIRE_WRAP(0)
 SG_FIRE_WRAP(1)
 SG_FIRE_WRAP(2)
@@ -20276,9 +20373,6 @@ unsigned pm_screen_game(int on)
     int hide;
     if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
     if (sg_owner == current && current) return sg.bits;
-#if PM_A64
-    no = "not on Spike 3 yet";
-#endif
     if (!no && sg_owner) no = "another mode of ours has it";
     if (!no && !runs_now(current)) no = "only a running mode may";
     if (!no && !pm_in_game()) no = "no game in play";
@@ -20288,7 +20382,7 @@ unsigned pm_screen_game(int on)
         return 0;
     }
 #if PM_A64
-    hide = 0;
+    hide = n_in && edge_hooked;              /* PAD-1673: the 64-bit edge point's hider */
 #else
     hide = n_in && edge_hooked && edge.desc_via >= 0 && !edge.level_before;
 #endif
@@ -20300,11 +20394,7 @@ unsigned pm_screen_game(int on)
         int k;
         sg_hide = 1;
         bits |= PM_SG_BUTTONS;
-#if !PM_A64
         for (k = 0; k < PM_BTN_N; k++) edge_take_held(in_id[k]);   /* one already held as it begins */
-#else
-        (void)k;
-#endif
     }
     if (fl_sites() && !dto.state) {
         fl_query_arm();
@@ -27050,11 +27140,11 @@ static void sg_arm(void)
     int k, holds = 0, fires = 0;
     if (!n_in) return;
     if (a && a->ok && fn("coop_add_player") && !coop.on
-        && !(sg_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_add_player"),
+        && !(sg_add_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("coop_add_player"),
                                                                                          (void *)sg_add_wrap)))
         say("screen game: the game's add a player could not be wrapped - a Start may add one");
     if (l && l->ok && fn("ball_launch")
-        && !(sg_launch_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("ball_launch"),
+        && !(sg_launch_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("ball_launch"),
                                                                                             (void *)sg_launch_wrap)))
         say("screen game: the game's ball launch could not be wrapped");
     for (k = 0; k < LAUNCH_HOLDS; k++) {
@@ -27062,7 +27152,7 @@ static void sg_arm(void)
         struct site *h;
         pm_snprintf(nm, sizeof nm, "launch_hold_%d", k);
         if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
-        if ((sg_lh_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn(nm), SG_LH_WRAPS[k])))
+        if ((sg_lh_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn(nm), SG_LH_WRAPS[k])))
             holds++;
         else
             say("screen game: the game's %s could not be wrapped", nm);
@@ -27072,7 +27162,7 @@ static void sg_arm(void)
         struct site *h;
         pm_snprintf(nm, sizeof nm, "device_fire_%d", k);
         if (!(h = site(nm)) || !h->ok || !fn(nm)) continue;
-        if ((sg_fire_game[k] = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap_at(fn(nm), SG_FIRE_WRAPS[k], 0)))
+        if ((sg_fire_game[k] = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap_at(fn(nm), SG_FIRE_WRAPS[k], 0)))
             fires++;
         else
             say("screen game: the game's %s could not be wrapped - a ball it launches by itself may go", nm);

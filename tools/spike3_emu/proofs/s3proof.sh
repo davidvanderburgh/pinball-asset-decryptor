@@ -30,6 +30,7 @@ cp "${PORT:-$REPO/tools/spike2_emu/modes/sdk/ports/spike3/$PORTNAME}" "$W/files/
 cp "$MODES/${CFG:-save.cfg}" "$W/files/mode.cfg"
 [ -n "${CFG2:-}" ] && cp "$MODES/$CFG2" "$W/files/mode1.cfg"
 for x in ${EXTRA:-}; do cp "$MODES/$x" "$W/files/"; done   # PAD-1506: other files beside the runtime (comp.cfg)
+[ -n "${BTNCFG:-}" ] && cp "$BTNCFG" "$W/files/buttons.cfg"   # PAD-1673: the card's buttons.cfg (its `input` lines)
 # the mode files name Star Wars ELG's shot bits; another title's (its port's switch lines) from its titles/<game>.env
 for f in "$W"/files/mode*.cfg; do
   [ -n "${TRIGGER_BITS:-}" ] && sed -i "s/^trigger \+0x[0-9a-fA-F]\+/trigger        $TRIGGER_BITS/" "$f"

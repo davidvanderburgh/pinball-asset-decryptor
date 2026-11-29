@@ -264,18 +264,22 @@ static void vmr_begin(const char *why)
            "screen game bits 0x%x; %s", VM_FOLDER, why, VM_TITLE, seed, level, (int)vmr_e.doc.nphase, (int)vmr_e.doc.npic,
            (int)vmr_e.doc.nfont, vmr_set ? (missing ? "SOME MISSING from the set" : "every one in the set") : "NO picture set",
            vmr_sg_bits,
-           vmr_replay ? "buttons from the replay" : "the cabinet's buttons");
+           vmr_replay ? "buttons from the replay" : !pm_input()->b[PM_BTN_ACTION].known && pm_input()->b[PM_BTN_START].known
+               ? "the cabinet's buttons (Action on Start: this game has no Action button)" : "the cabinet's buttons");
     if (vmr_replay) pm_log("vm %s: replay of %lu steps, %d hold(s)", VM_FOLDER, vmr_nrec, vmr_nhold);
 }
 
-/* The cabinet's buttons for one step (the first step of a tick also counts a tap that came and went inside it). */
+/* The cabinet's buttons for one step (the first step of a tick also counts a tap that came and went inside it).
+ * PAD-1673: a title with no Action button (Star Wars ELG, The Beatles, Jurassic Park, Iron Maiden: buttons.cfg names
+ * none) plays Action on Start, the one other button on its lockdown bar - the screen game hides it from the game. */
 static uint32_t vmr_buttons(int first)
 {
     const struct pm_input *in = pm_input();
+    int act = in->b[PM_BTN_ACTION].known || !in->b[PM_BTN_START].known ? PM_BTN_ACTION : PM_BTN_START;
     uint32_t v = 0;
     if (in->b[PM_BTN_LEFT].down || (first && in->b[PM_BTN_LEFT].pressed)) v |= VM_IN_LEFT;
     if (in->b[PM_BTN_RIGHT].down || (first && in->b[PM_BTN_RIGHT].pressed)) v |= VM_IN_RIGHT;
-    if (in->b[PM_BTN_ACTION].down || (first && in->b[PM_BTN_ACTION].pressed)) v |= VM_IN_ACTION;
+    if (in->b[act].down || (first && in->b[act].pressed)) v |= VM_IN_ACTION;
     return v;
 }
 

@@ -165,8 +165,8 @@ def desk(tmp_path_factory):
     return {"exe": str(exe), "pack": str(pack), "vmrun": vmrun, "dump": dump, "tmp": tmp}
 
 
-def _run(desk, *args):
-    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]))
+def _run(desk, *args, **env_more):
+    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), **env_more)
     return subprocess.run([desk["exe"], "new_game", "secs", "1"] + [str(a) for a in args], capture_output=True,
                           text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
 
@@ -200,6 +200,17 @@ def test_desk_live_play_reads_the_buttons_and_ends_by_itself(desk):
     assert re.search(r"END steps=\d+ hash=\w+ outcome=[01] score=\d+ \((won|lost)\)", log)
     assert "the game has its ball, flippers and buttons back" in log
     assert "GFX COVER 0" in log.split("END steps=")[1]
+
+
+def test_desk_start_is_action_on_a_title_without_one(desk):
+    """PAD-1673: Star Wars ELG, The Beatles, Jurassic Park and Iron Maiden have no Action button (buttons.cfg names
+    none): a video mode plays Action on Start there, and says so as it begins."""
+    log = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "tap", "left", 100, "secs", 120,
+               HARNESS_NO_ACTION="1")
+    assert "Action on Start: this game has no Action button" in log
+    assert re.search(r"step \d+ buttons --A", log) and re.search(r"step \d+ buttons L--", log)
+    log = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "secs", 20)
+    assert "Action on Start" not in log and not re.search(r"step \d+ buttons --A", log)
 
 
 @pytest.mark.parametrize("how, why", [("tilt", "the game took its wait back"), ("ball_end", "the ball ended"),

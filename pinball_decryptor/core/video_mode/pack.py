@@ -450,7 +450,8 @@ def cost(pk, mode_dir, doc):
             + [('%s "%s"' % (o["kind"].capitalize(), o["id"]), o["card"]) for o in others], card))
     return {
         "machine": m["key"], "label": m["label"],
-        "budget": {"memory": m["memory"], "card": m["card"], "atlas": m["atlas"], "measured": bool(m["measured"])},
+        "budget": {"memory": m["memory"], "card": m["card"], "atlas": m["atlas"], "measured": bool(m["measured"]),
+                   "screen": list(m["screen"]) if m.get("screen") else None},
         "memory": memory, "card": card, "card_pictures": pics_card,
         "atlases": [{"w": w, "h": h, "memory": w * h * tb, "card": atlas_card[i],
                      "used_pct": round(100.0 * _used_on(pk, i) / float(w * h), 1)}

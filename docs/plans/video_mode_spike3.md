@@ -77,17 +77,107 @@ pitch and fd, the stage flipped and scaled whole onto 1920 x 1080, every piece o
 the flip, a second smaller screen and a flip with no context left alone, everything let go at the end).
 `tests/test_pad1655_gfx.py` still passes: Spike 2's object is byte-for-byte what main's sources build.
 
-## Still to do (the next stages of this ticket)
+## Stage 2: the screen game state on Spike 3
 
-1. The screen game state on Spike 3 (PAD-1656's `pm_screen_game`, refused on 64-bit today: "not on Spike 3 yet").
-   What Star Wars ELG's Spike 3 port has for it: `ball_launch` (0x31b9b0) and its flags 12 / 13, `coop_add_player`,
-   the switch drain's edge point (PAD-1322) for reading the buttons. What it lacks, all present on the Spike 2 port of
-   the same build: `flippers_off` / `flippers_on` / `flipper_query_call` (PAD-1406), `launch_hold_0..2` and
-   `device_fire_0..2` with `plunger_device` (PAD-1656), `ball_search_delay` / `ball_search_time`. And a hider: Spike
-   2's (PAD-1051) rewrites its 32-bit descriptor table; on Spike 3 a hidden switch has to be kept from the drain at the
-   edge point (its descriptor's handler bits at +0x2e), and the flipper buttons, whose descriptors carry no handler
-   bits (flags 0, PAD-1322), reach the game some other way that has to be found first.
-2. The video mode build for a Spike 3 card: `video_mode_build` compiled for a64 in `spike3_modes.plan`, the picture set
-   under `/games/pad/padmode`, Try it's staging.
-3. Sharper art for the higher-resolution screen; the editor's Spike 3 target and budgets measured here.
-4. The worked example to a win and a loss on Star Wars ELG, matching the app's player; the verdict per Spike 3 build.
+PAD-1656's `pm_screen_game` refused on 64-bit ("not on Spike 3 yet"). It now runs there with the same parts:
+
+- **The sites, read off the 64-bit program beside the Spike 2 build's** (Star Wars ELG 1.10; the cross-build pairing
+  placed three, the rest by hand, then a finder for every build, below): the framework's all-flippers off / on
+  (0x3ea530 / 0x3ea610: the flipper list's +6 flags, Spike 2 0x17d068 / 0x17d13c), the flipper policy's query
+  (0x3ea6e0, `bl hook_dispatch` with id 0x40 and the same two-word block: the 64-bit `hook_call` moves only the
+  `bl`, so the `tbz` after it stays), the three routines that fire the auto plunger for a waiting ball (0x31b400,
+  0x322630, 0x3233f0: flags 12 / 13 then the eject 0x31b130), the device kinds' fire handlers (0x31c5e0, 0x31ca80,
+  0x31c0c0, 0x31cf80: the framework's table at 0x689810 holds 32-byte entries where Spike 2's held 16, the same
+  kinds sharing the same handlers) and the auto plunger's device halfword (0x7497c0; Spike 2 0x58bab0).
+- **The wraps take and return whole registers** (`pm_reg`): they were `unsigned`, which would cut a 64-bit argument
+  in half on Spike 3 (the add-a-player and ball-launch wraps were already armed there, unused). Spike 2's code is
+  unchanged (`pm_reg` is `unsigned` there).
+- **The hider (PAD-1051) at the 64-bit edge point.** The drain (0x3085c0) writes an edge's level into the record and
+  loads the descriptor's handler bits right after the point PAD-1322 hooks (`ldrh w28, [x24, #0x2e]`), so a hidden
+  press has its handler bits cleared and its level byte left reading released, as on Spike 2; the table of hidden
+  switches is Spike 2's, with 64-bit addresses. A shared descriptor is never touched (checked against every record
+  the edges have shown). Rewriting the level byte gives no phantom edges: the node reader keeps its own bitmap (the
+  drain computes the level from it). `pm_button_hide` (menus) rides the same hider on Spike 3 now.
+
+**Proof** (`tools/spike3_emu/proofs/sgrun.sh` + `sgcheck64.py`, `screen_game_test_mode.c` built `-a a64`, hidden and
+muted, Star Wars ELG 1.10, a game with its first ball left in the shooter lane): screen game on (bits 0x17: buttons,
+flippers, ball, clock; ELG has no ball search site, as on Spike 2), taps, holds (0.7 s, 1.5 s), 24 alternating flipper
+presses and Start mashed, 15 s, off; then the flippers, a plunge with a scoring switch, the ball save waited out and a
+drain.
+
+| check | run |
+|---|---|
+| presses seen in it, once each | left 14, right 14, Start 7 (no phantom edge), 27 alternations |
+| the hider | switches 49, 50, 60 taken at their first press, each given back at its first press after |
+| the flipper rules (the bridge's node boards) | coils 0 and 5 cleared at sg.on, none fired through 56 flipper presses, armed again at sg.off, fired at the next presses |
+| the ball | stayed in the shooter lane 33 s, launched only by the rig's plunge after |
+| the control run (no Start in it, one after) | a Start the game hears adds player 2 (its next ball is player 2's) |
+
+## Stage 3: the video mode on a Spike 3 card
+
+- The Spike 3 write already reached a video mode (`code_mode_list` refreshes it; the plan compiles code modes for
+  `a64`, and the payload and the install carry `.assets` and `.padgfx`). What it lacked: **buttons.cfg**. A Spike 3
+  profile has no button shots, so `buttons_into` never ran and a video mode had no buttons to read; it now writes the
+  `input` lines for a 64-bit card with code modes. And **the Action button**: `coop_play.action_button` read only a
+  32-bit switch table, so every Spike 3 title came back without one; it reads the 64-bit device table now (Fallout 79,
+  Pokemon LE 77 / Pro 75, Star Wars 2025 26 (LOCKDOWN BUTTON), Transformers 29, Walking Dead Remastered 69).
+- **A title with no Action button** (Star Wars ELG; on Spike 2 The Beatles, Jurassic Park, Iron Maiden) plays Action on
+  Start (`vm_runtime.h vmr_buttons`; the begin line says so). The screen game hides Start from the game, so a press
+  adds no player.
+- Try it on a Spike 3 card stages it as the Write does (`_tryit_prepare_s3`): the run below used those very steps.
+
+## Stage 4: the worked example on Star Wars ELG, against the app
+
+`scripts/proof_pad1673_rig.py` (stage / app / pairs) and `tools/spike3_emu/proofs/vmrun3.sh`: Night Harbour (original
+placeholder art, sounds and clips) and its two recordings from PAD-1660's maker (the engine's bot to a win, nothing
+pressed to a loss); the card's files staged as Try it stages them (the 64-bit mode.so with the video mode built in,
+night_harbour.assets / .padgfx, buttons.cfg, the port, its 7 sounds on the card's sound container, its 3 clips'
+scenes); booted on rig slot 89, hidden and muted; a game started with its ball in the shooter lane; each recording
+played through the runtime and held at each chosen step for the glass's frame; then a live play on the cabinet's
+buttons.
+
+| | native engine | app's player | Spike 3 machine (emulator) |
+|---|---|---|---|
+| win END | 3141 steps, 01442fa9ef7e2654, won, 33000 | the same | the same |
+| loss END | 5723 steps, 242b9c6419f06780, lost, 4000 | the same | the same |
+| frames at 11 chosen steps (machine's stage cut from the 1920x1080 glass) | | | 0.56 to 1.61 of 255 apart (the scaling) |
+| live play | | | 32 presses (Start as Action), ended by itself, lost; the flippers flipped after |
+
+What the run measured for the budgets (now the Spike 3 column of `video_mode_maker.md` section 5, `budgets.py`
+`measured`): our part of a frame 77 to 94 us on average at 151 to 169 quads (6.4 ms worst), a list built in 27 to 35 us,
+8 to 13 draw calls, 7,753 KB of pictures on GL for the set, the runtime's largest picture side 4096 (the CM4's V3D 4.2
+takes 4096). The card holds the set file raw (the same loader as Spike 2), so its card cost is the set's size. The
+V3D keeps pictures in system memory (no carve-out), so 128 MB is kept as a share of what the game leaves.
+
+**The stage on the 1920x1080 glass**: `s = 1.40625` (the height decides), the stage 1912.5 x 1080 with 3.75 px bars,
+drawn whole with linear filtering. The editor's cost line names the screen ("shown on its 1920 x 1080 screen at
+1.41x").
+
+## Verdict per Spike 3 build
+
+`s3port.py screen-game <program> <port>` reads the screen game's sites off any 64-bit program by the shapes ELG's were
+matched by (flippers by their +6 flag bits and loop; the policy's 0x40 query; launch routines as small-framed callers
+of the eject that read flag 12 or 13 - the serve state machine, with a 208-byte frame, is the fire handlers' to hold;
+the fire handlers from the device kinds table; the device from the halfword the launch routines load), and the drain's
+edge point where the port lacks it. It finds the whole set on every build in the library. The drawing route is the
+same on all (each imports the same presentation calls).
+
+| build | what it needs | done here |
+|---|---|---|
+| Star Wars ELG 1.10 | the screen game's lines | yes: proven (stage 2 and 4) |
+| Fallout LE 0.82 | the lines are found, but its flippers stay live: its flipper flag sync (0x8f96a0) walks a second list first and skips the boards while an entry is pending (0x8f85b0), so the all-flippers off never reaches them (the rig: rules never cleared, 28 flipper fires in the screen game). Needs that sync traced | no |
+| Pokemon LE 0.82, Pokemon Pro 0.87 | the edge point's lines (found: 0x59e444, 0x708144) and the screen game's | lines found, rig run next |
+| Star Wars 2025 LE 0.96, Pro 0.84 | the edge point's lines (0x593414, 0x2b94d4) and the screen game's | lines found, rig run next |
+| Transformers LE 0.96, Walking Dead Remastered LE 0.92 | the screen game's lines | lines found, rig run next |
+| Pokemon LE 0.87 | its card is not in the library | cannot be read here |
+
+The lines found for the six are kept out of their ports until each passes `sgrun.sh` (with `TITLE=`, `BTNS=`; the
+first batch showed each title's start needs its own care: Transformers' start loop pressed Start into a second
+player before the screen game).
+
+## Still to do
+
+1. The six builds above: their rig runs with `sgbatch.sh`, then their lines.
+2. Fallout LE 0.82's flipper sync.
+3. Sharper art for the 1920x1080 glass: the picture set's spare word per picture carrying a texel scale, so a picture
+   packed at the screen's scale is sampled from the same boxes the engine (and the app) use, the stage unchanged.

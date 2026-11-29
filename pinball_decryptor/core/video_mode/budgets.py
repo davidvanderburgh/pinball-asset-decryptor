@@ -6,8 +6,13 @@ platform ticket that measures its machine (PAD-1655 Spike 2, 1673 Spike 3, 1674 
 1675 Spooky, 1676 dots) changes both in one branch or the test says which row moved.
 Spike 2 is measured (PAD-1655, docs/plans/video_mode_spike2_drawing.md): its runtime sends every
 picture to GL as RGBA8, w x h x 4 bytes, and its "KB of pictures on GL" line read 12,039 KB for a
-set whose atlases sum to exactly that; the 48 MB and 2048 x 2048 budgets were kept. The other
+set whose atlases sum to exactly that; the 48 MB and 2048 x 2048 budgets were kept. Spike 3 is measured
+(PAD-1673, docs/plans/video_mode_spike3.md): the same runtime and set file in mode64.so (raw on the card),
+the worked example's 7,753 KB on GL, the GPU's largest picture side 4096; 128 MB kept. The other
 machines' numbers are placeholders until their tickets measure them (``measured`` False).
+
+``screen`` is the machine's screen in pixels where it is known: the stage is drawn on it at
+``min(W / 1360, H / 768)``, centred (video_mode_maker.md section 4).
 
 ``card_atlas`` is how the machine's card holds a packed atlas: ``"raw"`` when the runtime maps the
 texels straight in (Spike 2's ``.padgfx`` set file: w x h x 4 bytes a picture plus its tables, so
@@ -29,9 +34,9 @@ MB = 1024 * 1024
 #: key -> what the machine takes
 MACHINES = {
     "spike2": {"label": "Stern Spike 2", "memory": 48 * MB, "atlas": 2048, "card": 128 * MB, "texel_bytes": 4,
-               "backend": "spike2", "card_atlas": "raw", "measured": True},
+               "backend": "spike2", "card_atlas": "raw", "measured": True, "screen": (1360, 768)},
     "spike3": {"label": "Stern Spike 3", "memory": 128 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
-               "backend": "spike3"},
+               "backend": "spike3", "card_atlas": "raw", "measured": True, "screen": (1920, 1080)},
     "jjp": {"label": "Jersey Jack", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
             "backend": "jjp"},
     "spooky": {"label": "Spooky", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
@@ -68,4 +73,10 @@ def machine(key):
     m = MACHINES.get(key or DEFAULT)
     if m is None:
         raise ValueError("No budgets for %r; the machines are %s." % (key, ", ".join(ORDER)))
-    return dict({"art_scale": 1.0, "card_atlas": "zlib", "measured": False}, **m, key=key or DEFAULT)
+    return dict({"art_scale": 1.0, "card_atlas": "zlib", "measured": False, "screen": None}, **m, key=key or DEFAULT)
+
+
+def stage_scale(key):
+    """How large the 1360x768 stage is drawn on the machine's screen (None when its screen is not known)."""
+    sc = machine(key)["screen"]
+    return min(sc[0] / 1360.0, sc[1] / 768.0) if sc else None

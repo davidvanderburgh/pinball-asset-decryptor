@@ -58,3 +58,22 @@ Desk (WSL, 29 tests): Night Harbour's win (5 steps) and loss, the starter mode o
 blend lost), each caught with marked areas while the replay still ends on the native hash.
 
 Emulator: see the table below (filled in by the proof run).
+
+## The budget meter's red line
+
+The editor's Quads meters (the player's, and the machine's own under Match check) ran red at the budget, 1500, which
+PAD-1655 had proven holds 30 frames a second, not where frames drop. The ramp (`C:/tmp/PAD-1669/gfx/stressjob.sh`, the
+PAD-1655 test mode with its quad count changed live, Godzilla LE 1.16, the game's display covered as a video mode
+covers it, a whole budget-line minute at each step):
+
+| Quads asked | Frames to the glass a second | Quads drawn a frame (most) | Our part of a frame | A list's build |
+|---|---|---|---|---|
+| 1200 | 28.8 (the set's upload minute), 29.7 | 1239 | 0.2 to 0.4 ms | 0.75 ms |
+| 1500 | 29.9, 29.5 | 1538 | 0.2 to 0.3 ms | 1.0 to 1.1 ms |
+| 1800 | 29.5, 30.0 | 1838 | 0.1 to 0.3 ms | 0.7 to 1.2 ms |
+| 2048 | 30.0, 30.0 | 2048 | 0.1 ms | 0.6 to 0.7 ms |
+| 2400 | 29.7, 30.0, 30.0 | **2048** (352 a frame dropped at the list's cap) | 0.1 ms | 0.6 to 0.8 ms |
+
+So on the emulator the first loss is the list's cap, 2048, not frames. The meter now runs to that red line
+(`budgets.PLAY["spike2"]["quads_red"]`), amber past 1500 (a tick on the bar), red at 2048. The amber margin is for the
+GPU fill a real machine pays and the emulator cannot see (PAD-575).

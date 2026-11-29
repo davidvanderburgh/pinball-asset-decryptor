@@ -177,7 +177,8 @@
 .vmp-hash { font-size: 11.5px; font-weight: 400; }
 .vmp-budgets { display: flex; flex-direction: column; gap: 6px; }
 .vmp-bud { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
-.vmp-bud .bar { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.vmp-bud .bar { position: relative; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.vmp-bud .bar s { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--ink-3); opacity: .7; }
 .vmp-bud .bar i { display: block; height: 100%; transition: width .12s cubic-bezier(.2, .75, .25, 1); }
 .vmp-bud b { font-family: var(--mono); font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 112px; text-align: right; }
 .vmp-rec.ok { color: var(--ok); }

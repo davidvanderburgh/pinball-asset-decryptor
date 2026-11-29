@@ -649,14 +649,34 @@ const waitUntil = (ok, ms = 600000) => new Promise((res) => {
   const go = () => (ok() || performance.now() - t0 > ms ? res() : setTimeout(go, 30));
   go();
 });
+// The player's frame at the stage's own size (PAD-1669): the canvas is drawn at whatever size the page shows it, and
+// a frame taken there (1068 px wide in the proof's window) blurred every thin edge differently from the machine's,
+// so the match check marked hearts and letters both drew the same. Drawn at the stage size for the shot, then back.
+function stageShot(r) {
+  const c = r.stage.canvas, w = c.width, h = c.height, [W, H] = r.info.stage, view = r.stage.view;
+  r.stage.view = null;
+  r.stage.resize(W, H);
+  r.draw(0);
+  const url = c.toDataURL("image/png");
+  r.stage.view = view;
+  r.stage.resize(w, h);
+  r.draw(0);
+  return url;
+}
 const frames = (n) => new Promise((res) => { const f = (k) => (k ? requestAnimationFrame(() => f(k - 1)) : res()); f(n); });
 
-function Meter({ label, used, budget, fmt = (v) => v.toLocaleString(), title }) {
-  const pct = budget ? Math.min(100, (100 * used) / budget) : 0;
-  const tone = !budget ? "var(--ink-3)" : pct > 100 * 0.999 ? "var(--err)" : pct > 75 ? "var(--warn)" : "var(--ok)";
-  return html`<div class="vmp-bud" ...${tip(title)}><span>${label}</span>
-    <span class="bar"><i style=${`width:${pct}%;background:${tone}`}></i></span>
-    <b>${fmt(used)}${budget ? " / " + fmt(budget) : ""}</b></div>`;
+// A budget meter. With a measured red line (red: where the machine was seen to start losing frames or quads,
+// PAD-1669) the bar runs to it, goes amber past the budget (its tick) and red at the line; without one it is red at
+// the budget and amber past three quarters of it.
+function Meter({ label, used, budget, red = 0, fmt = (v) => v.toLocaleString(), title }) {
+  const top = red > budget ? red : budget;
+  const pct = top ? Math.min(100, (100 * used) / top) : 0;
+  const amber = red > budget ? budget : 0.75 * budget;
+  const tone = !budget ? "var(--ink-3)" : used >= top * 0.999 ? "var(--err)" : used > amber ? "var(--warn)" : "var(--ok)";
+  const words = red > budget ? title + ". Amber past " + fmt(budget) + ", red at " + fmt(red) + ": where the machine was measured to start dropping" : title;
+  return html`<div class="vmp-bud" ...${tip(words)}><span>${label}</span>
+    <span class="bar"><i style=${`width:${pct}%;background:${tone}`}></i>${red > budget ? html`<s style=${`left:${(100 * budget) / red}%`}></s>` : null}</span>
+    <b>${fmt(used)}${top ? " / " + fmt(top) : ""}</b></div>`;
 }
 
 // ---- sound calibration (PAD-1663): how late this computer's sound is heard, from a tap-along ------------------
@@ -942,7 +962,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
       await waitUntil(() => r.verdict);
       if (r.clip) continue;
       await frames(2);
-      if (await call("vmodes.match_frame", st, r.stage.canvas.toDataURL("image/png"))) steps.push(st);
+      if (await call("vmodes.match_frame", st, stageShot(r))) steps.push(st);
     }
     r.speed = was;
     r.restart(null, x);
@@ -1012,7 +1032,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
         </div>
         <div class="vmp-group"><span class="lab">Budgets · ${m.label || ""}</span>
           <div class="vmp-budgets">
-            <${Meter} label="Quads" used=${pf.quads || 0} budget=${m.quads} title=${"Quads drawn this frame, against what " + (m.label || "the machine") + " draws a frame"} />
+            <${Meter} label="Quads" used=${pf.quads || 0} budget=${m.quads} red=${m.quads_red || 0} title=${"Quads drawn this frame, against what " + (m.label || "the machine") + " draws a frame"} />
             <${Meter} label="Draws" used=${pf.draw_calls || 0} budget=${m.draw_calls} title=${pf.draw_calls_as_machine
               ? "Draw calls this frame as " + (m.label || "the machine") + " makes them: one per run of the same packed atlas and blend (this computer made " + (pf.app_draw_calls || 0) + ")"
               : "Draw calls this frame on this computer, until the pictures are packed as " + (m.label || "the machine") + " packs them"} />
@@ -1028,8 +1048,8 @@ export function VideoModePlayer({ s, onClose, startCard }) {
             <${Button} size="sm" icon="compare" disabled=${mBusy || !(r && r.nrec)} title=${T.match} onClick=${matchCheck}>Match check<//>
           </div>
           ${vm.stats ? html`<div class="vmp-budgets">
-            <${Meter} label="Largest list" used=${vm.stats.largest_list || 0} budget=${m.quads} title=${T.m_list} />
-            ${vm.stats.quads_max != null ? html`<${Meter} label="Quads" used=${vm.stats.quads_max} budget=${m.quads} title=${T.m_quads} />` : null}
+            <${Meter} label="Largest list" used=${vm.stats.largest_list || 0} budget=${m.quads} red=${m.quads_red || 0} title=${T.m_list} />
+            ${vm.stats.quads_max != null ? html`<${Meter} label="Quads" used=${vm.stats.quads_max} budget=${m.quads} red=${m.quads_red || 0} title=${T.m_quads} />` : null}
             <div class="vmp-kv vmp-kv-wide">
               <span ...${tip(T.m_dropped)}>Steps dropped</span><b class=${cx("mono", vm.stats.dropped > 0 && "err-t")}>${vm.stats.dropped || 0}</b>
               ${vm.stats.fps != null ? html`<span ...${tip(T.m_fps)}>Frames a second</span><b class="mono">${vm.stats.fps}</b>` : null}

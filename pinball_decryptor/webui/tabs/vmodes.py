@@ -1012,7 +1012,7 @@ class VideoModesTab(VmMachineMixin, TabService):
             "start": (doc.get("flow") or {}).get("start", ""),
             "skip_clips": (doc.get("entry") or {}).get("skip_clips", "none"),
             "machine": {"key": machine, "label": m["label"], "things": m.get("things", 0), "quads": m.get("quads", 0),
-                        "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
+                        "quads_red": m.get("quads_red", 0), "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
             "recordings": self._recordings(),
         }
 

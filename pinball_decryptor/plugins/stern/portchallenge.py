@@ -132,15 +132,20 @@ def find(elf):
     Things: the shape above) when every named challenge has one; otherwise the start menu's (:func:`menu_generic`):
     each of its kinds that makes a challenge game with a flag of its own is a challenge, taken by its flag alone
     (`value challenge_flag_<n>`, no site: the runtime clears the flag as the ball starts). A build whose menu has
-    no such kind (only the plain challenge game) still gets the menu lines: challenges of the modes' own."""
+    no such kind (only the plain challenge game) still gets the menu lines: challenges of the modes' own.
+
+    PAD-1668: a build with no challenge route still gets its extra-ball test and award (:func:`extra_ball_lines`,
+    :func:`extra_ball_award_lines`, with the notes saying why there is nothing else): a mode GIVES an extra ball on
+    every build, the newest ones too (D&D, King Kong, X-Men, Bond 60th have no challenge route, so their ports had lost
+    the test). The runtime arms the challenge hooks only with `value challenge_on_flag`, so the lines hook nothing."""
     e = Elf(elf)
     names = flag_names(e)
     if not names:
-        return [], ["no FG_ flag name table"]
+        return _extra_ball(e), ["no FG_ flag name table"]
     try:
         on_flag = names.index("FG_PLAYER_CHALLENGE_MODE_ACTIVE")
     except ValueError:
-        return [], ["no FG_PLAYER_CHALLENGE_MODE_ACTIVE flag"]
+        return _extra_ball(e), ["no FG_PLAYER_CHALLENGE_MODE_ACTIVE flag"]
     lines, notes = _handler_route(e, names, on_flag)
     menu = menu_lines(e) if lines else []                       # Bond's own menu code (PAD-615 round 2)
     # PAD-630's end of the ball when the mode that took the pick ends - PAD-619: on every build that has it, not only
@@ -172,7 +177,7 @@ def find(elf):
         if live:
             lines, menu = ["value challenge_on_flag   %d" % on_flag], live
     if not lines:
-        return [], notes or ["no challenge list and no start menu of the known shape"]
+        return _extra_ball(e), notes or ["no challenge list and no start menu of the known shape"]   # PAD-1668
     if generic:
         menu = generic["lines"]
     # PAD-640: a mode's challenge game keeps its own high score - on the handler builds (Bond, Stranger Things), where
@@ -184,7 +189,7 @@ def find(elf):
         scores += screen_lines(e)
     # PAD-643: a mode's challenge ball launched for the player, and the game's own ball-start work that skips a
     # challenge game run in a mode's
-    return (flag_lines(e) + lines + balls_lines(e) + extra_ball_lines(e) + menu + end_ball + scores
+    return (flag_lines(e) + lines + balls_lines(e) + _extra_ball(e) + menu + end_ball + scores
             + launch_lines(e, names) + plain_lines(e, names, on_flag)), []
 
 
@@ -225,7 +230,14 @@ def extra_ball_lines(e):
         movw rX, <count> ; movt rX, <count> ; ldrb rY, [rX] ; adds r0, rY, #0 ; movne r0, #1 ; cmp r0, #0 ;
         subne rY, rY, #1 ; strbne rY, [rX] ; bx lr
     The ball's end asks it before the balls-per-game getter: an extra ball earned in a mode's challenge game (Star Wars
-    ELG 1.10) was played as a second ball. The runtime has it say 0 then. Empty when it is not there, or not once."""
+    ELG 1.10) was played as a second ball. The runtime has it say 0 then. Empty when it is not there, or not once.
+
+    PAD-1668: the movw/movt pair loads the COUNT BYTE's address, a plain absolute byte (Godzilla LE 1.16 0x007ca5c8,
+    X-Men Pro 0.98 0x00662660): one byte for the game, the extra balls the player up has still to play - one more there
+    and the ball's end plays the ball again. It heads the framework's extra-ball block (+4 / +8 + player - 1: that
+    player's own counts, +0xc: the lit ones), and the game's own award adds 1 to it (X-Men Pro 0.98 0x00291f2c: + 1 at
+    +0 and at +8 + player - 1, then its extra-ball event). The newest builds (the Nov 2026 framework: D&D 1.00-1.11,
+    King Kong 0.97-1.01, X-Men 0.98, Bond 60th 1.11) compile it to this same shape, once each."""
     w, base = e.words, e.text_va
     hits = []
     for k in range(len(w) - 9):
@@ -242,6 +254,96 @@ def extra_ball_lines(e):
         return []
     k = hits[0]
     return ["site  challenge_extra_ball 0x%08x 0x%08x 0x%08x" % (base + 4 * k, w[k], w[k + 1])]
+
+
+#: PAD-1668: the extra-ball award's words, (word, mask) or None for any `bl`
+_AWARD_HEAD_64 = ((0xE92D4070, ~0), (0xE1A06000, ~0), None, (0xE3500000, ~0), (0x1A00000B, ~0),
+                  (0xE3002000, 0xFFF0F000), (0xE3402000, 0xFFF0F000), (0xE1C240D0, ~0), (0xE1943005, ~0),
+                  (0x08BD8070, ~0), (0xE1A00004, ~0), (0xE1A01005, ~0), None, (0xE3560000, ~0), (0x11C600F0, ~0),
+                  (0xE3A00002, ~0), (0xE8BD8070, ~0))
+_AWARD_HEAD_32 = ((0xE92D4010, ~0), (0xE1A04000, ~0), None, (0xE3500000, ~0), (0x1A000009, ~0),
+                  (0xE3003000, 0xFFF0F000), (0xE3403000, 0xFFF0F000), (0xE5930000, ~0), (0xE3500000, ~0),
+                  (0x08BD8010, ~0), None, (0xE3540000, ~0), (0x15840000, ~0), (0xE3A00002, ~0), (0xE8BD8010, ~0))
+
+
+def _words_are(w, k, shape):
+    if k < 0 or k + len(shape) > len(w):
+        return False
+    for j, s in enumerate(shape):
+        x = w[k + j]
+        if s is None:
+            if x & 0xFF000000 != 0xEB000000:
+                return False
+        elif x & s[1] & 0xFFFFFFFF != s[0]:
+            return False
+    return True
+
+
+def _award_count(w, k, pop):
+    """The count byte the award block at word `k` adds 1 to, or None when it is not one (see extra_ball_award_lines)."""
+    end = next((j for j in range(k, min(k + 24, len(w) - 1)) if w[j] == 0xE3A00001 and w[j + 1] == pop), None)
+    if end is None or end - k < 10 or any(x & 0xFF000000 != 0xEB000000 for x in w[end - 2:end]):
+        return None
+    lo, hi, byte, eight = {}, {}, [], 0
+    for x in w[k:end - 2]:
+        r = x >> 12 & 0xF
+        if x & 0xFFF00000 == 0xE3000000:
+            lo[r] = (x >> 16 & 0xF) << 12 | x & 0xFFF
+        elif x & 0xFFF00000 == 0xE3400000:
+            hi[r] = (x >> 16 & 0xF) << 12 | x & 0xFFF
+        elif x & 0xFFF00FFF == 0xE5C00000:
+            byte.append(x >> 16 & 0xF)
+        elif x & 0xFFF00FFF == 0xE5C00008:
+            eight += 1
+        elif x & 0xFFF00000 not in (0xE5D00000, 0xE0800000, 0xE2800000, 0xE2400000, 0xE3A00000, 0xE0400000)                 and x & 0xFF000000 != 0xEB000000:
+            return None                                     # anything else: not the award
+    if len(byte) != 1 or eight != 1 or byte[0] not in lo or byte[0] not in hi:
+        return None
+    return hi[byte[0]] << 16 | lo[byte[0]]
+
+
+def _movw_movt(a, b):
+    return ((b >> 16 & 0xF) << 12 | b & 0xFFF) << 16 | (a >> 16 & 0xF) << 12 | a & 0xFFF
+
+
+def extra_ball_award_lines(e):
+    """PAD-1668: `site extra_ball_award` - the framework's own extra-ball award, one shape on every Spike 2 build that
+    has it (the head as the build's scores are wide: 64-bit, Godzilla LE 1.16 0x002b300c, X-Men Pro 0.98 0x00291f2c;
+    32-bit, Beatles 1.29 0x001992ec):
+        push {r4, r5, r6, lr} ; mov r6, r0 ; bl <allowed?> ; cmp r0, #0 ; bne <award> ;
+          movw/movt r2, <points> ; ldrd r4, r5, [r2] ; orrs r3, r4, r5 ; popeq ; mov r0, r4 ; mov r1, r5 ;
+          bl <score them> ; cmp r6, #0 ; strdne r0, r1, [r6] ; mov r0, #2 ; pop
+        (32-bit: push {r4, lr} ; mov r4, r0 ; bl ; cmp ; bne ; movw/movt r3 ; ldr r0, [r3] ; cmp r0, #0 ; popeq ;
+          bl ; cmp r4, #0 ; strne r0, [r4] ; mov r0, #2 ; pop)
+      award (up to `mov r0, #1 ; pop`, at most 24 words): the count byte + 1 (movw/movt rC, <count> ; ldrb ; add #1 ;
+        strb [rC]), the player up's own count + 1 (strb [rC + player - 1, #8]), mov r0, #<audit> ; bl <audit_add> ;
+        bl <the shoot-again lamp> ; mov r0, #1 ; pop   (the player's number by a call, or read in place: Batman 1.13)
+    r0: where the points go when it is refused (a 64- or 32-bit word as the head is; NULL for none). 1: the extra ball
+    is given (the count byte of `site challenge_extra_ball` + 1, the player's own count + 1, the audit, the lamp); 2:
+    refused (the allowed test: the game-play mode, AD_EXTRA_BALL_LIMIT, ...) and the game's extra-ball points scored to
+    the player up instead; 0: refused, no points. No process, show, display or callout of its own: a title's rule code
+    plays those around its call (X-Men Pro 0.98 0x000e1e88). Its count byte must be the extra-ball test's, when that is
+    found. Empty when it is not there, or not once."""
+    w, base = e.words, e.text_va
+    hits = []
+    for k in range(len(w) - len(_AWARD_HEAD_32)):
+        for head in (_AWARD_HEAD_64, _AWARD_HEAD_32):
+            if _words_are(w, k, head):
+                count = _award_count(w, k + len(head), head[-1][0])
+                if count is not None:
+                    hits.append((k, count))
+    if len(hits) != 1:
+        return []
+    k, count = hits[0]
+    xb = extra_ball_lines(e)
+    if xb and _movw_movt(int(xb[0].split()[3], 16), int(xb[0].split()[4], 16)) != count:
+        return []
+    return ["site  extra_ball_award   0x%08x 0x%08x 0x%08x" % (base + 4 * k, w[k], w[k + 1])]
+
+
+def _extra_ball(e):
+    """PAD-1668: the extra-ball test and the award, on every build (with or without a challenge route)."""
+    return extra_ball_lines(e) + extra_ball_award_lines(e)
 
 
 def _short(stem):

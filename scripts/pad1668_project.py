@@ -11,7 +11,8 @@ Writes into <project folder>/modes:
   video_scoop/   the blocks mode VIDEO SCOOP: each ball lights the scoop (--scoop: the card's shot name; Godzilla
                  "Right scoop"); the scoop made while it is not running starts it, which plays SCOOP RAID with a multiplier of 2 passed in;
                  when the video mode is over it starts a multiball of 1 + the phases won (2 or 3 balls; none when no
-                 phase was won), keeps the best points in a saved variable, and ends when the multiball is over.
+                 phase was won), keeps the best points in a saved variable, and ends when its multiball is down to
+                 one ball (its own multiball is not the game's, so no multiball_end event comes).
 With --media the video mode's sounds are made too (needs ffmpeg for its music).
 """
 import json
@@ -60,7 +61,8 @@ def blocks_program(scoop):
     res = lambda what: {"k": "video_result", "video": VIDEO, "what": what}     # noqa: E731
     return {
         "name": "VIDEO SCOOP", "seconds": 0, "ends_on_drain": True,
-        "vars": [{"name": "best", "reset": "saved"}, {"name": "phases", "reset": "mode"}],
+        "vars": [{"name": "best", "reset": "saved"}, {"name": "phases", "reset": "mode"},
+                 {"name": "in mb", "reset": "mode"}],
         "timers": [],
         "scripts": [
             {"hat": {"kind": "event", "event": "ball_start", "when": "idle"},
@@ -76,12 +78,17 @@ def blocks_program(scoop):
                      "then": [{"op": "set", "var": "best", "value": res("points")}], "else": None},
                     {"op": "if", "cond": {"k": "cmp", "op": ">", "a": var("phases"), "b": n(0)},
                      "then": [{"op": "log", "text": "VIDEO SCOOP: a multiball of 1 + the phases won"},
+                              {"op": "set", "var": "in mb", "value": n(1)},
                               {"op": "multiball", "save": 10,
                                "balls": {"k": "op", "op": "+", "a": n(1), "b": var("phases")}}],
                      "else": [{"op": "log", "text": "VIDEO SCOOP: no phase won - no multiball"},
                               {"op": "end_mode"}]}]},
-            {"hat": {"kind": "event", "event": "multiball_end", "when": "running"},
-             "do": [{"op": "end_mode"}]},
+            # its own multiball is not one of the game's: no multiball_end event comes - it looks itself
+            {"hat": {"kind": "every", "seconds": 2},
+             "do": [{"op": "if", "cond": {"k": "and", "a": {"k": "cmp", "op": ">", "a": var("in mb"), "b": n(0)},
+                                          "b": {"k": "cmp", "op": "<", "a": {"k": "balls"}, "b": n(2)}},
+                     "then": [{"op": "log", "text": "VIDEO SCOOP: its multiball is over"}, {"op": "end_mode"}],
+                     "else": None}]},
         ],
     }
 

@@ -7341,9 +7341,10 @@ int pm_ball_save(unsigned seconds)
 static int extra_ball_tilted(void);   /* below, by the tilt's own checks */
 static volatile unsigned char *extra_ball_byte(void)
 {
-    pm_addr a = fn("challenge_extra_ball"), d = data("extra_ball_count");
-    if (a) {
-        unsigned w0 = *(volatile unsigned *)a, w1 = *(volatile unsigned *)(a + 4);
+    struct site *x = site("challenge_extra_ball");
+    pm_addr d = data("extra_ball_count");
+    if (x && x->ok) {   /* the port's words, not the live ones: a challenge game hooks the test (its first words a branch) */
+        unsigned w0 = x->w0, w1 = x->w1;
         if ((w0 & 0xFFF00000u) == 0xE3000000u && (w1 & 0xFFF00000u) == 0xE3400000u) {
             unsigned lo = ((w0 >> 4) & 0xF000u) | (w0 & 0x0FFFu), hi = ((w1 >> 4) & 0xF000u) | (w1 & 0x0FFFu);
             return (volatile unsigned char *)(unsigned long)((hi << 16) | lo);
@@ -7368,6 +7369,14 @@ int pm_extra_ball(void)
     }
     if (!pm_in_game() || extra_ball_tilted()) return 0;
     if (*cnt >= 9) return 0;
+    if (fn("extra_ball_award")) {   /* the game's own award: its audit, the player's count, the shoot-again lamp, and
+                                       its own limits (AD_EXTRA_BALL_LIMIT...): 1 given, 2 refused for points, 0 not */
+        unsigned r;
+        OG_SELF(r = ((unsigned (*)(unsigned))(unsigned long)fn("extra_ball_award"))(0));
+        say("extra ball: the game's own award for player %u - %s (%u to play)", pm_player(),
+            r == 1 ? "given" : r == 2 ? "refused by the game's rules (its points instead)" : "refused", (unsigned)*cnt);
+        return r == 1;
+    }
     *cnt = (unsigned char)(*cnt + 1);
     say("extra ball: given to player %u - %u to play", pm_player(), (unsigned)*cnt);
     return 1;
@@ -12688,8 +12697,6 @@ static int ball_tilted(void)
     return pm_event("tilt") >= 0 && event_count(pm_event("tilt")) != beh.tilts;
 }
 
-/* PAD-1668: pm_extra_ball's tilt check (up there, before og and ball_tilted are) */
-static int extra_ball_tilted(void) { return og.tilted || ball_tilted(); }
 
 int pm_ball_end_hold(unsigned ms)
 {
@@ -12884,6 +12891,9 @@ static struct {
     int tiltw_id, tilt_id, game_id, ball_id;     /* the bus ids of the port's events, -1 = none */
     unsigned balls;
 } og = { .fresh = 1, .tiltw_id = -1, .tilt_id = -1, .game_id = -1, .ball_id = -1 };
+
+/* PAD-1668: pm_extra_ball's tilt check (up there, before og and ball_tilted are) */
+static int extra_ball_tilted(void) { return og.tilted || ball_tilted(); }
 
 
 /* a return address in this object (its code, or one of its trampolines) */

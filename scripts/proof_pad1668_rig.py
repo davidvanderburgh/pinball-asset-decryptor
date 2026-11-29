@@ -114,16 +114,27 @@ class Rig:
 
 
 def wait_line(rig, pat, seconds, keep=None):
+    if keep is not None:                             # a line read already (by an earlier wait) counts
+        for ln in keep:
+            m = re.search(pat, ln)
+            if m and ln not in _SEEN:
+                _SEEN.add(ln)
+                return ln, m
     t0 = time.time()
     while time.time() - t0 < seconds:
         for ln in rig.new_lines():
             if keep is not None:
                 keep.append(ln)
             m = re.search(pat, ln)
-            if m:
+            if m and (keep is None or ln not in _SEEN):
+                if keep is not None:
+                    _SEEN.add(ln)
                 return ln, m
         time.sleep(2)
     return None, None
+
+
+_SEEN = set()
 
 
 def recordings(project, out):
@@ -201,13 +212,13 @@ def one_play(rig, run, r, start_sw, press_ms, out, plunge_first):
     drains = 0
     ended = None
     for _ in range(6):                               # drain them one at a time until the multiball is over
-        ln3, m3 = wait_line(rig, r"END \((.*)\): \d+ scores", 3, lines)
+        ln3, m3 = wait_line(rig, r"multiball: ours is over|its multiball is over|END \((.*)\): \d+ scores", 3, lines)
         if ln3:
             ended = ln3
             break
         rig("drain")
         drains += 1
-        ln3, m3 = wait_line(rig, r"END \((.*)\): \d+ scores", 8, lines)
+        ln3, m3 = wait_line(rig, r"multiball: ours is over|its multiball is over|END \((.*)\): \d+ scores", 8, lines)
         if ln3:
             ended = ln3
             break

@@ -161,6 +161,16 @@ static void find_score(void)
             else if (!strcmp(nm, "scores")) { a_scores = sym[k].st_value; sz_scores = sym[k].st_size; }
         }
     }
+    if (!a_score && C.scoreat[0] && C.scoreat_size == n) {  /* stripped: the app found them (score_sigs.py) */
+        unsigned long long h = 14695981039346656037ULL;     /* FNV-1a 64 of the whole program */
+        for (uint32_t i = 0; i < n; i++) { h ^= f[i]; h *= 1099511628211ULL; }
+        if (h == C.scoreat_hash) {
+            a_score = C.scoreat[0]; a_in = C.scoreat[1]; a_up = C.scoreat[2]; a_scores = C.scoreat[3];
+            sz_scores = (size_t)C.scoreat_bps * 4;
+            say("%s: the game's score call from the mode's file (a stripped program, the one it was made for)", C.slug);
+        } else
+            say("%s: this game program is not the one the mode's score places were found in", C.slug);
+    }
     free(f);
     if (!a_score || !a_in || !a_up || !a_scores || sz_scores % 4 || sz_scores / 4 < 4 || sz_scores / 4 > 8) {
         say("%s: the game's score call is not in its symbols: a play does not pay into it", C.slug);

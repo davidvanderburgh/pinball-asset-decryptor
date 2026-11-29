@@ -4,6 +4,7 @@ The runtime itself (tools/padvm/padvm_fast.so) is proved in the emulator (script
 app writes for it, its budgets against the plan, and the checked-in object against its sources.
 """
 import hashlib
+import json
 import os
 import re
 import sys
@@ -374,14 +375,14 @@ def test_pb_update_carries_a_video_mode(tmp_path):
     with tarfile.open(out, "r:gz") as tf:
         names = tf.getnames()
         conf = tf.extractfile("etc/pinball.conf").read().decode()
-        size = tf.extractfile("game/queen/pad/pinprog.size").read()
+        md5 = tf.extractfile("game/queen/pad/pinprog.md5").read()
         assert tf.getmember("game/queen/pad/padvm_pbio.so").mode == 0o755
         assert all(m.uid == 0 for m in tf.getmembers())
     assert sorted(names) == sorted(["etc/pinball.conf", "game/queen/pad", "game/queen/pad/padvm_pbio.so",
-                                    "game/queen/pad/pinprog.size", "game/queen/pad/vm", "game/queen/pad/vm/nh.vmcfg",
+                                    "game/queen/pad/pinprog.md5", "game/queen/pad/vm", "game/queen/pad/vm/nh.vmcfg",
                                     "game/queen/pad/vm/nh.vmpack"])
-    assert size == b"1234\n" and conf.splitlines()[:2] == [PV.CONF_MARK, "gamedir=/game/queen"]
-    assert "LD_PRELOAD=$gamedir/pad/padvm_pbio.so" in conf and "wc -c < $gamedir/pinprog" in conf
+    assert md5.strip() == hashlib.md5(b"p" * 1234).hexdigest().encode() and conf.splitlines()[:2] == [PV.CONF_MARK, "gamedir=/game/queen"]
+    assert "LD_PRELOAD=$gamedir/pad/padvm_pbio.so" in conf and "md5sum < $gamedir/pinprog" in conf
     with pytest.raises(ValueError):
         PV.write_update(str(vm), "queen", str(prog), str(tmp_path / "nh.upd"), runtime=str(rt))
     (vm / "nh.vmcfg").unlink()
@@ -451,7 +452,8 @@ def test_make_the_machines_files_for_each_maker(tmp_path):
     r = DL.make("pb", md, doc, "night_harbour", str(upd))
     assert r["path"].endswith("pbpad_night_harbour.upd") and "USB stick" in r["msg"]
     with tarfile.open(r["path"], "r:gz") as tf:
-        assert tf.extractfile("game/alien/pad/pinprog.size").read() == b"777\n"
+        assert tf.extractfile("game/alien/pad/pinprog.md5").read().strip() == \
+            hashlib.md5(b"p" * 777).hexdigest().encode()
         assert "game/alien/pad/vm/night_harbour.vmcfg" in tf.getnames()
     # American Pinball: the package back with the mode in it
     z = tmp_path / "h.zip"
@@ -507,3 +509,69 @@ def test_multiboot_update_carries_the_chosen_video_mode(tmp_path):
     assert any("holds no video mode" in e for e in mt.validate_form(form, sources=False))
     form.video_mode, form.platform = str(vm), "stern"
     assert any("rides only" in e for e in mt.validate_form(form, sources=False))
+
+
+def _elf(sections):
+    """A minimal ELF64 (little-endian) holding [(name, addr, bytes or size)] sections, for score_sigs.find."""
+    import struct as st
+    names = b"\0.shstrtab\0" + b"".join(n.encode() + b"\0" for n, _a, _d in sections)
+    blob = bytearray(64)
+    table = []
+    for n, a, d in [(".shstrtab", 0, names)] + list(sections):
+        data = d if isinstance(d, (bytes, bytearray)) else b""
+        size = len(d) if isinstance(d, (bytes, bytearray)) else d
+        table.append((names.index(b"\0" + n.encode() + b"\0") + 1, a, len(blob), size))
+        blob += data
+    shoff = len(blob)
+    blob += bytes(64)                                                          # the null section
+    for name_off, a, off, size in table:
+        blob += st.pack("<IIQQQQIIQQ", name_off, 1, 0, a, off, size, 0, 0, 1, 0)
+    blob[0:4] = bytes([0x7F]) + b"ELF"
+    blob[4] = 2
+    st.pack_into("<Q", blob, 0x28, shoff)
+    st.pack_into("<HHH", blob, 0x3A, 64, len(table) + 1, 1)
+    return bytes(blob)
+
+
+def test_stripped_pinball_brothers_program_still_pays():
+    """plugins/pb/score_sigs: the committed signatures find the score call, in_game, player_up and scores in a
+    program with no symbols (the later compiler's inlined call; FreeWPC's own sections, the same size); the door's
+    scoreat line names that program only (its size and FNV-1a hash)."""
+    import struct as st
+    from pinball_decryptor.plugins.pb import score_sigs as SS
+    sigs = json.load(open(SS.SIGS, encoding="utf-8"))
+    assert set(sigs["names"]) == set(SS.NAMES) and sigs["bps"] == 5
+    assert any(s.get("pat") == SS.INLINED for s in sigs["names"]["score_long_unmultiplied"])
+    others = {s.get("fn") for n in ("in_game", "scores") for s in sigs["names"][n]}
+    up = next(s for s in sigs["names"]["player_up"] if s.get("at") and s["fn"] not in others)   # it alone
+    secs = {s["section"]: s for n in ("in_game", "scores") for s in sigs["names"][n] if "section" in s}
+    taddr = 0x401000
+    code = bytearray(b"\xcc" * 64)
+    fn_at = taddr + len(code)
+    code += bytes(0 if t == "??" else int(t, 16) for t in SS.INLINED.split()) + b"\xcc" * 32
+    up_at = len(code)
+    code += bytes(0 if t == "??" else int(t, 16) for t in up["pat"].split()) + b"\xcc" * 32
+    io, isz, off, kind = up["at"]
+    want_up = 0x4c4ed7
+    v = want_up - (taddr + up_at + io + isz) if kind == "rip" else want_up
+    st.pack_into("<i" if kind == "rip" else "<I", code, up_at + io + off, v)
+    sections = [(".text", taddr, bytes(code))]
+    places = {}
+    for k, (name, s) in enumerate(sorted(secs.items())):
+        a = 0x4c2a00 + k * 0x1000
+        sections.append((name, a, s["size"]))
+        places[name] = a
+    blob = _elf(sections)
+    got = SS.find(blob)
+    want = {"score_long_unmultiplied": fn_at, "player_up": want_up, "bps": 5}
+    for n in ("in_game", "scores"):
+        s = next(x for x in sigs["names"][n] if "section" in x)
+        want[n] = places[s["section"]] + s["off"]
+    assert got == want
+    line = SS.cfg_line(blob).split()
+    assert line[0] == "scoreat" and int(line[1]) == fn_at and int(line[6]) == len(blob)
+    assert int(line[7], 16) == SS.fnv64(blob) and SS.fnv64(b"") == 0xcbf29ce484222325
+    assert SS.find(b"not a program") is None and SS.cfg_line(b"not a program") == ""
+    # a section of another size (another layout): no score, rather than a wrong one
+    bad = _elf([(".text", taddr, bytes(code))] + [(n, places[n], secs[n]["size"] + 8) for n in sorted(secs)])
+    assert SS.find(bad) is None

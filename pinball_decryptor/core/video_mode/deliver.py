@@ -66,14 +66,14 @@ def title_of(machine, src):
                   "American Pinball.")
 
 
-def pinprog_size(upd, title):
-    """The size of the game program a Pinball Brothers update carries (``game/<dir>/pinprog``)."""
+def pinprog_of(upd, title):
+    """The game program a Pinball Brothers update carries (``game/<dir>/pinprog``), its bytes."""
     d = _plugin("pb")._titles_module().TITLES[title]["dir"]
     want = "game/%s/pinprog" % d
     with tarfile.open(upd, "r:gz") as tf:
         for m in tf:
             if m.name.lstrip("./") == want and m.isfile():
-                return m.size
+                return tf.extractfile(m).read()
     raise Refused("%s carries no game program (%s): bring the update that put this machine's game program on it."
                   % (os.path.basename(upd), want))
 
@@ -91,13 +91,15 @@ def make(machine, folder, doc, slug, src, log=None):
     vm = os.path.join(out, "vm_%s" % title)
     shutil.rmtree(vm, ignore_errors=True)
     os.makedirs(out, exist_ok=True)
-    mod.build(folder, doc, vm, slug, title, log=log)
     if machine == "pb":
+        prog = pinprog_of(src, title)
+        mod.build(folder, doc, vm, slug, title, log=log, pinprog=prog)
         path = os.path.join(out, "pbpad_%s.upd" % slug)
-        mod.write_update(vm, title, pinprog_size(src, title), path)
+        mod.write_update(vm, title, prog, path)
         return {"path": path, "msg": "Made %s. Copy it to the top folder of a USB stick and power the machine up "
                                      "with the stick in: its updater installs it. It plays in the game program "
                                      "%s carries." % (os.path.basename(path), os.path.basename(src))}
+    mod.build(folder, doc, vm, slug, title, log=log)
     if machine == "ap":
         stem = os.path.basename(src)[:-4]
         path = os.path.join(out, "%spad.pkg" % stem)

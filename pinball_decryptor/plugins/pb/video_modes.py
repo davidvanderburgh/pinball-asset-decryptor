@@ -74,12 +74,39 @@ def cfg_lines(title):
     return [x for x in lines if x]
 
 
-def build(folder, doc, out_dir, slug, title, log=None):
+def build(folder, doc, out_dir, slug, title, log=None, pinprog=None):
     """Write the video mode ``slug`` (its folder and loaded document) for ``title`` into ``out_dir``: what
-    ``$PADVM_DIR`` holds on the machine and in the emulator. Returns :func:`host_files.write`'s summary."""
+    ``$PADVM_DIR`` holds on the machine and in the emulator. ``pinprog`` (its bytes or path), the game program the
+    mode is for: a stripped one gets the ``scoreat`` line (:mod:`.score_sigs`), so a finished play still pays into
+    its score. Returns :func:`host_files.write`'s summary."""
     from ...core.video_mode import host_files as H
     left, right, action, _word = buttons(title)
-    return H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)
+    extra = cfg_lines(title)
+    if pinprog is not None:
+        from . import score_sigs
+        blob = _blob(pinprog)
+        line = score_sigs.cfg_line(blob)
+        if line and not _has_symbols(blob):
+            extra.append(line)
+        elif not line and log:
+            log("this game program's score is not found: a finished play does not pay into it")
+    return H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=extra, log=log)
+
+
+def _blob(pinprog):
+    if isinstance(pinprog, (bytes, bytearray)):
+        return bytes(pinprog)
+    with open(pinprog, "rb") as f:
+        return f.read()
+
+
+def _has_symbols(blob):
+    """The door finds a program's score by its own symbol table when it has one."""
+    from . import score_sigs
+    try:
+        return ".symtab" in score_sigs._sections(blob)
+    except (ValueError, KeyError):
+        return False
 
 
 #: the first line of the /etc/pinball.conf a PAD update writes (the machine's own holds only ``gamedir=``)
@@ -90,14 +117,16 @@ _SKIP = ("padvm.log", "padvm.shared", ".start", ".replay", ".inputs", ".holds", 
 def conf_text(title):
     """/etc/pinball.conf for the machine: its own ``gamedir=`` line, then the preload. Both init scripts (S02pinprog,
     S11vidprog) source it just before ``cd $gamedir; ./pinprog`` / ``./vidprog``; the preload is exported only while
-    ``$gamedir/pad`` holds the runtime, a video mode and the size of the pinprog the mode was built for, so any other
+    ``$gamedir/pad`` holds the runtime, a video mode and the md5 of the pinprog the mode was built for (Alien 4.0
+    and 4.1.2 are the same size), so any other
     pinprog (a later update of the maker's) plays as it shipped."""
     d = _titles_module().TITLES[title]["dir"]
     return "\n".join([
         CONF_MARK,
         "gamedir=/game/%s" % d,
         'if [ -f $gamedir/pad/%s ] && [ -d $gamedir/pad/vm ] && [ -f $gamedir/pinprog ] && '
-        '[ "$(wc -c < $gamedir/pinprog)" = "$(cat $gamedir/pad/pinprog.size 2>/dev/null)" ]; then' % RUNTIME,
+        '[ "$(md5sum < $gamedir/pinprog | cut -d" " -f1)" = "$(cat $gamedir/pad/pinprog.md5 2>/dev/null)" ]; then'
+        % RUNTIME,
         "    export PADVM_DIR=$gamedir/pad/vm LD_PRELOAD=$gamedir/pad/%s" % RUNTIME,
         "fi",
         ""])
@@ -106,8 +135,8 @@ def conf_text(title):
 def write_update(vm_dir, title, pinprog, out, runtime=None):
     """Write ``out`` (a ``pb*.upd``: the machine's own update, a gzipped tar its S12zupdate.sh unpacks over ``/`` from
     the USB stick) carrying the video mode the app built in ``vm_dir`` for ``title``: ``etc/pinball.conf``
-    (:func:`conf_text`) and ``game/<dir>/pad/`` (the runtime, ``pinprog.size``, ``vm/``). ``pinprog`` is the game
-    program the mode is for (its size is the gate). Returns the member names."""
+    (:func:`conf_text`) and ``game/<dir>/pad/`` (the runtime, ``pinprog.md5``, ``vm/``). ``pinprog`` is the game
+    program the mode is for, its path or bytes (its md5 is the gate). Returns the member names."""
     import io
     import tarfile
     import time
@@ -139,8 +168,8 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
         add(pad, mode=0o755, is_dir=True)
         with open(runtime, "rb") as f:
             add(pad + RUNTIME, f.read(), 0o755)
-        size = pinprog if isinstance(pinprog, int) else os.path.getsize(pinprog)   # its size, or the program
-        add(pad + "pinprog.size", b"%d\n" % size)
+        import hashlib
+        add(pad + "pinprog.md5", hashlib.md5(_blob(pinprog)).hexdigest().encode("ascii") + b"\n")
         add(pad + "vm/", mode=0o777, is_dir=True)
         for n in names:
             with open(os.path.join(vm_dir, n), "rb") as f:

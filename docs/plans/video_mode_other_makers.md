@@ -111,8 +111,20 @@ END line) is `tools/padvm/padvm_play.h`, shared with Barrels of Fun's runtime.
   scale, at least its floor) into the player's score through the game's own FreeWPC `score_long_unmultiplied`, found
   in the program's symbol table; the rules run on GNU Pth (one OS thread, cooperative), so the call from inside the
   game's own read is made between two of its tasks. Alien 4.1.1 keeps its symbols; **Alien 4.1.2 and 4.0 are
-  stripped**, and their score routines were compiled differently enough that 4.1.1's do not match them by shape, so
-  there the play says it is not paid (left, below).
+  stripped**, and compiled differently: there `score_copy` and the multiplier are inlined into
+  `score_long_unmultiplied`, which tail-jumps into `score_award`. `plugins/pb/score_sigs.py` finds the four places
+  without symbols, from signatures made once off 4.1.1 (`score_sigs.json`: masked byte patterns only, nothing of the
+  program kept): the call by 4.1.1's shape or the later compiler's inlined one; `in_game` and `scores` by their place
+  in FreeWPC's own `direct` / `permanent` sections (the same size in all three builds); `player_up` by the small
+  functions that use it, each matching once and all agreeing. `plugins/pb/video_modes.build(pinprog=...)` writes
+  them into the `.vmcfg` as `scoreat <call> <in_game> <player_up> <scores> <bps> <size> <fnv64>`, and the door uses
+  them only on that very program (size and FNV-1a 64 of the whole file: 4.0 and 4.1.2 are the same size). The
+  machine's update gates its preload on the program's md5 for the same reason. Proven in the rig: the win replay on
+  Alien 4.1.2 and on Alien 4.0 (from its restore image) - "the game's score call from the mode's file", END at the
+  native hash, "paid 500000 into the game's score: player 1 0 -> 500000", the game running on; and the 4.1.2 mode
+  played on 4.0: "this game program is not the one the mode's score places were found in", no pay, END still at the
+  native hash. Queen's and ABBA's programs: their rig images were pruned, so they are found the same way once
+  prepared (an unfound one says so and does not pay).
 
 ## Proof on Alien (emulator, hidden, muted; `tools/padvm/proof_pbio.sh`)
 
@@ -278,7 +290,8 @@ each column and `tests/test_pad1677_other_makers.py` keeps this table and `budge
 In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
-1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
+1. **Pinball Brothers, the rest.** Queen's and ABBA's programs checked against the signatures (their rig images to be
+   prepared again). Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):

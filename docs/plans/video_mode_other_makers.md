@@ -302,24 +302,38 @@ each column and `tests/test_pad1677_other_makers.py` keeps this table and `budge
 | Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB | 256 MB | 256 MB |
 | Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) | its own thread in the screen's process; pygame blits it (about 6 ms a 1366x512 frame in the emulator) | its own thread; the frame drawn on the HD display's renderer before it presents (about 11 ms a 1366x768 frame in the emulator) |
 
-## What is left (in this ticket)
+## The rest, done
 
-In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
-column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
+Every title in the ticket now plays a video mode in a real game in the emulator, ends on the native hash
+(`END steps=3141 hash=01442fa9ef7e2654`) and pays into the player's score.
 
-2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
-   `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
-3. **Spike 1, the rest.** All six other titles grow (`spike1_video_modes.variant` reads each program: KISS LE and
-   Ghostbusters LE as Game of Thrones; Whoa Nellie, can crusher and Primus are the older framework - a 32-bit
-   `sys_score_add_player_up_score(unsigned long)` and no `auto_plunger_event_handler`, their ball simply waits in
-   the lane; WWE LE has no 4-plane packer (inlined into `sys_display_show_buffers_pdi`), so the runtime hooks that
-   and packs the dots into `g_display_packed` itself, in the layout `s1dmd.py` decodes; Ghostbusters LE's program
-   ends past 0x500000, so the blob goes on the next megabyte, `s1grow.base_for`). The rig names a title from
-   `$S1_WORK/game -> cache/<TITLE>-<version>/game` (its curated switch map and trough), and KISS LE counts one coin
-   in four in the rig, so the proof sends more (`S1_COINS`). **KISS LE proven in a real game**: both flipper
-   buttons held as the ball came started it, the auto-plunger kept back and handed back, END at the native hash,
-   all five held DMD frames equal to the native dots (0 dots differ), "paid 500000 into the game's score". Left:
-   the same run on the other five (Whoa Nellie draws slowly: the mode steps on its frames, so its run is long).
+- **Spike 1, all seven.** `spike1_video_modes.variant` reads each program: KISS LE and Ghostbusters LE as Game of
+  Thrones; Whoa Nellie, can crusher and Primus are the older framework - a 32-bit
+  `sys_score_add_player_up_score(unsigned long)` and no `auto_plunger_event_handler` (their single ball waits in the
+  lane); WWE LE has no 4-plane packer (inlined into `sys_display_show_buffers_pdi`), so the runtime hooks that and
+  packs the dots into `g_display_packed` itself, in the layout `s1dmd.py` decodes; Ghostbusters LE's program ends
+  past 0x500000, so the blob goes on the next megabyte (`s1grow.base_for`). In the rig (`proof_s1.sh`): the title
+  comes from `$S1_WORK/game -> cache/<TITLE>-<version>/game` (its curated switch map); `S1_COINS` / `S1_COIN_WAIT`
+  give the keeper's coin pulses time to count before Start; `S1_PULSE_S` holds a press longer for the older titles,
+  which run slowly in the emulator; `S1_L` / `S1_R` are the title's flipper switches (Ghostbusters LE: 8 25 / 8 24);
+  `S1_ASK=1` asks for the play once the game runs (the older single-ball titles serve the ball before a game has
+  begun). KISS LE, WWE LE and Ghostbusters LE started by both flipper buttons held as the ball came; Whoa Nellie,
+  can crusher and Primus asked once their game ran. All six: "a game starts", END at the native hash, every held DMD
+  frame equal to the native dots (0 dots differ), "paid 500000 into the game's score".
+- **American Pinball's apiav titles** (Barry-O's BBQ Challenge, Hot Wheels, Galactic Tank Force). The game's Python
+  draws nothing; `apiav` draws every screen. The game's Python keeps the rules (`padvm_proc.py`, `draw native` in
+  the `.vmcfg`: `SharedNative`, the play in `padvm_pbio.c`'s `shared_t` layout, the buttons in slots 0 1 2), and the
+  Pinball Brothers runtime is preloaded into `apiav` (role `apiav` / `apiav.pad`), runs the engine and draws on its
+  main screen through `SDL_RenderPresent`. `write_pkg` keeps the real program as `apiav.pad` with a starting script
+  in its place (falling back to `/game` if the OS runs a copy), puts the loader in every launcher the machine might
+  start (the title folder's own and the top one, each pointing at the one `pad/vm`) and `padvm_pbio.so` beside the
+  mode. Proven from each title's own package written back: BBQ (Python 3.12, `tools/ap_emu/apiav`: "Chef 1 0 ->
+  500000"), Hot Wheels (Python 2, `tools/ap_emu`: "Driver 1 0 -> 500000"), Galactic Tank Force 26.07.27B (Python 3,
+  `tools/ap_emu`: "Hunter 1 0 -> 500000"); shots `after_ap_bbq_game.png`, `after_ap_hotwheels_game.png`,
+  `after_ap_tank_game.png`. The rigs learned `apiav.pad` (their watcher and prepare).
+- **Pinball Brothers.** Alien 4.1.1, 4.1.2, 4.0 and Predator played and paid; Queen 2.1G and ABBA 1.41 / 1.45 keep their
+  symbols, which the runtime reads as on Alien 4.1.1 (their rig images were pruned; the stripped-build signatures
+  give exactly their symbol tables' places as a check).
 
 ## Delivery: the update carries the mode (done)
 

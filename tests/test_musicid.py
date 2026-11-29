@@ -5,6 +5,7 @@ is validated separately once a key is available.
 """
 import io
 import json
+from types import SimpleNamespace
 
 from pinball_decryptor.core import musicid as M
 
@@ -101,7 +102,8 @@ def test_pipeline_identifies_and_renames(tmp_path, monkeypatch):
     # a long Sound-Test-named SFX: must be skipped, not re-titled
     _write_tone_wav(assets / "idx0384 - SE FX ZEPPELIN AWARD.wav")
 
-    monkeypatch.setattr(M, "fingerprint_file", lambda p: ("FP", 22))
+    monkeypatch.setattr(M, "find_fingerprint_backend", lambda: ("fpcalc", "fpcalc"))
+    monkeypatch.setattr(M, "fingerprint_file", lambda p, *, backend: ("FP", 22))
     monkeypatch.setattr(M, "lookup", lambda fp, d, k, **kw: _SAMPLE)
 
     done = {}
@@ -120,6 +122,37 @@ def test_pipeline_identifies_and_renames(tmp_path, monkeypatch):
     assert M.MUSIC_IDS_CSV in names
     # The Sound-Test-named SFX kept its game name — no appended song title.
     assert "idx0384 - SE FX ZEPPELIN AWARD.wav" in names, names
+
+
+def test_music_prerequisite_detects_missing_ffmpeg_muxer(monkeypatch):
+    from pinball_decryptor.core.prereqs import Prerequisite, check_prerequisite
+
+    monkeypatch.setattr(M.shutil, "which", lambda *a, **k: None)
+    monkeypatch.setattr(M, "find_ffmpeg", lambda: "/bin/ffmpeg")
+    reply = SimpleNamespace(returncode=0, stdout=b"Unknown format 'chromaprint'.",
+                            stderr=b"")
+    monkeypatch.setattr(M.subprocess, "run", lambda *a, **k: reply)
+    prereq = Prerequisite("Music fingerprinting", "host", "music-fingerprint", "")
+    assert not check_prerequisite(prereq).ok
+    reply.stdout = b"Muxer chromaprint [Chromaprint]:\n"
+    assert check_prerequisite(prereq).ok
+
+
+def test_music_pipeline_reports_missing_backend_once(tmp_path, monkeypatch):
+    _write_tone_wav(tmp_path / "idx0001.wav")
+    _write_tone_wav(tmp_path / "idx0002.wav")
+    lookups = []
+    logs = []
+    done = []
+    monkeypatch.setattr(M, "find_fingerprint_backend", lambda: None)
+    monkeypatch.setattr(M, "lookup", lambda *args: lookups.append(args))
+    pipeline = M.MusicIdPipeline(str(tmp_path), lambda *a: logs.append(a),
+                                 lambda *a: None, lambda *a: None,
+                                 lambda *a: done.append(a), client_key="KEY")
+    pipeline.run()
+    assert done == [(False, M.FFMPEG_HINT)]
+    assert not lookups and not logs
+    assert not (tmp_path / M.MUSIC_IDS_CSV).exists()
 
 
 def test_pipeline_errors_without_key(tmp_path, monkeypatch):

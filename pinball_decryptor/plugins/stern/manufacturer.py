@@ -323,6 +323,13 @@ _WHITESTAR_PREREQS = (
                      "brew install ffmpeg          (macOS)\n"
                      "apt-get install ffmpeg       (Linux)")),
 )
+_MUSIC_FINGERPRINT_PREREQ = Prerequisite(
+    name="Music fingerprinting", where="host", probe="music-fingerprint",
+    reason="Identify songs with Auto-name music (optional).",
+    install_hint=("Install fpcalc (brew install chromaprint on macOS, "
+                  "apt-get install libchromaprint-tools on Debian/Ubuntu) "
+                  "or an FFmpeg build with the Chromaprint muxer."),
+    mac_pkg="chromaprint")
 
 _EXT4_GROW_REASON = (
     "Full-size video replacement, longer sounds, the blip-free "
@@ -771,19 +778,15 @@ class SternManufacturer(Manufacturer):
 
     @property
     def prerequisites(self):
-        if self._era == "sam":
-            # Spike 1's audio set; its ffmpeg also renders the capture MP4s
-            return _SPIKE1_PREREQS
         if self._era in _CAPTURE_ERAS:
             return _WHITESTAR_PREREQS
-        if self._era == "spike1":
-            return _SPIKE1_PREREQS
+        if self._era in ("sam", "spike1"):
+            return (*_SPIKE1_PREREQS, _MUSIC_FINGERPRINT_PREREQ)
         if self._era == "spike3":
             # LUKS decrypt is pure Python over the bundled crypto backend;
-            # videos copy out verbatim (no ffmpeg).  Only Auto-transcribe
-            # needs anything (PAD-1244), and extract works without it.
-            return (_SPIKE1_PREREQS[1],)
-        return self._SPIKE2_PREREQS
+            # videos copy out verbatim. The naming tools are optional.
+            return (_SPIKE1_PREREQS[1], _MUSIC_FINGERPRINT_PREREQ)
+        return (*self._SPIKE2_PREREQS, _MUSIC_FINGERPRINT_PREREQ)
 
     @property
     def extract_phases(self):

@@ -31,7 +31,8 @@ ENGINE = os.path.join(_REPO, "pinball_decryptor", "core", "video_mode", "engine"
 BASE = 0x500000
 HOOKS = ("_ZL28display_pack_buffer_4_planesPhS_=pad_pack4",
          "_Z42sys_node_board_device_switch_update_inputshPKh=pad_update_inputs",
-         "_Z33sys_game_do_game_start_processingv=pad_game_start", "_Z30sys_game_do_endgame_processingv=pad_game_end")
+         "_Z33sys_game_do_game_start_processingv=pad_game_start", "_Z30sys_game_do_endgame_processingv=pad_game_end",
+         "_Z26auto_plunger_event_handlerhhh=pad_auto_plunger")
 CFLAGS = ["-target", "arm-freestanding-eabi", "-mcpu=arm926ej_s", "-marm", "-mfloat-abi=soft", "-ffreestanding",
           "-fno-builtin", "-fno-pic", "-fno-stack-protector", "-O2", "-std=gnu11"]
 #: the switch map's names for what the play reads (first found wins)
@@ -147,3 +148,59 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None):
 def buttons(title):
     w = wiring(title)
     return w["left"], w["right"], w["action"], "START"
+
+
+def write_card(card_path, grown_game, log=None):
+    """Put a grown game program (:func:`build`'s ``game``) onto the Spike 1 card image ``card_path``, in place: the
+    card's ``<TITLE>/game`` grown to its bytes (``core/ext4_grow``), then its ``.sidx`` record rewritten for them -
+    digests and the new size - so the card's own check passes. Returns the program's new size."""
+    import hashlib
+    import hmac as hmac_mod
+    from ...core import ext4_grow
+    from . import sidx as sidx_mod
+    from . import spike1 as S1C
+    from .formats import spike1_linux_partitions
+    say = log or (lambda *a, **k: None)
+    parts = spike1_linux_partitions(card_path)
+    if not parts:
+        raise Spike1VideoModeError("no ext partitions found in the card image")
+    with open(S1C._lp(card_path), "rb") as disk:
+        reader, game_dir, _img, _sp, _sn = S1C.locate_assets(disk, parts)
+        part = (reader.base, reader.size)
+        rel = None
+        for path, _ino, node in reader.iter_regular_files(max_depth=4, min_size=0x10000):
+            if path.endswith("/" + game_dir + "/game") and reader.is_arm_elf(node):
+                rel = path.lstrip("/")
+                break
+    if rel is None:
+        raise Spike1VideoModeError("no game program found on the card")
+    ext4_grow.grow_files(card_path, part[0], [(rel, grown_game)], log=say)
+    with open(S1C._lp(card_path), "r+b") as disk:
+        reader = S1C.Ext4Reader(disk, part[0], part[1])
+        node = S1C._find_game_elf_node(reader, game_dir)
+        emap = S1C._FileMap(reader, node)
+        sidx_path, sidx_node = sidx_mod.find_sidx(reader)
+        if sidx_node is None:
+            say("no /spk/index/*.sidx manifest found: the card's own check may refuse the grown program", "warning")
+            return emap.size
+        recs, _crc, fmt = sidx_mod.parse_records(reader.read_file_bytes(sidx_node))
+        key = "%s/game" % game_dir
+        if key not in recs:
+            raise Spike1VideoModeError("the card's .sidx has no record for %s" % key)
+        # the digests of the bytes the card now holds: the grown file's own (the card's copy can be sparse, its zero
+        # runs holes the file map does not read)
+        with open(grown_game, "rb") as g:
+            data = g.read()
+        if len(data) != emap.size:
+            raise Spike1VideoModeError("the card's game program is %d bytes, not the grown %d" % (emap.size, len(data)))
+        h = hmac_mod.new(sidx_mod.SIDX_KEY, data, digestmod=hashlib.sha1)
+        md5 = hashlib.md5(data)
+        smap = S1C._FileMap(reader, sidx_node)
+        for rel_off, payload in sidx_mod.record_field_writes(recs[key], h.digest(), md5.digest(), fmt, size=emap.size):
+            for disk_off, n in smap.ranges(rel_off, len(payload)):
+                disk.seek(disk_off)
+                disk.write(payload[:n])
+                payload = payload[n:]
+        disk.flush()
+    say("Video mode: %s grown to %d bytes on the card, its .sidx record rewritten" % (key, emap.size))
+    return emap.size

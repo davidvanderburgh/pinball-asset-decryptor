@@ -18,7 +18,7 @@ original placeholder art) played and matched; where one is no, the wall, with it
 | Dutch Pinball: The Big Lebowski | yes: the multi-boot `start` script (`padselect_dp.sh`) runs the game; a preload goes on its line | yes: pygame on SDL 1.2's software surface: `SDL_Flip` / `SDL_UpdateRect` | yes: libpinproc's events (`dpprocsw.c` already reads them through the game's own library); in the game's own Python, its `dp` modes' SWITCH_STOP | **runtime built, played and matched; pays into the game's score** (below) |
 | Dutch Pinball: Alice's Adventures in Wonderland | **no route onto the machine today**: `/opt/pinterface` is a stripped native program and no writer of the app's reaches `/opt/pinterface`, an init script or `/etc/ld.so.preload` (the SSD writer stops at `/opt/assets/alice`; re-imaging is out of scope, `plugins/dp/pipeline.py`) | yes in the emulator (SDL2) | yes in the emulator (`ftdi_read_data`) | wall until a writer reaches its root |
 | American Pinball (Houdini, Hot Wheels, Oktoberfest, Legends of Valhalla, Galactic Tank Force) | yes: SkeletonGame (PyProcGameHD) Python; the `.pkg` writer re-zips the game folder with no signature (`plugins/ap/pipeline.py`), so a module of ours goes in beside the game's | yes: SDL2 through pySDL2 (`SDL_RenderPresent`); Hot Wheels on draw through the native `apiav` | yes: a procgame mode above the game's, `SwitchStop`; `enable_flippers` | **runtime built, played and matched on Houdini; pays into the game's score**; Hot Wheels and Tank draw through `apiav`, not yet (below) |
-| Spike 1 (2015-2016 DMD titles) | yes, but not by a preload: the game is a **static** armel program (no `PT_INTERP`, so `LD_PRELOAD` is ignored); our code has to be grown into the game file as Spike 2's game program was (PAD's ELF ext segment), and the card writer refreshes `/spk/index/*.sidx` | yes: the DMD frame is one 2048-byte `write()` to `/dev/spi0` (4 planes of 128x32) | yes: the flipper and Start buttons are the CPU expander's `SPI_IOC_MESSAGE` read (`CPUSPI_read_inputs`) | to build (the heaviest: a grown ARM program, the dots renderer from PAD-1676) |
+| Spike 1 (2015-2016 DMD titles) | yes, but not by a preload: the game is a **static** armel program (no `PT_INTERP`, so `LD_PRELOAD` is ignored); our code has to be grown into the game file as Spike 2's game program was (PAD's ELF ext segment), and the card writer refreshes `/spk/index/*.sidx` | yes: the DMD frame is one 2048-byte `write()` to `/dev/spi0` (4 planes of 128x32) | yes: the flipper and Start buttons are the CPU expander's `SPI_IOC_MESSAGE` read (`CPUSPI_read_inputs`) | **runtime grown in, played and matched on GOT LE; dots exact on the DMD; pays; written to a card** (below) |
 
 Multimorphic is out of scope: there is no plugin or emulator for it.
 
@@ -213,6 +213,48 @@ shooter lane as SkeletonGame's trough does). The same two recordings, the same c
 | paying | each replay, played in a game, paid its 500,000 (the floor): "Magician 1 0 -> 500000", shown on the game's own score panel |
 | drawing | its own thread, about 11 ms a 1366x768 frame; SDL copies it |
 
+## Spike 1: the runtime
+
+`tools/padvm/s1/padvm_s1.c` with the engine and PAD-1676's dots renderer (`vm_dots.c`, brought onto this branch as
+PAD-1676 has it, with the engine's word runs, its WebAssembly rebuild, schema and plan), compiled for ARMv5TE with zig,
+linked against the game program's own symbols and grown into it by `tools/padvm/s1grow.py`
+(`plugins/stern/spike1_video_modes.py` builds it, and its `write_card` puts it on a card). The video mode is compiled
+in: its pack, its pictures at 1/8 for the dots, its bands, what it pays, and the title's switches from its switch map
+(all 7 curated titles wire: the flipper buttons, Start as Action, the upper flipper buttons kept too, the shooter lane,
+tilt and slam). The game's own functions it goes through, by their C++ names:
+
+- **The screen:** `display_pack_buffer_4_planes`, the display thread packing a frame into the 4 bit-planes
+  `/dev/spi0` takes, reached through the display device table's pointer (s1grow retargets pointer words as well as
+  BL / B calls). `sys_display_show_buffers_pdi` misses the game's animations. While a play runs the packer is handed
+  the play's 16-shade dots instead of the game's frame; the game's buffers are never touched.
+- **The buttons:** `sys_node_board_device_switch_update_inputs`, each node board's 8 switch bytes (active low): the
+  levels and presses read, the play's buttons handed on open while it runs.
+- **In a game:** the game's own `sys_game_do_game_start_processing` / `sys_game_do_endgame_processing`; the game's
+  end ends a play.
+- **The ball:** GOT LE launches the served ball itself (`auto_plunger_event_handler`). Both flipper buttons down as
+  the ball comes to rest in the shooter lane ask for the play, and the plunger's event is kept back while it runs and
+  handed back to the game at its end. (A title whose player plunges takes the plain start: both flippers held 1 s
+  with the ball in the lane.)
+- **Flippers and score:** `sys_flippers_off_pdi` / `on_pdi`; a play the engine ends itself, in a game, pays through
+  `sys_score_add_player_up_score`.
+- **On a card:** `write_card` grows the card's `<TITLE>/game` to the grown program (`core/ext4_grow`) and rewrites
+  its `.sidx` record, digests and both size fields.
+
+## Proof on Game of Thrones LE 1.37 (emulator, hidden, muted; `tools/padvm/proof_s1.sh`, `scripts/proof_pad1677_s1.py`)
+
+| | GOT LE 1.37 (Spike 1) |
+|---|---|
+| win replay END | 3141 steps, 01442fa9ef7e2654, won, 33000: the native's |
+| loss replay END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's |
+| dots at the 11 held steps | the runtime's dots hash is the native runner's (`vmrun --dots ... --mono` with the document's bands) at each; the DMD frame the game sent (the `/dev/spi0` capture) differs from the native dots in 0 of 4096 dots at each |
+| started the player's way, in a game | both flipper buttons down as the ball was served: "the ball is in the shooter lane (flipper buttons LR, in a game 1)", "the game's auto-plunger kept back for the play", "begins" |
+| the won replay, started that way | END the native's; "paid 500000 into the game's score"; the plunger's event handed back, the flippers back, the game on to its own house choice |
+| live buttons, a tilt | 37 button changes reached the engine and were kept from the game; the tilt ended the play, everything given back; the game ran on |
+| the card | `write_card` on a copy of GOT's card: GOT_LE/game grown to 6,592,424 bytes, its `.sidx` record's HMAC, MD5 and both sizes read back as the grown program's; the rig, booted from that card, runs the grown program ("ready in the game program", its segment at 0x500000) |
+
+Found on the way: the rig's ball keeper "plunges" by itself 2.5 s after a serve (the player it stands in for);
+`S1_LAUNCH_AFTER=0` now leaves the ball in the lane for `s1ball.py plunge` or the game's own plunger.
+
 ## Budgets
 
 The machines here draw in software (`vm_host.c`) and upload one frame a display refresh; their columns are
@@ -239,24 +281,9 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
-3. **Spike 1.** Built and matched on GOT LE 1.37 in the emulator; the live ball hold is left (below).
-   `tools/padvm/s1/padvm_s1.c` with the engine and PAD-1676's dots renderer (`vm_dots.c`, brought onto this branch as
-   PAD-1676 has it, with the engine's word runs and WebAssembly rebuild), compiled for ARMv5TE with zig, linked
-   against the game program's own symbols and grown into it by `tools/padvm/s1grow.py`
-   (`plugins/stern/spike1_video_modes.py` builds it; the video mode is compiled in: pack, 1/8 dots set, bands, pay,
-   the title's switches from its switch map, which all 7 curated titles wire). The game's calls retargeted: the
-   display thread's `display_pack_buffer_4_planes` (reached through the display device table's pointer, which
-   s1grow now retargets as well as BL/B calls; `sys_display_show_buffers_pdi` misses the game's animations), the
-   node boards' `sys_node_board_device_switch_update_inputs`, and the game's own start and end processing (the
-   runtime's "in a game"; the game's end ends a play). Proof: Night Harbour's win and loss replays inside GOT LE end
-   on the native lines (3141 / 01442fa9ef7e2654 / won / 33000; 5723 / 242b9c6419f06780 / lost / 4000); at all 11 held
-   steps the runtime's dots hash is the native runner's (`vmrun --dots ... --mono` with the document's bands) and
-   the DMD frame the game sent (the /dev/spi0 capture) differs from the native dots in 0 of 4096 dots
-   (`scripts/proof_pad1677_s1.py`). Left: **the live hold.** GOT LE fires its auto-plunger as soon as the ball is
-   served, so the ball never waits in the lane for both flippers to be held: the runtime has to hold the plunger
-   coil off (a hook on the game's coil fire for the title's launch coil) when both flipper buttons are down as the
-   ball arrives, and then the live run (buttons kept, flippers off and back, tilt and game end, pay in a game). Then
-   the card writer carrying the grown program (and `.sidx`).
+3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
+   their switches wire already; each needs its game program grown and booted once (the hooked functions are the
+   framework's, so the same names are expected).
 4. **Barrels of Fun and The Big Lebowski on the machine.** The multi-boot update (`mkbofmulti.py`) carries
    `padvm_fast.so` and a title's built folder, adds it to the hook's `LD_PRELOAD` and passes
    `--rendering-method gl_compatibility` to the game; The Big Lebowski's multi-boot `start`

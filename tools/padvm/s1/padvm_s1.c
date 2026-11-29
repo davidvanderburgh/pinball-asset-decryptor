@@ -39,6 +39,7 @@ extern void g_flippers_off(void) __asm__("_Z20sys_flippers_off_pdiv");
 extern void g_flippers_on(void) __asm__("_Z19sys_flippers_on_pdiv");
 extern unsigned char g_ball(void) __asm__("_Z27sys_player_get_ball_in_playv");
 extern void g_game_start(void) __asm__("_Z33sys_game_do_game_start_processingv");
+extern void g_auto_plunger(unsigned char a, unsigned char b, unsigned char c) __asm__("_Z26auto_plunger_event_handlerhhh");
 extern void g_game_end(void) __asm__("_Z30sys_game_do_endgame_processingv");
 extern void g_score(unsigned long long pts) __asm__("_Z29sys_score_add_player_up_scorey");
 struct ts { long s, ns; };
@@ -124,6 +125,9 @@ static uint8_t dots[VMD_W * VMD_H * 3];
 static const uint8_t PACK[] = S1_PACK;
 static const uint8_t SET[] = S1_SET;
 static volatile int in_game;                         /* between the game's own start and end processing */
+static volatile int start_req;                       /* both flippers down as the ball came to rest in the lane */
+static volatile int plunger_kept;                    /* the auto-plunger's event, kept back while a play runs */
+static unsigned char plunger_args[3];
 static int playing, end_why, kept, have_dots, clip = -1, held, nholds, rec_len, nchg, in_game_at_start, lane_at_start;
 static uint32_t steps, last_in, clip_step, last_presses[3], frames;
 static int64_t t0, both_since, last_token_check;
@@ -193,7 +197,12 @@ static void finish(const char *why, int pays)
     if (!playing) return;
     playing = 0;
     g_flippers_on();
-    SAY("%s: ends - %s; %u steps, %u frames; %d presses of its buttons kept from the game; the flippers back",
+    if (plunger_kept) {                                  /* the ball goes on as the game meant it to: launched */
+        plunger_kept = 0;
+        g_auto_plunger(plunger_args[0], plunger_args[1], plunger_args[2]);
+        SAY("%s: the game's auto-plunger event handed back", S1_SLUG);
+    }
+    SAY("%s: ends - %s; %u steps, %u frames; %d switch updates with its buttons pressed kept from the game; the flippers back",
         S1_SLUG, why, steps, frames, kept);
     SAY("%s: END steps=%u hash=%08x%08x outcome=%d score=%d", S1_SLUG, steps, (unsigned)(E.hash >> 32),
         (unsigned)E.hash, (int)E.outcome, (int)E.score);
@@ -281,6 +290,7 @@ static void tick(void)
     int64_t now = now_ms();
     if (!playing) {
         if (token_new()) { begin("asked for"); return; }
+        if (start_req) { start_req = 0; begin("both flippers held as the ball came to the shooter lane"); return; }
         int ready = closed(SW_BTN[0]) && closed(SW_BTN[1]) && closed(SW_HOLD) && in_game;
         if (S1_START_MS <= 0 || !ready) both_since = 0;
         else if (!both_since) both_since = now;
@@ -346,8 +356,14 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
         int lane_was = closed(SW_HOLD);
         memcpy(nodes[node], b, 8);
         nodes_seen[node] = 1;
-        if (SW_HOLD.node == node && closed(SW_HOLD) != lane_was)
-            SAY("%s: the ball %s the shooter lane", S1_SLUG, lane_was ? "left" : "is in");
+        if (SW_HOLD.node == node && closed(SW_HOLD) != lane_was) {
+            SAY("%s: the ball %s the shooter lane (flipper buttons %c%c, in a game %d)", S1_SLUG,
+                lane_was ? "left" : "is in", closed(SW_BTN[0]) ? 'L' : '-', closed(SW_BTN[1]) ? 'R' : '-', in_game);
+            /* a title that launches the ball itself (GOT's auto-plunger) never leaves it waiting: the flippers held as
+             * it arrives ask for the play, and the plunger's event is kept back (pad_auto_plunger) */
+            if (!lane_was && !playing && in_game && S1_START_MS > 0 && closed(SW_BTN[0]) && closed(SW_BTN[1]))
+                start_req = 1;
+        }
         if (playing) {
             for (unsigned k = 0; k < sizeof SW_ENDS / sizeof SW_ENDS[0]; k++) if (closed(SW_ENDS[k])) end_why = 1;
             if (lane_at_start && SW_HOLD.node == node && !closed(SW_HOLD)) end_why = 2;
@@ -373,4 +389,17 @@ void pad_game_end(void)
     in_game = 0;
     if (playing) end_why = 3;
     g_game_end();
+}
+
+/* the game's auto-plunger deciding to launch the ball in the lane: kept back while a play is asked for or runs, handed
+ * back to the game when it ends */
+void pad_auto_plunger(unsigned char a, unsigned char b, unsigned char c)
+{
+    if (playing || start_req) {
+        plunger_args[0] = a; plunger_args[1] = b; plunger_args[2] = c;
+        if (!plunger_kept) SAY("%s: the game's auto-plunger kept back for the play", S1_SLUG);
+        plunger_kept = 1;
+        return;
+    }
+    g_auto_plunger(a, b, c);
 }

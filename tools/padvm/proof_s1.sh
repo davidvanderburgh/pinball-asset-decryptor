@@ -45,14 +45,15 @@ PY
 if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
     python3 "$T/s1ball.py" coin 4 --work "$S1_WORK" >/dev/null 2>&1; sleep 3                          # the ball keeper's own pulses
     python3 "$T/s1ball.py" start --work "$S1_WORK" >/dev/null 2>&1                                   # it serves the ball to the lane
-    for _ in $(seq 1 90); do grep -q "is in the shooter lane" "$LOG" && break; sleep 1; done
-    sleep 2
-    press 8 2 1; press 8 3 1; sleep 1.6; press 8 2 0; press 8 3 0
-    say "a game started, both flipper buttons held 1.6 s"
+    press 8 2 1; press 8 3 1                                                     # held as the ball comes
+    for _ in $(seq 1 90); do grep -q "begins" "$LOG" && break; sleep 1; done
+    sleep 0.5; press 8 2 0; press 8 3 0
+    say "a game started, both flipper buttons held as the ball came"
 else
     echo "$PFX" > "$G/padvm/$SLUG.start"; chmod 666 "$G/padvm/$SLUG.start"
 fi
 for _ in $(seq 1 60); do grep -q "begins" "$LOG" && break; sleep 0.5; done
+grep -q begins "$LOG" || { say "no play began"; grep -v buttons "$LOG" | tail -5; exit 4; }
 say "$(grep begins "$LOG" | tail -1)"
 [ -n "${PROOF_EXTRA:-}" ] && . "$PROOF_EXTRA"
 for h in $(cat "$G/padvm/$SLUG.holds" 2>/dev/null); do

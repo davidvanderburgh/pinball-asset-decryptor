@@ -65,7 +65,9 @@ LEFT_COIN = (1, 16)
 # shooter-lane switch closes); the node-1 idx 1/2 fires observed at game
 # start are kept as belt-and-braces triggers.
 TROUGH_COILS = {(1, 1), (1, 2), (9, 2)}
-LAUNCH_AFTER = 2.5               # s in the shooter lane before "plunging"
+#: s in the shooter lane before "plunging" (the player the rig stands in for). S1_LAUNCH_AFTER=0: never by itself -
+#: the ball waits there for `s1ball.py plunge` or the game's own plunger coil (PAD-1677: a video mode holds it there)
+LAUNCH_AFTER = float(os.environ.get("S1_LAUNCH_AFTER", "2.5"))
 ARM_WINDOW = 30.0                # s a start/drain arms the serve reaction
 
 # CPU-SPI file bits (empirical, system-level — the same on GOT LE and
@@ -417,7 +419,7 @@ class Keeper:
                 and now >= self.no_serve_until):
             self.balls -= 1
             self.in_shooter = True
-            self.launch_at = now + LAUNCH_AFTER
+            self.launch_at = now + LAUNCH_AFTER if LAUNCH_AFTER > 0 else None
             self.armed_until = now + ARM_WINDOW   # keep armed for the launch
             print("serve: ball -> shooter lane (%d left in trough)"
                   % self.balls, flush=True)

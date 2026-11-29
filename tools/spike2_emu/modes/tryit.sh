@@ -31,7 +31,9 @@
 #   tryit.sh noreplay <name>       that recording taken back (its next start is played on the buttons)
 #   tryit.sh go <name>             a video mode held at a step goes on (<name>.go)
 #   tryit.sh shot <png>            the machine's screen now, as a PNG (glshot.sh: the guest's own framebuffer)
-#   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on
+#   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on, after a first line
+#                                  "@@modelog SIZE" (the file's size: where the next read starts; what WSL itself
+#                                  prints around a command must not move it)
 #   tryit.sh armed                 did the runtime hook the running game? Reads nothing but
 #                                  $ROOT/dump/mode.log (install clears it, so it is this
 #                                  run's): its "armed:" line and exit 0, its "NOT THIS
@@ -315,7 +317,9 @@ case "$cmd" in
     modelog)
         from=${2:-0}
         case "$from" in ""|*[!0-9]*) from=0 ;; esac
-        tail -c +$(( from + 1 )) "$DUMP/mode.log" 2>/dev/null
+        size=$(stat -c %s "$DUMP/mode.log" 2>/dev/null || echo 0)
+        echo "@@modelog $size"
+        [ "$size" -gt "$from" ] && head -c "$size" "$DUMP/mode.log" 2>/dev/null | tail -c +$(( from + 1 ))
         ;;
     stop)
         shift

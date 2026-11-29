@@ -263,4 +263,8 @@ def test_tryit_sh_puts_a_recording_and_its_holds_for_the_next_start(tmp_path):
         assert run(*bad).returncode != 0, bad
         assert os.listdir(d) == [], bad
     (d / "mode.log").write_text("one\ntwo\n")
-    assert run("modelog").stdout == "one\ntwo\n" and run("modelog", "4").stdout == "two\n"
+    assert run("modelog").stdout == "@@modelog 8\none\ntwo\n" and run("modelog", "4").stdout == "@@modelog 8\ntwo\n"
+    assert run("modelog", "8").stdout == "@@modelog 8\n"
+    from pinball_decryptor.webui.vmodes_machine import log_since
+    noisy = "your 131072x1 screen size is bogus. expect trouble\n" + run("modelog", "4").stdout   # WSL's own words
+    assert log_since(noisy, 4) == (["two"], 8) and log_since("nothing", 4) == ([], 4)

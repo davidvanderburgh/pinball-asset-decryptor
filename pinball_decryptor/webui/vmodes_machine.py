@@ -40,6 +40,19 @@ STATS_RES = {
 END_RE = re.compile(r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+) \((.*)\)")
 
 
+def log_since(out, offset):
+    """``(lines, offset)`` from ``tryit.sh modelog OFFSET``'s output: the lines after its "@@modelog SIZE" marker and
+    the size as the next offset (whatever else came back, WSL's own words, is not counted)."""
+    lines = (out or "").splitlines()
+    for i, ln in enumerate(lines):
+        if ln.startswith("@@modelog "):
+            try:
+                return lines[i + 1:], int(ln.split()[1])
+            except (IndexError, ValueError):
+                break
+    return [], offset
+
+
 class MachineError(Exception):
     """Said on the page as it is."""
 
@@ -336,8 +349,8 @@ class VmMachineMixin:
             ok, out = tryit("noreplay", slug)
         if not ok:
             raise MachineError("Could not hand the machine the recording: %s" % out.strip()[-300:])
-        ok, log0 = tryit("modelog")
-        offset = len(log0.encode("utf-8", "replace"))
+        ok, log0 = tryit("modelog", 0)
+        _lines, offset = log_since(log0, 0)
         # start it: a game first when there is none
         self._msay("starting", "Starting %s in the game..." % (self._doc or {}).get("title", slug))
         began = None
@@ -363,10 +376,9 @@ class VmMachineMixin:
             if job != self._mjob:
                 raise MachineError("Stopped.")
             ok, out = tryit("modelog", offset)
-            chunk = out
-            offset += len(chunk.encode("utf-8", "replace"))
-            lines = chunk.splitlines()
-            stats = stats_of(lines, stats)
+            lines, offset = log_since(out, offset)
+            if kind != "match":                           # a match's holds stall its clock: not the mode's cost
+                stats = stats_of(lines, stats)
             for ln in lines:
                 m = re.search(r"vm %s: held at step (\d+)" % re.escape(slug), ln)
                 if m and self._match_dir:
@@ -385,7 +397,8 @@ class VmMachineMixin:
                 time.sleep(1.0)
         time.sleep(2)
         ok, out = tryit("modelog", offset)          # the summary line comes just after END
-        stats = stats_of(out.splitlines(), stats)
+        if kind != "match":
+            stats = stats_of(log_since(out, offset)[0], stats)
         if rec:
             tryit("noreplay", slug)
         if end is None:
@@ -409,10 +422,10 @@ class VmMachineMixin:
         t0 = time.time()
         while time.time() - t0 < seconds:
             ok, out = tryit("modelog", offset)
-            offset += len(out.encode("utf-8", "replace"))
-            for ln in out.splitlines():
+            lines, offset = log_since(out, offset)
+            for ln in lines:
                 if re.search(pat, ln):
-                    return ln, offset, out.splitlines()
+                    return ln, offset, lines
             time.sleep(1.0)
         return None, offset, []
 

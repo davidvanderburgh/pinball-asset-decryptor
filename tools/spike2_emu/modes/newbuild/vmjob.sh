@@ -166,6 +166,25 @@ python3 "$HERE/vmdrive.py" playon "$CFG" 60 > "$JOB_OUT/playon.txt" 2>&1 < /dev/
 echo "playon_coils $(tail -n +"$((pm + 1))" "$GZ" 2>/dev/null | grep -a -c 'coildrive')" >> "$JOB_OUT/rules.txt"
 job_shot "$JOB_OUT/rig_playon.png"
 rules after_playon
+# a read in the game's own ball end (its bonus, the next ball being served) shows the flippers off (Guardians LE once):
+# read again every 5 game seconds, up to 30, until the rules read after the plays are back. A play that left them off
+# still reads off after that, and vmcheck.py fails it; the last read is the one it compares
+rules_back() {
+    python3 - "$JOB_OUT/rules.txt" <<'PY'
+import sys
+r = {}
+for x in open(sys.argv[1]):
+    k, _, v = x.strip().partition(" ")
+    r[k] = v
+kv = lambda t: dict(a.split("=", 1) for a in t.split() if "=" in a)
+m, a = kv(r.get("after_replays", "")), kv(r.get("after_playon", ""))
+sys.exit(0 if m and all(a.get(k) == v for k, v in m.items()) else 1)
+PY
+}
+for i in 1 2 3 4 5 6; do
+    rules_back && break
+    job_sleep 5; rules after_playon; step "flipper rules read again after the play on ($i)"
+done
 
 # 6. the slam: the game's end
 m0=$(mark)

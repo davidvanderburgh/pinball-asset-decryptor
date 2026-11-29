@@ -25,7 +25,9 @@ const SCENE_COLS = [
   { key: "label", label: "Scene", width: "minmax(0,1fr)", sort: "#0",
     titleOf: (r) => r.label + "\n" + r.d + (r.state ? "\n" + STATE_TIP[r.state] : ""),
     render: (r) => html`<span class="sc-name"><span class=${"sc-dot " + (r.state || "same")}></span><span class="ellip notr">${r.label}</span></span>` },
-  { key: "imgs", label: "Images", width: "60px", sort: "imgs", num: true },
+  // Simon (2026-11-29): "the "test" and "images" columns are too wide. Reduce to min to fit the text in with minimal
+  // cell padding" - each as wide as its heading (Images' sort arrow runs into the gap beside it)
+  { key: "imgs", label: "Images", width: "50px", sort: "imgs", num: true },
   { key: "fonts", label: "Fonts", width: "50px", sort: "fonts", num: true },
   { key: "texts", label: "Text", width: "44px", sort: "texts", num: true },
   { key: "vids", label: "Video", width: "minmax(50px,50px)", sort: "vids", num: true },
@@ -56,7 +58,7 @@ function sceneCols(width, s) {
   const cols = SCENE_COLS.filter((c) => c.key === "label" || keep.includes(c.key));
   // PAD-1279: TEST puts the scene's resting frame on the test card (after the name: kept
   // however narrow the list is; a fixed track, so it may be the last one)
-  if (s && s.test_on) cols.splice(1, 0, testCol({ ns: "text_scenes", tags: s.test_tags, full: s.test_full, keyOf: (r) => r.d }));
+  if (s && s.test_on) cols.splice(1, 0, testCol({ ns: "text_scenes", tags: s.test_tags, full: s.test_full, keyOf: (r) => r.d, width: 30 }));
   // the last column is a fixed track so the Table keeps its width (see SCENE_COLS)
   return cols.map((c, i) => (i === cols.length - 1 && c.key !== "label" && !c.width.startsWith("minmax")
     ? { ...c, width: `minmax(${parseInt(c.width, 10)}px,${parseInt(c.width, 10)}px)` } : c));
@@ -538,7 +540,18 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
             if (e.key === "Enter" && find) { e.preventDefault(); call("text_scenes.find_step", e.shiftKey ? -1 : 1); } }}>
           <${Field} sm value=${s.search} placeholder="Search text" onChange=${(v) => call("text_scenes.set_search", v)}
             delay=${200} prefix=${html`<${Icon} name="search" />`} title=${FIND_TIP}
-            suffix=${find && searching ? html`<span class="small muted nw sc-find-n">${find.n ? (find.pos ? `${find.pos} of ${find.n}` : `${find.n} found`) : "none"}</span>` : null} />
+            suffix=${html`${find && searching ? html`<span class="small muted nw sc-find-n">${find.n ? (find.pos ? `${find.pos} of ${find.n}` : `${find.n} found`) : "none"}</span>` : null}
+              ${html`<button type="button" class="field-clear" aria-label="Clear the search" disabled=${(s.search || "") === ""}
+                ...${tip((s.search || "") === "" ? "Clear the search (nothing typed)" : "Clear the search")}
+                onMouseDown=${(e) => e.preventDefault()} onClick=${(e) => {
+                  // Simon (2026-11-29): "In the scene search add a "X" to that the user can clear the search box";
+                  // emptied as if typed (the box's own value and the search together), the box keeps the cursor.
+                  // Always there, greyed while nothing is typed (Simon: "there's no "X""; greyed, not hidden)
+                  const i = e.currentTarget.closest(".field").querySelector("input");
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "");
+                  i.dispatchEvent(new Event("input", { bubbles: true }));
+                  i.focus();
+                }}><${Icon} name="x" /></button>`}`} />
           ${find ? html`<${Button} size="xs" kind="ghost" icon="up" label="Previous match" disabled=${!find.n}
               title=${searching ? "Previous match (Shift+Enter)"
                 : `Previous line of text (Shift+Enter): every line of every scene in turn (${find.n} lines)`}
@@ -1130,10 +1143,10 @@ const colorTip = (l, cs) => {
   if (c.locked && c.line) return { head: "Color: the game's own line of text", lines: [
     "Stern made its colors for the machine's screen, so the individual files profile is not offered on it.",
     ...artLines(c),
-    "Tick Unlock extracted images and text (Advanced, beside Preview colors) to give it a palette too. A line you add has one already." ] };
+    "Open the Text padlock (Advanced, beside Preview colors) to give it a palette too. A line you add has one already." ] };
   if (c.locked) return { head: "Color: the game's own picture", lines: [
     "Stern made it for the machine's screen, so the individual files profile is not offered on it.",
-    "Replace it on the Images tab to correct a picture of your own, or tick Unlock extracted images and text (Advanced, beside Preview colors)." ] };
+    "Replace it on the Images tab to correct a picture of your own, or open the Images padlock (Advanced, beside Preview colors)." ] };
   // PAD-471 (DragonRR: "all the palette icons are red as if no profile assigned"): a line its
   // font's pictures correct is green too, with the link; a click there says where it comes from
   if (c.line && c.font_on && !c.on) return { head: "Color profile attached through its font", lines: [
@@ -1158,10 +1171,10 @@ const colorTip = (l, cs) => {
     c.stock ? "The game's own picture, unlocked: corrected from its original when you build, so never twice."
       : c.own ? "Set for this picture." : c.on ? "Attached by the old Every replaced picture box, still ticked in this project." : null ] };
 };
-const UNLOCK_TIP = { head: "Advanced: unlock extracted images and text", lines: [
-  "Off: the original extracted images and the game's own lines of text are locked (blue lock), so the individual files profile is never applied to them twice by accident. Pictures you replaced or added, and lines you added, are not locked.",
-  "On: each extracted image and line of text gets a red / green palette too, whatever is drawn in it now. A green one has the color profile attached: a picture is corrected from its original extracted copy, a line of text from its own color, when you build.",
-  "The same box as Unlock extracted images on the Images tab. Turning it off locks them again as they were." ] };
+const UNLOCK_TIP = { head: "Advanced: the Images and Text padlocks", lines: [
+  "Locked (closed padlock): the original extracted images and the game's own lines of text are locked (blue lock), so the individual files profile is never applied to them twice by accident. Pictures you replaced or added, and lines you added, are not locked.",
+  "Unlocked (open padlock): each extracted image and line of text gets a red / green palette too, whatever is drawn in it now. A green one has the color profile attached: a picture is corrected from its original extracted copy, a line of text from its own color, when you build.",
+  "The same padlocks as on the Images tab. Closing one locks them again as they were." ] };
 // PAD-368: the profile a layer's picture has (null for a layer with no colour switch);
 // PAD-369: a {profile} line, drawn in the one color every tooltip gives it (core/ui.js)
 export const layerProfile = (l, cs) => {

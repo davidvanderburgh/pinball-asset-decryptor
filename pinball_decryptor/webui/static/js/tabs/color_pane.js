@@ -375,7 +375,7 @@ function FileLine({ s, host, tools }) {
           title: kinds.includes(k) ? "" : multi ? `Copying to the ${words[1]} you selected` : `A ${words[2]}'s profile is copied to other ${words[1]}` }))}
         ${tag("WHICH?", !whichOk)}
         ${opt("all", html`ALL <${SpectrumPal} />`, { on: scope === "all", disabled: !whichOk, span: 3, onClick: () => setWhich("all"),
-          title: whichOk ? `Every ${toWords[2]} that is not locked: switched on, and any profile of its own replaced. With Unlock extracted ticked (Advanced) that is every one, otherwise the ones replaced or added`
+          title: whichOk ? `Every ${toWords[2]} that is not locked: switched on, and any profile of its own replaced. With its padlock open (Advanced) that is every one, otherwise the ones replaced or added`
             : `Copying to the ${toWords[1]} you selected` })}
         ${opt("profiled", html`WITH <${SpectrumPal} />`, { on: scope === "profiled", disabled: !whichOk, span: 4, onClick: () => setWhich("profiled"),
           title: whichOk ? `Only unlocked ${toWords[1]} with a profile attached (color switch on): theirs is replaced; nothing new is switched on`

@@ -1,0 +1,42 @@
+PAD1685-E2E on the PAD-built card rootfs
+PAD1685-E2E the card's /bin/sh runs /etc/rc5.d/S30padbt start -> exit 0
+PAD1685-E2E module loaded: btusb 24451 0 - Live 0xbf27e000 (O)
+PAD1685-E2E module loaded: 8821cu 2199882 0 - Live 0xbf000000 (O)
+PAD1685-VERDICT download MATCHES: 34926 bytes in 139 fragments, expected 34926
+PAD1685-VERDICT hci0 PRESENT
+PAD1685-VERDICT interface 0 driver btusb
+PAD1685-VERDICT interface 1 driver btusb
+PAD1685-VERDICT interface 2 driver (none)
+PAD1685-SH dbus: Starting system message bus: Failed to start message bus: Failed to bind socket "/var/run/dbus/system_bus_socket": No such file or directory
+PAD1685-SH dbus: dbus.
+PAD1685-E2E the card's own D-Bus start (S02dbus-1) -> exit 0
+PAD1685-SH radio-start: Bluetooth service did not become ready
+PAD1685-SH radio-start: Bluetooth still running; owned mounts retained for safe recovery
+PAD1685-SH btusb version: 0.6-pad1685
+PAD1685-E2E spike-pinball-bluetooth's radio-start.sh -> exit 0
+PAD1685-SH using /usr/sbin/hciconfig
+PAD1685-SH hciconfig: hci0:	Type: BR/EDR  Bus: USB
+PAD1685-SH hciconfig: 	BD Address: 00:E0:4C:12:34:56  ACL MTU: 0:0  SCO MTU: 0:0
+PAD1685-SH hciconfig: 	UP RUNNING 
+PAD1685-SH hciconfig: 	RX bytes:1904 acl:0 sco:0 events:174 errors:0
+PAD1685-SH hciconfig: 	TX bytes:35609 acl:0 sco:0 commands:174 errors:0
+PAD1685-SH hciconfig: 
+PAD1685-SH bluetoothd pid 141
+PAD1685-E2E hciconfig hci0 -> exit 0
+PAD1685-E2E module loaded: g_ffs 2594 1 - Live 0xbf2b6000 (O)
+PAD1685-E2E module loaded: usb_f_fs 16903 3 g_ffs, Live 0xbf2ad000 (O)
+PAD1685-E2E module loaded: dummy_hcd 20080 0 - Live 0xbf2a3000 (O)
+PAD1685-E2E module loaded: libcomposite 30281 2 g_ffs,usb_f_fs, Live 0xbf294000
+PAD1685-E2E module loaded: configfs 21783 3 usb_f_fs,libcomposite, Live 0xbf289000
+PAD1685-E2E module loaded: btusb 24451 0 - Live 0xbf27e000 (O)
+PAD1685-E2E module loaded: 8821cu 2199882 0 - Live 0xbf000000 (O)
+PAD1685-KLOG <6>imx-sdma 20ec000.sdma: loaded firmware 3.1
+PAD1685-KLOG <6>usbcore: registered new interface driver rtl8821cu
+PAD1685-KLOG <6>usbcore: registered new interface driver btusb
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: examining hci_ver=08 hci_rev=000c lmp_ver=08 lmp_subver=8821
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: rom_version status=0 version=1
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_fw.bin
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_config.bin
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: cfg_sz 10, total sz 34926
+PAD1685-KLOG <6>Bluetooth: hci0: RTL: fw version 0x000c7b7b
+PAD1685-E2E done

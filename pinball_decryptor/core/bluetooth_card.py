@@ -51,7 +51,7 @@ import stat
 import struct
 from pathlib import Path
 
-from . import card_extras, card_plugins, remote_buttons as B, ssh_card
+from . import bluetooth_rtl as RTL, card_extras, card_plugins, remote_buttons as B, ssh_card
 from .card_extras import ExtrasError
 from .card_plugins import Plugin, PluginError
 from .executor import create_executor
@@ -253,7 +253,11 @@ def details(platform=SPIKE2):
             ('File added by this app', WRAPPER + ' (6 lines of sh): used only on a card that also has a boot menu '
              'or remote buttons, so the game still loads those', True),
             ('What it needs', 'Spike 2: a USB Bluetooth adapter in the machine (the author tested StarTech '
-             'USBBT2EDR4 and USBBT1EDR4). Its driver is loaded only on the kernel it was built for.', False),
+             'USBBT2EDR4 and USBBT1EDR4). This app adds Realtek adapters: a stick that is Wi-Fi and Bluetooth in '
+             "one (TP-Link's Archer T2UB Nano and other RTL8821CU or RTL8822BU sticks) does both, and Realtek "
+             'Bluetooth 5 dongles (TP-Link UB500) work too. The drivers are loaded only on the kernel they were '
+             'built for.', False),
+            ('Added by this app for Realtek adapters', RTL.DETAIL, False),
         ]
     rows += [
         ('Which games', 'The game versions its author lists (the list is on his project page). From v0.4 the '
@@ -566,6 +570,30 @@ def card_files(members, tag):
     return out
 
 
+def realtek_files():
+    """PAD's Realtek adapter files for a Spike 2 card (:mod:`bluetooth_rtl`), ExtrasError when the bundle is
+    damaged."""
+    try:
+        return RTL.files()
+    except RTL.MissingFile as e:
+        raise ExtrasError(str(e)) from None
+
+
+def realtek_removal(reader, plain):
+    """debugfs commands taking PAD's Realtek adapter files off a card (and its own two folders, when nothing else
+    is in them)."""
+    out = []
+    for dest in sorted(RTL.FILES):
+        if plain(reader, dest) is not None:
+            out.append('rm %s' % dest)
+    for folder in RTL.OWN_DIRS:
+        if ssh_card._node(reader, folder) is not None:
+            left = [n for n in _names(reader, folder) if folder + '/' + n not in RTL.FILES]
+            if not left:
+                out.append('rmdir %s' % folder)
+    return out
+
+
 def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=SPIKE2):
     """Bring the scratch plaintext ext filesystem *part* to the choice *on* (with the release *members* at *tag*),
     checked before and after."""
@@ -578,7 +606,10 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
     _command(ex, 'e2fsck', '-fn', exec_part)
     commands, staged_n = [], [0]
     want = card_files(members, tag) if on else {}
+    rtl = realtek_files() if on and not s3 else {}         # Realtek Wi-Fi + Bluetooth adapters (PAD-1685)
     dirs = ('/usr', '/usr/local', DIR) if s3 else ('/usr', '/usr/local', '/usr/local/bin', '/etc', '/etc/init.d', DIR)
+    if rtl:
+        dirs += RTL.DIRS
 
     def stage(data):
         staged_n[0] += 1
@@ -618,7 +649,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
                                          menu=ssh_card._node(r, B.MENU_SO) is not None,
                                          bluetooth=on).encode('utf-8')
         if on:
-            need = sum(len(d) + 4096 for d, _ in want.values()) + MARGIN
+            need = sum(len(d) + 4096 for d, _ in list(want.values()) + list(rtl.values())) + MARGIN
             if free_bytes(part) < need:
                 raise ExtrasError("The card's system partition has %.1f MB free and Bluetooth headphones needs "
                                   '%.1f MB.' % (free_bytes(part) / 1e6, need / 1e6))
@@ -637,6 +668,10 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
                     put(r, DIR + '/' + name, data, mode)
             if not s3 and _read(r, WRAPPER, 64 << 10) != WRAPPER_TEXT.encode():
                 put(r, WRAPPER, WRAPPER_TEXT.encode(), 0o755)
+            for dest, (data, mode) in sorted(rtl.items()):
+                node = plain(r, dest)
+                if node is None or _read(r, dest, 8 << 20) != data or stat.S_IMODE(node['mode']) != mode:
+                    put(r, dest, data, mode)
         else:
             for name in there:
                 plain(r, DIR + '/' + name)
@@ -645,6 +680,8 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
                 commands.append('rmdir %s' % DIR)
             if not s3 and plain(r, WRAPPER) is not None:
                 commands.append('rm %s' % WRAPPER)
+        if not rtl:                                         # off (or Spike 3): PAD's Realtek files go
+            commands += realtek_removal(r, plain)
         monitor = ssh_card.script_dest(r, MONITOR, 'Bluetooth')
         if want_script != script:
             put(r, monitor, want_script, 0o755)
@@ -688,8 +725,12 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
                 for n, (d, m) in want.items())
             if want_s40 is not None:
                 ok = ok and _read(r, S40, 64 << 10) == want_s40[0] and _read(r, S40_KEPT, 64 << 10) == want_s40[1]
+            ok = ok and all(_read(r, p, 8 << 20) == d and stat.S_IMODE(ssh_card._node(r, p)['mode']) == m
+                            for p, (d, m) in rtl.items())
         else:
             ok = ok and not after['files'] and ssh_card._node(r, DIR) is None
+        if not rtl:
+            ok = ok and all(ssh_card._node(r, p) is None for p in RTL.FILES)
         if not ok:
             raise ExtrasError('The Bluetooth headphones files did not read back from the card as written.')
 
@@ -906,7 +947,9 @@ PROBE = ('echo "arch $(uname -m)"; grep -q "Stern Pinball Spike 3" /etc/issue 2>
          'p=' + MONITOR + '; n=0; while [ -L "$p" ] && [ $n -lt 8 ]; do t=$(readlink "$p"); '
          'case "$t" in /*) p=$t ;; *) p=$(dirname "$p")/$t ;; esac; n=$((n+1)); done; '
          '[ -f "$p" ] && [ ! -L "$p" ] && echo "monitor $p"; '
-         'for f in ' + ' '.join((B.MENU_SO, B.SO, B.MODE_SO, WRAPPER)) + '; do [ -f "$f" ] && echo "have $f"; done; '
+         'for f in ' + ' '.join((B.MENU_SO, B.SO, B.MODE_SO, WRAPPER) + tuple(sorted(RTL.FILES))) + '; do '
+         '[ -f "$f" ] && echo "have $f"; done; '
+         'for d in ' + ' '.join(RTL.OWN_DIRS) + '; do [ -d "$d" ] && echo "rtldir $d $(ls -A "$d" | wc -l)"; done; '
          '[ -d ' + DIR + ' ] && { echo dir; for f in ' + DIR + '/* ' + DIR + '/.[!.]*; do '
          '[ -e "$f" ] || [ -L "$f" ] || continue; if [ -f "$f" ] && [ ! -L "$f" ]; then echo "file ${f##*/}"; '
          'else echo "odd ${f##*/}"; fi; done; }; '
@@ -939,7 +982,13 @@ def probe_machine(machine):
     if len(words) >= 5 and words[-3].isdigit():
         free = int(words[-3]) * 1024
     kept = next((l.split()[1] for l in lines if l.startswith('keptdir ') and len(l.split()) == 2), None)
+    rtl_dirs = {}
+    for l in lines:
+        w = l.split()
+        if len(w) == 3 and w[0] == 'rtldir' and w[1] in RTL.OWN_DIRS and w[2].isdigit():
+            rtl_dirs[w[1]] = int(w[2])
     return {'platform': platform, 'monitor': monitor, 'have': {l[5:] for l in lines if l.startswith('have ')},
+            'rtl_dirs': rtl_dirs,
             'dir': 'dir' in lines, 'names': sorted(names), 'free': free,
             'keptdir': int(kept) if kept is not None and kept.isdigit() else None}
 
@@ -988,6 +1037,7 @@ def plan_machine(machine, on):
         want = {DIR + '/' + n: v for n, v in card_files(members, tag).items()}
         if not s3:
             want[WRAPPER] = (WRAPPER_TEXT.encode(), 0o755)
+            want.update(realtek_files())                    # Realtek Wi-Fi + Bluetooth adapters (PAD-1685)
     there = [DIR + '/' + n for n in state['names']]
     # Spike 3's saved pairings (v0.4.4 on): the one line of S40bluetoothd, as a card build changes it
     back, rmdir_kept = None, False
@@ -1009,6 +1059,14 @@ def plan_machine(machine, on):
     removes = [p for p in there if p not in want]            # off: all of it; on: a file of another release
     if not on and WRAPPER in have:
         removes.append(WRAPPER)
+    rmdir_rtl = []
+    if not on or s3:
+        gone = [p for p in sorted(RTL.FILES) if p in have]
+        removes += gone
+        for folder in RTL.OWN_DIRS:                         # its own folders, when only its files were in them
+            n = state.get('rtl_dirs', {}).get(folder)
+            if n is not None and n == sum(1 for p in gone if p.rsplit('/', 1)[0] == folder):
+                rmdir_rtl.append(folder)
     if not on and s3:
         if back is not None:
             puts[S40] = (back, 0o755)
@@ -1022,12 +1080,13 @@ def plan_machine(machine, on):
             raise ExtrasError("The machine's system partition has %.1f MB free and Bluetooth headphones needs "
                               '%.1f MB.' % (state['free'] / 1e6, need / 1e6))
     return {'platform': platform, 'tag': tag, 'puts': puts, 'removes': removes,
-            'rmdir': bool(not on and state['dir']), 'rmdir_kept': rmdir_kept,
+            'rmdir': bool(not on and state['dir']), 'rmdir_kept': rmdir_kept, 'rmdir_rtl': rmdir_rtl,
             'script': None if want_script == script else (state['monitor'], want_script)}
 
 
 def _changes(plan):
-    return bool(plan['puts'] or plan['removes'] or plan['rmdir'] or plan['script'] or plan.get('rmdir_kept'))
+    return bool(plan['puts'] or plan['removes'] or plan['rmdir'] or plan['script'] or plan.get('rmdir_kept')
+                or plan.get('rmdir_rtl'))
 
 
 def machine_game_check(machine, platform, say=None):
@@ -1088,7 +1147,9 @@ def to_machine(machine, on, log=None, restart=True):
             staged = []
             try:
                 if on:
-                    _msh(machine, 'mkdir -p %s %s' % (_q(DIR), _q(WRAPPER.rsplit('/', 1)[0])), 30)
+                    folders = [DIR, WRAPPER.rsplit('/', 1)[0]]
+                    folders += sorted({p.rsplit('/', 1)[0] for p in puts if p in RTL.FILES})
+                    _msh(machine, 'mkdir -p %s' % ' '.join(_q(f) for f in folders), 30)
                     if S40_KEPT in puts:
                         _msh(machine, 'mkdir -p %s && chmod 700 %s' % (_q(S40_KEPT_DIR), _q(S40_KEPT_DIR)), 30)
                 for n, (path, (data, mode)) in enumerate(sorted(puts.items())):
@@ -1117,6 +1178,7 @@ def to_machine(machine, on, log=None, restart=True):
                 steps.append('rmdir %s' % _q(DIR))
             if plan.get('rmdir_kept'):
                 steps.append('rmdir %s' % _q(S40_KEPT_DIR))
+            steps += ['rmdir %s' % _q(f) for f in plan.get('rmdir_rtl', [])]
             _rc, text = _msh(machine, ' && '.join(steps + ['sync', 'echo PAD_PUT']), 180)
             if 'PAD_PUT' not in text:
                 raise ExtrasError('The machine did not take the change: %s' % text.strip()[-200:])

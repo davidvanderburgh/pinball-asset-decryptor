@@ -1,0 +1,16 @@
+#!/bin/sh
+# PAD Realtek adapters (PAD-1685), /etc/rc5.d/S30padbt on a Stern Spike 2 card.  Runs before the game (S95).
+# * 8821cu.ko: Realtek's Wi-Fi driver for RTL8821CU sticks (a Wi-Fi + Bluetooth stick such as TP-Link's Archer
+#   T2UB Nano); the card's own drivers cover RTL8188EU, RTL8192EU and RTL8822BU.
+# * btusb.ko: the kernel's Bluetooth USB driver with Linux's Realtek set-up added.  spike-pinball-bluetooth then
+#   finds btusb loaded and keeps its own off; a Realtek chip gets its firmware from /lib/firmware/rtl_bt.
+# A stick that arrived as its driver disc is switched by udev (90-pad-usb-switch.rules); this switches one
+# udev saw before the rules were there.
+[ "$1" = stop ] && exit 0
+D=/usr/local/padbt
+[ "$(uname -r)" = 3.14.28_1.0.0_ga-wandboard+g08f5291 ] || exit 0
+[ -x $D/pad-usb-switch ] && $D/pad-usb-switch >/dev/null 2>&1
+[ -d /sys/module/8821cu ] || { [ -f $D/8821cu.ko ] && insmod $D/8821cu.ko; }
+[ -f /usr/local/spikebt/enabled ] || exit 0
+[ -d /sys/module/btusb ] || { [ -f $D/btusb.ko ] && insmod $D/btusb.ko; }
+exit 0

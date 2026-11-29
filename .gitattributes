@@ -45,6 +45,11 @@ pinball_decryptor/resources/ssh/build-x86_64.sh text eol=lf
 pinball_decryptor/resources/wifi/88x2bu.ko binary
 pinball_decryptor/resources/wifi/pad-wifi-band text eol=lf
 pinball_decryptor/resources/wifi/padwifi text eol=lf
+pinball_decryptor/resources/bluetooth_rtl/*.ko binary
+pinball_decryptor/resources/bluetooth_rtl/pad-usb-switch binary
+pinball_decryptor/resources/bluetooth_rtl/rtl_bt/*.bin binary
+pinball_decryptor/resources/bluetooth_rtl/S30padbt text eol=lf
+pinball_decryptor/resources/bluetooth_rtl/90-pad-usb-switch.rules text eol=lf
 pinball_decryptor/resources/remote/pad-buttons.so binary
 pinball_decryptor/resources/remote/pad-buttons.c text eol=lf
 pinball_decryptor/resources/remote/t_buttons.c text eol=lf

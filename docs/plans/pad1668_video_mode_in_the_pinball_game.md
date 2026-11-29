@@ -99,7 +99,29 @@ shows the pinball side of a play exactly as the machine pays it.
 6. Extra ball on the machine.
 7. Emulator proof: Godzilla LE 1.16 and X-Men Pro 0.98, scripted game.
 
-## Left for the next run (2026-11-28)
+## Emulator proof (2026-11-29; `scripts/proof_pad1668_rig.py`, hidden, muted, rig slot 5)
+
+Try it built each card from the app; a game was started; for each of two recordings made by vmrun on the machine's own
+pack ("both": the engine's bot, "one": nothing pressed) the ball was plunged and the start shot's switch pressed.
+
+| | Godzilla LE 1.16 (Right scoop, switch 53) | Uncanny X-Men Pro 0.98 (Xjet tgt, switch 50) |
+|---|---|---|
+| begins | as a layer over VIDEO SCOOP, x2 in, screen game 0x1f | the same, 0x17 (no ball search site) |
+| "both" END | 1636 steps, 469ac82d59b1b473, won: vmrun's | the same |
+| "both" pays | 510,000 points, 2 add-a-balls, the extra ball by the game's own award | the same |
+| heard / multiball | 2 phases won: 3 balls asked, the game serving | the same |
+| "one" END | 2100 steps, ef349979fb3a6534, lost: vmrun's | the same |
+| "one" pays | 504,000 points, 1 add-a-ball, the extra ball | the same |
+| heard / multiball | 1 phase won: 2 balls asked, the game serving | the same |
+| a drain while it plays | - | the ball drained home 6 s in: served back (held in the lane), the play ran to its own end |
+| after | its multiball down to one ball: VIDEO SCOOP ends itself | ended with the ball (the script drained them all) |
+
+Findings on the machine: (1) the runtime hooks the extra-ball test on a challenge-capable build, so its live words
+are a branch: the count byte is read from the port's words; (2) the game posts no multiball_end for a mode's own
+multiball, so the proof's blocks mode ends itself when the balls in play fall under two; (3) X-Men Pro is slow to
+attract: the proof retries coin and Start.
+
+## Done in run 2 (was left for it, 2026-11-28)
 
 1. The extra-ball helper is adding a generated `site extra_ball_award` (the game's own award: count +1, the player's
    tally, event 0x49) to every port (`portchallenge.py`, `challenge_lines.py`, the ports, `tests/test_pad1668_extra_ball_count.py`,

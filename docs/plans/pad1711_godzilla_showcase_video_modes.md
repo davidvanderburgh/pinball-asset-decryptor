@@ -100,3 +100,28 @@ Proved again after it (2026-11-29, rig 1, hidden, muted, Godzilla LE 1.16): Toky
 (b21b2e548f3aec8b), Titan Clash 2453 (95966fb8c73b571c), Block City 4393 (d55136c11bb3c32f), Bay Run 3557
 (51d921040d6ef75c), each the native engine's steps and hash; the app's player replays each to its native hash, and
 the films and the 49 s cut were made again from those plays.
+
+## Third pass: "it should be video game quality" (David, 2026-11-29)
+
+Script-drawn art had reached its ceiling, so the art's source changed. David asked for a free, open-source
+generator (Claude cannot make pictures, and the one connector on offer was neither): an open image model run on his
+own RTX 5090. FLUX.1-schnell needs a Hugging Face account, so the model is **Z-Image-Turbo** (Apache 2.0, no
+account, about 31 GB), driven by `scripts/pad1711_imagegen.py` from `scripts/pad1711_art_prompts.json` (every
+chosen picture's prompt and seed). The pictures are not in the repo: `gz_vm_art2.py` reads them from a folder.
+
+- **Cut out**: each sprite is generated on a flat backdrop (magenta for look A, black for look B) and cut from it by
+  a flood from the picture's edge, with the backdrop's bleed into the edge taken off (`gz_vm_art2.cutout`).
+- **A soft puppet, not pose swaps** (`gz_vm_art2.Rig`): the one standing drawing is bent by weighted bones (head,
+  jaw, tail, tail tip, both arms, chest, both legs) into a six-frame breathing and swaying loop at 10 frames a
+  second, and into the two steps. The claw, the whip and the roar are their own generated drawings of the same
+  monster (the same prompt and seed with the pose changed kept it the same animal); the roar pulses between itself
+  and a copy with its plates brightened.
+- **Look A**: the monster (twelve 640 x 512 frames on one 1920 x 2048 sheet), its back view, the helicopter, the
+  missile (its flame moved from nose to tail), the block of flats turned over in four stages, the war machine, and
+  three whole cities (dusk, night, burning). The procedural beams, flares and HUD strips of the second pass stay.
+- **Look B**: the generated pictures cut to 8 x 4 px cells with a darkened scanline row (`c64ify`); mapping them to
+  the home computer's exact sixteen colours was tried and made mud of them, so their own colours are kept. The
+  monster (eight frames), its back view for the catch, the swimmer, the city, the night quay (its water also a strip
+  in front of the monster, so it wades), the bay as two strips mirrored to tile, gunboat, mine, barrel, bomb.
+- **Explosions** are a generated sprite a burst throws (`particles` with a `picture`), not coloured squares.
+- The HUD portrait is the generated monster's own head.

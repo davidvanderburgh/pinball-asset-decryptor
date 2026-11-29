@@ -1,0 +1,218 @@
+[
+ {
+  "name": "a_gz",
+  "prompt": "16-bit pixel art game sprite, side view profile of a colossal reptilian kaiju monster standing upright facing right, full body from snout to tail tip, charcoal dark grey scaly hide, a row of jagged glowing electric blue dorsal plates along its back and tail, small arms, thick legs, long heavy tail resting on the ground, amber eye, sharp teeth, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no scenery, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   2
+  ]
+ },
+ {
+  "name": "a_gz_roar",
+  "prompt": "16-bit pixel art game sprite, side view profile of a colossal reptilian kaiju monster standing upright facing right, roaring with its jaws wide open and a bright glowing blue white energy ball inside its mouth, full body from snout to tail tip, charcoal dark grey scaly hide, a row of jagged dorsal plates along its back and tail blazing bright white blue with electric glow, small arms, thick legs, long heavy tail resting on the ground, amber eye, sharp teeth, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no scenery, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   2
+  ]
+ },
+ {
+  "name": "a_gz_claw",
+  "prompt": "16-bit pixel art game sprite, side view profile of a colossal reptilian kaiju monster standing upright facing right, lunging forward and slashing with one arm stretched far out in front with claws spread, mouth open snarling, full body from snout to tail tip, charcoal dark grey scaly hide, a row of jagged glowing electric blue dorsal plates along its back and tail, thick legs, long heavy tail resting on the ground, amber eye, sharp teeth, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no scenery, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   2
+  ]
+ },
+ {
+  "name": "a_gz_whip",
+  "prompt": "16-bit pixel art game sprite, side view profile of a colossal reptilian kaiju monster standing upright facing right, swinging its long heavy tail raised high up in the air behind it like a whip, head turned snarling, full body from snout to tail tip, charcoal dark grey scaly hide, a row of jagged glowing electric blue dorsal plates along its back and tail, small arms, thick legs, amber eye, sharp teeth, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no scenery, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   4
+  ]
+ },
+ {
+  "name": "a_gz_back",
+  "prompt": "16-bit pixel art game sprite, view from directly behind of the head shoulders and upper back of a colossal reptilian kaiju monster facing away from the viewer, charcoal dark grey scaly hide, three rows of jagged glowing electric blue dorsal plates running up the middle of its back to its head, symmetrical, cut off at the waist by the bottom edge, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no scenery, no text",
+  "w": 1024,
+  "h": 768,
+  "seeds": [
+   3
+  ]
+ },
+ {
+  "name": "a_heli",
+  "prompt": "16-bit pixel art game sprite, front view of a single olive green military attack helicopter flying straight toward the viewer, symmetrical, spinning rotor blur across the top, glass cockpit, stub wings with rocket pods, landing skids, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no scenery, no text",
+  "w": 1024,
+  "h": 768,
+  "seeds": [
+   3
+  ]
+ },
+ {
+  "name": "a_missile",
+  "prompt": "16-bit pixel art game sprite, a single white and red military missile falling straight down nose pointing down, fins at the top, bright orange and yellow rocket flame coming out of the top end, vertical, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no scenery, no text",
+  "w": 512,
+  "h": 1024,
+  "seeds": [
+   1
+  ]
+ },
+ {
+  "name": "a_tower",
+  "prompt": "16-bit pixel art game sprite, front view of one single tall modern apartment skyscraper building standing alone, heavily damaged with huge cracks, smashed holes, broken windows, fires burning inside and smoke, beige concrete with rows of windows, straight vertical, complete from flat roof to the base, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no other buildings, no text",
+  "w": 768,
+  "h": 1024,
+  "seeds": [
+   2
+  ]
+ },
+ {
+  "name": "a_mech",
+  "prompt": "16-bit pixel art game sprite, front view of a giant military war robot boss standing, bulky steel blue armour plates, two round shoulder cannons with glowing red lenses, a small head with a glowing red visor, a glowing red reactor core in its chest, heavy fists and legs, symmetrical, detailed shading with a limited palette, crisp clean pixels, hard dark outline, plain solid flat magenta background, no ground, no scenery, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   2
+  ]
+ },
+ {
+  "name": "a_city_dusk",
+  "prompt": "16-bit pixel art video game background, side scrolling view of a Japanese city at dusk, purple and pink sunset sky with long clouds, a snow capped volcano in the far distance, a red and white lattice radio tower, layers of skyscrapers with lit windows, tall apartment blocks at the left and right edges, an elevated highway with guard rail and trees running along the bottom, wide empty open space in the middle of the scene, no characters, no monsters, no vehicles, no text, no HUD, crisp clean pixels, limited palette",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   1
+  ]
+ },
+ {
+  "name": "a_city_night",
+  "prompt": "16-bit pixel art video game background, side scrolling view of a Japanese city at night, deep dark blue starry sky with a few clouds, a snow capped volcano in the far distance, a red and white lattice radio tower, layers of skyscrapers with lit windows, tall apartment blocks at the left and right edges, an elevated highway with guard rail and trees running along the bottom, wide empty open space in the middle of the scene, no characters, no monsters, no vehicles, no text, no HUD, crisp clean pixels, limited palette",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   1
+  ]
+ },
+ {
+  "name": "a_city_fire",
+  "prompt": "16-bit pixel art video game background, side scrolling view of a Japanese city burning at dusk, dark red and orange smoky sky, a volcano silhouette in the far distance, a red and white lattice radio tower, layers of skyscrapers with lit windows, several buildings on fire with flames and smoke columns, tall apartment blocks at the left and right edges, an elevated highway with guard rail and trees running along the bottom, wide empty open space in the middle of the scene, no characters, no monsters, no vehicles, no text, no HUD, crisp clean pixels, limited palette",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   1
+  ]
+ },
+ {
+  "name": "a_boom",
+  "prompt": "16-bit pixel art game sprite, a single round fiery explosion burst, white hot core, yellow and orange fireball with dark red edges and a few sparks, symmetrical, crisp clean pixels, limited palette, plain solid black background, no smoke trails, no text",
+  "w": 768,
+  "h": 768,
+  "seeds": [
+   1
+  ]
+ },
+ {
+  "name": "b_gz",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, side view of a huge fierce godlike reptile monster standing upright facing right, heavy body, thick legs, long tail on the ground, open mouth with white teeth, angry brow, a row of big jagged rust red plates down its back, olive yellow body, only four flat colours, no shading gradients, plain solid black background, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_gz_roar",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, side view of a huge fierce godlike reptile monster standing upright facing right, roaring with jaws wide open breathing a jet of orange and white fire, heavy body, thick legs, long tail on the ground, a row of big jagged rust red plates down its back, olive yellow body, only five flat colours, no shading gradients, plain solid black background, no text",
+  "w": 1024,
+  "h": 1024,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_city",
+  "prompt": "full screen edge to edge 1980s 8-bit home computer game graphics, Commodore 64 style, very low resolution chunky wide pixels with visible horizontal scanlines, a city seen from above at an oblique isometric angle, flat grey slab rooftops of long buildings with rows of light blue and white windows, a purple river, a small green park, wide black streets, mostly black, only sixteen flat colours, no characters, no text, no HUD, no border, no frame",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_quay",
+  "prompt": "full screen edge to edge 1980s 8-bit home computer game graphics, Commodore 64 style, very low resolution chunky wide pixels with visible horizontal scanlines, side view of a harbour at night, black starry sky with a crescent moon, a grey concrete quay on the right half with three green army gun turrets on top and a dark town skyline behind it, flat purple sea water with light blue wave lines along the whole bottom third, the left half is empty black sky above the water, only sixteen flat colours, no characters, no monsters, no text, no HUD, no border, no frame",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   12
+  ]
+ },
+ {
+  "name": "b_bay",
+  "prompt": "full screen edge to edge 1980s 8-bit home computer game graphics, Commodore 64 style, very low resolution chunky wide pixels with visible horizontal scanlines, side view across open sea at night, black starry sky, a thin strip of dark grey city skyline with tiny cyan windows along the horizon in the upper third, flat dark blue and purple sea water with light blue wave dashes filling the lower two thirds, only sixteen flat colours, no boats, no characters, no monsters, no text, no HUD, no border, no frame",
+  "w": 1360,
+  "h": 768,
+  "seeds": [
+   12
+  ]
+ },
+ {
+  "name": "b_barrel",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, a single upright bright green toxic waste barrel with a yellow radiation symbol, flat colours, plain solid black background, no text",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_bomb",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, a single grey aerial bomb falling straight down nose pointing down with tail fins at the top and a red stripe, flat colours, plain solid black background, no text",
+  "w": 512,
+  "h": 768,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_gunboat",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, side view of a small grey navy patrol gunboat facing left with a gun turret on the bow and a small cabin, flat colours light grey dark grey white and cyan, no water, plain solid black background, no text",
+  "w": 1024,
+  "h": 512,
+  "seeds": [
+   11
+  ]
+ },
+ {
+  "name": "b_gz_back",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, view from directly behind and slightly above of the head shoulders and upper back of a huge olive yellow reptile monster facing away from the viewer, both arms raised out to the sides ready to catch, a row of big jagged rust red plates running up the middle of its back, symmetrical, only four flat colours, no shading gradients, plain solid black background, no text",
+  "w": 1024,
+  "h": 768,
+  "seeds": [
+   12
+  ]
+ },
+ {
+  "name": "b_mine",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, a single round dark grey spiked naval sea mine with a red light, flat colours, plain solid black background, no water, no text",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   13
+  ]
+ },
+ {
+  "name": "b_boom",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, a single round explosion burst, white centre, yellow and orange blocky flames, flat colours, plain solid black background, no text",
+  "w": 768,
+  "h": 768,
+  "seeds": [
+   12
+  ]
+ }
+]

@@ -30,6 +30,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import gz_vm_art as G  # noqa: E402
+import gz_vm_art2 as A2  # noqa: E402
 import make_video_mode_starters as MS  # noqa: E402
 from pinball_decryptor.core.video_mode import document as D, kinds_buttons as K2  # noqa: E402
 
@@ -187,10 +188,10 @@ def style(look):
 def particles(look):
     """One burst of its own a look: look A's fireball, look B's few big square sparks."""
     if look == "a":
-        return [{"id": "boom", "preset": "spark", "count": 34, "speed": [120, 560], "life_s": 0.6, "size": 16, "size_end": 4,
-                 "gravity": 500, "colour": "#fff2a0", "colour_end": "#ff5a1e", "blend": "add", "glow": 2}]
-    return [{"id": "boom", "preset": "debris", "count": 10, "speed": [140, 420], "life_s": 0.5, "size": 16, "size_end": 16,
-             "gravity": 300, "colour": "#b8c76f", "colour_end": "#9a6759", "blend": "normal"}]
+        return [{"id": "boom", "preset": "spark", "count": 6, "speed": [20, 190], "life_s": 0.5, "size": 150, "size_end": 60,
+                 "gravity": -60, "colour": "#ffffff", "colour_end": "#ffffff00", "blend": "normal", "picture": "boom"}]
+    return [{"id": "boom", "preset": "debris", "count": 4, "speed": [20, 160], "life_s": 0.45, "size": 128, "size_end": 64,
+             "gravity": 0, "colour": "#ffffff", "colour_end": "#ffffff00", "blend": "normal", "picture": "boom"}]
 
 
 def base(slug, title, look, notes, seed, prompt_px=26):
@@ -217,7 +218,10 @@ def frames_of(look):
     """The HUD's two strips as pictures and things; ``framed(phase, plain)`` puts them in a phase (``plain``: the
     foot without the three word slots, for the kinds that draw their own big buttons there)."""
     def pictures(out):
-        return [pic("hud_top", G.hud_top(look), out, (0, 0)), pic("hud_foot", G.hud_foot(look), out, (0, 0)),
+        top = G.hud_top(look)
+        top.alpha_composite(A2.portrait2(look), (12, 8))          # the generated monster's own head
+        return [pic("hud_top", top, out, (0, 0)), pic("hud_foot", G.hud_foot(look), out, (0, 0)),
+                pic("boom", A2.boom2(look), out),
                 pic("hud_foot_plain", G.hud_foot(look, ()), out, (0, 0))]
     things = [{"id": "hud_top", "picture": "hud_top", "team": "scenery", "depth": 60},
               {"id": "hud_foot", "picture": "hud_foot", "team": "scenery", "depth": 60},
@@ -288,30 +292,37 @@ def finish(out, doc, scene, sprites=()):
 
 NOTE = ("A PAD-1711 showcase video mode for Godzilla, look %s. Every picture is drawn by a script, every sound "
         "synthesized, every clip rendered: nothing here is taken from a game or a film.")
-GZ_Y = 368                                          # where look A's monster stands (its feet on the road at 600)
+GROUND = 676                                        # the road in the generated cities
+GZ_Y = GROUND - (A2.GA_H // 2 - 6)                  # where look A's monster stands (its frame's middle)
 
 
 # ==== look A ==========================================================================================================
+MOUTH = [0, 0]                                      # the charged breath's place in the roar's frame (set by gz_side_a)
+
+
 def gz_side_a(out):
-    n = {name: i for i, name in enumerate(G.GZ_FRAMES)}
-    return pic("gz", G.gz_a_sheet(), out, anchor=(0.5, 0.5), frames=len(G.GZ_FRAMES), frame_w=600,
-               hitbox=box(-150, -200, 300, 430),
-               animations=[{"id": "idle", "frames": [n["idle0"], n["idle1"], n["idle2"], n["idle1"]], "fps": 4, "loop": True},
-                           {"id": "whip", "frames": [n["whip"]] * 3 + [n["idle0"]], "fps": 12, "loop": False},
-                           {"id": "claw", "frames": [n["claw"]] * 3 + [n["idle0"]], "fps": 12, "loop": False},
-                           {"id": "bark", "frames": [n["roar0"]] * 3 + [n["idle0"]], "fps": 12, "loop": False},
+    n = {name: i for i, name in enumerate(A2.GA_FRAMES)}
+    sh, mouth = A2.gz_a_sheet2()
+    MOUTH[:] = [mouth[0] - A2.GA_W / 2.0, mouth[1] - A2.GA_H / 2.0]
+    idle = [n["idle%d" % i] for i in range(6)]
+    return pic("gz", sh, out, anchor=(0.5, 0.5), frames=len(A2.GA_FRAMES), frame_w=A2.GA_W,
+               hitbox=box(-150, -230, 300, 480),
+               animations=[{"id": "idle", "frames": idle, "fps": 10, "loop": True},
+                           {"id": "whip", "frames": [n["whip"]] * 4 + [n["idle0"]], "fps": 12, "loop": False},
+                           {"id": "claw", "frames": [n["claw"]] * 4 + [n["idle0"]], "fps": 12, "loop": False},
+                           {"id": "bark", "frames": [n["roar0"], n["roar1"], n["roar0"], n["idle0"]], "fps": 12, "loop": False},
                            {"id": "roar", "frames": [n["roar0"], n["roar1"]], "fps": 8, "loop": True},
-                           {"id": "shove", "frames": [n["claw"], n["claw"], n["idle2"]], "fps": 10, "loop": False}])
+                           {"id": "shove", "frames": [n["claw"]] * 3 + [n["step1"], n["idle0"]], "fps": 12, "loop": False}])
 
 
-def city_layers(mood, drift=-14):
-    return [bg("city_" + mood), bg("clouds_" + mood, drift, 96, True)]
+def city_layers(mood, drift=0):
+    return [bg("city_" + mood)]
 
 
 def city_pictures(out, moods):
     rows = []
     for m in moods:
-        rows += [pic("city_" + m, G.scene_a(m), out, (0, 0)), pic("clouds_" + m, G.clouds_a(m), out, (0, 0))]
+        rows += [pic("city_" + m, A2.city2(m), out, (0, 0))]
     return rows
 
 
@@ -323,25 +334,23 @@ def tokyo_twilight(out):
     doc = base("gz-tokyo-twilight", "Godzilla: Tokyo Twilight", "a", NOTE % "A (16-bit)", 1711)
     a = doc["assets"]
     hud_pics, hud_things, framed = frames_of("a")
-    poster = G.scene_a("poster_a")
+    poster = poster_a("fire", [("roar0", 500, GROUND)])
     a["pictures"] = city_pictures(out, ["dusk", "fire"]) + hud_pics(out) + [
         gz_side_a(out),
-        pic("blaze", G.fire_a(), out, **FIRE_PIC),
-        pic("heli", G.heli_a(), out, frames=2, hitbox=circle(40), animations=[{"id": "spin", "frames": [0, 1], "fps": 16, "loop": True}]),
-        pic("missile", G.missile_a(), out, frames=2, hitbox=circle(30), animations=[{"id": "burn", "frames": [0, 1], "fps": 14, "loop": True}]),
+        pic("heli", A2.heli2(), out, frames=2, hitbox=circle(48), animations=[{"id": "spin", "frames": [0, 1], "fps": 16, "loop": True}]),
+        pic("missile", A2.missile2(), out, frames=2, hitbox=circle(28), animations=[{"id": "burn", "frames": [0, 1], "fps": 14, "loop": True}]),
         pic("flare", G.flare_a(), out, frames=3, hitbox=circle(22), animations=[{"id": "burn", "frames": [0, 1, 2], "fps": 14, "loop": True}]),
-        pic("tower", G.tower_sheet_a(), out, anchor=(0, 1), frames=4,
+        pic("tower", A2.tower2(), out, anchor=(150 / 560.0, 1), frames=4,
             animations=[{"id": "lean%d" % k, "frames": [k], "fps": 1, "loop": True} for k in range(4)])]
     doc["values"] = [{"id": "heat", "type": "meter", "start": 0, "min": 0, "max": 100},
                      {"id": "power", "type": "meter", "start": 0, "min": 0, "max": 100}, dict(REST)]
     doc["things"] = hud_things + [
-        dict(FIRE_THING),
         {"id": "gz", "picture": "gz", "animation": "idle", "team": "player", "depth": 10},
         {"id": "gz_roar", "picture": "gz", "animation": "roar", "team": "scenery", "depth": 4},
         {"id": "gz_push", "picture": "gz", "animation": "idle", "team": "scenery", "depth": 6},
-        {"id": "heli", "picture": "heli", "animation": "spin", "team": "enemy", "health": 1, "points": 300},
+        {"id": "heli", "picture": "heli", "animation": "spin", "team": "enemy", "health": 1, "points": 300, "scale": 1.45},
         {"id": "missile", "picture": "missile", "animation": "burn", "team": "enemy", "health": 1, "points": 500,
-         "mover": {"type": "straight", "speed": 105, "direction": 90}, "trail": {"particles": "smoke", "every_s": 0.12}},
+         "scale": 1.2, "mover": {"type": "straight", "speed": 105, "direction": 90}, "trail": {"particles": "smoke", "every_s": 0.12}},
         {"id": "sight", "picture": "flare", "animation": "burn", "team": "scenery", "depth": 30, "blend": "add",
          "trail": {"particles": "glow", "every_s": 0.05}},
         {"id": "mouth", "picture": "flare", "animation": "burn", "team": "scenery", "depth": 5, "blend": "add", "scale": 0.55},
@@ -355,26 +364,24 @@ def tokyo_twilight(out):
     doc["phases"] = [
         framed({"id": "raid", "kind": "defend", "title": "AIR RAID", "objective": "Left: tail whip. Right: claw.", "length_s": 0,
                 "music": "city", "background": city_layers("dusk"),
-                "settings": {"enemy": "heli", "from": "sides", "speed": 300, "every_s": 1.0, "count": 18, "reach": 340, "let_through": 3},
-                "place": [{"thing": "blaze", "x": 96, "y": 300}, {"thing": "gz", "x": 680, "y": GZ_Y}],
+                "settings": {"enemy": "heli", "from": "sides", "speed": 300, "every_s": 1.0, "count": 18, "reach": 360, "let_through": 3},
+                "place": [{"thing": "gz", "x": 680, "y": GZ_Y}],
                 "rules": [press("left", "gz", "whip"), press("right", "gz", "claw"), rested("gz")],
                 "win": [{"when": "goal"}], "lose": [{"when": "health_gone"}], "ramp": {"speed_from": 1, "speed_to": 1.45, "curve": "linear"}}),
         framed({"id": "breath", "kind": "aim", "title": "ATOMIC BREATH", "objective": "Burn the missiles before they land", "length_s": 34,
                 "music": "city", "background": city_layers("fire", -22),
-                "settings": {"sight": "sight", "move": "steer", "sweep_path": [[560, 340], [900, 240], [1260, 340]], "sweep_s": 2.5,
+                "settings": {"sight": "sight", "move": "steer", "sweep_path": [[600, 380], [920, 270], [1260, 380]], "sweep_s": 2.5,
                              "steer_speed": 950, "fire": "hold", "fire_per_s": 7, "heat": "heat", "heat_per_s": 38, "cool_per_s": 32,
                              "overheat_lock_s": 1.4},
-                "place": [{"thing": "blaze", "x": 96, "y": 300}, {"thing": "blaze", "x": 1272, "y": 372},
-                          {"thing": "gz_roar", "x": 230, "y": GZ_Y}, {"thing": "mouth", "x": 486, "y": 228},
-                          {"thing": "sight", "x": 900, "y": 240}],
-                "spawns": [{"thing": "missile", "at_s": 1 + 1.7 * k, "x": x, "y": 60} for k, x in enumerate(xs)],
+                "place": [{"thing": "gz_roar", "x": 250, "y": GZ_Y},
+                          {"thing": "mouth", "x": 250 + MOUTH[0] + 6, "y": GZ_Y + MOUTH[1]}, {"thing": "sight", "x": 920, "y": 270}],
+                "spawns": [{"thing": "missile", "at_s": 1 + 1.7 * k, "x": x, "y": 40} for k, x in enumerate(xs)],
                 "win": [{"when": "kills", "value": 9}], "lose": [{"when": "misses", "value": 3}, {"when": "time_up"}],
                 "ramp": {"speed_from": 1, "speed_to": 1.5, "curve": "in"}}),
         framed({"id": "topple", "kind": "mash", "title": "TOPPLE IT", "objective": "Mash Action to bring it down!", "length_s": 10,
                 "music": "push", "background": city_layers("fire", -30),
                 "settings": {"meter": "power", "button": "action", "per_press": 6, "drain_per_s": 15, "goal": 100},
-                "place": [{"thing": "blaze", "x": 96, "y": 300}, {"thing": "blaze", "x": 1272, "y": 372},
-                          {"thing": "tower", "x": 836, "y": 600}, {"thing": "gz_push", "x": 560, "y": GZ_Y}],
+                "place": [{"thing": "tower", "x": 950, "y": GROUND + 4}, {"thing": "gz_push", "x": 540, "y": GZ_Y}],
                 "rules": [press("action", "gz_push", "shove"), rested("gz_push"), lean(30, 1), lean(60, 2), lean(88, 3)],
                 "win": [{"when": "goal"}], "lose": [{"when": "time_up"}]}, plain=True)]
     doc["hud"] = hud("a", "LEVEL 1  TOKYO", [meter_bar("a", "heat_bar", "heat", "breath", 656), meter_bar("a", "power_bar", "power", "topple")])
@@ -391,27 +398,28 @@ def tokyo_twilight(out):
     return finish(out, doc, poster)
 
 
-SEGS, SEG_W, BEAM_X0, BEAM_Y = 9, 40, 546, 226      # the beam lock: nine pieces from the mouth to the cannon
+SEGS, SEG_W = 9, 44      # the beam lock: nine pieces from the mouth to the cannon
 
 
 def titan_clash(out):
     doc = base("gz-titan-clash", "Godzilla: Titan Clash", "a", NOTE % "A (16-bit)", 1712, prompt_px=15)
     a = doc["assets"]
     hud_pics, hud_things, framed = frames_of("a")
-    poster = G.scene_a("poster_titan")
+    poster = poster_a("night", [("idle0", 330, GROUND)], mech=(1060, GROUND))
     seg = G.beam_a("blue").crop((0, 0, SEG_W, 56)), G.beam_a("blue").crop((880, 0, 880 + SEG_W, 56)), \
         G.beam_a("red").crop((0, 0, SEG_W, 56)), G.beam_a("red").crop((880, 0, 880 + SEG_W, 56))
     a["pictures"] = city_pictures(out, ["night"]) + hud_pics(out) + [
         gz_side_a(out),
-        pic("mech", G.mech_a(), out, hitbox=box(-200, -200, 400, 420)),
-        pic("mech_hot", G.mech_a(True), out),
-        pic("gz_back", G.gz_back_a(), out, anchor=(0.5, 0.6), frames=2, hitbox=box(-80, -60, 160, 110),
+        pic("mech", A2.mech2(), out, hitbox=box(-180, -230, 360, 460)),
+        pic("mech_hot", A2.mech2(True), out),
+        pic("gz_back", A2.gz_back2(), out, anchor=(0.5, 0.6), frames=2, hitbox=box(-90, -70, 180, 120),
             animations=[{"id": "glow", "frames": [0, 1], "fps": 4, "loop": True}]),
         pic("orb", G.orb_a(), out, hitbox=circle(18)), pic("sight", G.sight_a((255, 230, 120)), out, hitbox=circle(16)),
         pic("seg", G.sheet(list(seg)), out, anchor=(0, 0.5), frames=4,
             animations=[{"id": "blue", "frames": [0, 1], "fps": 12, "loop": True}, {"id": "red", "frames": [2, 3], "fps": 12, "loop": True}]),
         pic("clash", G.clash_a(), out, frames=3, animations=[{"id": "burn", "frames": [0, 1, 2], "fps": 14, "loop": True}])]
     doc["values"] = [{"id": "pull", "type": "meter", "start": 50, "min": 0, "max": 100}, dict(REST)]
+    beam_x0, beam_y = int(300 + MOUTH[0] + 30), int(GZ_Y + MOUTH[1])     # from the roar's mouth to the machine
     doc["things"] = hud_things + [
         {"id": "titan", "picture": "mech", "team": "enemy", "health": 6, "points": 25000, "depth": 2,
          "mover": {"type": "orbit", "speed": 40, "radius": 14}},
@@ -437,26 +445,26 @@ def titan_clash(out):
         framed({"id": "incoming", "kind": "dodge", "title": "INCOMING!", "objective": "Press the side its fist comes from",
                 "music": "dread", "background": city_layers("night"),
                 "settings": {"buttons": ["left", "right", "action"], "tell_s": 0.8, "window_s": 0.6, "count": 8},
-                "place": [{"thing": "titan_far", "x": 1040, "y": 344}, {"thing": "gz_side", "x": 310, "y": GZ_Y}],
+                "place": [{"thing": "titan_far", "x": 1060, "y": GROUND - 248}, {"thing": "gz_side", "x": 330, "y": GZ_Y}],
                 "rules": [press("left", "gz_side", "whip"), press("right", "gz_side", "claw"), press("action", "gz_side", "bark"),
                           rested("gz_side")],
                 "win": [{"when": "goal"}], "lose": [{"when": "misses", "value": 3}]}, plain=True),
         framed({"id": "titan", "kind": "boss", "title": "TITAN-X", "objective": "Action as the sight crosses an open cannon", "length_s": 50,
                 "music": "fight", "background": city_layers("night"),
                 "settings": {"boss": "titan", "hit_with": "sight", "sight": "sight", "stages": 2,
-                             "weak_points": [{"x": -192, "y": -152, "r": 46, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 0},
-                                             {"x": 0, "y": -184, "r": 46, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 0.7},
-                                             {"x": 192, "y": -152, "r": 46, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 1.4}],
+                             "weak_points": [{"x": -121, "y": -208, "r": 44, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 0},
+                                             {"x": -3, "y": -172, "r": 44, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 0.7},
+                                             {"x": 120, "y": -208, "r": 44, "hits": 2, "open_s": 2.0, "closed_s": 1.4, "offset_s": 1.4}],
                              "attacks": [{"thing": "orb", "every_s": 3.2, "aim": "player"}]},
-                "place": [{"thing": "titan", "x": 680, "y": 372}, {"thing": "sight", "x": 680, "y": 210}, {"thing": "gz_back", "x": 680, "y": 640}],
+                "place": [{"thing": "titan", "x": 680, "y": GROUND - 256}, {"thing": "sight", "x": 680, "y": 222}, {"thing": "gz_back", "x": 680, "y": 640}],
                 "win": [{"when": "boss_down"}], "lose": [{"when": "health_gone"}, {"when": "time_up"}]}),
         framed({"id": "beams", "kind": "tug", "title": "BEAM LOCK", "objective": "Hold the flipper shown and mash Action", "length_s": 40,
                 "music": "fight", "background": city_layers("night", -30),
                 "settings": {"meter": "pull", "hold": "shown", "switch_every_s": 4, "per_press": 2, "pull_back_per_s": 8,
                              "shake_every_s": 5, "shake_pairs": 4, "goal": 100},
-                "place": [{"thing": "titan_hot", "x": 1100, "y": 380}, {"thing": "gz_roar", "x": 300, "y": GZ_Y}]
-                + [{"thing": "seg%d" % k, "x": BEAM_X0 + SEG_W * (k - 1), "y": BEAM_Y} for k in range(1, SEGS + 1)]
-                + [{"thing": "clash", "x": BEAM_X0 + SEG_W * 5, "y": BEAM_Y}],
+                "place": [{"thing": "titan_hot", "x": 1100, "y": GROUND - 248}, {"thing": "gz_roar", "x": 300, "y": GZ_Y}]
+                + [{"thing": "seg%d" % k, "x": beam_x0 + SEG_W * (k - 1), "y": beam_y} for k in range(1, SEGS + 1)]
+                + [{"thing": "clash", "x": beam_x0 + SEG_W * 5, "y": beam_y}],
                 "rules": lock,
                 "win": [{"when": "goal"}], "lose": [{"when": "time_up"}]}, plain=True)]
     doc["hud"] = hud("a", "LEVEL 2  DOWNTOWN", [meter_bar("a", "pull_bar", "pull", "beams")])
@@ -478,25 +486,45 @@ def titan_clash(out):
 
 # ==== look B ==========================================================================================================
 def gz_side_b(out):
-    n = {name: i for i, name in enumerate(G.GZ_B_FRAMES)}
-    return pic("gz", G.gz_b_sheet(), out, anchor=(0.5, 0.5), frames=len(G.GZ_B_FRAMES), frame_w=448,
-               animations=[{"id": "idle", "frames": [n["idle0"], n["idle1"]], "fps": 2, "loop": True},
-                           {"id": "stepl", "frames": [n["step1"], n["step1"], n["idle0"]], "fps": 10, "loop": False},
-                           {"id": "stepr", "frames": [n["step2"], n["step2"], n["idle0"]], "fps": 10, "loop": False},
-                           {"id": "bark", "frames": [n["roar0"]] * 3 + [n["idle0"]], "fps": 10, "loop": False},
+    n = {name: i for i, name in enumerate(A2.GB_FRAMES)}
+    return pic("gz", A2.gz_b_sheet2(), out, anchor=(0.5, 0.5), frames=len(A2.GB_FRAMES), frame_w=A2.GB_W,
+               animations=[{"id": "idle", "frames": [n["idle0"], n["idle1"], n["idle2"], n["idle3"]], "fps": 5, "loop": True},
+                           {"id": "stepl", "frames": [n["stepl"], n["stepl"], n["idle0"]], "fps": 10, "loop": False},
+                           {"id": "stepr", "frames": [n["stepr"], n["stepr"], n["idle0"]], "fps": 10, "loop": False},
+                           {"id": "bark", "frames": [n["roar"]] * 4 + [n["idle0"]], "fps": 10, "loop": False},
                            {"id": "brace", "frames": [n["brace"]], "fps": 1, "loop": True}])
+
+
+def poster_a(mood, monsters, mech=None):
+    """A clip's and the preview's picture: the generated city with the monster (and the machine) stood on its road."""
+    im = A2.city2(mood)
+    fr, _ = A2.gz_a_frames2()
+    if mech:
+        m = A2.mech2(True)
+        im.alpha_composite(m, (int(mech[0] - m.width / 2), int(mech[1] - m.height)))
+    for name, x, ground in monsters:
+        im.alpha_composite(fr[name], (int(x - A2.GA_W / 2), int(ground - A2.GA_H + 6)))
+    return im
+
+
+def poster_b(scene, x, ground, name="roar"):
+    im = scene.copy()
+    fr = A2.gz_b_frames2()
+    im.alpha_composite(fr[name], (int(x - A2.GB_W / 2), int(ground - A2.GB_H + 8)))
+    return im
 
 
 def block_city(out):
     doc = base("gz-block-city", "Godzilla: Block City", "b", NOTE % "B (8-bit home computer)", 1713)
     a = doc["assets"]
     hud_pics, hud_things, framed = frames_of("b")
-    poster = G.scene_b("poster_city")
-    a["pictures"] = [pic("city", G.scene_b("city"), out, (0, 0)), pic("city_dim", G.scene_b("city_dim"), out, (0, 0))] + hud_pics(out) + [
+    poster = poster_b(A2.city_b2(True), 300, 700)
+    a["pictures"] = [pic("city", A2.city_b2(), out, (0, 0)), pic("city_dim", A2.city_b2(True), out, (0, 0))] + hud_pics(out) + [
         gz_side_b(out),
-        pic("gz_top", G.gz_back_b(), out, anchor=(0.5, 0.5), frames=2, hitbox=box(-90, -70, 180, 110),
+        pic("gz_top", A2.gz_top_b2(), out, anchor=(0.5, 0.5), frames=2, hitbox=box(-110, -80, 220, 120),
             animations=[{"id": "grab", "frames": [0, 1], "fps": 4, "loop": True}]),
-        pic("barrel", G.barrel_b(), out, hitbox=circle(28)), pic("bomb", G.bomb_b(), out, hitbox=circle(26))]
+        pic("barrel", A2.small_b("b_barrel", 0.3, 88, 96), out, hitbox=circle(34)),
+        pic("bomb", A2.small_b("b_bomb", 0.34, 72, 100), out, hitbox=circle(28))]
     doc["values"] = [dict(REST)]
     doc["things"] = hud_things + [
         {"id": "gz_top", "picture": "gz_top", "animation": "grab", "team": "player", "health": 3, "depth": 10},
@@ -523,12 +551,12 @@ def block_city(out):
                 "background": [bg("city_dim")],
                 "settings": {"music": "stomp", "tempo_bpm": bpm, "offset_ms": 0, "travel_beats": 2, "perfect_ms": 45, "good_ms": 100,
                              "chart": chart},
-                "place": [{"thing": "gz_side", "x": 250, "y": 500}], "rules": copy.deepcopy(stomp),
+                "place": [{"thing": "gz_side", "x": 270, "y": 500}], "rules": copy.deepcopy(stomp),
                 "win": [{"when": "accuracy", "value": 70}], "lose": [{"when": "misses", "value": 14}]}, plain=True),
         framed({"id": "echo", "kind": "sequence", "title": "ROAR BACK", "objective": "Watch the run, then press it back",
                 "music": "town", "background": [bg("city_dim")],
                 "settings": {"length": 4, "shown": False, "flash_s": 2, "per_press_s": 1.5, "rounds": 3},
-                "place": [{"thing": "gz_side", "x": 250, "y": 500}], "rules": copy.deepcopy(stomp),
+                "place": [{"thing": "gz_side", "x": 270, "y": 500}], "rules": copy.deepcopy(stomp),
                 "win": [{"when": "goal"}], "lose": [{"when": "misses", "value": 3}]}, plain=True)]
     doc["hud"] = hud("b", "BLOCK CITY")
     last = max(n["beat"] + n.get("hold_beats", 0) for n in chart)
@@ -552,23 +580,29 @@ def bay_run(out):
     doc = base("gz-bay-run", "Godzilla: Bay Run", "b", NOTE % "B (8-bit home computer)", 1714)
     a = doc["assets"]
     hud_pics, hud_things, framed = frames_of("b")
-    poster = G.scene_b("poster_shore")
-    a["pictures"] = [pic("bay_sky", G.bay_sky_b(), out, (0, 0)), pic("bay_water", G.bay_water_b(), out, (0, 0)),
-                     pic("shore", G.scene_b("shore"), out, (0, 0))] + hud_pics(out) + [
+    quay, water = A2.quay_b2()
+    sky, sea = A2.bay_b2()
+    poster = poster_b(quay, 330, 620)
+    poster.alpha_composite(water, (0, A2.QUAY_WATER_Y))
+    tips = [(640, 386), (890, 386), (1080, 386)]                     # the quay's three gun muzzles
+    a["pictures"] = [pic("bay_sky", sky, out, (0, 0)), pic("bay_water", sea, out, (0, 0)),
+                     pic("shore", quay, out, (0, 0)), pic("shore_water", water, out, (0, 0))] + hud_pics(out) + [
         gz_side_b(out),
-        pic("swim", G.swim_b(), out, anchor=(0.5, 0.82), frames=2, hitbox=box(-150, -60, 300, 80),
+        pic("swim", A2.swim_b2(), out, anchor=(0.5, 0.86), frames=2, hitbox=box(-170, -70, 300, 90),
             animations=[{"id": "swim", "frames": [0, 1], "fps": 4, "loop": True}]),
-        pic("gunboat", G.gunboat_b(), out, anchor=(0.5, 0.75), hitbox=box(-110, -30, 220, 40)),
-        pic("mine", G.mine_b(), out, anchor=(0.5, 0.7), hitbox=circle(26)),
+        pic("gunboat", A2.small_b("b_gunboat", 0.3, 272, 96), out, anchor=(0.5, 0.8), hitbox=box(-120, -40, 240, 50)),
+        pic("mine", A2.small_b("b_mine", 0.24, 96, 80), out, anchor=(0.5, 0.7), hitbox=circle(30)),
         pic("fire", G.fire_b(), out, hitbox=box(-36, -14, 72, 28)),
-        pic("barrel", G.barrel_b(), out, anchor=(0.5, 0.7), hitbox=circle(30)),
-        pic("guns", G.guns_b(), out, (0, 0), frames=2, animations=[{"id": "fire", "frames": [0, 1], "fps": 6, "loop": True}])]
+        pic("barrel", A2.small_b("b_barrel", 0.3, 88, 96), out, anchor=(0.5, 0.7), hitbox=circle(34)),
+        pic("guns", A2.flashes_b([(x - 520, y - 360) for x, y in tips], 580, 52), out, (0, 0), frames=2,
+            animations=[{"id": "fire", "frames": [0, 1], "fps": 6, "loop": True}])]
     doc["values"] = [{"id": "stride", "type": "meter", "start": 0, "min": 0, "max": 100},
                      {"id": "barrels", "type": "counter", "start": 0, "min": 0, "max": 99}, dict(REST)]
     doc["things"] = hud_things + [
         {"id": "swimmer", "picture": "swim", "animation": "swim", "team": "player", "health": 5, "depth": 10},
         {"id": "gz_side", "picture": "gz", "animation": "idle", "team": "scenery", "depth": 6},
         {"id": "guns", "picture": "guns", "animation": "fire", "team": "scenery", "depth": 3},
+        {"id": "shore_water", "picture": "shore_water", "team": "scenery", "depth": 8},
         {"id": "fire", "picture": "fire", "team": "player_shot", "depth": 9, "mover": {"type": "straight", "speed": 1300, "direction": 0}},
         {"id": "gunboat", "picture": "gunboat", "team": "enemy", "health": 1, "points": 500, "mover": {"type": "scroll", "speed": 380}},
         {"id": "mine", "picture": "mine", "team": "enemy_shot", "mover": {"type": "scroll", "speed": 470}},
@@ -576,10 +610,10 @@ def bay_run(out):
     c = LOOKS["b"]
     doc["phases"] = [
         framed({"id": "bay", "kind": "chase", "title": "CROSS THE BAY", "objective": "Flippers change lane, Action breathes fire", "length_s": 32,
-                "music": "bay", "background": [bg("bay_sky", -40, 0, True), bg("bay_water", -470, 300, True)],
+                "music": "bay", "background": [bg("bay_sky", -40, 0, True), bg("bay_water", -470, 216, True)],
                 "settings": {"player": "swimmer", "steer": "lanes", "lanes": 3, "steer_speed": 1600, "fire": "action", "shot": "fire",
                              "fire_per_s": 3, "scroll_speed": 470, "health": 5, "hurt_blink_s": 1.0, "jump": "none", "jump_s": 0.7},
-                "place": [{"thing": "swimmer", "x": 300, "y": 534}],
+                "place": [{"thing": "swimmer", "x": 300, "y": 492}],
                 "spawns": [{"thing": "gunboat", "at_s": 2.0, "every_s": 4.2, "count": 7, "x": 1500, "lane": 1},
                            {"thing": "gunboat", "at_s": 4.1, "every_s": 5.3, "count": 5, "x": 1500, "lane": 0},
                            {"thing": "gunboat", "at_s": 6.3, "every_s": 6.1, "count": 4, "x": 1500, "lane": 2},
@@ -593,7 +627,8 @@ def bay_run(out):
         framed({"id": "brace", "kind": "shield", "title": "BRACE!", "objective": "Hold Action while the guns fire",
                 "music": "shore", "background": [bg("shore")],
                 "settings": {"button": "action", "tell_s": 0.8, "hold_s": 1.2, "count": 5},
-                "place": [{"thing": "guns", "x": 688, "y": 392}, {"thing": "gz_side", "x": 250, "y": 436}],
+                "place": [{"thing": "guns", "x": 520, "y": 360}, {"thing": "gz_side", "x": 290, "y": 428},
+                          {"thing": "shore_water", "x": 0, "y": A2.QUAY_WATER_Y}],
                 "rules": [{"when": {"event": "pressed", "button": "action"},
                            "then": [{"do": "animate", "on": "all", "target": "gz_side", "animation": "brace"}]},
                           {"when": {"event": "released", "button": "action"},
@@ -602,7 +637,8 @@ def bay_run(out):
         framed({"id": "ashore", "kind": "alternate", "title": "STOMP ASHORE", "objective": "Left, right, left, right!", "length_s": 10,
                 "music": "shore", "background": [bg("shore")],
                 "settings": {"meter": "stride", "per_pair": 8, "drain_per_s": 12, "start_side": "either", "goal": 100},
-                "place": [{"thing": "guns", "x": 688, "y": 392}, {"thing": "gz_side", "x": 250, "y": 436}],
+                "place": [{"thing": "guns", "x": 520, "y": 360}, {"thing": "gz_side", "x": 290, "y": 428},
+                          {"thing": "shore_water", "x": 0, "y": A2.QUAY_WATER_Y}],
                 "rules": [press("left", "gz_side", "stepl", [{"do": "move", "on": "all", "target": "gz_side", "x": 14, "y": 0}, {"do": "shake", "value": 4}]),
                           press("right", "gz_side", "stepr", [{"do": "move", "on": "all", "target": "gz_side", "x": 14, "y": 0}, {"do": "shake", "value": 4}]),
                           rested("gz_side")],

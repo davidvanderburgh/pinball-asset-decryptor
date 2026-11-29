@@ -95,6 +95,7 @@ static struct {
     long long score, paid;
     void *holder, *holder_coil; char holder_name[64]; int coil_was, coil_fires, holder_kicker; volatile int kicks_kept; int kick_n;
     int act_si; volatile int act_down, act_pressed; unsigned act_calls; long act_at;
+    int edges; unsigned char flags_was;  /* the third button's dispatch made to report releases too (no level read) */
     uint32_t last_in;
     /* the clip the engine asked for */
     int clip; volatile int clip_ours; long clip_ms; uint32_t clip_step; struct video *clip_v; volatile int clip_kill;
@@ -121,6 +122,7 @@ static void (*vm_draw_region)(void *, float, float, float, float, ALLEGRO_COLOR,
                               float, int);
 static int vm_nholders; static struct { char name[64], sw[64], coil[64]; void *o, *coil_o; int kicker; } vm_holders[VMJ_HOLDERS];
 static uintptr_t vm_bh_vt;
+static void vm_edges(int on);
 
 /* a whole number (no strtol: glibc 2.38+ headers name __isoc23_strtol, which the game's glibc lacks) */
 static long long vm_num(const char *p, char **end)
@@ -392,6 +394,19 @@ static void vm_install(void)
        vm_act_held ? "read by the game" : "from its presses (taps)",
        vm_flippers_active ? "jjpe_flippers_active" : "MISSING", vm_search_pause ? "yes" : "MISSING", vm_nholders, vm_nkvts,
        vm_nholders ? ": " : "", hl, vm_draw_region && vm_clone ? "ok" : "MISSING");
+    {   /* <mode folder>/swdump: the game's Switch objects, whole, for working out where a title keeps what */
+        char p[600]; snprintf(p, sizeof p, "%s/swdump", moddir);
+        static const char *const names[] = { "dswitch_start", "dswitch_action_button", "dswitch_coin_1", "dswitch_enter",
+            "dswitch_l_flipper_lo", "dswitch_plumb_tilt", "switch_vuk_tv", "switch_shooter", "switch_target_tv" };
+        if (!access(p, F_OK))
+            for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+                const unsigned char *o = sym(names[i]);
+                if (!o) continue;
+                char b[0x68 * 3 + 1]; size_t k = 0;
+                for (int j = 0; j < 0x68; j++) k += (size_t)snprintf(b + k, sizeof b - k, "%02x%s", o[j], (j & 7) == 7 ? " " : "");
+                lg("swdump %-22s %s", names[i], b);
+            }
+    }
     if (!hook_add("HookTilt_", (void *)vm_tilt_hook, "pad_video_mode_tilt"))
         lg("video modes: no HookTilt_ list on this game: a tilt ends a play only at the ball's end");
 }
@@ -606,6 +621,7 @@ static void vm_begin(pm_t *m)
     vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
     vmp.flippers_off = 0;
     if (vm_flippers_active) { vm_flippers_active(0); vmp.flippers_off = 1; }
+    vm_edges(1);
     if (vm_search_pause) vm_search_pause();
     if (v->pay_start > 0) { mode_score(m, v->pay_start); m->total += v->pay_start; }
     vmp.on = 1;
@@ -626,8 +642,9 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     vm_say_end(why);
     vmp.on = 0;
-    m->ended_at = now_ms() | 1;
-    if (vmp.clip >= 0) vm_clip_sound(vmp.clip, 0);           /* its cooldown from now: the frame hook that marks a mode's end may be late */
+    m->ended_at = now_ms() | 1;           /* its cooldown from now: the frame hook that marks a mode's end may be late */
+    if (vmp.clip >= 0) vm_clip_sound(vmp.clip, 0);
+    vm_edges(0);
     vmp.clip_kill = 1;
     vm_last.outcome = vmp.finished ? vmp.outcome : -1;
     vm_last.score = vme.score; vm_last.paid = vmp.paid;
@@ -679,14 +696,43 @@ static int vm_swallow(int si, unsigned a)
 {
     if (si != vmp.act_si || !vmp.on) return 0;
     vmp.act_calls++;
-    if (vmp.act_calls <= 12) lg("vm %s: third button %s dispatch %u (call %u)", vmp.v->slug, wsw[si].name, a, vmp.act_calls);
-    vmp.act_pressed = 1; vmp.act_at = now_ms();
+    if (vmp.edges) vmp.act_down = !vmp.act_down;     /* a press, then its release, then the next press... */
+    else vmp.act_down = 1;
+    if (vmp.act_down) vmp.act_pressed = 1;
+    vmp.act_at = now_ms();
+    if (vmp.act_calls <= 16)
+        lg("vm %s: third button %s dispatch %u (call %u)%s%s", vmp.v->slug, wsw[si].name, a, vmp.act_calls,
+           vmp.edges ? (vmp.act_down ? ": pressed" : ": released") : "",
+           vm_act_held ? (vm_act_held() & 0xff ? " (the game reads it held)" : " (the game reads it up)") : "");
     return 1;
+}
+
+/* A switch the game dispatches on its close only (Start, Action) reports its release too while a play is on: bit 0 of
+ * its dispatch flags (the Switch's +0x20, read off Wonka 03.03: set on the flipper buttons and the VUKs, which the
+ * game needs released, clear on Start), restored when the play ends. Used where the game has no level read of it. */
+#define VMJ_SW_FLAGS 0x20
+static void vm_edges(int on)
+{
+    if (vmp.act_si < 0) return;
+    unsigned char *f = (unsigned char *)wsw[vmp.act_si].obj + VMJ_SW_FLAGS;
+    if (on) {
+        char p[600]; snprintf(p, sizeof p, "%s/edgeprobe", moddir);
+        vmp.edges = 0;
+        if (vm_act_held && access(p, F_OK)) return;     /* the game reads its level: nothing to change */
+        if ((*f & 0xc0) || !(*f & 0x02)) { lg("vm: %s's dispatch flags %#x are not as on Wonka: presses read as taps", wsw[vmp.act_si].name, *f); return; }
+        vmp.flags_was = *f; vmp.edges = 1; vmp.act_down = 0;
+        __atomic_store_n(f, (unsigned char)(*f | 1), __ATOMIC_SEQ_CST);
+        lg("vm: %s reports its releases while the play is on (dispatch flags %#x -> %#x)", wsw[vmp.act_si].name, vmp.flags_was, *f);
+    } else if (vmp.edges) {
+        __atomic_store_n(f, vmp.flags_was, __ATOMIC_SEQ_CST);
+        vmp.edges = 0;
+    }
 }
 /* its level: the game's own read of the button (jjpe_is_start_button_pressed / jjpe_is_action_button_pressed), else
  * from its dispatch, which comes on its close only: held for the 40 ms after it (a press reads as a tap) */
 static int vm_act_level(void)
 {
+    if (vmp.edges) return vmp.act_down;
     if (vm_act_held) return vm_act_held() & 0xff;
     return vmp.act_calls && now_ms() - vmp.act_at < 40;
 }

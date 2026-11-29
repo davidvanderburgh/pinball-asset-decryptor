@@ -291,3 +291,17 @@ def test_a_clips_own_sound_goes_beside_it(tmp_path):
         assert (w.getframerate(), w.getnchannels()) == (48000, 2) and w.getnframes() > 40000
     rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
     assert "vm_clip_sound(ev->a, 1)" in rt and "v->clip_wav[c]" in rt
+
+
+def test_a_button_with_no_level_read_reports_its_releases_for_the_play():
+    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    assert "#define VMJ_SW_FLAGS 0x20" in rt
+    assert "if (vmp.edges) return vmp.act_down;" in rt
+    assert "vm_edges(1);" in rt and "vm_edges(0);" in rt          # set when a play begins, put back when it ends
+    assert "(*f & 0xc0) || !(*f & 0x02)" in rt                      # only on flags laid out as Wonka's
+    import collections
+    sizes = collections.Counter()
+    for label in ("Wonka-v03.03", "GunsNRoses-v03.03", "EltonJohn-v02.03", "Godfather-v02.03", "Pirates-v01.01",
+                  "ToyStory-v02.04", "Hobbit-v04.02", "DialedIn-v02.02", "WizardOfOz-v08.02"):
+        sizes[(CM.load_port(label) or {}).get("switch_object_bytes")] += 1
+    assert list(sizes) == [104]                                     # one Switch class on every title

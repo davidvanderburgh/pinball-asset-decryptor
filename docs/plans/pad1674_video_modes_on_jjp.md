@@ -41,8 +41,9 @@ with the flippers off). The third button is the cabinet's: `dswitch_action_butto
 Elton John, Godfather, Pirates and The Hobbit; on Wonka, Toy Story 4, Dialed In and The Wizard of Oz there is no Action
 or launch button (a plunger, and an autolaunch coil for the game's own use), so it is **Start** (`dswitch_start`). The
 play takes the switch's dispatch (the game never sees the press: no launch, no player added) and reads its level
-through the game's own `jjpe_is_start_button_pressed()` / `jjpe_is_action_button_pressed()` where the title has it,
-else a press reads as a 40 ms tap. **The prompts say so**: the compile swaps the engine's fixed words for a Start
+through the game's own `jjpe_is_start_button_pressed()` where the title has it; else (every Action title: Guns N'
+Roses has no such read for Action) the switch is made to report its releases too while the play is on, and the level is
+its presses and releases. **The prompts say so**: the compile swaps the engine's fixed words for a Start
 cabinet (`compiler.START_BUTTON_WORDS`: `MASH START!`, `HOLD START`, `START  FIRE`, an S on the button's disc), in the
 app's player as on the machine, and the player's pad says Start (its own play-again button becomes Again).
 
@@ -70,9 +71,13 @@ corrected there.) A JJP game draws in the display's own pixels, so nothing turns
    18,717 exports), each place named with its switch and coil read off the object. While a play holds a device the game
    asks it to kick about once a second (11 times in a 95 s play); every one is kept, its coil never fires (watched each
    tick), and the last is made when the play ends.
-2. **A switch's dispatch comes on its close only.** Start held for 1.5 s read as a 2-step tap; the Switch object holds
-   no level byte (a probe of every change while held found only a counter at +0x44). The game's own
-   `jjpe_is_start_button_pressed()` is the level.
+2. **A switch's dispatch comes on its close only, unless its flags say otherwise.** Start held for 1.5 s read as a
+   2-step tap; the Switch object holds no level byte (a probe of every change while held found only a counter at +0x44).
+   The game's own `jjpe_is_start_button_pressed()` is Start's level. Guns N' Roses exports no such read for Action, so:
+   a dump of Wonka's Switch objects (104 bytes on every title) shows the dispatch flags at +0x20, bit 0 set on the
+   switches the game needs released (the flipper buttons 0x13, a VUK 0x17) and clear on Start (0x12). Setting it for
+   the play made Start report its releases: six dispatches, pressed / released, each the game's own read at that
+   moment; a 2 s hold read as 121 steps, a tap as 18, a 1.5 s hold as 90. The flags go back when the play ends.
 3. **The mode started again 24 ms after it ended** on the rig: the ball held in the VUK was still on its switch when the
    kept kick was made, and the game reported it again. A video mode now has a cooldown of at least 5 s, armed the
    moment its play ends (the frame hook that marks a mode's end runs later).

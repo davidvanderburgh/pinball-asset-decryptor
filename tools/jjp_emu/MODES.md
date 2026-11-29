@@ -588,7 +588,10 @@ play, so the ball leaving the device it was held in never starts it again). Then
 * **The buttons**: the flipper buttons as the game reads them (`jjpe_is_left/right_flipper_pressed`, levels even with
   the flippers off), and the cabinet's third button - `dswitch_action_button`, or on the titles with only a plunger
   (Wonka, Toy Story 4, Dialed In, The Wizard of Oz) `dswitch_start` - whose dispatch the play takes (the game does not
-  see it: no launch, no player added) and reads as pressed for 40 ms a press. The prompts say START on those titles
+  see it: no launch, no player added). Its level is the game's own read where the title has one
+  (`jjpe_is_start_button_pressed`); else the switch is made to report its releases as well as its presses while the play
+  is on (bit 0 of its dispatch flags, the Switch's +0x20, set on the flipper buttons and the VUKs, clear on Start and
+  Action; restored when the play ends), so a held button reads as held. The prompts say START on those titles
   (the app's compile swaps the engine's fixed words: `MASH START!`, `HOLD START`, an S on the button's disc).
 * **The engine** steps 60 times a second of wall time in the mode's own run proc (~125 a second; at most 4 steps a
   tick), its sound cues through the game's sound engine (our files as `SoundEffect`s of the game's: a call on the
@@ -623,7 +626,9 @@ JM_REGISTER({ .api = JM_API, .end = end });
 **On the rig** (the proof only; nothing of it on a machine): files in `$JJP_MODS_VM_DIR` (default `/tmp/padmodes/vm` in
 the jail) - `<slug>.start` (Start mode now: raises its start), `<slug>.stop`, `<slug>.replay` + `.inputs` (the app's
 recording: one byte a step) and `.holds` (steps to stop at for a frame grab, until `<slug>.go`), `swprobe` (every
-change of the third button's Switch object while a play is on, logged). `jjpdrive.py` steps `ballin` / `ballout` (a
+change of the third button's Switch object while a play is on, logged), and in the mode folder `swdump` (a few of the
+game's Switch objects, whole, at boot) and `edgeprobe` (the releases reported even where the game reads the level, each
+press and release logged beside the game's own read). `jjpdrive.py` steps `ballin` / `ballout` (a
 ball resting in a VUK: its switch closed and the idle drain paused), `copy`, `touch`, `mark` / `waitnew`.
 
 Proven on Wonka 03.03 in the emulator (hidden, muted), at 1360x768, 1920x1080 and 1680x1050: the plan's worked example

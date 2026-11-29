@@ -190,11 +190,11 @@
  },
  {
   "name": "b_gz_back",
-  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, view from directly behind and slightly above of the head shoulders and upper back of a huge olive yellow reptile monster facing away from the viewer, both arms raised out to the sides ready to catch, a row of big jagged rust red plates running up the middle of its back, symmetrical, only four flat colours, no shading gradients, plain solid black background, no text",
+  "prompt": "1980s 8-bit home computer game sprite, Commodore 64 style, very low resolution chunky wide pixels, a huge olive yellow reptile monster seen from behind and slightly above, its big reptile head clearly visible on top of its shoulders and turned to the side so its snout, white teeth and one eye show in profile, both arms raised out to the sides with clawed hands open ready to catch, a row of big jagged rust red plates running down its back, cut off at the waist, only five flat colours, no shading gradients, plain solid black background, no text",
   "w": 1024,
   "h": 768,
   "seeds": [
-   12
+   21
   ]
  },
  {

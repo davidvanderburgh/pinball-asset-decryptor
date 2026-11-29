@@ -455,8 +455,10 @@ def small_b(name, k, w, h, foot=0):
 
 
 def gz_top_b2():
-    """Look B's monster from behind, arms out to catch: 2 frames (its arms a little higher in the second), 304 x 216."""
-    b = clean_alpha(scaled(cutout(src("b_gz_back"), "black"), 0.36))
+    """Look B's monster from behind, its head turned in profile and its arms out to catch: 2 frames (its arms a little
+    higher in the second), 304 x 216."""
+    b = cutout(src("b_gz_back"), "black")
+    b = clean_alpha(scaled(b, min(288.0 / b.width, 208.0 / b.height)))     # the whole of it, head to claws, in the frame
     rig = Rig(b, {"l": (b.width * 0.3, b.height * 0.45, b.width * 0.1, b.height * 0.2, b.width * 0.3),
                   "r": (b.width * 0.7, b.height * 0.45, b.width * 0.9, b.height * 0.2, b.width * 0.3)}, margin=20)
     out = [c64ify(frame(clean_alpha(f), 304, 216, 0), B_CELL) for f in (rig.pose(l=0, r=0), rig.pose(l=8, r=-8))]

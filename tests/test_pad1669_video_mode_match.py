@@ -217,3 +217,34 @@ def test_a_broken_backend_is_caught(nh, tmp_path, what):
     bad = [s for s, r in res["steps"].items() if not r["ok"]]
     assert bad, (what, res["steps"])
     assert any(res["steps"][s]["areas"] for s in bad)
+
+
+# ---- Try it's rig script: a recording, its holds and the machine's screen -----------------------------------------
+def _bash():
+    return os.name != "nt" and shutil.which("bash")
+
+
+@pytest.mark.skipif(not _bash(), reason="the rig script runs under Linux bash")
+def test_tryit_sh_puts_a_recording_and_its_holds_for_the_next_start(tmp_path):
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_stern_mode_tryit import _tryit_rig
+    root, run = _tryit_rig(tmp_path)
+    rec = tmp_path / "play.inputs"
+    rec.write_bytes(bytes([0, 1, 4, 8]) * 25)
+    r = run("replay", "night-harbour", str(rec), "7", "2", "35", "60", "90")
+    assert r.returncode == 0, r.stderr
+    d = root / "dump"
+    assert (d / "night-harbour.inputs").read_bytes() == rec.read_bytes()
+    assert (d / "night-harbour.replay").read_text() == "seed 7 level 2 offset 35\n"
+    assert (d / "night-harbour.holds").read_text().split() == ["60", "90"]
+    assert run("go", "night-harbour").returncode == 0 and (d / "night-harbour.go").exists()
+    r = run("replay", "night-harbour", str(rec), "1", "0", "0")     # no holds: none left from before
+    assert r.returncode == 0 and not (d / "night-harbour.holds").exists() and not (d / "night-harbour.go").exists()
+    assert run("noreplay", "night-harbour").returncode == 0
+    assert sorted(os.listdir(d)) == []
+    for bad in (("replay", "../x", str(rec), "1", "0", "0"), ("replay", "nh", str(rec), "1", "0", "0", "6O"),
+                ("replay", "nh", str(tmp_path / "none"), "1", "0", "0"), ("replay", "nh", str(rec), "1", "0", "x"), ("go", "a b"), ("noreplay", "-r")):
+        assert run(*bad).returncode != 0, bad
+        assert os.listdir(d) == [], bad
+    (d / "mode.log").write_text("one\ntwo\n")
+    assert run("modelog").stdout == "one\ntwo\n" and run("modelog", "4").stdout == "two\n"

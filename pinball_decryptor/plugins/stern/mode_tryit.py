@@ -519,9 +519,11 @@ def delete_code_mode(project, slug):
 
 def code_trigger_name(slug):
     """Whether ``slug`` can name a code mode's test triggers: ``tryit.sh`` writes
-    ``/dump/<slug>.start`` and ``.stop`` only for a plain ``[a-z0-9_]`` name (what New
-    code mode makes); a folder made by hand with other characters gets no trigger."""
-    return bool(re.fullmatch(r"[a-z0-9_]+", slug or ""))
+    ``/dump/<slug>.start`` and ``.stop`` only for a plain ``[a-z0-9_-]`` name not starting
+    with a dash (what New code mode makes, and a video mode's folder made in the app, whose
+    title's dashes it keeps: PAD-1669); a folder made by hand with other characters gets no
+    trigger."""
+    return bool(re.fullmatch(r"[a-z0-9_][a-z0-9_-]*", slug or ""))
 
 
 def unreachable_code_modes(codes):

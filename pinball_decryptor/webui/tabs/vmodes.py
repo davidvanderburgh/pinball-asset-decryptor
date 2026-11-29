@@ -27,6 +27,7 @@ import time
 
 from .. import compat
 from .base import TabService, rpc
+from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
 
 INTRO = ("Small games played on the screen with the flipper buttons and Action while the ball is held. Bring in "
@@ -46,7 +47,7 @@ def _mods():
     return A, B, D, P
 
 
-class VideoModesTab(TabService):
+class VideoModesTab(VmMachineMixin, TabService):
     ns = "vmodes"
     key = "Video Modes"
     label = "Video modes"
@@ -71,6 +72,7 @@ class VideoModesTab(TabService):
         self._play_id = 0
         self._hist = None             # the open mode's undo history (core/video_mode/history.py, PAD-1661)
         self._saved = None            # the document as last written, what the next step is measured from
+        self._init_machine()          # PAD-1669: Try on the machine, the match check
 
     # -- the project -------------------------------------------------------------------------------------------
     def _folder(self):

@@ -1514,4 +1514,5 @@ Every stumble, and what was done about it:
 | At 1280x720 there was no Play button | The toolbar ran off the edge | Line 1 |
 | The mode's name read "Night ..." on a wide window | The name gave way before anything else | The name keeps its room; the switches fold first |
 | "Add a spawn wave" and "Add a keyframe" could not be clicked on an empty timeline | They hung below the dock's edge | One compact line that fits the smallest timeline |
+| New video mode opened with its starter cards as a heap of bare pictures and run-together words | The cards' styles were in the Modes tab's stylesheet, which the Video modes tab never loads (found by David at the gate: the pair was shot and not looked at) | The cards bring their own stylesheet, whichever tab draws them |
 | A file too big for a machine opened onto a dead editor and a raw error | A mode that does not compile sent the page no engine and no stage size | "Big projects" above |

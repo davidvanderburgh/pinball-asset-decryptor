@@ -485,3 +485,20 @@ def test_the_page_keeps_what_the_finish_pass_put_in():
     css = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "tabs", "vmodes.css"), encoding="utf-8").read()
     assert "container: vme / inline-size" in css and "@container vme (max-width: 1500px)" in css
 
+
+def test_the_starter_cards_bring_their_own_stylesheet():
+    """New video mode on the Video modes tab draws the starter cards. Their styles were in the Modes tab's sheet, which
+    that tab does not load, so the window came up with bare, unstyled cards unless the Modes tab had been opened first.
+    The module that draws the cards loads their sheet itself."""
+    static = os.path.join(ROOT, "pinball_decryptor", "webui", "static")
+    js = open(os.path.join(static, "js", "tabs", "modes_new.js"), encoding="utf-8").read()
+    assert '"/static/css/tabs/starters.css"' in js and "export function StarterCards" in js
+    sheet = open(os.path.join(static, "css", "tabs", "starters.css"), encoding="utf-8").read()
+    for rule in (".nmw-starters {", ".nmw-starter {", ".nmw-starter.on {", ".nmw-starter-pic img {", ".nmw-starter-phase {"):
+        assert rule in sheet, rule
+    assert ".nmw-starter {" not in open(os.path.join(static, "css", "tabs", "modes.css"), encoding="utf-8").read()
+    # every class the cards use has a rule in the sheet they bring
+    import re
+    used = set(re.findall(r"nmw-starter[a-z-]*", js[js.index("export function StarterCards"):]))
+    assert used and all("." + c in sheet for c in used), sorted(c for c in used if "." + c not in sheet)
+

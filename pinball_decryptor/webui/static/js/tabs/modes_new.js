@@ -181,6 +181,15 @@ export function useStarters() {
   return list;
 }
 
+// The cards' own stylesheet comes with them, whichever tab draws them (PAD-1671: the Video modes tab drew them bare).
+const STARTERS_CSS = "/static/css/tabs/starters.css";
+if (typeof document !== "undefined" && !document.querySelector(`link[href="${STARTERS_CSS}"]`)) {
+  const l = document.createElement("link");
+  l.rel = "stylesheet";
+  l.href = STARTERS_CSS;
+  document.head.appendChild(l);
+}
+
 // Start from: a starter game or empty. pick: the starter's id, or "" for empty.
 export function StarterCards({ list, pick, onPick, compact = false }) {
   const card = (st) => html`<button type="button" key=${st.id} data-starter=${st.id}

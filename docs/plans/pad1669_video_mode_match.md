@@ -51,13 +51,44 @@ and back passes; a thing moved 60 px or recoloured is marked where it is.
 3. Short plays reported nothing of their cost: the runtime's lines are once a minute. It now logs a summary when a
    play ends (steps, steps dropped by stalls, the largest list), which the editor reads.
 
+4. **A Match check whose machine side failed never ended.** When the card build failed (C: full), the job's
+   handler posted the failure to the page in a lambda naming the exception, which Python unbinds when the `except`
+   block ends: the post raised a NameError on the UI loop and the check sat "On the machine" for ever. The words are
+   now taken before the post (`test_a_failed_machine_job_ends_the_match_check`).
+5. The emulator proof left its scratch project, a 3.6 GB built card, behind after every run; it now removes it, and a
+   slow dashboard no longer stops it.
+
 ## Proof
 
 Desk (WSL, 29 tests): Night Harbour's win (5 steps) and loss, the starter mode of all 17 kinds, every frame within
 0.2 of 255; five runtimes broken on purpose (black drawn white, tint ignored, order reversed, anchor lost, a box's
 blend lost), each caught with marked areas while the replay still ends on the native hash.
 
-Emulator: see the table below (filled in by the proof run).
+Emulator (`scripts/proof_pad1669_rig.py`, Godzilla LE 1.16, hidden and muted on a rig slot, every button pressed in the app in Edge, 2026-11-29). Try on the machine on Night Harbour: built, booted, a game started, the mode started and played unpressed to its end (lost, 5725 steps, score 4,000; the machine's numbers 29.7 frames a second, at most 209 quads, no step dropped). Then the Match check, six steps each, on every play:
+
+| Mode | Play | All 6 frames | Worst mean difference (of 255) | The machine's end (same as the app's) |
+|---|---|---|---|---|
+| night-harbour | win | Same | 0.00 | 3141 won, 33000 |
+| night-harbour | loss | Same | 0.00 | 5723 lost, 4000 |
+| k-chase | win | Same | 0.00 | 1993 won, 9500 |
+| k-thrust | win | Same | 0.00 | 1970 won, 6000 |
+| k-aim | win | Same | 0.00 | 1180 won, 5500 |
+| k-boss | win | Same | 0.00 | 807 won, 25000 |
+| k-defend | win | Same | 0.00 | 1320 won, 4800 |
+| k-catch | win | Same | 0.00 | 1361 won, 8000 |
+| k-runner | win | Same | 0.00 | 1932 won, 0 |
+| k-lander | win | Same | 0.00 | 473 won, 3000 |
+| k-route | win | Same | 0.00 | 1035 won, 8000 |
+| k-mash | win | Same | 0.00 | 228 won, 0 |
+| k-alternate | win | Same | 0.00 | 276 won, 0 |
+| k-tug | win | Same | 0.00 | 700 won, 0 |
+| k-rhythm | win | Same | 0.00 | 3067 won, 21400 |
+| k-sequence | win | Same | 0.01 | 708 won, 2250 |
+| k-dodge | win | Same | 0.02 | 978 won, 1600 |
+| k-shield | win | Same | 0.02 | 1015 won, 750 |
+| k-custom | win | Same | 0.00 | 1950 won, 0 |
+
+19 of 19 the same, and each play ended on the machine at the app's step, outcome and score. A broken backend is caught by the desk check on every test run (above: five runtimes broken on purpose, each marked).
 
 ## The budget meter's red line
 

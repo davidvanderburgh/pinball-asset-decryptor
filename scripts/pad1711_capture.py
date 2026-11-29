@@ -52,7 +52,7 @@ def project_with(modes_dir, scratch, only=""):
     return project, names
 
 
-def bot_run(project, folder, out):
+def bot_run(project, folder, out, seed=None):
     """The bot's winning buttons on the machine's pack: {"end", "events", "cues", "sounds", "phases", "inputs"}."""
     from pinball_decryptor.core.video_mode import document as D, harness as Hs
     from pinball_decryptor.plugins.stern import video_mode_build as VMB
@@ -65,9 +65,10 @@ def bot_run(project, folder, out):
         f.write(comp.pack)
     runner = Hs.native_runner() or Hs.wasm_runner()
     inputs = os.path.join(out, folder + ".inputs")
-    txt = Hs.run_engine(runner, pack, ["--seed", str(doc.get("seed", 1)), "--bot", "--record", inputs, "--max", str(MAX)])
+    seed = doc.get("seed", 1) if seed is None else seed      # the app's player plays the document's seed
+    txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--bot", "--record", inputs, "--max", str(MAX)])
     events, cues, _, end = Hs.parse(txt)
-    run = {"end": end, "events": events, "cues": cues, "seed": doc.get("seed", 1),
+    run = {"end": end, "events": events, "cues": cues, "seed": seed,
            "sounds": [dict(s) for s in doc["assets"].get("sounds", [])], "phases": [p["id"] for p in doc["phases"]],
            "inputs": inputs, "title": doc["title"]}
     with open(os.path.join(out, folder + ".run.json"), "w", encoding="utf-8") as f:

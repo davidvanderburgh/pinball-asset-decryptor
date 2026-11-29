@@ -62,7 +62,7 @@ def main():
     project, names = CAP.project_with(modes_dir, scratch, only)
     result = {"card": label, "modes": {}}
     for n in names:
-        run = CAP.bot_run(project, n, out)
+        run = CAP.bot_run(project, n, out, seed=1)      # the machine's replay file says seed 1 (play_win)
         assert run["end"].get("outcome") == "1", (n, run["end"])
         result["modes"][n] = {"native": run["end"], "holds": holds_of(run), "inputs": run["inputs"]}
         say(n, "native", run["end"], "holds", result["modes"][n]["holds"])

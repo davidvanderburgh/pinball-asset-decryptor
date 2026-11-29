@@ -15,7 +15,7 @@ frame into a GBM buffer it wraps as an EGL image, `glFinish`es, and shows the bu
 Spike 3 build in the library imports exactly the same presentation calls through its own program (read off each
 program's dynamic symbols, 2026-11-28):
 
-| | Fallout LE 0.81 / 0.82 | Pokemon LE 0.82, Pro 0.87 | Star Wars 2025 LE 0.96, Pro 0.84 | Star Wars ELG 1.10 | Transformers LE 0.96 | Walking Dead Rem. LE 0.92 |
+| | Fallout LE 0.81 / 0.82 | Pokemon LE 0.82, Pro 0.87 | Star Wars 2025 LE 0.96, Pro 0.84 | Star Wars ELG 1.10 | Transformers LE 0.96 | more than a port file. The lines are found (`s3port.py screen-game` writes them) and its flippers now drop (the short rule clear) and its Action is hidden and counted, but on its rig the right flipper button's input is closed from the game's start until it is next pressed and let go, and while the screen game holds it (taken mid-press) no left flipper or Start press reaches the switch drain; after the screen game both come through. ELG with its right flipper really held across the start passes, and the hider's shared-descriptor test finds no sharing here, so what keeps Transformers' input closed on the rig has to be traced before its lines go in | not yet |
 |---|---|---|---|---|---|---|
 | `drmModeAddFB`, `drmModePageFlip`, `drmModeSetCrtc`, `drmModeRmFB` | yes | yes | yes | yes | yes | yes |
 | `gbm_bo_create`, `gbm_bo_get_fd`, `gbm_bo_get_handle` ... | yes | yes | yes | yes | yes | yes |
@@ -219,5 +219,4 @@ its own.
 
 ## Still to do
 
-1. Transformers LE 0.96: why its flipper and Start presses do not reach the game's switch drain on the rig (its right
-   flipper button reads closed at rest); then its parked lines (`s3port.py screen-game` writes them).
+Nothing for Spike 3 but Transformers LE 0.96 (above). Pokemon LE 0.87's card is not in the library.

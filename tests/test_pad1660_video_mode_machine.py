@@ -203,7 +203,8 @@ def test_desk_live_play_reads_the_buttons_and_ends_by_itself(desk):
 
 
 @pytest.mark.parametrize("how, why", [("tilt", "the game took its wait back"), ("ball_end", "the ball ended"),
-                                      ("game_over", "the game is over")])
+                                      ("game_over", "the game is over"),
+                                      ("service", "the service menu was opened")])
 def test_desk_ended_from_outside_cleans_up(desk, how, why):
     log = _run(desk, "trigger", "night_harbour.start", "secs", 6, how, "secs", 2)
     tail = log.split(">> %s" % how)[1] if (">> %s" % how) in log else log

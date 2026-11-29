@@ -232,6 +232,29 @@ def play_replay(rig, url, run, r, rundir, out):
     return got
 
 
+def door_probe(rig):
+    """What the game does with the coin door's Service Select in a game: without the mode, then with it."""
+    got = {}
+    rig.shot("door_0_game.png")
+    got["press_no_mode"] = rig("drive", "door", "select").strip()
+    time.sleep(4)
+    rig.shot("door_1_select_no_mode.png")
+    rig.new_lines()
+    rig("touch", "night_harbour.start")
+    ln, _m = wait_line(rig, r"vm night_harbour: (begins|not started)", 60)
+    got["mode_after_select"] = ln
+    say("after Service Select, no mode:", ln)
+    time.sleep(6)
+    rig.shot("door_2_mode.png")
+    for _ in range(8):
+        rig("drive", "door", "back")
+        time.sleep(1.5)
+    rig.shot("door_3_backed_out.png")
+    got["log"] = [x[-200:] for x in rig.new_lines() if "night_harbour" in x or "menu" in x.lower()][-20:]
+    say(json.dumps(got)[:1500])
+    return got
+
+
 def pair(out, run, n):
     """app | machine, side by side, and how far apart they are (mean absolute difference over RGB at 680x384)."""
     from PIL import Image, ImageChops, ImageDraw, ImageStat
@@ -336,44 +359,48 @@ def main():
         time.sleep(20)
         rig.shot("rig_game_before.png")
         log1 = int((rig("gamelogsize").strip() or "0").split()[-1])
+        if "--door-probe" in sys.argv:
+            result["door_probe"] = door_probe(rig)
+            return 0
         result["plays"] = {}
-        for run in ("win", "loss"):
+        for run in (() if "--outside-only" in sys.argv else ("win", "loss")):
             result["plays"][run] = play_replay(rig, url, run, runs[run], rundir, out)
             e = result["plays"][run].get("end") or {}
             result["plays"][run]["same_as_native"] = bool(e) and e.get("hash") == runs[run]["end"]["hash"] \
                 and e.get("steps") == runs[run]["end"]["steps"]
             result["plays"][run]["rules_after"] = rig("rules").strip()
-        # the live play on the cabinet's buttons
-        ln = start_mode(rig)
-        say("live", ln)
-        drive = rig("drive", "play", 40, timeout=400)
-        live_lines = []
-        ln, m = wait_line(rig, r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+) \((.*)\)", 600,
-                          on_line=live_lines.append)
-        result["live"] = {"begin": ln and ln[:200], "presses": len(drive.splitlines()),
-                          "buttons_seen": [x.split("vm night_harbour: ")[-1] for x in live_lines if " buttons " in x][:40],
-                          "clips": [x.split("vm night_harbour: ")[-1] for x in live_lines if " clip " in x],
-                          "end": m and m.group(0)}
-        say("live END", m and m.group(0))
-        rig.shot("rig_live_after.png")
-        result["rules_after_live"] = rig("rules").strip()
-        # the pinball game plays on
-        log2 = int((rig("gamelogsize").strip() or "0").split()[-1])
-        say("playing on for %.0f minutes" % minutes)
-        po = rig("drive", "playon", int(minutes * 60), timeout=int(minutes * 60) + 300)
-        result["playon"] = po.splitlines()[-12:]
-        rig.shot("rig_playon_after.png")
-        log3 = int((rig("gamelogsize").strip() or "0").split()[-1])
-        full = rig("gamelog", 0)
-        body = full.split("\n", 1)[1] if "\n" in full else full
-        with open(os.path.join(out, "game.log"), "w", encoding="utf-8") as f:
-            f.write(body)
-        raw = body.encode("utf-8", "replace")
-        def faults(a, b):
-            return [x for x in raw[a:b].decode("utf-8", "replace").splitlines() if FAULT_RE.search(x)]
-        result["game_log"] = {"before_mode": faults(log0, log1)[-20:], "during_modes": faults(log1, log2)[-20:],
-                              "after_10_min": faults(log2, log3)[-30:], "bytes": [log0, log1, log2, log3]}
-        say("faults after:", len(result["game_log"]["after_10_min"]), "during:", len(result["game_log"]["during_modes"]))
+        if "--outside-only" not in sys.argv:
+            # the live play on the cabinet's buttons
+            ln = start_mode(rig)
+            say("live", ln)
+            drive = rig("drive", "play", 40, timeout=400)
+            live_lines = []
+            ln, m = wait_line(rig, r"END steps=(\d+) hash=(\w+) outcome=(-?\d+) score=(-?\d+) \((.*)\)", 600,
+                              on_line=live_lines.append)
+            result["live"] = {"begin": ln and ln[:200], "presses": len(drive.splitlines()),
+                              "buttons_seen": [x.split("vm night_harbour: ")[-1] for x in live_lines if " buttons " in x][:40],
+                              "clips": [x.split("vm night_harbour: ")[-1] for x in live_lines if " clip " in x],
+                              "end": m and m.group(0)}
+            say("live END", m and m.group(0))
+            rig.shot("rig_live_after.png")
+            result["rules_after_live"] = rig("rules").strip()
+            # the pinball game plays on
+            log2 = int((rig("gamelogsize").strip() or "0").split()[-1])
+            say("playing on for %.0f minutes" % minutes)
+            po = rig("drive", "playon", int(minutes * 60), timeout=int(minutes * 60) + 300)
+            result["playon"] = po.splitlines()[-12:]
+            rig.shot("rig_playon_after.png")
+            log3 = int((rig("gamelogsize").strip() or "0").split()[-1])
+            full = rig("gamelog", 0)
+            body = full.split("\n", 1)[1] if "\n" in full else full
+            with open(os.path.join(out, "game.log"), "w", encoding="utf-8") as f:
+                f.write(body)
+            raw = body.encode("utf-8", "replace")
+            def faults(a, b):
+                return [x for x in raw[a:b].decode("utf-8", "replace").splitlines() if FAULT_RE.search(x)]
+            result["game_log"] = {"before_mode": faults(log0, log1)[-20:], "during_modes": faults(log1, log2)[-20:],
+                                  "after_10_min": faults(log2, log3)[-30:], "bytes": [log0, log1, log2, log3]}
+            say("faults after:", len(result["game_log"]["after_10_min"]), "during:", len(result["game_log"]["during_modes"]))
         # ended from outside
         result["outside"] = {}
         for how in ("tilt", "door", "slam"):

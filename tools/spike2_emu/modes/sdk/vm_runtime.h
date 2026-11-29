@@ -26,7 +26,8 @@
  *   the end    the engine's flow ends (won or lost, after its won or lost clip): the mode's music fades, the game's
  *              comes back, the list comes off the glass, pm_screen_game(0) gives the ball back (the game kicks it
  *              out of the scoop, Action or the plunger launches it from the lane) and the flippers, and pm_end.
- *   from outside  a tilt or slam, the game's end, the ball's end, the service menu, the 5 minute cap, a mode of
+ *   from outside  a tilt or slam, the game's end, the ball's end, the service menu (Service Select in a game opens
+ *              it while the game goes on: pm_service_presses), the 5 minute cap, a mode of
  *              the game taking the screen game back: every one of these ends the play with the same clean-up.
  *
  * The log (/dump/mode.log) says each part; the end line is the native runner's own (vmrun):
@@ -76,6 +77,7 @@ static unsigned char vmr_rec[VMR_REPLAY_CAP];
 static unsigned long vmr_nrec, vmr_hold[VMR_HOLDS_MAX];
 static int vmr_replay, vmr_nhold, vmr_held;
 static uint32_t vmr_last_in;
+static unsigned vmr_svc0;
 static unsigned vmr_nchg;
 
 static float vmr_fx(int32_t v) { return (float)v / 65536.0f; }
@@ -225,6 +227,7 @@ static void vmr_begin(const char *why)
             offset = vmr_word_after(line, "offset", -1);
         }
     }
+    vmr_svc0 = pm_service_presses();
     vmr_sg_bits = (int)pm_screen_game(1);
     if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
     vmr_set = pm_gfx_load(VM_FOLDER ".padgfx");
@@ -369,6 +372,7 @@ static void vmr_tick(void)
      * screen game's cap, or the game taking it back */
     if (!pm_running()) { vmr_finish("the game ended the mode"); return; }
     if (!pm_in_game()) { vmr_finish("the game is over"); return; }
+    if (pm_service_presses() != vmr_svc0) { vmr_finish("the service menu was opened"); return; }
     if (vmr_sg_bits && !pm_screen_game_on()) { vmr_finish("the game took its wait back (a tilt, the ball's end or the cap)"); return; }
     if (!vmr_pics_ready) {
         now = pm_ms();                    /* the play may have begun on this very tick */

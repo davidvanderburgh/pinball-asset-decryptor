@@ -918,6 +918,11 @@ struct pm_input {
     unsigned alt_per_sec;             /* in the last second */
 };
 const struct pm_input *pm_input(void);   /* never 0 */
+/* PAD-1660: the coin door's Service Select pressed in a game opens the service menu while the game goes on (Spike 2:
+ * the game still reads as in a game). A mode that covers the screen (a video mode) ends when this count moves.
+ * pm_service_known: 1 when the build named the switch (buttons.cfg `input service <id>`), else it never moves. */
+unsigned pm_service_presses(void);
+int pm_service_known(void);
 void pm_input_reset(void);               /* presses, alternations and the last second's counts back to 0 */
 
 /* ---- PAD-1656: screen game state (MODE_SDK.md "A game on the screen") -------------------------------------------

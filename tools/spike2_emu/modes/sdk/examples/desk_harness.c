@@ -39,6 +39,7 @@
  *   rescene             the game makes its HUD scene again (PAD-390): every node found so far is an old copy,
  *                       renamed "STALE:<name>", and the next lookups find fresh ones
  *   clipend             PAD-1660: the clip playing comes to its end by itself (pm_clip_playing falls)
+ *   service             PAD-1660: the coin door's Service Select pressed (pm_service_presses counts it)
  *   lamps               print every insert held now: "HELD <name> <rrggbb> <pattern> <ms> <mode>"
  *   scoop               a ball settles in the scoop: held for the running mode's pm_scoop_hold, then kicked
  *   press <button>      PAD-1656: a cabinet button goes down (left, right, action, start): pm_input sees it from the
@@ -388,6 +389,9 @@ int pm_gfx_load(const char *file)
     return ++gfx_sets;
 }
 int pm_gfx_ready(int set) { return set > 0; }
+static unsigned desk_service;
+unsigned pm_service_presses(void) { return desk_service; }
+int pm_service_known(void) { return 1; }
 void pm_gfx_free(int set) { printf("%6lu GFX FREE %d\n", now_ms, set); }
 int pm_gfx_picture(int set, const char *name) { (void)set; return name && name[0] ? 1 + (int)strtol(name + 1, 0, 10) : 0; }
 int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h) { (void)pic; if (w) *w = 64; if (h) *h = 64; return 1; }
@@ -1603,6 +1607,10 @@ int main(int argc, char **argv)
             in_game = 1;
             player = 1;
             printf("%6lu >> new_game\n", now_ms);
+        } else if (!strcmp(c, "service")) {     /* PAD-1660: the coin door's Service Select (the service menu) */
+            desk_service++;
+            printf("%6lu >> service\n", now_ms);
+            ticks_for_ms(50);
         } else if (!strcmp(c, "clipend")) {     /* PAD-1660: the clip playing comes to its end by itself */
             if (clip_on) printf("%6lu CLIP ENDED\n", now_ms);
             clip_on = 0;

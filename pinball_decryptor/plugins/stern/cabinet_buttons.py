@@ -126,6 +126,9 @@ def switch_ids(game_elf):
     start = HC.start_button(game_elf)
     if start:
         out["start"] = int(start)
+    service = HC.named_switch(game_elf, "SERVICE SELECT")   # PAD-1660: the service menu asked for in a game
+    if service:
+        out["service"] = int(service)
     return out
 
 
@@ -146,7 +149,7 @@ def cfg_lines(shots, ids):
 
 
 #: PAD-1656: the buttons the runtime reads as levels (pad_mode.h pm_input), in its order
-INPUT_BUTTONS = ("left", "right", "action", "start")
+INPUT_BUTTONS = ("left", "right", "action", "start", "service")   # PAD-1660: service = the coin door's Select
 
 
 def input_lines(ids):

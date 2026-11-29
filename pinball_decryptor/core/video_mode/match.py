@@ -30,30 +30,41 @@ import os
 
 FX = 65536.0
 STAGE = (1360, 768)
-#: what the compare is made at: half the stage, the size the proof used (PAD-1660), so a machine screen of any size
-#: and the app's canvas meet on the same pixels
-COMPARE_SIZE = (680, 384)
-#: a pixel differs when a channel is this far apart (of 255) after both are brought to COMPARE_SIZE
+#: what the compare is made at: the stage's own size, so a machine screen of any size and the app's canvas meet on
+#: the same pixels (the side-by-side is shown at half of it)
+COMPARE_SIZE = (1360, 768)
+SHOW_SIZE = (680, 384)
+#: a pixel differs when a channel is this far apart (of 255) from every pixel within NEAR px of it in the other frame
+#: (both ways): a one-pixel line the two GPUs rasterise half a pixel apart is not a difference, a thing moved or
+#: recoloured is (the emulator's first match checks: a 6 px bar's edge and a sight's ring, PAD-1669)
 PIXEL_TOL = 40
+NEAR = 1
 #: the frame passes when its mean difference is at most this (of 255) and no area is marked
 MEAN_TOL = 4.0
 #: areas are found on a grid of cells this big (COMPARE_SIZE px); a cell is marked when this share of it differs
-CELL = 16
-CELL_SHARE = 0.06
+CELL = 32
+CELL_SHARE = 0.03
 
 
 # ---- pictures --------------------------------------------------------------------------------------------------
+class Pictures(dict):
+    """``{atlas: straight RGBA float array (h, w, 4) 0..1}``; ``premultiplied``: how the set stored them (the
+    machine's shader multiplies a straight set's texel by its alpha AFTER filtering, a premultiplied one not)."""
+    premultiplied = False
+
+
 def pictures_from_padgfx(data):
-    """``{atlas: straight RGBA float array (h, w, 4) 0..1}`` from a built ``.padgfx`` (the runtime names atlas N's
-    picture ``aN``). Straight: each renderer premultiplies where its backend does."""
+    """:class:`Pictures` from a built ``.padgfx`` (the runtime names atlas N's picture ``aN``). Straight: each
+    renderer premultiplies where its backend does."""
     import numpy as np
     from ...plugins.stern import gfx_set
-    out = {}
+    out = Pictures()
     for p in gfx_set.read(data)["pictures"]:
         n = p["name"]
         if not (n.startswith("a") and n[1:].isdigit()):
             continue
         a = np.frombuffer(p["rgba"], dtype=np.uint8).reshape(p["h"], p["w"], 4).astype(np.float32) / 255.0
+        out.premultiplied = out.premultiplied or p["premultiplied"]
         if p["premultiplied"]:                       # back to straight, so both rules start from the same texels
             al = a[..., 3:4]
             a = a.copy()
@@ -235,10 +246,12 @@ def _byte(v):
     return min(255, max(0, int(v * 255 + 0.5))) / 255.0
 
 
-def render_machine(cap, pics, size=STAGE):
+def render_machine(cap, pics, size=STAGE, premultiplied=None):
     """A list as the machine's runtime draws it (:func:`parse_machine`'s capture), over the cover's colour (a video
     mode always covers the game: vm_engine.c sets ``cover_game``). *pics* by atlas; the desk harness's picture handle
-    is the atlas + 1 (its ``pm_gfx_picture("aN")``). A PIL RGB image of *size*."""
+    is the atlas + 1 (its ``pm_gfx_picture("aN")``). *premultiplied*: the set's own flag (default: *pics*'): a
+    premultiplied set is sampled as it is, a straight one multiplied by its alpha after filtering (the dark fringe
+    a scaled sprite's edge then has). A PIL RGB image of *size*."""
     import numpy as np
     W, H = size
     on, rgb = cap["cover"]
@@ -250,6 +263,10 @@ def render_machine(cap, pics, size=STAGE):
         t[..., :3] *= t[..., 3:4]
         return t
 
+    if premultiplied is None:
+        premultiplied = bool(getattr(pics, "premultiplied", False))
+    if premultiplied:
+        pics, shade = _premultiplied(pics), None
     order = sorted(range(len(cap["quads"])), key=lambda k: (cap["quads"][k]["depth"], k))
     for k in order:
         q = cap["quads"][k]
@@ -291,15 +308,15 @@ def _fit(im):
 
 
 def compare(app, machine, pixel_tol=PIXEL_TOL, mean_tol=MEAN_TOL):
-    """``{"mean", "differing", "areas": [(x, y, w, h) in COMPARE_SIZE px], "ok"}`` for two frames (PIL images or
-    paths). A lone differing pixel is scaling; an area is a run of grid cells where enough of the cell differs."""
+    """``{"mean", "differing", "areas": [(x, y, w, h) in stage px], "ok"}`` for two frames (PIL images or paths). A
+    pixel differs only when nothing within NEAR px of it in the other frame is close; an area is a run of grid cells
+    where enough of the cell differs."""
     import numpy as np
     from PIL import Image
     A = np.asarray(_fit(Image.open(app) if isinstance(app, str) else app), dtype=np.int16)
     B = np.asarray(_fit(Image.open(machine) if isinstance(machine, str) else machine), dtype=np.int16)
-    d = np.abs(A - B).max(axis=2)
     mean = float(np.abs(A - B).mean())
-    bad = d > pixel_tol
+    bad = (_nearest(A, B) > pixel_tol) | (_nearest(B, A) > pixel_tol)
     H, W = bad.shape
     gh, gw = (H + CELL - 1) // CELL, (W + CELL - 1) // CELL
     cells = np.zeros((gh, gw), dtype=bool)
@@ -310,6 +327,19 @@ def compare(app, machine, pixel_tol=PIXEL_TOL, mean_tol=MEAN_TOL):
     areas = _areas(cells)
     return {"mean": round(mean, 2), "differing": int(bad.sum()), "areas": areas,
             "ok": mean <= mean_tol and not areas}
+
+
+def _nearest(A, B, r=NEAR):
+    """Per pixel of A: the smallest channel-max difference to any pixel of B within r px (edges repeated)."""
+    import numpy as np
+    H, W = A.shape[:2]
+    P = np.pad(B, ((r, r), (r, r), (0, 0)), mode="edge")
+    best = None
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            d = np.abs(A - P[r + dy:r + dy + H, r + dx:r + dx + W]).max(axis=2)
+            best = d if best is None else np.minimum(best, d)
+    return best
 
 
 def _areas(cells):
@@ -342,12 +372,15 @@ def side_by_side(app, machine, result, path, step=None, labels=("The app's playe
     from PIL import Image, ImageDraw
     A = _fit(Image.open(app) if isinstance(app, str) else app)
     B = _fit(Image.open(machine) if isinstance(machine, str) else machine)
-    d = np.abs(np.asarray(A, dtype=np.int16) - np.asarray(B, dtype=np.int16)).max(axis=2)
+    a16, b16 = np.asarray(A, dtype=np.int16), np.asarray(B, dtype=np.int16)
+    d = np.maximum(_nearest(a16, b16), _nearest(b16, a16))
     heat = np.zeros(d.shape + (3,), dtype=np.uint8)
     heat[..., 0] = np.clip(d * 3, 0, 255)
     heat[..., 1] = np.clip(d, 0, 255) // 3
-    D = Image.fromarray(heat, "RGB")
-    w, h = COMPARE_SIZE
+    w, h = SHOW_SIZE
+    sc = w / float(COMPARE_SIZE[0])
+    A, B = A.resize(SHOW_SIZE, Image.LANCZOS), B.resize(SHOW_SIZE, Image.LANCZOS)
+    D = Image.fromarray(heat, "RGB").resize(SHOW_SIZE, Image.BOX)
     gap, top = 10, 30
     out = Image.new("RGB", (w * 3 + gap * 2, h + top), (20, 22, 26))
     for k, im in enumerate((A, B, D)):
@@ -358,8 +391,9 @@ def side_by_side(app, machine, result, path, step=None, labels=("The app's playe
     for k, t in enumerate((labels[0] + at, labels[1] + at, "Difference: mean %.2f of 255, %s" % (result["mean"], verdict))):
         g.text((k * (w + gap) + 8, 9), t, fill=(230, 230, 230))
     for (x, y, bw, bh) in result.get("areas") or []:
-        for k in range(3):
-            ox = k * (w + gap)
+        x, y, bw, bh = int(x * sc), int(y * sc), max(2, int(bw * sc)), max(2, int(bh * sc))
+        for j in range(3):
+            ox = j * (w + gap)
             g.rectangle([ox + x, top + y, ox + x + bw - 1, top + y + bh - 1], outline=(255, 64, 64), width=2)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     out.save(path)

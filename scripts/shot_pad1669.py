@@ -130,6 +130,15 @@ def main():
             pg.wait_for_function("window.__vmPlayer.verdict()", timeout=600000)
             time.sleep(1.5)
             shot(pg, "vmodes_player")
+            if "--debug-match" in sys.argv:
+                pg.on("console", lambda m: print("CONSOLE", m.type, m.text[:300]))
+                pg.click(".vmp-dock button:has-text('Match check')")
+                for _ in range(90):
+                    st = webui_shot.state(url).get("vmodes") or {}
+                    print("STATE", json.dumps({k: (st.get(k) or {}).get("state") for k in ("vm_match", "vm_machine")}),
+                          ((st.get("vm_machine") or {}).get("text") or "")[:120], ((st.get("vm_match") or {}).get("text") or "")[:120])
+                    time.sleep(2)
+                return
             if after and _arg("--match", ""):
                 webui_shot.api(url, "vmodes.match_open")
                 time.sleep(2)

@@ -95,7 +95,15 @@ class VmMachineMixin:
     def _msay(self, state, text, **more):
         cur = dict(self.get("vm_machine") or {})
         cur.update(state=state, text=text, **more)
-        self.ctx.loop.post(lambda: self.set(vm_machine=cur))
+        mt = None
+        if getattr(self, "_mkind", "") == "match" and state not in ("ended", "failed"):
+            mt = {"state": "machine", "text": "On the machine: " + text, "steps": []}
+
+        def post():
+            self.set(vm_machine=cur)
+            if mt is not None and (self.get("vm_match") or {}).get("state") in ("app", "machine"):
+                self.set(vm_match=mt)
+        self.ctx.loop.post(post)
 
     def _modes(self):
         svc = self.window.service("modes")
@@ -206,6 +214,7 @@ class VmMachineMixin:
         self._mjob += 1
         job = self._mjob
         self._mbusy = True
+        self._mkind = kind
         self.set(vm_machine={"state": "building", "text": "Building the card with this video mode in it...",
                              "stats": None, "kind": kind, "app_hash": (rec or {}).get("hash") or ""})
         threading.Thread(target=self._machine_job, args=(job, modes, kind, rec, list(steps)), daemon=True,
@@ -232,7 +241,13 @@ class VmMachineMixin:
         live = self._ui(modes._tryit_live_now)
         if live and slug in (live.get("codes") or []) and not self._built_since(live):
             return live
+        if self._ui(lambda: bool(modes._running_fn())):
+            self._msay("building", "The game on the emulator has %s: stopping it to build this one in..." % (
+                "an older build of this video mode" if live and slug in (live.get("codes") or []) else
+                "no copy of this video mode"))
+            self._stop_emulator(job)
         if not self._ui(lambda: modes._tryit_working):
+            self._modes_know_the_game(modes)
             self._ui(modes.on_try)
         t0, last = time.time(), None
         while time.time() - t0 < TRY_WAIT_S:
@@ -246,7 +261,7 @@ class VmMachineMixin:
                     st.get("state"), "Building the card...")
                 self._msay("booting" if st.get("state") == "starting" else "building",
                            "Try it: " + (words or st.get("state") or ""))
-            if st.get("state") == "live":
+            if st.get("state") == "live" and self._ui(modes._tryit_live_now):
                 break
             if st.get("state") == "failed":
                 raise MachineError("Try it did not start: %s" % (st.get("reason") or st.get("state")))
@@ -258,18 +273,47 @@ class VmMachineMixin:
             raise MachineError("The game that started does not carry %s: is it on this project's card?" % slug)
         return live
 
+    def _stop_emulator(self, job, seconds=180):
+        emu = self.window.service("emulate")
+        if emu is None or not callable(getattr(emu, "stop", None)):
+            raise MachineError("The emulator is running and this app cannot stop it: stop it on the Emulate tab.")
+        self._ui(emu.stop)
+        modes = self._modes()
+        t0 = time.time()
+        while time.time() - t0 < seconds:
+            if job != self._mjob:
+                raise MachineError("Stopped.")
+            if not self._ui(lambda: bool(modes._running_fn())):
+                time.sleep(2)
+                return
+            time.sleep(1)
+        raise MachineError("The emulator did not stop: stop it on the Emulate tab, then try again.")
+
+    def _modes_know_the_game(self, modes):
+        """The Modes tab reads its project's game when it is shown; the editor's button may come first (the tab
+        never opened this session): read it now and wait for the answer (the card's title is read off the loop)."""
+        same = lambda a, b: os.path.normcase(os.path.normpath(a or "")) == os.path.normcase(os.path.normpath(b or ""))  # noqa: E731
+        if not same(self._ui(lambda: modes.project()), self._project):
+            raise MachineError("The Modes tab has another project open; open this one there first.")
+        self._ui(modes.refresh)
+        t0 = time.time()
+        while time.time() - t0 < 60:
+            prof, why = self._ui(lambda: (getattr(modes, "_profile", None), getattr(modes, "_no_port", "") or ""))
+            if prof is not None:
+                return
+            if why and time.time() - t0 > 10:
+                raise MachineError(why)
+            time.sleep(0.5)
+
     def _built_since(self, live):
-        """The video mode changed since the run up was built: its build stamp (written when Try it built it) is not
-        what the mode is now, or the stamp is newer than the run's staged card. Then Try it builds it again."""
+        """The video mode changed since it was last built for the machine (its build stamp's digest, written when
+        Try it built it, is not what the mode is now): the run up has the old one, so Try it builds it again."""
         from ..plugins.stern import video_mode_build as VMB
         folder, slug = self._mode_dir(), self._code_slug()
-        stamp = os.path.join(folder, VMB.GEN_DIR, VMB.STAMP)
         try:
-            with open(stamp, encoding="utf-8") as f:
+            with open(os.path.join(folder, VMB.GEN_DIR, VMB.STAMP), encoding="utf-8") as f:
                 old = json.load(f).get("digest")
-            if os.path.getmtime(stamp) > os.path.getmtime(live.get("stage") or "") + 5:
-                return True
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError):
             return True
         return old not in (VMB.digest(folder, slug, True), VMB.digest(folder, slug, False))
 

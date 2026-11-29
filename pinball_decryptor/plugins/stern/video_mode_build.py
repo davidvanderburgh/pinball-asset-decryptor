@@ -33,7 +33,7 @@ from . import mode_project as MP
 DOC_FILE = "video_mode.json"
 GEN_DIR = "machine"
 STAMP = "build.json"
-BUILD_VERSION = 1
+BUILD_VERSION = 2     # 2 (PAD-1669): the picture set written premultiplied
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_sound.h")
 SEED = 1                      # the app's player plays with seed 1 (vmodes.play_open)
 SECONDS = 300                 # the screen game's cap (pad_mode.h PM_SG_MAX_MS)
@@ -275,7 +275,10 @@ def build(project, slug, force=False, log=None, engine=True):
     for n in ENGINE_FILES:
         shutil.copyfile(os.path.join(engine_dir(), n), os.path.join(gen, n))
     pics = pictures(folder, doc, comp, font_files)
-    gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics)
+    # premultiplied, as the backend contract draws pictures (video_mode_maker.md section 4) and the app's WebGL
+    # uploads them: a straight set is multiplied by its alpha after filtering, so every scaled or turned sprite's edge
+    # had a dark fringe the app's player has not (PAD-1669's match check)
+    gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, premultiplied=True)
     for n in os.listdir(gen):                                 # the sound files of an earlier build
         if n.endswith(".wav"):
             os.remove(os.path.join(gen, n))

@@ -41,15 +41,15 @@ def test_the_same_frame_passes_and_a_moved_thing_is_marked_where_it_is(tmp_path)
     b = _frame((460, 300, 580, 380))                 # the same thing 60 stage px to the right
     r = M.compare(a, b)
     assert not r["ok"] and r["areas"]
-    # at half size the box left 200..230 and reached 260..290 (between, it is the same colour): both marked
-    x = min(a_[0] for a_ in r["areas"])
-    y = min(a_[1] for a_ in r["areas"])
-    assert x <= 200 and max(a_[0] + a_[2] for a_ in r["areas"]) >= 290
-    assert y <= 150 and max(a_[1] + a_[3] for a_ in r["areas"]) >= 190
+    # the box left 400..460 and reached 520..580 (between, it is the same colour): both marked, in stage px
+    assert min(a_[0] for a_ in r["areas"]) <= 400 and min(a_[1] for a_ in r["areas"]) <= 300
+    x, y = r["areas"][0][:2]
+    assert min(a_[0] for a_ in r["areas"]) <= 400 and max(a_[0] + a_[2] for a_ in r["areas"]) >= 580
+    assert y <= 300 and max(a_[1] + a_[3] for a_ in r["areas"]) >= 380
     out = M.side_by_side(a, b, r, str(tmp_path / "pair.png"), step=300)
     im = Image.open(out)
-    assert im.size == (M.COMPARE_SIZE[0] * 3 + 20, M.COMPARE_SIZE[1] + 30)
-    px = im.getpixel((M.COMPARE_SIZE[0] + 10 + x, 30 + y + 4))     # the red mark on the machine's frame
+    assert im.size == (M.SHOW_SIZE[0] * 3 + 20, M.SHOW_SIZE[1] + 30)
+    px = im.getpixel((M.SHOW_SIZE[0] + 10 + x // 2, 30 + y // 2 + 4))     # the red mark on the machine's frame
     assert px[0] > 200 and px[1] < 100
 
 
@@ -57,6 +57,19 @@ def test_a_machine_screen_of_another_size_and_its_scaling_still_pass():
     a = _frame((400, 300, 520, 380))
     b = a.resize((1920, 1080), Image.BILINEAR)       # a screen bigger than the stage, softened by scaling
     assert M.compare(a, b)["ok"]
+
+
+def test_a_one_pixel_line_half_a_pixel_apart_is_not_a_difference():
+    from PIL import ImageDraw
+    a, b = _frame(), _frame()
+    ImageDraw.Draw(a).line([(100, 40), (700, 40)], fill=(240, 240, 240), width=2)       # a progress bar's edge
+    ImageDraw.Draw(b).line([(100, 41), (701, 41)], fill=(240, 240, 240), width=2)
+    ImageDraw.Draw(a).ellipse([900, 300, 980, 380], outline=(120, 180, 240), width=2)  # a sight's ring
+    ImageDraw.Draw(b).ellipse([901, 300, 981, 380], outline=(120, 180, 240), width=2)
+    assert M.compare(a, b)["ok"]
+    c = _frame()                                       # the same bar 4 px down is a difference
+    ImageDraw.Draw(c).line([(100, 44), (700, 44)], fill=(240, 240, 240), width=2)
+    assert not M.compare(a, c)["ok"]
 
 
 def test_a_recolour_is_caught_even_where_nothing_moved():
@@ -115,13 +128,16 @@ def test_the_app_and_machine_rules_draw_the_contract_the_same():
                   "ky": 0, "turn": 0, "alpha": 0xC0 / 255, "tint": 1, "depth": len(ENTRIES), "add": False})
     pics = _pics()
     a = M.render_engine(words, pics)
-    b = M.render_machine({"cover": (1, 0x05080F), "quads": quads}, pics)
+    b = M.render_machine({"cover": (1, 0x05080F), "quads": quads}, pics, premultiplied=True)
     r = M.compare(a, b)
     assert r["ok"], r
+    # a set stored straight is multiplied after filtering on the machine: the scaled sprites' edges are darker there
+    fringe = M.compare(a, M.render_machine({"cover": (1, 0x05080F), "quads": quads}, pics, premultiplied=False))
+    assert not fringe["ok"] and fringe["areas"]
     assert np.asarray(a).std() > 10                  # it drew something
     # a machine backend that turned the other way is caught
     bad = [dict(q, turn=-q["turn"]) for q in quads]
-    assert not M.compare(a, M.render_machine({"cover": (1, 0x05080F), "quads": bad}, pics))["ok"]
+    assert not M.compare(a, M.render_machine({"cover": (1, 0x05080F), "quads": bad}, pics, premultiplied=True))["ok"]
 
 
 # ---- the desk: Spike 2's runtime compiled here, its drawing compared frame for frame -----------------------------

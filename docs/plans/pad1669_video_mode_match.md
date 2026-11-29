@@ -1,0 +1,60 @@
+# PAD-1669: a video mode tried on the machine from the editor, the match check, the budget meter
+
+Epic: video mode maker (plan and umbrella PAD-1654, `video_mode_maker.md`). Built on PAD-1660 (a video mode inside a
+real Spike 2 game, its runtime `vm_runtime.h`, replays and holds in `/dump`) and PAD-1659 (the app's player).
+
+## What David gets
+
+- **Try on the machine**, beside Play on the Video modes page: the Modes tab's own Try it builds the card with this
+  video mode in it (or the run already up is used when it carries the mode and the mode's build digest is unchanged),
+  a game is put in play when there is none (a coin, Start, the ball plunged), and the video mode starts at once. A
+  line under the page head follows it: building, booting, starting, playing, how it ended.
+- In the player, **Play it there**: the play's recording sent to the machine (`tryit.sh replay`), which must end on
+  the app's draw list hash; the line says whether it did.
+- In the player, **Match check**: the player's frames at six steps of the play (its own WebGL canvas, the recording
+  replayed and cut at each), the same recording played on the machine held at each step for a shot of its screen
+  (glshot), the pairs compared within a tolerance (`core/video_mode/match.py`), each step listed Same or Differs, a
+  pair opening side by side as app | machine | difference with each differing area marked in red.
+- The machine's own numbers under those buttons: the largest draw list of its last play against the quads it draws
+  a frame, steps dropped by stalls, and, for a play over a minute, frames a second and its part of a frame.
+
+## The check, three ways
+
+1. **On the desk, every test run** (`plugins/stern/video_mode_match.py`, `tests/test_pad1669_video_mode_match.py`):
+   the video mode built as Write builds it, Spike 2's runtime compiled against the SDK's desk harness, a recording
+   replayed with holds; the harness prints the `pm_gfx_*` calls of the list on the glass at each hold
+   (`HARNESS_GFX_LISTS=1`), `render_machine` draws them by the runtime's rules (depth sort, tint 0 = none, colours
+   in bytes, premultiplied after filtering), `vmrun --lists` gives the engine's own list at the same steps and
+   `render_engine` draws it by the app player's rules. Needs a Linux C compiler (CI's Linux, WSL here).
+2. **In the app** (the Match check button), on the emulator: the real WebGL frame against the real machine GL frame.
+3. **The emulator proof** (`scripts/proof_pad1669_rig.py`): the app served on a rig slot, the buttons pressed in
+   Edge, on Godzilla LE 1.16.
+
+Step numbers: the runtime holds at `step_no == n`, the engine's count of steps played; `vmrun --lists n` prints the
+list after n steps; the player's replay cut at n bytes ends there too. The runtime logs "held at step n" just before
+that tick draws, so the harness prints the first list ended after the hold (the one a shot of the machine sees).
+
+Tolerance: both frames brought to 680 x 384 (half the stage, the PAD-1660 proof's size); a pixel differs when a
+channel is more than 40 of 255 apart; a 16 px cell is marked when 6% of it differs; marked cells joined 8-way are
+the areas. A frame passes with no area and a mean difference of at most 4 of 255. Scaling a frame to 1920 x 1080
+and back passes; a thing moved 60 px or recoloured is marked where it is.
+
+## Findings
+
+1. **An added box was drawn plain on Spike 2.** The desk check's first losing play of Night Harbour differed at the
+   boss (step 3643): the warship's weak-point glow is a box with added light, and the runtime sent boxes through
+   `pm_gfx_box`, which has no blend: the machine drew a dull red square where the app drew a glow. The runtime now
+   sends a box as a quad of no picture with its blend.
+2. **A video mode made in the app could not be started by Start mode now.** Its folder keeps its title's dashes
+   (`night-harbour`), and both `tryit.sh` and `mode_tryit.code_trigger_name` took `[a-z0-9_]` only, so the Modes tab
+   listed it as having no trigger. A trigger name may now hold a dash, never first.
+3. Short plays reported nothing of their cost: the runtime's lines are once a minute. It now logs a summary when a
+   play ends (steps, steps dropped by stalls, the largest list), which the editor reads.
+
+## Proof
+
+Desk (WSL, 29 tests): Night Harbour's win (5 steps) and loss, the starter mode of all 17 kinds, every frame within
+0.2 of 255; five runtimes broken on purpose (black drawn white, tint ignored, order reversed, anchor lost, a box's
+blend lost), each caught with marked areas while the replay still ends on the native hash.
+
+Emulator: see the table below (filled in by the proof run).

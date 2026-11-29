@@ -921,7 +921,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
   };
   // PAD-1669: this play's recording sent to the machine, and the match check (the player's frames, then the machine's)
   const vm = s.vm_machine || {}, mt = s.vm_match;
-  const mBusy = MACHINE_BUSY.includes(vm.state) || !!(mt && mt.state === "app");
+  const mBusy = MACHINE_BUSY.includes(vm.state) || !!(mt && (mt.state === "app" || mt.state === "machine"));
   const asSent = (x) => Object.assign({}, x, { data: bytesB64(x.data) });
   const sendRec = () => { if (r && r.nrec) call("vmodes.machine_try", asSent(r.recording())); };
   const matchCheck = async () => {
@@ -929,15 +929,18 @@ export function VideoModePlayer({ s, onClose, startCard }) {
     const x = r.recording();
     if (x.card >= 0) { call("vmodes.machine_try", asSent(x)); return; }    // refused there, in words
     await call("vmodes.match_begin");
-    const want = [], n = 6, total = x.steps;
-    for (let k = 0; k < n; k++) want.push(Math.round(90 + Math.max(0, total - 150) * k / (n - 1)));
+    // six steps spread over the play, none while a clip (or a clip's card) is up: that frame is the clip's, not
+    // the game's, and says nothing of the drawing
+    const want = [], n = 12, total = x.steps;
+    for (let k = 0; k < n; k++) want.push(Math.round(150 + Math.max(0, total - 210) * (k + 0.5) / n));
     const steps = [], was = r.speed;
     r.speed = 8;
     for (const st of [...new Set(want)]) {
+      if (steps.length >= 6) break;
       if (st <= 0 || st >= total) continue;
       r.restart(null, Object.assign({}, x, { data: x.data.slice(0, st), steps: st, hash: undefined }));
       await waitUntil(() => r.verdict);
-      if (r.clip && r.clip.file) continue;             // the mode's own clip is up: the machine shows it, not the list
+      if (r.clip) continue;
       await frames(2);
       if (await call("vmodes.match_frame", st, r.stage.canvas.toDataURL("image/png"))) steps.push(st);
     }

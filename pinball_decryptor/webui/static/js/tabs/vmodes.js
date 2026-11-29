@@ -669,6 +669,9 @@ export default function VideoModesTab() {
       <${Button} kind="ghost" icon="redo" disabled=${!(s.history && s.history.can_redo) || s.running}
       title=${"Redo" + (s.history && s.history.redo_label ? ": " + s.history.redo_label : "") + " (Ctrl+Y)"} onClick=${() => call("vmodes.edit_redo")} />` : null}
     ${s.available ? html`<${NewMode} />` : null}
+    ${s.available && s.slug ? html`<${Button} kind="danger" icon="trash" disabled=${s.running}
+      title="Delete this video mode, with its pictures and sounds (asks first)"
+      onClick=${() => call("vmodes.delete_mode", s.slug)}>Delete<//>` : null}
     <${Button} icon="refresh" onClick=${() => call("vmodes.refresh")}>Read again<//>
   <//>`;
   if (!s.available) {

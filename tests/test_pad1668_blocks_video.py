@@ -101,6 +101,7 @@ def test_the_rules_sheet_says_the_step_and_gives_the_video_mode_a_section(projec
     assert v["name"] == "SCOOP RAID"
     assert v["stages"][0].startswith("Chase: Reach the warship (20")
     assert "1 add-a-ball when the phase Chase is won" in v["stages"][-1]
+    assert "an extra ball at 2 pickups" in v["stages"][-1]
 
 
 def test_read_only_words():
@@ -123,7 +124,7 @@ def test_the_video_mode_build_carries_the_pays_and_the_link(project):
     assert "pm_saved_put" in src                              # it sets a saved value: the card keeps saved progress
     with open(os.path.join(folder, "machine", "vm_data.h"), encoding="utf-8") as f:
         data = f.read()
-    assert "#define VM_NPAYS 40" in data and '"shared:scoop_raid_wins"' in data
+    assert "#define VM_NPAYS 50" in data and '"shared:scoop_raid_wins"' in data
     assert os.path.isfile(os.path.join(folder, "machine", "vm_pays.h"))
 
 
@@ -202,6 +203,7 @@ def test_desk_the_scoop_plays_it_and_the_phases_won_make_the_multiball(desk, bot
     assert m and int(m.group(1)) == pays["points"] and int(m.group(2)) == pays["add_a_balls"] == balls - 1
     assert "video mode scoop-raid is over: played 1, %d phase(s) won" % (balls - 1) in log
     assert "MULTIBALL %d balls, save 10 s" % balls in log
+    assert pays["extra_balls"] == 1 and "EXTRA BALL (1 given)" in log      # two crates picked up
     if bot:
         assert "SAVED shared:scoop_raid_wins player 1 = 1" in log     # set on a win, the blocks' shared saved variable
     assert re.search(r"SAVED video_scoop:best player 1 = %d" % pays["points"], log)   # the best kept by the blocks

@@ -6,7 +6,7 @@ multiball of one ball more for each phase won.
 Writes into <project folder>/modes:
   scoop-raid/    the video mode: Night Harbour (original placeholder art, scripts/vm_demo_art.py) cut to two phases,
                  the chase (survive 20 s) then the charge (alternate the flippers to 100 in 10 s), no clips. Losing the
-                 chase still plays the charge. Each phase won pays an add-a-ball; it pays its score, 250,000 to start
+                 chase still plays the charge. Each phase won pays an add-a-ball, two crates an extra ball; it pays its score, 250,000 to start
                  and at least 500,000 once played; the saved value scoop_raid_wins is set to 1 on a win.
   video_scoop/   the blocks mode VIDEO SCOOP: each ball lights the scoop (--scoop: the card's shot name; Godzilla
                  "Right scoop"); the scoop made while it is not running starts it, which plays SCOOP RAID with a multiplier of 2 passed in;
@@ -45,6 +45,7 @@ def video_doc(doc):
     doc["pays"] = {"multiplier_in": True, "start_score": 250000, "floor": 500000, "score_scale": 1, "awards": [
         {"when": "phase_won", "phase": "chase", "award": "add_a_ball", "amount": 1},
         {"when": "phase_won", "phase": "charge", "award": "add_a_ball", "amount": 1},
+        {"when": "pickups_reach", "at": 2, "award": "extra_ball", "amount": 1},
         {"when": "won", "award": "saved_value", "name": "scoop_raid_wins", "amount": 1}]}
     doc.pop("levels", None)
     doc["entry"] = {"skip_clips": "none"}

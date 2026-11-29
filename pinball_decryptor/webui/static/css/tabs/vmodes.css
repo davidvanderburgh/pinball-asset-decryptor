@@ -155,6 +155,13 @@
 .vmp-log .s { display: inline-block; width: 44px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .vmp-kv { display: grid; grid-template-columns: 80px 1fr; gap: 4px 8px; font-size: 12.5px; }
 .vmp-kv > span { color: var(--ink-3); }
+/* PAD-1668: what it pays into the pinball game, over the video mode's own numbers */
+.vmp-kv.vmp-pays { grid-template-columns: 96px 1fr; }
+.vmp-kv.vmp-pays > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* a long saved value's name */
+.vmp-kv.vmp-pays > b:first-of-type { color: var(--accent); font-size: 14px; }
+.vmp-kv .vmp-dim { color: var(--ink-3); font-weight: 400; }
+.vmp-kv.vmp-sub { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); grid-template-columns: 96px 1fr; }
+.vmp-mult { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .vmp-recs { display: flex; flex-direction: column; gap: 2px; }
 .vmp-recs .li { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; background: none; border: 0; color: var(--ink); font: 12px var(--sans); cursor: pointer; text-align: left; }
 .vmp-recs .li:hover { background: var(--panel-2); }

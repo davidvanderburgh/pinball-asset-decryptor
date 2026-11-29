@@ -59,172 +59,11 @@
 #include <time.h>
 #include <unistd.h>
 
-/* libpadvm, linked in (vm_host.c) */
-int pvm_load(const uint8_t *pack, uint32_t len);
-void pvm_start(uint32_t seed, int32_t level);
-void pvm_set_audio_offset(int32_t ms);
-int pvm_step(uint32_t input);
-int pvm_events(int32_t *out, int cap);
-uint32_t pvm_step_no(void);
-uint64_t pvm_hash(void);
-int32_t pvm_score(void);
-int32_t pvm_outcome(void);
-int pvm_atlas_file(int n, const char *path, int w, int h, int nearest);
-int pvm_submit(int W, int H, uint32_t flags);
-uint8_t *pvm_take(uint32_t *step);
-double pvm_draw_ms(void);
-void pvm_free(void);
+#include "padvm_play.h"
 
-#define IN_LEFT 1u
-#define IN_RIGHT 2u
-#define IN_ACTION 4u
-#define IN_CLIP_DONE 8u
-#define EV_CLIP_START 1
-#define EV_CLIP_STOP 2
-#define EV_PHASE_START 3
-#define EV_PHASE_WON 4
-#define EV_PHASE_LOST 5
-#define HOOK __attribute__((visibility("default")))
 #define NSW 256
 #define NDRV 256
 #define MAXFD 1024
-
-/* ------------------------------------------------------------------------------------------------ the log */
-static FILE *logf_;
-static pthread_mutex_t log_mx = PTHREAD_MUTEX_INITIALIZER;
-
-static void say(const char *fmt, ...)
-{
-    char line[600];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
-    va_end(ap);
-    pthread_mutex_lock(&log_mx);
-    fprintf(stderr, "padvm: %s\n", line);
-    if (logf_) { fprintf(logf_, "%s\n", line); fflush(logf_); }
-    pthread_mutex_unlock(&log_mx);
-}
-
-static double now_s(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + t.tv_nsec / 1e9;
-}
-
-/* ------------------------------------------------------------------------------------------------ the video mode */
-typedef struct { int n, w, h, nearest; char file[200]; } pic_t;
-static struct {
-    int ok;
-    char dir[600], slug[100], title[64];
-    uint32_t seed;
-    int sw_left, sw_right, sw_action, hold;
-    int hide[8], nhide, ends[8], nends, block[8], nblock;
-    int start_ms, pay_scale, pay_floor;
-    int scr[4], scr_of[2];            /* the screen the play is on: x y w h of the window's W H (0: all of it) */
-    pic_t pics[64];
-    int npics;
-    uint8_t *pack;
-    uint32_t pack_len;
-} C;
-
-static void path_of(char *out, size_t cap, const char *ext)
-{
-    snprintf(out, cap, "%s/%s.%s", C.dir, C.slug, ext);
-}
-
-static int ints(const char *s, int *out, int cap)
-{
-    int n = 0;
-    while (*s && n < cap) {
-        char *e;
-        long v = strtol(s, &e, 10);
-        if (e == s) { s++; continue; }
-        out[n++] = (int)v;
-        s = e;
-    }
-    return n;
-}
-
-static int read_file(const char *p, uint8_t **out, uint32_t *len)
-{
-    FILE *f = fopen(p, "rb");
-    if (!f) return -1;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    uint8_t *b = n > 0 ? malloc((size_t)n) : NULL;
-    if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(b); return -1; }
-    fclose(f);
-    *out = b;
-    *len = (uint32_t)n;
-    return 0;
-}
-
-/* the first <slug>.vmcfg in the folder (one video mode a game today) */
-static void load_cfg(void)
-{
-    const char *d = getenv("PADVM_DIR");
-    if (!d || !*d) return;
-    snprintf(C.dir, sizeof C.dir, "%s", d);
-    char lp[700];
-    snprintf(lp, sizeof lp, "%s/padvm.log", C.dir);
-    logf_ = fopen(lp, "a");
-    DIR *dd = opendir(C.dir);
-    if (!dd) { say("no folder %s: no video mode", C.dir); return; }
-    struct dirent *e;
-    while ((e = readdir(dd))) {
-        size_t l = strlen(e->d_name);
-        if (l > 6 && l - 6 < sizeof C.slug && !strcmp(e->d_name + l - 6, ".vmcfg")) {
-            memcpy(C.slug, e->d_name, l - 6);
-            C.slug[l - 6] = 0;
-            break;
-        }
-    }
-    closedir(dd);
-    if (!C.slug[0]) { say("no .vmcfg in %s: no video mode", C.dir); return; }
-    char p[700], line[400];
-    path_of(p, sizeof p, "vmcfg");
-    FILE *f = fopen(p, "r");
-    if (!f) return;
-    C.seed = 1; C.sw_left = C.sw_right = C.sw_action = C.hold = -1; C.start_ms = 1000; C.pay_scale = 1;
-    while (fgets(line, sizeof line, f)) {
-        line[strcspn(line, "\r\n")] = 0;
-        int v[8];
-        if (!strncmp(line, "title ", 6)) snprintf(C.title, sizeof C.title, "%s", line + 6);
-        else if (!strncmp(line, "seed ", 5)) C.seed = (uint32_t)strtoul(line + 5, NULL, 10);
-        else if (!strncmp(line, "buttons ", 8) && ints(line + 8, v, 3) == 3) {
-            C.sw_left = v[0]; C.sw_right = v[1]; C.sw_action = v[2];
-        } else if (!strncmp(line, "hide ", 5)) C.nhide = ints(line + 5, C.hide, 8);
-        else if (!strncmp(line, "ends ", 5)) C.nends = ints(line + 5, C.ends, 8);
-        else if (!strncmp(line, "block ", 6)) C.nblock = ints(line + 6, C.block, 8);
-        else if (!strncmp(line, "hold ", 5)) C.hold = atoi(line + 5);
-        else if (!strncmp(line, "start ", 6)) C.start_ms = atoi(line + 6);
-        else if (!strncmp(line, "screen ", 7) && ints(line + 7, v, 6) == 6) {
-            memcpy(C.scr, v, sizeof C.scr);
-            C.scr_of[0] = v[4]; C.scr_of[1] = v[5];
-        }
-        else if (!strncmp(line, "pay ", 4) && ints(line + 4, v, 2) == 2) { C.pay_scale = v[0]; C.pay_floor = v[1]; }
-        else if (!strncmp(line, "pic ", 4) && C.npics < 64) {
-            pic_t *q = &C.pics[C.npics];
-            char fn[200] = "", nr[16] = "";
-            if (sscanf(line + 4, "%d %199s %d %d %15s", &q->n, fn, &q->w, &q->h, nr) >= 4) {
-                snprintf(q->file, sizeof q->file, "%s", fn);
-                q->nearest = !strcmp(nr, "nearest");
-                C.npics++;
-            }
-        }
-    }
-    fclose(f);
-    path_of(p, sizeof p, "vmpack");
-    if (read_file(p, &C.pack, &C.pack_len)) { say("%s: no pack (%s)", C.slug, p); return; }
-    if (C.sw_left < 0 || C.sw_right < 0 || C.sw_action < 0) { say("%s: no buttons in its .vmcfg", C.slug); return; }
-    C.ok = 1;
-    say("%s: %s ready (%u bytes of pack, %d picture sheets); buttons %d %d %d, ball held on switch %d, starts on both "
-        "flippers held %d ms", C.slug, C.title, C.pack_len, C.npics, C.sw_left, C.sw_right, C.sw_action, C.hold,
-        C.start_ms);
-}
 
 /* ------------------------------------------------------------------------------------------------ the board */
 static ssize_t (*real_read)(int, void *, size_t);
@@ -259,20 +98,6 @@ static volatile int end_sw;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static int dl_logged;
 static volatile int n_held_back, n_game_tl;      /* a play's: presses the game never saw, its TLs turned off */
-
-static int owned(int sw)
-{
-    if (sw < 0) return 0;
-    if (sw == C.sw_left || sw == C.sw_right || sw == C.sw_action) return 1;
-    for (int i = 0; i < C.nhide; i++) if (C.hide[i] == sw) return 1;
-    return 0;
-}
-
-static int is_end(int sw)
-{
-    for (int i = 0; i < C.nends; i++) if (C.ends[i] == sw) return 1;
-    return 0;
-}
 
 static int blocked(int d)
 {
@@ -477,16 +302,7 @@ HOOK int close(int fd)
 }
 
 /* ------------------------------------------------------------------------------------------------ a play */
-static double t0, last_trig_check, both_since;
-static uint32_t steps, last_sub = 0xffffffffu, last_in, clip_step;
-static int clip = -1, held, nchg, frames;
-static long held_at;
-static uint8_t *rec;
-static uint32_t rec_len;
-static long holds[64];
-static int nholds;
-static char last_token[64];
-static double draw_ms_sum;
+static double both_since;
 
 static void flippers(int off)
 {
@@ -503,109 +319,26 @@ static void flippers(int off)
     say("%s: the play's drivers %s:%s", C.slug, off ? "off" : "back as the game had them", said);
 }
 
-static void read_replay(void)
-{
-    char p[700], w[256];
-    rec = NULL; rec_len = 0; nholds = 0;
-    path_of(p, sizeof p, "replay");
-    FILE *f = fopen(p, "r");
-    if (!f) return;
-    unsigned seed = C.seed;
-    int level = 0, off = 0;
-    if (!fgets(w, sizeof w, f) || sscanf(w, "seed %u level %d offset %d", &seed, &level, &off) < 1) { fclose(f); return; }
-    fclose(f);
-    path_of(p, sizeof p, "inputs");
-    if (read_file(p, &rec, &rec_len)) { rec = NULL; return; }
-    path_of(p, sizeof p, "holds");
-    if ((f = fopen(p, "r"))) {
-        long v;
-        while (nholds < 64 && fscanf(f, " %ld", &v) == 1) holds[nholds++] = v;
-        fclose(f);
-    }
-    C.seed = seed;
-    say("%s: replay of %u steps, %d hold(s)", C.slug, rec_len, nholds);
-}
-
 static void begin(const char *why)
 {
-    char p[700];
-    read_replay();
-    int err = pvm_load(C.pack, C.pack_len);
-    if (err) { say("%s: not started: the engine refused its pack (%d)", C.slug, err); return; }
-    int okp = 0;
-    for (int i = 0; i < C.npics; i++) {
-        snprintf(p, sizeof p, "%s/%s", C.dir, C.pics[i].file);
-        if (!pvm_atlas_file(C.pics[i].n, p, C.pics[i].w, C.pics[i].h, C.pics[i].nearest)) okp++;
-        else say("%s: picture sheet %s did not read", C.slug, C.pics[i].file);
-    }
-    pvm_start(C.seed, 0);
-    steps = 0; last_sub = 0xffffffffu; last_in = 0; clip = -1; held = 0; nchg = 0; frames = 0; draw_ms_sum = 0;
+    if (play_begin(why)) return;
     end_why = 0;
     n_held_back = n_game_tl = 0;
     memset((void *)tapped, 0, sizeof tapped);
     playing = 1;
     flippers(1);
-    t0 = now_s();
-    say("%s: begins (%s) - %s, seed %u, %d of %d picture sheets, %s", C.slug, why, C.title, C.seed, okp, C.npics,
-        rec ? "buttons from the replay" : "the cabinet's buttons");
 }
 
 static void finish(const char *why)
 {
+    char note[200];
     if (!playing) return;
     playing = 0;
     flippers(0);
-    long pts = (long)pvm_score() * C.pay_scale;
-    if (pts < C.pay_floor) pts = C.pay_floor;
-    say("%s: ends - %s; %u steps, %d frames, %.2f ms a frame to draw; its score %ld (not paid into the game's: no "
-        "door to it on this machine)", C.slug, why, steps, frames, frames ? draw_ms_sum / frames : 0.0, pts);
+    snprintf(note, sizeof note, "; its score %ld (not paid into the game's: no door to it on this machine)", play_pay());
     say("%s: %d presses of its buttons kept from the game, %d of the game's own commands to its drivers turned off",
         C.slug, n_held_back, n_game_tl);
-    say("%s: END steps=%u hash=%016llx outcome=%d score=%d", C.slug, steps, (unsigned long long)pvm_hash(),
-        pvm_outcome(), pvm_score());
-    pvm_free();
-    free(rec);
-    rec = NULL;
-}
-
-static int holding(void)
-{
-    char p[700], go[32] = "";
-    if (held) {
-        path_of(p, sizeof p, "go");
-        FILE *f = fopen(p, "r");
-        if (f) { if (!fgets(go, sizeof go, f)) go[0] = 0; fclose(f); }
-        if (atol(go) != held_at) return 1;
-        held = 0;
-        t0 = now_s() - steps / 60.0;
-        say("%s: goes on from step %u", C.slug, pvm_step_no());
-        return 0;
-    }
-    long sn = (long)pvm_step_no();
-    for (int i = 0; i < nholds; i++)
-        if (holds[i] == sn) {
-            holds[i] = holds[--nholds];
-            held = 1;
-            held_at = sn;
-            say("%s: held at step %ld", C.slug, sn);
-            return 1;
-        }
-    return 0;
-}
-
-static void events(void)
-{
-    int32_t ev[64 * 4];
-    int n = pvm_events(ev, 64);
-    for (int k = 0; k < n; k++) {
-        int t = ev[k * 4], a = ev[k * 4 + 1], b = ev[k * 4 + 2], c = ev[k * 4 + 3];
-        uint32_t sn = pvm_step_no();
-        if (t == EV_CLIP_START) { clip = a; clip_step = sn; say("%s: step %u clip %d (no file: it stands 120 steps)", C.slug, sn, a); }
-        else if (t == EV_CLIP_STOP) clip = -1;
-        else if (t == EV_PHASE_START) say("%s: step %u phase %d starts (try %d)", C.slug, sn, a, b + 1);
-        else if (t == EV_PHASE_WON) say("%s: step %u phase %d WON, health %d", C.slug, sn, a, c);
-        else if (t == EV_PHASE_LOST) say("%s: step %u phase %d LOST, %d tries left", C.slug, sn, a, b);
-    }
+    play_end(why, note);
 }
 
 static uint32_t buttons(void)
@@ -630,21 +363,7 @@ static void tick(void)
 {
     double now = now_s();
     if (!playing) {
-        if (now - last_trig_check > 0.5) {               /* <slug>.start: a token not started on yet */
-            char p[700], tok[64] = "";
-            last_trig_check = now;
-            path_of(p, sizeof p, "start");
-            FILE *f = fopen(p, "r");
-            if (f) {
-                if (!fgets(tok, sizeof tok, f)) tok[0] = 0;
-                fclose(f);
-                tok[strcspn(tok, "\r\n")] = 0;
-                if (tok[0] && strcmp(tok, last_token)) {
-                    snprintf(last_token, sizeof last_token, "%s", tok);
-                    begin("asked for");
-                }
-            }
-        }
+        if (start_token()) begin("asked for");
         if (!playing && C.start_ms > 0) {
             int ready = lv[C.sw_left] && lv[C.sw_right] && (C.hold < 0 || lv[C.hold]) && game_has_flippers();
             if (!ready) both_since = 0;
@@ -655,28 +374,9 @@ static void tick(void)
     }
     if (end_why == 1) { char w[64]; snprintf(w, sizeof w, "switch %d (an end switch) went active", end_sw); finish(w); return; }
     if (end_why == 2) { finish("the ball left the shooter lane"); return; }
-    long due = (long)((now - t0) * 60.0);
-    int more = 1;
-    for (int k = 0; k < 4 && (long)steps < due && more; k++) {
-        if (rec && holding()) break;
-        uint32_t in;
-        if (rec) {
-            if (steps >= rec_len) { finish("out of replayed buttons"); return; }
-            in = rec[steps];
-        } else {
-            in = buttons();
-            if (clip >= 0 && pvm_step_no() - clip_step >= 120) in |= IN_CLIP_DONE;
-            if ((in & 7u) != last_in && nchg++ < 64)
-                say("%s: step %u buttons %c%c%c", C.slug, pvm_step_no(), in & IN_LEFT ? 'L' : '-', in & IN_RIGHT ? 'R' : '-',
-                    in & IN_ACTION ? 'A' : '-');
-            last_in = in & 7u;
-        }
-        more = pvm_step(in);
-        steps++;
-        events();
-    }
-    if (!held && (long)steps + 4 < due) t0 = now - steps / 60.0;     /* a stall: not owed */
-    if (!more) finish(pvm_outcome() == 1 ? "won" : "lost");
+    int r = play_step(buttons);
+    if (r < 0) finish("out of replayed buttons");
+    else if (r == 0) finish(pvm_outcome() == 1 ? "won" : "lost");
 }
 
 /* ------------------------------------------------------------------------------------------------ the screen */
@@ -781,8 +481,7 @@ static void draw_overlay(int WW, int WH)
     }
     uint32_t st;
     uint8_t *px;
-    if (pvm_step_no() != last_sub && pvm_submit(W, H, 0)) last_sub = pvm_step_no();
-    px = pvm_take(&st);
+    px = play_frame(W, H, 0, &st);
     if (!px && !tex_w) return;
     GLint_ v[4], pr, va, ab, at, tb, smp = 0, fb, al, rl, pub, bsr, bdr, bsa, bda, ber, bea, cm[4], dm;
     unsigned char blend, sc, dt, stn, cf, srgb;
@@ -808,9 +507,6 @@ static void draw_overlay(int WW, int WH)
             gl.TexParameteri(0x0DE1, 0x2802, 0x812F); gl.TexParameteri(0x0DE1, 0x2803, 0x812F);
             tex_w = W; tex_h = H;
         } else gl.TexSubImage2D(0x0DE1, 0, 0, 0, W, H, 0x1908, 0x1401, px);
-        frames++;
-        draw_ms_sum += pvm_draw_ms();
-        if (frames == 1) say("%s: first frame at step %u, drawn in %.2f ms (%dx%d)", C.slug, st, pvm_draw_ms(), W, H);
     }
     gl.Viewport(X, WH - Y - H, W, H);
     gl.Disable(0x0C11); gl.Disable(0x0B71); gl.Disable(0x0B90); gl.Disable(0x0B44); gl.Disable(0x8DB9);
@@ -941,5 +637,5 @@ __attribute__((constructor)) static void padvm_init(void)
     if (n > 0) exe[n] = 0;
     const char *only = getenv("PADVM_ONLY");
     if (only && *only && !strstr(exe, only)) return;
-    load_cfg();
+    load_cfg(1);
 }

@@ -14,7 +14,7 @@ original placeholder art) played and matched; where one is no, the wall, with it
 | Maker | Our code in the game | Drawn every frame | Buttons read and hidden | State |
 |---|---|---|---|---|
 | Barrels of Fun (Labyrinth, Dune, Winchester; Godot 4) | yes: a preload. The multi-boot update already preloads PAD's `padmenu.so` into the game on real machines (`mkbofmulti.py` HOOK_BLOCK) | yes: Godot finds `glXSwapBuffers` / `eglSwapBuffers` through dlsym; ours is handed back and draws over the frame | yes: the FAST Neuron's `-L:` / `/L:` lines, read and rewritten in `read()`; the flipper rules turned off with `TL:` | **runtime built, played and matched on Labyrinth** (below) |
-| Pinball Brothers (Alien, ABBA, Queen; Predator) | yes: native x86-64 programs; the rigs already preload `pbioshim.so` / `pbshim.so`; a `.upd` is a plain tar the app writes (`plugins/pb/pipeline.py`) | yes: vidprog presents with `SDL_RenderPresent` (both rigs hook it) | yes: pinprog reads the boards over USB serial (PB I/O frames `0x54 0x31 sw state`; Predator's FAST lines) | to build |
+| Pinball Brothers (Alien, ABBA, Queen; Predator) | yes: native x86-64 programs; the rigs already preload `pbioshim.so` / `pbshim.so`; a `.upd` is a plain tar the app writes (`plugins/pb/pipeline.py`) | yes: vidprog presents with `SDL_RenderPresent` (both rigs hook it) | yes: pinprog reads the boards over USB serial (PB I/O frames `0x54 0x31 sw state`; Predator's FAST lines) | **runtime built, played and matched on Alien; pays into the game's score where the program keeps its symbols** (below) |
 | Dutch Pinball: The Big Lebowski | yes: the multi-boot `start` script (`padselect_dp.sh`) runs the game; a preload goes on its line | yes: pygame on SDL 1.2's software surface: `SDL_Flip` / `SDL_UpdateRect` | yes: libpinproc's events (`dpprocsw.c` already reads them through the game's own library) | to build |
 | Dutch Pinball: Alice's Adventures in Wonderland | **no route onto the machine today**: `/opt/pinterface` is a stripped native program and no writer of the app's reaches `/opt/pinterface`, an init script or `/etc/ld.so.preload` (the SSD writer stops at `/opt/assets/alice`; re-imaging is out of scope, `plugins/dp/pipeline.py`) | yes in the emulator (SDL2) | yes in the emulator (`ftdi_read_data`) | wall until a writer reaches its root |
 | American Pinball (Houdini, Hot Wheels, Oktoberfest, Legends of Valhalla, Galactic Tank Force) | yes: SkeletonGame (PyProcGameHD) Python; the `.pkg` writer re-zips the game folder with no signature (`plugins/ap/pipeline.py`), so a module of ours goes in beside the game's | yes: SDL2 through pySDL2 (`SDL_RenderPresent`); Hot Wheels on draw through the native `apiav` | yes: a procgame mode above the game's, `SwitchStop`; `enable_flippers` | to build |
@@ -82,35 +82,80 @@ handle from `dlopen(RTLD_NOLOAD)`: glibc's lookup on a start-up library's link m
 search list until it is dlopen'ed). And the rig's `shot.sh` trims dark edges, which cut Night Harbour's near-black
 top: the proof grabs the display untrimmed.
 
+## Pinball Brothers: the runtime
+
+`tools/padvm/padvm_pbio.c` (built by `tools/padvm/build.py` into the checked-in `padvm_pbio.so`, against glibc 2.30,
+the machine's Buildroot root). One object preloaded into both of the machine's programs, a different part in each,
+the two sharing the play through `$PADVM_DIR/padvm.shared` (mapped into both). The app writes what it reads
+(`plugins/pb/video_modes.py` over `core/video_mode/host_files.py`). The engine side (config, replays, stepping, the
+END line) is `tools/padvm/padvm_play.h`, shared with Barrels of Fun's runtime.
+
+- **pinprog (the rules): buttons, coils, start and end.** The I/O board's switch change is the frame
+  `0x54 0x31 <sw> <1|0>`; while a play runs a frame of a button it owns is rewritten in place to "open". Every coil
+  goes off with the board's own master switch (`0x14 0`, what the game sends outside a game) and the game's last value
+  comes back at the end; the board's ACK to each of our frames is taken out of the stream, so the game's count of
+  frames in flight never moves.
+- **Buttons.** The LEFT and RIGHT BUTTONs and Action: the LAUNCH BUTTON (Alien, ABBA), or on Queen, which has none
+  (its flippers launch the ball), the START BUTTON. The upper flipper buttons and the launch button are kept from the
+  rules too.
+- **Ball hold.** The shooter lane: nothing launches it with the coils off. It leaving the lane ends the play.
+- **Start.** In a game (the coils on), the ball in the lane, both flipper buttons held 1 s; or `<slug>.start`. Not on
+  Queen, where both flippers held launch the ball: there a play starts only when asked for, until the start rules
+  (PAD-1668) give it a trigger of its own.
+- **End.** The engine's own; the tilt or the coin door's ESCAPE; the ball leaving the lane.
+- **vidprog (the screens): the engine and the picture.** Each `SDL_RenderPresent` of the largest renderer (Alien's
+  1366x768 main LCD, not the 800x480 Airlock) steps the engine as wall time passes, the buttons read from the shared
+  levels, and copies its newest frame (drawn on its own thread, straight alpha) over the game's picture, the game's
+  scale, viewport and clip put back after.
+- **Score.** When the engine ends a play itself (won or lost) in a game, pinprog pays it (the play's score times its
+  scale, at least its floor) into the player's score through the game's own FreeWPC `score_long_unmultiplied`, found
+  in the program's symbol table; the rules run on GNU Pth (one OS thread, cooperative), so the call from inside the
+  game's own read is made between two of its tasks. Alien 4.1.1 keeps its symbols; **Alien 4.1.2 and 4.0 are
+  stripped**, and their score routines were compiled differently enough that 4.1.1's do not match them by shape, so
+  there the play says it is not paid (left, below).
+
+## Proof on Alien (emulator, hidden, muted; `tools/padvm/proof_pbio.sh`)
+
+Night Harbour built by `plugins/pb/video_modes.py` for Alien 4.1.2 (`pbap412.upd` over the 4.0 restore ISO), on rig
+slot 4; the same two recordings, the same chosen steps, the app's player's frames from the same pack.
+
+| | Alien 4.1.2 (Pinball Brothers) |
+|---|---|
+| win replay END | 3141 steps, 01442fa9ef7e2654, won, 33000: the native's |
+| loss replay END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's |
+| frames vs the app's player (the main LCD, 680x384) | win 0.55 to 1.49 of 255 at 5 steps; loss 0.82 to 1.53 at 6 steps |
+| live play in a game, started the player's way | both flipper buttons held 1.6 s with the ball in the lane: "begins (both flippers held, the ball in the shooter lane)" |
+| the buttons | every left, right and launch tap reached the engine; 30 presses kept from the rules |
+| the coils | the board's master switch off for the play (its state: disabled), the game's own 1 back at the end |
+| the ball | in the shooter lane all through the play and after it; the launch button launched it once the play was over |
+| a tilt | ended the play, everything given back; the game ran on |
+| paying (Alien 4.1.1, its symbols) | the win replay in a game: "paid 500000 into the game's score: player 1 0 -> 500000" (the mode's floor), and the game's own score panel showed PLAYER 1 500,000 |
+| drawing | its own thread, 14 to 28 ms a 1366x768 frame on the emulator's software renderer; vidprog copies it |
+
 ## Budgets
 
 The machines here draw in software (`vm_host.c`) and upload one frame a display refresh; their columns are
 placeholders until each is measured, as the plan's section 5 says of the others. `budgets.OTHER_PLAN_COLUMN` names
 each column and `tests/test_pad1677_other_makers.py` keeps this table and `budgets.py` in step.
 
-| Budget | Barrels of Fun |
-|---|---|
-| Pictures in memory (packed atlases, after premultiply) | 96 MB |
-| Texel format in memory | RGBA8, 4 bytes |
-| Atlases on the card | raw (`.a<N>.rgba`, read as they are) |
-| Largest atlas | 4096 x 4096 |
-| Things alive at once | 400 |
-| Quads drawn a frame (things + glyphs + particles) | 2000 |
-| Draw calls a frame (one per atlas and blend run) | n/a |
-| Card space for one video mode (pictures, sounds, clips) | 256 MB |
-| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it |
+| Budget | Barrels of Fun | Pinball Brothers |
+|---|---| --- |
+| Pictures in memory (packed atlases, after premultiply) | 96 MB | 96 MB |
+| Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes |
+| Atlases on the card | raw (`.a<N>.rgba`, read as they are) | raw (`.a<N>.rgba`, read as they are) |
+| Largest atlas | 4096 x 4096 | 4096 x 4096 |
+| Things alive at once | 400 | 400 |
+| Quads drawn a frame (things + glyphs + particles) | 2000 | 2000 |
+| Draw calls a frame (one per atlas and blend run) | n/a | n/a |
+| Card space for one video mode (pictures, sounds, clips) | 256 MB | 256 MB |
+| Drawing's part of a frame | its own thread: about 18 ms a 1280x720 frame on the emulator's software GL (llvmpipe), the game's thread only uploads it | its own thread, the screen program only copies it (to measure) |
 
 ## What is left (in this ticket)
 
 In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
-1. **Pinball Brothers.** Two native programs. A vidprog preload draws (`SDL_RenderPresent`, the rigs already hook it:
-   `pbioshim.c`, `pbshim.c`); a pinprog preload reads the buttons and keeps them from the rules (Alien, ABBA, Queen:
-   the PB I/O board's `0x54 0x31 <sw> <state>` frames; Predator: FAST lines, as `padvm_fast.c` reads them) and turns
-   the flippers off (`0x14` coils / `0x57` rules; Predator `TL:`); the two share the play through shared memory.
-   Score: FreeWPC's `score_add` has its symbol in pinprog (not stripped), so a play can pay. Ball hold: the shooter
-   lane (the launch button is the play's). Carried by a `.upd` (plain tar, `plugins/pb/pipeline.py`).
+1. **Pinball Brothers, the rest.** Paying on the stripped builds (Alien 4.1.2 and 4.0, and Queen's and ABBA's if theirs are): find `score_long_unmultiplied`'s place by its callers or the game's own strings. Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
 2. **Dutch Pinball, The Big Lebowski.** A preload on the multi-boot `start` line: `SDL_Flip` / `SDL_UpdateRect` of
    SDL 1.2's software surface to draw; libpinproc's event read (`PRGetEvents`) to read and drop the buttons; the
    flipper rules through the same library. Alice: the wall above.

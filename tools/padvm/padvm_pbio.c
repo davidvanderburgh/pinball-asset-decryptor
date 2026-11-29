@@ -1,0 +1,535 @@
+/* padvm_pbio.c - a video mode inside a Pinball Brothers game on PB's own I/O boards: Alien, ABBA, Queen (PAD-1677,
+ * epic PAD-1654; the rig is tools/pbio_emu).
+ *
+ * The machine is a PC running two programs: pinprog, the rules (FreeWPC-derived C), talking to the four I/O boards
+ * over one USB serial link; and vidprog, the screens (SDL2), pinprog's TCP client. This one object is preloaded into
+ * both and plays a different part in each, the two sharing the play through a small file mapped into both
+ * ($PADVM_DIR/padvm.shared):
+ *
+ *   IN PINPROG: THE BUTTONS, THE COILS, START AND END. The board sends a frame 0x50|len <type> <data>; a switch
+ *   change is 0x54 0x31 <sw> <1|0> (pbioboard.py has the protocol). read() is wrapped: every switch frame moves our
+ *   level of it, and while a play runs a frame of a button the play owns is rewritten in place to "open" (the same
+ *   bytes), so the rules never see a press. The play turns every coil off with the board's own command (0x14 0, what
+ *   the game sends outside a game) and gives the game's own last value back at the end; any 0x14 the game sends
+ *   while a play runs is turned to 0. Each of our frames is answered by one ACK (0x52 0x00), taken out of the stream,
+ *   so the game's count of frames in flight never moves. The ball waits in the shooter lane: the launch button is the
+ *   play's, and no coil fires. A play starts on both flipper buttons held `start` ms with the ball in the lane and
+ *   the game's coils on (a ball in play), or on <slug>.start; it ends when the engine ends (the screen says so), on a
+ *   tilt or the coin door's ESCAPE (`ends`), or when the ball leaves the lane.
+ *   IN VIDPROG: THE ENGINE AND THE SCREEN. Each SDL_RenderPresent the engine steps as wall time passes, the buttons
+ *   read from the shared levels, and its newest frame (drawn on vm_host's own thread) is copied over the game's
+ *   picture on its main screen (the largest renderer: Alien's 1366x768 LCD, not the Airlock), the game's scale,
+ *   viewport and clip put back after.
+ *   SCORE. When the engine ends a play itself (won or lost) in a game, pinprog pays it into the player's score
+ *   through the game's own score_long_unmultiplied (pay(), below); an end from outside pays nothing.
+ */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "padvm_play.h"
+
+#define NSW 128
+#define MAXFD 1024
+#define SHARED_MAGIC 0x50564d31u          /* "PVM1" */
+
+/* ------------------------------------------------------------------------------------------------ the shared play */
+typedef struct {
+    uint32_t magic;
+    volatile uint32_t start_seq;           /* pinprog: a play was asked for (`why`) */
+    volatile uint32_t stop_seq;            /* pinprog: ended from outside (`stop_why`) */
+    volatile uint32_t done_seq;            /* vidprog: the engine ended (`outcome`, `score`) */
+    volatile int32_t outcome, score;
+    volatile uint8_t lv[NSW];              /* each switch's level as the board last said */
+    volatile uint32_t presses[NSW];        /* how many times each went made */
+    char why[96], stop_why[96];
+} shared_t;
+static shared_t *S;
+
+static void map_shared(void)
+{
+    char p[700];
+    snprintf(p, sizeof p, "%s/padvm.shared", C.dir);
+    int fd = open(p, O_RDWR | O_CREAT, 0666);
+    if (fd < 0) { say("%s: no shared file %s (%s): no video mode", C.slug, p, strerror(errno)); C.ok = 0; return; }
+    fchmod(fd, 0666);
+    if (ftruncate(fd, sizeof(shared_t)) == 0)
+        S = (shared_t *)mmap(NULL, sizeof(shared_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (S == MAP_FAILED || !S) { S = NULL; C.ok = 0; say("%s: the shared file did not map", C.slug); return; }
+    if (S->magic != SHARED_MAGIC) { memset(S, 0, sizeof *S); S->magic = SHARED_MAGIC; }
+}
+
+static int role;                           /* 1 pinprog, 2 vidprog */
+
+/* ================================================================================================ pinprog */
+static ssize_t (*real_read)(int, void *, size_t);
+static ssize_t (*real_write)(int, const void *, size_t);
+static int (*real_open)(const char *, int, ...);
+static int (*real_open64)(const char *, int, ...);
+static int (*real_close)(int);
+static volatile unsigned char is_port[MAXFD];
+static volatile int board_fd = -1;         /* the one the game writes its commands to */
+static volatile int game_coils = -1;       /* the game's last 0x14 */
+static volatile int acks_owed;             /* ACKs to our own frames, still to take out */
+static volatile int playing;
+static volatile int end_why, end_sw;
+static uint32_t seen_done, seen_start;
+static volatile int n_held_back, n_game_coils;
+static double both_since;
+static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
+static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame split over reads */
+
+static void our_frame(const uint8_t *f, size_t n)
+{
+    int fd = board_fd;
+    if (fd < 0 || !real_write) return;
+    pthread_mutex_lock(&wr_mx);
+    acks_owed++;
+    if (real_write(fd, f, n) != (ssize_t)n) acks_owed--;
+    pthread_mutex_unlock(&wr_mx);
+}
+
+static void coils(int on)
+{
+    uint8_t f[3] = {0xA3, 0x14, (uint8_t)(on ? (game_coils < 0 ? 1 : game_coils) : 0)};
+    our_frame(f, 3);
+    say("%s: the coils %s (0x14 %d)", C.slug, on ? "back as the game had them" : "off for the play", f[2]);
+}
+
+static void rules_begin(const char *why)
+{
+    if (playing || !S) return;
+    end_why = 0;
+    n_held_back = n_game_coils = 0;
+    playing = 1;
+    coils(0);
+    snprintf(S->why, sizeof S->why, "%s", why);
+    seen_done = S->done_seq;
+    S->start_seq++;
+    say("%s: asked the screen to play it (%s)", C.slug, why);
+}
+
+/* ---- paying into the game's score: its own FreeWPC call, found in its own symbol table ----
+ * pinprog keeps its symbols (not stripped). score_long_unmultiplied(const score_t) adds a BCD score (most significant
+ * byte first, BYTES_PER_SCORE bytes: the size of `scores`, four players' worth) to the player up, without the game's
+ * multipliers, with the game's own award effects. The rules run on GNU Pth (libpthsem): one OS thread, cooperative,
+ * so a call from inside the game's own read is made between two of its tasks, as any of theirs is. */
+static void (*g_score)(const uint8_t *);
+static volatile uint8_t *g_in_game, *g_player_up, *g_scores;
+static int g_bps;                                  /* BYTES_PER_SCORE; 0 when the game's score cannot be reached */
+
+#include <elf.h>
+#include <sys/auxv.h>
+
+static void find_score(void)
+{
+    uint8_t *f = NULL;
+    uint32_t n = 0;
+    if (read_file("/proc/self/exe", &f, &n) || n < sizeof(Elf64_Ehdr)) { free(f); return; }
+    Elf64_Ehdr *eh = (Elf64_Ehdr *)f;
+    uintptr_t bias = 0;
+    if (eh->e_type == ET_DYN) {                          /* position-independent: where it was loaded */
+        Elf64_Phdr *ph = (Elf64_Phdr *)(f + eh->e_phoff);
+        for (int i = 0; i < eh->e_phnum; i++)
+            if (ph[i].p_type == PT_PHDR) bias = getauxval(AT_PHDR) - ph[i].p_vaddr;
+    }
+    Elf64_Shdr *sh = (Elf64_Shdr *)(f + eh->e_shoff);
+    uintptr_t a_score = 0, a_in = 0, a_up = 0, a_scores = 0;
+    size_t sz_scores = 0;
+    for (int i = 0; eh->e_shoff && i < eh->e_shnum; i++) {
+        if (sh[i].sh_type != SHT_SYMTAB || sh[i].sh_link >= eh->e_shnum) continue;
+        Elf64_Sym *sym = (Elf64_Sym *)(f + sh[i].sh_offset);
+        const char *str = (const char *)(f + sh[sh[i].sh_link].sh_offset);
+        for (size_t k = 0; k < sh[i].sh_size / sizeof(Elf64_Sym); k++) {
+            const char *nm = str + sym[k].st_name;
+            if (!strcmp(nm, "score_long_unmultiplied")) a_score = sym[k].st_value;
+            else if (!strcmp(nm, "in_game")) a_in = sym[k].st_value;
+            else if (!strcmp(nm, "player_up")) a_up = sym[k].st_value;
+            else if (!strcmp(nm, "scores")) { a_scores = sym[k].st_value; sz_scores = sym[k].st_size; }
+        }
+    }
+    free(f);
+    if (!a_score || !a_in || !a_up || !a_scores || sz_scores % 4 || sz_scores / 4 < 4 || sz_scores / 4 > 8) {
+        say("%s: the game's score call is not in its symbols: a play does not pay into it", C.slug);
+        return;
+    }
+    g_score = (void (*)(const uint8_t *))(a_score + bias);
+    g_in_game = (volatile uint8_t *)(a_in + bias);
+    g_player_up = (volatile uint8_t *)(a_up + bias);
+    g_scores = (volatile uint8_t *)(a_scores + bias);
+    g_bps = (int)(sz_scores / 4);
+}
+
+static void score_text(char *out, int up)
+{
+    int k = 0;
+    for (int i = 0; i < g_bps; i++) {
+        uint8_t b = g_scores[(up - 1) * g_bps + i];
+        out[k++] = (char)('0' + (b >> 4)); out[k++] = (char)('0' + (b & 15));
+    }
+    out[k] = 0;
+    char *p = out;
+    while (*p == '0' && p[1]) p++;
+    memmove(out, p, strlen(p) + 1);
+}
+
+static void pay(long pts)
+{
+    if (!g_bps || pts <= 0) return;
+    if (!*g_in_game) { say("%s: not paid (%ld): the game is over", C.slug, pts); return; }
+    uint8_t bcd[8] = {0};
+    long v = pts;
+    for (int i = g_bps - 1; i >= 0 && v; i--) { bcd[i] = (uint8_t)((v % 10) | ((v / 10 % 10) << 4)); v /= 100; }
+    int up = *g_player_up;
+    char before[24] = "?", after[24] = "?";
+    if (up >= 1 && up <= 4) score_text(before, up);
+    g_score(bcd);
+    if (up >= 1 && up <= 4) score_text(after, up);
+    say("%s: paid %ld into the game's score: player %d %s -> %s", C.slug, pts, up, before, after);
+}
+
+static void rules_finish(const char *why, int from_outside)
+{
+    if (!playing) return;
+    playing = 0;
+    coils(1);
+    if (from_outside && S) {
+        snprintf(S->stop_why, sizeof S->stop_why, "%s", why);
+        S->stop_seq++;
+    } else if (S && S->outcome >= 0) {                  /* the engine's own end, won or lost: it pays */
+        long pts = (long)S->score * C.pay_scale;
+        pay(pts < C.pay_floor ? C.pay_floor : pts);
+    }
+    say("%s: the play is over for the rules (%s); %d presses of its buttons kept from the game, %d of the game's "
+        "coil commands turned off", C.slug, why, n_held_back, n_game_coils);
+}
+
+/* the rules' side of a play: start, the screen's end, the ends from outside */
+static void rules_tick(void)
+{
+    if (!S) return;
+    if (!playing) {
+        if (S->start_seq != seen_start) seen_start = S->start_seq;
+        if (start_token()) { rules_begin("asked for"); return; }
+        if (C.start_ms > 0) {
+            int ready = S->lv[C.sw_left] && S->lv[C.sw_right] && (C.hold < 0 || S->lv[C.hold]) && game_coils == 1;
+            double now = now_s();
+            if (!ready) both_since = 0;
+            else if (!both_since) both_since = now;
+            else if ((now - both_since) * 1000.0 >= C.start_ms) {
+                both_since = 0;
+                rules_begin("both flippers held, the ball in the shooter lane");
+            }
+        }
+        return;
+    }
+    if (S->done_seq != seen_done) { seen_done = S->done_seq; rules_finish(S->outcome == 1 ? "won" : "lost", 0); return; }
+    if (end_why == 1) { char w[64]; snprintf(w, sizeof w, "switch %d (an end switch) went active", end_sw); rules_finish(w, 1); }
+    else if (end_why == 2) rules_finish("the ball left the shooter lane", 1);
+}
+
+/* a whole board frame at f (n bytes): 1 when it is to be taken out of the stream */
+static int board_frame(uint8_t *f, int n)
+{
+    if (n == 4 && f[0] == 0x54 && f[1] == 0x31 && f[2] < NSW) {
+        int sw = f[2], on = f[3] ? 1 : 0;
+        if (S) {
+            if (on && !S->lv[sw]) S->presses[sw]++;
+            S->lv[sw] = (uint8_t)on;
+        }
+        if (playing) {
+            if (on && is_end(sw)) { end_why = 1; end_sw = sw; }
+            if (sw == C.hold && !on) end_why = 2;
+            if (owned(sw)) { if (on) n_held_back++; f[3] = 0; }       /* the rules see it as it was: open */
+        }
+        return 0;
+    }
+    if (n == 2 && f[0] == 0x52 && f[1] <= 0x01 && acks_owed > 0) { acks_owed--; return 1; }
+    return 0;
+}
+
+/* the board's bytes into the game: frames walked across reads; whole ones of ours taken out */
+static size_t board_in(int fd, uint8_t *b, size_t n)
+{
+    size_t out = 0, i = 0;
+    while (i < n) {
+        if (rx[fd].need == 0) {                           /* a frame begins: 0x50|len */
+            int len = b[i] & 0x0F;
+            if ((b[i] & 0xF0) != 0x50 || len < 2) { b[out++] = b[i++]; continue; }
+            if (i + (size_t)len <= n) {                  /* the whole frame is here */
+                if (!board_frame(b + i, len)) { memmove(b + out, b + i, (size_t)len); out += (size_t)len; }
+                i += (size_t)len;
+                continue;
+            }
+            rx[fd].need = len; rx[fd].pos = 0;           /* split over reads: passed on as it comes */
+        }
+        uint8_t c = b[i++];
+        if (rx[fd].pos < 8) rx[fd].f[rx[fd].pos] = c;
+        rx[fd].pos++;
+        /* a switch frame's state byte, the frame's last, can still be rewritten as it passes */
+        if (rx[fd].pos == rx[fd].need && rx[fd].need == 4) {
+            uint8_t f[4];
+            memcpy(f, rx[fd].f, 4);
+            board_frame(f, 4);
+            c = f[3];
+        }
+        b[out++] = c;
+        if (rx[fd].pos >= rx[fd].need) rx[fd].need = 0;
+    }
+    return out;
+}
+
+HOOK ssize_t read(int fd, void *buf, size_t n)
+{
+    if (!real_read) real_read = (ssize_t (*)(int, void *, size_t))dlsym(RTLD_NEXT, "read");
+    for (;;) {
+        ssize_t r = real_read(fd, buf, n);
+        if (role != 1 || !C.ok || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        size_t k = board_in(fd, (uint8_t *)buf, (size_t)r);
+        rules_tick();
+        if (k > 0) return (ssize_t)k;
+        /* all of it was ours (an ACK): read on, as if it had never come (a non-blocking port says so) */
+    }
+}
+
+/* the game's frames to the board: its coils' master switch */
+static void game_out(uint8_t *b, size_t n)
+{
+    size_t i = 0;
+    while (i < n) {
+        uint8_t h = b[i];
+        size_t len;
+        if ((h & 0xE0) != 0xA0) { i++; continue; }
+        if (h == 0xA0) { if (i + 2 >= n) break; len = b[i + 2]; }
+        else len = h & 0x1F;
+        if (len < 2 || i + len > n) break;
+        uint8_t op = b[i + 1];
+        if (op == 0x14 && h != 0xA0 && len >= 3) {
+            game_coils = b[i + 2];
+            if (playing) { b[i + 2] = 0; n_game_coils++; }
+        }
+        i += len;
+    }
+}
+
+HOOK ssize_t write(int fd, const void *buf, size_t n)
+{
+    if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    if (role != 1 || !C.ok || fd < 0 || fd >= MAXFD || !is_port[fd] || n == 0) return real_write(fd, buf, n);
+    uint8_t stack[512], *b = n <= sizeof stack ? stack : malloc(n);
+    if (!b) return real_write(fd, buf, n);
+    memcpy(b, buf, n);
+    board_fd = fd;
+    pthread_mutex_lock(&wr_mx);
+    game_out(b, n);
+    ssize_t r = real_write(fd, b, n);
+    pthread_mutex_unlock(&wr_mx);
+    if (b != stack) free(b);
+    return r;
+}
+
+static void mark(int fd, const char *p)
+{
+    if (fd >= 0 && fd < MAXFD) {
+        is_port[fd] = (unsigned char)(p && (strstr(p, "ttyACM") || strstr(p, "ttyUSB")));
+        rx[fd].need = 0;
+    }
+}
+
+HOOK int open(const char *p, int fl, ...)
+{
+    va_list ap;
+    va_start(ap, fl);
+    int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (!real_open) real_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
+    int fd = real_open(p, fl, mode);
+    mark(fd, p);
+    return fd;
+}
+
+HOOK int open64(const char *p, int fl, ...)
+{
+    va_list ap;
+    va_start(ap, fl);
+    int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (!real_open64) real_open64 = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
+    int fd = real_open64(p, fl, mode);
+    mark(fd, p);
+    return fd;
+}
+
+HOOK int close(int fd)
+{
+    if (!real_close) real_close = (int (*)(int))dlsym(RTLD_NEXT, "close");
+    if (fd >= 0 && fd < MAXFD) is_port[fd] = 0;
+    return real_close(fd);
+}
+
+/* ================================================================================================ vidprog */
+typedef struct SDL_Renderer SDL_Renderer;
+typedef struct SDL_Texture SDL_Texture;
+typedef struct { int x, y, w, h; } rect_t;
+#define SDL_PIXELFORMAT_ABGR8888 0x16762004u   /* R, G, B, A bytes in memory on a little-endian machine */
+#define SDL_TEXTUREACCESS_STREAMING 1
+#define SDL_BLENDMODE_BLEND 1
+static struct {
+    int (*GetRendererOutputSize)(SDL_Renderer *, int *, int *);
+    SDL_Texture *(*GetRenderTarget)(SDL_Renderer *);
+    int (*QueryTexture)(SDL_Texture *, uint32_t *, int *, int *, int *);
+    SDL_Texture *(*CreateTexture)(SDL_Renderer *, uint32_t, int, int, int);
+    void (*DestroyTexture)(SDL_Texture *);
+    int (*UpdateTexture)(SDL_Texture *, const rect_t *, const void *, int);
+    int (*SetTextureBlendMode)(SDL_Texture *, int);
+    int (*RenderCopy)(SDL_Renderer *, SDL_Texture *, const rect_t *, const rect_t *);
+    void (*RenderGetViewport)(SDL_Renderer *, rect_t *);
+    int (*RenderSetViewport)(SDL_Renderer *, const rect_t *);
+    void (*RenderGetClipRect)(SDL_Renderer *, rect_t *);
+    int (*RenderSetClipRect)(SDL_Renderer *, const rect_t *);
+    int (*RenderIsClipEnabled)(SDL_Renderer *);
+    void (*RenderGetScale)(SDL_Renderer *, float *, float *);
+    int (*RenderSetScale)(SDL_Renderer *, float, float);
+    void (*RenderPresent)(SDL_Renderer *);
+} sdl;
+static int sdl_ok;
+static SDL_Renderer *main_r;               /* the main screen's renderer: the largest */
+static int main_area;
+static SDL_Texture *tex;
+static SDL_Renderer *tex_r;
+static int tex_w, tex_h, have_frame;
+static uint32_t seen_start_v, seen_stop_v;
+
+static int sdl_bind(void)
+{
+#define B(f) if (!(*(void **)&sdl.f = dlsym(RTLD_DEFAULT, "SDL_" #f))) { say("the overlay is off: no SDL_" #f); return -1; }
+    B(GetRendererOutputSize) B(GetRenderTarget) B(QueryTexture) B(CreateTexture) B(DestroyTexture) B(UpdateTexture)
+    B(SetTextureBlendMode) B(RenderCopy) B(RenderGetViewport) B(RenderSetViewport) B(RenderGetClipRect)
+    B(RenderSetClipRect) B(RenderGetScale) B(RenderSetScale)
+#undef B
+    *(void **)&sdl.RenderIsClipEnabled = dlsym(RTLD_DEFAULT, "SDL_RenderIsClipEnabled");
+    return 1;
+}
+
+static uint32_t shared_buttons(void)
+{
+    static uint32_t last[3];
+    uint32_t in = 0;
+    int sw[3] = {C.sw_left, C.sw_right, C.sw_action};
+    for (int k = 0; k < 3; k++) {
+        uint32_t pr = S->presses[sw[k]];
+        if (S->lv[sw[k]] || pr != last[k]) in |= 1u << k;           /* held, or tapped since the last step */
+        last[k] = pr;
+    }
+    return in;
+}
+
+static void screen_tick(void)
+{
+    if (!S) return;
+    if (S->start_seq != seen_start_v) {
+        seen_start_v = S->start_seq;
+        seen_stop_v = S->stop_seq;
+        if (P.on) play_end("a new play was asked for", NULL);
+        if (play_begin(S->why)) { S->outcome = -1; S->done_seq++; }
+        have_frame = 0;
+        return;
+    }
+    if (!P.on) return;
+    if (S->stop_seq != seen_stop_v) { seen_stop_v = S->stop_seq; play_end(S->stop_why, NULL); return; }
+    int r = play_step(shared_buttons);
+    if (r <= 0) {
+        S->outcome = r < 0 ? -1 : pvm_outcome();
+        S->score = pvm_score();
+        play_end(r < 0 ? "out of replayed buttons" : pvm_outcome() == 1 ? "won" : "lost", NULL);
+        S->done_seq++;
+    }
+}
+
+static void draw_over(SDL_Renderer *r)
+{
+    int W = 0, H = 0;
+    SDL_Texture *t = sdl.GetRenderTarget(r);
+    if (t) sdl.QueryTexture(t, NULL, NULL, &W, &H);
+    else sdl.GetRendererOutputSize(r, &W, &H);
+    if (W <= 0 || H <= 0) return;
+    int X = 0, Y = 0, w = W, h = H;
+    if (C.scr_of[0] > 0 && C.scr_of[1] > 0) {
+        X = C.scr[0] * W / C.scr_of[0]; w = C.scr[2] * W / C.scr_of[0];
+        Y = C.scr[1] * H / C.scr_of[1]; h = C.scr[3] * H / C.scr_of[1];
+    }
+    uint32_t st;
+    uint8_t *px = play_frame(w, h, 2u /* PVM_STRAIGHT: SDL blends straight alpha */, &st);
+    if (px) {
+        if (!tex || tex_r != r || tex_w != w || tex_h != h) {
+            if (tex) sdl.DestroyTexture(tex);
+            tex = sdl.CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            tex_r = r; tex_w = w; tex_h = h;
+            if (tex) sdl.SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        }
+        if (tex && sdl.UpdateTexture(tex, NULL, px, w * 4) == 0) have_frame = 1;
+    }
+    if (!tex || !have_frame) return;
+    rect_t vp, clip, dst = {X, Y, w, h};
+    float sx = 1, sy = 1;
+    int clipped = sdl.RenderIsClipEnabled ? sdl.RenderIsClipEnabled(r) : 0;
+    sdl.RenderGetViewport(r, &vp);
+    sdl.RenderGetClipRect(r, &clip);
+    sdl.RenderGetScale(r, &sx, &sy);
+    sdl.RenderSetScale(r, 1.0f, 1.0f);
+    sdl.RenderSetViewport(r, NULL);
+    sdl.RenderSetClipRect(r, NULL);
+    sdl.RenderCopy(r, tex, NULL, &dst);
+    sdl.RenderSetScale(r, sx, sy);
+    sdl.RenderSetViewport(r, &vp);
+    sdl.RenderSetClipRect(r, clipped ? &clip : NULL);
+}
+
+HOOK void SDL_RenderPresent(SDL_Renderer *r)
+{
+    if (!sdl.RenderPresent) sdl.RenderPresent = (void (*)(SDL_Renderer *))dlsym(RTLD_NEXT, "SDL_RenderPresent");
+    if (role == 2 && C.ok && S) {
+        int W = 0, H = 0;
+        if (!sdl_ok) sdl_ok = sdl_bind();
+        if (sdl_ok > 0) {
+            sdl.GetRendererOutputSize(r, &W, &H);
+            if (W * H > main_area || !main_r) { main_r = r; main_area = W * H; }
+            if (r == main_r) {
+                screen_tick();
+                if (P.on) draw_over(r);
+                else have_frame = 0;
+            }
+        }
+    }
+    sdl.RenderPresent(r);
+}
+
+__attribute__((constructor)) static void padvm_init(void)
+{
+    char exe[512] = "";
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) exe[n] = 0;
+    const char *base = strrchr(exe, '/');
+    base = base ? base + 1 : exe;
+    if (!strcmp(base, "pinprog")) role = 1;
+    else if (!strcmp(base, "vidprog")) role = 2;
+    else return;                                         /* a launcher's shell, a tool: nothing */
+    log_who = role == 1 ? "[pinprog]" : "[vidprog]";
+    load_cfg(role == 2);
+    if (C.ok) map_shared();
+    if (C.ok && role == 2) { seen_start_v = S->start_seq; seen_stop_v = S->stop_seq; }
+    if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }
+}

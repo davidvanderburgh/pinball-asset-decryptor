@@ -123,21 +123,50 @@ def test_premultiply_maths():
     assert H.premultiplied(im) == bytes([128, 64, 0, 128, 10, 20, 30, 255])
 
 
-def test_checked_in_runtime_is_built_from_its_sources():
-    """tools/padvm/build.sh stamps the sources' hash beside the object: a source changed without a rebuild fails here."""
+@pytest.mark.parametrize("name,hooks", [
+    ("fast", (b"glXSwapBuffers", b"eglSwapBuffers", b"dlsym", b"__read_chk", b"openat")),
+    ("pbio", (b"SDL_RenderPresent", b"read", b"write", b"open64")),
+])
+def test_checked_in_runtime_is_built_from_its_sources(name, hooks):
+    """tools/padvm/build.py stamps the sources' hash beside each object: a source changed without a rebuild fails."""
+    import importlib.util
     d = os.path.join(REPO, "tools", "padvm")
-    eng = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
-    h = hashlib.sha256()
-    for p in (os.path.join(d, "padvm_fast.c"), os.path.join(eng, "vm_engine.h"), os.path.join(eng, "vm_engine.c"),
-              os.path.join(eng, "vm_host.c")):
-        with open(p, "rb") as f:
-            h.update(f.read().replace(b"\r", b""))
-    with open(os.path.join(d, "padvm_fast.so.sha"), encoding="utf-8") as f:
-        assert f.read().strip() == h.hexdigest(), "rebuild tools/padvm/padvm_fast.so (bash tools/padvm/build.sh in WSL)"
-    so = open(os.path.join(d, "padvm_fast.so"), "rb").read()
+    spec = importlib.util.spec_from_file_location("padvm_build", os.path.join(d, "build.py"))
+    bld = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bld)
+    with open(os.path.join(d, "padvm_%s.so.sha" % name), encoding="utf-8") as f:
+        assert f.read().strip() == bld.source_hash(name), "rebuild: python tools/padvm/build.py %s" % name
+    so = open(os.path.join(d, "padvm_%s.so" % name), "rb").read()
     assert so[:4] == b"\x7fELF"
-    for name in (b"glXSwapBuffers", b"eglSwapBuffers", b"dlsym", b"__read_chk", b"openat"):
-        assert name in so, name
+    for h in hooks:
+        assert h in so, h
+    # never a glibc newer than the machine's (2.33 Barrels of Fun, 2.30 Pinball Brothers)
+    # (the versions it needs, from .gnu.version_r: a version named in a string, as dlvsym's, is not one)
+    elffile = pytest.importorskip("elftools.elf.elffile")
+    with open(os.path.join(d, "padvm_%s.so" % name), "rb") as f:
+        vr = elffile.ELFFile(f).get_section_by_name(".gnu.version_r")
+        needs = [a.name for _v, auxs in vr.iter_versions() for a in auxs]
+    newest = max(int(v.split(".")[1]) for v in needs if v.startswith("GLIBC_2."))
+    assert newest <= int(bld.RUNTIMES[name][1].split(".")[1]), needs
+
+
+@pytest.mark.parametrize("title,want", [
+    ("alien", {"buttons": (77, 78, 76, "LAUNCH"), "hide": "79 80", "hold": "36", "ends": "88 73", "start": "1000"}),
+    ("abba", {"buttons": (16, 18, 3, "LAUNCH"), "hide": "17", "hold": "37", "ends": "15 10", "start": "1000"}),
+    ("queen", {"buttons": (77, 78, 75, "START"), "hide": "79 80", "hold": "59", "ends": "88 73", "start": "0"}),
+])
+def test_pb_title_lines(title, want):
+    from pinball_decryptor.plugins.pb import video_modes as PV
+    assert PV.buttons(title) == want.pop("buttons")
+    lines = dict(ln.split(" ", 1) for ln in PV.cfg_lines(title))
+    for k, v in want.items():
+        assert lines[k] == v, (title, k)
+
+
+def test_pb_rig_preloads_both_programs():
+    sh = open(os.path.join(REPO, "tools", "pbio_emu", "run_game.sh"), encoding="utf-8").read()
+    assert "${VM_PIN}exec ./pinprog" in sh
+    assert "LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so" in sh
 
 
 def test_rig_preloads_the_runtime_in_front():

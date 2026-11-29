@@ -70,3 +70,4 @@ pinball_decryptor/resources/remote/padgrow/e2fsck binary
 
 # PAD-1677: the video mode runtimes preloaded into other makers' games, built in WSL
 tools/padvm/*.c text eol=lf
+tools/padvm/*.h text eol=lf

@@ -70,8 +70,9 @@ PLUGIN = card_plugins.register(Plugin(
            'arm64': ('menu.so', 'spikebt', 'run-live.sh')},
     # PAD-1647 (David: "we should always promote the latest version and test that as well"): the newest release
     # is the one Install offers; each one proven here is pinned.  v0.4.4 on 2026-11-27
-    # (docs/validation/2026-11-27-pad-1647-bluetooth-v0.4.4/).
-    tested='v0.4.4',
+    # (docs/validation/2026-11-27-pad-1647-bluetooth-v0.4.4/).  v0.5.0 on 2026-11-28 (PAD-1691: its Spike 2 archive
+    # keeps adapters/rtl8761bu-init.sh a folder down; docs/validation/2026-11-28-pad-1691-bluetooth-v0.5.0/).
+    tested='v0.5.0',
     pinned={
         'v0.3.0': {
             'spike-pinball-bluetooth-armv7.tar.gz': '31433015ed0eccdac49b2625e799b0e5d64c51e28c0d0bb033fbd796e6b77f07',
@@ -80,6 +81,10 @@ PLUGIN = card_plugins.register(Plugin(
         'v0.4.4': {
             'spike-pinball-bluetooth-armv7.tar.gz': '07d3da295f4d6585ce955191818e760cfb5a88fda00701b2fa914ca21af1ef99',
             'spike-pinball-bluetooth-arm64.tar.gz': '95a73b5d0e944a623ca3445d235b28b646804cc93de341eef4d6657d436717b9',
+        },
+        'v0.5.0': {
+            'spike-pinball-bluetooth-armv7.tar.gz': 'ff66e8d819f7ac5fbc07e142c6b24fa99c9d7db103b8526b2faeba92da4da977',
+            'spike-pinball-bluetooth-arm64.tar.gz': 'b60bd3bcebb0513215a43837af334a8e038f068c72da53e82add0f7b17b60f97',
         },
     },
     # the game programs each release's menu knows, by the hash of the executable (not in the archives)
@@ -312,6 +317,32 @@ def _names(reader, path):
     return sorted(name for name, _ino, _kind in reader._iter_dir(node) if name not in ('.', '..'))
 
 
+def _tree(reader, path):
+    """``(files, folders)`` under the plugin's folder *path*, as paths relative to it: its files, and the files of
+    each folder in it one level down (PAD-1691: a release keeps ``adapters/rtl8761bu-init.sh`` there).  Anything
+    deeper, a name this app does not know, or a link is refused."""
+    files, folders = [], []
+    for name in _names(reader, path):
+        if not _SAFE.match(name):
+            raise ExtrasError('The Bluetooth folder on the card holds a file this app does not know.')
+        node = ssh_card._node(reader, path + '/' + name)
+        if node is not None and stat.S_IFMT(node['mode']) == stat.S_IFDIR:
+            folders.append(name)
+            for inner in _names(reader, path + '/' + name):
+                sub = ssh_card._node(reader, path + '/' + name + '/' + inner)
+                if not _SAFE.match(inner) or sub is None or stat.S_IFMT(sub['mode']) == stat.S_IFDIR:
+                    raise ExtrasError('The Bluetooth folder on the card holds a file this app does not know.')
+                files.append(name + '/' + inner)
+        else:
+            files.append(name)
+    return sorted(files), folders
+
+
+def _folders_of(names):
+    """The folders (relative to the plugin's folder) the files *names* sit in."""
+    return sorted({n.rsplit('/', 1)[0] for n in names if '/' in n})
+
+
 def _find(lines, block):
     n = len(block)
     return next((k for k in range(len(lines) - n + 1) if lines[k:k + n] == block), None)
@@ -355,7 +386,7 @@ def inspect_root(reader, platform=SPIKE2):
         wrapper = _read(reader, WRAPPER, 64 << 10)
         wrapper_ok = wrapper == WRAPPER_TEXT.encode()
         keep = {'state': '', 'kept': None}
-    names = _names(reader, DIR)
+    names, folders = _tree(reader, DIR)
     release = (_read(reader, RELEASE, 64) or b'').decode('ascii', 'replace').strip() if 'pad-release' in names else ''
     intact = False
     if hooked and 'enabled' in names and card_plugins.SUMS in names and card_plugins.TAG.match(release):
@@ -366,7 +397,7 @@ def inspect_root(reader, platform=SPIKE2):
         intact = bool(sums) and set(PLUGIN.needs[ARCHES[platform]]) <= set(sums) and all(
             n in names and card_plugins.sha256(_read(reader, DIR + '/' + n) or b'') == h for n, h in sums.items())
     return {'enabled': bool(intact and wrapper_ok and keep['state'] != 'todo'), 'hooked': hooked,
-            'files': bool(names) or wrapper is not None or keep['state'] == 'done' or keep['kept'] is not None,
+            'files': bool(names or folders) or wrapper is not None or keep['state'] == 'done' or keep['kept'] is not None,
             'release': release if card_plugins.TAG.match(release) else ''}
 
 
@@ -638,9 +669,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
         r = Ext4Reader(f, 0, size)
         state = inspect_root(r, platform)
         script = _read(r, MONITOR, 64 << 10)
-        there = _names(r, DIR)
-        if any(not re.match(r'^[A-Za-z0-9._-]{1,64}$', n) for n in there):
-            raise ExtrasError('The Bluetooth folder on the card holds a file this app does not know.')
+        there, there_dirs = _tree(r, DIR)
         if s3:
             want_script = s3_monitor_text(script, on).encode('utf-8')
         else:
@@ -664,6 +693,13 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
                 if name not in want:                        # a file of another release: it does not stay
                     plain(r, DIR + '/' + name)
                     commands.append('rm %s/%s' % (DIR, name))
+            want_dirs = _folders_of(want)
+            for sub in there_dirs:                          # a folder of another release, now empty
+                if sub not in want_dirs:
+                    commands.append('rmdir %s/%s' % (DIR, sub))
+            for sub in want_dirs:
+                if sub not in there_dirs:
+                    commands.append('mkdir %s/%s' % (DIR, sub))
             for name, (data, mode) in sorted(want.items()):
                 if name not in there or _read(r, DIR + '/' + name) != data:
                     put(r, DIR + '/' + name, data, mode)
@@ -677,6 +713,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
             for name in there:
                 plain(r, DIR + '/' + name)
                 commands.append('rm %s/%s' % (DIR, name))
+            commands += ['rmdir %s/%s' % (DIR, sub) for sub in there_dirs]
             if ssh_card._node(r, DIR) is not None:
                 commands.append('rmdir %s' % DIR)
             if not s3 and plain(r, WRAPPER) is not None:
@@ -721,7 +758,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
         ok = after['enabled'] == on and _read(r, MONITOR, 64 << 10) == want_script \
             and stat.S_IMODE(node['mode']) == 0o755
         if on:
-            ok = ok and after['release'] == tag and _names(r, DIR) == sorted(want) and all(
+            ok = ok and after['release'] == tag and _tree(r, DIR) == (sorted(want), _folders_of(want)) and all(
                 _read(r, DIR + '/' + n) == d and stat.S_IMODE(ssh_card._node(r, DIR + '/' + n)['mode']) == m
                 for n, (d, m) in want.items())
             if want_s40 is not None:
@@ -951,8 +988,12 @@ PROBE = ('echo "arch $(uname -m)"; grep -q "Stern Pinball Spike 3" /etc/issue 2>
          'for f in ' + ' '.join((B.MENU_SO, B.SO, B.MODE_SO, WRAPPER) + tuple(sorted(RTL.FILES))) + '; do '
          '[ -f "$f" ] && echo "have $f"; done; '
          'for d in ' + ' '.join(RTL.OWN_DIRS) + '; do [ -d "$d" ] && echo "rtldir $d $(ls -A "$d" | wc -l)"; done; '
+         # the plugin's folder, and each folder in it one level down (PAD-1691: ``adapters/``)
          '[ -d ' + DIR + ' ] && { echo dir; for f in ' + DIR + '/* ' + DIR + '/.[!.]*; do '
          '[ -e "$f" ] || [ -L "$f" ] || continue; if [ -f "$f" ] && [ ! -L "$f" ]; then echo "file ${f##*/}"; '
+         'elif [ -d "$f" ] && [ ! -L "$f" ]; then s=${f##*/}; echo "sub $s"; for g in "$f"/* "$f"/.[!.]*; do '
+         '[ -e "$g" ] || [ -L "$g" ] || continue; if [ -f "$g" ] && [ ! -L "$g" ]; then echo "file $s/${g##*/}"; '
+         'else echo "odd $s/${g##*/}"; fi; done; '
          'else echo "odd ${f##*/}"; fi; done; }; '
          'for f in ' + S40 + ' ' + S40_KEPT + '; do [ -f "$f" ] && [ ! -L "$f" ] && echo "have $f"; done; '
          '[ -d ' + S40_KEPT_DIR + ' ] && [ ! -L ' + S40_KEPT_DIR + ' ] && echo "keptdir $(ls -A ' + S40_KEPT_DIR
@@ -975,7 +1016,9 @@ def probe_machine(machine):
     if not monitor or not re.match(r'^/[A-Za-z0-9._/+-]{1,200}$', monitor) or '/../' in monitor:
         raise ExtrasError(NOT_STOCK.replace("This card's", "This machine's"))
     names = [l[5:] for l in lines if l.startswith('file ')]
-    if any(l.startswith('odd ') for l in lines) or any(not _SAFE.match(n) for n in names):
+    subs = [l[4:] for l in lines if l.startswith('sub ')]
+    if any(l.startswith('odd ') for l in lines) or any(not _SAFE.match(n) for n in subs) or any(
+            not all(_SAFE.match(part) for part in n.split('/')) or n.count('/') > 1 for n in names):
         raise ExtrasError('The Bluetooth folder on the machine holds something this app does not know.')
     free = None
     words = next((l.split() for l in lines if l.startswith('free ')), [])
@@ -990,7 +1033,7 @@ def probe_machine(machine):
             rtl_dirs[w[1]] = int(w[2])
     return {'platform': platform, 'monitor': monitor, 'have': {l[5:] for l in lines if l.startswith('have ')},
             'rtl_dirs': rtl_dirs,
-            'dir': 'dir' in lines, 'names': sorted(names), 'free': free,
+            'dir': 'dir' in lines, 'names': sorted(names), 'subs': sorted(subs), 'free': free,
             'keptdir': int(kept) if kept is not None and kept.isdigit() else None}
 
 
@@ -1058,6 +1101,9 @@ def plan_machine(machine, on):
     got = _sha1s(machine, [p for p in want if p in there or p in have])
     puts = {p: v for p, v in want.items() if got.get(p) != hashlib.sha1(v[0]).hexdigest()}
     removes = [p for p in there if p not in want]            # off: all of it; on: a file of another release
+    # a folder in the plugin's folder that no file wanted sits in (off: every one), after its files are gone
+    keep_subs = _folders_of(p[len(DIR) + 1:] for p in want if p.startswith(DIR + '/'))
+    rmdir_subs = [DIR + '/' + d for d in state.get('subs', []) if d not in keep_subs]
     if not on and WRAPPER in have:
         removes.append(WRAPPER)
     rmdir_rtl = []
@@ -1082,12 +1128,13 @@ def plan_machine(machine, on):
                               '%.1f MB.' % (state['free'] / 1e6, need / 1e6))
     return {'platform': platform, 'tag': tag, 'puts': puts, 'removes': removes,
             'rmdir': bool(not on and state['dir']), 'rmdir_kept': rmdir_kept, 'rmdir_rtl': rmdir_rtl,
+            'rmdir_subs': rmdir_subs,
             'script': None if want_script == script else (state['monitor'], want_script)}
 
 
 def _changes(plan):
     return bool(plan['puts'] or plan['removes'] or plan['rmdir'] or plan['script'] or plan.get('rmdir_kept')
-                or plan.get('rmdir_rtl'))
+                or plan.get('rmdir_rtl') or plan.get('rmdir_subs'))
 
 
 def machine_game_check(machine, platform, say=None):
@@ -1150,6 +1197,8 @@ def to_machine(machine, on, log=None, restart=True):
                 if on:
                     folders = [DIR, WRAPPER.rsplit('/', 1)[0]]
                     folders += sorted({p.rsplit('/', 1)[0] for p in puts if p in RTL.FILES})
+                    folders += sorted({p.rsplit('/', 1)[0] for p in puts      # a release's own folder in it
+                                       if p.startswith(DIR + '/') and p.count('/') > DIR.count('/') + 1})
                     _msh(machine, 'mkdir -p %s' % ' '.join(_q(f) for f in folders), 30)
                     if S40_KEPT in puts:
                         _msh(machine, 'mkdir -p %s && chmod 700 %s' % (_q(S40_KEPT_DIR), _q(S40_KEPT_DIR)), 30)
@@ -1175,6 +1224,7 @@ def to_machine(machine, on, log=None, restart=True):
             steps = [s for s, is_script in move if is_script != on]
             steps += ['rm -f %s' % _q(p) for p in plan['removes']]
             steps += [s for s, is_script in move if is_script == on]
+            steps += ['rmdir %s' % _q(d) for d in plan.get('rmdir_subs', [])]
             if plan['rmdir']:
                 steps.append('rmdir %s' % _q(DIR))
             if plan.get('rmdir_kept'):

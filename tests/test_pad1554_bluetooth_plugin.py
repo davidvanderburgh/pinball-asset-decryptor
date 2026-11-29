@@ -105,7 +105,7 @@ def test_the_plugin_names_its_author_project_and_the_release_it_was_tested_with(
     p = BT.PLUGIN
     assert P.PLUGINS['bluetooth'] is p and p.project == 'https://gitlab.com/mattlqx/spike-pinball-bluetooth'
     # PAD-1647: the newest release proven with the app is the tested one; every one proven stays pinned
-    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.4.4'
+    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.5.0'
     assert p.tested == max(p.pinned, key=P.tag_key) and 'v0.3.0' in p.pinned
     for pin in p.pinned.values():
         assert set(pin) == {ARMV7, ARM64} and all(len(h) == 64 for h in pin.values())
@@ -207,7 +207,7 @@ def test_an_archive_must_be_plain_files_that_match_their_own_checksums():
     link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
     path = tarfile.TarInfo('../up')
     for extra in ([link], [path]):
-        with pytest.raises(PluginError, match='not a plain file at its top level'):
+        with pytest.raises(PluginError, match='not a plain file this app can place'):
             P.unpack(p, 'arm64', archive(good, extra=extra))
     with pytest.raises(PluginError, match='not a readable .tar.gz'):
         P.unpack(p, 'arm64', b'not an archive')
@@ -1015,7 +1015,11 @@ class Live:
                 out.append('keptdir %d' % sum(p.startswith(BT.S40_KEPT_DIR + '/') for p in self.files))
             inside = sorted(p for p in self.files if p.startswith(BT.DIR + '/'))
             if inside or getattr(self, 'empty_dir', False):
-                out += ['dir'] + ['file ' + p.rsplit('/', 1)[1] for p in inside]
+                out.append('dir')
+                rel = [p[len(BT.DIR) + 1:] for p in inside]
+                for sub in sorted({r.split('/')[0] for r in rel if '/' in r}):   # PAD-1691: one folder down
+                    out.append('sub ' + sub)
+                out += ['file ' + r for r in rel]
             out.append('free /dev/root 500000 300000 %d 60%% /' % self.free_kb)
             return 0, '\n'.join(out) + '\n'
         if script.startswith('p='):                         # network_apply._real: where a path's links lead

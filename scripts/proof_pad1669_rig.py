@@ -49,7 +49,10 @@ def progress(pct, text, step=None, count=None):
     if count:
         cmd += ["--count", count]
     import subprocess
-    subprocess.run(cmd, capture_output=True, timeout=30)
+    try:  # the dashboard's bar only: a slow or absent triage app never stops a proof
+        subprocess.run(cmd, capture_output=True, timeout=30)
+    except Exception as e:
+        say("  (progress not posted: %s)" % type(e).__name__)
 
 
 def make_project(project, only):

@@ -474,6 +474,11 @@ def fill_monitor(win, client, mon):
     return mon[0] + (mw - nw) // 2, mon[1] + (mh - nh) // 2, nw, nh
 
 
+def raw_leds(v):
+    """A raw_lamp_rewrite value as its LEDs: one (node, index), or several."""
+    return v if isinstance(v[0], tuple) else (v,)
+
+
 class VpxMap:
     """A title's .vpxmap.json, reduced to the three lookups the server makes."""
 
@@ -484,6 +489,7 @@ class VpxMap:
         self.solenoids = {}                 # number -> (node, index)
         self.lamp_groups = {}               # number -> [(node, index), ...]
         self.raw_lamp_rewrite = {}          # legacy number -> one LED read as its raw level
+        self.led_lamps = True               # every LED also as 1000 + node * 100 + index
         self.rgb_groups = set()             # numbers whose LEDs are an insert's R, G, B
         self.rgb_order = {}                 # number -> "BGR" etc. when not listed R, G, B (PAD-1097)
         self.fakes = {}                     # name -> dict (switch_fakes)
@@ -525,16 +531,30 @@ class VpxMap:
             if k != "_":
                 self.switch_rewrite[int(k)] = int(v)
         self.sol_max = int(m.get("solenoid_max", 68))
+        # every LED is also reported as its own number, 1000 + node * 100 +
+        # index, for a table that names LEDs directly (PAD-859). A SAM table
+        # whose LampTimer indexes its own lamp arrays (Walking Dead's are 220
+        # long) with every number ChangedLamps hands it stops on those with
+        # "Subscript out of range" (PAD-1560): its map says "led_lamps": false
+        self.led_lamps = bool(m.get("led_lamps", True))
         self.raw_lamp_rewrite = {}
         for k, v in m.get("raw_lamp_rewrite", {}).items():
             if k == "_":
                 continue
             # a legacy number (below 1000: 1000+ is already every LED's own
             # number) -> one [node, index]; anything else would be set twice
-            # a poll and report a change every frame
-            if not (0 < int(k) < 1000 and isinstance(v, list) and len(v) == 2):
-                raise ValueError("raw_lamp_rewrite %r: want a number 1-999 -> [node, index], got %r" % (k, v))
-            self.raw_lamp_rewrite[int(k)] = (int(v[0]), int(v[1]))
+            # a poll and report a change every frame. PAD-1560: or a list of
+            # them, read as the brightest - a SAM table's one-colour insert on
+            # an RGB insert of the newer game lights whatever colour it is given
+            pair = lambda p: (isinstance(p, list) and len(p) == 2
+                              and all(isinstance(x, int) for x in p))
+            ok = 0 < int(k) < 1000 and isinstance(v, list) and (
+                pair(v) or (v and all(pair(p) for p in v)))
+            if not ok:
+                raise ValueError("raw_lamp_rewrite %r: want a number 1-999 -> [node, index] "
+                                 "or a list of them, got %r" % (k, v))
+            self.raw_lamp_rewrite[int(k)] = ((int(v[0]), int(v[1])) if pair(v)
+                                             else tuple((int(a), int(b)) for a, b in v))
         for k, v in m.get("solenoids", {}).items():
             if k != "_":
                 self.solenoids[int(k)] = tuple(v["coil"])
@@ -677,15 +697,25 @@ class Rig:
          that names none: the only Spike 2 run up). This is how a Visual Pinball started from the
          Start menu, with no PAD environment at all, finds the app's run;
       3. padpath's default: the default distro's ~/spike2root.
+
+    PAD-1560: a Spike 3 run (`emu` "spike3") is the same shape - s3leds.py
+    fills dump/padled, s3keys.py takes dump/padsw - found by its own board
+    record (spike3-<n>.run, its slot directory as `root`), with the switch
+    table where s3bridge.py writes it (tables/game/switch_list.txt).
     """
 
-    def __init__(self, title=None, record=None):
+    def __init__(self, title=None, record=None, emu="spike2"):
+        self.emu = emu or "spike2"
         self.distro = os.environ.get("PAD_WSL_DISTRO")
         self.root = os.environ.get("PAD_ROOT_WSL")        # posix
         self.slot = padpath.slot()
         self.how = "environment"
+        if self.emu == "spike3" and not record:
+            # the app's environment names its own Spike 2 rig: never a
+            # Spike 3 run's
+            self.root = None
         if record or not self.root:
-            rec = record or self.board_run(title)
+            rec = record or self.board_run(title, self.emu)
             if rec:
                 self.distro = rec.get("distro") or self.distro
                 self.root = rec.get("root")
@@ -700,8 +730,11 @@ class Rig:
             self.how = "padpath default"
 
     @staticmethod
-    def board_slot(slot):
-        """The board's record for one slot, or None until watch.sh writes it."""
+    def board_slot(slot, emu="spike2"):
+        """The board's record for one slot, or None until watch.sh (a Spike 3
+        run: s3run.sh, as spike3-<n>.run) writes it."""
+        if emu == "spike3":
+            return padlaunch.spike3_record(slot=int(slot))
         try:
             rec = json.load(open(os.path.join(BOARD, "slot-%d.run" % int(slot)), encoding="utf-8"))
             return rec if isinstance(rec, dict) and rec.get("root") else None
@@ -709,7 +742,11 @@ class Rig:
             return None
 
     @staticmethod
-    def board_run(title):
+    def board_run(title, emu="spike2"):
+        if emu == "spike3":
+            # a Spike 3 table always names its title; a stale record (its run
+            # gone with WSL) is not a run
+            return padlaunch.spike3_record(title) if title else None
         runs = []
         try:
             names = sorted(os.listdir(BOARD))
@@ -770,12 +807,149 @@ class Rig:
         table's own trough does, this file (in the run's dump dir) stops it."""
         return os.path.join(self.dump, "ballfeed.off")
 
+    # -- PAD-1437: a PC whose Windows cannot open the run's files at all.
+    # Mike St P, v1.512.5: every table, every start, across WSL restarts -
+    # the game up on its LCD, WSL reading padled with its mark, Windows
+    # unable to open it over \\wsl.localhost. The run was stopped as "WSL's
+    # link is stuck" (PAD-1247) and no table played. With `share` False the
+    # run goes through wsl.exe instead: padlink.py pushes the blocks
+    # (RigLink), and the few files the controller reads or writes beside
+    # them are fetched and put through WSL here.
+
+    #: False once Windows has been seen unable to open the run's block
+    share = True
+    #: how long a fetched copy of a folder is good for
+    FETCH_FRESH_S = 1.5
+
+    def wsl_dump(self, *parts):
+        """A path in the run's dump directory as WSL names it."""
+        return "/".join([(self.root or "").rstrip("/") + "/dump"] + [p for p in parts if p])
+
+    def _wsl(self, args, data=None, timeout=20, runner=None):
+        """One command inside the run's distro, as the default user: its
+        CompletedProcess, or None when WSL did not answer."""
+        run = runner or subprocess.run
+        try:
+            return run(self.wsl_head() + ["-e"] + list(args), input=data,
+                       stdin=None if data is not None else subprocess.DEVNULL,
+                       capture_output=True, timeout=timeout,
+                       creationflags=_CREATE_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+
+    def wsl_read(self, name, n, runner=None):
+        """The first `n` bytes of dump/<name> as WSL reads it, or None."""
+        r = self._wsl(["head", "-c", str(int(n)), self.wsl_dump(name)], runner=runner)
+        return r.stdout if r is not None and r.returncode == 0 else None
+
+    def local_dir(self):
+        """Where this run's fetched files are kept on the Windows side."""
+        import tempfile
+        return os.path.join(tempfile.gettempdir(), "pad-vpx-fetched",
+                            "%s-slot%s" % (self.distro or "wsl", self.slot or 0))
+
+    def fetch(self, src, names, dest, runner=None):
+        """Copy `names` (files or folders) in WSL folder `src` into Windows
+        folder `dest` through one tar over wsl.exe; True when it answered."""
+        import io
+        import tarfile
+        r = self._wsl(["sh", "-c", 'cd "$1" 2>/dev/null || exit 0; shift; '
+                       'for f; do [ -e "$f" ] && printf "%s\\n" "$f"; done | tar -cf - -T -',
+                       "sh", src] + list(names), timeout=30, runner=runner)
+        if r is None or r.returncode != 0:
+            return False
+        os.makedirs(dest, exist_ok=True)
+        try:
+            with tarfile.open(fileobj=io.BytesIO(r.stdout or b"")) as tf:
+                members = [m for m in tf.getmembers() if m.isfile() or m.isdir()]
+                try:
+                    tf.extractall(dest, members=members, filter="data")
+                except TypeError:                           # a Python without filters
+                    tf.extractall(dest, members=[m for m in members
+                                                 if not (m.name.startswith(("/", "\\")) or ".." in m.name)])
+        except (tarfile.TarError, OSError) as exc:
+            log("fetch from WSL failed: %s" % exc)
+            return False
+        return True
+
+    def tables_dir(self, title, runner=None, own=False):
+        """dump/tables/<title> as Windows can read it: over the share, or a
+        fresh copy fetched through WSL when the share cannot be opened. A
+        Spike 3 run's is its slot's tables/game (s3run.sh: PAD_TABLES,
+        PAD_GAME=game), whatever the title: the switch list its bridge
+        writes. `own`: the title's own folder there instead, the card's
+        device_xy.txt and node directory (s3launch.sh), which tables/game
+        does not have (PAD-1560: Walking Dead's shaker and speaker light
+        strips never reached DOF)."""
+        spike3 = getattr(self, "emu", "spike2") == "spike3"
+        if spike3 and not (own and title):
+            title = "game"
+        if self.share:
+            if spike3:
+                return os.path.join(os.path.dirname(self.dump), "tables", title)
+            return os.path.join(self.dump, "tables", title or "")
+        local = os.path.join(self.local_dir(), "tables")
+        got = getattr(self, "_fetched", None)
+        if got is None:
+            got = self._fetched = {}
+        now = time.monotonic()
+        if title and now - got.get(title, -1e9) > self.FETCH_FRESH_S:
+            got[title] = now
+            src = ((self.root or "").rstrip("/") + "/tables") if spike3 else self.wsl_dump("tables")
+            self.fetch(src, [title], local, runner=runner)
+        return os.path.join(local, title or "")
+
+    def boot_log_dir(self, runner=None):
+        """The slot's boot logs (gzwatch.log, padauto.log) as Windows can
+        read them; through WSL when the share cannot be opened."""
+        if self.share:
+            return os.path.dirname(os.path.dirname(self.dump))
+        local = os.path.join(self.local_dir(), "logs")
+        self.fetch(os.path.dirname((self.root or "").rstrip("/")) or "/",
+                   ["gzwatch.log", "padauto.log"], local, runner=runner)
+        return local
+
+    def ballfeed_off(self, on, runner=None):
+        """Stand ballfeed.py aside for the table (on) or hand the trough back."""
+        if self.share:
+            try:
+                if on:
+                    open(self.ballfeed_off_path(), "w").write("PAD.Controller\n")
+                else:
+                    os.remove(self.ballfeed_off_path())
+                return True
+            except OSError as exc:
+                if on:
+                    log("ballfeed.off not written: %s" % exc)
+                return False
+        path = self.wsl_dump("ballfeed.off")
+        r = self._wsl(["sh", "-c", 'echo PAD.Controller > "$1"' if on else 'rm -f "$1"', "sh", path],
+                      runner=runner)
+        ok = r is not None and r.returncode == 0
+        if on and not ok:
+            log("ballfeed.off not written through WSL")
+        return ok
+
+    def seed_switch_list_wsl(self, title, runner=None):
+        """seed_switch_list inside WSL, for a run the share cannot reach."""
+        slots = (self.root or "").rstrip("/").rsplit("/", 2)[0]          # .../padslots
+        self._wsl(["sh", "-c",
+                   'dst="$1/dump/tables/$3/switch_list.txt"; [ -e "$dst" ] && exit 0; '
+                   'src=$(ls -t "$2"/*/root/dump/tables/"$3"/switch_list.txt 2>/dev/null | head -n 1); '
+                   '[ -n "$src" ] || exit 0; mkdir -p "$(dirname "$dst")" && cp "$src" "$dst" '
+                   '&& echo "$src"', "sh", self.root.rstrip("/"), slots, title], runner=runner)
+
     def switch_ids(self, title):
         """{(node, bit): id} from the title's switch_list.txt, the rig's own
         reading of the game's switch table (empty when the run has none)."""
         out = {}
-        path = os.path.join(self.dump, "tables", title or "", "switch_list.txt")
-        if title and not os.path.exists(path):
+        # a Spike 3 run's bridge writes its own as the node boards answer:
+        # no other slot's copy is taken in
+        seed = getattr(self, "emu", "spike2") != "spike3"
+        if seed and not self.share and title and self.root:
+            self.seed_switch_list_wsl(title)
+        path = os.path.join(self.tables_dir(title), "switch_list.txt")
+        if seed and self.share and title and not os.path.exists(path):
             self.seed_switch_list(title, path)
         try:
             for line in open(path, encoding="utf-8", errors="replace"):
@@ -948,9 +1122,14 @@ class SwitchPipe:
             log("swkeys write failed: %s" % exc)
             return False
 
-    def close(self):
+    def close(self, keep=False):
+        """EOF to the helper, which releases what it held - unless `keep`: a
+        hand-over to a helper holding the same switches (PAD-1617)."""
         try:
             if self._p is not None and self._p.poll() is None:
+                if keep:
+                    self._p.stdin.write(b"keep\n")
+                    self._p.stdin.flush()
                 self._p.stdin.close()          # EOF: the helper releases all
                 self._p.wait(timeout=3)
         except Exception:                                   # noqa: BLE001
@@ -961,6 +1140,11 @@ class SwitchPipe:
 
 #: PAD-1306: PAD_VPX_LINK=0 keeps the old way (9p reads + swkeys) for a session
 LINK_ON = os.environ.get("PAD_VPX_LINK", "1") != "0"
+
+#: PAD-1437: PAD_VPX_SHARE=0 takes a run through WSL from the start, as if
+#: Windows could not open its files over \\wsl.localhost (a PC where it
+#: cannot, without waiting to find out; and how that path is proven live)
+SHARE_ON = os.environ.get("PAD_VPX_SHARE", "1") != "0"
 
 
 class RigLink:
@@ -1154,12 +1338,20 @@ class RigLink:
         return {"state": self.state, "why": self.why, "frames": self.frames,
                 "lost": list(self.lost[-8:])}
 
-    def close(self):
+    def close(self, keep=False):
+        """`keep`: handed over to another helper holding the same switches, so
+        neither this link's helper nor its fallback releases them (PAD-1617)."""
         with self._lock:
             self.state = "down"
+        if keep and self._p is not None:
+            try:
+                self._p.stdin.write(b"keep\n")
+                self._p.stdin.flush()
+            except Exception:                               # noqa: BLE001
+                pass
         self._kill()
         if self._fallback is not None:
-            self._fallback.close()
+            self._fallback.close(keep=keep)
         self.held.clear()
 
 
@@ -1812,23 +2004,31 @@ class B2SHost:
                 self.why = "B2S.Server could not be reached: %s" % exc
                 log(self.why)
                 return
-        failed = False
+        failed = set()
         while True:
             item = self._q.get()
             if item is None:
                 break
+            call, args = item
             try:
-                b2s.B2SSetIllumination(*item)
+                getattr(b2s, call)(*args)
                 self.sent += 1
             except Exception as exc:                        # noqa: BLE001
-                if not failed:
-                    log("B2SSetIllumination%r failed: %s" % (item, exc))
-                failed = True
+                if call not in failed:
+                    log("%s%r failed: %s" % (call, args, exc))
+                failed.add(call)
         b2s = None
 
     def set(self, name, value):
         if self.up:
-            self._q.put((str(name), int(value)))
+            self._q.put(("B2SSetIllumination", (str(name), int(value))))
+
+    def data(self, number, value):
+        """A DOF E event through B2S.Server (PAD-1480): B2SSetData with a
+        number is what controller.vbs's own DOF sub sends, and B2S.Server's
+        DOF plugin takes it as E<number>."""
+        if self.up:
+            self._q.put(("B2SSetData", (int(number), int(value))))
 
     def finish(self):
         if self.up:
@@ -1876,6 +2076,8 @@ class Bridge:
         # LOCKDOWN buttons) where the title's tables put them, the kit's
         # cabinet settings, and the backglass handed over for BACKBOX GI
         self.cab_leds = {}
+        self.cab_strips = None             # PAD-1571: padcabinet.cabinet_strips
+        self.cab_shaker = None             # PAD-1460: (node, idx) of the SHAKER MOTOR, None = none
         self.cab = padcabinet.settings({})
         self.b2s = None
         self._b2s_state = {}
@@ -1930,6 +2132,12 @@ class Bridge:
     @property
     def spike1(self):
         return getattr(self.map, "platform", "spike2") == "spike1"
+
+    @property
+    def emu(self):
+        """The board record's emulator for a Spike 2-shaped run: "spike3" for
+        a Spike 3 title (PAD-1560), else "spike2"."""
+        return "spike3" if getattr(self.map, "platform", "spike2") == "spike3" else "spike2"
 
     def own_solenoid(self, n, coil):
         """`Controller.PadSolenoid(n) = Array(node, index)` (PAD-1303): the
@@ -2000,12 +2208,146 @@ class Bridge:
         for n, leds in m.dof_flashers.items():
             level = max(self._led_level(data, nd, ix) for nd, ix in leds)
             self._dof_set("S", n, level if level >= LAMP_ON else 0)
-        # PAD-1304: the cabinet's buttons as the E events the kit names
+        ev = self._cab_events(data)
+        for n, v in ev:
+            self._dof_set("E", n, v)
+        self._note_strips("PAD's own DOF", ev)
+        self._note_shaker("PAD's own DOF")
+
+    #: how often the controller log says what the strips sent DOF (PAD-1603)
+    STRIP_LOG_S = 30.0
+
+    def _note_strips(self, route, events, now=None):
+        """The light strips in the controller log (PAD-1603): the first time
+        they light, and every STRIP_LOG_S what they showed and how many
+        changes went to DOF, or that the game kept them dark. Mike St P's
+        report after a minute of Jaws named the strips' E numbers and nothing
+        of what was sent on them, so it could not say whether PAD or the DOF
+        config left his side LEDs dark."""
+        base, parts = self.cab.get("dof_strips"), self.cab.get("strip_parts", 1)
+        if not base or not getattr(self, "cab_strips", None):
+            return
+        now = time.monotonic() if now is None else now
+        top = base + 2 * parts * len(padcabinet.STRIP_COLOURS)
+        st = {n: v for n, v in events if base <= n < top}
+        sl = getattr(self, "_strip_log", None)
+        if sl is None:
+            sl = self._strip_log = {"t": now, "prev": {}, "sent": 0, "polls": 0, "lit": 0,
+                                    "shown": [], "first": True}
+        sl["sent"] += sum(1 for n, v in st.items() if sl["prev"].get(n) != v)
+        sl["prev"] = st
+        sl["polls"] += 1
+        lit = padcabinet.strip_lit(base, parts, sorted(st.items()))
+        if lit:
+            sl["lit"] += 1
+            for _n, w, _v in lit:
+                if w not in sl["shown"]:
+                    sl["shown"].append(w)
+            if sl["first"]:
+                sl["first"] = False
+                log("DOF strips: first lit, %s, to %s" % (
+                    ", ".join("E%d = %d (%s)" % (n, v, w) for n, w, v in lit), route))
+        if now - sl["t"] < self.STRIP_LOG_S:
+            return
+        secs = now - sl["t"]
+        if sl["lit"]:
+            log("DOF strips, last %.0f s, to %s: %d changes sent, lit in %d of %d polls, showed %s; now %s"
+                % (secs, route, sl["sent"], sl["lit"], sl["polls"], ", ".join(sl["shown"]),
+                   ", ".join("E%d = %d (%s)" % (n, v, w) for n, w, v in lit) or "dark"))
+        else:
+            log("DOF strips, last %.0f s, to %s: the game lit none of its %s, so E%d-E%d stayed 0"
+                % (secs, route, "blades" if self.cab_strips["source"] == "blades" else "speaker lights",
+                   base, top - 1))
+        sl.update(t=now, sent=0, polls=0, lit=0, shown=[])
+
+    def _note_shaker(self, route, now=None):
+        """The shaker motor in the controller log (PAD-1608): the first time
+        the game runs it, and every STRIP_LOG_S how often and how long it ran
+        and where that went - DOF as the Shaker box's E number, or nowhere
+        with the box off. Mike St P asked for the shaker on Pro games, which
+        run it exactly as the LE's do (the same calls, SHAKER MOTOR 4 as they
+        come); his report could not show whether the game had shaken at all."""
+        key = getattr(self, "cab_shaker", None)
+        if not key:
+            return
+        now = time.monotonic() if now is None else now
+        on = bool(self.sol_state.get(self._sol_num(key)))
+        n = (getattr(self, "cab", None) or {}).get("dof_shaker")
+        sent = (("sent as E%d to %s" % (n, route)) if n else
+                "not sent: the Shaker box on the Visual Pinball tab's Cabinet row is off (192 suggested)")
+        sh = getattr(self, "_shake_log", None)
+        if sh is None:
+            sh = self._shake_log = {"t": now, "on": False, "since": now, "runs": 0, "ms": 0.0, "first": True}
+        if on and not sh["on"]:
+            sh["runs"] += 1
+            sh["since"] = now
+            if sh["first"]:
+                sh["first"] = False
+                log("DOF shaker: the game ran its shaker motor (node %d coil %d), %s" % (key[0], key[1], sent))
+        elif sh["on"] and not on:
+            sh["ms"] += (now - sh["since"]) * 1000.0
+        sh["on"] = on
+        if now - sh["t"] < self.STRIP_LOG_S:
+            return
+        ms = sh["ms"] + ((now - sh["since"]) * 1000.0 if on else 0.0)
+        if sh["runs"]:
+            log("DOF shaker, last %.0f s: the game ran it %d time%s, %.1f s in all, %s"
+                % (now - sh["t"], sh["runs"], "" if sh["runs"] == 1 else "s", ms / 1000.0, sent))
+        sh.update(t=now, runs=0, ms=0.0, since=now)
+
+    def _cab_events(self, data):
+        """[(E number, value)] of the cabinet's own DOF events: the buttons'
+        LEDs (PAD-1304) and the machine's shaker motor, on while the game
+        drives it (PAD-1460; the board stops a timed shake itself)."""
+        out = []
         for key, n in (("start", self.cab["dof_start"]), ("lockdown", self.cab["dof_lockdown"])):
             leds = self.cab_leds.get(key)
             if n and leds:
                 level = max(self._led_level(data, nd, ix) for nd, ix in leds)
-                self._dof_set("E", n, level if level >= LAMP_ON else 0)
+                out.append((n, level if level >= LAMP_ON else 0))
+        n = self.cab["dof_shaker"]
+        if n and self.cab_shaker:
+            out.append((n, 1 if self.sol_state.get(self._sol_num(self.cab_shaker)) else 0))
+        # PAD-1571: the cabinet's light strips (blades, else speaker lights)
+        out += padcabinet.strip_events(self.cab.get("dof_strips"), self.cab.get("strip_parts", 1),
+                                       getattr(self, "cab_strips", None),
+                                       lambda nd, ix: self._led_level(data, nd, ix), LAMP_ON)
+        return out
+
+    def _poll_b2s_dof(self, data):
+        """The cabinet's E events through B2S.Server when PAD hosts no DOF of
+        its own (PAD-1480): an original table PAD drives (vpxshadow) keeps the
+        DOF its controller.vbs started inside B2S.Server, and Mike St P's Jaws
+        shaker never reached it."""
+        ev = self._cab_events(data)
+        self._note_strips("the DOF in B2S.Server", ev)
+        self._note_shaker("the DOF in B2S.Server")
+        for n, v in ev:
+            if self._b2s_dof.get(n) != v:
+                if not self._b2s_dof:
+                    log("DOF: the cabinet's E events (start E%s, lockdown E%s, shaker E%s, strips %s) go to"
+                        " the DOF in B2S.Server" % (self.cab["dof_start"] or "-", self.cab["dof_lockdown"]
+                                                    or "-", self.cab["dof_shaker"] or "-",
+                                                    self._strips_words()))
+                self._b2s_dof[n] = v
+                self.b2s.data(n, v)
+
+    #: ~10 s of polls: by then a table has started DOF or handed B2S.Server over
+    E_ROUTE_POLLS = 1250
+
+    def _tell_no_e_route(self):
+        """PAD-1571: say so, once, when the cabinet's E events are set but
+        nothing carries them: no DOF of PAD's own and no B2S.Server handed
+        over. Mike St P's Jaws (PAD).vpx, patched before v1.552.2 (PAD-1480),
+        never handed its B2S.Server over: the table's own DOF worked, the
+        shaker and the light strips stayed dark, and the log said nothing."""
+        cab = getattr(self, "cab", None) or {}
+        if not any(cab.get(k) for k in ("dof_start", "dof_lockdown", "dof_shaker", "dof_strips")):
+            return
+        log("DOF: the cabinet's E events (start E%s, lockdown E%s, shaker E%s, strips %s) go nowhere:"
+            " PAD hosts no DOF for this table and it handed no B2S.Server over (a table patched before"
+            " v1.552.2: Patch it again)" % (cab.get("dof_start") or "-", cab.get("dof_lockdown") or "-",
+                                           cab.get("dof_shaker") or "-", self._strips_words()))
 
     def b2s_attach(self, obj, direct=False):
         """PADSPIKE2.vbs's B2S.Server, once it runs (PAD-1304). A second
@@ -2018,6 +2360,7 @@ class Bridge:
             self.b2s = None
             return False
         self._b2s_state = {}
+        self._b2s_dof = {}
         self._b2s_gi_seen = False
         log("B2S.Server handed over; BACKBOX GI bulbs for %s: %s"
             % (self.title, ", ".join(self.cab["gi_bulbs"].get(self.title, [])) or "none named"))
@@ -2055,7 +2398,8 @@ class Bridge:
         thread attaches when the game is up, and the table plays from then
         on - switches before that are kept and handed over at attach (the
         table's trough, set once at its Init), Visual Pinball never waits."""
-        self.rig = self.rigmod.Rig(self.native_title) if self.slots else Rig(self.native_title)
+        self.rig = (self.rigmod.Rig(self.native_title) if self.slots
+                    else Rig(self.native_title, emu=self.emu))
         self.pipe = None
         self.launch = None
         self.attached = False
@@ -2074,9 +2418,11 @@ class Bridge:
         self.player_placed = False
         self._player_client = self._player_unfill = self._player_filled = None
         log("rig: %s -> %s" % (self.rig.how, self.rig.dump))
-        data = read_block(self.rig.led_path(), READ_N)
+        data = read_block(self.rig.led_path(), READ_N) if SHARE_ON else None
         if self._rig_up(data):
             self._attach(data)
+        elif self._attach_unshared(data):
+            pass
         else:
             card = padlaunch.card_for(self.title, self.map.platform)
             if not card:
@@ -2107,9 +2453,12 @@ class Bridge:
                 log("player grips not started: %s" % exc)
         log("run")
 
-    def _attach(self, data):
-        """The run is up: read its tables, open the switch pipe, own the balls."""
-        if self.slots:
+    def _attach(self, data, pipe=None):
+        """The run is up: read its tables, open the switch pipe, own the balls.
+        `pipe`: the link a run the share cannot reach came up on (PAD-1437)."""
+        if pipe is not None:
+            pass
+        elif self.slots:
             pipe = self.rigmod.Pipe(self.rig)
         elif LINK_ON and sys.platform == "win32" and isinstance(self.rig, Rig):
             pipe = RigLink(self.rig)       # PAD-1306: pushed from WSL, not read over 9p
@@ -2143,10 +2492,13 @@ class Bridge:
             self._fake[name] = {"open": 0}
             self.pipe.set(f["closed"], 1)
             self.pipe.set(f["open"], 0)
-        try:
-            open(self.rig.ballfeed_off_path(), "w").write("PAD.Controller\n")
-        except OSError as exc:
-            log("ballfeed.off not written: %s" % exc)
+        if hasattr(self.rig, "ballfeed_off"):
+            self.rig.ballfeed_off(True)
+        else:
+            try:
+                open(self.rig.ballfeed_off_path(), "w").write("PAD.Controller\n")
+            except OSError as exc:
+                log("ballfeed.off not written: %s" % exc)
         self.attached = True
         self.attached_t = time.monotonic()
         log("attached to %s after %.0f s" % (self.rig.how, time.monotonic() - self.start_t))
@@ -2159,6 +2511,9 @@ class Bridge:
     # -- PAD-963: a started run is up when the game is in attract
     #: how long a boot log may stay unreadable before the run counts as up
     BOOT_LOG_S = 15.0
+    #: a Spike 3 run's: its first progress line can come minutes in (the
+    #: card's first decrypt into the store), and every line after re-arms it
+    S3_FIRST_LINE_S = 900.0
     #: a board record whose output block is not up this long after is said, with
     #: the run log's last lines (PAD-1208: attach normally comes ~20 s after it)
     BLOCK_LATE_S = 60
@@ -2173,10 +2528,19 @@ class Bridge:
         the playfield window read it); until then the loading window says
         which step the boot is on, and the run's windows are still handed
         back from (_starting). A rig that keeps no such log is ready now."""
+        if self.emu == "spike3" and isinstance(self.launch, padlaunch.Spike3Launch):
+            # PAD-1560: a Spike 3 run says its boot in its own output
+            # (s3prog.py's `[s3run] progress` lines), from this launch on
+            self.boot = padlaunch.Spike3Boot(self.launch.logfile, self.launch.log_from)
+            self._boot_seen = time.monotonic()
+            self.BOOT_LOG_S = self.S3_FIRST_LINE_S
+            self._poll_boot()
+            return
         logdir = ""
         if not self.slots and self.rig is not None and getattr(self.rig, "slot", None):
             # a slot's logs are beside its root: padslots/<n>/root/dump
-            logdir = os.path.dirname(os.path.dirname(self.rig.dump))
+            logdir = (self.rig.boot_log_dir() if hasattr(self.rig, "boot_log_dir")
+                      else os.path.dirname(os.path.dirname(self.rig.dump)))
         if not logdir:
             self._ready()
             return
@@ -2189,6 +2553,8 @@ class Bridge:
         if self.boot is None:
             return
         now = time.monotonic()
+        if self.rig is not None and not getattr(self.rig, "share", True):
+            self.rig.boot_log_dir()                 # PAD-1437: a fresh copy through WSL
         got = self.boot.poll()
         if got is None:
             if now - self._boot_seen > self.BOOT_LOG_S:
@@ -2358,19 +2724,205 @@ class Bridge:
     def _read_cabinet(self, tables_dir=None, kit=None):
         """The cabinet's lights on this title's boards and the kit's cabinet
         settings (PAD-1304), read with the run's tables."""
+        if tables_dir is None and hasattr(self.rig, "tables_dir"):
+            tables_dir = self.rig.tables_dir(self.native_title, own=True)
         if tables_dir is None:
             tables_dir = os.path.join(self.rig.dump, "tables", self.native_title or "")
         self.cab_leds = padcabinet.cabinet_leds(tables_dir)
         self.cab = padcabinet.settings(padlaunch.kit_load() if kit is None else kit)
+        try:                                # PAD-1460: the shaker, for DOF
+            self.cab_shaker = coilmap.shaker_address(os.path.join(tables_dir, "device_xy.txt"))
+        except Exception:                                   # noqa: BLE001
+            self.cab_shaker = None
+        try:                                # PAD-1571: the light strips, for DOF
+            self.cab_strips = padcabinet.cabinet_strips(tables_dir)
+        except Exception:                                   # noqa: BLE001
+            self.cab_strips = None
+        self._strip_log = None              # PAD-1603: a fresh strip log a run
+        self._shake_log = None              # PAD-1608: and a fresh shaker log
         bulbs = self.cab["gi_bulbs"].get(self.title, [])
-        log("cabinet lights: %s; DOF start E%s, lockdown E%s; BACKBOX GI bulbs: %s"
+        log("cabinet lights: %s; DOF start E%s, lockdown E%s, shaker E%s (%s), strips %s; BACKBOX GI bulbs: %s"
             % (", ".join("%s %s" % (k, v) for k, v in sorted(self.cab_leds.items())) or "none named",
-               self.cab["dof_start"] or "-", self.cab["dof_lockdown"] or "-",
-               ", ".join(bulbs) or "none"))
+               self.cab["dof_start"] or "-", self.cab["dof_lockdown"] or "-", self.cab["dof_shaker"] or "-",
+               ("node %d coil %d" % self.cab_shaker) if self.cab_shaker else "no shaker",
+               self._strips_words(), ", ".join(bulbs) or "none"))
+
+    def _strips_words(self):
+        """The light strips' DOF events in words, for the log (PAD-1571)."""
+        base, st = self.cab.get("dof_strips"), getattr(self, "cab_strips", None)
+        if not st:
+            return "- (no blades or speaker lights on this title)"
+        what = "%s, node %d, %d+%d pixels" % (st["source"], st["node"], len(st["sides"][0]), len(st["sides"][1]))
+        if not base:
+            return "off (%s)" % what
+        parts = self.cab.get("strip_parts", 1)
+        return "E%d-E%d (%s; %d part%s a side, %d colours each)" % (
+            base, base + 2 * parts * len(padcabinet.STRIP_COLOURS) - 1, what, parts,
+            "" if parts == 1 else "s", len(padcabinet.STRIP_COLOURS))
 
     #: how long a run started for a table may take to come up (a card copied
     #: into the cache first, then the boot)
     START_TIMEOUT_S = 420
+
+    # -- PAD-1437: a run whose files Windows cannot open over \\wsl.localhost
+    #: from its board record, how long Windows may fail to open the block
+    #: before WSL is asked whether the game has it (a game opens it ~20 s in)
+    SHARE_PROBE_S = 12
+    #: and how often WSL is asked after that
+    SHARE_PROBE_EVERY_S = 5
+
+    def _attach_unshared(self, data, wait_s=None):
+        """A run already up that Windows cannot read over the share but WSL
+        can (PAD-1437): attached through its link. False when that is not
+        the case, or the link would not come up."""
+        if data is not None and SHARE_ON:
+            return False
+        if not self._can_go_unshared() or not self.rig.root:
+            return False
+        if not block_in_wsl(self.rig):
+            return False
+        self._go_unshared()
+        link = self._unshared
+        end = time.monotonic() + (RigLink.HELLO_S + 1 if wait_s is None else wait_s)
+        while time.monotonic() < end:
+            got = link.blocks()
+            if got and self._rig_up(got[0]):
+                self._unshared = None
+                log("the run came up through WSL")
+                self._attach(got[0], pipe=link)
+                return True
+            if link.state == "down":
+                break
+            link.news.wait(0.2)
+        self._unshared = None
+        link.close()
+        self.rig.share = SHARE_ON
+        log("the run's link did not come up (%s)" % (link.why or "no blocks"))
+        return False
+
+    def _can_go_unshared(self):
+        return (LINK_ON and sys.platform == "win32" and not self.slots
+                and isinstance(self.rig, Rig) and bool(self.rig.root) and bool(self.rig.distro))
+
+    def _stop_stuck(self, why="the game is up, Windows cannot read it"):
+        log("WSL's link to Windows is stuck: %s; stopping the run (Restart WSL clears it)" % why)
+        self._loading_end("failed " + WSL_STUCK)
+        failed, self.launch, self.rig = self.launch, None, None
+        link, self._unshared = getattr(self, "_unshared", None), None
+        if link is not None:
+            link.close()
+        failed.stop()
+
+    def _go_unshared(self):
+        """Windows cannot open the block, WSL has it with its mark: run the
+        table through wsl.exe (padlink.py and fetched files) instead of
+        stopping it (PAD-1437)."""
+        self.rig.share = False
+        log("Windows cannot open the run's files over \\wsl.localhost, but the game is "
+            "up inside WSL: the table takes its lights, coils and switches through WSL "
+            "instead (PAD-1437)")
+        self._unshared = RigLink(self.rig)
+
+    def _poll_unshared(self, data):
+        """True when this poll was a run going through WSL: attached once its
+        link brought the block, or stopped when the link could not come up."""
+        link = getattr(self, "_unshared", None)
+        if link is not None:
+            got = link.blocks()
+            if got and self._rig_up(got[0]):
+                self._unshared = None
+                log("the run came up through WSL")
+                self._attach(got[0], pipe=link)
+                return True
+            if link.state == "down":
+                self._stop_stuck("the game is up inside WSL, and neither Windows' share "
+                                 "nor wsl.exe can reach it (%s)" % link.why)
+                return True
+            return False
+        if (data is not None and SHARE_ON) or not self._can_go_unshared():
+            return False
+        now = time.monotonic()
+        t0 = getattr(self, "_board_t", None)
+        if t0 is None:
+            self._board_t = t0 = now
+        if SHARE_ON and now - t0 < self.SHARE_PROBE_S:
+            return False
+        if now - getattr(self, "_share_probe_t", -1e9) < self.SHARE_PROBE_EVERY_S:
+            return False
+        self._share_probe_t = now
+        if not block_in_wsl(self.rig):
+            return False
+        again = read_block(self.rig.led_path(), READ_N) if SHARE_ON else None
+        if self._rig_up(again):                               # the share caught up after all
+            self._attach(again)
+            return True
+        self._go_unshared()
+        return True
+
+    #: how often a run through WSL starts its link again once it dropped
+    RELINK_S = 5.0
+
+    def _relink(self, link):
+        """A run the share cannot reach has nothing to fall back on: its link
+        is started again, every held switch handed over (PAD-1437)."""
+        now = time.monotonic()
+        if now - getattr(self, "_relink_t", -1e9) < self.RELINK_S:
+            return
+        self._relink_t = now
+        new = RigLink(self.rig)
+        for sw, level in sorted(link.held.items()):
+            new.set(sw, level)
+        with self.lock:
+            if self.pipe is not link:
+                new.close()
+                return
+            self.pipe = new
+        link.close()
+        log("link started again (the run's files cannot be read over the share)")
+
+    #: PAD-1617: a dropped link on a run the share reaches is started again
+    #: beside the fallback, first after RELINK_S, then doubling to this
+    RELINK_MAX_S = 60.0
+
+    def _relink_beside(self, link):
+        """A link that went down on a run Windows can read (PAD-1617). The
+        fallback - 9p reads every poll, switches through swkeys - keeps the
+        table playing, but slower (a switch round trip 19 ms against the
+        link's 3.4, PAD-1306), and it used to be the rest of the session: a
+        Walking Dead game whose link fell silent once at 85 s, or one whose
+        link came before the run's switch block did, played the whole game
+        on it. A new link is started BESIDE the fallback, which carries on
+        until the new one is up; then the held switches are handed over and
+        the fallback retired with "keep", so the trough switches the table
+        holds closed are never let go in between."""
+        if not LINK_ON:
+            return
+        new = getattr(self, "_standby", None)
+        if new is not None:
+            if new.state == "up":
+                self._standby = None
+                with self.lock:
+                    if self.pipe is not link:
+                        new.close()
+                        return
+                    self.pipe = new
+                for sw, level in sorted(link.held.items()):
+                    new.set(sw, level)
+                link.close(keep=True)
+                self._relink_n, self._beside_t = 0, None
+                log("link back up: lights, coils and switches pushed from WSL again")
+            elif new.state == "down":
+                self._standby = None
+                new.close()
+            return
+        now = time.monotonic()
+        if getattr(self, "_beside_t", None) is None:
+            self._beside_t = now                    # the drop: the first try waits RELINK_S
+        n = getattr(self, "_relink_n", 0)
+        if now - self._beside_t < min(self.RELINK_MAX_S, self.RELINK_S * 2 ** n):
+            return
+        self._beside_t, self._relink_n = now, n + 1
+        self._standby = RigLink(self.rig)
 
     def _poll_starting(self):
         """Once a second until the run this bridge started is up."""
@@ -2378,15 +2930,18 @@ class Bridge:
             return
         if self.rig is None:
             rec = (self.rigmod.board_record(self.native_title) if self.slots
-                   else Rig.board_slot(self.launch.slot))
+                   else Rig.board_slot(self.launch.slot) if self.emu == "spike2"
+                   else Rig.board_slot(self.launch.slot, self.emu))
             if rec:
                 self.rig = (self.rigmod.Rig(self.native_title, record=rec) if self.slots
-                            else Rig(self.native_title, record=rec))
+                            else Rig(self.native_title, record=rec, emu=self.emu))
                 log("rig: %s -> %s" % (self.rig.how, self.rig.dump))
         if self.rig is not None:
-            data = read_block(self.rig.led_path(), READ_N)
+            data = read_block(self.rig.led_path(), READ_N) if SHARE_ON else None
             if self._rig_up(data):
                 self._attach(data)
+                return
+            if self._poll_unshared(data):
                 return
             # PAD-1208: a game is up ~20 s after its board record; one whose
             # block never came said nothing here, and the table sat idle
@@ -2405,19 +2960,20 @@ class Bridge:
                        {True: "it has its mark", False: "it has none either",
                         None: "WSL did not say"}[seen],
                        run_log_said(self.launch.logfile)))
-                if seen:
-                    log("WSL's link to Windows is stuck: the game is up, Windows cannot "
-                        "read it; stopping the run (Restart WSL clears it)")
-                    self._loading_end("failed " + WSL_STUCK)
-                    failed, self.launch, self.rig = self.launch, None, None
-                    failed.stop()
+                if seen and not self._can_go_unshared():
+                    self._stop_stuck()
                     return
+                if seen and getattr(self, "_unshared", None) is None:
+                    self._go_unshared()
         if not self.launch.alive():
             # A board record can appear before the game is ready. It does
             # not make an exited launcher alive: clean the run we owned,
             # including its slot, before reporting failure or trying again.
             failed = self.launch
             logfile = failed.logfile
+            link, self._unshared = getattr(self, "_unshared", None), None
+            if link is not None:
+                link.close()
             self.launch, self.rig = None, None
             failed.stop()
             retry_titles = padlaunch.kit_load().get("startup_retry_titles", [])
@@ -2470,11 +3026,20 @@ class Bridge:
             self._grips = None
         if self.pipe:
             self.pipe.close()
+        standby, self._standby = getattr(self, "_standby", None), None
+        if standby is not None:
+            standby.close()
+        link, self._unshared = getattr(self, "_unshared", None), None
+        if link is not None:
+            link.close()
         if self.rig:
-            try:
-                os.remove(self.rig.ballfeed_off_path())
-            except OSError:
-                pass
+            if hasattr(self.rig, "ballfeed_off"):
+                self.rig.ballfeed_off(False)
+            else:
+                try:
+                    os.remove(self.rig.ballfeed_off_path())
+                except OSError:
+                    pass
         log("stop after %d polls (%d off the link, %d of them idle, %d failed)"
             % (self.polls, self.link_polls, self.link_idle, self.poll_fail))
         self._split_end()                        # a BoF game's cabinet screens close with it
@@ -2509,7 +3074,10 @@ class Bridge:
             return
 
         def rig_flag():
-            sw = read_block(self.rig.sw_path(), padsw.OFF_PAUSED + 4)
+            if not getattr(self.rig, "share", True):          # PAD-1437
+                sw = self.rig.wsl_read("padsw", padsw.OFF_PAUSED + 4)
+            else:
+                sw = read_block(self.rig.sw_path(), padsw.OFF_PAUSED + 4)
             return struct.unpack_from("<I", sw, padsw.OFF_PAUSED)[0] if sw and len(sw) > padsw.OFF_PAUSED else -1
 
         now = rig_flag()
@@ -2519,7 +3087,7 @@ class Bridge:
             # rig takes ~10 ms to act on a toggle, so wait for the flag to
             # follow before the next call reads it - or the second call sees
             # the old value, sends nothing, and the game stays frozen.
-            for _ in range(30):
+            for _ in range(30 if getattr(self.rig, "share", True) else 3):
                 time.sleep(0.01)
                 now = rig_flag()
                 if now == want:
@@ -3053,6 +3621,12 @@ class Bridge:
             return self._poll_once_s1()
         link = self.pipe if hasattr(self.pipe, "blocks") else None
         pushed = None
+        if (link is not None and not getattr(self.rig, "share", True)
+                and getattr(link, "state", "up") == "down"):
+            self._relink(link)
+            return
+        if link is not None and getattr(link, "state", "up") == "down":
+            self._relink_beside(link)
         if link is not None and link.alive():
             # PAD-1306: the link's copy, no 9p read - and when the link sent
             # nothing and the table no switch since the last look, nothing
@@ -3099,6 +3673,10 @@ class Bridge:
                 self._poll_dof(data)
             if self.b2s and self.b2s.up:
                 self._poll_b2s(data)
+                if not (self.dof and self.dof.up):
+                    self._poll_b2s_dof(data)
+            elif not (self.dof and self.dof.up) and self.polls == self.E_ROUTE_POLLS:
+                self._tell_no_e_route()
 
     def _poll_once_s1(self):
         """The Spike 1 rig's block (s1bridge), or the Spooky board's in the
@@ -3128,8 +3706,8 @@ class Bridge:
             self.mrg = switches
             # Some ROM tables read Lamp(n) as a mechanical position or raw
             # brightness, rather than the normal 0/1 or RGB insert value.
-            for n, (node, idx) in self.map.raw_lamp_rewrite.items():
-                self._lamp_set(n, rm.lamp_level(lamps, node, idx))
+            for n, leds in self.map.raw_lamp_rewrite.items():
+                self._lamp_set(n, max(rm.lamp_level(lamps, nd, ix) for nd, ix in raw_leds(leds)))
             for n, leds in self.map.lamp_groups.items():
                 levels = [rm.lamp_level(lamps, nd, ix) for nd, ix in leds]
                 if max(levels) < LAMP_ON:
@@ -3139,7 +3717,7 @@ class Bridge:
                                                   else rm.lamp_rgb(lamps, *leds[0]))))
                 else:
                     self._lamp_set(n, 1)
-            for node in range(rm.MAX_NODES):
+            for node in range(rm.MAX_NODES if self.map.led_lamps else 0):
                 for idx in range(rm.MAX_INDEX):
                     n = lamp_number(node, idx)
                     if n in self.map.lamp_groups:
@@ -3207,8 +3785,8 @@ class Bridge:
     def _poll_lamps(self, data):
         # raw channels (a mechanism's position, a mono level), then the
         # mapped groups, then every LED any table might name directly
-        for n, (node, idx) in self.map.raw_lamp_rewrite.items():
-            self._lamp_set(n, self._led_level(data, node, idx))
+        for n, leds in self.map.raw_lamp_rewrite.items():
+            self._lamp_set(n, max(self._led_level(data, nd, ix) for nd, ix in raw_leds(leds)))
         for n, leds in self.map.lamp_groups.items():
             levels = [self._led_level(data, nd, ix) for nd, ix in leds]
             if max(levels) < LAMP_ON:
@@ -3217,7 +3795,7 @@ class Bridge:
                 self._lamp_set(n, rgb_value(*rgb_levels(levels, getattr(self.map, "rgb_order", {}).get(n))))
             else:
                 self._lamp_set(n, 1)
-        for node in range(16):
+        for node in range(16 if self.map.led_lamps else 0):
             base = 20 + node * 96
             for idx in range(96):
                 n = lamp_number(node, idx)
@@ -3428,6 +4006,21 @@ class Bridge:
 
 # ---------------------------------------------------------------- COM ------
 
+def _no_result(wFlags, value):
+    """What a call hands back to VBScript. VBScript passes a VARIABLE argument
+    by reference, and when the caller takes no result (a statement call,
+    `Controller.PadB2S PadB2S`, or a put) pywin32 writes the return value
+    into the first such variable. PAD-1496: PadB2S, the table's B2S.Server,
+    became True, so every DOF call of an original table went to
+    PAD.Controller and was dropped; PADSPIKE2.vbs's `Controller.PadDOF "E",
+    DOFevent, 1` left DOFevent Null, so a DOF pulse's "off" went to E0 and
+    the toy stayed on; a put's None once took `Controller.Switch(sw)`'s sw.
+    VBScript asks with DISPATCH_PROPERTYGET set whenever it uses the result
+    (`x = Controller.m(v)`, `If Controller.m(v)`); without it, an empty
+    tuple is pywin32's "no byrefs to write" and every variable stays as it was."""
+    return value if wFlags & DISPATCH_PROPERTYGET else ()
+
+
 class _Anything:
     """Controller.Games(name).Settings.Value("volume") and friends: a thing
     that accepts any property and answers 0."""
@@ -3437,10 +4030,10 @@ class _Anything:
 
     def _dynamic_(self, name, lcid, wFlags, args):
         if wFlags & DISPATCH_PROPERTYPUT:
-            return None
+            return ()                       # no write-back (_no_result)
         if name.lower() in ("settings", "games"):
-            return _anything()
-        return 0
+            return _no_result(wFlags, _anything())
+        return _no_result(wFlags, 0)
 
 
 class PadController:
@@ -3462,6 +4055,29 @@ class PadController:
         atexit.register(self.bridge.b2s_finish)
         log("PAD.Controller created")
 
+    def __del__(self):
+        """Visual Pinball let go of the controller (the table closed). PAD-1496:
+        a table that handed B2S.Server over and closed without PadB2SFinish
+        (an exit sub that never ran, a TMNT copy patched with none) kept this
+        process up for good - the B2S thread's reference to B2S.Server is a
+        live COM object, and pywin32's server quits only once none is left -
+        and with it any DOF it hosted, holding the cabinet's devices at the
+        game's last colours so the next table's DOF could not open them. So
+        the last release ends the run, B2S.Server's thread and DOF itself."""
+        b = getattr(self, "bridge", None)
+        if b is None:
+            return
+        try:
+            if b.running:
+                log("released without Stop: stopping the run")
+                b.stop()
+            if b.b2s or b.dof:
+                log("released: B2S.Server and DOF let go")
+            b.b2s_finish()
+            b.dof_finish()
+        except Exception as exc:                            # noqa: BLE001
+            log("release: %s" % exc)
+
     TRACE = os.path.exists(os.path.join(os.path.dirname(LOG), "padvpx_trace"))
 
     def _dynamic_(self, name, lcid, wFlags, args):
@@ -3472,14 +4088,8 @@ class PadController:
         try:
             if wFlags & DISPATCH_PROPERTYPUT:
                 self._put(key, args)
-                # VBScript passes VARIABLES by reference: `Controller.Switch(sw) =
-                # True` hands `sw` over VT_BYREF, and a put that returns nothing
-                # writes Null back into it - the caller's `sw` is gone after the
-                # call (PADSPIKE2.vbs's swStartButton was, on the first real key).
-                # Returning the arguments is pywin32's way of handing byrefs back
-                # unchanged (a put has no return slot, so no leading None).
-                return tuple(args)
-            return self._get(key, args)
+                return ()                   # no write-back (_no_result)
+            return _no_result(wFlags, self._get(key, args))
         except Exception as exc:                            # noqa: BLE001
             # One line for the table's MsgBox ("Can't start Game ... " &
             # Err.Description); the traceback stays in the log. A bare Python

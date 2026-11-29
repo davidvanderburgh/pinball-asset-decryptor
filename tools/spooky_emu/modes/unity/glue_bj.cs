@@ -1,0 +1,233 @@
+// glue_bj.cs - PadModes on Beetlejuice's framework (PAD-1418): Machine.modes_loaded, Modes.add_mode,
+// a Mode(float priority) with an abstract Load(), Message structs (Messages.Event, DataInt),
+// Switches.switches (labels and numbers: no symbols, so the symbol is the label in lower case with
+// underscores), Mode.ScorePoints(points, switch, digits to round) (multipliers only for the switches
+// it is given: none for null; 0 digits: no rounding), Media's static Audio fields (VOICE ones are
+// the callouts) and Media.CalloutEnqueue.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+
+namespace PadModes {
+
+public class Hook : Mode {
+    // a priority no mode of the game's has: stop() clears the lights of the priority's layer
+    public Hook() : base(9001.25f) { mode = PadRuntime.ModeId; }
+
+    public override void Load() { }
+
+    public override int process_message(Message m) {
+        try {
+            var r = Loader.Runtime;
+            switch (m.Event) {
+                case Messages.Event.switch_active: r.OnSwitch(m.DataInt); break;
+                case Messages.Event.new_game_started: r.OnNewGame(); break;
+                case Messages.Event.ball_start: r.OnBallStart(); break;
+                case Messages.Event.end_of_ball: r.OnBallEnd("the ball ended"); break;
+                case Messages.Event.tilt: r.OnBallEnd("tilt"); break;
+                case Messages.Event.ball_saved: r.GameEvent("ball_saved"); break;
+                case Messages.Event.end_of_game: r.OnGameEnd(); break;
+                case Messages.Event.mode_started: if (m.DataInt == Modes.attract_mode) r.OnGameEnd(); break;
+            }
+        } catch (Exception e) { Loader.Log("process_message: " + e); }
+        return 0;
+    }
+}
+
+public static class Glue {
+
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
+    static bool flipWas;
+    // off through the game's own call; back only if they were on (Warden.flippers_are_enabled)
+    public static bool FlippersOff() { flipWas = Warden.flippers_are_enabled; Warden.disable_flippers(); return true; }
+    public static void FlippersOn() { if (flipWas) Warden.enable_flippers(); }
+    // the game turns them on again by itself (its watchdog answer while BaseMode runs): off again while we play
+    public static List<string> CoilNames() {
+        return typeof(Coils).GetFields(BindingFlags.Static | BindingFlags.Public).Where(f => f.FieldType == typeof(Coil)).Select(f => f.Name).ToList();
+    }
+    public static void FlippersKeepOff() { if (Warden.flippers_are_enabled) Warden.disable_flippers(); }
+    public static bool SwitchHeld(int n) { var s = global::Switches.get_switch_by_number(n); return s != null && s.isActive; }
+    const int SearchKey = 1675001;          // our request in the game's own list of ball search holds
+    public static void SearchPause(bool on) {
+        try {
+            var l = Game.DisableBallSearchRequests;
+            if (l == null) return;
+            l.Remove(SearchKey);
+            if (on) l.Add(SearchKey);
+        } catch (Exception) { }
+    }
+    public const string Framework = "beetlejuice";
+    static Hook hook;
+    static List<Sw> sw;
+    static Dictionary<string, Media.Audio> voices;
+
+    public static bool Ready() { return Machine.modes_loaded; }
+
+    public static bool Ensure(PadRuntime r) {
+        if (hook != null && Modes.modes.ContainsKey(PadRuntime.ModeId)) return false;
+        if (hook == null) hook = new Hook();
+        Modes.add_mode(hook);
+        return true;
+    }
+
+    public static int ModeCount() { return Modes.modes.Count; }
+    public static void Poll(PadRuntime r) { LaunchPoll(); }
+
+    public static string Sym(string label) {
+        return string.Join("_", (label ?? "").ToLowerInvariant().Split(new[] { ' ', '-', '/', '.' },
+            StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    public static List<Sw> Switches() {
+        if (sw != null || global::Switches.switches == null) return sw ?? new List<Sw>();
+        sw = new List<Sw>();
+        foreach (var s in global::Switches.switches)
+            if (s != null && !string.IsNullOrEmpty(s.name) && !s.name.StartsWith("UNUSED"))
+                sw.Add(new Sw(Sym(s.name), (int)s.number, s.name));
+        return sw;
+    }
+
+    public static string SwitchName(int n) {
+        foreach (var s in Switches()) if (s.Num == n) return s.Sym;
+        return "#" + n;
+    }
+
+    public static bool HasPlayers() { return Machine.game != null && Machine.game.players != null && Machine.game.players.Count > 0; }
+    // ---- balls and game modes (PAD-1424 start rules)
+    static global::Player Up() { return HasPlayers() ? Machine.game.currentPlayer : null; }
+    public static int BallsPerGame() { return Settings.balls_per_game; }
+    public static int Ball() { var p = Up(); return p == null ? 0 : p.CurrentBall; }
+    public static int Player() { return HasPlayers() ? Machine.game.current_player_index : 0; }
+    public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
+    public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
+    public static int BallsInPlay() { return HasPlayers() ? Game.balls_in_play : -1; }
+
+    // a running mode by its name in the port report (its title, else its class) and by its class
+    public static List<string> RunningModes() {
+        var o = new List<string>();
+        foreach (var m in Modes.modes.Values)
+            if (m != null && m.active && m.mode != PadRuntime.ModeId) {
+                o.Add(m.GetType().Name);
+                if (!string.IsNullOrEmpty(m.title)) o.Add(m.title);
+            }
+        return o;
+    }
+
+    // ---- lamps, coils, balls (PAD-1424)
+    // Lamps on a light layer of ours (the hook's priority, above every game mode's); Off(layer)
+    // hands a lamp back to the layers under it.
+    const float Layer = 9001.25f;
+    static int pendingLaunch;
+
+    static SerialLED Led(string l) {
+        string t = PadRuntime.Tok(l);
+        return Lights.serialLEDs == null ? null : Lights.serialLEDs.FirstOrDefault(x => x != null && PadRuntime.Tok(x.name) == t);
+    }
+
+    public static bool LampSet(string l, Color32 c) {
+        var led = Led(l);
+        if (led == null) return false;
+        led.SetColor((Color)c, Layer, 1f);
+        return true;
+    }
+
+    public static void LampRelease(string l) { var led = Led(l); if (led != null) led.Off(Layer); }
+
+    static Coil CoilOf(string c) {
+        string t = PadRuntime.Tok(c);
+        foreach (var f in typeof(Coils).GetFields(BindingFlags.Static | BindingFlags.Public))
+            if (f.FieldType == typeof(Coil) && PadRuntime.Tok(f.Name) == t) return f.GetValue(null) as Coil;
+        return null;
+    }
+
+    public static string CoilPulse(string c, int ms) {
+        var k = CoilOf(c);
+        if (k == null) return null;
+        long own = k.pulse_time_ms;
+        if (ms > 0 && ms < own) { k.pulse_for_ms((uint)ms); return "pulse_for_ms " + ms + " ms, its own " + own; }
+        k.Pulse();
+        return "Pulse, its own " + own + " ms";
+    }
+
+    public static string CoilHold(string c, int power) {
+        var k = CoilOf(c);
+        if (k == null) return null;
+        k.SetPower((long)(power * 100 / 32));
+        return "SetPower " + (power * 100 / 32) + "%";
+    }
+
+    public static void CoilRelease(string c) { var k = CoilOf(c); if (k != null) k.SetPower(0L); }
+
+    // the trough ejects them (counted: lockedBalls goes down); the shooter lane launches every
+    // ball that lands in it once asked while one is there (Poll asks until it takes)
+    public static string AddBalls(int n) {
+        Game.trough.RequestEject(n);
+        pendingLaunch = 400;
+        return "trough.RequestEject(" + n + "), then the shooter lane's autolaunch";
+    }
+
+    public static void LaunchPoll() {
+        if (pendingLaunch <= 0) return;
+        pendingLaunch--;
+        if (Game.shooterLane != null && Game.shooterLane.RequestLaunch()) { pendingLaunch = 0; Loader.Log("shooter lane: autolaunch on"); }
+    }
+
+    public static string BallSave(int secs, int balls) {
+        Machine.CallEvent(Messages.Event.award_timed_ballsave, secs);
+        return "award_timed_ballsave " + secs + " s";
+    }
+
+    public static void BallSaveOff(int secs) { }       // the game's timed save runs out by itself
+
+    public static long PlayerScore() { return HasPlayers() ? Machine.game.currentPlayer.score : 0; }
+    public static void Award(long ask) { hook.ScorePoints(ask, null, 0); }
+    public static string ScoreNote() { return "Mode.ScorePoints(points, no switch, 0 digits)"; }
+
+    static Dictionary<string, Media.Audio> VoiceTable() {
+        if (voices != null) return voices;
+        voices = new Dictionary<string, Media.Audio>();
+        foreach (var f in typeof(Media).GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+            if (f.FieldType == typeof(Media.Audio)) {
+                var a = f.GetValue(null) as Media.Audio;
+                if (a != null && a.type == Media.AUDIO_TYPE.VOICE && !string.IsNullOrEmpty(a.path)) voices[f.Name] = a;
+            }
+        return voices;
+    }
+
+    public static Dictionary<string, string> Voices() { return VoiceTable().ToDictionary(kv => kv.Key, kv => kv.Value.path); }
+
+    public static string Voice(string name, out string how) {
+        Media.Audio a;
+        AudioClip clip = VoiceTable().TryGetValue(name, out a) ? a.clip : null;
+        if (clip == null) { how = null; return null; }
+        float t = Media.CalloutEnqueue(clip);
+        how = "(" + clip.name + ", " + clip.length.ToString("0.00") + " s) queued as a callout (CalloutEnqueue " + t.ToString("0.00") + ")";
+        return clip.name;
+    }
+
+    public static AudioSource VoiceChannel() { return Media.voice_channel; }
+    public static List<AudioSource> MusicSources() {
+        return new List<AudioSource> { Media.primary_music_channel, Media.secondary_music_channel };
+    }
+
+    public static List<string> Lamps() {
+        return Lights.serialLEDs == null ? new List<string>()
+            : Lights.serialLEDs.Where(l => l != null && !string.IsNullOrEmpty(l.name)).Select(l => l.name).Distinct().ToList();
+    }
+
+    public static List<string> GameModes() {
+        return Modes.modes.OrderBy(kv => kv.Key).Where(kv => kv.Value != null && kv.Key != PadRuntime.ModeId)
+            .Select(kv => string.IsNullOrEmpty(kv.Value.title) ? kv.Value.GetType().Name : kv.Value.title).ToList();
+    }
+
+    public static List<string> ModeClasses() {
+        return Modes.modes.Values.Where(m => m != null && m.mode != PadRuntime.ModeId).Select(m => m.GetType().Name)
+            .Distinct().OrderBy(x => x).ToList();
+    }
+
+    public static List<string> ScoreTags() { return new List<string>(); }
+    public static List<string> ModeTags() { return new List<string>(); }
+}
+}

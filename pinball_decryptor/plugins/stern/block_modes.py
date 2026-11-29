@@ -22,6 +22,9 @@ THE PROGRAM (``blocks.json``)::
       "block_modes": [21, 23],    the title's mode ids it holds off ([] = every one the port names)
       "keep_rules": ["Bridge"],   PAD-398: the game's features (rules, by name) that keep counting
       "vars": [{"name": "combo", "reset": "ball"}],   per player; reset "ball" | "mode" | "game"
+                                  | "saved" (PAD-1402: never - kept on the card between games, each player's:
+                                  their Insider login's while logged in, else their player number's) | "saved_all"
+                                  (the same, one value for everyone); the service menu's SAVED PROGRESS clears them
                                   ("shared": true = the same value in every mode that names it)
       "timers": [{"name": "window"}],  counts down in milliseconds (PAD-377)
       "wait_multiball": true,     a Start the mode while a multiball runs waits for the next one
@@ -46,6 +49,26 @@ THE PROGRAM (``blocks.json``)::
                                   under its name while it runs, its words and the value as it changes ("SUPER
                                   JACKPOT = 53,200,000"), where the title's port puts one (James Bond: under the
                                   status bar, as the game's own mini-wizards show theirs); on every title with screens
+      "meters": [{"label": "CYCLOPS", "color": "#e02020", "value": {"k": "var", "name": "hp"},   PAD-1405: up to
+                  "max": {"k": "num", "v": 5}, "numbers": true}],   four bars while it runs, each filled with its value
+                                  out of its most (100 unless said), its label over it ("numbers": "CYCLOPS 3/5"), down
+                                  the right edge ("at": [x, y] to place one); on every title with screens
+      "menus": [{"name": "EPISODE", "title": "CHOOSE YOUR EPISODE", "items": ["DARK PHOENIX", "SENTINELS"],
+                 "default": 1, "seconds": 10, "hold": "lane", "color": "#ffb000"}],   PAD-1404: up to two lists the
+                                  player picks from with the flippers (left up, right down, Action or Start takes it;
+                                  its seconds out takes the one highlighted, which opens on the default). Open the menu
+                                  ({"op": "menu_open", "menu": ...}) shows it in the middle of the glass, its buttons
+                                  the menu's (the game sees no Start, no launch, no lane change from them) and the
+                                  mode's clock standing still; "hold": "lane" (a ball's start: a plunge takes the one
+                                  shown), "scoop" (the ball held in the scoop) or "none". The hat
+                                  {"kind": "menu_pick", "menu": ...} runs on the pick, and {"k": "menu_pick", "menu": ...}
+                                  is the item picked (1..n, the player up's last this game; 0 = none yet)
+    PAD-1668, a video mode: {"op": "video_play", "video": "<its folder>", "multiplier": <num>} plays one of the project's
+                                  video modes (the Video modes tab) over the mode - the mode stands still under it, the
+                                  ball held, the flippers the video game's - passing the multiplier in; the hat
+                                  {"kind": "video_done", "video": ...} runs when it is over, and {"k": "video_result",
+                                  "video": ..., "what": "phases_won"} reads how it went (VIDEO_RESULTS; "phase_won" with
+                                  "phase": n is 1 when its phase n was won)
       "scripts": [
         {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"},
          "do": [{"op": "if", "cond": {...}, "then": [...], "else": [...]}, ...]}
@@ -273,6 +296,8 @@ HATS = {
     "game_mode": "When the game starts one of its modes",   # PAD-710: the mode runs in its place, counting as it
     "completed": "When the player has completed some of the game's modes",   # PAD-747: N of them, in one game
     "spare_switch": "When a spare switch closes",     # PAD-826: a board input the game has no switch on (a mod's own)
+    "menu_pick": "When the player picks from a menu",   # PAD-1404: one of the mode's menus, picked with the flippers
+    "video_done": "When a video mode is over",          # PAD-1668: one the mode played (Play video mode)
 }
 #: PAD-615 round 2: the challenge hat's choice that adds the mode to the game's start menu as a challenge of its own
 CHALLENGE_NEW = "A new challenge of its own"
@@ -329,20 +354,31 @@ def done_hat_ids(hat):
 
 #: a shot / event hat's "when": the mode's state it runs in
 WHEN = {"any": "any time", "idle": "while the mode is not running", "running": "while the mode runs"}
-RESETS = {"ball": "each ball", "mode": "each time the mode starts", "game": "each game"}
-SHARED_RESETS = ("ball", "game")
-STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "if", "callout", "words",
+RESETS = {"ball": "each ball", "mode": "each time the mode starts", "game": "each game",
+          "saved": "never: saved between games, each player's", "saved_all": "never: saved between games, for everyone"}
+#: PAD-1402: the variables a mode keeps between games (the card's saved progress, pm_saved_get / pm_saved_put)
+SAVED_RESETS = ("saved", "saved_all")
+SHARED_RESETS = ("ball", "game") + SAVED_RESETS
+STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", "if", "callout", "words",
               "light_shot", "lights_off", "add_time", "set_time", "multiball", "log", "clip", "sound",
               "show", "timer_start", "timer_stop", "hud_text", "hud_counter", "hud_gauge", "hud_award",
               "hud_progress",                                            # PAD-690: the panel's number, live
               "roster_progress",                                         # PAD-733: a new monster's count on its tile
               "ball_save",                                               # PAD-690: a ball save of its own
               "drain_to_one",                                            # PAD-733: the extra balls taken away
+              "flippers",                                                # PAD-1406: the whole game's flippers off / on
+              "pulse",                                                   # PAD-1406: one of the game's one-shot devices
+              "device",                                                  # PAD-1406: a lock or scoop keeps its balls / lets go
+              "kickback",                                                # PAD-1406: the game's kickbacks on / off
+              "toy",                                                     # PAD-1406: a toy's own move (the Sentinel head)
               "hold", "scoop_hold", "let_go", "shield", "building", "game_show", "shake", "shake_game", "game_wizard",
               "music",                                                   # PAD-658: switch to another music bed
+              "fade",                                                    # PAD-1405: the whole screen to a colour
               "gi",                                                      # PAD-767: the GI dark for the rest of the mode
               "light_mode", "unlight_mode", "set_hits",
-              "spare_drive")                                             # PAD-826: a driver output the game never fires
+              "spare_drive",                                             # PAD-826: a driver output the game never fires
+              "menu_open", "menu_close",                                 # PAD-1404: a menu picked with the flippers
+              "video_play")                                              # PAD-1668: play one of the project's video modes
 #: PAD-395: the mechanisms a block holds, through the runtime as the form's Magnet, Scoop and Other
 #: mechanisms do (PAD-381): a time asked for, clamped to these, and every other limit the runtime's own
 HOLD_MIN_MS, HOLD_MAX_MS = MP.COIL_MIN_MS, MP.COIL_MAX_MS
@@ -434,6 +470,10 @@ XY_MAX = 2000                    # a point of a step's own: within the picture's
 GI = {"keep": "GI: the game's", "dark": "GI: dark", "flash": "GI: flashing"}
 #: PAD-767: a GI block: the playfield's GI held dark until the mode ends (a show's GI steps still play over it), or the
 #: game's again (David, MELTDOWN: "it would be cooler if the lights stayed off for the whole mode")
+#: PAD-1406: the ball device block's choices (pm_device_keep: hold = keep whatever lands, let go = keep none)
+DEVICE_KEEP = {"hold": "keeps every ball that lands", "let_go": "lets its balls go"}
+#: PAD-1406: the flippers block's choices (pm_flippers): only in a mode that is the whole game
+FLIPPERS_TO = {"off": "off", "on": "back on"}
 GI_HOLD = {"dark": "dark until the mode ends", "game": "the game's again"}
 SHOW_STEPS = 32                  # PAD-646: was the kit's KIT_SHOW_STEPS (10); the blocks' engine reads a table
 STEP_MS_MIN, STEP_MS_MAX = 50, 10000
@@ -524,13 +564,60 @@ CALLOUT_ROLES = {"ten_seconds": "Ten seconds left", "time_up": "Time is up"}
 NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "op",
              "timer_left",
              "combo_chain", "combo_steps",   # PAD-708: the combos in a row; a combo's shots made so far
-             "women_mult")                   # PAD-889: James Bond's Bond Women multiplier now (1 when none runs)
+             "women_mult",                   # PAD-889: James Bond's Bond Women multiplier now (1 when none runs)
+             "menu_pick",                    # PAD-1404: the item picked from a menu (1..n; 0 = none yet this game)
+             "video_result")                 # PAD-1668: how the last play of a video mode went
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit",
               "shields_away")   # PAD-690: Godzilla Premium/LE's shield targets face away (never on a Pro)
 OPS = {"+": "+", "-": "-", "*": "*", "/": "/"}
 CMPS = {"<": "<", "<=": "<=", "=": "==", "!=": "!=", ">=": ">=", ">": ">"}
+#: PAD-1668: what a video_result value reads of a video mode's last play (vm_link.h's fields), and its words
+VIDEO_RESULTS = {"won": "won it (1) or not (0)", "phases_won": "phases won", "phases_lost": "phases lost",
+                 "phase_won": "phase N won (1) or not (0)", "points": "points it paid", "score": "its own score",
+                 "kills": "hits", "pickups": "pickups", "best_combo": "best combo", "add_a_balls": "add-a-balls it earned",
+                 "extra_balls": "extra balls it gave", "jackpots": "jackpots it lit", "multiplier": "multiplier steps",
+                 "played": "played to its end (1), not played (0) or cut short (-1)"}
+VIDEO_PHASES_MAX = 32
+
+
+def _walk_videos(x, add, depth=0):
+    """PAD-1668: every video mode a program names (a Play video mode block, a When it is over hat, a result value)."""
+    if depth > 64:
+        return
+    if isinstance(x, dict):
+        if x.get("op") == "video_play" or x.get("kind") == "video_done" or x.get("k") == "video_result":
+            add(x.get("video"))
+        for v in x.values():
+            _walk_videos(v, add, depth + 1)
+    elif isinstance(x, list):
+        for v in x:
+            _walk_videos(v, add, depth + 1)
+
+
+def uses_videos(program):
+    """PAD-1668: the video modes *program* plays or reads, in document order."""
+    out = []
+    _walk_videos(program, lambda n: n and str(n).strip() not in out and out.append(str(n).strip()))
+    return out
+
+
+def video_ident(name):
+    """PAD-1668: the C name of a video mode's link, as video_mode_build.link_ident makes it."""
+    return re.sub(r"[^A-Za-z0-9_]", "_", str(name or ""))
+
+
+def project_videos(folder):
+    """PAD-1668: the video modes of the project the mode folder *folder* is in (their folder names), or None."""
+    if not folder:
+        return None
+    modes = os.path.dirname(os.path.abspath(folder))
+    try:
+        return set(n for n in os.listdir(modes) if os.path.isfile(os.path.join(modes, n, "video_mode.json")))
+    except OSError:
+        return None
 #: PAD-373: what the mode does about the game's own modes while it runs (the form's choice, PAD-363)
-GAME_MODES = {"stack": "may start", "give_way": "may start, and end this one", "block": "cannot start"}
+GAME_MODES = {"stack": "may start", "give_way": "may start, and end this one", "block": "cannot start",
+              "own_game": "are off: this is the whole game"}   # PAD-1400
 BLOCK_ID_MAX = 127
 #: PAD-374: where a clip block plays the mode's own clip
 CLIP_WHERE = {"full": "full screen", "behind": "behind the HUD, once",
@@ -543,6 +630,7 @@ MAX_BEDS = 6                     # PAD-658: pad_mode_assets.h PA_BEDS_MAX
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".gif")   # PAD-693: an animated GIF too
 VAR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _]{0,23}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+DEVICE_RE = re.compile(r"^[A-Za-z0-9_.]{1,39}$")   # PAD-1406: a ball device's name ("LEFT_SCOOP", "T.Rex_Head")
 HOLD_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")   # a held coil's name in the port (`text held_coils`)
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # PAD-600: another mode a Put out the light of block names
 #: PAD-708: a combo hat's shots (a step is a shot of the card's, COMBO_ANY or COMBO_LIT), its window and how many
@@ -551,6 +639,11 @@ COMBO_LIT = "lit"                # any shot the mode has lit (a Light block's, n
 COMBO_STEPS_MAX = 6
 COMBO_ALTS_MAX = 4               # a step may be one of several shots (["Pop bumper", "Mecha exit bottom"])
 MAX_COMBOS = 8
+#: PAD-1401: several of a maker's modes at once. A mode runs ALONE (one at a time with the others that do: the base,
+#: as a whole-game mode is) or as a LAYER over them, ranked by its priority; at most LAYERS_MAX layers at once (the
+#: runtime's), the priority 0..PRIORITY_MAX, LAYER_PRIORITY by default
+LAYERS_MAX = 8
+LAYER_PRIORITY = 10
 COMBO_SECONDS_MIN, COMBO_SECONDS_MAX = 0.5, 60
 
 
@@ -597,6 +690,15 @@ def normalize(data):
     out["screen_style"] = out.get("screen_style") if out.get("screen_style") in SCREEN_STYLES else "panel"   # PAD-521
     if out.get("game_modes") not in GAME_MODES:          # PAD-373; PAD-398: our modes run alone by default
         out["game_modes"] = "block"
+    # PAD-1401: with my other modes - alone (the base, one at a time) or over them as a layer, and inside which
+    out["inside"] = str(out.get("inside") or "").strip()[:40]
+    out["layer"] = bool(out.get("layer", False)) or bool(out["inside"])   # a mode inside another runs over it
+    try:
+        out["layer_priority"] = max(0, min(PRIORITY_MAX, int(out.get("layer_priority", LAYER_PRIORITY))))
+    except (TypeError, ValueError):
+        out["layer_priority"] = LAYER_PRIORITY
+    out["layer_pause"] = bool(out.get("layer_pause", False))
+    out["layer_takes_shots"] = bool(out.get("layer_takes_shots", False))
     keep = out.get("keep_rules") if isinstance(out.get("keep_rules"), list) else []      # PAD-398
     out["keep_rules"] = [r.strip() for r in keep if isinstance(r, str) and r.strip() and "," not in r][:32]
     ids = out.get("block_modes") if isinstance(out.get("block_modes"), list) else []
@@ -618,6 +720,8 @@ def normalize(data):
     out["hud"] = _norm_hud(out.get("hud"))
     out["bar"] = _norm_bar(out.get("bar"))
     out["info"] = _norm_info(out.get("info"))
+    out["meters"] = _norm_meters(out.get("meters"))       # PAD-1405
+    out["menus"] = _norm_menus(out.get("menus"))          # PAD-1404
     for s in out["scripts"]:
         for b in _walk(s.get("do")):
             # PAD-372: Add seconds takes a value; one saved before held a plain number
@@ -705,6 +809,122 @@ def info_line_c(text, with_value):
     return (text + " = %s") if text else "%s"
 
 
+#: PAD-1405: a mode's bar meters (mode_meters.py: up to four, a picture a level) and its screen fades (up to three
+#: colours and looks, a picture a step)
+METERS_MAX = 4
+METER_LABEL_MAX = 24
+METER_COLOR = "#e02020"
+METER_MOST = 100
+FADES_MAX = 3
+FADE_STYLES = ("flat", "glow")
+
+
+def _norm_meters(ms):
+    """PAD-1405: its bar meters, each ``{"label", "color", "value", "max", "numbers", "at"}``: the bar filled with
+    the value out of the max (100 unless said; an emptied slot stays empty, problems names it), its label over it
+    (``numbers``: with "value/max" after it), at ``at`` (glass pixels, its top-left) or down the right edge."""
+    out = []
+    for m in (ms if isinstance(ms, list) else [])[:METERS_MAX]:
+        if not isinstance(m, dict):
+            continue
+        at = m.get("at")
+        try:
+            at = [float(at[0]), float(at[1])] if isinstance(at, (list, tuple)) and len(at) == 2 else None
+        except (TypeError, ValueError):
+            at = None
+        out.append({"label": str(m.get("label") or "").strip()[:METER_LABEL_MAX],
+                    "color": m.get("color") if COLOR_RE.match(str(m.get("color") or "")) else METER_COLOR,
+                    "value": m.get("value") if isinstance(m.get("value"), dict) else None,
+                    "max": (m.get("max") if isinstance(m.get("max"), dict) else None) if "max" in m
+                    else {"k": "num", "v": METER_MOST},
+                    "numbers": bool(m.get("numbers", False)), "at": at})
+    return out
+
+
+#: PAD-1404: a mode's menus (mode_menus.py: a panel, five rows that scroll, a foot; intricate_kit.h kit_menu)
+MENUS_MAX = 2
+MENU_ITEMS_MAX = 12
+MENU_TITLE_MAX = 32
+MENU_ITEM_MAX = 28
+MENU_SECONDS_MIN, MENU_SECONDS_MAX, MENU_SECONDS = 3, 60, 10
+MENU_COLOR = "#ffb000"
+#: how the ball is held while it is open (the kit's KIT_MENU_HOLD_*)
+MENU_HOLDS = {"lane": "in the shooter lane (a ball's start: a plunge picks the one shown)",
+              "scoop": "in the scoop", "none": "not held"}
+MENU_HOLD_C = {"none": 0, "lane": 1, "scoop": 2}
+
+
+def _norm_menus(ms):
+    """PAD-1404: its menus, each ``{"name", "title", "items", "default", "seconds", "hold", "color"}``: the default a
+    number 1..items (1 when it is not one), the seconds MENU_SECONDS_MIN..MENU_SECONDS_MAX, the hold one of
+    MENU_HOLDS ("lane" when it is not one). Items are kept as written, empty ones too: problems names them."""
+    out = []
+    for m in (ms if isinstance(ms, list) else [])[:MENUS_MAX + 2]:     # one too many is named by problems, not lost
+        if not isinstance(m, dict):
+            continue
+        items = [str(i if i is not None else "").strip()[:MENU_ITEM_MAX]
+                 for i in (m.get("items") if isinstance(m.get("items"), list) else [])][:MENU_ITEMS_MAX + 4]
+        try:
+            dflt = int(m.get("default", 1))
+        except (TypeError, ValueError):
+            dflt = 1
+        try:
+            secs = int(m.get("seconds", MENU_SECONDS))
+        except (TypeError, ValueError):
+            secs = MENU_SECONDS
+        out.append({"name": str(m.get("name") or "").strip()[:24],
+                    "title": str(m.get("title") or "").strip()[:MENU_TITLE_MAX],
+                    "items": items,
+                    "default": dflt if 1 <= dflt <= max(1, len(items)) else 1,
+                    "seconds": max(MENU_SECONDS_MIN, min(MENU_SECONDS_MAX, secs)),
+                    "hold": m.get("hold") if m.get("hold") in MENU_HOLDS else "lane",
+                    "color": m.get("color") if COLOR_RE.match(str(m.get("color") or "")) else MENU_COLOR})
+    return out
+
+
+def menus_of(program):
+    """PAD-1404: what the build needs of its menus (mode_menus.menu_screens): each one's title and colour."""
+    return [{"title": m["title"], "color": m["color"]} for m in (program.get("menus") or [])[:MENUS_MAX]]
+
+
+def fade_style(b):
+    return b.get("style") if b.get("style") in FADE_STYLES else "flat"
+
+
+def fade_color(b):
+    return str(b.get("color")).lower() if COLOR_RE.match(str(b.get("color") or "")) else "#000000"
+
+
+def fade_layers(program):
+    """PAD-1405: the screen fades its Fade the screen blocks need, ``[{"color", "style"}]`` in first-use order: one
+    built layer per colour and look (mode_meters.fade_screens), each block fading its own."""
+    out = []
+    for s in program.get("scripts") or []:
+        for b in _walk((s or {}).get("do")):
+            if b.get("op") == "fade":
+                key = {"color": fade_color(b), "style": fade_style(b)}
+                if key not in out:
+                    out.append(key)
+    return out
+
+
+def uses_kit(program):
+    """Whether its C includes the examples' kit (intricate_kit.h, copied beside it): its HUD, its meters or a fade
+    (PAD-1405) are the kit's."""
+    return bool(program["hud"]["on"] or program.get("meters") or fade_layers(program)
+                or program.get("menus"))                                         # PAD-1404: kit_menu
+
+
+def meters_of(program):
+    """PAD-1405: what the build needs of its meters (their values are the mode's, at run time)."""
+    return [{"label": m["label"], "color": m["color"], "at": m["at"]} for m in program.get("meters") or []]
+
+
+def meter_stem(slug):
+    """The meters' and fades' node names' stem, as mode_meters.stem (and mode_project.asset_names) make it."""
+    return "PadMode_" + re.sub(r"[^A-Za-z0-9]", "_", slug)
+
+
 def _norm_hud(h):
     """The HUD's settings with every key there: off, three empty counters, a timer badge and no
     gauge unless said. A value a counter or the gauge follows is kept as it is (problems names a
@@ -784,7 +1004,7 @@ def save(project, slug, program):
     folder = MP.mode_folder(project, slug)
     os.makedirs(folder, exist_ok=True)
     src = os.path.join(folder, slug + ".c")
-    if program["hud"]["on"]:
+    if uses_kit(program):
         _copy_kit(folder)
     _write(src, to_c(program, slug))
     text = json.dumps(program, indent=2) + "\n"
@@ -817,7 +1037,7 @@ def refresh(project):
             pass
         folder = MP.mode_folder(project, slug)
         src = os.path.join(folder, slug + ".c")
-        if program["hud"]["on"]:
+        if uses_kit(program):
             _copy_kit(folder)                           # PAD-680: a fix in the kit alone reaches the mode too
         try:
             with open(src, "r", encoding="utf-8") as f:
@@ -872,6 +1092,9 @@ def _sync_assets(project, slug, program):
                or (spec.music or "") != program["music"] or dict(spec.hud or {}) != hud
                or (getattr(spec, "screen_style", "") or "panel") != program["screen_style"]
                or bool(getattr(spec, "info_line", False)) != program["info"]["on"]
+               or list(getattr(spec, "meters", None) or []) != meters_of(program)
+               or list(getattr(spec, "fades", None) or []) != fade_layers(program)[:FADES_MAX]
+               or list(getattr(spec, "menus", None) or []) != menus_of(program)
                or dict(getattr(spec, "more", None) or {}) != more_of(program))
     if changed or not os.path.isfile(os.path.join(MP.mode_folder(project, slug), CM.ASSETS_FILE)):
         spec.name = program["name"] or slug.upper()
@@ -884,6 +1107,9 @@ def _sync_assets(project, slug, program):
         spec.beds = beds
         spec.screen_style = "words" if program["screen_style"] == "words" else ""
         spec.info_line = program["info"]["on"]          # PAD-547: the build adds PadMode_<slug>_Info
+        spec.meters = meters_of(program)                # PAD-1405: the build adds PadMode_<slug>_Meter<k>
+        spec.fades = fade_layers(program)[:FADES_MAX]   # ...and PadMode_<slug>_Fade<k>
+        spec.menus = menus_of(program)                  # PAD-1404: and PadMode_<slug>_Menu<k>
         spec.more = more_of(program)                    # PAD-707: the build puts its tile on the selection screen
         CM.save(project, slug, spec)
 
@@ -1164,6 +1390,8 @@ def card_checks(p):
         "drain": bool(getattr(p, "drain_shot", "")),
         "shield": getattr(p, "shield_rule", "") if p.can("shield") else False,
         "game_shows": [n for n, _k, _s in getattr(p, "game_shows", ())],
+        "show_numbers": int(getattr(p, "show_numbers", 0) or 0),                    # PAD-1476
+        "show_hangs": list(getattr(p, "show_hangs", ()) or ()),                     # PAD-1475 reopened
         "shaker": {"shakes": [n for n, _l in p.shakes], "max": list(p.shake_max_ms)} if p.can("shaker") else False,
         "game_wizards": [n for n, _f in getattr(p, "game_wizards", ())] if p.can("wizard") else [],
         "inserts": list(getattr(p, "inserts", ()) or ()),
@@ -1173,6 +1401,12 @@ def card_checks(p):
         "hold_caps": {n: ms for n, ms in getattr(p, "coil_caps", ()) or ()},
         "roster": list(getattr(p, "roster", ()) or ()),     # PAD-706: the battle slots a mode may take ([] = none)
         "places": [list(x) for x in getattr(p, "places", ()) or ()],   # PAD-710: [[id, name, counts]] ([] = none)
+        "flippers": bool(getattr(p, "flippers", False)),   # PAD-1406: pm_flippers on this card's game
+        "own_mechs": dict(getattr(p, "own_game_coils", ()) or ()) if p.can("coils") else {},   # PAD-1406
+        "pulses": dict(getattr(p, "pulse_coils", ()) or ()),                                   # PAD-1406
+        "devices": dict(getattr(p, "ball_devices", ()) or ()),                                 # PAD-1406
+        "kickbacks": bool(getattr(p, "kickbacks", False)),                                     # PAD-1406
+        "toys": list(getattr(p, "toys", ()) or ()),                                            # PAD-1406
         "done": [list(x) for x in getattr(p, "done_modes", ()) or ()] if p.can("done") else [],   # PAD-747: [[id, name]]
         "spare": list(getattr(p, "spare", ()) or ()),       # PAD-826: "in" / "out" ([] = neither)
     }
@@ -1181,7 +1415,8 @@ def card_checks(p):
 # ---- what is wrong with a program ----------------------------------------------------------------
 def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=None, shield=None, game_shows=None, shaker=None,
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
-             drain=None, roster=None, places=None, done=None, spare=None):
+             drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
+             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
     have is named here; ``folder``, when given, is the mode's, where its own clips and sounds
@@ -1214,8 +1449,8 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
         if v.get("shared"):
             seen.add(shared_ident(n))       # "maser won" and "maser_won" are one shared value
             if v.get("reset", "ball") not in SHARED_RESETS:
-                out.append("%s is shared with the other modes, so it resets each ball or each game, "
-                           "not each time this mode starts." % n)
+                out.append("%s is shared with the other modes, so it resets each ball or each game (or is saved "
+                           "between games), not each time this mode starts." % n)
     if len(names) > MAX_VARS:
         out.append("%d variables: %d at most." % (len(names), MAX_VARS))
     timers = [str(t.get("name") or "") for t in program["timers"]]
@@ -1229,6 +1464,26 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
         tseen.add(n.lower())
     if len(timers) > MAX_TIMERS:
         out.append("%d timers: %d at most." % (len(timers), MAX_TIMERS))
+    mseen = set()                                                                    # PAD-1404: its menus
+    for m in program.get("menus") or []:
+        n = m["name"]
+        if not VAR_RE.match(n):
+            out.append("A menu's name %r is not one: start with a letter, then letters, digits, spaces or _ "
+                       "(24 at most)." % n)
+        elif n.lower() in mseen:
+            out.append("Two menus are called %s." % n)
+        mseen.add(n.lower())
+        if not m["items"]:
+            out.append("The menu %s has nothing to pick: give it an item or more." % (n or "(no name)"))
+        elif len(m["items"]) > MENU_ITEMS_MAX:
+            out.append("The menu %s has %d items: %d at most." % (n, len(m["items"]), MENU_ITEMS_MAX))
+        if any(not i for i in m["items"]):
+            out.append("The menu %s has an empty item: write it or take it out." % (n or "(no name)"))
+        if m["hold"] == "scoop" and scoop is False:
+            out.append("The menu %s holds the ball in the scoop, which a mode cannot do on this card's game: hold it "
+                       "in the shooter lane or not at all." % n)
+    if len(program.get("menus") or []) > MENUS_MAX:
+        out.append("%d menus: %d at most." % (len(program["menus"]), MENUS_MAX))
     if len(program["scripts"]) > MAX_SCRIPTS:
         out.append("%d scripts: %d at most." % (len(program["scripts"]), MAX_SCRIPTS))
     clips = _check_media(program["clips"], "clip", MAX_CLIPS, folder, out)
@@ -1238,7 +1493,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     beds = _check_media(program["beds"], "music bed", MAX_BEDS, folder, out)        # PAD-658
     if beds and not program["music"]:
         out.append("More music beds need its own music first: pick its music.")
-    ctx = {"vars": set(n.lower() for n in names), "timers": tseen,
+    ctx = {"vars": set(n.lower() for n in names), "timers": tseen, "menus": mseen,
            "shots": set(shots) if shots is not None else None,
            "events": set(events) if events is not None else None, "count": 0, "out": out,
            "seconds": program["seconds"], "clips": clips, "sounds": sounds, "beds": beds,
@@ -1247,6 +1502,8 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "building": building,
            "drain": drain,                            # PAD-690: whether a ball in the trough is reported
            "game_shows": list(game_shows) if game_shows is not None else None,
+           "show_numbers": int(show_numbers) if show_numbers is not None else None,   # PAD-1476
+           "show_hangs": set(show_hangs or ()),          # PAD-1475 reopened: numbers that stop the game
            "shaker": shaker, "game_wizards": list(game_wizards) if game_wizards is not None else None,
            "inserts": list(inserts) if inserts is not None else None,
            "modes": set(modes) if modes is not None else None,
@@ -1256,6 +1513,13 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "places": {int(x[0]): x for x in places} if places is not None else None, "placed": set(),   # PAD-710
            "done": {int(x[0]): x for x in done} if done is not None else None, "done_hats": 0,   # PAD-747
            "spare": list(spare) if spare is not None else None,       # PAD-826: "in" / "out" this card's game has
+           "flippers": flippers,                      # PAD-1406: False where the card's game cannot switch them
+           "own_mechs": dict(own_mechs) if own_mechs is not None else None,   # PAD-1406: the whole game's coils
+           "pulses": dict(pulses) if pulses is not None else None,            # PAD-1406: its one-shot devices
+           "devices": dict(devices) if devices is not None else None,         # PAD-1406: its ball devices
+           "kickbacks": kickbacks,                                            # PAD-1406: False where it has none
+           "toys": {t[0]: list(t[2]) for t in toys} if toys is not None else None,   # PAD-1406: {name: moves}
+           "videos": project_videos(folder),          # PAD-1668: the project's video modes (None: not known)
            "program": program}                        # PAD-646: a Light show block names one of its shows
     _check_shows(program, ctx)                        # PAD-646
     hud = program["hud"]
@@ -1274,6 +1538,11 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
         _check_num(info["value"], "The info line", ctx)
     elif info["on"] and not info["text"]:
         out.append("The info line has no words and no value: give it one or untick it.")
+    for k, m in enumerate(program["meters"]):                 # PAD-1405
+        _check_num(m["value"], "Meter %d (%s)" % (k + 1, m["label"] or "no label"), ctx)
+        _check_num(m["max"], "Meter %d's most" % (k + 1), ctx)
+    if len(fade_layers(program)) > FADES_MAX:
+        out.append("Its Fade the screen blocks use more than %d colors and looks: use %d at most." % (FADES_MAX, FADES_MAX))
     for i, s in enumerate(program["scripts"]):
         _check_hat(s.get("hat") or {}, i + 1, ctx)
         _check_stack(s.get("do") or [], 1, "Script %d" % (i + 1), ctx)
@@ -1285,6 +1554,12 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
         out.append("Two combos are called %s." % n.upper())
     if ctx["count"] > MAX_BLOCKS:
         out.append("%d blocks: %d at most." % (ctx["count"], MAX_BLOCKS))
+    if program.get("layer") and program.get("game_modes") == "own_game":   # PAD-1401
+        out.append("A mode that is the whole game is the one the others run over: it cannot run over them too. "
+                   "Set With my other modes to one at a time.")
+    inside = str(program.get("inside") or "").strip()
+    if inside and inside.lower() == str(program.get("name") or "").strip().lower():
+        out.append("It cannot run inside itself: pick another of your modes, or none.")
     turns = [b for s in program["scripts"] for b in _walk(s.get("do") or [])
              if b.get("op") == "shield" and b.get("where") in ("toward", "away")]
     if turns and shield not in (None, False):          # PAD-392: the game's own shield feature turns them back
@@ -1529,6 +1804,10 @@ def _check_hat(hat, n, ctx):
             ctx["out"].append("%s's seconds must be 1 to %d." % (where, SECONDS_MAX))
     if kind == "timer_done":
         _check_timer(hat.get("timer"), where + "'s When", ctx)
+    if kind == "menu_pick":                                                          # PAD-1404
+        _check_menu(hat.get("menu"), where + "'s When", ctx)
+    if kind == "video_done":                                                         # PAD-1668
+        _check_video(hat.get("video"), where + "'s When", ctx)
     if kind == "challenge":                                                          # PAD-615
         name = hat.get("challenge")
         if ctx["challenges"] is not None and not ctx["challenges"]:
@@ -1653,6 +1932,23 @@ def _check_combo(hat, where, ctx):
                           "(24 at most)." % (where, name))
 
 
+def _check_video(name, where, ctx):
+    """PAD-1668: a block, hat or value naming one of the project's video modes."""
+    if not name:
+        ctx["out"].append("%s has no video mode chosen." % where)
+    elif ctx.get("videos") is not None and str(name) not in ctx["videos"]:
+        ctx["out"].append("%s names the video mode %s, which is not in this project: make it in the Video modes tab."
+                          % (where, name))
+
+
+def _check_menu(name, where, ctx):
+    """PAD-1404: a block, hat or value naming one of the mode's menus."""
+    if not name:
+        ctx["out"].append("%s has no menu chosen." % where)
+    elif str(name).lower() not in ctx.get("menus", ()):
+        ctx["out"].append("%s names a menu that is not there: make it under Menus." % where)
+
+
 def _check_timer(name, where, ctx):
     if not name:
         ctx["out"].append("%s has no timer chosen." % where)
@@ -1687,6 +1983,12 @@ def _check_stack(stack, depth, where, ctx):
                 ctx["out"].append("%s sets a variable that is not there: make it under Variables."
                                   % where)
             _check_num(b.get("value" if op == "set" else "by"), where, ctx)
+        elif op == "online_add":                                                     # PAD-1479: online co-op
+            from . import online_coop as _OC
+            why = _OC.count_problem(b.get("count"))
+            if why:
+                ctx["out"].append("%s adds to an online count: %s" % (where, why))
+            _check_num(b.get("by"), where, ctx)
         elif op == "if":
             _check_bool(b.get("cond"), where, ctx)
             _check_stack(b.get("then") or [], depth + 1, where, ctx)
@@ -1731,7 +2033,9 @@ def _check_stack(stack, depth, where, ctx):
                 ctx["out"].append("%s %s: %d to %d seconds." % (
                     where, "adds a time" if op == "add_time" else "sets the clock", lo, SECONDS_MAX))
         elif op == "multiball":
-            if not _int_ok(b.get("balls"), 2, 6):
+            if isinstance(b.get("balls"), dict):              # PAD-1668: a number worked out (1 + phases won)
+                _check_num(b.get("balls"), where + "'s balls", ctx)
+            elif not _int_ok(b.get("balls"), 2, 6):
                 ctx["out"].append("%s asks for a multiball of 2 to 6 balls." % where)
             if not _int_ok(b.get("save", 0), 0, 60):
                 ctx["out"].append("%s has a ball save of 0 to 60 seconds." % where)
@@ -1756,6 +2060,9 @@ def _check_stack(stack, depth, where, ctx):
                 ctx["out"].append("%s has a counter's words of more than %d letters." % (where, COUNTER_MAX))
         elif op == "hud_gauge":
             _check_num(b.get("value"), where, ctx)
+        elif op == "fade":                                                          # PAD-1405
+            _check_num(b.get("to"), where, ctx)
+            _check_num(b.get("ms"), where, ctx)
         elif op == "hud_progress":
             _check_num(b.get("value"), where, ctx)
         elif op == "roster_progress":                                               # PAD-733
@@ -1769,6 +2076,12 @@ def _check_stack(stack, depth, where, ctx):
                 _check_num(b.get("value"), where, ctx)
             if not _int_ok(b.get("seconds"), 1, AWARD_SECONDS_MAX):
                 ctx["out"].append("%s shows an award for 1 to %d seconds." % (where, AWARD_SECONDS_MAX))
+        elif op in ("menu_open", "menu_close"):                                        # PAD-1404
+            _check_menu(b.get("menu"), where + "'s menu", ctx)
+        elif op == "video_play":                                                       # PAD-1668
+            _check_video(b.get("video"), where, ctx)
+            if b.get("multiplier") is not None:
+                _check_num(b.get("multiplier"), where + "'s multiplier", ctx)
         elif op in ("timer_start", "timer_stop"):
             _check_timer(b.get("timer"), where + "'s timer", ctx)
             if op == "timer_start":
@@ -1807,8 +2120,13 @@ def _check_stack(stack, depth, where, ctx):
             if not what or not HOLD_RE.match(str(what)):
                 ctx["out"].append("%s holds a mechanism with none chosen." % where)
             elif ctx["mechs"] is not None and what not in ctx["mechs"]:
-                ctx["out"].append("%s holds the %s, which a mode cannot hold on this card's game."
-                                  % (where, what))
+                if what in (ctx["own_mechs"] or {}):                       # PAD-1406
+                    if ctx["program"].get("game_modes") != "own_game":
+                        ctx["out"].append("%s holds the %s, which only a mode that is the whole game may hold (The "
+                                          "game's own modes: are off: this is the whole game)." % (where, what))
+                else:
+                    ctx["out"].append("%s holds the %s, which a mode cannot hold on this card's game."
+                                      % (where, what))
             _check_ms(b.get("ms"), HOLD_MIN_MS, max(HOLD_MAX_MS, min(ctx["hold_caps"].get(what, 0), HOLD_LONGEST_MS)),
                       "%s holds it" % where, ctx)
             if b.get("clock", "") not in HOLD_CLOCK:                       # PAD-621
@@ -1831,6 +2149,51 @@ def _check_stack(stack, depth, where, ctx):
             elif ctx["shield"] is False:
                 ctx["out"].append("%s turns the shield targets, which a mode cannot do on this card's game."
                                   % where)
+        elif op == "toy":                                                            # PAD-1406
+            what, act = b.get("what"), b.get("action")
+            if not what or not HOLD_RE.match(str(what)) or not act or not HOLD_RE.match(str(act)):
+                ctx["out"].append("%s moves a toy with none chosen." % where)
+            elif ctx["program"].get("game_modes") != "own_game":
+                ctx["out"].append("%s moves the %s, which only a mode that is the whole game may do (The game's own "
+                                  "modes: are off: this is the whole game)." % (where, what))
+            elif ctx["toys"] is not None and act not in ctx["toys"].get(what, ()):
+                ctx["out"].append("%s moves the %s %s, which this card's game cannot." % (where, what, act))
+        elif op == "kickback":                                                       # PAD-1406
+            if b.get("to") not in FLIPPERS_TO:
+                ctx["out"].append("%s switches the kickbacks: on, or off." % where)
+            elif ctx["program"].get("game_modes") != "own_game":
+                ctx["out"].append("%s switches the kickbacks, which only a mode that is the whole game may do (The "
+                                  "game's own modes: are off: this is the whole game)." % where)
+            elif ctx["kickbacks"] is False:
+                ctx["out"].append("%s switches the kickbacks, which this card's game has not got." % where)
+        elif op == "device":                                                         # PAD-1406
+            what = b.get("what")
+            if not what or not DEVICE_RE.match(str(what)):
+                ctx["out"].append("%s holds or lets go of a ball device with none chosen." % where)
+            elif b.get("keep") not in DEVICE_KEEP:
+                ctx["out"].append("%s: the device keeps every ball, or lets them go." % where)
+            elif ctx["program"].get("game_modes") != "own_game":
+                ctx["out"].append("%s uses the %s, which only a mode that is the whole game may do (The game's own "
+                                  "modes: are off: this is the whole game)." % (where, what))
+            elif ctx["devices"] is not None and what not in ctx["devices"]:
+                ctx["out"].append("%s uses the %s, which this card's game has not got." % (where, what))
+        elif op == "pulse":                                                          # PAD-1406
+            what = b.get("what")
+            if not what or not HOLD_RE.match(str(what)):
+                ctx["out"].append("%s fires a device with none chosen." % where)
+            elif ctx["program"].get("game_modes") != "own_game":
+                ctx["out"].append("%s fires the %s, which only a mode that is the whole game may do (The game's own "
+                                  "modes: are off: this is the whole game)." % (where, what))
+            elif ctx["pulses"] is not None and what not in ctx["pulses"]:
+                ctx["out"].append("%s fires the %s, which this card's game has not got." % (where, what))
+        elif op == "flippers":                                                       # PAD-1406
+            if b.get("to") not in FLIPPERS_TO:
+                ctx["out"].append("%s switches the flippers: off, or back on." % where)
+            elif ctx["program"].get("game_modes") != "own_game":
+                ctx["out"].append("%s switches the flippers, which only a mode that is the whole game may do (The "
+                                  "game's own modes: are off: this is the whole game)." % where)
+            elif ctx["flippers"] is False:
+                ctx["out"].append("%s switches the flippers, which a mode cannot do on this card's game." % where)
         elif op == "gi":                                                             # PAD-767
             if b.get("gi") not in GI_HOLD:
                 ctx["out"].append("%s sets the GI: dark until the mode ends, or the game's again." % where)
@@ -1880,6 +2243,14 @@ def _check_stack(stack, depth, where, ctx):
             name = b.get("name")
             if not name or not isinstance(name, str):
                 ctx["out"].append("%s plays the game's light show with none chosen." % where)
+            elif re.fullmatch(r"#\d+", name) and ctx.get("show_numbers") is not None:    # PAD-1476: by number
+                if int(name[1:]) in ctx.get("show_hangs", ()):
+                    ctx["out"].append("%s plays the game's light show %s, which stops the game when one of ours starts "
+                                      "it." % (where, name[1:]))
+                elif not 0 < int(name[1:]) < ctx["show_numbers"]:
+                    ctx["out"].append("%s plays the game's light show %s, which this card's game cannot play by its "
+                                      "number%s." % (where, name[1:], " (its numbers are 1-%d)" % (
+                                          ctx["show_numbers"] - 1) if ctx["show_numbers"] else ""))
             elif ctx["game_shows"] is not None and not ctx["game_shows"]:
                 ctx["out"].append("%s plays a light show of the game's, which a mode cannot do on this card's "
                                   "game." % where)
@@ -2082,6 +2453,14 @@ def _check_num(e, where, ctx, depth=0):
         _check_shot(e.get("shot"), where + "'s hits", ctx)
     elif k == "timer_left":
         _check_timer(e.get("timer"), where + "'s time left", ctx)
+    elif k == "menu_pick":                                                          # PAD-1404
+        _check_menu(e.get("menu"), where + "'s item picked", ctx)
+    elif k == "video_result":                                                       # PAD-1668
+        _check_video(e.get("video"), where + "'s video mode result", ctx)
+        if e.get("what") not in VIDEO_RESULTS:
+            ctx["out"].append("%s reads something a video mode does not report." % where)
+        elif e.get("what") == "phase_won" and not _int_ok(e.get("phase"), 1, VIDEO_PHASES_MAX):
+            ctx["out"].append("%s reads whether a phase was won: say which, 1 to %d." % (where, VIDEO_PHASES_MAX))
     elif k == "combo_steps":                                                        # PAD-708
         name = str(e.get("combo") or "").strip().lower()
         if not name:
@@ -2148,6 +2527,13 @@ class _Gen:
     def __init__(self, program, slug):
         self.p = program
         self.slug = slug
+        self.fades = fade_layers(program)       # PAD-1405: FADE <n> per colour and look
+        self.menus = {}                         # PAD-1404: lower name -> index (menu[<index>], PadMode_<slug>_Menu<n>)
+        for m in (program.get("menus") or [])[:MENUS_MAX]:
+            if VAR_RE.match(m["name"]) and m["name"].lower() not in self.menus:
+                self.menus[m["name"].lower()] = len(self.menus)
+        self.videos = []                # PAD-1668: the video modes it plays or reads, in document order
+        _walk_videos(program, self.video)
         self.shots = []                 # shot names, in first-use order
         self.lamps = []                 # PAD-598: the game's lights the blocks light by name, in first-use order
         self.events = []
@@ -2214,6 +2600,19 @@ class _Gen:
     def timer(self, name):
         return self.timers.get(str(name or "").lower())
 
+    def menu(self, name):
+        """PAD-1404: the menu's index, or None."""
+        return self.menus.get(str(name or "").lower())
+
+    def video(self, name):
+        """PAD-1668: the video mode's index in VID[] (added on first use), or None when no name is given."""
+        name = str(name or "").strip()
+        if not name:
+            return None
+        if name not in self.videos:
+            self.videos.append(name)
+        return self.videos.index(name)
+
     def shot(self, name):
         return "S[%d]" % self.shot_i(name)
 
@@ -2269,6 +2668,18 @@ class _Gen:
         if k == "timer_left":
             i = self.timer(e.get("timer"))
             return "timer_left(%d)" % i if i is not None else "0LL"
+        if k == "menu_pick":            # PAD-1404
+            i = self.menu(e.get("menu"))
+            return "menu_value(%d)" % i if i is not None else "0LL"
+        if k == "video_result":         # PAD-1668
+            i = self.video(e.get("video"))
+            what = e.get("what")
+            if i is None or what not in VIDEO_RESULTS:
+                return "0LL"
+            if what == "phase_won":
+                n = int(e.get("phase") or 1) if _int_ok(e.get("phase"), 1, VIDEO_PHASES_MAX) else 1
+                return "((long long)((VID[%d].link->won_mask >> %d) & 1u))" % (i, n - 1)
+            return "((long long)VID[%d].link->%s)" % (i, what)
         if k == "combo_chain":          # PAD-708
             return "combo_in_row()" if self.combos else "0LL"
         if k == "combo_steps":
@@ -2360,6 +2771,11 @@ class _Gen:
                 i = self.vars.get(str(b.get("var") or "").lower())
                 if i is not None:
                     out.append(pad + "%s += %s;" % (self.var(i), self.num(b.get("by"))))
+            elif op == "online_add":                                                  # PAD-1479
+                from . import online_coop as _OC
+                if not _OC.count_problem(b.get("count")):
+                    # the game's report carries it to the campaign (pad_mode.h; the runtime says why one is not)
+                    out.append(pad + "pm_online_add(%s, %s);" % (_c_str(b["count"]), self.num(b.get("by"))))
             elif op == "timer_start":
                 i = self.timer(b.get("timer"))
                 if i is not None:
@@ -2422,18 +2838,49 @@ class _Gen:
                 out.append(pad + "%s(%s);" % (op, self.num(b.get("seconds"))))
             elif op == "multiball":
                 try:
-                    balls = max(2, min(6, int(b.get("balls"))))
                     save = max(0, min(60, int(b.get("save", 0))))
                 except (TypeError, ValueError):
-                    balls, save = 2, 0
-                # PAD-373: its own multiball is not one of the game's modes beginning
-                out.append(pad + "if (run.on && pm_multiball_start(%du, %du)) run.own_mball = 1;" % (balls, save))
+                    save = 0
+                if isinstance(b.get("balls"), dict):      # PAD-1668: worked out as it runs, kept to 2..6
+                    out.append(pad + "{ long long nb_ = (long long)(%s); unsigned b_ = nb_ < 2 ? 2u : nb_ > 6 ? 6u : (unsigned)nb_;"
+                               % self.num(b.get("balls")))
+                    out.append(pad + "  pm_log(\"multiball: %u balls (worked out: %lld)\", b_, nb_);")
+                    out.append(pad + "  if (run.on && pm_multiball_start(b_, %du)) run.own_mball = 1; }" % save)
+                else:
+                    try:
+                        balls = max(2, min(6, int(b.get("balls"))))
+                    except (TypeError, ValueError):
+                        balls = 2
+                    # PAD-373: its own multiball is not one of the game's modes beginning
+                    out.append(pad + "if (run.on && pm_multiball_start(%du, %du)) run.own_mball = 1;" % (balls, save))
             elif op == "ball_save":                # PAD-690: a drain while it is on is served back, the ball goes on
                 try:
                     secs = max(1, min(BALL_SAVE_MAX, int(b.get("seconds"))))
                 except (TypeError, ValueError):
                     secs = 10
                 out.append(pad + "if (run.on && !pm_ball_save(%du)) pm_log(\"ball save refused\");" % secs)
+            elif op == "toy":                      # PAD-1406: a toy's own move, the game's own command for it
+                what, act = str(b.get("what") or ""), str(b.get("action") or "")
+                if HOLD_RE.match(what) and HOLD_RE.match(act):
+                    out.append(pad + "if (run.on && !pm_toy(%s, %s)) pm_log(\"%s %s: not moved\");"
+                               % (_c_str(what), _c_str(act), what, act))
+            elif op == "kickback":                 # PAD-1406: the game's kickbacks on / off, its own switch for them
+                if b.get("to") in FLIPPERS_TO:
+                    out.append(pad + "if (run.on && !pm_kickback(%d)) pm_log(\"the kickbacks stay as they are\");"
+                               % (b["to"] == "on"))
+            elif op == "device":                   # PAD-1406: a lock or scoop keeps its balls, or lets them go
+                what = str(b.get("what") or "")
+                if DEVICE_RE.match(what) and b.get("keep") in DEVICE_KEEP:
+                    out.append(pad + "if (run.on && !pm_device_keep(%s, %du)) pm_log(\"%s: not done\");"
+                               % (_c_str(what), 99 if b["keep"] == "hold" else 0, what))
+            elif op == "pulse":                    # PAD-1406: one of the game's own one-shot devices, its own way
+                what = str(b.get("what") or "")
+                if HOLD_RE.match(what):
+                    out.append(pad + "if (run.on && !pm_coil_pulse(%s)) pm_log(\"%s: not fired\");" % (_c_str(what), what))
+            elif op == "flippers":                 # PAD-1406: the whole game's flippers off / back on
+                if b.get("to") in FLIPPERS_TO:
+                    out.append(pad + "if (run.on && !pm_flippers(%d)) pm_log(\"the flippers stay as they are\");"
+                               % (b["to"] == "on"))
             elif op == "drain_to_one":             # PAD-733: the flippers off until the extra balls drain, one back
                 out.append(pad + "if (run.on && pm_balls_in_play() > 1 && !pm_drain_to_one()) "
                            "pm_log(\"the extra balls stay: this game cannot take them away\");")
@@ -2468,6 +2915,22 @@ class _Gen:
                     "0" if not label else _c_str(str(label)[:COUNTER_MAX])))
             elif op == "hud_gauge":
                 out.append(pad + "hud_level = %s;" % self.num(b.get("value")))
+            elif op == "fade":                           # PAD-1405: the whole screen to its colour, over its time
+                k = {"color": fade_color(b), "style": fade_style(b)}
+                i = self.fades.index(k) if k in self.fades else -1
+                if 0 <= i < FADES_MAX:
+                    out.append(pad + "kit_fade_to(&fade[%d], (int)(%s), (int)(%s));" % (
+                        i, self.num(b.get("to")), self.num(b.get("ms"))))
+                else:
+                    out.append(pad + "/* fade: more colours than a mode has */")
+            elif op in ("menu_open", "menu_close"):       # PAD-1404: a menu picked with the flippers
+                i = self.menu(b.get("menu"))
+                out.append(pad + ("%s(%d);" % (op, i) if i is not None else "/* %s: no such menu */" % op))
+            elif op == "video_play":                      # PAD-1668: one of the project's video modes, over this one
+                i = self.video(b.get("video"))
+                mult = self.num(b.get("multiplier")) if b.get("multiplier") is not None else "1LL"
+                out.append(pad + ("video_play(%d, (long long)(%s));" % (i, mult) if i is not None
+                                  else "/* video_play: no video mode chosen */"))
             elif op == "hud_progress":
                 out.append(pad + "hud_progress(%s);" % self.num(b.get("value")))
             elif op == "roster_progress":                # PAD-733: its new monster's tile on the selection screen
@@ -2626,6 +3089,51 @@ def lit_ident(slug):
     return "pad_lit_" + re.sub(r"[^a-z0-9]", "_", str(slug or "").lower())
 
 
+def uses_saved(program):
+    """PAD-1402: whether *program* keeps a variable between games (the card's saved progress)."""
+    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in (program or {}).get("vars") or [])
+
+
+def saved_key(slug, name, shared=False):
+    """PAD-1402: a saved variable's key in the card's store: ``<slug>:<name>``, or ``shared:<name>`` for a shared one
+    (every mode naming it keeps the same value); letters, digits and _ only, 47 at most (the runtime's SAVED_KEY_MAX)."""
+    clean = lambda s: re.sub(r"[^a-z0-9]", "_", str(s or "").lower())          # noqa: E731
+    return ("shared:%s" % clean(name) if shared else "%s:%s" % (clean(slug)[:22], clean(name)))[:47]
+
+
+def saved_vars(g):
+    """PAD-1402: ``[(index, key, for everyone)]`` of the translator *g*'s saved variables."""
+    return [(i, saved_key(g.slug, n, i in g.shared), reset == "saved_all")
+            for i, (n, reset) in enumerate(g.var_names) if reset in SAVED_RESETS]
+
+
+#: PAD-1402: a mode's saved variables, read again whenever a player's owner changes (an Insider login, a new game, the
+#: store cleared: pm_saved_stamp) and each change kept; one for everyone goes to every player's copy
+_SAVED_C = r"""/* PAD-1402: each player's saved variables read when their owner changes, and a change kept */
+static void saved_tick(void)
+{
+    unsigned p, q, k;
+    for (p = 1; p <= 4; p++) {
+        unsigned s = pm_saved_stamp(p);
+        if (s != saved_stamp[p]) {
+            saved_stamp[p] = s;
+            for (k = 0; k < N_SAVED; k++)
+                SAVED_AT[k][p] = saved_kept[k][p] = pm_saved_get(SAVED_KEYS[k], SAVED_ALL[k] ? 0 : p, 0);
+            continue;
+        }
+        for (k = 0; k < N_SAVED; k++) {
+            long long v = SAVED_AT[k][p];
+            if (v == saved_kept[k][p]) continue;
+            pm_saved_put(SAVED_KEYS[k], SAVED_ALL[k] ? 0 : p, v);
+            saved_kept[k][p] = v;
+            if (SAVED_ALL[k])
+                for (q = 1; q <= 4; q++) SAVED_AT[k][q] = saved_kept[k][q] = v;
+        }
+    }
+}
+"""
+
+
 def shared_ident(name):
     """The C global a shared variable is in every mode that names it: case, spaces and _ aside,
     the same name is the same value (``"Maser won"`` -> ``pad_shared_maser_won``)."""
@@ -2703,6 +3211,12 @@ def to_c(program, slug):
             elif kind == "timer_done":
                 t = g.timer(hat.get("timer"))
                 test = "(due[%d])" % t if t is not None else "(0)"
+            elif kind == "menu_pick":                    # PAD-1404: picked on the tick (kit_menu_tick)
+                t = g.menu(hat.get("menu"))
+                test = "(menu_got[%d] >= 0)" % t if t is not None else "(0)"
+            elif kind == "video_done":                   # PAD-1668: its answer came this tick (vm_link.h)
+                t = g.video(hat.get("video"))
+                test = "(vid_got[%d])" % t if t is not None else "(0)"
             elif kind == "combo":                        # PAD-708: judged as the shot came (combo_shot), its gate too
                 k = next((i for i, h in enumerate(g.combos) if h is hat), None)
                 for x in combo_steps(hat)[:COMBO_STEPS_MAX]:   # its shots in the table before the table is written
@@ -2765,6 +3279,8 @@ def to_c(program, slug):
     info = program["info"]                  # PAD-547: a line of words and a value under its name
     has_info = info["on"]
     info_live = g.num(info["value"]) if has_info and info["value"] is not None else None
+    meter_live = [(g.num(m["value"]) if m["value"] is not None else "0", g.num(m["max"]) if m["max"] is not None else "0")
+                  for m in program["meters"]]                  # PAD-1405: each meter's value and most, C
     live = []                           # (counter 0-2, C of its value): counters that follow a value
     gauge_live = None
     if has_hud:
@@ -2789,14 +3305,18 @@ def to_c(program, slug):
     L.append(" * " + _comment(summary(program)) + ".")
     L.append(" */")
     L.append('#include "pad_mode.h"')
-    if has_hud:
-        L.append('#include "%s"   /* the examples\' kit: the HUD (copied here at every save) */' % KIT_FILE)
+    if g.videos:
+        L.append('#include "vm_link.h"               /* PAD-1668: it plays video modes of the project */')
+    if uses_kit(program):
+        L.append('#include "%s"   /* the examples\' kit: the HUD, meters, fades (copied here at every save) */' % KIT_FILE)
     if media:
         L.append('#include "pad_mode_assets.h"     /* its own clips and sounds, as Write carried them */')
     L.append("")
     L.append('#define MODE_NAME        %s' % _c_str(title))
-    L.append("#define RUN_SECONDS      %d          /* 0 = no clock */" % program["seconds"])
-    L.append("#define ENDS_ON_DRAIN    %d" % (1 if program["ends_on_drain"] else 0))
+    L.append("#define RUN_SECONDS      %d          /* 0 = no clock (PAD-1400: the whole game has none) */"
+             % (0 if program["game_modes"] == "own_game" else program["seconds"]))
+    L.append("#define ENDS_ON_DRAIN    %d" % (1 if program["ends_on_drain"] and program["game_modes"] != "own_game"
+                                                  else 0))   # PAD-1400: the whole game runs through every drain
     L.append("#define TICKS_PER_SECOND 60")
     L.append("#define CLOCK_MAX        %d         /* the most seconds the clock holds */" % SECONDS_MAX)
     L.append("#define WAITS_OUT_MULTIBALL %d       /* 1 = a start while a multiball runs waits for the next */"
@@ -2819,11 +3339,31 @@ def to_c(program, slug):
     ids = program["block_modes"]
     L.append("/* While it runs, the game's own modes %s. */" % GAME_MODES[gm])
     L.append("#define GAME_MODES       %d          /* 0 = they may start, 1 = it starts only while none runs and one"
-             % {"stack": 0, "give_way": 1, "block": 2}[gm])
-    L.append("                                   * starting ends it, 2 = as 1, and the ones in BLOCK_IDS cannot start */")
+             % {"stack": 0, "give_way": 1, "block": 2, "own_game": 3}[gm])
+    L.append("                                   * starting ends it, 2 = as 1, and the ones in BLOCK_IDS cannot start,")
+    L.append("                                   * 3 = as 2 for the whole game: it starts with the game, runs through")
+    L.append("                                   * every ball and player, and the game's own rules are off (PAD-1400) */")
     L.append("UNUSED static const unsigned char BLOCK_IDS[%d] = {%s};   /* the game's mode ids; none = the port's defaults */"
              % (max(1, len(ids)), ", ".join(str(i) for i in ids) or "0"))
     L.append("#define BLOCK_N          %d" % len(ids))
+    layer = bool(program.get("layer")) and gm != "own_game"   # PAD-1401: the whole game is the base
+    inside = (program.get("inside") or "") if layer else ""
+    L.append("/* PAD-1401: with my other modes: %s */" % (
+        "over them, as a layer at priority %d%s%s%s" % (
+            program.get("layer_priority", LAYER_PRIORITY),
+            ", inside " + _comment(inside) if inside else "",
+            "; the ones under it wait while it runs" if program.get("layer_pause") else "",
+            "; the shots made while it runs are its alone" if program.get("layer_takes_shots") else "")
+        if layer else "one at a time (the base the layers run over)"))
+    L.append("#define LAYER            %d" % (1 if layer else 0))
+    L.append("#define LAYER_PRIORITY   %du" % int(program.get("layer_priority", LAYER_PRIORITY)))
+    L.append("#define LAYER_FLAGS      %s" % ("PM_LAYER_PAUSE_BELOW" if layer and program.get("layer_pause") else "0u"))
+    L.append("#define TAKES_SHOTS      %d" % (1 if layer and program.get("layer_takes_shots") else 0))
+    L.append("#define INSIDE           %s   /* the mode of mine it runs inside (\"\" = none) */" % _c_str(inside))
+    L.append("/* another of mine runs as the base: in this one's way, unless this one is a layer over it */")
+    L.append("UNUSED static int others_run(void) { return !LAYER && pm_other_running(); }")
+    L.append("static int under_layer;               /* PAD-1401: a layer of mine is over it: the glass is the top one's */")
+    L.append("static int hud_back;                  /* ...on top again: its HUD comes back once nothing else's is up */")
     L.append("/* PAD-398: the game's features (its rules, by the port's names) that keep counting while it blocks;")
     L.append(" * every other one sees no shots. */")
     L.append("#define KEEP_RULES       %s" % _c_str(", ".join(program.get("keep_rules") or [])))
@@ -2848,6 +3388,111 @@ def to_c(program, slug):
         L.append('#define INFO_NODE    "PadMode_%s_Info"' % slug)
         L.append('#define INFO_TEXT    "PadMode_%s_Info.PadMode_%s_Info_Words"' % (slug, slug))
         L.append("#define INFO_FORMAT  %s" % _c_str(info_line_c(info["text"].replace("%", "%%"), info_live is not None)))
+    meters = program["meters"]                       # PAD-1405: its bar meters and screen fades
+    fades = g.fades[:FADES_MAX]
+    if meters or fades:
+        L.append("/* PAD-1405: its bar meters and its screen fades, screens of its own the build put in the HUD scene")
+        L.append(" * (mode_meters.py); the kit finds, hides and steps them. Not there = nothing shows. */")
+        st = meter_stem(slug)
+    if meters:
+        L.append("static struct kit_meter meter[%d] = {%s};" % (len(meters), ", ".join(
+            '{ .scene = "hud", .node = "%s_Meter%d" }' % (st, k + 1) for k in range(len(meters)))))
+    if fades:
+        L.append("static struct kit_fade fade[%d] = {%s};" % (len(fades), ", ".join(
+            '{ .scene = "hud", .node = "%s_Fade%d" }' % (st, k + 1) for k in range(len(fades)))))
+    menus = [m for m in program.get("menus") or [] if g.menu(m["name"]) is not None]   # PAD-1404, in index order
+    if menus:
+        st = meter_stem(slug)
+        L.append("")
+        L.append("/* PAD-1404: its menus, picked with the flippers (intricate_kit.h kit_menu); their screens the build put in")
+        L.append(" * the HUD scene (mode_menus.py). While one is open its buttons are its own and the mode's clock waits. */")
+        L.append("#define N_MENUS %d" % len(menus))
+        for k, m in enumerate(menus):
+            L.append("static const char *const MENU%d_ITEMS[%d] = {%s};" % (
+                k, max(1, len(m["items"][:MENU_ITEMS_MAX])),
+                ", ".join(_c_str(i) for i in m["items"][:MENU_ITEMS_MAX]) or '""'))
+        L.append("static const struct { const char *head; const char *const *items; int n, dflt; unsigned long ms; "
+                 "int hold; } MENU[N_MENUS] = {")
+        for k, m in enumerate(menus):
+            L.append("    { %s, MENU%d_ITEMS, %d, %d, %dUL, %d },   /* %s */" % (
+                _c_str(m["title"]), k, len(m["items"][:MENU_ITEMS_MAX]), m["default"] - 1, m["seconds"] * 1000,
+                MENU_HOLD_C[m["hold"]], _comment(m["name"])))
+        L.append("};")
+        L.append("static struct kit_menu menu[N_MENUS] = {%s};" % ", ".join(
+            '{ .scene = "hud", .node = "%s_Menu%d" }' % (st, k + 1) for k in range(len(menus))))
+        L.append("static int menu_picked[N_MENUS][5];  /* each player's last pick this game, 1..n (0 = none yet) */")
+        L.append("static int menu_got[N_MENUS];        /* this tick: the item picked (0..n-1), else -1 */")
+        L.append("")
+        L.append("UNUSED static void menu_open(int i)")
+        L.append("{")
+        L.append("    if (!kit_menu_open(&menu[i], MENU[i].head, MENU[i].items, MENU[i].n, MENU[i].dflt, MENU[i].ms, MENU[i].hold))")
+        L.append('        pm_log("menu %d: not opened (open already, or no game)", i + 1);')
+        L.append("}")
+        L.append("")
+        L.append("UNUSED static void menu_close(int i) { kit_menu_close(&menu[i]); }")
+        L.append("")
+        L.append("UNUSED static long long menu_value(int i)")
+        L.append("{")
+        L.append("    unsigned p = pm_player();")
+        L.append("    return p >= 1 && p <= 4 ? (long long)menu_picked[i][p] : 0LL;")
+        L.append("}")
+        L.append("")
+        L.append("/* 1 while one of its menus is open: its clock waits */")
+        L.append("static int menu_open_any(void)")
+        L.append("{")
+        L.append("    int k;")
+        L.append("    for (k = 0; k < N_MENUS; k++)")
+        L.append("        if (kit_menu_is_open(&menu[k])) return 1;")
+        L.append("    return 0;")
+        L.append("}")
+        L.append("")
+        L.append("/* the mode ends, the ball ends: an open menu closes with nothing picked */")
+        L.append("static void menus_close(void)")
+        L.append("{")
+        L.append("    int k;")
+        L.append("    for (k = 0; k < N_MENUS; k++) kit_menu_close(&menu[k]);")
+        L.append("}")
+        L.append("")
+        L.append("/* a shot one of its open menus takes (its buttons): no script hears it */")
+        L.append("static int menu_shot(uint64_t shot)")
+        L.append("{")
+        L.append("    int k;")
+        L.append("    for (k = 0; k < N_MENUS; k++)")
+        L.append("        if (kit_menu_shot(&menu[k], shot)) return 1;")
+        L.append("    return 0;")
+        L.append("}")
+    if g.videos:
+        L.append("")
+        L.append("/* PAD-1668: the video modes it plays (Play video mode). Each is a code mode of its own in mode.so; this")
+        L.append(" * mode and it share one struct (vm_link.h): an ask goes over, the video mode runs as a layer over this")
+        L.append(" * one (this one stands still), and its answer - how it went - comes back. A video mode not on the card")
+        L.append(" * never answers: its When it is over runs at once, nothing played. */")
+        for name in g.videos:
+            L.append("PAD_VM_LINK(%s);" % video_ident(name))
+        L.append("#define N_VIDS %d" % len(g.videos))
+        L.append("static const struct { const char *name; struct pad_vm_link *link; } VID[N_VIDS] = {")
+        for name in g.videos:
+            L.append("    { %s, &pad_vm_%s }," % (_c_str(name), video_ident(name)))
+        L.append("};")
+        L.append("static unsigned vid_wait[N_VIDS];   /* the ask it waits on the answer to; 0 none */")
+        L.append("static int vid_got[N_VIDS];         /* this tick: it is over (its When it is over runs) */")
+        L.append("static int vid_now[N_VIDS];         /* not on the card: over at the next tick */")
+        L.append("")
+        L.append("UNUSED static void video_play(int k, long long mult)")
+        L.append("{")
+        L.append("    struct pad_vm_link *l = VID[k].link;")
+        L.append("    if (vid_wait[k]) { pm_log(\"video mode %s: asked for already - it plays on\", VID[k].name); return; }")
+        L.append("    if (!l->present) {")
+        L.append("        pm_log(\"video mode %s: not on this card - nothing played\", VID[k].name);")
+        L.append("        l->played = 0;")
+        L.append("        vid_now[k] = 1;")
+        L.append("        return;")
+        L.append("    }")
+        L.append("    l->ask_mult = mult < 1 ? 1 : mult > 1000 ? 1000 : (int)mult;")
+        L.append("    vid_wait[k] = ++l->ask;")
+        L.append("    if (!vid_wait[k]) vid_wait[k] = ++l->ask;")
+        L.append("    pm_log(\"video mode %s: asked for (x%d in)\", VID[k].name, l->ask_mult);")
+        L.append("}")
     L.append("")
     L.append("/* ---- the shots, events and variables the blocks name ---- */")
     nshots, nevents, nvars, nhits = max(1, len(g.shots)), max(1, len(g.events)), max(1, len(g.var_names)), max(1, len(g.hits))
@@ -2868,6 +3513,17 @@ def to_c(program, slug):
         L.append(" * keeps one of these weak lines for all the modes built in; a mode in C shares it by"
                  " declaring the same. */")
         L.append('__attribute__((weak, visibility("hidden"))) long long %s[5];' % shared_ident(n))
+    saved = saved_vars(g)
+    if saved:
+        L.append("/* PAD-1402: the variables saved between games - the card's saved progress (pm_saved_get / pm_saved_put),")
+        L.append(" * each by its key; SAVED_ALL: one value for everyone (player 0's) */")
+        L.append("#define N_SAVED %d" % len(saved))
+        L.append("static const char *const SAVED_KEYS[N_SAVED] = {%s};" % ", ".join(_c_str(k) for _i, k, _a in saved))
+        L.append("static long long *const SAVED_AT[N_SAVED] = {%s};"
+                 % ", ".join(g.var(i, "0").replace("[0]", "") if i in g.shared else "V[%d]" % i for i, _k, _a in saved))
+        L.append("static const unsigned char SAVED_ALL[N_SAVED] = {%s};" % ", ".join("1" if a else "0" for _i, _k, a in saved))
+        L.append("static unsigned saved_stamp[5];             /* each player's owner as their values were read */")
+        L.append("static long long saved_kept[N_SAVED][5];     /* each value as last read or kept */")
     ntimers = max(1, len(g.timer_names))
     for i, n in enumerate(g.timer_names):
         L.append("/* T[%d] = the timer %s */" % (i, _comment(n)))
@@ -2908,6 +3564,9 @@ def to_c(program, slug):
     L.append("    unsigned player, ticks_left, seconds_shown, elapsed, shots;")
     L.append("    uint64_t total;")
     L.append("} run;")
+    L.append("/* PAD-1400: GAME_MODES 3 - each player's shots and total, kept across their turns; it ended in this game */")
+    L.append("UNUSED static struct { unsigned shots; uint64_t total; } own_p[5];")
+    L.append("UNUSED static int own_done;")
     L.append("static int sec_changed, ending;")
     L.append("UNUSED static int end_clip;                /* PAD-658: When the mode ends played a full-screen clip */")
     L.append("#define END_CLIP_MS      7000      /* ... its TOTAL stays this much longer: the clip covers it first (it "
@@ -3030,6 +3689,41 @@ def to_c(program, slug):
                             "of": bar_fill[1] if bar_fill else "1LL"}).split("\n"))
     if has_info:
         L.extend((_INFO_C % {"value": info_live or "0"}).split("\n"))
+    if meters:                                                  # PAD-1405
+        L.append("/* PAD-1405: its meters while it runs, each its value out of its most; hidden under a display of the")
+        L.append(" * game's, aside, and at its end */")
+        L.append("static void meters_show(int on)")
+        L.append("{")
+        L.append("    long long v, most;")
+        L.append("    int k;")
+        if any(m["numbers"] for m in meters):
+            L.append("    char a[32], b[32], w[48];")
+        L.append("    if (!on) {")
+        L.append("        for (k = 0; k < %d; k++) kit_meter_hide(&meter[k]);" % len(meters))
+        L.append("        return;")
+        L.append("    }")
+        for k, (m, (val, most)) in enumerate(zip(meters, meter_live)):
+            L.append("    v = %s;" % val)
+            L.append("    most = %s;" % most)
+            if m["numbers"]:
+                L.append("    pm_commas(a, sizeof a, v < 0 ? 0 : (uint64_t)v);")
+                L.append("    pm_commas(b, sizeof b, most < 0 ? 0 : (uint64_t)most);")
+                L.append("    pm_snprintf(w, sizeof w, %s, a, b);" % _c_str(
+                    (m["label"].replace("%", "%%") + " " if m["label"] else "") + "%s/%s"))
+                L.append("    kit_meter_set(&meter[%d], v, most, w);" % k)
+            else:
+                L.append("    kit_meter_set(&meter[%d], v, most, 0);" % k)
+        L.append("}")
+        L.append("")
+    if fades:
+        L.append("static void fades_off(void)             /* PAD-1405: its screen fades clear, at once */")
+        L.append("{")
+        L.append("    int k;")
+        L.append("    for (k = 0; k < %d; k++) kit_fade_off(&fade[k]);" % len(fades))
+        L.append("}")
+        L.append("")
+    if saved:
+        L.extend(_SAVED_C.split("\n"))
     for when in ("ball", "mode"):
         L.append("static void reset_%s(void)          /* the variables reset %s */" % (when, RESETS[when]))
         L.append("{")
@@ -3350,7 +4044,7 @@ def to_c(program, slug):
     L.append(" * game's own count only for a mode that waits them out: one that stacks with them plays on beside them */")
     L.append("UNUSED static int out_of_play(void)")
     L.append("{")
-    L.append("    return !run.on && (pm_other_running() || ((WAITS_OUT_MULTIBALL || GAME_MODES) && game_busy() != 0));")
+    L.append("    return !run.on && (others_run() || ((WAITS_OUT_MULTIBALL || GAME_MODES) && game_busy() != 0));")
     L.append("}")
     L.append("")
     L.append("/* PAD-680: its idle scripts count, note and show their meter through the game's battles - on Godzilla one runs")
@@ -3358,7 +4052,7 @@ def to_c(program, slug):
     L.append(" * stops them */")
     L.append("UNUSED static int counting(void)")
     L.append("{")
-    L.append("    return !run.on && !pm_other_running();")
+    L.append("    return !run.on && !others_run();")
     L.append("}")
     L.append("")
     L.append("static void start(const char *why, int counted);")
@@ -3410,10 +4104,20 @@ def to_c(program, slug):
     L.append("            return;")
     L.append("        }")
     L.append("    }")
-    L.append("    if (!pm_begin()) return;          /* another of our modes is running */")
+    L.append("    if (INSIDE[0] && !pm_mode_running_named(INSIDE)) {   /* PAD-1401: it runs inside that mode only */")
+    L.append("        static unsigned long said_in;")
+    L.append("        if (!said_in || pm_ms() - said_in >= 10000)")
+    L.append('            pm_log("not started (%s): it runs inside %s, which is not running", why, INSIDE);')
+    L.append("        said_in = pm_ms() ? pm_ms() : 1;")
+    L.append("        return;")
+    L.append("    }")
+    L.append("    if (!(LAYER ? pm_begin_layer(LAYER_PRIORITY, LAYER_FLAGS) : pm_begin()))")
+    L.append("        return;                       /* another of our modes is running (or LAYERS_MAX layers are) */")
     L.append("    pm_running_name(MODE_NAME);")
+    L.append("    under_layer = pm_layers() && !pm_layer_top();   /* PAD-1401: begun under a layer of mine: its glass waits */")
+    L.append("    hud_back = 0;")
     L.append("    if (DISPLAY_PRIORITY) pm_display_priority(DISPLAY_PRIORITY);   /* first: before the screen */")
-    L.append("    if (GAME_MODES == 2) {            /* the game's modes it holds off cannot start while it runs */")
+    L.append("    if (GAME_MODES >= 2) {            /* the game's modes it holds off cannot start while it runs */")
     L.append("        pm_block_list(BLOCK_IDS, BLOCK_N);")
     L.append("        pm_block_rules_keep_names(KEEP_RULES);")
     L.append("        if (pm_block_game_modes(1))")
@@ -3423,6 +4127,12 @@ def to_c(program, slug):
     L.append("            pm_log(\"isolated: this port cannot hold the game's modes off - it gives way to them\");")
     L.append("    } else if (GAME_MODES == 1) {")
     L.append("        pm_log(\"isolated: gives way - one of the game's modes starting ends it\");")
+    L.append("    }")
+    L.append("    if (GAME_MODES == 3) {            /* PAD-1400: the whole game - the game's own rules off underneath it */")
+    L.append("        unsigned q;")
+    L.append("        for (q = 0; q < 5; q++) own_p[q].shots = 0, own_p[q].total = 0;")
+    L.append("        if (!pm_own_game(1))")
+    L.append("            pm_log(\"the whole game: this port cannot switch the game's own rules off - they run beside it\");")
     L.append("    }")
     L.append("    run.own_mball = run.pick_mball = 0;")
     L.append("    if (pick_go == 2 && GAME_MODES) {   /* PAD-768: the pick ends the game's mini modes; a multiball plays on */")
@@ -3461,7 +4171,7 @@ def to_c(program, slug):
         L.append("    screen_away = 0;")
     L.append("    if (screen) {")
     L.append("        words(MODE_NAME, 0, 0);")
-    L.append("        pm_show(screen, 1);")
+    L.append("        pm_show(screen, !under_layer);")
     L.append("        if (WORDS_ONLY) flash_ticks = %d * TICKS_PER_SECOND / 1000;   /* PAD-521: its name over the intro */"
              % WORDS_NAME_MS)
     L.append("    }")
@@ -3476,7 +4186,15 @@ def to_c(program, slug):
         L.append("    }")
         L.append("    hud_level = 0;")
         L.append("    kit_hud_pips(&hud, HUD_GAUGE);      /* the build's count: any more are hidden */")
-        L.append("    kit_hud_begin(&hud, MODE_NAME, HUD_LINE);")
+        L.append("    {")
+        L.append("        struct kit_hud *was_up = kit_hud_up;")
+        L.append("        kit_hud_begin(&hud, MODE_NAME, HUD_LINE);")
+        L.append("        if (under_layer) {            /* PAD-1401: the layer over it keeps the glass */")
+        L.append("            kit_hud_show(&hud, 0);")
+        L.append("            if (was_up && was_up != &hud) kit_hud_show(was_up, 1);")
+        L.append("            hud_back = 0;")
+        L.append("        }")
+        L.append("    }")
     if media:
         L.append("    pa_load(&own);                    /* its own sounds' priorities, and its music */")
         L.append("    own.running = 1;")
@@ -3489,6 +4207,8 @@ def to_c(program, slug):
     L.append("    on_mode_start();")
     if has_info:
         L.append("    if (run.on) info_show(1);          /* PAD-547: what the start's blocks set, on the first frame */")
+    if meters:
+        L.append("    if (run.on) meters_show(!under_layer);   /* PAD-1405 */")
     if has_hud:
         L.append("    if (run.on) hud_show();            /* what the start's blocks set, on the first frame */")
     L.append("}")
@@ -3497,6 +4217,8 @@ def to_c(program, slug):
     L.append("{")
     L.append("    if (!run.on || ending) return;    /* an End block in When the mode ends */")
     L.append("    ending = 1;")
+    if menus:
+        L.append("    menus_close();                    /* PAD-1404: before When the mode ends, which may open one */")
     if battle_slots or place_ids or challenge_names:
         L.append("    const int won = battle_won;       /* PAD-706: as it ended, before When the mode ends runs */")
     L.append("    on_mode_end();")
@@ -3525,6 +4247,10 @@ def to_c(program, slug):
     L.append("    unlight_all();                    /* a show it ends with paints on, then hands back */")
     if has_info:
         L.append("    info_show(0);                     /* PAD-547: its line goes with it */")
+    if meters:
+        L.append("    meters_show(0);                   /* PAD-1405: its meters go with it */")
+    if fades:
+        L.append("    fades_off();                      /* PAD-1405: and its fades clear */")
     if words_only:
         L.append("    if (!points_award) points_hide();   /* PAD-709: a scored number goes; an Award's stays its moment */")
     L.append("    total_due = screen && screen_words ? award_ticks%s : 0;   /* PAD-574: an Award it ended on, then its TOTAL */"
@@ -3554,7 +4280,8 @@ def to_c(program, slug):
         L.append('        kit_hud_award(&hud, ENDING_HOLD_MS, kit_num(n, sizeof n, run.total), " ");')
         L.append("        kit_hud_hide_in(&hud, ENDING_HOLD_MS);")
         L.append("    }")
-    L.append("    if (GAME_MODES == 2) pm_block_game_modes(0);   /* the game's modes may start again */")
+    L.append("    if (GAME_MODES == 3 && pm_in_game()) own_done = 1;   /* PAD-1400: not again until the next game */")
+    L.append("    if (GAME_MODES >= 2) pm_block_game_modes(0);   /* the game's modes may start again */")
     L.append("    /* the total keeps the display watched for its moment on its HUD or its own screen (the kit's")
     L.append("     * kit_end_after, pm_end_holding); a drain or the game hands it back at once (end_now) */")
     L.append("    if (!(DISPLAY_PRIORITY && %s && pm_end_holding(ENDING_HOLD_MS + total_due * 1000 / TICKS_PER_SECOND))) {"
@@ -3597,6 +4324,10 @@ def to_c(program, slug):
     L.append("    if (screen) pm_show(screen, 0);")
     if has_info:
         L.append("    info_show(0);")
+    if meters:
+        L.append("    meters_show(0);                   /* PAD-1405 */")
+    if fades:
+        L.append("    fades_off();")
     L.append("    if (DISPLAY_PRIORITY) pm_display_priority(0);")
     if has_hud:
         L.append("    kit_hud_drop_now();")
@@ -3824,10 +4555,15 @@ def to_c(program, slug):
     L.append("    int i, was_on = run.on;           /* the mode's state before this shot */")
     L.append("    int idle;")
     L.append("    if (!pm_in_game() || p < 1 || p > 4) return;")
+    if menus:
+        L.append("    if (menu_shot(shot)) return;      /* PAD-1404: an open menu's buttons are the menu's */")
     L.append("    /* PAD-675: while the mode is not running, and no other of ours is, its idle scripts count toward it -")
     L.append("     * through the game's battles too (PAD-680); while another of ours runs nothing counts, notes or shows */")
     L.append("    idle = !was_on && counting();")
     L.append("    (void)idle;")
+    L.append("    /* PAD-1401: a layer of mine over it stands it still, or has this shot to itself */")
+    L.append("    if (was_on && (pm_paused() || pm_shot_taken())) return;")
+    L.append("    if (was_on && TAKES_SHOTS && (shot & named)) pm_shot_claim();   /* none of mine under it sees it */")
     switch_scripts = scripts_of("switch")
     if switch_scripts:
         L.append("    if (shot & 1ull) {                /* PAD-675: a playfield switch was hit (its 0x1 dispatch) */")
@@ -3863,6 +4599,30 @@ def to_c(program, slug):
     L.extend(scripts_of("event"))
     L.append("}")
     L.append("")
+    # PAD-1401: the glass is the top layer's: its own screen, HUD, info line and the game's bar
+    L.append("/* PAD-1401: while a layer of mine is over it, its screen, HUD, info line and the game's bar are the top one's;")
+    L.append(" * on top again they are back - its HUD once nothing else's is up (a layer's TOTAL shows out first) */")
+    L.append("static void layer_glass(void)")
+    L.append("{")
+    L.append("    int under = pm_layers() && !pm_layer_top();")
+    L.append("    if (under != under_layer) {")
+    L.append("        under_layer = under;")
+    L.append('        pm_log(under ? "a layer of mine is over it: its screen and HUD wait" : "on top again: its screen and HUD are back");')
+    L.append("        if (screen && !WORDS_ONLY) pm_show(screen, !under%s);" % (" && !screen_away" if watch else ""))
+    if has_hud:
+        L.append("        hud_back = !under;")
+    if has_info:
+        L.append("        if (under) info_show(0);")
+    if meters:
+        L.append("        if (under) meters_show(0);    /* PAD-1405 */")
+    L.append("    }")
+    if has_hud:
+        L.append("    if (hud_back && (!kit_hud_up || kit_hud_up == &hud)) {")
+        L.append("        hud_back = 0;")
+        L.append("        kit_hud_show(&hud, 1);")
+        L.append("    }")
+    L.append("}")
+    L.append("")
     L.append("static void on_tick(void)")
     L.append("{")
     L.append("    unsigned seconds = 0;")
@@ -3878,8 +4638,21 @@ def to_c(program, slug):
         L.append("    find_total();")
     if has_info:
         L.append("    find_info();")
+    for k in range(len(meters)):
+        L.append("    kit_meter_tick(&meter[%d]);         /* PAD-1405: finds it, writes what changed */" % k)
+    for k in range(len(fades)):
+        L.append("    kit_fade_tick(&fade[%d]);           /* PAD-1405: and steps each fade */" % k)
     if has_hud:
         L.append("    kit_hud_tick(&hud);                /* finds it, expires an award, writes what changed */")
+    if menus:
+        L.append("    {                                 /* PAD-1404: its menus: drawn, timed, and a pick taken */")
+        L.append("        int k;")
+        L.append("        unsigned p = pm_player();")
+        L.append("        for (k = 0; k < N_MENUS; k++) {")
+        L.append("            menu_got[k] = kit_menu_tick(&menu[k]);")
+        L.append("            if (menu_got[k] >= 0 && p >= 1 && p <= 4) menu_picked[k][p] = menu_got[k] + 1;")
+        L.append("        }")
+        L.append("    }")
     if note_cue:
         L.append("    note_loop_tick();                 /* PAD-658: a note's loop goes with it */")
     if media:
@@ -3895,7 +4668,10 @@ def to_c(program, slug):
     for hm in hit_moves:
         L.append("            %s[p] = 0;" % hm)
     for i, (_n, reset) in enumerate(g.var_names):
-        L.append("            %s = 0;" % g.var(i, "p"))
+        if reset not in SAVED_RESETS:                # PAD-1402: a saved one is read again below
+            L.append("            %s = 0;" % g.var(i, "p"))
+    if saved:
+        L.append("            saved_stamp[p] = 0;       /* PAD-1402: each player's saved values read again */")
     if g.lit:
         L.append("            if (lit_as[p]) pm_log(\"a new game: player %u's light is out\", p);")
         L.append("            lit_as[p] = 0;            /* PAD-503: no one is lit at the start of a game */")
@@ -3905,10 +4681,15 @@ def to_c(program, slug):
     L.append("        for (v = 0; v < %d; v++) T[v] = 0;" % ntimers)
     if g.combos:
         L.append("        combo_clear();                /* PAD-708 */")
+    if menus:
+        L.append("        for (v = 0; v < N_MENUS; v++)   /* PAD-1404: no pick yet in a new game */")
+        L.append("            for (p = 0; p < 5; p++) menu_picked[v][p] = 0;")
     if done_hats:                                   # PAD-747: a met count belongs to its game
         L.append("        for (v = 0; v < %d; v++)" % len(done_hats))
         L.append("            for (p = 0; p < 5; p++) done_last[v][p] = 0, done_pend[v][p] = 0;")
     L.append("    }")
+    if saved:
+        L.append("    saved_tick();                     /* PAD-1402: saved values read for a new owner, a change kept */")
     if g.combos:
         L.append("    if (combo_chain_at && pm_ms() - combo_chain_at > combo_chain_ms)   /* PAD-708: its window lapsed */")
         L.append("        combo_chain_end();")
@@ -3978,7 +4759,7 @@ def to_c(program, slug):
         L.append("        if (!in_game || pm_player() != battle_player) {")
         L.append('            pm_log("the battle pick lapsed - the player changed or the game ended");')
         L.append("            pm_roster_done();             /* the runtime gives it back to that player, or drops it */")
-        L.append("        } else if (!run.on && pm_other_running()) {")
+        L.append("        } else if (!run.on && others_run()) {")
         L.append("            battle_picked = picked;       /* another of ours runs: it starts when that one ends */")
         L.append("            battle_at = pm_ms() + 500;")
         L.append("        } else {")
@@ -4013,7 +4794,7 @@ def to_c(program, slug):
         L.append("            }")
         L.append("            /* met: it runs the moment nothing is in its way (the mode just completed is often still")
         L.append("             * finishing) - another mode of ours, or one of the game's it gives way to */")
-        L.append("            if (done_pend[k][p] && !run.on && !pm_other_running() && !(GAME_MODES && pm_aside())) {")
+        L.append("            if (done_pend[k][p] && !run.on && !others_run() && !(GAME_MODES && pm_aside())) {")
         L.append("                done_pend[k][p] = 0;")
         L.append("                done_fired |= 1u << k;")
         L.append("            }")
@@ -4050,6 +4831,28 @@ def to_c(program, slug):
         L.append("        }")
         L.extend("    " + line if line else line for code in timer_scripts for line in code.split("\n"))
         L.append("    }")
+    menu_scripts = scripts_of("menu_pick")
+    if menus and menu_scripts:
+        L.append("    if (in_game) {                    /* PAD-1404: a menu picked this tick: its scripts */")
+        L.extend("    " + line if line else line for code in menu_scripts for line in code.split("\n"))
+        L.append("    }")
+    if g.videos:
+        L.append("    {                                 /* PAD-1668: a video mode it played is over: its answer came */")
+        L.append("        int k;")
+        L.append("        for (k = 0; k < N_VIDS; k++) {")
+        L.append("            vid_got[k] = vid_now[k] || (vid_wait[k] && VID[k].link->answered == vid_wait[k]);")
+        L.append("            if (vid_got[k]) {")
+        L.append("                vid_wait[k] = 0; vid_now[k] = 0;")
+        L.append("                pm_log(\"video mode %s is over: played %d, %d phase(s) won, %lld points\", VID[k].name,")
+        L.append("                       VID[k].link->played, VID[k].link->phases_won, VID[k].link->points);")
+        L.append("            }")
+        L.append("        }")
+        L.append("    }")
+        video_scripts = scripts_of("video_done")
+        if video_scripts:
+            L.append("    if (in_game) {                    /* PAD-1668: its When it is over scripts */")
+            L.extend("    " + line if line else line for code in video_scripts for line in code.split("\n"))
+            L.append("    }")
     if has_hud and gauge_live is not None and hud["gauge"]["meter"]:
         L.append("    if (!run.on) {                    /* PAD-658: the gauge as a meter while it is not running */")
         L.append("        if (in_game && counting()) {   /* PAD-675: hidden while another of ours runs (PAD-680) */")
@@ -4058,6 +4861,25 @@ def to_c(program, slug):
         L.append("        } else kit_hud_meter(&hud, -1, 0);")
         L.append("    }")
     L.append("    sec_changed = 0;")
+    L.append("    if (GAME_MODES == 3) {            /* PAD-1400: it starts with each game and follows its players */")
+    L.append("        if (!in_game) own_done = 0;")
+    L.append("        else if (!run.on && !own_done && pm_player() >= 1) {")
+    L.append("            start(\"the game's start\", 0);")
+    L.append("            if (!run.on) own_done = 1;")
+    L.append("        }")
+    L.append("        if (run.on && !in_game) {")
+    L.append("            end_now(\"the game is over\");")
+    L.append("            return;")
+    L.append("        }")
+    L.append("        if (run.on && pm_player() != run.player && pm_player() >= 1 && pm_player() <= 4) {")
+    L.append("            unsigned q = pm_player();")
+    L.append("            if (run.player >= 1 && run.player <= 4) own_p[run.player].shots = run.shots, own_p[run.player].total = run.total;")
+    L.append("            run.shots = own_p[q].shots;")
+    L.append("            run.total = own_p[q].total;")
+    L.append("            run.player = q;")
+    L.append('            pm_log("the whole game: player %u is up (%u scores, %llu)", q, run.shots, (unsigned long long)run.total);')
+    L.append("        }")
+    L.append("    }")
     L.append("    if (!run.on) return;")
     L.append("    if (!in_game || pm_player() != run.player) {")
     L.append('        end_now("the game moved on");')
@@ -4066,13 +4888,20 @@ def to_c(program, slug):
     L.append("    if (run.own_mball && pm_balls_in_play() < 2) run.own_mball = 0;   /* its multiball is over */")
     L.append("    if (run.pick_mball && pm_balls_in_play() < 2) run.pick_mball = 0;   /* PAD-768: the game's is over */")
     # PAD-710: a mode in the place of one of the game's modes is that mode: the game's others beside it do not end it
-    L.append("    if (GAME_MODES && pm_aside() && !((run.own_mball || run.pick_mball) && pm_aside() == (int)PM_STOCK_MULTIBALL)%s) {"
+    L.append("    if (GAME_MODES && GAME_MODES != 3 && pm_aside() && !((run.own_mball || run.pick_mball) && pm_aside() == (int)PM_STOCK_MULTIBALL)%s) {"
              % (" && !place_held" if place_ids else ""))
     L.append("        end_now(\"the game's own mode began\");   /* its screen and HUD go at once, as a tilt's */")
     L.append("        return;")
     L.append("    }")
+    L.append("    if (INSIDE[0] && !pm_mode_running_named(INSIDE)) {   /* PAD-1401: the mode it runs inside ended */")
+    L.append('        end("the mode it runs inside ended");')
+    L.append("        return;")
+    L.append("    }")
+    L.append("    layer_glass();")
+    L.append("    if (pm_paused()) return;          /* PAD-1401: a layer of mine over it stands it still: its clock too */")
     L.append("    run.elapsed++;")
-    L.append("    if (RUN_SECONDS%s) {" % (" && !clock_held()" if g.mech else ""))   # PAD-621: a hold_wait stops it
+    L.append("    if (RUN_SECONDS%s%s) {" % (" && !clock_held()" if g.mech else "",   # PAD-621: a hold_wait stops it
+                                         " && !menu_open_any()" if menus else ""))   # PAD-1404: so does a menu
     L.append("        if (run.ticks_left) run.ticks_left--;")
     L.append("        seconds = secs_left();")
     L.append("        if (seconds != run.seconds_shown) {")
@@ -4087,7 +4916,7 @@ def to_c(program, slug):
         L.append("    if (points_ticks && --points_ticks == 0) points_hide();   /* PAD-709 */")
         L.append("    else if (points_ticks) points_place();")
     if has_bar:
-        L.append("    bar_show(1);                      /* PAD-521: the clock along the bar */")
+        L.append("    if (!under_layer) bar_show(1);    /* PAD-521: the clock along the bar (PAD-1401: the top one's) */")
     L.append("    lamps_tick();")
     if g.mech:
         L.append("    scoop_tick();")
@@ -4101,15 +4930,17 @@ def to_c(program, slug):
         L.append("    if (run.on && screen) {           /* its screen out of the way of the game's (PAD-375) */")
         L.append("        int away = pm_display_covered() || pm_aside() || pm_game_words();   /* PAD-662: any screen of the game's */")
         L.append("        if (away != screen_away) {")
-        L.append("            pm_show(screen, !away && (!WORDS_ONLY || flash_ticks));")
+        L.append("            pm_show(screen, !away && !under_layer && (!WORDS_ONLY || flash_ticks));")
         L.append("            screen_away = away;")
         L.append("        }")
         L.append("    }")
     if has_hud:
         L.append("    if (run.on) hud_show();")
     if has_info:
-        L.append("    if (run.on) info_show(!pm_display_covered() && !pm_aside() && !pm_game_words()%s);   /* PAD-547, PAD-662 */"
+        L.append("    if (run.on) info_show(!under_layer && !pm_display_covered() && !pm_aside() && !pm_game_words()%s);   /* PAD-547, PAD-662 */"
                  % (" && !points_ticks" if words_only else ""))
+    if meters:
+        L.append("    if (run.on) meters_show(!under_layer && !pm_display_covered() && !pm_aside());   /* PAD-1405 */")
     L.append("}")
     L.append("")
     L.append("/* PAD-622: a drain while it runs ends it as its clock would - an Award it ended on, then its TOTAL - and the")
@@ -4148,6 +4979,8 @@ def to_c(program, slug):
     L.append("{")
     L.append("    unsigned t;")
     L.append("    for (t = 0; t < %d; t++) T[t] = 0;   /* a ball ending stops every timer */" % ntimers)
+    if menus:
+        L.append("    menus_close();                    /* PAD-1404: no pick for a ball that has gone */")
     if g.combos:
         L.append("    combo_clear();                    /* PAD-708: no combo runs on into the next ball */")
     L.extend(scripts_of("ball_end"))
@@ -5448,6 +6281,10 @@ def _hat_words(hat):
         return "when %s, %s" % (MP.EVENT_LABELS.get(hat.get("event"), hat.get("event")), when)
     if kind == "timer_done":
         return "when the timer %s runs out" % (hat.get("timer") or "(no timer)")
+    if kind == "menu_pick":                                                          # PAD-1404
+        return "when the player picks from the menu %s" % (hat.get("menu") or "(no menu)")
+    if kind == "video_done":                                                         # PAD-1668
+        return "when the video mode %s is over" % (hat.get("video") or "(no video mode)")
     if kind == "combo":                                                             # PAD-708
         return combo_words(hat)
     if kind == "battle":                                                             # PAD-706

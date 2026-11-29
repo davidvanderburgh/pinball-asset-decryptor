@@ -125,9 +125,10 @@ def test_what_is_spare_is_the_games_own_tables():
     drive = _lift(src, "int pm_spare_drive(")
     assert drive.index("pm_spare_output(") < drive.index('fn("coil_frame")')     # checked before anything is sent
     level = _lift(src, "static int spare_level(")
-    assert "+ 28u + 2u * bit" in level and "return -1" in level                  # a switch of the game's: never read
+    assert "+ SW_IDS + 2u * bit" in level and "return -1" in level              # a switch of the game's: never read
+    assert re.search(r"^#define SW_IDS  28u", src, re.M) and re.search(r"^#define SW_CUR  20u", src, re.M)   # Spike 2's
     assert "spare_sw_named[node]" in level            # a bit a switch entry names is the game's, map or not (Deadpool 1.14)
-    check = _lift(src, "static unsigned spare_sw_struct(")
+    check = _lift(src, "static pm_addr spare_sw_struct(")       # PAD-1329: pointer-sized (Spike 3)
     assert "n < SW_NODES" in check and "bad" in check and "spare_sw_ok = -1" in check
     assert re.search(r"^#define SW_NODES 32u", src, re.M)
     old = _lift(src, "static int spare_sw_listen(")                             # the older framework's listener table
@@ -139,10 +140,11 @@ def test_what_is_spare_is_the_games_own_tables():
 
 def test_every_end_turns_a_spare_output_off():
     src = _src()
-    assert 'spare_outs_off("the mode ended")' in _lift(src, "void pm_end(void)")
+    assert "layers_end_lets_go();" in _lift(src, "void pm_end(void)")   # PAD-1401: once none of ours runs
+    assert 'spare_outs_off("the mode ended")' in _lift(src, "static void layers_end_lets_go(void)")
     assert 'spare_outs_off("the ball ended")' in src
     tick = _lift(src, "static void spare_tick(")
-    assert "!pm_in_game()" in tick and "!running" in tick
+    assert "!pm_in_game()" in tick and "!any_ours()" in tick   # PAD-1401: no mode of ours, base or layer
     assert "spare_tick();" in _lift(src, "static void on_tick(pm_reg *r)")
     assert 'fn("coil_off")' in _lift(src, "static void spare_out_off(")
 
@@ -166,17 +168,17 @@ def test_the_ports_carry_the_wrappers_by_their_words():
     for path in sorted(PORTS.glob("*.port")):
         lines = _port_lines(path)
         assert "coil_frame" in lines, path.name                                  # every build has the wrapper
-        assert [int(w, 0) for w in lines["coil_frame"][1:3]] == list(sio.FRAME[:2]), path.name
+        assert [int(w, 0) for w in lines["coil_frame"][1:3]] in (list(sio.FRAME[:2]), [sio.FRAME[0], sio.FRAME16]), path.name  # PAD-1555: 16 coils
         if "sw_struct" in lines:
             full += 1
-            assert [int(w, 0) for w in lines["coil_off"][1:3]] == list(sio.OFF[:2]), path.name
+            assert [int(w, 0) for w in lines["coil_off"][1:3]] in (list(sio.OFF[:2]), [sio.OFF16, sio.OFF[1]]), path.name
             assert "coil_table" in lines and "coil_count" in lines, path.name
         else:                                       # the older framework: its listener table, board table, coil query
             old += 1
             assert {"sw_listen", "sw_boards", "coil_used"} <= set(lines), path.name
             assert lines["coil_used"][1] == "0xe92d43f8", path.name                  # push {r3-r9, lr}
             assert "coil_off" not in lines and "coil_table" not in lines, path.name
-    assert full == 59                                                            # the newer framework's builds
+    assert full == 69                                                            # the newer framework's builds (PAD-1555: + 10)
     assert old == 10
 
 
@@ -249,8 +251,10 @@ def test_blocks_compile_to_the_sdk_calls():
 def test_only_a_proven_build_offers_them():
     profiles = MP.profiles()
     assert profiles["godzilla_pro_1_16"].spare == ("in", "out")
-    assert sum(1 for p in profiles.values() if p.spare == ("in", "out")) == len(MP.SPARE_IO_PROVEN) == 69
-    for p in profiles.values():
+    spike2 = {k for k in MP.SPARE_IO_PROVEN if not k.endswith("/spike3")}        # PAD-1329 adds Spike 3 builds
+    s2 = [p for p in profiles.values() if not p.key.endswith("_spike3")]        # Spike 3's: test_pad1329
+    assert sum(1 for p in s2 if p.spare == ("in", "out")) == len(spike2) == 79   # PAD-1555: + 10
+    for p in s2:
         key = "%s-%s" % (p.key.rsplit("_", 2)[0], ".".join(p.key.rsplit("_", 2)[1:]))
         if key not in MP.SPARE_IO_PROVEN:
             assert p.spare == (), p.key

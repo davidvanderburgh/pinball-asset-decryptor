@@ -67,6 +67,13 @@ function Sheet({ d, onClose }) {
   const inv = d.inventory;
   const w = sum.wired || {};
   const part = (k, name) => (w[k] ? html`<${Chip} kind=${w[k][0] === w[k][1] ? "ok" : "warn"} sm>${w[k][0]} of ${w[k][1]} ${name}<//>` : null);
+  // PAD-1629: the DOF list sits below every switch, coil and light, where
+  // Msaint30 did not find it; its chip in the top row jumps there (showing
+  // the whole sheet first, as "Only what is missing" hides the list)
+  const toDof = () => {
+    setOnlyMissing(false);
+    setTimeout(() => { const h = document.getElementById("vpx-sheet-dof"); if (h) h.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+  };
   const head = (cols) => html`<thead><tr>${cols.map((c) => html`<th>${c}</th>`)}</tr></thead>`;
   return html`<${Modal} title=${(sum.title || d.title) + ": what a Visual Pinball table needs"} icon="file" xwide cls="vpx-sheet" onClose=${onClose}
     footer=${html`
@@ -82,6 +89,8 @@ function Sheet({ d, onClose }) {
         ${sum.guesses ? html`<${Chip} sm>${sum.guesses} GUESS<//>` : null}
         ${sum.id_mismatch ? html`<${Chip} kind="warn" sm>${sum.id_mismatch} ids disagree<//>` : null}`
         : html`<${Chip} sm>${sum.switches} switches<//><${Chip} sm>${sum.coils} coils<//><${Chip} sm>${sum.inserts} inserts<//>`}
+      ${d.dof && d.dof.length ? html`<${Chip} sm onClick=${toDof}
+        title="Jump to the DOF events list near the bottom: every event this table sends DOF once patched, with its number and what it is.">${d.dof.length} DOF events ↓<//>` : null}
       ${inv ? html`<span class="small muted">${inv.name}: ${inv.brain === "pad" ? "already patched for PAD.Controller" : inv.brain === "rom" ? "a ROM table" : "a scripted tribute"}, ${inv.script_lines} lines of script${d.map ? ", map " + d.map : ""}.</span>` : null}
     </div>
     <div class="small muted">The table talks to the game in the machine's own numbers: a switch is 1000 + id, a lamp 1000 + node × 100 + index (an RGB insert: its first LED), a coil the small number its map gives it (flippers 46/48/36). A map names the table object for each part; <code>tools/spike2_emu/vpx/README.md</code> has the shape.</div>
@@ -107,6 +116,11 @@ function Sheet({ d, onClose }) {
       <tbody>${ins.map((g) => html`<tr class=${g.ok === "no" ? "miss" : ""}>${marked ? html`<td><${Ok} v=${g.ok} /></td>` : null}
         <td class="mono">${g.lamp}</td><td class="mono muted">${g.leds}</td><td><b>${g.name}</b></td><td>${g.rgb ? "yes" : ""}</td><td class="mono muted">${at(g)}</td></tr>`)}</tbody></table>
     ${off.length && !onlyMissing ? html`<div class="small muted"><b>Off the playfield</b> (no table light): ${off.slice(0, 120).map((g) => g.name + " (" + g.lamp + ")").join(", ")}${off.length > 120 ? " …" : ""}</div>` : null}
+    ${d.dof && d.dof.length && !onlyMissing ? html`<h3 id="vpx-sheet-dof">DOF events <span class="small muted">${d.dof.length}${d.dof_rom ? ", table name " + d.dof_rom : ""}</span></h3>
+      <div class="small muted">What DOF hears from this table once patched, to write DOF configs of your own (Save Markdown or Export CSV keeps the list). S, L and W are the table's own solenoid, lamp and switch numbers (a ROM table's are the original machine's, the ones its DOF config already uses); E are named events: the table script's own DOF calls, and the cabinet's events set in the Cabinet row.</div>
+      <table class="vpx-sheet-table">${head(["kind", "number", "what", "from", "sent"])}
+        <tbody>${d.dof.map((r) => html`<tr><td class="mono">${r.kind}</td><td class="mono">${r.number}</td><td><b>${r.name}</b></td>
+          <td class="small muted">${r.from}</td><td class="small">${r.when}</td></tr>`)}</tbody></table>` : null}
     ${d.wrong && d.wrong.length ? html`<h3>The map and this PC's switch table disagree <span class="small muted">${d.wrong.length}</span></h3>
       <div class="small muted">Either the map was built from an older reading of the title or the switch table here is stale: the switch table of the run the table attaches to is the numbering that counts.</div>
       <table class="vpx-sheet-table">${head(["object", "map id", "the map says", "this PC's switch table says"])}
@@ -122,23 +136,27 @@ function Sheet({ d, onClose }) {
 
 // PAD-1304: the Cabinet row. The backglass: where B2S puts it, or filling a
 // screen (each patched table gets a <name>.res saying so). B2S's own DMD
-// hidden: the game's screen is the DMD. The two buttons' LEDs as DOF E
-// events, blank = not sent (E190 / E191 suggested).
+// hidden: the game's screen is the DMD. The two buttons' LEDs and (PAD-1460)
+// the machine's shaker motor as DOF E events, blank = not sent: the box says
+// "off" (PAD-1480: a greyed 192 read as set), E190 / E191 / E192 suggested in
+// its tooltip.
 function CabinetRow({ c, disabled }) {
+  const [lines, setLines] = useState(false);
+  const nColours = (c.strip_colours || []).length || 8;
   const screens = c.screens || [];
   const opts = [{ value: "0", label: "Where B2S puts it" }].concat(screens.map((m) => ({
     value: String(m.n), label: "Screen " + m.n + (m.primary ? " (main)" : "") + ", " + m.w + "×" + m.h })));
-  const dof = (k, label, suggested) => html`<span class="vpx-dof small">${label} E<${Field} sm type="number" width="66px" min="0" max="999"
-      value=${c[k] ? String(c[k]) : ""} placeholder=${String(suggested)} disabled=${disabled}
-      title=${{ head: label + " button light to DOF", lines: ["The DOF event (E number) the button's LED is sent as while a table plays; blank: not sent.",
-        "Give it the same number in your DOF config's line for this button (" + suggested + " is free on most)."] }}
+  const dof = (k, label, suggested, tipText) => html`<span class="vpx-dof small">${label} E<${Field} sm type="number" width="66px" min="0" max="999"
+      value=${c[k] ? String(c[k]) : ""} placeholder="off" disabled=${disabled}
+      title=${tipText || { head: label + " button light to DOF", lines: ["The DOF event (E number) the button's LED is sent as while a table plays; off (blank): not sent.",
+        "Type a number here, e.g. " + suggested + " (free on most), and give the button the same E" + suggested + " in your DOF config's line for the table."] }}
       onChange=${() => {}}
       onCommit=${(v) => { const n = parseInt(v, 10) || 0; if (n !== (c[k] || 0)) call("vpx.set_cabinet", { [k]: n }); }} /></span>`;
   return html`<div class="vpx-strip-row">
     <span class="h2">Cabinet</span>
     <span class="small muted" ...${tip({ head: "A cabinet with the game's screen on the backglass monitor.",
       lines: ["The backglass (B2S) goes to a screen of its own: each patched table gets a <name>.res beside it.",
-        "The start and lockdown button lights go to DOF, and each table's backbox light (BACKBOX GI) to the backglass bulbs you pick on its row."] })}>Backglass on</span>
+        "The start and lockdown button lights, the machine's shaker motor and its cabinet light strips go to DOF, and each table's backbox light (BACKBOX GI) to the backglass bulbs you pick on its row."] })}>Backglass on</span>
     <${Select} sm value=${String(c.backglass || 0)} options=${opts} disabled=${disabled}
       title="The screen the table's backglass fills. Where B2S puts it: its own ScreenRes.txt, as before."
       onChange=${(v) => call("vpx.set_cabinet", { backglass: parseInt(v, 10) || 0 })} />
@@ -148,7 +166,44 @@ function CabinetRow({ c, disabled }) {
     <span class="sp"></span>
     ${dof("dof_start", "Start", (c.suggested || {}).start || 190)}
     ${dof("dof_lockdown", "Lockdown", (c.suggested || {}).lockdown || 191)}
+    ${dof("dof_shaker", "Shaker", (c.suggested || {}).shaker || 192, { head: "The machine's shaker motor to DOF",
+      lines: ["The DOF event (E number) sent while the game runs its shaker motor; off (blank): not sent.",
+        "Type a number here, e.g. " + ((c.suggested || {}).shaker || 192) + " (free on most), and put the same E" + ((c.suggested || {}).shaker || 192) + " in your DOF config's Shaker column for the table.",
+        "The game shakes only while its own SHAKER MOTOR setting has the motor fitted (Jaws LE has it on as it comes)."] })}
+    ${dof("dof_strips", "Strips", (c.suggested || {}).strips || 200, { head: "The cabinet light strips to DOF",
+      lines: ["The first DOF event (E number) of the game's cabinet light strips: the expression lighting blades where the game has them, else its speaker lights, on both sides. Off (blank): not sent.",
+        "Each part of each side gets " + nColours + " E numbers in a row, one per color (" + (c.strip_colours || []).join(", ") + "): the one nearest the game's color is lit at its brightness, the rest are off.",
+        "DOF lines… gives the text to paste into your DOF config's strip columns for the table."] })}
+    <${Select} sm value=${String(c.strip_parts || 1)} disabled=${disabled || !c.dof_strips}
+      options=${[1, 2, 3, 4, 6, 8].map((n) => ({ value: String(n), label: n === 1 ? "whole side" : n + " parts a side" }))}
+      title=${{ head: "How finely each strip follows the game", lines: ["Whole side: each side's strip shows one color. More parts: each side is cut into that many pieces, bottom to top, so a light running up or down the blades runs up or down your strips too.",
+        "More parts use more E numbers: " + nColours + " per part per side."] }}
+      onChange=${(v) => call("vpx.set_cabinet", { strip_parts: parseInt(v, 10) || 1 })} />
+    <${Button} size="sm" kind="ghost" disabled=${!c.dof_strips} onClick=${() => setLines(true)}
+      title="The DOF config text for the left and right strip, to copy">DOF lines…<//>
+    ${lines && c.dof_strips ? html`<${StripLines} c=${c} onClose=${() => setLines(false)} />` : null}
   </div>`;
+}
+
+// PAD-1571: the DOF config text for the cabinet light strips, a box per side
+// to copy into the DOF Config Tool's (or a directoutputconfig's) strip column.
+function StripLines({ c, onClose }) {
+  const sl = c.strip_lines || {};
+  const parts = c.strip_parts || 1;
+  const n = (c.strip_colours || []).length || 8;
+  const last = c.dof_strips + 2 * parts * n - 1;
+  const copy = (t) => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => {}); };
+  const side = (key, label) => html`<div class="vpx-strip-lines">
+      <div class="small"><b>${label}</b> <${Button} size="sm" kind="ghost" icon="copy" onClick=${() => copy(sl[key] || "")}>Copy<//></div>
+      <textarea class="mono small" readonly rows="4" style="width:100%">${sl[key] || ""}</textarea></div>`;
+  return html`<${Modal} title="Cabinet light strips: DOF lines" icon="copy" onClose=${onClose}
+    footer=${html`<${Button} kind="primary" onClick=${onClose}>Close<//>`}>
+    <p class="small">The strips use E${c.dof_strips} to E${last}: ${parts === 1 ? "each side one color" : parts + " parts a side, bottom to top"}, ${n} colors each.
+      Paste each side's line into the column of that side's LED strip for the table, in the DOF Config Tool or your directoutputconfig.
+      NOBOOL makes the game's brightness the strip's.</p>
+    ${side("left", "Left strip")}
+    ${side("right", "Right strip")}
+  <//>`;
 }
 
 // PAD-1304: which of a backglass's bulbs light with the backbox's GI.

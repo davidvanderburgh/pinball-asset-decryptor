@@ -205,17 +205,26 @@ def shot_lit_words(lit):
 #: sound bank be rewritten). They need only the record lookup, not the resolver or the menu setting.
 #: Not here: every build older than its game's latest.
 TURN_PROVEN = frozenset({
-    "aerosmith-1.16", "aerosmith_le-1.16", "avengers_infinity_le-1.10",
-    "avengers_infinity_pro-1.10", "batman-1.14",
-    "beatles-1.29", "deadpool_le-1.16", "deadpool_pro-1.16", "dungeons_and_dragons_le-1.10",
-    "dungeons_and_dragons_pro-1.10", "elvira3-1.13", "foo_fighters_le-1.04",
-    "foo_fighters_pro-1.04", "godzilla_le-1.16", "godzilla_pro-1.16", "guardians-1.15",
+    # PAD-1555 2026-11-25 (newbuild/turnjob.sh + turncheck.py; sets built by engine.write_overrides: a slot one request
+    # plays alone replaced by a 500 Hz tone, its files 2 and 3 in turn 1000 / 2000 Hz in the app's sound bank; the
+    # request fired six times in attract): the tone after each fire was the file the runtime said it played, in turn;
+    # each in its game's earlier build's place (the latest build only)
+    "king_kong_le-1.01", "avengers_infinity_le-1.12", "avengers_infinity_pro-1.12", "foo_fighters_pro-1.05",
+    "king_kong_pro-1.01", "metallica_spike-1.05",
+    "foo_fighters_le-1.05",   # its slot (idx 450) runs 3.45 s: fired 5 s apart (a fire while it plays starts nothing)
+    # D&D 1.11 in 1.10's place: its image.bin and its own bank fill the machine's memory (BANK_SONG_NO_ROOM), so Write
+    # refuses the files of an audible slot ("too long for this card: it goes into a sound bank") on 1.11 exactly as it
+    # does on 1.10 today (PAD-1555, the same one-slot build on both)
+    "dungeons_and_dragons_le-1.11", "dungeons_and_dragons_pro-1.11",
+    "aerosmith-1.16", "aerosmith_le-1.16", "batman-1.14",
+    "beatles-1.29", "deadpool_le-1.16", "deadpool_pro-1.16", 
+    "elvira3-1.13", "godzilla_le-1.16", "godzilla_pro-1.16", "guardians-1.15",
     "guardians_le-1.15", "iron_maiden_le-1.18", "iron_maiden_pro-1.18", "james_bond_60th_le-1.11",
     "james_bond_le-1.06", "james_bond_pro-1.06", "jaws_le-1.02", "jaws_pro-1.02",
     "john_wick_le-1.02", "john_wick_pro-1.02", "jurassic_park_le-1.16", "jurassic_park_pro-1.16",
-    "jurassic_park_the_pin-1.05", "king_kong_le-0.97", "king_kong_pro-0.97",
+    "jurassic_park_the_pin-1.05", 
     "led_zeppelin_le-1.22", "led_zeppelin_pro-1.22", "mando_le-1.45", "mando_pro-1.45",
-    "metallica_spike-1.04", "munsters_le-1.28", "munsters_pro-1.28", "rush_le-1.19",
+    "munsters_le-1.28", "munsters_pro-1.28", "rush_le-1.19",
     "rush_pro-1.19", "star_wars_elg-1.10", "star_wars_le-1.31", "star_wars_pro-1.31",
     "stranger_things-1.13", "stranger_things_le-1.13", "sword_of_rage_le-1.19",
     "sword_of_rage_pro-1.19", "turtles_le-1.59", "turtles_pro-1.59", "uncanny_xmen_le-0.98",
@@ -229,9 +238,15 @@ NOT_PROVEN = ("Music modes are not offered on %s. They work on the latest versio
 #: PAD-724: the latest builds whose program cannot grow (:data:`.menu_settings.NO_ROOM`)
 NO_ROOM = ("Music modes are not offered on %s: its game program has no room to grow, so its "
            "operator menu cannot take MUSIC MODE.")
+#: PAD-1378: why a song of the game's own sound banks takes no file on a build with no room for a
+#: bank of this app's beside them (:data:`BANK_SONG_NO_ROOM`)
+NO_BANK_ROOM = ("On %s, a song of the game's music banks cannot have a file for another mode: the "
+                "game's sound bank and its biggest music bank fill the machine's memory, so there is "
+                "no room for the bank its files would play from.")
 NOT_PROVEN_TURNS = ("Sounds in turn are not offered on %s. They work on the latest version of each "
                     "Stern Spike 2 game: update the machine's code to use them.")
-NOT_SOUND = "Only a sound the game keeps in its sound bank (an idx file) can have a file for another mode."
+NOT_SOUND = ("Only one of the game's own sounds (an idx file, or a song of its music banks: "
+             "music_catNN_NNNN) can have a file for another mode.")
 NOT_SOUND_TURN = "Only a sound the game keeps in its sound bank (an idx file) can play files in turn."
 #: PAD-641: why the flipper buttons cannot play sounds in attract on a build
 NO_TITLE_ATTRACT = ("The app cannot tell which game this project is for, so it cannot give its flipper "
@@ -244,6 +259,8 @@ NO_SHOTS = "Sounds on the shots of the game's modes are not offered on %s: %s."
 
 #: PAD-1068: or the Extract tab's Length-prefix names, ``audio/02m21s867 - idx0384 - music - ....wav``
 _IDX_RE = re.compile(r"(?:^|/)(?:\d+m\d+s\d+ - )?idx(\d+)")
+#: PAD-1358: a music bank's song, ``audio/music_cat02_0000 - name.wav`` (record 0 of image-sc02.bin)
+_BANK_SLOT_RE = re.compile(r"(?:^|/)(?:\d+m\d+s\d+ - )?music_cat(\d+)_(\d+)", re.IGNORECASE)
 
 
 class SoundModeError(ValueError):
@@ -304,23 +321,44 @@ class Modes:
     #: PAD-1317: the co-op awards ceremony's music (a WAV, coop_play.ceremony_audio), on the intro's carrier (a build
     #: sets it; never saved)
     ceremony: str = ""
+    #: PAD-1611: the co-op character select's music (a WAV, coop_play.select_audio), on the intro's carrier (a build
+    #: sets it; never saved)
+    select: str = ""
+    #: PAD-1637: the co-op sounds' own files in music modes 2.., ``[(role, music mode, WAV)]`` (role: the pseudo mode
+    #: of the sound in mode 1, :data:`INTRO_MODE` .. :data:`SELECT_MODE`), on the intro's carrier (a build sets them;
+    #: never saved)
+    coop_modes: list = field(default_factory=list)
+    #: PAD-1637: the highest music mode a co-op sound has a file of its own for in the project (:func:`load` sets it
+    #: from coop_play; never saved), so the card's MUSIC MODE offers it before a build has made the WAVs
+    coop_top: int = 0
+    #: PAD-1637: the highest music mode a game mode's own sound has a file for (:func:`load`; never saved), and
+    #: whether this build carries any of them (the engine sets it once the modes' sounds are on the card)
+    own_top: int = 0
+    own_mm: bool = False
+    #: PAD-1589: the spoken scores' number words, ``[(word number, WAV)]`` (accessibility.WORDS), on a carrier of their
+    #: own: its slot and the build's carrier ``{"request", "slot"}`` (a build sets them; never saved)
+    speak: list = field(default_factory=list)
+    speak_rel: str = ""
+    speak_plan: dict = field(default_factory=dict)
 
     @property
     def coop(self):
         """PAD-1123: whether a build carries a co-op sound: the intro's, a character's once picked or (PAD-1317) the
-        awards ceremony's music."""
-        return bool(self.intro or self.picks or self.ceremony)
+        awards ceremony's music or (PAD-1611) the character select's."""
+        return bool(self.intro or self.picks or self.ceremony or self.select or self.coop_modes)
 
     @property
     def any(self):
         """Whether a build has anything of these to carry: a music mode, a sound in turn or a
         sound for the flipper buttons in attract (PAD-945: or a sound on a shot in a game mode)."""
-        return bool(self.count or self.turns or self.attract or self.jukebox or self.shots or self.coop)
+        return bool(self.count or self.turns or self.attract or self.jukebox or self.shots or self.coop or self.speak)
 
     @property
     def count(self):
         """How many modes the card offers: the highest mode a file is set for (2 or more), else 0."""
         top = max((m for files in self.slots.values() for m in files), default=0)
+        top = max([top, int(self.coop_top or 0), int(self.own_top or 0)]
+                  + [int(m) for _r, m, _f in self.coop_modes])   # PAD-1637: co-op's and the game modes' own
         return top if top >= 2 else 0
 
     def name(self, mode):
@@ -361,13 +399,16 @@ class Modes:
                    if self.shot_rel else [])
                 + ([(self.intro_rel, INTRO_MODE, self.intro)] if self.intro_rel and self.intro else [])
                 + ([(self.intro_rel, INTRO_MODE + int(n), f) for n, f in self.picks] if self.intro_rel else [])
-                + ([(self.intro_rel, CEREMONY_MODE, self.ceremony)] if self.intro_rel and self.ceremony else []))
+                + ([(self.intro_rel, CEREMONY_MODE, self.ceremony)] if self.intro_rel and self.ceremony else [])
+                + ([(self.intro_rel, SELECT_MODE, self.select)] if self.intro_rel and self.select else [])
+                + ([(self.intro_rel, coop_mode(r, m), f) for r, m, f in self.coop_modes] if self.intro_rel else [])
+                + ([(self.speak_rel, speak_mode(k), f) for k, f in self.speak] if self.speak_rel else []))
 
     def level(self, rel, mode):
         """Mode *mode*'s file's loudness offset in dB for slot *rel* (0: matched to the slot's
         sound), or ``None`` for a project saved before mode files had their own. A file in turn
         has a loudness of its own too (PAD-638: ``turn_levels``), 0 unless one was set."""
-        if is_juke(mode) or is_shot(mode) or is_intro(mode):
+        if is_juke(mode) or is_shot(mode) or is_intro(mode) or is_speak(mode):
             return 0
         if is_mode_turn(mode):
             m, k = mode_turn_of(mode)
@@ -439,29 +480,98 @@ PICKED_MAX = 16
 CEREMONY_MODE = INTRO_MODE + PICKED_MAX + 1
 
 
+#: PAD-1611: the co-op character select's music is built under this one, on the same carrier
+SELECT_MODE = CEREMONY_MODE + 1
+
+
+#: PAD-1637: a co-op sound's own file in music mode m (2..MAX_MODES) is built under COOP_MM_BASE + (m - 2) *
+#: COOP_MM_STRIDE + (its role - INTRO_MODE): above the spoken words, below the jukebox
+COOP_MM_BASE = 4200
+COOP_MM_STRIDE = 32
+
+
+def coop_mode(role, m):
+    """PAD-1637: the pseudo mode co-op sound *role* (:data:`INTRO_MODE` .. :data:`SELECT_MODE`) is built under in
+    music mode *m* (mode 1: *role* itself)."""
+    return int(role) if int(m) <= 1 else COOP_MM_BASE + (int(m) - 2) * COOP_MM_STRIDE + int(role) - INTRO_MODE
+
+
+def _is_coop_mm(mode):
+    k = int(mode) - COOP_MM_BASE
+    return 0 <= k < (MAX_MODES - 1) * COOP_MM_STRIDE and k % COOP_MM_STRIDE <= SELECT_MODE - INTRO_MODE
+
+
+def coop_role(mode):
+    """PAD-1637: the co-op sound a pseudo mode is (its mode 1 pseudo mode), whatever music mode it is for."""
+    return INTRO_MODE + (int(mode) - COOP_MM_BASE) % COOP_MM_STRIDE if _is_coop_mm(mode) else int(mode)
+
+
+def coop_music_mode(mode):
+    """PAD-1637: the music mode a co-op sound built under *mode* plays in (1: the plain one, mode 1's)."""
+    return 2 + (int(mode) - COOP_MM_BASE) // COOP_MM_STRIDE if _is_coop_mm(mode) else 1
+
+
 def is_intro(mode):
     """The co-op intro's sound, or (PAD-1123) a co-op character's once picked, or (PAD-1317) the awards ceremony's
-    music: the sounds on the co-op intro's carrier."""
-    return INTRO_MODE <= int(mode) <= CEREMONY_MODE
+    music, or (PAD-1611) the character select's: the sounds on the co-op intro's carrier (PAD-1637: in any music
+    mode)."""
+    return INTRO_MODE <= int(mode) <= SELECT_MODE or _is_coop_mm(mode)
+
+
+#: PAD-1589: the spoken scores' word k (accessibility.WORDS, 0..SPEAK_MAX - 1) is built under SPEAK_BASE + k: above the
+#: co-op sounds, below the jukebox (built as a file in turn, matched to the carrier's loudness, never cut)
+SPEAK_BASE = 4100
+SPEAK_MAX = 64
+
+
+def speak_mode(k):
+    """PAD-1589: the pseudo mode spoken word *k* is built under."""
+    return SPEAK_BASE + int(k)
+
+
+def is_speak(mode):
+    """PAD-1589: one of the spoken scores' words."""
+    return SPEAK_BASE <= int(mode) < SPEAK_BASE + SPEAK_MAX
+
+
+def speak_of(mode):
+    """PAD-1589: the word number a sound built under *mode* says."""
+    return int(mode) - SPEAK_BASE
+
+
+def _speak_what(mode):
+    from .accessibility import WORDS
+    k = speak_of(mode)
+    return "the spoken word \"%s\"" % (WORDS[k] if 0 <= k < len(WORDS) else k)
 
 
 def is_ceremony(mode):
-    """PAD-1317: the co-op awards ceremony's music."""
-    return int(mode) == CEREMONY_MODE
+    """PAD-1317: the co-op awards ceremony's music (PAD-1637: in any music mode)."""
+    return coop_role(mode) == CEREMONY_MODE
+
+
+def is_select(mode):
+    """PAD-1611: the co-op character select's music (PAD-1637: in any music mode)."""
+    return coop_role(mode) == SELECT_MODE
 
 
 def picked_of(mode):
     """PAD-1123: the co-op character a sound built under *mode* is for (1-based), 0 for the intro's (and the
-    ceremony's)."""
-    return int(mode) - INTRO_MODE if is_intro(mode) and not is_ceremony(mode) else 0
+    ceremony's, and the character select's)."""
+    mode = coop_role(mode)                                  # PAD-1637: in any music mode
+    return int(mode) - INTRO_MODE if INTRO_MODE <= int(mode) <= INTRO_MODE + PICKED_MAX else 0
 
 
 def _coop_what(mode):
     """The words for a sound on the co-op intro's carrier."""
+    mm = coop_music_mode(mode)
+    tail = " in music mode %d" % mm if mm > 1 else ""       # PAD-1637
     if is_ceremony(mode):
-        return "the co-op awards ceremony's music"
+        return "the co-op awards ceremony's music" + tail
+    if is_select(mode):
+        return "the co-op character select's music" + tail
     return ("co-op character %d's sound once picked" % picked_of(mode) if picked_of(mode)
-            else "the co-op intro's sound")
+            else "the co-op intro's sound") + tail
 
 
 def shot_of(mode):
@@ -503,6 +613,8 @@ def turn_of(mode):
     """File k of a slot's sounds in turn, from its pseudo mode (PAD-638: of a music mode's too)."""
     if is_intro(mode):
         return 1
+    if is_speak(mode):
+        return 1
     if is_juke(mode):
         return int(mode) - JUKE_BASE
     if is_shot(mode):
@@ -515,7 +627,10 @@ def turn_of(mode):
 def who(mode):
     """The log lines' heading for a file built under *mode*."""
     if is_intro(mode):
-        return "Co-op awards" if is_ceremony(mode) else "Co-op characters" if picked_of(mode) else "Co-op intro"
+        return ("Co-op awards" if is_ceremony(mode) else "Co-op characters" if picked_of(mode) or is_select(mode)
+                else "Co-op intro")
+    if is_speak(mode):
+        return "Spoken scores"
     if is_juke(mode):
         return "Jukebox"
     if is_shot(mode):
@@ -530,6 +645,8 @@ def what(rel, mode, name=""):
     base = os.path.basename(str(rel).replace("\\", "/"))
     if is_intro(mode):
         return _coop_what(mode)
+    if is_speak(mode):
+        return _speak_what(mode)
     if is_juke(mode):
         return "song %d" % turn_of(mode)
     if is_shot(mode):
@@ -551,6 +668,8 @@ def tag(rel, mode):
     base = os.path.basename(str(rel).replace("\\", "/"))
     if is_intro(mode):
         return _coop_what(mode)
+    if is_speak(mode):
+        return _speak_what(mode)
     if is_juke(mode):
         return "jukebox song %d" % turn_of(mode)
     if is_shot(mode):
@@ -568,11 +687,17 @@ def tag(rel, mode):
 
 def when(mode):
     """When the game plays a file built under *mode*: "while MUSIC MODE is 2", "every 2nd time"."""
+    mm = coop_music_mode(mode) if is_intro(mode) else 1
+    tail = ", while MUSIC MODE is %d" % mm if mm > 1 else ""   # PAD-1637
     if is_ceremony(mode):
-        return "as the award cards show at a co-op or team game's end"
+        return "as the award cards show at a co-op or team game's end" + tail
+    if is_select(mode):
+        return "looped while a teammate picks a character" + tail
     if is_intro(mode):
         return ("when a teammate picks co-op character %d" % picked_of(mode) if picked_of(mode)
-                else "as a co-op or team game's intro plays")
+                else "as a co-op or team game's intro plays") + tail
+    if is_speak(mode):
+        return "when the machine says a score"
     if is_juke(mode):
         return "when the jukebox draws it for a song mode"
     if is_shot(mode):
@@ -808,9 +933,34 @@ def load(project):
         return Modes()
     from ...core import staged_changes
     try:
-        return clean(staged_changes.load(project).get(STAGED_KEY))
+        modes = clean(staged_changes.load(project).get(STAGED_KEY))
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
-        return Modes()
+        modes = Modes()
+    modes.coop_top = coop_top(project)
+    modes.own_top = own_top(project)
+    return modes
+
+
+def own_top(project):
+    """PAD-1637: the highest music mode one of the project's game modes has a sound file of its own for (0: none)."""
+    from . import mode_project as _MP
+    try:
+        specs, _broken = _MP.list_modes(project)
+    except Exception:                                   # noqa: BLE001 - unreadable: none
+        return 0
+    return max((m for _slug, spec in specs for _k, m, _f in _MP.own_mode_files(spec)), default=0)
+
+
+def coop_top(project):
+    """PAD-1637: the highest music mode one of the project's co-op sounds has a file of its own for (0: none, or
+    co-op is off)."""
+    from . import coop_play as _CP
+    try:
+        if not _CP.load(project):
+            return 0
+        return max((int(m) for _k, m, _p in _CP.mode_sounds(project)), default=0)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
+        return 0
 
 
 def slot_idx(rel):
@@ -818,6 +968,56 @@ def slot_idx(rel):
     ``audio/02m21s867 - idx2095.wav`` -> 2095), or None."""
     m = _IDX_RE.search(str(rel or "").replace("\\", "/"))
     return int(m.group(1)) if m else None
+
+
+def bank_slot(rel):
+    """PAD-1358: ``(bank, record)`` of a music bank's song (``audio/music_cat02_0000 - ....wav`` -> (2, 0),
+    record 0 of ``image-sc02.bin``), or None."""
+    m = _BANK_SLOT_RE.search(str(rel or "").replace("\\", "/"))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def bank_slot_key(bank, record):
+    """PAD-1378: the slot number a Spike 2 Write gives a music bank's song (record *record* of
+    ``image-scNN.bin``, NN *bank*), which has no idx: below zero, so it is never an idx."""
+    return -(((int(bank) << 16) | int(record)) + 1)
+
+
+def bank_of_key(key):
+    """PAD-1414: ``(bank, record)`` of a :func:`bank_slot_key` (below zero), or None for an idx."""
+    if not isinstance(key, int) or isinstance(key, bool) or key >= 0:
+        return None
+    k = -int(key) - 1
+    return k >> 16, k & 0xFFFF
+
+
+def slot_key(rel):
+    """The slot number of *rel*: its idx (``idx2095`` -> 2095), or PAD-1378 a music bank's song's
+    :func:`bank_slot_key`; None for neither."""
+    i = slot_idx(rel)
+    if i is not None:
+        return i
+    b = bank_slot(rel)
+    return bank_slot_key(*b) if b is not None else None
+
+
+#: PAD-1378: the newest builds whose ``image.bin`` and biggest music bank of their own fill the
+#: machine's :data:`.spike2.soundbank.MAPPED_MAX` (read off the library's cards: Dungeons & Dragons
+#: 1.10's 2,142,352,388 + 39,598,976; the next closest, Rush 1.19, leaves 126 MB): a mode file for
+#: one of their bank songs has no bank of this app's to go into, and no other road
+#: PAD-1555: 1.11 carries the same image.bin (2,142,352,388) and image-sc01.bin (39,598,976), read off its cards
+BANK_SONG_NO_ROOM = frozenset({"dungeons_and_dragons_le-1.10", "dungeons_and_dragons_pro-1.10",
+                               "dungeons_and_dragons_le-1.11", "dungeons_and_dragons_pro-1.11"})
+
+
+def slot_ok(rel, prof):
+    """Whether slot *rel* can have files for other music modes on title *prof*: a sound of the game's
+    sound bank (an idx file), or a music bank's song (PAD-1358 on a Spike 3 card: its files go into
+    its own bank, :mod:`.spike3_music`; PAD-1378 on a Spike 2 card: into a sound bank of this app's,
+    played by the game's bank sound ids, :mod:`.bank_songs`)."""
+    if slot_idx(rel) is not None:
+        return True
+    return bank_slot(rel) is not None
 
 
 # ---- which titles -------------------------------------------------------------------------------
@@ -1122,7 +1322,15 @@ def offer(project, rels, probe=True):
     why = title_refusal(prof)
     if why:
         return why, {}
-    return "", {rel: ("" if slot_idx(rel) is not None else NOT_SOUND) for rel in rels}
+    full = (getattr(prof, "arch", "arm") != "a64" and title_key(prof) in BANK_SONG_NO_ROOM)
+
+    def why_not(rel):
+        if not slot_ok(rel, prof):
+            return NOT_SOUND
+        if full and slot_idx(rel) is None:                  # PAD-1378: a bank song with no room
+            return NO_BANK_ROOM % prof.label
+        return ""
+    return "", {rel: why_not(rel) for rel in rels}
 
 
 # ---- the files ----------------------------------------------------------------------------------
@@ -1197,7 +1405,7 @@ def cut(wav, frames):
 
 # ---- the runtime's table ------------------------------------------------------------------------
 def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(), randoms=(),
-             attract=None, jukebox=None, shots=None, intro=None):
+             attract=None, jukebox=None, shots=None, intro=None, speak=None):
     """``sounds.cfg``: *live* the setting's value address, *count* the modes (0: no MUSIC MODE,
     the card has sounds in turn only), *sounds* ``[(mode, sound id, descriptor bytes)]`` (a
     *only* when the card carries no modes, *turns* ``[(k, slot key, file k's key)]`` the sounds in
@@ -1227,7 +1435,10 @@ def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(),
     own record's key, the sound's record key, its length in ms; pad_mode_runtime.c "the intro"). PAD-1123: its
     ``picks`` ``[(character number, record key, ms)]``, the co-op characters' sounds once picked on the same carrier: a
     ``cpick`` line each (with no ``host`` of the intro's, no ``cintro`` line). PAD-1317: its ``ceremony`` ``(record
-    key, ms)``, the co-op awards ceremony's music on the same carrier: a ``ccer`` line."""
+    key, ms)``, the co-op awards ceremony's music on the same carrier: a ``ccer`` line. PAD-1611: its ``select``
+    ``(record key, ms)``, the character select's music on the same carrier: a ``cselm`` line. PAD-1637: its
+    ``by_mode`` ``[(role, music mode, record key, ms)]``, a co-op sound's own file in a music mode 2..: its line with
+    the mode as a last field."""
     lines = ["# PAD-494 music modes: the operator's MUSIC MODE picks which descriptor each sound id plays"]
     if only:
         lines.append("only")
@@ -1280,6 +1491,21 @@ def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(),
         host, ms = intro["ceremony"]
         lines.append("ccer\t%d\t%s\t%s\t%d" % (int(intro["request"]), bytes(intro["key"]).hex(), bytes(host).hex(),
                                                 int(ms)))
+    if (intro or {}).get("select"):                           # PAD-1611: the character select's music
+        host, ms = intro["select"]
+        lines.append("cselm\t%d\t%s\t%s\t%d" % (int(intro["request"]), bytes(intro["key"]).hex(), bytes(host).hex(),
+                                                 int(ms)))
+    for role, m, host, ms in (intro or {}).get("by_mode") or ():   # PAD-1637: a co-op sound's own in music mode m
+        req, key = int(intro["request"]), bytes(intro["key"]).hex()
+        n = picked_of(role)
+        if n:
+            lines.append("cpick\t%d\t%d\t%s\t%s\t%d\t%d" % (n, req, key, bytes(host).hex(), int(ms), int(m)))
+        else:
+            lines.append("%s\t%d\t%s\t%s\t%d\t%d" % ("ccer" if is_ceremony(role) else "cselm" if is_select(role)
+                                                       else "cintro", req, key, bytes(host).hex(), int(ms), int(m)))
+    for k, host, ms in (speak or {}).get("words") or ():     # PAD-1589: a spoken score's word
+        lines.append("sword\t%d\t%d\t%s\t%s\t%d" % (int(k), int(speak["request"]), bytes(speak["key"]).hex(),
+                                                     bytes(host).hex(), int(ms)))
     lines += list(record)
     return "\n".join(lines) + "\n"
 
@@ -1347,8 +1573,8 @@ def card_record(modes, used):
         if not u.get("lines"):
             continue
         m = int(u["mode"])
-        if is_intro(m):                             # PAD-1114: it comes from the intro video, kept by co-op's own
-            continue
+        if is_intro(m) or is_speak(m):              # PAD-1114: it comes from the intro video, kept by co-op's own
+            continue                                # (PAD-1589: the spoken words, made by every Write)
         if is_juke(m):
             k = turn_of(m)
             src = modes.jukebox[k - 1] if 0 < k <= len(modes.jukebox) else ""

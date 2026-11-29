@@ -132,6 +132,10 @@ def card_title(card):
     title". Only when no ``.sidx`` parses does the one title directory decide."""
     from .explorer import CardImage
     from .info import index_entries_name, other_image_path, version_from_filename
+    from .spike2_spk import not_a_card_words
+    why = not_a_card_words(card)        # PAD-1644: Stern's game code download, not a card
+    if why:
+        raise TryItError(why)
     try:
         img = CardImage(card)
     except OSError as e:
@@ -155,6 +159,9 @@ def card_title(card):
                 return game, version, p.index
             version = version_from_filename(name)[0] if name else None
             return dirs[0] if len(dirs) == 1 else "", version or "", p.index
+    why = not_a_card_words(card, look=True)
+    if why:
+        raise TryItError(why)
     raise TryItError("%s is not a Spike 2 card image this can read (no games partition)."
                      % os.path.basename(card))
 
@@ -174,8 +181,13 @@ def code_mode_sources(project):
     """``[(slug, path)]`` of the project's CODE modes: ``modes/<slug>/<slug>.c``, a blocks mode's C made again
     first when its blocks would now make it differently (PAD-457, :func:`.block_modes.refresh`)."""
     from . import block_modes as BM
+    from . import video_mode_build as VMB
     out = []
     BM.refresh(project)
+    try:
+        VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
+    except VMB.VideoModeBuildError as e:
+        raise TryItError(str(e)) from None
     try:
         names = sorted(os.listdir(MP.modes_dir(project)))
     except OSError:
@@ -284,8 +296,10 @@ def code_modes_with_assets(project):
     :class:`TryItError` naming an assets.json that does not load."""
     from . import block_modes as BM
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
+        VMB.refresh(project)                # PAD-1660: video modes built into their code modes
         return [(s, c) for s, c in CM.list_code(project) if c.has_assets()]
     except CM.CodeModeError as e:
         raise TryItError(str(e)) from None
@@ -395,7 +409,8 @@ def _source_name(path):
 def list_all(project):
     """``[(slug, kind, name)]`` of every mode in the project: the form modes first, in the
     order :func:`.mode_project.list_modes` gives them (``kind`` ``"form"``, the spec's
-    name), then the code modes in slug order (``kind`` ``"code"``, named by their
+    name), then the code modes in slug order (``kind`` ``"code"``, ``"video"`` for a video mode the build
+    turned into one (PAD-1660), named by their
     ``assets.json``, else by the ``MODE_NAME`` define in the C file, else by the folder in
     capitals, as :func:`.code_modes.load` names one). A
     folder whose ``mode.json`` does not load is skipped, as ``list_modes`` skips it; a code
@@ -408,12 +423,14 @@ def list_all(project):
     found, _broken = MP.list_modes(project)
     for slug, spec in found:
         out.append((slug, "form", spec.name))
+    from . import video_mode_build as VMB
     for slug in CM.code_slugs(project):
         try:
             name = CM.load(project, slug).name
         except (OSError, ValueError):
             name = ""
-        out.append((slug, "code", name or _source_name(CM.source_path(project, slug)) or slug))
+        kind = "video" if VMB.is_video(project, slug) else "code"     # PAD-1660: built into a code mode, still a video mode
+        out.append((slug, kind, name or _source_name(CM.source_path(project, slug)) or slug))
     return out
 
 
@@ -502,9 +519,11 @@ def delete_code_mode(project, slug):
 
 def code_trigger_name(slug):
     """Whether ``slug`` can name a code mode's test triggers: ``tryit.sh`` writes
-    ``/dump/<slug>.start`` and ``.stop`` only for a plain ``[a-z0-9_]`` name (what New
-    code mode makes); a folder made by hand with other characters gets no trigger."""
-    return bool(re.fullmatch(r"[a-z0-9_]+", slug or ""))
+    ``/dump/<slug>.start`` and ``.stop`` only for a plain ``[a-z0-9_-]`` name not starting
+    with a dash (what New code mode makes, and a video mode's folder made in the app, whose
+    title's dashes it keeps: PAD-1669); a folder made by hand with other characters gets no
+    trigger."""
+    return bool(re.fullmatch(r"[a-z0-9_][a-z0-9_-]*", slug or ""))
 
 
 def unreachable_code_modes(codes):

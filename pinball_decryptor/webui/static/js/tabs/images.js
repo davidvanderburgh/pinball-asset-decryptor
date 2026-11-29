@@ -15,6 +15,9 @@ import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
+import { SetPicker, SetStrip } from "../core/image_sets.js";
+import { UnlockBox } from "../core/unlock_box.js";
+import { PixelEditor } from "./pixel_edit.js";
 
 export const css = true;
 
@@ -37,10 +40,23 @@ const SAME_TIP = "Compare every replacement on this tab with the game's own pict
 const CLEAR_TIP = "Drop every replacement picked on this tab in one go — for starting a project over without clearing 48 rows one at a time. It only drops the picks: your own files are untouched, and a slot already built into the project folder keeps the bytes it has (use “Revert all changes…” on the Write tab for those). To clear only some, select the rows — click, then Shift-click or Ctrl-click — and right-click the selection.";
 // PAD-534: the scene(s) a picture is in, and how the game turns it there
 const SCENES_TIP = "Where the game draws this picture. The picture here is the file as it is stored; a scene can draw it turned or mirrored, as the Scenes tab shows.";
-const KEEP_TIP = "Off: the replacement is scaled to the original picture's size, which squeezes a longer name. On: it keeps its own width and height, and shows in the original's place and size, fitted and centered, so a bigger picture keeps its extra detail where the scene zooms in; make it bigger or smaller on the Scenes tab. Needs an image build (not a direct SD write). A picture nothing in its scene draws by size is fitted instead, and the log says so.";
+// Simon (2026-11-21): "Keep original size" needed a better name; "Own size is somewhat confusing. Imported size
+// would be better." On: the picture keeps the size and shape it was imported at and is written for the screen
+// (Written); off squeezes it into the original's pixels.
+const KEEP_TIP = "Imported size. On (a new pick starts on): your picture keeps the size and shape you imported it at, is placed full size where the original was (scale and move it on the Scenes tab), and is written at the most the screen shows it (the Written column): never bigger than you imported it. Off: it is squeezed into the original's exact pixels. Needs an image build (not a direct SD write). A picture nothing in its scene draws by size is squeezed instead, and the log says so.";
+// Simon (2026-11-21): the resolution columns, short names, his words in the tooltips
+const RES_TIPS = {
+  res: "Original: the resolution of the original asset pulled from the raw image.",
+  imp: "Imported: the resolution of the graphic you chose. It stays full size in your project however big it is; only the card gets the Written size.",
+  cur: "Current: the highest resolution you have set by scaling for this asset in the scenes (the biggest the game shows it, its zoom included); you may have other, lower resolutions set.",
+  wri: "Written: the maximum resolution PAD will write to the card. Orange: smaller than you imported it, because the screen never shows more. Amber Current: the game shows it bigger than your picture, so it may look soft.",
+  org: "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.",
+};
+// PAD-1547: a small picture painted pixel by pixel, saved as its replacement
+const PIXEL_TIP = "Paint this picture pixel by pixel and save it as its replacement. For small pictures (up to 256 × 256), such as Sonic's ring display frames.";
 const REP_TIP = "Click to choose a replacement for this image (double-click the row does the same), or drop an image file on the row.";
 // PAD-312: the chosen-files color profile, baked into this picture as it is staged
-const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (tick Unlock extracted images to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
+const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (open the Images padlock under Advanced to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
 // PAD-368: the profile a file has, for its tooltips (null where the Color column is not offered);
 // PAD-369: a {profile} line, drawn in the one color every tooltip gives it (core/ui.js)
 const profileLine = (r, cs) => (r.cl ? { profile: "None" } : r.c == null ? null
@@ -50,7 +66,7 @@ const colorTip = (r, cs) => (r.cl
   ? { head: "Color: the game's own picture", lines: [
       profileLine(r, cs),
       "Stern made it for the machine's screen, so the individual files profile is not offered on it.",
-      "Choose a replacement to correct a picture of your own, or tick Unlock extracted images."] }
+      "Choose a replacement to correct a picture of your own, or open the Images padlock (Advanced)."] }
   : { head: r.c ? "Color profile attached to this file" : "No color profile attached to this file", lines: [
       profileLine(r, cs),
       ["Click", r.c ? "detach the color profile" : "attach the color profile"],
@@ -71,8 +87,8 @@ const TAG_CLS = { assigned: "img-picked", changed: "img-ondisk", foreign: "img-s
 // Image and Replacement share what is left, as the design has it.
 const AUTOSIZE_MAX = 480;
 // the Tk tree's minwidths
-const MIN_W = { th: 36, "#0": 160, n: 50, res: 70, fmt: 80, src: 70, keep: 64, color: 56, rep: 110 };
-const FIT_COLS = [["n", "Images"], ["res", "Resolution"], ["fmt", "Format"], ["src", "Source"], ["keep", "Keep size"], ["color", "Color"]];
+const MIN_W = { th: 36, "#0": 160, n: 50, res: 64, imp: 64, cur: 64, wri: 64, fmt: 80, src: 70, org: 58, keep: 64, color: 56, rep: 110 };
+const FIT_COLS = [["n", "Images"], ["res", "Original"], ["imp", "Imported"], ["cur", "Current"], ["wri", "Written"], ["fmt", "Format"], ["src", "Source"], ["org", "Origin"], ["keep", "Imported size"], ["color", "Color"]];
 let measureCtx = null;
 function textWidth(font, text, spacing = 0) {
   if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
@@ -195,7 +211,7 @@ function CmpColor({ t, row, cs }) {
   if (!row || (row.c == null && !row.cl)) return null;
   if (row.cl) return html`<div class="row icm-color">
     <span class="img-color locked" ...${tip(colorTip(row, cs))}><${Icon} name="lock" /></span>
-    <span class="small ellip muted">The game's own picture, locked: tick Unlock extracted images to give it a color profile.</span>
+    <span class="small ellip muted">The game's own picture, locked: open the Images padlock (Advanced) to give it a color profile.</span>
   </div>`;
   const stock = row.cg && !row.cb;
   const line = profileLine(row, cs);
@@ -247,18 +263,14 @@ function CompareView({ cmp, byRel, cs, look, active, setActive, onOpenColors, un
           <${Icon} name="compare" cls="lg" />
           <span class="h2">Compare</span>
           <span class="grow"></span>
-          ${unlock && unlock.offered ? html`<span class="img-unlock">
-            <span class="eyebrow">Advanced</span>
-            <${Check} checked=${!!unlock.on} onChange=${(v) => call("images.set_color_unlocked", v)} disabled=${running}
-              label="Unlock extracted images" cls="small" title=${UNLOCK_TIP} />
-          </span>` : null}
           <${Button} kind="ghost" icon="x" onClick=${close} title="Back to the list (Esc)">Close<//>
         </div>
         <div class="small muted">${look.offered
           ? "Click a picture: the Color profiles bar changes its colors while you see the others."
           : "Each picture as it is."}</div>
       </div>
-      ${look.offered ? html`<div class="icm-look"><${LookRow} look=${look} ns="images" onOpen=${onOpenColors} /></div>` : null}
+      <div class="icm-look lookbar-row">${look.offered ? html`<${LookRow} look=${look} ns="images" onOpen=${onOpenColors} />` : null}
+        ${unlock && unlock.offered ? html`<${UnlockBox} />` : null}</div>
       <div class=${cx("icm-grid", "n" + Math.min(n, 4))}>
         ${tiles.map((t) => html`<${CmpTile} key=${t.id} t=${t} row=${byRel.get(t.rel)} cs=${cs} active=${t.id === active}
           onPick=${() => setActive(t.id)} canRemove=${n > 1} />`)}
@@ -288,6 +300,8 @@ function RenameModal({ spec, onClose }) {
 
 export default function ImagesTab() {
   const s = useNs("images");
+  const sets = useNs("imgsets");
+  const themeNow = sets.on && sets.enabled ? (sets.current || 1) : 1;
   const shell = useNs("shell");
   // PAD-364 (DragonRR): the Color profiles bar on the right edge, as on the Scenes tab,
   // so a profile is picked from the Saved profiles list with each picture's Color switch
@@ -312,6 +326,7 @@ export default function ImagesTab() {
   const [sel, setSel] = useState(() => new Set());
   const [cur, setCur] = useState(null);
   const [rename, setRename] = useState(null);
+  const [pixel, setPixel] = useState(null);
   const anchor = useRef(null);
 
   const idOf = (e) => (typeof e === "number" ? ((slotAt(s, e) || {}).r || "#" + e) : GROUP + e.g);
@@ -404,14 +419,19 @@ export default function ImagesTab() {
   for (let k = 0; k < (s.nchunks || 0); k++) chunks.push(s["rows_" + k]);
   const cellFit = useMemo(() => {
     const f = fonts();
-    const res = new Set(), fmt = new Set(), src = new Set();
-    for (const c of chunks) for (const r of c || []) { res.add(r.s); fmt.add(r.f); src.add(r.o); }
+    const res = new Set(), fmt = new Set(), src = new Set(), org = new Set();
+    for (const c of chunks) for (const r of c || []) {
+      res.add(r.ro || r.s); res.add(r.ri || ""); res.add(r.rc || ""); res.add(r.rw || "");
+      fmt.add(r.f); src.add(r.o); org.add(r.og || "");
+    }
     const out = {};
     for (const [key, label] of FIT_COLS) {
       // the heading, with room for the ▲/▼ and the drag grip
       out[key] = Math.ceil(textWidth(`600 12px ${f.cond}`, label.toUpperCase(), 0.72) + textWidth(`600 12px ${f.cond}`, " ▼", 0.72)) + 16;
     }
-    out.res = Math.max(out.res, widest(`12.5px ${f.mono}`, res));
+    const resW = widest(`12.5px ${f.mono}`, res);
+    for (const k of ["res", "imp", "cur", "wri"]) out[k] = Math.max(out[k], resW);
+    out.org = Math.max(out.org, widest(`13.5px ${f.sans}`, org));
     out.fmt = Math.max(out.fmt, widest(`13.5px ${f.sans}`, fmt));
     out.src = Math.max(out.src, widest(`13.5px ${f.sans}`, src));
     out.keep = Math.max(out.keep, 22);
@@ -436,6 +456,7 @@ export default function ImagesTab() {
   const runAct = async (act, id, selIds) => {
     const r = await call("images.act", act, id, selIds);
     if (act === "group_rename" && r && r.key != null) setRename(r);
+    if (act === "pixel_edit" && r && r.pixel) setPixel(r.pixel);
   };
 
   const onContext = async (e, i, ev) => {
@@ -473,7 +494,8 @@ export default function ImagesTab() {
     },
   };
   const nameCol = {
-    key: "#0", label: "Original Image", sort: "#0", width: `minmax(${MIN_W["#0"]}px,1.5fr)`,
+    // Simon (2026-11-21): "In images - say a half" (the default name width; a dragged one stays)
+    key: "#0", label: "Original Image", sort: "#0", width: `minmax(${MIN_W["#0"]}px,0.75fr)`,
     render: (e) => {
       if (typeof e !== "number") return html`<span class="img-grp ellip" title=${e.l}>${e.l}</span>`;
       const row = slotAt(s, e);
@@ -492,18 +514,46 @@ export default function ImagesTab() {
     const row = slotAt(s, e);
     return row ? html`<span class=${cls}>${row[k]}</span>` : "";
   };
-  const resCol = { key: "res", label: "Resolution", sort: "res", width: autoW("res"), render: cell("s", "mono small") };
+  // Simon (2026-11-21): Original / Imported / Current / Written, and Origin
+  const resCell = (k, tipKey) => (e) => {
+    if (typeof e !== "number") return "";
+    const row = slotAt(s, e);
+    if (!row) return "";
+    const v = k === "ro" ? (row.ro || row.s) : row[k];
+    if (!v) return html`<span class="mono small muted">—</span>`;
+    const lines = [];
+    if (k === "rw" && row.rd) lines.push({ text: "Smaller than you imported it: the screen never shows more than this.", tone: "accent" });
+    if (k === "rw" && row.rq) lines.push({ text: row.rqn ? "This picture can't change size: squeezed into the original's pixels." : "Imported size is off: squeezed into the original's pixels.", tone: "info" });
+    if (k === "rc" && row.rs) lines.push({ text: "The game shows it bigger than your picture, so it may look soft.", tone: "warn" });
+    if (row.rf && (k === "rc" || k === "rw")) lines.push({ text: "This picture is used at exactly the original's size.", tone: "info" });
+    const cls = cx("mono small", k === "rw" && row.rd && "img-res-down", k === "rc" && row.rs && "img-res-soft",
+      row.rf && (k === "rc" || k === "rw") && "muted");
+    return html`<span class=${cls} ...${tip(lines.length ? { head: RES_TIPS[tipKey], lines } : RES_TIPS[tipKey])}>${v}</span>`;
+  };
+  const resCol = { key: "res", label: "Original", sort: "res", width: autoW("res"), title: RES_TIPS.res, render: resCell("ro", "res") };
+  const impCol = { key: "imp", label: "Imported", sort: "imp", width: autoW("imp"), title: RES_TIPS.imp, render: resCell("ri", "imp") };
+  const curCol = { key: "cur", label: "Current", sort: "cur", width: autoW("cur"), title: RES_TIPS.cur, render: resCell("rc", "cur") };
+  const wriCol = { key: "wri", label: "Written", sort: "wri", width: autoW("wri"), title: RES_TIPS.wri, render: resCell("rw", "wri") };
+  const orgCol = {
+    key: "org", label: "Origin", sort: "org", width: autoW("org"), title: RES_TIPS.org,
+    render: (e) => {
+      if (typeof e !== "number") return "";
+      const row = slotAt(s, e);
+      if (!row || !row.og) return html`<span class="muted">—</span>`;
+      return html`<span class=${cx(row.og === "Custom" ? "img-org-custom" : "img-dim")} ...${tip(RES_TIPS.org)}>${row.og}</span>`;
+    },
+  };
   const fmtCol = { key: "fmt", label: "Format", sort: "fmt", width: autoW("fmt"), render: cell("f", "img-dim") };
   const srcCol = { key: "src", label: "Source", sort: "src", width: autoW("src"), render: cell("o", "") };
   // Tk: a click on the tick flips it (and selects the row); the second click
   // of a double-click is the row's double-click, which opens the picker
   const keepColDef = {
-    key: "keep", label: "Keep size", sort: "keep", width: autoW("keep"), cls: "img-keepcell", title: KEEP_TIP,
+    key: "keep", label: "Imported size", sort: "keep", width: autoW("keep"), cls: "img-keepcell", title: KEEP_TIP,
     render: (e) => {
       if (typeof e !== "number") return "";
       const row = slotAt(s, e);
       if (!row || row.k == null) return "";
-      return html`<input type="checkbox" class="img-keep" checked=${!!row.k} aria-label="Keep this picture's own size"
+      return html`<input type="checkbox" class="img-keep" checked=${!!row.k} aria-label="Imported size: keep the size and shape you imported, written for the screen"
         ...${tip(KEEP_TIP)} onClick=${(ev) => {
           ev.stopPropagation();
           if (ev.detail > 1) { ev.preventDefault(); return; }
@@ -537,15 +587,24 @@ export default function ImagesTab() {
   // and the double-click stops here (Tk's picker was modal and took the
   // grab, so there was only ever one)
   const repCol = {
-    key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`,
+    // Simon (2026-11-21): "the size of the replacement column has taken up all the space. This needs setting to AT
+    // MOST the same size as the filename column. Any remaining space should be after all of the columns at the end"
+    key: "rep", label: "Replacement", sort: "rep",
+    width: (s.widths || {})["#0"] > 0 ? `minmax(${MIN_W.rep}px,${Math.max(MIN_W.rep, s.widths["#0"])}px)` : `minmax(${MIN_W.rep}px,0.75fr)`,
     render: (e) => {
       if (typeof e !== "number") return "";
       const row = slotAt(s, e);
       if (!row) return "";
       // PAD-369 (DragonRR): the chosen file's name tells its color profile too
       const pl = row.p === "Choose…" ? null : profileLine(row, colorNs);
+      // Simon (2026-11-19): "I didn't know what it meant and therefore it needs explaining" - what the name's colour
+      // says (theme 1's list only: a theme's own picture goes into its variant scene at the Write, never the project)
+      const fontLine = themeNow > 1 ? null
+        : row.t === "assigned" ? { text: "Orange name = new, not yet written to the project (it goes in at the next Write)", tone: "accent" }
+          : row.t === "changed" ? { text: "Blue name = already written to the project (by an earlier Write)", tone: "info" } : null;
+      const repLines = [pl, fontLine].filter(Boolean);
       return html`<button type="button" class=${cx("img-rep ellip", TAG_CLS[row.t] || "muted")}
-        ...${tip(pl ? { head: row.p, lines: [pl] } : row.p === "Choose…" ? REP_TIP : row.p)}
+        ...${tip(repLines.length ? { head: row.p, lines: repLines } : row.p === "Choose…" ? REP_TIP : row.p)}
         onDblClick=${(ev) => ev.stopPropagation()}
         onClick=${(ev) => {
           ev.stopPropagation();
@@ -558,14 +617,19 @@ export default function ImagesTab() {
   // PAD-1279: TEST puts the picture on the test card
   const testColDef = testCol({ ns: "images", tags: s.test_tags, full: s.test_full,
     keyOf: (e) => { const row = typeof e === "number" ? slotAt(s, e) : null; return row && row.r != null ? row.r : null; } });
-  const columns = [thumbCol, nameCol, grouped && countCol, resCol, fmtCol, srcCol, keepCol && keepColDef, colorCol && colorColDef, s.test_on && testColDef, repCol].filter(Boolean);
+  // Simon (2026-11-21): "Move "Origin" to after the filename - it ties to that. Move replacement to between
+  // original and imported" - the same order on Images, Video and Audio: name, Origin, the original, Replacement,
+  // then what PAD does with it
+  // the space left over goes after the last column (Simon, 2026-11-21)
+  const fillCol = { key: "_fill", label: "", width: "minmax(0,1fr)", render: () => "" };
+  const columns = [thumbCol, nameCol, orgCol, grouped && countCol, resCol, repCol, impCol, curCol, wriCol, fmtCol, srcCol, keepCol && keepColDef, colorCol && colorColDef, s.test_on && testColDef, fillCol].filter(Boolean);
 
-  // the dragged widths (never below the Tk tree's minwidths); the last
-  // column always takes what is left
+  // the dragged widths (never below the Tk tree's minwidths); Replacement and
+  // the last column take none (Replacement takes what is left)
   const saved = s.widths || {};
   const widths = {};
   for (const c of columns.slice(0, -1)) {
-    if (saved[c.key] > 0) widths[c.key] = Math.max(MIN_W[c.key] || 36, saved[c.key]);
+    if (c.key !== "rep" && c.key !== "_fill" && saved[c.key] > 0) widths[c.key] = Math.max(MIN_W[c.key] || 36, saved[c.key]);
   }
   const onResize = (out) => {
     const start = dragStart.current;
@@ -636,6 +700,13 @@ export default function ImagesTab() {
         more: selOpen.filter((r) => r.r !== one.rel).map((r) => r.r) };
     }
   }
+  // themes (Simon: "every single image can be colour profiled", per theme): with theme 2 or up picked, the Colours bar
+  // is on the theme's own key for the picture ("@<n>:<rel>", scene_variants.theme_key), so theme 1's is never touched
+  if (colorFile && themeNow > 1) {
+    const key = (r) => `@${themeNow}:${r}`;
+    colorFile = { ...colorFile, rel: key(colorFile.rel), label: `${colorFile.label} (theme ${themeNow})`,
+      more: (colorFile.more || []).map(key) };
+  }
   // the selected pictures, in list order, side by side; the Colors bar opens beside them
   async function openCompare(rels) {
     const n = await call("images.compare_open", rels);
@@ -647,8 +718,13 @@ export default function ImagesTab() {
     const pics = picked();
     return pics.length ? pics : prevRel ? [prevRel] : [];
   };
+  // Simon (2026-11-19): "X Assets selected" in the Colors bar - the pictures selected, and the locked ones among them
+  const selRels = cmpOpen ? [] : picked();
+  const selCount = cmpOpen ? null : selRels.length ? { n: selRels.length,
+    locked: selRels.filter((r) => { const row = byRel.get(r); return row && row.c == null; }).length }
+    : { n: prevRel ? 1 : 0, locked: prevRel && !colorFile ? 1 : 0 };
   const bar = colorsOn ? html`<${ColorBar} host="images" startMode="assets" open=${colors} setOpen=${setColors}
-    file=${colorFile} />` : null;
+    file=${colorFile} picked=${selCount} />` : null;
   if (cmpOpen) {
     return html`<div class="cpd-shell"><${CompareView} cmp=${cmp} byRel=${byRel} cs=${colorNs} look=${look}
       active=${activeTile ? activeTile.id : null} setActive=${setCmpActive}
@@ -670,7 +746,7 @@ export default function ImagesTab() {
       <${Button} icon="search" onClick=${() => call("images.originals_open")} disabled=${running} title=${ORIGINALS_TIP}>Find originals…<//>
       <${Button} icon="compare" cls="img-cmp-open" onClick=${() => openCompare(compareRels())} disabled=${!compareRels().length}
         title=${COMPARE_TIP}>Compare<//>
-      ${s.shades_only ? null : html`<${Button} kind="ghost" icon="text" onClick=${() => call("images.open_fonts")} title=${FONTS_TIP}>Fonts…<//>`}
+      ${s.shades_only || !s.scenes ? null : html`<${Button} kind="ghost" icon="text" onClick=${() => call("images.open_fonts")} title=${FONTS_TIP}>Fonts…<//>`}
       <${Button} kind="ghost" icon="more" label="More" title=${colorCol ? MORE_TIP.replace("Export CSV, ", "Export CSV, Save pictures with their color profiles…, ") : MORE_TIP}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: CSV_TIP, onClick: () => call("images.export_csv") },
@@ -691,6 +767,7 @@ export default function ImagesTab() {
 
     ${s.pil_ok === false ? html`<${Note} kind="err">${PILLOW}<//>` : null}
 
+    <${SetStrip} />
     <section class="card img-card" onMouseDownCapture=${onCardMouseDown} onKeyDown=${onTreeKey}>
       <div class="toolbar">
         <${Field} ns="images" k="search" value=${s.search} placeholder="Search" cls="search"
@@ -700,13 +777,9 @@ export default function ImagesTab() {
         <span class="img-seg" ...${tip(SHOW_TIP)}>
           <${Seg} value=${s.show || "All"} options=${s.shows || []} onChange=${(v) => call("images.set_show", v)} />
         </span>
-        ${s.shades_only ? null : html`<${Check} checked=${!!s.grouped} onChange=${(v) => call("images.set_grouped", v)} label="Group by scene" title=${GROUP_TIP} />`}
+        ${s.shades_only || !s.scenes ? null : html`<${Check} checked=${!!s.grouped} onChange=${(v) => call("images.set_grouped", v)} label="Group by scene" title=${GROUP_TIP} />`}
+        <${SetPicker} />
         <span class="sp"></span>
-        ${s.color_unlock && s.color_unlock.offered ? html`<span class="img-unlock">
-          <span class="eyebrow">Advanced</span>
-          <${Check} checked=${!!s.color_unlock.on} onChange=${(v) => call("images.set_color_unlocked", v)} disabled=${running}
-            label="Unlock extracted images" title=${UNLOCK_TIP} />
-        </span>` : null}
       </div>
       <${Table} cls="img-tbl" columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
@@ -714,8 +787,8 @@ export default function ImagesTab() {
         resizable widths=${widths} onResize=${onResize}
         fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} />
       <div class=${cx("ft img-prev", look.offered && "img-looks")}>
-        ${look.offered ? html`<div class="img-lk"><${LookRow} look=${look} ns="images" note=${false}
-          onOpen=${colorsOn ? openColors : undefined} /></div>` : null}
+        <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}
+          onOpen=${colorsOn ? openColors : undefined} />` : null}<${UnlockBox} themes /></div>
         <div class="row img-panehd img-oh">
           <span class="eyebrow nw">${p.hdr_main || "Original"}</span>
           ${prevRel ? html`<span class="mono small muted ellip" title=${prevRel}>— ${base(prevRel)}</span>` : null}
@@ -726,6 +799,8 @@ export default function ImagesTab() {
           ${p.rep_name ? html`<span class="mono small ellip img-repname" ...${tip(p.color
             ? { head: p.rep, lines: [{ profile: p.color.on ? p.color.name : "None" }] } : p.rep)}>— ${p.rep_name}</span>` : null}
           <span class="grow"></span>
+          ${prevRel && p.pixel ? html`<${Button} size="sm" kind="ghost" icon="brush" onClick=${() => setPixel(prevRel)} disabled=${running}
+            title=${PIXEL_TIP}>Edit pixels…<//>` : null}
           ${prevRel ? html`<${Button} drop size="sm" onClick=${() => call("images.choose", prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
@@ -736,7 +811,7 @@ export default function ImagesTab() {
         ${p.keep || p.color ? html`<div class="img-rk img-opts">
           ${p.keep ? html`<div class="img-keeprow">
             <${Check} checked=${!!p.keep.on} onChange=${(v) => call("images.set_keep", prevRel, v)}
-              label="Keep this picture's own size" title=${KEEP_TIP} />
+              label="Imported size: keep the size and shape you imported, written for the screen" title=${KEEP_TIP} />
             <span class="small muted">${p.keep.text}</span>
           </div>` : null}
           ${p.color ? html`<div class="img-keeprow img-colorrow">
@@ -753,6 +828,7 @@ export default function ImagesTab() {
     </section>
 
     ${s.note ? html`<p class="small muted img-note">${s.note}</p>` : null}
+    ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}
   </div>${bar}</div>`;

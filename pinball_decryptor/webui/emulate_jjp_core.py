@@ -54,6 +54,7 @@ from pinball_decryptor.webui import rig as _rig
 # every rig, so the level is the same whichever tab starts a game (item 118).
 from .emulate_core import (  # noqa: F401  (re-exported)
     AUDIO_CTL_FILE, _load_audio_ctl, _write_audio_ctl)
+from ..core import wsl_up as _wsl_up
 
 #: The rig ships in the repo next to this package, so it survives a reboot and
 #: there is exactly one copy of it.  Resolved from this file so a checkout
@@ -231,6 +232,48 @@ def attach_dongle_cmd():
     return [exe, "attach", "--wsl", "--hardware-id", HASP_VID_PID]
 
 
+def attach_verdict(text):
+    """What ``usbipd attach`` said, as one word.
+
+    "nokey"     - no device with the key's id is plugged in
+    "notshared" - the key is plugged in, but into a USB port usbipd has not
+                  been allowed to share (``bind``) yet.  A binding belongs to
+                  the PORT, not the key, so moving the key to another socket -
+                  which the panel's own "unplug and replug it" advice invites -
+                  lands here, and only an administrator can bind (PAD-1573:
+                  the tab ran a plain ``usbipd bind``, Windows refused it
+                  without a word, and every retry met the same refusal)
+    "admin"     - usbipd wants administrator rights for what was asked
+    "already"   - the key is attached already (not a failure)
+    ""          - anything else, including success
+    """
+    low = (text or "").lower()
+    if "no devices found" in low or "no device" in low:
+        return "nokey"
+    if "not shared" in low:
+        return "notshared"
+    if "administrator" in low or "access denied" in low:
+        return "admin"
+    if "already attached" in low:
+        return "already"
+    return ""
+
+
+def bind_dongle_elevated_cmd():
+    """Share the key's USB port with usbipd, as administrator (one Windows
+    permission prompt).  The PowerShell exits with usbipd's own exit code, and
+    non-zero with Windows' words when the prompt is declined.  None without
+    usbipd."""
+    exe = usbipd_path()
+    if not exe:
+        return None
+    ps = ("$p = Start-Process -FilePath '%s' -ArgumentList "
+          "'bind','--hardware-id','%s' -Verb RunAs -WindowStyle Hidden "
+          "-Wait -PassThru; exit $p.ExitCode"
+          % (exe.replace("'", "''"), HASP_VID_PID))
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps]
+
+
 def key_on_pc():
     """Is the Sentinel key plugged into the PC, whatever WSL can see?
 
@@ -282,6 +325,13 @@ REMOTE_STATES = {
                     "The key server answers but does not offer %s: it is in "
                     "use by another PC, not shared (usbipd bind), or on "
                     "another bus ID."),
+    "nokey": ("Key not offered by the server",
+              "%s answers but offers no security key: on a JJP machine with "
+              "key sharing, is the key in it? On a PC, is it shared there "
+              "(usbipd bind)?"),
+    "several": ("Several keys on the key server",
+                "%s offers more than one security key. Type the bus ID of "
+                "this game's key."),
     "noclient": ("No USB/IP client",
                  "A key on another PC (%s) needs the usbip client that "
                  "usbipd-win installs. Install usbipd-win on this PC."),
@@ -334,6 +384,8 @@ def state_text(info):
     """
     if not info:
         return "Checking…", ""
+    if info.get(_wsl_up.ASLEEP_KEY):
+        return _wsl_up.ASLEEP_STATE
     if info.get("wsl") != "1":
         return "WSL not answering", "The rig is a Linux program and runs inside WSL."
     procs = int(info.get("game_procs") or 0)
@@ -397,7 +449,8 @@ POLL_FIRST_MS = 700
 #: the third (Game: the game, or the multi-boot menu before it), run =
 #: Ready.  Item 118, David 2026-09-13: the JJP tab showed Stern's ladder
 #: and never moved it.
-FOOTER_STEPS = (("== mount image ==", "copy", 0, "Restoring the image…"),
+FOOTER_STEPS = (("== tools ==", "copy", 0, "Checking the emulator's tools…"),
+                ("== mount image ==", "copy", 0, "Restoring the image…"),
                 ("== jail ==", "boot", None, "Booting: the jail…"),
                 ("== dongle ==", "boot", None, "Booting: the security key…"),
                 ("== audio ==", "boot", None, "Booting: audio…"),

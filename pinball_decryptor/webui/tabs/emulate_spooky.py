@@ -233,13 +233,19 @@ class EmulateSpookyTab(RigTabMixin, TabService):
                          name="pad-spooky-switches").start()
         return True
 
-    def launch_file(self, path):
-        """Start the rig on *path*, exactly as the Start button."""
+    def launch_file(self, path, pad_overlay=""):
+        """Start the rig on *path*, exactly as the Start button.  *pad_overlay* (PAD-1417: the
+        Modes tab's Try it) is a folder of PAD's mode runtime and modes the run puts at the
+        game's uptest/pad and preloads, as an update PAD wrote would (run_game.sh)."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
+        self._pad_overlay = pad_overlay or ""
         self.spooky_emulate_file_var.set(path)
-        self._start_async()
+        try:
+            self._start_async()             # reads it before any worker starts
+        finally:
+            self._pad_overlay = ""          # a refused start leaves nothing for the next one
         return True
 
     # ------------------------------------------------------------------
@@ -523,7 +529,10 @@ class EmulateSpookyTab(RigTabMixin, TabService):
         if self._refuse_off():
             return
         if spk.is_pinheck(path):
-            self._start_pinheck(path)
+            # PAD-1422: a Try it from the Modes tab is the modes PRG, for this start only
+            prg = getattr(self, "_pad_overlay", "") or ""
+            self._pad_overlay = ""
+            self._start_pinheck(path, prg if prg.lower().endswith(".prg") else "")
             return
         self._busy = True
         # No spinner on the button while starting: it is the Cancel button
@@ -534,8 +543,15 @@ class EmulateSpookyTab(RigTabMixin, TabService):
         self._started_here = True
         self._set_go("Cancel", True)
 
+        # PAD-1417: a Try it from the Modes tab, for this start only
+        pad = getattr(self, "_pad_overlay", "") or ""
+        self._pad_overlay = ""
+        overlay = ["SPK_PAD_OVERLAY=%s" % _rig.wsl_path(pad)] if pad else []
+
         def work():
             try:
+                if pad:
+                    self._log("Spooky: with your custom modes (Modes tab, Try it): %s" % pad)
                 self._log("Spooky: starting %s (a first start unpacks the "
                           "update - a few minutes; then the game loads for "
                           "a minute or two)." % os.path.basename(path))
@@ -555,6 +571,7 @@ class EmulateSpookyTab(RigTabMixin, TabService):
                         env=["PAD_VISIBLE=1", "PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_TITLE=%s" % spk.title_of(path)]
+                        + overlay
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._footer_line)
                 if self._cancelling:
@@ -577,7 +594,7 @@ class EmulateSpookyTab(RigTabMixin, TabService):
     # the pinHeck DMD games (PAD-320): no WSL, no rig - the game runs in a
     # window of its own on this PC's Python (tools/pinheck_emu/window.py)
     # ------------------------------------------------------------------
-    def _start_pinheck(self, path):
+    def _start_pinheck(self, path, prg=""):
         if spk.in_box():
             # Their window runs on a Python of this computer's own, which
             # the Mac app does not have (it is one frozen program).
@@ -598,7 +615,7 @@ class EmulateSpookyTab(RigTabMixin, TabService):
             return False
         try:
             self._ph_proc = subprocess.Popen(
-                spk.pinheck_cmd(py, path, audio_ctl_file()),
+                spk.pinheck_cmd(py, path, audio_ctl_file(), prg),
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
         except Exception as exc:                           # noqa: BLE001
@@ -608,6 +625,8 @@ class EmulateSpookyTab(RigTabMixin, TabService):
         self._ph_title = spk.title_of(path)
         self._ph_t0 = time.time()
         self._started_here = True
+        if prg:
+            self._log("Spooky: with your custom modes (Modes tab, Try it): %s" % prg)
         self._log("Spooky: %s runs in its own window - the display, the "
                   "buttons, every switch and the sound. Its first start "
                   "unpacks the update once; a first boot of Domino's or Rob "

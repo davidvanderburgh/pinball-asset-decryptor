@@ -207,8 +207,30 @@ def test_temp_folder_leftovers_go_after_a_day_not_the_stern_caches(tmp_path):
     entries.append({"path": str(busy), "size": 2 << 20,
                     "manufacturer": "Stern Pinball", "detail": "tmnt"})
     plan = sk.plan_host(entries, time.time())
+    # PAD-1596: the cache itself stays; its entry unused for 30 days goes
     assert sorted(os.path.basename(p) for p in paths(plan)) == [
-        "pad-ffmpeg-abc", "spike2_godzilla_0a1b2c3d"]
+        "f.bin", "pad-ffmpeg-abc", "spike2_godzilla_0a1b2c3d"]
+    assert str(tmp_path / "spike2_card_cache") not in paths(plan)
+
+
+def test_the_multiboot_cache_stays_its_unused_entries_go(tmp_path):
+    """PAD-1598: pinball_spike2_multiboot was scratch, taken whole a day after a build (Stern's
+    card lists with it); it is a kept cache now, whose entries go after 30 days unused"""
+    d = tmp_path / "pinball_spike2_multiboot"
+    d.mkdir()
+    for name, age in (("100-200-abc.json", 31 * DAY),                       # Stern card list
+                      ("code_UM.pkg.9015.0123456789ab.tar.gz", 31 * DAY),   # Spooky layer
+                      ("code_UM.pkg.9035.ba9876543210.tar.gz", 2 * DAY),    # used two days ago
+                      ("delta-aa-bb.json", 5 * DAY),
+                      ("200-300-def.json.tmp.%d" % 2 ** 22, 2 * DAY)):        # a dead writer's
+        (d / name).write_bytes(b"x" * (2 << 20))
+        _aged(str(d / name), age)
+    os.utime(str(d), (time.time() - 40 * DAY,) * 2)
+    plan = sk.plan_host([{"path": str(d), "size": 10 << 20, "manufacturer": "Shared tooling",
+                          "detail": "multi-boot"}], time.time())
+    assert sorted(os.path.basename(p) for p in paths(plan)) == [
+        "100-200-abc.json", "200-300-def.json.tmp.%d" % 2 ** 22, "code_UM.pkg.9015.0123456789ab.tar.gz"]
+    assert str(d) not in paths(plan)
 
 
 # ---------------------------------------------------------------- Spike 2 cards
@@ -271,6 +293,18 @@ def test_tidy_removes_the_plan_records_it_and_waits_six_hours(keeper):
     assert keeper["scan"] == 1 and keeper["deleted"] == []
     assert sk.tidy(now=NOW + 7 * 3600, wsl=True) is not None
     assert keeper["scan"] == 2
+
+
+def test_a_clean_freeing_more_than_the_slack_owes_a_giveback(keeper):
+    """PAD-1600: 8 GB freed inside Linux makes the give-back due now."""
+    sk.tidy(now=NOW, wsl=True)
+    assert sk.load_state()["giveback_owed"] == NOW
+
+
+def test_a_small_clean_owes_nothing(keeper):
+    keeper["refuse_ap"] = True                  # only the 1 GB image goes
+    sk.tidy(now=NOW, wsl=True)
+    assert "giveback_owed" not in sk.load_state()
 
 
 def test_tidy_runs_early_when_room_is_short(keeper, monkeypatch):

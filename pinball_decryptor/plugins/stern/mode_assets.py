@@ -39,6 +39,7 @@ ImageFont = lazy_module("PIL.ImageFont")
 from . import mode_project as MP
 from . import scene_write as SW
 from . import video_bank as VB
+from ...core import pad_temp
 
 FONTS = (r"C:\Windows\Fonts\arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
          "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf")
@@ -336,7 +337,7 @@ def make_clips(jobs, ffmpeg, workers=CLIP_WORKERS, progress=None):
         except OSError:
             keep = False
     if not keep:
-        folder = scratch = tempfile.mkdtemp(prefix="spike2_clips_")
+        folder = scratch = pad_temp.mkdtemp(prefix="spike2_clips_")
     made, todo = {}, []
     for job in jobs:
         path = os.path.join(folder, clip_key(job, ffmpeg) + ".mp4")
@@ -952,11 +953,24 @@ def _code_screens(project, code, prof):
     # PAD-547: a mode's info line, a screen of its own wherever the title's port puts one
     out += [with_layout(info_screen(MP.asset_names(slug), prof), getattr(spec, "info_layout", None))
             for slug, spec in code or () if getattr(spec, "info_line", False) and prof.can("screen")]
+    # PAD-1405: its bar meters and its screen fades, screens of their own (mode_meters.py)
+    if prof.can("screen"):
+        from . import mode_meters as MM
+        for slug, spec in code or ():
+            out += MM.meter_screens(slug, getattr(spec, "meters", None) or [])
+        # the fades first, so every screen of the modes' is drawn over them
+        out[:0] = [f for slug, spec in code or () for f in MM.fade_screens(slug, getattr(spec, "fades", None) or [])]
     # PAD-574: a words-alone screen's TOTAL, where the game's own modes put theirs; PAD-709: and its scored shots
-    return out + [s for slug, spec in code or ()
-                  if spec.screen and getattr(spec, "screen_style", "") == "words" and prof.can("screen")
-                  for s in total_screens(MP.asset_names(slug), prof)
-                  + [with_layout(points_screen(MP.asset_names(slug), prof), getattr(spec, "points_layout", None))]]
+    out += [s for slug, spec in code or ()
+            if spec.screen and getattr(spec, "screen_style", "") == "words" and prof.can("screen")
+            for s in total_screens(MP.asset_names(slug), prof)
+            + [with_layout(points_screen(MP.asset_names(slug), prof), getattr(spec, "points_layout", None))]]
+    # PAD-1404: its menus, last: drawn over every other screen of the modes'
+    if prof.can("screen"):
+        from . import mode_menus as MN
+        for slug, spec in code or ():
+            out += MN.menu_screens(slug, getattr(spec, "menus", None) or [])
+    return out
 
 
 def _more_scene(project, forms, code, prof, stock):

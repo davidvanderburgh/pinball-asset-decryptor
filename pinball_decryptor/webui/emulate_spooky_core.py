@@ -28,6 +28,7 @@ import sys
 
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import rig as _rig
+from ..core import wsl_up as _wsl_up
 
 #: The rig ships next to this package.  ``PAD_SPOOKY_EMU_DIR`` moves it.
 DEFAULT_RIG_DIR = str(
@@ -137,12 +138,13 @@ def pinheck_available():
                for f in ("window.py", "machine.py", "pic32.py", "page/index.html"))
 
 
-def pinheck_cmd(py, path, audio_ctl):
+def pinheck_cmd(py, path, audio_ctl, prg=""):
     """The pinHeck game window's command line: the game runs in it, so the
     window IS the run; ``--parent-pipe`` closes it when the app closes its
-    stdin (Stop)."""
+    stdin (Stop).  *prg* (PAD-1422, the Modes tab's Try it): the modes
+    program, run on the update's own card."""
     return [py, os.path.join(pinheck_dir(), "window.py"), path, "--parent-pipe",
-            "--audio-ctl", audio_ctl]
+            "--audio-ctl", audio_ctl] + (["--prg", prg] if prg else [])
 
 
 def rig_dir():
@@ -230,6 +232,8 @@ def state_text(info):
     """(label, hint) for the headline, first problem first."""
     if not info:
         return "Checking…", ""
+    if info.get(_wsl_up.ASLEEP_KEY):
+        return _wsl_up.ASLEEP_STATE
     if info.get("wsl") != "1":
         if in_box():
             return ("Docker not answering",

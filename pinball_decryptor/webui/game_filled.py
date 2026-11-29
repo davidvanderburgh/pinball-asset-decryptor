@@ -95,6 +95,41 @@ def locked_lines(assets_dir):
     return out
 
 
+def clip_names(assets_dir):
+    """The names of the clips the project's video players play (every Video object's ``clips``
+    in scene_tree.json), as written.  The game program holds each as a string it hands its
+    player, so a clip name reads like a line of the game's but is never shown: Godzilla's
+    ``match`` clip read as the line of the Match screen's MATCH title, and the Scenes preview
+    drew "match" there (Simon, 2026-11-21: "It is different, even the case is different.
+    Why?").  Cached until scene_tree.json changes."""
+    if not assets_dir:
+        return frozenset()
+    tree_file = os.path.join(assets_dir, "images", "scene_textures", "scene_tree.json")
+    key = ("clips", os.path.normcase(os.path.abspath(assets_dir)))
+    stamp = _stamp(tree_file)
+    got = _memo.get(key)
+    if got and got[0] == stamp:
+        return got[1]
+    names = set()
+    try:
+        with open(tree_file, encoding="utf-8") as f:
+            trees = json.load(f)
+    except (OSError, ValueError):
+        trees = {}
+    for man in (trees.values() if isinstance(trees, dict) else ()):
+        objects = (man or {}).get("objects") if isinstance(man, dict) else None
+        for o in (objects.values() if isinstance(objects, dict) else ()):
+            if isinstance(o, dict) and o.get("kind") == "Video":
+                names.update(c for c in (o.get("clips") or ()) if isinstance(c, str) and c)
+    out = frozenset(names)
+    _memo[key] = (stamp, out)
+    return out
+
+
+def _is_clip(r, clips):
+    return bool(clips) and (r.get("original") or "") in clips
+
+
 def is_locked(assets_dir, row):
     """Is manifest *row* a scene line the game writes in every box (see :func:`locked_lines`)?"""
     path = row.get("path") or ""
@@ -103,18 +138,19 @@ def is_locked(assets_dir, row):
     return row.get("original") in locked_lines(assets_dir).get(path, ())
 
 
-def game_row_for(rows, words):
+def game_row_for(rows, words, clips=()):
     """The game-program row of manifest *rows* that reads like scene line *words* (spacing,
     case and a closing ``!``/``.``/``?`` aside, else with the row's printf fill-ins taken
     out: :func:`.text_rules.format_words`), the one the game puts on screen in its place,
-    or None.  One mode's own text and a line the game never reads are not offered."""
+    or None.  One mode's own text, a line the game never reads and a clip's name (*clips*,
+    :func:`clip_names`) are not offered."""
     from . import text_rules as R
     want = R.stand_in_words(words, True).upper()
     if len(re.sub(r"\W", "", want)) < 2:          # a letter is no line (PAD-513's T boxes)
         return None
     near = fill = None
     for r in rows or ():
-        if R.row_is_scene(r) or R.row_part(r) or r.get("unused"):
+        if R.row_is_scene(r) or R.row_part(r) or r.get("unused") or _is_clip(r, clips):
             continue
         got = R.stand_in_words(r.get("original"))
         if got.upper() == R.stand_in_words(words).upper():
@@ -146,7 +182,7 @@ def locked_note(words, rows=None, assets_dir=None, short=False):
             rows = text_manifest.load(assets_dir) if assets_dir else []
         except (OSError, ValueError):
             rows = []
-    r = game_row_for(rows, words)
+    r = game_row_for(rows, words, clip_names(assets_dir))
     if r is not None:
         game = R.stand_in_words(r["original"])
         return _SHORT_GAME_ROW.format(game) if short else LOCKED_NOTE + _GAME_ROW_NOTE.format(game)
@@ -166,6 +202,8 @@ _WORD = re.compile(r"[A-Za-z]{3,}")
 _PLAYER_NO = re.compile(r"(?:^|[._])P(\d)_")
 TRY_MAX = 40            # suggestions offered for one box
 TRY_LONGEST = 60        # a longer line is help text, not a box's words
+_NUMBER_FILL = re.compile(r"%%|%[-+ #0,']*\d*(?:hh|h|ll|l|z|j|t)?[du]|%P\d+(?:/[^/%]*)*/%")  # a count or %%
+_PLAYER_FILL = re.compile(r"\bplayer\s+%[-+ #0,']*\d*(?:hh|h|ll|l|z|j|t)?[du]", re.I)
 
 
 def sample_line(line, number="1"):
@@ -188,47 +226,103 @@ def sample_line(line, number="1"):
     return " ".join(R._FILL_IN.sub(fill, (line or "").replace("\n", " ")).split())
 
 
-def try_lines(rows, words, path=""):
-    """What the game might write into a box whose own words are the stand-in *words*, for
+# a number in a stand-in: 0, 85, 1,000,000, X, XX (PAD-1494: a count's %d is not any word - ADVANCE TRAIN LIT
+# is not %d TRAIN%P1//S/%, nor CITY COMBO X/X %d COMBO%P1//S/%)
+_STAND_IN_NUMBER = r"[-+]?[\dX][\dX,.]*"
+
+
+def _fill_rx(tok):
+    """What printf fill-in *tok* of a game line stands for in a stand-in's words."""
+    if tok == "%%":
+        return "%"
+    if tok.startswith("%P"):
+        return r"\S*"                       # a plural's ending (FLIP%P1//S/%: FLIPS)
+    if tok[-1] in "duifx":
+        return _STAND_IN_NUMBER
+    return r"\S+"                           # a name
+
+
+def try_lines(rows, words, path="", clips=()):
+    """:func:`ranked_lines` without the sure flags: the Scenes "Show it with" list."""
+    return [shown for shown, _sure in ranked_lines(rows, words, path, clips)]
+
+
+def sure_line(rows, words, path="", clips=()):
+    """The line of :func:`try_lines` the Scenes preview draws in a box the game fills before one
+    is picked, or None to draw its own stand-in *words*: the first, only when it reads as the
+    stand-in (the game's own line, the line with its fill-ins any word - BALL 0 for ``BALL %d`` -
+    or a player's line in a player's box).  A line that only shares a word with it is a guess
+    and draws nothing on its own (PAD-1494: on Godzilla Pro 1.16 the Match screen's MATCH drew
+    the service menu's MATCH AWARD, every LINE n stand-in drew ``Line1``, X,XXX,XXX drew
+    SPI-XXX-000000); it is still offered in the list."""
+    got = ranked_lines(rows, words, path, clips)
+    return got[0][0] if got and got[0][1] else None
+
+
+def ranked_lines(rows, words, path="", clips=()):
+    """``[(line, sure)]``: what the game might write into a box whose own words are the stand-in *words*, for
     the Scenes "Show it with" list: the game-program lines of manifest *rows* sharing a word
     with the stand-in, most words shared first (lines with fill-ins, then the shorter, ahead),
     each filled with a sample (:func:`sample_line`; a player's number from a ``P<n>_`` part of
-    the box's dotted *path*).  The game line reading like the stand-in itself leads."""
+    the box's dotted *path*).  The game line reading like the stand-in itself leads.  A clip's
+    name (*clips*, :func:`clip_names`) is the player's, never a line on screen.  *sure*: the
+    line reads as the stand-in (see :func:`sure_line`)."""
     from . import text_rules as R
     want = {w.upper() for w in _WORD.findall(R.stand_in_words(words))}
     got = _PLAYER_NO.search(path or "")
     number = got.group(1) if got else "1"
-    own = game_row_for(rows, words)
+    own = game_row_for(rows, words, clips)
+    plain = " ".join((words or "").upper().split())
     ranked = []
     for i, r in enumerate(rows or ()):
-        if R.row_is_scene(r) or R.row_part(r) or r.get("unused"):
+        if R.row_is_scene(r) or R.row_part(r) or r.get("unused") or _is_clip(r, clips):
             continue
         orig = r.get("original") or ""
-        if "&" in orig or "\n" in orig or "\n" in orig:
-            continue                        # markup or several lines: not a box's one line
-        shared = len(want & {w.upper() for w in _WORD.findall(R._FILL_IN.sub(" ", orig))})
+        if "&" in orig or "\n" in orig:
+            continue                        # markup: not a box's words
+        if orig.rstrip().endswith("\\n"):
+            continue                        # a log or console line, not a box's
+        if r is not own and any(not _NUMBER_FILL.fullmatch(m.group(0)) for m in R._FILL_IN.finditer(orig)):
+            continue                        # Simon (2026-11-20): "note the error!" - a %s / %x line is a message
+        if r is not own and got and not _PLAYER_FILL.search(orig):
+            continue                        # a player's box: the lines naming the player ("PLAYER %d - LOG IN")
+        # a line the game breaks (\n, kept as written: the box draws it on several lines - Simon, 2026-11-20, the
+        # power-up box's "GODZILLA\nPOWERUP\nLEVEL %d", which the stand-in GODZILLA POWERUP LEVEL 3 stands for)
+        flat = orig.replace("\\n", " ")
+        shared = len(want & {w.upper() for w in _WORD.findall(R._FILL_IN.sub(" ", flat))})
         if r is not own and not shared:
             continue
-        shown = sample_line(orig, number)
+        shown = "\\n".join(sample_line(part, number) for part in orig.split("\\n"))
         if not shown or len(shown) > TRY_LONGEST:
             continue
-        ranked.append(((r is not own, -shared, not R._FILL_IN.search(orig), len(shown), i),
-                       shown))
-    out, seen = [], set()
-    for _k, shown in sorted(ranked):
-        if shown not in seen:
-            seen.add(shown)
-            out.append(shown)
-        if len(out) >= TRY_MAX:
-            break
-    return out
+        # the line reading as the stand-in does, its fill-ins any word and its breaks spaces, leads (GODZILLA
+        # POWERUP LEVEL 3 is GODZILLA\nPOWERUP\nLEVEL %d, not GODZILLA POWERUP - LEVEL %d)
+        alike = bool(plain and re.fullmatch(
+            r"\s*".join(_fill_rx(t) if R._FILL_IN.fullmatch(t) else re.escape(t.upper())
+                        for t in R._FILL_IN.sub(lambda m: " " + m.group(0) + " ", flat).split()),
+            plain))
+        # a player's box offers only the lines naming the player (above): each is the player's line
+        sure = r is own or alike or bool(got)
+        ranked.append(((r is not own, not alike, -shared, not R._FILL_IN.search(orig), len(shown), i),
+                       shown, sure))
+    # Simon (2026-11-20): "the ACTUAL lines that can be shown" - one of each, in capitals where the game has it so
+    # (PLAYER 4 and Player 4 are one choice), in the order ranked
+    order, best, sure = [], {}, {}
+    for _k, shown, ok in sorted(ranked):
+        key = shown.upper()
+        if key not in best:
+            order.append(key)
+            best[key], sure[key] = shown, ok
+        elif shown == key:
+            best[key] = shown
+    return [(best[k], sure[k]) for k in order][:TRY_MAX]
 
 
-def try_lines_for(assets_dir, words, path=""):
+def try_lines_for(assets_dir, words, path="", sure=False):
     """:func:`try_lines` over the project's manifest in *assets_dir* (read once until it
-    changes)."""
+    changes); with *sure*, :func:`sure_line` instead."""
     if not assets_dir:
-        return []
+        return None if sure else []
     from ..core import text_manifest
     mpath = text_manifest.manifest_path(assets_dir)
     stamp = _stamp(mpath)
@@ -239,7 +333,11 @@ def try_lines_for(assets_dir, words, path=""):
         except (OSError, ValueError):
             rows = []
         got = _memo[("try", assets_dir)] = (stamp, rows, {})
-    key = (words, path)
+    clips = clip_names(assets_dir)
+    key = (words, path, clips)
     if key not in got[2]:
-        got[2][key] = try_lines(got[1], words, path)
-    return got[2][key]
+        got[2][key] = ranked_lines(got[1], words, path, clips)
+    ranked = got[2][key]
+    if sure:
+        return ranked[0][0] if ranked and ranked[0][1] else None
+    return [shown for shown, _ok in ranked]

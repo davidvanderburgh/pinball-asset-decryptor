@@ -303,9 +303,21 @@ WAV_RATE = 44100
 TEST_MAX = 64
 TEST_LABEL_MAX = 199
 #: THE TEST CARD's lists (PAD-1279): a test item with a kind is a test_<kind>= line
-TEST_KINDS = ("image", "video", "scene", "sound")
+#: "layered" (Simon, 2026-11-26): test_layered= - the TEST CARD menu's LAYERED SCENE TESTS list
+TEST_KINDS = ("image", "video", "scene", "sound", "layered")
 #: where a TEST CARD's own files go: its p3, mounted at /games before the menu runs
 TESTCARD_TEST_SUBDIR = "testcard"
+#: THE TEST CARD ENTRY on a game card (Simon, 2026-11-23: "a 1.16 vanilla plus the test card"):
+#: one more menu entry, `image=testcard|<title>|<subtitle>`, that opens the test card screens
+#: (codeselect conf.h).  Its files go in a folder of the primary's games partition - the
+#: kernel opens only 7 partitions, so they cannot have one of their own - which the games
+#: never look in.
+TEST_ENTRY_DEVICE = "testcard"
+TEST_ENTRY_TITLE = "TEST CARD"
+TEST_ENTRY_SUBTITLE = "test pictures, videos, scenes and sounds"
+TEST_ENTRY_SUBDIR = "padtest"
+#: what the entry's files leave free on the games partition
+TEST_ENTRY_HEADROOM = 16 << 20
 PADV_MAGIC = b"PADVJPG1"
 P2_FREE_MARGIN = 8 << 20                      # never fill p2 to the last block
 #: images.conf v2: a device is '/dev/mmcblk0pN' (parts layout),
@@ -337,8 +349,17 @@ CONF_LINE_MAX = 1000
 CONF_STR_MAX = 199
 #: PAD-1309: images.conf back_hold= - the longest hold (seconds) the builders write
 BACK_HOLD_MAX = 60
+#: images.conf boot_menu= (Simon, 2026-11-22): how the menu is reached - at power-up ('menu', the selector's own
+#: default), also by the right flipper held in attract with no game on ('flipper', padmenu.so), or only that way
+#: ('hidden': a short screen at power-up, the right flipper held opens the menu); flip_guard= how long the
+#: flippers must have been off (no game on) before the hold counts
+BOOT_MENUS = ("menu", "flipper", "hidden")
+FLIP_GUARD_MAX = 600
 DEVICE_RE = re.compile(r"^(/dev/mmcblk0p|p)(\d+)(?::([A-Za-z0-9._-]+))?$")
-CONF_KEYS = ("default", "timeout", "back_hold", "heading", "text_size", "counter", "countdown_word", "footer", "font",
+#: images.conf menu_rows=on (Simon, 2026-11-27: "No boot menu with facility to enable/disable via service menu. Boot
+#: menu with ditto. Bootmenu - no service menu option (always boots to menu)"): the games' BOOT MENU / BOOT MENU TIMER
+#: rows may change the menu (padmenu.so's /data/padmenu.boot, read by the selector at power-up); absent: they never do
+CONF_KEYS = ("default", "timeout", "back_hold", "boot_menu", "flip_guard", "menu_rows", "heading", "text_size", "counter", "countdown_word", "footer", "font",
              "sound_move", "sound_confirm", "volume",
              "mixer_volume", "media", "theme", "machine_volume")
 
@@ -1712,6 +1733,93 @@ def conf_test_lines(tests):
     return out
 
 
+def check_test_entry(entry):
+    """None, or the TEST CARD entry's (title, subtitle) - each one line, no '|'."""
+    if not entry:
+        return None
+    title, sub = (tuple(entry) + ("", ""))[:2]
+    title = (title or "").strip() or TEST_ENTRY_TITLE
+    sub = (sub or "").strip()
+    for s in (title, sub):
+        if "|" in s or "\n" in s or "\r" in s:
+            raise Refused("images.conf: the TEST CARD entry's title/subtitle %r may not contain '|' or a "
+                          "newline" % s)
+    return (title, sub)
+
+
+def test_entry_wanted(a, existing):
+    """Is the TEST CARD entry on the card once this run is done?  --test-entry puts it on,
+    --no-test-entry takes it off, neither keeps what the card's images.conf (`existing`, parsed)
+    has - the rule conf_for_plan applies to the menu line, so the files follow the line."""
+    if getattr(a, "test_entry", False):
+        return True
+    if getattr(a, "no_test_entry", False):
+        return False
+    return bool((existing or {}).get("test_entry"))
+
+
+def _test_entry_dir(card):
+    """(debugfs ref of the card's p3, its free bytes, {name: bytes} already in /games/<TEST_ENTRY_SUBDIR>
+    or None when there is no such folder)."""
+    geom = Geometry.from_file(card)
+    t3, s3, c3 = geom.part(3)
+    if t3 != 0x83:
+        raise Refused("%s: p3 is type 0x%02x, not the games partition" % (card, t3))
+    ref = fs_ref(card, s3 * SECTOR)
+    used, total = ext_used_bytes(card, s3 * SECTOR)
+    d = "/" + TEST_ENTRY_SUBDIR
+    have = None
+    if debugfs_exists(ref, d):
+        have = {ent[4]: ent[5] for ent in debugfs_ls(ref, d) if ent[4] not in (".", "..")}
+    return ref, total - used, have
+
+
+def check_test_entry_room(card, test_files):
+    """Refuse when the TEST CARD entry's files do not fit p3 - what is in /games/<TEST_ENTRY_SUBDIR>
+    now is given back first.  `update` asks before it writes anything, so a card is never left
+    half updated for want of room."""
+    need_tools("debugfs")
+    _ref, free, have = _test_entry_dir(card)
+    want = sum(os.path.getsize(p) for p in test_files.values())
+    room = free + sum((have or {}).values())
+    if test_files and want + TEST_ENTRY_HEADROOM > room:
+        raise Refused("the TEST CARD entry's files are %s; the games partition has %s free"
+                      % (_gb(want), _gb(room)))
+    return want
+
+
+def put_test_entry_files(card, test_files):
+    """THE TEST CARD ENTRY's files into /games/<TEST_ENTRY_SUBDIR> on the card's p3 (the primary's
+    games partition): the folder is emptied first, so an inject leaves exactly these.  Refused
+    when p3 has no room - a whole card of video is the user's to size, not this writer's.
+    An empty `test_files` (the entry taken off) empties the folder and makes none."""
+    need_tools("debugfs", "e2fsck")
+    want = check_test_entry_room(card, test_files)
+    ref, _free, have = _test_entry_dir(card)
+    if have is None and not test_files:
+        return
+    d = "/" + TEST_ENTRY_SUBDIR
+    cmds = ["rm %s" % dq(d + "/" + nm) for nm in sorted(have or {})]
+    if have is None:
+        cmds.append("mkdir %s" % dq(d))
+        cmds += ["sif %s %s" % (dq(d), f) for f in ("mode 040755", "uid 0", "gid 0")]
+    for nm, src in sorted(test_files.items()):
+        cmds.append("write %s %s" % (dq(src), dq(d + "/" + nm)))
+        cmds += ["sif %s %s" % (dq(d + "/" + nm), f) for f in ("mode 0100644", "uid 0", "gid 0")]
+    if not cmds:
+        return
+    debugfs_write_script(ref, cmds)
+    rc, txt = e2fsck(ref)
+    if rc not in (0, 1):
+        raise Refused("p3 after the TEST CARD files: e2fsck says\n%s" % txt.strip())
+    if test_files:
+        say("TEST CARD entry: %d file%s in /games/%s (%s)" % (len(test_files), "" if len(test_files) == 1 else "s",
+                                                             TEST_ENTRY_SUBDIR, _gb(want)))
+    else:
+        say("TEST CARD entry off: /games/%s emptied (%d file%s)" % (TEST_ENTRY_SUBDIR, len(have or {}),
+                                                                   "" if len(have or {}) == 1 else "s"))
+
+
 def _media_name_ok(name, what):
     """A media file name as it goes into a conf field: flat, ^[A-Za-z0-9._-]+$ (so never a '|',
     a ':' or a '/'), or empty."""
@@ -1955,7 +2063,8 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
                        groups=None, default_card=None, heading=None, text_size=None,
                        counter=None, countdown_word=None, footer=None, scores=None,
                        colours=None, settings=None, edition=None, hiscores=None, tests=None,
-                       testcard=False, back_hold=None, test_dir=None):
+                       testcard=False, back_hold=None, test_dir=None, boot_menu=None, flip_guard=None,
+                       test_entry=None, menu_rows=None):
     """images.conf text.  v2 (item 90 media): `media` is one (art, anim, music, confirm) per image
     (names relative to the media dir, '' = none; a 3-tuple without the confirm is accepted).  The
     line is written only as wide as it needs to be: 7 fields when any image names a confirm of its
@@ -2007,14 +2116,26 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         rows.append(tuple(_media_name_ok(x or "", what) for x, what in zip(m, MEDIA_FIELDS)))
     sound_move = _media_name_ok(sound_move or "", "sound_move")
     sound_confirm = _media_name_ok(sound_confirm or "", "sound_confirm")
-    if not (0 <= int(default) < len(devices)):
-        raise Refused("images.conf: default=%s is not an image index (0..%d)" % (default, len(devices) - 1))
+    # THE TEST CARD ENTRY (`test_entry` = (title, subtitle)) is the last image line, so
+    # default= may name it: "default to the test card on first boot" (Simon, 2026-11-23)
+    test_entry = check_test_entry(test_entry)
+    nlines = len(devices) + (1 if test_entry else 0)
+    if nlines > MAX_IMAGES:
+        raise Refused("images.conf: %d images and the TEST CARD entry; the selector takes at most %d lines"
+                      % (len(devices), MAX_IMAGES))
+    if not (0 <= int(default) < nlines):
+        raise Refused("images.conf: default=%s is not an image index (0..%d)" % (default, nlines - 1))
     if int(timeout) < 0:
         raise Refused("images.conf: timeout must be >= 0")
     # PAD-1309: seconds BACK held in a game restarts into the menu (0 = off); None = no key,
     # which the selector reads as its own 3 s, so a card that never asked is what it was
     if back_hold is not None:
         back_hold = _int_range(back_hold, "back_hold", 0, BACK_HOLD_MAX)
+    # boot_menu= / flip_guard= (Simon, 2026-11-22): None = no key, the selector's own 'menu' and padmenu's 60 s
+    if boot_menu is not None and boot_menu not in BOOT_MENUS:
+        raise Refused("images.conf: boot_menu must be one of %s, not %r" % (", ".join(BOOT_MENUS), boot_menu))
+    if flip_guard is not None:
+        flip_guard = _int_range(flip_guard, "flip_guard", 0, FLIP_GUARD_MAX)
     if volume is not None:
         volume = _int_range(volume, "volume", 0, 100)
     machine_volume = check_machine_volume(machine_volume)
@@ -2071,6 +2192,8 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
     # a group whose place is past the last image: its card is the last one
     for g in at.get(len(devices), ()):
         out.append(group_line(g))
+    if test_entry:
+        out.append("image=%s|%s|%s" % (TEST_ENTRY_DEVICE, test_entry[0], test_entry[1]))
     out.append("default=%d" % int(default))
     if default_card is not None:
         # THE ONLY WAY TO NAME A KEEPING GROUP'S CARD: once its members keep cards of
@@ -2079,6 +2202,12 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
     out.append("timeout=%d" % int(timeout))
     if back_hold is not None:
         out.append("back_hold=%d" % back_hold)
+    if boot_menu is not None:
+        out.append("boot_menu=%s" % boot_menu)
+    if flip_guard is not None:
+        out.append("flip_guard=%d" % flip_guard)
+    if menu_rows:                                       # Simon: the service menus may change the boot menu
+        out.append("menu_rows=on")
     # THE HEADING.  None leaves the key out, so a card that never asked for one
     # is byte for byte what it always was and an older selector reads it; '' is
     # a CHOICE and writes 'heading=', which the selector reads as no line at all.
@@ -2197,11 +2326,13 @@ def parse_images_conf(text):
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     conf = {"images": [], "media": [], "groups": [], "default": 0, "default_card": None,
-            "timeout": 15, "back_hold": None, "heading": None, "text_size": None,
+            "timeout": 15, "back_hold": None, "boot_menu": None, "flip_guard": None, "menu_rows": None,
+            "heading": None, "text_size": None,
             "counter": None, "countdown_word": None, "footer": None, "font": None,
             "sound_move": None, "sound_confirm": None, "volume": None, "mixer_volume": None, "media_dir": None,
             "theme": None, "colors": {}, "machine_volume": None, "debug_log": None, "scores": {}, "hiscores": {},
-            "colours": {}, "settings": None, "edition": None, "tests": [], "testcard": False}
+            "colours": {}, "settings": None, "edition": None, "tests": [], "testcard": False,
+            "test_entry": None}
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -2214,6 +2345,11 @@ def parse_images_conf(text):
                 raise Refused("images.conf: image line has %d fields (at most %d): %r"
                               % (len(f), 3 + len(MEDIA_ROW), raw))
             f += [""] * (3 + len(MEDIA_ROW) - len(f))
+            if f[0] == TEST_ENTRY_DEVICE:
+                # THE TEST CARD ENTRY is not an image of the card's: kept apart, so every
+                # count, record and source list stays the games'
+                conf["test_entry"] = (f[1], f[2])
+                continue
             parse_device(f[0])
             conf["images"].append((f[0], f[1], f[2]))
             conf["media"].append(tuple(_media_name_ok(x, what)
@@ -2241,11 +2377,16 @@ def parse_images_conf(text):
                 conf["default_card"] = int(val.strip())
             except ValueError:
                 raise Refused("images.conf: bad default_card=%r" % val)
-        elif key in ("default", "timeout", "back_hold"):
+        elif key in ("default", "timeout", "back_hold", "flip_guard"):
             try:
                 conf[key] = int(val.strip())
             except ValueError:
                 raise Refused("images.conf: bad %s=%r" % (key, val))
+        elif key == "menu_rows":
+            conf["menu_rows"] = val.strip() == "on"     # the selector reads anything but 'on' as off
+        elif key == "boot_menu":
+            # the selector reads a word it does not know as 'menu' (and says so): so does this
+            conf["boot_menu"] = val.strip() if val.strip() in BOOT_MENUS else "menu"
         elif key == "heading":
             # NOT `or None`: 'heading=' is a card that asked for no line across
             # the top, which is a different answer from a card that never said
@@ -2425,7 +2566,7 @@ def padv_check(path, name):
         if len(hd) != 32 or hd[:8] != PADV_MAGIC:
             raise Refused("media %s: not a test video (.padv)" % name)
         w, h, fps1000, n, _a, _b = struct.unpack("<6I", hd[8:])
-        if not (0 < w <= 1360 and 0 < h <= 768) or not 0 < n <= 216000 or not 1000 <= fps1000 <= 120000:
+        if not (0 < w <= PNG_MAX[0] and 0 < h <= PNG_MAX[1]) or not 0 < n <= 216000 or not 1000 <= fps1000 <= 120000:
             raise Refused("media %s: %dx%d, %d frames at %.3f fps: not one the menu plays"
                           % (name, w, h, n, fps1000 / 1000.0))
         idx = f.read(4 * (n + 1))
@@ -2449,6 +2590,20 @@ def check_media_file(path, kind):
     size = os.path.getsize(path)
     if kind == "test" and name.lower().endswith(".padv"):
         return padv_check(path, name), size        # never read whole: hundreds of MB
+    if kind == "test" and name.lower().rsplit(".", 1)[-1] in ("mp4", "mov", "m4v"):
+        # a test clip as it is, for the machine's own decoder (Simon, 2026-11-22;
+        # codeselect/gstclip.c): its container's first box, never read whole
+        with open(path, "rb") as f:
+            head = f.read(12)
+        if len(head) < 8 or head[4:8] not in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            raise Refused("media %s: not an MP4 / QuickTime file" % name)
+        return "clip %s" % name.rsplit(".", 1)[-1].lower(), size
+    if kind == "pado":
+        # a layered test's scene overlay (Simon, 2026-11-23; codeselect/overlay.h)
+        with open(path, "rb") as f:
+            if f.read(8) != b"PADOVL01":
+                raise Refused("media %s: not a scene overlay (.pado)" % name)
+        return "scene overlay", size
     with open(path, "rb") as f:
         data = f.read()
     if kind == "art":
@@ -2484,7 +2639,7 @@ def check_media_file(path, kind):
         ext = name.lower().rsplit(".", 1)[-1]
         if ext in ("png", "gif", "wav"):
             return check_media_file(path, {"png": "art", "gif": "anim", "wav": "wav"}[ext])
-        raise Refused("media %s: a test picture is a .png, .gif, .padv or .wav" % name)
+        raise Refused("media %s: a test picture is a .png, .gif, .padv, .mp4/.mov/.m4v or .wav" % name)
     raise Refused("media %s: unknown kind %r" % (name, kind))
 
 
@@ -2583,6 +2738,14 @@ def plan_media(media_dir, n_images, tests_apart=False):
             raise Refused("%s: tests[%d].kind %r is not one of %s" % (MEDIA_MANIFEST, k, kind, ", ".join(TEST_KINDS)))
         if tests_apart and kind:
             names = []
+            # ...and a video's scene overlay, which the menu finds by the video's name
+            # (the layered test, Simon 2026-11-23): on p3 with it, never in the conf
+            if e.get("overlay"):
+                onm = _media_name_ok(e["overlay"], "tests[%d].overlay" % k)
+                if onm not in test_files:
+                    _word, size = check_media_file(os.path.join(media_dir, onm), "pado")
+                    test_files[onm] = os.path.join(media_dir, onm)
+                    test_bytes += size
             for key, ck in (("file", "test"), ("sound", "wav")):
                 nm = e.get(key)
                 if not nm:
@@ -2782,8 +2945,106 @@ def check_card_writable(card):
     return card
 
 
+# ============================================================================= sparse outputs
+#: a Windows drive as WSL mounts it (drvfs): /mnt/c/..., /mnt/d/...  (/mnt/wsl is not one)
+_DRVFS = re.compile(r"^/mnt/([a-zA-Z])(/.*)?$")
+_FSUTIL = "/mnt/c/Windows/System32/fsutil.exe"
+
+
+def windows_drive_path(path):
+    """`path` as Windows names it when it is on a Windows drive (/mnt/x/...), else None."""
+    m = _DRVFS.match(os.path.abspath(path))
+    if not m:
+        return None
+    return m.group(1).upper() + ":" + (m.group(2) or "/").replace("/", "\\")
+
+
+def _fsutil_sparse(win, *args):
+    """`fsutil sparse <verb> <win> ...` run by Windows: True when it said yes."""
+    exe = shutil.which("fsutil.exe") or (_FSUTIL if os.path.exists(_FSUTIL) else None)
+    cmd = [exe] if exe else ["cmd.exe", "/c", "fsutil"]
+    try:
+        return subprocess.run(cmd + ["sparse", args[0], win] + list(args[1:]),
+                              cwd="/mnt/" + win[0].lower(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def windows_sparse_file(dst, size):
+    """PAD-1507 (Spike 3), PAD-1533 (Spike 2, JJP): a file written onto a Windows drive from
+    WSL comes out FULL SIZE - the file is not sparse on NTFS, so Windows fills every gap a seek
+    leaves with zeros, itself, before the write that lands past it (a 16G Spike 2 card of 5 GB
+    data took all 15.49 GB, and the fills stalled the copy).  Made sparse by Windows first
+    (fsutil, no elevation needed for the user's own file) and sized, the file keeps the holes:
+    writes through drvfs allocate only what they land on.  True when *dst* is ready that way
+    (open it r+b); False when it is not on a Windows drive or Windows said no - then the copy
+    is the plain one."""
+    win = windows_drive_path(dst)
+    if win is None:
+        return False
+    try:
+        open(dst, "wb").close()
+        if not _fsutil_sparse(win, "setflag"):
+            return False
+        with open(dst, "r+b") as f:
+            f.truncate(size)
+        if _fsutil_sparse(win, "setrange", "0", str(size)):
+            return True
+        open(dst, "wb").close()
+    except OSError:
+        pass
+    return False
+
+
+def set_windows_sparse(path):
+    """The sparse flag on an existing file on a Windows drive, so growing it leaves a hole rather
+    than zeros Windows writes out.  True when set; False off a Windows drive or when refused."""
+    win = windows_drive_path(path)
+    return bool(win) and _fsutil_sparse(win, "setflag")
+
+
+def fresh_sparse_file(path, size):
+    """`path` made anew as `size` bytes of holes: on a Windows drive through
+    :func:`windows_sparse_file`, elsewhere a truncate (every Linux filesystem leaves a hole).
+    -> True when it really is sparse; False when Windows would not mark it so - the file is
+    still the right size, but every zero a seek skips is written out."""
+    if windows_drive_path(path) is not None and windows_sparse_file(path, size):
+        return True
+    with open(path, "wb") as f:
+        f.truncate(size)
+    return windows_drive_path(path) is None
+
+
+def sparse_word(alloc, size):
+    """'sparse' when a file takes less of the disk than its size, else 'not sparse'."""
+    return "sparse" if alloc < size * 0.97 else "not sparse"
+
+
+def allocation_note(path):
+    """', 5.30 GB allocated (sparse)' - what the file really takes on the disk, and whether that
+    is less than its size; '' when the filesystem does not say."""
+    alloc = allocated_bytes(path)
+    if alloc is None:
+        return ""
+    return ", %s allocated (%s)" % (_gb(alloc), sparse_word(alloc, os.path.getsize(path)))
+
+
 # ============================================================================= copying
 ZERO = bytes(CHUNK)
+
+
+def slow_read_note(src, nbytes, read_s, span_s):
+    """PAD-1533: the sentence for an interval whose time went to READING the source at under
+    20 MB/s, else ''.  David's 16G build crawled at 4 MB/s for four minutes: the source's disk
+    (a spinning D:) was busy with another program's writes, which on one disk head starve a
+    sequential read to a few MB/s.  Nothing here can stop that; the log can say it."""
+    if span_s <= 0 or read_s < 0.8 * span_s or nbytes / 1e6 / max(read_s, 1e-9) >= 20:
+        return ""
+    win = windows_drive_path(src)
+    return ("reading the source has slowed to %.0f MB/s: its drive%s is busy with something else "
+            "(another program reading or writing it) or is slow; the copy goes on"
+            % (nbytes / 1e6 / max(read_s, 1e-9), (" " + win[:2]) if win else ""))
 
 
 def copy_range(src, soff, out, doff, length, label="", sparse=True, progress=say, meter=None):
@@ -2794,11 +3055,17 @@ def copy_range(src, soff, out, doff, length, label="", sparse=True, progress=say
     which are work this loop still has to READ."""
     t0 = last = time.monotonic()
     done = skipped = 0
+    rd = wr = 0.0                                  # PAD-1533: where each interval's time went
+    got, slow_said = 0, False
     with open(src, "rb") as s, open(out, "r+b") as o:
         s.seek(soff)
         left, pos = length, doff
         while left:
+            ta = time.monotonic()
             b = s.read(min(CHUNK, left))
+            tb = time.monotonic()
+            rd += tb - ta
+            got += len(b)
             if not b:
                 raise EOFError("%s: short read at byte %d" % (src, soff + length - left))
             if sparse and b == ZERO[:len(b)]:
@@ -2806,6 +3073,7 @@ def copy_range(src, soff, out, doff, length, label="", sparse=True, progress=say
             else:
                 o.seek(pos)
                 o.write(b)
+                wr += time.monotonic() - tb
             pos += len(b)
             left -= len(b)
             done += len(b)
@@ -2813,8 +3081,12 @@ def copy_range(src, soff, out, doff, length, label="", sparse=True, progress=say
                 meter.add(len(b))
             now = time.monotonic()
             if progress and label and now - last >= 2.0:
-                last = now
-                progress("  %s %s / %s  %.0f MB/s" % (label, _gb(done), _gb(length), done / 1e6 / max(now - t0, 1e-9)))
+                progress("  %s %s / %s  %.0f MB/s (last %.1f s: reading %.1f s, writing %.1f s)"
+                         % (label, _gb(done), _gb(length), done / 1e6 / max(now - t0, 1e-9), now - last, rd, wr))
+                if not slow_said and slow_read_note(src, got, rd, now - last):
+                    progress("  %s: %s" % (label, slow_read_note(src, got, rd, now - last)))
+                    slow_said = True
+                last, rd, wr, got = now, 0.0, 0.0, 0
         o.flush()
     dt = time.monotonic() - t0
     if progress and label:
@@ -2946,9 +3218,11 @@ def write_tables(plan, out):
 
 def build_image(plan, out, use_dd=False):
     """The sparse output: pre-p1 region verbatim, every partition range, then the tables."""
-    with open(out, "wb") as o:
-        o.truncate(plan.total_bytes)
-    say("output %s: %d bytes apparent (sparse), %d partition ranges to copy" % (out, plan.total_bytes, 3 + len(plan.logs)))
+    sparse = fresh_sparse_file(out, plan.total_bytes)
+    say("output %s: %d bytes apparent (%s), %d partition ranges to copy"
+        % (out, plan.total_bytes, "sparse" if sparse else
+           "NOT sparse: Windows would not mark it sparse, so its zeros are written out and take the disk space",
+           3 + len(plan.logs)))
     meter = PROGRESS if PROGRESS.on else None
     if meter is not None:
         meter.step("writing the card image")
@@ -3500,6 +3774,46 @@ def _existing_mode_sets(p2_image):
     return out
 
 
+def mode_sets_moved(card, mode_sets):
+    """The images (1..N) whose custom modes on the card are not the ones their source carries
+    now (PAD-1386) - an image swapped for another build, or a source whose modes were edited,
+    keeps the OLD image's modes until the menu is injected again, and an update decides that
+    inject from the image list and the menu text alone.  Compared by name and bytes against
+    MODES_DIR/img<N> on the card's p2; an unreadable card counts every image as moved (an
+    inject too many costs seconds, a missed one runs the wrong modes)."""
+    if not mode_sets:
+        return []
+    try:
+        ref = select_ref(card)
+    except Exception:                                    # noqa: BLE001 - see above
+        return [i for i in range(1, len(mode_sets))]
+    return mode_sets_moved_on(ref, mode_sets)
+
+
+def mode_sets_moved_on(ref, mode_sets):
+    """:func:`mode_sets_moved` on a p2 already found (a debugfs reference)."""
+    try:
+        have = _existing_mode_sets(ref) or {}
+    except Exception:                                    # noqa: BLE001
+        return [i for i in range(1, len(mode_sets or []))]
+    moved = []
+    for i, ms in enumerate(mode_sets):
+        if i == 0:
+            continue
+        want = {n: v[0] for n, v in (ms or {}).items()} if carries_modes(ms) else {}
+        sub = "img%d" % i
+        names = sorted(have.get(sub) or [])
+        if names != sorted(want):
+            moved.append(i)
+            continue
+        try:
+            if any(debugfs_cat(ref, "%s/%s/%s" % (MODES_DIR, sub, n)) != want[n] for n in names):
+                moved.append(i)
+        except Exception:                                # noqa: BLE001
+            moved.append(i)
+    return moved
+
+
 def inject_mode_sets(p2_image, mode_sets, stage_dir):
     """Write images 1..N's own mode sets into p2 (MODES_DIR), and - when any extra image carries
     modes - make sure the rootfs can preload them: PADMODE_DIR exists (the bind's mountpoint)
@@ -3588,6 +3902,80 @@ def ensure_menu_hook(p2_image, stage_dir):
     return True
 
 
+UPDATE_SCRIPT = "/etc/init.d/update"
+
+
+def _updateguard():
+    """The update guard's block (updateguard.py beside this file), imported when first needed."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import updateguard
+    return updateguard
+
+
+def ensure_update_guard(p2_image, stage_dir):
+    """PAD-1585: guard Stern's /etc/init.d/update on the rootfs image *p2_image* (updateguard.py), so a Stern
+    update on a USB stick or from Insider Connected is never installed over this card - on a multi-boot card it
+    would land in whichever game booted, and on a compact card in every game through the shared files.  Already
+    guarded: nothing written.  An updater that is not Stern's is left alone and said.  -> True when guarded."""
+    ug = _updateguard()
+    try:
+        upath = p2_file(p2_image, UPDATE_SCRIPT)
+    except Refused:
+        say("no %s on p2: nothing to guard" % UPDATE_SCRIPT)
+        return False
+    old = debugfs_cat(p2_image, upath)
+    if ug.has_guard(old):
+        return True
+    try:
+        guarded = ug.guard_script(old)
+    except ug.NotStern as e:
+        say("%s - a Stern update on this card would install over it" % e)
+        return False
+    p = os.path.join(stage_dir, "update.guarded")
+    with open(p, "wb") as f:
+        f.write(guarded.encode("utf-8"))
+    st = debugfs_stat(p2_image, upath)
+    q = dq(upath)
+    mode = (st.get("mode") or 0o755) & 0o7777
+    cmds = ["rm " + q, "write %s %s" % (dq(p), q),
+            "set_inode_field %s mode 0%o" % (q, statmod.S_IFREG | mode),
+            "set_inode_field %s uid %d" % (q, st.get("uid", 0)), "set_inode_field %s gid %d" % (q, st.get("gid", 0))]
+    cmds += ["set_inode_field %s %s @%d" % (q, k, st[k]) for k in ("atime", "ctime", "mtime") if k in st]
+    debugfs_write_script(p2_image, cmds)
+    if debugfs_cat(p2_image, upath) != guarded.encode("utf-8"):
+        raise Refused("%s read back differs from the guarded copy" % upath)
+    say("%s guarded: a Stern update on a USB stick or from Insider Connected is not installed over this card"
+        % UPDATE_SCRIPT)
+    return True
+
+
+def _unguarded_rec(path, offset, size, rec):
+    """The manifest record of the card's /etc/init.d/update as Stern's own script (the guard taken out), so
+    p2_digest reads a guarded card as its unguarded source.  *rec* back unchanged when it is not guarded."""
+    ug = _updateguard()
+    _v, _s, ext4, _a = _stern_plugins()
+    try:
+        with open(path, "rb") as f:
+            r = ext4.Ext4Reader(f, offset, size)
+            node = r.read_inode(2)
+            for name in UPDATE_SCRIPT.strip("/").split("/"):
+                ino = next((i for nm, i, _t in r._iter_dir(node) if nm == name), None)
+                if ino is None:
+                    return rec
+                node = r.read_inode(ino)
+            if not statmod.S_ISREG(node["mode"]) or node["size"] > 256 * 1024:
+                return rec
+            text = r.read_file_bytes(node)
+    except Exception:
+        return rec
+    if not ug.has_guard(text):
+        return rec
+    plain = ug.strip_guard(text).encode("utf-8")
+    return rec._replace(sha256=hashlib.sha256(plain).hexdigest(), size=len(plain))
+
+
 def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=None, replace_media=False,
                    manifests=None, mode_sets=None):
     """Modify an extracted rootfs image in place: /usr/local/codeselect/* (+ media/, + the JSON
@@ -3636,6 +4024,7 @@ def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=Non
         inject_mode_sets(p2_image, mode_sets, mdir)
     if any(c == MENU_SO for (_s, c, _m) in items):
         ensure_menu_hook(p2_image, stage_dir)
+    ensure_update_guard(p2_image, stage_dir)                # PAD-1585
     rc, txt = e2fsck(p2_image)
     if rc != 0:
         raise Refused("p2 is not clean after injection (e2fsck rc=%d):\n%s" % (rc, txt))
@@ -3723,9 +4112,12 @@ def testcard_layout(geom, p3_mib=None):
     return prims, ext, end - ext, logs, end * SECTOR
 
 
-def build_testcard(primary, out, selector_dir, media_dir=None, colour=None, workdir=None):
+def build_testcard(primary, out, selector_dir, media_dir=None, colour=None, workdir=None, p3_mib=None):
     """Write the TEST CARD `out` from `primary`'s boot and rootfs, inject the selector with
     testcard=on, the media set's test pictures and `colour` (parse_testcard_colour's dict).
+    `p3_mib`: the test files partition at least this big (Simon, 2026-11-22: room for test
+    files sent later over the network - "the user can make it whatever size they want,
+    completely unfettered"); never smaller than its own files need.
     -> the conf text written."""
     need_tools("mke2fs", "debugfs", "e2fsck")
     geom = Geometry.from_file(primary)
@@ -3733,15 +4125,14 @@ def build_testcard(primary, out, selector_dir, media_dir=None, colour=None, work
     # for whole videos); the menu's own media stay with the menu
     media = plan_media(media_dir, 1, tests_apart=True) if media_dir else None
     test_files = media["test_files"] if media else {}
-    p3_mib = testcard_p3_mib(media["test_bytes"] if media else 0)
+    p3_mib = max(testcard_p3_mib(media["test_bytes"] if media else 0), int(p3_mib or 0))
     prims, ext, ext_count, logs, total = testcard_layout(geom, p3_mib)
     tmp = tempfile.mkdtemp(prefix="mkmulticard.testcard.", dir=workdir)
     try:
         say("test card: boot + rootfs from %s, %s in all" % (os.path.basename(primary), _gb(total)))
         if os.path.exists(out):
             os.remove(out)
-        with open(out, "wb") as f:
-            f.truncate(total)
+        fresh_sparse_file(out, total)
         # the first sectors (u-boot sits in front of p1), p1 and p2, as they are
         p2_end = (prims[1][1] + prims[1][2]) * SECTOR
         copy_range(primary, 0, out, 0, p2_end, "boot + rootfs", sparse=True)
@@ -3988,7 +4379,7 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
         return text
     ex = existing or {"images": [], "media": [], "groups": [], "default": None,
                       "default_card": None, "timeout": None, "back_hold": None,
-                      "heading": None, "text_size": None,
+                      "boot_menu": None, "flip_guard": None, "heading": None, "text_size": None,
                       "counter": None, "countdown_word": None, "footer": None,
                       "font": None, "sound_move": None, "sound_confirm": None,
                       "volume": None, "mixer_volume": None, "theme": None, "colors": {}}
@@ -4019,6 +4410,15 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
     back_hold = getattr(args, "back_hold", None)
     if back_hold is None:
         back_hold = ex.get("back_hold")
+    boot_menu = getattr(args, "boot_menu", None)
+    if boot_menu is None:
+        boot_menu = ex.get("boot_menu")
+    flip_guard = getattr(args, "flip_guard", None)
+    if flip_guard is None:
+        flip_guard = ex.get("flip_guard")
+    # Simon (2026-11-27): --menu-rows / --no-menu-rows, else the card keeps what it had
+    menu_rows = (True if getattr(args, "menu_rows", False) else False if getattr(args, "no_menu_rows", False)
+                 else ex.get("menu_rows"))
     font = SELECT_DIR + "/font.ttf"
     sel = getattr(args, "selector_dir", None)
     if sel and not os.path.isfile(os.path.join(sel, "font.ttf")) and not os.path.isfile(HOST_FONT):
@@ -4135,6 +4535,16 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
             % (edition["store"], edition["values"]))
     elif not getattr(args, "no_editions", False) and ex.get("edition") and same_n:
         edition = ex["edition"]
+    # THE TEST CARD ENTRY (Simon, 2026-11-23): --test-entry adds it, --no-test-entry takes it
+    # off, neither keeps what the card has.  Its files are in /games/padtest whenever it is there.
+    test_entry = ex.get("test_entry")
+    if getattr(args, "test_entry", False):
+        test_entry = (TEST_ENTRY_TITLE, TEST_ENTRY_SUBTITLE)
+    if getattr(args, "no_test_entry", False):
+        test_entry = None
+    if test_entry and edition:
+        raise Refused("the TEST CARD entry is a menu entry, and an editions card has no menu")
+    test_dir = "/games/" + TEST_ENTRY_SUBDIR if test_entry else None
     return render_images_conf(plan.devices(), titles, subtitles, default, timeout, font,
                               rows, move, confirm, volume, mixer, theme=theme, colors=colors,
                               machine_volume=mv, debug_log=bool(getattr(args, "debug_log", False)),
@@ -4142,7 +4552,8 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
                               text_size=text_size, counter=counter,
                               countdown_word=countdown_word, footer=footer, scores=scores,
                               colours=colours, settings=settings, edition=edition, hiscores=hiscores,
-                              tests=tests, back_hold=back_hold)
+                              tests=tests, back_hold=back_hold, boot_menu=boot_menu, flip_guard=flip_guard,
+                              test_entry=test_entry, test_dir=test_dir, menu_rows=menu_rows)
 
 
 # ============================================================================= the JSON sidecars
@@ -4202,6 +4613,10 @@ def build_manifest(plan, conf, sources=None, existing=None, written=None, versio
         ("images", rows),
         ("timeout", conf["timeout"]),
         ("back_hold", conf.get("back_hold")),
+        ("boot_menu", conf.get("boot_menu")), ("flip_guard", conf.get("flip_guard")),
+        ("menu_rows", bool(conf.get("menu_rows"))),            # Simon: the service menus may change the menu
+        # the TEST CARD entry (Simon, 2026-11-26: on the Multi-boot tab): a loaded card shows its tick as it is
+        ("test_entry", bool(conf.get("test_entry"))),
         ("default", conf["default"]),
         ("volume", conf["volume"]), ("machine_volume", conf.get("machine_volume")),
         ("edition", conf.get("edition")),
@@ -4908,6 +5323,7 @@ def grow_last_partition(card, new_sectors):
         raise Refused("p7 can only grow (%d -> %d sectors would shrink the image)" % (old_total // SECTOR, plan.total))
     say("growing p%d of %s to %d sectors (%s); the image becomes %s"
         % (p7.num, os.path.basename(card), p7.count, _gb(p7.count * SECTOR), _gb(plan.total_bytes)))
+    set_windows_sparse(card)                       # the growth a hole, not zeros Windows writes out
     with open(card, "r+b") as f:
         f.truncate(plan.total_bytes)
     write_tables(plan, card)
@@ -4984,12 +5400,15 @@ def tree_skip(plan, sub):
     """What a walk of a games tree's root leaves out: lost+found - and, at a store card's root,
     the store and the extras' trees, which live beside the primary's own (item 95)."""
     ts = _treesync()
+    # the TEST CARD entry's files (/games/padtest) sit at the primary's root and are the menu's, not the
+    # game's: a tree record, an update's change check and verify all leave them out
+    entry = () if sub else (TEST_ENTRY_SUBDIR,)
     if plan is not None and plan.layout == "store" and not sub:
-        return tuple(ts.SKIP_ROOT) + tuple(ts.STORE_SKIP) + tuple(plan.store_subdirs)
+        return tuple(ts.SKIP_ROOT) + tuple(ts.STORE_SKIP) + tuple(plan.store_subdirs) + entry
     if plan is not None and plan.layout == "store":
         # every store tree may carry its own .multiboot/deltas (item 107): the tool's, not the game's
         return tuple(ts.SKIP_ROOT) + tuple(ts.TREE_SKIP)
-    return tuple(ts.SKIP_ROOT)
+    return tuple(ts.SKIP_ROOT) + entry
 
 
 def p2_digest(path, cache_dir=None):
@@ -5005,8 +5424,13 @@ def p2_digest(path, cache_dir=None):
     # the hooked script is the file a linked game script leads to (PAD-742); the link stays
     game = resolve_link_path("/" + P2_SKIP[1],
                              lambda p: getattr(man.tree.symlinks.get(p.lstrip("/")), "target", None)).lstrip("/")
+    files = dict(man.tree.files)
+    upd = resolve_link_path(UPDATE_SCRIPT,
+                            lambda p: getattr(man.tree.symlinks.get(p.lstrip("/")), "target", None)).lstrip("/")
+    if upd in files:                   # PAD-1585: a guarded updater counts as Stern's own
+        files[upd] = _unguarded_rec(path, st * SECTOR, cnt * SECTOR, files[upd])
     keep = ts.TreeManifest(
-        {k: v for k, v in man.tree.files.items() if not k.startswith(P2_SKIP[0]) and k not in (P2_SKIP[1], game)},
+        {k: v for k, v in files.items() if not k.startswith(P2_SKIP[0]) and k not in (P2_SKIP[1], game)},
         {k: v for k, v in man.tree.symlinks.items() if not k.startswith(P2_SKIP[0])},
         {k: v for k, v in man.tree.dirs.items() if not k.startswith(P2_SKIP[0])})
     return hashlib.sha256(json.dumps(keep.to_dict(), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -5187,20 +5611,29 @@ def _find_tree_game(root):
     raise Refused("no title directory with a game file in %s" % root)
 
 
-def apply_bypass_fs(ops, prefix):
+def apply_bypass_fs(ops, prefix, deltas=None):
     """The validator bypass on the tree at `prefix` through a mounted filesystem (never a raw
     write behind a mount): the patched ELF and the refreshed .sidx are written tmp + rename
     with the old files' mode/owner/mtime.  -> (state before, {rel: sha256 of what is now on the
-    card}, notes)."""
+    card}, notes).  `deltas`: the store tree's record of its delta files (item 107).  A game or
+    .sidx kept as one is read as the file the tree really holds, base + delta (PAD-1626: its
+    own name links the BASE - another tree's stock game - and patching that put the stock game
+    under a mode build's image); what is written is that file whole, so the caller drops it
+    from the tree's deltas (:func:`drop_bypassed_deltas`)."""
     ts = _treesync()
     root = ops._p(prefix) if prefix else ops.root
     title, gpath, spath = _find_tree_game(root)
-    with open(os.path.join(root, gpath), "rb") as f:
-        elf = f.read()
-    sdata = None
-    if spath:
-        with open(os.path.join(root, spath), "rb") as f:
-            sdata = f.read()
+
+    def _read(rel):
+        if deltas and rel in deltas:
+            try:
+                return ts.delta_content(ops, deltas[rel])
+            except ValueError as e:
+                raise Refused("%s is stored as a delta that can't be rebuilt (%s)" % (rel, e))
+        with open(os.path.join(root, rel), "rb") as f:
+            return f.read()
+    elf = _read(gpath)
+    sdata = _read(spath) if spath else None
     state, new_elf, new_sidx, notes = bypass_tree_bytes(elf, sdata, gpath, title)
     written = {}
     for rel, data in ((gpath, new_elf), (spath, new_sidx)):
@@ -5236,6 +5669,17 @@ def adopt_written(ops, prefix, written):
                 ops.unlink(tmp)
             ops.link(blob, tmp)
             ops.rename(tmp, full)
+
+
+def drop_bypassed_deltas(ops, prefix, deltas, written):
+    """After :func:`apply_bypass_fs` wrote a store tree's game / .sidx whole (PAD-1626): the
+    tree's deltas without those files, its `.multiboot/deltas` index rewritten to match (so the
+    card never rebuilds the old file over the patched one at boot) -> the deltas left, or None."""
+    if not deltas or not any(rel in deltas for rel in written):
+        return deltas or None
+    left = {rel: v for rel, v in deltas.items() if rel not in written}
+    _treesync().write_delta_index(ops, prefix, left)
+    return left or None
 
 
 def build_store(plan, out, trees):
@@ -5355,35 +5799,41 @@ def bypass_store(card, plan, trees):
     the store under their own keys (two trees with the same stock game share one patched one);
     the digests go into the record; blobs nothing links any more are removed."""
     print("== validator bypass (through the store's mount)")
-    ts = _treesync()
     p3 = plan.prims[2]
     with LoopMount(card, p3.start * SECTOR, p3.count * SECTOR) as mp:
         ops = DirOps(mp)
-        for i, (part, sub) in enumerate(plan.trees):
-            dev = device_name(part.num, sub)
-            try:
-                state, written, notes, gpath, spath = apply_bypass_fs(ops, sub or "")
-            except Refused as e:
-                print("image %d %s: validator: SKIPPED (%s)" % (i, dev, e))
-                continue
-            adopt_written(ops, sub or "", written)
-            im = trees.image(i)
-            if written:
-                by = {"game_path": gpath, "sidx_path": spath}
-                for rel, sha in written.items():
-                    by["game" if rel == gpath else "sidx"] = sha
-                im.bypass = by
-            after = "bypassed" if (written and gpath in written) or state == "bypassed" else state
-            line = bypass_words(after)
-            if written:
-                line += " (%s written)" % ", ".join(sorted(written))
-            elif state == "bypassed":
-                line += " (already)"
-            print("image %d %s: %s - %s" % (i, dev, line, "; ".join(notes)))
-        n, nbytes = ts.gc_blobs(ops, keep_deltas=trees.delta_names())
-        if n:
-            say("store: %d blob(s) no tree links any more removed (%s)" % (n, _gb(nbytes)))
+        bypass_store_ops(ops, plan, trees)
         ops.commit()
+
+
+def bypass_store_ops(ops, plan, trees):
+    """:func:`bypass_store`'s work on the store's mounted p3 (`ops`), every tree in turn."""
+    ts = _treesync()
+    for i, (part, sub) in enumerate(plan.trees):
+        dev = device_name(part.num, sub)
+        im = trees.image(i)
+        try:
+            state, written, notes, gpath, spath = apply_bypass_fs(ops, sub or "", im.deltas)
+        except Refused as e:
+            print("image %d %s: validator: SKIPPED (%s)" % (i, dev, e))
+            continue
+        adopt_written(ops, sub or "", written)
+        im.deltas = drop_bypassed_deltas(ops, sub or "", im.deltas, written)
+        if written:
+            by = {"game_path": gpath, "sidx_path": spath}
+            for rel, sha in written.items():
+                by["game" if rel == gpath else "sidx"] = sha
+            im.bypass = by
+        after = "bypassed" if (written and gpath in written) or state == "bypassed" else state
+        line = bypass_words(after)
+        if written:
+            line += " (%s written)" % ", ".join(sorted(written))
+        elif state == "bypassed":
+            line += " (already)"
+        print("image %d %s: %s - %s" % (i, dev, line, "; ".join(notes)))
+    n, nbytes = ts.gc_blobs(ops, keep_deltas=trees.delta_names())
+    if n:
+        say("store: %d blob(s) no tree links any more removed (%s)" % (n, _gb(nbytes)))
 
 
 def verify_store(card, plan, rec, check, mode="full"):
@@ -5958,6 +6408,43 @@ def _update_locked(a, ts, card, dry):
             actions = [swap.get(id(a_), a_) for a_ in actions
                        if a_.action != "remove" or a_.old_index in still_removed]
             by_index = {a_.index: a_ for a_ in actions if a_.action != "remove"}
+    # AN IMAGE SWAPPED FOR ANOTHER IN THE SAME SLOT IS THAT SLOT'S TREE, CHANGED (PAD-1386).
+    # Read as new, the slot's old tree was removed and the new one written whole - every
+    # file copied again, though a new build of the same game (a project's edited image, a
+    # newer code version) shares nearly all of them, and a parts card's partition had no
+    # room for both trees at once.  A new image no path, stamp or tree claimed takes the
+    # removed tree at its own position: the diff then writes only the files that differ
+    # and removes the ones the new image lacks, exactly as for a source edited in place.
+    # Done AFTER the same-tree matching above, so an image that merely moved (another path,
+    # another slot) is still kept or renamed rather than diffed against its neighbour.
+    replaced = set()
+    if any(a_.action == "remove" for a_ in actions):
+        pair, taken = {}, set()
+        for act in [a_ for a_ in actions if a_.action == "new" and a_.index != 0]:
+            rem = next((r for r in actions if r.action == "remove" and r.old_index == act.index
+                        and id(r) not in taken), None)
+            im = rec.image(act.index) if rem is not None else None
+            if im is None:
+                continue
+            taken.add(id(rem))
+            kept = ts.TreeAction(act.index, act.device, im.sub, act.new_sub,
+                                 "keep" if im.sub == act.new_sub else "rename", im.index)
+            t_, st_, uuid_, _old = new_trees[act.index]
+            new_trees[act.index] = (t_, st_, uuid_, im)
+            if im.bypass:
+                # the card holds the bypass's game and .sidx: a new image that is the card's
+                # own content (recovered off it) writes nothing for them
+                on_card = tree_as_on_card(im)
+                if not ts.diff_tree(on_card, t_):
+                    rematched[act.index] = on_card
+            replaced.add(act.index)
+            say("image %d: %s replaces %s - only the files that differ are written"
+                % (act.index, os.path.basename(sources[act.index]),
+                   os.path.basename((im.stamp or {}).get("path", "")) or "the image built there"))
+            pair[id(act)] = kept
+        if pair:
+            actions = [pair.get(id(a_), a_) for a_ in actions if id(a_) not in taken]
+            by_index = {a_.index: a_ for a_ in actions if a_.action != "remove"}
     for act in actions:
         if act.action == "remove":
             im = rec.image(act.old_index)
@@ -6082,6 +6569,8 @@ def _update_locked(a, ts, card, dry):
         n = len([c for c in ch if c.op != "attr_dir"]) + len(pend)
         touched[i] = [c.rel for c in ch if c.op == "write"]
         action = act.action if act.action != "keep" else ("sync" if ch else ("bypass" if pend else "keep"))
+        if i in replaced and action in ("keep", "sync", "rename"):
+            action = "replace"
         u["files"].append((i, act.device, n, adds, action, os.path.basename(path)))
     removed_bytes = 0
     for act in actions:
@@ -6128,9 +6617,18 @@ def _update_locked(a, ts, card, dry):
     u["free_after"] = sum(fr for fr, _t in free.values()) - u["size"] + removed_bytes + (grow[1] if grow else 0)
     # the menu: re-injected when the image list moved or the menu flags say something new
     list_changed = any(a_.action != "keep" for a_ in actions)
-    media = plan_media(a.media_dir, len(newplan.trees)) if a.media_dir else None
+    # the TEST CARD entry's own files go to p3, not with the menu's media (as inject does)
+    entry_on = test_entry_wanted(a, conf_now)
+    media = plan_media(a.media_dir, len(newplan.trees), tests_apart=entry_on) if a.media_dir else None
     newconf = conf_for_plan(newplan, a, existing=conf_now, media=media, colours=plan_colours(versions))
-    u["inject"] = bool(list_changed or a.media_dir or newconf.strip() != render_images_conf_text(conf_now).strip())
+    # ...and when an image's custom modes are not the ones on the card: a swapped image (or a
+    # source whose modes changed) would otherwise boot the old image's modes (PAD-1386)
+    modes_moved = mode_sets_moved(card, mode_sets) if (mode_sets is not None and not list_changed) else []
+    if modes_moved:
+        say("custom modes changed for image%s %s: the menu is injected again to carry them"
+            % ("s" if len(modes_moved) > 1 else "", ", ".join(str(i) for i in modes_moved)))
+    u["inject"] = bool(list_changed or modes_moved or a.media_dir
+                       or newconf.strip() != render_images_conf_text(conf_now).strip())
     if a.expect_bytes is not None and u["size"] > a.expect_bytes * (1 + UPDATE_SLACK) + UPDATE_SLACK_BYTES:
         u["notes"].append("the update would write %s, more than the %s expected: a source changed since it was measured"
                           % (_gb(u["size"]), _gb(a.expect_bytes)))
@@ -6147,6 +6645,10 @@ def _update_locked(a, ts, card, dry):
         return 0
     if not a.selector_dir and u["inject"]:
         raise Refused("the menu must be re-injected (the image list or the menu changed): pass --selector-dir")
+    # the TEST CARD entry's files must fit p3 BEFORE a game is touched (inject writes them last)
+    entry_files = (media or {}).get("test_files") if entry_on else None
+    if u["inject"] and entry_files:
+        check_test_entry_room(card, entry_files)
     # ---- execute
     t0 = time.monotonic()
     # EVERY PARTITION MOUNTED RW IS A SYNCED ONE from here on - a rw mount alone moves the
@@ -6224,7 +6726,8 @@ def _update_locked(a, ts, card, dry):
                 want_bypass = a.bypass_validation or (
                     bool(old_im is not None and old_im.bypass) and not getattr(a, "restore_validation", False))
                 if want_bypass:
-                    state, written, notes, gpath, spath = apply_bypass_fs(ops, prefix)
+                    state, written, notes, gpath, spath = apply_bypass_fs(
+                        ops, prefix, delta_records.get(i) if store else None)
                     states[i] = state
                     for line in notes:
                         say("image %d bypass: %s" % (i, line))
@@ -6241,6 +6744,9 @@ def _update_locked(a, ts, card, dry):
                         touched.setdefault(i, []).append(rel)
                     if store:
                         adopt_written(ops, prefix, written)
+                        if i in delta_records:
+                            delta_records[i] = drop_bypassed_deltas(ops, prefix, delta_records[i],
+                                                                    written) or {}
             if store:
                 # keep every delta some tree of the NEW list names: the ones just written or
                 # kept above, and the untouched trees' recorded ones
@@ -6270,7 +6776,11 @@ def _update_locked(a, ts, card, dry):
     newrec = ts.CardTrees(images, primary=identity, synced=synced, dirty=[], layout=plan.layout, version=VERSION)
     PROGRESS.step("recording what is on the card")
     if u["inject"]:
-        media = plan_media(a.media_dir, len(newplan.trees)) if a.media_dir else None
+        media = plan_media(a.media_dir, len(newplan.trees), tests_apart=entry_on) if a.media_dir else None
+        if entry_on and media and media.get("test_files"):
+            put_test_entry_files(card, media["test_files"])
+        elif conf_now.get("test_entry") and not entry_on:
+            put_test_entry_files(card, {})          # taken off: its files go with it
         manifests = selector_manifests(newplan, newconf, a.media_dir, sources, old_build, old_media,
                                        versions=versions, trees=newrec)
         inject_card(card, a.selector_dir, newconf, workdir=workdir, media_files=media["files"] if media else None,
@@ -6330,7 +6840,9 @@ def render_images_conf_text(conf):
         footer=conf.get("footer"), scores=conf.get("scores"),
         colours=conf.get("colours"), settings=conf.get("settings"), hiscores=conf.get("hiscores"),
         tests=conf.get("tests"), testcard=bool(conf.get("testcard")),
-        back_hold=conf.get("back_hold"), test_dir=conf.get("test_dir"))
+        back_hold=conf.get("back_hold"), test_dir=conf.get("test_dir"),
+        boot_menu=conf.get("boot_menu"), flip_guard=conf.get("flip_guard"),
+        test_entry=conf.get("test_entry"), menu_rows=conf.get("menu_rows"))
 
 
 # ============================================================================= reading a card back
@@ -6489,8 +7001,7 @@ def mke2fs_games_tree(tree, img, sectors, owners, what, label=None, budget=0):
     """`tree` written into the fresh ext4 image `img` (`sectors` long) with the stock p3's
     feature set, ownership put back from `owners` ({relative path: (uid, gid)} - mke2fs -d
     records the running uid), e2fsck -fn before and after.  The scratch tree is removed."""
-    with open(img, "wb") as f:
-        f.truncate(sectors * SECTOR)
+    fresh_sparse_file(img, sectors * SECTOR)        # a workdir beside a Windows-drive output too
     say("mke2fs -d %s -> %s (%d MiB%s)" % (tree, img, sectors * SECTOR >> 20,
                                            (", label %s" % label) if label else ""))
     if PROGRESS.on:
@@ -6940,10 +7451,9 @@ def extract_image(card, index, out, workdir=None, force=False, clean=True, plan=
         if rc != 0:
             raise Refused("%s: p3 is not clean (e2fsck rc=%d):\n%s" % (out, rc, txt))
     rec = read_tree(out, source_part(out), None)
-    alloc = allocated_bytes(out)
     say("image %d recovered: %s - title %s, game code %s, %s apparent%s, %.0f s"
         % (index, out, rec.get("title"), rec.get("version") or "unknown", _gb(rplan.total_bytes),
-           (", %s allocated" % _gb(alloc)) if alloc is not None else "", time.monotonic() - t0))
+           allocation_note(out), time.monotonic() - t0))
     return rec
 
 
@@ -7967,6 +8477,16 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
         trees_rec = None
         check("trees.json readable", False, str(e))
     synced = set(trees_rec.synced) if trees_rec else set()
+    # THE TEST CARD ENTRY's files were written into the primary's games partition after the copy,
+    # so no range md5 of it can hold: like a partition synced in place, it is held to the record
+    # (whose walk leaves /games/padtest out)
+    if trees_rec is not None and plan.trees:
+        p0, sub0 = plan.trees[0]
+        if not sub0 and p0.num not in synced and debugfs_exists(fs_ref(card, p0.start * SECTOR),
+                                                                "/" + TEST_ENTRY_SUBDIR):
+            print("p%d: holds the TEST CARD entry's files (/games/%s) - held to %s, not to a range md5"
+                  % (p0.num, TEST_ENTRY_SUBDIR, TREES_MANIFEST))
+            synced.add(p0.num)
     O = Geometry.from_file(card)
     got = [(n, t, st, cnt) for (n, t, st, cnt) in O.prim] + [(5 + i, t, st, cnt) for i, (_e, t, st, cnt) in enumerate(O.logical)]
     check("table parse-back (own parser)", plan.table() == got, "" if plan.table() == got else "got %r" % (got,))
@@ -8067,8 +8587,12 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
                   % (d, t, s, "".join(" | %s" % x for x in m) if any(m) else ""))
         print("    default=%d timeout=%d font=%s log=%s%s" % (conf["default"], conf["timeout"], conf["font"],
                                                               conf.get("debug_log") or "off",
-                                                              "" if conf.get("back_hold") is None
-                                                              else " back_hold=%d" % conf["back_hold"]))
+                                                              ("" if conf.get("back_hold") is None
+                                                               else " back_hold=%d" % conf["back_hold"])
+                                                              + ("" if conf.get("boot_menu") is None
+                                                                 else " boot_menu=%s" % conf["boot_menu"])
+                                                              + ("" if conf.get("flip_guard") is None
+                                                                 else " flip_guard=%d" % conf["flip_guard"])))
         print("    sound_move=%s sound_confirm=%s volume=%s mixer_volume=%s media=%s"
               % (conf["sound_move"], conf["sound_confirm"], conf["volume"], conf["mixer_volume"], conf["media_dir"]))
         print("    heading=%s text_size=%s counter=%s countdown_word=%s"
@@ -8160,7 +8684,8 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
     # card its owner chose, and verify's job is to say what is on it - build's is to refuse
     alloc = allocated_bytes(card)
     if alloc is not None:
-        print("allocated %s of %s apparent (sparse)" % (_gb(alloc), _gb(os.path.getsize(card))))
+        size = os.path.getsize(card)
+        print("allocated %s of %s apparent (%s)" % (_gb(alloc), _gb(size), sparse_word(alloc, size)))
     print("VERIFY %s %s" % (card, "PASS" if ok else "FAIL"))
     return ok
 
@@ -8347,7 +8872,9 @@ def inspect_card(card, media_out=None):
             ("music", g["media"][2] or None), ("confirm", g["media"][3] or None)])
             for gi, g in enumerate(conf.get("groups") or [])]),
         ("default_card", conf.get("default_card")),
-        ("timeout", conf["timeout"]), ("back_hold", conf.get("back_hold")), ("default", conf["default"]),
+        ("timeout", conf["timeout"]), ("back_hold", conf.get("back_hold")),
+        ("boot_menu", conf.get("boot_menu")), ("flip_guard", conf.get("flip_guard")),
+        ("menu_rows", bool(conf.get("menu_rows"))), ("default", conf["default"]),
         ("volume", conf["volume"]), ("machine_volume", conf.get("machine_volume")),
         ("edition", conf.get("edition")),
         ("mixer_volume", conf["mixer_volume"]),
@@ -8415,7 +8942,9 @@ def print_inspect(rep):
     print("menu       default=%s timeout=%s volume=%s mixer_volume=%s sound_move=%s sound_confirm=%s font=%s log=%s%s"
           % (rep["default"], rep["timeout"], rep["volume"], rep["mixer_volume"],
              rep["sound_move"], rep["sound_confirm"], rep["font"], rep.get("debug_log") or "off",
-             "" if rep.get("back_hold") is None else " back_hold=%s" % rep["back_hold"]))
+             ("" if rep.get("back_hold") is None else " back_hold=%s" % rep["back_hold"])
+             + ("" if rep.get("boot_menu") is None else " boot_menu=%s" % rep["boot_menu"])
+             + ("" if rep.get("flip_guard") is None else " flip_guard=%s" % rep["flip_guard"])))
     head = rep.get("heading")
     print("heading    %s" % ("(the selector's own SELECT GAME CODE)" if head is None
                              else "(none - the top of the menu is bare)" if not head
@@ -8543,7 +9072,7 @@ def _mkext(path, kib, files, links=()):
     subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-b", "1024", path, str(kib)], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cmds, made = [], set()
-    stage = tempfile.mkdtemp(prefix="synth.")
+    stage = tempfile.mkdtemp(prefix="mkmulticard.synth.")
     for k, (cardpath, data) in enumerate(files.items()):
         parts = cardpath.strip("/").split("/")
         for d in range(1, len(parts)):
@@ -9181,6 +9710,51 @@ def selftest(d, selector_file=None):
     ok &= verify_card(out3, plan3, sel, mode="full")
     print("== update: a parts card refuses a list change")
     ok &= main(["update", "--card", out3, "--primary", v0, "--extra", v2, "--extra", V[1], "--dry-run"]) == 2
+
+    def swap_one(card, primary, extras, slot, title, flags, tag):
+        """PAD-1386: image *slot* swapped for a copy at another path holding one more file
+        -> a 'replace' row writing that one file, not the image again; the card verifies
+        against the new list; then swapped back, which writes nothing and removes it."""
+        good = True
+
+        def check(cond, detail):
+            if not cond:
+                print("swap %s FAILED: %s" % (tag, detail))
+            return bool(cond)
+        src = extras[slot - 1]
+        dst = os.path.join(d, "swap_%s_%d.img" % (tag, slot))
+        shutil.copyfile(src, dst)
+        _t, sts, _cnt = Geometry.from_file(dst).part(3)
+        payload = os.path.join(d, "swap_%s.bin" % tag)
+        with open(payload, "wb") as f:
+            f.write(b"S" * 50000)
+        debugfs_write_script(fs_ref(dst, sts * SECTOR), ["write %s /%s/swapped.bin" % (dq(payload), title),
+                                                         "set_inode_field /%s/swapped.bin mode 0100644" % title])
+        new = list(extras)
+        new[slot - 1] = dst
+        for want_size, lst in ((50000, new), (0, list(extras))):
+            args = ["update", "--card", card, "--primary", primary]
+            for x in lst:
+                args += ["--extra", x]
+            args += ["--selector-dir", sel] + flags
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main(args + ["--dry-run"])
+            dry = buf.getvalue()
+            rows = [ln.split() for ln in dry.splitlines() if ln.startswith("update-files ")]
+            row = [r for r in rows if r[1] == str(slot)]
+            good &= check(rc == 0 and len(row) == 1 and row[0][5] == "replace" and row[0][3] == "1", rows)
+            good &= check(bool(row) and int(row[0][4]) == want_size, rows)
+            good &= check(("update-size %d" % want_size) in dry, dry)
+            good &= check(not any(r[5] in ("new", "remove") for r in rows), rows)
+            good &= main(args) == 0
+            good &= verify_card(card, verify_plan(card, [primary] + lst), sel, mode="full")
+            good &= ts.stamps_equal(read_trees(card).images[slot].stamp, ts.source_stamp(lst[slot - 1]))
+        print("== update (%s): image %d swapped for another file and back - one file each way: %s"
+              % (tag, slot, "PASS" if good else "FAIL"))
+        return good
+
+    ok &= swap_one(out3, v0, [v2], 1, "turtles_pro", [], "parts")
     print("== update: a primary that is another build is refused by the gate")
     other = os.path.join(d, "other.img")
     shutil.copyfile(v0, other)
@@ -9252,7 +9826,7 @@ def selftest(d, selector_file=None):
     ok &= verify_card(out2, verify_plan(out2, [A, C, B]), sel, mode="full")
     print("== a loop of the same file mounted by someone else is refused by name")
     _t, st7b, cnt7b = Geometry.from_file(out2).part(7)
-    foreign = tempfile.mkdtemp(prefix="foreign_mnt_")
+    foreign = tempfile.mkdtemp(prefix="mkmulticard.foreign_mnt_")
     loop = _run(["losetup", "--find", "--show", "-o", str(st7b * SECTOR), "--sizelimit", str(cnt7b * SECTOR),
                  out2]).strip()
     try:
@@ -9266,6 +9840,7 @@ def selftest(d, selector_file=None):
     finally:
         losetup_detach(loop)
         os.rmdir(foreign)
+    ok &= swap_one(out2, A, [C, B], 2, "B_title", ["--allow-version-mismatch"], "multi")
     print("SELFTEST part 5 (update)", "PASS" if ok else "FAIL")
 
     # ------------------------------------------------- part 6: the store layout (item 95), root only
@@ -9403,6 +9978,7 @@ def selftest(d, selector_file=None):
     ok &= debugfs_cat(ref3, "/A_title/newa.bin") == b"C" * 40000
     ok &= i0["A_title/newa.bin"] == i1["C_title/only.bin"] and i0["A_title/newa.bin"][1] == 3
     ok &= verify_card(out6, verify_plan(out6, [A, C, B]), sel, mode="full")
+    ok &= swap_one(out6, A, [C, B], 2, "B_title", ["--allow-version-mismatch"], "store")
     print("== a raw bypass of a store card is refused")
     ok &= main(["bypass", "--card", out6, "--dry-run"]) == 2
     print("SELFTEST part 6 (store)", "PASS" if ok else "FAIL")
@@ -9709,8 +10285,78 @@ def selftest(d, selector_file=None):
         rc8b = main(["inject", "--card", out8, "--selector-dir", sel8])
     ok &= rc8b == 2 and "carries no version string" in buf8b.getvalue(), (rc8b, buf8b.getvalue()[-400:])
     print("SELFTEST part 8 (group)", "PASS" if ok else "FAIL")
+    ok &= selftest_test_entry(d, sel)
     ok &= selftest_modes(d, sel)
     print("SELFTEST", "PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def selftest_test_entry(d, sel):
+    """PART 10: THE TEST CARD ENTRY's files (/games/padtest on the primary's p3) through build,
+    an update whose Test card list changed, an update that takes the entry off, and inject on
+    and off - each leaving exactly the list's files there, none of them in the menu's media,
+    and a card verify passes (PAD-1615: an update put them with the media and failed its verify)."""
+    print("== the TEST CARD entry")
+    ok = Checks()
+    V = [make_synthetic_card(os.path.join(d, "T%d.img" % i), "T%d" % i, 0x0E0E0E00 + i, with_fs=True,
+                             title="turtles_pro", version="1_59_0", node_fw="1_33_0") for i in range(2)]
+
+    def media_set(name, tests):
+        m = synth_media_dir(os.path.join(d, name), 2)
+        with open(os.path.join(m, MEDIA_MANIFEST)) as f:
+            man = json.load(f)
+        for t in tests:
+            if t["file"].endswith(".png"):
+                synth_png(os.path.join(m, t["file"]), rgb=(len(t["file"]), 1, 2))
+            else:
+                synth_wav(os.path.join(m, t["file"]))
+        man["tests"] = tests
+        with open(os.path.join(m, MEDIA_MANIFEST), "w") as f:
+            json.dump(man, f)
+        return m
+
+    def padtest(card):
+        _t, s3, _c = Geometry.from_file(card).part(3)
+        ref = fs_ref(card, s3 * SECTOR)
+        if not debugfs_exists(ref, "/" + TEST_ENTRY_SUBDIR):
+            return None
+        return sorted(e[4] for e in debugfs_ls(ref, "/" + TEST_ENTRY_SUBDIR) if e[4] not in (".", ".."))
+
+    def p2_media(card):
+        return sorted(e[4] for e in debugfs_ls(select_ref(card), MEDIA_DIR) if e[4] not in (".", ".."))
+
+    def entry(card):
+        return bool((card_conf(card, select_ref(card)) or {}).get("test_entry"))
+
+    def verify():
+        return main(["verify", "--card", card, "--primary", V[0], "--extra", V[1]]) == 0
+
+    m1 = media_set("entry media one", [{"file": "t1.png", "label": "one", "kind": "image"},
+                                       {"file": "s1.wav", "label": "beep", "kind": "sound"}])
+    m2 = media_set("entry media two", [{"file": "t2.png", "label": "two", "kind": "image"}])
+    card = os.path.join(d, "test entry.img")
+    global TEST_ENTRY_HEADROOM
+    headroom, TEST_ENTRY_HEADROOM = TEST_ENTRY_HEADROOM, 64 << 10      # a synthetic p3 is a few MB
+    try:
+        ok &= main(["build", "--primary", V[0], "--extra", V[1], "--out", card, "--selector-dir", sel,
+                    "--media-dir", m1, "--layout", "parts", "--force", "--test-entry"]) == 0
+        ok &= entry(card) and padtest(card) == ["s1.wav", "t1.png"], padtest(card)
+        ok &= not {"t1.png", "s1.wav"} & set(p2_media(card)), p2_media(card)
+        ok &= verify()
+        ok &= main(["update", "--card", card, "--selector-dir", sel, "--media-dir", m2, "--test-entry"]) == 0
+        ok &= entry(card) and padtest(card) == ["t2.png"], padtest(card)
+        ok &= "t2.png" not in p2_media(card), p2_media(card)
+        ok &= verify()
+        ok &= main(["update", "--card", card, "--selector-dir", sel, "--no-test-entry", "--timeout", "9"]) == 0
+        ok &= not entry(card) and not padtest(card), padtest(card)
+        ok &= main(["inject", "--card", card, "--selector-dir", sel, "--media-dir", m1, "--test-entry"]) == 0
+        ok &= padtest(card) == ["s1.wav", "t1.png"], padtest(card)
+        ok &= main(["inject", "--card", card, "--selector-dir", sel, "--no-test-entry"]) == 0
+        ok &= not entry(card) and not padtest(card), padtest(card)
+        ok &= verify()
+    finally:
+        TEST_ENTRY_HEADROOM = headroom
+    print("SELFTEST part 10 (TEST CARD entry)", "PASS" if ok else "FAIL")
     return bool(ok)
 
 
@@ -9772,6 +10418,13 @@ def selftest_modes(d, sel):
     # what inspect reports per image off the built p2
     ok &= card_mode_summary(p2, 1) == "1 mode file, 0 code modes", card_mode_summary(p2, 1)
     ok &= card_mode_summary(p2, 0) is None and card_mode_summary(p2, 2) is None
+    print("== PAD-1386: an update knows when an image's modes are not the card's")
+    ok &= mode_sets_moved_on(p2, sets) == []
+    other = [dict(x) for x in sets]
+    other[1]["mode.so"] = (so + b"v38", other[1]["mode.so"][1])
+    ok &= mode_sets_moved_on(p2, other) == [1]
+    ok &= mode_sets_moved_on(p2, [{}, {}]) == [1]
+    ok &= mode_sets_moved_on(p2, [sets[0], sets[1], {}]) == []
     print("== inject again, the same sets: idempotent")
     stage2 = os.path.join(d, "stage two")
     os.makedirs(stage2, exist_ok=True)
@@ -9788,6 +10441,7 @@ def selftest_modes(d, sel):
     os.makedirs(stage4, exist_ok=True)
     inject_into_p2(p2, sel, conf, stage4, mode_sets=[{}, {}])
     ok &= not debugfs_exists(p2, MODES_DIR)
+    ok &= mode_sets_moved_on(p2, [{}, {}]) == [] and mode_sets_moved_on(p2, sets) == [1]
     ok &= debugfs_exists(p2, SELECT_DIR + "/images.conf") and e2fsck(p2)[0] == 0
     print("SELFTEST part 9 (modes)", "PASS" if ok else "FAIL")
     ok &= selftest_menu_back(d, sel, A, B, sets, conf)
@@ -10046,6 +10700,25 @@ def _add_conf_flags(s):
     s.add_argument("--timeout", type=int, help="images.conf timeout in seconds (default 15; 0 = wait for ever)")
     s.add_argument("--back-hold", dest="back_hold", type=int, default=None,
                    help="seconds BACK held in a game restarts into the menu (0 = off; card default 3)")
+    s.add_argument("--boot-menu", dest="boot_menu", choices=BOOT_MENUS, default=None,
+                   help="how the menu is reached: 'menu' at power-up (the default), 'flipper' also by the right "
+                        "flipper held 5 s in attract with no game on, 'hidden' only that way (a short screen at "
+                        "power-up: hold the right flipper for the menu). Kept from an existing card when absent")
+    s.add_argument("--menu-rows", dest="menu_rows", action="store_true",
+                   help="let the games' service menus change the boot menu: their BOOT MENU (Off / On) and BOOT "
+                        "MENU TIMER rows, the last change in any game winning (images.conf menu_rows=on)")
+    s.add_argument("--no-menu-rows", dest="no_menu_rows", action="store_true",
+                   help="the boot menu as the card says, whatever the service menus say (without either flag a "
+                        "card keeps what it has)")
+    s.add_argument("--flip-guard", dest="flip_guard", type=int, default=None,
+                   help="seconds the flippers must have been off (no game on) before the right flipper's hold "
+                        "counts (0-%d; card default 60)" % FLIP_GUARD_MAX)
+    s.add_argument("--test-entry", dest="test_entry", action="store_true",
+                   help="add a TEST CARD entry to the menu: the test card screens, its files (the media "
+                        "set's test items with a kind) in /games/%s on the primary's games partition. "
+                        "It is the last image line, so --default can name it" % TEST_ENTRY_SUBDIR)
+    s.add_argument("--no-test-entry", dest="no_test_entry", action="store_true",
+                   help="take the TEST CARD entry off (without either flag a card keeps what it has)")
     s.add_argument("--heading", metavar="TEXT",
                    help="images.conf heading=TEXT - the line across the top of the menu (the selector's "
                         "own '%s' when no card ever set one; --heading '' leaves the top bare); an "
@@ -10147,6 +10820,9 @@ def main(argv=None):
     s.add_argument("--color", default="", help="the profile Color correction starts from, "
                                                "'gamma r g b|gain r g b|lift r g b|saturation[|name]' "
                                                "(default: No change)")
+    s.add_argument("--p3-mib", type=int, default=0,
+                   help="make the test files partition (p3) at least this many MiB: room for test "
+                        "files sent later over the network (default: just what its own files need)")
     s.add_argument("--workdir")
     s = sub.add_parser("inject", help="redo only the p2 injection on an existing multi card (idempotent)")
     s.add_argument("--card", required=True, help="the multi card to modify IN PLACE")
@@ -10280,7 +10956,8 @@ def main(argv=None):
             trees = None
             if not a.no_inject:
                 if a.media_dir:
-                    media = plan_media(a.media_dir, len(plan.trees))
+                    # the TEST CARD entry's own files go to p3, not with the menu's media
+                    media = plan_media(a.media_dir, len(plan.trees), tests_apart=bool(a.test_entry))
                     for name in media["files"]:
                         say("media %s: %s" % (name, media["kinds"][name]))
                     say("media: %d files, %s" % (len(media["files"]), _gb(media["total"])))
@@ -10340,6 +11017,8 @@ def main(argv=None):
                 if done:
                     say("%s holds the patched game and .sidx of image%s %s" % (
                         TREES_MANIFEST, "s" if len(done) > 1 else "", ", ".join(str(i) for i in done)))
+            if a.test_entry and media and media.get("test_files"):
+                put_test_entry_files(a.out, media["test_files"])
             if not a.no_inject:
                 t1 = time.monotonic()
                 PROGRESS.step("writing the menu into the card")
@@ -10352,14 +11031,15 @@ def main(argv=None):
                 # stock p2, still recorded: verify then has something to hold p2 against
                 say("p2 md5 %s recorded in %s" % (write_p2_sidecar(a.out), p2_sidecar_path(a.out)))
             PROGRESS.finish()
-            alloc = allocated_bytes(a.out)
             say("wrote %s: %d bytes apparent%s in %.0f s" % (a.out, plan.total_bytes,
-                (", %s allocated" % _gb(alloc)) if alloc is not None else "", time.monotonic() - t0))
+                allocation_note(a.out), time.monotonic() - t0))
             if conf:
                 print(conf.rstrip())
         elif a.cmd == "testcard":
+            if a.p3_mib < 0:
+                raise Refused("--p3-mib %d: a size is 0 or more MiB" % a.p3_mib)
             build_testcard(a.primary, a.out, a.selector_dir, a.media_dir,
-                           parse_testcard_colour(a.color), a.workdir)
+                           parse_testcard_colour(a.color), a.workdir, p3_mib=a.p3_mib)
             return 0
         elif a.cmd == "inject":
             check_output_path(a.card, [a.conf, a.selector_dir, a.media_dir, a.primary] + list(a.extra), must_exist=True)
@@ -10371,8 +11051,12 @@ def main(argv=None):
                 say("WARNING: %s holds no extra images (p7...); injecting a one-image selector" % a.card)
             check_reachable(plan, a.allow_unreachable)       # an images.conf naming p8 is one the machine cannot honour
             media = None
+            # the TEST CARD entry (asked for, or already on the card and not taken off): its
+            # files go to p3, not with the menu's media
+            had_entry = bool((card_conf(a.card, select_ref(a.card)) or {}).get("test_entry"))
+            entry_on = test_entry_wanted(a, {"test_entry": had_entry})
             if a.media_dir:
-                media = plan_media(a.media_dir, len(plan.trees))
+                media = plan_media(a.media_dir, len(plan.trees), tests_apart=entry_on)
                 for name in media["files"]:
                     say("media %s: %s" % (name, media["kinds"][name]))
             # read the card's own sidecars BEFORE touching it: an inject that is given no source
@@ -10399,6 +11083,10 @@ def main(argv=None):
                                                         else "absent")))
             print("== images.conf to inject\n" + conf.rstrip())
             print("== %s\n%s" % (BUILD_MANIFEST, manifests[BUILD_MANIFEST].rstrip()))
+            if entry_on and media and media.get("test_files"):
+                put_test_entry_files(a.card, media["test_files"])
+            elif had_entry and not entry_on:
+                put_test_entry_files(a.card, {})    # taken off: its files go with it
             written = inject_card(a.card, a.selector_dir, conf, workdir=os.path.dirname(os.path.abspath(a.card)),
                                   media_files=media["files"] if media else None, replace_media=bool(a.media_dir),
                                   manifests=manifests)

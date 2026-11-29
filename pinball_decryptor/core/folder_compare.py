@@ -51,7 +51,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from . import hashcache
-from .checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS, TRACKING_SIDECARS,
+from .checksums import (CHECKSUMS_FILE, HASH_THREADS, NON_ASSET_DIRS, TRACKING_SIDECARS,
                         is_other_extract)
 from .image_info import human_size
 
@@ -62,9 +62,9 @@ KINDS = (("sound", "Sounds"), ("video", "Videos"), ("image", "Images"),
 #: What the Text tab edits lives here (``text/strings.tsv``).
 TEXT_DIR = "text"
 
-#: Readers hashing at once.  Reads, not CPU: two or three keep one disk busy
-#: and let two disks run side by side; more only seek.
-_WORKERS = 4
+#: Readers hashing at once: the baseline's count (see
+#: :data:`checksums.HASH_THREADS` for what it was measured against).
+_WORKERS = HASH_THREADS
 
 
 def kind_of(rel):
@@ -328,6 +328,7 @@ SETTING_LABELS = {
     "audio_trim": "Audio: Trim box",
     "video_asis_slots": "Video: this clip's conversion",
     "video_length_slots": "Video: this clip's length",
+    "video_keep_size_slots": "Video: Imported size",
     "video_trim": "Video: Trim / pad box",
     "video_no_conversion": "Video: use my files as-is box",
     "video_best_quality": "Video: Best quality box",
@@ -335,16 +336,18 @@ SETTING_LABELS = {
     "color_all_videos": "Video: color profile on every clip",
     "video_color_stock": "Video: color profile on stock clips",
     "video_color_profiles": "Video: this clip's color profile",
-    "image_keep_size": "Images: Keep size",
+    "image_keep_size": "Images: Imported size",
+    "image_place_own": "Images: placed full size",
     "image_color_slots": "Images: this picture's colors",
     "color_all_images": "Images: color profile on every picture",
     "image_color_unlocked": "Images: game pictures unlocked",
     "image_color_profiles": "Images: this picture's color profile",
+    "scene_variants": "Images: themes",
     "asset_color_profile": "Color profile for your files",
 }
 
 #: Settings compared whole, never slot by slot: a profile is one object.
-_WHOLE = ("asset_color_profile",)
+_WHOLE = ("asset_color_profile", "scene_variants")
 
 #: A setting whose values read better in its own unit than bare.
 _UNITS = {"audio_levels": lambda v: "0 dB" if not v else "%+g dB" % v}

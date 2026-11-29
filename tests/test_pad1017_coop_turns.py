@@ -18,9 +18,10 @@ static unsigned bpg = 3, game_no = 1, button = 0, max_players = 4, credits = 99;
 static void say(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
 static unsigned chg_game_now(void) { return game_no; }
 static int coop_button_held(void) { return button; }
+static int coop_start_button_held(void) { return button; }   /* PAD-1449 round 10: the hold rule is tested on its own */
 static struct { int on; unsigned button, game, n, turn; unsigned teams_always; unsigned teams, team_n[3], team_max, round;
                 int filling; unsigned join_n, join_step; unsigned long join_at;
-                unsigned team_kind; int standard; } coop;   /* PAD-1052: the fill; PAD-1224: 3v1, Enhanced Standard */
+                unsigned team_kind; int standard, plain; unsigned style; } coop;   /* PAD-1052: the fill; PAD-1224: 3v1, Enhanced Standard */
 static struct { int armed; } tm;                      /* PAD-1052: TEAM PLAY on the start menu (0: the second Start) */
 static unsigned long pm_ms(void) { return 0; }
 #define pm_snprintf snprintf
@@ -37,6 +38,7 @@ enum { COOP_AW_SCORE = 1 };                           /* PAD-1042: a team's poin
 struct coop_award { int kind; };
 static unsigned long long coop_award_now(const struct coop_award *a, unsigned p) { (void)a; (void)p; return 0; }
 static void coop_awards_end(unsigned n) { (void)n; }
+static int sg_holds_add(void) { return 0; }           /* PAD-1656: no screen game or menu holds a Start here */
 static void coop_users_put(unsigned g, unsigned p) { (void)g; (void)p; }   /* PAD-1108's login swap: test_pad1108 */
 static unsigned tu_have, tu_put;                            /* PAD-1267: a team game's kept logins (test_pad1267) */
 static void coop_team_users_keep(void) {}
@@ -45,6 +47,7 @@ static void coop_team_users_end(void) {}
 static struct { int open; unsigned who; } pk;               /* PAD-1031: the characters' pick (test_pad1031_coop_characters.py) */
 static struct { int on; } coop_done;                       /* PAD-1044: the one taken, on the glass */
 static void coop_pick_say(void) {}
+static void coop_style_held(void) {}               /* PAD-1558: the card's default style (test_pad1558_coop_default_style.py) */
 static void coop_pick_open(unsigned t) { (void)t; }
 static void coop_chars_begin(void) {}
 static void coop_chars_turn(void) {}

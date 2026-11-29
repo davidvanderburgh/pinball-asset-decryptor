@@ -18,6 +18,7 @@ Dockerfile text eol=lf
 # The rule that takes effect is in tools/spike2_emu/.gitattributes (a deeper file
 # wins, and that one says `* text eol=lf`); this line alone did nothing.
 tools/spike2_emu/modes/sdk/prebuilt/mode.so binary
+tools/spooky_emu/modes/unity/prebuilt/** binary
 # git hooks run under sh: LF, like every other shell script here
 .githooks/* text eol=lf
 
@@ -30,3 +31,39 @@ installer/docker/root/** text eol=lf
 # PAD-1289: the Spike 3 proof rig's title files are sourced by bash and its mode files read on the rig: LF
 tools/spike3_emu/proofs/**/*.env text eol=lf
 tools/spike3_emu/proofs/**/*.cfg text eol=lf
+# JJP mode files and port reports go onto a Linux machine as they are (PAD-1350)
+tools/jjp_emu/modes/** text eol=lf
+
+# PR #38: the card start script runs under the card's /bin/sh (a CR after
+# #!/bin/sh stops it), and the ARM payloads are pinned by SHA-256.
+pinball_decryptor/resources/ssh/sshd text eol=lf
+pinball_decryptor/resources/ssh/armv7/** binary
+pinball_decryptor/resources/ssh/aarch64/** binary
+pinball_decryptor/resources/ssh/x86_64/** binary
+pinball_decryptor/resources/ssh/build-x86_64.sh text eol=lf
+# PAD-1467: the Wi-Fi option's card files: a kernel module, and scripts the card's /bin/sh runs
+pinball_decryptor/resources/wifi/88x2bu.ko binary
+pinball_decryptor/resources/wifi/pad-wifi-band text eol=lf
+pinball_decryptor/resources/wifi/padwifi text eol=lf
+pinball_decryptor/resources/bluetooth_rtl/*.ko binary
+pinball_decryptor/resources/bluetooth_rtl/pad-usb-switch binary
+pinball_decryptor/resources/bluetooth_rtl/rtl_bt/*.bin binary
+pinball_decryptor/resources/bluetooth_rtl/S30padbt text eol=lf
+pinball_decryptor/resources/bluetooth_rtl/90-pad-usb-switch.rules text eol=lf
+pinball_decryptor/resources/remote/pad-buttons.so binary
+pinball_decryptor/resources/remote/pad-buttons.c text eol=lf
+pinball_decryptor/resources/remote/t_buttons.c text eol=lf
+pinball_decryptor/resources/remote/build.sh text eol=lf
+
+# the Windows 11 short-menu package and its certificate are built binaries (PAD-1523)
+*.msix binary
+*.cer binary
+
+# The machine's own e2fsck and resize2fs a card grown over the network uses (installer/build_machine_e2fsprogs.sh):
+# programs, never line-ending converted
+pinball_decryptor/resources/remote/padgrow/resize2fs binary
+pinball_decryptor/resources/remote/padgrow/e2fsck binary
+
+# the video mode engine's compiled module and test recordings (PAD-1657)
+*.wasm binary
+*.inputs binary

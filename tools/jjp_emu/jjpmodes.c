@@ -28,9 +28,14 @@
  *   screen   drawn on the backbuffer before the real al_flip_display, with
  *            the GAME's own fonts (JJPEFont globals, font_*) through the
  *            game's own font_plot_outline_shadow - the look of its own modes.
+ *   hold     (PAD-1348, the default) while a custom mode runs, the game's
+ *            mode and multiball starts are refused: the start and restart
+ *            slots of every Mode / MultiballRule class (found by the game's
+ *            typeinfo) point at a gate (see "run alone" below).
  *   yield    a custom mode never starts while a game mode or a multiball
  *            runs, and pauses (timer held, shots ignored, screen hidden) when
- *            one starts under it - unless its file says otherwise.  The game's
+ *            one starts under it (a mode the game starts past the gate, or
+ *            with game_modes = pause) - unless its file says otherwise.  The game's
  *            modes are found by scanning the game's own symbols for objects
  *            whose vtable carries Mode::is_running; modes already running at
  *            ball start (a title's always-on modes) do not count.
@@ -42,6 +47,9 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <execinfo.h>
+#include <signal.h>
+#include <sys/ucontext.h>
 #include <dlfcn.h>
 #include <elf.h>
 #include <link.h>
@@ -52,10 +60,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stddef.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
+#include <ctype.h>
 #include <time.h>
 #include <unistd.h>
 
-#define SDK_VERSION "1"
+#define SDK_VERSION "3"
+#include "modes/sdk/jjp_mode.h"     /* PAD-1384: a mode's own C++ (code = <name>) */
 
 /* ---- log ------------------------------------------------------------------ */
 static FILE *logf_;
@@ -128,6 +142,25 @@ static uintptr_t our_vt[MODE_VT_SLOTS + 2];
 
 static inline void *vslot(void *obj, int off) { return *(void **)(*(char **)obj + off); }
 
+/* PAD-1365: JJP's first engine generation (The Wizard of Oz 08.02) has no
+ * Mode class; its modes are plain functions run on procs (twister_mode_start,
+ * twister_mode_proc_run ...).  There a custom mode runs as the engine's
+ * Mode::start does it, read off Wonka 03.03's decrypted Mode code, but with
+ * our own function as the run proc: proc_cret(id, fn, survive 0) (=
+ * proc_create flag 2), one proc_sleep(1) a tick at 125 ticks a second, the
+ * seconds counted by us, points through score_add_to_player_up(points, false)
+ * (Mode::score_and_total's own call).  The ball end kills it as it kills every
+ * proc without a survive flag; proc_id_exists says so.  Every name is the
+ * same mangled engine function on both generations (same sizes too), so the
+ * path is proven on Wonka with JJP_MODS_ENGINE=proc. */
+static int engine_proc;                /* 1: modes run on procs of ours (no Mode class, or JJP_MODS_ENGINE=proc) */
+static unsigned (*p_cret)(unsigned, void (*)(unsigned), int);
+static unsigned (*p_create)(unsigned, void (*)(unsigned), int, int);
+static void (*p_sleep)(unsigned);
+static int (*p_exists)(unsigned);
+static unsigned long long (*score_up)(unsigned long long, int);
+#define PROC_TICKS 125                 /* Mode::run_proc: 0x7d ticks of proc_sleep(1) to the second */
+
 /* ---- definitions ----------------------------------------------------------- */
 #define MAX_MODES 24
 #define MAX_LIST  24
@@ -135,10 +168,42 @@ static inline void *vslot(void *obj, int off) { return *(void **)(*(char **)obj 
 #define POLICY_PAUSE 0
 #define POLICY_END 1
 #define POLICY_IGNORE 2
+#define POLICY_HOLD 3     /* PAD-1348, the default: the game's starts are refused while ours runs */
+#define MAX_GAME_MODES 256
+
+/* PAD-1354: start rules from the game's own hook lists.  Each start_on word is
+ * one Hook<...>::list the game runs at that moment; our node on it raises the
+ * start (see "start rules" below). */
+static const struct { const char *word, *hook; } EVENTS[] = {
+    { "ball_start", "HookBallStart_" }, { "first_ball", "HookFirstBall_" }, { "last_ball", "HookLastBall_" },
+    { "valid_playfield", "HookValidPlayfield_" }, { "ball_saved", "HookBallSave_" },
+    { "extra_ball", "HookExtraBallAwarded_" }, { "multiball_end", "HookMultiballEnd_" },
+};
+#define NEVENTS ((int)(sizeof EVENTS / sizeof *EVENTS))
+#define ONCE_NO 0
+#define ONCE_BALL 1
+#define ONCE_GAME 2
+#define MAX_SP 8                /* shot_points lines (PAD-1508) */
+#define MAX_ALSO 3              /* start_also lines */
+#define MAX_AT 8                /* sound_at lines */
+#define LP_AUTO 0               /* lamp_pattern: blink at lamp_blink, solid when it is 0 (before PAD-1508) */
+#define LP_SOLID 1
+#define LP_BLINK 2
+#define LP_PULSE 3
+#define LP_CHASE 4
+#define MAX_ALL 32              /* start_all names, progress lines (PAD-1512) */
+#define MAX_PLAYERS 8
+#define MAX_GAME_TYPES 9       /* lines on the attract menu besides the normal game */
 
 typedef struct {
     char file[64], name[48], title[64];
     int nstart, start_sw[MAX_LIST], start_count;
+    unsigned start_on;                    /* bit i = EVENTS[i] (PAD-1354) */
+    char after[512];                      /* start_after: " name name " game mode globals / classes, or any */
+    unsigned char after_sel[MAX_GAME_MODES];
+    long long start_score;                /* the player up's score reaching it starts the mode */
+    int ncombo, combo_sw[MAX_LIST], combo_ms;
+    int count_reset_ball, start_once;     /* start_count_reset = ball; start_once = ONCE_* */
     int nshot, shot_sw[MAX_LIST];
     long long points, complete_points;
     int seconds, complete;
@@ -148,17 +213,99 @@ typedef struct {
     unsigned lamp_rgb; int lamp_blink;
     void *font_title, *font_value, *font_timer;
     unsigned title_rgba, value_rgba, timer_rgba, panel_rgba;
-    int game_modes, panel;     /* panel: 0 middle, 1 bottom, 2 top */
+    int game_modes, panel;     /* panel: 0 middle, 1 bottom, 2 top, 3 none */
+    /* PAD-1515: the layout editor's places: panel_at (% of the screen; set, it takes the panel word's
+     * place) and title_at / value_at / timer_at (% of the panel), each text fitted into its box */
+    float panel_at[4]; int has_panel_at; float txt_at[3][4]; int has_txt_at[3];
+    int hold_multiballs;       /* with game_modes = hold: refuse the game's multiball starts too (default yes) */
+    char allow[1024];          /* allow_game_modes: " name name " the game may still start while ours holds */
+    /* own media (PAD-1352): files in the mode folder */
+    unsigned char own_snd[4];  /* sound_* names a file of ours, not a game se_* */
+    int sound_kind;            /* the game channel our sound files play on (se_type_t: 2 fanfare...) */
+    char sound_like[96], music_like[96];   /* a game se_* to copy instead of the channel's first */
+    char music_file[160];
+    void *music;               /* our music: a game SoundEffect on the music channel, our sample */
+    char pic_file[160]; float pic_at[4]; void *pic_bmp; int pic_w, pic_h; int pic_failed;
+    char vid_file[160]; float vid_at[4]; int vid_loop;
+    struct video *vid;
+    /* balls (PAD-1353), all through the engine's one ball saver (see "balls") */
+    int mb_balls, mb_save;     /* multiball = <balls in play> [ball save s]; 0 = no multiball */
+    int nmb_on, mb_on_sw[MAX_LIST];    /* multiball_on: the balls come at the first hit, not at the start */
+    int nadd, add_sw[MAX_LIST], add_max;   /* add_ball = <switches> [times] */
+    int ball_save;             /* ball_save = <s>, a mode without a multiball */
+    int no_clock;              /* seconds = 0 on a multiball: one ball left ends it, no timer */
+    /* coils (PAD-1353): an index into wcs[], -1 = none */
+    int coil_start, coil_shot, coil_complete, coil_start_ms, coil_shot_ms, coil_complete_ms;
+    int coil_hold, coil_hold_ms, coil_hold_power;
+    int hold_on;               /* coil_hold_on: 0 = the scoring shots, 1 = the start, 2 = its own switches */
+    int nhold_sw, hold_sw[MAX_LIST];
     /* runtime */
     void *mode;
     int count, hits, secs, paused, ended_logged;
     const char *volatile want_end;     /* an end asked for outside a proc, done in the mode's own tick */
     long long total;
     int running_seen;
+    int mb_served, mb_seen2, adds, saver_ours;
+    long mb_served_at, one_ball_since;
+    int saver_cs;              /* the saver's time left (1/100 s) just after our last request */
+    int combo_pos; long combo_t;          /* combo: how far along, and when the last step was */
+    const char *pending;                  /* a start raised by a rule, waiting for a free moment in this ball */
+    long pending_log;
+    unsigned score_done;                  /* start_score: bit p = player p already started it this game */
+    int runs_ball, runs_game;
+    /* the proc engine (PAD-1365): our own run proc, our own clock */
+    unsigned pid;                         /* its proc id */
+    volatile int p_on, p_seen;            /* running; the proc has run once */
+    long p_at;                            /* ms clock it was created */
+    /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
+    char code[64];
+    const struct jm_mode *cm;
+    int ncl; struct { void *o; unsigned rgb; int blink; } cl[MAX_LIST];   /* lamps its code lit */
+    char ctitle[64];                      /* jm_title: the panel's title this run */
+    long started_at, code_tick_at;
+    const char *end_why;                  /* why it is ending (for the code's end()) */
+    unsigned short sw_hits[MAX_SW];       /* each switch's hits this run */
+    /* Spike 2's rules, carried over (PAD-1508) */
+    int nsp; struct { int n, sw[MAX_LIST]; long long pts; } sp[MAX_SP];      /* shot_points lines */
+    int ladder_rising;                    /* points_ladder = rising: the Nth scoring shot pays N x its value */
+    int nend, end_sw[MAX_LIST];           /* end_shots */
+    int start_max, cooldown_s;            /* start_max: starts a game; cooldown: seconds after its end */
+    long ended_at;                        /* ms clock of its last end (0: not this game) */
+    int nalso; struct { int n, sw[MAX_LIST], count, got; } also[MAX_ALSO];   /* start_also lines */
+    char needs[48]; int needs_ball, needs_idx;                               /* start_needs */
+    int nat; struct { int secs; char name[96]; void *se; unsigned char own, done; } at[MAX_AT];   /* sound_at */
+    int shot_every;                       /* sound_shot_every: the shot sound on every Nth scoring shot */
+    int lamp_pattern;                     /* LP_*: lamp_pattern */
+    char inplace[512];                    /* in_place_of: " name name " the game's mode globals / classes */
+    const char *volatile inplace_hit;     /* the gate refused one of them: start ours (starts_tick) */
+    /* the game's modes played, a progress board, a game type (PAD-1512; "played" below) */
+    int nall; char all_name[MAX_ALL][64]; /* start_all: the game's modes / multiballs (globals or classes) */
+    int all_need;                         /* start_all_count: how many of them start it (0 = every one) */
+    unsigned all_got[MAX_PLAYERS + 1];    /* bit a: player p played all_name[a] toward the next start */
+    int nprog; struct { int a; char mode[64], lit[160], unlit[160]; void *bl, *bu; int wl, hl, wu, hu;
+                        float at[4]; int has_at; } prog[MAX_ALL];   /* at: its own box (PAD-1515) */
+    float prog_at[4]; int prog_secs;      /* progress_at, progress_seconds */
+    long prog_until;                      /* ms clock the board shows to */
+    const void *prog_lit_by;              /* the running game mode that lit a pane: the board shows at its end */
+    char gtype[48];                       /* game_type: its line on the attract menu */
+    int vm_idx;                           /* PAD-1674: video_mode = <slug> -> vmodes[vm_idx - 1] (0: none) */
 } pm_t;
 
 static pm_t pms[MAX_MODES];
 static int npm;
+static void code_started(pm_t *m), code_tick(pm_t *m), code_over(pm_t *m, const char *why);   /* PAD-1384 */
+static int gs_ours;                                   /* PAD-1515: below, "the game's own screen" */
+static void gs_parse(const char *k, const char *v);
+static int gs_nfiles;
+static const char *gs_file_of(const void *b);
+static int load_code(pm_t *m);
+/* PAD-1674: video modes (jjp_vmode.c, included below) */
+static int vm_playing(const pm_t *m);
+static void vmj_key(pm_t *m, const char *k, const char *v), vm_begin(pm_t *m), vm_tick(pm_t *m), vm_install(void);
+static int vm_load_files(pm_t *m), vm_swallow(int si, unsigned a), vm_wants_music(void);
+static void vm_make_sounds(void), vm_watch(void);
+static int vm_last_sw = -1; static long vm_last_sw_at;
+static int vmp_on_any(void);
 
 typedef struct { char name[96]; void *obj; void *orig; } wsw_t;
 static wsw_t wsw[MAX_SW];
@@ -168,6 +315,19 @@ static char moddir[512];
 static int background_explicit;                 /* title.cfg named them */
 static char game_name[64];                      /* title.cfg `game`: GAMENAME these modes are for */
 static char background_names[1024];
+static char gt_normal[48] = "NORMAL GAME", gt_title[48] = "GAME TYPE";   /* title.cfg game_type_normal / game_type_title */
+/* PAD-1512: the menu's look, all title.cfg (MODES.md "The game type menu's look"): its box (empty =
+ * centred, sized to its lines), colors, the game's fonts, a hint line, a picture of ours under it */
+static struct {
+    char hint[96]; float at[4]; int has_at;
+    unsigned panel, bar, title, item, pick, pick_bar, hint_rgba;
+    void *font_title, *font_item, *font_hint;
+    char pic_file[160]; float pic_at[4]; void *pic_bmp; int pic_w, pic_h;
+    /* PAD-1515: its heading, its lines and its hint, each a box in % of the menu's box */
+    float t_at[4], l_at[4], h_at[4]; int has_t, has_l, has_h;
+} gtl = { "FLIPPERS TO CHOOSE - START TO PLAY", {0, 0, 0, 0}, 0,
+          0x000000e0, 0xffdc00ff, 0xffdc00ff, 0x9a9a9aff, 0xffffffff, 0xffffff38, 0xc8c8c8ff,
+          NULL, NULL, NULL, "", {0, 0, 100, 100}, NULL, 0, 0, {0}, {0}, {0}, 0, 0, 0 };
 
 /* ---- config parsing -------------------------------------------------------- */
 static char *trim(char *s)
@@ -215,6 +375,48 @@ static unsigned parse_rgba(const char *v, unsigned dflt)
     return dflt;
 }
 
+/* "12.5" (own parser, as num(): no libc number calls the image's glibc may lack) */
+static float fnum(const char **pv)
+{
+    const char *v = *pv; float x = 0, f = 0.1f; int neg = 0;
+    while (*v == ' ' || *v == '\t' || *v == ',') v++;
+    if (*v == '-') { neg = 1; v++; }
+    for (; *v >= '0' && *v <= '9'; v++) x = x * 10 + (float)(*v - '0');
+    if (*v == '.') for (v++; *v >= '0' && *v <= '9'; v++, f /= 10) x += (float)(*v - '0') * f;
+    if (*v == '%') v++;
+    *pv = v;
+    return neg ? -x : x;
+}
+
+/* `x y w h`, percent of the screen (or of the panel the box is in); a bad box leaves the default.
+ * 1 when the box was taken. */
+static int parse_box(const char *v, float *out)
+{
+    float b[4]; const char *p = v;
+    for (int i = 0; i < 4; i++) { const char *q = p; b[i] = fnum(&p); if (p == q) return 0; }
+    if (b[2] <= 0 || b[3] <= 0) return 0;
+    memcpy(out, b, sizeof b);
+    return 1;
+}
+
+/* A sound value that names a file of ours (by its extension) rather than a game se_*. */
+static int is_media_file(const char *v, const char *const *exts)
+{
+    const char *dot = strrchr(v, '.');
+    if (!dot || strchr(dot, '/')) return 0;
+    for (; *exts; exts++) if (!strcasecmp(dot + 1, *exts)) return 1;
+    return 0;
+}
+static const char *const SOUND_EXTS[] = { "wav", "ogg", "flac", "opus", NULL };
+
+/* se_type_t, the game's sound channels (read off Wonka 03.03: music/ (.ogg) are 1,
+ * fanfare/ 2, speech/ 3 and 4, fx/ 5, loops 6 - the engine's, shared by every title). */
+static int sound_kind_of(const char *v)
+{
+    return !strcmp(v, "music") ? 1 : !strcmp(v, "fanfare") ? 2 : !strcmp(v, "speech") ? 3
+         : !strcmp(v, "fx") || !strcmp(v, "effects") ? 5 : 2;
+}
+
 static int sw_index(const char *name)
 {
     for (int i = 0; i < nwsw; i++) if (!strcmp(wsw[i].name, name)) return i;
@@ -238,6 +440,72 @@ static int parse_switches(char *v, int *out)
 
 static int lamp_like(void *o);
 
+/* ---- coils (PAD-1353): which a mode may touch, decided here, never by the file ----
+ * A JJP coil is a named `Coil` global (coil_magnet_1, coil_vuk_tv...) in the
+ * engine's coil_table: +0x08 its label, +0x10 the pulse ms the game built it
+ * with, +0x28 what it is doing (0 off, 3 a pulse, 4 a duty-cycled hold for
+ * +0x30 ms, 2 a duty-cycled hold with no end), +0x3c the hold's 32-step on/off
+ * pattern.  A hold of ours is always the timed kind (state 4), so the engine
+ * ends it by itself; the watchdog below ends it sooner when it should, and at
+ * its time at the latest.  The lists are
+ * by name, as JJP names its coils on every title, and jjpport.py carries the
+ * same lists (tests hold the two together). */
+static const char *const COIL_NEVER[] = {      /* the game's own ball handling and flippers */
+    "flipper", "trough", "autolaunch", "auto_launch", "autoplunge", "plunger", "sling", "jet", "bumper",
+    "stepper", "relay", "power", "ticket", "null", "motor", NULL };
+static const char *const COIL_ANYWAY[] = {     /* ...except these, whatever else the name says */
+    "shaker", NULL };
+static const char *const COIL_HOLDABLE[] = {   /* built to stay on: magnets, diverters, posts, lights */
+    "magnet", "divert", "post", "gate", "shaker", "flash", "lamp", "light", "led", NULL };
+#define COIL_PULSE_GAP_MS   250     /* between two pulses of one coil */
+#define COIL_PULSES_A_MIN   20      /* per coil */
+#define COIL_PULSE_MAX_MS   1000    /* and never longer than the game's own pulse for it */
+#define COIL_HOLD_MIN_MS    100
+#define COIL_HOLD_MAX_MS    5000    /* Spike 2's longest magnet grab (PAD-381) */
+#define COIL_HOLD_COOL_MS   3000    /* off at least this long between holds */
+#define COIL_HOLDS_A_MIN    6
+#define COIL_HOLD_POWER_MAX 16      /* of 32: at most half on */
+#define COIL_OBJ_STATE 0x28
+#define COIL_OBJ_PATTERN 0x3c
+#define MAX_COILS 32
+
+static int name_has(const char *n, const char *const *list)
+{
+    for (int i = 0; list[i]; i++) if (strstr(n, list[i])) return 1;
+    return 0;
+}
+
+typedef struct {
+    char name[64]; void *obj; int cap_ms; unsigned char pulse_ok, hold_ok;
+    long last_pulse, win_at; int win_n;
+    volatile int holding; void *owner; long held_at, until, hold_end, hwin_at; int hwin_n; unsigned pattern;
+} wc_t;
+static wc_t wcs[MAX_COILS];
+static int nwc;
+static int coil_holds_on;           /* title.cfg coil_holds = on: holds wait for a machine check */
+static volatile int coil_watch_up;  /* the watchdog that ends every hold is running */
+
+static int coil_index(const char *name)
+{
+    for (int i = 0; i < nwc; i++) if (!strcmp(wcs[i].name, name)) return i;
+    if (strncmp(name, "coil_", 5)) { lg("%s is not a coil name (coil_...)", name); return -1; }
+    if (nwc >= MAX_COILS) { lg("too many coils (max %d): %s ignored", MAX_COILS, name); return -1; }
+    if (!sym(name)) { lg("no coil called %s in this game", name); return -1; }
+    snprintf(wcs[nwc].name, sizeof wcs[nwc].name, "%s", name);
+    wcs[nwc].pulse_ok = !name_has(name, COIL_NEVER) || name_has(name, COIL_ANYWAY);
+    wcs[nwc].hold_ok = wcs[nwc].pulse_ok && name_has(name, COIL_HOLDABLE);
+    if (!wcs[nwc].pulse_ok) lg("%s is one of the game's own ball, flipper or power coils: a mode may not fire it", name);
+    return nwc++;
+}
+
+/* "<coil> [ms]" -> index, ms (0 = the coil's own pulse) */
+static int parse_coil(char *v, int *ms)
+{
+    char *t = strtok(v, " ,\t"), *a = strtok(NULL, " ,\t");
+    *ms = a ? (int)num(a) : 0;
+    return t ? coil_index(t) : -1;
+}
+
 static int parse_lamps(char *v, void **out)
 {
     int n = 0;
@@ -247,6 +515,45 @@ static int parse_lamps(char *v, void **out)
         out[n++] = o;
     }
     return n;
+}
+
+/* `key = value` lines (# and ; comment lines, a trailing ' #' comment) -> fn. */
+static int read_kv(const char *path, void (*fn)(void *ctx, const char *k, char *v), void *ctx)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[1200];
+    while (fgets(line, sizeof line, f)) {
+        char *s = trim(line);
+        if (!*s || *s == '#' || *s == ';') continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char *k = trim(s), *v = trim(eq + 1);
+        char *hash = strstr(v, " #");               /* trailing comment */
+        if (hash) { *hash = 0; v = trim(v); }
+        fn(ctx, k, v);
+    }
+    fclose(f);
+    return 1;
+}
+
+/* "<words> <last>": cut the last word off v in place and return it; NULL when v is one word (PAD-1508) */
+static char *cut_last(char *v)
+{
+    char *s = trim(v), *w = s + strlen(s);
+    while (w > s && w[-1] != ' ' && w[-1] != '\t') w--;
+    if (w == s) return NULL;
+    w[-1] = 0;
+    trim(s);
+    return w;
+}
+/* a whole number as num() and the check read it: digits, with , or _ between them */
+static int is_digits(const char *p)
+{
+    if (!p || *p < '0' || *p > '9') return 0;
+    for (; *p; p++) if ((*p < '0' || *p > '9') && *p != ',' && *p != '_') return 0;
+    return 1;
 }
 
 static void apply_kv(pm_t *m, const char *k, char *v)
@@ -261,10 +568,22 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "seconds")) m->seconds = (int)num(v);
     else if (!strcmp(k, "complete")) m->complete = (int)num(v);
     else if (!strcmp(k, "complete_points")) m->complete_points = num(v);
-    else if (!strcmp(k, "sound_start")) snprintf(m->snd_names[0], 96, "%s", v);
-    else if (!strcmp(k, "sound_shot")) snprintf(m->snd_names[1], 96, "%s", v);
-    else if (!strcmp(k, "sound_end")) snprintf(m->snd_names[2], 96, "%s", v);
-    else if (!strcmp(k, "sound_complete")) snprintf(m->snd_names[3], 96, "%s", v);
+    else if (!strcmp(k, "sound_start") || !strcmp(k, "sound_shot") || !strcmp(k, "sound_end")
+             || !strcmp(k, "sound_complete")) {
+        int i = k[6] == 's' && k[7] == 't' ? 0 : k[6] == 's' ? 1 : k[6] == 'e' ? 2 : 3;
+        snprintf(m->snd_names[i], 96, "%s", v);
+        m->own_snd[i] = (unsigned char)is_media_file(v, SOUND_EXTS);
+    }
+    else if (!strcmp(k, "sound_channel")) m->sound_kind = sound_kind_of(v);
+    else if (!strcmp(k, "sound_like")) snprintf(m->sound_like, sizeof m->sound_like, "%s", v);
+    else if (!strcmp(k, "music_like")) snprintf(m->music_like, sizeof m->music_like, "%s", v);
+    else if (!strcmp(k, "music")) snprintf(m->music_file, sizeof m->music_file, "%s", v);
+    else if (!strcmp(k, "picture")) snprintf(m->pic_file, sizeof m->pic_file, "%s", v);
+    else if (!strcmp(k, "picture_at")) parse_box(v, m->pic_at);
+    else if (!strcmp(k, "video")) snprintf(m->vid_file, sizeof m->vid_file, "%s", v);
+    else if (!strcmp(k, "video_at")) parse_box(v, m->vid_at);
+    else if (!strcmp(k, "video_loop"))
+        m->vid_loop = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false"));
     else if (!strcmp(k, "lamps")) m->nlamp = parse_lamps(buf, m->lamp);
     else if (!strcmp(k, "lamp_color")) m->lamp_rgb = parse_rgba(v, 0xffffffff) >> 8;
     else if (!strcmp(k, "lamp_blink")) m->lamp_blink = (int)num(v);
@@ -276,8 +595,205 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "timer_color")) m->timer_rgba = parse_rgba(v, m->timer_rgba);
     else if (!strcmp(k, "panel_color")) m->panel_rgba = parse_rgba(v, m->panel_rgba);
     else if (!strcmp(k, "game_modes"))
-        m->game_modes = !strcmp(v, "end") ? POLICY_END : !strcmp(v, "ignore") ? POLICY_IGNORE : POLICY_PAUSE;
-    else if (!strcmp(k, "panel")) m->panel = !strcmp(v, "bottom") ? 1 : !strcmp(v, "top") ? 2 : 0;
+        m->game_modes = !strcmp(v, "end") ? POLICY_END : !strcmp(v, "ignore") ? POLICY_IGNORE
+                      : !strcmp(v, "pause") ? POLICY_PAUSE : POLICY_HOLD;
+    else if (!strcmp(k, "hold_multiballs"))
+        m->hold_multiballs = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false"));
+    else if (!strcmp(k, "allow_game_modes")) {
+        char *o = m->allow; size_t room = sizeof m->allow; o[0] = ' '; o[1] = 0;
+        for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            size_t L = strlen(o);
+            if (L + strlen(t) + 2 < room) snprintf(o + L, room - L, "%s ", t);
+        }
+    }
+    else if (!strcmp(k, "multiball")) {            /* <balls in play> [ball save s] */
+        char *a = strtok(buf, " ,\t"), *b = strtok(NULL, " ,\t");
+        m->mb_balls = a ? (int)num(a) : 0; m->mb_save = b ? (int)num(b) : 10;
+        if (m->mb_balls && (m->mb_balls < 2 || m->mb_balls > 6)) {
+            lg("%s: multiball %d: 2-6 balls; %d used", m->file, m->mb_balls, m->mb_balls < 2 ? 2 : 6);
+            m->mb_balls = m->mb_balls < 2 ? 2 : 6;
+        }
+        if (m->mb_save < 0) m->mb_save = 0;
+        if (m->mb_save > 120) m->mb_save = 120;
+    }
+    else if (!strcmp(k, "multiball_on")) m->nmb_on = parse_switches(buf, m->mb_on_sw);
+    else if (!strcmp(k, "add_ball")) {             /* <switches> [times] */
+        char *last = strrchr(buf, ' ');
+        m->add_max = 1;
+        if (last && last[1] >= '0' && last[1] <= '9') { m->add_max = (int)num(last + 1); *last = 0; }
+        if (m->add_max < 1) m->add_max = 1;
+        if (m->add_max > 6) m->add_max = 6;
+        m->nadd = parse_switches(buf, m->add_sw);
+    }
+    else if (!strcmp(k, "ball_save")) {
+        m->ball_save = (int)num(v);
+        if (m->ball_save < 0) m->ball_save = 0;
+        if (m->ball_save > 120) m->ball_save = 120;
+    }
+    else if (!strcmp(k, "coil_start")) m->coil_start = parse_coil(buf, &m->coil_start_ms);
+    else if (!strcmp(k, "coil_shot")) m->coil_shot = parse_coil(buf, &m->coil_shot_ms);
+    else if (!strcmp(k, "coil_complete")) m->coil_complete = parse_coil(buf, &m->coil_complete_ms);
+    else if (!strcmp(k, "coil_hold")) {            /* <coil> <ms> [power of 32] */
+        char *c = strtok(buf, " ,\t"), *a = strtok(NULL, " ,\t"), *p = strtok(NULL, " ,\t");
+        m->coil_hold = c ? coil_index(c) : -1;
+        m->coil_hold_ms = a ? (int)num(a) : 1000;
+        m->coil_hold_power = p ? (int)num(p) : 8;
+        if (m->coil_hold >= 0 && !wcs[m->coil_hold].hold_ok) {
+            lg("%s: %s is not a coil built to stay on (a magnet, diverter, post, gate, shaker or light): no hold",
+               m->file, wcs[m->coil_hold].name);
+            m->coil_hold = -1;
+        }
+    }
+    else if (!strcmp(k, "coil_hold_on")) {
+        if (!strcmp(v, "start")) m->hold_on = 1;
+        else if (!strcmp(v, "shots")) m->hold_on = 0;
+        else { m->hold_on = 2; m->nhold_sw = parse_switches(buf, m->hold_sw); }
+    }
+    else if (!strcmp(k, "coil_holds")) coil_holds_on = !strcmp(v, "on") || !strcmp(v, "yes");
+    else if (!strcmp(k, "start_on")) {
+        m->start_on = 0;
+        for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            int e = 0;
+            while (e < NEVENTS && strcmp(EVENTS[e].word, t)) e++;
+            if (e < NEVENTS) m->start_on |= 1u << e;
+            else lg("%s: start_on %s is not a start event (ignored)", m->file, t);
+        }
+    }
+    else if (!strcmp(k, "start_after")) {
+        char *o = m->after; size_t room = sizeof m->after; o[0] = ' '; o[1] = 0;
+        for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            size_t L = strlen(o);
+            if (L + strlen(t) + 2 < room) snprintf(o + L, room - L, "%s ", t);
+        }
+    }
+    else if (!strcmp(k, "start_score")) m->start_score = num(v);
+    else if (!strcmp(k, "start_combo")) m->ncombo = parse_switches(buf, m->combo_sw);
+    else if (!strcmp(k, "combo_seconds")) m->combo_ms = (int)(num(v) * 1000);
+    else if (!strcmp(k, "start_count_reset")) m->count_reset_ball = !strcmp(v, "ball");
+    else if (!strcmp(k, "start_once"))
+        m->start_once = !strcmp(v, "ball") ? ONCE_BALL : !strcmp(v, "game") ? ONCE_GAME : ONCE_NO;
+    /* Spike 2's rules, carried over (PAD-1508; tools/jjp_emu/MODES.md "Spike 2's rules") */
+    else if (!strcmp(k, "shot_points")) {            /* <switches> <points>, a line each */
+        char *p = cut_last(buf);
+        if (!is_digits(p) || m->nsp >= MAX_SP) lg("%s: shot_points %s: wants <switches> <points>, up to %d lines; skipped", m->file, v, MAX_SP);
+        else {
+            m->sp[m->nsp].pts = num(p);
+            m->sp[m->nsp].n = parse_switches(buf, m->sp[m->nsp].sw);
+            if (m->sp[m->nsp].n) m->nsp++;
+        }
+    }
+    else if (!strcmp(k, "points_ladder")) m->ladder_rising = !strcmp(v, "rising");
+    else if (!strcmp(k, "end_shots")) m->nend = parse_switches(buf, m->end_sw);
+    else if (!strcmp(k, "start_max")) m->start_max = (int)num(v);
+    else if (!strcmp(k, "cooldown")) m->cooldown_s = (int)num(v);
+    else if (!strcmp(k, "start_also")) {             /* <switches> [count] */
+        if (m->nalso >= MAX_ALSO) lg("%s: more than %d start_also lines: %s skipped", m->file, MAX_ALSO, v);
+        else {
+            char *p = cut_last(buf); int c = 1;
+            if (is_digits(p)) c = (int)num(p);
+            else snprintf(buf, sizeof buf, "%s", v);   /* the last word is a switch too */
+            m->also[m->nalso].count = c < 1 ? 1 : c; m->also[m->nalso].got = 0;
+            m->also[m->nalso].n = parse_switches(buf, m->also[m->nalso].sw);
+            if (m->also[m->nalso].n) m->nalso++;
+        }
+    }
+    else if (!strcmp(k, "start_needs")) {            /* <a mode of ours> [ball|game] */
+        char *p = cut_last(buf);
+        m->needs_ball = 0;
+        if (p && (!strcmp(p, "ball") || !strcmp(p, "game"))) m->needs_ball = !strcmp(p, "ball");
+        else snprintf(buf, sizeof buf, "%s", v);
+        snprintf(m->needs, sizeof m->needs, "%s", trim(buf));
+    }
+    else if (!strcmp(k, "sound_at")) {               /* <seconds left> <sound> */
+        char *s2 = trim(buf), *w = s2;
+        while (*w && *w != ' ' && *w != '\t') w++;
+        if (!*w || m->nat >= MAX_AT) lg("%s: sound_at %s: wants <seconds left> <sound>, up to %d lines; skipped", m->file, v, MAX_AT);
+        else {
+            *w = 0;
+            m->at[m->nat].secs = (int)num(s2);
+            snprintf(m->at[m->nat].name, sizeof m->at[m->nat].name, "%s", trim(w + 1));
+            m->at[m->nat].own = (unsigned char)is_media_file(m->at[m->nat].name, SOUND_EXTS);
+            m->nat++;
+        }
+    }
+    else if (!strcmp(k, "sound_shot_every")) m->shot_every = (int)num(v);
+    else if (!strcmp(k, "lamp_pattern"))
+        m->lamp_pattern = !strcmp(v, "solid") ? LP_SOLID : !strcmp(v, "blink") ? LP_BLINK : !strcmp(v, "pulse") ? LP_PULSE
+                        : !strcmp(v, "chase") ? LP_CHASE : LP_AUTO;
+    else if (!strcmp(k, "in_place_of")) {          /* the game's modes ours starts in place of (PAD-1508) */
+        snprintf(m->inplace, sizeof m->inplace, " ");
+        for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            size_t L = strlen(m->inplace);
+            if (L + strlen(t) + 2 < sizeof m->inplace) snprintf(m->inplace + L, sizeof m->inplace - L, "%s ", t);
+        }
+    }
+    else if (!strcmp(k, "inside"))
+        lg("%s: inside: our modes run one at a time on JJP (game_modes), so one cannot run inside another; ignored", m->file);
+    else if (!strcmp(k, "penalty"))
+        lg("%s: penalty: this game's engine has no call that takes points away (only score_add_to_player_up); ignored", m->file);
+    /* PAD-1512: the game's modes played (start_all), a progress board, a game type */
+    else if (!strcmp(k, "start_all")) {
+        m->nall = 0;
+        for (char *t = strtok(buf, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            if (m->nall >= MAX_ALL) { lg("%s: start_all: more than %d game modes; %s and after ignored", m->file, MAX_ALL, t); break; }
+            snprintf(m->all_name[m->nall++], sizeof m->all_name[0], "%s", t);
+        }
+    }
+    else if (!strcmp(k, "start_all_count")) m->all_need = (int)num(v);
+    else if (!strcmp(k, "progress")) {   /* <game mode> <lit picture> [<unlit picture>] [x y w h], a line each */
+        char *w[8]; int nw = 0;
+        for (char *t = strtok(buf, " \t"); t && nw < 8; t = strtok(NULL, " \t")) w[nw++] = t;
+        /* PAD-1515: a box of its own after the pictures (4 numbers, % of the screen) */
+        float at[4]; int has_at = 0;
+        if (nw >= 6) {
+            char box[96]; snprintf(box, sizeof box, "%s %s %s %s", w[nw - 4], w[nw - 3], w[nw - 2], w[nw - 1]);
+            const char *q = w[nw - 4];
+            if ((*q >= '0' && *q <= '9') || *q == '-' || *q == '.') has_at = parse_box(box, at);
+            if (has_at) nw -= 4;
+        }
+        if (nw < 2 || nw > 3 || m->nprog >= MAX_ALL)
+            lg("%s: progress %s: wants <game mode> <picture> [<unlit picture>] [x y w h], up to %d lines; skipped", m->file, v, MAX_ALL);
+        else {
+            snprintf(m->prog[m->nprog].mode, sizeof m->prog[0].mode, "%s", w[0]);
+            snprintf(m->prog[m->nprog].lit, sizeof m->prog[0].lit, "%s", w[1]);
+            snprintf(m->prog[m->nprog].unlit, sizeof m->prog[0].unlit, "%s", nw > 2 ? w[2] : "");
+            m->prog[m->nprog].has_at = has_at;
+            if (has_at) memcpy(m->prog[m->nprog].at, at, sizeof at);
+            m->nprog++;
+        }
+    }
+    else if (!strcmp(k, "progress_at")) parse_box(v, m->prog_at);
+    else if (!strcmp(k, "progress_seconds")) m->prog_secs = (int)num(v);
+    else if (!strcmp(k, "game_type")) snprintf(m->gtype, sizeof m->gtype, "%s", v);
+    else if (!strcmp(k, "game_type_normal")) snprintf(gt_normal, sizeof gt_normal, "%s", v);
+    else if (!strcmp(k, "game_type_title")) snprintf(gt_title, sizeof gt_title, "%s", v);
+    else if (!strcmp(k, "game_type_hint")) snprintf(gtl.hint, sizeof gtl.hint, "%s", strcmp(v, "none") ? v : "");
+    else if (!strcmp(k, "game_type_at")) { parse_box(v, gtl.at); gtl.has_at = gtl.at[2] > 0; }
+    else if (!strcmp(k, "game_type_panel_color")) gtl.panel = parse_rgba(v, gtl.panel);
+    else if (!strcmp(k, "game_type_bar_color")) gtl.bar = parse_rgba(v, gtl.bar);
+    else if (!strcmp(k, "game_type_title_color")) gtl.title = parse_rgba(v, gtl.title);
+    else if (!strcmp(k, "game_type_item_color")) gtl.item = parse_rgba(v, gtl.item);
+    else if (!strcmp(k, "game_type_pick_color")) gtl.pick = parse_rgba(v, gtl.pick);
+    else if (!strcmp(k, "game_type_pick_bar_color")) gtl.pick_bar = parse_rgba(v, gtl.pick_bar);
+    else if (!strcmp(k, "game_type_hint_color")) gtl.hint_rgba = parse_rgba(v, gtl.hint_rgba);
+    else if (!strcmp(k, "game_type_font_title")) gtl.font_title = sym(v);
+    else if (!strcmp(k, "game_type_font_item")) gtl.font_item = sym(v);
+    else if (!strcmp(k, "game_type_font_hint")) gtl.font_hint = sym(v);
+    else if (!strcmp(k, "game_type_picture")) snprintf(gtl.pic_file, sizeof gtl.pic_file, "%s", v);
+    else if (!strcmp(k, "game_type_picture_at")) parse_box(v, gtl.pic_at);
+    else if (!strcmp(k, "panel")) m->panel = !strcmp(v, "bottom") ? 1 : !strcmp(v, "top") ? 2 : !strcmp(v, "none") ? 3 : 0;
+    /* PAD-1515: the layout editor's places (an empty value puts the default place back) */
+    else if (!strcmp(k, "panel_at")) m->has_panel_at = parse_box(v, m->panel_at);
+    else if (!strcmp(k, "title_at")) m->has_txt_at[0] = parse_box(v, m->txt_at[0]);
+    else if (!strcmp(k, "value_at")) m->has_txt_at[1] = parse_box(v, m->txt_at[1]);
+    else if (!strcmp(k, "timer_at")) m->has_txt_at[2] = parse_box(v, m->txt_at[2]);
+    else if (!strcmp(k, "game_type_title_at")) gtl.has_t = parse_box(v, gtl.t_at);
+    else if (!strcmp(k, "game_type_lines_at")) gtl.has_l = parse_box(v, gtl.l_at);
+    else if (!strcmp(k, "game_type_hint_at")) gtl.has_h = parse_box(v, gtl.h_at);
+    else if (!strcmp(k, "screen_move")) gs_parse(k, v);       /* PAD-1515: the game's own screen */
+    else if (!strcmp(k, "screen_hide")) gs_parse(k, v);
+    else if (!strcmp(k, "code")) snprintf(m->code, sizeof m->code, "%s", v);
+    else if (!strcmp(k, "video_mode") || !strcmp(k, "video_hold")) vmj_key(m, k, v);   /* PAD-1674 */
     else if (!strcmp(k, "ingame_state")) { ingame_state = (int)num(v); ingame_explicit = 1; }
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
     else if (!strcmp(k, "background_modes")) {
@@ -286,25 +802,8 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     } else lg("%s: unknown key %s (ignored)", m->file, k);
 }
 
-static int load_file(pm_t *m, const char *path)
-{
-    FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    char line[1200];
-    while (fgets(line, sizeof line, f)) {
-        char *s = trim(line);
-        if (!*s || *s == '#' || *s == ';') continue;
-        char *eq = strchr(s, '=');
-        if (!eq) continue;
-        *eq = 0;
-        char *k = trim(s), *v = trim(eq + 1);
-        char *hash = strstr(v, " #");               /* trailing comment */
-        if (hash) { *hash = 0; v = trim(v); }
-        apply_kv(m, k, v);
-    }
-    fclose(f);
-    return 1;
-}
+static void mode_kv(void *m, const char *k, char *v) { apply_kv((pm_t *)m, k, v); }
+static int load_file(pm_t *m, const char *path) { return read_kv(path, mode_kv, m); }
 
 static void defaults(pm_t *m)
 {
@@ -313,7 +812,94 @@ static void defaults(pm_t *m)
     m->lamp_rgb = 0xffffff; m->lamp_blink = 4;
     m->title_rgba = 0xffffffff; m->value_rgba = 0xffdc00ff; m->timer_rgba = 0xffffffff;
     m->panel_rgba = 0x000000b0;
+    m->game_modes = POLICY_HOLD; m->hold_multiballs = 1;
+    m->sound_kind = 2;                                   /* fanfare: what the game's own mode sounds are */
+    m->pic_at[2] = m->pic_at[3] = 100; m->vid_at[2] = m->vid_at[3] = 100;   /* the whole screen */
+    m->vid_loop = 1;
+    m->coil_start = m->coil_shot = m->coil_complete = m->coil_hold = -1;
+    m->coil_hold_ms = 1000; m->coil_hold_power = 8; m->add_max = 1;
+    m->combo_ms = 5000;
+    m->prog_at[2] = m->prog_at[3] = 100; m->prog_secs = 5;
 }
+
+/* ---- .stock files: the game's own modes, changed (PAD-1351; see below) ----- */
+#define MAX_STOCK 32
+#define MAX_SHOT_IDS 256
+#define MAX_SHOT_FNS 192
+#define NEED_TIMER 1
+#define NEED_POINTS 2
+#define NEED_SHOTS 4
+
+typedef struct {
+    uintptr_t vt;
+    uintptr_t orig_run, orig_score, orig_isr[3];
+    uintptr_t sd_lo, sd_hi;            /* the class's own shot_dispatch */
+    int wired;                          /* NEED_* slots wrapped */
+} sc_t;
+
+typedef struct {
+    char file[64], mode[96];
+    int seconds;                        /* 0 = the game's own */
+    long long points;                   /* 0 = the game's own */
+    long points_x;                      /* thousandths; 1000 = the game's own */
+    char off_names[512];
+    int noff, off[MAX_LIST];
+    int nadd, add_sw[MAX_LIST], add_shot[MAX_LIST];
+    char add_name[MAX_LIST][48];
+    /* runtime */
+    void *obj; sc_t *c; int ok;
+    int was_running, nscores, blocked, added;
+    long started_ms; long long asked, scored;
+} st_t;
+
+static st_t sts[MAX_STOCK]; static int nst;
+static sc_t scs[MAX_STOCK]; static int nsc;
+static volatile int stock_ready;
+static int VT_RUN = -1, VT_ISR[3] = { -1, -1, -1 };
+static int (*get_shot)(void);
+static void (*set_shot_fn)(int);
+static unsigned (*proc_handle)(void);
+static void (*proc_setarg)(unsigned, int, long);
+static int shot_arg = -1;
+typedef struct { int id; char name[48]; } shot_t;
+static shot_t shots[MAX_SHOT_IDS]; static int nshots;
+
+/* "2" -> 2000, "1.5" -> 1500, "0.25" -> 250 (thousandths; own parser, see num) */
+static long milli(const char *v)
+{
+    long whole = 0, frac = 0, scale = 1000;
+    while (*v == ' ') v++;
+    for (; *v >= '0' && *v <= '9'; v++) whole = whole * 10 + (*v - '0');
+    if (*v == '.')
+        for (v++; *v >= '0' && *v <= '9' && scale > 1; v++) { scale /= 10; frac += (*v - '0') * scale; }
+    return whole * 1000 + frac;
+}
+
+static void apply_stock_kv(st_t *s, const char *k, char *v)
+{
+    if (!strcmp(k, "mode")) snprintf(s->mode, sizeof s->mode, "%s", v);
+    else if (!strcmp(k, "seconds")) s->seconds = (int)num(v);
+    else if (!strcmp(k, "points")) s->points = num(v);
+    else if (!strcmp(k, "points_x")) s->points_x = milli(v);
+    else if (!strcmp(k, "shots_off")) snprintf(s->off_names, sizeof s->off_names, "%s", v);
+    else if (!strcmp(k, "shots_add")) {
+        /* switch:shot pairs.  The switch is wrapped at install with the rest,
+         * so it is registered now; the shot is named once the table is read. */
+        char buf[1024]; snprintf(buf, sizeof buf, "%s", v);
+        for (char *t = strtok(buf, " ,\t"); t && s->nadd < MAX_LIST; t = strtok(NULL, " ,\t")) {
+            char *colon = strchr(t, ':');
+            if (!colon || colon == t || !colon[1]) { lg("%s: shots_add wants switch:shot, not %s", s->file, t); continue; }
+            *colon = 0;
+            int si = sw_index(t);
+            if (si < 0) continue;
+            s->add_sw[s->nadd] = si;
+            snprintf(s->add_name[s->nadd], sizeof s->add_name[0], "%s", colon + 1);
+            s->add_shot[s->nadd++] = -1;
+        }
+    } else lg("%s: unknown key %s (ignored)", s->file, k);
+}
+
+static void stock_kv(void *s, const char *k, char *v) { apply_stock_kv((st_t *)s, k, v); }
 
 static int cmp_names(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
@@ -335,12 +921,28 @@ static void load_modes(void)
     DIR *d = opendir(moddir);
     if (!d) { lg("no mode folder %s", moddir); return; }
     char *names[MAX_MODES * 2]; int nn = 0;
+    char *snames[MAX_STOCK]; int nsn = 0;
     struct dirent *de;
     while ((de = readdir(d)) && nn < MAX_MODES * 2) {
         size_t L = strlen(de->d_name);
         if (L > 5 && !strcmp(de->d_name + L - 5, ".mode")) names[nn++] = strdup(de->d_name);
+        else if (L > 6 && !strcmp(de->d_name + L - 6, ".stock") && nsn < MAX_STOCK) snames[nsn++] = strdup(de->d_name);
     }
     closedir(d);
+    /* the game's own modes, changed (PAD-1351): one .stock file each */
+    qsort(snames, nsn, sizeof *snames, cmp_names);
+    for (int i = 0; i < nsn; i++) {
+        st_t *s = &sts[nst];
+        memset(s, 0, sizeof *s); s->points_x = 1000;
+        snprintf(s->file, sizeof s->file, "%s", snames[i]);
+        snprintf(path, sizeof path, "%s/%s", moddir, snames[i]);
+        read_kv(path, stock_kv, s);
+        free(snames[i]);
+        if (!*s->mode) { lg("%s: no mode = <the game's mode>; file skipped", s->file); continue; }
+        lg("stock %d %s: %s, seconds %d, points %lld, points_x %ld/1000, shots_off [%s], %d added",
+           nst, s->file, s->mode, s->seconds, s->points, s->points_x, s->off_names, s->nadd);
+        nst++;
+    }
     qsort(names, nn, sizeof *names, cmp_names);
     for (int i = 0; i < nn; i++) {
         if (npm >= MAX_MODES) { lg("more than %d modes; %s and after ignored", MAX_MODES, names[i]); break; }
@@ -350,35 +952,119 @@ static void load_modes(void)
         snprintf(path, sizeof path, "%s/%s", moddir, names[i]);
         load_file(m, path);
         if (!*m->name) { snprintf(m->name, sizeof m->name, "%.*s", (int)strlen(names[i]) - 5, names[i]); }
-        if (!*m->title) snprintf(m->title, sizeof m->title, "%s", m->name);
+        if (!*m->title) memcpy(m->title, m->name, sizeof m->name);   /* name[48] fits title[64] */
         if (!m->nshot) { m->nshot = m->nstart; memcpy(m->shot_sw, m->start_sw, sizeof m->shot_sw); }
         for (int s = 0; s < 4; s++) {
             void **slot = s == 0 ? &m->snd_start : s == 1 ? &m->snd_shot : s == 2 ? &m->snd_end : &m->snd_complete;
+            if (m->own_snd[s]) { *slot = NULL; continue; }     /* a file of ours: made once the game's sounds are in (media_loader) */
             *slot = sym(m->snd_names[s]);
             if (*m->snd_names[s] && !*slot) lg("%s: no sound called %s in this game", m->file, m->snd_names[s]);
         }
-        if (!m->nstart) { lg("%s: no start shot found; mode skipped", m->file); continue; }
+        for (int k = 0; k < m->nat; k++) {       /* sound_at: a game se_* now, a file of ours in media_loader */
+            m->at[k].se = m->at[k].own ? NULL : sym(m->at[k].name);
+            if (!m->at[k].own && !m->at[k].se) lg("%s: sound_at %d: no sound called %s in this game", m->file, m->at[k].secs, m->at[k].name);
+        }
+        if (m->nalso && !m->nstart) { lg("%s: start_also adds to start, and there is no start line: ignored", m->file); m->nalso = 0; }
+        if (*m->code && !load_code(m)) { lg("%s: mode skipped (its code)", m->file); continue; }
+        if (m->vm_idx && !vm_load_files(m)) { lg("%s: mode skipped (its video mode)", m->file); m->vm_idx = 0; continue; }
+        if (!m->nstart && !m->start_on && !m->after[1] && m->start_score <= 0 && m->ncombo < 2 && !(m->cm && m->cm->idle)
+            && !m->inplace[1] && !m->nall && !*m->gtype && !(m->cm && m->cm->api >= 2 && m->cm->game_mode)) {
+            lg("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all, game_type or its code); mode skipped", m->file);
+            continue;
+        }
+        /* PAD-1512: start_all_count of the start_all modes (every one when absent); a progress
+         * line names one of them (the board lights what counts toward the next start) */
+        if (m->nall && (m->all_need <= 0 || m->all_need > m->nall)) m->all_need = m->nall;
+        for (int p = 0; p < m->nprog; p++) {
+            int a = 0;
+            while (a < m->nall && strcmp(m->all_name[a], m->prog[p].mode)) a++;
+            if (a == m->nall) {
+                lg("%s: progress %s: not one of its start_all modes; line skipped", m->file, m->prog[p].mode);
+                memmove(&m->prog[p], &m->prog[p + 1], (size_t)(m->nprog - p - 1) * sizeof m->prog[0]);   /* keep the drawing order */
+                m->nprog--; p--;
+                continue;
+            }
+            m->prog[p].a = a;
+        }
+        if (m->prog_secs < 1) m->prog_secs = 1;
+        if (m->nall) lg("mode %d \"%s\": starts once %d of %d game mode(s) are played by the player up (start_all), %d progress picture(s)",
+                        npm, m->name, m->all_need, m->nall, m->nprog);
+        if (*m->gtype) lg("mode %d \"%s\": game type \"%s\" on the attract menu", npm, m->name, m->gtype);
+        /* seconds = 0 on a multiball: no clock, one ball left ends it (Spike 2's item 167) */
+        if (m->seconds < 1 && m->mb_balls) { m->no_clock = 1; m->seconds = 600; }
         if (m->seconds < 1) m->seconds = 1;
+        if (m->nmb_on && !m->mb_balls) { lg("%s: multiball_on without a multiball line: ignored", m->file); m->nmb_on = 0; }
+        if (m->nmb_on && m->no_clock) { lg("%s: multiball_on needs seconds (the time to hit it); 30 used", m->file); m->no_clock = 0; m->seconds = 30; }
+        if (m->mb_balls || m->ball_save || m->nadd)
+            lg("%s: balls: multiball %d%s (ball save %d s), add a ball on %d switch(es) up to %d, ball save %d s",
+               m->file, m->mb_balls, m->nmb_on ? " on its switch" : m->mb_balls ? " at the start" : "", m->mb_save,
+               m->nadd, m->add_max, m->ball_save);
+        if (m->coil_start >= 0 || m->coil_shot >= 0 || m->coil_complete >= 0 || m->coil_hold >= 0)
+            lg("%s: coils: start %s, shot %s, complete %s, hold %s %d ms at %d/32 on %s", m->file,
+               m->coil_start >= 0 ? wcs[m->coil_start].name : "-", m->coil_shot >= 0 ? wcs[m->coil_shot].name : "-",
+               m->coil_complete >= 0 ? wcs[m->coil_complete].name : "-", m->coil_hold >= 0 ? wcs[m->coil_hold].name : "-",
+               m->coil_hold_ms, m->coil_hold_power, m->hold_on == 1 ? "the start" : m->hold_on == 2 ? "its switches" : "every shot");
         lg("mode %d \"%s\" (%s): %d start shot(s) x%d, %d scoring, %lld a shot, %d s, complete %d (+%lld), "
-           "%d lamp(s), game modes=%s",
+           "%d lamp(s), game modes=%s%s%s%s%s%s%s%s",
            npm, m->name, m->file, m->nstart, m->start_count, m->nshot, m->points, m->seconds, m->complete,
            m->complete_points, m->nlamp,
-           m->game_modes == POLICY_END ? "end" : m->game_modes == POLICY_IGNORE ? "ignore" : "pause");
+           m->game_modes == POLICY_END ? "end" : m->game_modes == POLICY_IGNORE ? "ignore"
+           : m->game_modes == POLICY_PAUSE ? "pause" : "hold",
+           m->game_modes == POLICY_HOLD ? (m->hold_multiballs ? " (multiballs too)" : " (not multiballs)") : "",
+           m->game_modes == POLICY_HOLD && m->allow[1] ? ", allowed:" : "",
+           m->game_modes == POLICY_HOLD && m->allow[1] ? m->allow : "",
+           *m->music_file ? ", music " : "", m->music_file, *m->pic_file ? ", picture " : "", m->pic_file);
+        if (*m->vid_file) lg("mode %d \"%s\": video %s (%s)", npm, m->name, m->vid_file, m->vid_loop ? "loops" : "plays once");
+        if (m->start_on || m->after[1] || m->start_score > 0 || m->ncombo >= 2) {
+            char ev[256]; size_t o = 0; ev[0] = 0;
+            for (int e = 0; e < NEVENTS; e++)
+                if (m->start_on & (1u << e)) o += snprintf(ev + o, sizeof ev - o, " %s", EVENTS[e].word);
+            lg("  \"%s\" starts also on:%s%s%s%s%s%s", m->name, ev, m->after[1] ? " after" : "",
+               m->after[1] ? m->after : "", m->start_score > 0 ? " score" : "",
+               m->ncombo >= 2 ? " combo" : "", m->start_once ? (m->start_once == ONCE_BALL ? " (once a ball)" : " (once a game)") : "");
+        }
         npm++;
     }
     for (int i = 0; i < nn; i++) free(names[i]);
+    for (int i = 0; i < npm; i++) {              /* start_needs: a mode of ours, by its name (PAD-1508) */
+        pm_t *m = &pms[i];
+        m->needs_idx = -1;
+        if (!*m->needs) continue;
+        for (int j = 0; j < npm; j++) if (j != i && !strcasecmp(pms[j].name, m->needs)) m->needs_idx = j;
+        if (m->needs_idx < 0) lg("\"%s\": start_needs %s: no mode of ours has that name; it can never start", m->name, m->needs);
+    }
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!(m->nsp || m->ladder_rising || m->nend || m->start_max || m->cooldown_s || m->nalso || *m->needs
+              || m->nat || m->shot_every || m->lamp_pattern)) continue;
+        lg("  \"%s\" Spike 2 rules: %d shot_points line(s), ladder %s, %d end shot(s), start_max %d, cooldown %d s, "
+           "%d start_also line(s), start_needs %s%s, %d sound_at line(s), shot sound every %d, lamp pattern %d",
+           m->name, m->nsp, m->ladder_rising ? "rising" : "fixed", m->nend, m->start_max, m->cooldown_s, m->nalso,
+           *m->needs ? m->needs : "-", *m->needs ? (m->needs_ball ? " (this ball)" : " (this game)") : "",
+           m->nat, m->shot_every, m->lamp_pattern);
+    }
 }
 
 /* ---- the game's own modes (for yielding) ----------------------------------- */
-#define MAX_GAME_MODES 256
 static void *gmodes[MAX_GAME_MODES];
 static const char *gmode_sym[MAX_GAME_MODES];
 static unsigned char gmode_bg[MAX_GAME_MODES];
 static int ngm;
+/* PAD-1365, the proc engine: a game mode is a proc whose entry is one of the
+ * game's exported mode functions (gmode_isproc: gmodes[i] is that function).
+ * It runs while more procs run it than ran it two seconds into the ball (one
+ * function can run several modes: Wonka's Mode::start_run_func runs all). */
+static unsigned char gmode_isproc[MAX_GAME_MODES];
+static int gmode_bgn[MAX_GAME_MODES];
 
 /* Walk the main program's dynamic symbol table in memory (DT_HASH nchain is
  * the count, as jjpelf.py reads it).  cb gets every defined object symbol. */
+static void walk_dynsym_type(int type, void (*cb)(const char *name, uintptr_t addr, size_t size));
 static void walk_dynsym(void (*cb)(const char *name, uintptr_t addr, size_t size))
+{
+    walk_dynsym_type(STT_OBJECT, cb);
+}
+static void walk_dynsym_type(int type, void (*cb)(const char *name, uintptr_t addr, size_t size))
 {
     struct link_map *lm = dlopen(NULL, RTLD_NOW | RTLD_NOLOAD);
     if (!lm) return;
@@ -392,7 +1078,7 @@ static void walk_dynsym(void (*cb)(const char *name, uintptr_t addr, size_t size
     uint32_t n = hash[1];
     for (uint32_t i = 1; i < n; i++) {
         ElfW(Sym) *s = &symtab[i];
-        if (ELF64_ST_TYPE(s->st_info) != STT_OBJECT || !s->st_value || s->st_shndx == SHN_UNDEF) continue;
+        if (ELF64_ST_TYPE(s->st_info) != type || !s->st_value || s->st_shndx == SHN_UNDEF) continue;
         cb(strtab + s->st_name, (uintptr_t)s->st_value + lm->l_addr, s->st_size);
     }
 }
@@ -432,24 +1118,172 @@ static void find_game_modes(void)
 
 static int is_ours(void *o) { for (int i = 0; i < npm; i++) if (pms[i].mode == o) return 1; return 0; }
 
+/* ---- the game's procs (PAD-1365) -------------------------------------------
+ * The engine keeps its procs in a list whose head is not exported.  Read off
+ * Wonka 03.03's decrypted proc_id_exists (the same function, same size, on
+ * The Wizard of Oz 08.02):
+ *     mov  MUTEX(%rip),%rdi ; call al_lock_mutex ; mov HEAD(%rip),%rax
+ *     ... node {proc *, next}: mov (%rax),%rdx ; cmp ID(%rdx),%ebx
+ *     testb $0x10,FLAGS(%rdx)          (a proc on its way out)
+ * and proc_create's `mov %rsi,%r13` ... `mov %r13,FN(%rbx)` (the entry
+ * function, stored twice: 0x1b8 and 0x1e8 on Wonka).  Everything is read off
+ * the code at install; a title whose code differs gets no proc yields (logged). */
+static void *call_import(const unsigned char *c);
+static void **plist_head, **plist_mutex;
+static int poff_id = -1, poff_flags = -1, poff_fn[2] = { -1, -1 };
+static void (*al_lock_)(void *), (*al_unlock_)(void *);
+static int plist_ok;
+static int learn_proc_list(void)
+{
+    const unsigned char *c = sym("_Z14proc_id_existsj"), *pc = sym("_Z11proc_createjPFvjE18proc_create_flag_t14proc_survive_t");
+    al_lock_ = (void (*)(void *))sym("al_lock_mutex"); al_unlock_ = (void (*)(void *))sym("al_unlock_mutex");
+    if (!c || !pc || !p_exists || !al_lock_ || !al_unlock_) { lg("procs: proc_id_exists/proc_create/al_lock_mutex missing"); return 0; }
+    p_exists(0);                         /* decrypt it (it returns at once for id 0) */
+    for (int i = 0; i < 0x40 && !plist_head; i++)
+        if (c[i] == 0x48 && c[i + 1] == 0x8b && c[i + 2] == 0x3d && c[i + 7] == 0xe8
+            && c[i + 12] == 0x48 && c[i + 13] == 0x8b && c[i + 14] == 0x05) {
+            void *lock = call_import(c + i + 7);
+            if (lock != (void *)al_lock_) { lg("procs: proc_id_exists locks through %p, not al_lock_mutex", lock); return 0; }
+            int32_t d1, d2; memcpy(&d1, c + i + 3, 4); memcpy(&d2, c + i + 15, 4);
+            plist_mutex = (void **)(c + i + 7 + d1);
+            plist_head = (void **)(c + i + 19 + d2);
+        }
+    for (int i = 0; i < 0x80 && plist_head; i++) {
+        if (poff_id < 0 && c[i] == 0x3b && c[i + 1] == 0x9a) memcpy(&poff_id, c + i + 2, 4);
+        if (poff_flags < 0 && c[i] == 0xf6 && c[i + 1] == 0x82 && c[i + 6] == 0x10) memcpy(&poff_flags, c + i + 2, 4);
+    }
+    int nf = 0, r13 = 0;
+    for (int i = 0; i < 0x500 && nf < 2; i++) {
+        if (pc[i] == 0x49 && pc[i + 1] == 0x89 && pc[i + 2] == 0xf5) r13 = 1;
+        if (r13 && pc[i] == 0x4c && pc[i + 1] == 0x89 && pc[i + 2] == 0xab) memcpy(&poff_fn[nf++], pc + i + 3, 4);
+    }
+    plist_ok = plist_head && poff_id > 0 && poff_flags > 0 && poff_fn[0] > 0 && poff_id < 0x1000 && poff_flags < 0x1000
+               && poff_fn[0] < 0x1000 && poff_fn[1] < 0x1000;
+    lg("procs: list %s (head %p, lock %p; id +%#x, flags +%#x, entry +%#x/+%#x)", plist_ok ? "read" : "NOT READ",
+       (void *)plist_head, (void *)plist_mutex, poff_id, poff_flags, poff_fn[0], poff_fn[1]);
+    return plist_ok;
+}
+
+/* How many live procs run each game-mode function, cached for 20 ms. */
+static int pcount[MAX_GAME_MODES];
+static long pcount_at = -1000;
+static pthread_mutex_t pcount_mu = PTHREAD_MUTEX_INITIALIZER;
+static void proc_counts(void)
+{
+    long t = now_ms();
+    if (!plist_ok || t - pcount_at < 20) return;
+    pthread_mutex_lock(&pcount_mu);
+    if (t - pcount_at >= 20) {
+        int n[MAX_GAME_MODES]; memset(n, 0, sizeof n);
+        void *mx = *plist_mutex;
+        if (mx) al_lock_(mx);
+        int k = 0;
+        for (void **node = (void **)*plist_head; node && k < 4096; node = (void **)node[1], k++) {
+            char *p = (char *)node[0];
+            if (!p || (*(unsigned *)(p + poff_flags) & 0x30)) continue;    /* 0x10 dying, 0x20 being made */
+            uintptr_t f0 = *(uintptr_t *)(p + poff_fn[0]), f1 = poff_fn[1] > 0 ? *(uintptr_t *)(p + poff_fn[1]) : f0;
+            for (int i = 0; i < ngm; i++)
+                if (gmode_isproc[i] && ((uintptr_t)gmodes[i] == f1 || (uintptr_t)gmodes[i] == f0)) { n[i]++; break; }
+        }
+        if (mx) al_unlock_(mx);
+        memcpy(pcount, n, sizeof pcount);
+        pcount_at = t;
+    }
+    pthread_mutex_unlock(&pcount_mu);
+}
+
 static int gm_running(int i)
 {
+    if (gmode_isproc[i]) { proc_counts(); return pcount[i] > gmode_bgn[i]; }
     void *o = gmodes[i];
     if (*(uintptr_t *)o == 0) return 0;
     return ((vbool_t)vslot(o, VT_IS_RUNNING))(o) & 0xff;
 }
 
+/* `_Z<n>NAMEj` -> NAME, `_ZN<n>A<n>BEj` -> A::B (a function of one unsigned), else NULL. */
+static const char *demangle_proc_fn(const char *n, char *out, size_t cap)
+{
+    size_t L = strlen(n);
+    if (L < 5 || strncmp(n, "_Z", 2) || n[L - 1] != 'j') return NULL;
+    const char *p = n + 2; size_t o = 0; int nested = 0;
+    if (*p == 'N') { nested = 1; p++; }
+    for (;;) {
+        if (*p < '1' || *p > '9') break;
+        long k = 0; const char *e = p;
+        while (*e >= '0' && *e <= '9' && k < 100000) k = k * 10 + (*e++ - '0');
+        if (k <= 0 || (size_t)k > strlen(e) || o + (size_t)k + 3 >= cap) return NULL;
+        if (o) { out[o++] = ':'; out[o++] = ':'; }
+        memcpy(out + o, e, (size_t)k); o += (size_t)k; out[o] = 0;
+        p = e + k;
+        if (!nested) break;
+    }
+    if (!o) return NULL;
+    if (nested) { if (strcmp(p, "Ej")) return NULL; }
+    else if (strcmp(p, "j")) return NULL;
+    return out;
+}
+/* The game's mode functions, by exported name: a function of the proc's
+ * unsigned argument (`_Z<n>NAMEj`, or a member `_ZN...Ej`) that is
+ *   - named for a mode ("mode" in it: twister_mode_proc_run, Mode::start_run_func),
+ *   - or named like Mode's own procs: <x>_run_proc, <x>_grace_proc,
+ *     <x>_grace_grace_proc (The Wizard of Oz 08.02: ecmb_, haunted_, sotr_,
+ *     rescue_mb_, witch_melt_, fireball_frenzy_, hurry_build_ ...),
+ *   - or a proc <x>_proc with a kill function of its own, <x>_proc_kill_func
+ *     (mmf_proc, mml_proc, mmm_proc, mmw_proc, tnplh_proc, cbm_proc ...).
+ * Not: attract, kill, test, diagnostic, menu, timer, lamp effect (leff),
+ * lamp, tilt, music, match, choreography and hook functions (Wonka's
+ * WonkaBarAwardModes::timer_run_proc runs on to the ball's end after its mode
+ * ended).  jjpport.py proc_modes is the twin. */
+static const char *const PROC_MODE_NOT[] = { "amode", "attract", "kill", "jukebox", "timer", "test", "diag", "menu",
+                                              "leff", "_lef", "lamp", "tilt", "music", "match", "hook_", "multiled",
+                                              "choreo", NULL };
+static int ends_with(const char *s, const char *t) { size_t a = strlen(s), b = strlen(t); return a >= b && !strcmp(s + a - b, t); }
+static void cb_proc_modes(const char *name, uintptr_t a, size_t sz)
+{
+    (void)sz;
+    char d[160];
+    if (ngm >= MAX_GAME_MODES || !demangle_proc_fn(name, d, sizeof d)) return;
+    char low[160]; size_t i = 0;
+    for (; d[i] && i < sizeof low - 1; i++) low[i] = (char)((d[i] >= 'A' && d[i] <= 'Z') ? d[i] + 32 : d[i]);
+    low[i] = 0;
+    for (int k = 0; PROC_MODE_NOT[k]; k++) if (strstr(low, PROC_MODE_NOT[k])) return;
+    int is = strstr(low, "mode") || ends_with(low, "run_proc") || ends_with(low, "grace_proc")
+             || ends_with(low, "proc_run") || ends_with(low, "proc_grace") || ends_with(low, "proc_grace_grace");
+    if (!is && ends_with(low, "_proc") && !strchr(d, ':')) {
+        char kf[200]; snprintf(kf, sizeof kf, "_Z%zu%s_kill_funcj", strlen(d) + 10, d);
+        is = sym(kf) != NULL;
+    }
+    if (!is) return;
+    gmode_sym[ngm] = strdup(d); gmodes[ngm] = (void *)a; gmode_isproc[ngm] = 1; ngm++;
+}
+static void find_proc_modes(void)
+{
+    walk_dynsym_type(STT_FUNC, cb_proc_modes);
+    for (int i = 0; i < ngm; i++)
+        if (background_explicit) {
+            char k[160]; snprintf(k, sizeof k, " %s ", gmode_sym[i]);
+            gmode_bg[i] = strstr(background_names, k) != NULL;
+        }
+    int ok = learn_proc_list();
+    char names[1024]; size_t o = 0; names[0] = 0;
+    for (int i = 0; i < ngm && o < sizeof names - 80; i++) o += snprintf(names + o, sizeof names - o, " %s", gmode_sym[i]);
+    lg("game modes: %d mode function(s) run as procs%s:%s", ngm, ok ? "" : " (NOT watched: the proc list was not read)", names);
+}
+
 /* What a custom mode would be yielding to right now, or NULL. */
 static long multiball_since;     /* ms clock when more than one ball came into play, 0 = not */
-static const char *game_busy(void)
+static const char *mb_busy(void);     /* PAD-1512: a game multiball (MultiballRule) running, by its own word */
+static const char *game_busy_except(const pm_t *m)
 {
     /* A multiball is more than one ball for half a second: the count blips
-     * (GnR read 6 for one frame while a ball sat in the shooter lane). */
-    if (multiball_since && now_ms() - multiball_since >= 500) return "multiball";
+     * (GnR read 6 for one frame while a ball sat in the shooter lane).  The
+     * balls a mode of ours asked for (PAD-1353) are its own, not the game's. */
+    if (multiball_since && now_ms() - multiball_since >= 500 && !(m && (m->mb_served || m->adds))) return "multiball";
     for (int i = 0; i < ngm; i++)
         if (!gmode_bg[i] && !is_ours(gmodes[i]) && gm_running(i)) return gmode_sym[i];
-    return NULL;
+    return mb_busy();
 }
+static const char *game_busy(void) { return game_busy_except(NULL); }
 
 /* Log every change in which game modes run: the evidence for a title's
  * always-on modes, and for every yield. */
@@ -461,6 +1295,273 @@ static void log_running_set(void)
         if (!is_ours(gmodes[i]) && gm_running(i))
             o += snprintf(now + o, sizeof now - o, "%s%s%s", o ? " " : "", gmode_sym[i], gmode_bg[i] ? "(bg)" : "");
     if (strcmp(now, last)) { lg("game modes running: [%s]", now); snprintf(last, sizeof last, "%s", now); }
+}
+
+/* ---- run alone: the game's starts held off while ours runs (PAD-1348) ------
+ * The repo's rule for custom modes (Spike 2, PAD-363): while one of ours runs,
+ * no game mode, award mode or multiball starts.  On JJP every one of those is
+ * an object of a class derived from the engine's Mode (modes, award modes,
+ * hurry-ups) or MultiballRule (multiballs), and each class's start is a
+ * virtual: the slot Mode::start / MultiballRule::start fills in that base's
+ * vtable.  The classes are found by the game's own exported typeinfo (each
+ * vtable's word 1, walked up its base chain), never by name, so a title's
+ * own classes come with it.  Each class's start slot is pointed at gate_start
+ * (data only: the vtables are relocated read-only data, made writable for the
+ * one store); the gate refuses the start (returns false, which the game's
+ * callers read as "did not start") while a mode of ours holds, and otherwise
+ * calls the class's own start as before.  A start the gate never sees (a call
+ * the compiler made direct) still meets the old safety net: ours pauses for
+ * it, as with game_modes = pause, and the log says it got through. */
+#define MAX_HELD_VTS 1024
+typedef struct { uintptr_t vt; uintptr_t orig, orig_re; unsigned char mb; unsigned refused; long last_log; } hvt_t;
+static hvt_t hvts[MAX_HELD_VTS];
+static int nhvt, hvt_modes, hvt_mbs;
+static uintptr_t ti_mode, ti_mbr, si_ti_vt, vmi_ti_vt;
+static int mb_start_slot = -1;           /* byte offset of MultiballRule::start from the vptr */
+static int mode_re_slot = -1, mb_re_slot = -1;   /* ...and of each base's restart: a mode can come back through it */
+static uintptr_t mode_start_fn;          /* Mode::start: our own modes' vtable keeps it */
+static int hold_wanted;                  /* a loaded mode says game_modes = hold */
+static volatile int installed;
+static int running(pm_t *m);
+
+static int derives(uintptr_t ti, uintptr_t base, int depth)
+{
+    if (!ti || depth > 12) return 0;
+    if (ti == base) return 1;
+    uintptr_t tv = *(uintptr_t *)ti;
+    if (si_ti_vt && tv == si_ti_vt) return derives(*(uintptr_t *)(ti + 16), base, depth + 1);
+    if (vmi_ti_vt && tv == vmi_ti_vt) {
+        unsigned n = *(unsigned *)(ti + 20);
+        if (n > 16) return 0;
+        for (unsigned i = 0; i < n; i++)
+            if (derives(*(uintptr_t *)(ti + 24 + 16 * i), base, depth + 1)) return 1;
+    }
+    return 0;
+}
+
+/* A class's name off its typeinfo: "14MikeTeaveeMode" -> "MikeTeaveeMode". */
+static const char *class_name(uintptr_t vt)
+{
+    uintptr_t ti = ((uintptr_t *)vt)[-1];
+    const char *n = ti ? *(const char **)(ti + 8) : NULL;
+    if (!n) return "?";
+    if (*n == '*') n++;
+    while (*n >= '0' && *n <= '9') n++;
+    return n;
+}
+
+/* The mode's own global's name ("mtv_mode"), or its class's. */
+static const char *object_name(void *o)
+{
+    Dl_info di;
+    if (dladdr(o, &di) && di.dli_sname && di.dli_saddr == o) return di.dli_sname;
+    return class_name(*(uintptr_t *)o);
+}
+
+static int byte_off_in(const char *vtname, const char *fn)
+{
+    uintptr_t *v = sym(vtname); uintptr_t a = (uintptr_t)sym(fn);
+    if (!v || !a) return -1;
+    for (int i = 2; i < MODE_VT_SLOTS; i++) if (v[i] == a) return (i - 2) * 8;
+    return -1;
+}
+
+static int page_prot(uintptr_t a)
+{
+    FILE *f = fopen("/proc/self/maps", "r");
+    int prot = PROT_READ;
+    if (!f) return prot;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        /* "lo-hi rwxp ..." (no sscanf: glibc 2.38 headers bind it to a symbol the image lacks) */
+        char *dash = strchr(line, '-'), *sp = dash ? strchr(dash, ' ') : NULL;
+        if (!sp) continue;
+        unsigned long lo = hexnum(line), hi = hexnum(dash + 1);
+        const char *p = sp + 1;
+        if (a >= lo && a < hi) {
+            prot = (p[0] == 'r' ? PROT_READ : 0) | (p[1] == 'w' ? PROT_WRITE : 0) | (p[2] == 'x' ? PROT_EXEC : 0);
+            break;
+        }
+    }
+    fclose(f);
+    return prot;
+}
+
+static int store_slot(uintptr_t *slot, uintptr_t val)
+{
+    uintptr_t page = (uintptr_t)slot & ~(uintptr_t)4095;
+    int prot = page_prot((uintptr_t)slot);
+    if (!(prot & PROT_WRITE) && mprotect((void *)page, 4096, prot | PROT_WRITE)) return 0;
+    __atomic_store_n(slot, val, __ATOMIC_SEQ_CST);
+    if (!(prot & PROT_WRITE)) mprotect((void *)page, 4096, prot);
+    return 1;
+}
+
+static int game_mode_bg(void *o)
+{
+    for (int i = 0; i < ngm; i++) if (gmodes[i] == o) return gmode_bg[i];
+    return 0;
+}
+
+/* The mode of ours that holds the game off right now, or NULL: running, not
+ * paused for something that got through, not on its way out. */
+static pm_t *holder(int mb)
+{
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (m->game_modes != POLICY_HOLD || !m->mode || m->paused || m->want_end) continue;
+        if (mb && !m->hold_multiballs) continue;
+        if (running(m)) return m;
+    }
+    return NULL;
+}
+
+static int allowed(pm_t *m, void *o, uintptr_t vt)
+{
+    if (!m->allow[1]) return 0;
+    char k[160];
+    snprintf(k, sizeof k, " %s ", object_name(o));
+    if (strstr(m->allow, k)) return 1;
+    snprintf(k, sizeof k, " %s ", class_name(vt));
+    return strstr(m->allow, k) != NULL;
+}
+
+static hvt_t *hvt_of(uintptr_t vt)
+{
+    for (int i = 0; i < nhvt; i++) if (hvts[i].vt == vt) return &hvts[i];
+    return NULL;
+}
+
+/* 1 = refuse this start/restart now (and log it, once a second per class). */
+/* in_place_of (PAD-1508): the mode of ours that takes this game mode's place now, or NULL.  Only
+ * a flag is set here: the gate can run inside our own lock (our multiball start goes through it),
+ * so starts_tick, on the game's proc thread, makes the start. */
+static const char *start_blocked(pm_t *m);
+static int in_game(void);
+static int any_ours_running(void);
+static pm_t *taker(void *self, hvt_t *h)
+{
+    char k1[200], k2[200];
+    snprintf(k1, sizeof k1, " %s ", object_name(self));
+    snprintf(k2, sizeof k2, " %s ", class_name(h->vt));
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!m->inplace[1] || running(m) || m->pending || !(strstr(m->inplace, k1) || strstr(m->inplace, k2))) continue;
+        const char *no = start_blocked(m);
+        if (no) { lg("\"%s\": the game's %s starts as it always does - ours not started (%s)", m->name, object_name(self), no); return NULL; }
+        return m;
+    }
+    return NULL;
+}
+
+static int refuse(void *self, hvt_t *h, const char *what)
+{
+    if (!installed || is_ours(self) || game_mode_bg(self)) return 0;
+    if (in_game() && !any_ours_running()) {
+        pm_t *t = taker(self, h);
+        if (t) {
+            static char why[MAX_MODES][160];
+            snprintf(why[t - pms], sizeof why[0], "in place of the game's %s", object_name(self));
+            t->inplace_hit = why[t - pms];
+            lg("HELD OFF the game's %s %s (%s): \"%s\" starts in its place", h->mb ? "multiball" : "mode",
+               object_name(self), what, t->name);
+            return 1;
+        }
+    }
+    pm_t *m = holder(h->mb);
+    if (!m || allowed(m, self, h->vt)) return 0;
+    h->refused++;
+    long t = now_ms();
+    if (t - h->last_log >= 1000) {     /* a rule may ask on every switch */
+        h->last_log = t;
+        lg("HELD OFF the game's %s %s (%s) %s: \"%s\" is running (%u refused)", h->mb ? "multiball" : "mode",
+           object_name(self), class_name(h->vt), what, m->name, h->refused);
+    }
+    return 1;
+}
+
+static void passed(void *self, hvt_t *h, const char *what, int r)
+{
+    if (installed && !is_ours(self) && !game_mode_bg(self))
+        lg("game %s %s (%s) %s: %s", h->mb ? "multiball" : "mode", object_name(self), class_name(h->vt), what,
+           r ? "went ahead" : "declined by the game");
+}
+
+static int gate_start(void *self)
+{
+    hvt_t *h = hvt_of(*(uintptr_t *)self);
+    if (!h) {
+        lg("WARN start gate called for an unknown class %s; starting it as a Mode", class_name(*(uintptr_t *)self));
+        return mode_start_fn ? ((int (*)(void *))mode_start_fn)(self) & 0xff : 0;
+    }
+    if (refuse(self, h, "start")) return 0;
+    int r = ((int (*)(void *))h->orig)(self) & 0xff;
+    passed(self, h, "start", r);
+    return r;
+}
+
+static int gate_restart(void *self)
+{
+    hvt_t *h = hvt_of(*(uintptr_t *)self);
+    if (!h || !h->orig_re) { lg("WARN restart gate: unknown class %s; not restarted", class_name(*(uintptr_t *)self)); return 0; }
+    if (refuse(self, h, "restart")) return 0;
+    int r = ((int (*)(void *))h->orig_re)(self) & 0xff;
+    passed(self, h, "restart", r);
+    return r;
+}
+
+static void cb_hold_vts(const char *name, uintptr_t a, size_t sz)
+{
+    if (strncmp(name, "_ZTV", 4) || sz < 32 || nhvt >= MAX_HELD_VTS) return;
+    uintptr_t *v = (uintptr_t *)a;
+    int mb = 0, off, re;
+    if (ti_mode && derives(v[1], ti_mode, 0)) { off = VT_START; re = mode_re_slot; }
+    else if (ti_mbr && mb_start_slot >= 0 && derives(v[1], ti_mbr, 0)) { off = mb_start_slot; re = mb_re_slot; mb = 1; }
+    else return;
+    if (off < 0 || (size_t)(16 + off + 8) > sz) return;
+    uintptr_t *slot = (uintptr_t *)(a + 16 + off);
+    if (!*slot || *slot == (uintptr_t)gate_start) return;
+    hvt_t *h = &hvts[nhvt];
+    h->vt = a + 16; h->orig = *slot; h->mb = (unsigned char)mb;
+    if (!store_slot(slot, (uintptr_t)gate_start)) { lg("hold: could not write %s's start slot", name); return; }
+    if (re >= 0 && (size_t)(16 + re + 8) <= sz) {
+        uintptr_t *rs = (uintptr_t *)(a + 16 + re);
+        if (*rs && *rs != (uintptr_t)gate_restart) {
+            h->orig_re = *rs;
+            if (!store_slot(rs, (uintptr_t)gate_restart)) h->orig_re = 0;
+        }
+    }
+    nhvt++;
+    if (mb) hvt_mbs++; else hvt_modes++;
+}
+
+static void types_init(void)
+{
+    ti_mode = (uintptr_t)sym("_ZTI4Mode");
+    ti_mbr = (uintptr_t)sym("_ZTI13MultiballRule");
+    uintptr_t si = (uintptr_t)sym("_ZTVN10__cxxabiv120__si_class_type_infoE");
+    uintptr_t vmi = (uintptr_t)sym("_ZTVN10__cxxabiv121__vmi_class_type_infoE");
+    si_ti_vt = si ? si + 16 : 0; vmi_ti_vt = vmi ? vmi + 16 : 0;
+}
+
+static void install_hold(void)
+{
+    for (int i = 0; i < npm; i++) if (pms[i].game_modes == POLICY_HOLD || pms[i].inplace[1]) hold_wanted = 1;
+    if (!hold_wanted) { lg("hold: no mode holds the game off (game_modes pause/end/ignore); the game's starts untouched"); return; }
+    types_init();
+    mode_start_fn = (uintptr_t)sym("_ZN4Mode5startEv");
+    mb_start_slot = byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule5startEv");
+    mode_re_slot = byte_off_in("_ZTV4Mode", "_ZN4Mode7restartEv");
+    mb_re_slot = byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule7restartEv");
+    if (!ti_mode || !si_ti_vt || VT_START < 0 || !mode_start_fn) {
+        lg("hold: FAIL - typeinfo for Mode %p, si typeinfo %p, start slot %#x: the game's starts cannot be held; "
+           "a hold mode pauses for them instead", (void *)ti_mode, (void *)si_ti_vt, VT_START);
+        return;
+    }
+    walk_dynsym(cb_hold_vts);
+    lg("hold: start gate on %d Mode class(es) (start %#x, restart %#x) and %d MultiballRule class(es) "
+       "(start %#x, restart %#x%s)", hvt_modes, VT_START, mode_re_slot, hvt_mbs, mb_start_slot, mb_re_slot,
+       ti_mbr ? "" : ", no MultiballRule on this title");
 }
 
 /* ---- sound ----------------------------------------------------------------- */
@@ -480,11 +1581,596 @@ static void play(void *se)
     if (base) ((vfn0_t)base)(se);
 }
 
+/* ---- own media: a mode's own sounds, music, picture and video (PAD-1352) ---
+ * Files in the mode folder.  Nothing goes through the game's file manager (its
+ * loader decrypts every file with a key made from its path and checks it
+ * against the dongle-encrypted file list, so a file of ours cannot pass):
+ *
+ *   sounds   a SoundEffect OF THE GAME'S OWN, copied from one of its se_*
+ *            objects on the wanted channel (fanfare by default), given our
+ *            sample (al_load_sample, the Allegro the game plays through) and
+ *            fresh voices by the game's own SoundEffect::create_sample_instances,
+ *            which attaches them to that channel's mixer.  It is played by the
+ *            game's own SoundEffect::play, so the game's volume, channel gain,
+ *            fades and ducking apply as to its own sounds.
+ *   music    the same, copied from a music-channel sound, and made the game's
+ *            music the game's own way: a node of ours at the head of
+ *            Update<UpdateBGMusic_>::list, the list update_music() asks "what
+ *            music now?".  While the mode runs our node answers with our music;
+ *            otherwise it passes and the game's own music comes back, stopped
+ *            and started by the game's music_request.
+ *   picture  al_load_bitmap (PNG/JPG, the game's allegro_image), drawn in the
+ *            frame hook.
+ *   video    decoded on a thread of ours by the game's own FFmpeg (libavformat/
+ *            libavcodec 58 on every JJP title), drawn in the frame hook.  WebM
+ *            (VP8/VP9), the format the game's own clips are; no sound.
+ *
+ * The SoundEffect layout (where its sample, channel and "loaded" byte are) is
+ * read off the game's own code, decrypted by the time we look, by matching the
+ * instructions that use each field - never a fixed offset.  The offsets on
+ * Wonka 03.03: sample +0x58, channel +0x18, loaded +0xd8, stream +0xf0, flags +0x54. */
+static int se_sample_off = -1, se_type_off = -1, se_loaded_off = -1, se_stream_off = -1, se_flags_off = -1;
+static int media_sound_ok;              /* layout learned: own sound files can be made */
+static void *(*al_load_sample_)(const char *);
+static void (*se_csi)(void *, const char *);
+static int (*se_is_loaded)(void *), (*se_is_playing)(void *);
+static void (*update_music_fn)(void);
+static volatile int music_claimed;      /* 1 + the mode whose music our list node gave, 0 = passed */
+static long music_asked_at;
+
+typedef struct { const char *name; uintptr_t addr; size_t size; } se_obj_t;
+static se_obj_t *ses; static int nses, cap_ses;
+static void cb_ses(const char *name, uintptr_t a, size_t sz)
+{
+    if (strncmp(name, "se_", 3) || sz < 0x100 || sz > 0x1000) return;
+    if (nses == cap_ses) { cap_ses = cap_ses ? cap_ses * 2 : 1024; ses = realloc(ses, cap_ses * sizeof *ses); }
+    ses[nses].name = name; ses[nses].addr = a; ses[nses].size = sz; nses++;
+}
+
+/* The import a `call rel32` at c reaches through the PLT: the stub's
+ * `jmp *GOT(%rip)` (after an endbr64 / bnd prefix), its GOT entry. */
+static void *call_import(const unsigned char *c)
+{
+    if (c[0] != 0xe8) return NULL;
+    int32_t rel; memcpy(&rel, c + 1, 4);
+    const unsigned char *t = c + 5 + rel;
+    for (int i = 0; i < 8; i++)
+        if (t[i] == 0xff && t[i + 1] == 0x25) {
+            int32_t d; memcpy(&d, t + i + 2, 4);
+            return *(void *const *)(t + i + 6 + d);
+        }
+    return NULL;
+}
+static const unsigned char *call_target(const unsigned char *c)
+{
+    int32_t rel; memcpy(&rel, c + 1, 4);
+    return c + 5 + rel;
+}
+
+/* `mov disp(%rbx|%rdi|%rbp),%rdi` ending just before p -> disp, or -1. */
+static int disp_before(const unsigned char *p)
+{
+    if (p[-4] == 0x48 && p[-3] == 0x8b && (p[-2] == 0x7b || p[-2] == 0x7f || p[-2] == 0x7d)) return p[-1];
+    if (p[-7] == 0x48 && p[-6] == 0x8b && (p[-5] == 0xbb || p[-5] == 0xbf || p[-5] == 0xbd)) { int32_t d; memcpy(&d, p - 4, 4); return d; }
+    return -1;
+}
+
+static void learn_se_layout(void)
+{
+    const unsigned char *csi = (const unsigned char *)se_csi, *dp = sym("_ZN11SoundEffect7do_playEb");
+    void *create_inst = sym("al_create_sample_instance");
+    const unsigned char *pas = sym("_ZN11SoundEffect17play_audio_streamEv");
+    if (csi && create_inst)
+        for (int i = 8; i < 0x400 && se_sample_off < 0; i++)
+            if (csi[i] == 0xe8 && call_import(csi + i) == create_inst) se_sample_off = disp_before(csi + i);
+    /* the channel: `movslq disp8(%rbx),%rax` then `mov table(,%rax,8),%rax` */
+    if (csi)
+        for (int i = 16; i < 0x400 && se_type_off < 0; i++)
+            if (csi[i] == 0x48 && csi[i + 1] == 0x8b && csi[i + 2] == 0x04 && csi[i + 3] == 0xc5)
+                for (int j = i - 4; j >= i - 16; j--)
+                    if (csi[j] == 0x48 && csi[j + 1] == 0x63 && csi[j + 2] == 0x43) { se_type_off = csi[j + 3]; break; }
+    if (dp) {
+        for (int i = 0; i < 0x40 && se_flags_off < 0; i++)       /* testb $0x2,disp8(%rdi): "loaded on demand" */
+            if (dp[i] == 0xf6 && dp[i + 1] == 0x47 && dp[i + 3] == 0x02) se_flags_off = dp[i + 2];
+        for (int i = 0; i < 0x60 && se_loaded_off < 0; i++)      /* then cmpb $0,disp32(%rdi): is it loaded */
+            if (dp[i] == 0x80 && dp[i + 1] == 0xbf && dp[i + 6] == 0x00) memcpy(&se_loaded_off, dp + i + 2, 4);
+        /* cmpb $0,disp32(%rbx); jne -> a block calling play_audio_stream: the stream flag */
+        for (int i = 0; i < 0x200 && se_stream_off < 0 && pas; i++)
+            if (dp[i] == 0x80 && dp[i + 1] == 0xbb && dp[i + 6] == 0x00 && dp[i + 7] == 0x0f && dp[i + 8] == 0x85) {
+                int32_t rel; memcpy(&rel, dp + i + 9, 4);
+                const unsigned char *t = dp + i + 13 + rel;
+                for (int k = 0; k < 24; k++) if (t[k] == 0xe8 && call_target(t + k) == pas) { memcpy(&se_stream_off, dp + i + 2, 4); break; }
+            }
+    }
+    media_sound_ok = se_sample_off > 0 && se_type_off > 0 && se_loaded_off > 0 && al_load_sample_ && se_csi;
+    lg("own sounds: SoundEffect sample +%#x, channel +%#x, loaded +%#x, stream +%#x, flags +%#x (read off the game's "
+       "create_sample_instances / do_play)%s", se_sample_off, se_type_off, se_loaded_off, se_stream_off, se_flags_off,
+       media_sound_ok ? "" : " - INCOMPLETE: a mode's own sound files are off on this title");
+}
+
+static int se_type(const se_obj_t *o) { return *(int *)(o->addr + se_type_off); }
+static int se_usable(const se_obj_t *o, int kind)
+{
+    char *b = (char *)o->addr;
+    if (*(uintptr_t *)b == 0 || se_type(o) != kind || !se_is_loaded((void *)b)) return 0;
+    if (se_flags_off > 0 && (*(unsigned char *)(b + se_flags_off) & 2)) return 0;    /* loaded on demand: may be unloaded */
+    if (se_is_playing && se_is_playing((void *)b)) return 0;                         /* copy it at rest */
+    if (kind != 1 && !*(void **)(b + se_sample_off)) return 0;                      /* a sample, not a stream */
+    return 1;
+}
+
+/* A game SoundEffect on the channel `kind` (or a copy of the named one) with
+ * our file as its sample. */
+static void *make_own_sound(pm_t *m, const char *file, int kind, const char *like)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s%s%s", *file == '/' ? "" : moddir, *file == '/' ? "" : "/", file);
+    if (access(path, R_OK)) { lg("%s: no file %s", m->file, path); return NULL; }
+    const se_obj_t *t = NULL;
+    for (int i = 0; i < nses && !t; i++)
+        if (*like ? !strcmp(ses[i].name, like) : se_usable(&ses[i], kind)) t = &ses[i];
+    if (!t) { lg("%s: no game sound %s to copy for %s", m->file, *like ? like : "on that channel", file); return NULL; }
+    void *smp = al_load_sample_(path);
+    if (!smp) { lg("%s: Allegro could not read %s (wav, ogg, flac or opus)", m->file, path); return NULL; }
+    char *o = calloc(1, t->size < 0x200 ? 0x200 : t->size);
+    memcpy(o, (void *)t->addr, t->size);
+    *(void **)(o + se_sample_off) = smp;
+    if (se_stream_off > 0) o[se_stream_off] = 0;             /* ours is a sample in memory */
+    if (se_flags_off > 0) o[se_flags_off] &= (char)~2;
+    se_csi(o, path);                                         /* voices on the channel's mixer */
+    o[se_loaded_off] = 1;
+    lg("%s: own sound %s on channel %d (the game's %s's settings), %s", m->file, file, *(int *)(o + se_type_off),
+       t->name, se_is_loaded(o) ? "ready" : "NOT loaded");
+    return o;
+}
+
+/* ---- our music: a node at the head of the game's music list ---------------- */
+typedef struct { void *fn; const char *name; } upd_desc_t;
+typedef struct upd_node { int prio; int pad_; upd_desc_t *desc; void *unused; struct upd_node *next; } upd_node_t;
+static int music_wanted(pm_t *m)
+{
+    return m->music && running(m) && !m->paused && !m->want_end && (m->game_modes == POLICY_IGNORE || !game_busy());
+}
+static void music_play(int i) { if (i < npm && pms[i].music) { play(pms[i].music); lg("\"%s\": music %s", pms[i].name, pms[i].music_file); } }
+#define MU(i) static void music_fn_##i(void) { music_play(i); }
+MU(0) MU(1) MU(2) MU(3) MU(4) MU(5) MU(6) MU(7) MU(8) MU(9) MU(10) MU(11)
+MU(12) MU(13) MU(14) MU(15) MU(16) MU(17) MU(18) MU(19) MU(20) MU(21) MU(22) MU(23)
+static void (*const music_fns[MAX_MODES])(void) = { music_fn_0, music_fn_1, music_fn_2, music_fn_3, music_fn_4,
+    music_fn_5, music_fn_6, music_fn_7, music_fn_8, music_fn_9, music_fn_10, music_fn_11, music_fn_12, music_fn_13,
+    music_fn_14, music_fn_15, music_fn_16, music_fn_17, music_fn_18, music_fn_19, music_fn_20, music_fn_21,
+    music_fn_22, music_fn_23 };
+_Static_assert(sizeof music_fns / sizeof *music_fns == MAX_MODES, "one music function per mode");
+
+/* Called by the game's update_music() before all its own music rules: nonzero
+ * with *out set = "this music", 0 = "not me, ask the next". */
+static int pad_music_update(void (**out)(void))
+{
+    for (int i = 0; i < npm; i++)
+        if (music_wanted(&pms[i])) {
+            *out = music_fns[i];
+            if (music_claimed != i + 1) lg("music: \"%s\"'s own music is the game's music now", pms[i].name);
+            music_claimed = i + 1;
+            return 1;
+        }
+    if (music_claimed) lg("music: handed back to the game's own");
+    music_claimed = 0;
+    return 0;
+}
+static upd_desc_t music_desc = { (void *)pad_music_update, "pad_custom_mode_music" };
+static upd_node_t music_node = { -0x7fffffff, 0, &music_desc, NULL, NULL };
+
+static void install_music_node(void)
+{
+    int need = 0;
+    for (int i = 0; i < npm; i++) need |= *pms[i].music_file != 0;
+    need |= vm_wants_music();          /* PAD-1674: a video mode's beds are the game's music while it plays */
+    if (!need) return;
+    void **list = sym("_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE");
+    update_music_fn = (void (*)(void))sym("_Z12update_musicv");
+    if (!list || !update_music_fn || *(int *)((char *)list + 8) != 0x45) {
+        lg("music: the game's music list %p (magic %#x) / update_music %p not found; a mode's music is off",
+           (void *)list, list ? *(int *)((char *)list + 8) : 0, (void *)update_music_fn);
+        update_music_fn = NULL;
+        return;
+    }
+    music_node.next = *list;
+    __atomic_store_n((upd_node_t **)list, &music_node, __ATOMIC_SEQ_CST);
+    lg("music: our rule heads the game's music list (Update<UpdateBGMusic_>)");
+}
+
+/* Ask the game to pick its music again (from a proc, where the game does). */
+static void music_reconsider(const char *why)
+{
+    if (!update_music_fn) return;
+    music_asked_at = now_ms();
+    lg("music: update_music (%s)", why);
+    update_music_fn();
+}
+
+/* ---- video ------------------------------------------------------------------ */
+typedef struct video {
+    char path[700]; int loop;
+    volatile int stop, pause, ended, failed;
+    pthread_t th; int started;
+    pthread_mutex_t mu;
+    unsigned char *front, *back; int w, h; long seq, shown;
+    void *bmp; long frames;
+} video_t;
+
+static struct {
+    int ok;
+    int (*open_input)(void **, const char *, void *, void **);
+    int (*find_info)(void *, void **);
+    int (*best)(void *, int, int, int, const void **, int);
+    void *(*alloc_ctx)(const void *);
+    int (*par_to_ctx)(void *, const void *);
+    int (*open2)(void *, const void *, void **);
+    void *(*pkt_alloc)(void);
+    void *(*frame_alloc)(void);
+    int (*read_frame)(void *, void *);
+    int (*send)(void *, const void *);
+    int (*recv)(void *, void *);
+    void (*pkt_unref)(void *);
+    int (*seek)(void *, int, long long, int);
+    void (*flush)(void *);
+    void (*close_input)(void **);
+    void (*free_ctx)(void **);
+    void (*pkt_free)(void **);
+    void (*frame_free)(void **);
+    unsigned (*version)(void);
+} av;
+
+static void av_resolve(void)
+{
+    av.open_input = sym("avformat_open_input"); av.find_info = sym("avformat_find_stream_info");
+    av.best = sym("av_find_best_stream"); av.alloc_ctx = sym("avcodec_alloc_context3");
+    av.par_to_ctx = sym("avcodec_parameters_to_context"); av.open2 = sym("avcodec_open2");
+    av.pkt_alloc = sym("av_packet_alloc"); av.frame_alloc = sym("av_frame_alloc");
+    av.read_frame = sym("av_read_frame"); av.send = sym("avcodec_send_packet");
+    av.recv = sym("avcodec_receive_frame"); av.pkt_unref = sym("av_packet_unref");
+    av.seek = sym("av_seek_frame"); av.flush = sym("avcodec_flush_buffers");
+    av.close_input = sym("avformat_close_input"); av.free_ctx = sym("avcodec_free_context");
+    av.pkt_free = sym("av_packet_free"); av.frame_free = sym("av_frame_free"); av.version = sym("avformat_version");
+    void **f = (void **)&av.open_input;
+    av.ok = 1;
+    for (unsigned i = 0; i < (sizeof av - offsetof(__typeof__(av), open_input)) / sizeof(void *); i++) if (!f[i]) av.ok = 0;
+    unsigned v = av.version ? av.version() : 0;
+    if (av.ok && (v >> 16 < 57 || v >> 16 > 60)) av.ok = 0;     /* the struct reads below are FFmpeg 3.4-6.x's */
+    lg("video: the game's FFmpeg %s (libavformat %u.%u)", av.ok ? "ok" : "MISSING or unknown", v >> 16, (v >> 8) & 0xff);
+}
+
+/* FFmpeg 3.4-6.x structs, read by the few long-stable fields we need (no
+ * FFmpeg headers in the build: the game's own libraries, found by name). */
+#define AVF_NB_STREAMS 44
+#define AVF_STREAMS    48
+#define AVS_TIME_BASE  24
+#define AVFR_W 104
+#define AVFR_H 108
+#define AVFR_FMT 116
+#define AVFR_PTS 136
+#define AVPKT_STREAM 36
+
+/* The stream's AVCodecParameters: the pointer in the AVStream whose struct
+ * says (video, this decoder's codec id, a plausible size). */
+/* Is [p, p+n) mapped?  (mincore fails ENOMEM on an unmapped page; never faults.) */
+static int mapped(const void *p, size_t n)
+{
+    uintptr_t a = (uintptr_t)p & ~(uintptr_t)4095, e = (uintptr_t)p + n;
+    unsigned char v;
+    for (; a < e; a += 4096) if (mincore((void *)a, 4096, &v)) return 0;
+    return 1;
+}
+static const void *find_codecpar(const char *st, const void *dec)
+{
+    int id = *(const int *)((const char *)dec + 20);           /* AVCodec.id */
+    /* FFmpeg 4.x (libavformat 58): AVStream.codecpar is at +208; look there
+     * first, then anywhere in the struct - only through mapped pointers: the
+     * struct also holds int64 fields (an unset pts is 0x8000000000000000). */
+    for (int k = -1; k < 0x200 / 8; k++) {
+        int off = k < 0 ? 208 : k * 8;
+        const int *p = *(const int *const *)(st + off);
+        if (!p || (uintptr_t)p < 0x10000 || ((uintptr_t)p & 7) || (uintptr_t)p >> 47 || !mapped(p, 64)) continue;
+        if (p[0] == 0 && p[1] == id && p[14] > 0 && p[15] > 0 && p[14] <= 8192 && p[15] <= 8192) return p;
+    }
+    return NULL;
+}
+
+static inline unsigned char clamp8(int v) { return (unsigned char)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+/* A decoded frame into premultiplied RGBA (R,G,B,A bytes), BT.601. */
+static int frame_to_rgba(const char *fr, unsigned char *out, int w, int h)
+{
+    int fmt = *(const int *)(fr + AVFR_FMT);
+    int sx, sy, full = 0, alpha = 0;
+    switch (fmt) {
+    case 0: sx = 1; sy = 1; break;              /* yuv420p */
+    case 12: sx = 1; sy = 1; full = 1; break;   /* yuvj420p */
+    case 4: sx = 1; sy = 0; break;              /* yuv422p */
+    case 13: sx = 1; sy = 0; full = 1; break;   /* yuvj422p */
+    case 5: sx = 0; sy = 0; break;              /* yuv444p */
+    case 14: sx = 0; sy = 0; full = 1; break;   /* yuvj444p */
+    case 33: sx = 1; sy = 1; alpha = 1; break;  /* yuva420p (VP8/VP9 with alpha) */
+    default: return 0;
+    }
+    unsigned char *const *d = (unsigned char *const *)fr;
+    const int *ls = (const int *)(fr + 64);
+    for (int y = 0; y < h; y++) {
+        const unsigned char *Y = d[0] + (long)y * ls[0], *U = d[1] + (long)(y >> sy) * ls[1],
+                            *V = d[2] + (long)(y >> sy) * ls[2], *A = alpha ? d[3] + (long)y * ls[3] : NULL;
+        unsigned char *o = out + (long)y * w * 4;
+        for (int x = 0; x < w; x++, o += 4) {
+            int c = Y[x], dd = U[x >> sx] - 128, e = V[x >> sx] - 128, r, g, b;
+            if (full) { c <<= 8; r = (c + 359 * e) >> 8; g = (c - 88 * dd - 183 * e) >> 8; b = (c + 454 * dd) >> 8; }
+            else { c = 298 * (c - 16) + 128; r = (c + 409 * e) >> 8; g = (c - 100 * dd - 208 * e) >> 8; b = (c + 516 * dd) >> 8; }
+            int a = A ? A[x] : 255;
+            o[0] = (unsigned char)(clamp8(r) * a / 255); o[1] = (unsigned char)(clamp8(g) * a / 255);
+            o[2] = (unsigned char)(clamp8(b) * a / 255); o[3] = (unsigned char)a;
+        }
+    }
+    return 1;
+}
+
+static void vsleep(video_t *v, long ms) { while (ms > 0 && !v->stop) { usleep(ms > 20 ? 20000 : (unsigned)ms * 1000); ms -= 20; } }
+
+static void *video_worker(void *arg)
+{
+    video_t *v = arg;
+    void *ic = NULL, *ctx = NULL, *pkt = NULL, *fr = NULL; const void *dec = NULL;
+    int idx = -1, opened = 0;
+    if (av.open_input(&ic, v->path, NULL, NULL) < 0 || !ic) { lg("video: cannot open %s", v->path); goto out; }
+    if (av.find_info(ic, NULL) < 0) { lg("video: %s: no stream info", v->path); goto out; }
+    idx = av.best(ic, 0 /* AVMEDIA_TYPE_VIDEO */, -1, -1, &dec, 0);
+    if (idx < 0 || !dec || (unsigned)idx >= *(unsigned *)((char *)ic + AVF_NB_STREAMS)) { lg("video: %s has no video this FFmpeg decodes", v->path); goto out; }
+    const char *st = (*(char *const *const *)((char *)ic + AVF_STREAMS))[idx];
+    const void *par = find_codecpar(st, dec);
+    int tb_num = *(const int *)(st + AVS_TIME_BASE), tb_den = *(const int *)(st + AVS_TIME_BASE + 4);
+    if (tb_num <= 0 || tb_den <= 0) { tb_num = 1; tb_den = 1000; }
+    ctx = av.alloc_ctx(dec);
+    if (!ctx || !par || av.par_to_ctx(ctx, par) < 0 || av.open2(ctx, dec, NULL) < 0) { lg("video: %s: decoder %s did not open", v->path, *(const char *const *)dec); goto out; }
+    opened = 1;
+    pkt = av.pkt_alloc(); fr = av.frame_alloc();
+    lg("video: %s: %s %dx%d, time base %d/%d", v->path, *(const char *const *)dec, ((const int *)par)[14], ((const int *)par)[15], tb_num, tb_den);
+    long t0 = now_ms(); long long first = -1;
+    while (!v->stop) {
+        if (v->pause) { usleep(20000); t0 += 20; continue; }
+        int r = av.read_frame(ic, pkt);
+        if (r < 0) {
+            if (!v->loop) { v->ended = 1; lg("video: %s ended (%ld frames); its last frame stays", v->path, v->frames); break; }
+            av.seek(ic, idx, 0, 1 /* AVSEEK_FLAG_BACKWARD */); av.flush(ctx);
+            t0 = now_ms(); first = -1;
+            continue;
+        }
+        if (*(int *)((char *)pkt + AVPKT_STREAM) != idx) { av.pkt_unref(pkt); continue; }
+        av.send(ctx, pkt); av.pkt_unref(pkt);
+        while (!v->stop && av.recv(ctx, fr) == 0) {
+            int w = *(int *)((char *)fr + AVFR_W), h = *(int *)((char *)fr + AVFR_H);
+            long long pts = *(long long *)((char *)fr + AVFR_PTS);
+            if (pts == (long long)0x8000000000000000ULL) pts = first < 0 ? 0 : first + v->frames;
+            if (first < 0) first = pts;
+            long due = t0 + (long)((pts - first) * 1000LL * tb_num / tb_den);
+            long late = now_ms() - due;
+            if (late < 0) vsleep(v, -late);
+            if (late > 250) continue;                          /* behind: drop it, keep the clock */
+            if (w <= 0 || h <= 0 || w > 8192 || h > 8192) continue;
+            if (!v->back || w != v->w || h != v->h) {
+                pthread_mutex_lock(&v->mu);
+                free(v->back); free(v->front);
+                v->back = malloc((size_t)w * h * 4); v->front = calloc(1, (size_t)w * h * 4);
+                v->w = w; v->h = h;
+                pthread_mutex_unlock(&v->mu);
+            }
+            if (!frame_to_rgba(fr, v->back, w, h)) {
+                if (!v->failed) lg("video: %s: pixel format %d is not one we draw (yuv420p, yuva420p...)", v->path, *(int *)((char *)fr + AVFR_FMT));
+                v->failed = 1; continue;
+            }
+            pthread_mutex_lock(&v->mu);
+            unsigned char *t = v->front; v->front = v->back; v->back = t; v->seq++;
+            pthread_mutex_unlock(&v->mu);
+            v->frames++;
+        }
+    }
+out:
+    if (fr) av.frame_free(&fr);
+    if (pkt) av.pkt_free(&pkt);
+    if (ctx) av.free_ctx(&ctx);
+    if (ic) av.close_input(&ic);
+    if (!opened) v->failed = 1;
+    return NULL;
+}
+
+static video_t *video_start(pm_t *m)
+{
+    if (!*m->vid_file || !av.ok) return NULL;
+    video_t *v = calloc(1, sizeof *v);
+    snprintf(v->path, sizeof v->path, "%s%s%s", *m->vid_file == '/' ? "" : moddir, *m->vid_file == '/' ? "" : "/", m->vid_file);
+    v->loop = m->vid_loop;
+    pthread_mutex_init(&v->mu, NULL);
+    if (pthread_create(&v->th, NULL, video_worker, v) == 0) v->started = 1;
+    return v;
+}
+
+static void (*al_destroy_bitmap_)(void *);
+static void video_stop(video_t *v)       /* render thread: the bitmap is a GL texture */
+{
+    if (!v) return;
+    v->stop = 1;
+    if (v->started) pthread_join(v->th, NULL);
+    if (v->bmp && al_destroy_bitmap_) al_destroy_bitmap_(v->bmp);
+    lg("video: %s stopped after %ld frame(s)", v->path, v->frames);
+    free(v->front); free(v->back); pthread_mutex_destroy(&v->mu); free(v);
+}
+
+/* ---- the loader: once the game's own sounds are in ---------------------------- */
+static void *media_loader(void *arg)
+{
+    (void)arg;
+    int want = 0;
+    for (int i = 0; i < npm; i++) {
+        want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0);
+        for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
+    }
+    want |= vm_wants_music();
+    if (!want) return NULL;
+    al_load_sample_ = sym("al_load_sample");
+    se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
+    se_is_loaded = sym("_ZN11SoundEffect9is_loadedEv");
+    se_is_playing = sym("_ZN11SoundEffect10is_playingEv");
+    if (!se_is_loaded || !se_csi || !al_load_sample_) { lg("own sounds: the game's SoundEffect API is missing; off"); return NULL; }
+    walk_dynsym(cb_ses);
+    /* the game loads its sounds at power-up: wait until the count settles */
+    int last = -1, same = 0;
+    for (int t = 0; t < 360 && same < 4; t++) {
+        int n = 0;
+        for (int i = 0; i < nses; i++) if (*(uintptr_t *)ses[i].addr && se_is_loaded((void *)ses[i].addr)) n++;
+        same = n == last && n > 0 ? same + 1 : 0; last = n;
+        usleep(500000);
+    }
+    lg("own sounds: %d of the game's %d sounds loaded", last, nses);
+    learn_se_layout();
+    if (!media_sound_ok) return NULL;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        for (int s = 0; s < 4; s++) {
+            if (!m->own_snd[s]) continue;
+            void *o = make_own_sound(m, m->snd_names[s], m->sound_kind, m->sound_like);
+            if (s == 0) m->snd_start = o; else if (s == 1) m->snd_shot = o; else if (s == 2) m->snd_end = o; else m->snd_complete = o;
+        }
+        if (*m->music_file && update_music_fn) m->music = make_own_sound(m, m->music_file, 1, m->music_like);
+        for (int k = 0; k < m->nat; k++)
+            if (m->at[k].own) m->at[k].se = make_own_sound(m, m->at[k].name, m->sound_kind, m->sound_like);
+    }
+    vm_make_sounds();                     /* PAD-1674 */
+    return NULL;
+}
+
+/* ---- pictures and video on the screen (render thread) ------------------------ */
+static struct {
+    int ok;
+    void *(*load)(const char *);
+    int (*bw)(void *), (*bh)(void *);
+    void (*draw_scaled)(void *, float, float, float, float, float, float, float, float, int);
+    void *(*create)(int, int);
+    void *(*lock)(void *, int, int);
+    void (*unlock)(void *);
+    int (*get_flags)(void);
+    void (*set_flags)(int);
+} al;
+
+static void al_media_resolve(void)
+{
+    al.load = sym("al_load_bitmap"); al.bw = sym("al_get_bitmap_width"); al.bh = sym("al_get_bitmap_height");
+    al.draw_scaled = sym("al_draw_scaled_bitmap"); al.create = sym("al_create_bitmap");
+    al.lock = sym("al_lock_bitmap"); al.unlock = sym("al_unlock_bitmap");
+    al.get_flags = sym("al_get_new_bitmap_flags"); al.set_flags = sym("al_set_new_bitmap_flags");
+    al_destroy_bitmap_ = sym("al_destroy_bitmap");
+    al.ok = al.load && al.bw && al.bh && al.draw_scaled && al.create && al.lock && al.unlock && al.get_flags
+            && al.set_flags && al_destroy_bitmap_;
+}
+
+#define AL_VIDEO_BITMAP 0x400
+#define AL_PIXEL_ABGR_8888_LE 25
+#define AL_LOCK_WRITEONLY 2
+
+static void load_pictures(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    int any = 0;
+    for (int i = 0; i < npm; i++) any |= *pms[i].pic_file || *pms[i].vid_file || pms[i].nprog;
+    if (!any && !*gtl.pic_file) return;
+    al_media_resolve();
+    if (!al.ok) { lg("screen: Allegro bitmap calls missing; pictures and video off"); return; }
+    av_resolve();
+    int fl = al.get_flags(); al.set_flags(AL_VIDEO_BITMAP);
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!*m->pic_file) continue;
+        char path[700];
+        snprintf(path, sizeof path, "%s%s%s", *m->pic_file == '/' ? "" : moddir, *m->pic_file == '/' ? "" : "/", m->pic_file);
+        m->pic_bmp = al.load(path);
+        if (m->pic_bmp) { m->pic_w = al.bw(m->pic_bmp); m->pic_h = al.bh(m->pic_bmp); lg("%s: picture %s %dx%d", m->file, m->pic_file, m->pic_w, m->pic_h); }
+        else { m->pic_failed = 1; lg("%s: Allegro could not read picture %s (png or jpg)", m->file, path); }
+    }
+    for (int i = 0; i < npm; i++)                 /* progress boards (PAD-1512) */
+        for (int k = 0; k < pms[i].nprog; k++) {
+            pm_t *m = &pms[i];
+            for (int u = 0; u < 2; u++) {
+                const char *f = u ? m->prog[k].unlit : m->prog[k].lit;
+                if (!*f) continue;
+                char path[700];
+                snprintf(path, sizeof path, "%s%s%s", *f == '/' ? "" : moddir, *f == '/' ? "" : "/", f);
+                void *b = al.load(path);
+                if (!b) { lg("%s: progress %s: Allegro could not read picture %s", m->file, m->prog[k].mode, path); continue; }
+                if (u) { m->prog[k].bu = b; m->prog[k].wu = al.bw(b); m->prog[k].hu = al.bh(b); }
+                else { m->prog[k].bl = b; m->prog[k].wl = al.bw(b); m->prog[k].hl = al.bh(b); }
+            }
+        }
+    if (*gtl.pic_file) {                          /* the game type menu's picture (PAD-1512) */
+        char path[700];
+        snprintf(path, sizeof path, "%s%s%s", *gtl.pic_file == '/' ? "" : moddir, *gtl.pic_file == '/' ? "" : "/", gtl.pic_file);
+        gtl.pic_bmp = al.load(path);
+        if (gtl.pic_bmp) { gtl.pic_w = al.bw(gtl.pic_bmp); gtl.pic_h = al.bh(gtl.pic_bmp); lg("game type menu: picture %s %dx%d", gtl.pic_file, gtl.pic_w, gtl.pic_h); }
+        else lg("title.cfg: game_type_picture: Allegro could not read %s (png or jpg)", path);
+    }
+    al.set_flags(fl);
+}
+
+/* Fitted into the box (percent of the screen), aspect kept, centred. */
+static void draw_fit(void *bmp, int bw, int bh, const float *at, float W, float H)
+{
+    float x = at[0] * W / 100, y = at[1] * H / 100, w = at[2] * W / 100, h = at[3] * H / 100;
+    float s = w / bw < h / bh ? w / bw : h / bh, dw = bw * s, dh = bh * s;
+    al.draw_scaled(bmp, 0, 0, (float)bw, (float)bh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, 0);
+}
+
+static void draw_media(pm_t *m, float W, float H)
+{
+    if (!al.ok) return;
+    video_t *v = m->vid;
+    if (v && v->seq) {
+        if (v->seq != v->shown) {
+            pthread_mutex_lock(&v->mu);
+            if (v->bmp && (al.bw(v->bmp) != v->w || al.bh(v->bmp) != v->h)) { al_destroy_bitmap_(v->bmp); v->bmp = NULL; }
+            if (!v->bmp) { int fl = al.get_flags(); al.set_flags(AL_VIDEO_BITMAP); v->bmp = al.create(v->w, v->h); al.set_flags(fl); }
+            if (v->bmp) {
+                struct { void *data; int format, pitch, pixel_size; } *lr = al.lock(v->bmp, AL_PIXEL_ABGR_8888_LE, AL_LOCK_WRITEONLY);
+                if (lr) {
+                    for (int y = 0; y < v->h; y++) memcpy((char *)lr->data + (long)y * lr->pitch, v->front + (long)y * v->w * 4, (size_t)v->w * 4);
+                    al.unlock(v->bmp);
+                }
+            }
+            v->shown = v->seq;
+            pthread_mutex_unlock(&v->mu);
+        }
+        if (v->bmp) draw_fit(v->bmp, v->w, v->h, m->vid_at, W, H);
+    }
+    if (m->pic_bmp) draw_fit(m->pic_bmp, m->pic_w, m->pic_h, m->pic_at, W, H);
+}
+
 /* ---- lamps ----------------------------------------------------------------- */
 static void *our_lb;
 static lamp_set_t lamp_set;
 static lamp_tr_t lamp_tr;
 static uintptr_t lamp_vts[8]; static int nlvt;
+/* A lamp group (ls_*) is a LampString, not a Lamp: Lamp::set on one writes
+ * through a Lamp's layout and lit nothing (PAD-1350, Wonka: lp_gobstopper +
+ * ls_golden_tickets stayed dark for the whole mode, lp_gobstopper alone
+ * blinked).  A LampString has its own on()/transparent() of the same shape. */
+static lamp_set_t ls_on;
+static lamp_tr_t ls_tr;
+static uintptr_t ls_vt;
+static int is_string(void *o) { return ls_vt && *(uintptr_t *)o == ls_vt; }
+static void lamp_put(void *o, unsigned r, unsigned g, unsigned b)
+{
+    if (is_string(o)) ls_on(o, our_lb, r, g, b, 255);
+    else lamp_set(o, our_lb, r, g, b, 255);
+}
+static void lamp_give_back(void *o)
+{
+    if (is_string(o)) ls_tr(o, our_lb);
+    else lamp_tr(o, our_lb);
+}
 
 static int lamp_like(void *o)
 {
@@ -494,6 +2180,12 @@ static int lamp_like(void *o)
 }
 
 static void our_lb_render(void *lb) { (void)lb; }
+
+static int v_is(void *o, const char *vtable)
+{
+    void *v = sym(vtable);
+    return v && *(uintptr_t *)o == (uintptr_t)v + 16;
+}
 
 /* LampBuffer::render_all skips a layer whose public `active` bool is false;
  * the game sets that member inline, so no exported call does it.  Its offset
@@ -523,6 +2215,9 @@ static void build_lamp_buffer(void)
     const char *vts[] = { "_ZTV4Lamp", "_ZTV10LampString", "_ZTV14MultiLEDInsert", "_ZTV5Light" };
     for (unsigned i = 0; i < sizeof vts / sizeof *vts; i++) { void *v = sym(vts[i]); if (v) lamp_vts[nlvt++] = (uintptr_t)v + 16; }
     if (!ctor || !lamp_set || !lamp_tr) { lg("lamps: LampBuffer/Lamp API missing; modes run without lamps"); return; }
+    ls_on = (lamp_set_t)sym("_ZN10LampString2onER10LampBufferhhhh");
+    ls_tr = (lamp_tr_t)sym("_ZN10LampString11transparentER10LampBuffer");
+    { void *v = sym("_ZTV10LampString"); ls_vt = (v && ls_on && ls_tr) ? (uintptr_t)v + 16 : 0; }
     /* Above the game's mode layers (GnR: ~0x400-0x4ff), below its award,
      * Bluetooth and flasher layers (1e9+). */
     int prio = 0x7fff;
@@ -532,28 +2227,312 @@ static void build_lamp_buffer(void)
     lg("lamps: our LampBuffer %p at priority %#x", our_lb, prio);
     for (int i = 0; i < npm; i++)
         for (int l = 0; l < pms[i].nlamp; l++)
-            if (!lamp_like(pms[i].lamp[l])) {
-                lg("%s: lamp #%d is not a Lamp object; dropped", pms[i].file, l);
+            if (!lamp_like(pms[i].lamp[l])
+                || (!ls_vt && v_is(pms[i].lamp[l], "_ZTV10LampString"))) {
+                lg("%s: lamp #%d is not a Lamp object (or a lamp group this game cannot set); dropped",
+                   pms[i].file, l);
                 pms[i].lamp[l] = pms[i].lamp[--pms[i].nlamp]; l--;
-            }
+            } else if (is_string(pms[i].lamp[l]))
+                lg("%s: lamp #%d is a lamp group", pms[i].file, l);
 }
 
+static void (*upd_soon)(void);
 static void lamps_show(pm_t *m, int on)
 {
     if (!our_lb) return;
     lb_activate(1);
     unsigned r = (m->lamp_rgb >> 16) & 0xff, g = (m->lamp_rgb >> 8) & 0xff, b = m->lamp_rgb & 0xff;
     for (int l = 0; l < m->nlamp; l++) {
-        if (on) lamp_set(m->lamp[l], our_lb, r, g, b, 255);
-        else lamp_set(m->lamp[l], our_lb, 0, 0, 0, 255);
+        if (on) lamp_put(m->lamp[l], r, g, b);
+        else lamp_put(m->lamp[l], 0, 0, 0);
     }
+    for (int l = 0; l < m->ncl; l++) {     /* the lamps its code lit (PAD-1384), each at its own rate */
+        unsigned c = m->cl[l].rgb;
+        long half = m->cl[l].blink > 0 ? 500L / m->cl[l].blink : 0;
+        int lit = !m->paused && (half == 0 || ((now_ms() / (half ? half : 1)) & 1) == 0);
+        lamp_put(m->cl[l].o, lit ? (c >> 16) & 0xff : 0, lit ? (c >> 8) & 0xff : 0, lit ? c & 0xff : 0);
+    }
+}
+
+/* The mode's lamps in its lamp_pattern (PAD-1508), by the clock: lamp_blink is the rate
+ * (flashes, pulses or chase steps a second).  solid: on; blink: on and off; pulse: the
+ * colour rising and falling; chase: one lamp at a time, in the order of the lamps line. */
+static int lamp_trace = -1;                     /* JJP_MODS_TRACE_LAMPS=1: proof runs log what a pattern put */
+static void trace_lamps(pm_t *m, const char *what, int v)
+{
+    static long last;
+    if (lamp_trace < 0) lamp_trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    if (!lamp_trace || now_ms() - last < 150) return;
+    last = now_ms();
+    lg("\"%s\" lamps %s %d", m->name, what, v);
+}
+static void lamps_pattern(pm_t *m)
+{
+    int rate = m->lamp_blink > 0 ? m->lamp_blink : 4, pat = m->lamp_pattern;
+    if (pat == LP_AUTO) pat = m->lamp_blink > 0 ? LP_BLINK : LP_SOLID;
+    long t = now_ms();
+    if (pat == LP_SOLID || !our_lb) { lamps_show(m, 1); return; }
+    if (pat == LP_BLINK) { lamps_show(m, ((t / (500L / rate)) & 1) == 0); return; }
+    lamps_show(m, 1);                           /* its code's lamps, and the lamp layer on */
+    unsigned r = (m->lamp_rgb >> 16) & 0xff, g = (m->lamp_rgb >> 8) & 0xff, b = m->lamp_rgb & 0xff;
+    if (pat == LP_PULSE) {
+        long per = 1000L / rate, ph = t % per;
+        unsigned lv = (unsigned)(ph < per / 2 ? ph * 510 / per : (per - ph) * 510 / per);   /* 0..255..0 */
+        if (lv > 255) lv = 255;
+        for (int l = 0; l < m->nlamp; l++) lamp_put(m->lamp[l], r * lv / 255, g * lv / 255, b * lv / 255);
+        trace_lamps(m, "pulse level", (int)lv);
+        return;
+    }
+    int on = m->nlamp ? (int)((t / (1000L / rate)) % m->nlamp) : 0;   /* chase */
+    for (int l = 0; l < m->nlamp; l++) lamp_put(m->lamp[l], l == on ? r : 0, l == on ? g : 0, l == on ? b : 0);
+    trace_lamps(m, "chase lit", on);
 }
 
 static void lamps_release(pm_t *m)
 {
     if (!our_lb) return;
-    for (int l = 0; l < m->nlamp; l++) lamp_tr(m->lamp[l], our_lb);
+    for (int l = 0; l < m->nlamp; l++) lamp_give_back(m->lamp[l]);
+    for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);
+    m->ncl = 0;
     lb_activate(0);
+}
+
+/* ---- balls (PAD-1353) -------------------------------------------------------
+ * The engine keeps ONE ball saver (proc 0x191 on Wonka 03.03): "keep N balls
+ * in play for T hundredths of a second".  mb_request_balls_into_play(N, T)
+ * starts it or raises either; while it runs it serves balls until N are in
+ * play and serves back any that drain.  Read off the decrypted code: the game's
+ * own ball save is mb_request(balls in play now, s * 100) and its add-a-ball
+ * mb_add_balls_into_play(n, n * 200).  So a mode's multiball, add-a-ball and
+ * ball save are those calls - engine code, the same on every title. */
+static void (*mb_request)(int, int), (*mb_add)(int, int), (*mb_kill_saver)(void);
+static int (*saver_running)(void), (*saver_time)(void), (*balls_known)(void);
+static int in_game(void);
+
+static int ball_api(void) { return mb_request && mb_add && balls_in_play; }
+
+/* Right after a request of ours: the saver's own clock, which only counts down
+ * (in the game's time, not the wall's: the hidden rig runs slow) unless someone
+ * asks again.  A request that did not raise it (the game's ran longer) is not ours. */
+static void saver_note(pm_t *m, int before)
+{
+    int t = saver_time && saver_running && saver_running() ? saver_time() : 0;
+    if (t > before) { m->saver_ours = 1; m->saver_cs = t; }
+}
+static int saver_now(void) { return saver_time && saver_running && saver_running() ? saver_time() : 0; }
+
+static void serve_multiball(pm_t *m, const char *why)
+{
+    if (!ball_api()) { lg("\"%s\": MULTIBALL refused: this game exports no ball saver to ask", m->name); return; }
+    int bip = balls_in_play(), known = balls_known ? balls_known() : -1, before = saver_now();
+    mb_request(m->mb_balls, m->mb_save * 100);
+    m->mb_served = 1; m->mb_served_at = now_ms(); m->one_ball_since = 0;
+    saver_note(m, before);
+    lg("\"%s\" MULTIBALL on %s: %d ball(s) in play asked for (%d in play, %d accounted for), ball save %d s",
+       m->name, why, m->mb_balls, bip, known, m->mb_save);
+}
+
+static void add_a_ball(pm_t *m, const char *sw)
+{
+    if (!ball_api()) { lg("\"%s\": ADD A BALL refused: this game exports no ball saver to ask", m->name); return; }
+    if (m->adds >= m->add_max) { lg("\"%s\" add a ball on %s: already %d this run", m->name, sw, m->adds); return; }
+    int save = m->mb_save > 2 ? m->mb_save : 2;      /* the game's own add-a-ball saves for 2 s */
+    int bip = balls_in_play(), before = saver_now();
+    mb_add(1, save * 100);
+    m->adds++;
+    saver_note(m, before);
+    lg("\"%s\" ADD A BALL on %s (%d of %d): %d in play, ball save %d s", m->name, sw, m->adds, m->add_max, bip, save);
+}
+
+static void ball_save_start(pm_t *m)
+{
+    if (!ball_api()) { lg("\"%s\": BALL SAVE refused: this game exports no ball saver to ask", m->name); return; }
+    int bip = balls_in_play(), before = saver_now();
+    mb_request(bip > 0 ? bip : 1, m->ball_save * 100);
+    saver_note(m, before);
+    lg("\"%s\" BALL SAVE %d s (%d in play)", m->name, m->ball_save, bip);
+}
+
+/* At the mode's end: a ball save of ours still running stops with it.  The
+ * engine has one saver for everyone, so one raised since our last request
+ * (its time left is more than it was then) is the game's, and left to run. */
+static void saver_release(pm_t *m, const char *why)
+{
+    if (!m->saver_ours) return;
+    m->saver_ours = 0;
+    if (!saver_running || !mb_kill_saver || !saver_running()) return;
+    int t = saver_now();
+    if (t > m->saver_cs) {
+        lg("\"%s\": the ball save was raised since ours (%d.%02d s left, %d.%02d after ours): the game's, left to run",
+           m->name, t / 100, t % 100, m->saver_cs / 100, m->saver_cs % 100);
+        return;
+    }
+    mb_kill_saver();
+    lg("\"%s\": ball save ended with the mode (%s, %d.%02d s were left)", m->name, why, t / 100, t % 100);
+}
+
+/* ---- coils (PAD-1353) ------------------------------------------------------- */
+typedef void (*coil_pulse_t)(void *, unsigned);
+typedef void (*coil_duty_t)(void *, unsigned, unsigned, unsigned char);
+static coil_pulse_t c_pulse;
+static coil_duty_t c_duty;
+static vfn0_t c_off;
+static unsigned (*c_pattern)(int);
+static pthread_mutex_t coil_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static int coil_state(wc_t *c) { return *(volatile int *)((char *)c->obj + COIL_OBJ_STATE); }
+
+/* After the game's static constructors: each named coil checked against the
+ * engine's coil_table, its own pulse time read, and the coils the game's trough
+ * and plunger use (hook_*_coil) refused whatever they are called. */
+static void resolve_coils(void)
+{
+    if (!nwc) return;
+    c_pulse = (coil_pulse_t)sym("_ZN4Coil10coil_pulseEj");
+    c_duty = (coil_duty_t)sym("_ZN4Coil9coil_dutyEjjh");
+    c_off = (vfn0_t)sym("_ZN4Coil8coil_offEv");
+    c_pattern = (unsigned (*)(int))sym("_Z21coil_get_duty_patterni");
+    void **tab = sym("coil_table");
+    size_t ntab = 0;
+    {
+        Dl_info di; const ElfW(Sym) *es = NULL;
+        if (tab && dladdr1(tab, &di, (void **)&es, RTLD_DL_SYMENT) && es) ntab = es->st_size / sizeof(void *);
+    }
+    void *ball_coils[3] = { 0 };
+    const char *bc[3] = { "hook_trough_coil", "hook_autoplunger_coil", "hook_trough_jam_coil" };
+    for (int i = 0; i < 3; i++) { void **p = sym(bc[i]); if (p) ball_coils[i] = *p; }
+    if (!c_pulse || !c_off || !tab || !ntab) {
+        lg("coils: FAIL - Coil::coil_pulse %p, coil_off %p, coil_table %p (%zu): modes fire no coils",
+           (void *)c_pulse, (void *)c_off, (void *)tab, ntab);
+        for (int i = 0; i < nwc; i++) wcs[i].pulse_ok = wcs[i].hold_ok = 0;
+        return;
+    }
+    for (int i = 0; i < nwc; i++) {
+        wc_t *c = &wcs[i];
+        void *o = sym(c->name);
+        size_t k = 0;
+        while (k < ntab && tab[k] != o) k++;
+        if (!o || k == ntab) { lg("coils: %s is not in the game's coil table: not fired", c->name); c->pulse_ok = c->hold_ok = 0; continue; }
+        c->obj = o;
+        for (int b = 0; b < 3; b++)
+            if (o == ball_coils[b] && c->pulse_ok) { lg("coils: %s is the game's %s: a mode may not fire it", c->name, bc[b] + 5); c->pulse_ok = c->hold_ok = 0; }
+        int own = *(int *)((char *)o + 0x10);
+        c->cap_ms = own >= 1 && own <= COIL_PULSE_MAX_MS ? own : own > COIL_PULSE_MAX_MS ? COIL_PULSE_MAX_MS : 32;
+        const char *label = *(const char **)((char *)o + 8);
+        lg("coils: %s \"%s\": pulse up to %d ms (the game's own %d)%s%s", c->name, label ? label : "?", c->cap_ms, own,
+           c->pulse_ok ? "" : " - refused", c->hold_ok ? (coil_holds_on && c_duty && c_pattern ? ", holds on" : ", holds off") : "");
+    }
+}
+
+static int within_a_minute(long *at, int *n, int cap, long t)
+{
+    if (t - *at >= 60000) { *at = t; *n = 0; }
+    return *n < cap;
+}
+
+/* A pulse: the coil's own pulse time, or less, never more. */
+static void coil_fire(pm_t *m, int ci, int ms, const char *why)
+{
+    if (ci < 0) return;
+    wc_t *c = &wcs[ci];
+    pthread_mutex_lock(&coil_mu);
+    long t = now_ms();
+    const char *no = NULL;
+    if (!c->obj || !c->pulse_ok || !c_pulse) no = "not a coil a mode may fire";
+    else if (!in_game()) no = "no ball in play";
+    else if (c->holding) no = "a mode holds it";
+    else if (coil_state(c)) no = "the game is driving it";
+    else if (c->last_pulse && t - c->last_pulse < COIL_PULSE_GAP_MS) no = "it fired under 250 ms ago";
+    else if (!within_a_minute(&c->win_at, &c->win_n, COIL_PULSES_A_MIN, t)) no = "20 pulses this minute already";
+    if (no) { lg("\"%s\" %s: %s NOT fired (%s)", m->name, why, c->name, no); pthread_mutex_unlock(&coil_mu); return; }
+    int use = ms > 0 && ms < c->cap_ms ? ms : c->cap_ms;
+    c_pulse(c->obj, (unsigned)use);
+    c->last_pulse = t; c->win_n++;
+    lg("\"%s\" %s: PULSE %s %d ms%s", m->name, why, c->name, use, ms > c->cap_ms ? " (the game's own pulse is the most)" : "");
+    pthread_mutex_unlock(&coil_mu);
+}
+
+/* coil_mu held.  Ends a hold of ours, unless the game drove the coil since:
+ * then it is the game's, and no off is sent over it. */
+static void coil_let_go(wc_t *c, const char *why)
+{
+    if (!c->holding) return;
+    int st = coil_state(c);
+    unsigned pat = *(volatile unsigned *)((char *)c->obj + COIL_OBJ_PATTERN);
+    long held = now_ms() - c->held_at;
+    if (st == 0 && now_ms() >= c->until - 60)
+        lg("%s: hold ended at its time, %ld ms (the engine's own off)", c->name, held);
+    else if ((st != 4 && st != 2) || pat != c->pattern)
+        lg("%s: the game drove it during our hold (state %d after %ld ms): left to the game, no off", c->name, st, held);
+    else {
+        c_off(c->obj);
+        lg("%s: hold OFF after %ld ms (%s)", c->name, held, why);
+    }
+    c->holding = 0; c->owner = NULL; c->hold_end = now_ms();
+}
+
+static void coil_hold(pm_t *m, const char *why)
+{
+    int ci = m->coil_hold;
+    if (ci < 0) return;
+    wc_t *c = &wcs[ci];
+    pthread_mutex_lock(&coil_mu);
+    long t = now_ms();
+    const char *no = NULL;
+    if (!coil_holds_on) no = "coil holds are off on this title until title.cfg says coil_holds = on";
+    else if (!c->obj || !c->hold_ok || !c_duty || !c_pattern || !c_off) no = "not a coil a mode may hold";
+    else if (!coil_watch_up) no = "no watchdog to end it";
+    else if (!in_game()) no = "no ball in play";
+    else if (c->holding) no = "it is held already";
+    else if (coil_state(c)) no = "the game is driving it";
+    else if (c->hold_end && t - c->hold_end < COIL_HOLD_COOL_MS) no = "3 s off between holds";
+    else if (!within_a_minute(&c->hwin_at, &c->hwin_n, COIL_HOLDS_A_MIN, t)) no = "6 holds this minute already";
+    if (no) { lg("\"%s\" %s: %s NOT held (%s)", m->name, why, c->name, no); pthread_mutex_unlock(&coil_mu); return; }
+    int ms = m->coil_hold_ms < COIL_HOLD_MIN_MS ? COIL_HOLD_MIN_MS : m->coil_hold_ms > COIL_HOLD_MAX_MS ? COIL_HOLD_MAX_MS : m->coil_hold_ms;
+    int pw = m->coil_hold_power < 1 ? 1 : m->coil_hold_power > COIL_HOLD_POWER_MAX ? COIL_HOLD_POWER_MAX : m->coil_hold_power;
+    unsigned pat = c_pattern(pw);
+    /* Coil::coil_duty(ms, pattern, steps): the realtime loop plays the pattern
+     * for ms and then turns the coil off itself (state 4, counting +0x30 down;
+     * Wonka 03.03, emulator-measured).  So the engine bounds the hold too, even
+     * if this library stopped; the watchdog ends it earlier when it should. */
+    c_duty(c->obj, (unsigned)ms, pat, 32);
+    c->pattern = *(volatile unsigned *)((char *)c->obj + COIL_OBJ_PATTERN);
+    c->owner = m; c->held_at = t; c->until = t + ms; c->holding = 1; c->hwin_n++;
+    lg("\"%s\" %s: HOLD %s %d ms at %d/32 on (pattern %08x)", m->name, why, c->name, ms, pw, pat);
+    pthread_mutex_unlock(&coil_mu);
+}
+
+static void coil_release_mode(pm_t *m, const char *why)
+{
+    pthread_mutex_lock(&coil_mu);
+    for (int i = 0; i < nwc; i++) if (wcs[i].holding && wcs[i].owner == m) coil_let_go(&wcs[i], why);
+    pthread_mutex_unlock(&coil_mu);
+}
+
+/* The deadline that does not trust the mode to tick: every 5 ms, off at its
+ * time, at the ball's end (the game stops our run proc there), when the mode
+ * stops or pauses, and given up the moment the game drives the coil itself. */
+static void *coil_watch(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        usleep(5000);
+        pthread_mutex_lock(&coil_mu);
+        long t = now_ms();
+        for (int i = 0; i < nwc; i++) {
+            wc_t *c = &wcs[i];
+            if (!c->holding) continue;
+            pm_t *m = c->owner;
+            int st = coil_state(c);
+            unsigned pat = *(volatile unsigned *)((char *)c->obj + COIL_OBJ_PATTERN);
+            const char *why = (st != 4 && st != 2) || pat != c->pattern ? "the game"
+                            : t >= c->until + 20 ? "its time" : !in_game() ? "ball end"
+                            : !m || !running(m) || m->want_end ? "mode end" : m->paused ? "the mode paused" : NULL;
+            if (why) coil_let_go(c, why);
+        }
+        pthread_mutex_unlock(&coil_mu);
+    }
+    return NULL;
 }
 
 /* ---- our virtuals ---------------------------------------------------------- */
@@ -571,21 +2550,38 @@ static void pad_total_choreo(void *self)
     pm_t *m = pm_of(self);
     if (m) lg("\"%s\": total choreo (mode total %lld)", m->name, m->total);
 }
+/* One tick of a running mode, on its run proc (either engine). */
+static void mode_tick(pm_t *m)
+{
+    /* The lamps, from the mode's own run proc (the game's proc thread, ~125
+     * ticks a second, where the game sets its own lamps) - not from the frame
+     * hook, whose rate is the renderer's (about 1 a second on a busy hidden
+     * rig, which aliased a 1/s blink into solid).  lamp_blink = flashes a
+     * second by the clock; 0 = solid. */
+    if (!m->paused && !m->want_end) lamps_pattern(m);
+    /* sound_at (PAD-1508): a sound when the seconds left reach a number, once a run */
+    if (!m->paused && !m->want_end && !m->no_clock)
+        for (int k = 0; k < m->nat; k++)
+            if (!m->at[k].done && m->at[k].secs < m->seconds && m->secs <= m->at[k].secs) {
+                m->at[k].done = 1;
+                lg("\"%s\": %d s left - sound_at %s", m->name, m->secs, m->at[k].name);
+                play(m->at[k].se);
+            }
+    vm_tick(m);                           /* PAD-1674: a video mode's play steps here */
+    code_tick(m);
+    if (m->music && update_music_fn) {    /* our music on while the mode has the floor, the game's otherwise */
+        int idx = (int)(m - pms);
+        int want = music_wanted(m), have = music_claimed == idx + 1;
+        if (want != have && now_ms() - music_asked_at >= 500) music_reconsider(want ? "mode running" : "mode over or paused");
+    }
+}
 static void pad_tick_work(void *self, int arg)
 {
     (void)arg;
     pm_t *m = pm_of(self);
     if (!m) return;
     m->secs = *(int *)((char *)self + mode_seconds_off);
-    /* The lamps, from the mode's own run proc (the game's proc thread, ~125
-     * ticks a second, where the game sets its own lamps) - not from the frame
-     * hook, whose rate is the renderer's (about 1 a second on a busy hidden
-     * rig, which aliased a 1/s blink into solid).  lamp_blink = flashes a
-     * second by the clock; 0 = solid. */
-    if (!m->paused && !m->want_end) {
-        long half = m->lamp_blink > 0 ? 500L / m->lamp_blink : 0;
-        lamps_show(m, half == 0 || ((now_ms() / (half ? half : 1)) & 1) == 0);
-    }
+    mode_tick(m);
     const char *why = m->want_end;
     if (why) {      /* in the mode's own run proc: where the game itself ends a mode */
         m->want_end = NULL;
@@ -593,10 +2589,67 @@ static void pad_tick_work(void *self, int arg)
         lg("\"%s\" ENDED by %s", m->name, why);
     }
 }
+/* Mode::end, then the game asked for its own music back (the mode is over). */
+static uintptr_t mode_end_fn;
+static void pad_end(void *self)
+{
+    ((vfn0_t)mode_end_fn)(self);
+    pm_t *m = pm_of(self);
+    if (m && m->music && music_claimed == (int)(m - pms) + 1) music_reconsider("mode ended");
+}
+/* a multiball with no clock, or one whose balls came on its switch, runs to one ball left */
+static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served) || vm_playing(m); }
 static int pad_is_timer_paused(void *self)
 {
     pm_t *m = pm_of(self);
-    return m ? m->paused : 0;
+    return m ? timer_held(m) : 0;
+}
+
+/* ---- the proc engine's run proc (PAD-1365) ----------------------------------
+ * Mode::run_proc's loop with our own body: tick, proc_sleep(1), and a second
+ * off the clock every 125 ticks the timer is not held.  It ends by returning
+ * (the time, or an end asked for: completion, a multiball down to one ball,
+ * game_modes = end); a ball end kills it without a return, as the game's own. */
+static void proc_run(int idx)
+{
+    pm_t *m = &pms[idx];
+    m->p_seen = 1;
+    int ticks = PROC_TICKS;
+    const char *why = "time";
+    while (m->p_on) {
+        mode_tick(m);
+        if (m->want_end) { why = m->want_end; break; }
+        p_sleep(1);
+        if (!m->p_on) { why = "the runtime"; break; }
+        if (!timer_held(m) && --ticks <= 0) {
+            ticks = PROC_TICKS;
+            if (m->secs > 0) m->secs--;
+            if (m->secs <= 0) break;
+        }
+    }
+    m->want_end = NULL;
+    m->p_on = 0;
+    lg("\"%s\" ENDED by %s (mode total %lld)", m->name, why, m->total);
+    if (m->music && music_claimed == idx + 1) music_reconsider("mode ended");
+}
+#define PR(i) static void proc_run_##i(unsigned h) { (void)h; proc_run(i); }
+PR(0) PR(1) PR(2) PR(3) PR(4) PR(5) PR(6) PR(7) PR(8) PR(9) PR(10) PR(11)
+PR(12) PR(13) PR(14) PR(15) PR(16) PR(17) PR(18) PR(19) PR(20) PR(21) PR(22) PR(23)
+static void (*const proc_runs[])(unsigned) = {
+    proc_run_0, proc_run_1, proc_run_2, proc_run_3, proc_run_4, proc_run_5, proc_run_6, proc_run_7, proc_run_8,
+    proc_run_9, proc_run_10, proc_run_11, proc_run_12, proc_run_13, proc_run_14, proc_run_15, proc_run_16,
+    proc_run_17, proc_run_18, proc_run_19, proc_run_20, proc_run_21, proc_run_22, proc_run_23 };
+_Static_assert(sizeof proc_runs / sizeof *proc_runs == MAX_MODES, "one run proc per mode slot");
+
+/* The proc engine's pieces, all engine functions exported on both generations. */
+static int proc_api(void)
+{
+    p_cret = (unsigned (*)(unsigned, void (*)(unsigned), int))sym("_Z9proc_cretjPFvjE14proc_survive_t");
+    p_create = (unsigned (*)(unsigned, void (*)(unsigned), int, int))sym("_Z11proc_createjPFvjE18proc_create_flag_t14proc_survive_t");
+    p_sleep = (void (*)(unsigned))sym("_Z10proc_sleepj");
+    p_exists = (int (*)(unsigned))sym("_Z14proc_id_existsj");
+    score_up = (unsigned long long (*)(unsigned long long, int))sym("_Z22score_add_to_player_upyb");
+    return (p_cret || p_create) && p_sleep && p_exists && score_up;
 }
 
 /* Find each virtual by address.  `nth` picks among equal addresses: the
@@ -637,6 +2690,11 @@ static int resolve_vtable(void)
 static int build_mode(pm_t *m, int idx)
 {
     if (m->mode) return 1;
+    if (engine_proc) {          /* no engine object: m->mode only marks the mode built (and ours) */
+        m->mode = calloc(1, 16);
+        m->pid = 0x7e00 + idx * 3;    /* clear of the game's (Wonka: 0x7531-0x7535 the highest seen) */
+        return 1;
+    }
     if (!mode_ctor) return 0;
     m->mode = calloc(1, MODE_OBJ_BYTES);
     /* ids and proc ids clear of the game's (GnR's modes: 0..911, procs 0x27xx-0x28xx) */
@@ -648,6 +2706,10 @@ static int build_mode(pm_t *m, int idx)
         if (VT_TOTAL_CHOREO >= 0) slots[VT_TOTAL_CHOREO / 8] = (uintptr_t)pad_total_choreo;
         slots[VT_TICK / 8] = (uintptr_t)pad_tick_work;
         slots[VT_TIMER_PAUSED / 8] = (uintptr_t)pad_is_timer_paused;
+        mode_end_fn = mode_vt[2 + VT_END / 8];
+        slots[VT_END / 8] = (uintptr_t)pad_end;
+        if (mode_start_fn) slots[VT_START / 8] = mode_start_fn;   /* _ZTV4Mode's own slots are gated (PAD-1348) */
+        if (mode_re_slot >= 0 && sym("_ZN4Mode7restartEv")) slots[mode_re_slot / 8] = (uintptr_t)sym("_ZN4Mode7restartEv");
     }
     if (*(uintptr_t **)m->mode != mode_vt + 2)
         lg("WARN ctor vptr %p != Mode vtable %p", *(void **)m->mode, (void *)(mode_vt + 2));
@@ -655,25 +2717,64 @@ static int build_mode(pm_t *m, int idx)
     return 1;
 }
 
-static int running(pm_t *m) { return m->mode && (((vbool_t)vslot(m->mode, VT_IS_RUNNING))(m->mode) & 0xff); }
+static int running(pm_t *m)
+{
+    if (!m->mode) return 0;
+    if (engine_proc)      /* on, and its proc alive (or not yet run: made, waiting for its first turn) */
+        return m->p_on && ((p_exists(m->pid) & 0xff) || (!m->p_seen && now_ms() - m->p_at < 2000));
+    return ((vbool_t)vslot(m->mode, VT_IS_RUNNING))(m->mode) & 0xff;
+}
+/* Points through the game's scoring: Mode::score_and_total, or (the proc
+ * engine) the call it makes itself. */
+static void mode_score(pm_t *m, long long pts)
+{
+    if (engine_proc) {
+        unsigned long long got = score_up((unsigned long long)pts, 0);
+        lg("\"%s\": the game scored %llu (score_add_to_player_up)", m->name, got);
+    }
+    else ((vull_t)vslot(m->mode, VT_SCORE))(m->mode, (unsigned long long)pts);
+}
 static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i])) return 1; return 0; }
 
 static void start_mode(pm_t *m, int idx)
 {
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
-    ((vbool_t)vslot(m->mode, VT_START))(m->mode);
-    ((vint_t)vslot(m->mode, VT_SET_TIME))(m->mode, m->seconds);
-    /* The seconds field: 0x48 on GnR.  Check it, and find it if a title moved it. */
-    if (*(int *)((char *)m->mode + mode_seconds_off) != m->seconds) {
-        for (int off = 0x20; off < 0x200; off += 4)
-            if (*(int *)((char *)m->mode + off) == m->seconds) {
-                lg("mode seconds field is at %#x on this title (not %#x)", off, mode_seconds_off);
-                mode_seconds_off = off; break;
-            }
+    m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = 0; m->mb_served_at = m->one_ball_since = 0;
+    m->pending = NULL; m->combo_pos = 0; m->runs_ball++; m->runs_game++;
+    for (int k = 0; k < m->nat; k++) m->at[k].done = 0;
+    m->want_end = NULL;         /* an end asked for at a ball end the game got to first is not this run's */
+    if (engine_proc) {
+        m->secs = m->seconds; m->p_seen = 0; m->p_at = now_ms(); m->p_on = 1;
+        unsigned h = p_cret ? p_cret(m->pid, proc_runs[idx], 0) : p_create(m->pid, proc_runs[idx], 2, 0);
+        if (!h) { m->p_on = 0; m->running_seen = 0; lg("\"%s\": FAIL - the engine made no proc %#x", m->name, m->pid); return; }
+        if (upd_soon) upd_soon();
+        lg("\"%s\": start choreo (proc %#x, handle %u)", m->name, m->pid, h);
+        play(m->snd_start);
+    } else {
+        ((vbool_t)vslot(m->mode, VT_START))(m->mode);
+        ((vint_t)vslot(m->mode, VT_SET_TIME))(m->mode, m->seconds);
+        /* The seconds field: 0x48 on GnR.  Check it, and find it if a title moved it. */
+        if (*(int *)((char *)m->mode + mode_seconds_off) != m->seconds) {
+            for (int off = 0x20; off < 0x200; off += 4)
+                if (*(int *)((char *)m->mode + off) == m->seconds) {
+                    lg("mode seconds field is at %#x on this title (not %#x)", off, mode_seconds_off);
+                    mode_seconds_off = off; break;
+                }
+        }
     }
     m->secs = m->seconds;
-    lg("\"%s\" STARTED for %d s", m->name, m->seconds);
+    if (m->no_clock) lg("\"%s\" STARTED (no clock: one ball left ends it)", m->name);
+    else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
+    if (m->mb_balls && !m->nmb_on) serve_multiball(m, "the start");
+    else if (m->mb_balls) lg("\"%s\": the multiball waits for its switch (%d s to hit it)", m->name, m->seconds);
+    else if (m->ball_save) ball_save_start(m);
+    coil_fire(m, m->coil_start, m->coil_start_ms, "start");
+    if (m->hold_on == 1) coil_hold(m, "start");
+    if (*m->vid_file && !m->vid) m->vid = video_start(m);
+    if (m->vm_idx) vm_begin(m);           /* PAD-1674: its video mode plays now */
+    if (m->music) music_reconsider("mode started");
+    code_started(m);
 }
 
 /* Mode::end runs on the game's proc thread like all the game's own mode
@@ -683,6 +2784,11 @@ static int (*am_proc)(void);
 static void end_mode(pm_t *m, const char *why)
 {
     if (!running(m)) return;
+    if (!m->end_why) m->end_why = why;
+    if (engine_proc) {          /* our run proc ends itself within a tick (8 ms) */
+        if (!m->want_end) { m->want_end = why; m->paused = 0; lg("\"%s\" ending (%s)", m->name, why); }
+        return;
+    }
     if (am_proc && !am_proc()) {
         if (!m->want_end) { m->want_end = why; m->paused = 0; lg("\"%s\" ending (%s)", m->name, why); }
         return;
@@ -691,73 +2797,1369 @@ static void end_mode(pm_t *m, const char *why)
     lg("\"%s\" ENDED by %s", m->name, why);
 }
 
+/* ---- the game's own modes, changed (PAD-1351) ------------------------------
+ * A <name>.stock file in the mode folder names one of the GAME's modes - its
+ * global (Wonka 03.03: cl_mode is Candy Lane) or its class (CandyLaneMode) -
+ * and changes how it plays.  No game code is patched: only slots of that
+ * class's vtable (relocated read-only data, made writable for the store, as
+ * the hold gate does).  Read off Wonka 03.03's decrypted engine:
+ *   timer   Mode::start sets a default and each class then sets its own (the
+ *           Wonka Bar award modes from an adjustment, 60 - 15 x the setting,
+ *           into a timer the class keeps itself).  The mode's run proc is
+ *           Mode::start_run_func, which jumps through the class's run_proc
+ *           slot: ours runs first and calls the class's own set_time (a
+ *           virtual).  With the run proc alive, set_time's restart is a no-op,
+ *           exactly as when the game sets a time.
+ *   points  every award a mode makes goes through this->score_and_total.  The
+ *           game's call sites check the slot still holds the class's own
+ *           function and call the slot when it does not, so ours sees every
+ *           award and scales or replaces it.
+ *   shots   a made shot reaches each mode by a DIRECT call to its class's
+ *           shot_dispatch (no vtable), which reads the shot from its proc's
+ *           argument (shot_get_proc_shot_id) and first asks this->is_running
+ *           (or _or_grace, _or_grace_grace) through the vtable.  Those slots
+ *           are wrapped: asked from inside the class's own shot_dispatch (the
+ *           return address says so) about a shot in shots_off, the mode
+ *           answers "not running" and the shot goes by it.  shots_add gives
+ *           the mode a shot when a switch is hit: from the switch's own proc,
+ *           the shot id is set (shot_set_proc_shot_id, or the proc argument
+ *           shot_get_proc_shot_id reads) and the class's shot_dispatch called.
+ * Shot names come from the game's shot table (one entry per shot id, each
+ * pointing at its exported shot_made_<name> handler), found in the game's own
+ * data by those handlers' addresses; the runtime logs it. */
+/* -- the shot table ----------------------------------------------------------- */
+static uintptr_t sfn[MAX_SHOT_FNS], sfn_lo, sfn_hi; static char sfn_name[MAX_SHOT_FNS][48]; static int nsfn;
+static void cb_shot_fns(const char *name, uintptr_t a, size_t sz)
+{
+    (void)sz;
+    if (strncmp(name, "_Z", 2) || nsfn >= MAX_SHOT_FNS) return;
+    const char *p = name + 2;
+    while (*p >= '0' && *p <= '9') p++;
+    if (strncmp(p, "shot_made_", 10)) return;
+    size_t L = strlen(p + 10);
+    if (L < 2 || p[10 + L - 1] != 'v') return;       /* takes no arguments: one handler per shot */
+    sfn[nsfn] = a;
+    snprintf(sfn_name[nsfn], sizeof sfn_name[0], "%.*s", (int)(L - 1), p + 10);
+    nsfn++;
+}
+static int sfn_index(uintptr_t v) { for (int i = 0; i < nsfn; i++) if (sfn[i] == v) return i; return -1; }
+
+static void normalise(char *out, size_t n, const char *in)
+{
+    size_t o = 0; int us = 0;
+    for (; *in && o + 1 < n; in++) {
+        char c = *in;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { out[o++] = c; us = 0; }
+        else if (o && !us) { out[o++] = '_'; us = 1; }
+    }
+    while (o && out[o - 1] == '_') o--;
+    out[o] = 0;
+}
+
+/* The game's shot table, by the addresses of its shot_made_* handlers in the
+ * game's own (non-code) segments: entries of one stride, each with its shot id
+ * a fixed distance from the handler pointer.  jjpstock.py shot_table does the
+ * same on a live game's memory. */
+#define MAX_HITS 1024
+static void read_shot_table(void)
+{
+    walk_dynsym_type(STT_FUNC, cb_shot_fns);
+    if (!nsfn) { lg("shots: no shot_made_* handlers exported; shots are named by number"); return; }
+    sfn_lo = sfn_hi = sfn[0];
+    for (int i = 1; i < nsfn; i++) { if (sfn[i] < sfn_lo) sfn_lo = sfn[i]; if (sfn[i] > sfn_hi) sfn_hi = sfn[i]; }
+    char exe[512]; ssize_t L = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (L <= 0) return;
+    exe[L] = 0;
+    static uintptr_t hit[MAX_HITS], hlo[MAX_HITS], hhi[MAX_HITS]; static short hfn[MAX_HITS]; int nh = 0;
+    FILE *f = fopen("/proc/self/maps", "r");
+    if (!f) return;
+    char line[700];
+    while (fgets(line, sizeof line, f) && nh < MAX_HITS) {
+        char *dash = strchr(line, '-'), *sp = dash ? strchr(dash, ' ') : NULL;
+        if (!sp || sp[1] != 'r') continue;   /* the Envelope maps the game's data rwx: code segments too */
+        char *path = strchr(line, '/');
+        if (!path) continue;
+        path[strcspn(path, "\n")] = 0;
+        if (strcmp(path, exe)) continue;
+        uintptr_t lo = hexnum(line), hi = hexnum(dash + 1);
+        for (uintptr_t a = (lo + 7) & ~(uintptr_t)7; a + 8 <= hi && nh < MAX_HITS; a += 8) {
+            uintptr_t w = *(uintptr_t *)a;
+            if (w < sfn_lo || w > sfn_hi) continue;
+            int i = sfn_index(w);
+            if (i >= 0) { hit[nh] = a; hlo[nh] = lo; hhi[nh] = hi; hfn[nh++] = (short)i; }
+        }
+    }
+    fclose(f);
+    if (nh < 4) { lg("shots: the shot table was not found (%d handler pointers); shots are named by number", nh); return; }
+    /* the stride: the most common gap between neighbouring hits */
+    uintptr_t best_gap = 0; int best_n = 0;
+    for (int i = 1; i < nh; i++) {
+        uintptr_t g = hit[i] - hit[i - 1]; int n = 0;
+        if (g < 16 || g > 512) continue;
+        for (int j = 1; j < nh; j++) if (hit[j] - hit[j - 1] == g) n++;
+        if (n > best_n) { best_n = n; best_gap = g; }
+    }
+    if (!best_gap) { lg("shots: no stride in %d handler pointers; shots are named by number", nh); return; }
+    /* the longest run of hits a whole number of strides apart (missing entries allowed) */
+    int bs = 0, bl = 0;
+    for (int i = 0; i < nh;) {
+        int j = i + 1;
+        while (j < nh && (hit[j] - hit[j - 1]) % best_gap == 0 && (hit[j] - hit[j - 1]) / best_gap <= 8) j++;
+        if (j - i > bl) { bl = j - i; bs = i; }
+        i = j;
+    }
+    /* the id: an int a fixed distance from the pointer that counts up one per entry */
+    int id_at = 0; int found = 0;
+    for (int d = -(int)best_gap + 4; d < (int)best_gap && !found; d += 4) {
+        if (d == 0 || d == 4) continue;
+        int inside = 1;     /* every probe within the mapping its pointer is in */
+        for (int j = bs; inside && j < bs + bl; j++)
+            inside = (intptr_t)hit[j] + d >= (intptr_t)hlo[j] && hit[j] + (uintptr_t)(intptr_t)d + 4 <= hhi[j];
+        if (!inside) continue;
+        int base = *(int *)(hit[bs] + d), ok = base >= 0 && base < MAX_SHOT_IDS;
+        for (int j = bs + 1; ok && j < bs + bl; j++)
+            ok = *(int *)(hit[j] + d) == base + (int)((hit[j] - hit[bs]) / best_gap);
+        if (ok) { id_at = d; found = 1; }
+    }
+    const char *(*disp)(int) = (const char *(*)(int))sym("_Z13get_shot_name9shot_id_t");
+    if (!disp) disp = (const char *(*)(int))sym("_Z13get_shot_name10_shot_id_e");
+    nshots = 0;
+    for (int j = bs; j < bs + bl && nshots < MAX_SHOT_IDS; j++) {
+        int id = found ? *(int *)(hit[j] + id_at) : (int)((hit[j] - hit[bs]) / best_gap);
+        shots[nshots].id = id;
+        snprintf(shots[nshots++].name, sizeof shots[0].name, "%s", sfn_name[hfn[j]]);
+    }
+    /* one handler for several shots (Wonka: slings, jets, the 3-bank): the
+     * game's own display names when each is distinct, else <name>_<id> */
+    static char seen[MAX_SHOT_IDS];
+    memset(seen, 0, sizeof seen);
+    for (int i = 0; i < nshots; i++) {
+        if (seen[i]) continue;
+        int grp[MAX_SHOT_IDS], ng = 0;
+        for (int j = i; j < nshots; j++) if (!strcmp(shots[j].name, shots[i].name)) { grp[ng++] = j; seen[j] = 1; }
+        if (ng < 2) continue;
+        char dn[MAX_SHOT_IDS][48]; int distinct = disp != NULL;
+        for (int g = 0; g < ng && distinct; g++) {
+            const char *s = disp(shots[grp[g]].id);
+            normalise(dn[g], sizeof dn[g], s ? s : "");
+            if (!dn[g][0]) distinct = 0;
+            for (int h = 0; h < g && distinct; h++) if (!strcmp(dn[g], dn[h])) distinct = 0;
+            for (int h = 0; h < nshots && distinct; h++) if (!strcmp(dn[g], shots[h].name)) distinct = 0;
+        }
+        for (int g = 0; g < ng; g++) {
+            shot_t *s = &shots[grp[g]];
+            if (distinct) snprintf(s->name, sizeof s->name, "%s", dn[g]);
+            else if (g) { char t[48]; snprintf(t, sizeof t, "%.40s_%d", s->name, s->id); snprintf(s->name, sizeof s->name, "%s", t); }
+        }
+    }
+    char out[4096]; size_t o = 0; out[0] = 0;
+    for (int i = 0; i < nshots && o < sizeof out - 64; i++)
+        o += snprintf(out + o, sizeof out - o, "%s%d %s", i ? ", " : "", shots[i].id, shots[i].name);
+    lg("shots: %d in the game's table (stride %lu, id %s): %s", nshots, (unsigned long)best_gap,
+       found ? "read from it" : "by position", out);
+}
+
+static int shot_by_name(const char *n)
+{
+    if (*n >= '0' && *n <= '9') return (int)num(n);
+    for (int i = 0; i < nshots; i++) if (!strcmp(shots[i].name, n)) return shots[i].id;
+    return -1;
+}
+static const char *shot_name(int id)
+{
+    for (int i = 0; i < nshots; i++) if (shots[i].id == id) return shots[i].name;
+    static char b[16]; snprintf(b, sizeof b, "#%d", id); return b;
+}
+
+/* -- the wrapped slots ------------------------------------------------------------ */
+static sc_t *sc_of(uintptr_t vt) { for (int i = 0; i < nsc; i++) if (scs[i].vt == vt) return &scs[i]; return NULL; }
+static st_t *st_of(void *self)
+{
+    for (int i = 0; i < nst; i++) if (sts[i].ok && sts[i].obj == self) return &sts[i];
+    return NULL;
+}
+
+static int st_isr(void *self, int k, void *ra)
+{
+    sc_t *c = sc_of(*(uintptr_t *)self);
+    if (!c || !c->orig_isr[k]) return 0;
+    int r = ((vbool_t)c->orig_isr[k])(self) & 0xff;
+    if (!r || !stock_ready || (uintptr_t)ra < c->sd_lo || (uintptr_t)ra >= c->sd_hi || !get_shot) return r;
+    st_t *s = st_of(self);
+    if (!s || !s->noff) return r;
+    int shot = get_shot();
+    for (int i = 0; i < s->noff; i++)
+        if (s->off[i] == shot) {
+            s->blocked++;
+            lg("STOCK %s: shot %s goes by it (shots_off, %s)", s->mode, shot_name(shot), s->file);
+            return 0;
+        }
+    return r;
+}
+static int st_isr0(void *s) { return st_isr(s, 0, __builtin_return_address(0)); }
+static int st_isr1(void *s) { return st_isr(s, 1, __builtin_return_address(0)); }
+static int st_isr2(void *s) { return st_isr(s, 2, __builtin_return_address(0)); }
+static int (*const isr_wrap[3])(void *) = { st_isr0, st_isr1, st_isr2 };
+
+static void st_run(void *self, unsigned arg)
+{
+    sc_t *c = sc_of(*(uintptr_t *)self);
+    st_t *s = st_of(self);
+    if (s && stock_ready && s->seconds > 0 && VT_SET_TIME >= 0) {
+        ((void (*)(void *, int))vslot(self, VT_SET_TIME))(self, s->seconds);
+        lg("STOCK %s: timer set to %d s (%s)", s->mode, s->seconds, s->file);
+    }
+    if (c && c->orig_run) ((void (*)(void *, unsigned))c->orig_run)(self, arg);
+}
+
+static unsigned long long st_score(void *self, unsigned long long amt)
+{
+    sc_t *c = sc_of(*(uintptr_t *)self);
+    st_t *s = st_of(self);
+    unsigned long long a = amt;
+    if (s && stock_ready && amt) {
+        if (s->points > 0) a = (unsigned long long)s->points;
+        else if (s->points_x != 1000) a = amt / 1000 * (unsigned long long)s->points_x
+                                          + amt % 1000 * (unsigned long long)s->points_x / 1000;
+        s->asked += (long long)amt; s->scored += (long long)a; s->nscores++;
+        int shot = get_shot && am_proc && am_proc() ? get_shot() : -1;
+        lg("STOCK %s: award %llu (the game's own %llu)%s%s", s->mode, a, amt, shot >= 0 ? ", shot " : "",
+           shot >= 0 ? shot_name(shot) : "");
+    }
+    return c && c->orig_score ? ((unsigned long long (*)(void *, unsigned long long))c->orig_score)(self, a) : 0;
+}
+
+static int wrap_slot(uintptr_t vt, int off, uintptr_t fn, uintptr_t *orig)
+{
+    if (off < 0) return 0;
+    uintptr_t *slot = (uintptr_t *)(vt + (uintptr_t)off);
+    if (*slot == fn) return 1;
+    *orig = *slot;
+    if (!store_slot(slot, fn)) { *orig = 0; return 0; }
+    return 1;
+}
+
+static sc_t *sc_wire(uintptr_t vt, int need)
+{
+    sc_t *c = sc_of(vt);
+    if (!c) {
+        if (nsc >= MAX_STOCK) return NULL;
+        c = &scs[nsc++]; memset(c, 0, sizeof *c); c->vt = vt;
+        char n[200]; const char *cn = class_name(vt);
+        snprintf(n, sizeof n, "_ZN%zu%s13shot_dispatchEv", strlen(cn), cn);
+        void *sd = sym(n); Dl_info di; ElfW(Sym) *es = NULL;
+        if (sd && dladdr1(sd, &di, (void **)&es, RTLD_DL_SYMENT) && es && es->st_size) {
+            c->sd_lo = (uintptr_t)sd; c->sd_hi = (uintptr_t)sd + es->st_size;
+        }
+    }
+    int w = need & ~c->wired;
+    if ((w & NEED_TIMER) && wrap_slot(vt, VT_RUN, (uintptr_t)st_run, &c->orig_run)) c->wired |= NEED_TIMER;
+    if ((w & NEED_POINTS) && wrap_slot(vt, VT_SCORE, (uintptr_t)st_score, &c->orig_score)) c->wired |= NEED_POINTS;
+    if (w & NEED_SHOTS) {
+        int ok = 1;
+        for (int k = 0; k < 3; k++)
+            if (VT_ISR[k] >= 0) ok &= wrap_slot(vt, VT_ISR[k], (uintptr_t)isr_wrap[k], &c->orig_isr[k]);
+        if (ok) c->wired |= NEED_SHOTS;
+    }
+    return c;
+}
+
+static uintptr_t find_vt; static void *found_obj;
+static void cb_obj_of_vt(const char *name, uintptr_t a, size_t sz)
+{
+    (void)name;
+    if (!found_obj && sz >= 0x60 && *(uintptr_t *)a == find_vt) found_obj = (void *)a;
+}
+
+/* The mode a .stock file names: a game global whose vtable derives Mode, or a
+ * class name (its object found by vtable). */
+static void stock_resolve(st_t *s)
+{
+    uintptr_t vt = 0; void *o = sym(s->mode);
+    if (o && *(uintptr_t *)o) vt = *(uintptr_t *)o;
+    else {
+        char n[200]; snprintf(n, sizeof n, "_ZTV%zu%s", strlen(s->mode), s->mode);
+        uintptr_t v = (uintptr_t)sym(n);
+        if (v) { vt = v + 16; find_vt = vt; found_obj = NULL; walk_dynsym(cb_obj_of_vt); o = found_obj; }
+    }
+    if (!vt || !o) { lg("STOCK %s: no mode called %s in this game (a mode global or its class)", s->file, s->mode); return; }
+    if (!ti_mode || !derives(((uintptr_t *)vt)[-1], ti_mode, 0) || (mode_vt && vt == (uintptr_t)(mode_vt + 2))) {
+        lg("STOCK %s: %s (%s) is not one of the game's modes", s->file, s->mode, class_name(vt));
+        return;
+    }
+    for (int i = 0; i < nst; i++)
+        if (&sts[i] != s && sts[i].ok && sts[i].obj == o) {
+            lg("STOCK %s: %s is already changed by %s; this file ignored", s->file, s->mode, sts[i].file);
+            return;
+        }
+    s->obj = o;
+    /* the shots, now the table is read */
+    char buf[512]; snprintf(buf, sizeof buf, "%s", s->off_names);
+    for (char *t = strtok(buf, " ,\t"); t && s->noff < MAX_LIST; t = strtok(NULL, " ,\t")) {
+        int id = shot_by_name(t);
+        if (id < 0) lg("STOCK %s: no shot called %s in this game (shots_off)", s->file, t);
+        else s->off[s->noff++] = id;
+    }
+    for (int i = 0; i < s->nadd; i++) {
+        s->add_shot[i] = shot_by_name(s->add_name[i]);
+        if (s->add_shot[i] < 0) lg("STOCK %s: no shot called %s in this game (shots_add)", s->file, s->add_name[i]);
+    }
+    int need = (s->seconds > 0 ? NEED_TIMER : 0) | (s->points > 0 || s->points_x != 1000 ? NEED_POINTS : 0)
+             | (s->noff ? NEED_SHOTS : 0) | NEED_POINTS;   /* awards are always logged */
+    s->c = sc_wire(vt, need);
+    if (!s->c) { lg("STOCK %s: too many changed classes (max %d)", s->file, MAX_STOCK); return; }
+    if ((s->noff || s->nadd) && !s->c->sd_lo)
+        lg("STOCK %s: %s has no shot_dispatch of its own; shots_off / shots_add do nothing for it", s->file, class_name(vt));
+    if ((need & ~s->c->wired) & (NEED_TIMER | NEED_POINTS | NEED_SHOTS))
+        lg("STOCK %s: could not wrap every slot it needs (wanted %#x, have %#x)", s->file, need, s->c->wired);
+    s->ok = 1;
+    char pts[64];
+    if (s->points > 0) snprintf(pts, sizeof pts, "%lld an award", s->points);
+    else if (s->points_x != 1000) snprintf(pts, sizeof pts, "x%ld.%03ld", s->points_x / 1000, s->points_x % 1000);
+    else snprintf(pts, sizeof pts, "the game's");
+    lg("STOCK %s: %s (%s, %p): timer %s%d, points %s, %d shot(s) off, %d added%s", s->file, s->mode,
+       class_name(vt), o, s->seconds > 0 ? "" : "the game's/", s->seconds, pts, s->noff, s->nadd,
+       s->c->sd_lo ? "" : " (no shot_dispatch)");
+}
+
+/* Main thread, first frame after install: the game is fully up (its shot
+ * table and objects built), and any engine call here is on a game thread. */
+static void stock_install(void)
+{
+    types_init();
+    VT_RUN = byte_off_in("_ZTV4Mode", "_ZN4Mode8run_procEj");
+    VT_ISR[0] = byte_off_in("_ZTV4Mode", "_ZN4Mode10is_runningEv");
+    VT_ISR[1] = byte_off_in("_ZTV4Mode", "_ZN4Mode19is_running_or_graceEv");
+    VT_ISR[2] = byte_off_in("_ZTV4Mode", "_ZN4Mode25is_running_or_grace_graceEv");
+    get_shot = (int (*)(void))sym("_Z21shot_get_proc_shot_idv");
+    set_shot_fn = (void (*)(int))sym("_Z21shot_set_proc_shot_id9shot_id_t");
+    if (!set_shot_fn) set_shot_fn = (void (*)(int))sym("_Z21shot_set_proc_shot_id10_shot_id_e");
+    proc_handle = (unsigned (*)(void))sym("_Z18proc_get_my_handlev");
+    proc_setarg = (void (*)(unsigned, int, long))sym("_Z12proc_set_argji11proc_args_t");
+    lg("stock: run_proc %#x, score %#x, set_time %#x, is_running %#x/%#x/%#x; shot id %s, set by %s",
+       VT_RUN, VT_SCORE, VT_SET_TIME, VT_ISR[0], VT_ISR[1], VT_ISR[2], get_shot ? "read" : "NOT READABLE",
+       set_shot_fn ? "shot_set_proc_shot_id" : proc_setarg ? "the proc argument" : "nothing");
+    read_shot_table();
+    for (int i = 0; i < nst; i++) stock_resolve(&sts[i]);
+    stock_ready = 1;
+}
+
+static int set_shot(int id)
+{
+    if (set_shot_fn) { set_shot_fn(id); return 1; }
+    if (shot_arg < 0 && get_shot) {
+        /* shot_get_proc_shot_id = proc_get_arg(proc_get_my_handle(), N): N is
+         * its `mov $N,%esi` (be N 00 00 00), readable once the game has called it */
+        const unsigned char *c = (const unsigned char *)get_shot;
+        for (int i = 0; i < 40; i++)
+            if (c[i] == 0xbe && c[i + 2] == 0 && c[i + 3] == 0 && c[i + 4] == 0 && c[i + 1] < 16) { shot_arg = c[i + 1]; break; }
+        if (shot_arg < 0) { shot_arg = -2; lg("stock: the shot's proc argument could not be read; shots_add does nothing"); }
+        else lg("stock: a shot is the proc's argument %d", shot_arg);
+    }
+    if (shot_arg < 0 || !proc_handle || !proc_setarg) return 0;
+    proc_setarg(proc_handle(), shot_arg, id);
+    return 1;
+}
+
+/* A switch hit (its own proc, after the game's dispatch): shots_add. */
+static void stock_on_switch(int si)
+{
+    if (!stock_ready) return;
+    for (int i = 0; i < nst; i++) {
+        st_t *s = &sts[i];
+        if (!s->ok || !s->c || !s->c->sd_lo) continue;
+        for (int k = 0; k < s->nadd; k++) {
+            if (s->add_sw[k] != si || s->add_shot[k] < 0) continue;
+            if (!(((vbool_t)vslot(s->obj, VT_IS_RUNNING))(s->obj) & 0xff)) continue;
+            int old = get_shot ? get_shot() : -1;
+            if (!set_shot(s->add_shot[k])) continue;
+            s->added++;
+            lg("STOCK %s: %s gives it shot %s (shots_add, %s)", s->mode, wsw[si].name, shot_name(s->add_shot[k]), s->file);
+            ((vbool_t)s->c->sd_lo)(s->obj);
+            if (old >= 0) set_shot(old);
+        }
+    }
+}
+
+/* Every frame: install once, then log each changed mode's runs. */
+static void stock_frame(void)
+{
+    if (!nst || !installed) return;
+    if (!stock_ready) { stock_install(); return; }
+    for (int i = 0; i < nst; i++) {
+        st_t *s = &sts[i];
+        if (!s->ok) continue;
+        int r = ((vbool_t)vslot(s->obj, VT_IS_RUNNING))(s->obj) & 0xff;
+        if (r && !s->was_running) {
+            s->started_ms = now_ms(); s->asked = s->scored = 0; s->nscores = s->blocked = s->added = 0;
+            lg("STOCK %s STARTED (the game's own %s)", s->mode, class_name(*(uintptr_t *)s->obj));
+        } else if (!r && s->was_running) {
+            long t = now_ms() - s->started_ms;
+            lg("STOCK %s ENDED after %ld.%ld s: %d award(s), %lld scored (the game's own %lld), %d shot(s) let by, %d added",
+               s->mode, t / 1000, t % 1000 / 100, s->nscores, s->scored, s->asked, s->blocked, s->added);
+        }
+        s->was_running = r;
+    }
+}
+
 /* ---- game state ------------------------------------------------------------ */
 static int in_game(void) { return state_get && state_get() == ingame_state; }
 
-static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-static volatile int installed;
-
+/* Recursive: the game's score hook fires inside our own scoring (on_switch holds mu). */
+static pthread_mutex_t mu = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int in_list(const int *l, int n, int v) { for (int i = 0; i < n; i++) if (l[i] == v) return 1; return 0; }
 
 /* Test hook for the emulator, where no ball can reach a game mode's start:
- * JJP_MODS_TEST_GAMEMODE=<Mode global> JJP_MODS_TEST_SWITCH=<switch> starts
- * that game mode (its own Mode::start) when that switch is hit, so a proof run
- * can show a custom mode yielding to it.  Unset on a machine. */
-static void *test_gm; static int test_sw = -1;
+ * JJP_MODS_TEST_GAMEMODE=<global>[,<global>...] JJP_MODS_TEST_SWITCH=<switch>[,...]
+ * starts the game's mode (its own start, through its vtable) when its switch is
+ * hit, so a proof run can show a custom mode yielding to it, or a player playing
+ * it (PAD-1512: several, and MultiballRule objects too).  JJP_MODS_TEST_END_SWITCH
+ * ends whichever of them runs (PAD-1354).  Unset on a machine. */
+#define MAX_TEST 8
+static struct { void *o; int sw, mb; const char *name; } tests[MAX_TEST];
+static int ntest, test_end_sw = -1;
+static int t_mb_start = -1, t_mb_end = -1, t_mb_isr = -1;
+static int test_running(int i)
+{
+    int off = tests[i].mb ? t_mb_isr : VT_IS_RUNNING;
+    return off >= 0 && (((vbool_t)vslot(tests[i].o, off))(tests[i].o) & 0xff);
+}
 static void test_hook(int si)
 {
-    if (si != test_sw || !test_gm) return;
-    if (((vbool_t)vslot(test_gm, VT_IS_RUNNING))(test_gm) & 0xff) return;
-    lg("TEST: starting game mode %s", getenv("JJP_MODS_TEST_GAMEMODE"));
-    ((vbool_t)vslot(test_gm, VT_START))(test_gm);
+    for (int i = 0; i < ntest; i++) {
+        int st = tests[i].mb ? t_mb_start : VT_START, en = tests[i].mb ? t_mb_end : VT_END;
+        if (st < 0 || en < 0) {                                      /* a title with no Mode class */
+            if (si == tests[i].sw) lg("TEST: %s: no start/end slot (%d, %d)", tests[i].name, st, en);
+            continue;
+        }
+        if (si == test_end_sw && test_running(i)) {
+            lg("TEST: ending game %s %s", tests[i].mb ? "multiball" : "mode", tests[i].name);
+            ((vfn0_t)vslot(tests[i].o, en))(tests[i].o);
+            continue;
+        }
+        if (si != tests[i].sw) continue;
+        if (test_running(i)) { lg("TEST: game %s %s is running already", tests[i].mb ? "multiball" : "mode", tests[i].name); continue; }
+        lg("TEST: starting game %s %s", tests[i].mb ? "multiball" : "mode", tests[i].name);
+        int ok = ((vbool_t)vslot(tests[i].o, st))(tests[i].o) & 0xff;
+        lg("TEST: %s's start said %d; running now %d", tests[i].name, ok, test_running(i));
+    }
+}
+static void test_init(void)
+{
+    const char *g = getenv("JJP_MODS_TEST_GAMEMODE"), *w = getenv("JJP_MODS_TEST_SWITCH");
+    if (!g || !w) return;
+    static char gb[512], wb[512];
+    snprintf(gb, sizeof gb, "%s", g); snprintf(wb, sizeof wb, "%s", w);
+    char *gs = NULL, *ws = NULL;
+    /* the hold gate may have pointed MultiballRule's own start slot at itself already: its slot */
+    t_mb_start = mb_start_slot >= 0 ? mb_start_slot : byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule5startEv");
+    t_mb_end = byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule3endEv");
+    t_mb_isr = byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule10is_runningEv");
+    for (char *a = strtok_r(gb, ", ", &gs), *b = strtok_r(wb, ", ", &ws); a && b && ntest < MAX_TEST;
+         a = strtok_r(NULL, ", ", &gs), b = strtok_r(NULL, ", ", &ws)) {
+        void *o = sym(a);
+        if (!o || !*(uintptr_t *)o) { lg("TEST hook: no game mode %s", a); continue; }
+        int mb = 0;
+        if (!ti_mode) types_init();
+        if (ti_mbr && derives(((uintptr_t *)*(uintptr_t *)o)[-1], ti_mbr, 0)) mb = 1;
+        tests[ntest].o = o; tests[ntest].sw = sw_index(b); tests[ntest].mb = mb; tests[ntest].name = a;
+        lg("TEST hook: %s starts game %s %s (%p)", b, mb ? "multiball" : "mode", a, o);
+        ntest++;
+    }
+    if (getenv("JJP_MODS_TEST_END_SWITCH")) test_end_sw = sw_index(getenv("JJP_MODS_TEST_END_SWITCH"));
+}
+
+/* ---- start rules (PAD-1354) ------------------------------------------------
+ * Besides its start switches a mode can start on a game event (start_on), when
+ * one of the game's modes ends (start_after), when the player up's score
+ * reaches a value (start_score), or on a combo of switches in order
+ * (start_combo).  The events are the game's own hook lists: each
+ * Hook<HookX_, Arg>::list global is a FastLinkedList, head {first, magic 0x45},
+ * node {int prio, desc *, name, next at +0x18}, desc {fn, name}.  The game
+ * walks it (node->desc->fn(arg), stopping at a return > 0) wherever that event
+ * happens.  We add one node of ours at the tail of each list a rule needs (an
+ * aligned pointer store; the game's own nodes run first), and our fn returns 0.
+ *
+ * A rule never starts a mode inside the hook: the ball-start hooks run before
+ * the ball is in play.  It raises the start (start_count counts it), and the
+ * start is done on the game's proc thread at the first moment this ball when
+ * no mode of ours runs and nothing the mode yields to does: our nodes on the
+ * game's lamp-render, update and switch-dispatch hooks are those moments.  A
+ * raised start not done by the ball's end is dropped. */
+typedef struct { void *fn; const char *name; } hdesc_t;
+typedef struct hnode { int prio, pad; hdesc_t *desc; const char *name; struct hnode *next; char room[64]; } hnode_t;
+#define MAX_HOOKS 24
+static hnode_t hnodes[MAX_HOOKS];
+static hdesc_t hdescs[MAX_HOOKS];
+static int nhooks;
+static unsigned events_hooked;          /* bit i = EVENTS[i] has our node */
+static unsigned want_events;            /* bit i = a loaded mode uses EVENTS[i] */
+static long long (*score_get)(int);     /* score_get_player_score(1..4) */
+static int (*player_up)(void);          /* game_flow_get_player_up(): 1..4 */
+static unsigned char gm_was[MAX_GAME_MODES];
+static const char *tick_via;
+static int rules_on;                    /* a loaded mode has a rule needing the hooks */
+
+static char hook_want[80]; static uintptr_t hook_found;
+static void cb_hook(const char *name, uintptr_t a, size_t sz)
+{
+    size_t L = strlen(hook_want), n = strlen(name);
+    if (!hook_found && sz == 16 && !strncmp(name, hook_want, L) && n > 6 && !strcmp(name + n - 6, "4listE")) hook_found = a;
+}
+/* Hook<HookX_, ...>::list by its hook name: the mangled name is
+ * _ZN4HookI<len>HookX_<arg>E4listE, the arg varying per hook. */
+static void **hook_list(const char *hook)
+{
+    snprintf(hook_want, sizeof hook_want, "_ZN4HookI%zu%s", strlen(hook), hook);
+    hook_found = 0;
+    walk_dynsym(cb_hook);
+    return (void **)hook_found;
+}
+static int hook_add(const char *hook, void *fn, const char *name)
+{
+    void **list = hook_list(hook);
+    if (!list) { lg("hooks: this game has no %s list", hook); return 0; }
+    int magic = *(int *)((char *)list + 8);
+    if (magic != 0x45) { lg("hooks: %s list not set up (magic %#x); not used", hook, magic); return 0; }
+    if (nhooks >= MAX_HOOKS) { lg("hooks: too many"); return 0; }
+    hdesc_t *d = &hdescs[nhooks]; hnode_t *n = &hnodes[nhooks]; nhooks++;
+    d->fn = fn; d->name = name;
+    n->prio = 0x7ffffff0; n->desc = d; n->name = name;
+    hnode_t **pp = (hnode_t **)list; int before = 0;
+    while (*pp && (*pp)->prio <= n->prio) { pp = &(*pp)->next; before++; }
+    n->next = *pp;
+    __atomic_store_n(pp, n, __ATOMIC_SEQ_CST);
+    lg("hooks: %s on %s (after the game's %d)", name, hook, before);
+    return 1;
+}
+
+static int game_busy_for(pm_t *m) { return m->game_modes != POLICY_IGNORE && game_busy() != NULL; }
+
+/* Why the mode may not start (or count toward a start) now, or NULL: start_once,
+ * and Spike 2's start_max, cooldown and start_needs (PAD-1508). */
+static const char *start_blocked(pm_t *m)
+{
+    static char why[MAX_MODES][128];
+    char *w = why[m - pms];
+    if (m->start_once == ONCE_BALL && m->runs_ball) return "already ran this ball (start_once)";
+    if (m->start_once == ONCE_GAME && m->runs_game) return "already ran this game (start_once)";
+    if (m->start_max > 0 && m->runs_game >= m->start_max) {
+        snprintf(w, 128, "started %d time(s) this game, its start_max", m->runs_game);
+        return w;
+    }
+    if (m->cooldown_s > 0 && m->ended_at) {
+        long left = m->cooldown_s * 1000L - (now_ms() - m->ended_at);
+        if (left > 0) { snprintf(w, 128, "cooling down, %ld s left", (left + 999) / 1000); return w; }
+    }
+    if (*m->needs) {
+        if (m->needs_idx < 0) return "start_needs names no mode of ours";
+        const pm_t *n = &pms[m->needs_idx];
+        if (!(m->needs_ball ? n->runs_ball : n->runs_game)) {
+            snprintf(w, 128, "%s has not run this %s (start_needs)", n->name, m->needs_ball ? "ball" : "game");
+            return w;
+        }
+    }
+    return NULL;
+}
+
+/* A rule raised a start: count it, and leave it for the tick to start. */
+static void raise_start(pm_t *m, const char *why)
+{
+    const char *no = start_blocked(m);
+    if (no) { lg("\"%s\" %s: not counted - %s", m->name, why, no); return; }
+    if (running(m) || m->pending) return;
+    if (++m->count < m->start_count) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, m->start_count); return; }
+    m->count = 0;
+    m->pending = why; m->pending_log = 0;
+    lg("\"%s\" start raised: %s", m->name, why);
+}
+
+static int ticking;
+static int multiball_seen;      /* a multiball ran since the last multiball_end (set in per_frame) */
+static void track_tick(int ig);                       /* PAD-1512: "played" below */
+static void played_game_start(void), played_ball_start(void);
+static int wants_played(void);
+static int ngt;                                       /* game types on the attract menu ("game type" below) */
+static int hk_attract(void *a), hk_diag(void *a);
+static void starts_tick(const char *via, int force)
+{
+    static long last;
+    if (!installed || !rules_on || ticking || (am_proc && !am_proc())) return;
+    long t = now_ms();
+    if (!force && t - last < 20) return;
+    last = t;
+    pthread_mutex_lock(&mu);
+    ticking = 1;
+    if (!tick_via) { tick_via = via; lg("start rules: ticking on the game's proc thread (first via %s)", via); }
+    vm_watch();                   /* PAD-1674: Start mode now, and a video mode's ends from outside */
+    int ig = in_game();
+    track_tick(ig);              /* the game's modes and multiballs that started or ended (start_all, game_mode) */
+    /* a game mode that ended */
+    for (int i = 0; i < ngm; i++) {
+        if (is_ours(gmodes[i])) continue;
+        int r = gm_running(i);
+        if (gm_was[i] && !r && ig)
+            for (int k = 0; k < npm; k++)
+                if (pms[k].after_sel[i]) {
+                    static char why[MAX_MODES][128];
+                    snprintf(why[k], sizeof why[k], "after %s ended", gmode_sym[i]);
+                    raise_start(&pms[k], why[k]);
+                }
+        gm_was[i] = (unsigned char)r;
+    }
+    /* the player up's score */
+    if (ig && score_get && player_up) {
+        int p = player_up();
+        if (p >= 1 && p <= 8) {
+            long long sc = score_get(p);
+            for (int k = 0; k < npm; k++) {
+                pm_t *m = &pms[k];
+                if (m->start_score > 0 && !(m->score_done & (1u << p)) && sc >= m->start_score) {
+                    m->score_done |= 1u << p;
+                    static char why[MAX_MODES][96];
+                    snprintf(why[k], sizeof why[k], "player %d score %lld reached %lld", p, sc, m->start_score);
+                    raise_start(m, why[k]);
+                }
+            }
+        }
+    }
+    /* in_place_of (PAD-1508): a game start the gate refused for one of ours: start ours now */
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        const char *why = m->inplace_hit;
+        if (!why) continue;
+        m->inplace_hit = NULL;
+        if (!ig || running(m) || any_ours_running()) continue;
+        lg("\"%s\" starting: %s", m->name, why);
+        m->count = 0;
+        start_mode(m, k);
+    }
+    /* do one raised start, if the moment is free */
+    if (ig && !any_ours_running())
+        for (int k = 0; k < npm; k++) {
+            pm_t *m = &pms[k];
+            if (!m->pending) continue;
+            if (game_busy_for(m)) {
+                if (t - m->pending_log > 5000) {
+                    lg("\"%s\" start (%s) waiting for %s", m->name, m->pending, game_busy());
+                    m->pending_log = t;
+                }
+                continue;
+            }
+            lg("\"%s\" starting: %s", m->name, m->pending);
+            start_mode(m, k);
+            break;
+        }
+    ticking = 0;
+    pthread_mutex_unlock(&mu);
+}
+
+static int last_ball_done = -1;  /* the ball last_ball was raised for (player * 1000 + balls completed) */
+static int (*done_balls)(int);   /* score_get_balls_completed(player) */
+static void on_event(int e)
+{
+    if (!installed) return;
+    if (!strcmp(EVENTS[e].word, "last_ball")) {
+        int p = player_up ? player_up() : 0, key = p * 1000 + (done_balls && p > 0 ? done_balls(p) : 0);
+        if (key == last_ball_done) return;      /* the game's hook and its count both said it */
+        last_ball_done = key;
+    }
+    pthread_mutex_lock(&mu);
+    {   /* which ball of which player: the evidence for first/last ball */
+        static int (*left)(void); static int r2;
+        if (!r2) { r2 = 1; left = (int (*)(void))sym("_Z34game_flow_get_balls_left_player_upv"); }
+        int p = player_up ? player_up() : 0;
+        if (p > 0 && done_balls) lg("event %s (player %d, %d ball(s) completed, %d left)", EVENTS[e].word, p,
+                                    done_balls(p), left ? left() : -1);
+        else lg("event %s", EVENTS[e].word);
+    }
+    /* The game runs its multiball-end hook whenever the ball count settles
+     * (MultiballDevice::system_stabilize_proc), one ball or not: it is a
+     * multiball's end only after a multiball (Wonka 03.03, PAD-1354). */
+    if (!strcmp(EVENTS[e].word, "multiball_end")) {
+        if (!multiball_seen) { lg("  (no multiball ran: not a multiball end)"); pthread_mutex_unlock(&mu); return; }
+        multiball_seen = 0;
+    }
+    for (int k = 0; k < npm; k++)
+        if (pms[k].start_on & (1u << e)) raise_start(&pms[k], EVENTS[e].word);
+    pthread_mutex_unlock(&mu);
+    starts_tick(EVENTS[e].hook, 1);
+}
+#define EV(i) static int ev##i(void *a) { (void)a; on_event(i); return 0; }
+EV(0) EV(1) EV(2) EV(3) EV(4) EV(5) EV(6)
+static int (*const ev_fns[])(void *) = { ev0, ev1, ev2, ev3, ev4, ev5, ev6 };
+_Static_assert(sizeof ev_fns / sizeof *ev_fns == NEVENTS, "one fn per start event");
+
+static int hk_game_start(void *a)
+{
+    (void)a;
+    if (!installed) return 0;
+    pthread_mutex_lock(&mu);
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        m->count = 0; m->score_done = 0; m->runs_game = 0; m->runs_ball = 0; m->pending = NULL; m->combo_pos = 0;
+        m->ended_at = 0;
+        for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
+    }
+    last_ball_done = -1;
+    lg("game start: start counts, score marks and runs reset");
+    played_game_start();
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+static int hk_ball_start(void *a)
+{
+    (void)a;
+    if (!installed) return 0;
+    pthread_mutex_lock(&mu);
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        m->runs_ball = 0; m->combo_pos = 0;
+        if (m->count_reset_ball && m->count) { lg("\"%s\": start count %d reset (new ball)", m->name, m->count); m->count = 0; }
+        if (m->count_reset_ball) for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
+    }
+    played_ball_start();
+    pthread_mutex_unlock(&mu);
+    /* last_ball: the game runs HookLastBall_ just before the last ball (Wonka
+     * 03.03: a list with no node of the game's own); its own count backs that up
+     * on a title that does not, the player up's last ball starting with no balls
+     * left (2, 1, 0 on a 3-ball game).  Either raises it once a ball. */
+    static int (*left)(void); static int r;
+    if (!r) { r = 1; left = (int (*)(void))sym("_Z34game_flow_get_balls_left_player_upv"); }
+    if (left && left() == 0 && (want_events & (1u << 2))) on_event(2);
+    return 0;
+}
+static int hk_score(void *a) { (void)a; starts_tick("HookScore_", 0); return 0; }
+static int hk_tick_lamp(void *a) { (void)a; starts_tick("HookLampRender_", 0); return 0; }
+static int hk_tick_update(void *a) { (void)a; starts_tick("HookUpdate_", 0); return 0; }
+static int hk_tick_sw(void *a) { (void)a; starts_tick("HookSwitchDispatchStart_", 0); return 0; }
+
+static void install_rules(void)
+{
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        if (m->start_on || m->after[1] || m->start_score > 0 || m->start_once || m->count_reset_ball || m->ncombo >= 2
+            || (m->cm && m->cm->idle) || m->start_max || m->cooldown_s || m->nalso || *m->needs || m->inplace[1])
+            rules_on = 1;
+        if (m->nall || *m->gtype || (m->cm && m->cm->api >= 2)) rules_on = 1;     /* PAD-1512 */
+        if (m->vm_idx) rules_on = 1;           /* PAD-1674: Start mode now and a play's ends are watched there */
+        if (!m->after[1]) continue;
+        int any = strstr(m->after, " any ") != NULL, hit = 0;
+        for (int i = 0; i < ngm; i++) {
+            char k1[160], k2[160];
+            snprintf(k1, sizeof k1, " %s ", gmode_sym[i]);
+            snprintf(k2, sizeof k2, " %s ", gmode_isproc[i] ? gmode_sym[i] : class_name(*(uintptr_t *)gmodes[i]));
+            if ((any && !gmode_bg[i]) || strstr(m->after, k1) || strstr(m->after, k2)) { m->after_sel[i] = 1; hit++; }
+        }
+        lg("\"%s\": start_after%smatches %d game mode(s)", m->name, m->after, hit);
+    }
+    if (!rules_on) { lg("start rules: switches only; no game hooks used"); return; }
+    score_get = (long long (*)(int))sym("_Z22score_get_player_scorei");
+    player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
+    done_balls = (int (*)(int))sym("_Z25score_get_balls_completedi");
+    unsigned want = 0; int score = 0;
+    for (int k = 0; k < npm; k++) { want |= pms[k].start_on; if (pms[k].start_score > 0) score = 1; }
+    want_events = want;
+    hook_add("HookGameStart_", (void *)hk_game_start, "pad game start");
+    hook_add("HookBallStart_", (void *)hk_ball_start, "pad ball start");
+    if (ngt) {                     /* PAD-1512: the game type menu opens in attract only */
+        if (!hook_add("HookAttractModeStart_", (void *)hk_attract, "pad attract"))
+            lg("game type: no HookAttractModeStart_ list; attract is the state the game was in at install");
+        hook_add("HookDiagStart_", (void *)hk_diag, "pad diag");
+    }
+    for (int e = 0; e < NEVENTS; e++)
+        if (want & (1u << e)) {
+            if (hook_add(EVENTS[e].hook, (void *)ev_fns[e], EVENTS[e].word)) events_hooked |= 1u << e;
+            else lg("start rules: start_on %s cannot work on this title", EVENTS[e].word);
+        }
+    int ticks = hook_add("HookLampRender_", (void *)hk_tick_lamp, "pad tick")
+              + hook_add("HookUpdate_", (void *)hk_tick_update, "pad tick")
+              + hook_add("HookSwitchDispatchStart_", (void *)hk_tick_sw, "pad tick");
+    if (score) {
+        if (!score_get || !player_up) lg("start rules: start_score cannot work (no score_get_player_score/game_flow_get_player_up)");
+        else hook_add("HookScore_", (void *)hk_score, "pad score");
+    }
+    lg("start rules: %d hook(s) in, %d tick hook(s)%s", nhooks, ticks, ticks ? "" : " - FAIL: no moment to start a raised mode");
+}
+
+/* ---- a mode's own C++ (PAD-1384) -----------------------------------------------
+ * `code = <name>` in a .mode file: <name>.so in the mode folder (built from
+ * <name>.cpp by modes/sdk/build_code.sh, or written from blocks by the app),
+ * loaded here with dlopen.  Its jm_mode_def points at the callbacks of
+ * modes/sdk/jjp_mode.h; its jm_* calls land below, on the mode whose callback
+ * is running (code_cur), all on the game's proc thread like the rest of a mode.
+ * The .so links no library: its few libc calls and our jm_* resolve against
+ * the game's process, so it loads whatever glibc the image has. */
+static pm_t *code_cur;
+#define JMAPI __attribute__((visibility("default")))
+
+/* The game's names its code uses: its switches must be wrapped and its coils
+ * resolved at install, like the ones a .mode file names, so they are read off
+ * the library's own string literals (a C++ "switch_x" is one in .rodata). */
+static void code_names(pm_t *m, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    static char buf[1 << 20];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    int nsw = 0, nco = 0;
+    for (size_t i = 0; i + 6 < n; i++) {
+        if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
+        int is_sw = !strncmp(buf + i, "switch_", 7), is_co = !strncmp(buf + i, "coil_", 5);
+        if (!is_sw && !is_co) continue;
+        size_t L = 0;
+        while (i + L < n && ((buf[i + L] >= 'a' && buf[i + L] <= 'z') || (buf[i + L] >= 'A' && buf[i + L] <= 'Z')
+                             || (buf[i + L] >= '0' && buf[i + L] <= '9') || buf[i + L] == '_')) L++;
+        if (buf[i + L] || L < 8 || L >= 95) continue;        /* the whole string is one name */
+        if (!sym(buf + i)) { lg("%s: its code names %s, which this game does not have", m->file, buf + i); continue; }
+        if (is_sw) { if (sw_index(buf + i) >= 0) nsw++; }
+        else if (coil_index(buf + i) >= 0) nco++;
+    }
+    if (nsw || nco) lg("%s: its code uses %d switch(es) and %d coil(s) of the game's", m->file, nsw, nco);
+}
+
+static int load_code(pm_t *m)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s/%s.so", moddir, m->code);
+    void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!h) { lg("%s: FAIL - its code %s.so did not load: %s", m->file, m->code, dlerror()); return 0; }
+    const struct jm_mode **def = (const struct jm_mode **)dlsym(h, "jm_mode_def");
+    if (!def || !*def) { lg("%s: FAIL - %s.so has no JM_REGISTER (jm_mode_def)", m->file, m->code); return 0; }
+    /* API 2 (PAD-1512) added game_mode at the struct's end: a library built for 1 has no such field
+     * and is read only up to idle (every read of game_mode checks api >= 2 first) */
+    if ((*def)->api < 1 || (*def)->api > JM_API) { lg("%s: FAIL - %s.so is for mode API %d, this runtime takes 1-%d", m->file, m->code, (*def)->api, JM_API); return 0; }
+    m->cm = *def;
+    code_names(m, path);
+    lg("%s: its code %s.so (API %d):%s%s%s%s%s%s%s", m->file, m->code, m->cm->api, m->cm->start ? " start" : "", m->cm->shot ? " shot" : "",
+       m->cm->scored ? " scored" : "", m->cm->tick ? " tick" : "", m->cm->end ? " end" : "", m->cm->idle ? " idle" : "",
+       m->cm->api >= 2 && m->cm->game_mode ? " game_mode" : "");
+    return 1;
+}
+
+/* a callback of its code, with the jm_* calls pointed at it */
+#define CODE_CALL(m, cb, ...) do { pm_t *was_ = code_cur; code_cur = (m); (m)->cm->cb(__VA_ARGS__); code_cur = was_; } while (0)
+
+static void code_started(pm_t *m)
+{
+    m->ncl = 0; m->ctitle[0] = 0; m->started_at = m->code_tick_at = now_ms(); m->end_why = NULL;
+    memset(m->sw_hits, 0, sizeof m->sw_hits);
+    if (m->nall && player_up) {   /* PAD-1512: a start the player up qualified for uses up their start_all modes */
+        int p = player_up();
+        if (p >= 1 && p <= MAX_PLAYERS && __builtin_popcount(m->all_got[p]) >= m->all_need) {
+            m->all_got[p] = 0;
+            lg("\"%s\": player %d's start_all modes start again from none", m->name, p);
+        }
+    }
+    if (m->cm && m->cm->start) CODE_CALL(m, start);
+}
+static void code_tick(pm_t *m)
+{
+    if (!m->cm || !m->cm->tick || m->paused || m->want_end) return;
+    long t = now_ms();
+    if (t - m->code_tick_at < 100) return;
+    m->code_tick_at = t;
+    CODE_CALL(m, tick);
+}
+static void code_over(pm_t *m, const char *why)
+{
+    if (m->cm && m->cm->end) CODE_CALL(m, end, why);
+}
+
+static pm_t *jm(const char *fn)
+{
+    if (!code_cur) lg("%s called outside a mode's callback: ignored", fn);
+    return code_cur;
+}
+JMAPI void jm_log(const char *fmt, ...)
+{
+    char b[400]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    lg("\"%s\" code: %s", code_cur ? code_cur->name : "?", b);
+}
+JMAPI void jm_score(long long pts)
+{
+    pm_t *m = jm("jm_score");
+    if (!m || !running(m) || pts <= 0) return;
+    mode_score(m, pts);
+    m->total += pts;
+    lg("\"%s\" code scored %lld (mode total %lld)", m->name, pts, m->total);
+}
+JMAPI long long jm_total(void) { pm_t *m = jm("jm_total"); return m ? m->total : 0; }
+JMAPI int jm_hits(void) { pm_t *m = jm("jm_hits"); return m ? m->hits : 0; }
+JMAPI int jm_switch_hits(const char *sw)
+{
+    pm_t *m = jm("jm_switch_hits");
+    int si = m && sw ? sw_index(sw) : -1;
+    return si >= 0 ? m->sw_hits[si] : 0;
+}
+JMAPI int jm_seconds_left(void) { pm_t *m = jm("jm_seconds_left"); return m ? m->secs : 0; }
+JMAPI void jm_set_seconds(int s)
+{
+    pm_t *m = jm("jm_set_seconds");
+    if (!m || !running(m)) return;
+    if (s < 1) s = 1;
+    if (!engine_proc) ((vint_t)vslot(m->mode, VT_SET_TIME))(m->mode, s);
+    m->secs = s;
+    lg("\"%s\" code: the clock to %d s", m->name, s);
+}
+JMAPI void jm_add_seconds(int s) { pm_t *m = jm("jm_add_seconds"); if (m) jm_set_seconds(m->secs + s); }
+JMAPI long jm_ms(void) { pm_t *m = jm("jm_ms"); return m && m->started_at ? now_ms() - m->started_at : 0; }
+JMAPI int jm_running(void) { pm_t *m = jm("jm_running"); return m ? running(m) : 0; }
+JMAPI void jm_end(void)
+{
+    pm_t *m = jm("jm_end");
+    if (m && running(m)) end_mode(m, "its code");
+}
+JMAPI void jm_start(void)
+{
+    pm_t *m = jm("jm_start");
+    if (!m || running(m) || m->pending) return;
+    const char *no = start_blocked(m);
+    if (no) { lg("\"%s\" code start: %s", m->name, no); return; }
+    m->pending = "its code"; m->pending_log = 0;
+    lg("\"%s\" start raised: its code", m->name);
+}
+JMAPI void jm_title(const char *text)
+{
+    pm_t *m = jm("jm_title");
+    if (m) snprintf(m->ctitle, sizeof m->ctitle, "%s", text ? text : "");
+}
+JMAPI int jm_sound(const char *name)
+{
+    pm_t *m = jm("jm_sound");
+    if (!m) return 0;
+    void *se = sym(name);
+    if (!se) { lg("\"%s\" code: no sound called %s in this game", m->name, name ? name : "(null)"); return 0; }
+    play(se);
+    return 1;
+}
+JMAPI int jm_lamp(const char *name, unsigned rgb, int blink)
+{
+    pm_t *m = jm("jm_lamp");
+    if (!m) return 0;
+    void *o = sym(name);
+    if (!o || !lamp_like(o)) { lg("\"%s\" code: no lamp called %s in this game", m->name, name ? name : "(null)"); return 0; }
+    int i = 0;
+    while (i < m->ncl && m->cl[i].o != o) i++;
+    if (i == m->ncl) { if (m->ncl >= MAX_LIST) { lg("\"%s\" code: more than %d lamps lit", m->name, MAX_LIST); return 0; } m->ncl++; }
+    m->cl[i].o = o; m->cl[i].rgb = rgb & 0xffffff; m->cl[i].blink = blink < 0 ? 0 : blink;
+    return 1;
+}
+JMAPI void jm_lamp_off(const char *name)
+{
+    pm_t *m = jm("jm_lamp_off");
+    void *o = m ? sym(name) : NULL;
+    for (int i = 0; o && i < m->ncl; i++)
+        if (m->cl[i].o == o) {
+            if (our_lb) lamp_give_back(o);
+            m->cl[i] = m->cl[--m->ncl];
+            return;
+        }
+}
+JMAPI int jm_coil(const char *name, int ms)
+{
+    pm_t *m = jm("jm_coil");
+    if (!m) return 0;
+    int ci = coil_index(name);
+    if (ci < 0) { lg("\"%s\" code: %s is not a coil a mode may fire on this game", m->name, name ? name : "(null)"); return 0; }
+    coil_fire(m, ci, ms, "its code");
+    return 1;
+}
+JMAPI int jm_multiball(int balls, int save)
+{
+    pm_t *m = jm("jm_multiball");
+    if (!m || !running(m) || balls < 2 || balls > 6) return 0;
+    m->mb_balls = balls; m->mb_save = save < 0 ? 0 : save > 120 ? 120 : save;
+    serve_multiball(m, "its code");
+    return 1;
+}
+JMAPI int jm_ball_save(int s)
+{
+    pm_t *m = jm("jm_ball_save");
+    if (!m || !running(m) || s < 1) return 0;
+    m->ball_save = s > 120 ? 120 : s;
+    ball_save_start(m);
+    return 1;
+}
+
+/* ---- the game's modes played; a game type (PAD-1512) -----------------------------
+ * start_all: a mode starts once the player up has played every one of a list of the
+ * game's modes and multiballs this game (or start_all_count of them): the wizard-mode
+ * rule, as Godfather's cut Kiss the Ring meant it (its 16 stained-glass panes, the 12
+ * jobs and 4 multiballs).  Played = the game started it for that player: one of the
+ * game's Mode or MultiballRule objects whose is_running went from false to true with a
+ * ball in play (on the proc engine, one of its mode procs coming up).  They are read
+ * from the start-rule tick on the game's proc thread; nothing of the game's changes.
+ * A mode's code hears every such start and end (game_mode) and can ask what the
+ * player up has played (jm_played).  A progress board (progress lines: a picture per
+ * start_all mode, lit or not) shows for progress_seconds when a game mode that lit a
+ * new one ends, and at a ball's start once one is lit.
+ *
+ * A game type (game_type) is a mode picked on a menu of ours in attract, as Stern's
+ * start menu is: hold both flipper buttons for a second, flippers to choose, Start to
+ * play.  A game started with it picked starts that mode on each player's first ball.
+ * The buttons are read through the engine's own jjpe_is_left/right_flipper_pressed. */
+typedef struct { void *o; const char *name, *cls; int gm; unsigned char mb, was, bg; unsigned played; } trk_t;
+#define MAX_TRK 320
+static trk_t trk[MAX_TRK];
+static int ntrk, trk_on, trk_mbs;
+static long bg_snapshot_at;                  /* per_frame's always-on window (defined with it, below) */
+static int mb_isr_off = -1;                 /* MultiballRule::is_running's slot, from the vptr */
+static uintptr_t mb_vts[MAX_MODE_VTS]; static int nmbvt;
+
+static int trk_is(const trk_t *t, const char *name) { return !strcmp(t->name, name) || !strcmp(t->cls, name); }
+static int trk_running(const trk_t *t)
+{
+    if (!t->mb) return gm_running(t->gm);
+    if (*(uintptr_t *)t->o == 0) return 0;
+    return ((vbool_t)vslot(t->o, mb_isr_off))(t->o) & 0xff;
+}
+/* A game multiball running (not one of the title's always-on ones), or NULL.  Before PAD-1512 a
+ * game multiball was seen only once a second ball came into play; its MultiballRule says so at once. */
+static const char *mb_busy(void)
+{
+    for (int i = 0; trk_on && i < ntrk; i++)
+        if (trk[i].mb && !trk[i].bg && trk_running(&trk[i])) return trk[i].name;
+    return NULL;
+}
+static int player_now(void) { int p = player_up ? player_up() : 0; return p >= 1 && p <= MAX_PLAYERS ? p : 0; }
+
+static void cb_mb_vts(const char *name, uintptr_t a, size_t sz)
+{
+    if (strncmp(name, "_ZTV", 4) || sz < 32 || nmbvt >= MAX_MODE_VTS) return;
+    if (derives(((uintptr_t *)a)[1], ti_mbr, 0)) mb_vts[nmbvt++] = a + 16;
+}
+static void cb_mb_objs(const char *name, uintptr_t a, size_t sz)
+{
+    if (sz < 0x40 || ntrk >= MAX_TRK || !strncmp(name, "_ZT", 3)) return;
+    uintptr_t w = *(uintptr_t *)a;
+    for (int i = 0; i < nmbvt; i++)
+        if (w == mb_vts[i]) {
+            trk_t *t = &trk[ntrk++];
+            t->o = (void *)a; t->name = name; t->cls = class_name(w); t->gm = -1; t->mb = 1; trk_mbs++;
+            return;
+        }
+}
+
+static int wants_played(void)
+{
+    for (int i = 0; i < npm; i++) if (pms[i].nall || (pms[i].cm && pms[i].cm->api >= 2)) return 1;
+    return 0;
+}
+
+static void track_init(void)
+{
+    if (!wants_played()) return;
+    for (int i = 0; i < ngm && ntrk < MAX_TRK; i++) {
+        trk_t *t = &trk[ntrk++];
+        t->o = gmodes[i]; t->name = gmode_sym[i]; t->gm = i;
+        t->cls = gmode_isproc[i] ? gmode_sym[i] : class_name(*(uintptr_t *)gmodes[i]);
+    }
+    if (!engine_proc) {            /* the multiballs: MultiballRule objects, found by the game's typeinfo */
+        if (!ti_mode) types_init();
+        mb_isr_off = byte_off_in("_ZTV13MultiballRule", "_ZN13MultiballRule10is_runningEv");
+        if (ti_mbr && si_ti_vt && mb_isr_off >= 0) { walk_dynsym(cb_mb_vts); walk_dynsym(cb_mb_objs); }
+        else lg("played: no MultiballRule::is_running on this title (typeinfo %p, slot %d): its multiballs are not watched",
+                (void *)ti_mbr, mb_isr_off);
+    }
+    trk_on = 1;
+    char names[2048]; size_t o = 0; names[0] = 0;
+    for (int i = 0; i < ntrk && o < sizeof names - 120; i++)
+        o += snprintf(names + o, sizeof names - o, " %s(%s)", trk[i].name, trk[i].cls);
+    lg("played: watching %d game mode(s) and %d multiball(s):%s", ntrk - trk_mbs, trk_mbs, names);
+    for (int k = 0; k < npm; k++)
+        for (int a = 0; a < pms[k].nall; a++) {
+            int hit = 0;
+            for (int i = 0; i < ntrk; i++) hit += trk_is(&trk[i], pms[k].all_name[a]);
+            if (!hit) lg("\"%s\": start_all %s is no game mode or multiball of this title: it can never be played",
+                         pms[k].name, pms[k].all_name[a]);
+        }
+}
+
+/* A start raised now, past start_count (start_all and game_type count on their own). */
+static int raise_now(pm_t *m, const char *why)
+{
+    const char *no = start_blocked(m);
+    if (no) { lg("\"%s\" %s: not started - %s", m->name, why, no); return 0; }
+    if (running(m) || m->pending) return 0;
+    m->pending = why; m->pending_log = 0;
+    lg("\"%s\" start raised: %s", m->name, why);
+    return 1;
+}
+
+static void show_progress(pm_t *m, const char *why)
+{
+    if (!m->nprog) return;
+    m->prog_until = now_ms() + m->prog_secs * 1000L;
+    lg("\"%s\": progress board for %d s (%s)", m->name, m->prog_secs, why);
+}
+
+static void all_check(pm_t *m, int p, const char *why)
+{
+    if (!m->nall || !p || __builtin_popcount(m->all_got[p]) < m->all_need) return;
+    static char w[MAX_MODES][96];
+    snprintf(w[m - pms], sizeof w[0], "player %d played %d of the %d start_all modes (%s)", p, m->all_need, m->nall, why);
+    raise_now(m, w[m - pms]);
+}
+
+/* mu held, on the game's proc thread (starts_tick) */
+static void track_tick(int ig)
+{
+    if (!trk_on) return;
+    int p = player_now();
+    for (int i = 0; i < ntrk; i++) {
+        trk_t *t = &trk[i];
+        if (t->bg || (t->gm >= 0 && (is_ours(t->o) || gmode_bg[t->gm]))) continue;     /* ours, or always on */
+        int r = trk_running(t);
+        if (r == t->was) continue;
+        /* a game mode up in a ball's first two seconds may be one of the title's always-on ones:
+         * it is looked at again once per_frame has said (gmode_bg) */
+        if (r && bg_snapshot_at >= 0) continue;
+        t->was = (unsigned char)r;
+        if (r && !ig) continue;              /* a start counts only with a ball in play (ends: the ball's end too) */
+        if (r && p) t->played |= 1u << p;
+        lg("game %s %s (%s) %s (player %d)", t->mb ? "multiball" : "mode", t->name, t->cls, r ? "started" : "ended", p);
+        for (int k = 0; k < npm; k++) {
+            pm_t *m = &pms[k];
+            if (m->cm && m->cm->api >= 2 && m->cm->game_mode) CODE_CALL(m, game_mode, t->name, t->cls, r);
+            if (!r) {
+                if (m->prog_lit_by == t) { m->prog_lit_by = NULL; show_progress(m, "a game mode that lit a pane ended"); }
+                continue;
+            }
+            if (!m->nall || !p) continue;
+            for (int a = 0; a < m->nall; a++) {
+                if (!trk_is(t, m->all_name[a]) || (m->all_got[p] & (1u << a))) continue;
+                m->all_got[p] |= 1u << a;
+                lg("\"%s\": player %d played %s - %d of %d (start_all)", m->name, p, m->all_name[a],
+                   __builtin_popcount(m->all_got[p]), m->all_need);
+                if (m->nprog) m->prog_lit_by = t;
+            }
+            all_check(m, p, t->name);
+        }
+    }
+}
+
+/* ---- the game type menu (render thread, mu held) ---- */
+static int gt_idx[MAX_MODES];              /* the modes with a game_type, in load order */
+static int gt_open, gt_sel, gt_wait, gt_l, gt_r, gt_pick = -1, gt_left_sel;
+static long gt_both_since, gt_input_at, gt_left_at;
+static unsigned gt_first;                  /* bit p: player p's first ball had its game type start */
+static volatile int attract_st = -1;       /* the game's state in attract (its HookAttractModeStart_) */
+static int (*btn_l)(void), (*btn_r)(void);
+
+static int hk_attract(void *a) { (void)a; if (state_get) attract_st = state_get(); return 0; }
+static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the service menu - no menu of ours until attract"); return 0; }
+
+static void menu_frame(void)
+{
+    if (!ngt || !btn_l || !btn_r || !state_get) return;
+    int st = state_get();
+    int attract = attract_st >= 0 && st == attract_st && !(ball_flag && ball_flag());
+    long t = now_ms();
+    int l = btn_l() & 0xff, r = btn_r() & 0xff;
+    if (!attract) {
+        if (gt_open) {      /* the game left attract: Start was pressed with the menu up */
+            gt_open = 0; gt_left_sel = gt_sel; gt_left_at = t;
+            lg("game type menu: the game left attract with %s picked", gt_sel ? pms[gt_idx[gt_sel - 1]].gtype : gt_normal);
+        }
+        gt_both_since = 0; gt_l = l; gt_r = r;
+        return;
+    }
+    if (!gt_open) {
+        if (l && r) {
+            if (!gt_both_since) gt_both_since = t;
+            else if (t - gt_both_since >= 1000) {
+                gt_open = 1; gt_wait = 1; gt_sel = 0; gt_input_at = t; gt_both_since = 0;
+                lg("game type menu OPEN (both flipper buttons held a second): %d game type(s)", ngt);
+            }
+        } else gt_both_since = 0;
+    } else {
+        if (gt_wait) { if (!l && !r) gt_wait = 0; }       /* let go of the hold first */
+        else {
+            int was = gt_sel;
+            if (l && !gt_l) gt_sel = (gt_sel + ngt) % (ngt + 1);
+            if (r && !gt_r) gt_sel = (gt_sel + 1) % (ngt + 1);
+            if (gt_sel != was) {
+                gt_input_at = t;
+                lg("game type menu: %s", gt_sel ? pms[gt_idx[gt_sel - 1]].gtype : gt_normal);
+            }
+        }
+        if (t - gt_input_at > 30000) { gt_open = 0; gt_sel = 0; lg("game type menu: no button for 30 s - closed (a normal game)"); }
+    }
+    gt_l = l; gt_r = r;
+}
+
+/* HookGameStart_ (mu held): the game type this game is, and every player's played modes from none */
+static void played_game_start(void)
+{
+    int sel = gt_open ? gt_sel : now_ms() - gt_left_at < 10000 ? gt_left_sel : 0;
+    gt_open = 0; gt_left_sel = 0; gt_sel = 0; gt_first = 0;
+    gt_pick = sel > 0 ? gt_idx[sel - 1] : -1;
+    if (ngt) lg("game type: %s", gt_pick >= 0 ? pms[gt_pick].gtype : gt_normal);
+    for (int i = 0; i < ntrk; i++) trk[i].played = 0;
+    for (int k = 0; k < npm; k++) {
+        memset(pms[k].all_got, 0, sizeof pms[k].all_got);
+        pms[k].prog_until = 0; pms[k].prog_lit_by = NULL;
+    }
+}
+
+/* HookBallStart_ (mu held) */
+static void played_ball_start(void)
+{
+    int p = player_now();
+    if (!p) return;
+    if (gt_pick >= 0 && !(gt_first & (1u << p))) {
+        gt_first |= 1u << p;
+        static char why[64]; snprintf(why, sizeof why, "game type, player %d's first ball", p);
+        raise_now(&pms[gt_pick], why);
+    }
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        if (!m->nall) continue;
+        if (m->all_got[p]) show_progress(m, "ball start");
+        all_check(m, p, "a start not made last ball");      /* a raised start the ball's end dropped */
+    }
+}
+
+JMAPI int jm_player(void) { return player_now(); }
+JMAPI int jm_played(const char *name)
+{
+    int p = player_now();
+    if (!name || !p) return 0;
+    for (int i = 0; i < ntrk; i++) if ((trk[i].played & (1u << p)) && trk_is(&trk[i], name)) return 1;
+    return 0;
+}
+JMAPI int jm_all_played(void)
+{
+    pm_t *m = jm("jm_all_played");
+    int p = player_now();
+    return m && p ? __builtin_popcount(m->all_got[p]) : 0;
 }
 
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
+    vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
+    if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     test_hook(si);
+    stock_on_switch(si);
     pthread_mutex_lock(&mu);
     int active = -1;
     for (int i = 0; i < npm; i++) if (running(&pms[i])) { active = i; break; }
     if (active >= 0) {
         pm_t *m = &pms[active];
-        if (!m->paused && in_list(m->shot_sw, m->nshot, si)) {
-            ((vull_t)vslot(m->mode, VT_SCORE))(m->mode, (unsigned long long)m->points);
-            m->total += m->points; m->hits++;
-            lg("\"%s\" shot %s: +%lld (hits %d, mode total %lld)", m->name, wsw[si].name, m->points, m->hits, m->total);
-            if (m->complete > 0 && m->hits >= m->complete) {
+        if (!m->paused && !m->want_end) {     /* balls and holds first: a switch may also score */
+            if (m->nadd && in_list(m->add_sw, m->nadd, si)) add_a_ball(m, wsw[si].name);
+            if (m->nmb_on && !m->mb_served && in_list(m->mb_on_sw, m->nmb_on, si)) serve_multiball(m, wsw[si].name);
+            if (m->hold_on == 2 && in_list(m->hold_sw, m->nhold_sw, si)) coil_hold(m, wsw[si].name);
+        }
+        int taken = 0;
+        if (!m->paused && !m->want_end) {     /* its code first (PAD-1384): it may take the hit */
+            if (m->sw_hits[si] < 65535) m->sw_hits[si]++;
+            if (m->cm && m->cm->shot) {
+                pm_t *was = code_cur; code_cur = m;
+                taken = m->cm->shot(wsw[si].name) == JM_TAKEN;
+                code_cur = was;
+                if (taken) lg("\"%s\" %s: taken by its code", m->name, wsw[si].name);
+            }
+        }
+        /* Spike 2's rules (PAD-1508): a shot_points line's switches pay its points (and score
+         * though not in shots; the first line wins), points_ladder rising pays the Nth scoring
+         * shot N x its value, and an end_shots switch ends the mode (scoring first if it scores). */
+        int sp = -1;
+        for (int k = 0; k < m->nsp && sp < 0; k++) if (in_list(m->sp[k].sw, m->sp[k].n, si)) sp = k;
+        int scores = sp >= 0 || in_list(m->shot_sw, m->nshot, si);
+        int ends = m->nend && in_list(m->end_sw, m->nend, si);
+        if (!taken && !m->paused && !m->want_end && scores) {
+            long long value = sp >= 0 ? m->sp[sp].pts : m->points;
+            long long pts = m->ladder_rising ? value * (m->hits + 1) : value;
+            mode_score(m, pts);
+            m->total += pts; m->hits++;
+            lg("\"%s\" shot %s: +%lld (hits %d, mode total %lld)", m->name, wsw[si].name, pts, m->hits, m->total);
+            if (m->cm && m->cm->scored) CODE_CALL(m, scored, wsw[si].name);
+            if (m->want_end) { /* its code ended it */ }
+            else if (m->complete > 0 && m->hits >= m->complete) {
                 if (m->complete_points) {
-                    ((vull_t)vslot(m->mode, VT_SCORE))(m->mode, (unsigned long long)m->complete_points);
+                    mode_score(m, m->complete_points);
                     m->total += m->complete_points;
                 }
                 lg("\"%s\" COMPLETED (+%lld, mode total %lld)", m->name, m->complete_points, m->total);
                 play(m->snd_complete ? m->snd_complete : m->snd_shot);
+                coil_fire(m, m->coil_complete, m->coil_complete_ms, "completion");
                 end_mode(m, "completion");
-            } else play(m->snd_shot);
-        } else if (m->paused && in_list(m->shot_sw, m->nshot, si))
+            } else {
+                if (!m->shot_every || m->hits % m->shot_every == 0) play(m->snd_shot);
+                coil_fire(m, m->coil_shot, m->coil_shot_ms, wsw[si].name);
+                if (m->hold_on == 0) coil_hold(m, wsw[si].name);
+                if (ends) { lg("\"%s\" end shot %s", m->name, wsw[si].name); end_mode(m, "end shot"); }
+            }
+        } else if (!taken && !m->paused && !m->want_end && ends) {
+            lg("\"%s\" end shot %s (mode total %lld)", m->name, wsw[si].name, m->total);
+            end_mode(m, "end shot");
+        } else if (m->paused && scores)
             lg("\"%s\" shot %s while paused: not scored", m->name, wsw[si].name);
         pthread_mutex_unlock(&mu);
         return;
     }
+    /* its code's idle() (PAD-1384): every switch while no mode of ours runs */
+    for (int i = 0; i < npm; i++)
+        if (pms[i].cm && pms[i].cm->idle) CODE_CALL(&pms[i], idle, wsw[si].name);
+    /* combos: the switches in order, each within combo_seconds of the one before */
+    long t = now_ms();
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
-        if (!in_list(m->start_sw, m->nstart, si)) continue;
+        if (m->ncombo < 2 || !in_list(m->combo_sw, m->ncombo, si)) continue;
+        if (m->combo_pos > 0 && m->combo_ms > 0 && t - m->combo_t > m->combo_ms) m->combo_pos = 0;   /* 0: no time limit (PAD-1508) */
+        if (m->combo_sw[m->combo_pos] == si) m->combo_pos++;
+        else m->combo_pos = m->combo_sw[0] == si ? 1 : 0;
+        m->combo_t = t;
+        if (m->combo_pos >= m->ncombo) {
+            m->combo_pos = 0;
+            lg("\"%s\" combo made (%d switches)", m->name, m->ncombo);
+            raise_start(m, "combo");
+        } else if (m->combo_pos > 1) lg("\"%s\" combo %d of %d", m->name, m->combo_pos, m->ncombo);
+    }
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        int in_start = in_list(m->start_sw, m->nstart, si), in_also = 0;
+        for (int a = 0; a < m->nalso; a++) if (in_list(m->also[a].sw, m->also[a].n, si)) in_also = 1;
+        if (!in_start && !in_also) continue;
+        const char *no = start_blocked(m);
+        if (no) { lg("\"%s\" start shot %s: not counted - %s", m->name, wsw[si].name, no); continue; }
         const char *busy = m->game_modes == POLICY_IGNORE ? NULL : game_busy();
         if (busy) { lg("\"%s\" start shot %s: yielded to %s", m->name, wsw[si].name, busy); continue; }
-        if (++m->count < m->start_count) {
+        for (int a = 0; a < m->nalso; a++)         /* start_also (PAD-1508): its other shots, any order */
+            if (m->also[a].got < m->also[a].count && in_list(m->also[a].sw, m->also[a].n, si)) {
+                m->also[a].got++;
+                lg("\"%s\" start_also %d, %s: %d of %d", m->name, a + 1, wsw[si].name, m->also[a].got, m->also[a].count);
+            }
+        if (in_start && m->count < m->start_count && ++m->count < m->start_count) {
             lg("\"%s\" start shot %s: %d of %d", m->name, wsw[si].name, m->count, m->start_count);
             break;
         }
+        if (m->count < m->start_count) continue;  /* a start_also hit before the start shots are made */
+        int waiting = 0;
+        for (int a = 0; a < m->nalso; a++) if (m->also[a].got < m->also[a].count) waiting++;
+        if (waiting) {
+            lg("\"%s\": start shots made - waiting for %d start_also line(s)", m->name, waiting);
+            if (in_start) break;
+            continue;
+        }
         m->count = 0;
+        for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
         start_mode(m, i);
         break;
     }
     pthread_mutex_unlock(&mu);
+    starts_tick("switch", 1);      /* a combo may just have raised a start */
 }
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
@@ -771,8 +4173,13 @@ _Static_assert(sizeof wrappers / sizeof *wrappers == MAX_SW, "one wrapper per sh
 static void mode_over(pm_t *m)
 {
     if (!m->running_seen || running(m)) return;
-    m->running_seen = 0; m->paused = 0;
+    m->running_seen = 0; m->paused = 0; m->p_on = 0;
+    m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
+    code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     lamps_release(m);
+    if (m->vid) { video_stop(m->vid); m->vid = NULL; }
+    coil_release_mode(m, "mode end");
+    saver_release(m, in_game() ? "mode end" : "ball end");
     play(m->snd_end);
     lg("\"%s\" over: %d hits, mode total %lld", m->name, m->hits, m->total);
 }
@@ -822,7 +4229,11 @@ static void per_frame(void)
         if (!background_explicit) bg_snapshot_at = now_ms() + 2000;
     }
     if (!ig && was_ingame) {
-        for (int i = 0; i < npm; i++) end_mode(&pms[i], "ball end");
+        for (int i = 0; i < npm; i++) {
+            end_mode(&pms[i], "ball end");
+            if (pms[i].pending) { lg("\"%s\" start (%s) dropped: the ball ended first", pms[i].name, pms[i].pending); pms[i].pending = NULL; }
+        }
+        multiball_seen = 0;
         lg("ball over");
     }
     was_ingame = ig;
@@ -832,29 +4243,55 @@ static void per_frame(void)
     }
     if (bg_snapshot_at >= 0 && now_ms() >= bg_snapshot_at) {
         bg_snapshot_at = -1;
-        if (!any_ours_running())
-            for (int i = 0; i < ngm; i++)
-                if (!gmode_bg[i] && gm_running(i)) { gmode_bg[i] = 1; lg("always-on game mode: %s", gmode_sym[i]); }
+        if (!any_ours_running()) {
+            for (int i = 0; i < ngm; i++) {
+                if (gmode_isproc[i]) {
+                    proc_counts();
+                    if (pcount[i] > gmode_bgn[i]) { gmode_bgn[i] = pcount[i]; lg("always-on game mode: %s (x%d)", gmode_sym[i], pcount[i]); }
+                } else if (!gmode_bg[i] && gm_running(i)) { gmode_bg[i] = 1; lg("always-on game mode: %s", gmode_sym[i]); }
+            }
+            for (int i = 0; i < ntrk; i++)       /* PAD-1512: the game's multiballs the same way */
+                if (trk[i].mb && !trk[i].bg && trk_running(&trk[i])) { trk[i].bg = 1; lg("always-on game multiball: %s", trk[i].name); }
+        }
     }
     if ((frames & 7) == 0) log_running_set();
     {   /* evidence for every multiball yield */
         static int last_bip = -1;
         int bip = balls_in_play ? balls_in_play() : -1;
         if (bip != last_bip) { lg("balls in play: %d", bip); last_bip = bip; }
-        if (bip > 1 && !multiball_since) multiball_since = now_ms();
-        else if (bip <= 1) multiball_since = 0;
+        /* PAD-1512: back to one ball is the multiball's end.  Before, once it had lasted half a
+         * second nothing cleared it, so "multiball" held every start of ours to the game's end. */
+        if (bip > 1) {
+            if (!multiball_since) multiball_since = now_ms();
+            if (now_ms() - multiball_since >= 500) multiball_seen = 1;
+        } else multiball_since = 0;
     }
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
         if (!m->mode) continue;
         int r = running(m);
         if (r) {
-            const char *busy = m->game_modes == POLICY_IGNORE ? NULL : game_busy();
+            const char *busy = m->game_modes == POLICY_IGNORE ? NULL : game_busy_except(m);
             if (m->want_end) r = 1;                       /* ending: leave it be */
             else if (busy && m->game_modes == POLICY_END) end_mode(m, busy);
             else {
                 int p2 = busy != NULL;
-                if (p2 != m->paused) { m->paused = p2; lg("\"%s\" %s%s", m->name, p2 ? "PAUSED for " : "RESUMED", p2 ? busy : ""); }
+                if (p2 != m->paused) {
+                    m->paused = p2;
+                    lg("\"%s\" %s%s%s", m->name, p2 ? "PAUSED for " : "RESUMED", p2 ? busy : "",
+                       p2 && m->game_modes == POLICY_HOLD ? " (it started past the hold)" : "");
+                }
+            }
+        }
+        if (m->vid) m->vid->pause = r && m->paused;
+        if (r && m->mb_balls && m->mb_served && !m->want_end && balls_in_play) {
+            /* item 167's rule: one ball (or none) for 2 s, once the ball save and 3 s more have passed */
+            long t = now_ms();
+            if (balls_in_play() > 1) { m->mb_seen2 = 1; m->one_ball_since = 0; }
+            else {
+                if (!m->one_ball_since) m->one_ball_since = t;
+                if (t - m->mb_served_at >= m->mb_save * 1000L + 3000 && t - m->one_ball_since >= 2000)
+                    end_mode(m, m->mb_seen2 ? "one ball left" : "no second ball was served");
             }
         }
         if (r && m->paused) lamps_release(m);          /* the game mode has the lamps */
@@ -875,46 +4312,111 @@ static ALLEGRO_COLOR col(unsigned rgba)
     return c;
 }
 
-static void draw_screen(pm_t *m)
+/* The Allegro calls our screens draw with, resolved once (render thread). */
+static struct {
+    void (*fill_rect)(float, float, float, float, ALLEGRO_COLOR);
+    void (*draw_text)(const void *, ALLEGRO_COLOR, float, float, int, const char *);
+    void *(*builtin_font)(void);
+    const ALLEGRO_TRANSFORM *(*cur_xf)(void);
+    void (*copy_xf)(ALLEGRO_TRANSFORM *, const ALLEGRO_TRANSFORM *);
+    void (*ident_xf)(ALLEGRO_TRANSFORM *);
+    void (*scale_xf)(ALLEGRO_TRANSFORM *, float, float);
+    void (*trans_xf)(ALLEGRO_TRANSFORM *, float, float);
+    void (*use_xf)(const ALLEGRO_TRANSFORM *);
+    void (*get_blender)(int *, int *, int *);
+    void (*set_blender)(int, int, int);
+    void *(*cur_display)(void);
+    int (*disp_w)(void *), (*disp_h)(void *);
+    void *bfont;
+    int ready;
+    /* one drawing pass: the game's blender and transform, put back after */
+    int bop, bsrc, bdst; ALLEGRO_TRANSFORM old;
+    float W, H;
+} gx = { .ready = -1 };
+
+static int gx_begin(void)
 {
-    static void (*fill_rect)(float, float, float, float, ALLEGRO_COLOR);
-    static void (*draw_text)(const void *, ALLEGRO_COLOR, float, float, int, const char *);
-    static void *(*builtin_font)(void);
-    static const ALLEGRO_TRANSFORM *(*cur_xf)(void);
-    static void (*copy_xf)(ALLEGRO_TRANSFORM *, const ALLEGRO_TRANSFORM *);
-    static void (*ident_xf)(ALLEGRO_TRANSFORM *);
-    static void (*scale_xf)(ALLEGRO_TRANSFORM *, float, float);
-    static void (*trans_xf)(ALLEGRO_TRANSFORM *, float, float);
-    static void (*use_xf)(const ALLEGRO_TRANSFORM *);
-    static void (*get_blender)(int *, int *, int *);
-    static void (*set_blender)(int, int, int);
-    static void *(*cur_display)(void);
-    static int (*disp_w)(void *), (*disp_h)(void *);
-    static void *bfont;
-    static int ready = -1;
-    if (ready < 0) {
-        fill_rect = sym("al_draw_filled_rectangle"); draw_text = sym("al_draw_text");
-        builtin_font = sym("al_create_builtin_font"); cur_xf = sym("al_get_current_transform");
-        copy_xf = sym("al_copy_transform"); ident_xf = sym("al_identity_transform");
-        scale_xf = sym("al_scale_transform"); trans_xf = sym("al_translate_transform");
-        use_xf = sym("al_use_transform"); get_blender = sym("al_get_blender"); set_blender = sym("al_set_blender");
-        cur_display = sym("al_get_current_display"); disp_w = sym("al_get_display_width");
-        disp_h = sym("al_get_display_height");
+    if (gx.ready < 0) {
+        gx.fill_rect = sym("al_draw_filled_rectangle"); gx.draw_text = sym("al_draw_text");
+        gx.builtin_font = sym("al_create_builtin_font"); gx.cur_xf = sym("al_get_current_transform");
+        gx.copy_xf = sym("al_copy_transform"); gx.ident_xf = sym("al_identity_transform");
+        gx.scale_xf = sym("al_scale_transform"); gx.trans_xf = sym("al_translate_transform");
+        gx.use_xf = sym("al_use_transform"); gx.get_blender = sym("al_get_blender"); gx.set_blender = sym("al_set_blender");
+        gx.cur_display = sym("al_get_current_display"); gx.disp_w = sym("al_get_display_width");
+        gx.disp_h = sym("al_get_display_height");
         plot_os = (plot_os_t)sym("_Z24font_plot_outline_shadowPK12ALLEGRO_FONT13ALLEGRO_COLORS2_iS2_iffiPKc");
         jfont = (jfont_t)sym("_ZN8JJPEFont4fontEv");
-        ready = fill_rect && draw_text && cur_xf && copy_xf && ident_xf && use_xf && set_blender && get_blender;
-        lg("screen: allegro %s, game text %s", ready ? "ok" : "MISSING", plot_os && jfont ? "ok" : "missing (built-in font)");
+        gx.ready = gx.fill_rect && gx.draw_text && gx.cur_xf && gx.copy_xf && gx.ident_xf && gx.use_xf && gx.set_blender
+                   && gx.get_blender;
+        lg("screen: allegro %s, game text %s", gx.ready ? "ok" : "MISSING", plot_os && jfont ? "ok" : "missing (built-in font)");
     }
-    if (!ready) return;
-    float W = 1360, H = 768;
-    void *d = cur_display ? cur_display() : NULL;
-    if (d && disp_w && disp_h) { W = (float)disp_w(d); H = (float)disp_h(d); }
-    int bop, bsrc, bdst; get_blender(&bop, &bsrc, &bdst);
-    set_blender(0 /*ADD*/, 1 /*ONE*/, 3 /*INVERSE_ALPHA*/);
-    ALLEGRO_TRANSFORM old, t; copy_xf(&old, cur_xf()); ident_xf(&t); use_xf(&t);
-    float ph = H * 0.27f, y0 = m->panel == 1 ? H * 0.70f : m->panel == 2 ? H * 0.03f : H * 0.36f;
-    float x0 = W * 0.16f, x1 = W * 0.84f, y1 = y0 + ph;
-    fill_rect(x0, y0, x1, y1, col(m->panel_rgba));
+    if (!gx.ready) return 0;
+    gx.W = 1360; gx.H = 768;
+    void *d = gx.cur_display ? gx.cur_display() : NULL;
+    if (d && gx.disp_w && gx.disp_h) { gx.W = (float)gx.disp_w(d); gx.H = (float)gx.disp_h(d); }
+    gx.get_blender(&gx.bop, &gx.bsrc, &gx.bdst);
+    gx.set_blender(0 /*ADD*/, 1 /*ONE*/, 3 /*INVERSE_ALPHA*/);
+    ALLEGRO_TRANSFORM t; gx.copy_xf(&gx.old, gx.cur_xf()); gx.ident_xf(&t); gx.use_xf(&t);
+    gs_ours = 1;                                  /* PAD-1515: our drawing is never named, moved or counted */
+    return 1;
+}
+static void gx_end(void) { gx.use_xf(&gx.old); gx.set_blender(gx.bop, gx.bsrc, gx.bdst); gs_ours = 0; }
+
+/* Text in the built-in font, `scale` times its 8 px, x as Allegro aligns it (1 = centred). */
+static void gx_text(unsigned rgba, float x, float y, float scale, int align, const char *s)
+{
+    if (!gx.bfont && gx.builtin_font) gx.bfont = gx.builtin_font();
+    if (!gx.bfont || !gx.scale_xf || !gx.trans_xf) return;
+    ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, scale, scale); gx.trans_xf(&t, x, y); gx.use_xf(&t);
+    gx.draw_text(gx.bfont, col(rgba), 0, 0, align, s);
+    gx.ident_xf(&t); gx.use_xf(&t);
+}
+
+/* PAD-1515: `s` fitted into a box (pixels): as tall as the box, narrower when it would overflow its
+ * width, centred in it; in the game's font `f` when there is one, else the built-in font. */
+static void gx_text_box(void *f, unsigned rgba, float bx, float by, float bw, float bh, const char *s)
+{
+    static int (*line_h)(const void *);
+    static int (*text_w)(const void *, const char *);
+    if (!line_h) line_h = sym("al_get_font_line_height");
+    if (!text_w) text_w = sym("al_get_text_width");
+    if (!gx.scale_xf || !gx.trans_xf || !*s) return;
+    if (!(plot_os && f) && !gx.bfont && gx.builtin_font) gx.bfont = gx.builtin_font();
+    void *font = plot_os && f ? f : gx.bfont;
+    if (!font) return;
+    float lh = line_h ? (float)line_h(font) : 8, tw = text_w ? (float)text_w(font, s) : 8.0f * strlen(s);
+    if (lh <= 0) lh = 8;
+    float sc = bh / lh;
+    if (tw > 0 && tw * sc > bw) sc = bw / tw;
+    ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, sc, sc);
+    gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx.use_xf(&t);
+    ALLEGRO_COLOR black = { 0, 0, 0, 1 };
+    if (font == f) plot_os(f, col(rgba), black, 2, black, 3, 0, 0, 1, s);
+    else gx.draw_text(font, col(rgba), 0, 0, 1, s);
+    gx.ident_xf(&t); gx.use_xf(&t);
+}
+
+/* The mode panel's box in pixels: panel_at, else the panel word's place (PAD-1515) */
+static void panel_box(const pm_t *m, float W, float H, float *x0, float *y0, float *x1, float *y1)
+{
+    if (m->has_panel_at) {
+        *x0 = m->panel_at[0] * W / 100; *y0 = m->panel_at[1] * H / 100;
+        *x1 = *x0 + m->panel_at[2] * W / 100; *y1 = *y0 + m->panel_at[3] * H / 100;
+        return;
+    }
+    *y0 = m->panel == 1 ? H * 0.70f : m->panel == 2 ? H * 0.03f : H * 0.36f;
+    *x0 = W * 0.16f; *x1 = W * 0.84f; *y1 = *y0 + H * 0.27f;
+}
+
+static void draw_screen(pm_t *m)
+{
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H;
+    draw_media(m, W, H);                          /* the mode's video, then its picture, under the panel */
+    if (m->panel == 3) { gx_end(); return; }          /* none: no panel and no text, a box or not */
+    float x0, y0, x1, y1;
+    panel_box(m, W, H, &x0, &y0, &x1, &y1);
+    gx.fill_rect(x0, y0, x1, y1, col(m->panel_rgba));
     char total[48], secs[16];
     {   /* 12,345,678 */
         char raw[32]; snprintf(raw, sizeof raw, "%lld", m->total);
@@ -922,30 +4424,813 @@ static void draw_screen(pm_t *m)
         for (int i = 0; i < L; i++) { total[o++] = raw[i]; if ((L - i - 1) % 3 == 0 && i < L - 1) total[o++] = ','; }
         total[o] = 0;
     }
-    snprintf(secs, sizeof secs, "%d", m->secs);
+    if (m->no_clock || (m->nmb_on && m->mb_served)) secs[0] = 0;   /* runs to one ball left */
+    else snprintf(secs, sizeof secs, "%d", m->secs);
     ALLEGRO_COLOR black = { 0, 0, 0, 1 };
     void *ft = m->font_title && jfont ? jfont(m->font_title) : NULL;
     void *fv = m->font_value && jfont ? jfont(m->font_value) : NULL;
     void *fm = m->font_timer && jfont ? jfont(m->font_timer) : NULL;
-    float cx = W / 2;
-    if (plot_os && ft) plot_os(ft, col(m->title_rgba), black, 2, black, 3, cx, y0 + H * 0.01f, 1, m->title);
-    if (plot_os && fv) plot_os(fv, col(m->value_rgba), black, 2, black, 3, cx, y0 + H * 0.10f, 1, total);
-    if (plot_os && fm) plot_os(fm, col(m->timer_rgba), black, 2, black, 3, x1 - W * 0.05f, y0 + H * 0.06f, 1, secs);
-    if (!ft || !fv || !fm || !plot_os) {     /* the built-in font for whatever has no game font */
-        if (!bfont && builtin_font) bfont = builtin_font();
-        if (bfont && scale_xf && trans_xf) {
-            const char *s[3] = { ft ? NULL : m->title, fv ? NULL : total, fm ? NULL : secs };
-            float xs[3] = { cx, cx, x1 - W * 0.05f }, ys[3] = { y0 + H * 0.02f, y0 + H * 0.12f, y0 + H * 0.07f };
-            unsigned cs[3] = { m->title_rgba, m->value_rgba, m->timer_rgba };
-            for (int i = 0; i < 3; i++) if (s[i]) {
-                ident_xf(&t); scale_xf(&t, 4, 4); trans_xf(&t, xs[i], ys[i]); use_xf(&t);
-                draw_text(bfont, col(cs[i]), 0, 0, 1, s[i]);
-            }
+    float cx = (x0 + x1) / 2, pw = x1 - x0, ph = y1 - y0;
+    const char *title = *m->ctitle ? m->ctitle : m->title;     /* its code's jm_title (PAD-1384) */
+    const char *str[3] = { title, total, secs };
+    void *fnt[3] = { ft, fv, fm };
+    unsigned rgba[3] = { m->title_rgba, m->value_rgba, m->timer_rgba };
+    for (int i = 0; i < 3; i++) {
+        if (m->has_txt_at[i]) {                  /* PAD-1515: its own box, % of the panel */
+            const float *b = m->txt_at[i];
+            gx_text_box(fnt[i], rgba[i], x0 + b[0] * pw / 100, y0 + b[1] * ph / 100, b[2] * pw / 100, b[3] * ph / 100, str[i]);
+            continue;
+        }
+        /* the default places: the game font at its own size, else the built-in font 4 times its 8 px */
+        float x = i == 2 ? x1 - W * 0.05f : cx;
+        static const float gy[3] = { 0.01f, 0.10f, 0.06f }, by[3] = { 0.02f, 0.12f, 0.07f };
+        if (plot_os && fnt[i]) plot_os(fnt[i], col(rgba[i]), black, 2, black, 3, x, y0 + H * gy[i], 1, str[i]);
+        else gx_text(rgba[i], x, y0 + H * by[i], 4, 1, str[i]);
+    }
+    gx_end();
+}
+
+/* PAD-1512: the game type menu, over the game's attract */
+static void draw_menu(void)
+{
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H, rowh = H * 0.075f;
+    int n = ngt + 1;
+    /* its own size: centred, as tall as its lines; a game_type_at box scales the whole layout into it */
+    float ph = H * 0.24f + n * rowh, y0 = (H - ph) / 2, x0 = W * 0.22f, x1 = W * 0.78f, s = 1;
+    if (gtl.has_at) {
+        x0 = gtl.at[0] * W / 100; x1 = x0 + gtl.at[2] * W / 100; y0 = gtl.at[1] * H / 100;
+        s = gtl.at[3] * H / 100 / ph; ph *= s; rowh *= s;
+    }
+    float y1 = y0 + ph, cx = (x0 + x1) / 2, in = (x1 - x0) * 0.054f;
+    if (gtl.pic_bmp && al.ok) draw_fit(gtl.pic_bmp, gtl.pic_w, gtl.pic_h, gtl.pic_at, W, H);   /* under the panel */
+    if (gtl.panel & 0xff) gx.fill_rect(x0, y0, x1, y1, col(gtl.panel));
+    if (gtl.bar & 0xff) {
+        gx.fill_rect(x0, y0, x1, y0 + H * 0.006f * s, col(gtl.bar));
+        gx.fill_rect(x0, y1 - H * 0.006f * s, x1, y1, col(gtl.bar));
+    }
+    ALLEGRO_COLOR black = { 0, 0, 0, 1 };
+    void *ft = gtl.font_title && jfont ? jfont(gtl.font_title) : NULL;
+    void *fi = gtl.font_item && jfont ? jfont(gtl.font_item) : NULL;
+    void *fh = gtl.font_hint && jfont ? jfont(gtl.font_hint) : NULL;
+    static int (*line_h)(const void *);
+    if (!line_h) line_h = sym("al_get_font_line_height");
+    /* a game font when title.cfg names one, else the built-in font at `sc` times its 8 px; either
+     * one centred on `mid`, so a game font of any size sits where the built-in one does */
+#define GT_TEXT(f, rgba, mid, sc, str) do { \
+        if (plot_os && (f)) plot_os((f), col(rgba), black, 2, black, 3, cx, (mid) - (line_h ? line_h(f) : 0) / 2.0f, 1, (str)); \
+        else gx_text((rgba), cx, (mid) - 4 * (sc) * s, (sc) * s, 1, (str)); } while (0)
+    /* PAD-1515: a box of the menu's (% of it) -> pixels */
+#define GT_BOX(b, X, Y, BW, BH) float X = x0 + (b)[0] * (x1 - x0) / 100, Y = y0 + (b)[1] * ph / 100, \
+        BW = (b)[2] * (x1 - x0) / 100, BH = (b)[3] * ph / 100
+    if (gtl.has_t) { GT_BOX(gtl.t_at, bx, by, bw, bh); gx_text_box(ft, gtl.title, bx, by, bw, bh, gt_title); }
+    else GT_TEXT(ft, gtl.title, y0 + H * 0.055f * s, 5, gt_title);
+    if (gtl.has_l) {                          /* the lines share the box's height, a row each */
+        GT_BOX(gtl.l_at, bx, by, bw, bh);
+        float rh = bh / n;
+        for (int i = 0; i < n; i++) {
+            float top = by + i * rh, bot = top + rh * 0.867f;
+            const char *str = i ? pms[gt_idx[i - 1]].gtype : gt_normal;
+            if (i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(bx, top, bx + bw, bot, col(gtl.pick_bar));
+            float th = rh * 0.555f;
+            gx_text_box(fi, i == gt_sel ? gtl.pick : gtl.item, bx + bw * 0.02f, (top + bot - th) / 2, bw * 0.96f, th, str);
+        }
+    } else for (int i = 0; i < n; i++) {
+        float y = y0 + H * 0.13f * s + i * rowh, top = y - H * 0.012f * s, bot = y + rowh - H * 0.022f * s;
+        const char *str = i ? pms[gt_idx[i - 1]].gtype : gt_normal;
+        if (i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(x0 + in, top, x1 - in, bot, col(gtl.pick_bar));
+        GT_TEXT(fi, i == gt_sel ? gtl.pick : gtl.item, (top + bot) / 2, 4, str);
+    }
+    if (*gtl.hint) {
+        if (gtl.has_h) { GT_BOX(gtl.h_at, bx, by, bw, bh); gx_text_box(fh, gtl.hint_rgba, bx, by, bw, bh, gtl.hint); }
+        else GT_TEXT(fh, gtl.hint_rgba, y1 - H * 0.065f * s, 2.5f, gtl.hint);
+    }
+#undef GT_BOX
+#undef GT_TEXT
+    gx_end();
+}
+
+/* PAD-1512: a mode's progress board: each progress line's picture, lit when the player up has
+ * played that start_all mode toward the next start, else its unlit picture (if it has one) */
+static void draw_progress(pm_t *m)
+{
+    int p = player_now();
+    if (!p || !al.ok || !gx_begin()) return;
+    for (int i = 0; i < m->nprog; i++) {
+        int lit = (m->all_got[p] >> m->prog[i].a) & 1;
+        void *b = lit ? m->prog[i].bl : m->prog[i].bu;
+        if (b) draw_fit(b, lit ? m->prog[i].wl : m->prog[i].wu, lit ? m->prog[i].hl : m->prog[i].hu,
+                        m->prog[i].has_at ? m->prog[i].at : m->prog_at, gx.W, gx.H);
+    }
+    gx_end();
+}
+
+/* ==== PAD-1515: the game's own screen - what it draws, by name, moved =========================
+ *
+ * A JJP game draws its screens in code (Allegro), so there is no scene file to change. But every
+ * picture and every line of text it draws goes through Allegro's draw calls, which the game
+ * resolves by name like al_flip_display: the runtime defines them, and so sees each draw. A drawn
+ * bitmap or font is named by the game's own exported object that holds it - a sprite (sp_*), an
+ * animation, an atlas, a movie, a font (font_*), a displayable - found by a reverse index over those
+ * objects' words (and one pointer down: an animation's frame list). title.cfg then moves them:
+ *
+ *   screen_move = <name> <dx> <dy> [<scale> [<ax> <ay>]]   dx dy in percent of the screen; the scale is about
+ *                                               (ax, ay), percent of the screen (the part's centre; the
+ *                                               layout editor writes it), else about each draw's own centre
+ *   screen_hide = <name>                        not drawn at all
+ *
+ * A move applies only to what is drawn on the screen itself (the display's backbuffer), never to
+ * what the game draws into a bitmap of its own first. A census (JJP_MODS_SCREEN_DIR, the layout
+ * editor's "the game's own screen"): a file `request` there holding a label makes the runtime save
+ * the next frame as <label>.png (the game's frame, before anything of ours is drawn) and every named
+ * part drawn in it, with its boxes, as <label>.json. Our own drawing (draw_screen, draw_menu, ...)
+ * passes through untouched: `gs_ours` is set between gx_begin and gx_end.
+ */
+#define GS_NAMES 4096
+#define GS_CACHE 16384
+#define GS_MOVES 64
+#define GS_REC 512
+static char (*gs_names)[64];                         /* interned part names */
+static int gs_nnames;
+static signed char *gs_kind;                         /* per name: 0 unnamed, 1 sprite/picture, 2 font, 3 movie */
+static short *gs_move;                               /* per name: its screen_move index, -1 none */
+static struct { const void *p; int id; long t; } *gs_cache;
+static struct { char name[64]; float dx, dy, sc, ax, ay; int hide, anchored; } gs_moves[GS_MOVES];
+static int gs_nmoves;
+static int gs_any_moves;
+static char gs_dir[512];                             /* the census folder */
+static int gs_rec;                                   /* 1: this frame is recorded */
+static int gs_depth;                                 /* inside one of the game's draws: a text's glyphs */
+static char gs_label[64];
+#define GS_RECTS 24
+/* a part's box (the union of its draws nearby) and each draw's own box: the layout editor moves those
+ * pieces of the frame, not the background between them */
+static struct { int id; float x0, y0, x1, y1; char text[48]; int n, nr; float r[GS_RECTS][4]; } gs_recs[GS_REC];
+static int gs_nrec;
+static long gs_index_t;                              /* when the reverse index was last built (ms) */
+static struct { uintptr_t v; int obj, depth; } *gs_idx;
+static int gs_nidx, gs_capidx;
+static struct { char name[64]; uintptr_t addr; size_t size; int kind; } *gs_objs;
+static int gs_nobjs, gs_capobjs;
+static uintptr_t gs_vts[96]; static int gs_vkind[96]; static int gs_nvts;
+
+static struct {
+    int ok;
+    const ALLEGRO_TRANSFORM *(*cur)(void);
+    void (*copy)(ALLEGRO_TRANSFORM *, const ALLEGRO_TRANSFORM *);
+    void (*compose)(ALLEGRO_TRANSFORM *, const ALLEGRO_TRANSFORM *);
+    void (*use)(const ALLEGRO_TRANSFORM *);
+    void (*ident)(ALLEGRO_TRANSFORM *);
+    void (*translate)(ALLEGRO_TRANSFORM *, float, float);
+    void (*scale)(ALLEGRO_TRANSFORM *, float, float);
+    void *(*target)(void);
+    void *(*backbuffer)(void *);
+    void *(*display)(void);
+    int (*bw)(void *), (*bh)(void *);
+    void *(*parent)(void *);
+    int (*text_w)(const void *, const char *);
+    int (*ustr_w)(const void *, const void *);
+    int (*line_h)(const void *);
+    const char *(*cstr)(const void *);
+    int (*save)(const char *, void *);
+} ga;
+
+static int gs_setup(void)
+{
+    static int tried;
+    if (tried) return ga.ok;
+    tried = 1;
+    ga.cur = sym("al_get_current_transform"); ga.copy = sym("al_copy_transform");
+    ga.compose = sym("al_compose_transform"); ga.use = sym("al_use_transform");
+    ga.ident = sym("al_identity_transform"); ga.translate = sym("al_translate_transform");
+    ga.scale = sym("al_scale_transform"); ga.target = sym("al_get_target_bitmap");
+    ga.backbuffer = sym("al_get_backbuffer"); ga.display = sym("al_get_current_display");
+    ga.bw = sym("al_get_bitmap_width"); ga.bh = sym("al_get_bitmap_height");
+    ga.parent = sym("al_get_parent_bitmap"); ga.text_w = sym("al_get_text_width");
+    ga.ustr_w = sym("al_get_ustr_width"); ga.line_h = sym("al_get_font_line_height");
+    ga.cstr = sym("al_cstr"); ga.save = sym("al_save_bitmap");
+    ga.ok = ga.cur && ga.copy && ga.compose && ga.use && ga.ident && ga.translate && ga.scale && ga.target
+            && ga.backbuffer && ga.display && ga.bw && ga.bh;
+    gs_names = calloc(GS_NAMES, sizeof *gs_names);
+    gs_kind = calloc(GS_NAMES, 1);
+    gs_move = malloc(GS_NAMES * sizeof *gs_move);
+    gs_cache = calloc(GS_CACHE, sizeof *gs_cache);
+    if (!gs_names || !gs_kind || !gs_move || !gs_cache) ga.ok = 0;
+    lg("screen: the game's own drawing %s", ga.ok ? "seen" : "NOT seen (allegro calls missing)");
+    return ga.ok;
+}
+
+static int gs_intern(const char *n, int kind)
+{
+    for (int i = 0; i < gs_nnames; i++) if (!strcmp(gs_names[i], n)) return i;
+    if (gs_nnames >= GS_NAMES) return -1;
+    snprintf(gs_names[gs_nnames], 64, "%s", n);
+    gs_kind[gs_nnames] = (signed char)kind;
+    gs_move[gs_nnames] = -1;
+    for (int m = 0; m < gs_nmoves; m++) if (!strcmp(gs_moves[m].name, n)) gs_move[gs_nnames] = (short)m;
+    return gs_nnames++;
+}
+
+/* the game's classes whose objects hold what it draws, by their vtable symbols */
+static void cb_gs_vts(const char *name, uintptr_t addr, size_t size)
+{
+    (void)size;
+    if (strncmp(name, "_ZTV", 4) || gs_nvts >= 96) return;
+    int kind = strstr(name, "Font") ? 2 : strstr(name, "Movie") ? 3
+             : strstr(name, "Sprite") || strstr(name, "Anim") || strstr(name, "Atlas") || strstr(name, "Image")
+               || strstr(name, "Displayable") || strstr(name, "Bitmap") || strstr(name, "Asset") ? 1 : 0;
+    if (!kind) return;
+    gs_vts[gs_nvts] = addr + 16; gs_vkind[gs_nvts++] = kind;
+}
+static void cb_gs_objs(const char *name, uintptr_t addr, size_t size)
+{
+    if (size < 16 || size > 65536 || !strncmp(name, "_Z", 2)) return;
+    uintptr_t vt = *(const uintptr_t *)addr;
+    int kind = 0;
+    for (int i = 0; i < gs_nvts; i++) if (gs_vts[i] == vt) { kind = gs_vkind[i]; break; }
+    if (!kind) return;
+    if (gs_nobjs >= gs_capobjs) {
+        int cap = gs_capobjs ? gs_capobjs * 2 : 512;
+        void *p = realloc(gs_objs, cap * sizeof *gs_objs);
+        if (!p) return;
+        gs_objs = p; gs_capobjs = cap;
+    }
+    snprintf(gs_objs[gs_nobjs].name, 64, "%s", name);
+    gs_objs[gs_nobjs].addr = addr; gs_objs[gs_nobjs].size = size; gs_objs[gs_nobjs].kind = kind;
+    gs_nobjs++;
+}
+
+static void gs_idx_add(uintptr_t v, int obj, int depth)
+{
+    if (v < 0x10000 || (v & 7)) return;
+    if (gs_nidx >= gs_capidx) {
+        int cap = gs_capidx ? gs_capidx * 2 : 65536;
+        void *p = realloc(gs_idx, cap * sizeof *gs_idx);
+        if (!p) return;
+        gs_idx = p; gs_capidx = cap;
+    }
+    gs_idx[gs_nidx].v = v; gs_idx[gs_nidx].obj = obj; gs_idx[gs_nidx].depth = depth; gs_nidx++;
+}
+static int gs_idx_cmp(const void *a, const void *b)
+{
+    const uintptr_t x = *(const uintptr_t *)a, y = *(const uintptr_t *)b;
+    return x < y ? -1 : x > y;
+}
+/* a read that cannot fault: our own process through process_vm_readv */
+static int gs_peek(uintptr_t at, void *out, size_t n)
+{
+    struct iovec l = { out, n }, r = { (void *)at, n };
+    return syscall(SYS_process_vm_readv, getpid(), &l, 1UL, &r, 1UL, 0UL) == (long)n;
+}
+
+/* The reverse index: every word of every such object, and the words one pointer down (64 of them):
+ * a sprite's bitmap, an animation's frame list, a font's ALLEGRO_FONT. */
+static void gs_build_index(void)
+{
+    if (!gs_nvts) { walk_dynsym(cb_gs_vts); }
+    if (!gs_nobjs) { walk_dynsym(cb_gs_objs); lg("screen: %d of the game's objects hold what it draws (%d classes)", gs_nobjs, gs_nvts); }
+    gs_nidx = 0;
+    uintptr_t buf[64];
+    for (int o = 0; o < gs_nobjs; o++) {
+        const uintptr_t *w = (const uintptr_t *)gs_objs[o].addr;
+        size_t nw = gs_objs[o].size / 8;
+        if (nw > 512) nw = 512;
+        for (size_t i = 1; i < nw; i++) {
+            gs_idx_add(w[i], o, 0);
+            if (w[i] >= 0x10000 && !(w[i] & 7) && gs_peek(w[i], buf, sizeof buf))
+                for (int k = 0; k < 64; k++) gs_idx_add(buf[k], o, 1);
         }
     }
-    use_xf(&old);
-    set_blender(bop, bsrc, bdst);
+    qsort(gs_idx, gs_nidx, sizeof *gs_idx, gs_idx_cmp);
+    gs_index_t = now_ms();
 }
+static int gs_lookup(uintptr_t v)
+{
+    int lo = 0, hi = gs_nidx - 1, best = -1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (gs_idx[mid].v < v) lo = mid + 1;
+        else { if (gs_idx[mid].v == v) best = mid; hi = mid - 1; }
+    }
+    if (best < 0) return -1;
+    int pick = best;                                  /* a direct hold wins over one pointer down */
+    for (int i = best; i < gs_nidx && gs_idx[i].v == v; i++) if (gs_idx[i].depth == 0) { pick = i; break; }
+    return gs_idx[pick].obj;
+}
+
+/* The part's name for a drawn bitmap or font: its interned id (>= 0) when a game object holds it;
+ * when none does, -2 - the id of a label ("bitmap 64x64", "unnamed font"): shown, never moved.
+ * -1: no name table. Unnamed answers are asked again after 3 s (the index is built again then). */
+static int gs_name_of(const void *p, int is_font)
+{
+    unsigned h = (unsigned)(((uintptr_t)p >> 4) * 2654435761u) % GS_CACHE, slot = GS_CACHE;
+    long t = now_ms();
+    for (int k = 0; k < 8; k++) {
+        unsigned j = (h + k) % GS_CACHE;
+        if (gs_cache[j].p == p) {
+            if (gs_cache[j].id >= 0 || t - gs_cache[j].t < 3000) return gs_cache[j].id;
+            slot = j; break;
+        }
+        if (slot == GS_CACHE && (!gs_cache[j].p || gs_cache[j].p == (void *)1)) slot = j;
+        if (!gs_cache[j].p) break;
+    }
+    int obj = -1;
+    const void *q = p;
+    if (!is_font && ga.parent) { void *par = ga.parent((void *)p); if (par) q = par; }
+    if (gs_nidx) obj = gs_lookup((uintptr_t)q);
+    if (obj < 0 && t - gs_index_t > 3000) { gs_build_index(); obj = gs_lookup((uintptr_t)q); }
+    int ret;
+    const char *file = obj < 0 && !is_font && gs_nfiles ? gs_file_of(q) : NULL;
+    if (obj >= 0) ret = gs_intern(gs_objs[obj].name, is_font ? 2 : gs_objs[obj].kind);
+    else if (file) ret = gs_intern(file, 1);
+    else {
+        char n[64];
+        if (is_font) snprintf(n, sizeof n, "unnamed font");
+        else snprintf(n, sizeof n, "bitmap %dx%d", ga.bw((void *)q), ga.bh((void *)q));
+        int id = gs_intern(n, is_font ? 2 : 0);
+        ret = id >= 0 ? -2 - id : -1;
+    }
+    if (slot == GS_CACHE) slot = h;                     /* a full run: take its first */
+    gs_cache[slot].p = p; gs_cache[slot].id = ret; gs_cache[slot].t = t;
+    return ret;
+}
+
+/* Where the game draws. Wonka (and its engine) draws its screen into bitmaps of its own - a canvas
+ * the size of the screen, and layers it draws into the canvas - and puts the canvas on the display in a
+ * draw or three. A SURFACE is a bitmap the game draws into and then draws, itself, onto the display or
+ * onto another surface: that draw maps the surface's pixels to the screen's (scale and offset, kept from
+ * frame to frame, since a surface is filled before it is composited). Every part drawn into a surface is
+ * a part of the screen. gs_where: 0 neither (a target not mapped yet), 1 the display, 2 a surface. */
+#define GS_SURF 48
+#define GS_TGT 96
+/* small: under half the screen - a piece of the HUD drawn whole and then placed (a score box's digits);
+ * it is one part, named by the first named part drawn into it (id), moved as a whole */
+static struct { void *bmp; float sx, sy, ox, oy; long t; int small, id; } gs_surf[GS_SURF];
+static int gs_nsurf_log;
+static struct { void *bmp; long t; } gs_tgt[GS_TGT];   /* bitmaps the game has drawn into lately */
+static int gs_disp_w, gs_disp_h;
+static int gs_where(int *c)
+{
+    void *d = ga.display();
+    if (!d) return 0;
+    void *t = ga.target();
+    if (t == ga.backbuffer(d)) return 1;
+    for (int i = 0; i < GS_SURF; i++) if (gs_surf[i].bmp && gs_surf[i].bmp == t) { *c = i; return 2; }
+    long now = now_ms();                              /* a target of the game's: remember it */
+    int old = 0;
+    for (int i = 0; i < GS_TGT; i++) {
+        if (gs_tgt[i].bmp == t) { gs_tgt[i].t = now; return 0; }
+        if (gs_tgt[i].t < gs_tgt[old].t) old = i;
+    }
+    gs_tgt[old].bmp = t; gs_tgt[old].t = now;
+    return 0;
+}
+/* A bitmap drawn onto the display or a surface, at (x0 y0)-(x1 y1) on the screen: when the game has
+ * drawn into it, it is a surface (its mapping kept); 1 then (it is not a part itself). */
+static int gs_surface_blit(const void *b, float bw, float bh, float x0, float y0, float x1, float y1)
+{
+    if (!gs_disp_w) { void *d = ga.display(); void *bb = d ? ga.backbuffer(d) : NULL; if (bb) { gs_disp_w = ga.bw(bb); gs_disp_h = ga.bh(bb); } }
+    if (!b || bw <= 0 || bh <= 0) return 0;
+    int k = -1, old = 0, is_tgt = 0;
+    for (int i = 0; i < GS_SURF; i++) {
+        if (gs_surf[i].bmp == b) { k = i; break; }
+        if (gs_surf[i].t < gs_surf[old].t) old = i;
+    }
+    if (k < 0) {
+        for (int i = 0; i < GS_TGT; i++) if (gs_tgt[i].bmp == b) { is_tgt = 1; break; }
+        if (!is_tgt) return 0;
+        k = old;
+        gs_surf[k].id = -1;
+        if (gs_nsurf_log++ < 12)
+            lg("screen: the game draws into a %dx%d bitmap and composites it at %.0f,%.0f %.0fx%.0f",
+               (int)bw, (int)bh, x0, y0, x1 - x0, y1 - y0);
+    }
+    gs_surf[k].bmp = (void *)b; gs_surf[k].sx = (x1 - x0) / bw; gs_surf[k].sy = (y1 - y0) / bh;
+    gs_surf[k].ox = x0; gs_surf[k].oy = y0; gs_surf[k].t = now_ms();
+    gs_surf[k].small = (x1 - x0) * (y1 - y0) < 0.5f * (gs_disp_w ? gs_disp_w : 1360) * (gs_disp_h ? gs_disp_h : 768);
+    return gs_surf[k].small ? 2 + k : 1;
+}
+
+/* One draw of the game's: its box on the screen (local x y w h through the current transform),
+ * recorded for a census and moved or hidden by a screen_move / screen_hide.  Returns 0 to skip
+ * the draw (hidden); else 1, with *saved holding the transform to put back when moved > 0. */
+static int gs_draw(const void *p, int is_font, float x, float y, float w, float h, const char *text,
+                   ALLEGRO_TRANSFORM *saved, int *moved)
+{
+    *moved = 0;
+    if (gs_ours || gs_depth || !installed || !(gs_rec || gs_any_moves) || !gs_setup()) return 1;
+    int c = -1, where = gs_where(&c);
+    if (!where) return 1;
+    const ALLEGRO_TRANSFORM *t = ga.cur();
+    float xs[4] = { x, x + w, x, x + w }, ys[4] = { y, y, y + h, y + h };
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;     /* its box where it is drawn */
+    for (int i = 0; i < 4; i++) {
+        float sx = xs[i] * t->m[0][0] + ys[i] * t->m[1][0] + t->m[3][0];
+        float sy = xs[i] * t->m[0][1] + ys[i] * t->m[1][1] + t->m[3][1];
+        x0 = sx < x0 ? sx : x0; x1 = sx > x1 ? sx : x1;
+        y0 = sy < y0 ? sy : y0; y1 = sy > y1 ? sy : y1;
+    }
+    float csx = 1, csy = 1;                           /* a surface's pixels on the screen */
+    if (where == 2) {
+        if (gs_surf[c].small) {                       /* drawn into a piece of the HUD: the piece is the part */
+            if (gs_surf[c].id < 0) { int i = gs_name_of(p, is_font); if (i >= 0) gs_surf[c].id = i; }
+            return 1;
+        }
+        csx = gs_surf[c].sx; csy = gs_surf[c].sy;
+        x0 = gs_surf[c].ox + x0 * csx; x1 = gs_surf[c].ox + x1 * csx;
+        y0 = gs_surf[c].oy + y0 * csy; y1 = gs_surf[c].oy + y1 * csy;
+    }
+    int sf = is_font ? 0 : gs_surface_blit(p, (float)ga.bw((void *)p), (float)ga.bh((void *)p), x0, y0, x1, y1);
+    if (sf == 1) return 1;                            /* a screen-sized layer: its parts are what is named */
+    int id = gs_name_of(p, is_font);                  /* a piece's own name first (an atlas the game draws into) */
+    if (sf >= 2 && id < 0) {                          /* else the first named part drawn into it */
+        if (gs_surf[sf - 2].id >= 0) id = gs_surf[sf - 2].id;
+        else {
+            char n[64]; snprintf(n, sizeof n, "piece %dx%d", ga.bw((void *)p), ga.bh((void *)p));
+            int i = gs_intern(n, 0);
+            id = i >= 0 ? -2 - i : -1;
+        }
+    }
+    int named = id >= 0;
+    if (id < -1) id = -2 - id;                        /* unnamed: recorded by its label, never moved */
+    if (gs_rec && id >= 0) {
+        int r = -1;                                   /* one record per name and nearby box: a union */
+        for (int i = 0; i < gs_nrec; i++)
+            if (gs_recs[i].id == id && x0 < gs_recs[i].x1 + 40 && x1 > gs_recs[i].x0 - 40
+                && y0 < gs_recs[i].y1 + 40 && y1 > gs_recs[i].y0 - 40) { r = i; break; }
+        if (r < 0 && gs_nrec < GS_REC) {
+            r = gs_nrec++;
+            gs_recs[r].id = id; gs_recs[r].x0 = x0; gs_recs[r].y0 = y0; gs_recs[r].x1 = x1; gs_recs[r].y1 = y1;
+            gs_recs[r].n = 0; gs_recs[r].text[0] = 0;
+        }
+        if (r >= 0 && gs_recs[r].n == 0) gs_recs[r].nr = 0;
+        if (r >= 0) {                                 /* this draw's own box, unless one like it is kept */
+            int same = 0;
+            for (int i = 0; i < gs_recs[r].nr && !same; i++)
+                same = x0 >= gs_recs[r].r[i][0] - 1 && y0 >= gs_recs[r].r[i][1] - 1 && x1 <= gs_recs[r].r[i][2] + 1 && y1 <= gs_recs[r].r[i][3] + 1;
+            if (!same && gs_recs[r].nr < GS_RECTS) {
+                float *q = gs_recs[r].r[gs_recs[r].nr++];
+                q[0] = x0; q[1] = y0; q[2] = x1; q[3] = y1;
+            }
+        }
+        if (r >= 0) {
+            gs_recs[r].x0 = x0 < gs_recs[r].x0 ? x0 : gs_recs[r].x0; gs_recs[r].y0 = y0 < gs_recs[r].y0 ? y0 : gs_recs[r].y0;
+            gs_recs[r].x1 = x1 > gs_recs[r].x1 ? x1 : gs_recs[r].x1; gs_recs[r].y1 = y1 > gs_recs[r].y1 ? y1 : gs_recs[r].y1;
+            gs_recs[r].n++;
+            if (text && !gs_recs[r].text[0]) snprintf(gs_recs[r].text, sizeof gs_recs[r].text, "%s", text);
+        }
+    }
+    if (!named || gs_move[id] < 0) return 1;
+    const typeof(gs_moves[0]) *mv = &gs_moves[gs_move[id]];
+    if (mv->hide) return 0;
+    /* the move, where the part is drawn: its centre there, the screen's percent in that bitmap's pixels */
+    float W = gs_disp_w ? gs_disp_w : 1360, H = gs_disp_h ? gs_disp_h : 768;
+    float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (mv->anchored) { cx = mv->ax * W / 100; cy = mv->ay * H / 100; }   /* the whole part scales about one point */
+    if (where == 2) { cx = (cx - gs_surf[c].ox) / csx; cy = (cy - gs_surf[c].oy) / csy; }
+    ALLEGRO_TRANSFORM m, nt;
+    ga.copy(saved, t);
+    ga.ident(&m);
+    ga.translate(&m, -cx, -cy);
+    ga.scale(&m, mv->sc, mv->sc);
+    ga.translate(&m, cx + mv->dx * W / 100 / csx, cy + mv->dy * H / 100 / csy);
+    ga.copy(&nt, t);
+    ga.compose(&nt, &m);
+    ga.use(&nt);
+    *moved = 1;
+    return 1;
+}
+#define GS_DONE() do { if (moved) ga.use(&saved); } while (0)
+
+static void *gs_real(const char *n) { return dlsym(RTLD_NEXT, n); }
+
+/* The draw calls the game makes, each passed on to Allegro's own. */
+void al_draw_bitmap(void *b, float dx, float dy, int fl)
+{
+    static void (*r)(void *, float, float, int); if (!r) r = gs_real("al_draw_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, b && ga.bw ? ga.bw(b) : 0, b && ga.bh ? ga.bh(b) : 0, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, dx, dy, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_bitmap(void *b, ALLEGRO_COLOR c, float dx, float dy, int fl)
+{
+    static void (*r)(void *, ALLEGRO_COLOR, float, float, int); if (!r) r = gs_real("al_draw_tinted_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, b && ga.bw ? ga.bw(b) : 0, b && ga.bh ? ga.bh(b) : 0, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, c, dx, dy, fl); gs_depth--; GS_DONE();
+}
+void al_draw_bitmap_region(void *b, float sx, float sy, float sw, float sh, float dx, float dy, int fl)
+{
+    static void (*r)(void *, float, float, float, float, float, float, int); if (!r) r = gs_real("al_draw_bitmap_region");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, sw, sh, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, sx, sy, sw, sh, dx, dy, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_bitmap_region(void *b, ALLEGRO_COLOR c, float sx, float sy, float sw, float sh, float dx, float dy, int fl)
+{
+    static void (*r)(void *, ALLEGRO_COLOR, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_tinted_bitmap_region");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, sw, sh, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, c, sx, sy, sw, sh, dx, dy, fl); gs_depth--; GS_DONE();
+}
+void al_draw_scaled_bitmap(void *b, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh, int fl)
+{
+    static void (*r)(void *, float, float, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_scaled_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, dw, dh, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, sx, sy, sw, sh, dx, dy, dw, dh, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_scaled_bitmap(void *b, ALLEGRO_COLOR c, float sx, float sy, float sw, float sh, float dx, float dy,
+                                  float dw, float dh, int fl)
+{
+    static void (*r)(void *, ALLEGRO_COLOR, float, float, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_tinted_scaled_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx, dy, dw, dh, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, c, sx, sy, sw, sh, dx, dy, dw, dh, fl); gs_depth--; GS_DONE();
+}
+/* the rotated ones: their box is the unrotated one around (dx, dy), as wide as drawn */
+void al_draw_rotated_bitmap(void *b, float cx, float cy, float dx, float dy, float a, int fl)
+{
+    static void (*r)(void *, float, float, float, float, float, int); if (!r) r = gs_real("al_draw_rotated_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx - cx, dy - cy, b && ga.bw ? ga.bw(b) : 0, b && ga.bh ? ga.bh(b) : 0, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, cx, cy, dx, dy, a, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_rotated_bitmap(void *b, ALLEGRO_COLOR c, float cx, float cy, float dx, float dy, float a, int fl)
+{
+    static void (*r)(void *, ALLEGRO_COLOR, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_tinted_rotated_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx - cx, dy - cy, b && ga.bw ? ga.bw(b) : 0, b && ga.bh ? ga.bh(b) : 0, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, c, cx, cy, dx, dy, a, fl); gs_depth--; GS_DONE();
+}
+void al_draw_scaled_rotated_bitmap(void *b, float cx, float cy, float dx, float dy, float xs, float ys, float a, int fl)
+{
+    static void (*r)(void *, float, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_scaled_rotated_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    float w = b && ga.bw ? ga.bw(b) * xs : 0, h = b && ga.bh ? ga.bh(b) * ys : 0;
+    if (!gs_draw(b, 0, dx - cx * xs, dy - cy * ys, w, h, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, cx, cy, dx, dy, xs, ys, a, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_scaled_rotated_bitmap(void *b, ALLEGRO_COLOR c, float cx, float cy, float dx, float dy, float xs, float ys,
+                                          float a, int fl)
+{
+    static void (*r)(void *, ALLEGRO_COLOR, float, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_tinted_scaled_rotated_bitmap");
+    ALLEGRO_TRANSFORM saved; int moved;
+    float w = b && ga.bw ? ga.bw(b) * xs : 0, h = b && ga.bh ? ga.bh(b) * ys : 0;
+    if (!gs_draw(b, 0, dx - cx * xs, dy - cy * ys, w, h, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, c, cx, cy, dx, dy, xs, ys, a, fl); gs_depth--; GS_DONE();
+}
+void al_draw_tinted_scaled_rotated_bitmap_region(void *b, float sx, float sy, float sw, float sh, ALLEGRO_COLOR c,
+                                                 float cx, float cy, float dx, float dy, float xs, float ys, float a, int fl)
+{
+    static void (*r)(void *, float, float, float, float, ALLEGRO_COLOR, float, float, float, float, float, float, float, int);
+    if (!r) r = gs_real("al_draw_tinted_scaled_rotated_bitmap_region");
+    ALLEGRO_TRANSFORM saved; int moved;
+    if (!gs_draw(b, 0, dx - cx * xs, dy - cy * ys, sw * xs, sh * ys, NULL, &saved, &moved)) return;
+    gs_depth++; r(b, sx, sy, sw, sh, c, cx, cy, dx, dy, xs, ys, a, fl); gs_depth--; GS_DONE();
+}
+/* text: its box from the font's width and line height, as Allegro aligns it (1 centre, 2 right) */
+static float gs_ax(float x, float w, int fl) { return (fl & 1) ? x - w / 2 : (fl & 2) ? x - w : x; }
+void al_draw_text(const void *f, ALLEGRO_COLOR c, float x, float y, int fl, const char *s)
+{
+    static void (*r)(const void *, ALLEGRO_COLOR, float, float, int, const char *); if (!r) r = gs_real("al_draw_text");
+    ALLEGRO_TRANSFORM saved; int moved = 0;
+    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+        float w = ga.text_w && s ? (float)ga.text_w(f, s) : 0, h = ga.line_h ? (float)ga.line_h(f) : 0;
+        if (!gs_draw(f, 1, gs_ax(x, w, fl), y, w, h, s, &saved, &moved)) return;
+    }
+    gs_depth++; r(f, c, x, y, fl, s); gs_depth--; GS_DONE();
+}
+void al_draw_ustr(const void *f, ALLEGRO_COLOR c, float x, float y, int fl, const void *u)
+{
+    static void (*r)(const void *, ALLEGRO_COLOR, float, float, int, const void *); if (!r) r = gs_real("al_draw_ustr");
+    ALLEGRO_TRANSFORM saved; int moved = 0;
+    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+        float w = ga.ustr_w && u ? (float)ga.ustr_w(f, u) : 0, h = ga.line_h ? (float)ga.line_h(f) : 0;
+        if (!gs_draw(f, 1, gs_ax(x, w, fl), y, w, h, ga.cstr && u ? ga.cstr(u) : NULL, &saved, &moved)) return;
+    }
+    gs_depth++; r(f, c, x, y, fl, u); gs_depth--; GS_DONE();
+}
+void al_draw_justified_text(const void *f, ALLEGRO_COLOR c, float x1, float x2, float y, float diff, int fl, const char *s)
+{
+    static void (*r)(const void *, ALLEGRO_COLOR, float, float, float, float, int, const char *);
+    if (!r) r = gs_real("al_draw_justified_text");
+    ALLEGRO_TRANSFORM saved; int moved = 0;
+    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+        float h = ga.line_h ? (float)ga.line_h(f) : 0;
+        if (!gs_draw(f, 1, x1, y, x2 - x1, h, s, &saved, &moved)) return;
+    }
+    gs_depth++; r(f, c, x1, x2, y, diff, fl, s); gs_depth--; GS_DONE();
+}
+void al_destroy_bitmap(void *b)
+{
+    static void (*r)(void *); if (!r) r = gs_real("al_destroy_bitmap");
+    if (gs_cache && b) {
+        unsigned h = (unsigned)(((uintptr_t)b >> 4) * 2654435761u) % GS_CACHE;
+        for (int k = 0; k < 8; k++) { unsigned j = (h + k) % GS_CACHE; if (gs_cache[j].p == b) { gs_cache[j].p = (void *)1; gs_cache[j].id = -1; } }
+    }
+    r(b);
+}
+
+/* The file a bitmap was loaded from. The game reads an asset through its own file manager (opened by
+ * path, decrypted, handed to Allegro as a memory file), so a load carries no path; the last path the
+ * loading thread opened does. Interposed: open/open64/fopen/fopen64 (the path, per thread id) and
+ * Allegro's loads (the bitmap). JJP_MODS_SCREEN_PROBE=1 logs the first of each. */
+#define GS_PATHS 64
+static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
+static struct { void *bmp; char name[64]; } *gs_files;
+static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
+static long gs_tid(void) { return syscall(SYS_gettid); }
+static void gs_opened(const char *p, int which)
+{
+    if (!p || !installed) return;
+    const char *dot = strrchr(p, '.');
+    if (!dot || strchr(dot, '/')) return;
+    static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
+    int pic = 0;
+    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1;
+    if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
+    if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
+    if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
+    long t = gs_tid();
+    int k = (int)(t % GS_PATHS);
+    gs_last[k].tid = t; gs_last[k].t = now_ms();
+    snprintf(gs_last[k].path, sizeof gs_last[k].path, "%s", p);
+}
+static void gs_loaded(void *b, int which)
+{
+    if (!b || !installed) return;
+    long t = gs_tid();
+    int k = (int)(t % GS_PATHS);
+    if (gs_last[k].tid != t || !*gs_last[k].path || now_ms() - gs_last[k].t > 500) return;
+    gs_last[k].tid = 0;                               /* one load per file opened */
+    const char *base = strrchr(gs_last[k].path, '/');
+    base = base ? base + 1 : gs_last[k].path;
+    char n[64]; int o = 0;
+    o = snprintf(n, sizeof n, "file_");
+    for (const char *c = base; *c && *c != '.' && o < 62; c++) n[o++] = isalnum((unsigned char)*c) ? *c : '_';
+    n[o] = 0;
+    if (gs_probe > 0 && gs_nprobe[4 + (which & 3)]++ < 6) lg("screen probe: load%d %s -> %s %dx%d", which, gs_last[k].path, n,
+                                                            ga.bw ? ga.bw(b) : 0, ga.bh ? ga.bh(b) : 0);
+    if (gs_nfiles >= gs_capfiles) {
+        int cap = gs_capfiles ? gs_capfiles * 2 : 1024;
+        void *q = realloc(gs_files, cap * sizeof *gs_files);
+        if (!q) return;
+        gs_files = q; gs_capfiles = cap;
+    }
+    gs_files[gs_nfiles].bmp = b;
+    snprintf(gs_files[gs_nfiles].name, sizeof gs_files[0].name, "%s", n);
+    gs_nfiles++;
+}
+static const char *gs_file_of(const void *b)
+{
+    for (int i = gs_nfiles - 1; i >= 0; i--) if (gs_files[i].bmp == b) return gs_files[i].name;
+    return NULL;
+}
+int open(const char *p, int fl, ...)
+{
+    static int (*r)(const char *, int, ...); if (!r) r = gs_real("open");
+    int mode = 0;
+    if (fl & (0100 | 020000000)) { va_list ap; va_start(ap, fl); mode = va_arg(ap, int); va_end(ap); }
+    gs_opened(p, 0);
+    return r(p, fl, mode);
+}
+int open64(const char *p, int fl, ...)
+{
+    static int (*r)(const char *, int, ...); if (!r) r = gs_real("open64");
+    int mode = 0;
+    if (fl & (0100 | 020000000)) { va_list ap; va_start(ap, fl); mode = va_arg(ap, int); va_end(ap); }
+    gs_opened(p, 1);
+    return r(p, fl, mode);
+}
+FILE *fopen(const char *p, const char *m)
+{
+    static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen");
+    gs_opened(p, 2);
+    return r(p, m);
+}
+FILE *fopen64(const char *p, const char *m)
+{
+    static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen64");
+    gs_opened(p, 3);
+    return r(p, m);
+}
+void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
+{
+    static void *(*r)(void *, const char *, int); if (!r) r = gs_real("al_load_bitmap_flags_f");
+    void *b = r(fp, ident, fl); gs_loaded(b, 0); return b;
+}
+void *al_load_bitmap_f(void *fp, const char *ident)
+{
+    static void *(*r)(void *, const char *); if (!r) r = gs_real("al_load_bitmap_f");
+    void *b = r(fp, ident); gs_loaded(b, 1); return b;
+}
+void *al_load_bitmap_flags(const char *p, int fl)
+{
+    static void *(*r)(const char *, int); if (!r) r = gs_real("al_load_bitmap_flags");
+    gs_opened(p, 2);
+    void *b = r(p, fl); gs_loaded(b, 2); return b;
+}
+void *al_load_bitmap(const char *p)
+{
+    static void *(*r)(const char *); if (!r) r = gs_real("al_load_bitmap");
+    gs_opened(p, 2);
+    void *b = r(p); gs_loaded(b, 3); return b;
+}
+
+/* title.cfg: screen_move = <name> <dx> <dy> [<scale>]; screen_hide = <name> */
+static void gs_parse(const char *k, const char *v)
+{
+    char buf[256]; snprintf(buf, sizeof buf, "%s", v);
+    char *n = strtok(buf, " \t");
+    if (!n) return;
+    int m = -1;
+    for (int i = 0; i < gs_nmoves; i++) if (!strcmp(gs_moves[i].name, n)) m = i;
+    if (m < 0) {
+        if (gs_nmoves >= GS_MOVES) { lg("title.cfg: more than %d screen_move / screen_hide lines; %s ignored", GS_MOVES, n); return; }
+        m = gs_nmoves++;
+        memset(&gs_moves[m], 0, sizeof gs_moves[m]);
+        snprintf(gs_moves[m].name, sizeof gs_moves[m].name, "%s", n);
+        gs_moves[m].sc = 1;
+    }
+    if (!strcmp(k, "screen_hide")) gs_moves[m].hide = 1;
+    else {
+        const char *p = v + (n - buf) + strlen(n);
+        float a[5] = { 0, 0, 1, 0, 0 };
+        int got = 0;
+        for (int i = 0; i < 5; i++) { const char *q = p; float f = fnum(&p); if (p == q) break; a[i] = f; got++; }
+        gs_moves[m].dx = a[0]; gs_moves[m].dy = a[1]; gs_moves[m].sc = a[2] > 0 ? a[2] : 1;
+        gs_moves[m].anchored = got >= 5; gs_moves[m].ax = a[3]; gs_moves[m].ay = a[4];
+    }
+    gs_any_moves = 1;
+}
+
+/* At each flip, before anything of ours is drawn: a recorded frame is written (its picture and its
+ * parts); a request starts the next one. */
+static void gs_frame(void)
+{
+    if (!*gs_dir) {
+        const char *e = getenv("JJP_MODS_SCREEN_DIR");
+        snprintf(gs_dir, sizeof gs_dir, "%s", e && *e ? e : "/tmp/padmodes/layout");
+    }
+    char path[700];
+    if (gs_rec) {
+        gs_rec = 0;
+        if (!gs_setup()) return;
+        void *d = ga.display();
+        void *bb = d ? ga.backbuffer(d) : NULL;
+        if (bb) { gs_disp_w = ga.bw(bb); gs_disp_h = ga.bh(bb); }
+        snprintf(path, sizeof path, "%s/%s.png", gs_dir, gs_label);
+        int saved = bb && ga.save && ga.save(path, bb);
+        snprintf(path, sizeof path, "%s/%s.json", gs_dir, gs_label);
+        FILE *f = fopen(path, "w");
+        if (f) {
+            fprintf(f, "{\"label\": \"%s\", \"size\": [%d, %d], \"picture\": %s, \"parts\": [\n", gs_label,
+                    gs_disp_w, gs_disp_h, saved ? "true" : "false");
+            for (int i = 0; i < gs_nrec; i++) {
+                char t[100]; int o = 0;
+                for (const char *c = gs_recs[i].text; *c && o < 96; c++) if (*c >= 32 && *c != '"' && *c != '\\') t[o++] = *c;
+                t[o] = 0;
+                int id = gs_recs[i].id;
+                fprintf(f, "  {\"name\": \"%s\", \"kind\": \"%s\", \"box\": [%.1f, %.1f, %.1f, %.1f], \"draws\": %d, \"text\": \"%s\", \"rects\": [",
+                        gs_names[id], gs_kind[id] == 2 ? "font" : gs_kind[id] == 3 ? "movie" : gs_kind[id] ? "picture" : "unnamed",
+                        gs_recs[i].x0, gs_recs[i].y0, gs_recs[i].x1 - gs_recs[i].x0, gs_recs[i].y1 - gs_recs[i].y0,
+                        gs_recs[i].n, t);
+                for (int j = 0; j < gs_recs[i].nr; j++)
+                    fprintf(f, "%s[%.1f, %.1f, %.1f, %.1f]", j ? ", " : "", gs_recs[i].r[j][0], gs_recs[i].r[j][1],
+                            gs_recs[i].r[j][2] - gs_recs[i].r[j][0], gs_recs[i].r[j][3] - gs_recs[i].r[j][1]);
+                fprintf(f, "]}%s\n", i + 1 < gs_nrec ? "," : "");
+            }
+            fprintf(f, "]}\n");
+            fclose(f);
+        }
+        lg("screen census \"%s\": %d part(s) drawn, picture %s", gs_label, gs_nrec, saved ? "saved" : "NOT saved");
+        return;
+    }
+    snprintf(path, sizeof path, "%s/request", gs_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char lab[64] = "";
+    if (!fgets(lab, sizeof lab, f)) lab[0] = 0;
+    fclose(f);
+    unlink(path);
+    char *t = trim(lab);
+    int o = 0;
+    for (char *c = t; *c && o < 60; c++) gs_label[o++] = (isalnum((unsigned char)*c) || *c == '_' || *c == '-') ? *c : '_';
+    gs_label[o] = 0;
+    if (!*gs_label) snprintf(gs_label, sizeof gs_label, "screen");
+    if (!gs_setup()) return;
+    gs_nrec = 0;
+    gs_rec = 1;
+}
+
+#include "jjp_vmode.c"                    /* PAD-1674: video modes */
 
 void al_flip_display(void)
 {
@@ -953,13 +5238,50 @@ void al_flip_display(void)
     if (++frames == 1) lg("al_flip_display interposed (first frame)");
     if (installed) {
         pthread_mutex_lock(&mu);
+        gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
         if (!our_lb && npm) build_lamp_buffer();
+        load_pictures();                          /* on the render thread: bitmaps are GL textures */
+        vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
-        for (int i = 0; i < npm; i++)
-            if (running(&pms[i]) && !pms[i].paused) { draw_screen(&pms[i]); break; }
+        stock_frame();
+        menu_frame();
+        int drew = 0;
+        for (int i = 0; i < npm && !drew; i++)
+            if (running(&pms[i]) && !pms[i].paused) { if (pms[i].vm_idx) vm_frame(&pms[i]); else draw_screen(&pms[i]); drew = 1; }
+        vm_frame_idle();
+        if (gt_open) draw_menu();
+        else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
+            long t = now_ms();
+            for (int i = 0; i < npm; i++)
+                if (pms[i].nprog && t < pms[i].prog_until && !game_busy()) { draw_progress(&pms[i]); break; }
+        }
         pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
+}
+
+static void hook_crashes(int chain);
+
+/* Which engine runs our modes: Mode objects when the title has the Mode class
+ * (every title but The Wizard of Oz), else our own procs (PAD-1365).
+ * JJP_MODS_ENGINE=proc runs the proc engine on a title that has both: how it
+ * is proven on Wonka. */
+static int pick_engine(void)
+{
+    const char *want = getenv("JJP_MODS_ENGINE");
+    int force = want && !strcmp(want, "proc");
+    mode_ctor = (mode_ctor_t)sym("_ZN4ModeC1EPKciP11ModeManagerP4LampjjjP5AuditS7_");
+    int mode_ok = mode_ctor && sym("_ZTV4Mode") && resolve_vtable();
+    if (mode_ok && !force) { lg("engine: Mode objects"); return 1; }
+    if (proc_api()) {
+        engine_proc = 1;
+        lg("engine: our own procs (%s): proc %s, proc_sleep, proc_id_exists, score_add_to_player_up%s", force ? "JJP_MODS_ENGINE=proc" :
+           "no Mode class", p_cret ? "proc_cret" : "proc_create", upd_soon ? ", update_all_soon" : "");
+        return 1;
+    }
+    lg("engine: no Mode class%s and no proc API (proc_cret/proc_create, proc_sleep, proc_id_exists, score_add_to_player_up)",
+       mode_ctor ? " that resolves" : "");
+    return 0;
 }
 
 /* ---- install --------------------------------------------------------------- */
@@ -968,7 +5290,7 @@ static void *installer(void *arg)
     (void)arg;
     lg("PAD JJP mode SDK %s, modes from %s", SDK_VERSION, moddir);
     load_modes();
-    if (!npm) { lg("no modes to run"); return NULL; }
+    if (!npm && !nst) { lg("no modes to run"); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
@@ -978,19 +5300,66 @@ static void *installer(void *arg)
         usleep(100000);
     }
     sleep(3);   /* let power-up finish before we touch anything */
-    mode_ctor = (mode_ctor_t)need("_ZN4ModeC1EPKciP11ModeManagerP4LampjjjP5AuditS7_");
+    hook_crashes(1);   /* the game has its own crash handler by now: ours logs first, then hands over to it */
     state_get = (int_fn_t)need("_Z14jjpe_state_getv");
+    upd_soon = (void (*)(void))sym("_Z15update_all_soonv");
     balls_in_play = (int_fn_t)sym("_Z28mb_get_logical_balls_in_playv");
     if (!balls_in_play) balls_in_play = (int_fn_t)sym("_Z20mb_get_balls_in_playv");
     am_proc = (int (*)(void))sym("_Z16proc_am_i_a_procv");
     ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
-    if (!resolve_vtable() || !mode_ctor || !state_get) { lg("FAIL: this game's engine lacks what a mode needs"); return NULL; }
-    find_game_modes();
-    if (getenv("JJP_MODS_TEST_GAMEMODE") && getenv("JJP_MODS_TEST_SWITCH")) {
-        test_gm = sym(getenv("JJP_MODS_TEST_GAMEMODE"));
-        test_sw = sw_index(getenv("JJP_MODS_TEST_SWITCH"));
-        lg("TEST hook: %s starts game mode %s (%p)", getenv("JJP_MODS_TEST_SWITCH"), getenv("JJP_MODS_TEST_GAMEMODE"), test_gm);
+    if (!pick_engine() || !state_get) { lg("FAIL: this game's engine lacks what a mode needs"); return NULL; }
+    if (engine_proc) {
+        find_proc_modes();
+        for (int i = 0; i < npm; i++)
+            if (pms[i].game_modes == POLICY_HOLD) { pms[i].game_modes = POLICY_PAUSE; hold_wanted = 1; }
+        if (hold_wanted) lg("hold: this engine has no Mode class to hold off; game_modes = hold runs as pause (a game mode that starts under ours pauses it)");
+        if (nst) { lg("stock: %d .stock file(s) ignored: changing the game's own modes needs its Mode class", nst); nst = 0; }
+    } else {
+        find_game_modes();
+        install_hold();
     }
+    install_music_node();
+    {   pthread_t mt;                             /* own sound files, once the game's sounds are in */
+        if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt); }
+    mb_request = (void (*)(int, int))sym("_Z26mb_request_balls_into_playii");
+    mb_add = (void (*)(int, int))sym("_Z22mb_add_balls_into_playii");
+    mb_kill_saver = (void (*)(void))sym("_Z17mb_kill_ballsaverv");
+    saver_running = (int_fn_t)sym("_Z23mb_ballsaver_is_runningv");
+    saver_time = (int_fn_t)sym("_Z21mb_get_ballsaver_timev");
+    balls_known = (int_fn_t)sym("_Z35ball_search_get_balls_accounted_forv");
+    {
+        int want = 0;
+        for (int i = 0; i < npm; i++) if (pms[i].mb_balls || pms[i].ball_save || pms[i].nadd) want = 1;
+        if (want) lg("balls: the game's ball saver %s (request %p, add %p, kill %p)", ball_api() ? "ok" : "MISSING",
+                     (void *)mb_request, (void *)mb_add, (void *)mb_kill_saver);
+    }
+    resolve_coils();
+    {
+        int holds = 0;
+        for (int i = 0; i < npm; i++) if (pms[i].coil_hold >= 0) holds = 1;
+        if (holds) {
+            if (!coil_holds_on) lg("coils: holds are off on this title until title.cfg says coil_holds = on (a check on the machine comes first)");
+            pthread_t ct;
+            if (pthread_create(&ct, NULL, coil_watch, NULL) == 0) { coil_watch_up = 1; pthread_detach(ct); }
+            else lg("coils: FAIL - no watchdog thread; no holds");
+        }
+    }
+    /* PAD-1512: the game types on the attract menu, and the game's modes and multiballs watched */
+    for (int i = 0; i < npm; i++)
+        if (*pms[i].gtype) {
+            if (ngt < MAX_GAME_TYPES) gt_idx[ngt++] = i;
+            else lg("%s: game_type: the menu shows %d game types; this one is left off", pms[i].file, MAX_GAME_TYPES);
+        }
+    if (ngt) {
+        btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
+        btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
+        if (!btn_l || !btn_r) { lg("game type: FAIL - this game exports no jjpe_is_left/right_flipper_pressed: no menu"); ngt = 0; }
+        else lg("game type: %d on the attract menu (hold both flipper buttons a second there)", ngt);
+    }
+    track_init();
+    install_rules();
+    test_init();
+    vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
     int hooked = 0;
     for (int i = 0; i < nwsw; i++) {
         void **slot = (void **)((char *)wsw[i].obj + 0x10);
@@ -1005,8 +5374,9 @@ static void *installer(void *arg)
         hooked++;
     }
     attract_state = last_state = state_get();
-    lg("installed: %d mode(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, hooked,
-       ingame_state, attract_state);
+    if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
+    lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
+       hooked, ingame_state, attract_state);
     installed = 1;
     return NULL;
 }
@@ -1021,25 +5391,121 @@ static void *installer(void *arg)
 static void selftest(void)
 {
     int bad = 0;
-    const char *must[] = { "_ZN4ModeC1EPKciP11ModeManagerP4LampjjjP5AuditS7_", "_Z14jjpe_state_getv",
+    const char *must[] = { "_Z14jjpe_state_getv",
                            "_ZN11SoundEffect4playEv", "_ZN10LampBufferC1EiPFvPS_EPKc9lb_flag_t",
                            "_ZN4Lamp3setER10LampBufferhhhh", "_ZN4Lamp11transparentER10LampBuffer",
                            "_ZN10LampBuffer10render_allEv", "_ZN8JJPEFont4fontEv", "al_flip_display" };
     for (unsigned i = 0; i < sizeof must / sizeof *must; i++)
         if (!sym(must[i])) { lg("SELFTEST missing %s", must[i]); bad++; }
-    if (!resolve_vtable()) { lg("SELFTEST Mode vtable did not resolve"); bad++; }
+    if (!pick_engine()) { lg("SELFTEST no engine to run modes on (no Mode class, no proc API)"); bad++; }
     load_modes();
     for (int i = 0; i < nwsw; i++)
         if (!wsw[i].obj) bad++;
+    unsigned want = 0; int score = 0, ticked = 0;
+    for (int i = 0; i < npm; i++) {
+        want |= pms[i].start_on;
+        if (pms[i].start_score > 0) score = 1;
+        if (pms[i].start_on || pms[i].after[1] || pms[i].start_score > 0 || pms[i].ncombo >= 2) ticked = 1;
+    }
+    for (int e = 0; e < NEVENTS; e++)
+        if ((want & (1u << e)) && !hook_list(EVENTS[e].hook)) { lg("SELFTEST start_on %s: no %s list", EVENTS[e].word, EVENTS[e].hook); bad++; }
+    if (ticked && !hook_list("HookLampRender_") && !hook_list("HookUpdate_") && !hook_list("HookSwitchDispatchStart_")) {
+        lg("SELFTEST no tick hook list: a raised start could never be done"); bad++;
+    }
+    if (score && (!sym("_Z22score_get_player_scorei") || !sym("_Z23game_flow_get_player_upv"))) {
+        lg("SELFTEST start_score: no score_get_player_score / game_flow_get_player_up"); bad++;
+    }
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
         for (int s2 = 0; s2 < 4; s2++)
-            if (*m->snd_names[s2] && !(s2 == 0 ? m->snd_start : s2 == 1 ? m->snd_shot : s2 == 2 ? m->snd_end : m->snd_complete)) bad++;
+            if (*m->snd_names[s2] && !m->own_snd[s2] && !(s2 == 0 ? m->snd_start : s2 == 1 ? m->snd_shot : s2 == 2 ? m->snd_end : m->snd_complete)) bad++;
+        /* own media: the files are there; the engine pieces that play them are */
+        const char *files[7] = { m->own_snd[0] ? m->snd_names[0] : "", m->own_snd[1] ? m->snd_names[1] : "",
+                                 m->own_snd[2] ? m->snd_names[2] : "", m->own_snd[3] ? m->snd_names[3] : "",
+                                 m->music_file, m->pic_file, m->vid_file };
+        for (int f = 0; f < 7; f++) {
+            if (!*files[f]) continue;
+            char path[700];
+            snprintf(path, sizeof path, "%s%s%s", *files[f] == '/' ? "" : moddir, *files[f] == '/' ? "" : "/", files[f]);
+            if (access(path, R_OK)) { lg("SELFTEST %s: no file %s", m->file, path); bad++; }
+        }
+        const char *media[] = { "_ZN11SoundEffect23create_sample_instancesEPKc", "_ZN11SoundEffect9is_loadedEv",
+                                "_ZN11SoundEffect7do_playEb", "al_load_sample", "al_create_sample_instance",
+                                "_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE", "_Z12update_musicv", "al_load_bitmap",
+                                "al_draw_scaled_bitmap", "al_lock_bitmap", "avformat_open_input", "avcodec_receive_frame" };
+        int uses = m->own_snd[0] | m->own_snd[1] | m->own_snd[2] | m->own_snd[3] | *m->music_file | *m->pic_file | *m->vid_file;
+        for (unsigned k = 0; uses && k < sizeof media / sizeof *media; k++)
+            if (!sym(media[k])) { lg("SELFTEST %s: own media needs %s, missing", m->file, media[k]); bad++; }
     }
-    lg("SELFTEST %s: pid %d, GAMENAME %s, %d mode(s), %d shot switch(es), %d problem(s)",
-       bad ? "FAIL" : "PASS", getpid(), getenv("GAMENAME") ? getenv("GAMENAME") : "?", npm, nwsw, bad);
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if ((m->mb_balls || m->ball_save || m->nadd) && !(sym("_Z26mb_request_balls_into_playii") && sym("_Z22mb_add_balls_into_playii"))) {
+            lg("SELFTEST %s: balls asked for, but no ball saver exported", m->file); bad++;
+        }
+        if ((m->coil_start >= 0 || m->coil_shot >= 0 || m->coil_complete >= 0 || m->coil_hold >= 0)
+            && !(sym("_ZN4Coil10coil_pulseEj") && sym("_ZN4Coil9coil_dutyEjjh") && sym("_ZN4Coil8coil_offEv") && sym("coil_table"))) {
+            lg("SELFTEST %s: coils named, but no Coil API exported", m->file); bad++;
+        }
+    }
+    /* .stock files: the game's objects are not built yet (this runs before
+     * main), so a mode is checked by name: its global or its class's vtable */
+    for (int i = 0; i < nst; i++) {
+        char n[200]; snprintf(n, sizeof n, "_ZTV%zu%s", strlen(sts[i].mode), sts[i].mode);
+        if (!sym(sts[i].mode) && !sym(n)) { lg("SELFTEST %s: no mode called %s", sts[i].file, sts[i].mode); bad++; }
+    }
+    for (int i = 0; i < npm; i++) {   /* PAD-1512 */
+        if (*pms[i].gtype && !(sym("_Z28jjpe_is_left_flipper_pressedv") && sym("_Z29jjpe_is_right_flipper_pressedv"))) {
+            lg("SELFTEST %s: game_type, but no jjpe_is_left/right_flipper_pressed", pms[i].file); bad++;
+        }
+        if (pms[i].nall && !hook_list("HookGameStart_")) { lg("SELFTEST %s: start_all needs HookGameStart_", pms[i].file); bad++; }
+        for (int k = 0; k < pms[i].nprog; k++)
+            for (int u = 0; u < 2; u++) {
+                const char *f = u ? pms[i].prog[k].unlit : pms[i].prog[k].lit;
+                char path[700];
+                snprintf(path, sizeof path, "%s/%s", moddir, f);
+                if (*f && access(path, R_OK)) { lg("SELFTEST %s: no file %s", pms[i].file, path); bad++; }
+            }
+    }
+    lg("SELFTEST %s: pid %d, GAMENAME %s, %d mode(s), %d changed game mode(s), %d shot switch(es), %d problem(s)",
+       bad ? "FAIL" : "PASS", getpid(), getenv("GAMENAME") ? getenv("GAMENAME") : "?", npm, nst, nwsw, bad);
     fprintf(stderr, "jjpmodes selftest: %s (%d mode(s), %d problem(s))\n", bad ? "FAIL" : "PASS", npm, bad);
     _exit(bad ? 3 : 0);
+}
+
+/* A crash while a mode of ours is loaded leaves its trace in our log before
+ * the game dies as it would have (the handler resets itself and re-raises):
+ * a machine's log then says where, not just that the game restarted. */
+static struct sigaction game_sa[32];      /* the game's own handlers (its trace-F writer), chained to */
+static void on_crash(int sig, siginfo_t *si, void *uc)
+{
+    void *fr[32]; int n = backtrace(fr, 32);
+    void *rip = uc ? (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RIP] : NULL;
+    Dl_info ri; const char *rn = rip && dladdr(rip, &ri) && ri.dli_sname ? ri.dli_sname : "?";
+    lg("CRASH signal %d at %p, pc %p (%s+%#lx)", sig, si ? si->si_addr : NULL, rip, rn,
+       rip && ri.dli_saddr ? (unsigned long)((char *)rip - (char *)ri.dli_saddr) : 0UL);
+    for (int i = 0; i < n; i++) {
+        Dl_info di;
+        if (dladdr(fr[i], &di) && di.dli_fname)
+            lg("  #%d %p %s(%s+%#lx)", i, fr[i], strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname,
+               di.dli_sname ? di.dli_sname : "?", (unsigned long)((char *)fr[i] - (char *)(di.dli_saddr ? di.dli_saddr : di.dli_fbase)));
+        else lg("  #%d %p", i, fr[i]);
+    }
+    struct sigaction *g = sig < 32 ? &game_sa[sig] : NULL;
+    if (g && (g->sa_flags & SA_SIGINFO) && g->sa_sigaction) { g->sa_sigaction(sig, si, uc); return; }
+    if (g && g->sa_handler != SIG_DFL && g->sa_handler != SIG_IGN && g->sa_handler) { g->sa_handler(sig); return; }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static const int crash_sigs[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+static void hook_crashes(int chain)
+{
+    struct sigaction sa; memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_crash; sa.sa_flags = SA_SIGINFO | (chain ? 0 : SA_RESETHAND);
+    for (unsigned i = 0; i < sizeof crash_sigs / sizeof *crash_sigs; i++) {
+        struct sigaction old;
+        sigaction(crash_sigs[i], &sa, &old);
+        if (chain && old.sa_sigaction != on_crash) game_sa[crash_sigs[i]] = old;
+    }
 }
 
 __attribute__((constructor)) static void jjpmodes_init(void)
@@ -1058,6 +5524,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    hook_crashes(0);
     if (getenv("JJP_MODS_SELFTEST")) selftest();
     pthread_t t;
     if (pthread_create(&t, NULL, installer, NULL) == 0) pthread_detach(t);

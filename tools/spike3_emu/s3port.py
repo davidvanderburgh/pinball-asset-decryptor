@@ -1931,6 +1931,392 @@ def edge_lines(t, body, placed, notes):
     return e
 
 
+# ---- PAD-1328: the attract sequencer (the 64-bit counterpart of pinball_decryptor/plugins/stern/portattract.py) -----
+#: entries the runtime looks at (pad_mode_runtime.c: count <= 256; portattract.MAX_ENTRIES on Spike 2)
+ATTRACT_MAX = 256
+
+
+def _attract_run(t, entry, stride, page_at):
+    """how many entries in a row from `entry` hold a page that is code and a test that is 0 or code (each a
+    pointer-sized word: a RELATIVE relocation's target, or 0)"""
+    k = 0
+    while k < ATTRACT_MAX:
+        va = entry + stride * k
+        if t.off(va + stride - 1) is None or va in t.holes:
+            break
+        page = t.ptr.get(va + page_at)
+        test = t.ptr.get(va)
+        raw = t.b[t.off(va):t.off(va) + 8]
+        if page is None or not t.in_text(page) or not (test is None and raw == b"\0" * 8 or
+                                                       test is not None and t.in_text(test)):
+            break
+        k += 1
+    return k
+
+
+def attract_sequencer(t, proc_sleep):
+    """the attract sequencer's table, read off a 64-bit program: {"entry", "size", "page_at", "count", "create",
+    "sleep", "at", "seconds_at"} or None when the program has not exactly one.
+
+    The sequencer starts each page as a child process and stamps the cycle on it, as on Spike 2 (portattract.py):
+        ldr x0, [xE, #8] ; mov w1, #0 ; bl <child create> ; cbz x0 ; str wC, [x0, #0x108] ; ... mov w0, #1 ; bl <sleep>
+    with xE an entry of a table whose tests it calls through `blr x1` in the same function. Star Wars ELG 1.10: 28
+    entries of 16 bytes {test, page} at 0x6a45c0, Walking Dead Remastered and Star Wars 2025 the same shape; Pokemon
+    LE 0.82: 24 bytes {test, page, float seconds} (its page process gets seconds x 60 at +0x110). The words are
+    RELATIVE relocations (the file holds 0): the runtime reads them moved by the PIE's load address."""
+    found = {}
+    for i, w in enumerate(t.words):
+        if (w & 0xFC000000) != 0x94000000:
+            continue
+        a = t.tva + 4 * i
+        pre = [t.words[j] for j in range(max(0, i - 5), i)]
+        page_at = None
+        for k, x in enumerate(pre):
+            ls = _ls(x)
+            # PAD-1415: Pokemon, Fallout and Transformers load the page into x1 and move it to x0 after a `cbz x1`:
+            #   ldr x1, [xE, #8] ; cbz x1 ; mov x0, x1 ; mov w1, #0 ; bl <child create>
+            if ls and ls[0] == "ldr" and 8 <= ls[3] <= 16 and (
+                    ls[1] == 0 or (0xAA0003E0 | ls[1] << 16) in pre[k + 1:]):
+                page_at = ls[3]
+        if page_at is None or not any(x in (0x52800001, 0xD2800001) for x in pre):     # mov w1, #0 / mov x1, #0
+            continue
+        post = t.words[i + 1:i + 14]
+        stamp = None
+        for x in post[:6]:
+            ls = _ls(x)
+            if ls and ls[0] in ("strw", "str") and ls[2] == 0 and ls[3] >= 0x100:
+                stamp = ls[3]
+                break
+            if (x & 0xFFC003E0) == 0xBD000000 and ((x >> 10) & 0xFFF) * 4 >= 0x100:     # str s, [x0, #imm]
+                stamp = ((x >> 10) & 0xFFF) * 4
+                break
+        if stamp is None:
+            continue
+        if not any(_bl(a + 4 * (k + 1), x) == proc_sleep for k, x in enumerate(post)):
+            continue
+        f = func_of(t, a)
+        if f is None or a - f > 4 * 1200:
+            continue
+        body = [t.words[j] for j in range((f - t.tva) // 4, i)]
+
+        def tests(ws):                                                  # blr x1: the entry's test
+            return any((x & 0xFFFFFC1F) == 0xD63F0000 and ((x >> 5) & 31) == 1 for x in ws)
+        if not tests(body):
+            # Star Wars ELG 1.10 calls the tests in a helper of its own (0x138080: the next entry shown)
+            subs = {_bl(f + 4 * k, x) for k, x in enumerate(body)} - {None}
+            if not any(tests([x for _a, x in _window(t, s, 120)]) for s in subs if t.in_text(s)):
+                continue
+        bases = set()
+        for _a, _w, reg in _regs_walk(t, f, (a - f) // 4 + 1):
+            for kind, v in reg.values():
+                if kind in ("a", "g"):
+                    bases.add(v)
+        best = None
+        for b in sorted(bases):
+            if not t.is_data(b):
+                continue
+            for stride in (16, 24, 32):
+                run = _attract_run(t, b, stride, page_at)
+                if run >= 4 and (best is None or run > best[2]):
+                    best = (b, stride, run)
+        if best is None:
+            continue
+        b, stride, run = best
+        # a fixed count: the index's `cmp wI, #imm` (Star Wars 2025 LE: 0xb6), when it fits the run
+        cmps = [((x >> 10) & 0xFFF) for x in body if (x & 0xFFC0001F) == 0x7100001F and 8 <= ((x >> 10) & 0xFFF) < 255]
+        if not cmps:
+            # PAD-1415: the 24-byte sequencers test their index after the page (Transformers `cmp w20, #0x3a`, Fallout
+            # #0x40, Pokemon #0x32: past it the walk starts again at entry 0)
+            cmps = [((x >> 10) & 0xFFF) for x in t.words[i + 1:i + 60]
+                    if (x & 0xFFC0001F) == 0x7100001F and 8 <= ((x >> 10) & 0xFFF) < 255]
+        count = max(cmps) + 1 if cmps and max(cmps) + 1 <= run else run
+        if not 2 <= count <= ATTRACT_MAX:
+            continue
+        secs = None
+        if stride >= 24:
+            ok = 0
+            for k in range(count):
+                v = t.u32(b + stride * k + 16)
+                fv = struct.unpack("<f", struct.pack("<I", v or 0))[0]
+                ok += 0 <= fv < 600
+            secs = 16 if ok == count else None
+        found[(b, stride, count)] = {"entry": b, "size": stride, "page_at": page_at, "count": count,
+                                     "create": a + 4 * sext(w & 0x3FFFFFF, 26), "sleep": proc_sleep, "at": a,
+                                     "stamp": stamp, "seconds_at": secs}
+    if len(found) > 1:
+        # PAD-1415: Pokemon LE 0.82 has two of the shape: a 10-entry timed slideshow (0x3198290, sequencer 0x4c7190) that
+        # never runs in attract, and the attract mode's own 51 entries (0x3197b38, 0x49fcd0) - its pages are the ones
+        # gdb saw started in attract (PAD-1380's trace, caller 0x49fdb8). The longest table is the attract mode's.
+        top = sorted(found.values(), key=lambda v: -v["count"])
+        return top[0] if top[0]["count"] > top[1]["count"] else None
+    return next(iter(found.values())) if found else None
+
+
+def attract_pages(t, s):
+    """the page functions of the sequencer's table, in order (0 where an entry has none)"""
+    return [t.ptr.get(s["entry"] + s["size"] * k + s["page_at"], 0) for k in range(s["count"])]
+
+
+def attract_show(t, s):
+    """(player_advance, scene_show) the attract pages that play a clip put the scene on the glass with, each frame,
+    or None - read off the pages' own frame loop (Star Wars ELG 1.10's VideoSurface pages, 0x138330):
+        mov x0, xP ; bl <player_advance(player, float ms)> ; mov w1, #3 ; mov x0, xP ; bl <scene_show(player, 3)>
+    the same pair Aerosmith's OilProjectorLoop page calls on Spike 2 (portattract.show_lines)."""
+    votes = Counter()
+    seen = set()
+
+    def look(f, depth):
+        if not f or f in seen or not t.in_text(f):
+            return
+        seen.add(f)
+        ws = list(_window(t, f, 700))
+        for k in range(len(ws) - 4):
+            (a0, w0), (a1, w1), (a2, w2), (a3, w3), (a4, w4) = ws[k:k + 5]
+            mv = _mov_reg(w0)
+            if (mv and mv[0] == 0 and _bl(a1, w1) and w2 == 0x52800061 and _mov_reg(w3) == mv and _bl(a4, w4)):
+                votes[(_bl(a1, w1), _bl(a4, w4))] += 1
+        if depth:
+            for a, w in ws:
+                b = _bl(a, w) or _b(a, w)
+                if b and abs(b - f) < 0x20000:
+                    look(b, depth - 1)
+    for p in attract_pages(t, s):
+        look(p, 1)
+    return votes.most_common(1)[0][0] if votes else None
+
+
+#: the attract lines are always the target's own, read by attract_lines - never carried over from a reference port
+_ATTRACT_NAMES = ("attract_table", "attract_entry_size", "attract_page_at", "attract_count", "attract_sleep",
+                  "attract_show", "player_advance")
+_ATTRACT_LINE = re.compile(r"^(#.*?)?\b(site|data|value)\s+(%s)\b" % "|".join(_ATTRACT_NAMES))
+_ATTRACT_HOW = re.compile(r"^#\s+(%s):|^# ---- attract \(PAD-1328\)|^#   the attract pages' own clip loop"
+                          % "|".join(_ATTRACT_NAMES))
+
+
+def drop_carried_attract(body, placed, missing=None):
+    """PAD-1328: take out of a draft what the matcher carried over of the reference port's attract lines (the
+    reference's table and pages are its own game's); attract_lines reads the target's"""
+    body[:] = [l for l in body if not (_ATTRACT_LINE.match(l) or _ATTRACT_HOW.match(l))]
+    for n in _ATTRACT_NAMES:
+        placed.pop(n, None)
+        placed.pop("data:" + n, None)
+    if missing is not None:
+        missing[:] = [n for n in missing if n not in _ATTRACT_NAMES]
+
+
+def attract_lines(t, placed):
+    """PAD-1328: the port lines for the program's attract table ([] when it has none the runtime can use): the same
+    names as Spike 2's (portattract.lines), the table's words pointer-sized; and the scene show an item's page puts
+    the video bank's scene on the glass with (portattract.show_lines), when its pages have one"""
+    ps = placed.get("proc_sleep")
+    s = attract_sequencer(t, ps) if ps else None
+    if s is None:
+        # PAD-1415: Pokemon, Fallout and Transformers walk 24-byte {test, page, float seconds} tables too (PAD-1380 had
+        # read Pokemon's 10-entry slideshow, 0x3198290, which never runs in attract, and taken a lamp-show process
+        # starting pages inline, 0x4dbca0.., for its attract): gdb on the child create (rig, hidden, muted) saw every
+        # page of their attract started from the table walk - attract_sequencer reads them now
+        return []
+    placed["data:attract_table"] = s["entry"]
+    out = ["# ---- attract (PAD-1328): the attract mode's page table, read off this program's sequencer (its child "
+           "create at 0x%x); an owner's attract items play between its pages ----" % s["at"],
+           "data  attract_table       0x%08x   # %d entries {test, page%s}, 8-byte pointers (RELATIVE)"
+           % (s["entry"], s["count"], ", float seconds" if s["seconds_at"] else ""),
+           "value attract_entry_size  %d" % s["size"],
+           "value attract_page_at     %d" % s["page_at"],
+           "value attract_count       %d" % s["count"],
+           "site  attract_sleep       0x%08x 0x%08x 0x%08x" % (s["sleep"], t.u32(s["sleep"]), t.u32(s["sleep"] + 4))]
+    sh = attract_show(t, s)
+    if sh:
+        adv, show = sh
+        out += ["#   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame",
+                "site  attract_show        0x%08x 0x%08x 0x%08x" % (show, t.u32(show), t.u32(show + 4))]
+        if "player_advance" not in placed:
+            out.append("site  player_advance      0x%08x 0x%08x 0x%08x" % (adv, t.u32(adv), t.u32(adv + 4)))
+            placed["player_advance"] = adv
+        placed["attract_show"] = show
+    return out
+
+
+# ---- PAD-1607: the playfield inserts of a Spike 3 program, read off its own tables ------------------------------
+#: a light's record in the 64-bit light table: 40 bytes indexed by light id, the u16 at +26 its device (its place in
+#: the device table, from 1). Star Wars ELG 1.10: the table at 0x6f5e70 (its GOT slot 0x6a34f8), light 66 -> device
+#: 78 DEATH STAR (X2), light 3 -> device 31 LEFT OUTLANE: the same light ids as its Spike 2 build's port, all 66.
+LIGHT_REC = 40
+LIGHT_DEV = 26
+#: a device record's picture (a pointer at +0x18) and its place on it (two s16 at +0x2c: ELG's DEATH STAR (X2) at
+#: 49,60 and LEFT OUTLANE at 21,353, as the Spike 2 build's device table has them)
+DEV_IMAGE = 0x18
+DEV_XY = 0x2C
+
+
+def _device_table(t, recs):
+    """the address of the device table's first record (*recs*: device_records' list of it), or None"""
+    if len(recs) < 3:
+        return None
+    for a in t.ptr:
+        if all(_dev_name(t, a + 0x50 * k) == recs[k][0] for k in range(3)):
+            return a
+    return None
+
+
+def _dev_name(t, a):
+    p = t.ptr.get(a)
+    o = t.off(p) if p else None
+    if o is None:
+        return None
+    raw = t.b[o:t.b.find(b"\0", o, o + 80)]
+    try:
+        name = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        name = raw.decode("latin1")
+    return name if name and len(name) <= 40 and name.isprintable() else None
+
+
+def light_devices(t, n_lights, recs):
+    """{light id: index into *recs*} of the 64-bit light table (:data:`LIGHT_REC`-byte records indexed by light id,
+    a light's device at +:data:`LIGHT_DEV`): the table some pointer of the program names (its GOT slot; ELG:
+    0x6a34f8 -> 0x6f5e70) whose lights 1..*n_lights* are distinct lamps of *recs* (:func:`device_records`); {} when
+    none is. The device numbers count from 1 (ELG: light 67 names device 28, PLAYFIELD GI 1, recs[27]: the table's
+    first record is no device)."""
+    if not n_lights:
+        return {}
+
+    def dev(a):
+        o = t.off(a + LIGHT_DEV)
+        return struct.unpack_from("<H", t.b, o)[0] if o is not None else None
+    targets = sorted(set(t.ptr.values()))
+    for one in (1, 0):
+        lamp = {k + one for k, r in enumerate(recs) if r[3] == 3}
+        if not lamp:
+            return {}
+        for v in targets:
+            if dev(v + LIGHT_REC) not in lamp or dev(v + LIGHT_REC * n_lights) not in lamp:
+                continue
+            got = {}
+            for k in range(1, n_lights + 1):
+                d = dev(v + LIGHT_REC * k)
+                if d not in lamp:
+                    break
+                got[k] = d - one
+            if len(got) == n_lights and len(set(got.values())) >= 0.9 * n_lights:   # each light its own channel
+                return got
+    return {}
+
+
+def inserts_a64(t, lamp_group):
+    """PAD-1607: the playfield inserts of a 64-bit program as lampmap.inserts' dicts ([] when its tables are not
+    read): the lamp records (light_lists: the light ids of each fixture), each light's device off the light table
+    (light_devices: the run of light records whose devices are distinct lamps), each device's name, picture and place off the device table. A title with no Spike 2 build of
+    its own gets its `lamp` lines this way; shot ties are not read (shot mask 0)."""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from pinball_decryptor.plugins.stern import lampmap as LM
+    calls = [b for a, w in _window(t, lamp_group, 40) for b in [_bl(a, w)] if b] if lamp_group else []
+    lists = light_lists(t, calls[1]) if len(calls) > 1 else []
+    recs = device_records(t)
+    base = _device_table(t, recs)
+    if not lists or not recs or base is None:
+        return [], ""
+    n_lights = max(i for l in lists for i in l) if any(lists) else 0
+    devs = light_devices(t, n_lights, recs)
+    if not devs:
+        return [], ""
+
+    def device(k):
+        a = base + 0x50 * k
+        name, g, idx, cls = recs[k]
+        pi = t.ptr.get(a + DEV_IMAGE)
+        po = t.off(pi) if pi else None
+        image = t.b[po:t.b.find(b"\0", po, po + 200)].decode("latin1") if po is not None else ""
+        o = t.off(a + DEV_XY)
+        x, y = struct.unpack_from("<hh", t.b, o) if o is not None else (0, 0)
+        return dict(dev=k, name=name, image=image, group=g, index=idx, cls=cls, x=x, y=y)
+    lights = [None] + [device(devs[i]) for i in range(1, n_lights + 1)]
+    lamps = [dict(lamp=k, kind=0, lights=list(ids)) for k, ids in enumerate(lists)]
+    # the picture the inserts are drawn on: the one giving the most inserts, its cabinet lights left out (Walking Dead
+    # Remastered LE 0.92 draws them on TestMenu/picnic_pf; its "playfield" holds only the cabinet's expression lights;
+    # Fallout LE 0.82 draws them on no picture at all ("": its "playfield" holds the cabinet's lights)
+    pics = sorted({d["image"] for d in lights[1:] if d
+                   and not any(w in d["image"].lower() for w in LM._NOT_PLAYFIELD)})
+    best = max(((LM.inserts_of(lights, lamps, im), im) for im in pics), key=lambda x: (len(x[0]), x[1]),
+               default=([], ""))
+    ins, image = best
+    seen, out = set(), []
+    for i in ins:                                       # a fixture the lamp table lists twice (ELG's DEATH STAR (X2))
+        key = tuple(i["lights"])
+        if key not in seen:
+            seen.add(key)
+            out.append(i)
+    return out, image
+
+
+def lamp_lines_a64(t, placed):
+    """PAD-1607: the port's `lamp` lines read off the 64-bit program's own tables (inserts_a64), [] when not read"""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from pinball_decryptor.plugins.stern import lampmap as LM
+    ins, image = inserts_a64(t, placed.get("lamp_group"))
+    if not ins:
+        return []
+    return (["# ---- lamps (PAD-1607): read off the 64-bit light table (%d-byte records, a light's device at +%d), "
+             "the lamp records and the device table ----" % (LIGHT_REC, LIGHT_DEV),
+             "# %d inserts %s; shot ties not read (shot mask 0)" % (
+                 len(ins), "on the %s picture" % image if image else
+                 "drawn on no picture (the device table names none for them)")]
+            + [LM.lamp_line(dict(i, shot=0)) for i in ins])
+
+
+# ---- PAD-1328: the cabinet's expression lights on a Spike 3 program --------------------------------------------
+def cabinet_a64(t, lamp_group):
+    """the cabinet's expression lights of a 64-bit program, as lampmap.cabinet's dicts (placed on the cabinet drawing),
+    or []. Each colour channel of a Spike 3 pixel is a lamp of its own in the device table (`SPEAKER L 1-R`, `-G`,
+    `-B`), and a light's id is its rank among the table's lamps + 1 (every 3-light record of the light table names
+    one fixture's R, G and B that way on all six titles with cabinet lights); a pixel is the light-table record
+    holding its three channels."""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from pinball_decryptor.plugins.stern import lampmap as LM
+    calls = [b for a, w in _window(t, lamp_group, 40) for b in [_bl(a, w)] if b] if lamp_group else []
+    lists = light_lists(t, calls[1]) if len(calls) > 1 else []
+    devs = [d for d in device_records(t) if d[3] == 3]
+    order, out = {"R": 0, "G": 1, "B": 2}, []
+    for k, ids in enumerate(lists):
+        if len(ids) != 3 or not all(0 < i <= len(devs) for i in ids):
+            continue
+        names = [devs[i - 1][0].upper() for i in ids]
+        m = [re.match(r"^(.*)-([RGB])$", n) for n in names]
+        if not all(m) or len({x.group(1) for x in m}) != 1 or sorted(x.group(2) for x in m) != ["B", "G", "R"]:
+            continue
+        name = m[0].group(1)
+        role = LM.cabinet_role(name)
+        if not role:
+            continue
+        rgb = [0, 0, 0]
+        for i, x in zip(ids, m):
+            rgb[order[x.group(2)]] = i
+        g, idx = devs[rgb[0] - 1][1:3]
+        out.append(dict(lamp=k, name=name, lights=rgb, role=role[0], side=role[1], n=role[2], group=g, index=idx,
+                        x=0, y=0))
+    return LM.place_cabinet(out)
+
+
+def cabinet_lines_a64(t, placed):
+    """PAD-1328: the port's `cablamp` lines, read off this program's own device and light tables ([] with no cabinet)"""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from pinball_decryptor.plugins.stern import lampmap as LM
+    cab = cabinet_a64(t, placed.get("lamp_group"))
+    if not cab:
+        return []
+    lines = LM.cabinet_lines(None, cab=cab)
+    lines[0] = lines[0].replace("read by lamp_map.py", "read off the 64-bit device and light tables (PAD-1328)")
+    return lines
+
+
 def draft(ref, rport, tgt, game=None, version=None):
     scan(ref)
     scan(tgt)
@@ -2263,12 +2649,12 @@ GAME_VALUE = re.compile(r"(show_(secs|name|kind|call)_\d+|show_proc|countdown_\w
 #: coil_give lines up, its coil_take has no counterpart, and the runtime arms held coils on both or neither)
 SITE_PAIRS = (("coil_take", "coil_give"),)
 GAME_DATA = re.compile(r"right_gate_obj$")
-#: the screen and clip features name the title's own hud / video bank scenes (per game): their sites, globals and
-#: values are placed and written as comments until a title's scenes are named
-SCREEN_CLIP_SITES = SCREEN_SITES + CLIP_SITES + ("dynamic_cast", "resource_get", "surface_set_video",
-                                                  "surface_duration", "surface_position", "string_new", "surface_seek")
-SCREEN_CLIP_DATA = ("resource_manager", "typeinfo_resource", "typeinfo_scene_player")
-SCREEN_CLIP_VALUES = ("scene_player_scene", "node_visible_vfn", "surface_playing")
+#: the screen and clip features name the title's own hud / video bank scenes (per game). PAD-1380: the clip route's
+#: sites, globals and values are carried (unused until the port names its video bank, proven on the rig); the
+#: screen's finders are placed and written as comments until a title's HUD is measured
+SCREEN_ONLY_SITES = SCREEN_SITES
+SCREEN_ONLY_VALUES = ("node_visible_vfn",)
+SCREEN_NOTE = "# not carried - the screen feature needs this title's hud scene measured: "
 #: a placed function must be at least this alike its reference (the share of instructions that line up)
 SIM_MIN = 0.75
 
@@ -2598,9 +2984,8 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
             missing.append(name)
             continue
         line = "site %-16s 0x%08x 0x%08x 0x%08x" % (name, b, tgt.u32(b), tgt.u32(b + 4))
-        if name in SCREEN_CLIP_SITES:
-            body.append("# not carried - the screen and clip features name this title's hud / video bank scenes: "
-                        + line)
+        if name in SCREEN_ONLY_SITES:
+            body.append(SCREEN_NOTE + line)
             continue
         body.append("#   %s: %s (%.0f%% alike)" % (name, how, 100 * sm))
         body.append(line)
@@ -2659,9 +3044,6 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
         how = ("read off the engine's own code" if eng is not None else
                "%d of %d lined-up instructions" % (top[0][1], sum(c.values())))
         line = "data %-22s 0x%08x   # %s" % (name, b, how)
-        if name in SCREEN_CLIP_DATA:
-            body.append("# not carried (screens/clips): " + line)
-            continue
         body.append(line)
         placed["data:" + name] = b
     # ---- values
@@ -2719,8 +3101,8 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
             nv = top[0][0]
             line = "value %-25s %s    # %d of %d lined-up instructions of the placed sites" % (
                 name, ("0x%x" % nv) if t[2].startswith("0x") else nv, top[0][1], sum(c.values()))
-        if name in SCREEN_CLIP_VALUES:
-            body.append("# not carried (screens/clips): " + line)
+        if name in SCREEN_ONLY_VALUES:
+            body.append(SCREEN_NOTE + line)
             continue
         body.append(line)
         placed["value:" + name] = nv
@@ -2769,6 +3151,14 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
     edge_lines(tgt, body, placed, notes)
     if "switch_edge" in placed:
         missing = [n for n in missing if n not in _EDGE_NAMES]
+    drop_carried_attract(body, placed, missing)                         # PAD-1328: the target's own, below
+    att = attract_lines(tgt, placed)
+    if att:
+        body += [""] + att
+    body[:] = [l for l in body if not l.startswith(("cablamp ", "# cablamp "))]   # the reference's cabinet is its own
+    cab = cabinet_lines_a64(tgt, placed)                                # PAD-1328
+    if cab:
+        body += [""] + cab
     if notes:
         body += ["", "# ---- checks ----"] + ["# " + n for n in notes]
     core_missing = [grp for grp in CORE if not any(n in placed for n in grp) and not
@@ -2779,7 +3169,239 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
     return "\n".join(head + body) + "\n", M, core_missing, missing
 
 
+
+# ---- PAD-1673: the screen game's sites on Spike 3 (PAD-1656's, read off each 64-bit program) -----------------------
+#: the names screen_game_lines writes (the runtime's flipper, launch and fire holds)
+SG_SITES = ("flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1", "launch_hold_2",
+            "launch_hold_3", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3")
+
+
+def _branch_to(va, w):
+    """b / bl from va -> its target, else None"""
+    return va + 4 * sext(w & 0x3FFFFFF, 26) if (w & 0x7C000000) == 0x14000000 else None
+
+
+def _fn_start(t, va):
+    """The function va is in: the call graph's start before it, or a later one where alignment padding (`nop`) or a
+    `ret` ends the code before a prologue - `stp .., [sp, #-n]!`, `sub sp`, or the stack guard's `adrp ; ldr ; sub sp`
+    (a function reached only through a table or a tail call is not a start the graph knows)."""
+    f = func_of(t, va) or t.tva
+    W, k = t.words, (va - t.tva) // 4
+    while k > (f - t.tva) // 4:
+        if W[k - 1] in (0xD503201F, 0xD65F03C0) and ((W[k] & 0xFFC003E0) == 0xA98003E0
+                                                    or (W[k] & 0xFF0003FF) == 0xD10003FF
+                                                    or ((W[k] & 0x9F000000) == 0x90000000 and k + 2 < len(W)
+                                                        and (W[k + 2] & 0xFF0003FF) == 0xD10003FF)):
+            return t.tva + 4 * k
+        k -= 1
+    return f
+
+
+def _frame(W, i):
+    """The stack frame the function at word i opens with (bytes): its `stp .., [sp, #-n]!` or `sub sp, sp, #n`, the
+    stack guard's `adrp ; ldr` before it (0 when neither)"""
+    for w in W[i:i + 3]:
+        if (w & 0xFFC003E0) == 0xA98003E0:
+            return -sext((w >> 15) & 0x7F, 7) * 8
+        if (w & 0xFF0003FF) == 0xD10003FF:
+            return (w >> 10) & 0xFFF
+    return 0
+
+
+def _fn_words(t, start):
+    """(index of start, index of the next function's start) in t.words: the call graph's next start, or alignment
+    padding before a prologue (_fn_start's rule) when that comes first"""
+    i = (start - t.tva) // 4
+    k = bisect.bisect_right(t.starts, start)
+    end = (t.starts[k] if k < len(t.starts) else t.tva + 4 * len(t.words) - 4) - t.tva
+    for j in range(i + 1, end // 4):
+        if t.words[j - 1] == 0xD503201F and _fn_start(t, t.tva + 4 * j) == t.tva + 4 * j:
+            return i, j
+    return i, end // 4
+
+
+def screen_game_a64(t, ball_launch, hook_dispatch):
+    """PAD-1673: the framework routines the screen game holds, on a Spike 3 program (scan()ed), each by the shape
+    Star Wars ELG 1.10's was matched by against its Spike 2 build (docs/plans/video_mode_spike3.md):
+      flippers_off   the all-flippers loop that clears bit 1 and sets bit 2 of each flipper's +6 flags
+                     (`and wN, wN, #0xfffffffd ; orr wN, wN, #4 ; strh wN, [x, #6]`)
+      flippers_on    the all-flippers loop that sets 6 where bit 1 is clear (`tbnz w, #1 ; orr w, w, #6 ;
+                     strh [x, #6]` inside a loop): the one with a backward branch
+      flipper_query_call  the flipper policy's `mov w0, #0x40` then `bl hook_dispatch` (the function tests 0x216)
+      launch_hold_n  every function but ball_launch that calls the eject ball_launch calls (with `mov w2, #8`)
+                     and reads flag 12 or 13 (`mov w0, #12 / #13`), with a small frame (64 bytes at most: the
+                     serve state machine, which also does, is the fire handlers' to hold)
+      plunger_device the halfword those load into w0 last before the eject (`ldrh w0, [xN, #imm]`, xN an adrp + add)
+      device_fire_n  the fire handlers of the framework's device kinds table (32-byte entries {a, b, fire, c}: kinds 1,
+                     2 and 6 share b and fire, kind 3 is empty): kinds 0, 1, 4 and 5's
+    -> {name: va} (plunger_device under "data:plunger_device"); a name not found is left out."""
+    W, base, out = t.words, t.tva, {}
+
+    def at(k):
+        return base + 4 * k
+
+    def m(w, mask, val):
+        return (w & mask) == val
+    # flippers off / on
+    offs, ons = set(), set()
+    for k in range(2, len(W) - 3):
+        w = W[k]
+        if m(w, 0xFFFFFC00, 0x121E7800) and m(W[k + 1], 0xFFFFFC00, 0x321E0000) \
+                and m(W[k + 2], 0xFFFFFC00, 0x79000C00):
+            offs.add(_fn_start(t, at(k)))
+        if m(w, 0xFFFFFC00, 0x321F0400) and m(W[k + 1], 0xFFFFFC00, 0x79000C00) \
+                and any(m(W[k - j], 0xFFF80000, 0x37080000) for j in (1, 2)):
+            ons.add(_fn_start(t, at(k)))
+
+    def loops(f):                                            # the all-flippers one: one flipper's has no loop
+        i, e = _fn_words(t, f)
+        return any(m(W[j], 0xFF00001F, 0x54000003) and sext((W[j] >> 5) & 0x7FFFF, 19) < 0 for j in range(i, e))
+    offs = sorted(f for f in offs if loops(f))
+    if len(offs) == 1:
+        out["flippers_off"] = offs[0]
+        cand = sorted(f for f in ons if loops(f) and f > offs[0])
+        if cand:
+            out["flippers_on"] = cand[0]
+    # the flipper policy's query
+    hits = []
+    for k in range(len(W) - 4):
+        if W[k] == 0x52800800:                                   # mov w0, #0x40
+            for j in range(1, 4):
+                if _bl(at(k + j), W[k + j]) == hook_dispatch:
+                    i, e = _fn_words(t, _fn_start(t, at(k)))
+                    if any(m(W[x], 0xFFFFFFE0, 0x528042C0) for x in range(i, e)):   # mov wN, #0x216
+                        hits.append(at(k + j))
+                    break
+    if len(set(hits)) == 1:
+        out["flipper_query_call"] = hits[0]
+    # the eject, the launch routines, the plunger's device
+    eject = None
+    if ball_launch:
+        i, e = _fn_words(t, ball_launch)
+        for k in range(i, e):
+            tg = _branch_to(at(k), W[k])
+            if tg and any(W[k - j] == 0x52800102 for j in range(1, 7)):   # mov w2, #8
+                eject = tg
+                break
+    if eject:
+        holds, dev = [], set()
+        for k in range(len(W)):
+            if _branch_to(at(k), W[k]) != eject:
+                continue
+            f = _fn_start(t, at(k))
+            if f == ball_launch:
+                continue
+            i, e = _fn_words(t, f)
+            if not any(W[x] in (0x52800180, 0x528001A0) for x in range(i, e)):   # mov w0, #12 / #13
+                continue
+            if _frame(W, i) > 64:            # the serve state machine (a big frame) is the fire handlers' to hold
+                continue
+            if f not in holds:
+                holds.append(f)
+            regs, last = {}, None
+            for x in range(i, k):
+                p = _adrp(at(x), W[x])
+                a = _add_imm(W[x])
+                if p:
+                    regs[p[0]] = p[1]
+                elif a and a[1] in regs:
+                    regs[a[0]] = regs[a[1]] + a[2]
+                elif m(W[x], 0xFFC0001F, 0x79400000):                 # ldrh w0, [xN, #imm]
+                    n = (W[x] >> 5) & 31
+                    last = regs[n] + ((W[x] >> 10) & 0xFFF) * 2 if n in regs else None
+            if last is not None:
+                dev.add(last)
+        for n, f in enumerate(sorted(holds)[:4]):
+            out["launch_hold_%d" % n] = f
+        if len(dev) == 1:
+            out["data:plunger_device"] = dev.pop()
+    # the device kinds' fire handlers
+    tables = []
+    for s in sorted(t.ptr):
+        e = [[t.ptr.get(s + 32 * kk + 8 * j) for j in range(4)] for kk in range(8)]
+        if not (e[0][2] and e[1][2] and e[4][2] and e[5][2]) or any(e[3]):
+            continue
+        if not (e[1][1] == e[2][1] == e[6][1] and e[1][2] == e[2][2] == e[6][2]):
+            continue
+        fires = [e[0][2], e[1][2], e[4][2], e[5][2]]
+        if len(set(fires)) == 4 and all(t.in_text(x) for x in fires):
+            tables.append(fires)
+    if len(tables) == 1:
+        for n, f in enumerate(tables[0]):
+            out["device_fire_%d" % n] = f
+    return out
+
+
+def screen_game_lines(t, have):
+    """The port lines the screen game needs that a port's lines *have* (its `site` / `data` / `value` names) lack:
+    the drain's edge point (PAD-1322, switch_edge_point) and screen_game_a64's sites. -> (lines, names missing)."""
+    names = {}
+    for l in have:
+        p = l.split()
+        if len(p) >= 3 and p[0] in ("site", "data", "value"):
+            names[p[1]] = int(p[2], 0) if p[0] != "value" else p[2]
+    lines, missing = [], []
+    if "switch_edge" not in names:
+        e = switch_edge_point(t)
+        if e:
+            lines += ["#   switch_edge: the 64-bit drain's per-edge point - every switch edge passes it after its level "
+                      "is written, before its handler bits are read (PAD-1322)",
+                      "site %-19s 0x%08x 0x%08x 0x%08x" % ("switch_edge", e["site"], t.u32(e["site"]), t.u32(e["site"] + 4))]
+            lines += ["value %-25s %s    # read off the drain's own code (PAD-1322)"
+                      % (n, e["reg"] if n == "switch_record_reg" else "0x%x" % e[n[len("switch_"):]])
+                      for n in EDGE_VALUES if n not in names]
+            if e["mode_mask"] and "mode_mask" not in names:
+                lines.append("data %-22s 0x%08x   # the drain's own (PAD-1322)" % ("mode_mask", e["mode_mask"]))
+            if any(n.startswith("switch_hit") for n in names) and "switch_edge_shots" not in names:
+                lines.append("value switch_edge_shots        0    # the edge point is for the buttons; the shots stay "
+                             "the switch_hit sites'")
+        else:
+            missing.append("switch_edge")
+    found = screen_game_a64(t, names.get("ball_launch"), names.get("hook_dispatch"))
+    want = [n for n in SG_SITES if n not in names]
+    if want or "plunger_device" not in names:
+        lines.append("# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this program by the shape Star Wars "
+                     "ELG 1.10's was matched by (s3port.py screen_game_a64)")
+    for n in want:
+        if n in found:
+            lines.append("site %-19s 0x%08x 0x%08x 0x%08x" % (n, found[n], t.u32(found[n]), t.u32(found[n] + 4)))
+        elif n != "launch_hold_3":
+            missing.append(n)
+    if "plunger_device" not in names:
+        if "data:plunger_device" in found:
+            lines.append("data %-19s 0x%08x" % ("plunger_device", found["data:plunger_device"]))
+        else:
+            missing.append("plunger_device")
+    return lines, missing
+
+
+def screen_game_main(argv):
+    """s3port.py screen-game <Spike 3 game ELF> <its port> [--write]: the screen game's lines the port lacks (printed;
+    --write appends them to the port)."""
+    ap = argparse.ArgumentParser(prog="s3port.py screen-game")
+    ap.add_argument("elf")
+    ap.add_argument("port")
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    t = Elf(a.elf)
+    scan(t)
+    with open(a.port, encoding="utf-8") as f:
+        text = f.read()
+    lines, missing = screen_game_lines(t, text.splitlines())
+    for l in lines:
+        print(l)
+    if missing:
+        print("# NOT FOUND: %s" % ", ".join(missing))
+    if a.write and lines:
+        with open(a.port, "a", encoding="utf-8", newline="\n") as f:
+            f.write(("" if text.endswith("\n") else "\n") + "\n".join(lines) + "\n")
+    return 1 if missing else 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "screen-game":           # PAD-1673
+        return screen_game_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("ref_elf")
     ap.add_argument("ref_port")

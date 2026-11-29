@@ -39,8 +39,17 @@ _R_RELATIVE = 1027
 _REC_SIZES = (24, 32, 40, 48)
 _MIN_REQUESTS = 8
 _MAX_REQUESTS = 1 << 20
-#: share of the sound ids a genuine request table reaches (Spike 2's bound, sound_requests.py)
-_SPAN_NUM, _SPAN_DEN = 9, 10
+#: share of the sound ids a genuine request table reaches by itself. Spike 2's bound
+#: (sound_requests.py) is 9/10, and Fallout, Pokemon, both Star Wars 2025 and ELG reach 96-100%;
+#: Transformers LE 0.96's 1545 requests reach 66% of its 4945 sound ids (PAD-1359: 1490 of them
+#: name a recording).
+_SPAN_NUM, _SPAN_DEN = 1, 2
+#: a table reaching less is still the request table when it reaches at least a tenth of the sound
+#: ids and DOMINATES: :data:`_DOMINANCE` times the reach of every other registry table. Walking
+#: Dead Remastered LE 0.92's 817 requests reach 1344 of its 7836 sound ids (17%; 746 of them name
+#: a recording), the next table 9. No other registry table of any card reaches 2%.
+_FLOOR_NUM, _FLOOR_DEN = 1, 10
+_DOMINANCE = 3
 LIST_MAX = 1 << 16
 #: name groups: five equal pointers to the entry's name (then a zero), 48 bytes apart
 _GROUP_PTRS = 5
@@ -138,12 +147,13 @@ def _read_list(prog, va):
 def request_table(prog, fragments):
     """``[[sid, ...] per request]`` of the game program, or ``[]``.
 
-    A registry triple ``{table, count, size}`` is taken only when its table's last record points
-    at the table's own end, and its lists then have to reach most of the card's *fragments*
-    sound ids (the meaning test that tells the table from the generator's other tables)."""
+    A registry triple ``{table, count, size}`` is a candidate only when its table's last record
+    points at the table's own end. The one whose lists reach the most of the card's *fragments*
+    sound ids is taken when it reaches half of them, or a tenth and :data:`_DOMINANCE` times any
+    other candidate (the meaning test that tells the table from the generator's other tables)."""
     if not fragments:
         return []
-    best = None
+    found = []
     for a, table in prog.rel.items():
         count = prog.u64(a + 8)
         size = prog.u64(a + 16)
@@ -159,11 +169,18 @@ def request_table(prog, fragments):
             p = prog.ptr(table + r * size + field)
             lists.append(_read_list(prog, p) if p else [])
         reach = len({s for li in lists for s in li if s < fragments})
-        if reach * _SPAN_DEN < fragments * _SPAN_NUM:
-            continue
-        if best is None or count > len(best):
-            best = lists
-    return best or []
+        if reach:
+            found.append((reach, count, lists))
+    if not found:
+        return []
+    found.sort(key=lambda f: (f[0], f[1]), reverse=True)
+    reach, _count, lists = found[0]
+    runner_up = found[1][0] if len(found) > 1 else 0
+    if reach * _SPAN_DEN >= fragments * _SPAN_NUM:
+        return lists
+    if reach * _FLOOR_DEN >= fragments * _FLOOR_NUM and reach >= _DOMINANCE * runner_up:
+        return lists
+    return []
 
 
 def menu_entries(prog, lists):
@@ -267,7 +284,12 @@ def sound_parts(image_path):
     """``{sid: [idx, ...]}``: the master-directory records (Extract's ``idxNNNN.wav``) each sound
     id of the plaintext Spike 3 ``image.bin`` at *image_path* plays, its first part first.
     ``{}`` when the container's descriptor table is not where its header says. *image_path* may
-    be an open binary file (PAD-1296: one read off a card's volume)."""
+    be an open binary file (PAD-1296: one read off a card's volume).
+
+    PAD-1379: a music bank ``image-scNN.bin`` too (docs/plans/spike3_modes.md "Music modes for bank
+    songs"): its header's 0x20 is 0 and its own descriptor table runs from 0x28 to 0x48, the sound-id
+    count at 0x5c and the records at 0x60; its sound id ``n`` is the game's ``NN << 16 | n``, and the
+    indices are the bank's records (Extract's ``music_catNN_NNNN``)."""
     import contextlib
     from .info import container_counts
     opened = (open(image_path, "rb") if isinstance(image_path, (str, bytes, os.PathLike))
@@ -275,14 +297,25 @@ def sound_parts(image_path):
     with opened as f:
         f.seek(0)
         head = f.read(0x100)
-        fragments, count = container_counts(head)
-        if not fragments or not count:
+        if len(head) < 0x68:
             return {}
         md = struct.unpack_from("<Q", head, 0x40)[0]
-        tend = struct.unpack_from("<Q", head, _DESC_TABLE_END)[0]
-        tstart = tend - 8 * _PTRS_PER_SID * fragments
+        if struct.unpack_from("<Q", head, _DESC_TABLE_END)[0] == 0:          # a music bank
+            tstart, tend = struct.unpack_from("<Q", head, 0x28)[0], struct.unpack_from("<Q", head, 0x48)[0]
+            fragments, count = struct.unpack_from("<II", head, 0x5c)
+            if not (0 < fragments < 500_000 and 0 < count < 500_000) \
+                    or tend - tstart != 8 * _PTRS_PER_SID * fragments:
+                return {}
+            low = 0x68
+        else:
+            fragments, count = container_counts(head)
+            if not fragments or not count:
+                return {}
+            tend = struct.unpack_from("<Q", head, _DESC_TABLE_END)[0]
+            tstart = tend - 8 * _PTRS_PER_SID * fragments
+            low = 0x80
         size = f.seek(0, 2)
-        if not 0x80 <= tstart < tend <= md or md + 24 * count > size:
+        if not low <= tstart < tend <= md or md + 24 * count > size:
             return {}
         f.seek(tstart)
         t = f.read(tend - tstart)
@@ -315,6 +348,21 @@ def sound_parts(image_path):
                 parts.append(i)
         if parts:
             out[sid] = parts
+    return out
+
+
+def song_plays(image, banks=None):
+    """PAD-1379: ``{sid: [slot, ...]}`` - every sound id of the card the records it plays, first part first, as
+    the project's song slots name them: ``image.bin``'s (*image*, a path or an open file) by their idx, a music
+    bank's (*banks*, ``{NN: path or file}`` of ``image-scNN.bin``) as ``NN << 16 | n`` playing
+    :func:`.sound_modes.bank_slot_key` of its records. What :func:`.cab_shows.sids_for_slot` reads a show's
+    song's sound ids from (engine._sound_id_plays' shape on Spike 2)."""
+    from .sound_modes import bank_slot_key
+    out = dict(sound_parts(image)) if image is not None else {}
+    for nn, f in sorted((banks or {}).items()):
+        for n, recs in sound_parts(f).items():
+            if 0 <= n <= 0xFFFF:
+                out[(int(nn) << 16) | n] = [bank_slot_key(nn, r) for r in recs]
     return out
 
 

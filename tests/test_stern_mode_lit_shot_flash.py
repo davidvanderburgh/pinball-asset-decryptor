@@ -99,7 +99,7 @@ def test_the_runtime_makes_the_call_with_a_shows_limits():
         assert body.index(limit) < call, limit
     branch = body[call:body.index("rec = ((proc_create_fn)")]
     assert "arg = pm_port_value(key, -1);" in branch and "if (arg >= 0) {" in branch
-    assert "((void (*)(unsigned))(unsigned long)at)((unsigned)arg);" in branch and "show_now.call = 1;" in branch
+    assert "OG_SELF(((void (*)(unsigned))(unsigned long)at)((unsigned)arg));" in branch and "show_now.call = 1;" in branch
     # stopped at its length to the tick, as the game's own caller stops it (no margin, as a process show has)
     assert "* 1000ul : SHOW_MAX_MS;" in branch and "+ 500ul" not in branch
     assert "show_now.call = 0;" in body[body.index("rec = ((proc_create_fn)"):]
@@ -115,7 +115,7 @@ def test_the_runtime_makes_the_call_with_a_shows_limits():
 def test_the_mode_file_plays_it_on_each_scoring_hit():
     src = (SDK / "mode_file.c").read_text(encoding="utf-8")
     assert 'TEXT("show_hit", show_hit)' in src and "char show_hit[40];" in src
-    shot = _fn(src, "static void on_shot(uint64_t mask)")
+    shot = _fn(src, "static void run_shot(uint64_t mask, unsigned p)")   # PAD-1401: each runner's part
     pay = shot[:shot.index("penalty_bits(M)")]                  # in the scoring hit's own block
     assert 'if (!game_show(M, cfg.show_hit, "a shot"))\n            pm_lamp_flash(' in pay
     assert "static int game_show(" in src
@@ -148,7 +148,9 @@ def test_the_lights_page_offers_it():
     from pinball_decryptor.webui.tabs import modes as M
     assert "show_hit" in M._STR_FIELDS and M._DEFAULTS["show_hit"] == "(none)"
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
-    assert 'When a shot is hit</span><${Select} value=${f.show_hit}' in js and 'k="f:show_hit"' in js
+    # PAD-1475 reopened: its pick (ShowSelect: the list and Another, by its number) saves f:show_hit
+    assert 'When a shot is hit</span><${ShowSelect} k="show_hit" value=${f.show_hit}' in js
+    assert "setF(k, v, true)" in js
 
 
 def test_the_docs_say_so():

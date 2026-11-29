@@ -26,6 +26,7 @@ from .core.updater import (AUTO_DOWNLOAD_DEFAULT, AUTO_DOWNLOAD_KEY,
 from .webui import compat
 from .webui.compat import filedialog, messagebox
 from .webui.i18n import translator
+from .core import pad_temp
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,8 @@ PROJECT_FIELDS = (
     ("modpack_dst", "transfer_dst_var", "path", ""),
     ("modpack_oldstock", "transfer_oldstock_var", "path", ""),
     ("modpack_newimg", "transfer_newimg_var", "path", ""),
+    ("modpack_port_imgs", "port_imgs_var", "path", ""),
+    ("modpack_port_out", "port_out_var", "path", ""),
 )
 
 #: Fields anchors have carried since they first existed: a project file
@@ -256,6 +259,30 @@ class UiQueue(queue.Queue):
             self._pending = False
 
 
+def geometry_from_settings(settings):
+    """(width, height, x, y, maximized) from a settings dict's "WxH+X+Y",
+    or None when nothing usable is saved."""
+    geo = (settings or {}).get("window_geometry") or ""
+    m = re.match(r"(\d+)x(\d+)(?:\+(-?\d+)\+(-?\d+))?", str(geo))
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    x = int(m.group(3)) if m.group(3) is not None else None
+    y = int(m.group(4)) if m.group(4) is not None else None
+    return (w, h, x, y, bool(settings.get("window_maximized")))
+
+
+def saved_window_geometry():
+    """The saved window place read straight from settings.json, for the
+    desktop host to open the window BEFORE the App exists (PAD-1545)."""
+    try:
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return geometry_from_settings(data) if isinstance(data, dict) else None
+
+
 class App:
     """The run logic behind the web window.  Constructed ON the UI loop
     (``webui.host.build``) with the web UI's context: ``ctx.loop`` is the
@@ -310,6 +337,9 @@ class App:
         # ticked); None otherwise.  Armed at build dispatch, consumed (and
         # cleared) in _on_done.
         self._chain_flash_after_build = None
+        # PAD-1397: the same for Send to machine, (address, image); and a Send's own run under way
+        self._chain_send_after_build = None
+        self._send_active = False
         # (in_path, out_path) for the SECOND card of a Compare "Extract Both"
         # while the first one runs; None otherwise.  Armed at dispatch,
         # consumed (and cleared) in _on_done, exactly like the flash chain
@@ -425,7 +455,19 @@ class App:
                       badge=self._checkout_badge or "")
 
         if not self._need_disclaimer:
-            self._start_session()
+            if getattr(ctx, "defer_session", False):
+                # PAD-1545: the desktop host has the window up already and
+                # its page waits on this constructor.  Opening the last
+                # project (a second or more: its ports, tables and card) is
+                # the next job on the loop instead of the end of this one,
+                # so the page gets its state and draws first.  "opening"
+                # keeps the page on its Starting line until the tabs are
+                # there (a manufacturer view with no tabs yet says "Nothing
+                # to show").
+                ctx.store.set("shell", opening=True)
+                self.root.after(0, self._start_session_deferred)
+            else:
+                self._start_session()
 
     def _report_ui_error(self, text):
         """An exception escaping a UI job (a button's handler, an ``after``
@@ -465,6 +507,9 @@ class App:
             on_flash_image=self._start_flash_image,
             on_read_card=self._start_read_card,
             on_build_flash=self._on_build_flash_request,
+            on_build_send=self._on_build_send_request,
+            on_send_image=self._start_send,
+            on_grow_test_card=self._start_grow,
             on_save_project=self._save_project,
             on_load_project=self._load_project,
             on_new_project=self._new_project,
@@ -482,6 +527,8 @@ class App:
             on_scenes_own_colours_change=self._on_scenes_own_colours_change,
             initial_agent_access=bool(s.get("agent_access", False)),
             on_agent_access_change=self._on_agent_access_change,
+            initial_card_images=bool(s.get("card_images", False)),
+            on_card_images_change=self._on_card_images_change,
             initial_look_switches=s.get("look_switches") or {},
             on_look_switches_change=self._on_look_switches_change,
             initial_compare_row_limit=s.get("compare_row_limit"),
@@ -496,6 +543,7 @@ class App:
             on_import=self._start_import,
             on_transfer_mods=self._start_transfer_mods,
             on_port_mods=self._start_port_mods,
+            on_whats_new=self._start_whats_new,
             on_theme_change=self._on_theme_change,
             initial_theme=saved_theme,
             on_check_updates=self._check_for_update_now,
@@ -551,6 +599,17 @@ class App:
             on_language_change=self._on_language_change,
         )
 
+    def _start_session_deferred(self):
+        from .core import session_log
+        # PAD-1546: the lines the restore logs are written to the session and
+        # project logs in one piece once the tabs are on their way to the page
+        # (one open of each file, not two a line: about 0.1 s on this PC)
+        with session_log.batched():
+            try:
+                self._start_session()
+            finally:
+                self.ctx.store.set("shell", opening=False)
+
     def _start_session(self):
         """Everything after the window exists: at startup, or once the
         first-launch disclaimer has been accepted."""
@@ -578,7 +637,76 @@ class App:
         if not os.environ.get("PAD_UI_NO_UPDATE_CHECK"):
             # captures and tests never delete the PC's real files
             self.root.after(2500, self._prune_old_versions, True)
+        if not os.environ.get("PAD_UI_NO_UPDATE_CHECK") or os.environ.get(
+                "PAD_PAYLOAD_DIR"):
+            # a payload folder named on purpose is a scratch one: a capture
+            # may tidy it (PAD-1595's own proof shot does)
+            self.root.after(3000, self._prune_payload_cache)
         self._schedule_autosave()
+        # PAD-1514: a card image double-clicked in Explorer started this run
+        pending = getattr(self.ctx, "open_image", None) if getattr(
+            self, "ctx", None) is not None else None
+        if pending:
+            self.ctx.open_image = None
+            self.root.after(0, self.open_image, pending)
+        # PAD-1563: this run is a Restart as administrator from a Direct-SSD
+        # tab; it opens back on that tab with From SSD picked
+        resume = getattr(self.ctx, "direct_ssd", None) if getattr(
+            self, "ctx", None) is not None else None
+        if resume:
+            self.ctx.direct_ssd = None
+            self.root.after(0, self._resume_direct_ssd, resume)
+
+    def open_image(self, path):
+        """A card image handed in from outside (Explorer's double-click,
+        PAD-1514): switch to the manufacturer and era it belongs to and open
+        the Flash image dialog with it in, so a card and Write are all that is
+        left.  Before the first-launch disclaimer is answered it waits for
+        the session.  Returns whether the image was taken."""
+        path = os.path.abspath(str(path or ""))
+        if not os.path.isfile(path):
+            messagebox.showerror("Open image",
+                                 "This file is not there any more:\n" + path)
+            return False
+        if not getattr(self, "_session_started", False):
+            self.ctx.open_image = path
+            return True
+        try:
+            if self.ctx.host is not None:
+                self.ctx.host.bring_to_front()
+        except Exception:                               # noqa: BLE001
+            pass
+        from .webui import open_image as _oi
+        mfr, game = _oi.detect(self._manufacturers, path)
+        name = os.path.basename(path)
+        if mfr is None:
+            mfr = self._current_mfr
+            if mfr is None or not mfr.capabilities.flash_image:
+                messagebox.showerror(
+                    "Open image",
+                    "PAD does not recognize %s as a card image of a machine "
+                    "it can write. Pick the manufacturer, then use Write's "
+                    "Flash image to write it anyway." % name)
+                return False
+            self.window.append_log(
+                "[open] %s is not an image PAD recognizes; it opens for %s "
+                "as it is." % (name, mfr.display))
+        if not mfr.capabilities.flash_image:
+            messagebox.showinfo(
+                "Open image",
+                "%s is a %s image, and PAD does not write %s cards." % (
+                    name, mfr.display, mfr.display))
+            return False
+        if self._current_mfr is not mfr:
+            self._on_manufacturer_change(mfr)
+        era = getattr(game, "era", "") if game is not None else ""
+        if (era and hasattr(mfr, "set_era")
+                and getattr(mfr, "current_era", "") != era):
+            self.window.set_era(era)
+        opener = getattr(self.window, "_open_flash_dialog", None)
+        if opener is None:
+            return False
+        return bool(opener(initial_image=path, opened_file=True))
 
     def accept_disclaimer(self, accepted):
         """The first-launch disclaimer, answered on the page.  Declining
@@ -679,6 +807,16 @@ class App:
             pass
         if getattr(self, "_restart_wsl_on_close", False):
             self._restart_wsl_for_update()
+        else:
+            # PAD-1458: the space freed inside the app's WSL disks goes back
+            # to Windows once this process is gone (a hidden helper decides:
+            # weekly, 20 GB spare, nothing running).  Never on an update's
+            # close: the installer is about to replace the helper's files.
+            try:
+                from .core import disk_giveback
+                disk_giveback.start_after_close()
+            except Exception:
+                pass
         # A question still open on the page must not hold the loop.
         self.ctx.dialogs.cancel_all()
 
@@ -1023,6 +1161,10 @@ class App:
             value = settings.get(key)
             if var is not None and value in allowed(key):
                 var.set(value)
+        # PAD-1487: Hold the ball in the shooter lane
+        var = getattr(self.window, "emulate_launch_hold_var", None)
+        if var is not None and isinstance(settings.get("emulate_launch_hold"), bool):
+            var.set(settings["emulate_launch_hold"])
 
     def _restore_emulate_card(self, project_folder, startup=True):
         """Put the per-project fields (:data:`PROJECT_FIELDS`: the Emulate
@@ -1246,6 +1388,11 @@ class App:
             # first reply.
             if any(probes_wsl(p) for p in prereqs):
                 try:
+                    from .core import runtime as _rt, wsl_up
+                    if not wsl_up.distro_running(_rt.wsl_distro()):
+                        # the probes answered from memory (PAD-1457): the
+                        # line would cost the cold boot this rule avoids
+                        raise RuntimeError("WSL is not running")
                     from .core.prereqs import wsl_release_lines
                     for i, line in enumerate(wsl_release_lines()):
                         self.msg_queue.put(
@@ -1385,9 +1532,11 @@ class App:
         if not rows:
             return prereq_launch.ROUTE_SCRIPT, rows, ""
         state = runtime.status(refresh=True)[0]
+        self._install_vm_off = prereqs._vm_platform_off()
         route = prereq_launch.pick_route(
             True, prereqs._wsl_status_ok(), state,
-            restart_pending=prereqs._wsl_restart_pending())
+            restart_pending=prereqs._wsl_restart_pending(),
+            vm_off=self._install_vm_off)
         return route, rows, state
 
     def _offer_install_route_win(self, route, rows, state, script):
@@ -1395,7 +1544,9 @@ class App:
         from .core import prereq_launch, runtime
         title = "Install Prerequisites"
         if route == prereq_launch.ROUTE_WSL:
-            if messagebox.askyesno(title, prereq_launch.wsl_setup_text(rows)):
+            # the worker's answer: sc.exe is never asked on the UI thread
+            if messagebox.askyesno(title, prereq_launch.wsl_setup_text(
+                    rows, vm_off=getattr(self, "_install_vm_off", False))):
                 threading.Thread(target=self._run_install_prereqs_win,
                                  args=(script, True), daemon=True).start()
             return
@@ -2211,19 +2362,67 @@ class App:
         from .core.admin import is_admin
         if is_admin():
             return True
-        messagebox.showerror(
-            "Administrator Required",
-            "Direct-SSD mode needs Windows Administrator "
-            "privileges.\n\n"
-            "wsl --mount and Set-Disk -IsOffline are both gated by "
-            "Windows itself behind elevation — there is no "
-            "workaround at the app level.\n\n"
-            "To proceed:\n"
-            "  1.  Close this app.\n"
-            "  2.  Right-click the \"Pinball Asset Decryptor\" "
-            "shortcut.\n"
-            "  3.  Choose \"Run as administrator\".")
+        if messagebox.askyesno(
+                "Administrator Required",
+                "Reading a disk directly needs Windows Administrator "
+                "rights: wsl --mount and Set-Disk -IsOffline are gated by "
+                "Windows itself.\n\n"
+                "PAD starts without them.  Restart it as administrator now?"
+                "  It reopens on this tab with From SSD picked."):
+            self.restart_as_admin("extract")
         return False
+
+    #: the tabs a Restart as administrator may reopen on (PAD-1563)
+    DIRECT_SSD_TABS = ("extract", "write")
+
+    def restart_as_admin(self, tab):
+        """PAD-1563 (GitHub issue #46): PAD starts WITHOUT Administrator on
+        Windows, and the jobs that need it ask for it themselves - except a
+        Direct-SSD read or write, whose wsl --mount / Set-Disk calls run all
+        through the pipeline.  That one asks for it here, once: the session
+        is saved, a copy elevated by the UAC prompt is started with
+        ``--direct-ssd <tab>`` (it reopens on *tab* with From SSD picked, see
+        :meth:`_resume_direct_ssd`), and this copy closes.  Declined, nothing
+        changes and this copy carries on.  Returns whether it restarted."""
+        if tab not in self.DIRECT_SSD_TABS:
+            tab = "extract"
+        if self.window._is_running():
+            messagebox.showinfo(
+                "Busy", "Finish or cancel the current operation before "
+                        "restarting as administrator.")
+            return False
+        from .core import admin
+        self._save_session_state()
+        if not admin.relaunch_as_admin(admin.restart_args(sys.argv, tab)):
+            messagebox.showwarning(
+                "Not restarted",
+                "Windows did not start PAD as administrator (was the "
+                "prompt declined?).  Nothing has changed: carry on here, or "
+                "press Restart as administrator again.")
+            return False
+        self.window.append_log(
+            "Restarting as administrator - PAD closes and reopens on the "
+            "same tab.", "info")
+        self._close_for_update()
+        return True
+
+    def _resume_direct_ssd(self, tab):
+        """The elevated run :meth:`restart_as_admin` started: back on *tab*
+        with From SSD picked, so the drive and output folder the settings
+        kept are all there is to check."""
+        if tab not in self.DIRECT_SSD_TABS:
+            return
+        mfr = self._current_mfr
+        if mfr is None or not getattr(mfr.capabilities, "direct_ssd", False):
+            return
+        try:
+            self.window.select_tab(tab)
+            var = getattr(self.window, "%s_input_source_var" % tab, None)
+            if var is not None:
+                var.set("ssd")
+        except Exception:                               # noqa: BLE001
+            log.warning("could not reopen %s on From SSD", tab,
+                        exc_info=True)
 
     # ------------------------------------------------------------------
     # Direct-SSD extract (JJP-only as of v0.6.5)
@@ -2427,8 +2626,40 @@ class App:
     # Write
     # ------------------------------------------------------------------
 
+    def _strangers_ok(self, image_path):
+        """PAD-1531: an image that lets other computers than this one in over the network (someone else's image,
+        built with remote access on) is written only when the user says so: written onto the machine, it would let
+        that person in."""
+        from .core import card_extras, ssh_card
+        try:
+            state = ssh_card.inspect_image(image_path)
+            if not state.get('enabled'):
+                return True
+            rec = card_extras.load(self.window.write_assets_var.get().strip())
+            strangers = card_extras.others(state.get('public_keys', ''), (rec or {}).get('public_keys') or '')
+        except Exception:                               # noqa: BLE001 - nothing to say about an unreadable image
+            return True
+        if not strangers:
+            return True
+        many = len(strangers) > 1
+        return messagebox.askyesno(
+            'Remote access',
+            "This image lets %s in over the network: %s.\n\nA machine running a card written from it would let "
+            "%s in, with full control of the machine.\n\nWrite it anyway? To take %s off first, use \"Use a card "
+            "image file...\" under Remote access on the Network tab." % (
+                '%d other computers' % len(strangers) if many else 'another computer',
+                ', '.join(card_extras.key_name(k) for k in strangers),
+                'them' if many else 'it', 'them' if many else 'it'),
+            icon='warning')
+
+    def _extras_form_problem(self):
+        service = getattr(self.window, 'service', None)
+        extras = service('network') if callable(service) else None
+        return extras.get('error', '') if extras is not None else ''
+
     def _start_write(self, chain_flash_device=None, again=False,
-                     chain_flash_verify=True, chain_flash_keep_data=False):
+                     chain_flash_verify=True, chain_flash_keep_data=False,
+                     chain_send=None):
         """Dispatch a Build.  ``chain_flash_device`` (the Build / flash
         dialog with both sections ticked) makes a successful build chain
         straight into flashing its output onto that device — armed only at
@@ -2441,6 +2672,9 @@ class App:
         folder, replacing the file at the output) are not asked twice; a
         different file at the output, from the new size's default name, still
         is."""
+        if self._extras_form_problem():
+            messagebox.showerror('Remote access', self._extras_form_problem())
+            return
         if not self._current_mfr.capabilities.write:
             return
 
@@ -2479,6 +2713,13 @@ class App:
         if not os.path.isdir(assets_dir):
             messagebox.showerror("Invalid Folder",
                 f"Folder not found:\n{assets_dir}")
+            return
+        from .core.ssh_card import validate_request
+        from .core.card_extras import ExtrasError
+        try:
+            validate_request(original, assets_dir)
+        except ExtrasError as e:
+            messagebox.showerror('Remote access', str(e))
             return
         if not output_dir:
             messagebox.showwarning("Missing Input",
@@ -2672,6 +2913,9 @@ class App:
             (chain_flash_device, output_path, bool(chain_flash_verify))
             + ((True,) if chain_flash_keep_data else ())
             if chain_flash_device else None)
+        # PAD-1397: Send to machine - armed at dispatch, like the flash
+        self._chain_send_after_build = ((chain_send, output_path)
+                                        if chain_send else None)
         # what _offer_bigger_card needs if this build is refused for room
         self._last_build_output = output_path
         self._space_refusal = None
@@ -2732,6 +2976,16 @@ class App:
 
     def _start_direct_ssd_write(self):
         """Dispatch the Direct-SSD write pipeline from the GUI."""
+        if self._extras_form_problem():
+            messagebox.showerror('Remote access', self._extras_form_problem())
+            return
+        from .core.card_extras import configuration, ExtrasError
+        try:
+            if configuration(self.window.write_assets_var.get().strip()) is not None:
+                raise ExtrasError('Build the complete image to turn remote access (SSH) on or off, then flash it. Direct-SD/SSD cannot change the system partition.')
+        except ExtrasError as e:
+            messagebox.showerror('Remote access', str(e))
+            return
         if not self._confirm_admin_for_ssd():
             return
 
@@ -2837,8 +3091,12 @@ class App:
 
     def _start_flash_image(self, image_path, device_path, menu_only=False,
                            target=None, disk_mode=None, image=None,
-                           from_iso=None, verify=True, keep_data=False):
+                           from_iso=None, verify=True, keep_data=False, keep_network=False):
         """Flash a pre-built image onto a card (dd-style whole-image write).
+
+        ``keep_network`` (PAD-1467) puts the project's network options (remote access, Wi-Fi, remote buttons) on
+        a copy of the image first and writes that (:mod:`core.network_keep`), where a flash without it refuses an
+        image that lacks them.
 
         ``menu_only`` writes ONLY the boot menu partition onto a card this
         image was already flashed from - 350 MB rather than the whole image,
@@ -2857,6 +3115,20 @@ class App:
         get here."""
         mfr = self._current_mfr
         if mfr is None or not mfr.capabilities.flash_image:
+            return
+        if self._extras_form_problem():
+            messagebox.showerror('Remote access', self._extras_form_problem())
+            return
+        from .core.ssh_card import guard_flash
+        from .core.card_extras import ExtrasError
+        keep_network = bool(keep_network and not menu_only and getattr(mfr, "flash_keep_network", False))
+        if not keep_network:
+            try:
+                guard_flash(self.window.write_assets_var.get().strip(), image_path)
+            except ExtrasError as e:
+                messagebox.showerror('Remote access', str(e))
+                return
+        if not menu_only and not self._strangers_ok(image_path):
             return
         # ``target`` (item 123): the dialog's second place for the image - the
         # game's own disk in a dock, installed here.  On Windows that hands the
@@ -2920,6 +3192,8 @@ class App:
         if (keep_data and not menu_only
                 and getattr(mfr, "flash_keep_data", False)):
             extra["keep_data"] = True
+        if keep_network and not to_disk:
+            extra["network_from"] = self.window.write_assets_var.get().strip()
         try:
             if to_disk:
                 # ``disk_mode`` (item 124): "menu" = only the boot menu,
@@ -2942,7 +3216,73 @@ class App:
             self._current_run_is_direct_ssd = False
             self.window.set_running(False, mode="write")
             raise
-        threading.Thread(target=self.pipeline.run, daemon=True).start()
+        run = self.pipeline.run
+        if not menu_only:
+            # PAD-1588: a card written whole loses the machine's settings, audits and high scores; a machine running
+            # this game that answers on the network is backed up first (only reads; it says so in the log)
+            from .core import machine_backups
+            if machine_backups.auto_on(self._settings) and machine_backups.known():
+                keep, mfr_key, pipe = machine_backups.keep_of(self._settings), mfr.key, self.pipeline
+
+                def run():
+                    try:
+                        game = machine_backups.game_of_card(image_path, mfr_key)
+                        if game:
+                            machine_backups.before_write(game, keep, log_cb)
+                    except Exception:                   # noqa: BLE001 - the write is never stopped by it
+                        pass
+                    pipe.run()
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_build_send_request(self, address):
+        """PAD-1397: the Write tab's Send to machine - build to the Write tab's destination as usual, then send the
+        fresh image's changes to the machine at *address* (chained from :meth:`_on_done`)."""
+        self._start_write(chain_send=address)
+
+    def _start_send(self, image_path, address, replace_menu_card=False):
+        """PAD-1397: send *image_path* to the machine at *address* over remote access (core/remote_send.py), as a
+        run of its own: the log, the progress bar and the Write tab's Cancel.  *replace_menu_card*: a test card may
+        replace the PAD multi-boot card the machine runs (the Test card tab asked, Simon 2026-11-26)."""
+        from .core import remote_send
+        if self.window._running:
+            return
+        self._save_settings()
+        self._active_mode = "write"
+        self._cancel_requested = False
+        self._send_active = True
+        # PAD-1433: the Send's own chips (Connect / Compare / Send / Finish), in the footer whatever tab it was
+        # started from; the next Write puts the build's back (_start_write -> _refresh_extract_phases)
+        self.window.set_write_phases(remote_send.SEND_PHASES)
+        self.window.show_phase_row("write", borrow=True)
+        self.window.set_running(True, mode="write")
+        self.window._set_footer(run_label="Sending")
+        self.window.reset_steps(mode="write")
+        log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
+        from .core import machine_backups
+        keep = machine_backups.keep_of(self._settings) if machine_backups.auto_on(self._settings) else None
+        self.pipeline = remote_send.SendPipeline(image_path, address, log_cb, phase_cb, progress_cb, done_cb,
+                                                 backup_keep=keep, replace_menu_card=replace_menu_card)
+        threading.Thread(target=self.pipeline.run, daemon=True, name="pad-send").start()
+
+    def _start_grow(self, address):
+        """Simon (2026-11-22): grow the test card the machine at *address* runs to fill its SD card
+        (core/testcard_grow.py), as a run of its own like a Send: the log, the progress bar, the footer's chips."""
+        from .core import testcard_grow
+        if self.window._running:
+            return
+        self._save_settings()
+        self._active_mode = "write"
+        self._cancel_requested = False
+        self._send_active = True
+        self._send_kind = "grow"
+        self.window.set_write_phases(testcard_grow.GROW_PHASES)
+        self.window.show_phase_row("write", borrow=True)
+        self.window.set_running(True, mode="write")
+        self.window._set_footer(run_label="Growing")
+        self.window.reset_steps(mode="write")
+        log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
+        self.pipeline = testcard_grow.GrowPipeline(address, log_cb, phase_cb, progress_cb, done_cb)
+        threading.Thread(target=self.pipeline.run, daemon=True, name="pad-grow").start()
 
     def _start_read_card(self, device_path, image_path):
         """Save a whole card into a raw image file (the inverse of a flash).
@@ -3286,6 +3626,12 @@ class App:
                                              action="export")):
                 return
 
+        files, modes = self._pack_includes(assets_dir)
+        if not files and not modes:
+            messagebox.showwarning("Export Mod Pack", "Tick what to put in the pack first: "
+                                   "Changed files and settings, Modes, or both.")
+            return
+
         zip_path = filedialog.asksaveasfilename(
             title="Save Mod Pack As",
             defaultextension=".zip",
@@ -3298,6 +3644,11 @@ class App:
         self.window.remember_browse_dir("mod_pack", zip_path)
 
         self.window.append_log("Exporting mod pack...", "info")
+        if modes:
+            # PAD-1408: with the modes the pack is a whole game (core.game_file)
+            threading.Thread(target=self._share_game_worker,
+                             args=(assets_dir, zip_path, files), daemon=True).start()
+            return
         threading.Thread(target=self._export_worker,
                          args=(assets_dir, zip_path), daemon=True).start()
 
@@ -3375,6 +3726,13 @@ class App:
         # PAD-1050: a file of modes (the Modes tab's Save to a file...) is not a
         # mod pack: judged as one, none of its files "belong to this extract"
         # and the box blamed the card
+        # PAD-1408: a shared game holds a mod pack and more: load it whole
+        from .core import game_file
+        head = game_file.game_file_about(zip_path)
+        if head is not None:
+            self.root.after(0, lambda: self._confirm_load_game(
+                zip_path, assets_dir, head, "Import Mod Pack"))
+            return
         about = modpack.modes_file_about(zip_path)
         if about is not None:
             self.root.after(0, lambda: self._offer_modes_file(
@@ -3424,25 +3782,132 @@ class App:
             return
         if not messagebox.askyesno(where, text + "\n\nLoad them into this project now?"):
             return
-        src = path
+        src, scratch = path, None
         if not is_zip:
-            import tempfile
-            src = os.path.join(tempfile.mkdtemp(prefix="pad-modes-"),
+            scratch = pad_temp.mkdtemp(prefix="pad-modes-")
+            src = os.path.join(scratch,
                                os.path.basename(os.path.normpath(path)) + ".zip")
+        try:
+            if scratch:
+                try:
+                    modpack.zip_modes_folder(about["folder"], src)
+                except OSError as e:
+                    messagebox.showerror(where, "Could not read the modes in %s: %s"
+                                         % (path, e))
+                    return
+            self.window.select_tab("modes")
+            modes.load_file(src)
+        finally:
+            # PAD-1596: the zip made of the folder was left in the temp folder
+            # for good, one more on every load (load_file is done with it)
+            if scratch:
+                import shutil
+                shutil.rmtree(scratch, ignore_errors=True)
+                pad_temp.forget_owner(scratch)
+
+    # -- PAD-1408: a mod pack with the modes: a whole game ----------------
+    def _pack_includes(self, assets_dir):
+        """PAD-1408: ``(files, modes)``: what Export Mod Pack... puts in the pack, from the
+        tab's two boxes; modes only when the project has any (a Stern project's ``modes``)."""
+        def ticked(name):
+            var = getattr(self.window, name, None)
             try:
-                modpack.zip_modes_folder(about["folder"], src)
-            except OSError as e:
-                messagebox.showerror(where, "Could not read the modes in %s: %s"
-                                     % (path, e))
-                return
-        self.window.select_tab("modes")
-        modes.load_file(src)
+                return True if var is None else bool(var.get())
+            except Exception:                                    # noqa: BLE001
+                return True
+        files = ticked("pack_files_var")
+        modes = ticked("pack_modes_var") and self._current_mfr.key == "stern"
+        if modes:
+            try:
+                modes = any(os.path.isdir(os.path.join(assets_dir, "modes", n))
+                            for n in os.listdir(os.path.join(assets_dir, "modes")))
+            except OSError:
+                modes = False
+            if not modes and not files:
+                modes = True              # say "nothing to share" rather than "tick something"
+        return files, modes
+
+    def _share_game_worker(self, assets_dir, zip_path, files=True):
+        from .core import game_file
+        try:
+            if files:     # as a plain pack: Replace-tab picks reach the disk at build time
+                for stage in (self._stage_pending_audio, self._stage_pending_video,
+                              self._stage_pending_image):
+                    stage(assets_dir)
+            name = os.path.splitext(os.path.basename(zip_path))[0]
+            head = game_file.export_game(
+                assets_dir, zip_path, name=name, files=files,
+                log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
+                progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
+            n_stock = len(head.get("stock") or ())
+            text = ("Mod pack saved to:\n%s\n\n%s\n\nNo file of the manufacturer's is in it%s: an "
+                    "owner imports it into the project of their own card (Import Mod Pack...) and "
+                    "writes it to their card, or builds it as an Edition beside the original on the "
+                    "Multi-boot tab."
+                    % (zip_path, game_file.game_file_words(head),
+                       " (%d file(s) that are the card's own are taken from the owner's card "
+                       "instead)" % n_stock if n_stock else ""))
+            self.msg_queue.put(LogMsg("Mod pack saved: %s" % zip_path, "success"))
+            self.root.after(0, lambda: messagebox.showinfo("Export Complete", text))
+        except Exception as e:                                   # noqa: BLE001
+            self.msg_queue.put(LogMsg("Export failed: %s" % e, "error"))
+            self.root.after(0, lambda e=e: messagebox.showerror("Export Failed", str(e)))
+
+    def _confirm_load_game(self, zip_path, assets_dir, head, title):
+        """Main thread: say what a mod pack with modes holds, then import it on a worker."""
+        from .core import game_file
+        if not messagebox.askyesno(title, "%s\n\nImport it into this project?\n  %s\n\nA mode "
+                                   "an earlier import of this pack brought is replaced; your own "
+                                   "modes stay." % (game_file.game_file_words(head), assets_dir)):
+            return
+        self.window.append_log("Importing mod pack started: %s" % os.path.basename(zip_path), "info")
+
+        def _run():
+            try:
+                res = game_file.import_game(
+                    zip_path, assets_dir,
+                    log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
+                    progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
+                self.msg_queue.put(UiCallMsg(self.window.reload_assets_tabs))
+                modes = None
+                if hasattr(self.window, "service"):
+                    modes = self.window.service("modes")
+                if modes is not None and hasattr(modes, "refresh"):
+                    self.msg_queue.put(UiCallMsg(modes.refresh))
+                lines = []
+                if res["applied"]:
+                    lines.append("%d changed file(s) of the card came in." % len(res["applied"]))
+                if res["skipped"]:
+                    lines.append("%d file(s) were skipped: this card has nothing they match "
+                                 "(each is named in the log)." % len(res["skipped"]))
+                if res["report"] is not None:
+                    lines.append("Modes: %s" % res["report"].summary())
+                if res["objects"]:
+                    lines.append("The maker's compiled code modes came too: a Write uses them "
+                                 "while the code modes stay as they came.")
+                if res["missing"]:
+                    lines.append("%d file(s) the pack takes from the card are not on this card "
+                                 "(named in the log)." % len(res["missing"]))
+                lines.append("Write it to your card on the Write tab, or build it as an Edition "
+                             "beside the original on the Multi-boot tab.")
+                self.msg_queue.put(LogMsg("Mod pack import completed.", "success"))
+                self.root.after(0, lambda: messagebox.showinfo("Import Complete",
+                                                               "\n\n".join(lines)))
+            except Exception as e:                               # noqa: BLE001
+                self.msg_queue.put(LogMsg("Import failed: %s" % e, "error"))
+                self.root.after(0, lambda e=e: messagebox.showerror("Import Failed", str(e)))
+
+        threading.Thread(target=_run, daemon=True).start()
 
     def _confirm_import(self, zip_path, assets_dir, plan):
         """Main thread: the import confirmation, spelling out the mismatch."""
         n_apply = len(plan["applicable"])
         n_all = len(plan["names"])
-        if not n_apply:
+        # what the pack brings beside its files (Simon, 2026-11-20: a pack of themes alone was refused here as
+        # "Nothing to Import", as one of random clips or music modes alone already was)
+        extras = (plan.get("manifest") or {}).get("extras") or {}
+        also = modpack.extras_words(extras)
+        if not n_apply and not also:
             messagebox.showerror(
                 "Nothing to Import",
                 "None of this pack's %d file(s) belong to this extract.\n\n"
@@ -3454,13 +3919,17 @@ class App:
                    plan.get("here_card") or "a different card"))
             return
         lines = ["Extract mod pack into:\n  %s\n" % assets_dir]
-        if n_apply == n_all:
+        if not n_apply:
+            lines.append("The pack holds no files for this extract.")
+        elif n_apply == n_all:
             lines.append("%d file(s) will be imported. Existing files with "
                          "the same names will be overwritten." % n_apply)
         else:
             lines.append("%d of the pack's %d file(s) will be imported; "
                          "existing files with the same names will be "
                          "overwritten." % (n_apply, n_all))
+        if also:
+            lines.append("It also brings %s." % also)
         for level, text in modpack.mismatch_lines(plan):
             if level == "warning":
                 lines.append(text)
@@ -4267,21 +4736,10 @@ class App:
                     "the wrong folder the port will build unmodified "
                     "cards.\n\nContinue with this folder?\n\n%s" % project):
                 return
-        raws = filedialog.askopenfilenames(
-            title="Stock card image(s) to port onto — pick one or several",
-            filetypes=[("Card images", "*.raw *.img *.bin"),
-                       ("All files", "*.*")])
-        if not raws:
+        got = self._port_targets()
+        if not got:
             return
-        raws = [os.path.normpath(r) for r in raws]
-        out_dir = filedialog.askdirectory(
-            title="Folder for the built card image(s) — the per-card "
-                  "extracts land here too",
-            initialdir=((self.window.write_output_var.get() or "").strip()
-                        or os.path.dirname(raws[0])))
-        if not out_dir:
-            return
-        out_dir = os.path.normpath(out_dir)
+        raws, out_dir = got
         from .core import mod_port
         jobs = mod_port.plan_ports(project, raws, out_dir)
         lines = []
@@ -4306,6 +4764,7 @@ class App:
         self._save_settings()
         self._active_mode = "write"
         self._port_active = True
+        self._port_words = ("Port", "Ported")
         self._cancel_requested = False
         self._chain_flash_after_build = None
         self._staging_failures = []
@@ -4314,18 +4773,451 @@ class App:
         threading.Thread(target=self._run_port_chain, args=(project, jobs),
                          daemon=True).start()
 
-    def _run_port_chain(self, project, jobs):
-        """Worker-thread body of the one-click port: bind the app's extract /
-        transfer / stage / write services and hand the sequencing to
-        :func:`core.mod_port.run_ports`.  Every sub-pipeline is installed as
-        ``self.pipeline`` while it runs, so the ordinary Stop button cancels
-        the live step and the chain stops at the next boundary."""
-        from .core import mod_port, mod_transfer
+    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None):
+        """PAD-1585: "Update to 1.0.1" on My machines - the machine's project
+        carried onto Stern's newer build by the app, never by Stern's updater
+        (which a card the app built refuses).  The owner points at the new
+        stock card image (the app downloads none); it must be the same game
+        and a newer build.  Then the one-click port's chain for that one
+        image (extract, transfer, stage, build), stopping after the transfer
+        is planned to say what can NOT be carried
+        (core/game_update.carry_report) before anything is built.  The new
+        extract and the build go beside the project folder.
+        *on_built(build, workspace, raw)* on the UI thread after a build.
 
+        A MULTI-BOOT card (several images) is :meth:`_start_multiboot_update`:
+        every image of that game on it, the rest left as they are;
+        *on_multi(card, replaced, plan)* on the UI thread once the card is
+        updated."""
+        from .core import game_update, mod_port
+        if not getattr(self._current_mfr.capabilities, "mod_transfer", False):
+            return False
+        if self.window._running:
+            messagebox.showinfo("Update", "Finish or cancel the current operation first.")
+            return False
+        raw = filedialog.askopenfilename(
+            title="The new card image from Stern, for this machine",
+            initialdir=os.path.dirname(card) if card else None,
+            filetypes=[("Card images", "*.raw *.img *.bin"), ("All files", "*.*")])
+        if not raw:
+            return False
+        raw = os.path.normpath(raw)
+        if card and self._card_is_multiboot(card):
+            return self._start_multiboot_update(card, raw, on_multi)
+        try:
+            old_label, new_label = game_update.check_new_card(card, raw)
+        except game_update.UpdateRefused as e:
+            messagebox.showwarning("Update", str(e))
+            return False
+        job = mod_port.plan_ports(project, [raw], os.path.dirname(os.path.abspath(project)))[0]
+        # beside the project folder, named for it: the new build's extract is
+        # the project going forward, next to the old one (never inside it,
+        # and never shared by two projects of one folder)
+        job.update(workspace=game_update.workspace_for(project, new_label), project=project)
+        if not messagebox.askyesno(
+                "Update to %s?" % new_label,
+                "This machine's project:\n    %s\n\nis carried onto %s%s:\n"
+                "    %s\n\nThe new image is extracted first%s. Before anything "
+                "is built you are told what can't be carried, and choose.\n\n"
+                "The update is built as:\n    %s\n\nStart?"
+                % (project, new_label, (" (from %s)" % old_label) if old_label else "",
+                   raw, "" if not mod_port.has_baseline(job["workspace"])
+                   else " (an earlier extract of it is reused)", job["output"])):
+            return False
+
+        def after(results):
+            built = [j for j, st, _d in results if st == "ok"]
+            if built and on_built is not None:
+                on_built(built[0]["output"], built[0]["workspace"], built[0]["raw"])
+
+        self._run_update_jobs([job], raw, new_label, after)
+        return True
+
+    @staticmethod
+    def _card_is_multiboot(card):
+        """True when the card image *card* carries more than one game image."""
+        try:
+            from .plugins.stern import multiimage
+            return len(multiimage.images_for_path(card)) > 1
+        except Exception:                               # noqa: BLE001
+            return False
+
+    def _update_gate(self, projects, raw, new_label):
+        """The question an update asks after each job's transfer is planned
+        and before anything is applied or built (see _run_port_chain's
+        *gate*): what can't be carried, the modes checked by shot name.
+        *projects* maps each job's workspace to its project."""
+        from .core import game_update, mod_port, mod_transfer
+        mfr = self._current_mfr
+
+        def gate(ws, plan):
+            from .plugins.stern.mode_project import list_modes
+            project = projects.get(ws)
+            modes_line, blocked = "", False
+            try:
+                has_modes = bool(list_modes(project)[0])
+            except Exception:                           # noqa: BLE001
+                has_modes = False
+            if has_modes and hasattr(mfr, "mode_news"):
+                modes_line = mfr.mode_news(raw, project=project,
+                                           cancel=lambda: self._cancel_requested)
+                blocked = "can't run" in modes_line or "could not be read" in modes_line
+            carry, modes_left = ([], []) if blocked else game_update.modes_check(project, ws)
+
+            def post(ws2):
+                return game_update.carry_modes(project, ws2, carry, log=lambda t, l="info":
+                                               self.msg_queue.put(LogMsg(t, l)))
+
+            report = game_update.carry_report(
+                plan, mod_transfer.plan_detail_lines(plan), modes_line, blocked, new_label,
+                modes_left=modes_left)
+            title, message = game_update.question(report)
+            if report["clean"]:
+                return post
+            if len(projects) > 1:
+                title = "%s (%s)" % (title, os.path.basename(os.path.normpath(project)))
+            if not self._ask_on_ui(title, message):
+                raise mod_port.PortSkip("stopped before building: nothing was written")
+            return post
+        return gate
+
+    def _ask_on_ui(self, title, message):
+        """messagebox.askyesno from a worker thread: asked on the UI loop,
+        the worker waits for the answer."""
+        box, done = {}, threading.Event()
+
+        def _q():
+            try:
+                box["yes"] = messagebox.askyesno(title, message)
+            finally:
+                done.set()
+        self.msg_queue.put(UiCallMsg(_q))
+        done.wait()
+        return bool(box.get("yes"))
+
+    def _run_update_jobs(self, jobs, raw, new_label, after):
+        """Start the port chain for an update's *jobs* (each naming its own
+        ``project``), the question asked per job; *after(results)* on the UI
+        thread at the end."""
+        gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label)
+        self._record_path_history(write_output=os.path.dirname(jobs[0]["output"]))
+        self._save_settings()
+        self._active_mode = "write"
+        self._port_active = True
+        self._port_words = ("Update", "Updated")
+        self._cancel_requested = False
+        self._chain_flash_after_build = None
+        self._staging_failures = []
+        self.window.set_running(True, mode="write")
+        self.window.reset_steps(mode="write")
+        threading.Thread(target=self._run_port_chain, args=(jobs[0]["project"], jobs),
+                         kwargs={"gate": gate, "after": after}, daemon=True).start()
+
+    def _start_multiboot_update(self, card, raw, on_done=None):
+        """PAD-1585: Update on a machine whose card is MULTI-BOOT.  The card is
+        read into the Multi-boot tab (its layout, titles, pictures and the
+        stores its settings and scores live in), and every row of the new
+        image's game is planned (core/game_update.multiboot_plan): a build of
+        a project the app still has is updated onto the new build the
+        one-game way (its own question about what can't be carried), Stern's
+        own image of that game becomes the new image as it is, and every
+        other row - another game, a random card, a build made elsewhere - is
+        left as it is.  The results go in with Replace image (each row keeps
+        its place and its settings and scores) and the card is updated IN
+        PLACE (only what changed is written; a compact card's shared files
+        once).  *on_done(card, replaced, plan)* on the UI thread after."""
+        from .core import game_update, mod_port
+        panel = getattr(self.window, "_multiboot_panel", None)
+        if panel is None or not hasattr(panel, "load_card"):
+            messagebox.showwarning("Update", "The Multi-boot tab is not available, so this multi-boot "
+                                   "card cannot be updated here.")
+            return False
+        if not panel.load_card(card):
+            return False                                # the tab said why
+        try:
+            self.window.select_tab("multiboot")
+        except Exception:                               # noqa: BLE001
+            pass
+        say = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))
+
+        def ui(fn):
+            self.msg_queue.put(UiCallMsg(fn))
+
+        def work():
+            t0, norm = time.time(), os.path.normcase(os.path.normpath(card))
+            while time.time() - t0 < 1800:
+                loaded = getattr(panel, "_loaded_card", "") or ""
+                if not getattr(panel, "_busy", False) and loaded \
+                        and os.path.normcase(os.path.normpath(loaded)) == norm:
+                    break
+                time.sleep(0.5)
+            else:
+                ui(lambda: messagebox.showwarning("Update", "The Multi-boot tab did not finish reading "
+                                                  "%s, so nothing was changed." % card))
+                return
+            from .webui.multiboot_core import is_group
+            rows = [(i, r.path, is_group(r)) for i, r in enumerate(panel._rows)]
+            try:
+                new_label, plan = game_update.multiboot_plan(rows, raw)
+            except game_update.UpdateRefused as e:
+                ui(lambda: messagebox.showwarning("Update", str(e)))
+                return
+            names = {i: (panel._rows[i].title or os.path.basename(panel._rows[i].path or "")
+                         or "image %d" % (i + 1)) for i, _p, _g in rows}
+            jobs, stock = [], []
+            for i, kind, what in plan:
+                if kind == "project":
+                    job = mod_port.plan_ports(what, [raw], os.path.dirname(os.path.abspath(what)))[0]
+                    job.update(workspace=game_update.workspace_for(what, new_label), project=what, row=i)
+                    jobs.append(job)
+                elif kind == "stock":
+                    stock.append(i)
+            lines = []
+            for i, kind, what in plan:
+                lines.append("  %s: %s" % (names[i], {
+                    "project": "its project is carried onto %s (%s)" % (new_label, what),
+                    "stock": "becomes Stern's %s as it is%s" % (new_label, (
+                        " (the app has no record of its release to check it is Stern's own: if it carries "
+                        "changes of its own, they are not kept)") if what == "unchecked" else ""),
+                }.get(kind, "stays as it is: " + what)))
+            if not jobs and not stock:
+                ui(lambda: messagebox.showinfo("Update", "Nothing on this card is updated:\n\n" + "\n".join(lines)))
+                return
+            first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
+            how = ("the card is then built again beside the old one: its first image becomes a new release, "
+                   "whose system an in-place update cannot carry" if first else
+                   "the card is then updated in place: only what changed is written")
+            if not self._ask_on_ui(
+                    "Update the card to %s?" % new_label,
+                    "%s is a multi-boot card. Each image of %s's game on it:\n\n%s\n\nThe images that change "
+                    "go in with Replace image, so each keeps its place in the menu, its title, its picture "
+                    "and its settings and high scores, and %s.\n\nStart?"
+                    % (os.path.basename(card), new_label, "\n".join(lines), how)):
+                return
+
+            def finish(results):                        # UI thread
+                replaced = {j["row"]: j["output"] for j, st, _d in results if st == "ok"}
+                for i in stock:
+                    replaced[i] = raw
+                failed = [names[j["row"]] for j, st, _d in results if st != "ok"]
+                for i, path in sorted(replaced.items()):
+                    panel.replace_image(path, i)
+                if failed:
+                    say("Not updated on the card (see above): %s." % ", ".join(failed), "warning")
+                if not replaced:
+                    return
+                if 0 in replaced:
+                    # THE FIRST IMAGE CHANGED RELEASE: the card's system partition (kernel and rootfs) is
+                    # the first image's, a new release brings its own, and an in-place update cannot carry
+                    # that (mkmulticard refuses it). So a fresh card, beside the old one, named for the
+                    # build; the machine's settings and scores stay on the machine (Send keeps them, a
+                    # card write keeps them with Keep the card's own settings)
+                    stem = os.path.basename(card)
+                    for ext in (".multi.raw", ".raw", ".img"):
+                        if stem.lower().endswith(ext):
+                            stem = stem[:-len(ext)]
+                            break
+                    out = os.path.join(os.path.dirname(card), "%s (%s).multi.raw" % (stem, new_label))
+                    say("Building %s: the first image is now %s, whose system partition an in-place update "
+                        "cannot carry." % (out, new_label), "info")
+                    panel._out_var.set(out)
+                    ok = panel._build_card(after=(lambda: on_done(out, replaced, plan)) if on_done else None)
+                else:
+                    say("Updating %s in place: %s." % (card, ", ".join(names[i] for i in sorted(replaced))),
+                        "info")
+                    ok = panel.update_card(after=(lambda: on_done(card, replaced, plan)) if on_done else None)
+                if not ok:
+                    # the tab refused before writing (its own words are in its status line)
+                    messagebox.showwarning(
+                        "Update", "The card was not updated: %s\n\nNothing on it was written. The updated "
+                        "images are in the Multi-boot tab's list; fix what it says there, then update the "
+                        "card from the tab." % (getattr(panel, "_msg", "") or "the Multi-boot tab refused it"))
+
+            if jobs:
+                ui(lambda: self._run_update_jobs(jobs, raw, new_label, finish))
+            else:
+                ui(lambda: finish([]))
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _port_targets(self):
+        """``(raws, out_dir)`` for the one-click port and What's new (PAD-1388):
+        the Mod Pack form's "New card image(s)" and "Build into" fields, and
+        the pickers only for what they leave empty.  ``None`` when cancelled
+        or a picked image is missing."""
+        w = self.window
+        imgs_var = getattr(w, "port_imgs_var", None)
+        out_var = getattr(w, "port_out_var", None)
+        typed = ((imgs_var.get() if imgs_var is not None else "") or "")
+        raws = [os.path.normpath(r.strip()) for r in typed.split(";")
+                if r.strip()]
+        if not raws:
+            raws = filedialog.askopenfilenames(
+                title="New card image(s) to port onto — pick one or several",
+                filetypes=[("Card images", "*.raw *.img *.bin"),
+                           ("All files", "*.*")])
+            if not raws:
+                return None
+            raws = [os.path.normpath(r) for r in raws]
+            if imgs_var is not None:
+                imgs_var.set("; ".join(raws))
+        gone = [r for r in raws if not os.path.isfile(r)]
+        if gone:
+            messagebox.showwarning(
+                "Card image not found",
+                "This card image isn't there:\n%s" % "\n".join(gone))
+            return None
+        other = self._port_other_generation(raws)
+        if other:
+            messagebox.showwarning("Card of another generation", other)
+            return None
+        out_dir = ((out_var.get() if out_var is not None else "") or "").strip()
+        if not out_dir:
+            out_dir = filedialog.askdirectory(
+                title="Folder for the built card image(s) — each card's "
+                      "extract lands here too",
+                initialdir=((self.window.write_output_var.get() or "").strip()
+                            or os.path.dirname(raws[0])))
+            if not out_dir:
+                return None
+            if out_var is not None:
+                out_var.set(os.path.normpath(out_dir))
+        return raws, os.path.normpath(out_dir)
+
+    def _port_other_generation(self, raws):
+        """Why *raws* can't be ported onto in this session, or ``""``: a
+        Stern Spike 3 card picked while a Spike 2 project is open, or the
+        other way round (PAD-1586).  The port extracts and builds every
+        target with the open card's own pipelines, and a mod moves between
+        builds of one generation, so another generation's card is refused
+        here in words instead of failing half way through the chain."""
+        era = getattr(self._current_mfr, "_era", None)
+        if era not in ("spike2", "spike3"):
+            return ""
+        from .plugins.stern.mode_project import card_arch
+        want = "a64" if era == "spike3" else "arm"
+        try:
+            odd = [r for r in raws if card_arch(r) != want]
+        except Exception:                           # noqa: BLE001
+            return ""
+        if not odd:
+            return ""
+        this, that = (("Spike 3", "Spike 2") if era == "spike3"
+                      else ("Spike 2", "Spike 3"))
+        return ("This project is a Stern %s card's, and %s %s card "
+                "image%s:\n\n%s\n\nMods move between builds of one "
+                "generation: pick %s card images, or open a %s project to "
+                "port onto %s cards."
+                % (this, "this is a" if len(odd) == 1 else "these are",
+                   that, "" if len(odd) == 1 else "s",
+                   "\n".join(os.path.basename(r) for r in odd),
+                   this, that, that))
+
+    def _start_whats_new(self):
+        """What's new in this version? (PAD-1388): extract each new card into
+        the folder the port itself uses (so a port after it reuses that
+        extract) and list what the new version adds, changes and drops
+        against this project's version, plus whether this project's modes
+        can run on it.  Nothing is transferred or built."""
+        if not getattr(self._current_mfr.capabilities, "mod_transfer", False):
+            return
+        project = (self.window.write_assets_var.get() or "").strip()
+        if not project or not os.path.isdir(project):
+            messagebox.showwarning(
+                "No project folder",
+                "Open the project that holds your mods first (the Extract "
+                "tab's project folder): the new version is compared with the "
+                "version it was extracted from.")
+            return
+        got = self._port_targets()
+        if not got:
+            return
+        raws, out_dir = got
+        from .core import mod_port
+        jobs = mod_port.plan_ports(os.path.normpath(project), raws, out_dir)
+        self._save_settings()
+        self._active_mode = "write"
+        self._port_active = True
+        self._port_words = ("What's new", "Checked")
+        self._cancel_requested = False
+        self._chain_flash_after_build = None
+        self._staging_failures = []
+        self.window.set_running(True, mode="write")
+        self.window.reset_steps(mode="write")
+        threading.Thread(target=self._run_whats_new,
+                         args=(os.path.normpath(project), jobs),
+                         daemon=True).start()
+
+    def _record_extract_facts(self, in_path, out_path, mfr, say):
+        """What a finished extract records about its card beside the project
+        (worker thread: the probes open the multi-GB image): the card's own
+        version in the sidecar (read from its update index, so version chips
+        built on this extract are fact, not filename guesses), whether it is
+        the card Stern released (PAD-426) and the project's revision history
+        from its fingerprint (PAD-427).  PAD-1585: the one-click port's and
+        an update's extracts record the same, so the new project knows its
+        card (its modes are checked and carried against it)."""
+        try:
+            ver, exact = mfr.card_version(in_path)
+            if ver and exact:
+                from .core.extract_source import (
+                    amend_extract_source)
+                amend_extract_source(out_path, card_version=ver)
+        except Exception:
+            pass
+        # Was this the card Stern released?  The project keeps
+        # the answer, so its baseline is known to be stock or
+        # known to be someone's build (PAD-426).  Every file's
+        # bytes are hashed: a card built elsewhere can keep
+        # Stern's records for files it replaced.
+        try:
+            check = getattr(mfr, "stock_check", None)
+            stock = check(in_path, deep=True) if check else None
+            if stock and stock["status"] in ("official",
+                                             "modified"):
+                from .core.extract_source import (
+                    amend_extract_source)
+                amend_extract_source(out_path, stock={
+                    k: stock[k] for k in ("status", "label",
+                                          "sidx", "text")})
+                say(
+                    "Source card: " + stock["text"],
+                    "success" if stock["status"] == "official"
+                    else "warning")
+        except Exception:
+            stock = None
+        # The project's revision history starts (or carries on)
+        # from this card's fingerprint (PAD-427).
+        try:
+            from .core import lineage
+            info = lineage.card_print(in_path, measure=True)
+            if info:
+                lineage.note_extract(
+                    out_path, os.path.basename(in_path), info,
+                    (stock or {}).get("status") or "")
+        except Exception:
+            pass
+        # Simon (DragonRR), 2026-11-28: "we need to cover all cards" - a hash of the whole
+        # card file, so the Select card tab's "Existing extraction" box can tell this
+        # card from another of the same name and size, for every maker (core/card_hash.py).
+        try:
+            from .core import card_hash
+            from .core.extract_source import amend_extract_source
+            digest = card_hash.card_sha256(in_path)
+            if digest:
+                amend_extract_source(out_path, card_sha256=digest)
+        except Exception:
+            pass
+
+    def _port_sub_runner(self):
+        """``(log_cb, progress_cb, extract, run_sub)`` for a port worker:
+        *extract(raw, ws)* runs the plugin's full extract as ``self.pipeline``
+        (so Stop cancels it) and raises when it fails; *run_sub* runs any
+        sub-pipeline the same way."""
         log_cb = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))
         progress_cb = (lambda c, t, d="":
                        self.msg_queue.put(ProgressMsg(c, t, d)))
-        phase_cb = lambda i: None
         box = {}
 
         def step_done(success, summary):
@@ -4342,16 +5234,136 @@ class App:
         def extract(raw, ws):
             os.makedirs(ws, exist_ok=True)
             p = self._current_mfr.make_extract_pipeline(
-                raw, ws, log_cb, phase_cb, progress_cb, step_done)
+                raw, ws, log_cb, lambda i: None, progress_cb, step_done)
             if hasattr(p, "set_log_line_cb"):
                 p.set_log_line_cb(self._post_log_line)
             run_sub(p)
+            # PAD-1585: the new extract knows its card, as an Extract does
+            write_extract_source(ws, raw)
+            self._record_extract_facts(raw, ws, self._current_mfr, log_cb)
+
+        run_sub.step_done = step_done
+        return log_cb, progress_cb, extract, run_sub
+
+    def _report_news(self, project, job, log_cb, progress_cb=None):
+        """Compare *job*'s new extract with *project*, log it, write the full
+        list beside the builds and show it on the Mod Pack tab.  Never
+        raises: the port goes on without it."""
+        from .core import version_news
+        try:
+            log_cb("Comparing %s with this project's version..."
+                   % os.path.basename(job["raw"]), "info")
+            news = version_news.compare(project, job["workspace"])
+            if not news.get("new_version") and hasattr(self._current_mfr,
+                                                       "card_version"):
+                try:   # an extract with no record of its card: ask the card
+                    news["new_version"] = self._current_mfr.card_version(
+                        job["raw"])[0] or ""
+                except Exception:                   # noqa: BLE001
+                    pass
+            for level, line in version_news.summary_lines(news):
+                log_cb(line, level)
+            page = version_news.for_page(news)
+            stem = os.path.splitext(os.path.basename(job["raw"]))[0]
+            report = os.path.join(os.path.dirname(job["workspace"]),
+                                  stem + version_news.REPORT_SUFFIX)
+            try:
+                version_news.write_report(news, report)
+                log_cb("The full list: %s" % report, "info")
+                page["report"] = report
+            except OSError as e:
+                log_cb("Couldn't write the list (%s)." % e, "warning")
+            page["card"] = os.path.basename(job["raw"])
+            modes = getattr(self._current_mfr, "mode_news", None)
+            if modes is not None:
+                try:
+                    page["modes"] = modes(
+                        job["raw"], project,
+                        progress=(lambda f, s="": progress_cb(
+                            int(f * 100), 100, s or "Modes"))
+                        if progress_cb else None,
+                        cancel=lambda: self._cancel_requested) or ""
+                except Exception as e:              # noqa: BLE001
+                    page["modes"] = ""
+                    log_cb("Couldn't check modes on this card: %s" % e,
+                           "warning")
+                if page["modes"]:
+                    log_cb("Modes: " + page["modes"], "info")
+            show = getattr(self.window, "_show_news", None)
+            if show is not None:
+                self.msg_queue.put(UiCallMsg(lambda: show(page)))
+            return news
+        except Exception as e:                      # noqa: BLE001
+            log.exception("what's new failed")
+            log_cb("Couldn't compare the versions: %s" % e, "warning")
+            return None
+
+    def _run_whats_new(self, project, jobs):
+        """Worker body of :meth:`_start_whats_new`."""
+        from .core import mod_port, version_news
+        log_cb, progress_cb, extract, _run_sub = self._port_sub_runner()
+        heads = []
+        clear = getattr(self.window, "_show_news", None)
+        if clear is not None:
+            self.msg_queue.put(UiCallMsg(lambda: clear(None)))
+        for i, job in enumerate(jobs):
+            if self._cancel_requested:
+                break
+            name = os.path.basename(job["raw"])
+            log_cb("=== What's new %d of %d: %s ===" % (i + 1, len(jobs), name),
+                   "info")
+            try:
+                if mod_port.has_baseline(job["workspace"]):
+                    log_cb("Reusing the finished extract at %s."
+                           % job["workspace"], "info")
+                else:
+                    log_cb("Extracting %s first (once: Port + build reuses "
+                           "it)." % name, "info")
+                    extract(job["raw"], job["workspace"])
+            except Exception as e:                  # noqa: BLE001
+                if self._cancel_requested:
+                    break
+                heads.append("%s: couldn't extract it - %s" % (name, e))
+                continue
+            news = self._report_news(project, job, log_cb, progress_cb)
+            heads.append("%s: %s" % (name, version_news.headline(news))
+                         if news else "%s: couldn't compare" % name)
+        ok = len(heads) == len(jobs) and not any(
+            "couldn't" in h for h in heads)
+        self.msg_queue.put(DoneMsg(ok, "\n".join(heads) or "Canceled"))
+
+    def _run_port_chain(self, project, jobs, gate=None, after=None):
+        """Worker-thread body of the one-click port: bind the app's extract /
+        transfer / stage / write services and hand the sequencing to
+        :func:`core.mod_port.run_ports`.  Every sub-pipeline is installed as
+        ``self.pipeline`` while it runs, so the ordinary Stop button cancels
+        the live step and the chain stops at the next boundary.
+
+        PAD-1585: *gate(ws, plan)* runs after the transfer is planned and
+        before anything is applied or built (an update's "what can't be
+        carried" question; it raises PortSkip to stop) and may return
+        *post(ws)*, run after the transfer is applied (the update's modes)
+        and returning words for the summary; *after(results)* runs on the UI
+        thread once the chain is done."""
+        from .core import mod_port, mod_transfer
+
+        log_cb, progress_cb, extract, run_sub = self._port_sub_runner()
+        step_done = run_sub.step_done
+        phase_cb = lambda i: None
+        by_ws = {job["workspace"]: job for job in jobs}
 
         def transfer(ws):
-            plan = mod_transfer.plan_transfer(project, ws, log_cb=log_cb)
+            # What the new version adds, before the mods go onto it (PAD-1388)
+            # PAD-1585: an update's jobs each name their own project (every
+            # image of a multi-boot card's game)
+            src = (by_ws.get(ws) or {}).get("project") or project
+            if ws in by_ws:
+                self._report_news(src, by_ws[ws], log_cb, progress_cb)
+            plan = mod_transfer.plan_transfer(src, ws, log_cb=log_cb)
             for level, line in mod_transfer.plan_detail_lines(plan):
                 log_cb(line, level)
             totals = plan["totals"]
+            post = gate(ws, plan) if gate is not None else None
             if totals["transfer"] == 0:
                 raise mod_port.PortSkip(
                     "none of the project's mods have a matching slot or "
@@ -4361,9 +5373,10 @@ class App:
                        "sound were skipped (the safe default; assign those "
                        "by hand on the Replace tab if you want them)."
                        % totals["flagged"], "warning")
-            res = mod_transfer.apply_transfer(project, ws, plan,
+            res = mod_transfer.apply_transfer(src, ws, plan,
                                               include_flagged=False)
-            return ("%d audio, %d video, %d image, %d text transferred%s%s"
+            more = post(ws) if callable(post) else ""
+            return ("%d audio, %d video, %d image, %d text transferred%s%s%s"
                     % (res["audio"], res["video"], res["image"],
                        res["text"],
                        ("; %d slot(s) with random clips"
@@ -4371,7 +5384,8 @@ class App:
                        if res.get("video_variants") else "",
                        ("; %d sound(s) with music mode files"
                         % res["sound_modes"])
-                       if res.get("sound_modes") else ""))
+                       if res.get("sound_modes") else "",
+                       ("; " + more) if more else ""))
 
         def stage(ws):
             pend_a = self._stage_pending_audio(ws)
@@ -4424,6 +5438,8 @@ class App:
             self._apply_card_size_env(self._card_size_setting())
         ok = bool(results) and all(s == "ok" for _j, s, _d in results)
         self.msg_queue.put(DoneMsg(ok, mod_port.summarize(results)))
+        if after is not None:
+            self.msg_queue.put(UiCallMsg(lambda: after(results)))
 
     def _run_pipeline_with_audio(self, assets_dir, original=None):
         """Worker-thread entry for a Write run: apply any Replace-Audio,
@@ -4790,11 +5806,21 @@ class App:
                     self._current_mfr.video_pins_byte_size(assets_dir))
             except Exception:
                 pin_size = False
+        # Simon (2026-11-21): a bigger clip goes on at the most the game
+        # shows its slot (plugins/stern/video_sizes.py)
+        sizes = {}
+        if self._current_mfr is not None:
+            try:
+                sizes = dict(self._current_mfr.video_sizes(
+                    assets_dir, slots_by_rel, assignments) or {})
+            except Exception:
+                sizes = {}
         return dict(slots_by_rel=slots_by_rel, assignments=assignments,
                     trim_to_length=trim, no_conversion=no_conversion,
                     assets_dir=assets_dir, pin_byte_size=pin_size,
                     asis_overrides=asis, best_quality=best,
-                    length_overrides=lengths)
+                    length_overrides=lengths,
+                    **({"sizes": sizes} if sizes else {}))
 
     def _image_staging(self, assets_dir):
         """:meth:`_video_staging` for the pictures: ``slots_by_rel``,
@@ -5208,6 +6234,43 @@ class App:
         # leave a stale flash queued for a later, unrelated success.
         chain_flash = self._chain_flash_after_build
         self._chain_flash_after_build = None
+        chain_send = getattr(self, "_chain_send_after_build", None)
+        self._chain_send_after_build = None
+        # PAD-1397: a Send's own end - nothing of a build's completion applies
+        if getattr(self, "_send_active", False):
+            self._send_active = False
+            self.window.set_running(False, mode="write")
+            if getattr(self, "_send_kind", "") == "grow":
+                # a test card grown on the machine (core/testcard_grow.py): its own words
+                self._send_kind = ""
+                from .core import testcard_grow
+                if self._cancel_requested:
+                    self._cancel_requested = False
+                    self.window.set_status("Canceled")
+                    self.window.append_log("Grow canceled.", "info")
+                elif success:
+                    self.window.set_phase(len(testcard_grow.GROW_PHASES), mode="write")
+                    self.window.set_status("Grown")
+                    messagebox.showinfo("Card grown", summary)
+                else:
+                    self.window.set_status("Grow failed")
+                    self.window.append_log(summary, "error")
+                    messagebox.showerror("Grow the card", summary)
+                return
+            if self._cancel_requested:
+                self._cancel_requested = False
+                self.window.set_status("Canceled")
+                self.window.append_log("Send canceled.", "info")
+            elif success:
+                from .core import remote_send
+                self.window.set_phase(len(remote_send.SEND_PHASES), mode="write")
+                self.window.set_status("Sent")
+                messagebox.showinfo("Sent to the machine", summary)
+            else:
+                self.window.set_status("Send failed")
+                self.window.append_log(summary, "error")
+                messagebox.showerror("Send to machine", summary)
+            return
         # Same up-front consume for the Extract Both pair, and for the same
         # reason: a cancelled or failed first card must not leave the second
         # one armed for whatever run finishes next.
@@ -5223,14 +6286,19 @@ class App:
                 self._cancel_requested = False
                 self.window.set_status("Canceled")
                 self.window.append_log(summary, "info")
-            elif success:
-                self.window.set_status("Ported")
-                self.window.append_log(summary, "success")
-                messagebox.showinfo("Port Complete", summary)
             else:
-                self.window.set_status("Port finished with problems")
-                self.window.append_log(summary, "error")
-                messagebox.showwarning("Port finished with problems", summary)
+                verb, done = getattr(self, "_port_words", ("Port", "Ported"))
+                if success:
+                    self.window.set_status(done)
+                    self.window.append_log(summary, "success")
+                    messagebox.showinfo(
+                        "Port Complete" if verb == "Port"
+                        else "%s: done" % verb, summary)
+                else:
+                    self.window.set_status("%s finished with problems" % verb)
+                    self.window.append_log(summary, "error")
+                    messagebox.showwarning("%s finished with problems" % verb,
+                                           summary)
             return
 
         # Revert runs reuse the write run-state but have their own messaging +
@@ -5384,54 +6452,15 @@ class App:
         if is_extract and success and self._last_extract_io:
             in_path, out_path = self._last_extract_io
             write_extract_source(out_path, in_path)
-            # Stamp the card's OWN version into the sidecar (read from its
-            # update index — survives renamed files), so version chips built
-            # on this extract are fact, not filename guesses.  Off-thread:
-            # the probe opens the multi-GB image, and this is the UI thread.
             mfr = self._current_mfr
-            if hasattr(mfr, "card_version") and os.path.isfile(in_path):
-                def _stamp(in_path=in_path, out_path=out_path, mfr=mfr):
-                    try:
-                        ver, exact = mfr.card_version(in_path)
-                        if ver and exact:
-                            from .core.extract_source import (
-                                amend_extract_source)
-                            amend_extract_source(out_path, card_version=ver)
-                    except Exception:
-                        pass
-                    # Was this the card Stern released?  The project keeps
-                    # the answer, so its baseline is known to be stock or
-                    # known to be someone's build (PAD-426).  Every file's
-                    # bytes are hashed: a card built elsewhere can keep
-                    # Stern's records for files it replaced.
-                    try:
-                        check = getattr(mfr, "stock_check", None)
-                        stock = check(in_path, deep=True) if check else None
-                        if stock and stock["status"] in ("official",
-                                                         "modified"):
-                            from .core.extract_source import (
-                                amend_extract_source)
-                            amend_extract_source(out_path, stock={
-                                k: stock[k] for k in ("status", "label",
-                                                      "sidx", "text")})
-                            self.window.append_log(
-                                "Source card: " + stock["text"],
-                                "success" if stock["status"] == "official"
-                                else "warning")
-                    except Exception:
-                        stock = None
-                    # The project's revision history starts (or carries on)
-                    # from this card's fingerprint (PAD-427).
-                    try:
-                        from .core import lineage
-                        info = lineage.card_print(in_path, measure=True)
-                        if info:
-                            lineage.note_extract(
-                                out_path, os.path.basename(in_path), info,
-                                (stock or {}).get("status") or "")
-                    except Exception:
-                        pass
-                threading.Thread(target=_stamp, daemon=True).start()
+            if os.path.isfile(in_path):
+                # Off-thread: the probes open the multi-GB image, and this
+                # is the UI thread.
+                threading.Thread(
+                    target=self._record_extract_facts,
+                    args=(in_path, out_path, mfr,
+                          lambda t, l: self.window.append_log(t, l)),
+                    daemon=True).start()
             # The assets folder was pointed at this output dir at extract START
             # (before it held any files), so any Replace-tab scan triggered in
             # the meantime stamped a stale/empty cache for this exact path.
@@ -5503,11 +6532,14 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
+                self._defaults_baked = False
                 self._apply_active_preset_to_build()
                 # Then the folder's staged settings (Defaults tab "Apply at
                 # Next Build") — applied second so an explicit staging wins
                 # over the standing preset on any overlapping setting.
                 self._apply_staged_settings_to_build()
+                if self._defaults_baked:
+                    self._note_defaults_on_machine()
                 fails = self._staging_failures
                 if fails:
                     # The build succeeded but some assigned replacements
@@ -5524,8 +6556,13 @@ class App:
                         f"play/show their original asset):\n\n"
                         f"{self._failure_lines(fails)}\n\n"
                         f"{self._noop_stage_hint()}")
-                elif not chain_flash:
+                elif not chain_flash and not chain_send:
                     messagebox.showinfo("Write Complete", summary)
+                if chain_send:
+                    # PAD-1397: Write tab's Send to machine - the fresh build goes over the network instead
+                    address, image_path = chain_send
+                    self.window.append_log("Build complete — sending its changes to the machine...", "info")
+                    self.root.after(0, lambda: self._start_send(image_path, address))
                 if chain_flash:
                     # Build / flash dialog, both sections ticked: chain the
                     # freshly-built image straight onto the card.  No "Write
@@ -5732,6 +6769,31 @@ class App:
         threading.Thread(target=_run, daemon=True,
                          name="prune-old-versions").start()
 
+    def _prune_payload_cache(self):
+        """Delete emulator downloads this version no longer pins (PAD-1595):
+        a runtime re-cut used to leave its ~400 MB tarball behind for good.
+        Off the main thread; one log line says what went."""
+        from .core import payloads
+
+        def _run():
+            try:
+                lines = payloads.prune_summary(*payloads.prune_cache())
+            except Exception as e:                      # noqa: BLE001
+                lines = ["Couldn't tidy the emulator downloads: %s" % e]
+
+            def _report():
+                for line in lines:
+                    self.window.append_log(
+                        line, "warning" if line.startswith("Couldn't")
+                        else "info")
+            if lines:
+                try:
+                    self.root.after(0, _report)
+                except RuntimeError:
+                    pass                   # window gone
+        threading.Thread(target=_run, daemon=True,
+                         name="prune-payload-cache").start()
+
     def _schedule_autosave(self):
         """(Re-)arm the ⚙ "Save automatically" timer (PAD-541).
 
@@ -5839,6 +6901,13 @@ class App:
                 f"Update available: v{version} (you're on v{__version__}).",
                 "success")
             self.window.append_log_link(f"  Download: {url}", url)
+            if publishing and publishing != version:
+                # PAD-1697: offered the newest release that is ready while a
+                # newer one's download for this computer is still uploading
+                self.window.append_log(
+                    f"v{publishing} is out too, but its download for this "
+                    "computer is still being built - the app will offer it "
+                    "once it's up.", "info")
         elif failed:
             # Network/API error — don't claim "up to date" when we couldn't
             # actually check.
@@ -5902,6 +6971,7 @@ class App:
         """The check found *version*: banner it, and with the background
         switch on, start fetching it."""
         self._update_offer = (version, url, installer)
+        self._update_offer_at = time.monotonic()
         bg = getattr(self, "_bg_update", None)
         if bg and bg["version"] == version:
             # a re-check finding the same version: the download already
@@ -5934,6 +7004,10 @@ class App:
               "path": dest, "stage": "downloading", "pct": None,
               "cancel": threading.Event(), "staged": None,
               "how": self._staging_for(installer)}
+        # PAD-1646: where the new version is got ready - beside the app
+        # when this run is elevated, else in the user's own folder
+        bg["stage_dir"] = (self._stage_dir() if bg["how"] == "windows"
+                           else None)
         self._bg_update = bg
         self._show_background_update(bg)
         total = int(installer.get("size") or 0)
@@ -5955,6 +7029,21 @@ class App:
 
         def _run():
             reused = False
+            if bg["how"] == "windows" and installer.get("delta"):
+                # PAD-1519: from the changed files alone when the release
+                # publishes its file list; anything in the way of that is
+                # the setup exe's turn, below
+                try:
+                    staged, note = self._stage_update_from_changes(bg, _post)
+                except InterruptedError:
+                    return
+                if staged:
+                    _post(self._background_update_ready, bg, False, staged,
+                          None, note)
+                    return
+                if bg["cancel"].is_set():
+                    return
+                _post(self._background_update_downloading, bg, note)
             try:
                 if staged_update_ok(dest, installer):
                     reused = True
@@ -6002,11 +7091,36 @@ class App:
         (the disk image), or None - the download is all there is to do
         ahead (an AppImage, a source checkout)."""
         kind = (installer or {}).get("kind")
-        if kind == "windows-installer" and update_slots.installed_app_dir():
+        app_dir = update_slots.installed_app_dir()
+        if kind == "windows-installer" and app_dir:
+            # PAD-1563: the app starts unelevated, and the copy beside the
+            # install (Program Files) needs Administrator.  PAD-1646: so an
+            # unelevated run gets the version ready in the user's own
+            # folder (core/update_slots.user_stage_dir), from the changed
+            # files - the setup exe asks for Administrator to run at all -
+            # and the Restart click asks once, for the swap.  With no such
+            # folder or no file list, the setup exe at the click as before
+            from .core.admin import is_admin
+            if not is_admin() and not (
+                    installer.get("delta")
+                    and update_slots.user_stage_dir(app_dir)):
+                return None
             return "windows"
         if kind == "macos-dmg" and sys.platform == "darwin":
             return "macos"
         return None
+
+    def _stage_dir(self):
+        """The folder this run gets a new version ready in (Windows):
+        ``<app>.next`` when elevated, else the user's own staging folder
+        (PAD-1646)."""
+        from .core.admin import is_admin
+        app_dir = update_slots.installed_app_dir()
+        if not app_dir:
+            return None
+        if is_admin():
+            return update_slots.next_dir(app_dir)
+        return update_slots.user_stage_dir(app_dir)
 
     def _stage_update(self, bg, progress_cb=None):
         """Worker thread: install the downloaded update beside the running
@@ -6014,6 +7128,11 @@ class App:
         *progress_cb* is told how far the Windows install is, 0-100."""
         if bg["how"] == "windows":
             app_dir = update_slots.installed_app_dir()
+            if bg.get("stage_dir") != update_slots.next_dir(app_dir):
+                # an unelevated run (PAD-1646): the setup exe cannot be run
+                # into a folder from here, so the download is all there is
+                # and Restart to update runs it
+                return None, None
             if update_slots.staged_install_ok(app_dir, bg["version"]):
                 return update_slots.next_dir(app_dir), None
             ok, info = update_slots.stage_install(
@@ -6024,6 +7143,95 @@ class App:
         ok, info = stage_update_macos(bg["path"])
         return (info, None) if ok else (None, info)
 
+    def _stage_update_from_changes(self, bg, post):
+        """Worker thread (PAD-1519): get *bg*'s version ready from the files
+        already installed plus the ones the release changed, with no setup
+        exe.  Returns ``(staged folder, what it took)`` or ``(None, why
+        not)``; the caller then downloads the installer as before.
+
+        The banner says Downloading while the folder is filled (the copy of
+        the unchanged files is a few seconds; the bar is the changed files
+        coming down) and Installing for the compile and the rest."""
+        from .core import update_delta
+        version, installer = bg["version"], bg["installer"]
+        app_dir = update_slots.installed_app_dir()
+        if not app_dir:
+            return None, "this copy was not installed by the setup program"
+        if update_slots.swap_failed_version() == version:
+            # before the look for a staged copy: the one that would not
+            # swap in is still there, and without the setup exe on disk it
+            # would fail the same way again
+            return None, "switching to it in place did not work last time"
+        stage_dir = bg.get("stage_dir") or update_slots.next_dir(app_dir)
+        if update_slots.staged_install_ok(app_dir, version, staged=stage_dir):
+            return stage_dir, "it was ready already"
+        cancel = bg["cancel"].is_set
+        took = {}
+        started = time.time()
+        lst = os.path.join(stage_dir, ".pad_compile.lst")
+
+        def _fill(target, _copy_progress):
+            manifest = update_delta.fetch_manifest(installer["delta"],
+                                                   version)
+            last = [-5]
+
+            def _progress(stage, done, total):
+                if stage != "download" or not total:
+                    return
+                pct = min(100, int(done * 100 / total))
+                if pct >= last[0] + 5:     # the banner redraws every 5 %
+                    last[0] = pct
+                    post(self._background_update_progress, bg, pct)
+            took.update(update_delta.build_tree(
+                manifest, app_dir, target, cancel_cb=cancel,
+                progress_cb=_progress,
+                max_download=int(installer.get("size") or 0) or None))
+            post(self._background_update_installing, bg)
+            return update_delta.compile_args(target, took["changed"], lst)
+
+        def _installed(pct):
+            # dropped by _background_update_progress until the banner is
+            # on Installing
+            post(self._background_update_progress, bg, pct, "installing")
+        try:
+            ok, info = update_slots.stage_delta_install(
+                _fill, app_dir, version, cancel_cb=cancel,
+                progress_cb=_installed, target=stage_dir)
+        except InterruptedError:
+            raise
+        except update_delta.DeltaUnavailable as e:
+            return None, str(e)
+        except Exception as e:                              # noqa: BLE001
+            return None, f"{type(e).__name__}: {e}"
+        if not ok:
+            return None, info
+        try:
+            os.unlink(lst)
+        except OSError:
+            pass
+
+        def _mb(n):
+            return ("%.1f MB" if n < 10e6 else "%.0f MB") % (n / 1e6)
+        whole = int(installer.get("size") or 0)
+        note = "%d changed file%s, %s downloaded%s, ready in %.0f s" % (
+            took["fetched"], "" if took["fetched"] == 1 else "s",
+            _mb(took["fetched_bytes"]),
+            " instead of the %s installer" % _mb(whole) if whole else "",
+            time.time() - started)
+        return stage_dir, note
+
+    def _background_update_downloading(self, bg, why):
+        """The changed-files route gave up (PAD-1519), possibly after its
+        banner had moved on to Installing: say why, and show the installer's
+        download."""
+        if getattr(self, "_bg_update", None) is not bg:
+            return
+        bg["stage"], bg["pct"] = "downloading", None
+        self.window.append_log(
+            f"v{bg['version']} can't be made from the changed files alone "
+            f"({why}) - downloading its installer instead.", "info")
+        self._show_background_update(bg)
+
     def _background_update_installing(self, bg):
         if getattr(self, "_bg_update", None) is not bg:
             return
@@ -6033,7 +7241,7 @@ class App:
         self._show_background_update(bg)
 
     def _background_update_ready(self, bg, reused=False, staged=None,
-                                 err=None):
+                                 err=None, note=None):
         if getattr(self, "_bg_update", None) is not bg:
             return
         bg["stage"], bg["pct"], bg["staged"] = "ready", None, staged
@@ -6046,6 +7254,7 @@ class App:
             f"Update v{bg['version']} is "
             + ("installed" if staged
                else "already downloaded" if reused else "downloaded")
+            + (f" ({note})" if note else "")
             + (" - restarting into it." if getattr(
                 self, "_restart_pending", None)
                else " - press Restart to update whenever you're ready."),
@@ -6110,6 +7319,9 @@ class App:
     # how often it looks again meanwhile.
     PUBLISHING_WAIT_S = 600
     PUBLISHING_POLL_MS = 30000
+    # How long the release feed's last answer stands for (seconds): a
+    # Restart to update inside it goes straight to the restart.
+    RECHECK_FRESH_S = 60
 
     def _recheck_then_restart(self, bg):
         """Restart to update, step one: is the ready version still the newest?
@@ -6131,6 +7343,18 @@ class App:
         (offline) restarts into what is ready - never a reason to refuse it.
         """
         if bg.get("rechecking"):
+            return
+        # PAD-1646: the feed said this version was the newest a moment ago
+        # (the check that found it, or the last one to confirm it) - asking
+        # again is a second or more of every Restart spent on the network
+        # for an answer already in hand
+        asked = getattr(self, "_update_offer_at", None)
+        if (asked is not None and bg["stage"] == "ready"
+                and time.monotonic() - asked < self.RECHECK_FRESH_S
+                and not (getattr(self, "_restart_pending", None)
+                         or {}).get("publishing")):
+            self._restart_pending = None
+            self._restart_into(bg)
             return
         bg["rechecking"] = True
         mfr_repo = (self._current_mfr.update_repo
@@ -6157,6 +7381,8 @@ class App:
 
     def _after_restart_recheck(self, bg, fresh, failed, publishing):
         bg["rechecking"] = False
+        if not failed:
+            self._update_offer_at = time.monotonic()    # the feed answered
         if getattr(self, "_bg_update", None) is not bg:
             return                         # replaced or switched off meanwhile
         from .core.updater import _parse_version
@@ -6262,13 +7488,44 @@ class App:
             return True
         if bg["how"] == "windows":
             app_dir = update_slots.installed_app_dir()
-            if not app_dir or not update_slots.staged_install_ok(app_dir,
-                                                                 version):
+            stage_dir = bg.get("stage_dir") or (
+                update_slots.next_dir(app_dir) if app_dir else None)
+            if not app_dir or not update_slots.staged_install_ok(
+                    app_dir, version, staged=stage_dir):
+                return False
+            # PAD-1646: got ready in the user's own folder by a run without
+            # Administrator - the swap is started elevated (Windows asks
+            # once) and takes it from there
+            from_user = stage_dir != update_slots.next_dir(app_dir)
+            if update_slots.swap_failed_version() == version:
+                # PAD-1529: the helper could not switch to this version a
+                # moment ago and brought this one back up to fetch the
+                # installer.  Trying the same swap again cost another close,
+                # another wait and another failure before the installer ran
+                self.window.append_log(
+                    f"Switching to v{version} in place did not work last "
+                    "time - running its installer.", "info")
                 return False
             # the helper only renames once this process is gone, so the
             # state is written first, as for the installer (PAD-188)
             self._save_session_state()
-            ok, info = update_slots.start_swap(app_dir, version, bg["path"])
+            if from_user:
+                ok, info = update_slots.start_swap(
+                    app_dir, version, bg["path"], staged=stage_dir,
+                    elevate=True)
+                if not ok and info == update_slots.NOT_ALLOWED:
+                    # No at the prompt: nothing was started and nothing
+                    # changed.  Not the setup program's turn - it would
+                    # only ask the same question again
+                    self.window.append_log(
+                        f"v{version} was not switched to: Windows asked for "
+                        "Administrator permission and it was not given. "
+                        "Press Restart to update again whenever you're "
+                        "ready.", "warning")
+                    return True
+            else:
+                ok, info = update_slots.start_swap(app_dir, version,
+                                                   bg["path"])
         else:
             self._save_session_state()
             ok, info = commit_update_macos(bg["staged"])
@@ -6308,9 +7565,9 @@ class App:
         Windows downloads the release's setup exe and runs it silently.
         The app download carries no Mark-of-the-Web, so SmartScreen never
         fires (a browser download of the same unsigned exe re-runs the
-        "Windows protected your PC" gauntlet on every release), and the
-        app already runs elevated via launcher.vbs so there's no UAC
-        prompt either.  The installer's /RELAUNCH=1 hook reopens the app
+        "Windows protected your PC" gauntlet on every release).  The app
+        starts unelevated (PAD-1563), so the setup exe's one UAC prompt is
+        the only question asked.  The installer's /RELAUNCH=1 hook reopens the app
         when the silent install-over-the-top finishes (jim-beam: "is
         there a smarter way" than the per-update security pass).
 
@@ -6618,7 +7875,23 @@ class App:
         check is pure-Python Ed25519, a few milliseconds a code; the time it
         took goes in the log with what it turned on."""
         from .core import preview
-        rows = preview.load(self._preview_codes())
+        codes = self._preview_codes()
+        # PAD-1548: a code for features every copy has now is dropped, not
+        # reported at every start (the window that removed codes went with
+        # the last preview)
+        kept = preview.without_spent(codes)
+        if len(kept) != len(codes):
+            if kept:
+                self._settings[preview.SETTINGS_KEY] = kept
+            else:
+                self._settings.pop(preview.SETTINGS_KEY, None)
+            if not self._capture_run():
+                try:
+                    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+                    write_json_atomic(SETTINGS_FILE, self._settings)
+                except OSError:
+                    pass        # dropped again at the next start
+        rows = preview.load(kept)
         self._preview_startup = (rows, preview.load_ms())
 
     def _log_preview_startup(self):
@@ -6666,14 +7939,7 @@ class App:
         """(width, height, x, y, maximized) from settings.json ("WxH+X+Y"),
         for the desktop host to open the window where it was left; None
         when nothing usable is saved."""
-        geo = self._settings.get("window_geometry") or ""
-        m = re.match(r"(\d+)x(\d+)(?:\+(-?\d+)\+(-?\d+))?", geo)
-        if not m:
-            return None
-        w, h = int(m.group(1)), int(m.group(2))
-        x = int(m.group(3)) if m.group(3) is not None else None
-        y = int(m.group(4)) if m.group(4) is not None else None
-        return (w, h, x, y, bool(self._settings.get("window_maximized")))
+        return geometry_from_settings(self._settings)
 
     def _on_language_change(self, code):
         """The app's language (gear menu > Language, PAD-458), kept in
@@ -6789,6 +8055,12 @@ class App:
                     self._settings[key] = var.get()
                 except Exception:
                     pass
+        var = getattr(self.window, "emulate_launch_hold_var", None)
+        if var is not None:
+            try:
+                self._settings["emulate_launch_hold"] = bool(var.get())
+            except Exception:
+                pass
         # Remember the window size + position for next launch, and whether it
         # was maximized — a maximized window has to come back maximized, not
         # as a loose window of the same size (a tester, after every auto
@@ -6986,6 +8258,36 @@ class App:
         if hydrate:
             self._start_extract()
 
+    def _warn_project_needs_admin(self, folder, platform=None):
+        """PAD-1563: a project inside PAD's own install folder (Program
+        Files) could be made while every launch was elevated (PAD-1081 had
+        one).  PAD starts unelevated now, and Windows lets only an elevated
+        program change files there, so saving to it would fail: say so once
+        a session, the moment it opens.  Returns whether it warned."""
+        if (platform or sys.platform) != "win32":
+            return False
+        from .core import update_slots
+        from .core.admin import is_admin
+        app_dir = update_slots.installed_app_dir()
+        if not app_dir or is_admin():
+            return False
+        f = os.path.normcase(os.path.abspath(folder))
+        a = os.path.normcase(os.path.abspath(app_dir))
+        if not f.startswith(a.rstrip("\\/") + os.sep):
+            return False
+        warned = self.__dict__.setdefault("_admin_project_warned", set())
+        if f in warned:
+            return False
+        warned.add(f)
+        messagebox.showwarning(
+            "Project inside PAD's install folder",
+            "This project is inside PAD's own install folder:\n%s\n\n"
+            "PAD starts without Administrator rights, and Windows lets only "
+            "an elevated program change files there, so saving to it will "
+            "fail.  Copy the project folder somewhere of your own (your "
+            "Documents, say) and open it from there." % folder)
+        return True
+
     def _apply_project_folder(self, folder, data):
         """Push an anchored project onto the UI: manufacturer, stock image,
         the folder itself (build location derives), options, file name."""
@@ -7004,6 +8306,7 @@ class App:
         if self._current_mfr is not mfr:
             self._on_manufacturer_change(mfr)
             self.window.show_mfr_view()
+        self._warn_project_needs_admin(folder)
         self.window.extract_input_var.set(
             _rmd(str(data.get("stock_image") or "")))
         self.window.extract_output_var.set(_rmd(folder))
@@ -7248,6 +8551,11 @@ class App:
         self._settings["agent_access"] = bool(on)
         self._save_settings()
 
+    def _on_card_images_change(self, on):
+        """Persist the gear's "Open card images with PAD" toggle (PAD-1514)."""
+        self._settings["card_images"] = bool(on)
+        self._save_settings()
+
     def _on_look_switches_change(self, switches):
         """Persist the Scenes and Video previews' overlay / files / screen switches
         (PAD-348: they came back all on at every launch)."""
@@ -7397,11 +8705,28 @@ class App:
                     self.window.append_log(
                         "Applied Default Settings preset \"%s\" (%d setting(s)) "
                         "to the built image." % (active, n), "success")
+                    self._defaults_baked = True
         except Exception as e:
             self.window.append_log(
                 "Couldn't apply the Default Settings preset \"%s\" to the "
                 "build (%s) — you can still set defaults on the Defaults tab."
                 % (active, e), "warning")
+
+    def _note_defaults_on_machine(self):
+        """PAD-1690: say what the settings just baked in do on a machine.  They
+        are the card's defaults: a fresh card or a factory reset starts with
+        all of them, but a machine that already has settings takes a new
+        default only for a setting it still has at the old one, and keeps any
+        changed on it (emulator-proven, plugins/stern/machine_settings.py).
+        A reporter read the build's "Applied" as the machine's settings."""
+        from .plugins.stern.machine_settings import RESET_PATH
+        self.window.append_log(
+            "These are the card's default settings. A fresh card starts with "
+            "them; a machine that already has settings takes each new default "
+            "only for a setting it still has at the old one, and keeps any "
+            "setting changed on the machine (a Send to the machine names "
+            "those). %s on the machine puts every setting to this card's "
+            "defaults (audits and high scores stay)." % RESET_PATH, "info")
 
     def _apply_staged_settings_to_build(self):
         """After a successful Stern build, bake the assets folder's staged
@@ -7531,6 +8856,7 @@ class App:
                         self.window.append_log(
                             "Applied %d staged default setting(s) to the built "
                             "image (Defaults tab)." % n, "success")
+                        self._defaults_baked = True
                     if menu_last_id is not None:
                         self.window.append_log(
                             "The machine's Adjustments menu will now show %d "

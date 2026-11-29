@@ -45,7 +45,8 @@ MULTIBOOT_PHASES = ("Media", "Copy", "Inject", "Verify")
 #: Which chip row a tab owns (Tk's PHASE_ROW_BY_TAB): None = no run row.
 PHASE_ROW_BY_KEY = {
     "Extract": "extract", "Compare": "extract", "Mod Pack": "extract",
-    "Write": "write", "Modes": "write", "Attract": "write", "Expression Lights": "write", "Play Options": "write",
+    "Write": "write", "Modes": "write", "Video Modes": None, "Attract": "write", "Expression Lights": "write", "Play Options": "write",
+    "Service Menu": "write",
     "Emulate": "emulate", "Emulate JJP": "emulate",
     "Emulate Spike1": "emulate", "Emulate BoF": "emulate",
     "Emulate DP": "emulate",
@@ -54,9 +55,19 @@ PHASE_ROW_BY_KEY = {
     "Emulate PB": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
-    "Replace Images": None, "Replace Text": None, "Scenes": None,
+    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None,
     "Partition Explorer": None, "Default Settings": None, "Test Card": None,
 }
+
+def _ssh_offered(mfr):
+    from ..core.ssh_card import offered
+    return offered(mfr)
+
+
+def _plugins_offered(mfr):
+    from .tabs.plugins import offered
+    return offered(mfr)
+
 
 def _testcard_available(mfr):
     from .testcard_core import available
@@ -210,7 +221,15 @@ class WebWindow:
         if svc is None:
             raise RpcError("No tab %s" % ns)
         prev_key = self.current_tab_key()
+        prev = self._by_ns.get(self.ctx.store.get("shell", "tab"))
         self.ctx.store.set("shell", tab=ns)
+        if prev is not None and prev is not svc:
+            # PAD-1546: the tab that was on screen hears it was left (a live
+            # view on it stops, PAD-1467); this hook was never called before
+            try:
+                prev.on_hide()
+            except Exception:                        # noqa: BLE001
+                log.exception("on_hide %s", prev.ns)
         # Tk's _on_tab_changed: no preview keeps playing behind another tab,
         # and a footer an emulator or the multi-boot panel owned goes back
         # to "Ready" when their tab is left.
@@ -517,7 +536,7 @@ class WebWindow:
             "Replace Images": g("replace_image"),
             "Replace Text": g("replace_text"),
             # not for a display of shades of one color (Stern SAM's DMD)
-            "Scenes": g("replace_image") and not g("dmd_shades"),
+            "Scenes": g("scenes") and not g("dmd_shades"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
             "Write": g("write"),
@@ -541,8 +560,19 @@ class WebWindow:
             "Modes": self.modes_preview_on(mfr),
             # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2)
             "Attract": g("modes"),
+            # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
+            # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
+            # PAD-1675 Spooky (its runtimes load the engine as a native library)
+            "Video Modes": bool(g("modes") or g("jjp_modes") or g("spooky_modes")) and self.modes_preview_on(mfr),
             # PAD-1204: the play options ride it too, and keep Insider Connected
             "Play Options": g("modes"),
+            # PR #38 review: the score feed and remote access, both for a machine on the owner's network.
+            # PAD-1399: remote access is Spike 3's too, so the tab is shown wherever either one is offered
+            "Network": g("modes") or _ssh_offered(mfr),
+            # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
+            "Plugins": _plugins_offered(mfr),
+            # PAD-1382: the service menu with the app's rows in it (Stern Spike 2, the mode runtime's)
+            "Service Menu": g("modes"),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
             "Expression Lights": g("modes"),
             # PAD-802: Visual Pinball on the Spike 2 emulator (a preview until
@@ -564,8 +594,13 @@ class WebWindow:
         return preview.enabled("vpx")
 
     def modes_preview_on(self, mfr=None):
+        """The Modes tab: Stern Spike 2's mode maker (``modes``) or the JJP custom-modes
+        editor (``jjp_modes``, PAD-1350) or the Spooky one (``spooky_modes``, PAD-1417), behind
+        the same preview switch."""
         mfr = mfr if mfr is not None else self.current_mfr
-        if mfr is None or not getattr(mfr.capabilities, "modes", False):
+        if mfr is None or not (getattr(mfr.capabilities, "modes", False)
+                               or getattr(mfr.capabilities, "jjp_modes", False)
+                               or getattr(mfr.capabilities, "spooky_modes", False)):
             return False
         from ..core import preview
         return preview.enabled("modes")
@@ -837,7 +872,8 @@ class WebWindow:
             self._borrowed_row = None
             self.ctx.store.set("shell", running=False, run_mode=None,
                                cancelling=False, back_enabled=True)
-            self._set_footer(busy=False, started=None, task=False)
+            # run_label: what the run chip says for a run that isn't the mode's own (PAD-1433: a Send is "Sending")
+            self._set_footer(busy=False, started=None, task=False, run_label=None)
             self._show_row_for_tab()
         for svc in self.tabs:
             try:
@@ -1077,16 +1113,30 @@ class WebWindow:
         """PAD-402: a load that changes the user's own edits. *items* ``[{"id", "what",
         "mine", "theirs"}]``, one row each to tick. Returns None (Cancel), else ``(choice,
         {ids the file's replaces}, back up first)``: choice "replace" (all), "skip" (none),
-        "pick" (the ticked ones) or another of *buttons*' ids."""
+        "pick" (the ticked ones) or another of *buttons*' ids. PAD-1602: with a backup line,
+        how many backups the project keeps is beside it, and a count picked there is saved."""
+        from ..core import project_backups
+        settings = getattr(self.app, "_settings", None)
+        keep = project_backups.keep_of(settings)
         answer = self.ctx.dialogs.ask({
             "kind": "conflicts", "title": title or "", "message": str(message or ""),
             "items": [{k: str(it.get(k) or "") for k in ("id", "what", "mine", "theirs")}
                       for it in items],
             "backup_label": backup_label or "", "backup": True,
+            **({"keep": keep, "keep_choices": sorted(set(project_backups.KEEP_CHOICES) | {keep})}
+               if backup_label else {}),
             **({"buttons": buttons} if buttons else {})})
         if not isinstance(answer, dict) or not answer.get("choice") \
                 or answer["choice"] == "cancel":
             return None
+        if backup_label and answer.get("keep") is not None and isinstance(settings, dict):
+            picked = project_backups.keep_of({project_backups.KEEP_KEY: answer.get("keep")})
+            if picked != keep:
+                settings[project_backups.KEEP_KEY] = picked
+                try:
+                    self.app._save_settings()
+                except Exception:                       # noqa: BLE001
+                    log.exception("save settings (backup keep)")
         ids = {str(it["id"]) for it in items}
         if answer["choice"] == "replace":
             take = ids

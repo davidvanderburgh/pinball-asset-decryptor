@@ -259,6 +259,10 @@ static void on_shot(uint64_t m) { printf("SHOT %llx\n", (unsigned long long)m); 
 static const struct pm_mode mode = { .name = "m", .shot = on_shot };
 static const struct pm_mode *const list[] = { &mode };
 #define EACH_MODE(m) for (const struct pm_mode *const *pp_ = list; pp_ < list + 1 && ((m) = *pp_, 1); pp_++)
+static void og_shot_seen(void) { }              /* PAD-1400: the whole game's - no mode of ours has it here */
+static void og_event(unsigned id) { }
+static void deliver_shot(uint64_t mask)        /* PAD-1401: the runtime's, with no layer running */
+{ const struct pm_mode *m; EACH_MODE(m) if (m->shot) { current = m; m->shot(mask); } current = 0; }
 static void on_ball_end(unsigned *r) { printf("BALL_END\n"); }
 static volatile unsigned event_fired[N_BUS_IDS];
 static void lit_hold_check(unsigned id) {}           /* PAD-503's, not under test here */
@@ -274,6 +278,7 @@ static void chg_end_ball_now(const char *from) {}
 @DISPATCH@
 static void coop_bonus_end(void) {}                  /* PAD-1028's, not under test here */
 static void on_team_dispatch(unsigned *r) {}         /* PAD-1052's, not under test here */
+static void on_acc_ball_end(unsigned *r) {}          /* PAD-1607's, not under test here */
 int main(void)
 {
     unsigned r[6] = { 73, 0, 0, 0, 0, 0 };
@@ -370,7 +375,7 @@ def test_the_beatles_profile():
     assert p.proven and not p.proven_note
     assert p.score_bits == 32 and p.shot_mask_bits == 32
     rule = [n for n, m in p.shots if m < (1 << 32)]
-    assert len(rule) == 27 and len(p.shots) == 36          # PAD-420: the magnet switch a shot too
+    assert len(rule) == 27 and len(p.shots) - len(p.button_shots) == 36          # PAD-420: the magnet switch a shot too
     assert p.switch_shots == ("Target 1", "Target 2", "Target 3", "Target 4", "Left outlane",
                               "Left return lane", "Right return lane", "Right outlane",
                               "Top magnet opto")                    # PAD-420: the magnet's own opto
@@ -496,4 +501,4 @@ def test_a_port_without_a_switch_hit_site_offers_no_switch_shots(tmp_path):
                    if not l.startswith(("site switch_hit", "site switch_edge")))
     (tmp_path / "beatles-1.29.port").write_text(text, encoding="utf-8")
     p = MP.profile_from_port(str(tmp_path / "beatles-1.29.port"))
-    assert len(p.shots) == 27 and p.switch_shots == () and p.switch_shots_note == ""
+    assert len(p.shots) - len(p.button_shots) == 27 and p.switch_shots == ()   # PAD-1403: + the buttons' shots

@@ -30,18 +30,29 @@ from ..colour_save import ColourSaveMixin
 from ..find_originals import FindOriginalsMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from .pixel_edit import PixelEditMixin
+
+#: the sidecar key of the pictures placed pixel for pixel from the original's origin (the same as
+#: plugins.stern.scene_edit.PLACE_KEY, kept here so this module doesn't load the Stern plugin)
+PLACE_KEY = "image_place_own"
 
 #: Tk's iid prefix for a "Group by scene" header row; the page's id for one.
 GROUP_IID = "::grp::"
 CHANGE_SCAN_NOTE = "  ·  still checking…"
 NOT_ON_CARD_MARK = "⚠ not on this card"
 SOURCES = ("All sources", "File", "Scene texture", "Radium", "Glyph",
-           "Boot screen")
+           "Boot screen", "Godot")
 CHANGE_FILTER_VALUES = ("All", "Changed", "Unchanged")
 #: (column, heading, default descending) - Tk's _image_sort_cfg.
+# Simon (2026-11-21): one Resolution column became four, short names with his words in their tooltips (the page's
+# RES_TIPS): Original, Imported, Current, Written; and Origin (the official card's, or custom).  "Keep size" is
+# "Imported size" (the picture keeps its own shape and is written for the screen; off, squeezed into the original's
+# pixels).
 SORT_CFG = (("#0", "Original Image", False), ("n", "Images", True),
-            ("res", "Resolution", True), ("fmt", "Format", False),
-            ("src", "Source", False), ("keep", "Keep size", True),
+            ("res", "Original", True), ("imp", "Imported", True),
+            ("cur", "Current", True), ("wri", "Written", True),
+            ("fmt", "Format", False), ("src", "Source", False),
+            ("org", "Origin", False), ("keep", "Imported size", True),
             ("color", "Color", True), ("rep", "Replacement", False))
 CHUNK = 256
 #: pictures side by side in Compare (PAD-463, as the Video tab's PAD-440)
@@ -77,6 +88,8 @@ def source_label(rel_path):
     parts = rel_path.replace("\\", "/").lower().split("/")
     if parts[:2] == ["images", "boot_screen"] and len(parts) > 2:
         return "Boot screen"
+    if parts[:2] == ["images", "godot"] and len(parts) > 2:
+        return "Godot"              # PAD-1621: the Godot game's pack
     if "scene_textures" in parts:
         if "glyphs" in parts:
             return "Glyph"
@@ -84,6 +97,16 @@ def source_label(rel_path):
             return "Radium"
         return "Scene texture"
     return "File"
+
+
+def _godot_label(folder):
+    """A Godot picture group's name: its folder in the Godot project without
+    the words every one has (``godot/scenes/capture_battle/gfx`` ->
+    ``Godot: capture_battle``)."""
+    parts = [p for p in folder.split("/")[1:] if p.lower() not in ("gfx",)]
+    if parts and parts[0].lower() == "scenes" and len(parts) > 1:
+        parts = parts[1:]
+    return "Godot: " + "/".join(parts) if parts else "Godot"
 
 
 def scan_image_groups(assets_path):
@@ -170,6 +193,14 @@ def scan_image_groups(assets_path):
         folder = card_dir or "(root)"
         label = folder.lstrip("/") or "(root)"
         groups.setdefault("images/" + cols[0], ("dir::" + folder, label, idx))
+    # PAD-1621: the Godot game's pictures (Pokemon's pokedex, battles), by the
+    # folder of the Godot project they come from
+    for idx, cols in enumerate(_rows("images", "godot", "manifest.txt")):
+        if len(cols) < 2:
+            continue
+        folder = cols[0].rsplit("/", 1)[0] if "/" in cols[0] else "godot"
+        groups.setdefault("images/" + cols[0], (
+            "godot::" + folder, _godot_label(folder), idx))
     return groups, occ, where
 
 
@@ -319,7 +350,7 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
+class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -357,6 +388,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         self._idx = {}
         self._assignments = {}
         self._keep_size = set()
+        self._place_own = set()
         self._color = {}        # rel -> this picture's own colour switch (PAD-312)
         self._color_all = False  # the Color profile tab's "every replaced picture" box
         # the advanced box (PAD-335): the game's own pictures take a switch too
@@ -455,6 +487,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         """Tk apply_manufacturer's "same clean slate for the image tab"."""
         self._visible_mfr = bool(getattr(mfr.capabilities, "replace_image",
                                          False))
+        self._mfr_key = getattr(mfr, "key", "") or ""
         self._scan_id += 1
         self._change_scan_id += 1
         self._slots = []
@@ -462,6 +495,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         self._idx = {}
         self._assignments = {}
         self._keep_size = set()
+        self._place_own = set()
         self._color = {}
         self._color_all = False
         self._color_unlocked = False
@@ -484,6 +518,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
                  # no scenes to group by
                  shades_only=bool(getattr(mfr.capabilities, "dmd_shades",
                                           False)),
+                 # PAD-1612: Fonts… and Group by scene need scene trees
+                 # (Stern); JJP's loose pictures have none
+                 scenes=bool(getattr(mfr.capabilities, "scenes", False)),
                  empty={"text": EMPTY_NO_FOLDER, "busy": False})
         self._refresh_pillow()
         self._refresh_image_list()
@@ -643,6 +680,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
                 self._keep_size = {
                     r for r in (staged.get("image_keep_size") or ())
                     if r in self._assignments}
+                self._place_own = {
+                    r for r in (staged.get(PLACE_KEY) or ())
+                    if r in self._assignments}
                 self._color_unlocked = bool(
                     staged.get("image_color_unlocked"))
                 self._color = {
@@ -689,6 +729,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
             self._select_first_row()
         self._start_change_scan()
         self._probe_image_metadata_async(scan_id)
+        self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 
     # ------------------------------------------------------------------
     # metadata probe (Tk _run_probe_pass + _apply_image_meta)
@@ -955,9 +996,17 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
             data["image"] = dict(self._assignments)
             data["image_keep_size"] = sorted(
                 r for r in self._keep_size if r in self._assignments)
+            place = sorted(r for r in self._place_own if r in self._assignments)
+            if place:
+                data[PLACE_KEY] = place
+            else:
+                data.pop(PLACE_KEY, None)
             slots = {r: v for r, v in self._color.items()
                      if r in self._assignments or self._is_built(r)
                      or (self._color_unlocked and r in self._by_rel)}
+            # the themes' switches ("@<n>:<rel>", scene_variants.theme_key) are kept as they are
+            slots.update({k: v for k, v in (data.get("image_color_slots") or {}).items()
+                          if str(k).startswith("@")})
             if slots:
                 data["image_color_slots"] = slots
             else:
@@ -1119,7 +1168,22 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         stem = os.path.splitext(os.path.basename(rel))[0]
         return stem not in self._font_atlas_stems()
 
+    def _theme_keep(self, rel):
+        """``(n, the theme's own picture or None, its Keep size tick)`` with theme *n* (2 and up) picked here, else
+        None. Simon (2026-11-20): Keep size per theme - a theme's own picture has its own tick (a picture it has not
+        picked is theme 1's, at theme 1's size)."""
+        state = getattr(self, "_set_state", None)       # (a test's stand-in borrows the row code alone)
+        n, picks, _rows = state() if state is not None else (1, {}, {})
+        if n < 2:
+            return None
+        from ...plugins.stern import scene_variants as SV
+        rep = picks.get(rel)
+        return n, rep, bool(rep) and SV.keeps_size(self._scan_dir or "", n, rel, picks)
+
     def _keep_state(self, rel):
+        theme = self._theme_keep(rel)
+        if theme is not None:
+            return theme[2] if theme[1] and self._can_keep_size(rel) else None
         if not (self._assignments.get(rel) and self._can_keep_size(rel)):
             return None
         return rel in self._keep_size
@@ -1134,10 +1198,87 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         except Exception:                               # noqa: BLE001
             return False
 
+    # -- themes' colour (Simon: "every single image can be colour profiled", per theme) -------------------------------
+    def _theme_of(self, rel):
+        """``(n, picture rel, in a scene)`` for *rel* - a plain picture rel (the theme picked now) or a theme key
+        ("@<n>:<rel>", the Colours bar's for a theme's picture)."""
+        from ...plugins.stern import scene_variants as SV
+        n, base = SV.split_theme_key(rel)
+        if n == 1:
+            n = self._image_set()
+        rows = {}
+        if n > 1:
+            state = getattr(self, "_set_state", None)
+            rows = state()[2] if state is not None else {}
+            # (Simon, 2026-11-19: the Scenes Colors bar edits the theme Scenes shows, which need not be the one picked
+            # here - this tab's rows are read only while it has a theme picked)
+            rows = rows or SV.picture_rows(self._scan_dir or "")
+        return n, base, bool(rows.get(base))
+
+    def _theme_color_state(self, n, rel):
+        """Theme *n*'s switch for scene picture *rel*: its own, else theme 1's."""
+        from ...plugins.stern import scene_variants as SV
+        try:
+            on, _prof = SV.theme_colour(self._scan_dir or "", n, rel)
+        except Exception:                               # noqa: BLE001
+            return False
+        return bool(on)
+
+    def _put_theme_switches(self, switches):
+        """Theme keys' switches (``{key: True / False / None}``), one save; returns what each was."""
+        from ...core import colour_profile as cp, staged_changes
+        folder = self._scan_dir or ""
+        if not folder or not switches:
+            return {}
+        data = staged_changes.load(folder)
+        m = dict(data.get(cp.IMAGE_SLOTS_KEY) or {})
+        before = {}
+        for key, value in switches.items():
+            before[key] = m.get(key)
+            if value is None:
+                m.pop(key, None)
+            else:
+                m[key] = bool(value)
+        if m:
+            data[cp.IMAGE_SLOTS_KEY] = m
+        else:
+            data.pop(cp.IMAGE_SLOTS_KEY, None)
+        staged_changes.save(folder, data)
+        return before
+
+    def _set_theme_color(self, n, rel, in_scene, value):
+        from ...plugins.stern import scene_variants as SV
+        if not (in_scene and self._per_file_colour()):
+            return False
+        self._put_theme_switches({SV.theme_key(n, rel): value})
+        self.log("Replace Images: theme %d: %s %s." % (
+            n, rel, "has the color profile attached" if value else "has no color profile attached"
+            if value is not None else "follows theme 1's color switch again"), "info")
+        i = self._idx.get(rel)
+        if i is not None:
+            self._publish_chunks({i // CHUNK})
+        if rel == self._current_rel:
+            self._render_preview(rel)
+        else:
+            self.publish_look()
+        self._color_changed()
+        return True
+
     def _color_state(self, rel):
         """``True`` / ``False`` for a replaced picture (its own switch, else
         the tab-wide box) or, behind the advanced unlock, a game picture (its
-        own switch only, PAD-335); ``None`` when there is nothing to correct."""
+        own switch only, PAD-335); ``None`` when there is nothing to correct.
+        With a theme picked (2 and up): the theme's switch for a picture in a
+        scene - every one has one, locked or not - and none for any other."""
+        if not (rel and self._per_file_colour()):
+            return None
+        n, base, in_scene = self._theme_of(rel) if hasattr(self, "_set_state") else (1, rel, False)
+        if n > 1:
+            return self._theme_color_state(n, base) if in_scene else None
+        return self._color_state1(rel)
+
+    def _color_state1(self, rel):
+        """:meth:`_color_state` of theme 1, whichever theme is picked."""
         if not (rel and self._per_file_colour()):
             return None
         if not self._assignments.get(rel):
@@ -1150,7 +1291,12 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
 
     def _color_locked(self, rel):
         """The game's own picture with the advanced box off (PAD-335): no
-        switch, shown as a blue lock, the way Scenes and Video show it."""
+        switch, shown as a blue lock, the way Scenes and Video show it.
+        In a theme (2 and up) a picture in a scene is never locked."""
+        if hasattr(self, "_set_state") and rel and self._per_file_colour():
+            n, _base, in_scene = self._theme_of(rel)
+            if n > 1:
+                return not in_scene
         return bool(rel and not self._assignments.get(rel)
                     and not self._color_unlocked
                     and not self._is_built(rel)
@@ -1230,6 +1376,16 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         if on is None:
             return None
         from ...core import colour_profile as cp
+        n, base, _in = self._theme_of(rel)
+        if n > 1:
+            from ...plugins.stern import scene_variants as SV
+            key = SV.theme_key(n, base)
+            try:
+                name = SV.theme_colour(self._scan_dir or "", n, base)[1].label()
+            except Exception:                           # noqa: BLE001
+                name = "color profile"
+            own = cp.asset_settings(self._scan_dir or "")["images"].get(key) is not None
+            return {"on": on, "own": own, "all": False, "name": name, "stock": False, "theme": n, "key": key}
         try:
             # its own profile (PAD-368), else the project's
             name = cp.file_profile(self._assets_dir() or "", "images",
@@ -1279,7 +1435,12 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
     @rpc
     def set_color(self, rel, value):
         """This picture's own colour switch (PAD-312): True / False, or
-        None to follow the Color profile tab's box again."""
+        None to follow the Color profile tab's box again. With a theme picked,
+        or a theme key (the Colours bar's), the theme's switch (None: theme 1's
+        again)."""
+        n, base, in_scene = self._theme_of(rel)
+        if n > 1:
+            return self._set_theme_color(n, base, in_scene, value)
         if not (rel in self._by_rel and self._per_file_colour()):
             return False
         built = self._is_built(rel)
@@ -1336,14 +1497,75 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         every one."""
         if not self._per_file_colour():
             return {}
-        rels = (self._by_rel if scope == "all" else set(self._assignments)
-                | {r for r, v in self._color.items() if v})
         out = {}
-        for rel in rels:
-            on = self._color_state(rel) if rel in self._by_rel else None
-            if on is not None and (on or scope == "all"):
-                out[rel] = on
+        n = self._image_set() if hasattr(self, "_set_state") else 1
+        themes = getattr(self, "_targets_themes", "this")
+        names = (self.window.service("imgsets").get("names") or []) if self.window.service("imgsets") else []
+        # the themes asked (Simon, 2026-11-19: "This theme", or "Choose themes" - a list of theme numbers, all ticked
+        # = every theme): theme 1's pictures by their own rel, the others' by theme key
+        want = (set(range(1, max(1, len(names)) + 1)) if themes == "all"
+                else {int(t) for t in themes} if isinstance(themes, (list, tuple, set)) else {n})
+        if 1 in want:
+            rels = (self._by_rel if scope == "all" else set(self._assignments)
+                    | {r for r, v in self._color.items() if v})
+            for rel in rels:
+                on = self._color_state1(rel) if rel in self._by_rel else None
+                if on is not None and (on or scope == "all"):
+                    out[rel] = on
+        # the themes (Simon: "apply to all in this set ... all, set 1...N"): a theme's every picture in a scene, by its
+        # theme key; "all" follows the unlock as theme 1 does (unlocked: every one; else the ones replaced - in theme 1
+        # or in the theme - or built)
+        themes_n = sorted(t for t in want if 1 < t <= len(names))
+        if themes_n:
+            from ...plugins.stern import scene_variants as SV
+            from ...core import colour_profile as cp, staged_changes
+            _n, _picks, rows = self._set_state()
+            rows = rows or SV.picture_rows(self._scan_dir or "")
+            side = staged_changes.peek(self._scan_dir or "")
+            settings = cp.asset_settings(self._scan_dir or "")
+            slots = settings["images"]
+
+            def _theme_on(t, rel, picks):       # SV.theme_colour's switch, read once for the whole list
+                own = slots.get(SV.theme_key(t, rel))
+                if own is not None:
+                    return bool(own)
+                # (Simon, 2026-11-19: a picture the theme picked is new, so raw - off until switched on)
+                return (SV._theme1_switch(self._scan_dir, side, settings, rel)
+                        if SV.theme_falls_back(self._scan_dir, t, rel, picks) else False)
+            for t in themes_n:
+                picks = SV.set_pictures(self._scan_dir or "", t)
+                for rel in self._by_rel:
+                    if not rows.get(rel):
+                        continue
+                    if scope == "all" and not (self._color_unlocked or rel in picks
+                                               or self._assignments.get(rel) or self._is_built(rel)):
+                        continue
+                    on = _theme_on(t, rel, picks)
+                    if on or scope == "all":
+                        out[SV.theme_key(t, rel)] = on
         return out
+
+    def targets_pending(self):
+        """Simon (2026-11-19): "0 ASSETS" in the Colors bar's Copy on Scenes and Video until this tab had been
+        opened - it knows no pictures until it has scanned the project. True while it has not read the project
+        yet; the scan is started here (once), and the Colors bar told when it lands (color.targets_ready)."""
+        mfr = self.mfr
+        if not (self._per_file_colour() and getattr(mfr.capabilities, "replace_image", False)):
+            return False
+        path = self._assets_dir()
+        if not path or not os.path.isdir(path) or path == self._scan_dir:
+            return False
+        if self._scan_t0 is None:
+            self._scan_image_slots_async()
+        return True
+
+    def _targets_read(self):
+        fn = getattr(self.window.service("color"), "targets_ready", None)
+        if fn is not None:
+            try:
+                fn()
+            except Exception:                           # noqa: BLE001
+                log.exception("images color targets_ready")
 
     # ---- Save with color profile (PAD-604) -----------------------------
     _cs_kind = "images"
@@ -1374,7 +1596,13 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         off is no switch, and one a build already corrected gets its own
         colors back, as its palette does it (``set_color``)."""
         from ...core import colour_profile as cp
-        before, stock, built = {}, [], []
+        from ...plugins.stern import scene_variants as SV
+        themed = {k: v for k, v in (switches or {}).items() if SV.split_theme_key(k)[0] > 1}
+        before = self._put_theme_switches(themed) if themed else {}
+        if themed:
+            self._publish_chunks()
+            self._color_changed()
+        stock, built = [], []
         for rel, value in (switches or {}).items():
             if rel not in self._by_rel:
                 continue
@@ -1455,8 +1683,28 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         """The pane of the file *rel*'s color profile is on: its
         Replacement (a pick, or the user's own picture an earlier build put
         in), else (a game's own picture, unlocked) its Original."""
+        if rel and hasattr(self, "_set_state"):
+            n, picks, _rows = self._set_state()
+            if n > 1 and picks.get(rel):
+                return "rep"                            # the theme's own picture
         return "rep" if rel and (self._assignments.get(rel)
                                  or self._is_built(rel)) else "orig"
+
+    def _look_rel(self, folder, rel):
+        """The name the preview's colours are looked up by: with a theme picked, the theme's key for a picture in a
+        scene where the theme has a profile of its own for it, else theme 1's (what the theme has until then)."""
+        if not (rel and hasattr(self, "_set_state")):
+            return rel
+        n, base, in_scene = self._theme_of(rel)
+        if n < 2 or not in_scene:
+            return rel
+        from ...core import colour_profile as cp
+        from ...plugins.stern import scene_variants as SV
+        key = SV.theme_key(n, base)
+        try:
+            return key if cp.own_profile(folder, "images", key) is not None else base
+        except Exception:                               # noqa: BLE001
+            return base
 
     def _pane_views(self, folder, rel, switch):
         """Each pane's Original / With its color profile switch, as the Video
@@ -1479,7 +1727,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
             return out
         try:
             from ...core import colour_profile as cp
-            prof = cp.asset_resolver(folder)("images", rel)
+            prof = cp.asset_resolver(folder)("images", self._look_rel(folder, rel))
         except Exception:                               # noqa: BLE001
             log.exception("images pane views")
             prof = None
@@ -1517,7 +1765,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         sw = self._lsw
         return cp.video_look_exact(
             folder, switch, self._own_colours(), overlay_on=sw["overlay"],
-            files_on=sw["files"], screen_on=sw["screen"], rel=rel,
+            files_on=sw["files"], screen_on=sw["screen"], rel=self._look_rel(folder, rel),
             kind="images")
 
     def publish_look(self):
@@ -1579,7 +1827,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         show, if it is one, is shown with it on the pane of the file it is
         on (the Video tab's PAD-462 rule).  The bar redraws after."""
         rel = self._current_rel
-        if not rel or rel not in set(rels or ()):
+        from ...plugins.stern import scene_variants as SV
+        # a theme's picture is named by its theme key ("@<n>:<rel>")
+        if not rel or rel not in {SV.split_theme_key(r)[1] for r in (rels or ())}:
             return False
         self._pview[self._profile_side(rel)] = "profile"
         return True
@@ -1606,6 +1856,10 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         """The Replacement pane's picture: the pick, else the folder's copy a
         build changed (for the user's own picture an earlier build put in,
         its uncorrected copy where a build corrected it, PAD-345)."""
+        state = getattr(self, "_set_state", None)
+        n, picks, _rows = state() if state is not None else (1, {}, {})
+        if n > 1 and rel is not None:
+            return picks.get(rel)                       # a set's own picture, or none (the same as set 1)
         rep = self._assignments.get(rel) if rel is not None else None
         if rep:
             return rep
@@ -1783,8 +2037,86 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
     # ------------------------------------------------------------------
     # the list (Tk _refresh_image_list)
     # ------------------------------------------------------------------
+    # -- image sets (Simon, 2026-11-18): with set 2 or up picked, a row is that set's -------------------------------
+    def _image_set(self):
+        """The set picked on the set picker (1 = the project as it is)."""
+        svc = self.window.service("imgsets")
+        try:
+            return svc.current() if svc is not None else 1
+        except Exception:                               # noqa: BLE001
+            return 1
+
+    def _set_state(self):
+        """``(n, {rel: file}, {rel: scene rows})`` for the set picked, read once per list refresh."""
+        n = self._image_set()
+        cached = getattr(self, "_set_cache", None)
+        if cached is not None and cached[0] == n and cached[3] == self._scan_dir:
+            return cached[:3]
+        from ...plugins.stern import scene_variants as SV
+        folder = self._scan_dir or ""
+        picks = SV.set_pictures(folder, n) if n > 1 and folder else {}
+        rows = SV.picture_rows(folder) if n > 1 and folder else {}
+        self._set_cache = (n, picks, rows, self._scan_dir)
+        return n, picks, rows
+
+    def _set_row(self, s, n, picks, rows):
+        rel = s.rel_path
+        rep = picks.get(rel)
+        if rep:
+            disp, tag = os.path.basename(rep), "assigned"
+        elif rows.get(rel):
+            disp, tag = "Same as theme 1 · Choose…", ""
+        else:
+            disp, tag = "Theme 1 only", "foreign"
+        res = "…" if (s.info is None and not s.probed) else s.resolution_str()
+        return {"r": rel, "s": res, "f": s.format_summary(), "o": source_label(rel), "k": self._keep_state(rel),
+                "p": disp, "t": tag, "c": self._color_state(rel), "co": rel in self._color,
+                "cl": self._color_locked(rel), "cg": not rep}
+
+    def on_image_set(self, n):
+        """The set picker changed set: every row and the preview show that set's pictures."""
+        self._set_cache = None
+        self._refresh_image_list()
+        if self._current_rel:
+            self._render_preview(self._current_rel)
+
+    def _set_choose(self, rel, n):
+        from ...plugins.stern import scene_variants as SV
+        _n, _picks, rows = self._set_state()
+        names = (self.window.service("imgsets").get("names") or []) if self.window.service("imgsets") else []
+        name = names[n - 1] if n - 1 < len(names) else "theme %d" % n
+        if not rows.get(rel):
+            compat.messagebox.showinfo(
+                "Themes", "%s is not inside a scene, so it cannot differ between themes: the card switches "
+                "whole scenes. Pick theme 1 to replace it for every theme." % rel)
+            return None
+        path = self._pick(self.window.ask_open, "image_replacement",
+                          "Choose theme %d (%s)'s picture for %s" % (n, name, rel), self._image_filetypes())
+        if not path:
+            return None
+        SV.set_picture(self._scan_dir, n, rel, path)
+        self.log("Replace Images: theme %d (%s): %s ← %s" % (n, name, rel, os.path.basename(path)), "info")
+        self.on_image_set(n)
+        self._focus([rel], rel)
+        return rel
+
+    def _set_clear(self, rels, n):
+        from ...plugins.stern import scene_variants as SV
+        _n, picks, _rows = self._set_state()
+        gone = [r for r in rels if r in picks]
+        for rel in gone:
+            SV.set_picture(self._scan_dir, n, rel, None)
+        if gone:
+            self.log("Replace Images: theme %d: %d picture(s) back to theme 1's." % (n, len(gone)), "info")
+            self.on_image_set(n)
+        return len(gone)
+
     def _row(self, s):
         rel = s.rel_path
+        state = getattr(self, "_set_state", None)       # (a test's stand-in borrows _row alone)
+        n, picks, rows = state() if state is not None else (1, {}, {})
+        if n > 1:
+            return self._set_row(s, n, picks, rows)
         rep = self._assignments.get(rel)
         is_changed = rel in self._changed_on_disk
         if rep:
@@ -1803,15 +2135,104 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
                "p": disp, "t": tag, "c": self._color_state(rel),
                "co": rel in self._color, "cl": self._color_locked(rel),
                "cg": not rep}
+        row.update(self._res_cells(s))
         if not rep and self._is_built(rel):
             row["cb"] = True        # PAD-463: the user's own, from a build
         return row
+
+    # -- the resolution columns and Origin (Simon, 2026-11-21) -----------------------------------
+    def _size_of(self, path):
+        """``(w, h)`` of the picture file *path*, or None; remembered while the file is unchanged."""
+        if not path:
+            return None
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        cache = self.__dict__.setdefault("_sizes_seen", {})
+        key = (path, st.st_mtime_ns, st.st_size)
+        if key not in cache:
+            try:
+                from PIL import Image
+                with Image.open(path) as im:
+                    cache[key] = tuple(im.size)
+            except Exception:                            # noqa: BLE001
+                cache[key] = None
+        return cache[key]
+
+    def _orig_size(self, s):
+        """The original picture's size: its pristine snapshot's (the card's, as extracted), else the scan's."""
+        from ...core import staged_originals
+        snap = staged_originals.snapshot_path(self._scan_dir or None, s.rel_path)
+        if snap:
+            got = self._size_of(snap)
+            if got:
+                return got
+        return (s.info.width, s.info.height) if s.info else None
+
+    def _res_table(self):
+        """``{rel: cell}`` of :func:`picture_sizes.columns` for every row, with each pick's Imported size (off: written
+        at the original's pixels), and the project's Origin record, worked out once per publish."""
+        rows, squeezed = {}, set()
+        for s in self._slots:
+            rep = self._assignments.get(s.rel_path)
+            rows[s.rel_path] = (self._orig_size(s), self._size_of(rep) if rep else None)
+            # Imported size off - or a picture that can't change size (a flipbook frame, a font; HEISEI
+            # re-check 2026-11-21): either way squeezed into the original's pixels at the Write
+            if rep and self._keep_state(s.rel_path) is not True:
+                squeezed.add(s.rel_path)
+        try:
+            from ...plugins.stern import picture_sizes
+            cols = picture_sizes.columns(self._scan_dir, rows, squeezed)
+        except Exception:                                # noqa: BLE001 - the rows go out without them
+            log.exception("resolution columns")
+            cols = {}
+        for rel, c in cols.items():
+            state = self._keep_state(rel) if c.get("i") and not c.get("fixed") else True
+            if state is not True:
+                c["w"], c["sq"] = c.get("o"), True          # squeezed into the original's pixels
+                if state is None:
+                    c["sqn"] = True                         # it can't change size at all
+        try:
+            from ...core import asset_origin
+            self._origin_info = asset_origin.origins(self._scan_dir)
+        except Exception:                                # noqa: BLE001
+            self._origin_info = None
+        return cols
+
+    def _res_cells(self, s):
+        c = (getattr(self, "_res_now", None) or {}).get(s.rel_path)
+        out = {}
+        if c:
+            def fmt(wh):
+                return "%d×%d" % tuple(wh) if wh else ""
+            out = {"ro": fmt(c["o"]), "ri": fmt(c["i"]), "rc": fmt(c["c"]), "rw": fmt(c["w"])}
+            if c.get("fixed"):
+                out["rf"] = True
+            if c.get("sq"):
+                out["rq"] = True
+            if c.get("sqn"):
+                out["rqn"] = True
+            # orange: PAD writes it smaller than you imported it; amber: the game shows it bigger (may look soft)
+            if c["i"] and c["w"] and tuple(c["w"]) != tuple(c["i"]) and not c.get("fixed") and not c.get("sq"):
+                out["rd"] = True
+            if c["i"] and c["c"] and not c.get("fixed") and (c["c"][0] > c["i"][0] + 1
+                                                             or c["c"][1] > c["i"][1] + 1):
+                out["rs"] = True
+        info = getattr(self, "_origin_info", None)
+        if info:
+            from ...core import asset_origin
+            og = asset_origin.origin_of(info, s.rel_path)
+            if og:
+                out["og"] = og
+        return out
 
     def _publish_chunks(self, which=None):
         """Send the rows (all chunks, or the chunk numbers in *which*)."""
         n = (len(self._slots) + CHUNK - 1) // CHUNK
         out = {}
         ks = range(n) if which is None else sorted(k for k in which if k < n)
+        self._res_now = self._res_table()
         for k in ks:
             out["rows_%d" % k] = [self._row(s) for s in
                                   self._slots[k * CHUNK:(k + 1) * CHUNK]]
@@ -1858,11 +2279,22 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         if query:
             slots = [s for s in slots if _match(s)]
         col, desc = self._sort
+        res_now = self._res_table() if col in ("imp", "cur", "wri", "org") else {}
+
+        def _origin(rel):
+            from ...core import asset_origin
+            info = getattr(self, "_origin_info", None)
+            return (asset_origin.origin_of(info, rel) if info else None) or ""
 
         def _key(s):
             if col == "res":
                 # width first, then height: every 1920-wide row together (PAD-207)
                 return ((s.info.width, s.info.height) if s.info else (-1, -1),)
+            if col in ("imp", "cur", "wri"):
+                c = (res_now.get(s.rel_path) or {}).get({"imp": "i", "cur": "c", "wri": "w"}[col])
+                return ((c[0], c[1]) if c else (-1, -1), s.rel_path.lower())
+            if col == "org":
+                return (_origin(s.rel_path), s.rel_path.lower())
             if col == "fmt":
                 return (s.format_summary().lower(), s.rel_path.lower())
             if col == "src":
@@ -2091,6 +2523,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
             "empty": empty, "keep": self._keep_row(rel),
             "color": self._color_row(rel),
             "has_pick": bool(rep),
+            "pixel": self._pixel_offered(rel) if slot else False,
             "clearable": bool(self._replacement_targets([rel]))
             if slot else False,
             "ver": self._preview_ver})
@@ -2141,8 +2574,10 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         return "In %d scenes: %s%s" % (len(named), shown, more)
 
     def _keep_row(self, rel):
-        """Tk _image_refresh_keep_row: ``{on, text}`` or None (hidden)."""
-        rep = self._assignments.get(rel) if rel else None
+        """Tk _image_refresh_keep_row: ``{on, text}`` or None (hidden). With theme 2 or later picked: that theme's own
+        picture and tick (none for a picture it has not picked)."""
+        theme = self._theme_keep(rel) if rel else None
+        rep = (theme[1] if theme is not None else self._assignments.get(rel)) if rel else None
         if not rep or not self._can_keep_size(rel):
             return None
         slot = self._by_rel[rel]
@@ -2158,20 +2593,41 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
                 new = im.size
         except Exception:                                # noqa: BLE001
             return None
-        keep = rel in self._keep_size
+        keep = theme[2] if theme is not None else rel in self._keep_size
         self.image_keep_size_var.set(keep)
+        return {"on": keep, "text": self._size_words(rel, orig, new, keep, theme)}
+
+    def _size_words(self, rel, orig, new, keep, theme=None):
+        """What the Write does with a pick's size, in numbers (Simon, 2026-11-21: "Your image/video is nnnn x nnnn.
+        The original image size is nnnn x nnnn. PAD will limit your image to nnnn x nnnn ...")."""
         if new == orig:
-            text = "Same size as the original (%d×%d)." % orig
-        elif keep:
-            # PAD-865: the build fits it into the original's place (radium_grow.keep_boxes);
-            # a Shape's fill the same, in the Shape's box (PAD-857)
-            text = ("Kept at %d×%d (the original is %d×%d): it shows in the original's place "
-                    "and size, fitted and centered, with more detail where the scene zooms "
-                    "in on it. Make it bigger or smaller on the Scenes tab." % (new + orig))
-        else:
-            text = ("Your picture is %d×%d, the original %d×%d: it will be "
-                    "squeezed to fit." % (new + orig))
-        return {"on": keep, "text": text}
+            return "Same size as the original (%d×%d)." % orig
+        mine = "Your picture is %d×%d; the original is %d×%d. " % (new + orig)
+        if not keep:
+            shape = ""
+            if abs(new[0] / float(new[1]) - orig[0] / float(orig[1])) > 0.02:
+                shape = " Its shape is not the original's, so it will look squashed: tick Imported size to keep its shape."
+            return mine + "Imported size is off, so it will be squeezed into the original's pixels." + shape
+        cell = None
+        try:
+            from ...plugins.stern import picture_sizes
+            cell = picture_sizes.columns(self._scan_dir, {rel: (orig, new)}).get(rel)
+        except Exception:                                # noqa: BLE001
+            cell = None
+        where = " in theme %d" % theme[0] if theme is not None else ""
+        if not cell or not cell.get("c"):
+            return (mine + "PAD can't work out how big the game shows it%s (its scene can't be read), so it will be "
+                    "written at no more than twice the original." % where)
+        shown, written = tuple(cell["c"]), tuple(cell["w"] or new)
+        if shown[0] > new[0] + 1 or shown[1] > new[1] + 1:
+            return (mine + "With your layout as it is now, the game shows it up to %d×%d%s, so the game enlarges it "
+                    "and it may look soft. A picture of at least %d×%d will look its sharpest." % (shown + (where,) + shown))
+        if written != tuple(new):
+            return (mine + "With your layout as it is now, the game shows it at most %d×%d%s: PAD will write it at "
+                    "%d×%d, smoothed - the sharpest it can look on this screen. Your file stays full size in the "
+                    "project, so you can still scale it up on the Scenes tab." % (shown + (where,) + written))
+        return (mine + "With your layout as it is now, the game shows it at its own size%s (placed full size where "
+                "the original was): PAD writes it as it is. Make it smaller or bigger on the Scenes tab." % where)
 
     @rpc(loop=False)
     def thumb(self, path, w=320, h=214, look=None):
@@ -2229,6 +2685,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
                 compat.messagebox.showinfo("No Slot Selected",
                                            "Select an image to assign.")
             return None
+        n = self._image_set()
+        if n > 1:
+            return self._set_choose(rel, n)
         path = self._pick(
             self.window.ask_open, "image_replacement",
             "Choose a replacement for %s" % rel, self._image_filetypes())
@@ -2246,7 +2705,14 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         return rel
 
     def _keep_grown(self, rels):
-        """A new pick for a picture an earlier build kept at its own size
+        """Simon (2026-11-21): "when artwork is loaded we should assume the user knows what they are
+        doing - so ... we located their full sized artwork at the same origin point but leave them
+        full size": a new pick of a scene picture keeps its own size (Best for the screen) and is
+        placed pixel for pixel from the original's origin (scene_edit.PLACE_KEY); the Write sizes it
+        for the screen (radium_grow.shown_scale).  Unticking Keep size still squeezes it into the
+        original's pixels.
+
+        A new pick for a picture an earlier build kept at its own size
         starts with Keep size ticked: the project's file is no longer the
         size of its pristine .orig/ copy.  Unticked, the next build squeezed
         the user's grown picture back to the game's size (DragonRR, PAD-351:
@@ -2255,6 +2721,10 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         from PIL import Image
         kept = []
         for rel in rels:
+            if self._can_keep_size(rel) and self._assignments.get(rel):
+                self._keep_size.add(rel)
+                self._place_own.add(rel)
+                continue
             if rel in self._keep_size or not self._can_keep_size(rel):
                 continue
             snap = staged_originals.snapshot_path(self._scan_dir or None, rel)
@@ -2280,9 +2750,21 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
 
     @rpc
     def set_keep(self, rel, value):
-        """Tk _image_set_keep_size."""
+        """Tk _image_set_keep_size. With theme 2 or later picked: that theme's own picture's tick."""
         if not self._can_keep_size(rel):
             return False
+        theme = self._theme_keep(rel)
+        if theme is not None:
+            from ...plugins.stern import scene_variants as SV
+            n, rep, _was = theme
+            if not rep:
+                return False
+            SV.set_keep_size(self._scan_dir, n, rel, bool(value))
+            self.log("Replace Images: theme %d: %s %s." % (
+                n, rel, "keeps its picture's own size" if value
+                else "scales its picture to the original size"), "info")
+            self.on_image_set(n)                        # the rows and the preview, as a pick does
+            return True
         if value:
             self._keep_size.add(rel)
         else:
@@ -2415,12 +2897,18 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         """The row menu's / preview's "Clear replacement" (one slot)."""
         if rel not in self._by_rel:
             return 0
+        n = self._image_set()
+        if n > 1:
+            return self._set_clear([rel], n)
         return self._clear_replacement_picks([rel])
 
     @rpc
     def clear_selected(self, rels):
         """Tk _clear_selected_replacements: the whole selection."""
         rels = [r for r in (rels or []) if r in self._by_rel]
+        n = self._image_set()
+        if n > 1:
+            return self._set_clear(rels, n)
         targets = self._replacement_targets(rels)
         if len(targets) > 1 and not compat.messagebox.askyesno(
                 "Clear replacements",
@@ -2836,6 +3324,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         if iid not in self._by_rel:
             return []
         items.append({"label": "Choose replacement…", "act": "choose"})
+        if self._pixel_offered(iid):
+            items.append({"label": "Edit pixels…", "act": "pixel_edit"})
         if self._replacement_targets([iid]):
             items.append({"sep": True})
             items.append({"label": "Clear replacement", "act": "clear_one"})
@@ -2873,6 +3363,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         """Run a menu entry from :meth:`menu`."""
         if action == "choose":
             return self.choose(iid)
+        if action == "pixel_edit":
+            # PAD-1547: the page opens the Edit pixels window on it
+            return {"pixel": iid} if self._pixel_offered(iid) else None
         if action == "csave":
             rows = [r for r in (sel or []) if r in self._by_rel]
             return self.colour_save(rows if iid in rows and len(rows) >= 2
@@ -3159,6 +3652,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
         if "images" in kinds:
             self._assignments = {}
             self._keep_size = set()
+            self._place_own = set()
         if "colours" in kinds:
             self._color = {}
             self._color_unlocked = False
@@ -3219,7 +3713,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, TabService):
     #: A key of its own: Tk's "image" widths are Tk pixels for another font
     #: and a table without the thumbnail column (the Audio port's rule).
     _WIDTHS_KEY = "image_web"
-    _WIDTH_COLS = ("th", "#0", "n", "res", "fmt", "src", "keep", "color",
+    _WIDTH_COLS = ("th", "#0", "n", "res", "imp", "cur", "wri", "fmt", "src", "org", "keep", "color",
                    "rep")
 
     def _all_widths(self):

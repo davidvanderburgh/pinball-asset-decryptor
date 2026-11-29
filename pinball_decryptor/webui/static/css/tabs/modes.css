@@ -106,9 +106,12 @@ button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 .nmw-blocks { --kc: #8a63e6; }
 .nmw-c { --kc: var(--info); }
 .nmw-form { --kc: var(--ink-3); }
+.nmw-video { --kc: #2bb3a3; }   /* PAD-1659: its own hue, as blocks has (the accent means selected) */
 .nmw-intro { display: flex; flex-direction: column; gap: 4px; }
 .nmw-lead { font-size: 17px; font-weight: 600; color: var(--ink); }
 .nmw-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.nmw-tiles.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.modes-list .vm-pill { color: #2bb3a3; }
 .nmw-tile { display: flex; flex-direction: column; gap: 12px; text-align: left; padding: 16px; min-width: 0; cursor: pointer;
   color: var(--ink); font: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
   border-top: 4px solid var(--kc); transition: border-color .12s, transform .12s, box-shadow .12s, background .12s; }
@@ -158,6 +161,8 @@ html.bp-1280 .nmw-tiles.compact { grid-template-columns: minmax(0, 1fr); }
 .nmw-brief { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13px; color: var(--ink); background: var(--bg-2);
   border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; }
 .nmw-brief:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.nmw-mpf { gap: 6px; align-items: center; color: var(--ink); cursor: pointer; }   /* PAD-1410 */
+.nmw-sdk + .nmw-sub { margin-top: 12px; }   /* PAD-1410: the MPF guide under the SDK's */
 .nmw-exlist { display: flex; flex-direction: column; gap: 6px; }
 .nmw-exgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .nmw-ex { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; padding: 9px 12px; cursor: pointer; font: inherit; font-size: 13px;
@@ -290,6 +295,11 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk.bk-var, .bk-pal.bk-var { background: #c8553a; color: #fff; }
 .bk.bk-timer, .bk-pal.bk-timer { background: #b0457e; color: #fff; }
 .bk-varbox.timer { background: #b0457e22; border-color: #b0457e66; }
+/* PAD-1404: a menu's settings - its items one a line */
+.bk-menus { flex-wrap: wrap; align-items: flex-start; }
+.bk-menus > .bk { flex: 1 1 100%; }
+.bk-menu-items { width: 300px; font: inherit; font-size: 12px; background: var(--bg-input, #1b1f27); color: inherit;
+  border: 1px solid var(--line, #3a3f4a); border-radius: 6px; padding: 4px 6px; resize: vertical; }
 .bk-flow { background: #d77a21; }
 .bk-show { background: #3a78c9; }
 .bk-hud { background: #a8457a; }                 /* PAD-375: the HUD blocks and its settings */
@@ -685,6 +695,7 @@ html.bp-1100 .rs-side { flex-basis: auto; width: 100%; max-height: 40vh; }
 .modes-coop-aw-row { display: grid; grid-template-columns: auto 260px 1fr; align-items: center; gap: 8px; min-height: 28px; }
 /* PAD-1031: the co-op characters dialog - a row a character: its name, its ability, what that does, remove */
 .modes-coop-btns { gap: 6px; flex-wrap: wrap; }
+.modes-coop-style { gap: 8px; align-items: center; flex-wrap: wrap; }   /* PAD-1558 */
 /* PAD-1280: records of your own on the high scores */
 .modes-rec-btn { gap: 8px; align-items: center; }
 .modes-rec-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: min(56vh, 520px); overflow-y: auto; }
@@ -726,3 +737,121 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .modes-hand-grid { display: grid; gap: 4px 6px; align-items: center; max-height: min(52vh, 480px); overflow: auto; margin-top: 8px; }
 .modes-hand-grid .modes-hand-lv { text-align: center; position: sticky; top: 0; background: var(--panel); }
 .modes-hand-custom { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+
+/* PAD-1350: the tab on a Jersey Jack game (modes_jjp.js). PAD-1384: it shares .modes-page,
+   whose overflow is hidden because the Stern page scrolls inside its own panels; this page is
+   one long column of cards, so the page itself scrolls */
+.modes-page.jjpm-page { overflow: auto; }
+.jjpm-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; }
+.jjpm-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.jjpm-mode { padding: 7px 9px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.jjpm-mode:hover { background: var(--bg-2); }
+.jjpm-mode.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.jjpm-group { margin-bottom: 14px; }
+.jjpm-gt { font-weight: 600; margin: 4px 0 6px; color: var(--ink-2); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+.jjpm-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; padding: 4px 0; }
+.jjpm-lbl { color: var(--ink-2); font-size: 13px; }
+.jjpm-in { min-width: 0; }
+.jjpm-lines { width: 100%; max-width: 420px; resize: vertical; font-size: 12px; padding: 4px 6px; }   /* PAD-1508 */
+.jjpm-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.jjpm-name { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 6px; background: var(--bg-2); border: 1px solid var(--line-2); font-size: 12px; max-width: 100%; }
+.jjpm-name .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jjpm-x { background: none; border: 0; color: var(--ink-3); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+.jjpm-x:hover { color: var(--err); }
+.jjpm-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; }
+.jjpm-picker { width: min(640px, 92vw); max-height: 76vh; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.jjpm-list { overflow: auto; min-height: 120px; border: 1px solid var(--line-2); border-radius: 6px; }
+.jjpm-item { display: flex; align-items: center; gap: 8px; padding: 5px 9px; cursor: pointer; font-size: 12px; }
+.jjpm-item:hover { background: var(--bg-2); }
+.jjpm-item.on { background: var(--accent-soft); }
+.jjpm-tick { color: var(--accent); font-weight: 700; }
+.jjpm-sounds { display: grid; grid-template-columns: 130px minmax(0, 520px) auto; gap: 10px; align-items: center; margin-bottom: 12px; }
+.jjpm-check.ok .hd .muted { color: var(--ok); }
+.jjpm-check.bad .hd .muted { color: var(--warn); }
+.jjpm-probs { margin: 0; padding-left: 18px; }
+.jjpm-log { max-height: 220px; overflow: auto; font-size: 11px; background: var(--bg-2); padding: 8px; border-radius: 6px; margin: 8px 0 0; white-space: pre-wrap; }
+/* PAD-1375: Write to USB stick - the steps at the machine */
+.jjpm-steps { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--bg-2); }
+.jjpm-steps-hd { color: var(--ink-2); font-weight: 600; margin-bottom: 4px; }
+.jjpm-steps ol { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.5; }
+.jjpm-steps-now { outline: 1px solid var(--ok, #3a8); }
+/* PAD-1376: balls and coils keys, a word per input */
+.jjpm-parts { gap: 8px; align-items: center; }
+.jjpm-num { display: inline-flex; align-items: center; gap: 6px; }
+/* PAD-1412: the selected card's game, where the game picker was */
+.jjpm-game { display: inline-block; padding: 6px 12px; border: 1px solid var(--line, #3a3f47); border-radius: 6px; font-weight: 600; white-space: nowrap; }
+
+/* PAD-1515: the JJP screen layout editor (tabs/modes_layout.js) */
+.jjpl { margin: 4px 0 16px; display: flex; flex-direction: column; gap: 6px; }
+.jjpl-hd { gap: 8px; align-items: center; }
+.jjpl-title { font-weight: 600; }
+.jjpl-words button { text-transform: capitalize; }
+.jjpl-hint { margin-top: -2px; }
+.jjpl-canvas { position: relative; width: 100%; max-width: 960px; background: #000; overflow: hidden; border-radius: 4px;
+  outline: 1px solid var(--line); user-select: none; touch-action: none; }
+.jjpl-canvas:focus { outline: 1px solid var(--accent-line); }
+.jjpl-bk { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.jjpl-el { position: absolute; box-sizing: border-box; cursor: move; outline: 1px solid rgba(255, 255, 255, .35); }
+.jjpl-el.dflt { outline-style: dashed; }
+.jjpl-el.k-shared { outline: 1px dashed rgba(120, 200, 255, .8); }
+.jjpl-el.k-text, .jjpl-el.k-lines { outline-color: rgba(255, 220, 0, .45); }
+.jjpl-el.sel { outline: 2px solid var(--accent); z-index: 5; }
+.jjpl-el.off { display: none; }
+.jjpl-fill { position: absolute; inset: 0; }
+.jjpl-bar { position: absolute; left: 0; right: 0; }
+.jjpl-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.jjpl-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #888; font-size: 11px; }
+.jjpl-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+  transform-origin: center; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; pointer-events: none; }
+.jjpl-rows { position: absolute; inset: 0; pointer-events: none; }
+.jjpl-row { position: relative; }
+.jjpl-pickbar { position: absolute; left: 0; right: 0; top: 0; }
+.jjpl-rowtext { position: absolute; left: 2%; right: 2%; top: 0; }
+.jjpl-tag { position: absolute; left: 0; top: -15px; font-size: 10px; line-height: 14px; padding: 0 4px; color: #000;
+  background: rgba(255, 255, 255, .75); border-radius: 2px; white-space: nowrap; pointer-events: none; display: none; }
+.jjpl-el:hover .jjpl-tag, .jjpl-el.sel .jjpl-tag { display: block; }
+.jjpl-h { position: absolute; width: 9px; height: 9px; background: var(--accent); border: 1px solid #fff; z-index: 6; }
+.jjpl-h.h-nw { left: -5px; top: -5px; cursor: nwse-resize; } .jjpl-h.h-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.jjpl-h.h-ne { right: -5px; top: -5px; cursor: nesw-resize; } .jjpl-h.h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.jjpl-h.h-n { left: calc(50% - 5px); top: -5px; cursor: ns-resize; } .jjpl-h.h-s { left: calc(50% - 5px); bottom: -5px; cursor: ns-resize; }
+.jjpl-h.h-w { left: -5px; top: calc(50% - 5px); cursor: ew-resize; } .jjpl-h.h-e { right: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.jjpl-guide { position: absolute; background: #ff3cc8; z-index: 7; pointer-events: none; }
+.jjpl-insp { gap: 10px; align-items: center; max-width: 960px; min-height: 30px; }
+.jjpl-num { display: inline-flex; gap: 4px; align-items: center; }
+.jjpl-num span { color: var(--ink-2); font-size: 12px; }
+.jjpl-num input { width: 70px; }
+.jjpl-part { position: absolute; inset: 0; background-repeat: no-repeat; pointer-events: none; }
+.jjpl-ghost { position: absolute; box-sizing: border-box; pointer-events: none; outline: 1px dashed rgba(255, 60, 200, .8);
+  background: repeating-linear-gradient(45deg, rgba(0, 0, 0, .55) 0 6px, rgba(255, 60, 200, .25) 6px 12px); }
+.jjpl-el.k-part { outline: 1px solid rgba(120, 200, 255, .35); }
+.jjpl-el.k-part.dflt { outline-style: dotted; }
+.jjpl-el.fixed { cursor: default; outline: 1px dotted rgba(160, 160, 160, .35); }
+.jjpl-el.hid { outline: 1px dashed rgba(255, 60, 60, .8); }
+.jjpl-parts { display: flex; flex-wrap: wrap; gap: 4px; max-width: 960px; align-items: center; }
+.jjpl-pchip { font: 11px var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); background: var(--bg-2);
+  color: var(--ink-2); cursor: pointer; }
+.jjpl-pchip.moved { border-color: rgba(255, 60, 200, .7); color: var(--ink); }
+.jjpl-pchip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
+.jjpl-show { gap: 8px; align-items: center; margin: -6px 0 14px; }
+
+/* PAD-1674: a JJP video mode's row and page */
+.vm-pill { background: #1f8f83; color: #fff; border-color: #1f8f83; }
+.jjpm-video { gap: 14px; }
+.jjpm-vm-facts { display: grid; gap: 8px; }
+.jjpm-vm-facts > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: baseline; font-size: 13px; }
+
+/* PAD-1670: the Video mode step's "Start from this": the starter games and Empty */
+.nmw-starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.nmw-starters.compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nmw-starter { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; text-align: left; cursor: pointer;
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-md, 8px);
+  transition: border-color .12s, background .12s; }
+.nmw-starter:hover, .nmw-starter:focus-visible { border-color: var(--accent); outline: none; }
+.nmw-starter.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); box-shadow: 0 0 0 1px var(--accent) inset; }
+.nmw-starter-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border-radius: 5px; background: var(--panel); color: var(--ink-3); }
+.nmw-starter-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nmw-starter-pic .icon { width: 22px; height: 22px; }
+.nmw-starter-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nmw-starter-phases { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.nmw-starter-phase { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--panel); color: var(--ink-2); border: 1px solid var(--line); }
+.nmw-starter.compact { padding: 6px; gap: 6px; }

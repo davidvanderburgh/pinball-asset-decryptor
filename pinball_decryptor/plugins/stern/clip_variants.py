@@ -12,7 +12,8 @@ project's ``.staged_changes.json``: ``{slot rel: [file, ...]}``), and a Write do
 2. ``clips.cfg`` lists, one TAB-separated line per slot, the game's name and the added ones;
 3. the mode runtime (``mode.so``, preloaded into the game by ``/etc/init.d/game_monitor``) reads
    it and, every time the game asks for that clip by name, plays one of the line's clips at
-   random, never the same one twice in a row (pad_mode_runtime.c "clip variants").
+   random, none of them again in the same game until all have played (PAD-1428; pad_mode_runtime.c
+   "clip variants").
 
 It rides the modes' delivery (:mod:`.mode_write`: the rewritten bank and the new clips are whole
 files, the ``.sidx`` manifest gains a record per clip, p2 gets ``mode.so``, the port and
@@ -189,6 +190,20 @@ def bank_assets(prof):
 def bank_scene(prof):
     """The bank scene's card path (no leading slash)."""
     return "%s/%s/scene.radium" % (prof.game_dir, prof.lcd("bank"))
+
+
+def attract_scene(prof):
+    """PAD-1415: the card path of the scene an attract item's clip goes in: the port's ``scene attract_bank`` (the
+    bank the game's attract pages play their own clips from, where it is not the play bank: Walking Dead Remastered LE
+    0.92's framework scene 60ed7e50, its play clips on 71e39c43), else the bank scene."""
+    from . import mode_project as MP
+    try:
+        sid = MP.read_port(MP.port_path(prof))["scene"].get("attract_bank", "")
+    except (OSError, MP.ModeProjectError, AttributeError, TypeError):
+        sid = ""
+    if not sid:
+        return bank_scene(prof)
+    return "%s/assets/lcd/auto_loaded/%s/scene.radium" % (prof.game_dir, sid)
 
 
 def scene_of(prof, card_path):

@@ -143,6 +143,16 @@ class Capabilities:
     # is up, and an era could have an emulator without a mode runtime.  Used by
     # Stern Spike 2.  See gui/modes_tab.py and tools/spike2_emu/modes.
     modes: bool = False
+    # PAD-1350: the Modes tab's JJP editor - custom modes for the JJP mode SDK
+    # (tools/jjp_emu/MODES.md), one folder of mode files per title, checked
+    # against the title's port report and built into its install ISO.  Its own
+    # flag, never ``modes``: that one also gates the Stern-only Attract, Play
+    # Options and Expression Lights tabs.  Used by JJP.  See webui/modes_jjp.py.
+    jjp_modes: bool = False
+    # PAD-1417: the Modes tab on a Spooky game - the JJP editor's mode files, run inside
+    # Spooky's Unity titles by PAD's runtime (tools/spooky_emu/modes), built into the
+    # title's update.  Its own flag, as jjp_modes.  See webui/modes_spooky.py.
+    spooky_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
     # spoken text (non-speech samples are skipped via VAD).  Used by
@@ -274,6 +284,13 @@ class Capabilities:
     # loose files Write round-trips — e.g. Stern Spike 2 (loose .png on the SD
     # card, patched in place size-neutral).
     replace_image: bool = False
+    # The Scenes tab (and the Images tab's scene tools: Fonts…, Group by
+    # scene; Replace Text's scene actions): only where the pictures sit in
+    # scene trees the app can lay out - Stern Spike 2 and Spike 3.  Its own
+    # switch since PAD-1612 gave JJP a Replace Images tab: JJP's pictures are
+    # loose files with no scenes, and the Scenes tab used to follow
+    # replace_image alone.
+    scenes: bool = False
     # The pictures are shades of one color (Stern SAM's 16-shade DMD,
     # PAD-583): there is nothing for a color profile to do and no scenes to
     # lay them out in, so the Scenes and Color Profile tabs and the Images
@@ -1035,6 +1052,47 @@ class Manufacturer(ABC):
         (PAD-637: Spike 2 multi-band records); ``{}`` (the default) for none.
         Called off the UI thread."""
         return {}
+
+    def sound_song_parts(self, assets_dir, rels):
+        """``{rel: {"pieces": [...], "kept": [...], "music": [...]}}`` (each a list of
+        ``(rel, seconds)``) for the Replace-Audio slots *rels* the game plays as one song
+        with others (PAD-1542: a replacement for a song's music plays in place of the whole
+        song).  ``{}`` (the default) for none.  Called off the UI thread."""
+        return {}
+
+    def video_sizes(self, assets_dir, slots_by_rel, assignments):
+        """``{rel: (w, h)}`` of the assigned clips that go on the card at
+        another size than their slot (Simon, 2026-11-21: "the image rules need
+        to apply to the video rules" on every machine; core/video_sizes.py).
+        Every other clip is converted to its slot's size."""
+        from . import video_sizes
+        return video_sizes.sizes_for(self, assets_dir, slots_by_rel,
+                                     assignments)
+
+    #: Simon (2026-11-21): a PC-class machine's decoder is not known to PAD;
+    #: a bigger clip there goes up to full HD, with the "not tested on this
+    #: machine" warning, until a machine says otherwise
+    VIDEO_SIZE_LIMIT = (1920, 1080)
+
+    def video_size_limit(self, assets_dir, rel, slot):
+        """``(limit, why, tested)`` for one video slot: the biggest ``(w, h)``
+        the machine's decoder plays (None: only the slot's size); *why* the
+        slot can't change size (None: it can); *tested*, a bigger clip has
+        been seen to show right on this machine (a new pick's Imported size
+        starts on).  Default: a custom-format slot (a fixed canvas) can't;
+        anything else up to :attr:`VIDEO_SIZE_LIMIT`, untested."""
+        from .video_slots import backend_for
+        path = getattr(slot, "abs_path", None)
+        if path and backend_for(path) is not None:
+            return None, ("this clip's format has a fixed canvas: it always "
+                          "goes on at the slot's size"), False
+        return self.VIDEO_SIZE_LIMIT, None, False
+
+    def video_players(self, assets_dir):
+        """``{clip name: (box w, box h, biggest zoom)}`` of the players the
+        project's scenes play clips in (the Video tab's Current column), or
+        None (the default) where every clip goes on at its slot's size."""
+        return None
 
     def video_pins_byte_size(self, assets_dir=None) -> bool:
         """Whether this plugin's Write may hold a replacement clip to the

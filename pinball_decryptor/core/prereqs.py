@@ -10,10 +10,12 @@ short timeout and capture nothing — the only thing that matters is the
 exit code.
 """
 
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -393,6 +395,10 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
         msg, hint = _diagnose_wsl_unusable()
         return False, msg, hint
 
+    remembered = _remembered_pass(cmd)
+    if remembered is not None:
+        return True, remembered, ""
+
     try:
         result = _run_in_wsl(cmd, PROBE_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -429,7 +435,9 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
         _wsl_boot_wait_failed = False
         _wsl_silent = None
         out = (result.stdout or "").strip().splitlines()
-        return True, out[0] if out else "available", ""
+        said = out[0] if out else "available"
+        _remember_pass(cmd, said)
+        return True, said, ""
 
     # Non-zero exit with a registered distro: the distro answered and the
     # tool inside it is missing/broken — the static hint (an apt install)
@@ -452,7 +460,15 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
     # its distro "answered, but could not hand out a loop device" while
     # nothing at all ran in it).  Ask the one question that separates them.
     if _wsl_distro_runs_commands() is False:
-        msg, hint = _diagnose_wsl_dead_distro(err)
+        # A distro that does not start because WINDOWS will not start any:
+        # firmware, or the Virtual Machine Platform feature (PAD-1564 was
+        # sent to reinstall Ubuntu over the latter).
+        if _virtualization_disabled():
+            msg, hint = _diagnose_virtualization_off()
+        elif vm_platform_error(err) or _vm_platform_off():
+            msg, hint = _diagnose_vm_platform_off()
+        else:
+            msg, hint = _diagnose_wsl_dead_distro(err)
         return False, msg, hint
     # ...and the loop-device probe, whose failure is a property of the
     # DISTRO (WSL 1 owns no loop devices), not of a package apt can fix.
@@ -460,6 +476,82 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
         msg, hint = _diagnose_wsl_loop_failure(err)
         return False, msg, hint
     return False, err, ""
+
+
+# -- passes remembered while WSL sleeps (PAD-1457) --------------------------
+#
+# Every probe above runs inside the distro, and wsl.exe boots it to do so: the
+# strip, checked at app start and on every manufacturer switch, kept WSL from
+# ever stopping while the app was open.  A tool that was there is still there
+# (the distro only changes when someone changes it), so a PASS is remembered
+# against the distro's registry GUID - new on every re-install - and answers
+# while that distro is not running.  A failure is never remembered: the red
+# one is always checked for real, and so is anything once a month.
+
+PASS_TTL = 30 * 24 * 3600
+
+
+def _probe_distro_guid():
+    from . import wsl_up
+    reg = wsl_up.registered_distros()
+    if not reg:
+        return None, None
+    name = runtime.wsl_distro() or wsl_up.default_distro()
+    if not name:
+        return None, None
+    return name, reg.get(name.casefold())
+
+
+def _pass_file():
+    from . import config
+    return os.path.join(config._settings_root(), "wsl_probe_passes.json")
+
+
+def _load_passes():
+    try:
+        with open(_pass_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _remembered_pass(cmd):
+    """The remembered pass for *cmd* while its distro is not running (so the
+    probe would boot it), else None (probe for real).  The distro, not the
+    VM: the VM lingers for a minute after its last distro stops."""
+    try:
+        from . import wsl_up
+        names = wsl_up.running_distros()
+        if names is None:
+            return None                 # WSL could not say: probe
+        name, guid = _probe_distro_guid()
+        if not guid or name.casefold() in names:
+            return None
+        rec = (_load_passes().get(guid) or {}).get(cmd)
+        if not rec or time.time() - float(rec.get("t", 0)) > PASS_TTL:
+            return None
+        return str(rec.get("said") or "available")
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def _remember_pass(cmd, said):
+    try:
+        name, guid = _probe_distro_guid()
+        if not guid:
+            return
+        data = _load_passes()
+        data = {guid: data.get(guid) or {}}       # only the live install's
+        data[guid][cmd] = {"said": said, "t": time.time()}
+        path = _pass_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except Exception:                                   # noqa: BLE001
+        pass
 
 
 def _run_in_wsl(cmd: str, timeout: float) -> subprocess.CompletedProcess:
@@ -477,7 +569,11 @@ def _run_in_wsl(cmd: str, timeout: float) -> subprocess.CompletedProcess:
     return subprocess.run(
         runtime.wsl_head(root=True) + ["--", "bash", "-c", cmd],
         capture_output=True,
-        text=True,
+        # ...and read back AS UTF-8: text=True alone decodes with the
+        # Windows code page, which turned PAD-1564's French "n'est pas
+        # activée" into "nâ€™est pas activÃ©e" in the log.
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         env=dict(os.environ, WSL_UTF8="1"),
         creationflags=_CREATE_FLAGS,
@@ -901,6 +997,108 @@ def _virtualization_disabled() -> bool:
     return _virt_disabled_cache
 
 
+#: wsl.exe's own words for "Windows' Virtual Machine Platform is off".  The
+#: sentence around them is translated (PAD-1564 arrived in French), the
+#: error names and the command it recommends are not.
+_VM_PLATFORM_MARKS = ("HCS_E_SERVICE_NOT_AVAILABLE",
+                      "HCS_E_HYPERV_NOT_INSTALLED",
+                      "0x80370102",
+                      "--no-distribution",
+                      "VirtualMachinePlatform",
+                      "Virtual Machine Platform")
+
+#: sc.exe's exit code for a service that does not exist.
+_ERROR_SERVICE_DOES_NOT_EXIST = 1060
+
+_vm_platform_off_cache: Optional[bool] = None
+
+
+def vm_platform_error(text: str) -> bool:
+    """True when a wsl.exe error is the Virtual Machine Platform one."""
+    low = (text or "").lower()
+    return any(m.lower() in low for m in _VM_PLATFORM_MARKS)
+
+
+def _vm_platform_off() -> bool:
+    """True only when Windows has no Host Compute Service at all.
+
+    WSL 2 starts every Linux through ``vmcompute``, the service the Virtual
+    Machine Platform feature (or Hyper-V) installs.  With the feature off the
+    Store's WSL still installs, ``wsl --status`` still exits 0 and a distro
+    still registers, so every check that asked wsl.exe read the machine as
+    "WSL2 set up": PAD-1564 was told his Ubuntu itself was broken, and
+    Install Missing downloaded a 414 MB runtime that could not import.  The
+    service's absence is the one fact that does not depend on wsl.exe or on
+    the Windows language (sc.exe exits 1060 for it), and querying it needs
+    no administrator.  Anything else - a stopped service, a failed query -
+    is "don't know", never "off".
+    """
+    global _vm_platform_off_cache
+    if sys.platform != "win32":
+        return False
+    if _vm_platform_off_cache is None:
+        try:
+            _vm_platform_off_cache = subprocess.run(
+                ["sc", "query", "vmcompute"],
+                capture_output=True,
+                timeout=PROBE_TIMEOUT,
+                creationflags=_CREATE_FLAGS,
+            ).returncode == _ERROR_SERVICE_DOES_NOT_EXIST
+        except (subprocess.TimeoutExpired, OSError):
+            _vm_platform_off_cache = False
+    return _vm_platform_off_cache
+
+
+def vm_platform_reason() -> str:
+    """One paragraph for a WSL that cannot start any Linux because the
+    firmware or the Virtual Machine Platform says no; "" when neither is
+    known to.  For the places that only have a sentence to give (the
+    pipelines' own prerequisite gates)."""
+    if _virtualization_disabled():
+        msg, hint = _diagnose_virtualization_off()
+    elif _vm_platform_off():
+        msg, hint = _diagnose_vm_platform_off()
+    else:
+        return ""
+    return "%s %s" % (msg, hint)
+
+
+def _diagnose_virtualization_off() -> Tuple[str, str]:
+    return ("WSL2 cannot start: hardware virtualization is disabled "
+            "in this computer's BIOS/UEFI firmware, so installing "
+            "WSL/Ubuntu again will not help.",
+            "Reboot into the BIOS/UEFI setup screen and enable "
+            "virtualization — the option is named Intel VT-x, AMD-V, "
+            "SVM Mode, or Virtualization Technology, usually under "
+            "Advanced or CPU settings. Then click 'Install Missing' "
+            "above the tabs. If the firmware has no such option, this "
+            "machine cannot run WSL2.")
+
+
+def _diagnose_vm_platform_off() -> Tuple[str, str]:
+    """(message, hint) for WSL installed on a Windows whose Virtual Machine
+    Platform feature is off (PAD-1564).  No distro, package or runtime can
+    help; switching the feature on and restarting does."""
+    if _wsl_restart_pending():
+        return ("Windows' Virtual Machine Platform feature was switched on, "
+                "but Windows has not been restarted since, so WSL 2 cannot "
+                "start any Linux yet.",
+                "Restart Windows (use Restart; with Fast Startup, Shut down "
+                "is not a restart), then click 'Install Missing' above the "
+                "tabs to finish.")
+    return ("WSL is installed, but Windows' Virtual Machine Platform feature "
+            "is switched off, so WSL 2 cannot start any Linux at all. "
+            "Nothing is wrong with the distro or with any package.",
+            "Click 'Install Missing' above the tabs: it switches the feature "
+            "on (Windows asks for administrator permission) and then needs "
+            "one Windows restart. By hand it is the same step: "
+            "'wsl --install --no-distribution' in an administrator "
+            "PowerShell window, then restart. If it still says this after "
+            "the restart, hardware virtualization is off in the BIOS/UEFI "
+            "setup (Intel VT-x, AMD-V, SVM Mode or Virtualization "
+            "Technology): switch it on there.")
+
+
 def _diagnose_wsl_unusable() -> Tuple[str, str]:
     """(message, install_hint) when WSL can't run our probe at all — no
     registered distro, or no WSL.  Four machine states hide behind that
@@ -914,15 +1112,7 @@ def _diagnose_wsl_unusable() -> Tuple[str, str]:
     past a user unnoticed through three whole support round-trips while
     every other state's hint kept him retrying the install (PAD-21)."""
     if _virtualization_disabled():
-        return ("WSL2 cannot start: hardware virtualization is disabled "
-                "in this computer's BIOS/UEFI firmware, so installing "
-                "WSL/Ubuntu again will not help.",
-                "Reboot into the BIOS/UEFI setup screen and enable "
-                "virtualization — the option is named Intel VT-x, AMD-V, "
-                "SVM Mode, or Virtualization Technology, usually under "
-                "Advanced or CPU settings. Then click 'Install Missing' "
-                "above the tabs. If the firmware has no such option, this "
-                "machine cannot run WSL2.")
+        return _diagnose_virtualization_off()
     if _wsl_restart_pending():
         return ("WSL2 was installed, but Windows has not been restarted "
                 "since — the restart is what finishes WSL2 setup.",
@@ -932,6 +1122,10 @@ def _diagnose_wsl_unusable() -> Tuple[str, str]:
     status = _wsl_status_ok()
     if status is None:
         return _diagnose_wsl_silent()
+    # wsl --status answers 0 with the feature WSL 2 runs on switched off
+    # (PAD-1564), so "WSL is enabled" needs the service that feature brings.
+    if status and _vm_platform_off():
+        return _diagnose_vm_platform_off()
     # PAD-1103: where this build carries the app's own Linux, Install Missing
     # installs THAT (core.prereq_launch.pick_route), not an Ubuntu of one
     # exact release with the tools apt-installed into it - so the hint says

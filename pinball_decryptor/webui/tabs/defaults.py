@@ -1277,8 +1277,11 @@ class DefaultsTab(TabService):
         history_log.record(assets_dir, hist)
         self._folder_written(assets_dir)
         total = len(set(new) | set(ranges)) + len(hstd)
-        self._status(("%d change(s) staged — baked into the next card you "
-                      "Build." % total) if total else "Nothing staged.")
+        # PAD-1690: they stay staged after a Build (a rebuild gets them too),
+        # so "the next card" read as if the Build just done had not had them
+        self._status(("%d change(s) staged: every card you Build gets them, "
+                      "until you clear them." % total)
+                     if total else "Nothing staged.")
         self._schedule_log()
 
     # ------------------------------------------------------------------

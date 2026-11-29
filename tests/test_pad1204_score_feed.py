@@ -37,7 +37,7 @@ int main(void)
 {
     unsigned char ip[4];
     struct feed_report r;
-    char out[1024];
+    char out[2048];
     unsigned n;
     uint64_t kept[4] = { 500, 900, 0, 0 }, same[4] = { 500, 950, 0, 0 }, zeroed[4] = { 0, 900, 0, 0 };
     url("http://192.168.1.50:8080/scores");
@@ -98,6 +98,27 @@ int main(void)
     }
     r.players = 4;
     printf("small %u\n", feed_json(out, 40, &r, "x", "y", 0));
+    /* PAD-1479: online co-op - the campaign's fields and the game's counts */
+    memset(&r, 0, sizeof r);
+    r.players = 1;
+    r.number = 4;
+    r.scores[0] = 777;
+    strcpy(r.campaign, "Kaiju War");
+    strcpy(r.team, "Team \"G\"");
+    strcpy(r.machine, "Dave");
+    printf("addok %d %d %d", feed_count_add(&r, "cities_saved", 2), feed_count_add(&r, "cities_saved", 1),
+           feed_count_add(&r, "bad name", 1));
+    printf(" %d %d\n", feed_count_add(&r, "", 1), feed_count_add(&r, "a23456789012345678901234", 1));
+    printf("online %s\n", feed_json(out, sizeof out, &r, "x", "y", 0) ? out : "-");
+    for (n = 0; n < 8; n++) {
+        char nm[8] = { 'c', (char)('0' + n), 0 };
+        printf("%d", feed_count_add(&r, nm, 1));
+    }
+    printf(" full %u\n", r.n_counts);
+    memset(&r, 0, sizeof r);
+    r.players = 1;
+    feed_count_add(&r, "pokemon", 5);
+    printf("countsonly %s\n", feed_json(out, sizeof out, &r, "x", "y", 0) ? out : "-");
     printf("fell %d %d\n", feed_scores_fell(kept, same, 2), feed_scores_fell(kept, zeroed, 2));
     printf("status %d %d %d %d %d\n", feed_status("HTTP/1.1 200 OK\r\n", 17), feed_status("HTTP/1.0 404 Not", 16),
            feed_status("HTTP/1.1 20", 11), feed_status("SSH-2.0-OpenSSH", 15), feed_status("HTTP/1.1 2x0 OK", 15));
@@ -123,6 +144,8 @@ def _run(tmp_path):
         "static int feed_fmt(char *b, unsigned long cap, const char *f, ...)",
         "static unsigned feed_json_str(char *out, unsigned cap, const char *s)",
         "static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, const char *title,",
+        "static int feed_count_name_ok(const char *s)",
+        "static int feed_count_add(struct feed_report *r, const char *name, long long n)",
         "static int feed_scores_fell(const uint64_t *kept, const uint64_t *now, unsigned players)",
         "static int feed_status(const char *resp, unsigned len)",
         "static int feed_rank_of(int was, int set, int seen)")])
@@ -261,7 +284,7 @@ def test_it_never_waits_on_the_network_inside_the_game():
 def test_it_arms_before_the_score_gate_and_alone_keeps_insider_connected():
     src = RUNTIME.read_text(encoding="utf-8")
     assert src.index("feed_arm();") < src.index("if (!insider_arm()) return;")
-    assert "(cabs_only && n_cabs))\n         || feed_cfg_only())" in src
+    assert "(cabs_only && n_cabs))\n         || feed_cfg_only() || acc_cfg_only())" in src   # PAD-1589: and accessibility
     arm = R._lift(src, "static void feed_arm(void)")
     assert 'hook(bus->addr, on_feed_dispatch)' in arm and 'hook(fn("tick"), on_feed_tick)' in arm
     assert 'event_bus_id("game_over")' in arm
@@ -415,7 +438,7 @@ def test_the_modes_tab_tick_and_its_address(tmp_path, monkeypatch):
     monkeypatch.setattr(SF, "title_refusal", lambda prof: "no port")
     svc._publish_feed(str(tmp_path))
     assert state["feed_shown"] is False                              # a game whose end it cannot see: hidden
-    js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "playopts.js").read_text(encoding="utf-8")
+    js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "network.js").read_text(encoding="utf-8")
     assert 'call("modes.set_score_feed", v)' in js and 'call("modes.set_score_feed", true, v)' in js
     assert state["feed_contract"]["fields"][0]["name"] == "source"           # the API contract rides the state
 
@@ -429,7 +452,8 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     from pinball_decryptor.webui import tabs as T
     from pinball_decryptor.webui.tabs import playopts as PO
     assert ("playopts", "playopts", "Play Options", "Play options", "Make", "gear") in T.TABS
-    assert [t[0] for t in T.TABS].index("playopts") == [t[0] for t in T.TABS].index("defaults") + 1
+    order = [t[0] for t in T.TABS]          # beside Defaults; PAD-1658 put Video modes between them on purpose
+    assert order[order.index("defaults") + 1:order.index("playopts")] == ["vmodes"]
     assert "Play options tab" in MP.INSIDER_TAB_NOTE and "modes or co-op play" in MP.INSIDER_TAB_NOTE
     assert "stays on Insider Connected" in MP.KEEPS_IC_NOTE
     for text in (MP.INSIDER_TAB_NOTE, MP.KEEPS_IC_NOTE, PO.INTRO):
@@ -439,16 +463,29 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     win = (ROOT / "pinball_decryptor" / "webui" / "window.py").read_text(encoding="utf-8")
     assert '"Play Options": g("modes"),' in win
     page = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "playopts.js").read_text(encoding="utf-8")
-    for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_score_feed", "modes.set_idle_pause"):
+    for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_idle_pause"):
         assert call in page, call
-    assert "modes.set_coop" not in page and "FeedContract" in page
+    assert "modes.set_coop" not in page
+    # PR #38 review (David): the score feed moved to the Network tab, beside remote access - both only matter on
+    # the owner's home network, and neither changes how the game plays
+    assert "modes.set_score_feed" not in page and "FeedContract" not in page
+    net = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "network.js").read_text(encoding="utf-8")
+    assert "modes.set_score_feed" in net and "FeedContract" in net and "network.configure" in net
+    assert ("network", "network", "Network", "Network", "Make", "globe") in T.TABS
+    assert [t[0] for t in T.TABS].index("network") == [t[0] for t in T.TABS].index("playopts") + 1
+    # PAD-1399: the tab shows for remote access (SSH) on Spike 2 and Spike 3 as well as for the score feed
+    assert '"Network": g("modes") or _ssh_offered(mfr),' in win
+    assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
     assert "modes.set_coop" in js
     for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_score_feed", "modes.set_idle_pause"):
         assert call not in js, call
     from pinball_decryptor.webui import help_content as HD
     assert [t for t, _b in HD.sections_for("Play Options")] == [
-        "What it's for", "Handicap per player", "Prolonged Competition", "Score feed", "Inactivity pauses timers"]
+        "What it's for", "Handicap per player", "Prolonged Competition", "Inactivity pauses timers"]
+    assert [t for t, _b in HD.sections_for("Network")] == [
+        "What it's for", "Score feed", "Remote access (SSH)", "Building and changing remote access",
+        "Wi-Fi start-up", "5 GHz", "How fast Send to machine is"]                # PAD-1480: the Wi-Fi notes
 
 
 def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
@@ -468,8 +505,41 @@ def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
     monkeypatch.setattr(tab, "set", lambda **kw: state.update(kw), raising=False)
     tab.window = type("W", (), {"service": lambda self, ns: Modes() if ns == "modes" else None})()
     tab.on_show()
-    assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"), ("_publish_feed", "P"),
-                                   ("_publish_idle", "P")]) and state["project"] == "P"
+    assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"),
+                                   ("_publish_idle", "P"), ("_publish_access", "P")]) and state["project"] == "P"
+
+
+def test_the_network_tab_asks_the_modes_service_for_the_score_feed(monkeypatch):
+    """PR #38 review: the score feed is drawn on the Network tab from the Modes service's state, as Play options
+    drew it before."""
+    from pinball_decryptor.webui.tabs import network as NT
+    said, state = [], {}
+
+    class Modes:
+        def project(self):
+            return "P"
+
+        def _publish_feed(self, project):
+            said.append(project)
+
+    class Var:
+        def get(self):
+            return ""
+
+    tab = NT.NetworkTab.__new__(NT.NetworkTab)
+    monkeypatch.setattr(tab, "set", lambda **kw: state.update(kw), raising=False)
+    # PAD-1399/1427: publishing reads the tab's own state back (the machine's address), and showing it looks for
+    # cards and the machine found - none of which this test is about
+    monkeypatch.setattr(tab, "get", lambda key, default=None: state.get(key, default), raising=False)
+    monkeypatch.setattr(tab, "_show_machine", lambda: None, raising=False)
+    monkeypatch.setattr(tab, "refresh_cards", lambda: None, raising=False)
+    tab.window = type("W", (), {"service": lambda self, ns: Modes() if ns == "modes" else None,
+                                "write_assets_var": Var(), "write_upd_var": Var()})()
+    monkeypatch.setattr(NT.NetworkTab, "mfr", None, raising=False)
+    # PAD-1546: the feed is read while the tab is the one on screen, as it is in on_show
+    monkeypatch.setattr(tab, "shown", lambda: True, raising=False)
+    tab.on_show()
+    assert said == ["P"] and "home network" in NT.INTRO
 
 
 def test_the_api_contract_is_what_the_machine_sends():
@@ -489,3 +559,17 @@ def test_the_api_contract_is_what_the_machine_sends():
     assert keys == [f["name"] for f in c["fields"]] == list(SF.SAMPLE)
     assert SF.contract("https://bad/")["request"].startswith("POST /scores HTTP/1.0\nHost: 192.168.1.50:8080")
     assert "2xx" in c["answer"] and "3 tries" in c["answer"]
+
+
+def test_pad1479_online_fields_and_counts_ride_in_the_report(tmp_path):
+    """PAD-1479: a card in an online co-op campaign names the campaign, team, machine and join key, and carries the
+    game's counts (pm_online_add); a card that is not online but whose mode counted carries the counts alone."""
+    import json as _json
+    out = _run(tmp_path)
+    assert "addok 1 1 0 0 0" in out
+    doc = _json.loads(next(l for l in out if l.startswith("online "))[7:])
+    assert doc["campaign"] == "Kaiju War" and doc["team"] == 'Team "G"' and doc["machine"] == "Dave"
+    assert doc["key"] == "" and doc["counts"] == {"cities_saved": 3} and doc["scores"] == [777]
+    assert "11111110 full 8" in out           # cities_saved + 7 more: the 9th name is refused
+    only = _json.loads(next(l for l in out if l.startswith("countsonly "))[11:])
+    assert only["counts"] == {"pokemon": 5} and "campaign" not in only

@@ -17,9 +17,8 @@ Elevation prompt per platform:
   * macOS   — ``osascript … with administrator privileges`` (the native secure
     password dialog; we never see the password).
   * Windows — ``ShellExecuteEx`` with the ``runas`` verb (the standard UAC
-    prompt).  Note the shipped Windows build already launches the whole app
-    elevated via ``launcher.vbs``, so :func:`core.admin.is_admin` is normally
-    already True there and this path is the fallback for an unelevated launch.
+    prompt).  The Windows app starts unelevated (PAD-1563), so this is the
+    normal path there too.
   * Linux   — ``pkexec`` (graphical) when present.  The AppImage re-execs the
     ``.AppImage`` file, because root cannot enter the user's FUSE mount
     (:func:`_helper_argv`).
@@ -46,6 +45,7 @@ from .admin import is_admin
 from .rawdevice import (FlashCancelled, FlashError, flash_image_to_device,
                         flash_menu_to_device, is_device_path,
                         read_device_menu_to_image, read_device_to_image)
+from . import pad_temp
 
 # IPC file names inside the per-flash temp directory.  The parent creates the
 # directory and ``job.json``; the elevated child writes the rest.
@@ -184,7 +184,7 @@ def _ipc_dir(prefix):
     card from a source run.  The fix is one inheritable ACE for the user, granted before
     the child exists, so everything it creates inherits it.  Best-effort: a failed grant
     changes nothing for the shipped build, which launches elevated anyway."""
-    ipc = tempfile.mkdtemp(prefix=prefix)
+    ipc = pad_temp.mkdtemp(prefix=prefix)
     if sys.platform == "win32":
         user = os.environ.get("USERNAME")
         if user:
@@ -657,6 +657,9 @@ def run_helper_main(argv):
         state["phase"] = "verify"
         state["last_write"] = 0.0        # force the next progress write through
 
+    if mode == "remote_access":
+        # PAD-1427: remote access put on a plugged-in card (core/remote_setup.py)
+        return _remote_access_helper(job, _log, _progress, _cancel, result_path)
     try:
         if mode == "read_menu":
             written = read_device_menu_to_image(
@@ -684,6 +687,26 @@ def run_helper_main(argv):
                      % ("read" if reading else "flash",
                         traceback.format_exc()),
             "exc": repr(e)})
+    return 0
+
+
+def _remote_access_helper(job, log, progress, cancel, result_path):
+    from .card_extras import ExtrasError
+    from . import remote_setup
+    try:
+        if job.get("network_options"):
+            # PAD-1467: the Wi-Fi and remote-buttons options put straight on a plugged-in card
+            from . import network_apply
+            text = network_apply.run_in_helper(job, log, progress, cancel)
+        else:
+            text = remote_setup.run_in_helper(job, log, progress, cancel)
+        _write_json_atomic(result_path, {"ok": True, "written": 0, "text": text})
+    except ExtrasError as e:
+        cancelled = str(e).startswith("Canceled")
+        _write_json_atomic(result_path, {"ok": False, "cancelled": cancelled, "error": str(e)})
+    except BaseException as e:                      # noqa: BLE001 - report all
+        _write_json_atomic(result_path, {"ok": False, "error": "Setting up remote access hit an unexpected "
+                                         "error: %s" % (str(e) or repr(e))})
     return 0
 
 

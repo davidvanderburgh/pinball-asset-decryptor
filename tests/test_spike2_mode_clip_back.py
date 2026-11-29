@@ -24,6 +24,7 @@ static int pm_in_game(void);
 struct pm_mode { const char *name; };
 static const struct pm_mode mode_a = { "A" }, mode_b = { "B" };
 static const struct pm_mode *current, *running, *clip_owner;
+static int runs_now(const struct pm_mode *m) { return m && m == running; }   /* PAD-1401: no layer here */
 static unsigned begun;
 static unsigned can = PM_CAN_CLIPS;
 static int clip_v2 = 1, clip_layer, clip_layer_in;
@@ -244,7 +245,9 @@ def test_the_runtime_hooks_it_on_clip_v2_with_the_ports_seek_only():
     src = RUNTIME.read_text(encoding="utf-8")
     arm = _lift(src, "static void ck_arm(void)")
     assert '"surface_seek", "surface_position", 0' in arm and "!clip_v2" in arm   # PAD-725: the length is optional
-    assert 'hook(fn("surface_play"), on_surface_play)' in arm and src.count('hook(fn("surface_play")') == 1
+    # PAD-1464: one hook on surface_play (sp_hook) for its watchers, the put-back and the start film
+    assert "sp_hook()" in arm and src.count('hook(fn("surface_play")') == 1
+    assert 'hook(fn("surface_play"), on_surface_play)' in _lift(src, "static int sp_hook(void)")
     assert "ck_arm();" in src and "ck_tick();" in _lift(src, "static void clip_tick(void)")
     one = _lift(src, "static void on_surface_set_video(pm_reg *r)")
     assert one.index("ck_seen(r)") < one.index("on_clipv_set_video(r)")   # before a variant swaps the name
@@ -285,10 +288,13 @@ def test_every_clip_v2_port_names_the_surfaces_seek_length_and_position(port):
     (the newer player calls the player functions, the older one the player's virtual seek / position / duration)"""
     text = (PORTS / port).read_text(encoding="utf-8")
     play, sv = _site(text, "surface_play")[0], _site(text, "surface_set_video")[0]
-    older = sv - play == 0x2860
-    assert older or sv - play == 0x21f4
-    want = {"surface_seek": 0x1bc, "surface_duration": -0x1274, "surface_position": -0x360} if older else \
-        {"surface_seek": -0x36c, "surface_duration": -0x6b4, "surface_position": -0x510}
+    layouts = {0x2860: {"surface_seek": 0x1bc, "surface_duration": -0x1274, "surface_position": -0x360},
+               0x21f4: {"surface_seek": -0x36c, "surface_duration": -0x6b4, "surface_position": -0x510},
+               # PAD-1555: Stern's November 2026 builds (King Kong 1.00+, Avengers 1.12, Foo Fighters 1.05, Metallica
+               # 1.05) moved the player's functions; seek's prologue and the others' ready-flag reads are the newer's
+               0x2168: {"surface_seek": -0x1b8, "surface_duration": -0x1788, "surface_position": -0xa4c}}
+    assert sv - play in layouts
+    want = layouts[sv - play]
     for name, d in want.items():
         va, w0, w1 = _site(text, name)
         assert va == play + d, name
@@ -660,7 +666,7 @@ def test_the_games_reel_waits_while_a_clip_of_ours_has_the_surface(tmp_path):
 
 REELS = ("aerosmith-1.16", "aerosmith_le-1.15", "aerosmith_le-1.16", "guardians-1.15", "guardians_le-1.14",
          "guardians_le-1.15", "james_bond_le-1.06", "james_bond_pro-1.06", "led_zeppelin_le-1.22",
-         "led_zeppelin_pro-1.22", "metallica_spike-1.03", "metallica_spike-1.04", "rush_le-1.18", "rush_le-1.19",
+         "led_zeppelin_pro-1.22", "metallica_spike-1.03", "metallica_spike-1.04", "metallica_spike-1.05", "rush_le-1.18", "rush_le-1.19",
          "rush_pro-1.19", "stranger_things-1.13", "stranger_things_le-1.12", "stranger_things_le-1.13")
 
 

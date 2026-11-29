@@ -19,9 +19,11 @@ import { NewModeWizard, KindTiles } from "./modes_new.js";
 import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
 import { LightShowsView } from "./modes_lightshows.js";
+import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
+import { JjpModes, SpookyModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -45,8 +47,14 @@ const T = {
   clipTitle: "The title card's words, over the panel color with a sweep in the title color. Empty uses the mode's name.",
   cooldown: "0 = no wait. The wait runs from the moment the mode ends, and carries on through the end of a ball.",
   starts: "Counted for each player. Once a ball starts again on the player's next ball; once a game, and up to N times, start again in the next game.",
+  // PAD-1401: several of my modes at once
+  layer: "One at a time (the usual): while it runs no other mode of yours starts. Over them, as a layer: it starts while your other modes run and runs on top of them - a mode that is the whole game, the modes stacking on it, and a multiball or wizard over those. The top one's screen shows; an insert it lights stays its while one under it lights the same one.",
+  layerPriority: "Which layer is on top when several run: the higher number is over the lower (0-255). At the same number the one that began last is on top. Every layer is over a mode that runs one at a time.",
+  inside: "A mode it lives inside: it starts only while that one runs, and ends when that one ends. Any: it starts whenever its start is met, over whatever of yours runs.",
+  layerPause: "While it runs, your modes under it stand still: their clocks stop and their shots pay nothing, and they carry on where they were when it ends.",
+  layerShots: "While it runs, the shots made are its alone: your modes under it don't see them.",
   stack: "On: the mode starts whenever its shot is made, even during one of the game's own battles or multiballs. Off: it waits until the game's own battle or multiball ends, and the next start shot after that starts it.",
-  gameModes: "Cannot start (the usual): while this mode runs it is the only thing going - the modes ticked below cannot start, and none of the game's features lights, locks, counts or awards unless you tick it under Keep counting. May start: the game's modes start as usual while this one runs, and its screen moves to the edges so their words stay readable. End this one: it starts only while none of the game's modes runs, and one of them starting ends it.",
+  gameModes: "Cannot start (the usual): while this mode runs it is the only thing going - the modes ticked below cannot start, and none of the game's features lights, locks, counts or awards unless you tick it under Keep counting. Switched off: this mode is the whole game - it starts with every game, lasts every ball and player, and the game's own scoring, calls, multiballs and ball saves are off underneath it. May start: the game's modes start as usual while this one runs, and its screen moves to the edges so their words stay readable. End this one: it starts only while none of the game's modes runs, and one of them starting ends it.",
   keepRule: "Ticked: this feature of the game's goes on counting its shots while this mode runs (its progress, its jackpots, its locks and the multiball it leads to). Not ticked: it sees none of them until this mode ends.",
   blockPick: "While this mode runs, the game does not start this one of its modes. A shot that would have started it does what it does when the mode is not lit.",
   multiball: "When the mode starts (or on the shot Balls come names), the game serves balls from the trough until this many are in play, through the game's own ball code, with a ball save of its own. The mode ends when one ball is left (and when its time runs out, if it has a clock). The shots that score are its jackpots; the game's own multiball screens and music stay off, so the mode's screen, clip, sounds and lights are what the player sees and hears.",
@@ -55,6 +63,7 @@ const T = {
   startSave: "When the mode starts, the game's own ball saver is on for this many seconds: a ball that drains in that time is served back, and the ball does not end. A multiball uses its own ball save instead.",
   coilWait: "The mode's seconds stand still while this holds, and its clock starts when it lets go. Hold the ball at a post as the mode starts (James Bond's right return up post when the mode starts at the Right ramp, as the game's own mini-wizards do) and the start clip plays with the ball held, then the ball is let go and the clock starts. Not when the mode starts as a challenge: that ball starts in the shooter lane, so it does not hold and the clock runs.",
   coils: "Holds this mechanism the same way as the magnet: one command at the power the game itself uses for it, for this long (0.1 to 5 seconds; a post the game keeps up itself as long as the game's own longest hold there), then it is let go. As the mode starts, or on every hit of a shot while it runs. The same limits as the magnet: one hold at a time, 3 seconds between holds, at most 6 a minute, never while the game is using it, and let go when the mode or the ball ends or the game tilts.",
+  online: "Online co-op (the Network tab): numbers this mode adds to the game's online counts, sent with each game's report to the campaign's server - a campaign that counts one of these names (like rescued) takes its regions as every machine's add up. Won is its end shot made, or its clock run out when it has none. A name is letters, digits and _ - . (no spaces). With online co-op off nothing is counted.",
   shaker: "Shakes the cabinet's shaker motor: as the mode starts, on every hit of a shot while it runs, or as it ends (that one runs out after the mode). A shake is one of the game's own (on Godzilla its jackpot shake, its multiball start...; on the other games the one it plays most of each length) or one of the mode's own at a strength the game itself shakes at (some games have one only), never longer than the game's own longest at that strength (shown beside the time). It goes the way the game shakes, so the operator's Shaker Motor setting always applies: switched off (or no shaker fitted), nothing shakes. The limits are the app's and cannot be changed: one shake at a time (a longer one takes over, a shorter one is skipped, as in the game), never over one of the game's own, the motor running at most 30 seconds a minute (the game's own shakes count too); it runs out when the mode ends and stops when the ball or the game ends.",
   shield: "While the mode runs, the shield targets face the player: the platform turns 1.5 seconds after the mode starts (once the ball that started it is clear of it) and turns back when the mode ends, the ball drains, or the game ends or tilts. The game's ball search swings the platform when no switch closes for a while; it is turned back after that. The limits are the app's and cannot be changed: never while one of the game's own modes or multiballs runs, 1.5 seconds between moves, at most 12 a minute. It stays turned only while the game's modes cannot start and its own shield feature does not keep counting: that feature turns the platform back about 2 seconds after every move. An operator who switched the shield motor off in the game's settings keeps it where it is.",
   battle: "The mode takes the place of one of the game's battles on its selection screen: when the player picks that battle (its ramps lit, then the scoop), this mode starts instead, once the screen has closed, and the game's own battle never runs. The game counts the mode as that battle: won when its end shot ends it (with no end shot, when its clock runs out) - Completed on the screen, the city won, the battle's audits - and lost any other way, when the next lit scoop plays the mode again, as the game does with a lost battle. One mode per battle. The screen keeps the battle's picture and name, and the battle's own callout is silent. King of the Monsters, the operator menu and the audits still name the old battle.",
@@ -64,7 +73,7 @@ const T = {
   addBall: "A shot that puts one more ball in play while the multiball runs, up to that many times. It still scores if it is also a scoring shot.",
   mbOn: "When the game serves the balls. On a shot (the Action button, say), the mode's clock is the time the player has to hit it: time up ends the mode with no multiball. Once the balls come, the clock stops and one ball left ends it. Light the shots that score lights that shot too.",
   wizard: "Make this mode the game's own mini-wizard: when it starts (on its shot, an event such as a film done, or shots in order), the player gets the game's mode itself, with its own shots, lights, screens, sounds and award. Lit (where the game lights that one for a start shot), it waits for the game's own start shot, as when the game lights one; started, it begins at once, or the moment none of the game's own modes is in its way, and if the ball ends first it is lit for the start shot where the game has one. On James Bond 007 it is the only one lit until it starts, so the game's own choosing cannot swap it for another, and the game no longer lights it by itself (its own way: a henchman, villain, Q Branch or gadget in all six films), so only this mode hands it out. On the other games the game's own rules still light and start it too. A mini-wizard the player has already played this game plays again.",
-  gameShows: "One of the game's own playfield light shows as the mode starts, another as it ends, and one on each hit of a shot that scores: flashy ones suit a start, subdued ones an end, accents a hit (one on a hit plays in place of the shot's white flash). Each plays for its own few seconds, one at a time (a new one takes the place of one still playing). The one at the end is skipped when the mode ends because the ball drained: the game stops its own shows then.",
+  gameShows: "One of the game's own playfield light shows as the mode starts, another as it ends, and one on each hit of a shot that scores: flashy ones suit a start, subdued ones an end, accents a hit (one on a hit plays in place of the shot's white flash). Or one a mode of the game's own plays, listed under that mode: only the ones the app has seen light the playfield on their own (many light just that mode's shots, and only while it runs); on a game not checked yet they are all listed and marked so. Or any of the game's shows by its own number (Another, by its number…, last in the list): the box beside it names the show where the app knows it and says whether it was seen lighting the playfield; one that stops the game cannot be picked. Each plays for its own few seconds, one at a time (a new one takes the place of one still playing). The one at the end is skipped when the mode ends because the ball drained: the game stops its own shows then.",
   lit: "While the mode runs, the insert in front of every shot that scores (and every shot with its own points) shows this color and pattern, over the game's own light shows; every other insert keeps doing what the game wants. They go back to the game the moment the mode ends. Blink and Pulse repeat about twice a second and every 1.6 s; Chase lights one of them at a time.",
   priority: "Kept for modes made before it changed: it no longer holds the game's displays back. A mode never makes the game's screens wait (holding one kept Godzilla's Magna-Grab magnet on until the machine was switched off), so the game's awards, starts and jackpots always come through, and the mode's screen is back when they end. 0 = none.",
   film: "Cut this mode's clip, its sound or its screen's picture from a video file of your own (a film, an episode, anything): pick the video, a start time and a length (up to 30 seconds), and whether to keep its letterbox or fill the frame. The mode keeps only the cut (clip.mp4, end.wav, art.png), never the video.",
@@ -83,6 +92,7 @@ const T = {
   codeMode: "A mode written in C, for what the form cannot do: a copy of the Mode SDK's template in this project's modes folder. Try it builds it in with the others.",
   challengeLaunch: "The challenge's ball waits in the shooter lane as the mode starts. The game launches it for the player once the mode's start clip is over (at once with no start clip), a set number of seconds after the mode starts, or not at all: the player launches it. Otherwise the ball starts as any other ball does: on James Bond, the left flipper button held at the launch opens the loop.",
   done: "The mode starts once the player has completed this many of the game's own modes in one game, counting only the ones ticked. A mode counts when the game itself records it completed (as its audits do), once a game, whichever ball it was. When the count is reached and something is in the way (another mode of yours, or one of the game's modes this one waits for), it starts as soon as nothing is, that game. A mode of yours running in a game mode's place counts as that mode when it ends completed. Use it for a mini-wizard after a few of the game's modes and a bigger wizard after all of them: two modes, each with its own count.",
+  with: "The mode runs with one of the game's own modes, for an intro and an outro of your own: when the game starts that mode (the player earned it, as in any game), this mode starts too, and when the game's mode ends, this one ends. The game's mode runs exactly as always. Give this mode a clip at its start and a sound for when it starts (the intro), and a clip at its end and a sound for when it ends (the outro). While those sounds play, the game's own music is turned down; where the game plays a clip of its own as its mode starts or ends, yours plays in its place. It takes no shots, scores nothing unless you give it shots, and holds none of the game's modes off.",
   place: "The mode runs in the place of one of the game's own modes: when the game starts that mode (the player earned it, as in any game), this mode starts instead and the game's own never runs. Where the app knows the game's mode framework, the game counts the mode as its own: the mode's start counts as the game's mode starting (its start count, its STARTED audit), and when the mode ends, its end shot ending it (or, with no end shot, its clock running out) counts as the game's mode completed - its COMPLETED audit, its wins, and the wizards and unlocks the game opens for it - and anything else counts as not completed. One mode per game mode.",
   challenge: "The mode is played in the game's own Player Challenge mode: a one-ball game, picked on the game's start menu (both flipper buttons held in attract) as a game starts, or every game when the service menu's Default Game Mode is set to a challenge. Pick one of the game's own challenges and this mode starts as the ball starts in its place, the game's own never running, and the start menu shows the mode's name there; or pick A new challenge of its own and the start menu lists the mode after the game's own entries. The game ends when the ball ends. A quick way to play a mode that is hard to reach in a normal game. One mode per challenge.",
   countsAs: "A shot of your choosing counts as one of this mode's own while it runs: a Left ramp can reach the battle vs Ebirah as a left spin (its points, and the count down by one). One ramp is one spin, so a ramp standing in for a spinner needs the spinner's count of hits. \"Instead of\" moves the mode's shot: yours counts, and the mode's own no longer does while it is lit (its insert stays dark, yours blinks): the battle vs Gigan can take the Big loop instead of the Left ramp. Saved with this project and put on the card by Write with the modes; with no rows the mode plays as it always did.",
@@ -157,7 +167,8 @@ function Num({ k, value, disabled, width = 64, title }) {
 function Head({ s }) {
   const proj = s.project || "";
   const nForm = s.n_form || 0;
-  const counts = `${nForm} mode${nForm === 1 ? "" : "s"}${s.n_blocks ? ` + ${s.n_blocks} from blocks` : ""}${s.n_code ? ` + ${s.n_code} in C` : ""}`;
+  const nVideo = (s.rows || []).filter((r) => r.kind === "video").length;      // PAD-1659
+  const counts = `${nForm} mode${nForm === 1 ? "" : "s"}${s.n_blocks ? ` + ${s.n_blocks} from blocks` : ""}${s.n_code ? ` + ${s.n_code} in C` : ""}${nVideo ? ` + ${nVideo} video` : ""}`;
   const modesDir = proj ? proj.replace(/[\\/]+$/, "").split(/[\\/]/).pop() + (proj.includes("\\") ? "\\" : "/") + "modes" : "";
   // one line: the card's game and version (its full words in the tooltip), the counts, the folder
   const compact = proj && (s.title_label || s.card_label) && (s.title_text || "").startsWith("Card:");
@@ -219,6 +230,7 @@ function ReadingPanel({ r }) {
 function ListRow({ r, i, selIdx, isSel }) {
   const where = r.blocks ? "modes/" + r.slug + " (made of blocks)"
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
+    : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
   return html`<button type="button" role="option" key=${r.kind + r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
@@ -228,6 +240,8 @@ function ListRow({ r, i, selIdx, isSel }) {
       <span class="ellip">${r.name}</span>
       ${r.blocks ? html`<span class="r pill bk-pill" title="Made of blocks">Blocks</span>`
         : r.kind === "code" ? html`<span class="r pill" title="Written in C">C</span>`
+        : r.kind === "video" ? (r.warn ? html`<span class="r chip warn sm">${r.chip}</span>`
+          : html`<span class="r pill vm-pill">Video</span>`)
         : r.kind === "game" ? (r.chip ? html`<span class="r chip acc sm">${r.chip}</span>` : null)
         : r.chip === "ready" ? html`<span class="r chip ok sm">ready</span>`
         : r.chip ? html`<span class="r chip warn sm">${r.chip}</span>` : null}
@@ -267,7 +281,7 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
   };
   return html`<section class="card modes-list">
     <div class="hd"><span class="h2">Modes</span><span class="sp"></span>
-      <${Button} kind="primary" size="sm" icon="plus" title="Make a new mode: from blocks, in C, or with the form" onClick=${() => onNew("")}>New mode<//></div>
+      <${Button} kind="primary" size="sm" icon="plus" title="Make a new mode: from blocks, in C, with the form, or a video mode" onClick=${() => onNew("")}>New mode<//></div>
     <div class="bd modes-list-bd">
       ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ref=${listRef}>
         ${allGame.length ? html`<div class="modes-list-grp" role="presentation">Yours</div>` : null}
@@ -287,14 +301,22 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
       ${s.coop_shown ? html`<div class="stack modes-coop">
         <${Check} checked=${s.coop_on} disabled=${s.coop_locked} wrap label="Co-op play" title=${s.coop_tip}
           onChange=${(v) => call("modes.set_coop", v)} />
-        ${s.coop_on ? html`<${Check} checked=${s.coop_menu} wrap label="Switch it on and off in the service menu"
-          title=${s.coop_menu_tip} onChange=${(v) => call("modes.set_coop_menu", v)} />` : null}
         ${s.coop_note ? html`<span class=${cx("small", s.coop_note_kind === "err" ? "err-ink" : "muted")}>${s.coop_note}</span>` : null}
         ${s.coop_awards_ok ? html`<div class="row modes-coop-btns">
           <${Button} size="sm" icon="star" onClick=${onCoopAwards} title=${s.coop_awards_tip}>Awards…<//>
           <${Button} size="sm" icon="list" onClick=${onCoopChars} title=${s.coop_chars_tip}>Characters…<//>
           <${Button} size="sm" icon="save" onClick=${() => call("modes.coop_settings_save")} title=${s.coop_save_tip}>Save…<//>
           <${Button} size="sm" icon="folder" onClick=${() => call("modes.coop_settings_load")} title=${s.coop_load_tip}>Load…<//>
+        </div>` : null}
+        ${s.coop_awards_ok && s.coop_style_opts ? html`<div class="row modes-coop-style small">
+          <span>Style when none is chosen</span>
+          <${Select} sm value=${s.coop_style || "normal"} options=${s.coop_style_opts} width="100%" title=${s.coop_style_tip}
+            onChange=${(v) => call("modes.set_coop_style", v)} />
+        </div>` : null}
+        ${s.coop_awards_ok && s.coop_place_opts ? html`<div class="row modes-coop-style small">
+          <span>Style picked</span>
+          <${Select} sm value=${s.coop_place || "start"} options=${s.coop_place_opts} width="100%" title=${s.coop_place_tip}
+            onChange=${(v) => call("modes.set_coop_place", v)} />
         </div>` : null}
       </div>` : null}
       ${s.cap_text ? html`<span class="small muted">${s.cap_text}</span>` : null}
@@ -376,11 +398,12 @@ function ModePage({ s, f, off, dis, rs, lim }) {
   const coilsOff = off || dis.coils;                                           // PAD-381
   // PAD-392: the shield targets stay turned only while the game's own shield feature sees no shots
   const shieldFeature = prof.shield_rule || "shield";
-  const shieldLive = (f.game_modes || "block") !== "block" || (!!prof.shield_rule && (s.keep_on || []).includes(prof.shield_rule));
+  const holds = (f.game_modes || "block") === "block" || f.game_modes === "own_game";   // PAD-1400: the whole game holds them off too
+  const shieldLive = !holds || (!!prof.shield_rule && (s.keep_on || []).includes(prof.shield_rule));
   const shieldOff = off || dis.shield || (shieldLive && !f.shield);
   // PAD-589: the building moves only while the game's own building locks see no shots
   const BUILDING_NONE = "(leave it where it is)";
-  const buildingLive = (f.game_modes || "block") !== "block" || (!!prof.building_rule && (s.keep_on || []).includes(prof.building_rule));
+  const buildingLive = !holds || (!!prof.building_rule && (s.keep_on || []).includes(prof.building_rule));
   const buildingSet = !!f.building_floor && f.building_floor !== BUILDING_NONE;
   const buildingOff = off || dis.building || (buildingLive && !buildingSet);
   // PAD-414: the shaker - a shake of the mode's own at a strength, or one of the game's
@@ -434,6 +457,11 @@ function ModePage({ s, f, off, dis, rs, lim }) {
   const doneModes = prof.done_modes || [];
   const doneOff = off || dis.done || !doneModes.length;
   const doneSet = new Set(s.done_on || []);
+  const withOn = f.starts_kind === "with_game";                                  // PAD-1537
+  const follows = prof.follows || [];
+  const withOff = off || dis.with || !follows.length;
+  const withOpts = withValue([{ value: "", label: "(choose one of its modes)", disabled: true }, ...follows.map((x) => ({ value: x.name, label: x.name }))], f.with_mode);
+  const withEnds = (follows.find((x) => x.name === f.with_mode) || {}).ends;
   const END_PICK = "(these shots)";
   const endOpts = withValue((prof.end_shots || ["(no shot)"]).map((x) => ({ value: x, label: x })), f.end_shot);
   const endOn = new Set(s.end_shots_on || []);
@@ -445,6 +473,8 @@ function ModePage({ s, f, off, dis, rs, lim }) {
   const gmOpts = [{ value: "stack", label: "may start (this one moves aside)" },
     { value: "give_way", label: "may start, and end this one", disabled: !!dis.give_way },
     { value: "block", label: "cannot start (the ones ticked)", disabled: !!dis.block && f.game_modes !== "block" }];
+  // PAD-1400: the mode is the whole game - the game's own rules switched off underneath it
+  gmOpts.push({ value: "own_game", label: "are off: this is the whole game", disabled: !!dis.own_game && f.game_modes !== "own_game" });
   // PAD-436: the game's own mini-wizard instead of a mode of its own
   const wizOff = off || dis.wizard;
   const handOff = handsOver(f, dis);
@@ -528,6 +558,17 @@ function ModePage({ s, f, off, dis, rs, lim }) {
         </div>` : null}
         ${doneOn && !dis.done ? html`<div class="small muted wrap" style="padding-left:26px">It starts the moment the player has completed ${f.done_count || "?"} of the ${doneSet.size} ticked in one game. Each counts once, when the game records it completed.</div>` : null}
         ${rs.done ? html`<div class="small muted wrap" style="padding-left:26px">${rs.done}</div>` : null}`}
+        ${!prof.follow_found ? null : html`<div class="row wrap">
+          <${Radio} name="m-starts" value="with_game" label="with the game's" checked=${withOn} disabled=${withOff && !withOn} title=${T.with} onChange=${(v) => setF("starts_kind", v, true)} />
+          <${Select} value=${f.with_mode || ""} options=${withOpts} ns="modes" k="f:with_mode" disabled=${withOff || !withOn} width=${260} title=${T.with} />
+          <span class="dim nw">(its intro and outro)</span>
+        </div>
+        ${withOn && !dis.with && f.with_mode ? html`<div class="small muted wrap" style="padding-left:26px">${withEnds === "stop"
+          ? "It starts as the game starts that mode, and ends as the game's mode ends, completed or not. Its clip and sound for the start play as the intro, its clip and sound for the end as the outro, while the game's mode runs as always. Seconds is the longest it runs: 0 runs it until the game's mode ends."
+          : withEnds === "completed"
+          ? "It starts as the game starts that mode. The app sees that mode end only when the player completes it, so it ends then or when its own clock runs out, whichever is first: set its seconds to about how long the game's mode runs. Its clip and sound for the start play as the intro, its clip and sound for the end as the outro."
+          : "It starts as the game starts that mode. The app cannot see that mode end on this build, so its own clock ends it: set its seconds to about how long the game's mode runs. Its clip and sound for the start play as the intro, its clip and sound for the end as the outro."}</div>` : null}
+        ${rs.with ? html`<div class="small muted wrap" style="padding-left:26px">${rs.with}</div>` : null}`}
         ${[0, 1].map((i) => html`<div class="row wrap">
           <span class="dim nw">and also</span>
           <${Select} value=${f["also_shot_" + i]} options=${alsoOpts(f["also_shot_" + i])} ns="modes" k=${"f:also_shot_" + i} disabled=${off || !shots.length} width=${180} title=${T.alsoShot} />
@@ -599,12 +640,13 @@ function ModePage({ s, f, off, dis, rs, lim }) {
           <span class="dim nw">While it runs, the game's modes</span>
           <${Select} value=${f.game_modes || "block"} options=${gmOpts} ns="modes" k="f:game_modes" disabled=${off} width=${260} title=${T.gameModes} />
         </div>
-        ${f.game_modes === "block" && gms.length ? html`<div class="modes-shots" style="padding-left:26px;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr))">
+        ${f.game_modes === "own_game" ? html`<div class="small muted wrap">${rs.own_game || "This mode starts with every game and runs through every ball and every player (each keeps their own count), ending with the game; its start shot and clock are not used. While a ball is in play the game's own rules are off: its shots, points, calls, award screens, light shows, multiballs and ball saves do nothing, so every point scored in play is this mode's. The game still runs the balls, tilt, its own end-of-ball bonus and the high scores."}</div>` : null}
+        ${holds && gms.length ? html`<div class="modes-shots" style="padding-left:26px;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr))">
           ${gms.map((m) => html`<${Check} key=${"b" + m.id} label=${m.label} checked=${blockOn.has(m.id)} disabled=${off || (blockOn.size === 1 && blockOn.has(m.id))} title=${T.blockPick}
               onChange=${(v) => setField("modes", "block:" + m.id, v, { flush: true })} />`)}
         </div>` : null}
-        ${f.game_modes === "block" && rs.block ? html`<div class="small muted">${rs.block}</div>` : null}
-        ${(f.game_modes || "block") === "block" && rules.length ? html`
+        ${holds && rs.block ? html`<div class="small muted">${rs.block}</div>` : null}
+        ${holds && rules.length ? html`
           <div class="row wrap" style="margin-top:6px"><span class="dim nw" title=${T.keepRule}>The game's features that keep counting while it runs</span></div>
           <div class="modes-shots" style="padding-left:26px;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr))">
             ${rules.map((n) => html`<${Check} key=${"k" + n} label=${n} checked=${keepOn.has(n)} disabled=${off} title=${T.keepRule}
@@ -613,6 +655,32 @@ function ModePage({ s, f, off, dis, rs, lim }) {
           <div class="small muted">${keepOn.size ? "The ones ticked go on counting; every other feature of the game's waits until this mode ends." : "None ticked: only this mode counts while it runs."}</div>` : null}
         <${Check} label="Can run during the game's own modes" checked=${f.stack} disabled=${off || dis.stack || (f.game_modes || "block") !== "stack"} title=${T.stack} ns="modes" k="f:stack" />
       <//>
+      ${(() => {      /* PAD-1401: several of my modes at once - one at a time, or over them as a layer */
+        const own = f.game_modes === "own_game";
+        const layer = !!f.layer && !own;
+        const names = (s.my_modes || []).filter((n) => n !== f.name);
+        const inOpts = withValue([{ value: "", label: "any of them" }, ...names.map((n) => ({ value: n, label: n }))], f.inside || "");
+        return html`<${Sec} title="My other modes">
+          <div class="row wrap">
+            <span class="dim nw" title=${T.layer}>With my other modes, it runs</span>
+            <${Select} value=${layer ? "layer" : "alone"} disabled=${off} width=${200} title=${T.layer}
+              options=${[{ value: "alone", label: "one at a time" }, { value: "layer", label: "over them, as a layer", disabled: own }]}
+              onChange=${(v) => setField("modes", "f:layer", v === "layer", { flush: true })} />
+            ${layer ? html`
+              <span class="dim nw" title=${T.layerPriority}>at priority</span>
+              <${Field} ns="modes" k="f:layer_priority" value=${f.layer_priority} disabled=${off} width=${50} title=${T.layerPriority} />
+              <span class="dim nw" title=${T.inside}>inside</span>
+              <${Select} value=${f.inside || ""} options=${inOpts} ns="modes" k="f:inside" disabled=${off} width=${200} title=${T.inside} />` : null}
+          </div>
+          ${layer ? html`<div class="row wrap">
+            <${Check} label="The ones under it wait while it runs" checked=${f.layer_pause} disabled=${off} title=${T.layerPause} ns="modes" k="f:layer_pause" />
+            <${Check} label="The shots are its alone while it runs" checked=${f.layer_shots} disabled=${off} title=${T.layerShots} ns="modes" k="f:layer_shots" />
+          </div>` : null}
+          <div class="small muted wrap">${own ? "This mode is the whole game: your other modes run over it, as layers."
+            : layer ? (f.inside ? `It starts only while ${f.inside} runs, and ends with it.` : "It starts while your other modes run, on top of them.")
+            : "While it runs, no other mode of yours starts (unless that one runs over it, as a layer)."}</div>
+        <//>`;
+      })()}
       <${Sec} title="Ball save" reason=${rs.ball_save}>
         <div class="row wrap">
           <${Check} label="A ball save when it starts, for" checked=${f.start_save} disabled=${bsOff} title=${T.startSave} ns="modes" k="f:start_save" />
@@ -804,17 +872,30 @@ function FilmSec({ off, dis, rs, labels, only }) {
 // PAD-418: the game's own light shows, grouped by the port's kind for them, for a pick list (none first; a name
 // the title does not have stays shown as it is, so the problem line can name it)
 const SHOW_KINDS = [["flashy", "Flashy (a start)"], ["subdued", "Subdued (an end)"], ["accent", "Accent (a moment)"]];
-function showOptions(shows, value) {
+// PAD-1476: and the shows the game's own modes start (s.mode_shows, read off the card: "#211"), grouped by the mode
+function showOptions(shows, value, modeShows = [], pick = null) {
   const out = [{ value: "(none)", label: "(none)" }];
   for (const [kind, words] of SHOW_KINDS)
     for (const x of shows.filter((y) => y.kind === kind)) out.push({ value: x.name, label: `${x.name} (${x.secs} s)`, group: words });
-  if (value && value !== "(none)" && !shows.some((x) => x.name === value)) out.push({ value, label: `${value} (not on this game)` });
+  for (const x of modeShows) out.push({ value: x.value, label: `${x.label}${x.checked === false ? " (not checked on this game)" : ""}`, group: `From ${x.group}` });
+  // PAD-1475 reopened: a number the lists do not have goes in the number box beside it (useShowNumber)
+  if (value && value !== "(none)" && !shows.some((x) => x.name === value) && !modeShows.some((x) => x.value === value)
+      && !(pick && pick.max && /^#\d+$/.test(value)))
+    out.push({ value, label: /^#\d+$/.test(value) ? `Light show ${value.slice(1)}` : `${value} (not on this game)` });
   return out;
+}
+
+// PAD-1475 reopened: one of the Lights page's show picks, with Another, by its number
+function ShowSelect({ k, value, shows, ms, pick, disabled }) {
+  const n = useShowNumber(value, showOptions(shows, value, ms, pick), pick, (v) => setF(k, v, true));
+  return html`<div class="row wrap" style="gap:6px">
+    <${Select} value=${n.sel} options=${n.opts} onChange=${n.onSel} disabled=${disabled} width=${240} sm />${disabled ? null : n.box}</div>`;
 }
 
 function LightsPage({ s, f, off, dis, rs }) {
   const lOff = off || dis.lights;
   const shows = (s.profile || {}).game_shows || [];
+  const ms = s.mode_shows || [];                                   // PAD-1476: the game's own modes' shows
   const sOff = off || dis.shows;
   return html`<div class="modes-grid2">
     <${Sec} title="Sweep the playfield" reason=${rs.lights}>
@@ -838,16 +919,42 @@ function LightsPage({ s, f, off, dis, rs }) {
     <//>
     <${Sec} title="The game's light shows" tipText=${T.gameShows} reason=${rs.shows}>
       <div class="modes-kv">
-        <span class="lbl">When it starts</span><${Select} value=${f.show_start} options=${showOptions(shows, f.show_start)}
-          ns="modes" k="f:show_start" disabled=${sOff} width=${240} sm />
-        <span class="lbl">When it ends</span><${Select} value=${f.show_end} options=${showOptions(shows, f.show_end)}
-          ns="modes" k="f:show_end" disabled=${sOff} width=${240} sm />
-        <span class="lbl">When a shot is hit</span><${Select} value=${f.show_hit} options=${showOptions(shows, f.show_hit)}
-          ns="modes" k="f:show_hit" disabled=${sOff} width=${240} sm />
+        <span class="lbl">When it starts</span><${ShowSelect} k="show_start" value=${f.show_start} shows=${shows} ms=${ms} pick=${s.show_pick} disabled=${sOff} />
+        <span class="lbl">When it ends</span><${ShowSelect} k="show_end" value=${f.show_end} shows=${shows} ms=${ms} pick=${s.show_pick} disabled=${sOff} />
+        <span class="lbl">When a shot is hit</span><${ShowSelect} k="show_hit" value=${f.show_hit} shows=${shows} ms=${ms} pick=${s.show_pick} disabled=${sOff} />
       </div>
       ${dis.shows ? null : html`<div class="small muted wrap">${T.gameShows}</div>`}
     <//>
   </div>`;
+}
+
+// PAD-1637: each of the mode's own sounds can have a file of its own for each MUSIC MODE the operator picks
+function OwnByMode({ om, off }) {
+  const [open, setOpen] = useState(false);
+  const rows = (om && om.rows) || [], cols = (om && om.modes) || [];
+  if (!rows.length) return null;
+  const n = rows.reduce((k, r) => k + Object.keys(r.files || {}).length, 0);
+  return html`<${Sec} title="By music mode">
+    <div class="row wrap" style="gap:8px">
+      <${Button} size="sm" kind=${open ? "" : "ghost"} icon="wave" disabled=${off} onClick=${() => setOpen(!open)}
+        title="Give the mode's own sounds a file of their own for each MUSIC MODE the operator can pick in the service menu.">${n ? `By music mode (${n}) ✓` : "By music mode…"}<//>
+      <span class="small dim wrap">${n ? `${n} of its sounds change with the MUSIC MODE. A music mode with no file of its own plays the sound above.` : "Let its sounds change with the MUSIC MODE the operator picks, as the game's own music does with music mode files on the Audio tab."}</span>
+    </div>
+    ${open ? html`<table class="sg-table" style="margin-top:6px">
+      <thead><tr><th>Sound</th><th>Mode 1</th>${cols.map((c) => html`<th key=${c.m}>${c.m}: ${c.name}</th>`)}</tr></thead>
+      <tbody>${rows.map((r) => html`<tr key=${r.key}>
+        <th>${r.label}</th>
+        <td class="small dim" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${r.plain || "nothing"}</td>
+        ${cols.map((c) => { const fl = (r.files || {})[String(c.m)]; return html`<td key=${c.m}><div class="row" style="gap:2px; flex-wrap:nowrap">
+          <${Button} size="xs" kind=${fl ? "" : "ghost"} disabled=${off} onClick=${() => call("modes.choose_own_mode", r.key, c.m, false)}
+            title=${fl ? `${r.label} in music mode ${c.m} (${c.name}): ${fl}. Choose another.` : `A sound of its own for "${r.label}" while MUSIC MODE is ${c.m} (${c.name}). Without one it plays mode 1's.`}>${fl ? "✓ Set" : "Choose…"}<//>
+          ${fl ? html`<${Button} size="xs" kind="ghost" icon="x" disabled=${off} title=${`Music mode ${c.m} plays mode 1's again.`}
+            onClick=${() => call("modes.choose_own_mode", r.key, c.m, true)} />` : null}
+        </div></td>`; })}
+      </tr>`)}</tbody>
+    </table>` : null}
+    ${open ? html`<div class="small muted wrap">${(om && om.off) || "Each music mode's file plays in place of mode 1's while the operator's MUSIC MODE is set to it, each on a stock call of its own. Name the modes, or add more, on the Audio tab."}</div>` : null}
+  <//>`;
 }
 
 function SoundsPage({ s, f, off, dis, rs, lim, labels, files }) {
@@ -863,7 +970,7 @@ function SoundsPage({ s, f, off, dis, rs, lim, labels, files }) {
       <${Sec} title="Sound" reason=${rs.sound} note=${rs.sound_limit}>
         <${Check} label="Count down the last seconds in the game's own voice" checked=${f.countdown} disabled=${off || dis.countdown} ns="modes" k="f:countdown" />
         <div class="row wrap">
-          <span class="lbl nw">When time is up</span>
+          <span class="lbl nw">${f.starts_kind === "with_game" ? "When it ends" : "When time is up"}</span>
           <${Radio} name="m-end" value="game" label="The game's own call" checked=${f.end_mode === "game"} disabled=${off || dis.end_game} onChange=${(v) => setF("end_mode", v, true)} />
           <${Radio} name="m-end" value="file" label="My sound…" checked=${f.end_mode === "file"} disabled=${off || dis.own_sound} onChange=${() => call("modes.choose", "end")} />
         </div>
@@ -888,6 +995,7 @@ function SoundsPage({ s, f, off, dis, rs, lim, labels, files }) {
         </div>
         ${dis.own_extra ? null : html`<div class="small muted wrap">Each plays in place of a stock call the game never makes. Write puts them on the card, and names any it cannot carry.</div>`}
       <//>
+      <${OwnByMode} om=${s.own_modes} off=${off || dis.own_extra} />
     </div>
     <div class="stack" style="gap:14px">
       <${Sec} title="Callouts" tipText=${T.callouts}>
@@ -902,6 +1010,30 @@ function SoundsPage({ s, f, off, dis, rs, lim, labels, files }) {
       <${FilmSec} off=${off} dis=${dis} rs=${rs} labels=${labels} only="sound" />
     </div>
   </div>`;
+}
+
+// PAD-1479: online co-op - what this mode adds to the game's online counts, sent with each game's report
+const ONLINE_ROWS = [["start", "As it starts"], ["shot", "On every hit of"], ["won", "When it is won"], ["end", "As it ends"]];
+function OnlineCounts({ f, off, shots }) {
+  const withValue = (list, v) => (v && !list.some((o) => o.value === v) ? [{ value: v, label: v }, ...list] : list);
+  const shotOpts = withValue([{ value: "", label: "(choose a shot)", disabled: true }, ...shots.map((x) => ({ value: x, label: x }))], f.online_shot);
+  return html`<${Sec} title="Online co-op counts">
+    ${ONLINE_ROWS.map(([when, label]) => html`<div key=${when}>
+      <div class="row wrap">
+        <${Check} label=${label.replace(/, add$/, "")} checked=${f["online_on_" + when]} disabled=${off} title=${T.online} ns="modes" k=${"f:online_on_" + when} />
+        ${when === "shot" ? html`<${Select} value=${f.online_shot || ""} options=${shotOpts} ns="modes" k="f:online_shot"
+          disabled=${off || !f.online_on_shot} width=${170} title=${T.online} />` : null}
+      </div>
+      <div class="row wrap" style="padding-left:26px">
+        <span class="dim nw">add</span>
+        <${Num} k=${"online_n_" + when} value=${f["online_n_" + when]} disabled=${off || !f["online_on_" + when]} width=${56} title=${T.online} />
+        <span class="dim nw">to</span>
+        <${Field} ns="modes" k=${"f:online_count_" + when} value=${f["online_count_" + when] || ""} disabled=${off || !f["online_on_" + when]}
+          width=${160} mono placeholder="rescued" maxLength=${23} title=${T.online} />
+      </div>
+    </div>`)}
+    <div class="small muted wrap">${T.online}</div>
+  <//>`;
 }
 
 function ScoringPage({ s, f, off }) {
@@ -920,6 +1052,7 @@ function ScoringPage({ s, f, off }) {
           <${Radio} name="m-ladder" value="fixed" label="Fixed" checked=${f.award_ladder === "fixed"} disabled=${off} title=${T.fixed} onChange=${(v) => setF("award_ladder", v, true)} />
         </div>
       <//>
+      <${OnlineCounts} f=${f} off=${off} shots=${shots} />
     </div>
     <${Sec} title="Points per shot">
       ${shots.length ? html`<div class="modes-points">
@@ -1149,9 +1282,10 @@ function RewriteSec({ s, g }) {
 }
 
 // PAD-1064: what the app reads off the game program about one of its own modes - what starts it, the clips and the
-// sounds its own code plays - read-only (there is no source to show: the game's modes are compiled into it)
+// sounds its own code plays - read-only (there is no source to show: the game's modes are compiled into it).
+// PAD-1475: and the light shows it starts, named where the app knows the show, else by the game's number
 function HowSec({ h, onClip }) {
-  const starts = h.starts || [], clips = h.clips || [], sounds = h.sounds || [];
+  const starts = h.starts || [], clips = h.clips || [], sounds = h.sounds || [], shows = h.shows || [];
   // PAD-1274: a clip with an extracted file plays on a click, Previous / Next walk the mode's other clips
   const playable = clips.filter((c) => c.path);
   const clipEl = (c) => (c.path && onClip
@@ -1171,8 +1305,32 @@ function HowSec({ h, onClip }) {
         ${sounds.length ? html`<ul class="modes-how-list">${sounds.map((x) => html`<li key=${x.key} ...${tip(x.tip)}>
           ${x.path ? html`<${PlayButton} path=${x.path} />` : null} <b>${x.text}</b>${x.name ? html` <span class="muted">${x.name}</span>` : null}</li>`)}</ul>` : null}
         ${h.sounds_more ? html`<div class="small muted">${h.sounds_more}</div>` : null}
-        <div class="small muted wrap">${h.sounds_note}</div>`}
+        <div class="small muted wrap">${h.sounds_note}</div>
+        <div class="modes-how-k">Light shows it plays <span class="muted">(${shows.length || "none found"})</span></div>
+        ${shows.length ? html`<ul class="modes-how-list">${shows.map((x) => html`<li key=${x.key} ...${tip(x.tip)}>
+          ${x.named ? html`<b>${x.text}</b> <span class="muted">show ${x.num}</span>` : x.text}</li>`)}</ul>` : null}
+        ${h.shows_more ? html`<div class="small muted">${h.shows_more}</div>` : null}
+        ${h.shows_note ? html`<div class="small muted wrap">${h.shows_note}</div>` : null}`}
     </div>
+  <//>`;
+}
+
+// PAD-1537: an intro and an outro of the player's own for one of the game's modes - a mode of theirs that runs with it
+function IntroOutroSec({ g }) {
+  const f = g.follow;
+  const mine = f.mine || [];
+  const ends = f.ends === "stop" ? "and its end clip and sound when the game's mode ends, completed or not"
+    : f.ends === "completed" ? "and its end clip and sound when the player completes it, or when its own clock runs out (the app cannot see this mode end any other way on this build)"
+    : "and its end clip and sound when its own clock runs out (the app cannot see this mode end on this build)";
+  return html`<${Sec} title="Intro and outro">
+    <div class="small muted wrap">A video and a sound of your own as ${g.name} starts, and another as it ends. The game's mode plays as always. While your sound plays, the game's music is turned down; where the game shows a clip of its own as the mode starts or ends, yours plays in its place, under the game's own words.</div>
+    ${mine.length ? html`<div class="row wrap">${mine.map((m) => html`<${Button} key=${m.slug} size="xs" kind="ghost"
+        title="Open this mode of yours: its clips and sounds are on its Show and Sounds pages" onClick=${() => call("modes.select", m.slug, "form")}>${m.name}<//>`)}</div>` : null}
+    <div class="row wrap">
+      <${Button} size="sm" disabled=${!f.can} title=${f.can ? `A new mode of yours that runs with ${g.name}: it plays its start clip and sound as the intro, ${ends}. Pick the clips and sounds on its Show and Sounds pages.` : f.why}
+        onClick=${() => call("modes.intro_outro")}>${mine.length ? "Add another…" : "Add an intro and outro…"}<//>
+    </div>
+    ${f.can ? null : html`<div class="small muted wrap">${f.why}</div>`}
   <//>`;
 }
 
@@ -1193,6 +1351,7 @@ function GameModePage({ g, s, onClip }) {
           : html`<div class="small muted">No numbers to show.</div>`}
         ${g.note ? html`<${Note} kind=${g.note.startsWith("Read-only") ? "" : "info"}>${g.note}<//>` : null}
       <//>
+      ${g.follow ? html`<${IntroOutroSec} g=${g} />` : null}
       ${g.rule ? html`<${CountsAsSec} s=${s} g=${g} />` : null}
       ${g.rule ? html`<${RewriteSec} s=${s} g=${g} />` : null}
       <div class="small muted wrap">To rename it, edit its title on the Text tab.</div>
@@ -1368,6 +1527,8 @@ export default function ModesTab() {
   const showClips = (list, at) => setClip({ list, at, path: (list[at] || {}).path });   // PAD-1274
   const withClip = Object.assign({}, s, { _showClip: showClip });
   const hasProject = !!s.project;
+  if (s.jjp && s.jjp.on) return html`<${JjpModes} s=${s} />`;
+  if (s.spk && s.spk.on) return html`<${SpookyModes} s=${s} />`;
   return html`<div class="page modes-page">
     <${Head} s=${s} />
     <${ReadingPanel} r=${s.reading} />

@@ -221,6 +221,57 @@ def own_boxes(assets_dir, card):
     return out
 
 
+#: the Images tab's sidecar key (``.staged_changes.json``): the pictures picked since Simon's 2026-11-21 decision,
+#: each placed pixel for pixel from the original's origin, not fitted into its box (PAD-865): "when artwork is
+#: loaded we should assume the user knows what they are doing - so ... we located their full sized artwork at the
+#: same origin point but leave them full size".  A pick made before keeps the fit its layout was made over.
+PLACE_KEY = "image_place_own"
+
+
+def placed_rels(assets_dir):
+    """The pictures (``images/...`` rels) placed pixel for pixel (:data:`PLACE_KEY`)."""
+    try:
+        from ...core import staged_changes
+        data = staged_changes.peek(assets_dir) or {}
+    except Exception:                                   # noqa: BLE001
+        return frozenset()
+    got = data.get(PLACE_KEY)
+    return frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
+
+
+def texture_offsets(assets_dir, card, rels):
+    """The stock ``data_off`` of each picture of *rels* (``images/scene_textures/...``) in the scene *card*
+    (``radium_images.txt``)."""
+    want = {r[len("images/"):] if r.startswith("images/") else r for r in rels or ()}
+    out = set()
+    if not want:
+        return out
+    path = os.path.join(assets_dir, "images", "scene_textures", "radium_images.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                cols = line.rstrip("\r\n").split("\t")
+                if len(cols) >= 3 and not line.startswith("#") and cols[0] in want and cols[1] == card:
+                    try:
+                        out.add(int(cols[2]))
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    return out
+
+
+def placed_nodes(assets_dir, card, scene, rels=None):
+    """The nodes of *scene* (parsed, *card*'s) that draw a picture placed pixel for pixel (:func:`placed_rels`,
+    or *rels*): they draw it at its own size, like a layout made over it (PAD-981)."""
+    offs = texture_offsets(assets_dir, card, placed_rels(assets_dir) if rels is None else rels)
+    if not offs:
+        return frozenset()
+    tids = {tid for tid, t in scene.textures.items() if t.get("data_off") in offs}
+    return frozenset(n.id for n, _s in _tree_index(scene).values()
+                     if any(c.obj.kind == "Bitmap" and c.obj.body.get("tex") in tids for c in n.components))
+
+
 def pin_own_boxes(assets_dir, boxes):
     """Keep ``{card: {node: (w, h)}}`` as the boxes of those own-size nodes (:func:`own_boxes`),
     each only the first time: the size of the picture the layout was made over."""
@@ -258,7 +309,26 @@ def mark_own(man, nodes, boxes=None):
 
 def mark_own_of(man, assets_dir, card):
     """:func:`mark_own` with *card*'s own-size nodes and their boxes in *assets_dir*."""
-    return mark_own(man, own_size_nodes(assets_dir, card), own_boxes(assets_dir, card))
+    return mark_own(man, own_size_nodes(assets_dir, card) | placed_man_nodes(man, assets_dir),
+                    own_boxes(assets_dir, card))
+
+
+def placed_man_nodes(man, assets_dir, rels=None):
+    """The preview manifest *man*'s nodes that draw a picture placed pixel for pixel (:func:`placed_rels`, or
+    *rels*): the preview draws it at its own size from the original's origin, as the Write does
+    (:func:`placed_nodes`)."""
+    want = {r[len("images/"):] if r.startswith("images/") else r
+            for r in (placed_rels(assets_dir) if rels is None else rels)}
+    if not want or not isinstance(man, dict):
+        return frozenset()
+    objs = man.get("objects") or {}
+    out = set()
+    for n, _sibs in _man_index(man).values():
+        for _start, oid in n.get("comps") or ():
+            o = objs.get(str(oid)) or {}
+            if o.get("kind") == "Bitmap" and o.get("image") in want:
+                out.add(n.get("id"))
+    return frozenset(out)
 
 
 def save(assets_dir, edits):
@@ -305,7 +375,9 @@ def add(assets_dir, card, op):
         if not last["dx"] and not last["dy"]:
             ops.pop()
     elif (last and last.get("node") == op.get("node") and last["op"] == op["op"] == "scale"
-          and (last.get("px"), last.get("py")) == (op.get("px"), op.get("py"))):
+          and (last.get("px"), last.get("py")) == (op.get("px"), op.get("py"))
+          # Simon (2026-11-20): Show pixel for pixel is a toggle - its edit stays one of its own, to take back alone
+          and not last.get("one_to_one") and not op.get("one_to_one")):
         if "sy" in last or "sy" in op:
             last["sy"] = round(last.get("sy", last["s"]) * op.get("sy", op["s"]), 6)
         last["s"] = round(last["s"] * op["s"], 6)
@@ -2468,10 +2540,30 @@ def on_top_of(man, mine, theirs, states):
     # PAD-1301: the card it was saved from gave the nodes mine adds ids of its own
     theirs, states = _as_mine(man, mine, theirs, states)
     st = _states_for(states, theirs)
-    if st is not None and st.get("pics"):
-        # PAD-1320 (round 3): a picture kept at its own size has its fit in the card's scene
-        states = dict(states, fits=_card_fits(_Base.of_manifest(man), theirs, st))
-        st = _states_for(states, theirs)
+    if st is None:
+        return None
+    tries = [states]
+    if st.get("pics"):
+        # PAD-1320 (round 3): a picture kept at its own size has its fit in the card's scene.
+        # PAD-1439 (DoomWalrus666): on a project of the stock card there is no such fit (the
+        # scene draws the game's own pictures, smaller than the file's), and a fit guessed
+        # from the sizes put his Battle Select cards 0.88x and 2x off: Simon's file, made on
+        # top of his edits, replaced all 190 of them.  So where no picture here is bigger
+        # than the file's (a Write keeps one at twice its box), the scene as it reads too
+        base = _Base.of_manifest(man)
+        fitted = dict(states, fits=_card_fits(base, theirs, st))
+        tries = [fitted] + ([states] if not _kept_here(base, theirs, st) else [])
+    for states in tries:
+        rest = _on_top_with(man, mine, theirs, states)
+        if rest is not None:
+            return rest
+    return None
+
+
+def _on_top_with(man, mine, theirs, states):
+    """:func:`on_top_of` with the file's node ids already *mine*'s and its *states* read as
+    they are (fits worked out or not)."""
+    st = _states_for(states, theirs)
     for k in range(len(mine) + 1):
         # the same file loaded before: mine ends with (some of) its edits, applied after mine[:k]
         head, tail = list(mine[:k]), list(mine[k:])
@@ -2491,6 +2583,27 @@ def on_top_of(man, mine, theirs, states):
             break
     return _renumbered(theirs[k:], mine)
 
+
+
+def _kept_here(base, ops, st):
+    """PAD-1439: whether a node *ops* edit draws, on the scene *base*, a picture bigger than
+    the size *st* (a file's states, ``pics``) has for it: one a Write kept at its own size
+    (twice its box), so the node may hold a fit (:func:`_fit_of`).  A scene drawing only
+    pictures the file's size or smaller (the stock card's, where the file's were replaced
+    with bigger ones) holds none."""
+    sizes = st.get("pics") if isinstance(st, dict) else None
+    if not isinstance(sizes, dict):
+        return False
+    slack = 6.0 if st.get("pics_named") else 1.0
+    for nid in {op["node"] for op in ops if isinstance(op.get("node"), int)}:
+        got = base.pic(nid)
+        want = sizes.get(str(got[0])) if got is not None else None
+        try:
+            if want and (got[1] > float(want[0]) + slack or got[2] > float(want[1]) + slack):
+                return True
+        except (TypeError, ValueError, IndexError):
+            continue
+    return False
 
 #: the fields of an op that name a node
 _NODE_KEYS = ("node", "parent", "like", "follow")

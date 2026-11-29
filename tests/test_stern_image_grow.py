@@ -22,6 +22,7 @@ width, same scale and same top-left corner.
 """
 import hashlib
 import hmac
+import os
 import struct
 
 import pytest
@@ -234,7 +235,7 @@ def test_a_bigger_replacement_goes_to_growth(tmp_path, monkeypatch):
     writes, n, ov, grown, msgs = _writes(tmp_path, _Reader(RAD_PATH, data))
     assert writes == [] and ov == {} and n == 1
     (node, imgs), = grown.values()
-    w, h, payload = imgs[banner]
+    w, h, payload = imgs[banner][:3]
     assert (w, h) == (90, 22)
     assert len(payload) == radium_grow.image_block_len(90, 22, 5)
     assert any("re-serialized around its new size" in m for _l, m in msgs)
@@ -352,6 +353,10 @@ def test_a_picture_is_not_written_where_this_card_has_no_such_record(tmp_path):
     data, banner, icon = _scene()
     png = _project(tmp_path, data, icon, 16, 16, name="icon")
     Image.new("RGBA", (16, 16), (0, 200, 0, 255)).save(png)
+    # same size as the stock picture: in the baseline scan's clock tick the size+
+    # mtime hash cache would take it for the stock one (PAD-1502)
+    st = os.stat(png)
+    os.utime(png, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
     writes, n, ov, grown, msgs = _writes(tmp_path, _Reader(RAD_PATH, data))
     assert n == 1 and [w[0] for w in writes] == [icon]     # the stock card
 
@@ -485,7 +490,7 @@ def test_an_editor_picture_is_premultiplied_when_resized(tmp_path, monkeypatch):
     Image.fromarray(_straight_text(90, 22), "RGBA").save(png)
     _w, _n, _ov, grown, _msgs = _writes(tmp_path, _Reader(RAD_PATH, data))
     (_node, imgs), = grown.values()
-    w, h, payload = imgs[banner]
+    w, h, payload = imgs[banner][:3]
     decoded = dds.decode_bc3(payload, 92, 24)[:h, :w]
     assert _is_premultiplied(decoded)
     assert decoded[:, 60:, :3].max() <= 16      # the "transparent" white is gone

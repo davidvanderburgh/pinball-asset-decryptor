@@ -30,7 +30,11 @@ function keysymOf(e) {
   if (e.code === "NumpadEnter") return "KP_Enter";
   if (NAMED_KEYS[e.key]) return NAMED_KEYS[e.key];
   const k = (e.key || "").toLowerCase();
-  return PLAIN_KEYS.has(k) ? k : null;
+  if (PLAIN_KEYS.has(k)) return k;
+  // PAD-1693: AZERTY's digit row types & e-acute " ' ( unshifted; its
+  // position still names the digit, so 1 and 5 need no Shift
+  const d = /^Digit(\d)$/.exec(e.code || "");
+  return d && !/^[a-z]$/.test(k) && PLAIN_KEYS.has(d[1]) ? d[1] : null;
 }
 function keyDown(e) {
   const k = keysymOf(e);

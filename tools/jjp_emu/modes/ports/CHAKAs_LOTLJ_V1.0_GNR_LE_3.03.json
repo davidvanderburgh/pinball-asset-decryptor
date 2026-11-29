@@ -4,6 +4,7 @@
  "game": "GunsNRoses",
  "exported_symbols": 22265,
  "can_run_modes": true,
+ "engine": "mode",
  "missing_required": [],
  "mode_vtable": {
   "start": 16,
@@ -15,6 +16,90 @@
   "tick": 168,
   "start_choreo": 176,
   "total_choreo": 184
+ },
+ "hooks": {
+  "HookBallStart_": true,
+  "HookFirstBall_": true,
+  "HookLastBall_": true,
+  "HookValidPlayfield_": true,
+  "HookBallSave_": true,
+  "HookExtraBallAwarded_": true,
+  "HookMultiballEnd_": true,
+  "HookGameStart_": true,
+  "HookScore_": true,
+  "HookLampRender_": true,
+  "HookUpdate_": true,
+  "HookSwitchDispatchStart_": true
+ },
+ "start_rules": {
+  "can_start_on_rules": true,
+  "start_on": [
+   "ball_start",
+   "first_ball",
+   "last_ball",
+   "valid_playfield",
+   "ball_saved",
+   "extra_ball",
+   "multiball_end"
+  ],
+  "start_after": true,
+  "start_combo": true,
+  "start_score": true
+ },
+ "played": {
+  "can_watch": true,
+  "multiballs": true,
+  "names": [
+   "AFDMode",
+   "AmpConcertBoosterMultiball",
+   "CDMode",
+   "ComaMode",
+   "ComaMultiball",
+   "ConcertBoosterMultiball",
+   "CrowdConcertBoosterMultiball",
+   "LightsConcertBoosterMultiball",
+   "NoSympathyForTheDevil",
+   "PyroConcertBoosterMultiball",
+   "RockMeter",
+   "SlashSolo",
+   "SongMode",
+   "SongModeModes",
+   "SongMode_Better",
+   "SongMode_ChineseDemocracy",
+   "SongMode_CivilWar",
+   "SongMode_Coma",
+   "SongMode_DontCry",
+   "SongMode_DoubleTalkinJive",
+   "SongMode_Estranged",
+   "SongMode_ItsSoEasy",
+   "SongMode_LiveAndLetDie",
+   "SongMode_MrBrownstone",
+   "SongMode_MyMichelle",
+   "SongMode_Nightrain",
+   "SongMode_NovemberRain",
+   "SongMode_OutTaGetMe",
+   "SongMode_ParadiseCity",
+   "SongMode_Patience",
+   "SongMode_RocketQueen",
+   "SongMode_SweetChildOMine",
+   "SongMode_ThisILove",
+   "SongMode_WelcomeToTheJungle",
+   "SongMode_YouCouldBeMine",
+   "SongMultiball",
+   "TourMode",
+   "TourMultiball",
+   "UYI1Mode",
+   "UYI2Mode"
+  ],
+  "game_type": {
+   "can": true,
+   "buttons": {
+    "_Z28jjpe_is_left_flipper_pressedv": true,
+    "_Z29jjpe_is_right_flipper_pressedv": true
+   },
+   "attract_hook": true,
+   "diag_hook": true
+  }
  },
  "sdk": {
   "mode": {
@@ -52,6 +137,20 @@
   "screen": {
    "_ZN8JJPEFont4fontEv": true,
    "_Z24font_plot_outline_shadowPK12ALLEGRO_FONT13ALLEGRO_COLORS2_iS2_iffiPKc": true
+  },
+  "balls": {
+   "_Z26mb_request_balls_into_playii": true,
+   "_Z22mb_add_balls_into_playii": true,
+   "_Z17mb_kill_ballsaverv": true,
+   "_Z23mb_ballsaver_is_runningv": true,
+   "_Z21mb_get_ballsaver_timev": true
+  },
+  "coils": {
+   "_ZN4Coil10coil_pulseEj": true,
+   "_ZN4Coil9coil_dutyEjjh": true,
+   "_ZN4Coil8coil_offEv": true,
+   "_Z21coil_get_duty_patterni": true,
+   "coil_table": true
   }
  },
  "switch_object_bytes": 104,
@@ -65,7 +164,9 @@
   "font_timer": "font_cd_mode_timer",
   "sound_start": "se_FX_GnR_AM_AFD_Intro",
   "sound_shot": "se_Fanfare_GnR_Amps_Jackpot",
-  "sound_end": "se_FX_GnR_GenericCrowds_DifferentLengthCheers_3sec"
+  "sound_end": "se_FX_GnR_GenericCrowds_DifferentLengthCheers_3sec",
+  "multiball_start": "switch_orbit_left_hi",
+  "coil_shot": "coil_knocker"
  },
  "mode_classes": [
   "13SongModeModes",
@@ -4005,5 +4106,220 @@
   "se_system_test_report",
   "se_volume_default",
   "se_warmrails"
- ]
+ ],
+ "can_balls": true,
+ "can_coils": true,
+ "coils": [
+  {
+   "symbol": "coil_autolaunch",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_bass_light",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_coma_down_post",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_coma_gate",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_diverter_ramp_left_hold",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_diverter_ramp_left_power",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_diverter_ramp_right",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_flash_bulb_topper",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_flash_topper",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_flipper_hold_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_upf",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_upper_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_upf",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_upper_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_bot",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_knocker",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_lamp_start_button",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_lock_up_release_left",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_lock_up_release_right",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_loop_magnet",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_motor_shaker",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_motor_ticket_mech",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_null",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_center_scoop",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_trough",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_upf",
+   "pulse": true,
+   "hold": false
+  }
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "ComaLockup",
+   "Autoplunger",
+   "GuitarLockup",
+   "VUKCenterScoop",
+   "MultiballDevice",
+   "Trough",
+   "VUKUPF",
+   "TroughJam"
+  ],
+  "ball_holder": true,
+  "hold": true,
+  "third_button": "dswitch_action_button",
+  "third_button_level": "",
+  "third_button_names": [
+   "_Z28jjpe_is_start_button_pressedv",
+   "_Z29start_button_count_held_ticksb",
+   "_Z42start_button_left_flipper_count_held_ticksb",
+   "_ZN8UYI1Mode21action_button_pressedEv",
+   "aud_action_button_pressed",
+   "aud_action_button_pressed_afd_mode",
+   "aud_action_button_pressed_choose_song",
+   "aud_action_button_pressed_end_song",
+   "aud_action_button_pressed_itf_mb",
+   "aud_action_button_pressed_patches",
+   "aud_action_button_pressed_uyi1_mode",
+   "aud_action_button_pressed_uyi2_mode"
+  ],
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

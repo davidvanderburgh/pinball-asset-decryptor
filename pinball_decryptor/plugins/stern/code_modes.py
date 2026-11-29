@@ -23,6 +23,8 @@ code mode, or one of its Examples). What it plays of its own sits beside it, nam
       "beds": {"swamp": "music_swamp.wav"},   PAD-658: more beds by name, which the mode switches to while it runs
                                      (pa_music_bed: a multiball of its own, a stage)
       "calls": {"sever": "sever.wav", "spike": {"wav": "spike.wav", "priority": 3}},
+                                     PAD-1667: a call with "duck": false leaves the mode's music up under it
+                                     (the .assets call line ends "noduck"); every other call ducks it
       "clips": {"intro": "intro.mp4", "loop": "loop.mp4", "sever": "sever.mp4"},
       "hud": {"title": "KING GHIDORAH", "timer": {"label": "GHIDORAH", "icon": "bolt"}, ...},
       "game_modes": "block",         PAD-347: while it runs, the game's own modes wait ("block", the
@@ -96,6 +98,9 @@ class CodeAssets:
     screen_style: str = ""                        # PAD-521: "words" = no panel, its words large and white
     info_line: bool = False                       # PAD-547: a line of words and a value under its name (PadMode_<slug>_Info)
     info_layout: dict = field(default_factory=dict)     # PAD-547: where the Scenes editor put that line (LAYOUT_KEYS)
+    meters: list = field(default_factory=list)    # PAD-1405: its bar meters [{"label", "color", "at"}] (PadMode_<slug>_Meter<k>)
+    fades: list = field(default_factory=list)     # PAD-1405: its screen fades [{"color", "style"}] (PadMode_<slug>_Fade<k>)
+    menus: list = field(default_factory=list)     # PAD-1404: its menus [{"title", "color"}] (PadMode_<slug>_Menu<k>)
     points_layout: dict = field(default_factory=dict)   # PAD-709: where it put a words-alone mode's scored number
     more: dict = field(default_factory=dict)      # PAD-707: {"slot": n, "picture": file} - a monster on MORE KAIJU
     clip: str = ""
@@ -146,6 +151,10 @@ class CodeAssets:
                 out.append((cue, str(v or ""), 4))
         return out
 
+    def call_noduck(self):
+        """PAD-1667: the cues whose call leaves the music up (``"duck": false``)."""
+        return {cue for cue, v in (self.calls or {}).items() if isinstance(v, dict) and v.get("duck") is False}
+
     def clip_list(self):
         """``[(cue, file)]``: every clip, the old start ``clip`` as the "start" cue (hud-layers)."""
         out = [(str(cue), str(f or "")) for cue, f in (self.clips or {}).items()]
@@ -155,7 +164,10 @@ class CodeAssets:
 
     def has_assets(self):
         return bool(self.screen or self.clip or self.clips or self.hud or self.music or self.calls
-                    or self.more)      # PAD-707: a new monster on the selection screen is drawn there
+                    or self.more       # PAD-707: a new monster on the selection screen is drawn there
+                    # PAD-1404: screens of its own in the HUD scene - its info line, meters, fades (PAD-547, PAD-1405)
+                    # and menus - go through the set too (they were compiled in alone, so Try it showed none)
+                    or self.info_line or self.meters or self.fades or self.menus)
 
 
 # ---- the project -------------------------------------------------------------------------------
@@ -382,6 +394,7 @@ def runtime_text(slug, spec, prof, own_sounds=(), screen=False, clip=False):
             lines.append("clip   %s %s" % (cue, clip_name(slug, cue)))
     mine = [u for u in own_sounds or () if u.get("slug") == slug]
     prio = {cue: p for cue, _w, p in spec.call_list()}
+    noduck = spec.call_noduck()
     for u in mine:
         if u.get("key") == "music":
             # PAD-595: a bed in a sound bank of its own is played by that bank's sound id
@@ -405,13 +418,25 @@ def runtime_text(slug, spec, prof, own_sounds=(), screen=False, clip=False):
         u = next((u for u in mine if u.get("key") == call_key(cue)), None)
         if u is None:
             continue
-        lines.append("call   %s %d %d %d" % (cue, int(u["request"]), int(u.get("ms") or 0), prio.get(cue, 4)))
+        lines.append("call   %s %d %d %d%s" % (cue, int(u["request"]), int(u.get("ms") or 0), prio.get(cue, 4),
+                                               " noduck" if cue in noduck else ""))
     return "\n".join(lines) + "\n"
+
+
+def kind_word(spec):
+    """"video mode" for a video mode built into its code mode (PAD-1660, :mod:`.video_mode_build`), else "code mode"."""
+    return "video mode" if (getattr(spec, "extra", None) or {}).get("video_mode") else "code mode"
 
 
 def describe(slug, spec, carried=None, prof=None):
     """The Write log's and change scan's words for one code mode."""
-    parts = ["its code (%s.c), built into the card's mode.so" % slug]
+    if kind_word(spec) == "video mode" and prof is not None and hasattr(prof, "can") and not prof.can("video"):
+        return "%s (video mode): refused on this card, Write stops at it: %s" % (spec.name, prof.why_not("video"))  # PAD-1672
+    if kind_word(spec) == "video mode":
+        parts = ["its game on the screen (video_mode.json), built into the card's mode.so with the video mode engine",
+                 "its pictures (%s.padgfx)" % slug]
+    else:
+        parts = ["its code (%s.c), built into the card's mode.so" % slug]
     can_screen = prof is None or prof.can("screen")
     can_clip = prof is None or prof.can("clip")
     if spec.screen and can_screen:
@@ -449,7 +474,7 @@ def describe(slug, spec, carried=None, prof=None):
             if miss:
                 parts.append("not its %s call(s) (this card cannot carry them; the log says why)" % ", ".join(miss))
     parts.append("%s%s on the system partition" % (slug, RUNTIME_SUFFIX))
-    return "%s (code mode): %s" % (spec.name, ", ".join(parts))
+    return "%s (%s): %s" % (spec.name, kind_word(spec), ", ".join(parts))
 
 
 def examples_dir():

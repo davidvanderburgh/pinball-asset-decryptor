@@ -23,6 +23,7 @@ is the Tk tab's code, ported; every rule a mode obeys is the plugins' (mode_proj
 mode_tryit, code_modes, stock_modes, film_cut), called as the Tk tab called them.
 """
 
+import json
 import os
 import re
 import shutil
@@ -35,6 +36,7 @@ from ...plugins.stern import mode_assets as MA
 from ...plugins.stern import mode_project as MP
 from ...plugins.stern import mode_tryit as MT
 from ...plugins.stern import spike3 as S3   # PAD-1269: tell a Spike 3 card apart
+from ...plugins.stern import spike2_spk as SPK2   # PAD-1644: a game code download
 from .. import compat
 from .. import modes_filmcut as FCD
 from ..modes_reading import TitleReadMixin
@@ -44,7 +46,10 @@ from ..modes_check import GameCheckMixin
 from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
+from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
+from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from .base import TabService, rpc
+from ...core import pad_temp
 
 SAVE_DELAY_MS = 500
 
@@ -55,7 +60,9 @@ _BOOL_FIELDS = ("screen", "countdown", "lights", "advanced", "stack", "light_sho
                 "coil_wait_0", "coil_wait_1", "coil_wait_2",                       # PAD-621
                 "shield",                                                          # PAD-392
                 "shake_on_start", "shake_on_shot", "shake_on_end",                 # PAD-414
-                "seq_reset_any")                                                   # PAD-314
+                "online_on_start", "online_on_shot", "online_on_won", "online_on_end",   # PAD-1479
+                "seq_reset_any",                                                   # PAD-314
+                "layer", "layer_pause", "layer_shots")                             # PAD-1401
 _STR_FIELDS = (
     "name", "start_shot", "start_count", "seconds", "award", "screen_title", "panel_color",
     "title_color", "clip", "clip_title", "clip_when", "light_color", "light_on_raw",
@@ -75,15 +82,19 @@ _STR_FIELDS = (
     "seq_shot_0", "seq_shot_1", "seq_shot_2", "seq_shot_3",                           # PAD-314
     "seq_shot_4", "seq_shot_5", "seq_shot_6", "seq_shot_7",
     "game_modes",                                                                     # PAD-363
+    "layer_priority", "inside",                                                       # PAD-1401
     "shake_what_start", "shake_what_shot", "shake_what_end",                          # PAD-414
     "shake_s_start", "shake_s_shot", "shake_s_end", "shake_shot",
+    "online_count_start", "online_count_shot", "online_count_won", "online_count_end",    # PAD-1479
+    "online_n_start", "online_n_shot", "online_n_won", "online_n_end", "online_shot",
     "show_start", "show_end", "show_hit",                                             # PAD-418; PAD-642
     "game_wizard", "wizard_how",                                                      # PAD-436
     "building_floor", "building_shot", "roster_slot",                                 # PAD-589
     "challenge",                                                                      # PAD-615
     "challenge_launch", "challenge_launch_s",                                         # PAD-643
     "place_mode",                                                                     # PAD-710
-    "done_count")                                                                     # PAD-747
+    "done_count",                                                                     # PAD-747
+    "with_mode")                                                                      # PAD-1537
 _DEFAULTS = {
     "screen": True, "countdown": True, "lights": False, "advanced": False, "stack": True,
     "light_shots_on": False, "panel_color": "#000000", "title_color": "#000000",
@@ -105,11 +116,16 @@ _DEFAULTS = {
     "challenge_launch": "clip", "challenge_launch_s": "4",                          # PAD-643: clip, time or player
     "place_mode": "",                                                               # PAD-710: by its name
     "done_count": "4",                                                              # PAD-747
+    "with_mode": "",                                                                # PAD-1537: by its name
     # PAD-414: the shaker - as it starts, on a shot, as it ends; a shake of the mode's own (strength + seconds) or
     # one of the game's ("game:<name>")
     "shake_on_start": False, "shake_on_shot": False, "shake_on_end": False,
     "shake_what_start": "hard", "shake_what_shot": "game:jackpot", "shake_what_end": "soft",
     "shake_s_start": "0.5", "shake_s_shot": "0.5", "shake_s_end": "1", "shake_shot": "",
+    # PAD-1479: online co-op counts - as it starts, on a shot, when it is won, as it ends
+    "online_on_start": False, "online_on_shot": False, "online_on_won": False, "online_on_end": False,
+    "online_count_start": "", "online_count_shot": "", "online_count_won": "", "online_count_end": "",
+    "online_n_start": "1", "online_n_shot": "1", "online_n_won": "1", "online_n_end": "1", "online_shot": "",
     "coil_on_0": False, "coil_on_1": False, "coil_on_2": False, "coil_s_0": "2", "coil_s_1": "2", "coil_s_2": "2",
     "coil_when_0": "(when it starts)", "coil_when_1": "(when it starts)", "coil_when_2": "(when it starts)",
     "coil_wait_0": False, "coil_wait_1": False, "coil_wait_2": False,                 # PAD-621
@@ -119,6 +135,7 @@ _DEFAULTS = {
     "start_or_0": "(no other shot)", "start_or_1": "(no other shot)",              # PAD-518
     "seq_reset_any": False,                                                        # PAD-314
     "game_modes": "block",                                                         # PAD-363; PAD-398
+    "layer": False, "layer_priority": "10", "layer_pause": False, "layer_shots": False, "inside": "",   # PAD-1401
     "show_start": "(none)", "show_end": "(none)", "show_hit": "(none)",            # PAD-418; PAD-642
     "game_wizard": "(none)", "wizard_how": "light",                                # PAD-436
     **{"seq_shot_%d" % i: "(no more shots)" for i in range(8)},
@@ -202,8 +219,38 @@ def fix_chip(problems):
     return dict(PAGES)[pages[0]] + (" •" if len(pages) == 1 else " +%d •" % (len(pages) - 1))
 
 
-class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin, RulesSheetMixin,
-               HowItWorksMixin, TabService):
+#: PAD-1475 reopened: the pick lists' group of the shows the reel saw light the playfield that are no mode's own
+OTHER_SHOWS = "Other shows seen lighting the playfield"
+
+
+def _mode_show_reading(tab, p=None):
+    """PAD-1476: ``(p, show reading, card reading, n_max)`` where the card read is this title's build and it can
+    play a show by its number; else None."""
+    p = p if p is not None else tab._title()
+    clips = tab._how
+    n_max = int(getattr(p, "show_numbers", 0) or 0) if p is not None else 0
+    if clips is None or not n_max:
+        return None
+    ver = ".".join(str(clips.version or "").split(".")[:2])     # the card's "1.16.0" is the port's 1.16
+    if os.path.basename(getattr(p, "port", "") or "") != "%s-%s.port" % (clips.game, ver):
+        return None
+    return p, clips.show_reading, clips.reading, n_max
+
+def _show_name(sh, reading, num):
+    """PAD-1475 reopened: a show's name: the port's, else its mode's ("Disco Volante Multiball's show") where
+    the show's body is one mode's own code, else ""."""
+    named = sh.names.get(str(num), "")
+    if named:
+        return named
+    cls = sh.own.get(str(num), "")
+    if cls:
+        label = reading.label(cls) if reading is not None else cls
+        return "%s%s show" % (label, "'" if label.endswith("s") else "'s")
+    return ""
+
+
+class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+               RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
     label = "Modes"
@@ -280,7 +327,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
     _LIGHT_PATTERN_WORDS = (("solid", "Solid"), ("blink", "Blink"), ("pulse", "Pulse"),
                             ("chase", "Chase"))
     _PART_SECTIONS = ("lights", "screen", "clip", "multiball", "ball_save", "magnet", "scoop", "coils", "shield",
-                      "building", "shaker", "shows", "wizard", "roster", "challenge", "place", "done")
+                      "building", "shaker", "shows", "wizard", "roster", "challenge", "place", "done", "with")
     _TWO_COLUMN_SHOTS = 18
     CHALLENGE_NEW = "A new challenge of its own"       # PAD-615 round 2: the Starts on choice that adds one
     _PROBE_TRIES = 240
@@ -339,6 +386,8 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
 
     def __init__(self, window):
         super().__init__(window)
+        # PAD-1546: a manufacturer or project change waits for the tab to be shown
+        self._unread = False
         self.f = _blank_form()
         self._shot_names = []              # the shown title's shots; none until a card says
         self._shots_on = set()
@@ -414,12 +463,17 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                  hand_tip=self.HAND_TIP)
         self.set(comp_on=False, comp_note="", comp_note_kind="", comp_shown=False,   # PAD-1041
                  comp_tip=self.COMP_TIP)
+        self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
+                 cvd_tip=self.CVD_TIP, cvd_presets=self._cvd_presets(),
+                 spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP)
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False,   # PAD-1204
-                 feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None)
+                 feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
+                 feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
+                 feed_overlay_tip="")
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
-                 profile=self._profile_payload(None), rows=[], sel=None, game_rows=[],
+                 profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  game_mode=None, title_origin="",
                  cap_text="", new_ok=False, ex_ok=False, dup_ok=False, del_ok=False, copy_ok=False,
                  port_ok=False, port_shown=False, port_word="", port_targets=[],                 # PAD-396
@@ -430,7 +484,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                  stock={"msg": "", "rows": [], "on": False, "sel": None, "note": "",
                         "value": "", "row_on": False},
                  film=None, about=self.ABOUT_TIP, n_form=0, n_code=0, n_blocks=0, ready=False,
-                 fix_pages=[], spin=dict(self.SPINBOXES), sdk_doc=self.sdk_doc(),
+                 fix_pages=[], spin=dict(self.SPINBOXES), sdk_doc=self.sdk_doc(), mpf_doc=self.mpf_doc(),
                  no_port_details="", ex_tip="", own_extra_ok=True, write_waits=False,
                  check_offer=False, check_wanted=False, check_done=None,
                  check_tip=self.CHECK_TIP, insider_note="", sheet=None)
@@ -491,6 +545,8 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         keeps its PATH, so nothing else here notices, and "This project names no card"
         stayed up until a restart. ``quick`` (the ticker) first asks the files' size and
         time whether anything was written. True when it refreshed."""
+        if not self.shown():               # PAD-1546: on_show asks the same
+            return False
         project = self.project()
         if (project and getattr(self, "_visible", False) and self._preview_on()
                 and self._title_stale(project, quick)):
@@ -543,9 +599,29 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             self.ctx.loop.post(fn, *args)
 
     def _on_project_changed(self):
-        if not getattr(self, "_visible", False) or not self._preview_on():
+        if not self._load_now():
+            return
+        if self._spk_on():
+            self._post(self.spk_refresh)        # the sound folder may follow the project
+            return
+        if self._jjp_on():
+            self._post(self.jjp_refresh)        # the sound folder may follow the project
+            return
+        if not self._preview_on():
             return
         self._post(self._refresh_all)
+
+    def _load_now(self):
+        """PAD-1546: a manufacturer or project change reads the modes now only while this
+        tab is the one on screen.  Behind another tab it is read when the tab is next shown
+        (on_show), so opening the last project at start, about 0.4 s of reading every port
+        file, does not hold up the tabs coming up."""
+        if not getattr(self, "_visible", False):
+            return False
+        if self.shown():
+            return True
+        self._unread = True
+        return False
 
     def _refresh_all(self):
         self.refresh()
@@ -554,9 +630,25 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         self.refresh_stock_rewrite()           # item 161: the rewrite rows
 
     # -- hooks ------------------------------------------------------------
+    def rail_needs(self):
+        # PAD-1350: a JJP title's modes need no project (they are the person's own folder)
+        return "none" if self._jjp_on() or self._spk_on() else None
+
     def on_manufacturer(self, mfr):
+        if self._spk_on():
+            self.set(jjp={"on": False})
+            if self._load_now():
+                self.spk_refresh()
+            return
+        self.set(spk={"on": False})
+        if self._jjp_on():
+            if self._load_now():
+                self.jjp_refresh()
+            return
+        self.set(jjp={"on": False})
         self._hook_vars()
-        if getattr(self, "_visible", False):
+        if self._load_now():
+            self._unread = False
             self._refresh_all()
             self._show_emu()
 
@@ -565,16 +657,28 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         (another tab or the person may have changed the modes folder); the open mode is
         reopened only when the project changed or it is gone, or the card the modes are for
         changed (PAD-434: a card saved into the same folder)."""
+        if self._spk_on():
+            self.spk_refresh()
+            return
+        if self._jjp_on():
+            self.jjp_refresh()
+            return
         self._hook_vars()
-        if self.project() != (self.get("project") or "") or (
+        if self._unread:
+            # PAD-1546: a manufacturer or project change came while another tab was shown
+            self._unread = False
+            self._save_if_edited()
+            self._refresh_all()
+        elif self.project() != (self.get("project") or "") or (
                 self._slug is not None and not os.path.isfile(
                     os.path.join(MP.mode_folder(self._open_project, self._slug), MP.MODE_FILE))
                 ) or self._title_stale(self.project()):
             self._save_if_edited()
             self.refresh()
+            self.refresh_stock_modes()
         else:
             self._refresh_list()
-        self.refresh_stock_modes()
+            self.refresh_stock_modes()
         self._show_emu()
         self._kick_ticker()
 
@@ -684,6 +788,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         self._publish_coop(project)                          # PAD-1017
         self._publish_idle(project)                          # PAD-1022
         self._publish_handicap(project)                      # PAD-1033
+        self._publish_access(project)                        # PAD-1589
         self._publish_comp(project)                          # PAD-1041
         self._publish_feed(project)                          # PAD-1204
         self._publish_records_count(project)                 # PAD-1280
@@ -726,9 +831,13 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
     #: mode runtime, and a card with it keeps its scores off Insider Connected as a card with modes does
     COOP_TIP = (
         "Lets 2 to 4 players play one game together on a game that has no co-op of its own. On the machine, hold "
-        "the right flipper button and press Start to add a teammate. The team shares one score and all of the "
-        "game's progress, and takes turns ball by ball. Each team size has its own high score board. Like a card "
-        "with modes, its scores and achievements stay off Insider Connected. Write puts it on the card.")
+        "both flipper buttons in attract and pick a game on the start menu: CO-OP PLAY or a TEAM PLAY game. With "
+        "characters, a game picked there (one of these, STANDARD or a challenge) asks NORMAL, CHARACTERS (a "
+        "character each, no special abilities) or ENHANCED (each character's ability holds). Or hold the right "
+        "flipper button and press Start to add a teammate. The "
+        "team shares one score and all of the game's progress, and takes turns ball by ball. Each team size has its "
+        "own high score board. A game played as one of these stays off Insider Connected; a Standard game reports "
+        "as it always has, as do STANDARD and a challenge played NORMAL or CHARACTERS. Write puts it on the card.")
 
     def _publish_coop(self, project):
         """PAD-1017: the Co-op play tick, and under it how a teammate joins, or in red why this game cannot have it.
@@ -736,7 +845,6 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         unread title (NO_TITLE) leaves it as it was, as Write may still find the card."""
         from ...plugins.stern import coop_play as _CP
         on = bool(project) and _CP.load(project)
-        menu = on and _CP.menu_asked(project)
         prof = _CP.project_title(project) if project else None
         why = _CP.title_refusal(prof) if project else ""
         a64 = getattr(prof, "arch", "arm") == "a64"                      # PAD-1326: a Spike 3 game's co-op
@@ -746,79 +854,39 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             if why:
                 note, kind = why, "err"
             elif a64:
-                note = (("On the card: CO-OP PLAY in the game's service menu (%s), 0 (Off) to start with. At 1 (On) "
-                         % self.COOP_MENU_WHERE_A64 if menu else "On the card: ")
-                        + (_CP.HOW_A64 if menu else _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:]) + ". "
-                        + ("At 1 most Insider Connected features are off; at 0 the game plays and reports as it "
-                           "always has. " if menu else "Its scores stay off Insider Connected. ")
-                        + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
-            elif menu:
-                note = ("On the card: CO-OP PLAY in the game's service menu (%s), 0 (Off) to start with. At 1 "
-                        "(Classic) or 2 (Enhanced) the game's start menu (both flipper buttons in attract) offers "
-                        "CO-OP PLAY (each Start then adds a teammate; or the right flipper button + Start adds one), "
-                        "TEAM PLAY 2 VS 2 (players 1 and 3 a team against players 2 and 4, one Start adding all four), "
-                        "TEAM PLAY 2 VS 1 (players 1 and 3 against player 2) and TEAM PLAY 3 VS 1 (players 1, 3 "
-                        "and 4 against player 2); at 2 also ENHANCED STANDARD (a normal game of competing players, "
-                        "each with their own score and progress and a character). Classic: the players pick "
-                        "characters, but none has a special ability; Enhanced: with the abilities. With characters, a "
-                        "player starting a game alone with the right flipper button held picks one too. 1 or 2 "
-                        "disables most "
-                        "Insider Connected features (scores, high scores and achievements stay on the machine); at 0 "
-                        "the game plays and reports as it always has%s."
-                        % (self.COOP_MENU_WHERE, "" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
-                           else " (this project's modes keep the card's scores off Insider Connected anyway)"))
+                note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". Its scores stay off "
+                        "Insider Connected. " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
             else:
-                note = "On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". Its scores stay off Insider Connected."
-        self.set(coop_shown=bool(project), coop_on=on, coop_locked=locked, coop_menu=menu, coop_note=note,
+                note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
+                        + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
+                           else " This project's modes keep the card's scores off Insider Connected anyway."))
+            if _CP.menu_asked(project):                 # Simon: the Service menu tab's Off / On row
+                note += (" The operator switches it in the service menu: CO-OP PLAY, Off or On (On to start with; "
+                         "the Service menu tab's Co-op Play row)." if _CP.load_place(project) == "start" else
+                         " Style picked: the operator picks the style in the service menu (CO-OP PLAY: Off, Normal, "
+                         "Characters or Enhanced)" + (", and the start menu's step starts on it." if
+                                                      _CP.load_place(project) == "both" else
+                                                      " instead, so the start menu asks nothing and every co-op and "
+                                                      "team game plays that style."))
+        self.set(coop_shown=bool(project), coop_on=on, coop_locked=locked, coop_note=note,
                  coop_note_kind=kind,
-                 coop_menu_tip=self.COOP_MENU_TIP,
                  coop_awards_ok=on and kind != "err" and not a64,                               # PAD-1028/1326
                  coop_awards_tip=self.COOP_AWARDS_TIP,
                  coop_chars_tip=self.COOP_CHARS_TIP,                                            # PAD-1031
-                 coop_save_tip=self.COOP_SAVE_TIP, coop_load_tip=self.COOP_LOAD_TIP)            # PAD-1053
+                 coop_save_tip=self.COOP_SAVE_TIP, coop_load_tip=self.COOP_LOAD_TIP,            # PAD-1053
+                 coop_style=_CP.load_style(project) if project else "normal",                    # PAD-1558
+                 coop_style_opts=[{"value": k, "label": _CP.STYLE_LABELS[k]} for k in _CP.STYLES_DEFAULT],
+                 coop_style_tip=self.COOP_STYLE_TIP,
+                 # David (PR #53 review): where the style is picked - the start menu, the service menu, or both
+                 coop_place=_CP.load_place(project) if project else "start",
+                 coop_place_opts=[{"value": k, "label": _CP.PLACE_LABELS[k]} for k in _CP.PLACES],
+                 coop_place_tip=self.COOP_PLACE_TIP)
 
     @staticmethod
     def _coop_locked(why):
         """PAD-1062: whether :func:`coop_play.title_refusal`'s *why* greys the Co-op play tick out."""
         from ...plugins.stern import coop_play as _CP
         return bool(why) and why != _CP.NO_TITLE
-
-    #: PAD-1326: where a Spike 3 game's CO-OP PLAY row goes (spike3_menu: beside the game's own attract settings)
-    COOP_MENU_WHERE_A64 = "Adjustments > Machine Settings > Attract Mode"
-    #: round 2 (DoomWalrus666): co-op switched in the game's own service menu
-    COOP_MENU_WHERE = "Adjustments > Machine Settings > Attract Mode, or at the end of Standard Adjustments"
-    COOP_MENU_TIP = (
-        "Adds CO-OP PLAY to the game's own service menu: 0 Off, 1 Classic (characters picked, no special "
-        "abilities), 2 Enhanced (with the abilities). At 1 or 2 the game's start menu (both flipper buttons in "
-        "attract) offers the games below. CO-OP PLAY: picked, each Start in the first ball adds a teammate; or teammates "
-        "join with the right flipper button and Start. TEAM PLAY 2 VS 2: players 1 and 3 play as a team against "
-        "players 2 and 4, each team with its own score and progress, taking turns; one Start "
-        "adds all four. TEAM PLAY 2 VS 1: players 1 and 3 against player 2, who plays both of team 2's turns. "
-        "TEAM PLAY 3 VS 1: players 1, 3 and 4 against player 2, who plays all three of team 2's turns. ENHANCED "
-        "STANDARD (at 2 only): the game's own game of competing players, each Start in the first ball adding one, "
-        "each with their own score and progress, and each picking a character at their first ball. A "
-        "plain Start stays a one-player game. 1 or 2 disables most Insider "
-        "Connected features (the "
-        "card's scores, high scores and achievements stay on the machine). At 0 the game plays and "
-        "reports to Insider Connected as it always has. A card that also carries modes keeps its scores off Insider "
-        "Connected either way.")
-
-    @rpc
-    def set_coop_menu(self, on):
-        """Round 2: co-op switched in the service menu (CO-OP PLAY), or always on."""
-        from ...core import history_log
-        from ...plugins.stern import coop_play as _CP
-        project = self.project()
-        if not project or not _CP.load(project):
-            return False
-        was = _CP.menu_asked(project)
-        _CP.save(project, True, menu=bool(on))
-        hist = history_log.diff_scalar("modes  co-op play in the service menu", "on" if was else "off",
-                                       "on" if on else "off")
-        history_log.record(project, [hist] if hist else [])
-        self._say("co-op play: %s" % ("switched in the game's service menu (CO-OP PLAY)" if on else "always on"))
-        self._publish_coop(project)
-        return True
 
     #: PAD-1028: the co-op game's awards (plugins/stern/coop_play.py "a co-op game's awards")
     COOP_AWARDS_TIP = (
@@ -973,7 +1041,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         "and what it does, the flippers move to the next one (one another teammate has is skipped), the Action button "
         "takes it, and when the time to pick runs out (the seconds count down on the machine) the one shown is taken. "
         "RANDOM picks one nobody has. Its ability holds while that teammate is up. A player alone picks one too by "
-        "holding the right flipper button while pressing Start to begin the game.")
+        "choosing CHARACTERS or ENHANCED for their game on the start menu.")
 
     def _publish_coop_chars(self, project):
         from ...plugins.stern import coop_play as _CP
@@ -1027,11 +1095,20 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                           "preview": self._coop_preview(project, chars),                        # PAD-1031
                           "look": self._coop_look(project, chars),                              # PAD-1079
                           "intro": os.path.basename(_CP.intro_path(project, chars)) if project else "",   # PAD-1114
+                          # PAD-1476: the game's light show played with it, by the game's own number ("" none)
+                          "intro_show": "#%d" % chars["intro_show"] if chars.get("intro_show") else "",
+                          "intro_show_off": "" if prof is not None and getattr(prof, "show_numbers", 0) else (
+                              "%s cannot play the game's light shows by number." % prof.label if prof is not None
+                              else "No card picked yet."),
                           # PAD-1219: the awards ceremony's own video
                           "ceremony": os.path.basename(_CP.ceremony_path(project, chars)) if project else "",
                           # PAD-1317: and its own music
                           "ceremony_sound": os.path.basename(_CP.ceremony_sound_path(project, chars)) if project else "",
                           "ceremony_max": _CP.CEREMONY_SOUND_MAX_SECONDS,
+                          # PAD-1611: the character select's own music
+                          "select_sound": os.path.basename(_CP.select_sound_path(project, chars)) if project else "",
+                          "select_max": _CP.SELECT_SOUND_MAX_SECONDS,
+                          "by_mode": self._coop_by_mode(project, chars),                        # PAD-1637
                           "bonus": bool(chars.get("bonus")),                                     # PAD-1123
                           "picked_max": _CP.PICKED_MAX_SECONDS, "still_s": _CP.PICKED_STILL_SECONDS,
                           "videos": "" if prof is None or _CP.can_video(prof) else (
@@ -1047,13 +1124,17 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         from ...plugins.stern import coop_play as _CP
         th = _CP.theme_of(chars.get("theme"))
         own = chars.get("theme") or {}
+        match = bool(th["match"])
         colours = [{"key": k, "label": label, "value": th[k] or (_CP.PANEL_STOCK if k == "panel" else th["accent"]),
                     "own": bool(own.get(k)), "follows": not th[k],
-                    "hint": ("the stock dark panel until you pick one" if k == "panel"
-                             else "the frame's color until you pick one") if not th[k] else ""}
+                    # PAD-1513: with match on, a character's cards take its frame color here; this one is RANDOM's
+                    "hint": ("each character's cards use its frame color; this one is for the RANDOM card"
+                             if match and k in _CP.MATCH_ROLES else
+                             ("the stock dark panel until you pick one" if k == "panel"
+                              else "the frame's color until you pick one") if not th[k] else "")}
                    for k, label in _CP.COLOUR_ROLES]
         return {"title": th["title"], "colours": colours, "backdrop": bool(_CP.backdrop_path(project, th)),
-                "dim": th["dim"], "dims": list(_CP.DIMS)}
+                "dim": th["dim"], "dims": list(_CP.DIMS), "match": match}
 
     def _save_coop_chars(self, project, chars, what, was, now):
         from ...core import history_log
@@ -1167,8 +1248,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
 
     @rpc
     def coop_chars_look(self, key, value=None):
-        """PAD-1079: one part of the pick's look: its title, a colour (``#rrggbb``; ``""`` the default again) or how
-        dark its background picture is drawn."""
+        """PAD-1079: one part of the pick's look: its title, a colour (``#rrggbb``; ``""`` the default again), how
+        dark its background picture is drawn, or (PAD-1513, ``match``) whether each character's name and corners take
+        its frame colour."""
         from ...core import history_log
         from ...plugins.stern import coop_play as _CP
         project = self.project()
@@ -1226,6 +1308,32 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         return True
 
     @rpc
+    def coop_intro_show(self, value=""):
+        """PAD-1476: the co-op intro's light show: one the game's own modes start (``"#211"``, the Lights page's
+        picks), played with the intro; "" or "(none)" for none."""
+        from ...plugins.stern import coop_play as _CP
+        from ...plugins.stern import mode_project as _MPs
+        project = self.project()
+        if not project:
+            return False
+        num = _MPs.show_number(value) if isinstance(value, str) else 0
+        prof = self._title()
+        if num and prof is not None and not _MPs.game_show_ok(prof, value):    # PAD-1475 reopened: by any number
+            self._say("co-op intro: %s cannot play the game's light show %d%s" % (
+                prof.label, num, " (it stops the game)" if num in (prof.show_hangs or ()) else ""))
+            return False
+        chars = _CP.load_characters(project)
+        if num:
+            chars["intro_show"] = num
+            self._say("co-op intro: the game's light show %d plays with it" % num)
+        else:
+            chars.pop("intro_show", None)
+            self._say("co-op intro: no light show with it")
+        _CP.save_characters(project, chars)
+        self._publish_coop_chars(project)
+        return True
+
+    @rpc
     def coop_ceremony(self, clear=False):
         """PAD-1219: Awards video...: a video of the owner's that plays behind the co-op award cards at a co-op game's
         end (looped, silent, the game's HUD off the glass); *clear* takes it off (the game's End of Ball Bonus loop
@@ -1276,6 +1384,122 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 self._say(str(e))
                 return False
             self._say("co-op characters: %s shows %s once picked" % (name, os.path.basename(path)))
+        self._publish_coop_chars(project)
+        return True
+
+    @rpc
+    def coop_select_sound(self, clear=False):
+        """PAD-1611: Select music...: a music track of the owner's (a sound file, or a video's sound) looped while a
+        teammate picks a character, the game's own music back once one is taken; *clear* takes it off (the pick plays
+        with the game's own sounds)."""
+        from ...plugins.stern import coop_play as _CP
+        project = self.project()
+        if not project:
+            return False
+        if clear:
+            _CP.save_select_sound(project, None)
+            self._say("co-op characters: no select music of your own - the pick plays with the game's own sounds")
+        else:
+            path = self.window.ask_open("modes_file", "Choose the music that loops while a teammate picks a character",
+                                        [("Sounds", " ".join("*" + e for e in _CP.SOUND_EXTS)),
+                                         ("A video's sound", " ".join("*" + e for e in _CP.VIDEO_EXTS))])
+            if not path:
+                return False
+            try:
+                _CP.save_select_sound(project, path)
+            except _CP.CoopError as e:
+                self._say(str(e))
+                return False
+            self._say("co-op characters: %s loops while a teammate picks a character" % os.path.basename(path))
+        self._publish_coop_chars(project)
+        return True
+
+    def _coop_by_mode(self, project, chars):
+        """PAD-1637: the Characters dialog's By music mode grid: ``{"modes": [{"m", "name"}], "rows": [{"kind",
+        "label", "plain", "files": {"<m>": file name}}], "off"}`` - a row per co-op sound (the intro's, the select's,
+        the ceremony's, each character's once picked), a column per music mode 2.. (the Audio tab's names; at least
+        modes 2 to 4, as the Audio tab offers)."""
+        from ...plugins.stern import coop_play as _CP
+        from ...plugins.stern import service_menu as _SvM
+        from ...plugins.stern import sound_modes as _SMo
+        if not project:
+            return {"modes": [], "rows": [], "off": ""}
+        modes = _SMo.load(project)
+        top = min(_CP.MODE_SOUND_MAX, max(4, modes.count, len(modes.names)))
+        cols = [{"m": m, "name": modes.name(m)} for m in range(2, top + 1)]
+        have = {}
+        for kind, m, path in _CP.mode_sounds(project, chars):
+            have.setdefault(kind, {})[str(m)] = os.path.basename(path)
+        b = os.path.basename
+        rows = []
+        if _CP.intro_path(project, chars) or have.get("intro"):    # the intro's sound plays only over an intro video
+            rows.append({"kind": "intro", "label": "Intro sound", "plain": b(_CP.intro_path(project, chars)),
+                         "none": "no intro video", "files": have.get("intro", {})})
+        if chars["pick"]:
+            rows.append({"kind": "select", "label": "Select music", "plain": b(_CP.select_sound_path(project, chars)),
+                         "files": have.get("select", {})})
+            rows.append({"kind": "ceremony", "label": "Awards music",
+                         "plain": b(_CP.ceremony_sound_path(project, chars)), "files": have.get("ceremony", {})})
+            for i, c in enumerate(chars["list"]):
+                k = "picked%d" % (i + 1)
+                rows.append({"kind": k, "label": "%s once picked" % c["name"],
+                             "plain": b(_CP.picked_sound_source(project, c)), "none": "none",
+                             "files": have.get(k, {})})
+        off = ""
+        try:
+            if "music_mode" in _SvM.off_keys(project):
+                off = ("MUSIC MODE is not ticked on the Service menu tab, so a Write leaves these out and each sound "
+                       "plays its own. Tick its row there to put them on the card.")
+        except Exception:                               # noqa: BLE001 - unreadable: say nothing
+            pass
+        return {"modes": cols, "rows": rows, "off": off}
+
+    @rpc
+    def coop_mode_sound(self, kind, mode, clear=False):
+        """PAD-1637: a cell of the By music mode grid: co-op sound *kind* (intro, select, ceremony, picked<n>)'s own
+        file in music mode *mode* (2..); *clear* takes it off (that mode plays mode 1's)."""
+        from ...plugins.stern import coop_play as _CP
+        from ...plugins.stern import sound_modes as _SMo
+        project = self.project()
+        if not project:
+            return False
+        kind, mode = str(kind), int(mode)
+        chars = _CP.load_characters(project)
+        if kind.startswith("picked"):
+            try:
+                i = int(kind[6:]) - 1
+            except ValueError:
+                return False
+            if not 0 <= i < len(chars["list"]):
+                return False
+            what = "%s's sound once picked" % chars["list"][i]["name"]
+        elif kind in _CP.MODE_SOUND_KINDS:
+            i = -1
+            what = {"intro": "the intro's sound", "select": "the select music", "ceremony": "the awards music"}[kind]
+        else:
+            return False
+        name = _SMo.load(project).name(mode)
+        try:
+            if clear:
+                if i >= 0:
+                    _CP.save_picked_mode_sound(project, i, mode, None)
+                else:
+                    _CP.save_mode_sound(project, kind, mode, None)
+                self._say("co-op: in music mode %d (%s) %s is mode 1's again" % (mode, name, what))
+            else:
+                path = self.window.ask_open("modes_file", "Choose %s in music mode %d (%s)" % (what, mode, name),
+                                            [("Sounds", " ".join("*" + e for e in _CP.SOUND_EXTS)),
+                                             ("A video's sound", " ".join("*" + e for e in _CP.VIDEO_EXTS))])
+                if not path:
+                    return False
+                if i >= 0:
+                    _CP.save_picked_mode_sound(project, i, mode, path)
+                else:
+                    _CP.save_mode_sound(project, kind, mode, path)
+                self._say("co-op: in music mode %d (%s) %s is %s" % (mode, name, what, os.path.basename(path)))
+        except _CP.CoopError as e:
+            self._say(str(e))
+            return False
         self._publish_coop_chars(project)
         return True
 
@@ -1543,6 +1767,59 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         return self._save_coop_chars(project, got["characters"], "set", "%d character(s)" % was,
                                      "%s's %d" % (got["game"], len(got["characters"]["list"])))
 
+    #: PAD-1558: the panel's Style when none is chosen
+    COOP_STYLE_TIP = ("How a co-op or team game plays when no style was chosen for it on the start menu's own step: "
+                      "Start pressed on CO-OP, a co-op game begun from the Insider Connected Home Team screen, or the "
+                      "right flipper held at Start. Characters and Enhanced give each player a character pick at their "
+                      "first ball (Enhanced with its special ability); Normal plays the game as it is. A style picked "
+                      "on the start menu (both flipper buttons, Action on CO-OP) always wins, and the game's own "
+                      "Standard and challenges are never changed. Needs the characters' pick on.")
+
+    COOP_PLACE_TIP = ("Where the co-op style (Normal, Characters or Enhanced) is picked. On the start menu: each game's "
+                      "own step on the start menu (both flipper buttons in attract, Action on CO-OP or a team game); "
+                      "the service menu's Co-op Play row, if you tick it on the Service menu tab, only switches co-op "
+                      "Off or On. In the service menu: the operator picks the style once, in the service menu's CO-OP "
+                      "PLAY row (Off, Normal, Characters, Enhanced), and every co-op and team game plays it, with no "
+                      "step on the start menu. Both: that row sets the style the start menu's step starts on, and "
+                      "players can still change it there. The row starts on the style chosen above. Alternative "
+                      "Modes: the service menu's row is ALTERNATIVE MODES, 0 Off (the stock game), 1 On (the co-op "
+                      "and team games, regular only, with no step but TEAMS' team step) or 2 Enhanced (everything, "
+                      "with the start menu's step, as On the start menu); 2 to start with.")
+
+    @rpc
+    def set_coop_place(self, place):
+        """Where the co-op style is picked (coop_play.PLACES): the service menu's row goes on the card for two of them."""
+        from ...core import history_log
+        from ...plugins.stern import coop_play as _CP
+        project = self.project()
+        if not project:
+            return False
+        was = _CP.save_place(project, place)
+        now = _CP.load_place(project)
+        hist = history_log.diff_scalar("modes  co-op style picked", _CP.PLACE_LABELS[was], _CP.PLACE_LABELS[now])
+        history_log.record(project, [hist] if hist else [])
+        self._say("co-op style picked: %s%s" % (_CP.PLACE_LABELS[now].lower(), "" if now == "start" else
+                                                 " (the service menu's CO-OP PLAY row goes on the card)"))
+        self._publish_coop(project)
+        return True
+
+    @rpc
+    def set_coop_style(self, style):
+        """PAD-1558: the project's default co-op style (normal, characters or enhanced)."""
+        from ...core import history_log
+        from ...plugins.stern import coop_play as _CP
+        project = self.project()
+        if not project:
+            return False
+        was = _CP.save_style(project, style)
+        now = _CP.load_style(project)
+        hist = history_log.diff_scalar("modes  co-op style when none is chosen", was, now)
+        history_log.record(project, [hist] if hist else [])
+        self._say("co-op style when none is chosen: %s%s" % (now, "" if _CP.load_characters(project).get("pick")
+                                                               else " (the characters' pick is off: Normal on the card)"))
+        self._publish_coop(project)
+        return True
+
     @rpc
     def set_coop(self, on):
         """Tick or untick co-op play for this project (PAD-1017)."""
@@ -1735,7 +2012,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         from ...plugins.stern import score_feed as _SF
         prof = _SF.project_title(project) if project else None
         shown = bool(project) and prof is not None and not _SF.title_refusal(prof)
-        on, url = _SF.load(project) if project else (False, "")
+        on, url = _SF.own(project) if project else (False, "")      # PAD-1479: online co-op shows on its own box
         note, kind = "", ""
         if on:
             why = _SF.title_refusal(prof) or _SF.url_problem(url)
@@ -1743,8 +2020,46 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 note, kind = why, "err"
             else:
                 note = _SF.NOTE
+        live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
         self.set(feed_shown=shown or on, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
-                 feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url))   # the Play options tab shows it
+                 feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
+                 feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
+                 feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
+                 feed_overlay_tip=_SF.OVERLAY_TIP)
+
+    @rpc
+    def set_score_feed_live(self, on):
+        """PAD-1575: tick or untick "Also during the game": the events while a game is played posted too."""
+        from ...core import history_log
+        from ...plugins.stern import score_feed as _SF
+        project = self.project()
+        if not project:
+            return False
+        was = _SF.save_live(project, bool(on))
+        history_log.record(project, [h for h in (history_log.diff_scalar(
+            "modes  score feed during the game", "on" if was else "off", "on" if on else "off"),) if h])
+        self._say("score feed: %s" % ("the events while a game is played are posted too, from the next Write" if on
+                                      else "only each game's final scores are posted, from the next Write"))
+        self._publish_feed(project)
+        return True
+
+    @rpc
+    def save_feed_overlay(self):
+        """PAD-1575: copy the sample overlay (a small server and an OBS browser-source page) into a folder the owner
+        picks."""
+        import os
+        from ...plugins.stern import score_feed as _SF
+        folder = self.window.ask_folder("score_feed_overlay", "Pick a folder for the sample score overlay")
+        if not folder:
+            return False
+        dest = os.path.join(folder, "score_feed_overlay")
+        try:
+            _SF.save_overlay(dest)
+        except OSError as e:
+            self._say("score feed: the sample overlay could not be saved in %s: %s" % (dest, e))
+            return False
+        self._say("score feed: the sample overlay is in %s - README.md there says how to run it" % dest)
+        return True
 
     @rpc
     def set_score_feed(self, on, url=None):
@@ -1755,7 +2070,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         if not project:
             return False
         was_on, was_url = _SF.save(project, bool(on), url)
-        now_on, now_url = _SF.load(project)
+        now_on, now_url = _SF.own(project)
         hist = [h for h in (
             history_log.diff_scalar("modes  score feed", "on" if was_on else "off", "on" if now_on else "off"),
             history_log.diff_scalar("modes  score feed address", was_url or "(none)", now_url or "(none)"))
@@ -1859,6 +2174,87 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         self._publish_handicap(project)
         return True
 
+    # PAD-1589: color-blind insert colors and spoken scores (plugins/stern/accessibility.py), on the Play options tab
+    CVD_TIP = (
+        "For players with color blindness. The game tells its shots apart by the colors of its RGB inserts, and red, "
+        "orange, yellow and green look alike to a player with red-green color blindness (yellow and orange, blue and "
+        "purple to one with blue-yellow). The preset moves every color the game lights onto one that stays apart for "
+        "that player, keeping red, white and every insert's brightness as they are. An insert with one fixed color "
+        "keeps it. See it first in the Modes tab's Light shows (Color-blind) or the emulator's playfield window. The "
+        "service menu gets a COLOR BLIND row (0 Off, 1 red-green, 2 blue-yellow) starting on this preset. Write puts "
+        "it on the card.")
+    SPK_TIP = (
+        "For low-vision players. At the end of each ball the machine says the player and their score (\"player two, "
+        "one million two hundred thousand five hundred\"), and holding the left flipper button for two seconds in "
+        "attract says each player's last score. The numbers are spoken in this computer's own voice when you Write. "
+        "The service menu gets a SPOKEN SCORES row, Off to start with: set it On to hear the scores.")
+
+    @staticmethod
+    def _cvd_presets():
+        from ...plugins.stern import accessibility as _AC
+        return [{"key": k, "name": _AC.PRESETS[k][1]} for k in _AC.PRESET_ORDER]
+
+    def _publish_access(self, project):
+        """PAD-1589: the Color-blind insert colors and Spoken scores ticks, and under each what it does on the card,
+        or in red why this game (or this computer) cannot have it."""
+        from ...plugins.stern import accessibility as _AC
+        from ...plugins.stern import handicap as _HC
+        prof = _HC.project_title(project) if project else None
+        preset = _AC.preset_of(project) if project else _AC.DEFAULT_PRESET
+        c_on = bool(project) and bool(_AC.load_cvd(project))
+        s_on = bool(project) and _AC.load_spoken(project)
+        c_why = _AC.title_refusal(prof, "cvd") if project else ""
+        s_why = _AC.title_refusal(prof, "spoken") if project else ""
+        c_note, c_kind = "", ""
+        if c_on:
+            c_note, c_kind = (c_why, "err") if c_why else (
+                "On the card: the game's RGB inserts in %s colors; COLOR BLIND in the service menu switches them."
+                % _AC.PRESETS[preset][1].lower(), "")
+        s_note, s_kind = "", ""
+        if s_on:
+            kind, how = _AC.voice()
+            s_note, s_kind = ((s_why, "err") if s_why else (how, "err") if not kind else (
+                "On the card, spoken in %s: SPOKEN SCORES in the service menu, Off to start with.%s" % (
+                    how, "" if _AC.flipper_hold_ok(prof) else " On this game they are said at each ball's end only "
+                    "(not on the left flipper button in attract)."), ""))
+        self.set(cvd_shown=bool(project) and (c_on or not c_why), cvd_on=c_on, cvd_preset=preset,
+                 cvd_note=c_note, cvd_note_kind=c_kind,
+                 spk_shown=bool(project) and (s_on or not s_why), spk_on=s_on, spk_note=s_note, spk_note_kind=s_kind)
+
+    @rpc
+    def set_colour_blind(self, on, preset=None):
+        """Tick or untick color-blind insert colors for this project, *preset* the one the card starts on
+        (PAD-1589)."""
+        from ...core import history_log
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_cvd(project, bool(on), preset)
+        now = _AC.preset_of(project)
+        hist = [h for h in (history_log.diff_scalar("play options  color-blind insert colors", "on" if was["on"]
+                                                    else "off", "on" if on else "off"),
+                            history_log.diff_scalar("play options  color-blind preset", was["preset"], now)) if h]
+        history_log.record(project, hist)
+        self._say("color-blind insert colors: %s" % ("the card gets them at the next Write" if on else "not on the card"))
+        self._publish_access(project)
+        return True
+
+    @rpc
+    def set_spoken_scores(self, on):
+        """Tick or untick spoken scores for this project (PAD-1589)."""
+        from ...core import history_log
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_spoken(project, bool(on))
+        hist = history_log.diff_scalar("play options  spoken scores", "on" if was else "off", "on" if on else "off")
+        history_log.record(project, [hist] if hist else [])
+        self._say("spoken scores: %s" % ("the card gets them at the next Write" if on else "not on the card"))
+        self._publish_access(project)
+        return True
+
     def _no_modes_words(self):
         """The empty editor's sentence: what to press, for the shown title."""
         p = self._profile
@@ -1927,6 +2323,71 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             return "", ""
         return fix_chip(problems), "To fix before it can be built: " + " ".join(problems)
 
+    # -- video modes (PAD-1659): listed here, made and played on the Video modes tab --------------
+    def _video_rows(self):
+        """A row per ``<project>/modes/<slug>/video_mode.json``, after the person's other modes."""
+        from ...core.video_mode import document as VD
+        project = self.project()
+        if not project:
+            return []
+        base = os.path.join(project, "modes")
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            return []
+        rows = []
+        # PAD-1672: a title a video mode cannot play on says so on the row (Write and Try it refuse it there)
+        prof = self._shown or self._profile
+        cannot = prof.why_not("video") if prof is not None and hasattr(prof, "why_not") else ""
+        for slug in names:
+            path = os.path.join(base, slug, VD.FILE_NAME)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as f:
+                    title = (json.load(f) or {}).get("title") or slug
+                chip, tip = "", "A video mode: a short game on the screen while the ball is held. Opens on the Video modes tab."
+            except (OSError, ValueError, AttributeError):
+                title, chip, tip = slug, "to fix", "Its video_mode.json does not load. Opens on the Video modes tab."
+            if cannot and not chip:
+                chip, tip = "not on this game", ("Not on this game: %s Write and Try it refuse a project with it for "
+                                                 "this card. Opens on the Video modes tab." % cannot)
+            rows.append({"slug": slug, "kind": "video", "name": str(title), "chip": chip, "chip_tip": tip,
+                         "video": True, "warn": bool(chip)})
+        return rows
+
+    def _open_video_mode(self, slug):
+        vm = self.window.service("vmodes")
+        if vm is None or not self.project():
+            return False
+        self._save_if_edited()
+        vm.use_stern()                 # PAD-1674: the editor may have been on a JJP title's
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    @rpc
+    def new_video_mode(self, name, starter=None):
+        """The New mode wizard's Video mode way: a new video mode in this project, empty or a copy of one of the
+        starter games (``starter``, PAD-1670), opened on the Video modes tab (where its pictures come in and Play
+        plays it)."""
+        if not self.project():
+            self._tryit_note(MP.NO_PROJECT_HELP)
+            return None
+        if not name or not str(name).strip():
+            return None
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return None
+        self._save_if_edited()
+        vm.use_stern()
+        vm.refresh()
+        slug = vm.new_mode(str(name).strip(), None, starter or None)
+        self._publish_rows()
+        self.window.select_tab("vmodes")
+        return slug
+
     def _publish_rows(self):
         rows = []
         for slug in self._slugs:
@@ -1945,7 +2406,10 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 chip, tip = self._row_chip(slug, spec) if spec is not None else ("", "")
             rows.append({"slug": slug, "kind": "form", "name": name, "chip": chip,
                          "chip_tip": tip})
+        from ...plugins.stern import video_mode_build as VMB
         for slug, name in self._code_list:
+            if VMB.is_video(self.project(), slug):  # PAD-1660: a built video mode is its video row, not a second one
+                continue
             chip, tip = "", ""
             try:                                   # item 161: a code mode that rewrites one of the game's rules
                 from ...plugins.stern import stock_rewrite as SW
@@ -1956,6 +2420,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 chip, tip = "", ""
             rows.append({"slug": slug, "kind": "code", "name": name, "chip": chip,
                          "chip_tip": tip, "blocks": BM.is_blocks(self.project(), slug)})
+        rows.extend(self._video_rows())
         sel = ({"slug": str(self._game_mode), "kind": "game"} if self._game_mode is not None else
                {"slug": self._code_slug, "kind": "code"} if self._code_slug else
                {"slug": self._slug, "kind": "form"} if self._slug else None)
@@ -1964,7 +2429,10 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
     @rpc
     def select(self, slug, kind="form"):
         """A row of the list was picked: one of the person's modes (``form``), a code mode
-        (``code``) or one of the game's own modes (``game``, ``slug`` its id)."""
+        (``code``), a video mode (``video``: it opens on the Video modes tab) or one of the
+        game's own modes (``game``, ``slug`` its id)."""
+        if kind == "video":
+            return self._open_video_mode(slug)
         if kind == "game":
             try:
                 mode_id = int(slug)
@@ -2042,6 +2510,11 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             self._open_starts(spec)
             f["stack"] = bool(getattr(spec, "stack", True))
             self._open_game_modes(spec)                     # PAD-363
+            f["layer"] = bool(getattr(spec, "layer", False))   # PAD-1401
+            f["layer_priority"] = str(getattr(spec, "layer_priority", MP.LAYER_PRIORITY))
+            f["layer_pause"] = bool(getattr(spec, "layer_pause", False))
+            f["layer_shots"] = bool(getattr(spec, "layer_shots", False))
+            f["inside"] = str(getattr(spec, "inside", "") or "")
             self._open_multiball(spec)
             self._open_advanced(spec)
             self._open_trigger(spec)
@@ -2087,6 +2560,14 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         spec.starts, spec.cooldown = self._form_starts()
         spec.stack = bool(self.f["stack"])
         self._collect_game_modes(spec)                      # PAD-363
+        spec.layer = bool(self.f["layer"]) and spec.game_modes != "own_game"   # PAD-1401
+        try:
+            spec.layer_priority = max(0, min(255, int(str(self.f["layer_priority"]).strip())))
+        except ValueError:
+            spec.layer_priority = MP.LAYER_PRIORITY
+        spec.layer_pause = bool(self.f["layer_pause"]) and spec.layer
+        spec.layer_shots = bool(self.f["layer_shots"]) and spec.layer
+        spec.inside = str(self.f["inside"] or "").strip() if spec.layer else ""
         self._collect_multiball(spec)
         self._collect_advanced(spec)
         self._collect_trigger(spec)
@@ -2338,12 +2819,80 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 path = os.path.join(folder, name) if name else ""
                 files[key] = path if path and os.path.isfile(path) else ""
         self.set(status=status, labels=labels, files=files, folder=folder or "",
+                 own_modes=self._own_modes_state(spec, folder),                  # PAD-1637
                  ready=bool(self._ready and not self._no_port),
                  fix_pages=[] if self._no_port else problem_pages(problems))
         self._update_preview(spec, folder)
         self._note_no_port_in_status()
         self._note_retarget_in_status()
         self._publish_rows()
+
+    _OWN_MODE_WORDS = {"sound_start": "When it starts", "sound_shot": "On a scoring shot",
+                       "music": "Music underneath", "sound_end": "When time is up"}
+
+    def _own_modes_state(self, spec, folder):
+        """PAD-1637: the Sounds page's By music mode grid: ``{"modes": [{"m", "name"}], "rows": [{"key", "label",
+        "plain", "files": {"<m>": name}}], "off"}`` - a row per own sound the title carries (the end call only where
+        it rides a carrier), a column per music mode 2.. (the Audio tab's names; modes 2 to 4 at least)."""
+        from ...plugins.stern import mode_write as _MW
+        from ...plugins.stern import service_menu as _SvM
+        from ...plugins.stern import sound_modes as _SMo
+        project = self._open_project
+        if spec is None or not project:
+            return {"modes": [], "rows": [], "off": ""}
+        smodes = _SMo.load(project)
+        top = min(MP.OWN_MODE_MAX, max(4, smodes.count, len(smodes.names)))
+        prof = self._shown or self._profile
+        keys = list(_MW.carried_keys(prof)) if prof is not None else list(_MW.CARRIED_SOUNDS)
+        have = {}
+        for key, m, name in MP.own_mode_files(spec):
+            if folder and os.path.isfile(os.path.join(folder, name)):
+                have.setdefault(key, {})[str(m)] = name
+        rows = [{"key": k, "label": self._OWN_MODE_WORDS.get(k, k),
+                 "plain": getattr(spec, "end_sound" if k == "sound_end" else k, "") or "",
+                 "files": have.get(k, {})} for k in MP.OWN_MODE_KEYS if k in keys]
+        off = ""
+        try:
+            if "music_mode" in _SvM.off_keys(project):
+                off = ("MUSIC MODE is not ticked on the Service menu tab, so a Write leaves these out and each sound "
+                       "plays its own. Tick its row there to put them on the card.")
+        except Exception:                               # noqa: BLE001 - unreadable: say nothing
+            pass
+        return {"modes": [{"m": m, "name": smodes.name(m)} for m in range(2, top + 1)], "rows": rows, "off": off}
+
+    @rpc
+    def choose_own_mode(self, key, mode, clear=False):
+        """PAD-1637: a cell of the Sounds page's By music mode grid: the mode's own sound *key* (sound_start,
+        sound_shot, music, sound_end) for music mode *mode* (2..), a WAV copied into the mode's folder; *clear* takes
+        it off (that music mode plays the plain one)."""
+        if self._spec is None or not self.get("editor_on"):
+            return None
+        key, mode = str(key), int(mode)
+        if key not in MP.OWN_MODE_KEYS or not 2 <= mode <= MP.OWN_MODE_MAX:
+            return None
+        words = self._OWN_MODE_WORDS.get(key, key).lower()
+        folder = MP.mode_folder(self._open_project, self._slug) if self._open_project and self._slug else ""
+        old = ((self._spec.sound_modes or {}).get(key) or {}).get(str(mode), "")
+        if clear:
+            MP.set_own_mode_file(self._spec, key, mode, "")
+            if old and folder:
+                try:
+                    os.remove(os.path.join(folder, old))
+                except OSError:
+                    pass
+            self._say("%s: %s in music mode %d plays the plain sound again" % (self._spec.name, words, mode))
+        else:
+            path = self.window.ask_open("modes_file", "Choose the sound %s in music mode %d" % (words, mode),
+                                        [("WAV sounds", "*.wav")])
+            if not path:
+                return None
+            name = self._copy_in(path, MP.own_mode_file_name(key, mode, os.path.splitext(path)[1].lower()))
+            MP.set_own_mode_file(self._spec, key, mode, name)
+            self._say("%s: copied %s into the mode's folder for %s in music mode %d"
+                      % (self._spec.name, os.path.basename(path), words, mode))
+        self.save_now()
+        self._after_change()
+        return True
 
     def _end_sound_words(self, spec):
         if spec is None or not spec.end_sound:
@@ -2368,7 +2917,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
 
     def _tmpdir(self):
         if not self._tmp or not os.path.isdir(self._tmp):
-            self._tmp = tempfile.mkdtemp(prefix="pad-modes-")
+            self._tmp = pad_temp.mkdtemp(prefix="pad-modes-")
         return self._tmp
 
     def _update_preview(self, spec, folder):
@@ -2474,6 +3023,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         shot = getattr(spec, "building_shot", "")
         f["building_shot"] = shot if isinstance(shot, str) and shot else self.MB_ON_START
         self._load_shakes(f, spec)                                                 # PAD-414
+        self._load_online(f, spec)                                                 # PAD-1479
         # PAD-381: the other mechanisms, one row each in the profile's held_coils order
         rows = {r[0]: r for r in (getattr(spec, "coil_holds", None) or []) if r}
         held = list(getattr(self._shown or self._profile, "held_coils", ()) or ())
@@ -2510,6 +3060,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         shot = str(self.f["building_shot"]).strip()
         spec.building_shot = "" if not spec.building_floor or shot == self.MB_ON_START else shot
         spec.shakes = self._collect_shakes()                                                 # PAD-414
+        spec.online = self._collect_online()                                                 # PAD-1479
         held = list(getattr(self._shown or self._profile, "held_coils", ()) or ())      # PAD-381
         spec.coil_holds = []
         for i, (name, _label) in enumerate(held[:self.COIL_ROWS]):
@@ -2537,6 +3088,32 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         if when == "shot" and games:
             return games[0]
         return own[-1] if when == "end" else own[0]
+
+    def _load_online(self, f, spec):
+        """PAD-1479: the first online count of each kind (start, shot, won, end) onto the form's four rows."""
+        rows = {}
+        for r in (getattr(spec, "online", None) or []):
+            if isinstance(r, (list, tuple)) and len(r) == 4 and r[0] in MP.ONLINE_WHEN and r[0] not in rows:
+                rows[r[0]] = r
+        for when in MP.ONLINE_WHEN:
+            row = rows.get(when)
+            f["online_on_" + when] = row is not None
+            f["online_count_" + when] = str(row[1]) if row else _DEFAULTS["online_count_" + when]
+            f["online_n_" + when] = str(row[2]) if row else _DEFAULTS["online_n_" + when]
+            if when == "shot":
+                f["online_shot"] = (row[3] or "") if row else ""
+
+    def _collect_online(self):
+        """PAD-1479: the form's ticked online count rows as the mode's ``online``."""
+        out = []
+        for when in MP.ONLINE_WHEN:
+            if not self.f["online_on_" + when]:
+                continue
+            t = str(self.f["online_n_" + when]).replace(",", "").strip()
+            n = int(t) if t.isdigit() else t                  # validate_online names what is not a number
+            out.append([when, str(self.f["online_count_" + when]).strip(), n,
+                        str(self.f["online_shot"]).strip() if when == "shot" else ""])
+        return out
 
     def _load_shakes(self, f, spec):
         """PAD-414: the first shake of each kind (start, shot, end) onto the form's three rows."""
@@ -2677,6 +3254,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         f["after_when"] = spec.after_when if spec.after_when in MP.AFTER_WHEN else "game"
         self.set(other_modes=sorted({s.name.strip() for sl, s in self._found.items()
                                      if sl != slug and s.name.strip()}))
+        # PAD-1401: a layer may run inside any of my other modes, form or blocks, by the name it runs under
+        self.set(my_modes=sorted({s.name.strip() for sl, s in self._found.items() if sl != slug and s.name.strip()}
+                                 | set(self._my_mode_names()), key=str.lower))
 
     def _collect_more_to_start(self, spec):
         rows = []
@@ -2709,6 +3289,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                                  else "battle" if MP.starts_on_battle(spec)
                                  else "challenge" if MP.starts_on_challenge(spec)
                                  else "game_mode" if MP.starts_on_place(spec)
+                                 else "with_game" if MP.starts_on_with(spec)
                                  else "completed" if MP.starts_on_done(spec) else "shot")
         roster = list(getattr(self._shown or self._profile, "roster", ()) or ())     # PAD-589: by its name
         slot = MP._int_or_none(getattr(spec, "roster_slot", -1))
@@ -2721,6 +3302,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         places = {i: nm for i, nm, _c in getattr(self._shown or self._profile, "places", ()) or ()}   # PAD-710
         n = MP._int_or_none(getattr(spec, "place_mode", -1))
         self.f["place_mode"] = places.get(n, "") if n is not None else ""
+        follows = {i: nm for i, nm, _e in getattr(self._shown or self._profile, "follows", ()) or ()}   # PAD-1537
+        n = MP._int_or_none(getattr(spec, "with_mode", -1))
+        self.f["with_mode"] = follows.get(n, "") if n is not None else ""
         p = self._shown or self._profile                                                # PAD-747
         n = MP._int_or_none(getattr(spec, "done_count", 4))
         self.f["done_count"] = str(n if n is not None and n > 0 else 4)
@@ -2761,6 +3345,8 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             spec.starts_on = "game_mode"
         elif self.f["starts_kind"] == "completed":       # PAD-747
             spec.starts_on = "completed"
+        elif self.f["starts_kind"] == "with_game":       # PAD-1537
+            spec.starts_on = "with_game"
         else:
             spec.starts_on = "shot"
         roster = list(getattr(self._shown or self._profile, "roster", ()) or ())     # PAD-589
@@ -2777,6 +3363,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         by_name = {nm: i for i, nm, _c in getattr(self._shown or self._profile, "places", ()) or ()}   # PAD-710
         name = str(self.f["place_mode"]).strip()
         spec.place_mode = by_name.get(name, -1) if spec.starts_on == "game_mode" else -1
+        by_name = {nm: i for i, nm, _e in getattr(self._shown or self._profile, "follows", ()) or ()}   # PAD-1537
+        name = str(self.f["with_mode"]).strip()
+        spec.with_mode = by_name.get(name, -1) if spec.starts_on == "with_game" else -1
         n = MP._int_or_none(self.f["done_count"])                                        # PAD-747
         spec.done_count = n if n is not None else 4
         spec.done_modes = sorted(self._done_on) if spec.starts_on == "completed" else []
@@ -2930,7 +3519,8 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                     "mb_on_shots": [self.MB_ON_START], "game_modes": [], "magnet_shot": "",
                     "held_coils": [], "shield_rule": "", "building_floors": [], "building_rule": "", "roster": [], "challenges": [],
                     "places": [], "place_found": False, "done_modes": [], "done_found": False,
-                    "game_shows": [], "shakes": [], "shake_max": [],
+                    "follows": [], "follow_found": False,
+                    "game_shows": [], "show_numbers": 0, "shakes": [], "shake_max": [],
                     "game_wizards": [], "wizard_shot": "", "wizard_lights": [], "wizard_claims": False}
         names = [n for n, _m in p.shots]
         choices = [{"label": "%s (%d)" % (label, number), "number": number}
@@ -2976,6 +3566,10 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 # main: one the app names a start of, else one the game only keeps books of), and whether there are any
                 "done_modes": [{"id": i, "name": nm, "main": i < MP.DONE_EXTRA} for i, nm in getattr(p, "done_modes", ()) or ()],
                 "done_found": bool(getattr(p, "done_modes", ())) or "has found" in p.why_not("done"),
+                # PAD-1537: the game's own modes a mode may run with (its intro and outro), and how the app sees each
+                # end: "stop" (every end), "completed" (only that one: else its clock), "clock" (none: its clock)
+                "follows": [{"id": i, "name": nm, "ends": e} for i, nm, e in getattr(p, "follows", ()) or ()],
+                "follow_found": bool(getattr(p, "follows", ())) or "has found" in p.why_not("with"),
                 # PAD-414: what a shake can be - one of the mode's own at a strength, or one of the game's
                 # (PAD-474: only the strengths the game itself shakes at; a one-power shaker has hard alone)
                 "shakes": ([{"value": w, "label": "a %s shake" % w} for k, w in MP.SHAKE_STRENGTHS.items()
@@ -2983,6 +3577,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                            + [{"value": "game:" + n, "label": lab} for n, lab in getattr(p, "shakes", ())]),
                 "shake_max": list(getattr(p, "shake_max_ms", ()) or ()),
                 "game_shows": self._game_show_rows(p),                           # PAD-418
+                "show_numbers": int(getattr(p, "show_numbers", 0) or 0),          # PAD-1476
                 # PAD-436: the game's own mini-wizards a mode can hand over, and the shot that starts a lit one
                 "game_wizards": [{"name": n, "film": film} for n, film in getattr(p, "game_wizards", ()) or ()],
                 "wizard_shot": getattr(p, "wizard_shot", ""),
@@ -2990,6 +3585,81 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 # hands out is left unlit by the game's own lighting (Bond's) or the game's rules still start it too
                 "wizard_lights": list(getattr(p, "wizard_lights", ()) or ()),
                 "wizard_claims": bool(getattr(p, "wizard_claims", False))}
+
+    def _mode_show_rows(self, p=None):
+        """PAD-1476: the light shows the game's OWN modes play (the card's reading, PAD-1475's How it works), as
+        picks for a mode's Lights page, its blocks and the co-op intro: ``[{value "#211", label, group, modes}]``,
+        a show one mode plays under that mode, one several start under "Started by several of its modes"; []
+        until the card is read, when the card is another build than the title shown, or where the build cannot
+        play a show by its number. PAD-1475 reopened: a mode's shows are the ones its code starts by a fixed number
+        and the ones whose body is its own code (it works the number out as it plays), and the shows the reel saw
+        light the playfield that are no mode's come last, under "Other shows seen lighting the playfield"."""
+        got = _mode_show_reading(self, p)
+        if got is None:
+            return []
+        p, sh, reading, n_max = got
+        lit = getattr(p, "show_lit", None)              # measured: only the ones seen lighting on their own
+        fixed = {r[0] for rows in sh.modes.values() for r in rows}
+        by_num, order = {}, []
+        for cls in list(sh.modes) + sorted({c for c in sh.own.values() if c not in sh.modes}):
+            nums = [r[0] for r in sh.modes.get(cls) or ()] + sh.own_shows(cls)
+            for num in nums:
+                state = MP.show_checked(p, num, fixed)
+                if not 0 < num < n_max or state in ("dark", "hangs"):
+                    continue
+                if num not in by_num:
+                    by_num[num] = []
+                    order.append(num)
+                name = reading.label(cls) if reading is not None else cls
+                if name not in by_num[num]:
+                    by_num[num].append(name)
+        out = []
+        for num in order:
+            names = by_num[num]
+            state = MP.show_checked(p, num, fixed)
+            label = sh.names.get(str(num), "") or "Light show %d" % num
+            # the mode in the label too: a closed list shows the label alone
+            group = names[0] if len(names) == 1 else "Started by several of its modes"
+            label += " (%s%s)" % (", ".join(names[:2]), " +%d" % (len(names) - 2) if len(names) > 2 else "")
+            out.append({"value": "#%d" % num, "label": label, "group": group, "modes": names, "num": num,
+                        "checked": state == "lit"})             # False: not measured on this build yet
+        for num in sorted(lit or ()):                       # seen lighting, and no mode's
+            if num in by_num or not 0 < num < n_max or MP.show_checked(p, num) == "hangs":
+                continue
+            label = _show_name(sh, reading, num) or "Light show %d" % num
+            out.append({"value": "#%d" % num, "label": "%s (%d)" % (label, num) if label != "Light show %d" % num
+                        else label, "group": OTHER_SHOWS, "modes": [], "num": num, "checked": True})
+        out.sort(key=lambda r: (r["group"] == OTHER_SHOWS, r["group"] == "Started by several of its modes",
+                                r["group"].lower(), r["num"]))
+        return out
+
+    def _show_pick(self, p=None):
+        """PAD-1475 reopened: what "Another, by its number" needs: ``{max, names {n: name}, seen {n: "lit"|"dark"}}``
+        - the highest number the game's table has, every number's name where one is known (the port's, else its
+        mode's) and what the show reel saw of it; {} where no show can be played by its number."""
+        got = _mode_show_reading(self, p)
+        p = p if p is not None else self._title()
+        n_max = int(getattr(p, "show_numbers", 0) or 0) if p is not None else 0
+        if not n_max:
+            return {}
+        names, seen = {}, {}
+        if got is not None:
+            _p, sh, reading, _n = got
+            fixed = {r[0] for rows in sh.modes.values() for r in rows}
+            for num in range(1, n_max):
+                name = _show_name(sh, reading, num)
+                if name:
+                    names[str(num)] = name
+                state = MP.show_checked(p, num, fixed)
+                if state:
+                    seen[str(num)] = state
+        return {"max": n_max - 1, "names": names, "seen": seen}
+
+    def _publish_mode_shows(self):
+        """PAD-1476: the page's ``mode_shows`` (the picks above), and the card read for them when it is not yet."""
+        if self._how is None:
+            self._how_kick()
+        self.set(mode_shows=self._mode_show_rows(), show_pick=self._show_pick())
 
     @staticmethod
     def _game_show_rows(p):
@@ -3249,6 +3919,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         self._applied_key = p.key
         self._say(said or "modes here are for %s: %d shots, from %s" % (p.label, len(names), p.port))
         self.set(profile=self._profile_payload(p), shots_text="")
+        self._publish_mode_shows()                                                  # PAD-1476
         self._publish_form()
         self._publish_examples()
 
@@ -3267,7 +3938,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             words = "(no shots: this project names no card)"
         else:
             words = "(no shots: modes of your own can't be made for this card yet)"
-        self.set(profile=self._profile_payload(None), shots_text=words)
+        self.set(profile=self._profile_payload(None), shots_text=words, mode_shows=[], show_pick={})
         self._publish_form()
         self._publish_examples()
 
@@ -3290,9 +3961,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             dis = {k: True for k in ("screen", "clip", "lights", "countdown", "own_sound",
                                      "end_game", "clip_both", "stack", "events", "film_clip",
                                      "film_still", "film_sound", "own_extra", "lit_shots",
-                                     "show_order", "multiball", "ball_save", "give_way", "block",
+                                     "show_order", "multiball", "ball_save", "give_way", "block", "own_game",
                                      "magnet", "scoop", "coils", "shield", "building", "shaker", "shows",
-                                     "wizard", "roster", "challenge", "place", "done")}
+                                     "wizard", "roster", "challenge", "place", "done", "with")}
             self.set(reasons={}, limits={}, dis=dis, hide={}, editor_on=False, dup_ok=False,
                      del_ok=bool(on or self._code_slug))
             return
@@ -3379,6 +4050,11 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             reasons["block"] = ("Not on this game yet: the app has not found where %s starts its own modes, so "
                                 "a mode cannot keep them from starting; set to hold them off, it gives way to "
                                 "them instead." % p.label)
+        dis["own_game"] = not getattr(p, "own_game", False)                 # PAD-1400
+        if dis["own_game"]:
+            reasons["own_game"] = ("Not on this game yet: the app has not found where %s adds its own points, "
+                                   "makes its calls and starts its modes, so a mode cannot switch them off."
+                                   % p.label)
         off = []
         for take, part, words in self._FILM_PARTS:
             dis["film_" + take] = not p.can(part)
@@ -3913,8 +4589,17 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                     compat.messagebox.showinfo("Load modes", "Your modes could not be saved to "
                                                "a backup file, so nothing was loaded: %s" % e)
                     return None
-                self._say("saved every mode to %s before loading %s"
-                          % (backup, shown))
+                # PAD-1602: no second zip of the same modes, and only the newest few kept
+                from ...core import project_backups as PB
+                kept_as = PB.settle(backup, PB.keep_of(getattr(getattr(self.window, "app", None), "_settings", None)))
+                backup = kept_as["path"]
+                self._say("%s before loading %s" % (
+                    "your modes were already saved as they are in %s" % backup if kept_as["same"]
+                    else "saved every mode to %s" % backup, shown))
+                if kept_as["pruned"]:
+                    self._say("removed %d older backup%s from %s (%s)" % (
+                        len(kept_as["pruned"]), "" if len(kept_as["pruned"]) == 1 else "s",
+                        MP.BACKUP_DIR, ", ".join(kept_as["pruned"])))
         try:
             report = MP.import_modes(path, project, replace=replace, skip=skip)
         except (MP.ModeProjectError, OSError) as e:
@@ -4003,6 +4688,11 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             code = CM.list_code(project) if project else []
         except CM.CodeModeError as e:
             return str(e)
+        if not code:
+            return ("No code modes in this project. New code mode… starts one from the SDK's "
+                    "template.")
+        from ...plugins.stern import video_mode_build as VMB
+        code = [(s, c) for s, c in code if not VMB.is_video(project, s)]   # PAD-1660: built video modes
         if not code:
             return ("No code modes in this project. New code mode… starts one from the SDK's "
                     "template.")
@@ -4139,6 +4829,20 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 "game_modes_default": [i for i, _n, on in getattr(p, "game_modes", ()) if on] if p is not None else [],
                 "game_rules": [n for _i, n in getattr(p, "game_rules", ())] if p is not None else [],   # PAD-398
                 "give_way_off": ("Not on this game: " + stack_why) if stack_why else "",
+                "own_game_off": ("" if p is None or getattr(p, "own_game", False) else    # PAD-1400
+                                 "Not on this game yet: the app has not found where %s adds its own points, makes "
+                                 "its calls and starts its modes, so a mode cannot switch them off." % p.label),
+                "kickbacks": bool(p is not None and getattr(p, "kickbacks", False)),    # PAD-1406: the Kickbacks block
+                "toys": [{"name": n, "label": lab, "actions": list(acts)}                  # PAD-1406: the Move block
+                         for n, lab, acts in (getattr(p, "toys", ()) or ())] if p else [],
+                # PAD-1406: the ball device block: the game's locks and scoops, for a mode that is the whole game
+                "devices": [{"name": n, "label": lab} for n, lab in (getattr(p, "ball_devices", ()) or ())] if p else [],
+                # PAD-1406: the Fire block: the game's own one-shot devices, for a mode that is the whole game
+                "pulses": [{"name": n, "label": lab} for n, lab in (getattr(p, "pulse_coils", ()) or ())] if p else [],
+                # PAD-1406: the Flippers block, for a mode that is the whole game (pm_flippers)
+                "flippers_off": ("" if p is None or getattr(p, "flippers", False) else
+                                 "Not on this game yet: the app has not found where %s switches its flippers off "
+                                 "and on." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),
@@ -4163,6 +4867,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 "shake_max": list(getattr(p, "shake_max_ms", ()) or ()) if p is not None else [],
                 # PAD-418: the game's own light shows a block may play, and why the block is greyed if none
                 "game_shows": self._game_show_rows(p) if p is not None else [],
+                "show_numbers": int(getattr(p, "show_numbers", 0) or 0) if p is not None else 0,   # PAD-1476
                 "game_shows_off": ("Not on this game: " + p.why_not("shows")) if p is not None and not p.can("shows")
                                   else "" if p is not None else "No card picked yet.",
                 # PAD-436: the game's own mini-wizards a block may hand over, and why the block is greyed if none
@@ -4192,12 +4897,53 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 "info_line": p is None or bool(p.can("screen")),
                 # PAD-600: the project's other blocks modes, whose light a Put out the light of block may put out
                 "modes": [{"slug": s, "name": n} for s, n in self._blocks_modes() if s != self._code_slug],
+                # PAD-1668: the project's video modes a Play video mode block plays ({slug, name, phases})
+                "videos": self._video_modes(),
+                # PAD-1401: the names the project's other modes run under: one of them a layer may run inside
+                "my_modes": self._my_mode_names(),
                 "game_wizards_off": ("Not on this game: " + p.why_not("wizard")) if p is not None and not p.can("wizard")
                                     else "" if p is not None else "No card picked yet.",
                 "block_off": ("" if gms or p is None else
                               "Not on this game yet: the app has not found where %s starts its own modes, so a "
                               "mode cannot keep them from starting; set to hold them off, it gives way to them "
                               "instead." % p.label)}
+
+    def _my_mode_names(self):
+        """PAD-1401: the names the project's other modes run under (what the runtime matches a mode's ``inside``
+        against): a blocks mode's C title, a form mode's name. The one being edited is left out."""
+        project = self.project()
+        if not project:
+            return []
+        out = []
+        for s, n in self._code_list:
+            if s == self._code_slug or not BM.is_blocks(project, s):
+                continue
+            try:
+                out.append(MT._c_title(BM.load(project, s).get("name") or s.upper(), s))
+            except (OSError, ValueError, BM.BlocksError):
+                continue
+        try:
+            specs, _broken = MP.list_modes(project)
+        except OSError:
+            specs = []
+        out += [str(getattr(sp, "name", "") or "") for _s, sp in specs]
+        return sorted({n.strip() for n in out if n and n.strip()}, key=str.lower)
+
+    def _video_modes(self):
+        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by folder."""
+        project = self.project()
+        if not project:
+            return []
+        out = []
+        for slug in sorted(BM.project_videos(os.path.join(MP.modes_dir(project), "x")) or ()):
+            try:
+                with open(os.path.join(MP.modes_dir(project), slug, "video_mode.json"), encoding="utf-8") as f:
+                    doc = json.load(f)
+            except (OSError, ValueError):
+                continue
+            out.append({"slug": slug, "name": str(doc.get("title") or slug),
+                        "phases": [str(ph.get("title") or ph.get("id") or "") for ph in doc.get("phases") or []]})
+        return out
 
     def _blocks_modes(self):
         """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks."""
@@ -4217,6 +4963,8 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             out["magnet"] = "magnet"
         if p.can("coils"):
             out.update(p.held_coils)
+            # PAD-1406: the coils only a mode that is the whole game may hold (the checks say so elsewhere)
+            out.update((n, lab + " (whole game)") for n, lab in getattr(p, "own_game_coils", ()) or ())
         return out
 
     @staticmethod
@@ -4360,6 +5108,7 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
+        out["cvd"] = IC.cvd_preview()                   # PAD-1589: the color-blind preview, the window's too
         card, _via = self._title_card(self.project())
         # PAD-623: the project's card first, then any other card of this game the app was pointed at, then the
         # picture kept from an earlier read - a moved or deleted card still shows the playfield
@@ -4385,6 +5134,12 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         """PAD-668: one single-colour insert's own colour set ("#rrggbb") or put back to white (None), in the table
         the emulator's playfield window reads too. Returns the game's table."""
         return IC.set_colour(game, name, colour)
+
+    @rpc
+    def blocks_cvd_preview(self, preset):
+        """PAD-1589: the color-blind preview ("", "red_green", "blue_yellow"), shared with the emulator's playfield
+        window."""
+        return IC.set_cvd_preview(preset)
 
     @rpc
     def blocks_insert_look(self, look):
@@ -4616,6 +5371,12 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
         return True
 
     @rpc
+    def open_mpf_doc(self):
+        """PAD-1410: MPF_PORTING.md, the guide to porting a game written in MPF, opened as MODE_SDK.md is."""
+        self.open_path(self.mpf_doc())
+        return True
+
+    @rpc
     def open_limits_doc(self):
         """"What a mode can and can't do": the Tips window on this tab, at that
         section (PAD-386: never MODE_LIMITS.md in another app)."""
@@ -4746,6 +5507,9 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
                 made_for, run = None, None
             if not os.path.isfile(card):
                 out = ("not found", "err", "There is no file at %s." % card)
+            elif SPK2.is_package_name(card):
+                # PAD-1644: Stern's game code download extracts, but no mode runs on it
+                out = ("game code, not an SD card image", "err", SPK2.not_a_card_words(card))
             elif S3.is_spike3_card(card) and self._spike3_no_port(card, run):
                 # PAD-1269/1272: a Spike 3 card (a quick partition-table peek) takes modes
                 # once the app knows how to run them on its game build: until then, the
@@ -5378,8 +6142,66 @@ class ModesTab(TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, Stoc
             "build": MP.title_label(build.game, build.version),
             "about": about, "starts": list(getattr(mode, "starts", []) or [])[:3],
             "how": self._how_for(build, mid),
+            "follow": self._follow_for(build.mode_name(mid), mid),          # PAD-1537
             "note": keep_note if note is None else note,
             "n_changed": sum(1 for r in rows if r["changed"])})
+
+    def _follow_id(self, name, mid):
+        """PAD-1537: the id the runtime knows the game's mode by (the profile's follows), matched by its name, else the
+        stock table's own id where the port names that one; None when a mode cannot run with it here."""
+        follows = getattr(self._profile, "follows", ()) or ()
+        want = (name or "").strip().lower()
+        for i, nm, _e in follows:
+            if nm.strip().lower() == want:
+                return i
+        return mid if any(i == mid for i, _nm, _e in follows) else None
+
+    def _follow_for(self, name, mid):
+        """PAD-1537: the game's mode page's Intro and outro: whether a mode of yours can run with it here, how its end
+        is seen, and the modes of yours that do."""
+        p = self._profile
+        if p is None:
+            return None
+        fid = self._follow_id(name, mid)
+        why = p.why_not("with")
+        if not why and fid is None:
+            why = "The app does not see %s start on this build, so a mode of yours cannot run with it." % name
+        mine = []
+        project = self.project()
+        if project and fid is not None:
+            try:
+                listed = MP.list_modes(project)[0]
+            except (MP.ModeProjectError, OSError):
+                listed = []
+            mine = [{"slug": slug, "name": spec.name} for slug, spec in listed
+                    if MP.starts_on_with(spec) and MP._int_or_none(getattr(spec, "with_mode", -1)) == fid]
+        ends = next((e for i, _nm, e in getattr(p, "follows", ()) or () if i == fid), "")
+        return {"id": fid, "can": not why, "why": why, "ends": ends, "mine": mine}
+
+    @rpc
+    def intro_outro(self):
+        """PAD-1537: a new mode of yours that runs with the game's mode on the page - its intro and outro - set up to
+        score nothing and show nothing of its own, opened for its clips and sounds."""
+        build, mid = self._stock_build, self._game_mode
+        if build is None or mid is None or self._profile is None:
+            return None
+        name = build.mode_name(mid)
+        f = self._follow_for(name, mid) or {}
+        if not f.get("can"):
+            compat.messagebox.showinfo("Intro and outro", f.get("why") or "Not on this game.")
+            return None
+        spec = self._blank_spec()
+        spec.starts_on, spec.with_mode = "with_game", f["id"]
+        spec.scoring_shots, spec.award = [], 0
+        spec.seconds = 0 if f.get("ends") == "stop" else 30
+        spec.screen = spec.lights = spec.countdown = False
+        spec.game_modes = "stack"
+        spec.clip, spec.clip_when = "none", "start"
+        try:
+            return self.new_mode(("%s INTRO" % name).upper()[:40], spec)
+        except MP.ModeProjectError as e:
+            compat.messagebox.showinfo("Intro and outro", str(e))
+            return None
 
     @rpc
     def game_set(self, key, value):

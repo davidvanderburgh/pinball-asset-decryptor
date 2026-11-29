@@ -108,6 +108,8 @@ const P = {
   lights: "M7 3v18M17 3v18M3 6l2 1.5M3 18l2-1.5M21 6l-2 1.5M21 18l-2-1.5M12 9v6",
   scenes: "M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5",
   more: "M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
+  // PAD-1549: a place on the playfield (the ring map)
+  map: "M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 7.3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   "eye-off": "M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
 };
@@ -185,6 +187,9 @@ function tipBox(text, rich) {
         }
         continue;
       }
+      // Simon (2026-11-19): {text, tone} a line in a colour of its own ("accent" orange, "info" blue) - the Images
+      // tab's replacement name says what its own colour means, in that colour
+      if (ln && typeof ln === "object" && ln.text != null) { add("tip-l tip-tone-" + (ln.tone || "ink"), ln.text); continue; }
       if (typeof ln === "object" && !Array.isArray(ln)) {
         // PAD-369 (DragonRR): a file's color profile, in one color of its own in every tooltip
         const row = add("tip-l tip-cp");
@@ -438,6 +443,20 @@ export function Check({ checked, onChange, ns, k, label, disabled, title, wrap, 
   return html`<label class=${cx("chk", wrap && "wrap-ok", disabled && "disabled", cls)} ...${tip(title)}>
     <input type="checkbox" checked=${!!checked} disabled=${!!disabled} onChange=${change} />
     <span>${label}${children}</span>
+  </label>`;
+}
+
+// Simon (2026-11-29): "Replace the checkbox with a padlock which is locked or unlocked graphically. Make the padlock
+// bold/ clearly representing locked and unlocked (like the check mark does)" and "Change the preview checkboxes to eye
+// graphics but make them obvious - just as clear as the nice bold tick". A checkbox drawn as an icon in the tick's own
+// box: on = the accent-filled box with the *on* icon in white (as a ticked box), off = an outlined box with the *off*
+// icon. The real checkbox stays underneath (keyboard, screen readers), only hidden from view.
+export function IconCheck({ checked, onChange, label, disabled, title, on, off, cls = "", aria }) {
+  return html`<label class=${cx("chk icheck", checked && "is-on", disabled && "disabled", cls)} ...${tip(title)}>
+    <input type="checkbox" checked=${!!checked} disabled=${!!disabled} aria-label=${aria || label}
+      onChange=${(e) => onChange && onChange(e.target.checked)} />
+    <span class="icheck-box" aria-hidden="true"><${Icon} name=${checked ? on : off} /></span>
+    ${label ? html`<span>${label}</span>` : null}
   </label>`;
 }
 

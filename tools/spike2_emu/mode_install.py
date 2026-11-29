@@ -89,18 +89,54 @@ EXTRA_CFGS = tuple(("mode%d.cfg" % i, 0o100644) for i in range(1, 64))
 #: PAD-1041: comp.cfg, Prolonged Competition on the start menu (pad_mode_runtime.c) - a whole install too.
 #: PAD-1280: records.cfg, the owner's records on the game's high scores (pad_mode_runtime.c "records of the
 #: owner's own") - a whole install too.
+#: PAD-1589: access.cfg, colour-blind insert colours and spoken scores (pad_mode_runtime.c "accessibility") - a whole
+#: install too.
 #: PAD-1204: scorefeed.cfg, each game's final scores posted to the owner's server (pad_mode_runtime.c "the score
 #: feed") - a whole install too.
+#: PAD-1382: settings.cfg, the settings sharing the MORE SETTINGS rows (pad_mode_runtime.c "more settings") - never
+#: alone: it comes with the cfg of a setting that shares them.
 EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 0o100644),
                ("picture.cfg", 0o100644), ("attract.cfg", 0o100644), ("coop.cfg", 0o100644),
-               ("idle.cfg", 0o100644), ("handicap.cfg", 0o100644), ("cabshow.cfg", 0o100644),
+               ("idle.cfg", 0o100644), ("handicap.cfg", 0o100644), ("access.cfg", 0o100644), ("cabshow.cfg", 0o100644),
+               ("addcab.cfg", 0o100644),
+               *(("cabrec%d.bin" % _n, 0o100644) for _n in range(8)),
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
-               ("records.cfg", 0o100644))
+               ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
+               ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
+               ("videomodes.cfg", 0o100644))
+#: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
+#: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
+#: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the
+#: shows (cabshow.cfg) that play them.
+#: PAD-1448: addcab.cfg, the cabinet lights the owner's cabinet adds (pad_mode_runtime.c addcab_arm) - never
+#: alone: it comes with the shows (cabshow.cfg) that light them.
+#: PAD-1403: buttons.cfg, the cabinet buttons as shots (pad_mode_runtime.c "the cabinet buttons as shots") - never
+#: alone: it comes with the modes that use them.
+#: PAD-1402: saved.cfg, the modes' saved progress (pad_mode_runtime.c "SAVED PROGRESS") - never alone: it comes with
+#: the modes that keep it. The progress itself (/dump/pad_saved_progress) is the machine's and no install touches it.
+#: PAD-1668: videomodes.cfg, where the service menu's VIDEO MODES row keeps its value (pad_mode_runtime.c "VIDEO
+#: MODES") - never alone: it comes with the video modes that read it.
 #: the extra file that is enough for an install without a mode (PAD-446)
 CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)
 STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "handicap.cfg",
-                    "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg")
+                    "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg")
+#: image sets: a scene's variant beside scenes.cfg (scene_variants.file_name), any number of them; one an earlier
+#: install left and this one does not bring is removed too
+SCENE_PREFIX, SCENE_SUFFIX = "scn_", ".radium"
+
+
+def scene_name_ok(name):
+    """``scn_<12 hex>_<set>.radium``: an image set's variant of a scene."""
+    if not (name.startswith(SCENE_PREFIX) and name.endswith(SCENE_SUFFIX)):
+        return False
+    hexid, _u, n = name[len(SCENE_PREFIX):-len(SCENE_SUFFIX)].partition("_")
+    return len(hexid) == 12 and all(c in "0123456789abcdef" for c in hexid) and n.isdigit()
+
+
+def _extra_mode(name):
+    """The mode bits of an extra file of the runtime's (EXTRA_FILES, or a scene's variant)."""
+    return dict(EXTRA_FILES).get(name) or (0o100644 if scene_name_ok(name) else None)
 #: PAD-432: the project's modes as the Modes tab saves them to a file (sources, pictures, clips and
 #: sounds), so another project can load them straight from this card. The runtime never reads it;
 #: placed when the install is given one (--bundle) and it fits, taken off when it is not
@@ -108,8 +144,10 @@ BUNDLE_FILE = ("pad_modes.zip", 0o100644)
 #: everything an install can leave behind, for remove() and inspect(). Every slot is
 #: listed, so a removal takes a leftover mode1.cfg too and the rmdir cannot fail on it.
 ALL_FILES = CARD_FILES + (PORT_FILE,) + EXTRA_CFGS + EXTRA_FILES + (BUNDLE_FILE,)
-#: a code mode's own assets file: <slug>.assets, the slug a card project folder name
+#: a code mode's own assets file: <slug>.assets, the slug a card project folder name; and (PAD-1660) a video mode's
+#: picture set beside it, <slug>.padgfx (pm_gfx_load reads it from beside mode.so)
 ASSET_SUFFIX = ".assets"
+ASSET_SUFFIXES = (".assets", ".padgfx")
 ASSET_MODE = 0o100644
 
 
@@ -118,7 +156,8 @@ LEFT_OFF = ""
 
 
 def asset_name_ok(name):
-    stem = name[:-len(ASSET_SUFFIX)] if name.endswith(ASSET_SUFFIX) else ""
+    suf = next((x for x in ASSET_SUFFIXES if name.endswith(x)), "")
+    stem = name[:-len(suf)] if suf else ""
     return bool(stem) and all(c.isalnum() or c == "_" for c in stem) and stem == stem.lower()
 
 
@@ -215,7 +254,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     assets = list(assets or ())
     extras = list(extras or ())
     for x in extras:
-        if os.path.basename(x) not in dict(EXTRA_FILES):
+        if _extra_mode(os.path.basename(x)) is None:
             raise mk.Refused("%s is not a file the mode runtime reads (%s) - nothing has been written"
                              % (os.path.basename(x), ", ".join(n for n, _m in EXTRA_FILES)))
     if len(extra_cfgs) > len(EXTRA_CFGS):
@@ -223,14 +262,14 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
                          % (1 + len(EXTRA_CFGS)))
     if not cfg_path and not assets and not set(STANDALONE_FILES) & {os.path.basename(x) for x in extras}:
         raise mk.Refused("no mode file, no code mode's assets, no clips.cfg, no sounds.cfg, no "
-                         "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no handicap.cfg, no comp.cfg, no "
+                         "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no handicap.cfg, no access.cfg, no comp.cfg, no "
                          "cabshow.cfg, no scorefeed.cfg and no records.cfg - "
                          "nothing has been written")
     if extra_cfgs and not cfg_path:
         raise mk.Refused("slot files without a mode.cfg - nothing has been written")
     for a in assets:
         if not asset_name_ok(os.path.basename(a)):
-            raise mk.Refused("%s is not a code mode's <slug>.assets - nothing has been written"
+            raise mk.Refused("%s is not a code mode's <slug>.assets or <slug>.padgfx - nothing has been written"
                              % os.path.basename(a))
     given = [so_path] + ([cfg_path] if cfg_path else []) + ([port_path] if port_path else [])
     if bundle and not os.path.isfile(bundle):
@@ -240,7 +279,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
             raise mk.Refused("%s is not a file - nothing has been written" % p)
     files = ((CARD_FILES if cfg_path else CARD_FILES[:1]) + ((PORT_FILE,) if port_path else ())
              + EXTRA_CFGS[:len(extra_cfgs)] + tuple((os.path.basename(a), ASSET_MODE) for a in assets)
-             + tuple((os.path.basename(x), dict(EXTRA_FILES)[os.path.basename(x)]) for x in extras))
+             + tuple((os.path.basename(x), _extra_mode(os.path.basename(x))) for x in extras))
     ref, off = _ref(card)
 
     # The script we are about to edit, and the hook, BEFORE anything is written:
@@ -299,7 +338,8 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         # the directory holds exactly what was asked for, so a stale port cannot
         # outlive the object it was measured for.
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIX)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         cmds.append("rm " + mk.dq(mon_path))
         cmds += ["write %s %s" % (mk.dq(p), mk.dq(MODE_DIR + "/" + n)) for (p, n, _m) in staged]
         cmds.append("write %s %s" % (mk.dq(p_mon), mk.dq(mon_path)))
@@ -343,7 +383,8 @@ def remove(card, workdir=None):
     stage = tempfile.mkdtemp(prefix="mode_remove.", dir=workdir)
     try:
         cmds = ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIX)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         if present or mk.debugfs_exists(ref, MODE_DIR):
             cmds.append("rmdir " + mk.dq(MODE_DIR))
         if mon_after != mon_before:
@@ -371,7 +412,7 @@ def remove(card, workdir=None):
     if modehook.has_hook(back):
         raise mk.Refused("%s still carries the mode hook after the removal" % mon_path)
     mk.write_p2_sidecar(card)
-    return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIX))
+    return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIXES) or scene_name_ok(n))
 
 
 def main(argv=None):
@@ -393,7 +434,8 @@ def main(argv=None):
                         "sounds.cfg, the music modes (PAD-494), picture.cfg, the picture "
                         "settings (PAD-537), attract.cfg, the attract items (PAD-782), coop.cfg, "
                         "co-op play (PAD-1017), idle.cfg, inactivity pausing the timers (PAD-1022), "
-                        "handicap.cfg, a handicap for each player (PAD-1033), cabshow.cfg, the card's "
+                        "handicap.cfg, a handicap for each player (PAD-1033), access.cfg, colour-blind inserts and "
+                        "spoken scores (PAD-1589), cabshow.cfg, the card's "
                         "expression light shows (PAD-1040), comp.cfg, Prolonged "
                         "Competition on the start menu (PAD-1041), scorefeed.cfg, each game's final "
                         "scores posted to the owner's server (PAD-1204), or records.cfg, the owner's "

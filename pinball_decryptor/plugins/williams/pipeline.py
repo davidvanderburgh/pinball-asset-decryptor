@@ -28,6 +28,7 @@ Output layout::
 """
 
 import os
+import sys
 import zipfile
 
 from ...core.checksums import generate_checksums
@@ -138,10 +139,17 @@ class ExtractPipeline(BasePipeline):
         # from the indicator, so the remaining phases renumber.
         dcs_track_count = 0
         cleanup_phase = 5
-        if dcs_decode.is_dcs_rom(self.zip_path):
+        if dcs_decode.is_dcs_rom(self.zip_path,
+                                 log=lambda m: self._log(m, "info")):
             self._set_phase(5)
             dcs_track_count = self._extract_dcs_audio(game_dir)
             cleanup_phase = 6
+        elif dcs_decode.tool_problem():
+            # Without the decoder a DCS game looks like a pre-DCS one;
+            # say so instead of quietly extracting no sounds (PAD-1391).
+            self._log("  Sound-ROM audio skipped (DCS games, 1993-1998): "
+                      + dcs_decode.tool_problem(),
+                      "warning" if sys.platform == "win32" else "info")
 
         # ---- Cleanup / checksums ----
         self._set_phase(cleanup_phase)
@@ -186,7 +194,7 @@ class ExtractPipeline(BasePipeline):
 
         DCS games (1993-1998) store music, speech, and SFX as
         compressed digital audio; :mod:`.dcs_decode` extracts every
-        track via the bundled DCSExplorer decoder.  Pre-DCS games use
+        track via the DCSExplorer decoder (downloaded on first use).  Pre-DCS games use
         the older YM2151 sound board, which can't be decoded
         statically — those are reported and skipped, no error.
 

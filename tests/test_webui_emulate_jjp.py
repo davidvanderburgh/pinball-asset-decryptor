@@ -431,7 +431,7 @@ def test_a_key_in_the_pc_is_handed_over_whatever_shows(rig, tmp_path,
         monkeypatch.setattr(mod, "rig_off", lambda: False)
         attached = []
         monkeypatch.setattr(svc, "_attach_dongle",
-                            lambda: attached.append(1) or True)
+                            lambda **kw: attached.append(1) or True)
         w.run(svc._apply, {"wsl": "1", "game_procs": "0",
                            "dongle_present": "0", "key_on_pc": "1"})
         assert _wait(lambda: attached == [1])
@@ -527,6 +527,40 @@ def test_key_setting_is_saved_and_checked(tmp_path):
         assert rk.current() is None
 
 
+def test_a_jjp_machine_needs_only_its_address(tmp_path):
+    # PAD-1416: a machine lending its own key has one, so the bus ID may stay empty
+    from pinball_decryptor.plugins.jjp import remote_key as rk
+    with web_app(tmp_path, mfr="jjp") as w:
+        w.call("ui.set", NS, "key_where", "usbip")
+        w.call("ui.set", NS, "key_server", "192.168.1.50")
+        w.drain()
+        s = w.state(NS)
+        assert not s["key_bad"]
+        assert "the key on 192.168.1.50" in s["key_msg"]
+        assert rk.current() == rk.Remote("192.168.1.50", 3240, "")
+        assert "JJP machine" in s["stick_tip"] and "SECURITY KEY MISSING" in s["stick_tip"]
+    rk.configure({"where": "local"})
+
+
+def test_the_key_sharing_stick_is_written_where_picked(tmp_path, monkeypatch):
+    stick = tmp_path / "usb"
+    stick.mkdir()
+    with web_app(tmp_path, mfr="jjp") as w:
+        monkeypatch.setattr(w.window, "ask_folder", lambda key, title, initialdir=None: str(stick))
+        assert w.run(_svc(w).keyshare_stick, "install")
+        s = w.state(NS)
+        assert not s["key_bad"] and "Stick written" in s["key_msg"]
+        assert "IP address" in s["key_msg"]
+        assert (stick / "hotfix" / "padkeyshare" / "padkeyshare.py").exists()
+        w.drain()
+        assert _wait(lambda: "key sharing stick" in _log_text(w))
+        (stick / "hotfix" / "runme.sh").write_text("#!/bin/sh\necho theirs\n")
+        assert not w.run(_svc(w).keyshare_stick, "remove")
+        assert w.state(NS)["key_bad"]
+        monkeypatch.setattr(w.window, "ask_folder", lambda *a, **k: "")
+        assert w.run(_svc(w).keyshare_stick, "install") is False      # canceled: nothing said
+
+
 def test_a_saved_key_server_is_restored(tmp_path):
     from pinball_decryptor.plugins.jjp import remote_key as rk
     entry = {"where": "usbip", "server": "keybox:3241", "busid": "2-1"}
@@ -614,7 +648,7 @@ def test_a_key_in_use_elsewhere_is_named_and_cleared_at_the_next_start(
         from pinball_decryptor.webui import emulate_jjp_common as common
         monkeypatch.setattr(common, "rig_off", lambda: False)
         seen = []
-        monkeypatch.setattr(svc, "_attach_dongle", lambda: (
+        monkeypatch.setattr(svc, "_attach_dongle", lambda **kw: (
             seen.append((svc._wrong_key, svc._key_verdict[0])) or False))
         w.window.jjp_emulate_iso_var.set(r"D:\x.iso")
         w.call(NS + ".toggle")

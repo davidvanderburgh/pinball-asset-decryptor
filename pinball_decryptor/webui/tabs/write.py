@@ -37,6 +37,12 @@ FLASH_BTN_TIP = (
     "both in the dialog to build and flash in one step. Flashing "
     "erases and replaces the whole card, and needs Administrator "
     "(approved when the write starts).")
+#: PAD-1397: the Write tab's Send to machine button
+SEND_TIP = (
+    "Build the image, then copy only what changed onto the machine over "
+    "your network and restart its game: no SD card out. A game being "
+    "played on it ends, and its screen shows PAD updating it. Needs "
+    "remote access set up (Network tab) on the card the machine runs.")
 EXPORT_TIP = (
     "Save this list — every file the next build will write, with its "
     "type and whether it already differs from the extract or is "
@@ -451,6 +457,11 @@ def _ask_grow_here(then=None):
     return True
 
 
+#: PAD-1531: the Write tab's note for a project built for sharing (Network tab)
+SHARE_NOTE = ("Build for sharing is on (Network tab): cards and images from this project carry no remote access, "
+              "and none of the machine's own settings, scores or logs.")
+
+
 class WriteTab(TabService):
     ns = "write"
     key = "Write"
@@ -676,6 +687,9 @@ class WriteTab(TabService):
             revert_cap=bool(has_replace
                             and self.window.cb.get("on_revert_all")),
             diagnose=bool(flash and getattr(mfr, "diagnose_card", None)),
+            # PAD-1397: a Spike 2 / Spike 3 card with remote access can take a build over the network
+            send_cap=bool(flash and self._send_offered(mfr)),
+            send_tip=SEND_TIP,
             editable_hint=(EDITABLE_HINT if mfr.key == "bof" and g("write")
                            else ""),
             text_grow_cap=bool(g("replace_text") and g("write")),
@@ -726,14 +740,14 @@ class WriteTab(TabService):
     @staticmethod
     def _admin_body_text(mfr):
         noun = getattr(mfr, "direct_medium_noun", "SSD") if mfr else "SSD"
-        ssd_label = (getattr(mfr, "extract_ssd_label", "From SSD")
-                     if mfr else "From SSD")
+        ssd_label = (getattr(mfr, "write_ssd_label", "Write to SSD")
+                     if mfr else "Write to SSD")
         return (
-            f"Reading directly from the {noun} needs Windows Administrator "
-            "privileges — Windows gates raw disk access behind elevation. "
-            "Close the app, right-click the \"Pinball Asset Decryptor\" "
-            "shortcut, choose \"Run as administrator\", then re-select "
-            f"\"{ssd_label}\" — your drive and output folder are remembered.")
+            f"Writing directly to the {noun} needs Windows Administrator "
+            "rights — Windows only lets an elevated program take a whole "
+            "disk, and PAD starts without them. Restart as administrator "
+            "asks Windows once, then reopens PAD here on "
+            f"\"{ssd_label}\" — your drive and folders are remembered.")
 
     # ------------------------------------------------------------------
     # destination (image file vs straight onto the card)
@@ -872,6 +886,7 @@ class WriteTab(TabService):
         self._maybe_default_write_output()
         self._update_write_filename()
         self._refresh_card_size()
+        self._maybe_rescan_write_preview()
 
     def _update_write_badge(self):
         """main_window._set_badge(mode="write"), with the detection (it reads
@@ -1020,6 +1035,50 @@ class WriteTab(TabService):
                 "%s: %d file(s) in this folder aren't part of this extract "
                 "(%s); a build can't use them." % (surface, len(foreign),
                                                    shown))})
+        # Simon (2026-11-21): "once they have written the card they cannot expect to re-extract it at their original
+        # sizes. They would need to go back to their project artwork"
+        try:
+            pend = self.window.pending_image_assignments(assets)
+            reduced = write_scan.picture_size_notes(assets, pend[1], pend[2]) if pend else {}
+        except Exception:                               # noqa: BLE001
+            reduced = {}
+        n = sum(1 for v in reduced.values() if "the most the screen shows it" in v)
+        if n:
+            infos.append({"kind": "", "text": (
+                "%d picture(s) will be reduced for the screen on the card (your files in the project stay full "
+                "size). Keep your own artwork and this project: extracting the written card later gives the "
+                "reduced pictures, not your originals." % n)})
+        # Simon (2026-11-21, "Same as pictures"): a clip bigger than the screen shows its slot
+        try:
+            vpend = self.window.pending_video_assignments(assets)
+            vred = write_scan.video_size_notes(assets, self.mfr, vpend[0], vpend[1]) if vpend else {}
+        except Exception:                               # noqa: BLE001
+            vred = {}
+        n = sum(1 for v in vred.values() if "(reduced:" in v)
+        if n:
+            infos.append({"kind": "", "text": (
+                "%d video(s) will be reduced for the screen on the card (your files in the project stay full "
+                "size). Keep your own videos: extracting the written card later gives the reduced clips." % n)})
+        # Simon (2026-11-21): "we must be very careful" - a bigger clip on a machine nobody has tested it on
+        n = sum(1 for v in vred.values() if "NOT TESTED" in v)
+        if n:
+            warns.append({"kind": "warn", "text": (
+                "WARNING: %d video(s) go on bigger than their slot on a machine where that has not been tested "
+                "yet: they may show oversized or cut off. Untick Imported size on the Video tab to convert them "
+                "to the slot's size." % n)})
+        # PAD-1531: who a card written from here lets in over the network (a shared image must let nobody in)
+        try:
+            from ...core import card_extras, ssh_card
+            if ssh_card.offered(mfr):
+                cfg = card_extras.configuration(assets)
+                if cfg is not None and cfg.get("share"):
+                    infos.append({"kind": "", "text": SHARE_NOTE})
+                else:
+                    said = ssh_card.who_gets_in((self.write_upd_var.get() or "").strip(), cfg)
+                    if said:
+                        warns.append({"kind": "warn", "text": said[1]})
+        except Exception:                               # noqa: BLE001 - the note just isn't shown
+            pass
         return errs + warns + infos
 
     def _refresh_prebuild_notes(self):
@@ -1944,6 +2003,18 @@ class WriteTab(TabService):
                 changed = 0
             if changed is None:
                 return                                  # superseded
+            # PAD-1546: the chosen-files colour row is worked out here first (numpy's import and the
+            # Recommended profile's fit, a quarter of a second and more at start, both kept once made):
+            # the loop's pass over the pending rows then finds them ready instead of holding up the page.
+            # At start it waits for the tabs to be on the page: loading numpy's libraries holds every
+            # thread up, the loop too (a second from a cold disk)
+            deadline = time.monotonic() + 5.0
+            while self.store.get("shell", "opening") and time.monotonic() < deadline:
+                time.sleep(0.05)
+            try:
+                write_scan.chosen_files_rows(mfr, assets_path)
+            except Exception:                           # noqa: BLE001 - the loop's pass says what is wrong
+                pass
             if self._scan_id == scan_id:
                 _post(self._finish_scan, changed, scan_id, assets_path)
 
@@ -2056,7 +2127,9 @@ class WriteTab(TabService):
     def _has_pending_write_changes(self):
         if self._scanning:
             return True
-        return bool(self._rows)
+        assets_path = (self.write_assets_var.get() or "").strip()
+        # Staged intent may have changed since the last completed scan.
+        return bool(self._rows or (assets_path and self._pending(assets_path)))
 
     # ------------------------------------------------------------------
     # Modified Files: the list
@@ -2240,10 +2313,49 @@ class WriteTab(TabService):
         return True
 
     # ------------------------------------------------------------------
+    # PAD-1397: Send to machine
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _send_offered(mfr):
+        from ...core import ssh_card
+        return ssh_card.offered(mfr)
+
+    @rpc
+    def send_to_machine(self):
+        """Build the image as the Build / flash dialog would, then send its changes to the machine over remote
+        access (core/remote_send.py) instead of writing the SD card."""
+        from ...core import card_extras, pad_ssh_key
+        fn = self.window.cb.get("on_build_send")
+        if fn is None or self.window._running:
+            return False
+        project = self.write_assets_var.get().strip()
+        try:
+            rec = card_extras.load(project)
+        except card_extras.ExtrasError:
+            rec = None
+        # PAD-1427: with several machines on the network, the one that runs this card's game (one known machine
+        # runs it), else the one picked on the Network tab
+        game = os.path.basename(self.write_upd_var.get().strip()).split(".", 1)[0].split("-", 1)[0]
+        address = pad_ssh_key.machine_for_game(game) or pad_ssh_key.last_address()
+        missing = None
+        if not self.write_upd_var.get().strip() or not project or not self._target_write_path():
+            missing = "Set the original image, the project folder and where the build goes, here on the Write tab."
+        elif not (rec and rec.get("enabled")):
+            missing = ("Set up remote access on the Network tab first (and keep it on for cards written from "
+                       "this project): after that, Send to machine updates the machine over your network.")
+        elif not address:
+            missing = "Find your machine on the Network tab first (Find my machine)."
+        if missing:
+            compat.messagebox.showinfo("Send to machine", missing)
+            return False
+        fn(address)
+        return True
+
+    # ------------------------------------------------------------------
     # the Build / flash dialog
     # ------------------------------------------------------------------
     def _open_flash_dialog(self, initial_image=None, fresh=False,
-                           image_titles=None):
+                           image_titles=None, opened_file=False):
         on_flash = self.window.cb.get("on_flash_image")
         if on_flash is None:
             return False
@@ -2273,7 +2385,9 @@ class WriteTab(TabService):
         handed_in = ""
         if initial_image and os.path.isfile(initial_image):
             initial = initial_image
-            handed_in = "Multi-boot"
+            # PAD-1514: an image double-clicked in Explorer, not a card the
+            # Multi-boot tab made
+            handed_in = "" if opened_file else "Multi-boot"
         if self._flash is not None:
             self._flash.close()
         # Tk opened the dialog over whatever tab was showing.  Once the shell
@@ -2311,6 +2425,8 @@ class WriteTab(TabService):
                      if orig and os.path.isfile(orig) else None)
         self._flash = FlashDialog(
             self.ctx.loop, mfr, on_flash,
+            network_project=(self.window.write_assets_var.get().strip()
+                             if getattr(mfr, "_era", "") == "spike2" else ""),
             original_size=orig_size, original_path=orig,
             initial_image=initial,
             on_build_flash=self.window.cb.get("on_build_flash"),
@@ -2327,6 +2443,7 @@ class WriteTab(TabService):
             on_choices=lambda c, k=mfr_key: self._remember_flash_choices(
                 k, c),
             handed_in=handed_in, fresh_image=bool(handed_in and fresh),
+            opened_file=bool(opened_file and initial_image),
             flashed_fn=self._image_was_flashed, image_titles=image_titles,
             publish=self._publish_flash,
             ask_open=self.window.ask_open, ask_save=self._ask_save)
@@ -2634,6 +2751,11 @@ class WriteTab(TabService):
         flag calls)."""
         self._admin_collapsed = bool(collapsed)
         self.set(admin_collapsed=self._admin_collapsed)
+
+    @rpc
+    def restart_as_admin(self):
+        """The panel's Restart as administrator (PAD-1563)."""
+        return bool(self.app.restart_as_admin("write"))
 
     @rpc
     def toggle_admin_warning(self):

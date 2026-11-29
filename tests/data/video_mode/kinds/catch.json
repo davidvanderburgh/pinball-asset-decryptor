@@ -1,0 +1,294 @@
+{
+  "format": 5,
+  "kind": "pad-video-mode",
+  "id": "catch",
+  "title": "Catch",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_meadow",
+        "file": "art/pic_meadow.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_grass",
+        "file": "art/pic_grass.png",
+        "frame_w": 1360,
+        "frame_h": 130,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_basket",
+        "file": "art/pic_basket.png",
+        "frame_w": 150,
+        "frame_h": 70,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -66,
+          "y": -30,
+          "w": 132,
+          "h": 50
+        }
+      },
+      {
+        "id": "pic_star",
+        "file": "art/pic_star.png",
+        "frame_w": 50,
+        "frame_h": 50,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 22
+        }
+      },
+      {
+        "id": "pic_rock",
+        "file": "art/pic_rock.png",
+        "frame_w": 56,
+        "frame_h": 50,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 22
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "basket",
+      "picture": "pic_basket",
+      "team": "player",
+      "health": 3,
+      "depth": 10
+    },
+    {
+      "id": "star",
+      "picture": "pic_star",
+      "team": "pickup",
+      "points": 500
+    },
+    {
+      "id": "rock",
+      "picture": "pic_rock",
+      "team": "enemy"
+    }
+  ],
+  "phases": [
+    {
+      "id": "catch",
+      "kind": "catch",
+      "title": "Catch the stars",
+      "objective": "Not the rocks",
+      "length_s": 0,
+      "background": [
+        {
+          "picture": "pic_meadow",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_grass",
+          "speed": 0,
+          "y": 640
+        }
+      ],
+      "settings": {
+        "catcher": "basket",
+        "move": "lanes",
+        "lanes": 3,
+        "speed": 1400,
+        "misses_allowed": 4,
+        "fall_speed": 300
+      },
+      "place": [
+        {
+          "thing": "basket",
+          "x": 680,
+          "y": 660
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "star",
+          "at_s": 1.0,
+          "every_s": 3.0,
+          "count": 6,
+          "lane": 0
+        },
+        {
+          "thing": "star",
+          "at_s": 2.0,
+          "every_s": 3.0,
+          "count": 6,
+          "lane": 2
+        },
+        {
+          "thing": "star",
+          "at_s": 3.0,
+          "every_s": 3.0,
+          "count": 6,
+          "lane": 1
+        },
+        {
+          "thing": "rock",
+          "at_s": 4.5,
+          "every_s": 4.5,
+          "count": 3,
+          "lane": 0
+        },
+        {
+          "thing": "rock",
+          "at_s": 6.0,
+          "every_s": 4.5,
+          "count": 3,
+          "lane": 2
+        }
+      ],
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ],
+      "ramp": {
+        "speed_from": 1,
+        "speed_to": 1.5,
+        "curve": "in"
+      }
+    }
+  ],
+  "flow": {
+    "start": "c_catch",
+    "cards": [
+      {
+        "id": "c_catch",
+        "card": "phase",
+        "phase": "catch",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

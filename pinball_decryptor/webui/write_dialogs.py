@@ -103,6 +103,16 @@ def _enumerate(prefer):
     return drives, pick
 
 
+def _holds_windows(drive):
+    """True when *drive* carries this PC's Windows volume (its drive letters
+    include %SystemDrive%): never pre-selected as a write target."""
+    if sys.platform != "win32" or drive is None:
+        return False
+    sysdrive = (os.environ.get("SystemDrive") or "C:").rstrip("\\").upper()
+    letters = str(getattr(drive, "mount_label", "") or "").upper().split()
+    return sysdrive in (s.rstrip("\\") for s in letters)
+
+
 class FlashDialog:
     """The Build / flash dialog's state and logic (FlashImageDialog)."""
 
@@ -128,6 +138,18 @@ class FlashDialog:
                  "the image's, so the machine starts where it left off. A "
                  "card with none (a new one) is refused before anything is "
                  "written.")
+    #: "Keep my network settings" (PAD-1467, core/network_keep.py)
+    NET_LABEL = "Keep my network settings on this card"
+    NET_NOTE = ("This image is written with %s from this project put on it first: a copy is made, written and "
+                "removed, and the image file itself is not changed. A score feed is not carried: it needs a "
+                "build of the project.")
+    #: PAD-1642: what the tick does NOT keep.  The Wi-Fi network a Spike 2 machine joined is one of the game's own
+    #: settings (/data/nv/<game>/NVM, core/share_build.py), so a whole card written without the card's settings
+    #: comes up with none: remote access on, and nothing to reach it over.  Dustin's Iron Maiden vanished that way.
+    NET_WIFI_NOTE = ("Your machine's own Wi-Fi network is not one of them: the machine keeps it with its settings on "
+                     "the SD card. Tick Keep the SD card's settings, audits and high scores as well, or the machine "
+                     "has to join your Wi-Fi again from its own menu, and be switched off and on, before it "
+                     "can be found.")
     MENU_NOTE_BUILD = ("A freshly built image has never been on this card, "
                        "so the whole of it has to be written.")
     MENU_NOTE_FRESH = ("This card was only just built or updated, so no SD "
@@ -158,7 +180,7 @@ class FlashDialog:
                  publish=None, ask_open=None, ask_save=None,
                  build_size=None, build_size_hint="", build_refusal=None,
                  image_size_hint=None, original_size=None,
-                 original_path=""):
+                 original_path="", network_project="", opened_file=False):
         self._host = host                  # the UI loop (post)
         #: (image path, its size, the card's size) -> what else the user can
         #: do when an image already built won't fit the card ("" for
@@ -186,7 +208,11 @@ class FlashDialog:
         self._mfr = manufacturer
         self._on_flash = on_flash
         self._on_build_flash = on_build_flash
-        self._handed_in = handed_in or ""
+        # PAD-1514: an image opened from Explorer is handed in like the
+        # Multi-boot tab's card (write it as it is, nothing builds), with
+        # its own wording
+        self._opened_file = bool(opened_file)
+        self._handed_in = handed_in or ("file" if self._opened_file else "")
         self._can_build = bool(can_build and on_build_flash is not None
                                and not self._handed_in)
         self._build_possible = on_build_flash is not None
@@ -225,6 +251,15 @@ class FlashDialog:
         self.keep_data = bool(self.keep_offered
                               and isinstance(initial_choices, dict)
                               and initial_choices.get("keep_data"))
+        # "Keep my network settings" (PAD-1467): offered when the project has any (remote access, Wi-Fi, remote
+        # buttons), on unless the user turned it off - who set them up wants them on the card they write
+        from ..core import network_keep as _nk
+        self.net_project = network_project or ""
+        self.net_said = (_nk.said(self.net_project)
+                         if getattr(manufacturer, "flash_keep_network", False) else "")
+        self.net_offered = bool(self.net_said)
+        self.net_keep = bool(self.net_offered and (not isinstance(initial_choices, dict)
+                                                   or initial_choices.get("keep_network", True)))
         # "Skip verify" (PAD-217): off every time the dialog opens, never
         # remembered - the read-back is what catches a bad write
         self.verify_offered = bool(getattr(manufacturer, "flash_skip_verify",
@@ -263,6 +298,8 @@ class FlashDialog:
             choices["build"] = bool(self.build)
         if self.keep_offered:
             choices["keep_data"] = bool(self.keep_data)
+        if self.net_offered:
+            choices["keep_network"] = bool(self.net_keep)
         try:
             self._on_choices(choices)
         except Exception:                               # noqa: BLE001
@@ -326,6 +363,13 @@ class FlashDialog:
         settings, audits and high scores (a whole-image flash only: the
         menu-only write keeps them anyway)."""
         return bool(self.keep_offered and self.keep_data and self.write
+                    and not self.menu and not self.to_disk())
+
+    def keeping_network(self):
+        """True when the write about to start puts the project's network options on the image first (PAD-1467):
+        a whole-image flash of an image as it is - a build carries them already, the menu-only write changes
+        nothing else."""
+        return bool(self.net_offered and self.net_keep and self.write and not self.building
                     and not self.menu and not self.to_disk())
 
     def skipping_verify(self):
@@ -506,7 +550,15 @@ class FlashDialog:
                  "build a fresh image, then put it straight onto the %s."
                  % noun)
         title = self.words["title"]
-        if self._handed_in:
+        if self._opened_file:
+            title = "Flash %s image" % noun
+            header = "Write %s onto the %s" % (
+                os.path.basename(self.image_path or "") or "this image", noun)
+            intro = ("The image you opened, as it is: nothing here builds "
+                     "or changes it. Pick the %s below and press %s; "
+                     "nothing is written until you confirm." % (
+                         noun, self.start_label()))
+        elif self._handed_in:
             title = "Flash %s image" % noun
             header = "Write the %s card onto the %s" % (self._handed_in,
                                                           noun)
@@ -568,6 +620,13 @@ class FlashDialog:
             "keep_data": bool(self.keep_data and not self.menu),
             "keep_enabled": bool(writing and not self.menu),
             "keep_note": self.KEEP_NOTE if self.keeping_data() else "",
+            "net_offered": bool(self.net_offered and not self.to_disk() and not building),
+            "net_label": self.NET_LABEL,
+            "net_keep": bool(self.net_keep and not self.menu),
+            "net_enabled": bool(writing and not self.menu),
+            "net_note": (((self.NET_NOTE % self.net_said)
+                          + ("" if self.keeping_data() or not self.keep_offered else " " + self.NET_WIFI_NOTE))
+                         if self.keeping_network() else ""),
             "verify_offered": bool(self.verify_offered
                                    and not self.to_disk()),
             "skip_verify": bool(self.skip_verify),
@@ -602,6 +661,11 @@ class FlashDialog:
             if self.keep_offered and not self.menu:
                 self.keep_data = bool(value)
                 self._sync_sections()
+            return
+        if key == "keep_network":
+            if self.net_offered and not self.menu:
+                self.net_keep = bool(value)
+                self.publish()
             return
         if key in ("build", "write", "menu"):
             if key == "build" and not self._can_build:
@@ -749,6 +813,17 @@ class FlashDialog:
             self.publish()
             return
         chosen = best if (best and best in drives) else drives[0]
+        if _holds_windows(chosen):
+            # PAD-1514: with no card in the reader the only drive listed can
+            # be the PC's own disk, and an image opened from Explorer leaves
+            # one press before the erase question: never start on Windows'
+            # disk, the user picks
+            self.selected = None
+            self.drive_text = ("(pick the %s yourself: the drive found is "
+                               "this PC's Windows disk)"
+                               % self.words.get("noun", "drive"))
+            self.publish()
+            return
         self.selected = chosen
         self.drive_text = ""
         self.publish()
@@ -946,6 +1021,8 @@ class FlashDialog:
         skip = {"verify": False} if self.skipping_verify() else {}
         if self.keeping_data():
             skip["keep_data"] = True
+        if self.keeping_network():
+            skip["keep_network"] = True
         if self.to_disk():
             extra["target"] = self._target()[0]
             mode = self.current_disk_mode()

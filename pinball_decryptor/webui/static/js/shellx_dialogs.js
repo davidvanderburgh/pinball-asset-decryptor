@@ -380,6 +380,7 @@ function DiskSpaceDialog({ close }) {
   if (dup) return null;
   const rows = (d && d.rows) || [];
   const busy = !d || d.busy;
+  const cards = (d && d.cards) || {};
   const leaves = () => {
     const out = [];
     for (const r of rows) if (sel.has(r.id)) out.push(...r.leaves);
@@ -407,6 +408,18 @@ function DiskSpaceDialog({ close }) {
         <div class=${cx("sx-bar", barKind(b.pct))}><i style=${`width:${b.pct == null ? 0 : b.pct}%`}></i></div>
       </div>`)}
     </div>
+    ${d && d.old ? html`<div class="card sx-old stack" style="gap:6px">
+      <span class="h2">${d.old.head}</span>
+      ${d.old.note ? html`<span class="small muted wrap">${d.old.note}</span>` : null}
+      ${(d.old.rows || []).map((r) => html`<div class="row sx-old-row" ...${tip({ head: r.text, lines: r.tip.split("\n") })}>
+        <span class="grow ellip">${r.text}</span><span class="mono small">${r.size}</span></div>`)}
+      <div class="row wrap">
+        ${d.old.button ? html`<${Button} kind="primary" onClick=${() => call("shellx.old_distro_clean")}
+          disabled=${busy || d.old.busy}>${d.old.button}<//>` : null}
+        ${d.old.busy ? html`<${Spinner} />` : null}
+        ${d.old.status ? html`<span class="small wrap grow">${d.old.status}</span>` : null}
+      </div>
+    </div>` : null}
     <div class="stack" style="gap:4px">
       <span class="h2">Automatic clean-up</span>
       <${Check} checked=${!d || d.auto_on !== false} disabled=${!d} label="Clean up automatically"
@@ -450,6 +463,20 @@ function DiskSpaceDialog({ close }) {
       <span class="small muted wrap">${d ? d.move_note : ""}</span>
       ${d && d.move_where ? html`<div class="mono small sx-pre">${d.move_where}</div>` : null}
       <div><${Button} onClick=${startMove} disabled=${!(d && d.can_move)}>Move to another drive…<//></div>
+    </div>
+    <hr class="sx-hr" />
+    <div class="stack" style="gap:4px">
+      <span class="h2">Card images</span>
+      <span class="small muted wrap">${cards.note || ""}</span>
+      <div class="row wrap">
+        <${Button} onClick=${() => call("shellx.cards_compact_folder")} disabled=${busy}>Compact a folder…<//>
+        <${Button} onClick=${() => call("shellx.cards_compact_files")} disabled=${busy}>Compact cards…<//>
+        <${Button} onClick=${() => call("shellx.cards_add")} disabled=${busy}>Add a card compact…<//>
+        <${Button} onClick=${() => call("shellx.cards_expand")} disabled=${busy}>Expand to full size…<//>
+      </div>
+      ${cards.pct != null ? html`<div class="sx-usage"><span class="small">${cards.status}</span>
+        <div class="sx-bar"><i style=${`width:${cards.pct}%`}></i></div></div>`
+        : cards.status ? html`<span class="small wrap">${cards.status}</span>` : null}
     </div>
     ${move ? html`<${MovePrompt} spec=${move} onDone=${(letter) => { setMove(null); if (letter) call("shellx.disk_move", letter); }} />` : null}
     ${resize ? html`<${ResizePrompt} spec=${resize} onDone=${(gib) => { setResize(null); if (gib) call("shellx.disk_resize", gib); }} />` : null}

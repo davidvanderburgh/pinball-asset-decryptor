@@ -61,7 +61,7 @@ press() {   # press <id>: a mark the object logs, then a 150 ms press
 #: (POSITION, HOME, and Batman 66's "Turntable Pos. #2" / "Crane Pos. #5": PAD-420, pressed they left its
 #: ball in play for ever - a drain with the trough full again neither ended the ball nor served one)
 skipped() {
-    echo "$1" | grep -qiE 'TROUGH|FLIPPER|SHOOTER|COIN|SERVICE|^DIP|START|TILT|DOOR|VOLUME|HEADPHONE|ENCODER|QR SCANNER|MOTOR|LOCKDOWN|LOCK [0-9]|TICKET|OUTLANE|OUT LANE|EOS|DETECT|BUTTON|POSITION|POS\.|HOME|INTERLOCK|OPTO BOARD|JAM'
+    echo "$1" | grep -qiE 'TROUGH|FLIPPER|SHOOTER|COIN|SERVICE|^DIP|START|TILT|DOOR|VOLUME|HEADPHONE|ENCODER|QR SCANNER|MOTOR|LOCKDOWN|LOCK [0-9]|DRAGON HOLD|TICKET|OUTLANE|OUT LANE|EOS|DETECT|BUTTON|POSITION|POS\.|HOME|INTERLOCK|OPTO BOARD|JAM'
 }
 
 #: the rig's ball feeder answers the game's trough eject; on a title whose device table has no
@@ -208,6 +208,9 @@ case "$cmd" in
         # never says so still gets its three tries after a minute
         wait_for 60 "\[led\] light show running" "$PAD_LOGDIR/gzwatch.log" \
             || say "(the game never said its attract show was running; starting anyway)"
+        # PAD-1541: and for its first clip - the lamps run seconds before the attract scene is loaded,
+        # and elvira3-1.13 dies on a Start in that gap (gamestate.sh, gs_show_up)
+        ( . "$RIG/gamestate.sh"; gs_wait_show "$PAD_LOGDIR/gzwatch.log" )             || say "(no attract clip opened; starting anyway)"
         # a Start the game ignores (a service screen the rig's autoattract opened for a moment, a
         # menu a first boot left up) is tried again, up to three times, leaving any menu first
         started=""

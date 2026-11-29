@@ -27,6 +27,8 @@
 #define glGetProgramiv pad_s2_glGetProgramiv
 #define pad_gl_proc    pad_s2_gl_proc
 #define glBindTexture  pad_s2_glBindTexture
+#define glFramebufferTexture2D pad_s2_glFramebufferTexture2D
+#define glDeleteTextures pad_s2_glDeleteTextures
 #define glTexParameteri pad_s2_glTexParameteri
 #define glShaderSource pad_s2_glShaderSource
 #define glAttachShader pad_s2_glAttachShader
@@ -35,6 +37,7 @@
 #define glDrawElements pad_s2_glDrawElements
 #define glUniform4fv   pad_s2_glUniform4fv
 #define glUniformMatrix4fv pad_s2_glUniformMatrix4fv
+#define PAD_GLBRIDGE_HOST_PIXELSTORE 1   /* PAD-1506: glPixelStorei is ours (below), forwarded to the host */
 #include "glbridge.c"
 #undef glUniform4fv
 #undef glUniformMatrix4fv
@@ -76,6 +79,8 @@ int glDrawElements(unsigned int mode, int count, unsigned int type, const void *
 #undef glGetProgramiv
 #undef pad_gl_proc
 #undef glBindTexture
+#undef glFramebufferTexture2D
+#undef glDeleteTextures
 #undef glTexParameteri
 #undef glShaderSource
 
@@ -175,8 +180,25 @@ int glShaderSource(unsigned int sh, int count, const char *const *str, const int
  * fall back to `#define samplerExternalOES sampler2D` when the extension is
  * not offered - so a bind or parameter on it is the same thing on 2D. */
 #define GL_TEXTURE_EXTERNAL_OES 0x8D65u
+/* PAD-1673: ONE BO, ONE HOST TEXTURE. Two textures made from the same bo's EGL image are the same pixels on a real
+ * GPU (both sample the buffer's memory): the mode runtime's drawing (pad_mode_runtime.c, "Spike 3's route") makes a
+ * texture and a framebuffer of its own on the buffer a flip shows and draws into it. Here a bo's pixels are the host
+ * texture its FIRST image bind made, so a later name bound to that image is an alias of it: every bind and attach
+ * of the alias goes to that texture (and the flip presents it), and deleting the alias deletes only its own name. */
+#define MAXTEXALIAS 8192u
+static unsigned tex_alias[MAXTEXALIAS];
+static unsigned tex_real(unsigned id) { return id < MAXTEXALIAS && tex_alias[id] ? tex_alias[id] : id; }
 int glBindTexture(unsigned int t, unsigned int id)
-{ return pad_s2_glBindTexture(t == GL_TEXTURE_EXTERNAL_OES ? 0x0DE1u : t, id); }
+{ return pad_s2_glBindTexture(t == GL_TEXTURE_EXTERNAL_OES ? 0x0DE1u : t, tex_real(id)); }
+int glFramebufferTexture2D(unsigned int t, unsigned int att, unsigned int tt, unsigned int tex, int lvl)
+{ return pad_s2_glFramebufferTexture2D(t, att, tt, tex_real(tex), lvl); }
+static void tex_forget(unsigned id);
+int glDeleteTextures(int n, const unsigned int *ids)
+{
+    int i;
+    for (i = 0; ids && i < n; i++) tex_forget(ids[i]);
+    return pad_s2_glDeleteTextures(n, ids);
+}
 int glTexParameteri(unsigned int t, unsigned int p, int v)
 { return pad_s2_glTexParameteri(t == GL_TEXTURE_EXTERNAL_OES ? 0x0DE1u : t, p, v); }
 
@@ -601,11 +623,31 @@ static void glEGLImageTargetTexture2DOES(unsigned target, void *image)
         say("[s3gl] glEGLImageTargetTexture2DOES on an image that is no bo of ours\n");
         return;
     }
+    if (tex_of_bo[handle] && tex_of_bo[handle] != tex && tex < MAXTEXALIAS) {   /* PAD-1673: the bo's own pixels */
+        tex_alias[tex] = tex_of_bo[handle];
+        pad_s2_glBindTexture(0x0DE1u, tex_of_bo[handle]);
+        snprintf(m, sizeof m, "[s3gl] bo %u (%ux%u): texture %u is its texture %u\n", handle, w, h, tex, tex_of_bo[handle]);
+        say(m);
+        (void)target;
+        return;
+    }
     /* the bo's pixels live on the host: give the texture storage there */
     glTexImage2D(target, 0, 0x1908, (int)w, (int)h, 0, 0x1908, 0x1401, 0);
     tex_of_bo[handle] = tex;
     snprintf(m, sizeof m, "[s3gl] bo %u (%ux%u) is texture %u\n", handle, w, h, tex);
     say(m);
+}
+
+/* a deleted name: an alias stops being one; a bo's own texture deleted lets the bo's next bind make a new one */
+static void tex_forget(unsigned id)
+{
+    unsigned k;
+    if (!id || id >= MAXTEXALIAS) return;
+    if (tex_alias[id]) { tex_alias[id] = 0; return; }
+    for (k = 0; k < MAXS3BO; k++)
+        if (tex_of_bo[k] == id) tex_of_bo[k] = 0;
+    for (k = 0; k < MAXTEXALIAS; k++)
+        if (tex_alias[k] == id) tex_alias[k] = 0;
 }
 
 static void glEGLImageTargetRenderbufferStorageOES(unsigned target, void *image)
@@ -693,6 +735,8 @@ void *pad_gl_proc(const char *name)
     if (!strcmp(name, "glFramebufferTexture2DMultisampleEXT"))
         return (void *)glFramebufferTexture2DMultisampleEXT;
     if (!strcmp(name, "glBindTexture"))   return (void *)glBindTexture;
+    if (!strcmp(name, "glFramebufferTexture2D")) return (void *)glFramebufferTexture2D;   /* PAD-1673 */
+    if (!strcmp(name, "glDeleteTextures")) return (void *)glDeleteTextures;
     if (!strcmp(name, "glTexParameteri")) return (void *)glTexParameteri;
     if (!strcmp(name, "glShaderSource"))  return (void *)glShaderSource;
     if (!strcmp(name, "glUniform4fv"))    return (void *)glUniform4fv;

@@ -56,12 +56,9 @@ _EXPORTS = (
 )
 
 
-def _card_kind(card, folder, details):
-    """How the Extract tab's card relates to the extract already in *folder* (PAD-421):
-    ``"other"`` when the folder holds the extract of a different card, so the page can say
-    the project is not this card's; ``""`` when it is (or a build of it), or nothing to
-    compare.  DragonRR picked a custom Godzilla card over a folder holding the stock card's
-    extract, and the page read as if this card were extracted."""
+def _card_rel(card, folder, details):
+    """``card_relation``'s kind for the card and the extract in *folder* ("source", "build",
+    "other", "other_build"), ``""`` when there is nothing to compare."""
     if not card or not details.get("baseline") or not details.get("source_name"):
         return ""
     from ...core.extract_source import card_relation
@@ -69,7 +66,7 @@ def _card_kind(card, folder, details):
         rel = card_relation(card, folder, measure=True)
     except Exception:                                   # noqa: BLE001
         return ""
-    return "other" if rel and rel.get("kind") in ("other", "other_build") else ""
+    return (rel or {}).get("kind") or ""
 
 
 def _card_project(card, folder, candidates):
@@ -188,6 +185,7 @@ class ExtractTab(TabService):
         self._followed_card = ""      # PAD-421: the last card whose project was opened
         self._stats_pair = None       # PAD-435: (folder, card) the last stats described
         self._offered = set()         # PAD-435: the (folder, card) pairs already offered
+        self._existing_seq = 0        # the "Existing extraction" box's last check (Simon)
         self._stats_after = None
         self._stats_thread = None
         self._info_seq = 0
@@ -959,6 +957,11 @@ class ExtractTab(TabService):
 
     # -- the red panels -------------------------------------------------
     @rpc
+    def restart_as_admin(self):
+        """The panel's Restart as administrator (PAD-1563)."""
+        return bool(self.app.restart_as_admin("extract"))
+
+    @rpc
     def toggle_admin_warning(self):
         self._toggle_admin_warning()
         return self._admin_collapsed
@@ -1526,7 +1529,9 @@ class ExtractTab(TabService):
             except Exception:                           # noqa: BLE001
                 details = None
             if details is not None:
-                details["card_kind"] = _card_kind(card, folder, details)
+                details["card_rel"] = _card_rel(card, folder, details)
+                details["card_kind"] = ("other" if details["card_rel"]
+                                        in ("other", "other_build") else "")
                 try:
                     details["card_project"] = _card_project(card, folder, candidates)
                 except Exception:                       # noqa: BLE001
@@ -1563,6 +1568,7 @@ class ExtractTab(TabService):
                           "rows": [[str(a), str(b)] for a, b in rows],
                           "details": details})
         prev, self._stats_pair = self._stats_pair, (_same(folder), _same(card))
+        self._existing_follow(folder, card, details)
         self._follow_card_project(details)
         self._offer_card_project(prev, details)
 
@@ -1689,6 +1695,152 @@ class ExtractTab(TabService):
         if not folder or not os.path.isdir(folder):
             return False
         return self._open_folder(folder)
+
+    # ------------------------------------------------------------------
+    # The Select card tab's "Existing extraction" box.  Simon (DragonRR), 2026-11-28:
+    # "Below the path for the selected card there should be another path box ... Already
+    # have this card extracted? Select the folder and PAD will use it if it is viable", and
+    # "Make it clear - if the user has a viable extraction that it is viable after he is
+    # returned to the select card tab."  A viable folder is opened as the project; any other
+    # leaves the open project alone and says why (core/existing_extract.py).
+    # ------------------------------------------------------------------
+    def _card_path(self):
+        card = (self.extract_input_var.get() or "").strip()
+        return card if card and os.path.isfile(card) else ""
+
+    @rpc
+    def browse_existing(self):
+        card = self._card_path()
+        if not card or self.window._is_running():
+            return False
+        path = self.window.ask_folder(
+            "extract_existing", "Select the folder holding this card's extraction",
+            initialdir=self.window._initialdir_for(self._project_folder(), card))
+        if not path:
+            return False
+        return self.check_existing(path)
+
+    @rpc
+    def check_existing(self, folder):
+        """Check *folder* against the picked card on a worker; a viable one is opened."""
+        folder = (folder or "").strip().strip('"')
+        card = self._card_path()
+        if not folder or not card or self.window._is_running():
+            return False
+        self._start_existing_check(card, os.path.normpath(folder))
+        return True
+
+    def _start_existing_check(self, card, folder):
+        """Check *folder* against *card* on a worker (:func:`existing_extract.check`); the
+        box says what it is doing meanwhile (reading a card takes a while: card_hash)."""
+        self._existing_seq += 1
+        seq = self._existing_seq
+        self.set(existing={"card": card, "folder": folder, "state": "checking",
+                           "text": "Checking the folder…", "changes": ""})
+        mfrs = list(self.window.manufacturers)
+        mfr = self.mfr
+        caption = (self.get("detected") or {}).get("caption") or ""
+
+        def _game_of(f):
+            return (H.project_details(f, mfrs, mfr) or {}).get("game") or ""
+
+        def _say(text):
+            self.ctx.loop.post(self._existing_saying, seq, text)
+
+        def _work():
+            from ...core import existing_extract as EE
+            try:
+                verdict = EE.check(card, folder, _game_of, _say)
+            except Exception:                           # noqa: BLE001
+                log.exception("existing extraction: check")
+                verdict = {"kind": EE.NONE, "folder": folder}
+            self.ctx.loop.post(self._existing_checked, seq, card, folder, verdict,
+                               EE.message(verdict, caption))
+
+        threading.Thread(target=_work, daemon=True, name="extract-existing").start()
+
+    def _existing_saying(self, seq, text):
+        cur = self.get("existing") or {}
+        if seq == self._existing_seq and cur.get("state") == "checking":
+            self.set(existing=dict(cur, text=text))
+
+    def _existing_checked(self, seq, card, picked, verdict, text):
+        from ...core import existing_extract as EE
+        if seq != self._existing_seq or _same(self._card_path()) != _same(card):
+            return
+        if verdict.get("kind") not in EE.VIABLE:
+            # "open": the folder is the project already open (Project > Open, PAD-421's
+            # follow), so the box cannot say PAD is not using it
+            self.set(existing={"card": card, "folder": picked, "state": "bad",
+                               "text": text, "changes": "",
+                               "open": _same(self._project_folder()) == _same(
+                                   verdict.get("folder") or picked)})
+            return
+        folder = verdict.get("folder") or picked
+        if _same(self._project_folder()) != _same(folder):
+            self._followed_card = card            # PAD-421's follow is answered
+            if not self._open_folder(folder):
+                self.set(existing={"card": card, "folder": folder, "state": "bad",
+                                   "text": "PAD is busy; try again when it has finished.",
+                                   "changes": ""})
+                return
+            if (self.extract_input_var.get() or "").strip() != card:
+                self.extract_input_var.set(card)
+            self.window.append_log("Using the extraction in %s for %s."
+                                   % (folder, os.path.basename(card)), "info")
+        self._existing_viable(card, folder, text)
+
+    def _existing_viable(self, card, folder, text):
+        prev = self.get("existing") or {}
+        keep = (prev.get("state") == "viable" and _same(prev.get("folder")) == _same(folder)
+                and _same(prev.get("card")) == _same(card))
+        self.set(existing={"card": card, "folder": folder, "state": "viable", "text": text,
+                           "changes": prev.get("changes") if keep and prev.get("changes")
+                           else "Counting changes…"})
+        self._existing_seq += 1
+        seq = self._existing_seq
+
+        def _work():
+            from ...core import existing_extract as EE
+            try:
+                line = EE.changes_line(EE.changes(folder))
+            except Exception:                           # noqa: BLE001
+                log.exception("existing extraction: changes")
+                line = ""
+            self.ctx.loop.post(self._existing_counted, seq, folder, line)
+
+        threading.Thread(target=_work, daemon=True, name="extract-existing-count").start()
+
+    def _existing_counted(self, seq, folder, line):
+        cur = self.get("existing") or {}
+        if seq != self._existing_seq or _same(cur.get("folder")) != _same(folder):
+            return
+        self.set(existing=dict(cur, changes=line))
+
+    def _existing_follow(self, folder, card, details):
+        """The project's stats came in: the box says the open project is this card's
+        extraction whichever way it was opened (the box, Project > Open, PAD-421's follow),
+        and forgets an answer about another card or another project."""
+        from ...core import existing_extract as EE
+        d = details or {}
+        cur = self.get("existing") or {}
+        if card and d.get("card_rel") in EE.VIABLE:
+            same = (_same(cur.get("card")) == _same(card)
+                    and _same(cur.get("folder")) == _same(folder))
+            if same and cur.get("state") == "viable":
+                self._existing_viable(card, folder, cur.get("text") or "")   # recount
+            elif not (same and cur.get("state") in ("checking", "bad"))                     and not self.window._is_running():
+                # never while a job runs: the check may read the whole card (card_hash)
+                # the same checks as a folder picked in the box (Simon: "Yes, tighten it"):
+                # a name-and-size match is read by content before the box says viable
+                self._start_existing_check(card, os.path.normpath(folder))
+            return
+        if not cur:
+            return
+        if (_same(cur.get("card")) != _same(card)
+                or (cur.get("state") == "viable" and _same(cur.get("folder")) != _same(folder))):
+            self._existing_seq += 1
+            self.set(existing=None)
 
     def _open_folder(self, folder):
         """Switch to the project in *folder*: opened as a recent project when it has its

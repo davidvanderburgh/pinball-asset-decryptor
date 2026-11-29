@@ -3,11 +3,15 @@
 // Blocks (recommended), C (recommended to hand to an AI agent) and the form (a playground).
 // The second step is that way's own: a name for blocks; a name, an optional brief for an
 // agent and the SDK's guide for C; a blank form or the form example (PAD-691: TARGET RUSH on every game).
+// PAD-1659: a fourth way, Video mode: a short game on the screen while the ball is held, made and played on the
+// Video modes tab (modes.new_video_mode makes it there). PAD-1670: its step offers three starter games to start from
+// (a boat chase with a boss, a thrust flight, a rhythm and button-sequence fight), whole and playable, with placeholder
+// art, music, sounds and clips made for PAD; or an empty mode.
 // The first-mode page shows the same tiles in place, and a tile there opens the wizard at
 // its second step. Python makes the mode (modes.new / example / new_blocks_mode /
 // new_code_mode / blocks_example); this only asks.
 
-import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, tip, cx, call } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, tip, cx, call, mediaUrl } from "../core/ui.js";
 
 // The three ways, in the order they are offered. level: how much it asks of a person (1-3).
 export const KINDS = [
@@ -34,6 +38,14 @@ export const KINDS = [
           "Its screen, clip, sounds and lights"],
     cant: ["Rules of your own: no counters, no If, no phases"],
     workIn: "Boxes to fill in; nothing to learn." },
+  { key: "video", icon: "play", title: "Video mode", badge: "New", badgeKind: "",
+    pitch: "A short video game on the screen, played with the flipper buttons and Action while the ball is held.",
+    level: 2, levelWords: "No coding",
+    can: ["Phases of ready-made game kinds: chase, boss, mash, thrust…",
+          "Its own pictures, animations and scrolling backgrounds",
+          "Played right here with the keyboard, a gamepad or the mouse"],
+    cant: ["Shots and lights on the playfield: it plays while the ball is held"],
+    workIn: "Made and played on the Video modes tab." },
 ];
 
 const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k]));
@@ -41,6 +53,7 @@ const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k]));
 // why a way can't be used here, or ""
 export function kindOff(s, key) {
   if (!s.project) return s.project_label || "Pick a project first.";
+  if (key === "video") return "";
   if (key === "form") return s.new_ok || s.ex_ok ? "" : (s.cap_text || s.ex_tip || s.project_label);
   return s.no_port || "";
 }
@@ -53,7 +66,7 @@ function Level({ n, words }) {
   </div>`;
 }
 
-function Tile({ k, off, onPick, compact }) {
+export function Tile({ k, off, onPick, compact }) {
   return html`<button type="button" class=${cx("nmw-tile", "nmw-" + k.key, off && "off", compact && "compact")} data-kind=${k.key}
       disabled=${!!off} onClick=${() => onPick(k.key)} ...${off ? tip(off) : {}}>
     <div class="nmw-tile-top">
@@ -74,14 +87,15 @@ function Tile({ k, off, onPick, compact }) {
   </button>`;
 }
 
-// The three tiles: the wizard's first step, and the first-mode page's choice.
-export function KindTiles({ s, onPick, compact }) {
-  return html`<div class=${cx("nmw-tiles", compact && "compact")}>
-    ${KINDS.map((k) => html`<${Tile} key=${k.key} k=${k} off=${kindOff(s, k.key)} onPick=${onPick} compact=${compact} />`)}
+// The three tiles: the wizard's first step, and the first-mode page's choice. PAD-1384: the JJP tab
+// passes its own three (kinds) and says itself why one can't be used (offOf).
+export function KindTiles({ s, onPick, compact, kinds = KINDS, offOf = kindOff }) {
+  return html`<div class=${cx("nmw-tiles", compact && "compact", kinds.length === 4 && "n4")}>
+    ${kinds.map((k) => html`<${Tile} key=${k.key} k=${k} off=${offOf(s, k.key)} onPick=${onPick} compact=${compact} />`)}
   </div>`;
 }
 
-function EnterKey({ onEnter }) {
+export function EnterKey({ onEnter }) {
   const ref = useRef(onEnter);
   ref.current = onEnter;
   useEffect(() => {
@@ -107,19 +121,21 @@ async function copyText(text) {
 }
 
 // What an AI agent is told: the mode's file, the SDK's guide, and what the mode is to do.
-export function agentBrief({ game, file, sdkDoc, brief }) {
+// PAD-1410: mpfDoc, when the maker says the game was written in MPF: the porting guide beside the SDK's.
+export function agentBrief({ game, file, sdkDoc, brief, mpfDoc }) {
   return [
     `Write a game mode in C for ${game || "this Stern Spike 2 game"}.`,
     brief && brief.trim() ? `What it does: ${brief.trim()}` : "What it does: (describe the mode here)",
     `Its file is ${file}: a copy of the Mode SDK's template, already in the card project. Change only that mode's folder.`,
     `Read ${sdkDoc} top to bottom first, then pad_mode.h and template_mode.c beside it. MODE_SDK.md says how to build the mode and test it in the emulator.`,
+    ...(mpfDoc ? [`It ports a game written in the Mission Pinball Framework (MPF: YAML config and Python). Read ${mpfDoc} next: it maps MPF's modes, shots, counters, timers, player and machine variables, ball saves, multiballs, carousels and widgets onto the SDK, with a whole game ported as the worked example.`] : []),
   ].join("\n");
 }
 
-function NameField({ id, name, setName, ask }) {
+export function NameField({ id, name, setName, ask, placeholder }) {
   return html`<div class="stack nmw-name">
     <label class="lbl" for=${id}>${ask || "What is the mode called?"}</label>
-    <${Field} id=${id} value=${name} onChange=${setName} autoFocus />
+    <${Field} id=${id} value=${name} onChange=${setName} placeholder=${placeholder || ""} autoFocus />
   </div>`;
 }
 
@@ -151,7 +167,60 @@ function BlocksStep({ s, name, setName, onExample }) {
   </div>`;
 }
 
-function CStep({ s, name, setName, brief, setBrief }) {
+// The starter games (PAD-1670), fetched once a session: [{id, title, kind, blurb, phases, preview}]
+let STARTERS = null;
+export function useStarters() {
+  const [list, setList] = useState(STARTERS || []);
+  useEffect(() => {
+    if (STARTERS) return undefined;
+    let live = true;
+    Promise.resolve(call("vmodes.starters")).then((r) => { STARTERS = Array.isArray(r) ? r : []; if (live) setList(STARTERS); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return list;
+}
+
+// Start from: a starter game or empty. pick: the starter's id, or "" for empty.
+export function StarterCards({ list, pick, onPick, compact = false }) {
+  const card = (st) => html`<button type="button" key=${st.id} data-starter=${st.id}
+      class=${cx("nmw-starter", pick === st.id && "on", compact && "compact")} aria-pressed=${pick === st.id}
+      onClick=${() => onPick(st.id)} ...${tip({ head: st.title + ": " + st.kind, lines: [st.blurb,
+        "Its phases: " + (st.phases || []).map((p) => p.title || p.id).join(", ") + ", with an intro, a win and a loss clip."] })}>
+    <span class="nmw-starter-pic">${st.preview ? html`<img src=${mediaUrl(st.preview)} alt="" draggable="false" />` : null}</span>
+    <span class="nmw-starter-words"><b>${st.title}</b><span class="small muted">${st.kind}</span>
+      ${compact ? null : html`<span class="nmw-starter-phases">${(st.phases || []).map((p) => html`<span key=${p.id} class="nmw-starter-phase">${p.title || p.id}</span>`)}</span>`}</span>
+  </button>`;
+  return html`<div class=${cx("nmw-starters", compact && "compact")} role="group" aria-label="Start from">
+    ${list.map(card)}
+    <button type="button" data-starter="" class=${cx("nmw-starter", "empty", !pick && "on", compact && "compact")} aria-pressed=${!pick}
+        onClick=${() => onPick("")} ...${tip("An empty mode: one blank phase, nothing on the stage. Bring your own pictures in and pick game kinds for its phases.")}>
+      <span class="nmw-starter-pic"><${Icon} name="plus" /></span>
+      <span class="nmw-starter-words"><b>Empty</b><span class="small muted">Start from nothing</span></span>
+    </button>
+  </div>`;
+}
+
+function VideoStep({ name, setName, starters, starter, setStarter }) {
+  const st = starters.find((x) => x.id === starter);
+  return html`<div class="nmw-step">
+    <div class="nmw-sub">Start from this</div>
+    <${StarterCards} list=${starters} pick=${starter} onPick=${setStarter} />
+    <${NameField} id="nmw-video-name" name=${name} setName=${setName} placeholder=${st ? st.title : ""} />
+    <div class="nmw-how">
+      ${st ? html`
+        <div class="nmw-how-row"><span class="nmw-num">1</span><span>A copy of ${st.title} goes in this project's modes folder, whole and playable: its phases, its intro, win and loss clips, its music and sounds.</span></div>
+        <div class="nmw-how-row"><span class="nmw-num">2</span><span>Its art is placeholder made for PAD. Swap it for your own first: the Video modes tab lists each placeholder with a Swap button.</span></div>
+        <div class="nmw-how-row"><span class="nmw-num">3</span><span>Play tries it right there, with the flipper buttons on Left and Right Shift and Action on Space.</span></div>`
+      : html`
+        <div class="nmw-how-row"><span class="nmw-num">1</span><span>It starts empty in this project's modes folder and opens on the Video modes tab.</span></div>
+        <div class="nmw-how-row"><span class="nmw-num">2</span><span>Bring its pictures in there: sprites, sprite sheets, GIFs, backgrounds.</span></div>
+        <div class="nmw-how-row"><span class="nmw-num">3</span><span>Play tries it right there, with the flipper buttons on Left and Right Shift and Action on Space.</span></div>`}
+    </div>
+  </div>`;
+}
+
+function CStep({ s, name, setName, brief, setBrief, mpf, setMpf }) {
   return html`<div class="nmw-step">
     <div class="nmw-cols">
       <div class="stack nmw-col">
@@ -163,6 +232,9 @@ function CStep({ s, name, setName, brief, setBrief }) {
           <div class="small muted wrap">Say what the mode should do. Make it and copy for an agent makes the mode, then copies what to tell the agent: its file, the SDK's guide, and this.</div>
           <textarea class="nmw-brief" rows="3" placeholder="A two-minute hurry-up: the ramps light one by one, each pays more than the last…"
             value=${brief} onInput=${(e) => setBrief(e.currentTarget.value)}></textarea>
+          <label class="row small nmw-mpf" ...${tip({ head: "A game written in MPF", lines: ["The agent is told to read MPF_PORTING.md too: how MPF's modes, shots, counters, timers, variables, ball saves, multiballs and widgets become the SDK's calls."] })}>
+            <input type="checkbox" checked=${mpf} onChange=${(e) => setMpf(e.currentTarget.checked)} />
+            It ports a game I wrote in MPF (YAML and Python)</label>
         </div>
       </div>
       <div class="stack nmw-col">
@@ -170,6 +242,10 @@ function CStep({ s, name, setName, brief, setBrief }) {
         <div class="small muted wrap">Every call a mode can make, what each does on the machine, and how to build and try it.</div>
         <button type="button" class="modes-doc-link small nmw-sdk" ...${tip(s.sdk_doc || "")} onClick=${() => call("modes.open_sdk_doc")}>
           <${Icon} name="file" /> Open MODE_SDK.md, the SDK's guide</button>
+        <div class="nmw-sub">From the Mission Pinball Framework</div>
+        <div class="small muted wrap">A game written in MPF: its modes, shots, counters, timers, variables and widgets, and the SDK's call for each.</div>
+        <button type="button" class="modes-doc-link small nmw-sdk" ...${tip(s.mpf_doc || "")} onClick=${() => call("modes.open_mpf_doc")}>
+          <${Icon} name="file" /> Open MPF_PORTING.md, the porting guide</button>
       </div>
     </div>
   </div>`;
@@ -195,15 +271,21 @@ export function NewModeWizard({ s, start = "", onClose }) {
   const [kind, setKind] = useState(start || "");
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
+  const [mpf, setMpf] = useState(false);
   const [copied, setCopied] = useState("");
+  const starters = useStarters();
+  const [starter, setStarter] = useState(null);           // null: not picked yet, so the first starter
+  const pickedStarter = starter === null ? (starters[0] ? starters[0].id : "") : starter;
+  const starterTitle = (starters.find((x) => x.id === pickedStarter) || {}).title || "";
   const k = KIND[kind];
-  const named = !!name.trim();
+  const named = !!name.trim() || (kind === "video" && !!starterTitle);
   const make = async (agent) => {
     if (kind === "blocks" && named) { call("modes.new_blocks_mode", name.trim()); onClose(); return; }
+    if (kind === "video" && named) { call("modes.new_video_mode", name.trim() || starterTitle, pickedStarter || null); onClose(); return; }
     if (kind !== "c" || !named) return;
     const file = await call("modes.new_code_mode", name.trim());
     if (agent && file) {
-      const ok = await copyText(agentBrief({ game: s.title_label || s.card_label, file, sdkDoc: s.sdk_doc, brief }));
+      const ok = await copyText(agentBrief({ game: s.title_label || s.card_label, file, sdkDoc: s.sdk_doc, brief, mpfDoc: mpf ? s.mpf_doc : "" }));
       if (!ok) { setCopied("Could not copy: the mode is made, its file is " + file); return; }
     }
     onClose();
@@ -214,6 +296,8 @@ export function NewModeWizard({ s, start = "", onClose }) {
   const footer = !k ? html`${limits}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
     : kind === "blocks" ? html`${back}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>
         <${Button} kind="primary" icon="blocks" disabled=${!named} onClick=${() => make(false)}>Make it<//>`
+    : kind === "video" ? html`${back}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>
+        <${Button} kind="primary" icon="play" disabled=${!named} onClick=${() => make(false)}>Make it<//>`
     : kind === "c" ? html`${back}<span class="grow"></span>${copied ? html`<span class="small warn-ink">${copied}</span>` : null}
         <${Button} onClick=${onClose}>Cancel<//>
         <${Button} icon="copy" disabled=${!named} onClick=${() => make(true)}
@@ -233,7 +317,8 @@ export function NewModeWizard({ s, start = "", onClose }) {
         <span class="nmw-pitch">${k.pitch}</span></div>
       ${kind === "blocks" ? html`<${BlocksStep} s=${s} name=${name} setName=${setName}
             onExample=${(n) => { call("modes.blocks_example", n); onClose(); }} />`
-        : kind === "c" ? html`<${CStep} s=${s} name=${name} setName=${setName} brief=${brief} setBrief=${setBrief} />`
+        : kind === "video" ? html`<${VideoStep} name=${name} setName=${setName} starters=${starters} starter=${pickedStarter} setStarter=${setStarter} />`
+        : kind === "c" ? html`<${CStep} s=${s} name=${name} setName=${setName} brief=${brief} setBrief=${setBrief} mpf=${mpf} setMpf=${setMpf} />`
         : html`<${FormStep} s=${s} onBlank=${() => { call("modes.new"); onClose(); }}
             onExample=${(n) => { call("modes.example", n); onClose(); }} />`}`}
     ${k && kind !== "form" ? html`<${EnterKey} onEnter=${() => make(false)} />` : null}

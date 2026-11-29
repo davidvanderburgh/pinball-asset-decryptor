@@ -1,0 +1,1273 @@
+#!/usr/bin/env python3
+"""mkspkmodes.py - custom modes on Spooky's Unity, Godot and P-ROC titles (PAD-1417, PAD-1418,
+PAD-1419, PAD-1420; docs/plans/spooky_modes.md).
+
+A mode is the same ``key = value`` file as on JJP (tools/jjp_emu/MODES.md); a title's modes are
+one folder of them (``title.cfg`` + ``*.mode``).  The runtime is the port report's ``engine``:
+
+  unity  ``padunity.so`` (preloaded by the update's launch line) + ``PadModes.dll`` (built against
+         the title's own Managed/, runs the modes through the game's own Mode, scoring and
+         callouts): tools/spooky_emu/modes/unity.
+  godot  ``pad_modes.gd`` (Looney Tunes): one more autoload, named by an ``override.cfg`` beside
+         main.x86_64, running the modes through the game's own Game.score and Audio:
+         tools/spooky_emu/modes/godot.
+  proc   ``padmodes_proc.py`` (Rick and Morty: SkeletonGame, Python 2.7): a package ``pad/`` in the
+         game's folder, which one line added to the folder's config.yaml loads as the game's
+         ``pinproc_class`` (``pad.padmodes_proc.PinPROC``); it adds one AdvancedMode of ours
+         running the modes through the game's own score, sounds and HD fonts:
+         tools/spooky_emu/modes/proc.
+  pinheck  ``padheck_<PRG>.bin`` (Jetsons, Domino's, Rob Zombie; PAD-1422, PAD-1423): compiled MIPS linked into the free flash of
+         the game's own ``<GAME>_Vnnn.PRG``, the modes packed after it as data, one call in the
+         game re-pointed at it: tools/spooky_emu/modes/pinheck.  The update is the stock zip with
+         its PRG replaced (build_prg_zip); Try it is that PRG in the pinHeck emulator on the stock card.
+
+How the runtime gets into the game is the port report's ``load``:
+
+  preload  (Scooby-Doo) the update's launch lines (sway_config, i3_config) start main.x86_64 with
+           LD_PRELOAD=pad/padunity.so; the game copies them into the system at its next start
+  dllmap   (Beetlejuice, Texas Chainsaw, Evil Dead, Halloween, Ultraman: their updates carry no
+           launch line) the update's own Mono config (main_Data/MonoBleedingEdge/etc/mono/config)
+           maps MonoPosixHelper, the library the game's serial port loads, to pad/padunity.so (the
+           dllmap build of the loader, which needs the real one beside it); Mono loads it when the
+           game opens its board, and its loader starts the runtime as the preload does
+  pinproc_class  (the P-ROC titles) the game folder's config.yaml gets
+           ``pinproc_class: pad.padmodes_proc.PinPROC``; procgame imports it to make the board
+
+and its ``update_container`` what the update file is around its tar.gz: ``tar.gz`` (Scooby-Doo,
+Texas Chainsaw, Evil Dead), ``gpg_signed`` (Beetlejuice: signed again with PAD's own key, as Write
+does, so the machine asks before it takes it) or ``gpg_symmetric`` (Halloween, Ultraman: encrypted
+again with the game's own passphrase, ``gpg_format``) or ``aes_zip`` (Rick and Morty: the .pkg is
+an AES-256-CBC ZIP, ``aes_key`` names the key; decrypted, its members copied as they are, and
+encrypted again with the game's own key, as Write does).
+
+  check <mode dir> --port <port.json>            the folder as the runtime will read it
+  stage <mode dir> <pad dir> --port <port.json>  the update's pad/ folder (the rig's Try it)
+  build <stock update> <mode dir> <new update> --port <port.json>
+                                                 the stock update again, with pad/ in it and
+                                                 its launch lines preloading the runtime (or
+                                                 its override.cfg loading it)
+  port <raw port.json> --label <label> --title <name> --ext <.ext> [--defaults <mode>] --out <json>
+                                                 the runtime's own report (PADMODES_PORT) made
+                                                 into the shipped port report
+
+Only the keys in KEYS run on Spooky today; any other JJP key is refused by name ("not on
+Spooky games yet"), never silently ignored.  The game multiplies every award by its points
+scale and rounds it (Scooby-Doo: x10, to 100): the port report says so, the build writes the
+scale into title.cfg for the runtime, and points the game would round are refused here.
+"""
+import argparse
+import collections
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tarfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UNITY = os.path.join(HERE, "unity")
+GODOT = os.path.join(HERE, "godot")
+PROC = os.path.join(HERE, "proc")
+PINHECK = os.path.join(HERE, "pinheck")
+PREBUILT = os.path.join(UNITY, "prebuilt")
+PORTS = os.path.join(HERE, "ports")
+#: where the runtime sits in the update (and so in /game/code/uptest on the machine)
+PAD_DIR = "pad"
+RUNTIME_SO = "/game/code/uptest/pad/padunity.so"
+#: Godot: the autoload override.cfg (beside main.x86_64, read by the engine at start) adds
+RUNTIME_GD = "/game/code/uptest/pad/pad_modes.gd"
+OVERRIDE_CFG = "override.cfg"
+OVERRIDE_TEXT = '[autoload]\n\nPadModes="*%s"\n' % RUNTIME_GD
+#: the files whose ``exec ... main.x86_64`` line starts the game (sway on 6.1 kernels, i3 on 5.10)
+LAUNCH_FILES = ("sway_config", "i3_config")
+#: the update's Mono config (under its uptest/ on the titles laid out that way); dllmap titles
+MONO_CONFIG = "main_Data/MonoBleedingEdge/etc/mono/config"
+_DLLMAP = re.compile(r'(<dllmap\s+dll="MonoPosixHelper"\s+target=")([^"]*)(")')
+#: P-ROC: the game folder's config.yaml, and the line that makes procgame load the runtime
+CONFIG_YAML = "config.yaml"
+PINPROC_CLASS = "pad.padmodes_proc.PinPROC"
+PINPROC_LINE = "pinproc_class: %s" % PINPROC_CLASS
+_PINPROC = re.compile(r"^\s*pinproc_class\s*:")
+_LAUNCH = re.compile(r"^(\s*exec\s+(?:--no-startup-id\s+)?)((?:env\s+(?:\S+=\S*\s+)*)?)(\S*main\.x86_64)(.*)$")
+MAX_MODES = 24
+
+
+class Refused(Exception):
+    pass
+
+
+def _jjp():
+    """tools/jjp_emu/mkjjpmodes.py: the mode file's grammar and value checks are shared."""
+    path = os.path.join(os.path.dirname(os.path.dirname(HERE)), "jjp_emu", "mkjjpmodes.py")
+    spec = importlib.util.spec_from_file_location("pad_mkjjpmodes_for_spooky", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+MJ = _jjp()
+
+#: the keys PadModes.cs takes, and their kinds (MJ.check_value's)
+KEYS = collections.OrderedDict([
+    ("name", "text"), ("title", "text"), ("start", "switches"), ("start_count", "int"),
+    ("shots", "switches"), ("points", "int"), ("seconds", "int"), ("complete", "int"),
+    ("complete_points", "int"),
+    ("sound_start", "sound_or_file"), ("sound_shot", "sound_or_file"), ("sound_complete", "sound_or_file"),
+    ("sound_end", "sound_or_file"),
+    ("font_title", "font"), ("font_value", "font"), ("font_timer", "font"),
+    ("title_color", "rgba"), ("value_color", "rgba"), ("timer_color", "rgba"), ("panel_color", "rgba"),
+    ("panel", ("middle", "bottom", "top", "none")),
+    # PAD-1424: JJP's start rules (MODES.md "Start rules from the game's hook lists")
+    ("start_on", "events"), ("start_after", "after"), ("start_score", "int"),
+    ("start_combo", "switches"), ("combo_seconds", "int"),
+    ("start_count_reset", ("game", "ball")), ("start_once", ("no", "ball", "game")),
+    # PAD-1623: a challenge of its own on the game's START BUTTON HOLD setting (glue_pc.cs)
+    ("start_hold", ("no", "yes")),
+    # PAD-1424: the game's lamps on a layer of ours, its coils, its balls (MODES.md "Balls and coils")
+    ("lamps", "lamps"), ("lamp_color", "rgb"), ("lamp_blink", "int"),
+    ("multiball", "multiball"), ("multiball_on", "switches"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
+    ("coil_start", "coil_pulse"), ("coil_shot", "coil_pulse"), ("coil_complete", "coil_pulse"),
+    ("coil_hold", "coil_hold"), ("coil_hold_on", "hold_on"),
+    # PAD-1424: a mode's own files (MODES.md "A mode's own sounds, music, picture and video")
+    ("sound_channel", ("fanfare", "fx", "speech", "music")),
+    ("music", "sound_file"), ("picture", "picture_file"), ("picture_at", "box"),
+    ("video", "video_file"), ("video_at", "box"), ("video_loop", ("yes", "no")),
+    # PAD-1508: Spike 2's rules (JJP's keys, MODES.md "Spike 2's rules"); penalty runs where the
+    # game's own score call takes points away
+    ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
+    ("penalty", "shot_points"), ("start_max", "int"), ("cooldown", "int"), ("start_also", "start_also"),
+    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_shot_every", "int"),
+    ("lamp_pattern", ("solid", "blink", "pulse", "chase")),
+    # PAD-1508 run 2: a mode inside another of ours (every engine: ours run side by side); a mode
+    # in a game mode's place (where the runtime sees the game start its modes)
+    ("inside", "inside"), ("in_place_of", "in_place"),
+    # PAD-1675: a video mode (its game made on the Video modes tab, built beside the .mode by the app)
+    ("video_mode", "video_mode"),
+])
+#: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
+#: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
+#: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
+VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
+                  "proc": ("proc",), "godot": ("godot",)}
+#: where the library is built (core/video_mode/engine/build.py host)
+LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                        "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
+#: PAD-1508: Spike 2's rules, and the engines whose runtime runs them so far
+SPIKE2_KEYS = ("shot_points", "points_ladder", "end_shots", "penalty", "start_max", "cooldown", "start_also",
+               "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")
+SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck")
+#: penalty takes points away through the game's own score call: SkeletonGame's game.score does; the
+#: other engines' award calls are not known to (Unity's titles each have their own)
+PENALTY_ENGINES = ("proc",)
+#: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
+#: mode queue does (game.modes.add); Unity's, Godot's and pinHeck's runtimes only see a game mode
+#: once it is running
+IN_PLACE_ENGINES = ("proc",)
+#: start_hold = yes (PAD-1623) needs a game whose held Start button plays a one-ball game of the
+#: mode its START BUTTON HOLD setting names (Halloween's and Ultraman's machineMode); Texas
+#: Chainsaw's and Evil Dead's hold restarts a running game, and the other titles have none
+START_HOLD_FRAMEWORKS = ("pinballController",)
+#: keys a mode file may give on several lines, and how many the runtimes take
+REPEATABLE = dict(MJ.REPEATABLE, penalty=8)
+#: what each engine's runtime plays from a file of the mode's own: Unity's AudioClip loader and
+#: VideoPlayer on Linux (VP8 webm only), Godot 4.1 (PCM wav: it has no Ogg loader for a file;
+#: Theora ogv),
+#: SkeletonGame's pygame mixer and its ffmpeg movie layer (H.264 mp4)
+MEDIA = {
+    "unity": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("webm",)},
+    "godot": {"sound_file": ("wav",), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("ogv",)},
+    "proc": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("mp4",)},
+}
+MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video")
+#: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
+#: title's modes hold coils (after a look at it on the machine, as on JJP)
+TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off"))])
+#: what the build writes into the staged title.cfg (never the person's)
+BUILD_TITLE_KEYS = ("points_scale",)
+#: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
+NOT_YET = tuple(k for k in MJ.KEYS if k not in KEYS)
+
+
+# ============================================================================ ports
+def ports():
+    """{label: port} for every port report shipped."""
+    out = {}
+    for fn in sorted(os.listdir(PORTS)) if os.path.isdir(PORTS) else ():
+        if fn.endswith(".json"):
+            with open(os.path.join(PORTS, fn), encoding="utf-8") as f:
+                out[fn[:-5]] = json.load(f)
+    return out
+
+
+def load_port(path_or_label):
+    p = path_or_label if os.path.isfile(path_or_label) else os.path.join(PORTS, path_or_label + ".json")
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def engine(port):
+    return (port or {}).get("engine") or "unity"
+
+
+_PH = []
+
+
+def ph():
+    """tools/spooky_emu/modes/pinheck/pinheck.py (the pinHeck PRG build), loaded once."""
+    if not _PH:
+        spec = importlib.util.spec_from_file_location("pad_pinheck_build", os.path.join(PINHECK, "pinheck.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PH.append(mod)
+    return _PH[0]
+
+
+def load_of(port):
+    """How the runtime gets into the game: "preload" or "dllmap" (Unity), "override" (Godot),
+    "pinproc_class" (P-ROC) (module doc)."""
+    if engine(port) == "proc":
+        return "pinproc_class"
+    if engine(port) == "godot":
+        return "override"
+    return (port or {}).get("load") or "preload"
+
+
+def runtime_files(port):
+    """The runtime's files the title runs - (padunity.so, PadModes.dll) on Unity (a dllmap title's
+    padunity.so is the dllmap build of the loader, unity/build.sh), (pad_modes.gd,) on Godot - or
+    Refused."""
+    if engine(port) == "pinheck":
+        b = ph().runtime_path(port.get("prg") or "?")
+        if not os.path.isfile(b):
+            raise Refused("no mode runtime built for %s (%s)" % (port.get("title", "this title"), b))
+        return (b,)
+    if engine(port) == "godot":
+        gd = os.path.join(GODOT, "pad_modes.gd")
+        if not os.path.isfile(gd):
+            raise Refused("no mode runtime for %s (%s)" % (port.get("title", "this title"), gd))
+        return (gd,)
+    if engine(port) == "proc":
+        py = os.path.join(PROC, "padmodes_proc.py")
+        if not os.path.isfile(py):
+            raise Refused("no mode runtime for %s (%s)" % (port.get("title", "this title"), py))
+        return (py,)
+    if engine(port) != "unity":
+        raise Refused("no mode runtime for %s's engine (%s) yet" % (port.get("title", "this title"), engine(port)))
+    so = os.path.join(PREBUILT, "padunity_dllmap.so" if load_of(port) == "dllmap" else "padunity.so")
+    dll = os.path.join(PREBUILT, port.get("runtime_dll") or "")
+    for p in (so, dll):
+        if not port.get("runtime_dll") or not os.path.isfile(p):
+            raise Refused("no mode runtime built for %s (%s)" % (port.get("title", "this title"), p))
+    return so, dll
+
+
+# ============================================================================ check
+def _int(v):
+    return int(v.replace(",", "").replace("_", "")) if MJ._INT.match(v or "") else None
+
+
+def video_ok(port):
+    """PAD-1675: True when *port*'s runtime plays video modes (:data:`VIDEO_RUNTIMES`)."""
+    if not port or port.get("screen") == "unity_player":       # Alice Cooper: its screen is another program's
+        return False
+    eng = engine(port)
+    build = (port.get("runtime_dll") or "").replace("\\", "/").split("/")[0] if eng == "unity" else eng
+    return build in VIDEO_RUNTIMES.get(eng, ())
+
+
+def keys_not_here(port):
+    """Every key *port*'s runtime cannot do: its port's ``keys_not_here`` (a pinHeck DMD: no fonts,
+    no colours, no files of a mode's own, no game modes to start after; PAD-1469 runs the rest)."""
+    out = set((port or {}).get("keys_not_here") or ())
+    if port is not None and not video_ok(port):
+        out.add("video_mode")                    # PAD-1675
+    if port is not None and engine(port) not in SPIKE2_ENGINES:
+        out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
+    if port is not None and engine(port) not in PENALTY_ENGINES:
+        out.add("penalty")
+    if port is not None and engine(port) not in IN_PLACE_ENGINES:
+        out.add("in_place_of")
+    if port is not None and port.get("framework") not in START_HOLD_FRAMEWORKS:
+        out.add("start_hold")
+    return out
+
+
+def _not_here(k, port, v=""):
+    """Why the title's runtime cannot do *k* (= *v*), or None."""
+    if k not in keys_not_here(port):
+        return None
+    if k == "start_hold" and (v or "").strip().lower() != "yes":
+        return None                               # "no" is every title's
+    t = port.get("title", "this game")
+    if k == "video_mode":
+        if engine(port) == "pinheck":
+            return ("video_mode is not on %s: its screen is a dot-matrix display run by a chip of its own, which "
+                    "plays the card's videos and lines of text, so a video mode cannot be drawn on it" % t)
+        if port.get("screen") == "unity_player":
+            return ("video_mode is not on %s: its screen is a separate player the game sends commands to, so a "
+                    "video mode cannot be drawn on it" % t)
+        return "video_mode is not on %s yet: its runtime does not play video modes" % t
+    if k == "start_hold":
+        return ("start_hold is not on %s: holding its Start button does not play a game of a mode "
+                "it can be given; start, start_on, start_after, start_score or start_combo can start "
+                "it in the normal game" % t)
+    if k == "in_place_of":
+        return ("in_place_of is not on %s: its runtime sees a game mode only once it runs, so ours cannot "
+                "start in its place; start_after starts a mode when one ends" % t)
+    if k == "penalty" and engine(port) in SPIKE2_ENGINES:
+        return ("penalty is not on %s: its game's own score call only adds points, so a mode cannot take "
+                "them away" % t)
+    if k in SPIKE2_KEYS and engine(port) not in SPIKE2_ENGINES:
+        return "%s is not on %s yet: its runtime does not run Spike 2's rules" % (k, t)
+    if k == "start_after":
+        return ("start_after is not on %s: the game has no modes of its own a mode could watch; "
+                "start_on, start_score or start_combo can start it" % t)
+    if k in ("sound_channel", "music", "picture", "picture_at", "video", "video_at", "video_loop"):
+        return ("%s is not on %s: a mode there plays the game's own sounds from its card and draws "
+                "the game's own DMD text, with no files of its own" % (k, t))
+    return ("%s is not on %s: its panel is the game's own text on the DMD, in the game's font "
+            "and colour" % (k, t))
+
+
+def token(name):
+    """A lamp or coil name as a mode file writes it: one word (Evil Dead's "REAR MAGNET" is
+    REAR_MAGNET, Beetlejuice's "RIGHT ORBIT ARROW" RIGHT_ORBIT_ARROW); the runtimes take either."""
+    return "_".join((name or "").split())
+
+
+def _known(port, key):
+    return {token(n).lower(): token(n) for n in (port or {}).get(key) or ()}
+
+
+def _coil(name, port, hold):
+    known = _known(port, "coil_holds" if hold else "coils")
+    if not port or not (port.get("coils") or ()):
+        return None if port is None else "%s has no coils a mode may use" % port.get("title", "this game")
+    if name.lower() in known:
+        return None
+    if hold and name.lower() in _known(port, "coils"):
+        return ("%s is not one of %s's coils built to stay on (magnets, posts, diverters, the shaker, "
+                "lights): %s" % (name, port.get("title", "this game"), ", ".join(sorted(known.values())) or "none"))
+    return "%s is not one of %s's coils a mode may fire" % (name, port.get("title", "this game"))
+
+
+def media_exts(port, kind):
+    """The file endings this title's runtime plays for *kind* (sound_file, picture_file,
+    video_file); () when it cannot show that at all (Alice Cooper's Unity player loads its own
+    pictures and videos by name only)."""
+    if (port or {}).get("screen") == "unity_player" and kind in ("picture_file", "video_file"):
+        return ()
+    if engine(port or {}) == "pinheck":
+        return ()
+    return MEDIA.get(engine(port or {}), MEDIA["unity"]).get(kind, ())
+
+
+def check_value(kind, v, port):
+    words = MJ._names(v)
+    if kind == "sound_or_file":
+        if "." in v and v.rsplit(".", 1)[1].lower() in MJ.MEDIA_EXTS["sound_file"] + ("mp3",):
+            return check_value("sound_file", v, port)
+        return check_value("sound", v, port)
+    if kind in ("sound_file", "picture_file", "video_file"):
+        exts = media_exts(port, kind)
+        what = {"sound_file": "sound", "picture_file": "picture", "video_file": "video"}[kind]
+        if not exts and engine(port or {}) == "pinheck":
+            return ("%s plays only the sounds on its own card, by their three-letter names (SFX/_F?/xxx.wav); "
+                    "no %s file of a mode's own" % ((port or {}).get("title", "this game"), what))
+        if not exts:
+            return ("%s's screen cannot show a %s of a mode's own (its Unity player shows the game's "
+                    "own by name only)" % ((port or {}).get("title", "this game"), what))
+        if "/" in v or "\\" in v or "." not in v or v.rsplit(".", 1)[1].lower() not in exts:
+            return "must be a %s file in the mode folder ending .%s" % (what, ", .".join(exts))
+        return None
+    if kind == "lamps":
+        known = _known(port, "lamps")
+        bad = [w for w in words if known and w.lower() not in known]
+        return None if not bad else "not one of %s's lamps: %s" % (port.get("title", "this game"), " ".join(bad))
+    if kind == "coil_pulse":      # <coil> [ms]
+        if not 1 <= len(words) <= 2:
+            return "must be <coil> [ms]"
+        return (len(words) > 1 and MJ._int_in(words[1], 1, 255, "ms")) or _coil(words[0], port, False)
+    if kind == "coil_hold":       # <coil> <ms> [power of 32]
+        if not 2 <= len(words) <= 3:
+            return "must be <coil> <ms> [power of 32]"
+        return (MJ._int_in(words[1], 100, 5000, "ms") or (len(words) > 2 and MJ._int_in(words[2], 1, 16, "power"))
+                or _coil(words[0], port, True))
+    if kind == "events":
+        p = MJ.check_value(kind, v, None)
+        if p:
+            return p
+        can = (port or {}).get("start_events")
+        bad = [t for t in MJ._names(v) if can is not None and t not in can]
+        if bad:
+            return "%s: %s's runtime cannot see that event (it can: %s)" % (
+                " ".join(bad), port.get("title", "this game"), ", ".join(can) or "none")
+        return None
+    if kind == "sound_at":        # <seconds left> <sound> (PAD-1508), the sound as this title takes one
+        parts = v.split(None, 1)
+        if len(parts) < 2 or not MJ._INT.match(parts[0]):
+            return "must be <seconds left> <sound>"
+        return MJ._int_in(parts[0], 1, 600, "seconds left") or check_value("sound_or_file", parts[1].strip(), port)
+    if kind == "sound":
+        known = set(port.get("sounds") or ()) if port else set()
+        if known and v not in known:
+            return "not one of %s's sounds (its callouts): %s" % (port.get("title", "this game"), v)
+        return None
+    return MJ.check_value(kind, v, port)
+
+
+#: keys a Unity-player screen (Alice Cooper's: the game's own text over TCP, one font, no boxes)
+#: cannot show
+UNITY_SCREEN_NOT = ("font_title", "font_value", "font_timer", "panel_color")
+
+
+def not_on_screen(k, port, v=""):
+    """Why *k* (= *v*) cannot show on this title's screen, or None."""
+    if (port or {}).get("screen") != "unity_player":
+        return None
+    h = (v or "").strip().lstrip("#")
+    if k.endswith("_color") and k not in UNITY_SCREEN_NOT and len(h) == 8 and h[6:].lower() != "ff":
+        return ("%s: %s's Unity player draws its text solid, so it cannot be see-through; give the "
+                "colour without its last two digits (%s)" % (k, port.get("title", "this game"), h[:6]))
+    if k in UNITY_SCREEN_NOT:
+        what = "font" if k.startswith("font_") else "box colour"
+        return ("%s: %s's screen is its Unity player, which draws the game's own text in its one font, "
+                "with no box behind it, so a %s cannot be set there; take the line out" % (
+                    k, port.get("title", "this game"), what))
+    return None
+
+
+def check_modes(mode_dir, port=None):
+    """-> (modes, problems), as the runtime will read the folder."""
+    problems, modes = [], []
+    if not os.path.isdir(mode_dir):
+        raise Refused("%s is not a folder" % mode_dir)
+    title_name = (port or {}).get("title", "this game")
+    title = {}
+    tpath = os.path.join(mode_dir, "title.cfg")
+    if os.path.isfile(tpath):
+        with open(tpath, encoding="utf-8", errors="replace") as f:
+            for n, k, v in MJ.parse_cfg(f.read()):
+                kind = TITLE_KEYS.get(k) or KEYS.get(k)
+                if _not_here(k, port, v):
+                    problems.append("title.cfg:%d: %s" % (n, _not_here(k, port, v)))
+                    continue
+                if k in BUILD_TITLE_KEYS:
+                    problems.append("title.cfg:%d: %s is the game's own (its port report says it); take "
+                                    "the line out" % (n, k))
+                    continue
+                if kind is None:
+                    problems.append("title.cfg:%d: %s" % (n, _unknown(k)))
+                    continue
+                if not_on_screen(k, port, v):
+                    problems.append("title.cfg:%d: %s" % (n, not_on_screen(k, port, v)))
+                    continue
+                p = check_value(kind, v, port)
+                if p:
+                    problems.append("title.cfg:%d: %s %s" % (n, k, p))
+                title[k] = v
+    files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
+    if not files:
+        problems.append("no .mode files in %s" % mode_dir)
+    if len(files) > MAX_MODES:
+        problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
+    rnd = int((port or {}).get("points_round") or 0)
+    for fn in files:
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            rows = MJ.parse_cfg(f.read())
+        m = dict(title)
+        for n, k, v in rows:
+            if k in TITLE_KEYS:
+                problems.append("%s:%d: %s belongs in title.cfg" % (fn, n, k))
+                continue
+            kind = KEYS.get(k)
+            if kind is None:
+                problems.append("%s:%d: %s" % (fn, n, _unknown(k)))
+                continue
+            why = _not_here(k, port, v) or not_on_screen(k, port, v)
+            if why:
+                problems.append("%s:%d: %s" % (fn, n, why))
+                continue
+            if kind == "video_mode":                  # PAD-1675: the built files are checked below
+                if not re.match(r"^[a-z][a-z0-9_]{0,59}$", v):
+                    problems.append("%s:%d: video_mode %s: a video mode's name is lower case letters, digits and _" % (fn, n, v))
+                m[k] = v
+                continue
+            p = check_value(kind, v, port)
+            if p:
+                problems.append("%s:%d: %s %s" % (fn, n, k, p))
+            if k in REPEATABLE and m.get(k):          # every line, newline-joined (PAD-1508)
+                if m[k].count("\n") + 1 >= REPEATABLE[k]:
+                    problems.append("%s:%d: more than %d %s lines; the runtime takes %d" % (
+                        fn, n, REPEATABLE[k], k, REPEATABLE[k]))
+                else:
+                    m[k] = m[k] + "\n" + v
+                continue
+            m[k] = v
+        m["file"] = fn
+        problems.extend(MJ.spike2_rule_problems(fn, m, mode_dir))
+        m.setdefault("name", fn[:-5])
+        if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes":
+            problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo): "
+                            "the mode would never start" % fn)
+        if m.get("start_combo") and len(MJ._names(m["start_combo"])) < 2:
+            problems.append("%s: start_combo needs two switches or more" % fn)
+        v = _int(m.get("start_score") or "")
+        if v is not None and v <= 0:
+            problems.append("%s: start_score must be above 0" % fn)
+        v = _int(m.get("combo_seconds") or "")
+        lo = 0 if engine(port) in SPIKE2_ENGINES else 1        # PAD-1508: 0 = no time limit
+        if v is not None and not lo <= v <= 60:
+            problems.append("%s: combo_seconds must be %d-60%s" % (fn, lo, " (0: no time limit)" if lo == 0 else ""))
+        for k in MEDIA_KEYS:
+            v = m.get(k, "")
+            if v and "." in v and "/" not in v and (k in ("music", "picture", "video") or
+                                                   v.rsplit(".", 1)[1].lower() in ("ogg", "wav", "mp3")) \
+                    and not os.path.isfile(os.path.join(mode_dir, v)):
+                problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
+        v = _int(m.get("lamp_blink") or "")
+        if v is not None and not 0 <= v <= 10:
+            problems.append("%s: lamp_blink must be 0-10 flashes a second" % fn)
+        if m.get("multiball_on") and not m.get("multiball"):
+            problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
+        balls = (port or {}).get("balls")
+        mbw = MJ._names(m.get("multiball") or "")
+        if balls and mbw and mbw[0].isdigit() and int(mbw[0]) > balls:
+            problems.append("%s: multiball %s: %s has %d balls" % (fn, mbw[0], title_name, balls))
+        if m.get("coil_hold") and title.get("coil_holds") != "on":
+            problems.append("%s: coil_hold is off on this title until title.cfg says coil_holds = on "
+                            "(after a look at it on the machine)" % fn)
+        if engine(port) == "pinheck":
+            tp = ph().title_problem(m.get("title") or m.get("name"), port.get("prg"))
+            if tp:
+                problems.append("%s: title %s" % (fn, tp))
+        if m.get("video_mode"):                         # PAD-1675: what the runtime reads is there
+            problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"]))
+        complete = _int(m.get("complete") or "0") or 0
+        if complete > 0 and not m.get("shots"):
+            problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
+        for k in ("points", "complete_points"):
+            v = _int(m.get(k) or "")
+            if rnd and v and v % rnd:
+                got = (-(-v // rnd) if (port or {}).get("points_round_up") else int(round(v / float(rnd)))) * rnd
+                problems.append("%s: %s = %s: %s rounds every award %sto %d, so it would score %s" % (
+                    fn, k, m[k], title_name, "up " if (port or {}).get("points_round_up") else "", rnd,
+                    format(got, ",")))
+        for k in ("seconds", "start_count", "complete"):
+            v = _int(m.get(k) or "")
+            if v is not None and v < 0:
+                problems.append("%s: %s must not be below 0" % (fn, k))
+        modes.append(m)
+    problems.extend(MJ.start_needs_problems(modes))
+    problems.extend(MJ.inside_problems(modes))
+    return modes, problems
+
+
+def _unknown(k):
+    if k in NOT_YET:
+        return "%s is not on Spooky games yet (the runtime would ignore it)" % k
+    return "unknown key %s" % k
+
+
+def start_text(m):
+    return MJ.start_text(m)
+
+
+# ============================================================================ stage and build
+def title_cfg_text(mode_dir, port):
+    """The staged title.cfg: the person's, plus what the runtime needs from the port report."""
+    text = ""
+    p = os.path.join(mode_dir, "title.cfg")
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = "".join(l for l in f.read().splitlines(True)
+                           if not re.match(r"\s*(%s)\s*=" % "|".join(BUILD_TITLE_KEYS), l))
+        if text and not text.endswith("\n"):
+            text += "\n"
+    return text + "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
+
+
+def video_files(mode_dir, slug):
+    """PAD-1675: the built files a video mode plays from (its .vmcfg, .vmpack and what the .vmcfg names), by name."""
+    out = [slug + ".vmcfg", slug + ".vmpack"]
+    try:
+        with open(os.path.join(mode_dir, slug + ".vmcfg"), encoding="utf-8") as f:
+            for line in f:
+                w = line.split()
+                if len(w) >= 3 and w[0] in ("pic", "clip"):
+                    out.append(w[2])
+                elif len(w) >= 4 and w[0] == "sound":
+                    out.append(w[3])
+    except OSError:
+        pass
+    return out
+
+
+def video_problems(mode_dir, slug):
+    """PAD-1675: why video mode *slug* cannot play from *mode_dir* (its files not built), or []."""
+    if not os.path.isfile(os.path.join(mode_dir, slug + ".vmcfg")) or not os.path.isfile(os.path.join(mode_dir, slug + ".vmpack")):
+        return ["video_mode %s is not built (the app builds it when it checks the modes; the Video modes tab makes "
+                "it)" % slug]
+    gone = [n for n in video_files(mode_dir, slug) if not os.path.isfile(os.path.join(mode_dir, n))]
+    if gone:
+        return ["video_mode %s: %s missing from the mode folder (build it again)" % (slug, ", ".join(gone[:4]))]
+    if not os.path.isfile(LIBPADVM):
+        return ["video_mode %s: the engine library is not built (%s)" % (slug, LIBPADVM)]
+    return []
+
+
+def pad_files(mode_dir, port):
+    """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder."""
+    modes, problems = check_modes(mode_dir, port)
+    if problems:
+        raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
+    rt = runtime_files(port)
+    if engine(port) == "godot":
+        out = [("pad_modes.gd", rt[0], 0o644)]
+        if any(m.get("video_mode") for m in modes):    # PAD-1675: the play and the engine as a GDExtension
+            out += [("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644),
+                    ("padvm_gd.so", os.path.join(GODOT, "prebuilt", "padvm_gd.so"), 0o755),
+                    ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
+    elif engine(port) == "proc":
+        # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
+        out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
+               ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644)]     # PAD-1675
+    else:
+        out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
+    out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
+    sent = set()
+    if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
+        out.append(("libpadvm.so", LIBPADVM, 0o755))
+    for m in modes:
+        out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
+        if m.get("video_mode"):
+            for n in video_files(mode_dir, m["video_mode"]):
+                if n not in sent:
+                    sent.add(n)
+                    out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
+        for k in MEDIA_KEYS:
+            v = m.get(k, "")
+            if v and v not in sent and os.path.isfile(os.path.join(mode_dir, v)):
+                sent.add(v)
+                out.append(("modes/" + v, os.path.join(mode_dir, v), 0o644))
+    stamp = "PAD custom modes (mkspkmodes.py, runtime %s) for %s: %s\n" % (
+        port.get("runtime", "?"), port.get("title", "?"), ", ".join(m["name"] for m in modes))
+    out.append(("README.txt", stamp.encode("utf-8"), 0o644))
+    return out
+
+
+def top_files(port):
+    """[(path at the update's top, bytes, mode)] the runtime needs beside main.x86_64: Godot's
+    override.cfg (the autoload that loads pad_modes.gd); nothing on Unity (its launch line)."""
+    if engine(port) == "godot":
+        return [(OVERRIDE_CFG, OVERRIDE_TEXT.encode("utf-8"), 0o644)]
+    return []
+
+
+def patch_config_yaml(text):
+    """The game folder's config.yaml with procgame's board class the runtime -> (text, changed).
+    Its own pinproc_class lines (a modes build built again; never in a stock one) go: one line,
+    ours, at the end."""
+    lines = [l for l in text.splitlines(True) if not _PINPROC.match(l)]
+    body = "".join(lines)
+    if body and not body.endswith("\n"):
+        body += "\n"
+    body += "\n# PAD custom modes (pad/padmodes_proc.py, mkspkmodes.py)\n%s\n" % PINPROC_LINE
+    return body, 1
+
+
+def launch_files(port):
+    """The launch files whose game line a modes build rewrites: a preload Unity title's; none on
+    a dllmap one (patched_names: its Mono config) or on Godot."""
+    return LAUNCH_FILES if engine(port) == "unity" and load_of(port) == "preload" else ()
+
+
+def _base_name(name):
+    return name.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def stock_prg(stock, port):
+    """A pinHeck title's stock PRG bytes from its update zip (or a PRG file); a PRG PAD built
+    comes back as the stock one it was made from."""
+    want = (port.get("prg") or "").upper() + ".PRG"
+    if stock.lower().endswith(".zip"):
+        import zipfile
+        with zipfile.ZipFile(stock) as z:
+            names = [n for n in z.namelist() if _base_name(n).upper() == want]
+            if not names:
+                raise Refused("%s has no %s: not the update this runtime knows" % (os.path.basename(stock), want))
+            data = z.read(names[0])
+    else:
+        with open(stock, "rb") as f:
+            data = f.read()
+    return ph().stock_of(data)
+
+
+def build_prg(stock, mode_dir, port):
+    """The modes PRG (bytes): the stock one with the runtime and these modes in its free flash."""
+    modes, problems = check_modes(mode_dir, port)
+    if problems:
+        raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
+    return build_prg_of(stock_prg(stock, port), modes, port)
+
+
+def build_prg_of(prg, modes, port):
+    try:
+        return ph().build_prg(ph().stock_of(prg), modes, port)
+    except ph().Refused as e:
+        raise Refused(str(e))
+
+
+def stage(mode_dir, pad_dir, port, stock=None):
+    """The pad/ folder on disk (the rig's Try it overlay); on a pinHeck title the modes PRG,
+    written to ``pad_dir/<PRG>`` from *stock* (the update zip) -> its path."""
+    if engine(port) == "pinheck":
+        if not stock:
+            raise Refused("Try it on %s needs its stock update (its PRG)" % port.get("title", "this game"))
+        data = build_prg(stock, mode_dir, port)
+        os.makedirs(pad_dir, exist_ok=True)
+        out = os.path.join(pad_dir, port["prg"] + ".PRG")
+        with open(out, "wb") as f:
+            f.write(data)
+        return out
+    if os.path.isdir(pad_dir):
+        shutil.rmtree(pad_dir)
+    for rel, src, mode in pad_files(mode_dir, port):
+        dst = os.path.join(pad_dir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if isinstance(src, bytes):
+            with open(dst, "wb") as f:
+                f.write(src)
+        else:
+            shutil.copyfile(src, dst)
+        os.chmod(dst, mode)
+    return pad_dir
+
+
+def patch_launch(text):
+    """A launch file with its game line preloading the runtime -> (text, changed lines).
+    A line that already preloads it is left alone (a modes update built again)."""
+    out, n = [], 0
+    for line in text.splitlines(True):
+        body = line.rstrip("\r\n")
+        m = _LAUNCH.match(body)
+        if m:
+            n += 1
+            if RUNTIME_SO not in m.group(2):
+                env = m.group(2) or "env "
+                pre = re.search(r"(?:^|\s)LD_PRELOAD=(\S*)", env)
+                if pre:                             # the line preloads something else too
+                    env = env.replace("LD_PRELOAD=" + pre.group(1),
+                                      "LD_PRELOAD=%s%s" % (RUNTIME_SO, ":" + pre.group(1) if pre.group(1) else ""), 1)
+                else:
+                    env = env + "LD_PRELOAD=%s " % RUNTIME_SO
+                body = m.group(1) + env + m.group(3) + m.group(4)
+                line = body + line[len(line.rstrip("\r\n")):]
+        out.append(line)
+    return "".join(out), n
+
+
+def patch_mono_config(text):
+    """The update's Mono config with MonoPosixHelper mapped to the runtime -> (text, changed
+    entries).  Already mapped (a modes update built again): left alone, and counted."""
+    n = [0]
+
+    def sub(m):
+        n[0] += 1
+        return m.group(1) + RUNTIME_SO + m.group(3)
+    return _DLLMAP.sub(sub, text), n[0]
+
+
+def _base(rel):
+    name = _norm(rel.replace("\\", "/"))
+    return name.split("/", 1)[1] if name.startswith("uptest/") else name
+
+
+def patch_file(rel, data, port):
+    """A file of the update as a modes build carries it -> (data, patched).  *rel* is its path in
+    the update; only the title's own way in (load_of) is touched."""
+    base = _base(rel)
+    load = load_of(port)
+    if load == "pinproc_class":
+        if _norm(rel.replace("\\", "/")) == CONFIG_YAML:          # the game folder's own, not config/*
+            text, n = patch_config_yaml(data.decode("utf-8", "surrogateescape"))
+            return text.encode("utf-8", "surrogateescape"), n
+        return data, 0
+    if load == "preload" and base in LAUNCH_FILES:
+        text, n = patch_launch(data.decode("utf-8", "surrogateescape"))
+        return text.encode("utf-8", "surrogateescape"), n
+    if load == "dllmap" and base == MONO_CONFIG:
+        text, n = patch_mono_config(data.decode("utf-8", "surrogateescape"))
+        return text.encode("utf-8", "surrogateescape"), n
+    return data, 0
+
+
+def patched_names(port):
+    """The base names of the files patch_file may change (for a scan by name)."""
+    if engine(port) == "proc":
+        return (CONFIG_YAML,)
+    if engine(port) != "unity":
+        return ()                                   # Godot: override.cfg, nothing patched
+    return LAUNCH_FILES if load_of(port) == "preload" else (os.path.basename(MONO_CONFIG),)
+
+
+def pad_dir_for(names):
+    """Where pad/ goes in an update laid out as *names*: beside main.x86_64 ("pad" or
+    "uptest/pad")."""
+    for n in names:
+        n = _norm(n.replace("\\", "/"))
+        base = _base(n)
+        if base == "main.x86_64":
+            return n[:-len(base)] + PAD_DIR
+    return PAD_DIR
+
+
+def _norm(name):
+    return name[2:] if name.startswith("./") else name
+
+
+# ============================================================================ containers
+def _spooky_gpg():
+    """The Spooky plugin's GPG helpers (the app's own, so Build and Write agree)."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from pinball_decryptor.plugins.spooky import gpg, games
+    return gpg, games
+
+
+def container_of(port):
+    return (port or {}).get("update_container") or "tar.gz"
+
+
+def unwrap(stock, tmp, port, log=print):
+    """The stock update's tar.gz -> its path (the stock file itself when it is one)."""
+    kind = container_of(port)
+    if kind == "tar.gz":
+        return stock
+    gpg, games = _spooky_gpg()
+    if kind == "gpg_signed":
+        log("taking the signature off %s..." % os.path.basename(stock))
+        gpg.strip_gpg_signature(stock, tmp)
+    elif kind == "gpg_symmetric":
+        log("decrypting %s..." % os.path.basename(stock))
+        gpg.decrypt_gpg_symmetric(stock, tmp, games.GPG_PASSPHRASES[port["gpg_format"]])
+    else:
+        raise Refused("%s: update container %s is not one this build knows" % (os.path.basename(stock), kind))
+    return tmp
+
+
+def wrap(tar_gz, out, port, log=print):
+    """The new tar.gz -> the update file the machine takes (*out*)."""
+    kind = container_of(port)
+    if kind == "tar.gz":
+        os.replace(tar_gz, out)
+        return
+    gpg, games = _spooky_gpg()
+    if kind == "gpg_signed":
+        log("signing it (PAD's own key: the machine asks before it takes it, as for any update Write makes)...")
+        gpg.sign_beetlejuice(tar_gz, out)
+    else:
+        log("encrypting it with the game's own passphrase...")
+        gpg.encrypt_gpg_symmetric(tar_gz, out, games.GPG_PASSPHRASES[port["gpg_format"]])
+
+
+def _gzipped(path):
+    with open(path, "rb") as f:
+        return f.read(2) == b"\x1f\x8b"
+
+
+def build_prg_zip(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):
+    """A pinHeck title's update: the stock zip again, every file as it was, its PRG the modes
+    PRG (the machine flashes the card's PRG into the game CPU from Service -> UPDATE CODE)."""
+    import zipfile
+    if os.path.abspath(stock) == os.path.abspath(out):
+        raise Refused("the new update must not replace the stock one")
+    data = build_prg(stock, mode_dir, port)
+    n_modes = len(check_modes(mode_dir, port)[0])
+    want = port["prg"].upper() + ".PRG"
+    tmp, t0, done, replaced = out + ".partial", time.time(), 0, False
+    try:
+        with zipfile.ZipFile(stock) as src, zipfile.ZipFile(tmp, "w") as dst:
+            infos = src.infolist()
+            total = sum(i.file_size for i in infos) or 1
+            for info in infos:
+                if cancelled():
+                    raise Refused("cancelled")
+                zi = zipfile.ZipInfo(info.filename, info.date_time)
+                zi.compress_type, zi.external_attr = info.compress_type, info.external_attr
+                if _base_name(info.filename).upper() == want and not replaced:
+                    dst.writestr(zi, data)
+                    replaced = True
+                    log("%s: the stock program with the mode runtime and %d mode(s) in its free flash "
+                        "(%d bytes, was %d)" % (info.filename, n_modes, len(data), info.file_size))
+                elif info.is_dir():
+                    dst.writestr(zi, b"")
+                else:
+                    with src.open(info) as fi, dst.open(zi, "w") as fo:
+                        shutil.copyfileobj(fi, fo, 1 << 20)
+                done += info.file_size
+                if progress:
+                    progress(done, total)
+        os.replace(tmp, out)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    log("built %s (%.2f GB) in %.0f s" % (out, os.path.getsize(out) / 1e9, time.time() - t0))
+    return out
+
+
+def build(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):
+    """The stock update again, written the same way (a tar.gz, or Looney Tunes' plain tar), with
+    pad/ beside its main.x86_64 and the runtime loaded: on Unity the title's way in (load_of)
+    patched, on Godot an override.cfg beside main.x86_64 naming it; unwrapped from and wrapped
+    again in the title's container (container_of).  A pinHeck title's: build_prg_zip."""
+    if engine(port) == "pinheck":
+        return build_prg_zip(stock, mode_dir, out, port, log, progress, cancelled)
+    if container_of(port) == "aes_zip":
+        return build_zip(stock, mode_dir, out, port, log, progress, cancelled)
+    files = pad_files(mode_dir, port)
+    tops = top_files(port)
+    if os.path.abspath(stock) == os.path.abspath(out):
+        raise Refused("the new update must not replace the stock one")
+    load = load_of(port)
+    tmp_in, tmp_tar, tmp_out = out + ".stock.partial", out + ".tar.partial", out + ".partial"
+    patched, prefix, total = 0, None, 0
+    names = patched_names(port)
+    t0 = time.time()
+    try:
+        src_path = unwrap(stock, tmp_in, port, log)
+        total = os.path.getsize(src_path)
+        gz = _gzipped(src_path)
+        with open(src_path, "rb") as raw, tarfile.open(fileobj=raw, mode="r|gz" if gz else "r|") as src, \
+                (tarfile.open(tmp_tar, mode="w:gz", compresslevel=1, format=tarfile.GNU_FORMAT) if gz
+                 else tarfile.open(tmp_tar, mode="w", format=tarfile.GNU_FORMAT)) as dst:
+            last = 0
+            for ti in src:
+                if cancelled():
+                    raise Refused("cancelled")
+                name = _norm(ti.name)
+                base = _base(name)
+                if prefix is None and base == "main.x86_64":
+                    prefix = name[:-len(base)]
+                if base == PAD_DIR or base.startswith(PAD_DIR + "/"):
+                    continue                        # an old modes build's pad/: replaced below
+                if base in (t[0] for t in tops):
+                    continue                        # an old modes build's override.cfg: the same
+                if ti.isfile() and os.path.basename(base) in names:
+                    data = src.extractfile(ti).read()
+                    new, n = patch_file(name, data, port)
+                    if n:
+                        patched += n
+                        log("%s: %s" % (name, "the game's launch line now preloads " + RUNTIME_SO
+                                        if load == "preload" else "Mono's MonoPosixHelper is now " + RUNTIME_SO))
+                    ti.size = len(new)
+                    dst.addfile(ti, io.BytesIO(new))
+                    continue
+                dst.addfile(ti, src.extractfile(ti) if ti.isfile() else None)
+                if progress and raw.tell() - last > (16 << 20):
+                    last = raw.tell()
+                    progress(last, total)
+            if names and not patched:
+                what = (", ".join(LAUNCH_FILES) + ": no launch line starting main.x86_64") if load == "preload" \
+                    else (MONO_CONFIG + ": no MonoPosixHelper dllmap")
+                raise Refused("%s has no way in for the runtime (%s): not an update this runtime knows"
+                              % (os.path.basename(stock), what))
+            if not names and prefix is None:
+                raise Refused("%s has no main.x86_64: not an update this runtime knows"
+                              % os.path.basename(stock))
+            now = int(time.time())
+            pre = prefix or ""
+            d = tarfile.TarInfo(pre + PAD_DIR)
+            d.type, d.mode, d.mtime = tarfile.DIRTYPE, 0o755, now
+            dst.addfile(d)
+            m = tarfile.TarInfo(pre + PAD_DIR + "/modes")
+            m.type, m.mode, m.mtime = tarfile.DIRTYPE, 0o755, now
+            dst.addfile(m)
+            for rel, srcf, mode in files:
+                data = srcf if isinstance(srcf, bytes) else open(srcf, "rb").read()
+                ti = tarfile.TarInfo(pre + PAD_DIR + "/" + rel)
+                ti.size, ti.mode, ti.mtime = len(data), mode, now
+                dst.addfile(ti, io.BytesIO(data))
+            for rel, data, mode in tops:
+                ti = tarfile.TarInfo(pre + rel)
+                ti.size, ti.mode, ti.mtime = len(data), mode, now
+                dst.addfile(ti, io.BytesIO(data))
+                log("added %s%s: it loads the runtime (%s) when the game starts" % (pre, rel, RUNTIME_GD))
+            log("added %s%s/: the runtime and %d mode file(s)" % (
+                pre, PAD_DIR, sum(1 for f in files if f[0].endswith(".mode"))))
+        if cancelled():
+            raise Refused("cancelled")
+        wrap(tmp_tar, tmp_out, port, log)
+        os.replace(tmp_out, out)
+    finally:
+        for p in (tmp_in, tmp_tar, tmp_out):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    if progress:
+        progress(total, total)
+    log("built %s (%.2f GB) in %.0f s" % (out, os.path.getsize(out) / 1e9, time.time() - t0))
+    return out
+
+
+# ============================================================================ ZIP updates (P-ROC)
+def _spooky_crypto():
+    _spooky_gpg()                                   # the repo on sys.path
+    from pinball_decryptor.plugins.spooky import crypto
+    return crypto
+
+
+def _aes_key(port):
+    crypto = _spooky_crypto()
+    key = crypto.AES_KEYS.get((port or {}).get("aes_key") or "")
+    if not key:
+        raise Refused("%s: no .pkg key for %s" % (port.get("title", "this title"), port.get("aes_key")))
+    return crypto, key
+
+
+def _raw_copy(src_fp, dst, info, chunk=8 << 20):
+    """One member of a ZIP into another as it is (its compressed bytes, no recompression)."""
+    import copy
+    import struct
+    import zipfile
+    src_fp.seek(info.header_offset)
+    head = src_fp.read(30)
+    if head[:4] != b"PK\x03\x04":
+        raise Refused("%s: damaged ZIP entry" % info.filename)
+    nlen, elen = struct.unpack("<HH", head[26:30])
+    src_fp.seek(info.header_offset + 30 + nlen + elen)
+    zi = copy.copy(info)
+    zi.extra = b""                                  # the source's zip64 / time extras: not ours
+    zi.flag_bits &= ~0x08                           # sizes in the header, no data descriptor
+    zi.header_offset = dst.fp.tell()
+    dst.fp.write(zi.FileHeader(zip64=zi.file_size > zipfile.ZIP64_LIMIT or zi.compress_size > zipfile.ZIP64_LIMIT))
+    left = info.compress_size
+    while left:
+        b = src_fp.read(min(chunk, left))
+        if not b:
+            raise Refused("%s: the ZIP ends inside it" % info.filename)
+        dst.fp.write(b)
+        left -= len(b)
+    dst.filelist.append(zi)
+    dst.NameToInfo[zi.filename] = zi
+    dst.start_dir = dst.fp.tell()
+    dst._didModify = True
+
+
+def build_zip(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):
+    """A P-ROC game-code .pkg again (the stock one decrypted; every member copied as it is but its
+    config.yaml, which gets the runtime's line; pad/ added) encrypted with the game's own key."""
+    import zipfile
+    files = pad_files(mode_dir, port)
+    if os.path.abspath(stock) == os.path.abspath(out):
+        raise Refused("the new update must not replace the stock one")
+    crypto, key = _aes_key(port)
+    tmp_in, tmp_zip, tmp_out = out + ".stock.partial", out + ".zip.partial", out + ".partial"
+    t0 = time.time()
+    total = os.path.getsize(stock)
+    try:
+        log("decrypting %s..." % os.path.basename(stock))
+        crypto.decrypt_aes_pkg(stock, tmp_in, key,
+                               progress_cb=(lambda d, t: progress(d // 3, total)) if progress else None)
+        if cancelled():
+            raise Refused("cancelled")
+        patched = 0
+        with zipfile.ZipFile(tmp_in) as src, zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED,
+                                                              allowZip64=True) as dst:
+            names = src.namelist()
+            marker = port.get("marker") or ""
+            if marker and marker not in names:
+                raise Refused("%s has no %s: not %s's game code" % (os.path.basename(stock), marker,
+                                                                    port.get("title", "this title")))
+            n, last = len(src.infolist()), 0
+            for i, info in enumerate(src.infolist()):
+                if cancelled():
+                    raise Refused("cancelled")
+                name = info.filename
+                if name == PAD_DIR or name.startswith(PAD_DIR + "/"):
+                    continue                        # an old modes build's pad/: replaced below
+                if name == CONFIG_YAML:
+                    data, k = patch_file(name, src.read(info), port)
+                    patched += k
+                    zi = zipfile.ZipInfo(name, info.date_time)
+                    zi.external_attr, zi.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
+                    dst.writestr(zi, data)
+                    log("%s: %s (procgame loads the runtime as the board's class)" % (name, PINPROC_LINE))
+                    continue
+                _raw_copy(src.fp, dst, info)
+                if progress and i - last > 200:
+                    last = i
+                    progress(total // 3 + (total // 3) * i // max(1, n), total)
+            if not patched:
+                raise Refused("%s has no %s: not a P-ROC game this runtime knows" % (os.path.basename(stock), CONFIG_YAML))
+            now = time.localtime()[:6]
+            for d in (PAD_DIR + "/", PAD_DIR + "/modes/"):
+                zi = zipfile.ZipInfo(d, now)
+                zi.external_attr = (0o40755 << 16) | 0x10
+                dst.writestr(zi, b"")
+            for rel, srcf, mode in files:
+                data = srcf if isinstance(srcf, bytes) else open(srcf, "rb").read()
+                zi = zipfile.ZipInfo(PAD_DIR + "/" + rel, now)
+                zi.external_attr, zi.compress_type = (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
+                dst.writestr(zi, data)
+            log("added %s/: the runtime and %d mode file(s)" % (
+                PAD_DIR, sum(1 for f in files if f[0].endswith(".mode"))))
+        os.remove(tmp_in)
+        if cancelled():
+            raise Refused("cancelled")
+        log("encrypting it with the game's own key...")
+        crypto.encrypt_aes_pkg(tmp_zip, tmp_out, key,
+                               progress_cb=(lambda d, t: progress(2 * total // 3 + d // 3, total)) if progress else None)
+        os.replace(tmp_out, out)
+    finally:
+        for p in (tmp_in, tmp_zip, tmp_out):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    if progress:
+        progress(total, total)
+    log("built %s (%.2f GB) in %.0f s" % (out, os.path.getsize(out) / 1e9, time.time() - t0))
+    return out
+
+
+# ============================================================================ the port report
+#: what each engine's scoring does to an award, for the port report (read from the game's code)
+POINTS = {
+    "godot": (10, "Game.score multiplies by the playfield multiplier (Game.multiplier) and a shot's "
+                  "special multiplier, and rounds to 10 (snapped(int(points * multiplier), 10)); the "
+                  "runtime calls it as the game's own awards do"),
+    "proc": (100, "RMGame.score multiplies by the playfield multiplier (game.multiplier) and rounds "
+                  "UP to the next 100 (x if x % 100 == 0 else x + 100 - x % 100); the runtime calls it "
+                  "as the game's own awards do"),
+}
+#: a title whose scoring is not its engine's (read from its code): Alice Cooper's ACGame.score is
+#: mainFunctions._score (PAD-1421)
+POINTS_TITLE = {
+    "alice_cooper": (10, "ACGame.score (mainFunctions._score) rounds UP to the next 10 (game.roundup) and "
+                         "applies no playfield multiplier; while the game's Billion Dollar Babies mode runs, "
+                         "or the game has turned scoring off, it scores nothing (the game's own awards too); "
+                         "the runtime calls it as the game's own awards do"),
+}
+#: what each engine's port report says about its runtime and its update (make_port)
+ENGINE_PORT = {
+    "godot": {"runtime_script": "pad_modes.gd"},
+    "proc": {"runtime_script": "padmodes_proc.py", "load": "pinproc_class", "points_round_up": True},
+}
+#: the P-ROC titles' updates: their .pkg key and the file only that game's ZIP has
+PROC_TITLES = {"rick_and_morty": {"update_container": "aes_zip", "aes_key": "rm_pkg", "marker": "RMGame.pyc"},
+               "alice_cooper": {"update_container": "aes_zip", "aes_key": "ac_pkg", "marker": "ACGame.py"}}
+
+
+def make_port(raw, label, title, ext, defaults=None, stock=None):
+    """The runtime's own report (PADMODES_PORT) -> the port report the app ships.  *stock*: the
+    stock update, for a title whose update name carries no version (Alice Cooper's
+    ac-gamecode.pkg): its name and size pick the port, as Halloween's code_H78.pkg does."""
+    game, _, ver = label.partition("-")
+    eng = raw.get("engine") or "unity"
+    if raw.get("game_version") and ver and raw["game_version"].replace("_", ".") != ver:
+        raise Refused("the report is from %s %s, not %s" % (raw.get("game_title"), raw["game_version"], ver))
+    m = raw.get("points_scale_measured") or {}
+    if not m.get("scored"):
+        raise Refused("the report has no points measurement: run a game with PADMODES_PORT to its first ball")
+    if int(m.get("multiplier") or 1) != 1:
+        raise Refused("the points were measured under a x%s playfield multiplier" % m["multiplier"])
+    scale = int(round(float(m["scored"]) / float(m["asked"])))
+    rnd, note = POINTS_TITLE.get(game) or POINTS.get(eng, (0, ""))
+    out = collections.OrderedDict([
+        ("title", title), ("game", game), ("version", ver), ("update_ext", ext), ("engine", eng),
+        ("made_by", "the runtime itself in the running game on the Spooky rig (PADMODES_PORT, "
+                    "%s/rigrun.sh --port)" % ("proc" if eng == "proc" else "unity")),
+    ])
+    out.update(ENGINE_PORT.get(eng, {}))
+    if eng == "proc":
+        out.update(PROC_TITLES.get(game, {}))
+    out["points_round"] = rnd
+    out["points_note"] = note
+    if defaults:
+        out["defaults"] = defaults
+    if stock:
+        out["update_name"] = os.path.basename(stock)
+        out["update_size"] = os.path.getsize(stock)
+        out["version_match"] = [os.path.basename(stock)]
+    for k, v in raw.items():
+        if k not in out and k != "points_scale_measured":
+            out[k] = v
+    out["points_scale"] = scale
+    return out
+
+
+def _defaults_from(mode_file):
+    with open(mode_file, encoding="utf-8", errors="replace") as f:
+        rows = MJ.parse_cfg(f.read())
+    keep = ("start", "shots", "sound_start", "sound_shot", "sound_complete")
+    return collections.OrderedDict((k, v) for _n, k, v in rows if k in keep)
+
+
+# ============================================================================ cli
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("dir")
+    c.add_argument("--port", required=True)
+    s = sub.add_parser("stage")
+    s.add_argument("dir")
+    s.add_argument("out")
+    s.add_argument("--port", required=True)
+    s.add_argument("--stock", help="a pinHeck title's stock update (its PRG is the one patched)")
+    b = sub.add_parser("build")
+    b.add_argument("stock")
+    b.add_argument("dir")
+    b.add_argument("out")
+    b.add_argument("--port", required=True)
+    r = sub.add_parser("port")
+    r.add_argument("raw")
+    r.add_argument("--label", required=True)
+    r.add_argument("--title", required=True)
+    r.add_argument("--ext", required=True)
+    r.add_argument("--defaults", help="a starter .mode file: the new mode form's picks")
+    r.add_argument("--stock", help="the stock update, when its name carries no version (its name and size "
+                                   "go in the port)")
+    r.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "port":
+            with open(a.raw, encoding="utf-8") as f:
+                raw = json.load(f)
+            p = make_port(raw, a.label, a.title, a.ext, _defaults_from(a.defaults) if a.defaults else None,
+                          a.stock)
+            with open(a.out, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(p, f, indent=1)
+                f.write("\n")
+            print("%s: %d switches, %d lamps, %d sounds, %d game modes, %d fonts, points x%d round %d" % (
+                a.out, len(p.get("switches") or ()), len(p.get("lamps") or ()), len(p.get("sounds") or ()),
+                len(p.get("game_modes") or ()), len(p.get("fonts") or ()), p["points_scale"], p["points_round"]))
+            return 0
+        port = load_port(a.port)
+        if a.cmd == "check":
+            modes, problems = check_modes(a.dir, port)
+            for p in problems:
+                print("problem: " + p)
+            print("%d mode(s), %d problem(s)" % (len(modes), len(problems)))
+            return 1 if problems else 0
+        if a.cmd == "stage":
+            print(stage(a.dir, a.out, port, a.stock))
+            return 0
+        build(a.stock, a.dir, a.out, port,
+              progress=lambda d, t: print("progress %d" % (d * 100 // max(1, t)), flush=True))
+        return 0
+    except Refused as e:
+        print("mkspkmodes: %s" % e, file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

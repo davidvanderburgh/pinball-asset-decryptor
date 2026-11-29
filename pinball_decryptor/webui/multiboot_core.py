@@ -292,6 +292,11 @@ CODESELECT_SRC = TOOL_DIR + "/codeselect"
 #: ``--selector-dir`` looks - ensurebuild.sh's own rules, called rather than
 #: copied (see :func:`install_selector_line`).
 ENSURESELECT = TOOL_DIR + "/ensureselect.sh"
+#: The PREVIEW's selector build: ``make all`` into a scratch directory, but
+#: only when a digest of the sources moved, and quiet unless it fails
+#: (PAD-1534: file times on an installed app could not be trusted, so every
+#: preview recompiled the whole menu program into the user's log).
+PREVIEWSELECT = TOOL_DIR + "/previewselect.sh"
 #: THE MENU'S COLOUR THEMES: the selector's own themes.json, one definition -
 #: the selector compiles it in, mkmulticard.py writes the keys, this tab shows
 #: the picker and the "make your own" colour grid.  Read once, on first use,
@@ -753,6 +758,24 @@ def row_paths(row):
     return [(row.path or "").strip().strip(chr(34))]
 
 
+def repeats_allowed(be):
+    """PAD-1498: may one image file sit on the card MORE THAN ONCE?
+
+    On a Stern Spike 2 card, yes: every image is its own games tree (the
+    compact build shares the files between the copies, so a second copy
+    costs next to nothing), and each image can keep settings, audits and
+    high scores of its own on the machine - which is the whole reason to
+    list one game twice (pb_lawww, Pinside: "multiples of the same image
+    to have different scores and settings for different events").  The
+    form refused it as "listed twice", and the preview, which only draws a
+    form that validates, stopped following the list: no logo or clip for
+    the new card and no more cards shown.
+
+    Every other platform keeps one store per game and no way to tell two
+    copies apart, so a second copy would be the same card twice: refused."""
+    return getattr(be, "key", "") == "stern"
+
+
 def form_trees(form):
     """Every GAME the form will write, in image order:
     ``[(image_index, path, row_index, member_index_or_None), ...]``.
@@ -952,6 +975,19 @@ class MultibootForm:
     # PAD-1309: seconds the coin door's BACK (EXIT on some machines) held in a game restarts
     # the machine into the menu; 0 = off.  images.conf back_hold= (not on JJP / DP)
     back_hold: int = 3
+    # Simon, 2026-11-22: how the menu is reached (images.conf boot_menu=, Spike 2): "menu" at power-up,
+    # "flipper" also by the right flipper held 5 s in attract with no game on, "hidden" only that way -
+    # and flip_guard=, the seconds the flippers must have been off (no game on) before that hold counts
+    boot_menu: str = "menu"
+    flip_guard: int = 60
+    # Simon (2026-11-27): "No boot menu with facility to enable/disable via service menu. Boot menu with ditto. Bootmenu
+    # - no service menu option (always boots to menu)": the games' BOOT MENU / BOOT MENU TIMER rows may change the menu
+    # (images.conf menu_rows=on); off, the menu is always as built
+    menu_rows: bool = False
+    # Simon (2026-11-26): "Start the TEST CARD entry" - a TEST CARD entry in the menu (mkmulticard --test-entry): the
+    # Test card tab's list, staged by the panel before the run (test_specs: selectmedia's --test arguments)
+    test_entry: bool = False
+    test_specs: tuple = ()
     #: The line across the top of the menu (C FB, PAD-135: "Can there be an
     #: option to change this text?").  '' is a real answer and means no line at
     #: all, so the field always names what the card will say - the selector's
@@ -1335,6 +1371,70 @@ def source_exists(path):
     return bool(p) and (os.path.isfile(p) or split_edits(p) is not None)
 
 
+#: PAD-1630: A PICTURE IN THE CARD'S PLACE.  Dustin's first image was
+#: images/<game>/assets/lcd/GameLogo.png - dropped on the Edit dialog, whose
+#: only drop target with the game's own logo showing is Replace image… - and
+#: every check here asked only whether the file was THERE.  So the size
+#: check, the preview and the selector handed a PNG to the tools as the
+#: card, the toolbox said "no MBR signature" and the menu could not be
+#: built, with nothing on the tab naming the file.  A card, ISO or update is
+#: never a picture, a clip or a sound, on any platform, so those are refused
+#: by name and by their first bytes (a logo saved without its extension).
+_MEDIA_EXTS = dict(
+    [(e, "picture") for e in (".png", ".jpg", ".jpeg", ".bmp", ".webp",
+                              ".tif", ".tiff", ".heic", ".svg", ".psd")]
+    + [(e, "video") for e in (".mp4", ".mov", ".m4v", ".mkv", ".avi",
+                              ".webm", ".flv", ".gif", ".wmv", ".mpg")]
+    + [(e, "sound") for e in (".wav", ".mp3", ".ogg", ".flac", ".m4a",
+                              ".aac", ".aif", ".aiff", ".opus")])
+_MEDIA_MAGIC = ((b"\x89PNG\r\n\x1a\n", "picture"), (b"\xff\xd8\xff", "picture"),
+                (b"GIF8", "video"), (b"\x1aE\xdf\xa3", "video"),
+                (b"OggS", "sound"), (b"fLaC", "sound"), (b"ID3", "sound"))
+
+
+def file_media_kind(path):
+    """'picture', 'video' or 'sound' when *path* is one - by its name, or by
+    its first bytes - else ''.  Never raises."""
+    p = (path or "").strip().strip('"')
+    kind = _MEDIA_EXTS.get(os.path.splitext(p)[1].lower())
+    if kind:
+        return kind
+    try:
+        with open(p, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return ""
+    for magic, k in _MEDIA_MAGIC:
+        if head.startswith(magic):
+            return k
+    if head[:4] == b"RIFF" and head[8:12] in (b"WAVE", b"AVI "):
+        return "sound" if head[8:12] == b"WAVE" else "video"
+    if head[4:8] == b"ftyp":
+        return "video"
+    return ""
+
+
+def not_card_reason(path, be=None):
+    """Why *path* cannot be an image of the card (a picture, a clip or a
+    sound), as a sentence, else ''.  A base card + edits pair is judged by
+    its base card."""
+    p = (path or "").strip().strip('"')
+    if not p:
+        return ""
+    pair = split_edits(p)
+    base = pair[0] if pair else p
+    kind = file_media_kind(base)
+    if not kind:
+        return ""
+    noun = getattr(be, "image_noun", "") or "card image"
+    tail = (" To show it on the menu, open Edit image… and set it as the "
+            "image's Picture." if kind == "picture" else
+            " To show it on the menu, open Edit image… and set it as the "
+            "image's video." if kind == "video" else "")
+    return ("%s is a %s, not a %s.%s"
+            % (os.path.basename(base), kind, noun, tail))
+
+
 def member_title(path):
     """A random card's game's name: its title - or, for a base card + edits,
     the edits folder's name, since every set over one card shares its title."""
@@ -1384,9 +1484,35 @@ def host_path(path):
         m = re.match(r"^/mnt/([a-zA-Z])(?=/|$)", p)
         if m:
             return m.group(1).upper() + ":" + p[len(m.group(0)):]
+        # PAD-1585: what rig.wsl_path made of a share and of WSL's own file
+        # system goes back too - an image from the card store (/mnt/wsl, the
+        # library's home since PAD-966) came back as a path Windows cannot
+        # open, so a card read back named images nothing on the PC could read
+        m = re.match(r"^/mnt/unc/([^/]+)/([^/]+)(?=/|$)", p)
+        if m:
+            return "//%s/%s%s" % (m.group(1), m.group(2), p[len(m.group(0)):])
+        if p == "/mnt/wsl" or p.startswith("/mnt/wsl/"):
+            distro = _shared_wsl_distro()
+            if distro:
+                return "//wsl.localhost/%s%s" % (distro, p)
     if _mac.enabled():
         return _mac.host_from_container(p)
     return p
+
+
+#: PAD-1585: the distro whose share :func:`host_path` names for /mnt/wsl (the same in every distro), found once
+_WSL_SHARE = {}
+#: tried in this order: the app's own runtime, then the usual default
+WSL_SHARE_DISTROS = ("PAD-Runtime", "Ubuntu")
+
+
+def _shared_wsl_distro():
+    r"""A distro whose ``\\wsl.localhost\<distro>\mnt\wsl`` Windows can open (``PAD_WSL_DISTRO`` first),
+    remembered for the session; "" when none."""
+    if "name" not in _WSL_SHARE:
+        names = [n for n in (os.environ.get("PAD_WSL_DISTRO"),) + WSL_SHARE_DISTROS if n]
+        _WSL_SHARE["name"] = next((n for n in names if os.path.isdir("//wsl.localhost/%s/mnt/wsl" % n)), "")
+    return _WSL_SHARE["name"]
 
 
 def rig_repo_dir():
@@ -1415,12 +1541,56 @@ def _norm(p):
     slashes, lower case; an output that does not exist yet has its parent
     resolved and the basename re-joined."""
     a = os.path.abspath(p)
-    if os.path.exists(a):
-        r = os.path.realpath(a)
-    else:
-        r = os.path.join(os.path.realpath(os.path.dirname(a)),
-                         os.path.basename(a))
+    try:
+        if os.path.exists(a):
+            r = os.path.realpath(a)
+        else:
+            r = os.path.join(os.path.realpath(os.path.dirname(a)),
+                             os.path.basename(a))
+    except OSError as e:
+        r = _resolve_by_hand(a, e)
     return os.path.normpath(r).replace("\\", "/").lower()
+
+
+_NORM_FALLBACK_SAID = []
+
+
+def _resolve_by_hand(a, err):
+    """:func:`_norm` when ``realpath`` cannot walk the path (PAD-1635).
+
+    WinError 448, "untrusted mount point": a process running with Windows'
+    RedirectionGuard mitigation refuses to traverse a junction a non-admin
+    user made - David's checkout reaches the card library through one
+    (``images`` -> ``D:\\Pinball\\images``).  Inno Setup 6.7.0-6.7.3 passed
+    that mitigation down to the app it relaunched after an in-app update,
+    and the multi-boot screen died on its first path.  Each link along the
+    path is read itself instead (reading a junction is not traversing it),
+    so a path through the library junction still comes out as the library
+    and :func:`under_library` still refuses it.  Said once per run in the
+    session log."""
+    cur = None
+    for part in a.split(os.sep):
+        cur = (part + os.sep) if cur is None else os.path.join(cur, part)
+        try:
+            target = os.readlink(cur)
+        except (OSError, ValueError, NotImplementedError):
+            continue
+        if target.startswith("\\\\?\\UNC\\"):
+            target = "\\\\" + target[8:]
+        elif target.startswith("\\\\?\\"):
+            target = target[4:]
+        cur = os.path.join(os.path.dirname(cur), target)
+    if not _NORM_FALLBACK_SAID:
+        _NORM_FALLBACK_SAID.append(True)
+        try:
+            from ..core import session_log
+            session_log.append(
+                "Windows would not follow a folder link in %s (%s); read the "
+                "links one by one instead. Restarting the app from its "
+                "shortcut clears this." % (a, err), "warning")
+        except Exception:                               # noqa: BLE001
+            pass
+    return cur or a
 
 
 def _plain(p):
@@ -1462,12 +1632,27 @@ def under_library(path, resolve=True):
     return False
 
 
-def default_output_path(primary, platform="stern"):
+def default_output_path(primary, platform="stern", project=""):
     """``<dir of primary>/multi/<primary basename>.multi.raw`` - and when the
     primary lives IN the library (David's stock cards do), the first folder
     above it that is not: ``D:/Pinball/images/Stern/spike2/x.raw`` ->
     ``D:/Pinball/multi/x.multi.raw``.  A default the tool would refuse is
-    no default.  A JJP install ISO ends ``.multi.iso`` the same way."""
+    no default.  A JJP install ISO ends ``.multi.iso`` the same way.
+
+    WITH A PROJECT OPEN the card is the PROJECT'S (PAD-1385):
+    ``<project>/multi/<project name>.multi.raw``.  Keyed on the primary, two
+    projects starting from the same stock card (a two-image Godzilla and a
+    three-image one) both defaulted to ``D:/Pinball/multi/godzilla_pro-...
+    .multi.raw`` and each build overwrote the other's card.  A BOF, Spooky or
+    DP output keeps the name its machine's updater needs (``output_name``);
+    only its folder moves into the project."""
+    be = backend_for(platform)
+    folder = os.path.normpath(project) if project else ""
+    pname = os.path.basename(folder.rstrip("/\\")) if folder else ""
+    if pname:
+        name = be.output_name(primary) if be.key in ("bof", "spooky", "dp") \
+            else be.output_name(pname + ".raw")
+        return os.path.join(os.path.abspath(folder), "multi", name)
     d = os.path.dirname(os.path.abspath(primary))
     while under_library(d):
         parent = os.path.dirname(d)
@@ -1764,6 +1949,7 @@ def validate_form(form, sources=True):
         if _path:
             games_on_card.add(_norm(_path))
     seen = set()
+    repeats = repeats_allowed(be)         # PAD-1498
     for i, row in enumerate(form.images):
         if is_group(row):
             if len(row.members) < 2:
@@ -1771,6 +1957,10 @@ def validate_form(form, sources=True):
                             "group needs at least 2." % (i, len(row.members)))
             for mi, m in enumerate(row.members):
                 mp = (m.path or "").strip().strip('"')
+                bad = not_card_reason(mp, be)
+                if bad:
+                    errs.append("Image %d, game %d: %s" % (i, mi + 1, bad))
+                    continue
                 if not sources:
                     continue
                 if not mp:
@@ -1787,11 +1977,14 @@ def validate_form(form, sources=True):
                                     "on this card: %s" % (i, mi + 1, mp))
                 else:
                     key = _norm(mp)
-                    if key in seen:
+                    if key in seen and not repeats:
                         errs.append("Image %d, game %d is listed twice: %s"
                                     % (i, mi + 1, mp))
                     seen.add(key)
-            if row.keep and len(set(_norm(q) for q in row_paths(row))) != len(row.members):
+            # ONE RANDOM CARD ROLLING BETWEEN TWO COPIES OF ONE GAME is the
+            # same game with twice the odds, never what was meant - on any
+            # platform, repeats or not (PAD-1498 allows them across cards).
+            if len(set(_norm(q) for q in row_paths(row))) != len(row.members):
                 errs.append("Image %d names the same game twice." % i)
             if row.keep and sources:
                 # A GROUP'S MEMBERS MUST BE ONE RUN of image indexes - the
@@ -1817,7 +2010,10 @@ def validate_form(form, sources=True):
                                 % (i, what, val))
             continue
         p = (row.path or "").strip().strip('"')
-        if not sources:
+        bad = not_card_reason(p, be)
+        if bad:
+            errs.append("Image %d: %s" % (i, bad))     # PAD-1630
+        elif not sources:
             pass
         elif not p:
             errs.append("Image %d has no file." % i)
@@ -1825,7 +2021,7 @@ def validate_form(form, sources=True):
             errs.append("Image %d: no such file: %s" % (i, p))
         else:
             key = _norm(p)
-            if key in seen:
+            if key in seen and not repeats:
                 errs.append("Image %d is listed twice: %s" % (i, p))
             seen.add(key)
         for what, text in (("title", row.title), ("subtitle", row.subtitle)):
@@ -1874,6 +2070,10 @@ def validate_form(form, sources=True):
         errs.append("The countdown cannot be negative (0 = wait for START).")
     if not 0 <= int(form.back_hold) <= 60:
         errs.append("Hold BACK to restart takes 0 to 60 seconds (0 = off).")
+    if form.boot_menu not in BOOT_MENUS:
+        errs.append("Boot menu must be one of: %s." % ", ".join(BOOT_MENUS))
+    if int(form.flip_guard) not in FLIP_GUARDS:
+        errs.append("After a game takes %s seconds." % " or ".join(str(g) for g in FLIP_GUARDS))
     head = (form.heading or "").strip()
     # A NEWLINE WOULD END THE KEY in images.conf and turn the rest of the line
     # into an unknown one, so it is refused here rather than half-written; the
@@ -2815,6 +3015,9 @@ def prepare_args(form, media_dir, visual_only=False):
                      % (i, confirm_spec(form.images[ri]) if mi is None else "none")]
         # the menu's own picture never shows them: the preview leaves them out
         args += test_args(form)
+        # the TEST CARD entry's files (the Test card tab's list, staged by the panel)
+        if getattr(form, "test_entry", False):
+            args += list(getattr(form, "test_specs", ()) or ())
     args += ["--volume", str(int(form.volume))]
     return args
 
@@ -2907,6 +3110,24 @@ def _bof_build_args(form):
     return args
 
 
+#: images.conf boot_menu= words (mkmulticard.BOOT_MENUS) and the After a game choices (flip_guard=, seconds)
+BOOT_MENUS = ("menu", "flipper", "hidden")
+FLIP_GUARDS = (20, 60)
+
+
+def flip_args(form):
+    """mkmulticard's ``--boot-menu`` / ``--flip-guard`` (Simon, 2026-11-22: "Multiboot menu alone ... plus facility
+    to reinvoke the flippers ... No menu appears, available only through flippers")."""
+    if backend_for(form).key != "stern":
+        return []                       # the right flipper reads a Spike 2 node bus; other makers' cards are as they were
+    return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
+            # Simon (2026-11-27): the service menus' BOOT MENU rows decide, or never
+            + (["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"])
+            # the TEST CARD entry (Stern cards only, as the tab offers it): on, or taken off a card that has one
+            # (build, update and inject all take both)
+            + (["--test-entry"] if getattr(form, "test_entry", False) else ["--no-test-entry"]))
+
+
 def build_args(form):
     """``mkmulticard.py build``.  ``--layout auto`` = today's p7 layout for
     one extra image, the img1/img2/... partition for more.  A JJP form goes
@@ -2923,6 +3144,7 @@ def build_args(form):
         "--titles", ";".join(titles),
         "--timeout", str(int(form.timeout)),
         "--back-hold", str(int(form.back_hold)),
+    ] + flip_args(form) + [
         # --default names an IMAGE (so does the choice file, and so does the
         # menu's own memory); the tab's number is the highlighted ROW.  A row
         # that is a consuming group is named by its first member, and the
@@ -3045,7 +3267,7 @@ def inject_args(form, card):
             "--titles", ";".join(titles),
             "--subtitles", ";".join(subtitles),
             "--timeout", str(int(form.timeout)),
-            "--back-hold", str(int(form.back_hold)),
+            "--back-hold", str(int(form.back_hold))] + flip_args(form) + [
             "--default", str(row_first_image(form, int(form.default))),
             "--volume", str(int(form.volume))]
     args += default_card_args(form)
@@ -3076,7 +3298,7 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
             "--titles", ";".join(titles),
             "--subtitles", ";".join(subtitles),
             "--timeout", str(int(form.timeout)),
-            "--back-hold", str(int(form.back_hold)),
+            "--back-hold", str(int(form.back_hold))] + flip_args(form) + [
             # an IMAGE, as build's is (the tab's number is the ROW)
             "--default", str(row_first_image(form, int(form.default))),
             "--volume", str(int(form.volume))]
@@ -3138,10 +3360,53 @@ def preview_highlight(form, row_index):
 #: tried first because it is what every older machine has.  ``sh -c`` because
 #: every word of the step line is quoted (shell_line), which is what keeps this
 #: script's ``$`` for the shell that runs it.
+#:
+#: WHEN QEMU CANNOT RESERVE THE GUEST, THE KERNEL'S OWN ARM HANDLER RUNS IT
+#: (PAD-1630).  A Mac's container is x86-64 Linux, so on Apple silicon it runs
+#: under Rosetta, and an x86-64 qemu-arm there stops before the first
+#: instruction: "Unable to reserve 0xfffff000 bytes of virtual address space
+#: at 0x8000 (Success)" - Rosetta does not hand it the fixed 4 GB it maps the
+#: 32-bit guest into.  A smaller ``-R`` is no way out: ARM's commpage sits at
+#: 0xffff0000, and qemu aborts on it (measured, qemu 8.2).  But the Linux VM
+#: under that container is arm64 and registers its own native qemu-arm in
+#: binfmt_misc, which a --privileged container shares, so the menu program run
+#: as itself with ``QEMU_LD_PREFIX`` set to the rootfs (qemu's spelling of
+#: ``-L``) is drawn by a qemu that Rosetta never sees.  Only that one failure
+#: takes this path, and only for a ``-L`` line; every other error is the
+#: interpreter's own, passed through as it was.
+#:
+#: ...AND BEFORE THAT, THE IMAGE'S OWN ARM64 QEMU (PAD-1688).  Not every Mac's
+#: VM registers an ARM handler: Dustin's answered the menu program with "Exec
+#: format error", and every preview failed at frame 0 (exit 126).  The Mac
+#: image now carries Debian's arm64 qemu-arm-static at :data:`ARM64_QEMU`
+#: (multiboot_docker.DOCKERFILE), which the arm64 kernel runs natively, so it
+#: is tried first; the binfmt route stays for an image built before it (126:
+#: the file is not there or cannot run), and when neither can run the program
+#: the tool output says so in words instead of a bare exit code.  No other
+#: Linux has that file, so nothing changes off a Mac.  ``PAD_ARM64_QEMU``
+#: names another file in its place (the tests' stand-in).
+ARM64_QEMU = "/usr/local/lib/qemu-arm-static.arm64"
 QEMU_ARM = ["sh", "-c",
             'q=$(command -v qemu-arm-static || command -v qemu-arm) || '
             '{ echo "no qemu-arm-static or qemu-arm in this Linux" >&2; '
-            'exit 127; }; exec "$q" "$@"',
+            'exit 127; }; '
+            'e=$(mktemp 2>/dev/null) || exec "$q" "$@"; '
+            '"$q" "$@" 2>"$e"; rc=$?; '
+            'if [ "$rc" -ne 0 ] && [ "$1" = -L ] '
+            '&& grep -q "Unable to reserve" "$e"; then '
+            'echo "[preview] qemu-arm could not reserve the memory of the '
+            '32-bit guest in this Linux (an emulated x86-64 one)" >&2; '
+            'rc=126; a=${PAD_ARM64_QEMU:-' + ARM64_QEMU + '}; '
+            'if [ -x "$a" ]; then echo "[preview] drawing the menu with the '
+            'arm64 qemu-arm instead, which this computer runs natively" >&2; '
+            '"$a" "$@" 2>>"$e"; rc=$?; fi; '
+            'if [ "$rc" -eq 126 ]; then echo "[preview] drawing the menu '
+            'through the ARM handler of the system instead" >&2; '
+            'r=$2; shift 2; QEMU_LD_PREFIX=$r "$@" 2>>"$e"; rc=$?; '
+            'if [ "$rc" -eq 126 ]; then echo "[preview] error: this Linux '
+            'has no ARM handler either, so nothing here can run the menu '
+            'program to draw it" >&2; fi; fi; fi; '
+            'cat "$e" >&2; rm -f "$e"; exit "$rc"',
             "qemu-arm"]
 
 
@@ -3321,7 +3586,12 @@ def container_note(text):
                 "Build / flash card... builds its image the first time (a few "
                 "minutes) and starts it; the preview and the size check never "
                 "build one behind you, so they stay blank until then.")
-    if "/host/" in t and any(m in t for m in _UNMOUNTED_HOST):
+    # ON ONE LINE (PAD-1630): a run's output that names a /host/ card on one
+    # line and has a compiler's "stdio.h: No such file or directory" on
+    # another is no folder missing from the container, and saying so sent
+    # Dustin to mount a folder that was mounted.
+    if any("/host/" in ln and any(m in ln for m in _UNMOUNTED_HOST)
+           for ln in t.split("\n")):
         return ("The Linux container this Mac runs the tools in does not have "
                 "this folder mounted yet. Build / flash card... mounts it, and "
                 "offers to share it with the engine if the engine cannot see "
@@ -3541,12 +3811,13 @@ def ensure_selector_line(selector_dir, src_dir, build_dir=PREVIEW_BUILD_DIR,
     # (PAD-126).  Nothing about the emulator needs it, so a machine that runs
     # every title can still be this one.
     return (ensure
-            + "if make -C %s BUILD=%s ROOT=%s all; then echo %s %s; "
+            + "if bash %s %s %s %s; then echo %s %s; "
               "elif [ -x %s ]; then echo %s %s; "
               "elif [ ! -d %s ]; then echo %s; exit 1; "
               "elif ! command -v make >/dev/null 2>&1; then echo %s; exit 1; "
               "else echo %s; exit 1; fi"
-            % (_q(src_dir), _q(build_dir), _q(rootfs), tag, _q(built),
+            % (_q(PREVIEWSELECT), _q(src_dir), _q(build_dir), _q(rootfs),
+               tag, _q(built),
                _q(installed), tag, _q(installed), _q(lib),
                _q("[preview] error: no selector - the menu program is built "
                   "against the machine's own filesystem, and this PC has not "
@@ -3959,6 +4230,14 @@ def write_preview_conf(form):
         lines.append("footer=")
     elif (form.footer or "").strip():
         lines.append("footer=%s" % (form.footer or "").strip())
+    # ...and the right flipper's line along the bottom (Simon, 2026-11-22): the menu draws it for a card whose
+    # menu the right flipper comes back to, so the preview does too
+    # (PR #48 review, David: BACK and the right flipper are a choice, each named on the menu) - the preview
+    # says the ways back as the card will, so it carries both keys
+    if be.key == "stern":
+        lines.append("back_hold=%d" % max(0, int(form.back_hold)))
+        lines.append("boot_menu=%s" % (form.boot_menu or "menu"))
+        lines.append("flip_guard=%d" % int(form.flip_guard))
     # ...and the SETTINGS card, as the card will carry it (PAD-307): the
     # images' built profiles, which are what put the card in the menu, and
     # the owner's switch
@@ -4053,6 +4332,8 @@ def form_wants_media(form):
         for v in (art, anim, r.music):
             if (v or "").strip().strip('"').lower() not in ("", "none"):
                 return True
+    if getattr(form, "test_entry", False) and getattr(form, "test_specs", ()):
+        return True                                     # the TEST CARD entry's files travel in the media set
     return any((v or "").strip().strip('"').lower() not in ("", "none")
                for v in (form.sound_move, form.sound_confirm))
 
@@ -4146,10 +4427,17 @@ def testcard_colour_arg(form):
         return []
 
 
-def testcard_commands(form, out, media_dir, cwd=None, test_specs=None):
+def testcard_commands(form, out, media_dir, cwd=None, test_specs=None, p3_mib=0):
     """'Build test card…': the selector, the test pictures (``prepare`` with
     nothing else to render: no art, no clips, no sounds), then ``testcard``.
-    The first image on the list is only where the boot and rootfs come from."""
+    The first image on the list is only where the boot and rootfs come from.
+
+    A Spike 3 form (``platform="s3"``, PAD-1586) builds with ``mks3multi.py testcard``
+    instead: as root (the card's games partition is opened through dm-crypt with the
+    user's own key), the Spike 3 menu program, no room for network updates (the card
+    is the size of the card it is made from)."""
+    if backend_for(form).key == "s3":
+        return _s3_testcard_commands(form, out, media_dir, cwd, test_specs)
     primary = wsl(form.images[0].path)
     prep = [SELECTMEDIA, "prepare", "--primary", primary, "--art", "0=none", "--anim", "0=none",
             "--music", "0=none", "--sound-move", "none", "--sound-confirm", "none",
@@ -4158,10 +4446,30 @@ def testcard_commands(form, out, media_dir, cwd=None, test_specs=None):
             "--volume", str(int(form.volume))]
     tc = [MKMULTICARD, "testcard", "--primary", primary, "--out", wsl(out),
           "--selector-dir", form.selector_dir or DEFAULT_SELECTOR_DIR,
-          "--media-dir", wsl(media_dir)] + testcard_colour_arg(form)
+          "--media-dir", wsl(media_dir)] + testcard_colour_arg(form) + (
+              # Simon (2026-11-22): room for test files sent later over the network
+              ["--p3-mib", str(int(p3_mib))] if p3_mib else [])
     return install_selector_commands(form, cwd) + [
         ("prepare", step_command("prepare", prep, form, cwd)),
         (TESTCARD_LABEL, step_command(TESTCARD_LABEL, tc, form, cwd))]
+
+
+def _s3_testcard_commands(form, out, media_dir, cwd=None, test_specs=None):
+    """:func:`testcard_commands` for a Stern Spike 3 card (PAD-1586): the Spike 3 menu
+    program, the test pictures (the same ``prepare`` - the menu is one codeselect), then
+    ``mks3multi.py testcard`` as root with the user's key."""
+    be = backend_for(form)
+    primary = wsl(form.images[0].path)
+    prep = [SELECTMEDIA, "prepare", "--primary", primary, "--art", "0=none", "--anim", "0=none",
+            "--music", "0=none", "--sound-move", "none", "--sound-confirm", "none",
+            "--cards", "1", "--out", wsl(media_dir), "--screen", "1920x1080"] + list(test_specs or []) + [
+            "--volume", str(int(form.volume))]
+    tc = [be.tool, "testcard", "--primary", primary, "--out", wsl(out),
+          "--selector-dir", platform_selector_dir(form.selector_dir, be),
+          "--media-dir", wsl(media_dir), "--force"] + testcard_colour_arg(form) + s3_key_args(be)
+    return install_selector_commands(form, cwd) + [
+        ("prepare", step_command("prepare", prep, form, cwd)),
+        (TESTCARD_LABEL, root_command(tc, cwd))]
 
 
 #: The label of the size check's second step: ``update --dry-run`` on the
@@ -4940,6 +5248,10 @@ def form_from_inspect(info, card, media_dir="", selector_dir=None, platform="ste
         images=rows, out=card, sound_move=move, sound_confirm=confirm,
         volume=_int_of("volume", 50), timeout=_int_of("timeout", 15),
         back_hold=_int_of("back_hold", 3),
+        boot_menu=(info.get("boot_menu") if info.get("boot_menu") in BOOT_MENUS else "menu"),
+        test_entry=bool(info.get("test_entry")),
+        menu_rows=bool(info.get("menu_rows")),
+        flip_guard=(_int_of("flip_guard", 60) if _int_of("flip_guard", 60) in FLIP_GUARDS else 60),
         machine_volume=(info.get("volume") == "machine"),
         compact=(info.get("layout") == "store"),
         # THE CARD'S OWN HEADING.  null in the report = the card never set
@@ -4991,7 +5303,12 @@ MENU_FIELD_ORDER = ("title", "subtitle", "art", "animation", "music",
                     "move sound", "confirm sound", "volume", "countdown",
                     "heading", "text size", "card counter", "settings card",
                     "editions", "countdown word", "instructions", "default", "bypass", "theme",
-                    "high scores")
+                    "high scores",
+                    # the right flipper back to the menu (Simon, 2026-11-22): a change of either on a loaded card
+                    # is one an Update in place carries - unlisted here it read "No change pending"
+                    "boot menu", "after a game",
+                    # ...and the TEST CARD entry (Simon, 2026-11-26)
+                    "TEST CARD entry")
 
 #: Of those, the ones the media has to be rendered again for.
 MEDIA_FIELDS = ("art", "animation", "music", "move sound", "confirm sound")
@@ -5042,11 +5359,17 @@ def _menu_fields(before, after):
                         after.machine_volume),
                        ("countdown", before.timeout, after.timeout),
                        ("hold BACK", before.back_hold, after.back_hold),
+                       ("after a game", before.flip_guard, after.flip_guard),
                        ("default", before.default, after.default)):
         if int(b) != int(a):
             changed.add(name)
     if (before.heading or "").strip() != (after.heading or "").strip():
         changed.add("heading")
+    if bool(getattr(before, "test_entry", False)) != bool(getattr(after, "test_entry", False)):
+        changed.add("TEST CARD entry")
+    if ((before.boot_menu or "menu") != (after.boot_menu or "menu")
+            or bool(getattr(before, "menu_rows", False)) != bool(getattr(after, "menu_rows", False))):
+        changed.add("boot menu")
     if bool(before.same_text_size) != bool(after.same_text_size):
         changed.add("text size")
     if bool(before.show_counter) != bool(after.show_counter):
@@ -5106,17 +5429,38 @@ def media_specs_changed(before, after):
     reaches the card through images.conf, which the inject writes."""
     if len(before.images) != len(after.images):
         return True
+    # the TEST CARD entry's files ride in the media set, and the Test card tab's list may have changed since the
+    # card was written: with the entry on, the media is always made again (first real update, 2026-11-26: the entry
+    # went on with no files)
+    if getattr(after, "test_entry", False):
+        return True
     return any(f in MEDIA_FIELDS for f in _menu_fields(before, after))
 
 
-def edit_status_text(card, menu, rebuild):
+def edit_status_text(card, menu, rebuild, updatable=False):
     """The tab's one line about a loaded card: what updating it would write,
     or why only a fresh card can.
+
+    *updatable* is whether the card can take an image-list change IN PLACE
+    (a Stern card carrying the record ``update`` diffs against, read off a
+    file rather than the reader).  Such a card does not need a fresh build
+    for a replaced, added, removed or reordered image: the update writes only
+    the files that differ (PAD-1386), and saying 'only a fresh card can'
+    over it sent people - and a ticket - to rebuild every image for nothing.
 
     ONE BRANCH of :func:`card_path_state` rather than a second opinion: the
     row's verb and the sentence under it are derived from the same call, so
     they cannot come to disagree about which card is being edited."""
     name = os.path.basename(card) or card
+    if rebuild and updatable:
+        msg = ("The image list changed (%s) - %s writes only what changed "
+               "into %s: the files that differ, not every image again."
+               % ("; ".join(rebuild), APPLY_TICK, name))
+        if menu:
+            msg += "  %d menu change%s ride%s along: %s." % (
+                len(menu), "" if len(menu) == 1 else "s",
+                "s" if len(menu) == 1 else "", ", ".join(menu))
+        return msg
     if rebuild:
         msg = ("The image list changed (%s) - only a fresh card can carry "
                "that; %s rewrites the menu of %s and nothing else."
@@ -5283,7 +5627,7 @@ CHECK_TONES = {"ok": "success", "now": "accent", "no": "gray", "bad": "error"}
 
 
 def status_checks(rows, path_state, loaded_card, menu=(), rebuild=(),
-                  card="none", built_changes=None, running=""):
+                  card="none", built_changes=None, running="", repeats=True):
     """THE WHOLE OF THE STATUS ROW, decided here: ``[(key, label, state,
     detail)]`` in :data:`STATUS_CHECKS` order.
 
@@ -5376,7 +5720,8 @@ def status_checks(rows, path_state, loaded_card, menu=(), rebuild=(),
                     why = "%s is not on this machine: %s" % (where, q)
                 elif keeping:
                     continue
-                elif _norm(q) in seen:
+                elif _norm(q) in seen and not repeats:
+                    # PAD-1498: a Spike 2 card may carry one game twice
                     why = "%s is listed twice: %s" % (where, q)
                 else:
                     seen.add(_norm(q))
@@ -5446,7 +5791,7 @@ def status_checks(rows, path_state, loaded_card, menu=(), rebuild=(),
 
 
 def card_path_state(field, facts, rows=(), loaded_card="", menu=(),
-                    rebuild=(), platform="stern"):
+                    rebuild=(), platform="stern", updatable=False):
     """What the card path is pointing at, in one sentence:
     ``(kind, sentence, tone, can_read)`` - ``can_read`` being whether there
     is a card at this path that reading would make sense of.  It used to
@@ -5515,8 +5860,9 @@ def card_path_state(field, facts, rows=(), loaded_card="", menu=(),
     # of leaving both writing buttons refusing (see :func:`probe_card_path`).
     if loaded_card and (_plain(loaded_card) == here
                         or (facts or {}).get("loaded")):
-        return ("loaded", edit_status_text(loaded_card, menu, rebuild),
-                "error" if rebuild else "fg", True)
+        return ("loaded", edit_status_text(loaded_card, menu, rebuild,
+                                           updatable),
+                "error" if (rebuild and not updatable) else "fg", True)
 
     kind = (facts or {}).get("kind") or "unknown"
     if kind == "badname":
@@ -5669,6 +6015,10 @@ def menu_from_state(menu):
             "compact": bool(menu.get("compact", False)),
             "timeout": max(0, _as_int("timeout", 15)),
             "back_hold": max(0, _as_int("back_hold", 3)),
+            "boot_menu": menu.get("boot_menu") if menu.get("boot_menu") in BOOT_MENUS else "menu",
+            "test_entry": bool(menu.get("test_entry", False)),
+            "menu_rows": bool(menu.get("menu_rows", False)),
+            "flip_guard": _as_int("flip_guard", 60) if _as_int("flip_guard", 60) in FLIP_GUARDS else 60,
             # A STATE WRITTEN BEFORE THE FIELD EXISTED has no key, and the
             # menu it describes said SELECT GAME CODE - so the absent key is
             # that, not "no heading" (PAD-135).
@@ -6700,9 +7050,19 @@ def sound_choices(paths):
 #: control anybody presses.  PLAY_NAME is how the notes beside it refer to it.
 PLAY_NAME = "Play"
 PLAY_LABEL = "\u25b6 " + PLAY_NAME
-PLAY_TIP = ("Hear this sound now, through the preview's own volume and Mute.\n"
+PLAY_TIP = ("Hear this sound now, at the preview's volume, even with the "
+            "preview muted. The preview's music stops while this window is "
+            "open.\n"
             "A word (auto, synth, menu) plays the file the menu has ready for "
             "it; pick or type a WAV and it plays that.")
+
+
+#: ...and the Stop beside it (David, PAD-1530: "I should also have the
+#: option to stop the music that is playing. There are some really long
+#: music files and I don't need to hear them the whole time I have the menu
+#: open").
+STOP_NAME = "Stop"
+STOP_TIP = "Stop the sound Play started."
 
 
 #: What a video shows, STATED rather than offered as controls (David:
@@ -6840,6 +7200,13 @@ PREVIEW_NOTES = {
     "text": "This card shows its text and nothing else.",
     "noffmpeg": "ffmpeg is not installed, so the frame cannot be shown here.",
 }
+
+
+#: Replace image…'s tooltip, beside the image's file in Edit image…
+#: (PAD-1544).
+REPLACE_TIP = ("Put another build of this game here - a newer version, say. "
+               "Its place in the menu, title, picture, sounds, settings and "
+               "high scores all stay as they are.")
 
 
 class _PageDialog:
@@ -7335,6 +7702,9 @@ class MultibootPanel:
         self._drain_job = None
         self._loading = False           # editor <- row, not row <- editor
         self._out_auto_value = ""       # the last output path WE filled in
+        #: The open PROJECT's folder ("" for none), which the default card
+        #: path is named for (PAD-1385); the tab sets it to the app's.
+        self._project_fn = lambda: ""
         #: The last plan's report, which is what the size strip under the
         #: images table draws (see :meth:`_build_size`).  None means nobody
         #: has measured THIS list, and the strip says so rather than leaving
@@ -7376,6 +7746,9 @@ class MultibootPanel:
         self._menu_dialog = None
         self._buildflash_dialog = None
         self._edit_backup = None        # the row a cancelled edit restores
+        #: ...and the random cards' games a replaced file moved with it
+        #: (PAD-1544): ``(member, its path, its version)`` to put back.
+        self._edit_repath = []
         self._menu_backup = None
         #: Widgets that live only while a dialog is up: the Edit image…
         #: dialog's picture / video entries by kind, and its clip fields.
@@ -7446,6 +7819,12 @@ class MultibootPanel:
         self._machine_vol_var = tk.BooleanVar(value=True)
         self._timeout_var = tk.StringVar(value="15")
         self._back_hold_var = tk.StringVar(value="3")
+        self._boot_menu_var = tk.StringVar(value="menu")
+        #: the TEST CARD entry (Simon, 2026-11-26), off as a card has it until asked
+        self._test_entry_var = tk.BooleanVar(value=False)
+        self._test_specs = ()
+        self._flip_guard_var = tk.StringVar(value="60")
+        self._menu_rows_var = tk.BooleanVar(value=False)       # Simon (2026-11-27): menu_rows=on
         #: The line across the top of the menu (PAD-135).  It STARTS as the
         #: selector's own wording rather than empty, because the box has to
         #: read as what the menu says: emptying it is how somebody asks for
@@ -7542,6 +7921,7 @@ class MultibootPanel:
         # follows every keystroke while a card is loaded.
         for var in (self._move_var, self._confirm_var, self._volume_var,
                     self._machine_vol_var, self._timeout_var, self._back_hold_var,
+                    self._boot_menu_var, self._flip_guard_var, self._test_entry_var, self._menu_rows_var,
                     self._heading_var, self._same_text_var, self._counter_var,
                     self._settings_var, self._editions_var,
                     self._countdown_word_var, self._footer_var,
@@ -7717,6 +8097,7 @@ class MultibootPanel:
         self._measure_job = None
         self._probe_job = None
         self._probe_busy = False
+        self._net_busy = False          # the menu network going on a finished card (_with_menu_network)
         self._probe_gen = 0
         self._probe_text = None         # the text a probe is out about
         self._probe_slow_job = None     # ...and the 'say we are looking' timer
@@ -7739,7 +8120,9 @@ class MultibootPanel:
                     self._ed_confirm, self._ed_roll,
                     self._ed_roll_norepeat) + self._ed_media_vars + (
                     self._move_var, self._confirm_var, self._volume_var,
-                    self._timeout_var, self._back_hold_var, self._heading_var, self._same_text_var,
+                    self._timeout_var, self._back_hold_var, self._boot_menu_var, self._flip_guard_var,
+                    self._test_entry_var, self._menu_rows_var,
+                    self._heading_var, self._same_text_var,
                     self._counter_var, self._settings_var, self._editions_var,
                     self._tests_var, self._countdown_word_var,
                     self._footer_var, self._footer_text_var,
@@ -7783,7 +8166,8 @@ class MultibootPanel:
         # its answer back through the same queue, and a drain that stopped
         # rescheduling while one was out left the row silently never
         # updating.
-        if (self._busy or self._pv_busy or self._probe_busy
+        if (self._busy or self._pv_busy or self._probe_busy or getattr(self, "_stage_busy", False)
+                or getattr(self, "_net_busy", False)
                 or self._colour_reading or not self._queue.empty()):
             try:
                 self._drain_job = self._timer().after(self.DRAIN_MS,
@@ -7832,6 +8216,28 @@ class MultibootPanel:
     def platform(self):
         """``stern`` or ``jjp`` - which builder, which words, which medium."""
         return self._backend.key
+
+    def _upk(self):
+        """``updatable=True`` for :func:`card_path_state` when the loaded card
+        can take an image-list change in place - and NOTHING otherwise, for
+        the same reason as :meth:`_pk`: the tests stub these functions with
+        their old signatures."""
+        return {"updatable": True} if self._updatable_in_place() else {}
+
+    def _updatable_in_place(self):
+        """Whether the loaded card takes a replaced, added, removed or
+        reordered image by the in-place update rather than a fresh build:
+        a Stern card read off a FILE (the reader's copy holds only its menu
+        here) that carries the record the update diffs against, and that
+        the tool has not already refused.  The same test the write dialog's
+        'Update the loaded card in place' makes (:meth:`_write_plan`)."""
+        if self._backend.key != "stern" or not self._loaded_card:
+            return False
+        if getattr(self, "_card_device", None) \
+                or getattr(self, "_loaded_trees", None) is None:
+            return False
+        upd = getattr(self, "_update_info", None)
+        return not (upd or {}).get("refused")
 
     def _pk(self):
         """The ``platform=`` keyword for the module functions - and NOTHING
@@ -8639,7 +9045,7 @@ class MultibootPanel:
             menu, rebuild = self._loaded_diff()
         facts = self._facts_now(field)
         state = card_path_state(field, facts, self._rows, self._loaded_card,
-                                menu, rebuild, **self._pk())
+                                menu, rebuild, **self._pk(), **self._upk())
         built = None
         if self._built is not None and _plain(self._built[0]) == _plain(field):
             built = diff_forms(self._built[1], self.form())
@@ -8658,7 +9064,8 @@ class MultibootPanel:
             card = "none"
         return status_checks(self._rows, state, self._loaded_card, menu,
                              rebuild, card, built,
-                             self._run_kind if self._busy else "")
+                             self._run_kind if self._busy else "",
+                             repeats=repeats_allowed(self._backend))
 
     def check_detail(self, key):
         """The sentence behind one check - what the row's second line used to
@@ -9122,6 +9529,10 @@ class MultibootPanel:
         if not path:
             return
         be = self._backend
+        bad = not_card_reason(path, be)             # PAD-1630
+        if bad:
+            self._error(bad)
+            return
         if be.max_games:
             # THE BUILDS are the limit, not the rows: a random card over them is
             # a row that adds none (backend.max_games)
@@ -9133,8 +9544,24 @@ class MultibootPanel:
             self._error("At most %d images fit one %s."
                         % (min(MAX_IMAGES, be.max_cards), be.out_noun))
             return
+        # PAD-1498: THE SAME FILE AGAIN.  A copy of a game is only worth
+        # having apart from the first, so on a card that can keep it apart it
+        # gets settings, audits and high scores of its own from the start
+        # (the Edit dialog's two ticks, already ticked; 'Share with' undoes
+        # it).  Anywhere else it is the same card twice: said now, not as a
+        # preview that quietly stops following the list.
+        again = any(_norm(q) == _norm(path) for r in self._rows
+                    if not (is_group(r) and r.keep) for q in row_paths(r))
+        if again and not repeats_allowed(be):
+            self._error("%s is already on the %s. A %s %s cannot keep two "
+                        "copies of one game apart, so it is listed once."
+                        % (os.path.basename(path), be.out_noun, be.label,
+                           be.out_noun))
+            return
         title, subtitle = suggest_title(path, be.key)
         row = ImageRow(path=path, title=title, subtitle=subtitle)
+        if again:
+            set_row_scores(row, True, True, self._rows, title=title)
         if be.key == "bof":
             # PAD-342: the build's own title or attract clip, moving, as the
             # card, and its own music while it is highlighted (mkbofmulti.py
@@ -9428,6 +9855,10 @@ class MultibootPanel:
         if row is None or row.keep:
             return 0
         paths = [(q or "").strip().strip('"') for q in (paths or [])]
+        bad = [r for r in (not_card_reason(q, self._backend) for q in paths) if r]
+        if bad:                                     # PAD-1630
+            self._error(bad[0])
+            return 0
         have = {_norm(m.path or "") for m in row.members}
         new, seen = [], set()
         for q in paths:
@@ -9641,7 +10072,12 @@ class MultibootPanel:
             return
         if not self._rows:
             return
-        new = default_output_path(self._rows[0].path, self._backend.key)
+        try:
+            project = self._project_fn() or ""
+        except Exception:                               # noqa: BLE001
+            project = ""
+        new = default_output_path(self._rows[0].path, self._backend.key,
+                                  project=project)
         self._out_auto_value = new
         self._out_var.set(new)
 
@@ -9688,6 +10124,10 @@ class MultibootPanel:
             self._machine_vol_var.set(True)
             self._timeout_var.set("15")
             self._back_hold_var.set("3")
+            self._boot_menu_var.set("menu")
+            self._test_entry_var.set(False)
+            self._menu_rows_var.set(False)
+            self._flip_guard_var.set("60")
             self._heading_var.set(DEF_HEADING)
             self._same_text_var.set(True)
             self._counter_var.set(True)
@@ -10099,19 +10539,140 @@ class MultibootPanel:
         if self._selected() != i:
             self._refresh_tree(select=i)
         self._edit_backup = (i, replace(self._rows[i]))
+        self._edit_repath = []
         self._image_dialog = ImageEditorDialog(self, i, self._rows[i])
         self._sync_editor_states()
+        self._music_aside()
         return self._image_dialog.show()
+
+    # -- a newer build of ONE image, from Edit image… (PAD-1544) -----------
+    #: Under the image's file once it was changed in the dialog.
+    REPLACED_NOTE = ("Was %s. Only the game changes: this image keeps its "
+                     "place in the menu, its title, picture, sounds, "
+                     "settings and high scores.")
+
+    def replace_image(self, path, index=None):
+        """Row *index* (the open Edit image…'s row, else the selected one)
+        <- another image file, AND NOTHING ELSE ABOUT IT.  True when the row
+        changed.
+
+        A NEWER BUILD OF ONE GAME IS THE COMMON EDIT TO A FINISHED CARD
+        (David, 2026-11-24: "there's a new build of Heisei. I would expect
+        to be able to update it from the pencil menu. this will maintain my
+        multi-boot layout while just being able to change a single game
+        image").  The only way was to remove the row and add the new file,
+        which lost its place in the list, its title, its picture, its sounds
+        and - the one that costs - the store its settings and high scores
+        live in on the machine.  Here the row stays the row: its file moves
+        and every other field is left exactly as it was, so the names its
+        settings and scores are kept under do not move either.
+
+        Two things DO follow the file, because they were never the owner's:
+        a title or subtitle still reading what the OLD file's name suggested
+        becomes what the new one suggests (a subtitle of "V2.3" must not sit
+        under V2.4), and the version column is blanked until the tool reads
+        the new file.  A random card that rolls between the card's own images
+        keeps rolling to this one under its new file.
+
+        The dialog's Cancel puts all of it back."""
+        dlg_i = getattr(self._image_dialog, "_index", None)
+        i = index if index is not None else (
+            dlg_i if dlg_i is not None else self._selected())
+        if i is None or not 0 <= i < len(self._rows):
+            return False
+        row = self._rows[i]
+        path = (path or "").strip().strip('"')
+        if not path:
+            return False
+        if is_group(row):
+            self._error("A random card has no image file of its own - change "
+                        "its games in the list below.")
+            return False
+        bad = not_card_reason(path, self._backend)  # PAD-1630
+        if bad:
+            self._error(bad)
+            return False
+        old = (row.path or "").strip().strip('"')
+        if old and _norm(old) == _norm(path):
+            return False
+        be = self._backend
+        again = any(_norm(q) == _norm(path)
+                    for r in self._rows if r is not row
+                    and not (is_group(r) and r.keep) for q in row_paths(r))
+        if again and not repeats_allowed(be):
+            self._error("%s is already on the %s. A %s %s cannot keep two "
+                        "copies of one game apart, so it is listed once."
+                        % (os.path.basename(path), be.out_noun, be.label,
+                           be.out_noun))
+            return False
+        if old:
+            was_t, was_s = suggest_title(old, be.key)
+            new_t, new_s = suggest_title(path, be.key)
+            if (row.title or "").strip() == (was_t or "").strip():
+                row.title = new_t
+            if (row.subtitle or "").strip() == (was_s or "").strip():
+                row.subtitle = new_s
+        row.path = path
+        row.version = ""
+        # A RANDOM CARD OVER THE CARD'S OWN IMAGES names this game by its
+        # file.  Left alone it would name a game no row carries any more -
+        # unless another row still carries the old file (PAD-1498), in which
+        # case that copy is the one it goes on rolling to.
+        still = any(_norm(q) == _norm(old)
+                    for r in self._rows if r is not row
+                    and not (is_group(r) and r.keep) for q in row_paths(r))
+        if old and not still:
+            for r in self._rows:
+                if not (is_group(r) and r.keep):
+                    continue
+                for m in r.members:
+                    if _norm((m.path or "").strip().strip('"')) == _norm(old):
+                        if self._image_dialog is not None:
+                            self._edit_repath.append((m, m.path, m.version))
+                        m.path, m.version = path, ""
+        if self._selected() == i:
+            self._load_editor()
+        self._refresh_tree(select=self._selected())
+        self._sync_compact_lock()
+        if i == 0:
+            self._maybe_default_output()
+        self._warm_container()
+        self._sync_image_preview()
+        hook = getattr(self._image_dialog, "sync_source", None)
+        if hook is not None:
+            hook()
+        self._ok("")
+        return True
+
+    def replaced_note(self):
+        """The line under the open dialog's image file: what it was before
+        this sitting changed it, or "" while it is the file it opened with."""
+        if self._image_dialog is None or self._edit_backup is None:
+            return ""
+        i, was = self._edit_backup
+        if not 0 <= i < len(self._rows) or is_group(self._rows[i]):
+            return ""
+        old = (was.path or "").strip().strip('"')
+        new = (self._rows[i].path or "").strip().strip('"')
+        if _norm(old) == _norm(new):
+            return ""
+        return self.REPLACED_NOTE % (os.path.basename(old) or was.device
+                                     or "an image with no file recorded")
 
     def _image_editor_ok(self):
         self._forget_image_dialog()
         self._refresh_tree(select=self._edit_backup[0]
                            if self._edit_backup else None)
         self._edit_backup = None
+        self._edit_repath = []
         self.schedule_preview(now=True)
 
     def _image_editor_cancel(self):
         self._forget_image_dialog()
+        # PAD-1544: a replaced file took the random cards' claim on it along
+        for m, m_path, m_version in self._edit_repath:
+            m.path, m.version = m_path, m_version
+        self._edit_repath = []
         if self._edit_backup is not None:
             i, row = self._edit_backup
             if 0 <= i < len(self._rows):
@@ -10125,6 +10686,7 @@ class MultibootPanel:
         self._clip_widgets = ()
         self._roll_repeat_box = None
         self._roll_norepeat_free = None
+        self._music_back()
 
     def open_menu_settings(self):
         """'Menu settings…': the sounds, volume, countdown, default image
@@ -10149,8 +10711,11 @@ class MultibootPanel:
                              {role: var.get()
                               for role, var in self._color_vars.items()},
                              self._tests_var.get(),
-                             self._back_hold_var.get())
+                             self._back_hold_var.get(),
+                             self._boot_menu_var.get(), self._flip_guard_var.get(),
+                             self._test_entry_var.get(), self._menu_rows_var.get())
         self._menu_dialog = MenuSettingsDialog(self, len(self._rows))
+        self._music_aside()
         return self._menu_dialog.show()
 
     def _menu_settings_ok(self):
@@ -10163,7 +10728,8 @@ class MultibootPanel:
         if self._menu_backup is not None:
             (move, confirm, vol, machine, timeout, heading, same_text,
              counter, settings, editions, word, foot_on, foot_text, default, selector,
-             theme, colors, tests, back_hold) = self._menu_backup
+             theme, colors, tests, back_hold, boot_menu, flip_guard, test_entry, menu_rows) = self._menu_backup
+            self._menu_rows_var.set(menu_rows)
             self._menu_backup = None
             self._move_var.set(move)
             self._confirm_var.set(confirm)
@@ -10171,6 +10737,9 @@ class MultibootPanel:
             self._machine_vol_var.set(machine)
             self._timeout_var.set(timeout)
             self._back_hold_var.set(back_hold)
+            self._boot_menu_var.set(boot_menu)
+            self._flip_guard_var.set(flip_guard)
+            self._test_entry_var.set(test_entry)
             self._heading_var.set(heading)
             self._same_text_var.set(same_text)
             self._counter_var.set(counter)
@@ -10203,6 +10772,32 @@ class MultibootPanel:
         self._theme_tip = None
         self._color_entries = {}
         self._color_swatches = {}
+        self._music_back()
+
+    def _sub_menu_open(self):
+        """Edit image… or Menu settings… is up: the two windows with sound
+        rows and a Play beside each."""
+        return (getattr(self, "_image_dialog", None) is not None
+                or getattr(self, "_menu_dialog", None) is not None)
+
+    def _music_aside(self):
+        """A sub-menu with sounds in it opened: the preview's music bed
+        stops while it is up (David, PAD-1530: "the music from the preview
+        always overplays when i have the sub-menus open"), so the sound a
+        Play there names is heard on its own.  Nothing is opened for it."""
+        if getattr(self, "_audio", None) is not None:
+            self._audio.loop(None)
+            self._audio.set_volume(self._effective_volume())
+
+    def _music_back(self):
+        """The sub-menu closed: the preview plays what the menu plays again
+        (silence while Sound is off or the tab is hidden), at the preview's
+        own volume and Mute."""
+        if (getattr(self, "_stopped", False) or self._sub_menu_open()
+                or getattr(self, "_audio", None) is None):
+            return
+        self._audio.set_volume(self._effective_volume())
+        self._sound_follow()
 
     # -- the theme ---------------------------------------------------------
 
@@ -10345,6 +10940,11 @@ class MultibootPanel:
             compact=bool(self._compact_var.get()),
             timeout=_int(self._timeout_var, 15),
             back_hold=_int(self._back_hold_var, 3),
+            boot_menu=(self._boot_menu_var.get() if self._boot_menu_var.get() in BOOT_MENUS else "menu"),
+            test_entry=bool(self._test_entry_var.get()),
+            menu_rows=bool(self._menu_rows_var.get()),
+            test_specs=tuple(self._test_specs) if self._test_entry_var.get() else (),
+            flip_guard=_int(self._flip_guard_var, 60),
             # NOT `or DEF_HEADING`: an empty box is a menu with no heading,
             # which is a thing somebody can ask for (PAD-135)
             heading=self._heading_var.get().strip(),
@@ -10538,6 +11138,10 @@ class MultibootPanel:
                      "compact": bool(self._compact_var.get()),
                      "timeout": _int(self._timeout_var, 15),
                      "back_hold": _int(self._back_hold_var, 3),
+                     "boot_menu": self._boot_menu_var.get(),
+                     "test_entry": bool(self._test_entry_var.get()),
+                     "menu_rows": bool(self._menu_rows_var.get()),
+                     "flip_guard": _int(self._flip_guard_var, 60),
                      "heading": self._heading_var.get().strip(),
                      "same_text_size": bool(self._same_text_var.get()),
                      "show_counter": bool(self._counter_var.get()),
@@ -10665,6 +11269,10 @@ class MultibootPanel:
             self._compact_var.set(bool(menu.get("compact", False)))
             self._timeout_var.set(str(menu["timeout"]))
             self._back_hold_var.set(str(menu.get("back_hold", 3)))
+            self._boot_menu_var.set(str(menu.get("boot_menu", "menu")))
+            self._test_entry_var.set(bool(menu.get("test_entry", False)))
+            self._menu_rows_var.set(bool(menu.get("menu_rows", False)))
+            self._flip_guard_var.set(str(menu.get("flip_guard", 60)))
             self._heading_var.set(menu["heading"])
             # a document written before the tick existed is a menu the
             # selector drew at one size anyway, so it comes back ticked
@@ -10891,6 +11499,11 @@ class MultibootPanel:
         # every GAME the card will carry, a random card's members included
         # (PAD-189), not one path per row.
         if len(key[0]) < 1 or not all(source_exists(p) for p in key[0]):
+            return False
+        # PAD-1630: a picture where a card goes is here to read, and the tool
+        # would only say "no MBR signature" about it in the Log.  The tab's
+        # checks name it (validate_form); the size stays unknown meanwhile.
+        if any(not_card_reason(p, self._backend) for p in key[0]):
             return False
         form = self.form()
         # ...and, for a loaded card that carries a record, what an update
@@ -11371,6 +11984,10 @@ class MultibootPanel:
             self._compact_var.set(bool(form.compact))
             self._timeout_var.set(str(int(form.timeout)))
             self._back_hold_var.set(str(int(form.back_hold)))
+            self._boot_menu_var.set(str(form.boot_menu or "menu"))
+            self._test_entry_var.set(bool(getattr(form, "test_entry", False)))
+            self._menu_rows_var.set(bool(getattr(form, "menu_rows", False)))
+            self._flip_guard_var.set(str(int(form.flip_guard)))
             self._heading_var.set(form.heading)
             self._same_text_var.set(bool(form.same_text_size))
             self._counter_var.set(bool(form.show_counter))
@@ -11528,6 +12145,10 @@ class MultibootPanel:
             self._compact_var.set(bool(menu.get("compact", False)))
             self._timeout_var.set(str(menu["timeout"]))
             self._back_hold_var.set(str(menu.get("back_hold", 3)))
+            self._boot_menu_var.set(str(menu.get("boot_menu", "menu")))
+            self._test_entry_var.set(bool(menu.get("test_entry", False)))
+            self._menu_rows_var.set(bool(menu.get("menu_rows", False)))
+            self._flip_guard_var.set(str(menu.get("flip_guard", 60)))
             self._heading_var.set(menu["heading"])
             self._same_text_var.set(bool(menu.get("same_text_size", True)))
             self._counter_var.set(bool(menu.get("show_counter", True)))
@@ -11630,6 +12251,10 @@ class MultibootPanel:
                         "START).")
         if not 0 <= int(form.back_hold) <= 60:
             errs.append("Hold BACK to restart takes 0 to 60 seconds (0 = off).")
+        if form.boot_menu not in BOOT_MENUS:
+            errs.append("Boot menu must be one of: %s." % ", ".join(BOOT_MENUS))
+        if int(form.flip_guard) not in FLIP_GUARDS:
+            errs.append("After a game takes %s seconds." % " or ".join(str(g) for g in FLIP_GUARDS))
         if n and not 0 <= int(form.default) < n:
             errs.append("The default image must be one of 0..%d." % (n - 1))
         return errs
@@ -11661,6 +12286,11 @@ class MultibootPanel:
             return False
         form = self.form()
         menu, rebuild = self._loaded_diff(form)
+        if rebuild and self._updatable_in_place():
+            # A REPLACED IMAGE IS NOT A FRESH CARD (PAD-1386): this card
+            # carries the record the in-place update diffs against, so the
+            # list change goes in as the files that differ, with the menu.
+            return self.update_card(after=after)
         if rebuild:
             self._error(
                 "The image list changed (%s). Updating in place only "
@@ -11866,7 +12496,7 @@ class MultibootPanel:
             menu, rebuild = self._loaded_diff()
         kind, _text, _tone, can_read = card_path_state(
             field, self._facts_now(field), self._rows, self._loaded_card,
-            menu, rebuild, **self._pk())
+            menu, rebuild, **self._pk(), **self._upk())
         # (The 'unticking the bypass cannot un-patch a card' note is gone
         # with the bypass tick itself - the bypass is always on now, so it
         # can never be untied.  The Apply-vs-Build decision that used to
@@ -11939,7 +12569,7 @@ class MultibootPanel:
         upd = self._update_info if (editing and not self._card_device) else None
         refused = (upd or {}).get("refused") if upd else None
         stale = [i for i, (n, nbytes, action) in ((upd or {}).get("files") or {}).items()
-                 if not refused and (nbytes > 0 or action in ("new", "remove", "rename", "sync"))]
+                 if not refused and (nbytes > 0 or action in ("new", "remove", "rename", "sync", "replace"))]
         updatable = editing and self._loaded_trees is not None
         if editing and updatable and refused:
             # THE TOOL WOULD NOT UPDATE THIS CARD IN PLACE, and said why: a
@@ -12118,6 +12748,11 @@ class MultibootPanel:
             if do_flash:
                 self._flash()
             return
+        if self._test_entry_var.get() and not getattr(self, "_test_staged", False):
+            # Simon (2026-11-26): the TEST CARD entry carries the Test card tab's list - staged first (pictures and
+            # videos converted as that tab converts them), then this same Start runs on
+            return self._stage_test_entry(lambda: self._do_build_flash(do_write, do_flash))
+        self._test_staged = False
         action = self._write_plan()["action"]
         # A card just BUILT, or UPDATED (game files rewritten inside it), is
         # on no SD card yet, so it reaches the flash dialog as fresh and is
@@ -12125,12 +12760,103 @@ class MultibootPanel:
         # what that dialog's menu-only write is for.
         after = ((lambda: self._flash(fresh=action != "apply"))
                  if do_flash else None)
+        after = self._with_menu_network(after)
         if action == "apply":
             self.apply_to_card(after=after)
         elif action == "update":
             self.update_card(after=after)
         else:
             self._build_card(after=after)
+
+    def _stage_test_entry(self, go):
+        """The Test card tab's list (webui/testcard_core.py) staged for the TEST CARD entry, on a thread; then
+        *go* on the main loop with :attr:`_test_specs` set (selectmedia's --test arguments).  An empty list goes
+        on as the default PAD test card alone."""
+        import shutil
+        from . import testcard_core as tc
+        items = list(tc.shared().items)
+        folder = os.path.join(tempfile.gettempdir(), "pad_multiboot_testcard")
+        self._ok("Getting the TEST CARD entry's %d file%s ready\u2026" % (len(items), "" if len(items) == 1 else "s"))
+        self._stage_busy = True
+
+        def log(text):
+            self._ui(lambda: self._log_sink("[test card] " + text))
+
+        def run():
+            try:
+                shutil.rmtree(folder, ignore_errors=True)
+                staged = tc.stage(items, folder, None, log=log, clips=True) if items else []
+                specs = tuple(tc.test_specs(staged, wsl))
+            except Exception as exc:                        # noqa: BLE001 - reported, never lost
+                err = str(exc)
+
+                def failed():
+                    self._stage_busy = False
+                    self._error("The TEST CARD entry's files could not be got ready: %s" % err)
+                self._ui(failed)
+                return
+
+            def fin():
+                self._stage_busy = False
+                self._test_specs = specs
+                self._test_staged = True
+                go()
+            self._ui(fin)
+
+        threading.Thread(target=run, daemon=True).start()
+        self._kick_drain()
+
+    def _with_menu_network(self, after):
+        """Simon (2026-11-26): a multi-boot card on the network while its menu shows, as a test card is
+        (core/menu_network.py): when the Menu settings ask for it and the finished card has remote access (its
+        first game's), the wired port and the saved Wi-Fi go on it after the write and before *after* (the
+        flash), so a card written to an SD card carries them.  A card with no remote access is left as it is,
+        with a line saying why: nothing could reach it."""
+        def step():
+            from ..core import menu_network as MN
+            want = MN.saved()
+            out = self._out_var.get().strip().strip('"')
+            if (not want["multiboot"] or not out or not os.path.isfile(out)
+                    or getattr(backend_for(self.form()), "key", "") != "stern"):
+                return after() if after is not None else None
+            if self._card_device:
+                self._write("[card] menu network: not added - the menu was written straight onto the SD card")
+                return after() if after is not None else None
+            if not MN.has_remote_access(out):
+                self._write("[card] menu network: left off - this card has no remote access (give its first "
+                            "game remote access on the Network tab, and Write it)")
+                return after() if after is not None else None
+            self._ok("Adding the menu network to %s\u2026" % out)
+
+            def log(text, level="info"):
+                self._ui(lambda: self._log_sink("[card] " + text))
+
+            # THE DRAIN COMES BACK ONLY WHILE SOMETHING IS UP: without this flag the first end-to-end build
+            # (2026-11-26) added the files but never said so, and a flash chained after it never started
+            self._net_busy = True
+
+            def run():
+                try:
+                    note = MN.apply_to_build(out, out, want, log=log)
+                except Exception as exc:                    # noqa: BLE001 - reported, never lost
+                    err = str(exc)
+
+                    def failed():
+                        self._net_busy = False
+                        self._error("The menu network could not be added to %s: %s" % (out, err))
+                    self._ui(failed)
+                    return
+
+                def fin():
+                    self._net_busy = False
+                    self._ok(note)
+                    if after is not None:
+                        after()
+                self._ui(fin)
+
+            threading.Thread(target=run, daemon=True).start()
+            self._kick_drain()
+        return step
 
     # ------------------------------------------------------------------
     # the preview
@@ -12404,9 +13130,9 @@ class MultibootPanel:
         yet and nothing has rendered.  A row holding one of the WORDS (auto,
         synth, menu) has no file of its own until a prepare has made one, so
         the media directory's WAV for THAT row is played instead - the sound
-        the card will actually carry.  Either way it goes out through the
-        preview's own volume and Mute, so what comes out is what the strip's
-        knob says.
+        the card will actually carry.  Either way it goes out at the
+        preview's own volume, and Mute does not silence it while the dialog
+        is up (PAD-1530): the preview's music steps aside instead.
 
         *image* IS THE ROW THE BUTTON BELONGS TO, and Edit image… passes it:
         a word on ONE image's Music or Confirm row resolves to that image's
@@ -12460,11 +13186,22 @@ class MultibootPanel:
         audio = self._audio_player()
         audio.set_volume(self._effective_volume())
         audio.play(path)
-        self._write("%s: playing %s (%.2f s)%s"
-                    % (label, os.path.basename(path), head["seconds"],
-                       " - Mute is on, so nothing will be heard"
-                       if self._pv_mute_var.get() else ""))
+        self._write("%s: playing %s (%.2f s)"
+                    % (label, os.path.basename(path), head["seconds"]))
         return True
+
+    def stop_sound_choice(self):
+        """The Stop beside a sound row: silence what Play started, now.
+
+        The preview's music is already stopped while Edit image… or Menu
+        settings… is up, so this is the one sound there is; the device is
+        given back, and closing the window brings the preview's music back
+        as before (:meth:`_music_back`)."""
+        playing = self._audio is not None
+        self._stop_sound()
+        if playing:
+            self._write("Sound stopped.")
+        return playing
 
     def _sound_choice_path(self, label, value, image=None):
         """``(path, why)`` for one sound row: the WAV to play, or '' and the
@@ -12684,6 +13421,8 @@ class MultibootPanel:
         every highlight change may call it."""
         if not self._sound_var.get() or self._pv_hidden:
             return False
+        if self._sub_menu_open():
+            return False                # its music waits for it to close
         music = self.menu_sounds()["music"]
         if not music and self._audio is None:
             return False                # nothing to play: open nothing
@@ -12695,8 +13434,15 @@ class MultibootPanel:
     def _effective_volume(self):
         """What the player is told: the menu's volume (0-100, the machine's
         own loudness, media.json's number) scaled by the preview's knob,
-        and 0 while Mute is ticked."""
-        if self._pv_mute_var.get():
+        and 0 while Mute is ticked.
+
+        MUTE IS THE PREVIEW'S, NOT THE SUB-MENUS' (David, PAD-1530: "when
+        I'm muting music from the preview, i still want to be able to hear
+        the music or audio selected from specific game image menu").  While
+        Edit image… or Menu settings… is up the preview's music is stopped
+        (:meth:`_music_aside`) and the only sound is the one its Play asked
+        for, so Mute does not silence it; the knob still sets how loud."""
+        if self._pv_mute_var.get() and not self._sub_menu_open():
             return 0
         try:
             gain = max(0.0, min(1.0, float(self._pv_gain_var.get()) / 100.0))
@@ -14073,6 +14819,8 @@ class MultibootPanel:
         guards.  Split out so a queued action can be started from the
         render's own finish without going through them again."""
         paths = self._run_paths() if preview and _mac.enabled() else ()
+        reads = (getattr(self, "_read_paths", tuple)()
+                 if preview and _mac.enabled() else ())
         log_fn = getattr(self, "_warm_log", self._append)
 
         def run():
@@ -14082,6 +14830,9 @@ class MultibootPanel:
                 # spawning a process against a container that is not up.
                 mac_ready = _mac.ensure_ready_container(
                     paths, rig_repo_dir(), log=log_fn)
+                if mac_ready and reads:
+                    # PAD-1630: a card it sees but cannot read
+                    _mac.settle_reads_quietly(reads, log_fn)
             rc = 0
             failed = None
             texts = {}
@@ -14137,6 +14888,10 @@ class MultibootPanel:
                     self._say_once(container_note(texts[label]))
                     rc, failed = 1, label
                     break
+                if is_container_exec:
+                    # a picked file the container reads through a clone
+                    # (PAD-1630, multiboot_docker.settle_reads)
+                    argv = _mac.remap_argv(argv)
                 self._append("$ " + argv[-1])
                 try:
                     if root_line is not None:
@@ -14274,12 +15029,16 @@ class MultibootPanel:
         except Exception:                               # noqa: BLE001
             pass
         paths = self._run_paths()       # reads the form: main thread only
+        reads = getattr(self, "_read_paths", tuple)()
         box = {}
 
         def work():
             try:
                 _mac.ensure_container(paths, rig_repo_dir(),
                                       log=self._append)
+                # PAD-1630: a card it sees but cannot read is read through a
+                # clone, or the run stops here saying why (Unreadable)
+                _mac.settle_reads(reads, log=self._append)
             except Exception as exc:                    # noqa: BLE001
                 box["exc"] = exc
 
@@ -14396,6 +15155,23 @@ class MultibootPanel:
             paths.append(md)
         return paths
 
+    def _read_paths(self):
+        """The files a run takes in - the cards and the menu's pictures,
+        clips and sounds - for :func:`multiboot_docker.settle_reads`.  Never
+        the output: a clone of last time's card is not where this one goes."""
+        paths = []
+        try:
+            form = self.form()
+        except Exception:                               # noqa: BLE001
+            return paths
+        for row in (form.images or []):
+            for p in row_paths(row):
+                sp = split_edits(p)
+                paths.append(sp[0] if sp else p)    # base card + edits
+        paths += media_source_paths(form)
+        out = (form.out or "").strip().strip('"')
+        return [p for p in paths if p and p != out]
+
     def _warm_log(self, line):
         """Log a container warm-up or image-build line, and show it on the
         preview caption strip while no frame is on screen yet."""
@@ -14420,11 +15196,14 @@ class MultibootPanel:
                 or getattr(self, "_warming_container", False)):
             return False
         paths = self._run_paths()
+        reads = getattr(self, "_read_paths", tuple)()
         self._warming_container = True
 
         def work():
             ok = _mac.ensure_ready_container(
                 paths, rig_repo_dir(), log=self._warm_log)
+            if ok and reads:
+                _mac.settle_reads_quietly(reads, self._warm_log)
 
             def back():
                 self._warming_container = False

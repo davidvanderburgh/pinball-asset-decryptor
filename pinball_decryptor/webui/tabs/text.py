@@ -45,8 +45,11 @@ EMPTY_CANCELLED = "Scan canceled — click Scan to try again."
 
 #: Sortable columns: Tk's _text_sort_cfg ids, and whether each starts
 #: descending (Max does).
+#: Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
+#: asset is original or custom (custom being an asset that isn't original but has been extracted from the current
+#: card)" - Origin ("org"; core/asset_origin.py), as the Images tab's.
 SORT_COLS = {"#0": False, "new": False, "max": True, "scene": False,
-             "name": False, "in": False}
+             "name": False, "in": False, "org": False}
 
 
 def reveal_in_file_manager(path):
@@ -167,7 +170,7 @@ class TextTab(TabService):
         # DMD game's, whose every line is the game program's)
         caps = getattr(mfr, "capabilities", None)
         self.set(scanning=False, empty=EMPTY_NO_FOLDER,
-                 scenes=bool(getattr(caps, "replace_image", False)
+                 scenes=bool(getattr(caps, "scenes", False)
                              and not getattr(caps, "dmd_shades", False)))
         self._mirror_folder()
 
@@ -395,7 +398,30 @@ class TextTab(TabService):
             out["pt"] = True
         elif self._has_parts(r):
             out["pa"] = True
+        og = self._origin_word(r)
+        if og:
+            out["og"] = og
         return out
+
+    # Simon (2026-11-21): Origin - the official card's line, or custom
+    def _origins(self):
+        """The project's Origin record (cached in asset_origin), worked out once per list."""
+        try:
+            from ...core import asset_origin
+            self._origin_info = (asset_origin.origins(self._text_scan_dir)
+                                 if self._text_scan_dir else None)
+        except Exception:                            # noqa: BLE001 - the rows go out without it
+            self._origin_info = None
+        return self._origin_info
+
+    def _origin_word(self, r):
+        """Original / Custom / None for row *r* (its source and its original words: strings.tsv's first two
+        columns)."""
+        info = getattr(self, "_origin_info", None)
+        if not info:
+            return None
+        from ...core import asset_origin
+        return asset_origin.text_origin_of(info, r["path"] or "", r["original"])
 
     def _has_parts(self, r):
         """Does the line of program row *r* have a row per mode below it?"""
@@ -444,6 +470,7 @@ class TextTab(TabService):
             finally:
                 self._suspend -= 1
         rows = self._text_rows
+        self._origins()
         if rows and self.get("empty") == EMPTY_CANCELLED:
             self.set(empty="")
         if rebuild_rows:
@@ -473,6 +500,8 @@ class TextTab(TabService):
             if col == "name":
                 name = self._scene_name(r["path"])
                 return (not name, name.lower(), r["original"].lower())
+            if col == "org":
+                return (self._origin_word(r) or "", r["original"].lower())
             if col == "in":
                 shown = R.shown_in(r)
                 return (not shown, shown.lower(), r["original"].lower(),
@@ -572,7 +601,7 @@ class TextTab(TabService):
         self._current = i
         locked = self._locked(r)
         if locked:
-            note = game_filled.locked_note(r["original"], self._text_rows)
+            note = game_filled.locked_note(r["original"], self._text_rows, self._note_dir())
         elif R.row_is_scene(r):
             note = R.scene_note(r, self._scene_name(r["path"]))
         else:
@@ -614,7 +643,7 @@ class TextTab(TabService):
         new = self.text_new_var.get()
         if new != orig and self._locked(r):
             compat.messagebox.showinfo("The game writes this line",
-                                       game_filled.locked_note(orig, self._text_rows))
+                                       game_filled.locked_note(orig, self._text_rows, self._note_dir()))
             return False
         if R.row_len(r, new) > R.row_budget(r):
             compat.messagebox.showwarning("Replacement too long",
@@ -635,10 +664,14 @@ class TextTab(TabService):
         self._set_replacements([(rr, eff) for rr in targets])
         return True
 
+    def _note_dir(self):
+        """The project folder the rows came from, for :func:`.game_filled.locked_note` (its clip names)."""
+        return self._text_scan_dir or self._assets_path()
+
     def _locked(self, r):
         """PAD-513 (DragonRR): a scene line every box of which the game writes as it plays
         (:mod:`..game_filled`): new words for it would never show, so they are refused."""
-        return game_filled.is_locked(self._text_scan_dir or self._assets_path(), r)
+        return game_filled.is_locked(self._note_dir(), r)
 
     def _apply_all(self, r):
         """Does an edit of row *r* go to every row with its original? Never
@@ -1072,7 +1105,7 @@ class TextTab(TabService):
     _WIDTHS_KEY = "text"
     #: page column key -> Tk Treeview column id
     _WIDTH_IDS = {"o": "#0", "n": "new", "mx": "max", "sc": "scene",
-                  "nm": "name"}
+                  "org": "org", "nm": "name"}
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None
@@ -1381,7 +1414,7 @@ class TextTab(TabService):
         new = original if new is None else new
         if new != original and self._locked(rows[0]):
             compat.messagebox.showinfo("The game writes this line",
-                                       game_filled.locked_note(original, self._text_rows))
+                                       game_filled.locked_note(original, self._text_rows, self._note_dir()))
             return False
         if R.row_len(rows[0], new) > R.row_budget(rows[0]):
             compat.messagebox.showwarning("Replacement too long",

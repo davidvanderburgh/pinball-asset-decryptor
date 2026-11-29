@@ -43,7 +43,7 @@ run_as() {      # <log> <cmd...>: as $SPP_USER, env built from scratch
         LD_LIBRARY_PATH="$E/lib" PYSDL2_DLL_PATH="$E/lib" \
         PYTHONPATH="${SPP_MENU_PY:+$SPP_MENU_PY:}$SPP_STUB:$SPP_SITE" CODESELECT_REBOOT="$SPP_RIG/padmenu_reboot" PROC_EMU_FPGA="$PROC_EMU_FPGA" SPP_LOG="$SPP_RIG/rig.log" SPP_OSFILES="${SPP_OSFILES:-}" \
         SPP_BALLS="${SPP_BALLS:-}" PROC_EMU_CTL="${PROC_EMU_CTL:-}" SPK_MARK="$SPP_RIG" \
-        PYGAME_HIDE_SUPPORT_PROMPT=1 \
+        PYGAME_HIDE_SUPPORT_PROMPT=1 PADMODES_PORT="${SPP_PADMODES_PORT:-}" \
         "$@" < /dev/null > "$log" 2>&1 &
     echo $!
 }
@@ -52,7 +52,9 @@ run_as() {      # <log> <cmd...>: as $SPP_USER, env built from scratch
 # reboot, killall, lsblk...) that must not reach this PC: logging no-ops
 # first on its PATH.
 mkdir -p "$SPP_RIG/bin"
-for c in unlock-root lock-root reboot shutdown killall hwclock timedatectl mount umount; do
+# sync was named above but missing here (PAD-1387): on WSL's shared kernel a
+# sync(1) can hang for good (the sync wedge) and the game with it.
+for c in unlock-root lock-root reboot shutdown killall hwclock timedatectl mount umount sync; do
     printf '#!/bin/sh\necho "$(date +%%T) %s $*" >> %s/shell.log\n' "$c" "$SPP_RIG" > "$SPP_RIG/bin/$c"
     chmod 755 "$SPP_RIG/bin/$c"
 done

@@ -444,6 +444,7 @@ value challenge_on_flag   16
 site  challenge_balls     0x003a4128 0xe92d4030 0xe1a05000
 site  challenge_balls_2   0x001ddb84 0xe92d4038 0xe1a04000
 site  challenge_extra_ball 0x00347190 0xe30c3170 0xe3403076
+site  extra_ball_award   0x003474d0 0xe92d4070 0xe1a06000
 site  challenge_menu      0x00028ddc 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x00028fac 0xe2433001 0xe3530005
 value challenge_menu_list_at   316
@@ -527,3 +528,14 @@ site coil_frame            0x0051c024 0xe5d13000 0xe3530008
 data sw_listen             0x0076bf30
 data sw_boards             0x0076ad64
 site coil_used             0x002618b8 0xe92d43f8 0xe30d8d3c
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_start           0x003b12c0 0xe92d47f0 0xe2508000   # show_start(n) -> the show's record, or 0
+site show_stop_number     0x0025ee88 0xe92d4070 0xe30a6ab8   # (n): every show numbered n ends
+value show_count          493
+# PAD-1475: the shows that stop the game when one of ours starts them by number (the show reel: the game logs
+# nothing more after its "on"; 2026-11-20) - the runtime never plays them, the Modes tab says so
+text show_hangs          293
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            113 114 115 117 118 119 132 133 134 135 137 138 150 152 153 155 167 168 169 170 172 185 187 198 200 202 216 221 222 235 236 237 238 240 255 256 257 258 270 271 273 295 296 449 450

@@ -19,8 +19,23 @@ it through; the switch lines go down the same pipe, and each one is read back
 off the game's merge and written again until the game has taken it
 (padsw.Confirmer, which swkeys.py uses too). No HELLO, an ERR, or 6 s without a
 ping and the controller falls back to swkeys.py plus re-reading padled over
-\\wsl.localhost, handing over every switch still held. `PAD_VPX_LINK=0` in the
+\\wsl.localhost, handing over every switch still held. The fallback is not
+the rest of the session (PAD-1617): a new link is started beside it 5 s on
+(then 10, 20, 40, every 60 s while it fails), and once that one is up the held
+switches go over to it and the fallback's swkeys.py is retired with a "keep"
+line, so its EOF lets go of nothing the table holds. Live, Walking Dead on
+Spike 3: a sling's switch-to-coil 9 ms on the link, 12 ms (29 ms worst) on the
+fallback, the link back 5 s after it was dropped. `PAD_VPX_LINK=0` in the
 environment VPX starts in skips the link.
+
+A PC whose Windows cannot open the run's files over \\wsl.localhost at all
+(PAD-1437) runs on the link alone: when padled will not open from Windows
+but WSL reads it with its mark (asked 12 s after the board record, then every
+5 s), the controller attaches through padlink.py, fetches the run's tables
+and boot logs through one `tar` over wsl.exe, writes ballfeed.off and reads
+the pause flag inside WSL, and starts a dropped link again instead of falling
+back to the share. Only a link that cannot come up either stops the run with
+"Restart WSL" (PAD-1247). `PAD_VPX_SHARE=0` takes that path from the start.
 
 | file | what |
 |---|---|
@@ -29,6 +44,7 @@ environment VPX starts in skips the link.
 | `vpxfile.py` | read, patch and RE-SIGN a .vpx: VPX refuses a file whose MD2 MAC does not match, and this reproduces the digest (proven bit-for-bit on the stock table). Writes through pywin32's structured storage. |
 | `<title>.vpxmap.json` | the table-to-machine map: switch numbers, solenoid callbacks, every light's LED, the retrofit lights and triggers the table lacked. |
 | `patch_ghostbusters_le.py`, `ghostbusters_le_replica.vpxmap.json` | ninuzzu/tom tower/djrobx's original-layout Ghostbusters LE 1.2 on the Spike 1 game, separate from JP's Slimer conversion. |
+| `patch_walking_dead.py`, `walking_dead_remastered_le.vpxmap.json` | "The Walking Dead LE/Premium 4K (Stern 2014)" (VPUniverse 25269, Clapper and others), the 2014 SAM table (`twd_160h`) on the Spike 3 game The Walking Dead Remastered LE (PAD-1560). The SAM switch numbers stay in the script and the controller reads them through `switch_rewrite`; the table's own LampTimer draws every insert from `raw_lamp_rewrite` (a SAM lamp on several LEDs reads the brightest); the flashers are LEDs on numbers 211-218 that call the table's SolModCallback subs (`flash_subs`); the crossbow sweep steps the Remastered encoder; TROUGH 5 and 6 are held (a six-ball game, a four-ball table). Positions fitted on the card's own drawing (`switch_notes`, `lamp_notes`). |
 | `patch_godzilla.py` | applies `godzilla_le.vpxmap.json` to marty02's "Godzilla Limited Edition" v2.6: rewires the script, adds 36 lights and the Mechagodzilla magnet, re-signs. |
 | `patch_beatles.py`, `beatles.vpxmap.json` | "The Beatles" (Original 2018) v007 (VPForums), Stern's Beatles playfield on Stern's 1980 Seawitch ROM (`seawitfp`) with rules of its own on top (PAD-926): the switches, coils and inserts go to the machine's, the upper flippers to their own coils, the record to its magnet and motor; the tribute's own modes, ball save, lock and PinUP Player are emptied. |
 | `vpxshadow.py` | the patcher for a SCRIPTED tribute (no ROM): keeps its script as a shadow game, generates the bridge from `<title>.shadow.json`, neuters its own balls, makes PinUP Player optional, re-signs. |
@@ -37,8 +53,9 @@ environment VPX starts in skips the link.
 | `james_bond_pro.shadow.json`, `james_bond_le.shadow.json` | the maps for marty & jpsalas's "BOND for Visual Pinball X" 4.3. The table has no rocket VUK or physical rocket lock (the Pro's locks are virtual) and no jet pack magnet, so Patch takes the Pro map (PAD-900), or the LE one when only an LE card is there. |
 | `john_wick_pro.shadow.json`, `john_wick_le.shadow.json` | the maps for JPSalas & marty's "John Wick" 3.0 (the `John_Wick_Legend` pack), on Stern's John Wick art (PAD-905). Its car does not move and its lock is scripted, so Patch takes the Pro map; the LE one adds the arch's lock (LOCK 1-3 behind the post, the center ramp's diverter) and the pops' drop target. |
 | `munsters_pro.shadow.json` | the map for Allknowing2012's "Munsters (Original 2020)" 1.05 (VPUniverse), on the same framework as his Aerosmith (PAD-1095). The table has no lower playfield and no moving Herman, so it is the Pro: the Dragula car (a Plunger over sw29) is the DRAGULA KICKER, the DropStop wall the UP POST, SpotWall Spot's trap door, the Herman magnet the MAGNET. |
+| `munsters_pro_mod.shadow.json`, `gen_munsters_mod_map.py` | burger's "The Munsters (PRO)(Original 2020) (MOD)" 1.0.0 (VPUniverse 33195, PAD-1491): the 1.05 with nFozzy physics, Fleep sounds, FlexDMD and a reworked Herman lock, on the same game (`game`: munsters_pro). The generator writes its map from the 1.05's: its own name and credit, `If Not BallAtHerman Then Exit Sub` neutered (only the table's own rules set that flag, so the magnet never caught a ball), the Herman opto on the magnet's own trigger HMagnet (the mod's sw45 is a wall at Herman's face that never un-hits, so the held opto latched closed and the hurry-up started by itself: PAD-1497), and flipper bodies that call nFozzy's FlipperActivate/Deactivate and the Fleep sounds. The 1.05's map says `detect_not` BallNotAtHermanTrigger, so each table fits its own map. Edit `munsters_pro.shadow.json`, then run the generator. |
 | `vpxkeys.py` | presses keys in a running patched table through its `PadTestTimer` (a test does not depend on VPX having the keyboard); `lamps <file>` dumps every mapped light's state. |
-| `padvpx.py` | the kit's command: patch a table (recognised by its map's `detect` words), register the controller, record cards, run and stop by hand, status. |
+| `padvpx.py` | the kit's command: patch a table (recognised by its map's `detect` words, and none of its `detect_not` ones), register the controller, record cards, run and stop by hand, status. |
 | `vpxsetup.py` | the app's Visual Pinball tab's half here: what is set up (Visual Pinball, the controller, the cards, each known table and whether it is patched), the card folder, the window layout, the Visual Pinball download, Play; one JSON line back. |
 | `padlaunch.py` | starts a run for a title when Visual Pinball opens its table and none is up, and stops what it started. |
 | `padloading.py` | the window a run the controller started shows until the game is up (PAD-940): where the game's screen goes, then over it, a bar paced by the title's last start (`start_s` in the kit) and the step read from the run's log. Never takes the focus (Visual Pinball pauses). |
@@ -510,6 +527,14 @@ and auto-launch lines are commented out (`neuter`). Three lessons:
   kicker feeds a ball stack on all of them; `held_ms` is for a post the game
   holds down (12 s at Deadpool's multiball): a ball goes out each `held_ms`
   while it is down, where a kicker coil lets one go per pulse.
+* **A kicker takes its ball off the ramp-roll list** (PAD-1622). nFozzy/Fleep
+  tables (masonm's Deadpool Color Rush) put a ball on a 5-slot RampBalls list
+  as it climbs a ramp (`WireRampOn`) and drop it only once it is back on the
+  playfield, or when a sub calls `WireRampOff`, as the mod's own Lock_Hit did.
+  The bridge's kicker subs replace the table's, so where the table has a
+  `Sub WireRampOff()` each one calls it before the ball stack takes the ball:
+  otherwise every ball the Katana lock (up on its wire) held stayed on the
+  list for good, its loop sound left running and one slot left for play.
 * **A kicker that teleports keeps its exit** (PAD-905). JPSalas's John Wick
   takes the VUK's ball in at Krampcoude and pops it out of Krampcoude1 on the
   return wire, and the arch lock's in at Karche (the center ramp's top) and
@@ -547,6 +572,27 @@ and auto-launch lines are commented out (`neuter`). Three lessons:
   `coilmap.stepper`); a map's `mechs` (`{"0": {"stepper": [10, 0]}}`) makes
   `Controller.GetMech(0)` answer it in steps from home, and a map timer turns
   the table's object by it.
+  PAD-1392: an END-STOP motor a cmd 55 runs (Jaws' shark fin, node 9 motor
+  0) is written there too, all the time: its car's place in thousandths of
+  an input bit, part way along each move at the move's own speed, so a
+  table can slide the mech between its position switches.
+* **A drop target that moves** (PAD-1392). Visual Pinball 10.8 bakes a drop
+  target's place into it when play starts (its X and Y move nothing), so
+  Jaws' fin was seven chum line targets standing in turn. `retrofit_targets`
+  (`{"PadFin": {"clone": "BallShadow1", "look": "Tbeachfinal"}}`) builds a
+  primitive from any of the table's (`clone`, only its record layout is
+  kept) with drop target `look`'s picture, material, size, place and turn on
+  a drop target's box (`vpxshadow.drop_target_mesh`): shown, drawn every
+  frame, no collision. The map's script slides it (X, Y, RotZ) and raises
+  and sinks it (Z); `item_fields` can leave the real targets unseen as its
+  physics.
+* **A ramp the table has not** (PAD-1431). `retrofit_ramps`
+  (`{"PadMidTurn": {"clone": "Ramp053", "shape": [[x, y], ...], "fields":
+  {"TYPE": 1, "CLDR": 0}}}`) copies one of the table's ramps (`clone`, which
+  must be there) onto drag points of its own (`shape`, as many as the clone
+  has; the first is the foot at HTBT, the last the head at HTTP) and sets
+  `fields` as `item_fields` does. Jaws' center ramp turnaround is a 4-wire
+  copy of JP's return wire, drawn only.
 * **A sound played at a wall stops the table** (PAD-992). JP's
   `PlaySoundAt` pans by the object's `.x`, which a wall, ramp or rubber has
   not: Foo Fighters' first KICK TARGET coil stopped Visual Pinball with
@@ -854,6 +900,32 @@ map: the cabinet and the coils (the ELF's), not yet VPW's table
 got_le 1075 1515 1578 1519 "1521,1522,1523,1524,1525,1526" 1080` - the
 trough held through the bridge, three coins and Start put the game in
 CHOOSE YOUR HOUSE and its TROUGH UP-KICKER came back as solenoid 1.
+
+**Stern Spike 3** (`"platform": "spike3"`, PAD-1560): a Spike 3 run is
+Spike 2-shaped for PAD.Controller - tools/spike3_emu's s3leds.py fills the
+run's `dump/padled` at padled.h's offsets and s3keys.py merges `dump/padsw`
+into the node inputs - so the controller plays it through its Spike 2 path.
+Only three things differ: the run is found by its own board record
+(`spike3-<n>.run`, the slot directory `/var/tmp/pad-s3/slot<n>` as `root`;
+a record its beater stopped touching two minutes ago is a run WSL took
+down, not a run), the switch table is the slot's
+`tables/game/switch_list.txt` (s3bridge.py writes it; no other slot's is
+seeded in), and a run the controller started is up at s3prog.py's
+`[s3run] progress run` line in the launch log (`padlaunch.Spike3Boot`).
+`padlaunch.Spike3Launch` starts one as the Emulate tab does - `s3launch.sh
+CARD SLOT MINUTES --audio --keyfile <the user's padkeys.json>` as root, on
+the first of Spike 3 slots 7, 6, 5, 4 that no live record and no other
+holder's `slot-N.lock` has - with `PAD_TITLE_TAG` (the kit's label in the
+game window's title, as watch.sh gives a Spike 2 run) and
+`PAD_S3_AUTOGUIDE=walk` (Guided Setup walked, as on a headless run: the
+player is at the table, not the game's service buttons). The card is the
+title's `*.sdcard-secure.raw` in the library's `spike3` sibling; the key is
+the one the Extract tab's Spike 3 unlock saved (`~/.pad/spike3_padkeys.json`,
+or the kit's `spike3_keyfile`), and without one the run stops at the card
+store's first decrypt, as it does on the Emulate tab. The run's ball model
+(s3balls.py) stands aside while the controller's `dump/ballfeed.off` is
+there. `padvpx run <title> [--hidden] [--mute]` and `padvpx stop <title>`
+take a Spike 3 title too.
 
 **Stern SAM** (and the WPC remakes): VPinMAME runs those games from the
 person's own ROM set already, so nothing for this kit to do, and they are

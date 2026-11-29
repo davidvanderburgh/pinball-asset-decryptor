@@ -21,6 +21,7 @@ from .formats import detect_game, display_for_key, linux_partitions
 from ...core.elevated_flash import flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
                               RawDeviceFile, format_size, is_device_path)
+from ...core import pad_temp
 
 try:                                   # engine import is optional during bring-up
     from . import engine
@@ -153,6 +154,7 @@ def _write_summary(counts):
     n_stock = getattr(counts, "stock_modes", 0)
     if n_stock:
         parts.append("%d number(s) of the game's own modes" % n_stock)
+    parts += _menu_parts(counts)
     if not parts and getattr(counts, "restored", False):
         return "the original card (nothing is staged any more)"
     if not parts:
@@ -160,6 +162,16 @@ def _write_summary(counts):
     if len(parts) == 1:
         return parts[0]
     return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _menu_parts(counts):
+    """The service menu settings a Write put on the card (``_WriteCounts.menu``), as one summary part (or none).
+    Simon: a Write whose only change was the Service menu tab's rows said "Wrote no changes"."""
+    menu = list(getattr(counts, "menu", ()) or ())
+    if not menu:
+        return []
+    names = ["%s (placeholder)" % name if placeholder else name for name, placeholder in menu]
+    return ["%d service menu setting(s) (%s)" % (len(names), ", ".join(names))]
 
 
 def _write_summary_with_modes(counts, modes):
@@ -175,11 +187,17 @@ def _write_summary_with_modes(counts, modes):
     variants = list((modes or {}).get("variants") or ())
     clips = ("%d clip(s) that play one of several at random" % len(variants)
              if variants else "")
+    # PAD-1462: the themes with pictures of their own (Simon: a Write of theme changes alone said "no changes")
+    themes = list((modes or {}).get("themes") or ())
+    if themes:
+        clips = (clips + " and " if clips else "") + "the pictures of %d theme(s) (%s)" % (
+            len(themes), ", ".join(themes))
     if not names:
         base = _write_summary(counts)
         if not clips:
             return base
         return clips if base == "no changes" else base + " and " + clips
+    menu = _menu_parts(counts)
     counts = list(counts)
     snd = (modes or {}).get("end_sound") or None
     if snd and counts and counts[0] > 0:
@@ -203,6 +221,7 @@ def _write_summary_with_modes(counts, modes):
         len(names), ", ".join(names), "; " + ", ".join(extra) if extra else ""))
     if clips:
         parts.append(clips)
+    parts += menu
     if len(parts) == 1:
         return parts[0]
     return ", ".join(parts[:-1]) + " and " + parts[-1]
@@ -451,6 +470,41 @@ class SternWritePipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)  # Detect
+        from ...core import bluetooth_card, remote_buttons, ssh_card, wifi_card
+        from ...core.card_extras import ExtrasError
+        try:
+            ssh_config = ssh_card.validate_request(self.original_path, self.assets_dir)
+            recovering_ssh = ssh_card.pending_marker(self.output_path).exists()
+        except ExtrasError as e:
+            raise PipelineError('Remote access', str(e)) from e
+        try:
+            # PAD-1467: the project's Wi-Fi start-up choice goes on the system partition the same checked way
+            wifi_config = wifi_card.validate_request(self.original_path, self.assets_dir)
+        except ExtrasError as e:
+            raise PipelineError('Wi-Fi', str(e)) from e
+        try:
+            # PAD-1467: and its remote-buttons choice (core/remote_buttons.py)
+            buttons_config = remote_buttons.validate_request(self.original_path, self.assets_dir)
+        except ExtrasError as e:
+            raise PipelineError('Remote buttons', str(e)) from e
+        try:
+            # PAD-1554: and the Bluetooth headphones plugin (core/bluetooth_card.py), refused here, before
+            # anything is built, when it is ticked and not installed on this computer
+            bluetooth_config = bluetooth_card.validate_request(self.original_path, self.assets_dir)
+        except ExtrasError as e:
+            raise PipelineError('Bluetooth headphones', str(e)) from e
+        extras_on = (ssh_config is not None or wifi_config is not None or buttons_config is not None
+                     or bluetooth_config is not None)
+        # PAD-1531: say who the card lets in over the network, before anything is built
+        ssh_card.say_who_gets_in(self.original_path, ssh_config, self._log)
+        try:
+            if extras_on or recovering_ssh:
+                ssh_card.validate_output(self.original_path, self.output_path)
+            if recovering_ssh:
+                self.update = False
+        except ExtrasError as e:
+            raise PipelineError('Remote access' if ssh_config is not None or not extras_on else 'Wi-Fi',
+                                str(e)) from e
         key = detect_game(self.original_path)
         if key is None:
             raise PipelineError("Detect", _not_a_card(
@@ -476,7 +530,7 @@ class SternWritePipeline(BasePipeline):
                 log=self._log, progress=self._progress,
                 cancel=lambda: self._cancelled,
                 label=display_for_key(key, self.original_path),
-                update=self.update)
+                update=self.update, **({'allow_empty': True} if extras_on or recovering_ssh else {}))
         except CardSizeError as e:
             # the SD card size option's refusal is an answer, not a crash:
             # its sentence, without the traceback an unexpected error gets.
@@ -514,11 +568,69 @@ class SternWritePipeline(BasePipeline):
                         if _mw.preview_on() else
                         "the original card with the last build's preview content taken "
                         "out (%s)") % ", ".join(had_modes))
-        self._done(True, "Wrote %s to %s%s%s%s"
+        ssh_note = wifi_note = buttons_note = bluetooth_note = ''
+        if extras_on:
+            marker = str(ssh_card.pending_marker(self.output_path))
+            step = 'Remote access'
+            try:
+                with open(marker, 'w', encoding='utf-8') as mark:
+                    mark.write('Incomplete SSH preparation; do not flash this image.\n')
+                # The marker protects flash-only paths, while this worker
+                # is the sole owner allowed to prepare the output.
+                if ssh_config is not None:
+                    ssh_note = ssh_card.apply_to_build(
+                        self.original_path, self.output_path, ssh_config,
+                        log=self._log, cancel=lambda: self._cancelled)
+                    self._check_cancel()
+                if wifi_config is not None:
+                    step = 'Wi-Fi'
+                    wifi_note = wifi_card.apply_to_build(
+                        self.original_path, self.output_path, wifi_config,
+                        log=self._log, cancel=lambda: self._cancelled)
+                    self._check_cancel()
+                if buttons_config is not None:
+                    step = 'Remote buttons'
+                    buttons_note = remote_buttons.apply_to_build(
+                        self.original_path, self.output_path, buttons_config,
+                        log=self._log, cancel=lambda: self._cancelled)
+                    self._check_cancel()
+                if bluetooth_config is not None:
+                    step = 'Bluetooth headphones'
+                    bluetooth_note = bluetooth_card.apply_to_build(
+                        self.original_path, self.output_path, bluetooth_config,
+                        log=self._log, cancel=lambda: self._cancelled)
+                    self._check_cancel()
+                ssh_card.note_build(self.output_path, self.assets_dir)
+                os.remove(marker)
+            except Exception as e:
+                # The image may contain a partly written system partition.
+                # Never leave it at the successful build/flash destination.
+                if os.path.isfile(self.output_path):
+                    try:
+                        os.replace(self.output_path, self.output_path + '.ssh-incomplete')
+                    except OSError:
+                        pass  # pending marker continues to refuse flashes
+                raise PipelineError(step, str(e)) from e
+        guard_note = _guard_updater_on(self) if not self._cancelled else ''
+        if summary == 'no changes' and (ssh_note or wifi_note or buttons_note or bluetooth_note):
+            named = [name for name, said in (('remote access (SSH)', ssh_note), ('Wi-Fi start-up', wifi_note),
+                                             ('remote buttons', buttons_note),
+                                             ('Bluetooth headphones', bluetooth_note)) if said]
+            summary = named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]
+        for extra in (wifi_note, buttons_note, bluetooth_note, guard_note):
+            if extra:
+                ssh_note = (ssh_note + '\n' + extra) if ssh_note else extra
+        if recovering_ssh and not extras_on:
+            self._check_cancel()
+            if not after.get('complete'):
+                raise PipelineError('Remote access', 'The rebuilt image has no complete build record; the previous failure marker was retained.')
+            ssh_card.pending_marker(self.output_path).unlink(missing_ok=True)
+        self._done(True, "Wrote %s to %s%s%s%s%s"
                    % (summary, self.output_path,
                       _image_modes_left_out_note(self.assets_dir, modes),
                       "" if _only_mode_sounds(counts, modes) else _audio_mode_note(audio_mode),
-                      _valpatch_note(valpatch_mode)))
+                      _valpatch_note(valpatch_mode),
+                      ('\n' + ssh_note) if ssh_note else ''))
 
 
 class SternDirectSsdExtractPipeline(BasePipeline):
@@ -590,6 +702,47 @@ class SternDirectSsdExtractPipeline(BasePipeline):
                                           source=" from the SD card"))
 
 
+def _guard_updater_on(pipe):
+    """PAD-1585: Stern's own updater guarded on the image *pipe* built (core/update_guard.py), so a Stern update
+    on a USB stick or from Insider Connected never installs over the owner's work. Every Spike 2 image build gets
+    it (a Spike 3 card's system partition is encrypted: not this step). The same checked rewrite of the system
+    partition as remote access: a failure part way quarantines the image. -> the summary's line, or ''."""
+    from ...core import ssh_card, update_guard
+    from ...core.card_extras import ExtrasError
+    out = pipe.output_path
+    if not out or is_device_path(str(out)) or not os.path.isfile(out) or os.path.islink(out):
+        return ''
+    try:
+        before = update_guard.state(out)
+    except (ExtrasError, OSError, ValueError) as e:
+        pipe._log("Stern's updater could not be read on this image (%s), so it was left as it is." % e, 'warning')
+        return ''
+    if before == 'guarded':
+        pipe._log(update_guard.GUARD_TEXT, 'info')
+        return update_guard.GUARD_TEXT
+    if before != 'open':
+        return update_guard.apply_to_build(pipe.original_path, out, log=pipe._log)  # says why it is left alone
+    marker = str(ssh_card.pending_marker(out))
+    try:
+        with open(marker, 'w', encoding='utf-8') as mark:
+            mark.write('Incomplete system partition preparation; do not flash this image.\n')
+        note = update_guard.apply_to_build(pipe.original_path, out, log=pipe._log,
+                                           cancel=lambda: pipe._cancelled)
+        rec = engine.read_build_manifest(out) if engine is not None else None
+        if rec:
+            rec['output'] = engine._file_stamp(out)          # the record still vouches for the file
+            engine._write_build_manifest(out, rec)
+        os.remove(marker)
+        return note
+    except Exception as e:
+        try:
+            os.replace(out, out + '.ssh-incomplete')
+        except OSError:
+            pass                                             # the pending marker goes on refusing flashes
+        raise PipelineError('Update guard', str(e)) from e
+
+
+
 class SternDirectSsdWritePipeline(BasePipeline):
     """Write edited assets straight back onto the physical SD card (in place).
 
@@ -606,6 +759,9 @@ class SternDirectSsdWritePipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)  # Scan
+        from ...core.card_extras import configuration
+        if configuration(self.assets_dir) is not None:
+            raise PipelineError('Remote access', 'Build a complete image to turn remote access (SSH) on or off, then flash it; Direct-SD cannot change the system partition.')
         if not is_device_path(self.device_path):
             raise PipelineError(
                 "Scan",
@@ -679,6 +835,16 @@ class SternRevertPipeline(BasePipeline):
         self._done(True, msg)
 
 
+#: PAD-1642: a whole card written without the card's own settings starts as a new machine, and the Wi-Fi network a
+#: Spike 2 machine joined is one of those settings (/data/nv/<game>/NVM): remote access is on the card, and the
+#: machine is on no network to be reached over until it joins the Wi-Fi again from its own menu.
+FORGETS_WIFI = ("The card was written without its own settings, so the machine starts as new: if it is on Wi-Fi, it "
+                "has forgotten your Wi-Fi network. Join it again from the machine's own menu, switch the machine "
+                "off and on, then Find my machine on the Network tab finds it. A machine on a network cable "
+                "needs nothing. (Keep the SD card's settings, audits and high scores, in this dialog, keeps it "
+                "next time.)")
+
+
 class SternFlashImagePipeline(BasePipeline):
     """Flash a pre-built SD-card image (.img/.raw) onto a physical card.
 
@@ -691,9 +857,13 @@ class SternFlashImagePipeline(BasePipeline):
 
     def __init__(self, image_path, device_path,
                  log_cb, phase_cb, progress_cb, done_cb, menu_only=False,
-                 verify=True, keep_data=False):
+                 verify=True, keep_data=False, network_from=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.image_path = image_path
+        #: PAD-1467 "Keep my network settings": the project whose remote access, Wi-Fi and remote-buttons
+        #: options go onto a COPY of the image, which is what gets written (core/network_keep.py)
+        self.network_from = network_from or None
+        self._inner = None
         self.device_path = device_path
         #: False = the dialog's "Skip verify" was ticked: no read-back
         self.verify = bool(verify)
@@ -721,12 +891,83 @@ class SternFlashImagePipeline(BasePipeline):
                 "Image file not found: %r" % self.image_path)
         self._check_cancel()
 
+        staged = None
+        if self.network_from and not self.menu_only:
+            staged = self._with_network()
+        try:
+            self._flash(staged or self.image_path)
+        finally:
+            if staged:
+                from ...core import network_keep
+                network_keep.clean(staged)
+
+    def cancel(self):
+        super().cancel()
+        inner = self._inner
+        if inner is not None:
+            inner.cancel()
+
+    @staticmethod
+    def _reached_over_network(image_path):
+        """PAD-1642: whether the image just written is one PAD reaches over the network (remote access on it)."""
+        try:
+            from ...core import menu_network
+            return menu_network.has_remote_access(image_path)
+        except Exception:                                   # noqa: BLE001 - the card is written; a note never fails it
+            return False
+
+    def _with_network(self):
+        """PAD-1467: a copy of the image with the project's network options on it; its path, or None when the
+        project has none.  A build from a project that holds nothing but them, so everything a build checks is
+        checked (the card can take them, the files read back) before the card is touched."""
+        import shutil
+        import tempfile
+        from ...core import network_keep
+        from ...core.card_extras import ExtrasError
+        if not network_keep.options(self.network_from):
+            return None
+        out = network_keep.staged_path(self.image_path)
+        network_keep.clean(out)
+        need = os.path.getsize(self.image_path)
+        if shutil.disk_usage(os.path.dirname(out)).free < need + (512 << 20):
+            raise PipelineError(
+                "Check card",
+                "Keeping your network settings needs room for a copy of the image (%.1f GB) beside it, and that "
+                "drive has not got it. Free some space, or untick Keep my network settings." % (need / 1e9))
+        folder = pad_temp.mkdtemp(prefix="pad-network-")
+        ok = False
+        try:
+            try:
+                kept = network_keep.stage_project(self.network_from, folder)
+            except ExtrasError as e:
+                raise PipelineError("Check card", str(e)) from e
+            self._log("Keeping your network settings (%s): putting them on a copy of the image first..."
+                      % network_keep.said(self.network_from), "info")
+            inner = SternWritePipeline(self.image_path, folder, out, self._log, lambda *a, **k: None,
+                                       self._progress, lambda *a, **k: None)
+            self._inner = inner
+            # PAD-1626: the flash writes the image it was given as it is: the Write tab's SD card size (and
+            # "as small as it can be") is for the project's own build, and a multi-boot card refuses one
+            from .card_size import own_size
+            with own_size():
+                inner._run()
+            self._check_cancel()
+            ok = True
+            self._log("The copy has %s on it; writing it to the card." % ", ".join(kept), "info")
+            return out
+        finally:
+            self._inner = None
+            shutil.rmtree(folder, ignore_errors=True)
+            if not ok:
+                network_keep.clean(out)
+
+    def _flash(self, image_path):
         self._set_phase(1)  # Write image
         if not self.verify:
             self._log(SKIP_VERIFY_LOG, "warning")
         try:
             written = flash_image_with_privileges(
-                self.image_path, self.device_path,
+                image_path, self.device_path,
                 log=self._log, progress=self._progress,
                 cancel=lambda: self._cancelled, verify=self.verify,
                 on_verify_start=lambda: self._set_phase(2),  # Verify card
@@ -750,6 +991,8 @@ class SternFlashImagePipeline(BasePipeline):
         self._check_cancel()
 
         self._set_phase(3)  # Flush
+        if not self.menu_only and not self.keep_data and self._reached_over_network(image_path):
+            self._log(FORGETS_WIFI, "warning")
         self._done(True, ("Wrote the boot menu (%s) onto the SD card (%s) - "
                           "the games and the machine's own settings and "
                           "scores were left alone."

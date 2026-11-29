@@ -15,6 +15,7 @@ the widget plumbing is gone.
 import os
 import re
 
+from ..core.checksums import HASH_THREADS as _CHECKSUM_HASH_THREADS
 from ..core.checksums import (NON_ASSET_DIRS, TRACKING_SIDECARS,
                               is_other_extract, md5_file)
 from ..core.staged_originals import ORIG_DIR
@@ -221,8 +222,8 @@ def walk_changes(assets_path, saved, *, hide_imported_cache, current,
     return changed
 
 
-#: how many files a change walk hashes at once
-HASH_THREADS = 4
+#: how many files a change walk hashes at once (the baseline's count)
+HASH_THREADS = _CHECKSUM_HASH_THREADS
 
 
 def _listings(assets_path):
@@ -280,6 +281,93 @@ def modes_preview_on(mfr):
     return preview.enabled("modes")
 
 
+def picture_size_notes(assets_path, assignments, keep=()):
+    """``{rel: "4000×2860 → 347×248"}`` for each picked scene picture the Write puts on the card at another size
+    than the file picked (Simon, 2026-11-21: "Written resolution ... the maximum resolution PAD will write to the
+    card"; plugins/stern/picture_sizes.py), "squeezed" where Imported size is off."""
+    out = {}
+    try:
+        from PIL import Image
+        from ..plugins.stern import picture_sizes, scene_render
+        stock = scene_render.picture_sizes(assets_path)
+        rows = {}
+        for rel, path in (assignments or {}).items():
+            orig = stock.get(rel[len("images/"):]) if rel.startswith("images/") else None
+            if not orig or not (isinstance(path, str) and os.path.isfile(path)):
+                continue
+            with Image.open(path) as im:
+                rows[rel] = (tuple(orig), tuple(im.size))
+        cells = picture_sizes.columns(assets_path, rows) if rows else {}
+        for rel, cell in cells.items():
+            imp = tuple(cell.get("i") or ())
+            if rel not in keep:
+                if imp and imp != tuple(cell["o"] or ()):
+                    out[rel] = "%d×%d → %d×%d (squeezed into the original's pixels)" % (imp + tuple(cell["o"]))
+            elif cell.get("w") and tuple(cell["w"]) != imp:
+                out[rel] = "%d×%d → %d×%d (the most the screen shows it)" % (imp + tuple(cell["w"]))
+    except Exception:                                   # noqa: BLE001 - the rows go out without them
+        return out
+    return out
+
+
+_VIDEO_DIMS = {}
+
+
+def _video_dims(path):
+    """``(w, h)`` of the clip *path* (ffprobe, kept per file and change), or None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+    if key not in _VIDEO_DIMS:
+        from ..core.video import detect_video_info
+        try:
+            info = detect_video_info(path)
+        except Exception:                               # noqa: BLE001
+            info = None
+        _VIDEO_DIMS[key] = ((int(info.width), int(info.height))
+                            if info is not None and info.width and info.height else None)
+    return _VIDEO_DIMS[key]
+
+
+def video_size_notes(assets_path, mfr, slots_by_rel, assignments):
+    """``{rel: "3840×2160 → 1794×1012 (...)"}`` for each picked clip the Write puts on the card at another size
+    than the file picked (Simon, 2026-11-21: "the image rules need to apply to the video rules" on every machine;
+    core/video_sizes.py)."""
+    out = {}
+    try:
+        from ..core import staged_changes, video_sizes
+        players = mfr.video_players(assets_path) if mfr is not None else None
+        keep = (staged_changes.load(assets_path) if assets_path else {}).get(video_sizes.KEEP_KEY) or {}
+        for rel, path in (assignments or {}).items():
+            slot = (slots_by_rel or {}).get(rel)
+            if slot is None or not (isinstance(path, str) and os.path.isfile(path)):
+                continue
+            stock = video_sizes.stock_size(assets_path, rel, slot, _video_dims)
+            mine = _video_dims(path)
+            if not stock or not mine:
+                continue
+            f = video_sizes.facts(mfr, assets_path, rel, slot, players)
+            got, why = video_sizes.verdict(stock, mine, f, video_sizes.keep_of(keep, rel, f.tested))
+            if why == "same":
+                continue
+            say = {"fixed": "the slot's size: " + (f.why or ""),
+                   "off": "the slot's size: Imported size is off",
+                   "up": "the slot's size",
+                   "shown": "reduced: the most the machine's video player shows it",
+                   "limit": "reduced: the most this machine's video decoder plays",
+                   "own": "its own size, in the slot's shape"}[why]
+            if why in ("fixed", "off") and got[0] < mine[0]:
+                say = "reduced: " + say
+            if not f.tested and why in ("shown", "limit", "own"):
+                say += "; NOT TESTED on this machine"
+            out[rel] = "%d×%d → %d×%d (%s)" % (tuple(mine) + tuple(got) + (say,))
+    except Exception:                                   # noqa: BLE001 - the rows go out without them
+        return out
+    return out
+
+
 def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     """Every staged change the MD5 walk cannot see, as rows."""
     rows = []
@@ -297,9 +385,12 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
         if not pend:
             continue
         assignments = pend[1]
+        sizes = (picture_size_notes(assets_path, assignments, pend[2] if len(pend) > 2 else ()) if key == "image"
+                 else video_size_notes(assets_path, mfr, pend[0], assignments) if key == "video" else {})
         for rel in sorted(assignments):
             ext = os.path.splitext(rel)[1].lstrip(".") or "?"
-            rows.append((rel, ext, "Pending (%s)" % label, "pending"))
+            name = "%s  —  %s" % (rel, sizes[rel]) if rel in sizes else rel
+            rows.append((name, ext, "Pending (%s)" % label, "pending"))
     if assets_path and not all(got.values()):
         from ..core import staged_changes
         try:
@@ -357,11 +448,182 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     rows.extend(colour_rows(mfr, assets_path))
     rows.extend(chosen_files_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
+    rows.extend(service_menu_rows(mfr, assets_path))
+    rows.extend(theme_rows(mfr, assets_path))
+    from ..core import card_extras, ssh_card
+    try:
+        ssh = card_extras.configuration(assets_path)
+        if ssh is not None and ssh.get('share'):
+            # PAD-1531: every build for sharing does it (the machine's own data is checked as it builds)
+            rows.append(('Build for sharing — no remote access, none of the machine\'s own data', 'system',
+                         'Pending (Network tab)', 'pending'))
+        elif ssh is not None:
+            source_var = _window_getter(window, 'write_upd_var')
+            source = ssh_card.inspect_image(source_var.get()) if source_var is not None else {}
+            changed = (not source.get('supported')
+                       or ssh['enabled'] != source.get('enabled')
+                       or (ssh['enabled'] and ssh['public_keys'].strip()
+                           != source.get('public_keys', '').strip()))
+            if changed:
+                rows.append(('SSH server — ' + ('enable' if ssh['enabled'] else 'disable'),
+                             'system', 'Pending (Network tab)', 'pending'))
+    except card_extras.ExtrasError:
+        rows.append(('SSH server — invalid configuration', 'system',
+                     'Pending (Network tab: fix the keys)', 'pending'))
+    rows.extend(wifi_rows(window, assets_path))
+    rows.extend(buttons_rows(window, assets_path))
+    rows.extend(bluetooth_rows(window, assets_path))
+    return rows
+
+
+def bluetooth_rows(window, assets_path):
+    """PAD-1554: the project's Bluetooth headphones choice as a Write row, when it differs from the source card's
+    (the plugin's release on the card is part of that: another version installed is a change to write)."""
+    from ..core import bluetooth_card, card_extras
+    try:
+        rec = card_extras.load_bluetooth(assets_path)
+    except card_extras.ExtrasError:
+        return [('Bluetooth headphones — invalid configuration', 'system', 'Pending (Plugins tab)', 'pending')]
+    if rec is None:
+        return []
+    source_var = _window_getter(window, 'write_upd_var')
+    source = bluetooth_card.inspect_image(source_var.get()) if source_var is not None else {}
+    want = bluetooth_card.wanted_release(rec)
+    if rec['enabled'] and not want:
+        return [('Bluetooth headphones — the plugin is not installed', 'system',
+                 'Pending (Plugins tab: install it)', 'pending')]
+    if rec['enabled'] == bool(source.get('enabled')) and (not rec['enabled'] or source.get('release') == want):
+        return []
+    return [('Bluetooth headphones — ' + ('spike-pinball-bluetooth %s' % want if rec['enabled']
+                                          else 'off, as shipped'), 'system', 'Pending (Plugins tab)', 'pending')]
+
+
+def buttons_rows(window, assets_path):
+    """PAD-1467: the project's remote-buttons choice as a Write row, when it differs from the source card's."""
+    from ..core import card_extras, remote_buttons
+    try:
+        rec = card_extras.load_buttons(assets_path)
+    except card_extras.ExtrasError:
+        return [('Remote buttons — invalid configuration', 'system', 'Pending (Network tab)', 'pending')]
+    if rec is None:
+        return []
+    source_var = _window_getter(window, 'write_upd_var')
+    source = remote_buttons.inspect_image(source_var.get()) if source_var is not None else {}
+    if rec['enabled'] == bool(source.get('enabled')):
+        return []
+    return [('Remote buttons — ' + ('Back, Minus, Plus and Enter from this computer' if rec['enabled']
+                                    else 'off, as shipped'), 'system', 'Pending (Network tab)', 'pending')]
+
+
+def wifi_rows(window, assets_path):
+    """PAD-1467: the project's Wi-Fi start-up choice as a Write row, when it differs from what the source card
+    has (core/wifi_card.py; set on the Network tab)."""
+    from ..core import card_extras, wifi_card
+    try:
+        wifi = card_extras.load_wifi(assets_path)
+    except card_extras.ExtrasError:
+        return [('Wi-Fi start-up — invalid configuration', 'system', 'Pending (Network tab)', 'pending')]
+    if wifi is None:
+        return []
+    source_var = _window_getter(window, 'write_upd_var')
+    source = wifi_card.inspect_image(source_var.get()) if source_var is not None else {}
+    rows = []
+    if not source.get('supported'):
+        # a card that cannot take it: on is said (the build explains why not), off asks nothing of the build
+        changed = wifi['enabled']
+    else:
+        changed = wifi['enabled'] != source.get('enabled')
+    if changed:
+        rows.append(('Wi-Fi start-up — ' + ('join at the first attempt' if wifi['enabled'] else 'as shipped'),
+                     'system', 'Pending (Network tab)', 'pending'))
+    if wifi['band5'] != bool(source.get('band5')) and (wifi['band5'] or source.get('supported')):
+        rows.append(('Wi-Fi adapter driver — ' + ('newer driver, 5 GHz' if wifi['band5'] else 'as shipped'),
+                     'system', 'Pending (Network tab)', 'pending'))
     return rows
 
 
 #: PAD-507: Godzilla's score panel colours, words of the game program
 PENDING_SCORE_COLOURS = "Pending (score colors)"
+
+#: PAD-1462 themes: a theme's own pictures and color profiles
+PENDING_THEMES = "Pending (Themes)"
+#: ... and the Write leaves them off the card (engine: "IMAGE SET is not ticked on the Service menu tab")
+PENDING_THEMES_OFF = "Pending (Themes — left off: tick Image Set on the Service menu tab)"
+
+
+def _image_set_off(assets_path):
+    """True when the Service menu tab leaves IMAGE SET off the card, so the Write leaves the themes out (PAD-1393)."""
+    try:
+        from ..plugins.stern import service_menu
+        return "image_set" in service_menu.off_keys(assets_path)
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def theme_rows(mfr, assets_path):
+    """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
+    of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
+    Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
+    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+        return []
+    try:
+        from ..plugins.stern import scene_variants as SV
+        sets = SV.load(assets_path)
+    except Exception:                                   # noqa: BLE001
+        return []
+    if not sets:
+        return []
+    names = sets.get("names") or []
+    picks_by = sets.get("images") or {}
+    colour_by = sets.get("colour") or {}
+    # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
+    # grow off does
+    status = PENDING_THEMES_OFF if _image_set_off(assets_path) else PENDING_THEMES
+    scenes_by = {}
+    for card, per in (sets.get("scenes") or {}).items():
+        for n in per:
+            scenes_by.setdefault(n, []).append(card)
+    out = []
+    for n in sorted(set(picks_by) | set(colour_by) | set(scenes_by)):
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        picks = picks_by.get(n) or {}
+        colour = colour_by.get(n) or set()
+        for rel in sorted(set(picks) | set(colour)):
+            what = []
+            if rel in picks:
+                what.append("← " + os.path.basename(picks[rel]))
+            if rel in colour:
+                what.append("own color profile")
+            out.append(("%s: %s  —  %s" % (who, rel, ", ".join(what)),
+                        os.path.splitext(rel)[1].lstrip(".") or "?", status, "pending"))
+        for card in sorted(scenes_by.get(n) or ()):
+            out.append(("%s: scene %s  —  a scene file of its own" % (who, SV.scene_id(card)[:8]),
+                        "image", status, "pending"))
+    return out
+
+
+#: the Service menu tab's rows (PAD-1382)
+PENDING_SERVICE_MENU = "Pending (Service menu)"
+
+
+def service_menu_rows(mfr, assets_path):
+    """The settings of ours the next Write puts in the game's service menu (:func:`.service_menu.wanted`), a row
+    each. Simon: with only Service menu rows ticked the change scan said "0 total change(s)" and the Write "Wrote
+    no changes", though the Write did add them."""
+    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+        return []
+    try:
+        from ..plugins.stern import menu_settings, service_menu
+        wanted = service_menu.wanted(assets_path)
+    except Exception:                                   # noqa: BLE001
+        return []
+    out = []
+    for key, _values, names, _opts in (w + ({},) if len(w) == 3 else w for w in wanted):
+        label = menu_settings.caption_of(key)
+        if tuple(names or ()) == tuple(service_menu.PLACEHOLDER_NAMES):
+            label += "  —  placeholder (%s)" % ", ".join(service_menu.PLACEHOLDER_NAMES)
+        out.append(("service menu: " + label, "program", PENDING_SERVICE_MENU, "pending"))
+    return out
 
 
 def score_colour_rows(mfr, assets_path):
@@ -555,7 +817,7 @@ def mode_rows(mfr, assets_path, *, direct):
         elif mode_write.host_refusal():
             why = mode_write.host_refusal()
         if why:
-            lines = [ln for ln in lines if "(code mode)" not in ln]
+            lines = [ln for ln in lines if "(code mode)" not in ln and "(video mode)" not in ln]
             lines = list(lines) + ["Modes — %s"
                                    % mode_write.code_modes_note(code, why)]
     return [(line, "mode", PENDING_MODE, "pending") for line in lines]
@@ -660,6 +922,35 @@ def fingerprint(window, assets_path, epoch, grow_on):
         parts.append(sorted(score_colours.picks(assets_path).items()))
     except Exception:                                   # noqa: BLE001
         parts.append(None)
+    try:
+        # the Service menu tab's rows
+        from ..plugins.stern import service_menu
+        parts.append(service_menu.wanted(assets_path))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    try:
+        # PAD-1462: the themes' own pictures and color profiles (theme_rows)
+        from ..plugins.stern import scene_variants
+        sets = scene_variants.load(assets_path) or {}
+        parts.append((sets.get("names"), repr(sorted((sets.get("scenes") or {}).items())),
+                      sorted((n, sorted(p.items())) for n, p in (sets.get("images") or {}).items()),
+                      sorted((n, sorted(r)) for n, r in (sets.get("colour") or {}).items()),
+                      _image_set_off(assets_path)))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    from ..core import card_extras
+    try:
+        source_var = _window_getter(window, 'write_upd_var')
+        source = source_var.get() if source_var is not None else ''
+        try:
+            st = os.stat(source)
+            stamp = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            stamp = None
+        parts.append((source, stamp, card_extras.load(assets_path), card_extras.load_wifi(assets_path),
+                      card_extras.load_buttons(assets_path)))
+    except card_extras.ExtrasError:
+        parts.append('invalid Extras configuration')
     return repr(parts)
 
 

@@ -1,0 +1,792 @@
+// Modes on a Jersey Jack game (PAD-1350): custom modes for the JJP mode SDK. A title's modes are
+// one folder of key = value files the runtime reads inside the retail game; this page edits them
+// as forms, every name (switches, lamps, lamp groups, sounds, fonts) picked from the title's port
+// report, runs the build's own check after each edit, and builds the stock install ISO again
+// with the modes in it - or writes a USB stick the game's own Update USB hot fix installs them
+// from, no reinstall (PAD-1375).
+//
+// PAD-1384: three ways to make a mode, as on Stern (modes_new.js): Blocks (the Stern Blocks editor with
+// this game's palette: plugins/jjp/block_modes.py writes the C++), C++ against the JJP mode SDK's
+// jjp_mode.h, or the form. A blocks or C++ mode has the form too, as its Settings page: start, scoring
+// shots, seconds, sounds, lamps and the panel; its code adds rules of its own. Its C++ is built in the
+// app's Linux after each change, and the Check card says how that went. The page scrolls as one.
+//
+// Python (webui/modes_jjp.py) owns every decision; this page renders modes.jjp and edits through
+// call(R("set"), key, value).
+
+import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
+         call, mediaUrl } from "../core/ui.js";
+import { KindTiles, EnterKey, NameField } from "./modes_new.js";
+import { useModeProgram, useEd, Palette, Variables, Script, ProgramBar } from "./modes_blocks.js";
+import { CEditor, CodeView } from "./modes_script.js";
+import { LayoutEditor } from "./modes_layout.js";
+
+// PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
+// namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
+let NS = "jjp";
+const R = (n) => `modes.${NS}_${n}`;
+const set = (k, v) => call(R("set"), k, v);
+const words = (v) => String(v || "").split(/[\s,]+/).filter(Boolean);
+function useStored(key, init) {          // modes.js's: the page picked last, kept across visits
+  const [v, setV] = useState(() => { try { return localStorage.getItem(key) || init; } catch (e) { return init; } });
+  const put = (x) => { setV(x); try { localStorage.setItem(key, x); } catch (e) { /* private window */ } };
+  return [v, put];
+}
+
+// ------------------------------------------------------------------ hearing a game sound
+let playing = null;
+function Hear({ name, have }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => () => { if (playing && playing.owner === setOn) { playing.audio.pause(); playing = null; } }, []);
+  if (!name || !have || !have.has(name)) return null;
+  const toggle = async (e) => {
+    e.stopPropagation();
+    if (playing) { playing.audio.pause(); playing.owner(false); const was = playing.name; playing = null; if (was === name) return; }
+    const path = await call(R("sound_path"), name);
+    if (!path) return;
+    const audio = new Audio(mediaUrl(path));
+    audio.onended = () => { setOn(false); if (playing && playing.audio === audio) playing = null; };
+    audio.play().catch(() => setOn(false));
+    playing = { audio, owner: setOn, name };
+    setOn(true);
+  };
+  return html`<${Button} size="xs" kind="ghost" icon=${on ? "stop" : "play"} cls="jjpm-hear"
+    title=${on ? "Stop" : "Hear " + name} onClick=${toggle}>${on ? "Stop" : "Hear"}<//>`;
+}
+
+// ------------------------------------------------------------------ the name picker
+// A filtered list of the game's own names: one click picks (a list key adds or removes it).
+function Picker({ names, value, multi, sound, have, onPick, onClose }) {
+  const [q, setQ] = useState("");
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current) ref.current.focus();
+    const key = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const on = new Set(multi ? words(value) : [value]);
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = (names || []).filter((n) => terms.every((t) => n.toLowerCase().includes(t)));
+  const shown = hits.slice(0, 400);
+  return html`<div class="jjpm-scrim" onClick=${onClose}>
+    <div class="jjpm-picker card" onClick=${(e) => e.stopPropagation()}>
+      <div class="row" style="gap:8px">
+        <div class="field grow"><input ref=${ref} value=${q} placeholder=${`Search ${(names || []).length} names`}
+          spellcheck="false" onInput=${(e) => setQ(e.target.value)} /></div>
+        <${Button} size="sm" onClick=${onClose}>Done<//>
+      </div>
+      <div class="small muted">${hits.length} match${hits.length === 1 ? "" : "es"}${hits.length > shown.length ? `; the first ${shown.length} shown, type more to narrow it` : ""}${sound && have && have.size ? ` - ${have.size} of them can be heard` : ""}</div>
+      <div class="jjpm-list">
+        ${shown.map((n) => html`<div class=${cx("jjpm-item", on.has(n) && "on")} key=${n} onClick=${() => onPick(n)}>
+          <span class="mono grow">${n}</span>${sound ? html`<${Hear} name=${n} have=${have} />` : null}
+          ${on.has(n) ? html`<span class="jjpm-tick">✓</span>` : null}
+        </div>`)}
+      </div>
+    </div>
+  </div>`;
+}
+
+function NamePick({ k, value, names, multi, sound, have, title, inherit, onSet }) {
+  const [open, setOpen] = useState(false);
+  const put = onSet || ((v) => set(k, v));          // a part of a longer key hands its value up (PAD-1376)
+  const list = multi ? words(value) : (value ? [value] : []);
+  const pick = (n) => {
+    if (!multi) { put(n); setOpen(false); return; }
+    const cur = words(value);
+    put((cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n])).join(" "));
+  };
+  const drop = (n) => put(multi ? words(value).filter((x) => x !== n).join(" ") : "");
+  return html`<div class="jjpm-pick" data-key=${k}>
+    ${list.length ? list.map((n) => html`<span class="jjpm-name" key=${n}><span class="mono">${n}</span>
+        ${sound ? html`<${Hear} name=${n} have=${have} />` : null}
+        <button type="button" class="jjpm-x" ...${tip("Take it out")} onClick=${() => drop(n)}>×</button></span>`)
+      : inherit ? html`<span class="muted small" ...${tip("Set under Every mode of this game")}><span class="mono">${inherit}</span> (every mode)</span>`
+      : html`<span class="muted small">none</span>`}
+    <${Button} size="xs" cls="jjpm-pick-open" title=${title} onClick=${() => setOpen(true)}>${multi ? "Add…" : (list.length ? "Change…" : "Pick…")}<//>
+    ${open ? html`<${Picker} names=${names} value=${value} multi=${multi} sound=${sound} have=${have}
+      onPick=${pick} onClose=${() => setOpen(false)} />` : null}
+  </div>`;
+}
+
+function Colour({ k, value, alpha, dflt }) {
+  const v = (value || dflt || "ffffff").replace(/^#/, "");
+  const rgb = "#" + (v.slice(0, 6).padEnd(6, "0"));
+  const a = v.length >= 8 ? parseInt(v.slice(6, 8), 16) : 255;
+  const put = (c, al) => set(k, c.replace(/^#/, "") + (alpha ? (al >= 255 ? "" : al.toString(16).padStart(2, "0")) : ""));
+  return html`<div class="row nw" style="gap:8px">
+    <label class="modes-swatch"><input type="color" value=${rgb} onChange=${(e) => put(e.target.value, a)} />
+      <span class="chip-c" style=${`background:${rgb}`}></span></label>
+    <span class="mono small">${v}</span>
+    ${alpha ? html`<span class="small muted">see-through</span><input type="range" min="0" max="255" value=${255 - a}
+      ...${tip("How much shows through")} onChange=${(e) => put(rgb, 255 - parseInt(e.target.value, 10))} />` : null}
+    ${value ? html`<button type="button" class="jjpm-x" ...${tip("Back to the default")} onClick=${() => set(k, "")}>×</button>` : null}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ balls and coils (PAD-1376)
+// The runtime's keys of several words (MODES.md "Mode keys"), each word its own input: the coils
+// picked from the title's port report (only those a mode may pulse, or hold), numbers in their
+// ranges. Any part changed writes the whole line back; no first part (balls, coil, switch) clears it.
+const isNum = (w) => /^\d+$/.test(w);
+const line = (...parts) => parts.filter((p) => p !== "" && p != null).join(" ");
+
+function Num({ value, placeholder, min, max, unit, width = 90, onSet, title }) {
+  return html`<span class="jjpm-num" ...${title ? tip(title) : {}}><${Field} sm type="number" inputCls="num" width=${width}
+    value=${value || ""} min=${min} max=${max} placeholder=${placeholder || ""} onChange=${() => {}}
+    onCommit=${(v) => onSet(String(v || "").trim())} />${unit ? html`<span class="small muted">${unit}</span>` : null}</span>`;
+}
+
+function BallCoil({ k, kind, value, j }) {
+  const names = j.names || {};
+  const w = words(value);
+  const put = (v) => set(k, v);
+  if (kind === "multiball") {                      // <balls 2-6> [ball save s 0-120]
+    const [balls = "", save = ""] = w;
+    return html`<div class="row nw jjpm-parts">
+      <${Select} sm value=${balls} onChange=${(v) => put(v ? line(v, save) : "")}
+        options=${[{ value: "", label: "none" }].concat([2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n} balls in play` })))} />
+      ${balls ? html`<span class="small muted">ball save</span>
+        <${Num} value=${save} placeholder="10" min="0" max="120" unit="s" title="Drained balls are served back for this long (10 s when empty)"
+          onSet=${(v) => put(line(balls, v))} />` : null}
+    </div>`;
+  }
+  if (kind === "ball_save") {
+    return html`<div class="row nw jjpm-parts"><${Num} value=${value} placeholder="none" min="1" max="120" unit="s"
+      title="A ball that drains in this time after the start is served back (1-120 s)" onSet=${put} /></div>`;
+  }
+  if (kind === "add_ball") {                       // <switches> [times 1-6]
+    const times = w.length > 1 && isNum(w[w.length - 1]) ? w[w.length - 1] : "";
+    const sw = (times ? w.slice(0, -1) : w).join(" ");
+    return html`<div class="row wrap jjpm-parts">
+      <${NamePick} k=${k} value=${sw} names=${names.switches} multi title="The game's switches"
+        onSet=${(v) => put(v ? line(v, times) : "")} />
+      ${sw ? html`<span class="small muted">up to</span><${Num} value=${times} placeholder="1" min="1" max="6" width=${70} unit="times a run"
+        onSet=${(v) => put(line(sw, v))} />` : null}
+    </div>`;
+  }
+  if (kind === "coil_pulse") {                     // <coil> [ms]
+    const [coil = "", ms = ""] = w;
+    return html`<div class="row wrap jjpm-parts">
+      <${NamePick} k=${k} value=${coil} names=${names.coil_pulse || []} title="The game's coils a mode may fire"
+        onSet=${(v) => put(v ? line(v, ms) : "")} />
+      ${coil ? html`<${Num} value=${ms} placeholder="own pulse" min="1" max="1000" width=${110} unit="ms"
+        title="Shorter than the coil's own pulse only; empty is its own" onSet=${(v) => put(line(coil, v))} />` : null}
+    </div>`;
+  }
+  if (kind === "coil_hold") {                      // <coil> <ms 100-5000> [power 1-16 of 32]
+    const [coil = "", ms = "", power = ""] = w;
+    const off = (j.title_cfg || {}).coil_holds !== "on";
+    return html`<div class="jjpm-parts">
+      <div class="row wrap" style="gap:8px">
+        <${NamePick} k=${k} value=${coil} names=${names.coil_hold || []}
+          title="The game's coils built to stay on: magnets, diverters, posts, gates, the shaker, lights"
+          onSet=${(v) => put(v ? line(v, ms || "1000", power) : "")} />
+        ${coil ? html`<span class="small muted">for</span>
+          <${Num} value=${ms} min="100" max="5000" width=${90} unit="ms" title="100-5000 ms"
+            onSet=${(v) => put(line(coil, v || "1000", power))} />
+          <span class="small muted">at</span>
+          <${Select} sm value=${power} onChange=${(v) => put(line(coil, ms || "1000", v))}
+            options=${[{ value: "", label: "8 of 32 (default)" }].concat(Array.from({ length: 16 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} of 32` })))} />
+          <span class="small muted">power</span>` : null}
+      </div>
+      ${coil && off ? html`<div class="small warn-ink">Off on this game until Every mode of this game sets Coil holds on this title to on (after watching it on the machine).</div>` : null}
+    </div>`;
+  }
+  if (kind === "hold_on") return html`<${HoldOn} k=${k} value=${value} names=${names} />`;
+  return null;
+}
+// coil_hold_on: shots | start | switches; "switches of its own" stays picked while none is chosen yet
+function HoldOn({ k, value, names }) {
+  const [pickSw, setPickSw] = useState(false);
+  const how = !value ? (pickSw ? "switches" : "") : (value === "shots" || value === "start" ? value : "switches");
+  const choose = (v) => {
+    setPickSw(v === "switches");
+    if (v !== "switches") set(k, v);
+    else if (how !== "switches") set(k, "");
+  };
+  return html`<div class="row wrap jjpm-parts">
+    <${Select} sm value=${how} onChange=${choose}
+      options=${[{ value: "", label: "(default: each scoring shot)" }, { value: "shots", label: "each scoring shot" },
+                 { value: "start", label: "the mode's start" }, { value: "switches", label: "switches of its own" }]} />
+    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
+  </div>`;
+}
+const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on"]);
+// PAD-1508: keys given on several lines (one rule a line), and what a line looks like
+const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
+  screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",
+  progress: "BoxingMode pane_boxing.png pane_boxing_grey.png" };
+function Lines({ k, kind, value }) {
+  const lines = (value || "").split("\n").length;
+  return html`<textarea class="jjpm-lines mono" rows=${Math.max(2, lines + 1)} spellcheck="false"
+    placeholder=${"one a line, e.g. " + LINES[kind]}
+    onBlur=${(e) => { if (e.target.value !== (value || "")) set(k, e.target.value); }}>${value || ""}</textarea>`;
+}
+
+// one key of a mode (or of title.cfg: prefix "title:")
+function Row({ k, prefix = "", meta, value, j, have }) {
+  // an empty key of a mode takes Every mode of this game's value, else the runtime's default
+  const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
+  const m = meta || {};
+  const key = prefix + k;
+  const names = j.names || {};
+  let input;
+  if (BALL_COIL.has(m.kind)) input = html`<${BallCoil} k=${key} kind=${m.kind} value=${value} j=${j} />`;
+  else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
+  else if (m.kind === "switches") input = html`<${NamePick} k=${key} value=${value} names=${names.switches} multi title="The game's switches" />`;
+  else if (m.kind === "lamps") input = html`<${NamePick} k=${key} value=${value} names=${names.lamps} multi title="The game's lamps (lp_) and lamp groups (ls_)" />`;
+  else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
+  else if (m.kind === "after") input = html`<${NamePick} k=${key} value=${value} names=${names.after || []} multi title="The game's own modes (a global or a class), or any" />`;
+  else if (m.kind === "played") input = html`<${NamePick} k=${key} value=${value} names=${names.played || []} multi title="The game's own modes and multiballs a player must have played (PAD-1512)" />`;
+  else if (m.kind === "in_place") input = html`<${NamePick} k=${key} value=${value} names=${(names.after || []).filter((n) => n !== "any")} multi title="The game's own modes this one starts in place of (PAD-1508)" />`;
+  else if (m.kind === "sound") input = html`<${NamePick} k=${key} value=${value} names=${names.sound} sound have=${have} title="The game's sounds" inherit=${inherit} />`;
+  else if (m.kind === "sound_or_file") input = html`<${NamePick} k=${key} value=${value} names=${names.sound_or_file} sound have=${have} title="The game's sounds, or a sound file of yours in this game's mode folder" inherit=${inherit} />`;
+  else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;
+  else if (m.kind === "font") input = html`<${NamePick} k=${key} value=${value} names=${names.font} title="The game's fonts" inherit=${inherit} />`;
+  else if (m.kind === "rgb" || m.kind === "rgba") input = html`<${Colour} k=${key} value=${value} alpha=${m.kind === "rgba"} dflt=${inherit || m.default} />`;
+  else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
+      options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
+  else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}
+      type=${m.kind === "int" ? "number" : "text"} inputCls=${m.kind === "int" ? "num" : ""} onChange=${() => {}} onCommit=${(v) => set(key, v)} />`;
+  return html`<div class="jjpm-row" data-key=${k}><span class="jjpm-lbl">${m.label || k}</span><div class="jjpm-in">${input}</div></div>`;
+}
+
+// ------------------------------------------------------------------ the three ways (PAD-1384)
+export const JJP_KINDS = [
+  { key: "blocks", icon: "blocks", title: "Blocks", badge: "Recommended", badgeKind: "ok",
+    pitch: "Snap rules together on this game's switches, lamps and sounds: when a switch is hit, score it; if a count gets high enough, end it.",
+    level: 2, levelWords: "No coding",
+    can: ["Rules of your own: variables, If … else, every N seconds",
+          "The game's sounds, lamps and coils, and the panel's title",
+          "Its own start: a switch hit before it runs",
+          "Every setting of the form as well"],
+    cant: ["Calls the blocks don't have (Edit as C++ carries on in C++)"],
+    workIn: "The app turns the blocks into C++ for you." },
+  { key: "cpp", icon: "edit", title: "C++", badge: "Best with an AI agent", badgeKind: "info",
+    pitch: "Write the mode's rules in C++ against the JJP mode API (jjp_mode.h), or have an AI agent write them.",
+    level: 3, levelWords: "A programmer, or an AI agent",
+    can: ["Everything the mode API can do",
+          "Shots it takes over, growing bonuses, hurry-ups, its own start",
+          "Classes, templates and lambdas (no standard library)",
+          "Every setting of the form as well"],
+    cant: ["The app's editors: it is C++, edited as text"],
+    workIn: "Starts from the API's template." },
+  { key: "form", icon: "list", title: "Form", badge: "Playground", badgeKind: "",
+    pitch: "The bare minimum: fill in the boxes for a mode to play with.",
+    level: 1, levelWords: "Anyone",
+    can: ["What starts it, its scoring shots, points and time",
+          "Its panel, sounds, lamps, picture, video, balls and coils"],
+    cant: ["Rules of your own: no variables, no If"],
+    workIn: "Boxes to fill in; nothing to learn." },
+  // PAD-1674: the Stern tab's video mode, the same document and editor, played by the same engine on this game
+  { key: "video", icon: "play", title: "Video mode", badge: "New", badgeKind: "",
+    pitch: "A short video game on the screen, played with the flipper buttons and this cabinet's third button while the ball is held.",
+    level: 2, levelWords: "No coding",
+    can: ["Phases of ready-made game kinds: chase, boss, mash, thrust…",
+          "Its own pictures, animations, sounds and clips",
+          "Played right here with the keyboard, a gamepad or the mouse",
+          "Pays into the game; its code can read whether it was won"],
+    cant: ["Shots and lamps on the playfield: it plays while the ball is held"],
+    workIn: "Made and played on the Video modes tab." },
+];
+const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
+                    video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
+
+function NewJjpMode({ j, onClose }) {
+  const [kind, setKind] = useState("");
+  const [name, setName] = useState("");
+  const k = JJP_KINDS.find((x) => x.key === kind);
+  const named = !!name.trim();
+  const make = () => {
+    if (!k || !named) return;
+    if (kind === "video") call(R("new_video_mode"), name.trim());     // PAD-1674: opens on the Video modes tab
+    else call(R("new"), name.trim(), kind);
+    onClose();
+  };
+  const full = (j.modes || []).length >= (j.max || 24);
+  const offOf = () => (full ? "A game takes 24 custom modes: delete one first." : "");
+  const how = {
+    blocks: ["It starts as a small working mode: the form's start and scoring shots, and a bonus that grows with each shot.",
+             "Drag blocks from the left into its rules: when something happens, do this.",
+             "Its Settings page is the form: start, scoring shots, seconds, sounds, lamps, the panel."],
+    cpp: ["It starts as a copy of the API's template: a bonus on each scoring shot and more time at the fifth.",
+          "Edit it here; Save builds it in the app's Linux and Check says if it built.",
+          "Its Settings page is the form: start, scoring shots, seconds, sounds, lamps, the panel."],
+    form: ["It starts from this game's starter picks.", "Fill in the boxes: every name is picked from the game's own."],
+    video: ["It opens on the Video modes tab: add phases, pictures and sounds there, and play it with the keyboard.",
+            "It starts when a ball goes into " + (((j.video_place || {}).holders || [])[0] || "a VUK or scoop") + ", held there while it plays; its Settings page changes what starts it.",
+            "Its third button is this cabinet's " + ((j.video_place || {}).button === "START" ? "Start button (there is no Action button)" : "Action button") + ", and its prompts say so."],
+  }[kind] || [];
+  const footer = !k ? html`<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
+    : html`<${Button} kind="ghost" icon="left" onClick=${() => setKind("")}>Back<//><span class="grow"></span>
+        <${Button} onClick=${onClose}>Cancel<//>
+        <${Button} kind="primary" icon=${k.icon} disabled=${!named} onClick=${make}>Make it<//>`;
+  return html`<${Modal} title=${k ? "New mode: " + k.title : "New mode"} icon=${k ? k.icon : "plus"} xwide=${!k} wide=${!!k}
+      cls="nmw jjpm-new" onClose=${onClose} footer=${footer}>
+    ${!k ? html`<div class="nmw-intro">
+        <div class="nmw-lead">How do you want to build it?</div>
+        <div class="small muted wrap">Each way makes a mode that plays inside ${(j.title || {}).name || "the game"}, with the game's own scoring, timer, sounds, lamps and fonts. A game can mix them.</div>
+      </div>
+      <${KindTiles} s=${j} kinds=${JJP_KINDS} offOf=${offOf} onPick=${setKind} />`
+    : html`<div class="nmw-crumb"><span class=${cx("nmw-tile-ic", "nmw-" + (kind === "cpp" ? "c" : kind))}><${Icon} name=${k.icon} /></span>
+        <span class="nmw-pitch">${k.pitch}</span></div>
+      <div class="nmw-step">
+        <${NameField} id="jjpm-new-name" name=${name} setName=${setName} />
+        <div class="nmw-how">${how.map((t, i) => html`<div class="nmw-how-row" key=${i}><span class="nmw-num">${i + 1}</span><span>${t}</span></div>`)}</div>
+        ${kind === "cpp" ? html`<button type="button" class="modes-doc-link small" ...${tip(j.api || "")} onClick=${() => call(R("open_api"))}>
+          <${Icon} name="file" /> Open jjp_mode.h, the C++ API</button>` : null}
+      </div>
+      <${EnterKey} onEnter=${make} />`}
+  <//>`;
+}
+
+// PAD-1675: on a Spooky game New mode makes a form mode; a video mode has its own button, offered only where the
+// title's runtime plays one (the plan's verdict per runtime and title), its name asked for in place
+function SpkNewVideo({ j, full }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  if (!j.video_ok) {
+    return html`<div class="small muted jjpm-novideo" ...${tip({ head: "No video modes on this game", lines: [j.video_why || ""] })}>
+      <${Icon} name="play" /> No video modes on this game</div>`;
+  }
+  const go = () => { if (!name.trim()) return; call(R("new_video_mode"), name.trim()); setOpen(false); setName(""); };
+  if (!open) {
+    return html`<${Button} size="sm" icon="play" disabled=${full}
+      title=${full ? "A game takes 24 custom modes" : "A short video game on the screen, played with the flipper buttons and " +
+        ((j.video_place || {}).button === "START" ? "Start" : "Action") + " while the ball is held"}
+      onClick=${() => setOpen(true)}>New video mode<//>`;
+  }
+  return html`<div class="row nw" style="gap:6px;width:100%">
+    <${Field} sm value=${name} placeholder="Its name" autoFocus width="160px" onChange=${setName} maxLength=${40} />
+    <${Button} size="sm" kind="primary" disabled=${!name.trim()} onClick=${go}>Make it<//>
+    <${Button} size="sm" kind="ghost" onClick=${() => { setOpen(false); setName(""); }}>Cancel<//>
+    <${EnterKey} onEnter=${go} />
+  </div>`;
+}
+
+function ModeList({ j, onNew }) {
+  const modes = j.modes || [];
+  const full = modes.length >= (j.max || 24);
+  return html`<section class="card jjpm-list-card">
+    <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span></div>
+    <div class="bd">
+      ${modes.map((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on")} key=${m.file} onClick=${() => call(R("open"), m.file)}>
+        <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${KIND_PILL[m.kind]
+          ? html`<span class=${cx("pill", KIND_PILL[m.kind][2])} title=${KIND_PILL[m.kind][1]}>${KIND_PILL[m.kind][0]}</span>` : null}</div>
+          <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
+      ${!modes.length ? html`<div class="small muted">No modes yet.</div>` : null}
+      <div class="row wrap" style="gap:6px;margin-top:10px">
+        <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : j.ns === "spk" ? "Make a new mode" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
+        <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
+        <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
+      </div>
+      ${j.ns === "spk" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
+    </div>
+  </section>`;
+}
+
+// PAD-1515: the places the layout editor sets are not form rows: the editor shows their numbers
+const MODE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "progress_at"]);
+const TITLE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "game_type_at", "game_type_picture_at",
+  "game_type_title_at", "game_type_lines_at", "game_type_hint_at", "screen_move", "screen_hide"]);
+
+// PAD-1515: the game's own screen: its parts (named by the game's objects) moved, scaled or hidden
+function GameScreen({ j }) {
+  const g = (j.layout || {}).game;
+  if (!g) return null;
+  const sc = j.screens || {};
+  const bar = html`<div class="row wrap jjpl-show">
+    <${Button} size="sm" icon="play" disabled=${sc.running || !sc.iso} onClick=${() => call(R("show_in_game"))}
+      title=${sc.iso ? "Runs the game from the stock ISO on this PC's emulator, hidden and muted, with these modes; takes its attract and in-game screens with every part named" : "Pick the stock install ISO under Build first"}>
+      ${(g.censuses || []).length ? "Take the game's screens again" : "Show it in the game"}<//>
+    ${sc.running ? html`<${Button} size="sm" kind="ghost" onClick=${() => call(R("screens_cancel"))}>Stop<//>` : null}
+    <span class=${cx("small", sc.done && !sc.ok ? "err" : "muted")}>${sc.msg || ""}</span>
+  </div>`;
+  if (!(g.censuses || []).length) return html`<div class="jjpl" data-screen="game"><div class="jjpl-hd row"><span class="jjpl-title">The game's own screen</span></div>
+    <div class="small muted">Its HUD, pictures, animations and videos, moved where you want them. Take the game's screens first:
+      the game runs hidden and muted, and each part it draws comes back named, to drag.</div>${bar}</div>`;
+  return html`<div><${ModeLayout} j=${j} screen="game" title="The game's own screen"
+    hint="The parts the game draws, each named by the game's own object: drag one to move it, a corner to size it. A moved part leaves a striped ghost where the game draws it." />${bar}</div>`;
+}
+
+// the layout editor's backdrop list, with Choose a file... (any picture or video, remembered)
+function useBackdrops(j) {
+  const lay = j.layout || {};
+  return lay.backdrops || [];
+}
+
+export function ModeLayout({ j, screen, title, hint }) {
+  const lay = (j.layout || {})[screen];
+  if (!lay || !(lay.elements || []).length) return null;
+  return html`<${LayoutEditor} key=${screen + (j.open || "")} lay=${lay} size=${(j.layout || {}).size} backdrops=${useBackdrops(j)}
+    title=${title} hint=${hint} onBrowse=${() => call(R("backdrop_browse"))} />`;
+}
+
+function FormGroups({ j, have }) {
+  const f = j.form || {};
+  const meta = j.fields || {};
+  const editor = NS === "jjp" && j.layout && j.layout.mode;
+  // a group whose every key the title cannot do (Picture and video on Alice Cooper and the pinHeck
+  // DMD games, PAD-1469) is not drawn at all
+  return (j.groups || []).filter((g) => g.keys.length).map((g) => html`<div class="jjpm-group" key=${g.title}>
+    <div class="jjpm-gt">${g.title}</div>
+    ${editor && g.keys.includes("panel_at") ? html`<${ModeLayout} j=${j} screen="mode" title="Its screen"
+      hint="Its panel, title, total and timer, and its picture and video, over the game's screen: drag them where you want them." />` : null}
+    ${g.keys.filter((k) => !(editor && MODE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} meta=${meta[k]} value=${f[k]} j=${j} have=${have} />`)}
+    ${editor && g.keys.includes("progress_at") ? html`<${ModeLayout} j=${j} screen="progress" title="Its progress board"
+      hint="Each progress picture's place: in the shared box, or a box of its own." />` : null}
+  </div>`);
+}
+
+// PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings alone
+const PAGES = {
+  blocks: [["blocks", "Blocks", "Its rules as snapped blocks"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"],
+           ["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]],
+  cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"]],
+  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
+};
+
+// PAD-1674: a video mode's page: what it is, how it plays on this cabinet, the way to its editor
+function JjpVideo({ j }) {
+  const v = j.video || {};
+  const pl = v.place || {};
+  const b = v.built;
+  const screens = (pl.screens || []).map((s) => s.w + "×" + s.h + (s.bars === "none" ? "" : " (bars " + s.bars + ")")).join(", ");
+  return html`<div class="stack jjpm-video">
+    ${v.broken ? html`<${Note} kind="warn">Its video_mode.json does not load: ${v.broken}<//>` : null}
+    <div class="row wrap" style="gap:10px;align-items:center">
+      <span class="grow"><span class="h3">${v.title || v.slug}</span>
+        <span class="muted small"> · ${v.phases} phase${v.phases === 1 ? "" : "s"}</span></span>
+      <${Button} kind="primary" icon="play" onClick=${() => call(R("open_video"))}>Open in the Video modes editor<//>
+    </div>
+    <div class="jjpm-vm-facts">
+      <div><span class="jjpm-lbl">Buttons</span><span>Left flipper, right flipper and ${pl.button === "START"
+        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
+      <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
+        ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
+      <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
+      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${j.ns === "spk" ? "Build, Write or Try it" : "Build or the stick"}`
+        : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
+      ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
+    </div>
+  </div>`;
+}
+
+function Editor({ j, have }) {
+  const f = j.form || {};
+  const pages = PAGES[j.kind] || null;
+  const [stored, setPage] = useStored("pad.modes.jjppage", "");
+  if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
+  const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
+  return html`<section class="card jjpm-editor">
+    <div class="hd"><span class="h2">${f.name || j.open}</span>${KIND_PILL[j.kind]
+      ? html`<span class=${cx("pill", KIND_PILL[j.kind][2])} title=${KIND_PILL[j.kind][1]}>${KIND_PILL[j.kind][0]}</span>` : null}
+      <span class="muted small mono">${j.open}${f.code ? " + " + f.code + (j.kind === "blocks" ? ".blocks.json" : ".cpp") : ""}</span>
+      ${j.kind !== "form" && j.kind !== "video" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
+        onClick=${() => call(R("open_api"))}>C++ API<//>` : null}</div>
+    ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
+        ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
+          title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div></div>` : null}
+    <div class="bd">
+      ${page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
+        : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
+        : j.kind === "blocks" && page === "blocks" ? html`<${JjpBlocks} j=${j} key=${j.open} />`
+        : j.kind === "blocks" ? html`<${BlocksCpp} j=${j} />`
+        : html`<${CEditor} c=${{ slug: j.open }} key=${j.open} textRpc="modes.jjp_code_text" saveRpc="modes.jjp_code_save"
+            file=${(f.code || "mode") + ".cpp"} />`}
+    </div>
+  </section>`;
+}
+
+// The Blocks page: the Stern editor's palette, variables and scripts, with this game's names
+function JjpBlocks({ j }) {
+  const b = j.blocks || {};
+  const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: "modes.jjp_blocks_save" });
+  const ed = useEd(pg, b.choices || {});
+  const scripts = pg.prog.scripts || [];
+  const wsDrop = {
+    onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
+  };
+  return html`<div class="stack jjpm-blocks">
+    <${ProgramBar} pg=${pg} saved="Saved · built in the app's Linux, then checked" />
+    <div class="bk-editor">
+      <${Palette} ed=${ed} />
+      <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
+        <${Variables} prog=${pg.prog} ed=${ed} />
+        ${(b.problems || []).map((t) => html`<${Note} kind="warn" key=${t}>${t}<//>`)}
+        <div class="bk-scripts">
+          ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}
+          <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function BlocksCpp({ j }) {
+  const b = j.blocks || {};
+  return html`<div class="stack" style="gap:10px">
+    <div class="row wrap">
+      <span class="small muted grow">What the game loads: the tab writes it again from the blocks at every change (${b.code || "its"}.cpp), and builds it.</span>
+      <${Button} size="sm" icon="edit" title="Turn this mode into C++ for good, to carry on where the blocks stop" onClick=${() => call(R("blocks_to_cpp"))}>Edit as C++ (one way)…<//>
+    </div>
+    <${CodeView} text=${b.cpp || ""} lang="c" />
+  </div>`;
+}
+
+function TitleSettings({ j, have }) {
+  const [open, setOpen] = useState(false);
+  const t = j.title_cfg || {};
+  return html`<section class="card jjpm-title-card">
+    <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2">${open ? "▾" : "▸"} Every mode of this game</span>
+      <span class="muted small">defaults a mode's own settings override: ${(j.title_keys || []).some((k) => k.startsWith("font") || k.endsWith("color")) ? "fonts, colors, the panel" : "the panel"}${(j.title_keys || []).includes("game_type_at") ? ", and the attract menu's game type picker" : ""}${t.game ? ` - loads only into ${j.game_name || t.game}` : ""}</span></div>
+    ${open ? html`<div class="bd">
+      ${NS === "jjp" && j.layout ? html`<${ModeLayout} j=${j} screen="title_mode" title="Every mode's screen"
+        hint="Where every mode's panel, title, total and timer go, unless a mode places its own." />
+        <${ModeLayout} j=${j} screen="menu" title="The attract game type menu"
+        hint="The menu a player opens in attract (both flipper buttons held a second), with its lines as the game lists them." />
+        <${GameScreen} j=${j} />` : null}
+      ${(j.title_keys || []).filter((k) => !(NS === "jjp" && j.layout && TITLE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} prefix="title:" meta=${(j.fields || {})[k]} value=${t[k]} j=${j} have=${have} />`)}</div>` : null}
+  </section>`;
+}
+
+function CheckCard({ j }) {
+  const c = j.check || {};
+  const probs = c.problems || [];
+  const code = j.code || {};                     // PAD-1384: the modes' C++, built in the app's Linux
+  const codeLines = code.lines || [];
+  return html`<section class=${cx("card jjpm-check", c.ok ? "ok" : "bad")}>
+    <div class="hd"><span class="h2">Check</span><span class="muted small">${c.ok ? `${c.n} mode${c.n === 1 ? "" : "s"}, no problems` : `${probs.length} problem${probs.length === 1 ? "" : "s"}`}${c.when ? " - " + c.when : ""}</span>
+      <span class="sp"></span><${Button} size="sm" onClick=${() => call(R("check"))}>Check again<//></div>
+    ${probs.length || code.running || (code.msg && !code.ok) ? html`<div class="bd">
+      ${code.running ? html`<div class="small muted">Building the C++ in the app's Linux…</div>` : null}
+      ${!code.running && code.msg && !code.ok ? html`<div class="small warn-ink">${code.msg}</div>
+        ${codeLines.length ? html`<pre class="jjpm-log">${codeLines.join("\n")}</pre>` : null}` : null}
+      ${probs.length ? html`<ul class="jjpm-probs">${probs.map((p) => html`<li class="mono small">${p}</li>`)}</ul>` : null}
+    </div>` : null}
+  </section>`;
+}
+
+function SoundsRow({ j }) {
+  const s = j.sounds || {};
+  return html`<div class="jjpm-sounds small">
+    <span class="lbl">Hear sounds from</span>
+    <${PathField} ns="modes" k="jjp_sounds" value=${s.folder} placeholder="this game's extract folder"
+      onBrowse=${() => call(R("sounds_browse"))} onCommit=${(v) => call(R("set_sounds"), v)} />
+    <span class="muted">${s.folder ? `${(s.have || []).length} of ${s.total} sounds found` : "Extract this game to hear its sounds"}</span>
+  </div>`;
+}
+
+// PAD-1605: these modes in the Emulate tab, on the stock ISO, as Spike 2 and Spooky try theirs
+function JjpTryCard({ j }) {
+  const t = j.try || {};
+  const c = j.check || {};
+  const lines = t.lines || [];
+  const why = !t.have ? "The Emulate tab is not in this app" : !c.ok ? "Fix what the check found first"
+    : !t.iso ? "Pick the stock install ISO under Build first: the game runs from it" : (t.busy || (j.build || {}).busy) && !t.running ? "Wait for the build, the stick or the screens run to finish" : "";
+  return html`<section class="card jjpm-try">
+    <div class="hd"><span class="h2">Try it</span><span class="muted small">these modes in the emulator, on the stock ISO, without building an ISO or writing a stick</span></div>
+    <div class="bd"><div class="row" style="gap:8px">
+      <${Button} kind="primary" icon="play" busy=${t.running} disabled=${!!why || t.running}
+        title=${why || "Starts the game in the Emulate tab with these modes in it. The first time for this ISO, the mode runtime is built in the app's Linux as administrator first"}
+        onClick=${() => call(R("try"))}>${t.running ? "Getting ready…" : "Try it"}<//>
+      ${t.running ? html`<${Button} kind="ghost" onClick=${() => call(R("try_cancel"))}>Cancel<//>` : null}
+      <span class=${cx("small", t.done ? (t.ok ? "ok-ink" : "warn-ink") : "muted")}>${t.running || t.done ? t.msg || "" : "Then start a game there and make a mode's start shots: it runs inside the game. Try it again after a change: the game restarts with it."}</span>
+    </div>
+    ${lines.length && (t.running || (t.done && !t.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
+    </div>
+  </section>`;
+}
+
+function BuildCard({ j }) {
+  const b = j.build || {};
+  const c = j.check || {};
+  const lines = b.lines || [];
+  return html`<section class="card jjpm-build">
+    <div class="hd"><span class="h2">Build the install ISO</span><span class="muted small">the stock ISO again, with the mode runtime and these modes in it; install it the way the stock one installs</span></div>
+    <div class="bd">
+      <div class="jjpm-row"><span class="jjpm-lbl">Stock ISO</span><div class="jjpm-in"><${PathField} ns="modes" k="jjp_iso" value=${b.iso}
+        placeholder=${`${(j.title || {}).label || "the game"}.iso`} onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
+      <div class="jjpm-row"><span class="jjpm-lbl">New ISO</span><div class="jjpm-in"><${PathField} ns="modes" k="jjp_out" value=${b.out}
+        onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso}
+          title=${!c.ok ? "Fix what the check found first" : "Runs in the app's Linux as administrator: it opens the ISO's game partition"}
+          onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
+        ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
+        ${b.done && b.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
+        <span class=${cx("small", b.done ? (b.ok ? "ok-ink" : "warn-ink") : "muted")}>${b.msg || ""}</span>
+      </div>
+      ${lines.length && (b.running || (b.done && !b.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
+      <div class="small muted" style="margin-top:6px">On the machine, a file named <span class="mono">/jjpe/perm/padmodes.off</span> turns the modes off without reinstalling.</div>
+    </div>
+  </section>`;
+}
+
+const STICK_TIP = {
+  install: "Copies these modes and the mode runtime to the stick, for the game's Update USB hot fix to install",
+  off: "A stick that turns the custom modes off (they stay installed)",
+  on: "A stick that turns the custom modes back on",
+  remove: "A stick that takes the custom modes out and puts the game's start script back as shipped",
+};
+
+function StickCard({ j }) {
+  const k = j.stick || {};
+  const c = j.check || {};
+  const lines = k.lines || [];
+  const install = k.action === "install";
+  const fsBad = k.fs && !/^FAT/i.test(k.fs);
+  const why = !k.path ? "Put in a USB stick, or pick a folder to copy to one"
+    : k.owner === "other" ? "This stick already has another hot fix on it"
+    : install && !c.ok ? "Fix what the check found first"
+    : install && !k.iso ? "Pick the stock ISO under Build first: the mode runtime is built against its system"
+    : "";
+  const busy = k.busy;
+  const note = install && k.iso && !k.runtime_ready
+    ? "The first stick for this ISO builds the mode runtime in the app's Linux as administrator: seconds, or about 20 minutes if this ISO's game partition has not been unpacked before (once per ISO)."
+    : "";
+  return html`<section class="card jjpm-stick">
+    <div class="hd"><span class="h2">Write to USB stick</span><span class="muted small">no reinstall: the game's own Update USB hot fix installs the modes, scores and settings kept</span></div>
+    <div class="bd">
+      <div class="jjpm-row"><span class="jjpm-lbl">USB stick</span><div class="jjpm-in"><${PathField} ns="modes" k="jjp_stick" value=${k.path}
+        history=${k.drives || []} placeholder="Put in a USB stick (FAT32)" browseLabel="Pick…"
+        onBrowse=${() => call(R("stick_browse"))} onCommit=${(v) => call(R("set_stick"), v)} disabled=${busy} /></div></div>
+      <div class="jjpm-row"><span class="jjpm-lbl">The stick</span><div class="jjpm-in row" style="gap:8px">
+        <${Select} value=${k.action} options=${k.actions || []} width=${240} disabled=${busy}
+          title=${STICK_TIP[k.action] || ""} onChange=${(v) => call(R("stick_action"), v)} />
+        <${Button} kind="ghost" size="sm" icon="refresh" disabled=${busy} title="Look for USB sticks again"
+          onClick=${() => call(R("stick_refresh"))}>Find sticks<//>
+      </div></div>
+      ${fsBad ? html`<${Note} kind="warn">This stick is ${k.fs}. The machine reads FAT32 sticks: format it FAT32 first.<//>` : null}
+      ${k.owner === "other" ? html`<${Note} kind="warn">This stick already has a hotfix folder that is not a modes stick. Use another stick, or delete that folder first.<//>` : null}
+      <div class="row" style="gap:8px;margin-top:8px">
+        <${Button} kind="primary" icon="download" busy=${k.running} disabled=${busy || !!why}
+          title=${why || (k.owner === "pad" ? "Replaces the modes stick already on it" : "Writes a hotfix folder to the top of the stick")}
+          onClick=${() => call(R("write_stick"))}>${k.running ? "Writing…" : "Write to USB stick"}<//>
+        ${k.running && !k.runtime_ready ? html`<${Button} kind="ghost" onClick=${() => call(R("stick_cancel"))}>Cancel<//>` : null}
+        ${k.done && k.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal_stick"))}>Show it<//>` : null}
+        <span class=${cx("small", k.done ? (k.ok ? "ok-ink" : "warn-ink") : "muted")}>${k.msg || note}</span>
+      </div>
+      ${lines.length && (k.running || (k.done && !k.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
+      <div class=${cx("jjpm-steps", k.done && k.ok && "jjpm-steps-now")}>
+        <div class="small jjpm-steps-hd">At the machine</div>
+        <ol>${(k.steps || []).map((st) => html`<li>${st}</li>`)}</ol>
+      </div>
+    </div>
+  </section>`;
+}
+
+export function JjpModes({ s }) {
+  NS = "jjp";
+  const j = s.jjp || {};
+  const [newMode, setNewMode] = useState(false);
+  const titles = j.titles || [];
+  const have = new Set(((j.sounds || {}).have) || []);
+  // PAD-1412: the game is the selected card's, no picker
+  const runs = titles.filter((t) => t.can_run).map((t) => t.name);
+  const selectCard = () => call("ui.select_tab", "card");
+  return html`<div class="page modes-page jjpm-page">
+    <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
+      <p>Custom modes that run inside a Jersey Jack game: started by its switches or its own events, timed by its mode timer, scored by its scoring, lit with its lamps and drawn in its fonts. The game's own modes go on as they were.</p></div>
+      ${j.label ? html`<div class="actions"><span class="jjpm-game" ...${tip({ head: "The selected card's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
+    </div>
+    ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in tools/jjp_emu/modes/ports.<//>` : null}
+    ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No card selected">Select the Jersey Jack card to make modes for: its game is the one these modes are for.
+      <div style="margin-top:10px"><${Button} size="sm" kind="primary" icon="sd" onClick=${selectCard}>Select card<//></div><//>` : null}
+    ${titles.length && j.card && !j.label ? html`<${Note} kind="warn">${j.card_name} isn't a game custom modes know. Modes are made for: ${runs.join(", ")}.
+      <div style="margin-top:8px"><${Button} size="xs" icon="sd" onClick=${selectCard}>Select another card<//></div><//>` : null}
+    ${j.label && !j.can_run ? html`<${Note} kind="warn">${(j.title || {}).name} can't run custom modes: ${(j.title || {}).why}.<//>` : null}
+    ${j.can_run ? html`
+      <${SoundsRow} j=${j} />
+      <div class="jjpm-body">
+        <${ModeList} j=${j} onNew=${() => setNewMode(true)} />
+        <div class="jjpm-main">
+          <${Editor} j=${j} have=${have} />
+          <${TitleSettings} j=${j} have=${have} />
+          <${CheckCard} j=${j} />
+          <${JjpTryCard} j=${j} />
+          <${StickCard} j=${j} />
+          <${BuildCard} j=${j} />
+        </div>
+      </div>` : null}
+    ${newMode ? html`<${NewJjpMode} j=${j} onClose=${() => setNewMode(false)} />` : null}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ Spooky (PAD-1417)
+// The same page on a Spooky game: the form (the keys the Spooky runtime runs), the check, Try it
+// in the Emulate tab, and the update built again with the runtime and the modes in it.
+function SpookyBuildCard({ j }) {
+  const b = j.build || {};
+  const c = j.check || {};
+  const lines = b.lines || [];
+  return html`<section class="card jjpm-build">
+    <div class="hd"><span class="h2">Build the update</span><span class="muted small">the stock update again, with the mode runtime and these modes in it, under the same name</span></div>
+    <div class="bd">
+      <div class="jjpm-row"><span class="jjpm-lbl">Stock update</span><div class="jjpm-in"><${PathField} ns="modes" k="spk_stock" value=${b.iso}
+        placeholder="the game's update as Spooky ships it" onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
+      <div class="jjpm-row"><span class="jjpm-lbl">New update</span><div class="jjpm-in"><${PathField} ns="modes" k="spk_out" value=${b.out}
+        onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso}
+          title=${!c.ok ? "Fix what the check found first" : "Copies the stock update with the modes added: a minute or two"}
+          onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
+        ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
+        ${b.done && b.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
+        <span class=${cx("small", b.done ? (b.ok ? "ok-ink" : "warn-ink") : "muted")}>${b.msg || ""}</span>
+      </div>
+      ${lines.length && (b.running || (b.done && !b.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
+      <div class="small muted" style="margin-top:6px">${b.install_note || "Install it the way a stock update installs: on a USB stick, under its own name. The game restarts once by itself on its first start after the update, to take up the modes."}</div>
+    </div>
+  </section>`;
+}
+
+function SpookyTryCard({ j }) {
+  const b = j.build || {};
+  const c = j.check || {};
+  const why = !c.ok ? "Fix what the check found first" : !b.iso ? "Pick the stock update under Build first" : "";
+  return html`<section class="card jjpm-try">
+    <div class="hd"><span class="h2">Try it</span><span class="muted small">these modes in the emulator, on the stock update, without building anything</span></div>
+    <div class="bd"><div class="row" style="gap:8px">
+      <${Button} kind="primary" icon="play" disabled=${!!why} title=${why || "Starts the game in the Emulate tab with these modes in it"}
+        onClick=${() => call(R("try"))}>Try it<//>
+      <span class="small muted">Then start a game there and make a mode's start shots: its panel shows over the game's screen.</span>
+    </div></div>
+  </section>`;
+}
+
+export function SpookyModes({ s }) {
+  NS = "spk";
+  const j = s.spk || {};
+  const titles = j.titles || [];
+  const have = new Set(((j.sounds || {}).have) || []);
+  const runs = titles.filter((t) => t.can_run).map((t) => t.name);
+  const selectCard = () => call("ui.select_tab", "card");
+  const scale = j.points_scale > 1 ? ` The game multiplies its own awards by ${j.points_scale} inside; the points set here are what the player gets.` : "";
+  return html`<div class="page modes-page jjpm-page">
+    <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
+      <p>Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes go on as they were.${scale}</p></div>
+      ${j.label ? html`<div class="actions"><span class="jjpm-game" ...${tip({ head: "The selected update's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
+    </div>
+    ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in tools/spooky_emu/modes/ports.<//>` : null}
+    ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No update selected">Select the Spooky game's update to make modes for: its game is the one these modes are for.
+      <div style="margin-top:10px"><${Button} size="sm" kind="primary" icon="sd" onClick=${selectCard}>Select card<//></div><//>` : null}
+    ${titles.length && j.card && !j.label ? html`<${Note} kind="warn">${j.card_name} isn't a game custom modes know. Modes are made for: ${runs.join(", ")}.
+      <div style="margin-top:8px"><${Button} size="xs" icon="sd" onClick=${selectCard}>Select another update<//></div><//>` : null}
+    ${j.label && !j.can_run ? html`<${Note} kind="warn">${(j.title || {}).name} can't run custom modes: ${(j.title || {}).why}.<//>` : null}
+    ${j.can_run ? html`
+      <${SoundsRow} j=${j} />
+      <div class="jjpm-body">
+        <${ModeList} j=${j} onNew=${() => call(R("new"), "New Mode", "form")} />
+        <div class="jjpm-main">
+          <${Editor} j=${j} have=${have} />
+          <${TitleSettings} j=${j} have=${have} />
+          <${CheckCard} j=${j} />
+          <${SpookyTryCard} j=${j} />
+          <${SpookyBuildCard} j=${j} />
+        </div>
+      </div>` : null}
+  </div>`;
+}

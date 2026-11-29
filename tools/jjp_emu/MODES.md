@@ -13,6 +13,65 @@ No game code is patched. How and why it works: `docs/plans/jjp_custom_modes.md`.
 | Starter modes per title | `modes/examples/<title>/` |
 | Install ISO with modes, for a real machine | `mkjjpmodes.py build` |
 | Check a mode folder | `mkjjpmodes.py check --modes DIR --port PORT.json` |
+| Change the game's OWN modes | `<name>.stock` files in the same folder (PAD-1351, below) |
+| A running game's mode globals and shot names | `jjpstock.py live` -> `modes/ports/<title>.live.json` |
+| Starter `.stock` file per title | `modes/stock_examples/<title>/` |
+| Make, check and build them in the app | the **Modes** tab on a JJP game (`webui/modes_jjp.py`, PAD-1350) |
+| A mode's own rules in C++ (or blocks that write it) | `code = <name>`, `modes/sdk/jjp_mode.h`, `build_code.sh` (PAD-1384, below) |
+| A wizard mode (every one of the game's modes played) and a game type picked in attract | `start_all`, `progress`, `game_type` (PAD-1512, below) |
+| A video mode: a small video game on the screen while the ball is held | `video_mode = <slug>`, made in the app's Video modes editor (`jjp_vmode.c`, PAD-1674, below) |
+
+## In the app (PAD-1350)
+
+**The layout editor** (PAD-1515). JJP games draw their screens in code, so there is no scene file to
+open as on Stern; what our runtime draws over the game, though, is ours, and its places are the keys
+above. The Modes tab lays them out by dragging: a mode's **Screen** group opens with its screen (its
+panel, title, total and timer, its picture and its video), the **Wizard mode and game type** group
+with its progress board (lit or unlit), and **Every mode of this game** with every mode's screen and
+the attract game type menu (its lines as the folder's game types list them). Every element is a box
+on a 1360x768 screen: drag it to move it, its handles to size it, the arrow keys to nudge it a pixel
+(Shift: ten); its edges and centre snap to the screen's, its panel's and every other box's (Alt: no
+snap); its numbers show and can be typed; **Default place** takes its key away. Each move writes its
+key at once through the form's own save, so the check runs. The panel's places are buttons (Middle,
+Bottom, Top, None), and taking one takes the panel's own box away. Under the layout goes a backdrop:
+black, a picture or video of the mode folder (a video's first frame), the game's own screen
+(`.layout/` frames in the mode folder) or any picture or video picked from disk, an extracted attract
+clip say. The preview draws what the runtime draws: pictures and videos fitted as `draw_fit` fits
+them, text fitted into its box, the built-in font as its 8 px cells; a game font in a stand-in face
+(the browser cannot draw the game's font objects), named beside the box's numbers.
+Proven on Wonka 03.03 (`proof/pad1515`, 2026-11-23): a mode screen, a menu and a progress board laid
+out with every new key, drawn by the runtime in a hidden muted run; `compare.py` measures the same
+boxes in the editor's preview and in the game's frames.
+
+On a Jersey Jack game the app's **Modes** tab is this SDK's editor. It lists every
+title whose port report is in `modes/ports/`, the ones that can run modes first
+(the others greyed, with why). Picking one opens the person's own mode folder for
+it, kept in the app's settings folder (`jjp_modes/<title>/`) and seeded from the
+title's starter folder the first time. Each mode is a form over the keys below:
+every switch, lamp, lamp group, sound and font is picked from the port report's
+lists, so a mode cannot name something the game lacks; an empty key shows what it
+inherits (title.cfg, else the runtime default). Every edit is saved to the `.mode`
+file at once and checked with `check_modes` against the port report. **Hear
+sounds from** points at the title's extract folder: a game's `se_X` is the
+extract's `X.wav` (2,690 of Wonka's 2,723 match). A mode's own sound, music,
+picture and video files go in that folder (**Open the mode folder**); the sound
+keys then offer them beside the game's sounds, and the **Picture and video** group
+and the music key pick from them (PAD-1352). **Build** runs `mkjjpmodes.py
+build` as root in the app's Linux on the stock ISO it finds beside the Select card
+pick (or `D:\Pinball\images\JJP`), with its scratch in
+`/var/tmp/pad_jjpmodes_work`; Cancel stops it inside Linux, where it unmounts and
+deletes its scratch.
+
+**Write to USB stick** (PAD-1375) writes the stick below from the same folder:
+the stick is the first removable drive Windows has (or any folder, to copy to
+one), and **The stick** picks install, off, on or remove; the card lists the
+steps at the machine. An install stick needs the runtime built against the
+game's glibc: the tab runs `mkjjpmodes.py runtime` as root in the app's Linux on
+the stock ISO picked under Build, once per ISO (kept as
+`jjp_modes/.runtime/<iso>-<key>.so`, the key over the ISO's path, size and date
+and `jjpmodes.c`, so a new runtime source builds again); the stick itself is
+plain files written in-process. A stick carrying a hot fix that is not one of
+ours is never written over; one of ours is replaced.
 
 ## A mode folder
 
@@ -48,22 +107,48 @@ lamp_blink = 4
 |---|---|---|
 | `name` | file name | the mode's name (log, engine Mode name) |
 | `title` | `name` | the line drawn at the top of the mode panel. A game font may lack punctuation: GnR's Slash Solo font draws `-` and `!` as other marks |
-| `start` | (required) | switch(es) that start the mode, space separated |
-| `start_count` | 1 | start-switch hits needed to start it |
+| `start` | none | switch(es) that start the mode, space separated. A mode needs this or one of the start rules below |
+| `start_count` | 1 | starts needed: start-switch hits, or times a start rule fires (e.g. `start_after = gobstopper_mb` with `start_count = 2`: after the second Gobstopper multiball) |
+| `start_count_reset` | game | `game`: the count carries over between balls and resets at a new game; `ball`: it resets every ball |
+| `start_on` | none | start on a game event, any of: `ball_start`, `first_ball`, `last_ball`, `valid_playfield` (the first playfield switch of a ball), `ball_saved`, `extra_ball` (one awarded), `multiball_end` |
+| `start_after` | none | start when one of these game modes ends: the game's mode globals (e.g. `mtv_mode`) or Mode classes, or `any` |
+| `start_score` | none | start when the player up's score reaches this, once per player per game |
+| `start_combo` | none | two or more switches hit in this order, each within `combo_seconds` of the one before |
+| `combo_seconds` | 5 | whole seconds |
+| `start_once` | no | `ball` or `game`: start at most once a ball or once a game |
 | `shots` | `start` | switches that score while it runs |
 | `points` | 1000000 | per scoring shot, through the game's own Mode::score_and_total |
 | `seconds` | 20 | the game's own mode timer |
 | `complete` | 0 | scoring shots that complete the mode (0 = it runs to time) |
 | `complete_points` | 0 | added on completion |
-| `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds |
+| `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
+| `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
+| `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
+| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...): the game's music while the mode runs, the game's own music back after |
+| `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
+| `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
+| `video` | none | a video of the mode's own (`.webm` VP8/VP9, the game's own clip format; `.mkv`, `.mp4` H.264 also play), silent, drawn under the picture |
+| `video_at` | 0 0 100 100 | where, as `picture_at` |
+| `video_loop` | yes | `no` plays it once and keeps its last frame |
 | `lamps` | none | `lp_*` lamps (or `ls_*` lamp groups) the mode lights |
 | `lamp_color` | ffffff | rrggbb |
 | `lamp_blink` | 4 | flashes a second; 0 = solid |
 | `font_title`, `font_value`, `font_timer` | none (built-in font) | the game's `font_*` fonts for the title, the mode total and the seconds left |
 | `title_color`, `value_color`, `timer_color` | ffffff, ffdc00, ffffff | rrggbb or rrggbbaa |
 | `panel_color` | 000000b0 | the panel behind the text, rrggbbaa |
-| `panel` | middle | `middle`, `bottom` or `top` (the game's score panel is at the bottom on most titles) |
-| `game_modes` | pause | when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` |
+| `panel` | middle | `middle`, `bottom` or `top` (the game's score panel is at the bottom on most titles), or `none` (no text panel: the mode's picture or video says it) |
+| `panel_at` | the `panel` place | the panel's own box, `x y w h` in percent of the screen (PAD-1515); it takes the place of `middle` / `bottom` / `top`, and `panel = none` still hides the panel and its text |
+| `title_at`, `value_at`, `timer_at` | where the panel puts them | the title's, the total's and the timer's own boxes, `x y w h` in percent of the PANEL (so they move with it). Set, the text is fitted into its box: as tall as the box, narrower when it would overflow its width, centred in it; in the game's font when one is set (scaled to the box), else the built-in font. Unset, the text sits where it always did (the game's font at its own size) |
+| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, a start of the game's that goes through its class's start or restart (on Wonka 03.03: the multiballs, proven with the Gobstopper multiball) is refused and the game carries on as if it was not asked. Some game modes start another way (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
+| `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
+| `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
+| `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`). With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
+| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it |
+| `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
+| `ball_save` | none | `<s>` (1-120): when the mode starts, a ball that drains in that time is served back. Ends with the mode, unless the game raised the save past ours (then the game's runs on) |
+| `coil_start`, `coil_shot`, `coil_complete` | none | `<coil> [ms]`: pulse that coil when the mode starts, on each scoring shot, on completion. `ms` can only shorten the coil's own pulse (the time the game built it with) |
+| `coil_hold` | none | `<coil> <ms> [power]`: hold a magnet, diverter, post, gate, shaker or light on for 100-5000 ms, on `power` of every 32 steps (1-16, 8 when absent). Off at its time, at the mode's end or pause, at the ball's end. Needs `coil_holds = on` in title.cfg |
+| `coil_hold_on` | shots | `shots` (each scoring shot), `start`, or switch(es) of its own |
 
 ### title.cfg only
 
@@ -72,16 +157,604 @@ lamp_blink = 4
 | `game` | the title's GAMENAME (e.g. `GunsNRoses`). The modes load only into that game: a mode ISO made from a multi-boot ISO hooks root A, which also starts image 1's game |
 | `ingame_state` | the `jjpe_state_get()` value meaning "a ball is in play" (5 on Guns N' Roses). Without it the runtime learns it on the first ball: the state that holds for a second while the game's own ball-in-play flag is set (logged) |
 | `background_modes` | game modes that are always on and must not make a custom mode yield. Without it, the game modes already running two seconds into a ball count as always-on |
+| `game_type_normal`, `game_type_title` | the attract menu's line for a normal game (`NORMAL GAME`) and its heading (`GAME TYPE`) (PAD-1512) |
+| `game_type_hint`, `game_type_at`, `game_type_*_color`, `game_type_font_*`, `game_type_picture`, `game_type_picture_at` | the attract menu's look (PAD-1512): "The game type menu's look" below |
+| `screen_move`, `screen_hide` | the game's OWN screen changed (PAD-1515): a part it draws moved, scaled or hidden, a line each (up to 64): "The game's own screen" below |
+| `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
+
+## The game's own screen (PAD-1515)
+
+A JJP game draws its screens in code, so there is no scene file to change; but every picture and line
+of text it draws goes through Allegro's draw calls, and the runtime defines those (passing each one
+on). It names what is drawn by the game's own exported object that holds it: a sprite (`sp_*`), an
+animation or atlas (`atlas_playerup`: Wonka's PLAYER 1 score box), a movie, a font (`font_*`, and
+every line of text drawn in it), a displayable; else by the picture file it was loaded from. title.cfg
+then changes them:
+
+    screen_move = atlas_playerup 1.32 -27.89 1.15 54.67 84.9   # <name> <dx> <dy> [<scale> [<ax> <ay>]]
+    screen_hide = sp_candy_gumdrops_01                         # <name>
+
+`dx dy` move it, in percent of the screen; `scale` sizes it about `(ax, ay)` (percent of the screen:
+the part's centre, which the layout editor writes; without it each draw scales about its own centre).
+A move changes where the part is drawn, nothing else: it is drawn at its own moment, so what the game
+draws later can cover it, and what was behind it shows. Some HUD pieces are several parts (on Wonka the
+PLAYER 1 box's label, digits, sign and ball tube are `atlas_playerup`; its orange body is the bottom
+bar's picture `sp_ui_bg`): move them together (Shift-click in the editor).
+
+**How the game draws, as the runtime follows it.** Wonka (and the engine) draws its screen into a
+canvas bitmap and puts that on the display; parts are drawn into the canvas, into screen-sized layers
+composited into it, and into small pieces (a score box's digits) composited whole. Each bitmap the
+game draws into and then draws is mapped to the screen by that draw; a small piece is ONE part, named
+by its own object or by the first named part drawn into it, and moves whole. Text glyphs (Allegro's
+glyph cache, drawn from inside a text draw) go with their text. What no object names is shown in the
+editor as "bitmap WxH" or "piece WxH" and cannot be moved.
+
+**A census.** A file `request` holding a label in `JJP_MODS_SCREEN_DIR` (default `/tmp/padmodes/layout`)
+makes the runtime write the next frame as `<label>.png` (the game's frame, before anything of ours)
+and `<label>.json`: every part drawn, `{name, kind (picture, font, movie, unnamed), box, draws, text,
+rects}` in screen pixels, `rects` each draw's own box. `jjpdrive.py`'s `census <label> [<copy to>]`
+step asks for one; `jjpscreens.sh` (the Modes tab's **Show it in the game**) boots the stock ISO hidden
+and muted with the title's modes and takes `attract` and `game` (a ball in play), and when the folder
+has game types or the open mode has start switches, grabs the menu and the mode as the screen shows
+them (`in_game_menu.png`, `in_game_mode.png`, ours drawn) into the mode folder's `.layout/`.
+
+**In the app.** Every mode of this game > **The game's own screen**: the census frame with each named
+part a box. Drag to move, a corner to scale (its shape kept), Shift-click for a group (moved alike,
+scaled about the group's centre), **Hide it** / **Show it** / **Put it back**; a moved or hidden part
+leaves a striped ghost where the game draws it, and the preview shows its own pieces (its draws' boxes)
+cut from the frame. Each change writes its `screen_move` / `screen_hide` line at once.
+
+Proven on Wonka 03.03 (2026-11-23, `proof/pad1515/screen`, `verify_screen.py`): the game drew
+`atlas_playerup` moved up and 15 % bigger 0,0 px from where the editor shows it, the SHOOT G.U.M.
+TARGETS line (`violet_ui_info_font`) moved and 1.5x at 0,-1 px, and the gumdrops hidden. A census of
+Wonka's in-game screen names 12 to 19 of its 30 or so parts: the HUD bar, the score box, the masking
+tape notes, the candy jar, every font with its text.
+
+## Balls and coils (PAD-1353)
+
+Everything goes through the game's own engine, the same exported calls on every
+title that can run modes (`can_balls` and `can_coils` in its port report):
+
+* **Balls.** The engine keeps one ball saver: "keep N balls in play for T".
+  `mb_request_balls_into_play(N, T)` starts it or raises either, and while it
+  runs it serves balls until N are in play and serves back any that drain. Read
+  off Wonka's decrypted code, the game's own ball save is that call with the
+  balls in play now, and its add-a-ball is `mb_add_balls_into_play(1, 2 s)`; a
+  mode's `multiball`, `ball_save` and `add_ball` are the same calls. A multiball
+  of the mode's own does not make it pause (the game's multiballs still do).
+* **Coils.** A coil is a named `coil_*` global in the engine's `coil_table`. A
+  pulse is `Coil::coil_pulse`; a hold is `Coil::coil_duty(ms, pattern, 32)`:
+  the game's realtime loop plays the 32-step on/off pattern for that long and
+  then turns the coil off itself, so the engine bounds every hold even if the
+  runtime stopped (measured on Wonka 03.03). The runtime ends a hold sooner
+  when it should, and at its time at the latest, from a watchdog thread of its
+  own that checks every 5 ms and does not depend on the mode ticking (the game
+  stops a mode's run proc at the ball's end); `Coil::coil_off` turns it off.
+
+The limits are in the runtime; no mode file can raise them (the guardrails of
+Spike 2's PAD-381):
+
+| Limit | Value |
+|---|---|
+| Coils a mode may never fire | the game's own ball handling, flippers and power, by name: `flipper`, `trough`, `autolaunch`, `auto_launch`, `autoplunge`, `plunger`, `sling`, `jet`, `bumper`, `stepper`, `relay`, `power`, `ticket`, `null`, `motor` (the shaker motor excepted), and whatever coil the game's `hook_trough_coil`, `hook_autoplunger_coil` or `hook_trough_jam_coil` names |
+| Coils a mode may hold | names with `magnet`, `divert`, `post`, `gate`, `shaker`, `flash`, `lamp`, `light` or `led`; every other allowed coil is pulse only |
+| A pulse | never longer than the coil's own pulse (1000 ms at most); 250 ms between two pulses of one coil; 20 a minute per coil |
+| A hold | 100-5000 ms, timed by the engine itself; at most 16 of 32 steps on; 3 s off between holds of one coil; 6 a minute per coil |
+| Off | at its time, the mode's end or pause, the ball's end (tilt included), from the watchdog |
+| The game always wins | a coil the game is driving is not fired or held (`the game is driving it`); a hold the game takes over is left to the game, with no off sent over it |
+| No ball in play | nothing is fired or held |
+
+The port report lists every named coil with what a mode may do (`coils`:
+`pulse`, `hold`), by the same name rules (`jjpport.py` `COIL_NEVER`,
+`COIL_HOLDABLE`, `COIL_ANYWAY`; a test keeps them equal to the runtime's), and
+`mkjjpmodes.py check --port` refuses a coil the mode may not use.
+
+## Spike 2's rules (PAD-1508)
+
+What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
+(`jjpmodes.c`) and Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`).
+The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `shot_points` | none | `<switches> <points>`, a line each (up to 8): a hit of one of these switches pays these points instead of `points`, and scores even when it is not in `shots`. The first line holding the switch wins |
+| `points_ladder` | fixed | `rising`: the Nth scoring shot pays N x its value (Spike 2's rising award) |
+| `end_shots` | none | switches whose hit ends the mode (scoring first if it is a scoring shot) |
+| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck award calls only add, so the check refuses it there by name |
+| `start_max` | 0 (no limit) | starts at most this many times a game |
+| `cooldown` | 0 | seconds after its end before it can start again; a new game clears it |
+| `start_also` | none | `<switches> [hits]`, a line each (up to 3), on top of `start`: these too must be hit (`hits` times, 1 when absent), in any order, before the start shots start it. Counted like the start count (`start_count_reset`) |
+| `start_needs` | none | `<a mode of ours> [ball|game]`: its starts count only once that mode (by its `name`) has run this ball or this game (game when absent) |
+| `combo_seconds` | 5 | `0` now means no time limit: the `start_combo` switches in order, however long between them |
+| `sound_at` | none | `<seconds left> <sound>`, a line each (up to 8): plays when the time left reaches that number, once a run (a countdown). The game's sound or a file of the mode's own, as the other `sound_*` keys |
+| `sound_shot_every` | 0 (every shot) | the shot sound on every Nth scoring shot only |
+| `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC only, where every game mode goes through SkeletonGame's `game.modes.add` first; Unity, Godot and pinHeck see a game mode only once it runs, so their check refuses it |
+| `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
+| `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
+
+Each refusal says why: `start_max`, `cooldown`, `start_needs` and `start_once` log `not counted -
+<why>`, and a start whose `start_also` lines are not met yet logs `waiting for N start_also
+line(s)`. A proof run can log what a `pulse` or `chase` puts: `JJP_MODS_TRACE_LAMPS=1` (JJP), or a
+`trace_lamps` file in the mode folder (Unity, Godot).
+
+**Proven** 2026-11-22, the same three modes on each (hidden, muted): Scooby-Doo (Unity) and Looney
+Tunes (Godot) on their rigs, Jetsons (pinHeck) in the PIC32 emulator from a PAD-built update, P-ROC
+by the stand-in SkeletonGame in `tests/test_pad1508_spike2_rules.py` (and pinHeck's compiled runtime
+on Unicorn there). `inside` the same way on all four Spooky engines (run 2), and `in_place_of` on Rick and Morty's
+rig: the game's `Skillshot` held off at the ball's start, ours started and scored in its place, the
+game played on. **JJP, Wonka 03.03 with its own key** (hidden, muted, 2026-11-22; `proof/pad1508`, driven by
+`jjpdrive.py`, the switch matrix's ball feeder run headless): RULES B refused until RULES A had run
+(`start_needs`); A's start shot waited for its two `start_also` hits; the ladder paid 1,000,000,
+2,000,000, then the left ramp's `shot_points` 3,000,000 x 3 through the game's own scoring;
+`sound_at` played at 25 and 22 s left; the factory target ended it (`end shot`); `cooldown`
+refused a restart (`8 s left`); B then started and pulsed its lamp (levels rising and falling once
+a second); the untimed combo started C across a 7 s gap; A ran a second time and `start_max`
+refused a third; and when the test switch started Candy Lane the gate held it off (`HELD OFF the
+game's mode cl_mode`) and RULES D started in its place. A's lamps chased 0, 1, 2. Wonka is not on
+free play: a rig game needs coins before Start, once the game is in attract.
+
+## A wizard mode and a game type (PAD-1512)
+
+A JJP wizard mode is earned by playing the game's other modes: Godfather's cut Kiss the Ring
+was to come after all 16 of the modes its stained-glass panes stand for (the 12 jobs and 4
+multiballs). These keys make that rule, show the panes as they light, and let a player pick the
+wizard mode on an attract menu, as Stern's start menu offers a game type. They work on every JJP
+title that runs modes (each title's port report says so under `played`).
+
+```
+# 3_kiss_the_ring.mode - Godfather 02.03 (modes/wizard_examples/Godfather-v02.03)
+start_all = BoxingMode PursuitMode ... CompoundMB FiveFamiliesMB SicilyMB TurfWarMB
+game_type = KISS THE RING
+progress = BoxingMode pane_boxing.png pane_boxing_grey.png
+multiball = 4 30
+seconds = 0
+sound_start = se_VO_GF_Narrator_KissTheRing1
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `start_all` | none | the game's modes and multiballs (their globals, e.g. `cl_mode`, or their classes, e.g. `CandyLaneMode`, `GobstopperMultiballRule`; on The Wizard of Oz its mode procs), up to 32: the mode starts once the player up has played every one of them this game. It is a start rule of its own |
+| `start_all_count` | every one | how many of them start it (`12`: any 12 of 16) |
+| `progress` | none | `<one of its start_all modes> <picture> [<unlit picture>] [x y w h]`, a line each (up to 32): the progress board. Each line's picture is drawn when the player up has played that mode toward the next start, else its unlit picture (if it has one), in the lines' order, in the line's own box (four numbers after its pictures, percent of the screen; PAD-1515) or else the shared `progress_at` box |
+| `progress_at` | 0 0 100 100 | the shared box of every line without its own, `x y w h` in percent of the screen, as `picture_at` |
+| `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
+| `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
+
+* **Played** means the game started it for that player: one of the game's `Mode` or
+  `MultiballRule` objects whose `is_running` went from false to true with a ball in play (on The
+  Wizard of Oz, one of its mode procs coming up). The runtime reads them from its start-rule tick
+  on the game's proc thread, as `start_after` does; nothing of the game's changes. Modes that run
+  from a ball's start (a title's always-on modes) are not counted. Each player's plays are their
+  own and a new game clears them all.
+* **The start.** When the player up has played `start_all_count` of them the start is raised
+  (`"<mode>" start raised: player N played ...`), and the mode starts at the first free moment of
+  the ball, as any start rule's does: usually as the last game mode ends. When it starts, that
+  player's plays toward it start again from none, so it can be earned again. A raised start the
+  ball's end dropped is raised again at that player's next ball.
+* **The board** is drawn while a ball is in play, no mode of ours runs and no game mode is on the
+  screen. A pane lit while a game mode ran shows when that game mode ends, not over its intro.
+* **The menu.** In attract, hold both flipper buttons a second: the menu opens over the game's
+  attract with the normal game first and every `game_type` after it. The flipper buttons move
+  through it; Start starts the game as Start always does (credits as the game asks), with the
+  picked line as its game type. Thirty seconds without a button closes it (a normal game). The
+  buttons are read through the engine's own `jjpe_is_left_flipper_pressed` /
+  `jjpe_is_right_flipper_pressed`, the calls its own menus use, and the menu is attract's only
+  (the state its `HookAttractModeStart_` list ran in; its `HookDiagStart_` list turns it off for
+  the service menu). A game type game is a game like any other: its scores and audits count.
+* **The menu's look** is the title's, all in title.cfg (the Modes tab's title settings), so every
+  game type folder can dress it as its game: JJP games draw their screens in code, so there is no
+  scene file for an editor to open, and these keys are what a mode's own screen has (`panel_color`,
+  `font_title`, `picture`, `picture_at`).
+
+  | title.cfg key | Default | Meaning |
+  |---|---|---|
+  | `game_type_title`, `game_type_normal` | GAME TYPE, NORMAL GAME | its heading and the normal game's line |
+  | `game_type_hint` | FLIPPERS TO CHOOSE - START TO PLAY | the line under the choices; `none` hides it |
+  | `game_type_at` | centred, as tall as its lines | its box, `x y w h` in percent of the screen; the whole layout (text too, in the built-in font) scales into it |
+  | `game_type_panel_color` | 000000e0 | the panel; `00000000` for none (a picture of ours can be the frame) |
+  | `game_type_bar_color` | ffdc00 | the bars along its top and bottom; `00000000` for none |
+  | `game_type_title_color`, `game_type_item_color`, `game_type_pick_color`, `game_type_hint_color` | ffdc00, 9a9a9a, ffffff, c8c8c8 | the heading, the lines, the picked line, the hint |
+  | `game_type_pick_bar_color` | ffffff38 | the bar behind the picked line; `00000000` for none |
+  | `game_type_font_title`, `game_type_font_item`, `game_type_font_hint` | the built-in font | one of the game's own fonts (the same names as `font_title`), drawn outlined as the game draws them |
+  | `game_type_picture`, `game_type_picture_at` | none, 0 0 100 100 | a picture of ours (png or jpg in the mode folder) drawn under the panel, fitted into its box: a full-screen backdrop, a logo, a frame |
+  | `game_type_title_at`, `game_type_lines_at`, `game_type_hint_at` | where the menu puts them | the heading's, the lines' and the hint's own boxes, `x y w h` in percent of the MENU's box (PAD-1515). The lines share their box's height, a row each, the picked line's bar across the box; each text is fitted into its place as `title_at` is |
+
+  Proven on Wonka 03.03 (2026-11-23, `proof/pad1512/look`): the menu moved to the right in a frame
+  picture of ours with the panel and bars off, in Wonka's own menu fonts and new colors and words;
+  every line, in a game font or the built-in one, is centred in its row.
+
+* **In C++** (API 2): `game_mode(name, cls, started)` is called whenever one of the game's modes
+  or multiballs starts or ends in a game, whether the mode runs or not (`jm_start()` works there),
+  and `jm_player()`, `jm_played(name)` and `jm_all_played()` say who is up, whether they have
+  played a game mode this game and how many of the mode's `start_all` modes they have toward its
+  next start. A library built for API 1 still loads. The Blocks editor has the same as **When the
+  game starts / ends <mode>** and the value **the player's start_all modes played**.
+
+**Every title that runs modes** has all of it, read off its own game program 2026-11-22 (`played` in
+its port report): Guns N' Roses and CHAKA's LE, Elton John, Godfather, Pirates, Wonka, Dialed In, The
+Hobbit and Toy Story count their Mode classes and their multiballs (10 to 40 names each); The Wizard of
+Oz counts its 27 mode procs (no MultiballRule there). Every one exports the flipper button calls and the
+attract and service menu hook lists.
+
+**Examples, not starters.** Nothing in the runtime or the app is written for one game: a wizard mode
+is a `.mode` file like any other. The wizard examples are in `modes/wizard_examples/<title>/`, one a
+title (`3_wizard.mode`: four of the title's own modes played, or PAD WIZARD on the menu; Godfather's
+is `3_kiss_the_ring.mode`, below). They are not in the starter folders (`modes/examples/`), which are
+copied into a person's own mode folder the first time and every mode in them runs: copy one into your
+mode folder (**Open the mode folder**) to use it.
+
+The Godfather example uses the game's own Kiss the Ring sounds, which the game still loads
+(`se_VO_GF_Narrator_KissTheRing1`-`3`, `...Champion1`-`2`, the two `BadGuyHit` fanfares); its art
+and music are files of the extract (`graphics/Attract Mode/Kiss the Ring Progress/`,
+`sound/music/BG_WizardMode_KissTheRing.ogg`), copied into the mode folder for `progress`, `video`
+and `music`.
+
+**Proof, Wonka 03.03 in the emulator with Wonka's own key** (hidden, muted, 2026-11-22;
+`proof/pad1512`, `run.sh` and `steps.txt`, every wait met): in attract, both flipper buttons held 1.6 s
+opened the menu over the game's attract (`game type menu OPEN`); the right button went to WIZARD GAME
+and PRACTICE GAME, the left back and the right again; coins and Start started the game with `game type:
+PRACTICE GAME`, and PRACTICE started on player 1's first ball and ran its 6 s. Then the test hook started
+three of the game's own: Candy Lane (`cl_mode`, named by its global), Mike Teavee (`MikeTeaveeMode`, by
+its class) and the Gobstopper multiball (`gobstopper_mb`, a MultiballRule): each counted for player 1
+(`1 of 3`, `2 of 3`, `3 of 3`), the board (three panes, the played ones lit, the others grey) showed
+for 4 s as each game mode ended, and the third raised WIZARD's start, which waited for the multiball
+(`waiting for gobstopper_mb`). The rig's game counted the multiball's balls until the ball ended, so
+the start was dropped and raised again on the next ball (`a start not made last ball`), and WIZARD
+started there; player 1's plays toward it started again from none; a Candy Lane start while it ran was
+held off (`HELD OFF the game's mode cl_mode`); its 15 s ended it. The probe's code (API 2) logged every
+start and end with `jm_played` true by global and by class. The runtime found Wonka's 20 game modes and
+its 7 multiballs by name (`played: watching`).
+
+**Test hook** (proof runs only): `JJP_MODS_TEST_GAMEMODE=<global>,<global>...` with
+`JJP_MODS_TEST_SWITCH=<switch>,<switch>...` starts each of the game's modes or multiballs from its
+own switch, and `JJP_MODS_TEST_END_SWITCH` ends whichever runs.
+
+## A mode's own rules: C++ and blocks (PAD-1384)
+
+A mode file's keys are its settings. Rules of its own (a bonus that grows, a shot
+it takes over, more time at the fifth shot, a start of its own) are C++: the
+line `code = <name>` makes the runtime load `<name>.so` from the mode folder,
+built from `<name>.cpp` against `modes/sdk/jjp_mode.h`:
+
+```cpp
+#include "jjp_mode.h"
+static long long bonus;
+static void start() { bonus = 0; jm_title("CODE RUSH"); }
+static void scored(const char *sw) { bonus += 250000; jm_score(bonus); }   // after the form scored it
+static int shot(const char *sw) {                                         // any switch while it runs
+    if (jm_is(sw, "switch_ramp_left_made")) { jm_score(7777777); return JM_TAKEN; }
+    return JM_GO_ON;                                                      // the form's own handling goes on
+}
+JM_REGISTER({ .api = JM_API, .start = start, .shot = shot, .scored = scored });
+```
+
+| Callback | When |
+|---|---|
+| `start()` | it has just started (after the form's start sound, multiball, coil) |
+| `shot(sw)` | any switch while it runs: `JM_TAKEN` = the form scores nothing for this hit |
+| `scored(sw)` | after the form scored one of its scoring shots |
+| `tick()` | ten times a second while it runs (not while paused) |
+| `end(why)` | it is over: `time`, `completion`, `its code`, `ball end`... |
+| `idle(sw)` | any switch in a game while it is NOT running: `jm_start()` starts it (no start rule needed) |
+| `game_mode(name, cls, started)` | API 2 (PAD-1512): one of the game's modes or multiballs started (1) or ended (0) in a game, whether it runs or not; `jm_start()` starts it |
+
+Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
+`jm_set_seconds`, `jm_add_seconds`, `jm_ms`, `jm_end`, `jm_start`, `jm_running`,
+`jm_title` (the panel's title this run), `jm_player`, `jm_played`, `jm_all_played` (PAD-1512),
+`jm_sound`, `jm_lamp` / `jm_lamp_off`
+(the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
+form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`. Each acts on the mode
+whose callback is running, on the game's proc thread.
+
+**Built to load on every image.** `modes/sdk/build_code.sh` (or `mkjjpmodes.py
+code --modes DIR`, which builds the changed ones and installs g++ as root the
+first time) links the library against nothing: its libc calls and the
+runtime's `jm_*` bind inside the game's process, so one build loads whatever
+glibc the image has. No C++ standard library, exceptions, RTTI or new/delete
+(the build refuses them by name); classes, templates and statics are fine. The
+runtime finds the switches and coils a mode's code uses from its string
+literals (it wraps and resolves them like the form's), and `check` reads the
+same literals in the `.cpp` against the port report. A stick or an ISO carries
+`<name>.so`, never the source; `check` refuses one not built or older than its
+`.cpp`.
+
+**Blocks.** The Modes tab's Blocks editor (the Stern one, with a JJP palette)
+keeps `<name>.blocks.json` beside the mode and writes `<name>.cpp` from it at
+every change (`plugins/jjp/block_modes.py`): When the mode starts / ends, a
+switch is hit (while it runs, or before it to start it), a scoring shot is
+made, every N seconds, N seconds left; score, variables, If, the clock,
+multiball, ball save, the game's sounds, lamps and coils, the panel's title.
+
+**In the app**, New mode offers the Stern tab's three ways: Blocks, C++ or the
+form. A Blocks or C++ mode has the form too, as its Settings page. The tab
+builds a changed mode's C++ in the app's Linux after each save, and Check shows
+how that went.
+
+**Proof, Wonka 03.03 in the emulator (hidden, muted), 2026-11-17.** A C++ mode
+took a switch the form does not score (7,777,777 on the left ramp), added a
+growing bonus after each form-scored shot, took the clock from 20 to 46 s
+and ended itself from `tick()` ("ENDED by its code", `end("its
+code")`); a mode with no start rule was started by its own `idle()` on the
+second hit of a target and ran its 6 s; a drain reached `end("ball end")`.
+Then the modes the app itself made through New mode (a Blocks starter and the
+C++ template, built by the app) ran the same way: the blocks' bonus 250,000
+then 500,000 and their "5 seconds left" script; the template's bonus on five
+shots and +10 s at the fifth.
+
+## A mode's own sounds, music, picture and video (PAD-1352)
+
+The files sit in the mode folder beside the `.mode` files and travel with them
+(`mkjjpmodes.py build` and `stick` copy every sound, picture and video file in it; `check`
+says when one a mode names is missing).
+
+```
+# 3_candy_rush.mode
+start = switch_target_tv
+sound_start = rush_start.wav       # our own, on the game's fanfare channel
+sound_shot = se_Fanfare_Jackpot    # the game's own still work
+music = rush_loop.ogg
+picture = rush_logo.png
+picture_at = 2 4 30 18
+video = rush.webm
+video_at = 25 4 50 58
+panel = bottom
+```
+
+* **Sounds play through the game's own sound engine.** A sound file becomes a
+  `SoundEffect` of the game's own (a copy of one of its sounds on that channel,
+  holding our sample), played by the game's own `play`, so the game's volume
+  settings, channel levels and ducking treat it like the game's sounds.
+* **Music takes over the game's music the game's way.** The runtime adds one
+  rule at the head of the game's music list (`Update<UpdateBGMusic_>`): while the
+  mode runs it names the mode's music, so the game stops its own and plays ours
+  on the music channel; when the mode ends, pauses for a game mode, or the ball
+  drains, the rule steps aside and the game's own music comes back. Music
+  loops. The whole file is held in memory, so keep it a loop of a minute or two.
+* **Pictures and video** are drawn under the mode's text panel, video first.
+  Video is decoded by the game's own FFmpeg; it pauses with the mode. Keep it
+  the screen's size or smaller (1360x768 on Wonka): decoding a bigger one costs
+  the game frames.
+* Formats: what the game's own libraries read - sounds `.wav` `.ogg` `.flac`
+  `.opus`, pictures `.png` `.jpg` `.bmp` `.tga`, video `.webm` (VP8/VP9),
+  `.mkv`, `.mp4` (H.264). Video has no sound: give the mode a `sound_start` or
+  `music` for that.
+* Every JJP title that runs modes has these pieces (`media` in its port
+  report: `can_play_own_media`).
+
+**Emulator, Wonka 03.03** (hidden, muted; the game's sound measured through
+`audio.sh`'s `JJP_AUDIO_CAPTURE` and `jjpaudiocap.py`, test tones 880 Hz start,
+1500 Hz shot, 330 Hz music). The runtime read the `SoundEffect` layout off the
+game's code itself (sample +0x58, channel +0x18, loaded +0xd8, stream +0xf0, flags
++0x54) and made the two sounds on the fanfare channel and the music on the music
+channel. At the start the 880 Hz tone played; from then on the mix was our 330 Hz
+music alone (the game stopped its own), ducked by the game to a twentieth for
+about 1.5 s when a ramp shot played the 1500 Hz tone with the game's own callouts,
+then back up. The picture and the VP9 clip drew in their boxes (the clip at 30
+frames a second, its counter moving between shots). When the timer ran out, and
+in another run when three shots completed the mode, our rule stepped aside and
+the game's own music came back within a second. With `game_modes = pause` and
+the game's `mtv_mode` started under it, our music handed back at once and the
+screen showed only the game's mode. The other seven titles are matched
+statically: the same exports, the same 264-byte `SoundEffect`, the same FFmpeg 4.4
+and Allegro libraries, and the runtime loads with every import bound on each
+cached root (glibc 2.34).
+
+## Video modes (PAD-1674)
+
+A video mode is a small video game on the screen, played with the flipper buttons and the cabinet's third button while
+the ball is held: the Stern video mode maker's (epic PAD-1654, `docs/plans/video_mode_maker.md`), the same document
+(`video_mode.json`) and the same engine (`pinball_decryptor/core/video_mode/engine`, linked into `jjpmodes.so` by
+`buildmods.sh`), so the game the app's player plays is the one the machine plays, step for step.
+
+**In the app.** The Modes tab on a JJP game: **New mode** > **Video mode** makes the document in the title's mode
+folder (`<slug>/video_mode.json`, with its art, sounds and clips) and the mode that plays it (`<n>_<slug>.mode`), and
+opens it on the **Video modes** tab, which is the Stern tab's editor on this title: its place bar names the game, the
+cabinet's buttons and the screens the stage is fitted to. The mode's row in the Modes tab has a **Video mode** page
+(open it in the editor) and the form as its **Settings** (what starts it, its title, where its ball is held). Every
+check (the tab's, Try it's, Build's and the stick's) builds the document for the machine first where it changed
+(`plugins/jjp/video_modes.py`):
+
+    <slug>.vmpack            the compiled pack (the app's player's compile for this title)
+    <slug>.vmcfg             its picture, sound and clip files by the engine's numbers, the seed, the third button, the pay
+    <slug>.a<N>.png          each picture and font sheet (straight alpha; Allegro premultiplies as it loads)
+    <slug>.s<N>.wav          each sound a cue plays (48 kHz; a bed baked to keep its loop), <slug>.quiet.wav
+    <slug>.v<N>.<ext>        each clip, and <slug>.v<N>.wav its own sound when it has one
+
+and an ISO and a stick carry those (never the document).
+
+```
+# 3_night_harbour.mode
+name = Night Harbour
+title = NIGHT HARBOUR
+video_mode = night_harbour     # <slug>.vmpack and .vmcfg beside it
+start = switch_vuk_tv          # a ball into the TV VUK starts it, and is held there while it plays
+game_modes = hold
+seconds = 300
+code = nh_outcome              # optional: its code reads how the play went (jm_video_*)
+# video_hold = vuk_tv          # the ball device to hold, by its global; none: no hold
+```
+
+**A play.** The mode starts as any mode does (any start rule; one of ours at a time; at least 5 s after its last
+play, so the ball leaving the device it was held in never starts it again). Then, on the game's proc thread:
+
+* **The ball is held** where it went in: the game's ball device whose switch started it (found at boot: every global
+  of the game's whose class has a `kick(int)` - `MultiballDevice` and what derives from it: the VUKs, scoops, locks,
+  the trough, the shooter lane - or is a `BallHolder`). A device's kick goes through a gate the runtime puts in its
+  class's vtable slot (as the hold gate changes a slot; no game code is patched): while a play holds that device,
+  every kick the game asks for is kept, and the last is made when the play ends, so the ball leaves as the game meant
+  it to, only later. A `BallHolder` is held through its own `hold()` / `release()`.
+* **The flippers go dead** (`jjpe_flippers_active(false)`, what a tilt does) and come back when it is won or lost; the
+  ball search is paused every 2 s; the mode's clock is held; the game's music hands over to the video mode's beds.
+* **The buttons**: the flipper buttons as the game reads them (`jjpe_is_left/right_flipper_pressed`, levels even with
+  the flippers off), and the cabinet's third button - `dswitch_action_button`, or on the titles with only a plunger
+  (Wonka, Toy Story 4, Dialed In, The Wizard of Oz) `dswitch_start` - whose dispatch the play takes (the game does not
+  see it: no launch, no player added). Its level is the game's own read where the title has one
+  (`jjpe_is_start_button_pressed`); else the switch is made to report its releases as well as its presses while the play
+  is on (bit 0 of its dispatch flags, the Switch's +0x20, set on the flipper buttons and the VUKs, clear on Start and
+  Action; restored when the play ends), so a held button reads as held. The prompts say START on those titles
+  (the app's compile swaps the engine's fixed words: `MASH START!`, `HOLD START`, an S on the button's disc).
+* **The engine** steps 60 times a second of wall time in the mode's own run proc (~125 a second; at most 4 steps a
+  tick), its sound cues through the game's sound engine (our files as `SoundEffect`s of the game's: a call on the
+  mode's channel, a bed as the game's music through our rule at the head of its music list), a clip played full screen
+  through the game's FFmpeg (its end is the engine's clip-ended bit) with its own sound beside it (the build takes a
+  clip's sound track out as `<slug>.v<N>.wav`; a skipped clip's sound stops with it).
+* **The drawing**, in the `al_flip_display` hook on the render thread: the newest list, the 1360x768 stage fitted to the
+  display at one scale and centred (a 1920x1080 screen: x1.4062, 4 px bars left and right; 1680x1050: x1.2353, 51 px
+  top and bottom), filled with the stage's colour when it covers the game; each quad an
+  `al_draw_tinted_scaled_rotated_bitmap_region` with the engine's premultiplied tint, normal blending `ONE,
+  INVERSE_ALPHA` and add `ONE, ONE`, consecutive quads of one picture held as one batch; the game's blender and
+  transform put back. The pictures are read into memory at boot on a thread of ours and go to the GPU when a play
+  begins (two a frame; it waits for them 3 s at most) and leave it when it ends.
+* **The end.** Won or lost: what it pays (`score_scale` x the engine's score, at least its `floor`; `start_score` paid
+  at the start) is scored through the game's own scoring, the mode ends with why `won` or `lost` (its code's `end()`),
+  the flippers come back, the kept kick is made. From outside - a tilt (the game's `HookTilt_`), the ball's end, the
+  game's end - the same clean-up, the flippers left to the game. The log's line for it is the native runner's own:
+  `vm <slug>: END steps=N hash=H outcome=O score=S (why)`.
+
+**Its code** (API 3, `jjp_mode.h`): `jm_video_outcome()` (1 won, 0 lost, -1 not played to its end),
+`jm_video_score()`, `jm_video_paid()`, `jm_video_playing()`, from the mode's callbacks:
+
+```cpp
+#include "jjp_mode.h"
+static void end(const char *why)
+{
+    if (jm_video_outcome() == 1) jm_log("won %lld", jm_video_score());
+}
+JM_REGISTER({ .api = JM_API, .end = end });
+```
+
+**On the rig** (the proof only; nothing of it on a machine): files in `$JJP_MODS_VM_DIR` (default `/tmp/padmodes/vm` in
+the jail) - `<slug>.start` (Start mode now: raises its start), `<slug>.stop`, `<slug>.replay` + `.inputs` (the app's
+recording: one byte a step) and `.holds` (steps to stop at for a frame grab, until `<slug>.go`), `swprobe` (every
+change of the third button's Switch object while a play is on, logged), and in the mode folder `swdump` (a few of the
+game's Switch objects, whole, at boot) and `edgeprobe` (the releases reported even where the game reads the level, each
+press and release logged beside the game's own read). `jjpdrive.py` steps `ballin` / `ballout` (a
+ball resting in a VUK: its switch closed and the idle drain paused), `copy`, `touch`, `mark` / `waitnew`.
+
+Proven on Wonka 03.03 in the emulator (hidden, muted), at 1360x768, 1920x1080 and 1680x1050: the plan's worked example
+played to a win and a loss from the app's recordings, step for step the app's and the native engine's; every title's
+verdict and the measurements are in `docs/plans/pad1674_video_modes_on_jjp.md`.
+
+## The game's own modes, changed: `.stock` files (PAD-1351)
+
+A `<name>.stock` file in the mode folder changes one of the GAME's modes: its timer,
+its points and which shots count for it. No game code is patched; the runtime points
+a few slots of that mode's class vtable at its own functions, which call the game's.
+A folder may hold `.stock` files only, `.mode` files only, or both (up to 32 `.stock`).
+
+```
+# candy_lane.stock - Wonka 03.03 (modes/stock_examples/Wonka-v03.03)
+mode = cl_mode
+seconds = 60
+points_x = 3
+shots_off = target_ul_flipper
+shots_add = switch_ramp_right_made:target_tv
+```
+
+| Key | Meaning |
+|---|---|
+| `mode` | (required) the game's mode: its global (`cl_mode` is Wonka's Candy Lane; a title's port report lists them under `stock.objects` once read off a live game) or its class (`CandyLaneMode`; every title's report lists them under `stock.classes`) |
+| `seconds` | the mode's timer when it starts, in place of the game's own (Candy Lane's is 45, 30 or 15 by the Wonka Bar timer adjustment) |
+| `points` | every award the mode makes becomes this many points |
+| `points_x` | every award the mode makes times this (`2`, `1.5`, `0.5`); `points` wins if both are set |
+| `shots_off` | shots that no longer count for this mode (the game's other modes still get them) |
+| `shots_add` | `switch:shot` pairs: while the mode runs, hitting the switch also gives the mode that shot |
+
+Shots are the game's own shot names: on Wonka 03.03 the 41 in
+`modes/ports/Wonka-v03.03.live.json` (`ramp_left`, `loop_center`, `target_tv`,
+`g_target`, ...), or a shot's number. On a title read only statically, the runtime
+logs its shot table on the machine (`jjpmodes.log`, the `shots:` line), and
+`mkjjpmodes.py check` leaves shot names unchecked there. Everything the file does is
+logged with `STOCK`: each award with the game's own figure beside it, each shot let by
+or added, and when the mode starts and ends.
+
+How each works, read off Wonka 03.03's decrypted engine:
+
+* **Timer.** `Mode::start` sets a default and each class then sets its own (the Wonka Bar
+  award modes from an adjustment, 60 - 15 x the setting, into a timer the class keeps
+  itself). The mode's run proc is started through the class's `run_proc` slot, so the
+  runtime runs first there and calls the class's own `set_time`. With the run proc
+  alive, `set_time`'s restart does nothing, as when the game sets a time itself. The
+  timer then runs (or holds) by the game's own rules.
+* **Points.** Every award goes through `this->score_and_total`. The game's call sites
+  check whether the slot still holds the class's own function and call the slot when it
+  does not, so the runtime sees every award.
+* **Shots.** A made shot reaches each mode by a direct call to its class's
+  `shot_dispatch`, which reads the shot from its proc argument and first asks
+  `this->is_running` (or `_or_grace`, `_or_grace_grace`) through the vtable. The
+  runtime answers that question "not running" when it comes from inside that class's
+  own `shot_dispatch` (the return address) about a shot in `shots_off`. For `shots_add`
+  it sets the shot id in the switch's proc (`shot_set_proc_shot_id`; Wonka has no
+  setter, so the proc argument `shot_get_proc_shot_id` reads) and calls the class's
+  `shot_dispatch`. A class with no `shot_dispatch` of its own takes no shot keys
+  (the port report's `shots: false`; the runtime logs it).
+* **Shot names.** The game's shot table (one entry per shot id, each pointing at its
+  exported `shot_made_<name>` handler) is ciphertext in the file. The runtime finds it
+  in memory by those handlers' addresses; `jjpstock.py` does the same on a live game.
+  A shot is named after its handler; where several shots share one (Wonka's slings,
+  jets and 3-bank) each takes the game's display name instead (`left_sling`,
+  `top_bumper`, `g_target`).
+
+**Emulator, Wonka 03.03** (hidden, muted, `C:\tmp\PAD-1351\proof.sh`): Candy Lane
+started by the test hook (`JJP_MODS_TEST_GAMEMODE=cl_mode`), then the same shots on two
+boots. Without changes: the game's timer read 30 s (`WonkaBarAwardModes::wba_timer`),
+awards 5,000 at the start and 2,550 a target, the upper-left flipper target scored,
+the right ramp did nothing for it. With `candy_lane.stock`: the timer read 60 s, awards
+15,000 and 7,650 (x3), `target_ul_flipper goes by it`, and `switch_ramp_right_made gives
+it shot target_tv` scored 7,650. The same file naming the class (`mode = CandyLaneMode`)
+does the same. The countdown is the game's own
+`WonkaBarAwardModes::timer_run_proc`, which takes a second off that same `wba_timer`
+each second unless `game_timers_paused()` (the ball saver's pause, with every ball in
+play held in a lock or the shooter lane). On the hidden rig no ball rolls, so the
+game held the timer in both runs alike; the file changed the value it counts down
+from.
+
+### Every title, statically
+
+`jjpport.py` reports, per title, what a `.stock` file can do (`stock` in the port
+report): the vtable slots, how the shot id is read and set, and per Mode class whether
+its timer and points are its own and whether it takes shot keys. Checked 2026-11-16 on
+each title's game program; every one has the same slots as Wonka (run_proc 0x90,
+set_time 0x28, score 0x88, is_running 0x48 / 0x50 / 0x58) and `shot_get_proc_shot_id`:
+
+| Image | Mode classes | Take shot keys | Own timer | Own points | Shot id set by | Shot handlers | Starter |
+|---|---|---|---|---|---|---|---|
+| Wonka 03.03 | 25 | 17 | 5 | 10 | the proc argument | 38 | `candy_lane.stock`, emulator-proven |
+| Guns N' Roses 03.03 | 33 | 30 | 0 | 30 | `shot_set_proc_shot_id` | 51 | `AFDMode.stock` |
+| Elton John 02.03 | 31 | 29 | 0 | 28 | `shot_set_proc_shot_id` | 36 | `PianoRampMode.stock` |
+| Godfather 02.03 | 16 | 13 | 0 | 15 | `shot_set_proc_shot_id` | 57 | `BoxingMode.stock` |
+| Pirates of the Caribbean 01.01 | 2 | 0 | 0 | 0 | `shot_set_proc_shot_id` | 46 | none: its two Mode classes take no shots; its play is multiballs |
+| Dialed In 02.02 | 17 | 14 | 0 | 0 | `shot_set_proc_shot_id` | 27 | `DisasterMode_AcidRain.stock` |
+| The Hobbit 04.02 | 33 | 32 | 0 | 32 | `shot_set_proc_shot_id` | 31 | `BookMode.stock` |
+| Toy Story 02.04 | 21 | 19 | 0 | 16 | `shot_set_proc_shot_id` | 41 | `BottleBlastMode.stock` |
+
+"Own timer 0" means the class times itself through `Mode::set_time` (the engine's own
+timer, which the runtime sets the same way). Each starter folder passes `mkjjpmodes.py
+check` against its title's report, and the runtime loads with every import bound
+(`LD_BIND_NOW`) on each cached image's own glibc 2.34 (Wonka, Guns N' Roses, Dialed In,
+Hobbit, Toy Story). What is generic: the slots, the shot accessors, the shot table rule,
+and the class-name lookup. What needs a live game per title: the mode globals' names
+and the shot names (`jjpstock.py live`), both of which the runtime learns by itself on
+the machine. The CHAKA GnR LE image is a custom Guns N' Roses build and takes GnR's
+files.
 
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the
   game's own modes do (the game stops a mode's run proc at ball end). Start
   shots counted toward `start_count` carry over between balls and reset when a
-  new game starts.
+  new game starts (`start_count_reset = ball`: every ball).
 * One custom mode runs at a time. A start shot is refused (and logged as
   "yielded to <mode>") while a game mode or a multiball runs.
-* A multiball is more than one ball in play for half a second (the count blips).
+* A start rule (`start_on`, `start_after`, `start_score`, `start_combo`) does not
+  start the mode on the spot: it raises the start, and the mode starts at the
+  first moment that ball when the ball is in play, no other custom mode runs and
+  nothing it yields to runs. A raised start not done by the end of the ball is
+  dropped (logged). Several rules on one mode: any of them starts it.
+* A multiball is more than one ball in play for half a second (the count blips); one ball left ends it
+  (PAD-1512: before, nothing ended it, and every start of ours waited for the game's end). Where a folder watches the game's modes (a `start_all` or a mode's code built for API 2, PAD-1512),
+  one of the game's multiballs counts from the moment its MultiballRule says it runs, before a second ball
+  comes; the ones running two seconds into a ball (a title's always-on ones) do not.
 * The mode's lamps live in a lamp layer of their own, above the game's mode
   layers and below its award, tilt and diagnostic layers. When the mode ends,
   or pauses for a game mode, the lamps go back to the game.
@@ -91,18 +764,81 @@ lamp_blink = 4
 
 ## On a real machine
 
-`mkjjpmodes.py build --iso <stock>.iso --modes <folder> --out <new>.iso` (as
-root in WSL) writes the stock ISO again with the runtime, the modes and one
-guarded line in `scripts/rungame.sh`. Install it the way the stock ISO is
-installed. To turn the modes off without reinstalling, create
-`/jjpe/perm/padmodes.off`; delete it to turn them back on.
+Two ways in. Both put the same files in the game's root (`/jjpe/gen1/padmodes/`,
+`scripts/padmodes.sh`, one guarded line in `scripts/rungame.sh` after
+`runonce.sh`), and `/jjpe/perm/padmodes.off` turns the modes off either way.
+
+**A USB stick, no reinstall (PAD-1349, the everyday way).**
+`mkjjpmodes.py stick --out <stick> --modes <folder>` writes a `hotfix` folder
+(plain files, no root, any OS) to copy to the top of a FAT32 stick. On the
+machine: service menu > Utilities > Software Update > USB Update, stick in. The
+screen says "No update data was found". **Hold the left flipper button** and
+press Plus, Minus, Plus, Minus: it asks "Press ENTER to apply HOTFIX". ENTER,
+ENTER: the game runs the stick's `hotfix/runme.sh` through its own
+`scripts/hotfix.sh` and reboots. Scores, audits and settings are not touched.
+`runme.sh` refuses another title (`title.cfg`'s `game`), checks every file's
+sha256 before copying, refuses a `rungame.sh` it does not know, and writes what
+it did to `padmodes_install.log` on the stick and in `/jjpe/temp`. The same
+command with `--action off`, `on` or `remove` writes a stick that turns the
+modes off, back on, or takes them out (`rungame.sh` back exactly as shipped).
+Changing a mode = edit the folder, write the stick again, apply it again.
+`stick` takes the runtime from `--so`; with `--iso <stock>.iso` instead (root,
+WSL) it builds it against that ISO's glibc first, which is also
+`mkjjpmodes.py runtime --iso <stock>.iso --out <file>.so` on its own: the ISO's
+root from the rig-shaped root cache (`/var/tmp/jjp_<label>/sda3.raw`, restored
+the first time, about 20 minutes from a Windows drive, with a progress line
+every 2%), mounted read-only with no journal replay, `buildmods.sh` against its
+`/lib/x86_64-linux-gnu`. With neither, buildmods.sh's `/var/tmp/jjpmodes.so`.
+
+How the hot fix was found: the Update USB screen (`DiagUpdateUSB`) counts
+Plus/Minus presses only while a flag is set, and the only code that sets it is
+a handler on `HookLeftFlipperDebounced` (named `du_hlfd`, "hot fix") that sets it
+while the flipper is held, the game is in test mode and the USB Update item is
+the current one. `hotfix.sh` runs `/mnt/usb/hotfix/runme.sh` if there is one
+(else it rsyncs `hotfix/` over `$JJPEDIR`), then `sync` and `reboot`. Nothing is
+verified. (The screen's full "delta" update, a `wonka_update/` folder, goes
+through a `ui.dat` the game verifies; the hot fix needs none of that.)
+
+**An install ISO.** `mkjjpmodes.py build --iso <stock>.iso --modes <folder>
+--out <new>.iso` (as root in WSL) writes the stock ISO again with the modes in
+its root pieces. Install it the way the stock ISO is installed (dongle in, and
+like any full install it resets scores and settings). Left without `--so`,
+the build compiles the runtime from `jjpmodes.c` against the glibc in that ISO's
+own root (`buildmods.sh` with `JJP_MODS_LIBDIR`; gcc in the WSL distro), so
+nothing prebuilt can go stale (PAD-1350); `--so` takes one built already.
+
+**Proof, Wonka 03.03 in the emulator (hidden, muted, Wonka's own key), 2026-11-17.**
+*ISO:* `build` on the stock Wonka ISO (51 s, 3.2 GB, e2fsck clean); the rig
+restored and booted the built ISO with no rig-side preload, so the runtime came
+only from the ISO's own hook (`[rig] image hook padmodes.sh:
+LD_PRELOAD=/jjpe/gen1/padmodes/jjpmodes.so`, "PAD custom modes: 1 mode(s)
+loaded"). PAD Mode started on the TV target, scored 1,000,000 on each of five
+shots and COMPLETED at 10,000,000; with `/jjpe/perm/padmodes.off` present the
+same ISO booted with an empty `LD_PRELOAD`, no `jjpmodes.log`, and played stock.
+*Stick:* on the stock Wonka ISO, the menu walk above (driven with `jjppoke.py`)
+ran the stick: "INSTALLED 1 mode(s): PAD Mode", `hotfix.sh` asked for its reboot;
+after the restart PAD Mode played to COMPLETED (10,000,000). An `off` stick
+created `padmodes.off` and the next boot loaded no runtime; a `remove` stick left
+no `padmodes` and `rungame.sh` byte-identical to the image's. Inside `/jjpe` the
+hot fix wrote only the padmodes files, the hook and its log.
+*Every other title:* `build` against its stock ISO and starter folder: Guns N'
+Roses 03.03, CHAKA's LOTLJ GnR LE 3.03, Elton John 02.03, Godfather 02.03 and
+Pirates 01.01 all build, stage and e2fsck clean (`rungame.sh` has the one
+`runonce.sh` anchor on each), and `inspect` lists their modes.
+
+The rig: `JJP_USB=<folder>` (jail.sh) binds a folder at the jail's `/mnt/usb`
+with the automount's mode (0777), so the game sees an inserted stick, and
+run_game.sh replaces the jail's `reboot`/`poweroff`/`halt`/`shutdown` (links to
+systemctl) with a note in `/jjpe/temp/rig_reboot.log`: a script of the game's
+can never reboot WSL. A proof restarts the game where the machine would reboot.
 
 ## Titles
 
 `jjpport.py` reports, per title, whether its engine has every piece the
 runtime needs (`can_run_modes`). `modes/ports/` holds the report for every JJP
 image in the library and `modes/examples/` a starter folder for each title that
-can run modes. Checked 2026-11-15 on every image in `D:\Pinball\images\JJP`:
+can run modes. Checked 2026-11-15 on every image in `D:\Pinball\images\JJP`, and
+2026-11-16 on the five added since (PAD-1350, PAD-1364):
 
 | Image | Engine exported | Runs modes | Library loads |
 |---|---|---|---|
@@ -112,7 +848,12 @@ can run modes. Checked 2026-11-15 on every image in `D:\Pinball\images\JJP`:
 | Godfather 02.03 | 21,498 | yes | yes |
 | Wonka 03.03 | 18,717 | yes, emulator-proven | yes |
 | Pirates of the Caribbean 01.01 | 18,693 | yes | yes |
+| Dialed In! 02.02 | 17,044 | yes | yes |
+| The Hobbit 04.02 | 14,855 | yes | yes |
+| Toy Story 4 02.04 | 21,996 | yes | yes |
+| The Wizard of Oz 08.02 | 12,260 (older engine, no Mode class) | yes, on the proc engine (static) | yes |
 | Harry Potter 01.26 | 233 (no engine) | **no** | yes |
+| Avatar 01.03 | 245 (no engine) | **no** | yes |
 | Sonic 00.925, 00.926 | 246 (no engine) | **no** | yes |
 
 "Runs modes" for a title other than GnR means its binary exports every engine
@@ -147,10 +888,204 @@ booting the one unchanged runtime - GnR and Wonka, built from different games -
 is what shows the SDK is generic, so these four are taken as runs-modes without a
 separate live run each; any one can be run the same way with its own key.
 
+**Dialed In!, The Hobbit and Toy Story 4** (PAD-1350, PAD-1364) are mapped from Wonka the same way:
+their Mode vtable slots, hold slots and 104-byte `Switch` match Wonka's, every required
+SDK piece is exported, and their starter folders pass `check --port`. Dialed In has
+84 named shot switches, 216 lamps, 1,286 sounds and 17 Mode classes; The Hobbit
+104, 131, 1,501 and 33; Toy Story 82, 670, 2,231 and 21. Dialed In has no lamp
+named for a target, so its starter lights none (add `lamps =` by hand).
+A starter's lamp is the one whose name shares the most words with the start
+switch (`switch_u_target_1` lights `lp_upper_target_1`), which since PAD-1364 also
+moved Elton John's, Godfather's and Pirates' starter lamps onto their start shots.
+
 "Library loads" means the one `jjpmodes.so` loads with every import bound
-(`LD_BIND_NOW`) on that image's own glibc - 2.34 on all nine.
+(`LD_BIND_NOW`) on that image's own glibc, checked in a chroot of its root - 2.34 on all fourteen.
+
+### Our modes run alone (PAD-1348)
+
+With `game_modes = hold` (the default) the runtime points the start and restart
+slots of every class derived from `Mode` or `MultiballRule` at its own gate: while
+one of ours runs, the gate refuses the start, and the game reads that as "did not
+start". The classes are found from the game's own exported typeinfo, so each title
+brings its own. `jjpport.py` reports what the gate covers on a title (`hold` in its
+port report), read from the file the same way the runtime reads it in the game.
+
+| Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
+|---|---|---|---|---|
+| Guns N' Roses 03.03 | 33 | 9 | 0x10, 0x18; 0x88, 0x90 | yes |
+| Elton John 02.03 | 31 | 9 | same | glibc 2.34, as the build checks |
+| Godfather 02.03 | 16 | 8 | same | glibc 2.34, as the build checks |
+| Pirates of the Caribbean 01.01 | 2 | 10 | same | glibc 2.34, as the build checks |
+| Wonka 03.03 | 25 | 8 | same | yes |
+| Dialed In 02.02 | 17 | 10 | same | yes |
+| The Hobbit 04.02 | 33 | 8 | same | yes |
+| Toy Story 02.04 | 21 | 7 | same | yes |
+
+**Emulator, Wonka 03.03** (hidden, muted, `C:\tmp\PAD-1348\proof3.sh`): four rounds of
+the 40 named shots while PAD Mode ran. The Gobstopper multiball's start was refused
+three times (`HELD OFF the game's multiball gobstopper_mb`), and once PAD Mode's timer
+ran out the same shots started it (`went ahead`). The game's own modes stack on
+JJP titles, and some start without going through these slots: the Oompa hurry-up
+started while PAD Mode ran, PAD Mode paused for it (`PAUSED for oompa_hurryup (it
+started past the hold)`) and resumed when it was over. On Wonka Wonka Wash Frenzy also
+starts this way. Pirates has only two Mode classes: most of what it runs are
+multiballs, which the gate holds. The CHAKA GnR LE image is a custom Guns N' Roses
+build, covered by Guns N' Roses.
+
+### Start rules from the game's hook lists (PAD-1354)
+
+The engine announces its events through about 70 `Hook<HookX_, Arg>::list`
+globals, each a linked list of the game's own callbacks it walks wherever that
+event happens. The runtime adds one node of its own at the end of each list a
+mode's rules need (the game's callbacks run first, ours never stops the walk),
+and starts raised modes on the game's own proc thread from its lamp-render,
+update and switch-dispatch lists. No game code is patched.
+
+| `start_on` word | Game hook list | Notes |
+|---|---|---|
+| `ball_start` | `HookBallStart_` | every ball, every player |
+| `first_ball` | `HookFirstBall_` | each player's first ball |
+| `last_ball` | `HookLastBall_` | the game runs it just before the player's last ball; the runtime also takes the game's balls-left count reaching 0 at ball start (either one, once a ball) |
+| `valid_playfield` | `HookValidPlayfield_` | the ball's first playfield switch |
+| `ball_saved` | `HookBallSave_` | the game's ball save |
+| `extra_ball` | `HookExtraBallAwarded_` | run from `ExtraBall::award()` |
+| `multiball_end` | `HookMultiballEnd_` | the game runs this list every time its ball count settles, one ball or several; the runtime takes it as a multiball's end only after a multiball (more than one ball for half a second) |
+
+`start_score` reads `score_get_player_score(game_flow_get_player_up())` as the
+game scores (`HookScore_`); `start_after` watches the game's mode objects (the ones
+`game_modes` yields to) for one that stops running; combos are counted in the
+shot wrappers.
+
+`jjpport.py` reports per title which hook lists it has (`hooks`, `start_rules` in
+its port report), and `mkjjpmodes.py check` refuses a `start_on` word a title's
+report says it lacks. Every title that runs modes has all twelve lists the rules
+use: Guns N' Roses (and CHAKA's GnR LE), Elton John, Godfather, Pirates, Wonka,
+Dialed In, The Hobbit and Toy Story, read off each title's own game program. The
+runtime loads with every import bound (`LD_BIND_NOW`) on the Guns N' Roses,
+Dialed In, Hobbit and Toy Story roots; Elton John, Godfather and Pirates use the
+same glibc 2.34 the build checks against.
+
+**Emulator, Wonka 03.03** (hidden, muted, `C:\tmp\PAD-1354\proof.sh`,
+`proof2.sh`, `proof5.sh`): 13 of our nodes went onto the game's lists. The game's
+first ball raised and started `start_on = ball_start` (on the proc thread, once
+the ball was in play); five 1,000,000 shots in it took the score past 4,000,000
+and raised `start_score = 4,000,000`, which waited for the running mode and
+started when it ended; ramps hit centre, left, centre started
+`start_combo = switch_ramp_left_made switch_ramp_center_made` (the wrong order did
+not); the game's Oompa hurry-up, started and then ended through its own `Mode::end` (a test-only switch, `JJP_MODS_TEST_END_SWITCH`; it did not time out inside 90 s on the rig), started `start_after = oompa_hurryup`; on
+ball 2 `start_once = game` refused the ball-start mode; on the last ball
+`start_on = last_ball` started (balls left 2, 1, 0). `first_ball` and
+`valid_playfield` were logged as the game ran them; `multiball_end` came at every
+drain with one ball and was turned down. `ball_saved` and `extra_ball` were not
+seen live: the hidden rig cannot drain a ball inside its save window or earn an
+extra ball. They are the same mechanism, one list each, and the port reports
+show both lists on every title.
 
 **Harry Potter and Sonic are built without the engine's exports**: their
 binaries export only C library and Allegro names. The runtime finds everything
 by name, and their code is ciphertext until the title's own key decrypts it,
 so nothing can be mapped without that key. Custom modes on them need their keys.
+Avatar is built the same way.
+
+### The Wizard of Oz: the proc engine (PAD-1365)
+
+**Wizard of Oz 08.02 is JJP's first engine generation**: it exports 12,260 names, 120
+shot switches, 149 lamps and 633 sounds, but has no `Mode` class. Its modes are plain
+functions run on procs, in families named like the later Mode class's own procs:
+`ecmb_run_proc` / `ecmb_grace_proc` / `ecmb_grace_grace_proc` (Emerald City multiball),
+`haunted_`, `sotr_`, `rescue_mb_`, `witch_melt_`, `fireball_frenzy_`, `hurry_build_`,
+`twister_mode_proc_run`, and `mmf_proc`, `mml_proc`, `mmm_proc`, `mmw_proc`, `tnplh_proc`,
+`cbm_proc` (each with its own `<x>_proc_kill_func`).
+
+There the runtime runs a mode on a **proc of its own** (`engine: our own procs` in the log),
+built the way the engine's `Mode::start` runs one, read off Wonka 03.03's decrypted code:
+
+| Piece | Mode engine (every other title) | Proc engine (The Wizard of Oz) |
+|---|---|---|
+| Run | `Mode::start` -> `proc_cret(run_id, Mode::start_run_func, 0)` | `proc_cret(0x7e00 + 3n, our run proc, 0)` (= `proc_create` flag 2, no survive flag) |
+| Clock | `Mode::run_proc`: `proc_sleep(1)`, 125 ticks to the second | the same loop, our own seconds |
+| Points | `Mode::score_and_total` -> `score_add_to_player_up(points, false)` | `score_add_to_player_up(points, false)` |
+| End | `Mode::end`; the ball end kills the run proc | the run proc returns; the ball end kills it (`proc_id_exists` says so) |
+| Lamps, sounds, screen, balls, coils, start rules, own media | the same | the same |
+| Yield | the game's Mode objects (`Mode::is_running`) | live procs running one of the game's mode functions (below) |
+| Hold | the game's Mode / MultiballRule starts gated | **not possible** (no Mode class): `game_modes = hold` runs as `pause`; the checker says so and the app offers pause |
+| `.stock` files | yes | no (no Mode class to change) |
+
+Every function it calls is the same engine function on both generations: the same mangled
+name and the same byte size on Wizard of Oz 08.02 and Wonka 03.03 (`proc_create` 1,382 bytes,
+`score_add_to_player_up` 492, `Lamp::set` 139, ...). The engine's proc list (head not
+exported) is read off the decrypted `proc_id_exists` at install (`mov MUTEX(%rip),%rdi;
+call al_lock_mutex; mov HEAD(%rip),%rax`, then `cmp ID(%rdx)` and `testb $0x10,FLAGS(%rdx)`)
+and the entry function's offset off `proc_create` (`mov %r13,FN(%rbx)`); on Wonka: head
+0xdc64d0, id +0x1f0, flags +0x1fc, entry +0x1b8/+0x1e8.
+
+A game mode is a live proc whose entry is one of the game's **mode functions**: a function of
+the proc's `unsigned` argument named for a mode (`mode` in it), or named like Mode's procs
+(`<x>_run_proc`, `<x>_grace_proc`, `<x>_proc_run`, `<x>_proc_grace...`), or `<x>_proc` with
+an `<x>_proc_kill_func` of its own - never an attract, kill, test, diagnostic, menu, timer,
+lamp effect, lamp, tilt, music, match, choreography or hook function. `jjpport.py` lists
+them (`proc_modes`: 27 on Wizard of Oz) and they are the names `start_after` takes there.
+
+**Proof.** The Wizard of Oz's key is not at hand (the rule for this work: Wonka's key stays
+plugged in), so it is **not emulator-proven on The Wizard of Oz**. What is proven:
+
+* **Emulator, Wonka 03.03, the proc engine forced** (`JJP_MODS_ENGINE=proc`, hidden, muted,
+  `C:\tmp\PAD-1365\proof.sh`), 2026-11-17: the proc list read off the code; a mode
+  started by a start rule at ball start ran its 6 s and ended by its clock; PAD Mode started
+  on the TV target, the game scored each shot (`the game scored 1000000
+  (score_add_to_player_up)`), its 20 s clock ended it; five shots completed it at
+  10,000,000; `lp_gi_tv` ff2000 in our layer and in the game's composite, blinking 3 a
+  second (24 changes in 4 s), the game's white after; with Candy Lane running our start
+  yielded to `Mode::start_run_func`, after it ended ours started, Candy Lane starting under
+  ours paused it (a shot not scored) and its end resumed it; a drain killed our run proc
+  (`over`) and the next ball's rule started a mode again; a multiball with no clock asked
+  for 3 balls, the game's ball saver put 3 in play, and it ran on with no clock.
+* **Statically, The Wizard of Oz 08.02**: `jjpport.py` says it can run modes on the proc
+  engine with every proc-engine name exported; every engine name the runtime looks up is
+  exported except the Mode-class and `.stock` ones the proc engine never uses; its starter
+  folder passes `mkjjpmodes.py check --port`; the runtime built against its own glibc
+  loads with every import bound (`LD_BIND_NOW`) through its own loader on its own root.
+  Its code is Envelope ciphertext at rest (4,863 functions), so its call signatures are
+  confirmed by the mangled names and sizes, not by reading its code.
+
+### Balls and coils on every title (PAD-1353)
+
+**Emulator, Wonka 03.03** (hidden, muted, the rig's ball feeder run headless so served
+balls reach the playfield; `C:\tmp\PAD-1353\proof.sh`), 2026-11-17:
+
+* `multiball = 3 8`: `3 ball(s) in play asked for (1 in play)`, the trough kicked two
+  balls and the game counted 3 in play. `add_ball` took it to 4; the second hit was
+  refused (`already 1 this run`). A drain inside the ball save was served straight back
+  (the trough kicked within 0.6 s, the count stayed at 4). After the save, drains to one
+  ball ended the mode (`ENDED by one ball left`), the game playing on. The mode did not
+  pause for its own multiball.
+* `ball_save = 15`: on at the start; the mode completed 1 s later and the save ended with
+  it (`ball save ended with the mode`).
+* Pulses: the knocker fired at the start and on each shot at its own 32 ms (`500` asked:
+  `the game's own pulse is the most`). `coil_flipper_power_left` and
+  `coil_motor_gobstopper` were refused and never driven (the sampler of the board's OUT
+  frames saw nothing on them).
+* Holds: `coil_magnet_left_lane 1500 8` drove 1520 ms at 25 % on (sampled) and went off at
+  its time; a shot inside it was refused (`it is held already`), one 1 s after it
+  (`3 s off between holds`). `coil_magnet_1 3000 4` (12-14 % on, sampled) went off when its
+  mode completed at 1180 ms; `coil_magnet_2 5000` went off at the ball's end at 1614 ms.
+
+**Every other title, statically** (2026-11-17): each title's port report has the ball
+saver and Coil API (`can_balls`, `can_coils`), its starter folder (now with a
+`2_multiball.mode`) passes `mkjjpmodes.py check --port`, and the library loads with every
+import bound (`LD_BIND_NOW`) on the title's own root where it is cached:
+
+| Image | Named coils | A mode may pulse | ...and hold | Library loads |
+|---|---|---|---|---|
+| Guns N' Roses 03.03 | 33 | 15 | 10 | yes |
+| CHAKA's LOTLJ GnR LE 3.03 | 33 | 15 | 10 | yes |
+| Elton John 02.03 | 42 | 23 | 6 | yes |
+| Godfather 02.03 | 45 | 24 | 7 | glibc 2.34, as the build checks |
+| Wonka 03.03 | 46 | 24 | 14 | yes, emulator-proven |
+| Pirates of the Caribbean 01.01 | 50 | 28 | 13 | glibc 2.34, as the build checks |
+| Dialed In 02.02 | 38 | 20 | 10 | yes |
+| The Hobbit 04.02 | 68 | 43 | 13 | yes |
+| Toy Story 02.04 | 43 | 22 | 8 | yes |
+
+Coil holds stay off on every title until its `title.cfg` says `coil_holds = on`: the
+emulator proves what the game was asked to drive, not what a real coil does with it.

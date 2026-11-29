@@ -37,11 +37,11 @@ site callout_nth      0x003a8ba0 0xb0002368 0x913f4108
 site lamp_group       0x00346dd0 0xa9be53f3 0x92403c14
 #   show_priority: the same instructions, found once on each (100% alike)
 site show_priority    0x00380ee0 0x90001e41 0xf9466021
-# not carried - the screen and clip features name this title's hud / video bank scenes: site dynamic_cast     0x00155460 0xd0002f90 0xf944f211
-# not carried - the screen and clip features name this title's hud / video bank scenes: site resource_get     0x003db6c0 0xb0001b63 0xf9467863
-# not carried - the screen and clip features name this title's hud / video bank scenes: site find_node        0x00566740 0xd0000f02 0xf9467842
-# not carried - the screen and clip features name this title's hud / video bank scenes: site set_text         0x0054c3b0 0xa9bc7bfd 0x910003fd
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_state    0x00557db0 0xf9468000 0x91002000
+site dynamic_cast     0x00155460 0xd0002f90 0xf944f211
+site resource_get     0x003db6c0 0xb0001b63 0xf9467863
+# not carried - the screen feature needs this title's hud scene measured: site find_node        0x00566740 0xd0000f02 0xf9467842
+# not carried - the screen feature needs this title's hud scene measured: site set_text         0x0054c3b0 0xa9bc7bfd 0x910003fd
+site surface_state    0x00557db0 0xf9468000 0x91002000
 #   switch_hit: the call that lines up in a paired function (2 places) (95% alike)
 site switch_hit       0x003fc1a0 0x90001a61 0xf9467821
 #   switch_hit2: the call that lines up in a paired function (2 places) (94% alike)
@@ -64,15 +64,15 @@ site show_start       0x00380c70 0xa9bc53f3 0x72003c14
 site event_post_replacing 0x002de300 0xa9be53f3 0x12003c14
 #   event_cancel: the same instructions, found once on each (100% alike)
 site event_cancel     0x002de200 0xa9bc53f3 0xa9015bf5
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_find     0x00566a00 0xd0000f02 0xf9467842
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_set_video 0x0055e9e0 0xd0000f42 0xf9467842
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_play     0x0055acb0 0xd0000f63 0xf9467863
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_stop     0x005591d0 0xf0000f61 0xf9467821
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_duration 0x005598f0 0xf0000f61 0xf9467821
-# not carried - the screen and clip features name this title's hud / video bank scenes: site surface_position 0x00559570 0xf0000f61 0xf9467821
+site surface_find     0x00566a00 0xd0000f02 0xf9467842
+site surface_set_video 0x0055e9e0 0xd0000f42 0xf9467842
+site surface_play     0x0055acb0 0xd0000f63 0xf9467863
+site surface_stop     0x005591d0 0xf0000f61 0xf9467821
+site surface_duration 0x005598f0 0xf0000f61 0xf9467821
+site surface_position 0x00559570 0xf0000f61 0xf9467821
 #   balls_in_play: the same instructions, found once on each (100% alike)
 site balls_in_play    0x0033be30 0xa9be53f3 0xb0002693
-# not carried - the screen and clip features name this title's hud / video bank scenes: site find_text        0x00566230 0xd0000f02 0xf9467842
+# not carried - the screen feature needs this title's hud scene measured: site find_text        0x00566230 0xd0000f02 0xf9467842
 #   agent_header: the same instructions, found once on each (100% alike)
 site agent_header     0x005c85a0 0xb40002a0 0x4f000400
 #   agent_begin: its calls and callers (score 36.0) (100% alike)
@@ -101,9 +101,9 @@ data score_mult             0x0075933f   # 4 of 4 lined-up instructions
 data mode_mask              0x0080c500   # 225 of 226 lined-up instructions
 data event_head             0x00809388   # read off the engine's own code
 data event_current          0x00809390   # read off the engine's own code
-# not carried (screens/clips): data resource_manager       0x007e6598   # 9 of 9 lined-up instructions
-# not carried (screens/clips): data typeinfo_resource      0x0072b3d8   # 18 of 18 lined-up instructions
-# not carried (screens/clips): data typeinfo_scene_player  0x0073bf00   # 16 of 16 lined-up instructions
+data resource_manager       0x007e6598   # 9 of 9 lined-up instructions
+data typeinfo_resource      0x0072b3d8   # 18 of 18 lined-up instructions
+data typeinfo_scene_player  0x0073bf00   # 16 of 16 lined-up instructions
 data sound_channels         0x00814ff0   # read off the engine's own code
 data sound_requests         0x007bdf78   # read off the engine's own code
 data sound_request_count    0x0062e3b0   # read off the engine's own code
@@ -114,6 +114,15 @@ data game_flag_count        0x0062e2b0   # 29 of 29 lined-up instructions
 value game_flags_at             0    # PAD-1327: the 64-bit flag bitmap's layout (Star Wars ELG's), lost in the draft
 data coil_count             0x00819c80   # 61 of 61 lined-up instructions
 data coil_table             0x00820490   # 47 of 47 lined-up instructions
+
+# ---- PAD-1329: spare switch inputs and driver outputs (PAD-826), read off this program's own code: the node-bus
+# fire-by-address (mov x3,#0; mov w2,#0; b <the frame builder>; outputs above 8 refused) and the board's OFF
+# (8n 02 4d <coil>); the switch service's struct (+0 the 48-byte entries, +0x20 its mutex) and its node blocks
+# (176 bytes each: +32 the current bits, +40 the ids) ----
+site coil_frame       0x00596d20 0xd2800003 0x52800002
+site coil_off         0x00590b00 0x90000dc2 0xf9467842
+data sw_struct             0x00807440
+data sw_blocks             0x008076d8
 # data right_gate_obj         not carried: the reference game's own (data right_gate_obj         0x00711730)
 
 # ---- values: the reference's framework offsets and counts, each read at the lined-up instruction or off the engine's own code ----
@@ -138,9 +147,9 @@ value proc_exit_slots           4    # read off this program's own code, 37 of 3
 value event_flags               2    # read off this program's own code, 28 of 29 lined-up instructions
 value event_show_flag           0x20    # read off this program's own code, 157 of 157 lined-up instructions
 value event_show_id             258    # read off this program's own code, 7 of 7 lined-up instructions
-# not carried (screens/clips): value scene_player_scene        0x38    # 20 of 20 lined-up instructions of the placed sites
-# not carried (screens/clips): value node_visible_vfn          0x150    # 5 of 5 lined-up instructions of the placed sites
-# not carried (screens/clips): value surface_playing           0x2    # 28 of 29 lined-up instructions of the placed sites
+value scene_player_scene        0x38    # 20 of 20 lined-up instructions of the placed sites
+# not carried - the screen feature needs this title's hud scene measured: value node_visible_vfn          0x150    # 5 of 5 lined-up instructions of the placed sites
+value surface_playing           0x2    # 28 of 29 lined-up instructions of the placed sites
 
 # ---- events: the framework's bus ids (each one the constant the lined-up code passes here) ----
 # event game_start   NOT PLACED: no lined-up code passes it
@@ -194,6 +203,102 @@ switch 82   0x4000000          Right ramp exit opto
 text example_start_shot     Right target
 
 # not carried - the reference game's own content, for this title's own port: 1 callout, 67 lamp, 2 scene, 8 site, 17 text, 20 value
+
+# ---- lamps (PAD-1607): read off the 64-bit light table (40-byte records, a light's device at +26), the lamp records and the device table ----
+# 93 inserts on the playfield picture; shot ties not read (shot mask 0)
+lamp 129          0              LEFT OUTLANE  # lamp 46, I/O group 7 index 51, at 47,684
+lamp 130          0              LEFT RETURN LANE-LEFT  # lamp 47, I/O group 7 index 52, at 76,649
+lamp 131          0              LEFT RETURN LANE-RIGHT  # lamp 48, I/O group 7 index 53, at 102,656
+lamp 132          0              RIGHT RETURN LANE  # lamp 49, I/O group 7 index 54, at 339,650
+lamp 133          0              RIGHT OUTLANE  # lamp 50, I/O group 7 index 55, at 370,668
+lamp 134          0              SHOOT AGAIN  # lamp 51, I/O group 7 index 49, at 208,783
+lamp 135          0              SHOOTER LANE RUNWAY 1  # lamp 52, I/O group 7 index 9, at 397,607
+lamp 136          0              SHOOTER LANE RUNWAY 2  # lamp 53, I/O group 7 index 10, at 397,549
+lamp 137          0              SHOOTER LANE RUNWAY 3  # lamp 54, I/O group 7 index 11, at 397,492
+lamp 138          0              SHOOTER LANE RUNWAY 4  # lamp 55, I/O group 7 index 12, at 397,434
+lamp 139          0              SCENE 1  # lamp 56, I/O group 7 index 50, at 133,610
+lamp 140          0              SCENE 2  # lamp 57, I/O group 7 index 33, at 151,592
+lamp 141          0              SCENE 3  # lamp 58, I/O group 7 index 34, at 173,577
+lamp 142          0              SCENE 4  # lamp 59, I/O group 7 index 35, at 198,569
+lamp 143          0              SCENE 5  # lamp 60, I/O group 7 index 36, at 242,569
+lamp 144          0              SCENE 6  # lamp 61, I/O group 7 index 37, at 268,577
+lamp 145          0              SCENE 7  # lamp 62, I/O group 7 index 38, at 290,592
+lamp 146          0              SCENE 8  # lamp 63, I/O group 7 index 39, at 308,610
+lamp 147,148,149  0              LEFT POP ARROW  # lamp 64, I/O group 7 index 20, at 121,632
+lamp 150,151,152  0              LEFT POP  # lamp 65, I/O group 7 index 40, at 66,578
+lamp 153,154,155  0              DARTH VADER X2  # lamp 66, I/O group 7 index 43, at 94,578
+lamp 156,157,158  0              RIGHT POP ARROW  # lamp 67, I/O group 7 index 17, at 319,634
+lamp 159,160,161  0              RIGHT POP  # lamp 68, I/O group 7 index 13, at 358,588
+lamp 162          0              RIGHT TARGET  # lamp 69, I/O group 7 index 23, at 332,557
+lamp 163,164,165  0              YODA  # lamp 70, I/O group 7 index 61, at 74,382
+lamp 166,167,168  0              YODA ARROW  # lamp 71, I/O group 7 index 58, at 91,440
+lamp 169          0              YODA-WHT  # lamp 72, I/O group 7 index 57, at 100,471
+lamp 170          0              ICON 1  # lamp 73, I/O group 7 index 56, at 107,495
+lamp 171          0              (F)ORCE  # lamp 74, I/O group 7 index 47, at 113,439
+lamp 172,173,174  0              LUKE  # lamp 75, I/O group 7 index 69, at 122,391
+lamp 175,176,177  0              LUKE ARROW  # lamp 76, I/O group 7 index 66, at 139,447
+lamp 178          0              LUKE-WHT  # lamp 77, I/O group 7 index 65, at 150,478
+lamp 179          0              ICON 2  # lamp 78, I/O group 7 index 64, at 158,503
+lamp 180,181,182  0              R2D2  # lamp 79, I/O group 7 index 77, at 163,391
+lamp 183,184,185  0              R2D2 ARROW  # lamp 80, I/O group 7 index 74, at 180,445
+lamp 186          0              R2D2-WHT  # lamp 81, I/O group 7 index 73, at 191,477
+lamp 187          0              ICON 3  # lamp 82, I/O group 7 index 72, at 198,501
+lamp 188,189,190  0              LANDO  # lamp 83, I/O group 8 index 69, at 187,330
+lamp 191,192,193  0              LANDO ARROW  # lamp 84, I/O group 8 index 66, at 195,383
+lamp 194          0              LANDO-WHT  # lamp 85, I/O group 8 index 65, at 203,418
+lamp 195          0              ICON 4  # lamp 86, I/O group 8 index 64, at 207,443
+lamp 196          0              F(O)RCE  # lamp 87, I/O group 8 index 29, at 210,336
+lamp 197,198,199  0              HAN SOLO  # lamp 88, I/O group 8 index 61, at 232,324
+lamp 200,201,202  0              HAN SOLO ARROW  # lamp 89, I/O group 8 index 58, at 232,385
+lamp 203          0              HAN SOLO-WHT  # lamp 90, I/O group 8 index 57, at 232,417
+lamp 204          0              ICON 5  # lamp 91, I/O group 8 index 56, at 232,443
+lamp 205          0              FO(R)CE  # lamp 92, I/O group 8 index 30, at 255,335
+lamp 206,207,208  0              CHEWIE  # lamp 93, I/O group 8 index 53, at 262,429
+lamp 209,210,211  0              CHEWIE ARROW  # lamp 94, I/O group 8 index 50, at 246,486
+lamp 212          0              CHEWIE-WHT  # lamp 95, I/O group 8 index 49, at 237,518
+lamp 213          0              ICON 6  # lamp 96, I/O group 8 index 48, at 230,542
+lamp 214          0              FOR(C)E  # lamp 97, I/O group 8 index 40, at 303,385
+lamp 215          0              EXTRA BALL-RIGHT  # lamp 98, I/O group 8 index 23, at 326,381
+lamp 216,217,218  0              LEIA  # lamp 99, I/O group 8 index 41, at 312,423
+lamp 219,220,221  0              LEIA ARROW  # lamp 100, I/O group 8 index 44, at 295,478
+lamp 222          0              LEIA-WHT  # lamp 101, I/O group 8 index 47, at 286,507
+lamp 223          0              ICON 7  # lamp 102, I/O group 8 index 8, at 278,531
+lamp 224          0              FORC(E)  # lamp 103, I/O group 8 index 22, at 341,400
+lamp 225,226,227  0              OBI-WAN  # lamp 104, I/O group 8 index 19, at 361,420
+lamp 228,229,230  0              OBI-WAN ARROW  # lamp 105, I/O group 8 index 16, at 345,471
+lamp 231          0              OBI-WAN-WHT  # lamp 106, I/O group 8 index 10, at 336,501
+lamp 232          0              ICON 8  # lamp 107, I/O group 8 index 9, at 326,526
+lamp 233          0              LOCK 1  # lamp 108, I/O group 8 index 24, at 175,268
+lamp 234          0              LOCK 2  # lamp 109, I/O group 8 index 25, at 172,251
+lamp 235          0              LOCK 3  # lamp 110, I/O group 8 index 26, at 168,232
+lamp 236          0              FEATURE 1  # lamp 111, I/O group 8 index 11, at 317,238
+lamp 237          0              FEATURE 2  # lamp 112, I/O group 8 index 12, at 311,259
+lamp 238          0              FEATURE 3  # lamp 113, I/O group 8 index 13, at 304,279
+lamp 239          0              FEATURE 4  # lamp 114, I/O group 8 index 14, at 298,300
+lamp 240          0              LUKE SHOT 1  # lamp 115, I/O group 7 index 27, at 110,359
+lamp 241          0              LUKE SHOT 2  # lamp 116, I/O group 7 index 28, at 103,341
+lamp 242          0              LUKE SHOT 3  # lamp 117, I/O group 7 index 29, at 98,324
+lamp 243          0              EXTRA BALL-LEFT  # lamp 118, I/O group 7 index 30, at 86,302
+lamp 245          0              BOTTOM GI-WHT (x14)  # lamp 120, I/O group 7 index 0, at 0,0
+lamp 246          0              BOTTOM GI-RED (x11)  # lamp 121, I/O group 7 index 1, at 0,0
+lamp 247          0              BOTTOM GI-BLU (x7)  # lamp 122, I/O group 7 index 2, at 0,0
+lamp 248          0              TOP GI-WHT (x18)  # lamp 123, I/O group 8 index 0, at 0,0
+lamp 249          0              TOP GI-RED (x5)  # lamp 124, I/O group 8 index 1, at 0,0
+lamp 250          0              TOP GI-BLU (x10)  # lamp 125, I/O group 8 index 2, at 0,0
+lamp 251          0              MINI WIZ 1  # lamp 126, I/O group 7 index 24, at 196,620
+lamp 252          0              MINI WIZ 2  # lamp 127, I/O group 7 index 8, at 245,620
+lamp 253          0              MINI WIZ 3  # lamp 128, I/O group 7 index 32, at 176,711
+lamp 254          0              MINI WIZ 4  # lamp 129, I/O group 7 index 48, at 266,711
+lamp 255          0              WIZARD MODE  # lamp 130, I/O group 7 index 16, at 221,673
+lamp 256          0              DARTH VADER FLASH  # lamp 131, I/O group 7 index 46, at 96,537
+lamp 257          0              LEFT SPINNER FLASH  # lamp 132, I/O group 7 index 25, at 64,451
+lamp 258          0              AT-AT FLASH  # lamp 133, I/O group 8 index 28, at 139,315
+lamp 259          0              STORMTROOPER FLASH  # lamp 134, I/O group 8 index 27, at 366,513
+lamp 260          0              SARLACC FLASH  # lamp 135, I/O group 8 index 37, at 313,135
+lamp 261          0              RT SPINNER FLASH  # lamp 136, I/O group 8 index 39, at 376,375
+lamp 262          0              AT-AT SPOTLIGHT  # lamp 137, I/O group 7 index 31, at 68,472
+lamp 263          0              DEATH STAR SPOTLIGHT  # lamp 138, I/O group 8 index 32, at 247,204
+lamp 264          0              MILLENIUM FALCON FLASH  # lamp 139, I/O group 8 index 31, at 230,260
 
 # ---- checks ----
 # value sound_channel_voice_ptrs: 1 of the 5 lined-up instructions holding 144 on the reference hold 112 here
@@ -257,3 +362,218 @@ value challenge_record_score_size 8
 # PAD-1327: the attract mode's HIGHEST SCORES screen is one list page (all five rows, their labels the scene's
 # own): a record put in its first row would read as GRAND CHAMPION, so no champion page is named - the dialog says
 # records are not shown in attract here. The page (rig-proven to take the record): # site challenge_pages_0      0x00199210 0xd10543ff 0xf0002d60
+
+
+# ---- scenes (PAD-1380): a mode's clip, a random clip and an attract item play on video_bank's surface - the
+# game's in-play bank 3a9d7db5, as on the LE (a mode clip on it filled 49% of the glass on the rig; on the LE's
+# 60ed7e50, the attract bank, the same clip played unseen) ----
+scene video_bank           3a9d7db5e2d79236f3339bf7ff6cacf80499535a
+
+# ---- attract (PAD-1328): the attract mode's page table, read off this program's sequencer (its child create at 0x1a04b8); an owner's attract items play between its pages ----
+data  attract_table       0x00754a50   # 126 entries {test, page}, 8-byte pointers (RELATIVE)
+value attract_entry_size  16
+value attract_page_at     8
+value attract_count       126
+site  attract_sleep       0x002de110 0xf0002941 0x910e0021
+#   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame
+site  attract_show        0x00247ec0 0xa9be53f3 0xaa0003f4
+site  player_advance      0x00247e90 0xaa0003e1 0xb4000080
+
+# ---- cabinet: cablamp <light ids R,G,B | one> <u> <name> - the expression lights, read off the 64-bit device and light tables (PAD-1328) ----
+# 96 blade pixel(s), 40 speaker light(s), placed on the cabinet drawing (PAD-1040)
+cablamp 3,4,5        25  SPEAKER L 1  # lamp 3, I/O group 3 index 1, at 95,28, speaker L
+cablamp 6,7,8        75  SPEAKER L 2  # lamp 4, I/O group 3 index 4, at 108,30, speaker L
+cablamp 9,10,11      125 SPEAKER L 3  # lamp 5, I/O group 3 index 7, at 120,36, speaker L
+cablamp 12,13,14     175 SPEAKER L 4  # lamp 6, I/O group 3 index 10, at 129,45, speaker L
+cablamp 15,16,17     225 SPEAKER L 5  # lamp 7, I/O group 3 index 13, at 135,57, speaker L
+cablamp 18,19,20     275 SPEAKER L 6  # lamp 8, I/O group 3 index 16, at 137,70, speaker L
+cablamp 21,22,23     325 SPEAKER L 7  # lamp 9, I/O group 3 index 19, at 135,83, speaker L
+cablamp 24,25,26     375 SPEAKER L 8  # lamp 10, I/O group 3 index 22, at 129,95, speaker L
+cablamp 27,28,29     425 SPEAKER L 9  # lamp 11, I/O group 3 index 25, at 120,104, speaker L
+cablamp 30,31,32     475 SPEAKER L 10  # lamp 12, I/O group 3 index 28, at 108,110, speaker L
+cablamp 33,34,35     525 SPEAKER L 11  # lamp 13, I/O group 3 index 31, at 95,112, speaker L
+cablamp 36,37,38     575 SPEAKER L 12  # lamp 14, I/O group 3 index 34, at 82,110, speaker L
+cablamp 39,40,41     625 SPEAKER L 13  # lamp 15, I/O group 3 index 37, at 70,104, speaker L
+cablamp 42,43,44     675 SPEAKER L 14  # lamp 16, I/O group 3 index 40, at 61,95, speaker L
+cablamp 45,46,47     725 SPEAKER L 15  # lamp 17, I/O group 3 index 43, at 55,83, speaker L
+cablamp 48,49,50     775 SPEAKER L 16  # lamp 18, I/O group 3 index 46, at 53,70, speaker L
+cablamp 51,52,53     825 SPEAKER L 17  # lamp 19, I/O group 3 index 49, at 55,57, speaker L
+cablamp 54,55,56     875 SPEAKER L 18  # lamp 20, I/O group 3 index 52, at 61,45, speaker L
+cablamp 57,58,59     925 SPEAKER L 19  # lamp 21, I/O group 3 index 55, at 70,36, speaker L
+cablamp 60,61,62     975 SPEAKER L 20  # lamp 22, I/O group 3 index 58, at 82,30, speaker L
+cablamp 63,64,65     25  SPEAKER R 1  # lamp 23, I/O group 3 index 61, at 205,28, speaker R
+cablamp 66,67,68     75  SPEAKER R 2  # lamp 24, I/O group 3 index 64, at 218,30, speaker R
+cablamp 69,70,71     125 SPEAKER R 3  # lamp 25, I/O group 3 index 67, at 230,36, speaker R
+cablamp 72,73,74     175 SPEAKER R 4  # lamp 26, I/O group 3 index 70, at 239,45, speaker R
+cablamp 75,76,77     225 SPEAKER R 5  # lamp 27, I/O group 3 index 73, at 245,57, speaker R
+cablamp 78,79,80     275 SPEAKER R 6  # lamp 28, I/O group 3 index 76, at 247,70, speaker R
+cablamp 81,82,83     325 SPEAKER R 7  # lamp 29, I/O group 3 index 79, at 245,83, speaker R
+cablamp 84,85,86     375 SPEAKER R 8  # lamp 30, I/O group 3 index 82, at 239,95, speaker R
+cablamp 87,88,89     425 SPEAKER R 9  # lamp 31, I/O group 3 index 85, at 230,104, speaker R
+cablamp 90,91,92     475 SPEAKER R 10  # lamp 32, I/O group 3 index 88, at 218,110, speaker R
+cablamp 93,94,95     525 SPEAKER R 11  # lamp 33, I/O group 3 index 91, at 205,112, speaker R
+cablamp 96,97,98     575 SPEAKER R 12  # lamp 34, I/O group 3 index 94, at 192,110, speaker R
+cablamp 99,100,101   625 SPEAKER R 13  # lamp 35, I/O group 3 index 97, at 180,104, speaker R
+cablamp 102,103,104  675 SPEAKER R 14  # lamp 36, I/O group 3 index 100, at 171,95, speaker R
+cablamp 105,106,107  725 SPEAKER R 15  # lamp 37, I/O group 3 index 103, at 165,83, speaker R
+cablamp 108,109,110  775 SPEAKER R 16  # lamp 38, I/O group 3 index 106, at 163,70, speaker R
+cablamp 111,112,113  825 SPEAKER R 17  # lamp 39, I/O group 3 index 109, at 165,57, speaker R
+cablamp 114,115,116  875 SPEAKER R 18  # lamp 40, I/O group 3 index 112, at 171,45, speaker R
+cablamp 117,118,119  925 SPEAKER R 19  # lamp 41, I/O group 3 index 115, at 180,36, speaker R
+cablamp 120,121,122  975 SPEAKER R 20  # lamp 42, I/O group 3 index 118, at 192,30, speaker R
+cablamp 267,268,269  10  EXPRESSION LIGHTING L 1  # lamp 142, I/O group 1 index 1, at 12,595, blade L
+cablamp 270,271,272  31  EXPRESSION LIGHTING L 2  # lamp 143, I/O group 1 index 4, at 12,586, blade L
+cablamp 273,274,275  52  EXPRESSION LIGHTING L 3  # lamp 144, I/O group 1 index 7, at 12,576, blade L
+cablamp 276,277,278  72  EXPRESSION LIGHTING L 4  # lamp 145, I/O group 1 index 10, at 12,566, blade L
+cablamp 279,280,281  93  EXPRESSION LIGHTING L 5  # lamp 146, I/O group 1 index 13, at 12,557, blade L
+cablamp 282,283,284  114 EXPRESSION LIGHTING L 6  # lamp 147, I/O group 1 index 16, at 12,547, blade L
+cablamp 285,286,287  135 EXPRESSION LIGHTING L 7  # lamp 148, I/O group 1 index 19, at 12,538, blade L
+cablamp 288,289,290  156 EXPRESSION LIGHTING L 8  # lamp 149, I/O group 1 index 22, at 12,528, blade L
+cablamp 291,292,293  177 EXPRESSION LIGHTING L 9  # lamp 150, I/O group 1 index 25, at 12,519, blade L
+cablamp 294,295,296  197 EXPRESSION LIGHTING L 10  # lamp 151, I/O group 1 index 28, at 12,509, blade L
+cablamp 297,298,299  218 EXPRESSION LIGHTING L 11  # lamp 152, I/O group 1 index 31, at 12,499, blade L
+cablamp 300,301,302  239 EXPRESSION LIGHTING L 12  # lamp 153, I/O group 1 index 34, at 12,490, blade L
+cablamp 303,304,305  260 EXPRESSION LIGHTING L 13  # lamp 154, I/O group 1 index 37, at 12,480, blade L
+cablamp 306,307,308  281 EXPRESSION LIGHTING L 14  # lamp 155, I/O group 1 index 40, at 12,471, blade L
+cablamp 309,310,311  302 EXPRESSION LIGHTING L 15  # lamp 156, I/O group 1 index 43, at 12,461, blade L
+cablamp 312,313,314  322 EXPRESSION LIGHTING L 16  # lamp 157, I/O group 1 index 46, at 12,451, blade L
+cablamp 315,316,317  343 EXPRESSION LIGHTING L 17  # lamp 158, I/O group 1 index 49, at 12,442, blade L
+cablamp 318,319,320  364 EXPRESSION LIGHTING L 18  # lamp 159, I/O group 1 index 52, at 12,432, blade L
+cablamp 321,322,323  385 EXPRESSION LIGHTING L 19  # lamp 160, I/O group 1 index 55, at 12,423, blade L
+cablamp 324,325,326  406 EXPRESSION LIGHTING L 20  # lamp 161, I/O group 1 index 58, at 12,413, blade L
+cablamp 327,328,329  427 EXPRESSION LIGHTING L 21  # lamp 162, I/O group 1 index 61, at 12,404, blade L
+cablamp 330,331,332  447 EXPRESSION LIGHTING L 22  # lamp 163, I/O group 1 index 64, at 12,394, blade L
+cablamp 333,334,335  468 EXPRESSION LIGHTING L 23  # lamp 164, I/O group 1 index 67, at 12,384, blade L
+cablamp 336,337,338  489 EXPRESSION LIGHTING L 24  # lamp 165, I/O group 1 index 70, at 12,375, blade L
+cablamp 339,340,341  510 EXPRESSION LIGHTING L 25  # lamp 166, I/O group 1 index 73, at 12,365, blade L
+cablamp 342,343,344  531 EXPRESSION LIGHTING L 26  # lamp 167, I/O group 1 index 76, at 12,356, blade L
+cablamp 345,346,347  552 EXPRESSION LIGHTING L 27  # lamp 168, I/O group 1 index 79, at 12,346, blade L
+cablamp 348,349,350  572 EXPRESSION LIGHTING L 28  # lamp 169, I/O group 1 index 82, at 12,336, blade L
+cablamp 351,352,353  593 EXPRESSION LIGHTING L 29  # lamp 170, I/O group 1 index 85, at 12,327, blade L
+cablamp 354,355,356  614 EXPRESSION LIGHTING L 30  # lamp 171, I/O group 1 index 88, at 12,317, blade L
+cablamp 357,358,359  635 EXPRESSION LIGHTING L 31  # lamp 172, I/O group 1 index 91, at 12,308, blade L
+cablamp 360,361,362  656 EXPRESSION LIGHTING L 32  # lamp 173, I/O group 1 index 94, at 12,298, blade L
+cablamp 363,364,365  677 EXPRESSION LIGHTING L 33  # lamp 174, I/O group 1 index 97, at 12,289, blade L
+cablamp 366,367,368  697 EXPRESSION LIGHTING L 34  # lamp 175, I/O group 1 index 100, at 12,279, blade L
+cablamp 369,370,371  718 EXPRESSION LIGHTING L 35  # lamp 176, I/O group 1 index 103, at 12,269, blade L
+cablamp 372,373,374  739 EXPRESSION LIGHTING L 36  # lamp 177, I/O group 1 index 106, at 12,260, blade L
+cablamp 375,376,377  760 EXPRESSION LIGHTING L 37  # lamp 178, I/O group 1 index 109, at 12,250, blade L
+cablamp 378,379,380  781 EXPRESSION LIGHTING L 38  # lamp 179, I/O group 1 index 112, at 12,241, blade L
+cablamp 381,382,383  802 EXPRESSION LIGHTING L 39  # lamp 180, I/O group 1 index 115, at 12,231, blade L
+cablamp 384,385,386  822 EXPRESSION LIGHTING L 40  # lamp 181, I/O group 1 index 118, at 12,221, blade L
+cablamp 387,388,389  843 EXPRESSION LIGHTING L 41  # lamp 182, I/O group 1 index 121, at 12,212, blade L
+cablamp 390,391,392  864 EXPRESSION LIGHTING L 42  # lamp 183, I/O group 1 index 124, at 12,202, blade L
+cablamp 393,394,395  885 EXPRESSION LIGHTING L 43  # lamp 184, I/O group 1 index 127, at 12,193, blade L
+cablamp 396,397,398  906 EXPRESSION LIGHTING L 44  # lamp 185, I/O group 1 index 130, at 12,183, blade L
+cablamp 399,400,401  927 EXPRESSION LIGHTING L 45  # lamp 186, I/O group 1 index 133, at 12,174, blade L
+cablamp 402,403,404  947 EXPRESSION LIGHTING L 46  # lamp 187, I/O group 1 index 136, at 12,164, blade L
+cablamp 405,406,407  968 EXPRESSION LIGHTING L 47  # lamp 188, I/O group 1 index 139, at 12,154, blade L
+cablamp 408,409,410  989 EXPRESSION LIGHTING L 48  # lamp 189, I/O group 1 index 142, at 12,145, blade L
+cablamp 411,412,413  10  EXPRESSION LIGHTING R 49  # lamp 190, I/O group 1 index 145, at 288,595, blade R
+cablamp 414,415,416  31  EXPRESSION LIGHTING R 50  # lamp 191, I/O group 1 index 148, at 288,586, blade R
+cablamp 417,418,419  52  EXPRESSION LIGHTING R 51  # lamp 192, I/O group 1 index 151, at 288,576, blade R
+cablamp 420,421,422  72  EXPRESSION LIGHTING R 52  # lamp 193, I/O group 1 index 154, at 288,566, blade R
+cablamp 423,424,425  93  EXPRESSION LIGHTING R 53  # lamp 194, I/O group 1 index 157, at 288,557, blade R
+cablamp 426,427,428  114 EXPRESSION LIGHTING R 54  # lamp 195, I/O group 1 index 160, at 288,547, blade R
+cablamp 429,430,431  135 EXPRESSION LIGHTING R 55  # lamp 196, I/O group 1 index 163, at 288,538, blade R
+cablamp 432,433,434  156 EXPRESSION LIGHTING R 56  # lamp 197, I/O group 1 index 166, at 288,528, blade R
+cablamp 435,436,437  177 EXPRESSION LIGHTING R 57  # lamp 198, I/O group 1 index 169, at 288,519, blade R
+cablamp 438,439,440  197 EXPRESSION LIGHTING R 58  # lamp 199, I/O group 1 index 172, at 288,509, blade R
+cablamp 441,442,443  218 EXPRESSION LIGHTING R 59  # lamp 200, I/O group 1 index 175, at 288,499, blade R
+cablamp 444,445,446  239 EXPRESSION LIGHTING R 60  # lamp 201, I/O group 1 index 178, at 288,490, blade R
+cablamp 447,448,449  260 EXPRESSION LIGHTING R 61  # lamp 202, I/O group 1 index 181, at 288,480, blade R
+cablamp 450,451,452  281 EXPRESSION LIGHTING R 62  # lamp 203, I/O group 1 index 184, at 288,471, blade R
+cablamp 453,454,455  302 EXPRESSION LIGHTING R 63  # lamp 204, I/O group 1 index 187, at 288,461, blade R
+cablamp 456,457,458  322 EXPRESSION LIGHTING R 64  # lamp 205, I/O group 1 index 190, at 288,451, blade R
+cablamp 459,460,461  343 EXPRESSION LIGHTING R 65  # lamp 206, I/O group 1 index 193, at 288,442, blade R
+cablamp 462,463,464  364 EXPRESSION LIGHTING R 66  # lamp 207, I/O group 1 index 196, at 288,432, blade R
+cablamp 465,466,467  385 EXPRESSION LIGHTING R 67  # lamp 208, I/O group 1 index 199, at 288,423, blade R
+cablamp 468,469,470  406 EXPRESSION LIGHTING R 68  # lamp 209, I/O group 1 index 202, at 288,413, blade R
+cablamp 471,472,473  427 EXPRESSION LIGHTING R 69  # lamp 210, I/O group 1 index 205, at 288,404, blade R
+cablamp 474,475,476  447 EXPRESSION LIGHTING R 70  # lamp 211, I/O group 1 index 208, at 288,394, blade R
+cablamp 477,478,479  468 EXPRESSION LIGHTING R 71  # lamp 212, I/O group 1 index 211, at 288,384, blade R
+cablamp 480,481,482  489 EXPRESSION LIGHTING R 72  # lamp 213, I/O group 1 index 214, at 288,375, blade R
+cablamp 483,484,485  510 EXPRESSION LIGHTING R 73  # lamp 214, I/O group 1 index 217, at 288,365, blade R
+cablamp 486,487,488  531 EXPRESSION LIGHTING R 74  # lamp 215, I/O group 1 index 220, at 288,356, blade R
+cablamp 489,490,491  552 EXPRESSION LIGHTING R 75  # lamp 216, I/O group 1 index 223, at 288,346, blade R
+cablamp 492,493,494  572 EXPRESSION LIGHTING R 76  # lamp 217, I/O group 1 index 226, at 288,336, blade R
+cablamp 495,496,497  593 EXPRESSION LIGHTING R 77  # lamp 218, I/O group 1 index 229, at 288,327, blade R
+cablamp 498,499,500  614 EXPRESSION LIGHTING R 78  # lamp 219, I/O group 1 index 232, at 288,317, blade R
+cablamp 501,502,503  635 EXPRESSION LIGHTING R 79  # lamp 220, I/O group 1 index 235, at 288,308, blade R
+cablamp 504,505,506  656 EXPRESSION LIGHTING R 80  # lamp 221, I/O group 1 index 238, at 288,298, blade R
+cablamp 507,508,509  677 EXPRESSION LIGHTING R 81  # lamp 222, I/O group 1 index 241, at 288,289, blade R
+cablamp 510,511,512  697 EXPRESSION LIGHTING R 82  # lamp 223, I/O group 1 index 244, at 288,279, blade R
+cablamp 513,514,515  718 EXPRESSION LIGHTING R 83  # lamp 224, I/O group 1 index 247, at 288,269, blade R
+cablamp 516,517,518  739 EXPRESSION LIGHTING R 84  # lamp 225, I/O group 1 index 250, at 288,260, blade R
+cablamp 519,520,521  760 EXPRESSION LIGHTING R 85  # lamp 226, I/O group 1 index 253, at 288,250, blade R
+cablamp 522,523,524  781 EXPRESSION LIGHTING R 86  # lamp 227, I/O group 1 index 256, at 288,241, blade R
+cablamp 525,526,527  802 EXPRESSION LIGHTING R 87  # lamp 228, I/O group 1 index 259, at 288,231, blade R
+cablamp 528,529,530  822 EXPRESSION LIGHTING R 88  # lamp 229, I/O group 1 index 262, at 288,221, blade R
+cablamp 531,532,533  843 EXPRESSION LIGHTING R 89  # lamp 230, I/O group 1 index 265, at 288,212, blade R
+cablamp 534,535,536  864 EXPRESSION LIGHTING R 90  # lamp 231, I/O group 1 index 268, at 288,202, blade R
+cablamp 537,538,539  885 EXPRESSION LIGHTING R 91  # lamp 232, I/O group 1 index 271, at 288,193, blade R
+cablamp 540,541,542  906 EXPRESSION LIGHTING R 92  # lamp 233, I/O group 1 index 274, at 288,183, blade R
+cablamp 543,544,545  927 EXPRESSION LIGHTING R 93  # lamp 234, I/O group 1 index 277, at 288,174, blade R
+cablamp 546,547,548  947 EXPRESSION LIGHTING R 94  # lamp 235, I/O group 1 index 280, at 288,164, blade R
+cablamp 549,550,551  968 EXPRESSION LIGHTING R 95  # lamp 236, I/O group 1 index 283, at 288,154, blade R
+cablamp 552,553,554  989 EXPRESSION LIGHTING R 96  # lamp 237, I/O group 1 index 286, at 288,145, blade R
+# ---- PAD-1369: the game's challenge games, read off this program's own code (Star Wars ELG's PAD-1330 sites
+# paired across and checked by shape) ----
+# The balls-per-game getter (setting 80 / the player's game mode's own / Insider Connected's) is built into its
+# callers, as on ELG: the balls of a player and of the current player are whole functions; the ball-number set
+# (two ways), the last-ball test and the ball's end read it into a register and compare - set to 1 there in a
+# mode's challenge game. The take-an-extra-ball test is the ball's end's first call after its bus question; the
+# end of the ball (end(w0, w1): status bits 0x202, devices off) and the launch button's handler (flags 13 / 12,
+# fire 8) as ELG's
+site challenge_balls      0x003c69f0 0xd0001c01 0xf9467821
+site challenge_balls_2    0x003c6ab0 0xd100c3ff 0xd0001c01
+site challenge_balls_at_0 0x003c6bc8 0x6b1302bf 0x54000308
+site challenge_balls_at_1 0x003c6c1c 0x6b1302bf 0xd0001c00
+site challenge_balls_at_2 0x003c6cb0 0x6b13029f 0x52800000
+site challenge_balls_at_3 0x003c6e6c 0x910a1ac0 0x39400401
+site challenge_extra_ball 0x0028da90 0xb0002bc2 0x3962e041
+site challenge_end_ball   0x0033ea50 0xd0002041 0xf942c421
+site ball_launch          0x00339570 0xa9be53f3 0xf0002693
+value challenge_on_flag   17   # FG_PLAYER_CHALLENGE_MODE_ACTIVE, read off the program's FG_ names
+value challenge_balls_at_0_reg 19
+value challenge_balls_at_1_reg 19
+value challenge_balls_at_2_reg 19
+value challenge_balls_at_3_reg 20
+value ball_launch_flag       12   # FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE
+value ball_launch_wait_flag  13   # FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL
+value challenge_menu_slot      -1   # a plain challenge: nothing of the game's to stop
+# The start menu lists game-mode indices (Prolonged Competition's frame point, PAD-1327). One MODE CHALLENGE
+# entry, Standard's index again, lettered CHALLENGE and the mode's name: its flippers step through the modes'
+# own, the game plays a plain game and the ball's start makes it the mode's one-ball challenge game
+site challenge_menu_frame 0x001d1f1c 0xb876d815 0x94031de4
+value challenge_menu_frame_moved       1
+value challenge_menu_frame_list_at     360
+value challenge_menu_frame_count_at    156
+value challenge_menu_frame_cap         4
+value challenge_menu_frame_cursor_reg  22
+value challenge_menu_frame_entry        1   # STANDARD
+value challenge_menu_frame_caption_msg  1907   # STANDARD, lettered CHALLENGE while the cursor is on ours
+value challenge_menu_frame_name_msg     1908   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption   1911   # CHALLENGE
+value challenge_menu_sets_on   1    # the pick is a challenge game of the mode's (no flag of the game's)
+#   switch_edge: the 64-bit drain's per-edge point - every switch edge passes it after its level is written, before its handler bits are read (PAD-1322)
+site switch_edge         0x002b94d4 0xf9400a78 0x79405f1c
+value switch_record_reg         19    # read off the drain's own code (PAD-1322)
+value switch_id_at              0x20    # read off the drain's own code (PAD-1322)
+value switch_level_at           0x28    # read off the drain's own code (PAD-1322)
+value switch_desc_via           0x10    # read off the drain's own code (PAD-1322)
+value switch_flags_at           0x2e    # read off the drain's own code (PAD-1322)
+value switch_polarity_at        0x30    # read off the drain's own code (PAD-1322)
+value switch_edge_shots        0    # PAD-1673: the edge point is for the buttons (the screen game); the shots stay the switch_hit sites' the rig proved
+# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this program by the shape Star Wars ELG 1.10's was matched by (s3port.py screen_game_a64)
+site flippers_off        0x003f9ef0 0xa9bd53f3 0xa9015bf5
+site flippers_on         0x003f9fd0 0xa9bd53f3 0xa9015bf5
+site flipper_query_call  0x003fa0a0 0x97ffbd30 0x360000c0
+site launch_hold_0       0x003391e0 0xa9bf7bf3 0xf0002693
+site launch_hold_1       0x0033eed0 0xa9bd53f3 0xd0002673
+site launch_hold_2       0x0033faf0 0xa9bf7bf3 0xb0002673
+site device_fire_0       0x00339e20 0xd10243ff 0x52800023
+site device_fire_1       0x00339a30 0xd10203ff 0xa90463f7
+site device_fire_2       0x00339670 0xd10203ff 0xa90463f7
+site device_fire_3       0x0033a250 0xa9ba53f3 0xa90263f7
+data plunger_device      0x0080c162

@@ -33,6 +33,31 @@ site lamp_group       0x001d4b78 0xe92d4038 0xe1a04000
 site show_priority    0x002208a8 0xe3043ab4 0xe34033c3
 #   award_screen: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool Pro 1.16, TMNT Pro 1.59, Deadpool LE 1.14]
 site award_screen     0x0013fa24 0xe92d4070 0xe24dd008
+# PAD-1400: the trough's drain asking the game's own callback (event 10) whether to serve the ball back
+# (framework code, one per build); a whole-game mode answers 0 for it: the drain ends the ball
+site drain_rule_call  0x001718ac 0xe3a0000a 0xe12fff33
+# PAD-1400: award_screen / show_start callers that use what they get back (a refused 0 would crash them:
+# scan_ret_use.py); a whole-game mode never refuses these, every other caller of the two it does
+value own_ret_scanned      1
+value own_pass_0          0x000353d8
+value own_pass_1          0x0005f934
+value own_pass_2          0x00062afc
+value own_pass_3          0x00068b98
+value own_pass_4          0x00078a94
+value own_pass_5          0x0007a540
+value own_pass_6          0x000f77f0
+value own_pass_7          0x0010a080
+value own_pass_8          0x00111930
+value own_pass_9          0x00125220
+value own_pass_10         0x0012881c
+value own_pass_11         0x001317a4
+value own_pass_12         0x0013d5a8
+value own_pass_13         0x0018b078
+value own_pass_14         0x0021e9cc
+value own_pass_15         0x002482e0
+value own_pass_16         0x002a3b7c
+value own_pass_17         0x002e0b48
+value own_pass_18         0x00381670
 #   string_new: PLT stub for _ZNSsC1EPKcRKSaIcE [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool Pro 1.16, TMNT Pro 1.59, Deadpool LE 1.14]
 site string_new       0x000167e4 0xe28fc605 0xe28ccadc
 #   dynamic_cast: PLT stub for __dynamic_cast [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool Pro 1.16, TMNT Pro 1.59, Deadpool LE 1.14]
@@ -108,6 +133,9 @@ site caward_add       0x0002d554 0xe92d41f0 0xe1a04000
 site caward_add_scaled 0x0002d614 0xe92d4ff8 0xe1a09002
 #   show_start: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
 site show_start       0x00220648 0xe92d47f0 0xe2508000
+# PAD-1400: where the game's rules hear a shot (Foo Fighters Pro's shot_dispatch, located (strict) in this
+# build's own program); this build's modes take their shots from its switch lines, so only a whole-game mode uses it
+site rule_dispatch    0x00129a70 0xe92d4070 0xe1a05001
 #   game_event: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
 site game_event       0x00290b3c 0xe92d47f0 0xe1a09000
 #   event_post_replacing: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
@@ -895,6 +923,7 @@ data  game_flag_count     0x004f0930
 value challenge_on_flag   18
 site  challenge_balls     0x002d2d34 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x00176a90 0xe3093f34 0xe34033bd
+site  extra_ball_award   0x00176dc4 0xe92d4070 0xe1a06000
 site  challenge_menu      0x000cd874 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x000cd894 0xe51330b0 0xe3530000
 value challenge_menu_pick_back 176
@@ -967,6 +996,8 @@ site  coop_add_player    0x002d2ca4 0xe92d4038 0xe3a00051
 data  coop_player        0x03b32a40
 data  coop_players       0x03c2a038
 site  coop_first_ball    0x002543a8 0xeb01fa7a 0xe1a04000
+# PAD-1478: the ball start's serve (portcoop.serve_ball): ball 1 waits there for each player's character pick
+site  serve_ball         0x00254480 0xebfc7447 0xe3a00026
 site  coop_icon_draw         0x001790e8 0xebfffdf3 0xe1560004
 
 # ---- PAD-1202: co-op play - the ball start's "player N, you're up" call's read of the player up (portcoop.py) ----
@@ -982,3 +1013,27 @@ site  coop_lobby_add         0x002546f0 0xebfffea3 0xe2506000
 
 # ---- PAD-1028: co-op awards - the game's audit add (portcoop.py, read off this build's program) ----
 site  audit_add              0x001db430 0xe92d43f0 0xe2505000
+
+# PAD-1406: the framework's all-flippers off and on (each flipper record's enable bit at +6, the node board's rule
+# follows), placed from Godzilla LE/Pro 1.16 by code (strict: only branch and literal offsets masked; the pair 0xd4
+# apart on every build): pm_flippers for the mode that has the whole game, and pm_drain_to_one
+site flippers_off         0x002b2e80 0xe92d4070 0xe3095274
+site flippers_on          0x002b2f54 0xe92d4070 0xe3095274
+# PAD-1406: the framework's flipper policy asks its listeners (bus hook 0x40: 1 = off, 2 = on) whether each flipper may
+# be on, and switches it as answered (flippers_on + 0x78; this call at +0x44): while a whole-game mode has the flippers
+# off the runtime answers 1 here, as a rule of the game's would - Metallica's own listener re-enabled them every pass
+site flipper_query_call  0x002b3010 0xeb008064 0xe3500000
+
+# PAD-1406: the framework's ball devices (the table the balls-in-play count walks: 40-byte entries, +0x1c each
+# one's name) and its keep(device, n, 1) - how many balls a lock or scoop keeps, the rest ejected the device's
+# own way (placed from Turtles Pro 1.59 by code; its count address checked against this table's): pm_device_keep
+site ball_device_keep     0x00170da4 0xe30131c4 0xe340304f
+data ball_devices         0x03b67a80
+data ball_device_count    0x004f11c4
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x003988b0 0xe92d4070 0xe3046ab0   # (n): every show numbered n ends
+value show_count          198
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            51 54 56 57 58 61 62 72 76 77 80

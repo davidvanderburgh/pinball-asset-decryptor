@@ -36,7 +36,7 @@ int main(void)
 CHAR_UP_MAIN = r"""
 #include <stdio.h>
 struct coop_char { const char *name; };
-static struct { unsigned setting, turn, teams_always; } coop;
+static struct { unsigned setting, turn, teams_always, style; int onoff; unsigned rowsty; } coop;   /* style: PAD-1449; onoff: Simon */
 static unsigned row;
 static int coop_pick_of[5];
 static struct coop_char coop_ch[2] = { { "GODZILLA 1954" }, { "MECHAGODZILLA" } };
@@ -62,7 +62,8 @@ int main(void)
 
 def test_classic_has_no_character_up(tmp_path):
     src = _src()
-    fns = (R._lift(src, "static unsigned coop_row_mode(unsigned v)") + R._lift(src, "static int coop_classic(void)")
+    fns = (R._lift(src, "static unsigned coop_row_mode(unsigned v)") + R._lift(src, "static int coop_row_styles(void)")
+           + R._lift(src, "static int coop_classic(void)")
            + R._lift(src, "static const struct coop_char *coop_char_up(void)"))
     out = R._host_run(tmp_path, CHAR_UP_MAIN.replace("@FNS@", fns), flags=("-no-pie",)).strip()
     assert out == ("MECHAGODZILLA - MECHAGODZILLA MECHAGODZILLA - - - MECHAGODZILLA | up")   # PAD-1073: 1 Classic
@@ -100,7 +101,11 @@ def test_each_classic_patch_turns_its_card_into_no_special_ability():
     n = len(chars["list"])
     names = [s["name"] for s in scr]
     assert names[:n + 1] == ["PadCoop_%d" % (i + 1) for i in range(n)] + ["PadCoop_Random"]   # the cards first
-    assert names[n + 1:] == ["PadCoopClassic_%d" % (i + 1) for i in range(n)]               # then drawn over them
+    assert names[n + 1:2 * n + 1] == ["PadCoopClassic_%d" % (i + 1) for i in range(n)]      # then drawn over them
+    views = names[2 * n + 1:-3]                                       # PAD-1450: the view cards, their Classic
+    assert views[:n] == ["PadCoopView_%d" % (i + 1) for i in range(n)] and views[-1] == "PadCoopPeek"
+    assert all(v.startswith("PadCoopViewClassic_") for v in views[n:-1])
+    assert names[-3:] == ["PadCoopStyle_1", "PadCoopStyle_2", "PadCoopStyle_3"]     # PAD-1449: the style chooser's
     for i in (0, 5, n - 1):
         patch = scr[n + 1 + i]
         h, w = patch["art_rgba"].shape[:2]
@@ -112,12 +117,12 @@ def test_each_classic_patch_turns_its_card_into_no_special_ability():
         assert np.array_equal(laid, CP.pick_card(None, plain, i, words, chars.get("theme")))   # exactly that card
 
 
-def test_no_patches_without_the_service_menu_row_or_an_ability():
+def test_no_patches_when_not_asked_or_without_an_ability():
     CP, chars = _godzilla()
     assert not [s for s in CP.pick_screens(None, chars, CP.words_for(), classic=False)
                 if s["name"].startswith("PadCoopClassic_")]
-    assert not [s for s in CP.pick_screens(None, chars, CP.words_for())                # no project: no menu row
-                if s["name"].startswith("PadCoopClassic_")]
+    # PAD-1449: by default they are there - the start menu's style chooser plays CHARACTERS (Classic) on any card
+    assert [s for s in CP.pick_screens(None, chars, CP.words_for()) if s["name"].startswith("PadCoopClassic_")]
     none = dict(chars, list=[dict(c, powers=[], header="") for c in chars["list"]])
     assert CP.classic_patch(None, none, 0) is None                                    # its card says so already
 
@@ -126,7 +131,10 @@ def test_the_menu_and_the_app_name_classic():
     from pinball_decryptor.plugins.stern import coop_play as CP
     from pinball_decryptor.webui import help_content
     from pinball_decryptor.webui.tabs import modes as M
-    assert CP.MENU_VALUES == 3 and CP.MENU_CLASSIC == 1                                     # PAD-1073
-    assert len(CP.MENU_HELP) <= 63 and "1 Classic. 2 Enhanced" in CP.MENU_HELP
-    assert "- **1 (Classic):** each player still picks a character" in str(help_content.__dict__)
-    assert "1 Classic (characters picked, no special abilities)" in M.ModesTab.COOP_MENU_TIP
+    # Simon (2026-11-27): the row the app writes is Off / On (an older card's three-value row still reads 1 as Classic)
+    assert CP.MENU_VALUES == 2 and CP.MENU_ON == 1
+    assert len(CP.MENU_HELP) <= 63
+    # PAD-1443: no row is written unless ticked; PAD-1449: a game picked on the
+    # start menu asks NORMAL, CHARACTERS (Classic: a character, no ability) or ENHANCED
+    assert "**CHARACTERS** (each player picks a character at their first ball, with no special abilities)" in         str(help_content.__dict__)
+    assert "CHARACTERS (a character each, no special abilities)" in M.ModesTab.COOP_TIP

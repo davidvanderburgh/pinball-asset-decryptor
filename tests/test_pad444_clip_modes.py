@@ -10,6 +10,7 @@ the card's reading stubbed."""
 import json
 import os
 import struct
+import threading
 
 import pytest
 
@@ -381,7 +382,7 @@ def _stub_reading(monkeypatch, tmp_path, proj, names=None, reading=None):
     reads = []
 
     def fake(card_path, rows, cancel=None):
-        reads.append(card_path)
+        reads.append((card_path, threading.current_thread().name))
         return CM.CardClips(card=card_path, game="godzilla_pro", version="1.16.0", reading=reading,
                             name_of=dict(names),
                             bank_of={n: ["/g/" + BANK_DIR, "2.asset/%d.asset" % i]
@@ -434,7 +435,9 @@ def test_a_shared_clip_has_a_row_for_each_mode_and_the_list_filters_by_mode(tmp_
         assert w.call("video.row_menu", [FOLLOW])["back"] == ""
         _scan(w, proj)
         _ready(w)
-        assert len(reads) == 1
+        # PAD-1476: the Modes tab reads the card once too, for its show picks (the real reading is kept on disk by
+        # the card file, so that is no second read); the Video tab's own worker read it once
+        assert len([r for r in reads if r[1] == "video-modes"]) == 1
 
 
 def test_a_replacement_in_a_modes_row_gives_it_a_clip_of_its_own(tmp_path, monkeypatch):
@@ -508,3 +511,29 @@ def test_the_page_draws_played_in_the_filter_and_the_mode_rows():
                 '"Not played"', '"Other parts of the game"', "vid-pairmark"):
         assert bit in js, bit
     assert "own_copy" not in js and "Own copy" not in js
+
+
+def test_played_in_sorts_by_mode_blanks_last_and_ties_by_file_name_both_ways(tmp_path, monkeypatch):
+    """PAD-1524 (Peanutsfr): a header click sorts by Played in, A-Z then Z-A."""
+    blank = "video/aaa_blank.mp4"                  # a clip the reading knows nothing of: an empty cell
+    proj = _project(tmp_path, names=(SHARED, SOLO, OTHER, MAIN, blank))
+    _stub_reading(monkeypatch, tmp_path, proj)
+    with web_app(tmp_path, mfr="stern") as w:
+        _scan(w, proj)
+        st = _ready(w)
+        assert not _row(st, blank)["modes"] and not _row(st, blank)["other"] and not _row(st, blank)["unplayed"]
+        assert w.call("video.sort", "modes") is True
+        st = w.state("video")
+        assert st["sort"] == {"key": "modes", "desc": False}
+        # Battle vs Ghidorah and Gigan, the two Battle vs Gigan rows by file name, Other, Not played, empty
+        assert _rels(st) == [SHARED, FOLLOW, SOLO, MAIN, OTHER, blank]
+        assert w.call("video.sort", "modes") is True
+        st = w.state("video")
+        assert st["sort"] == {"key": "modes", "desc": True}
+        assert _rels(st) == [blank, OTHER, MAIN, FOLLOW, SOLO, SHARED]     # the tie keeps its file name order
+
+
+def test_the_played_in_header_sorts():
+    js = open(os.path.join(os.path.dirname(__file__), os.pardir, "pinball_decryptor", "webui",
+                           "static", "js", "tabs", "video.js"), encoding="utf-8").read()
+    assert 'key: "modes", label: "Played in", width: width("modes"), sort: "modes"' in js

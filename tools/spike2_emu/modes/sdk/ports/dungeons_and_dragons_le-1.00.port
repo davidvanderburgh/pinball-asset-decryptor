@@ -680,6 +680,11 @@ text block_rule_name_16    Trap
 site block_rule_17         0x001efe0c 0xe59012b0 0xe351001e  # ctreasure::v[43]
 text block_rule_name_17    Treasure
 
+# ---- the game's Challenge list (PAD-615, portchallenge.py): each challenge's own start on the ball's start event ----
+# PAD-1668: no challenge list on this build - only the framework's take-an-extra-ball test (its movw/movt: the count byte)
+site  challenge_extra_ball 0x002a3708 0xe30738dc 0xe3403082
+site  extra_ball_award   0x002a3a3c 0xe92d4070 0xe1a06000
+
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x002096a8 0xe92d4ff0 0xe24dd0bc
 
@@ -702,3 +707,10 @@ site coil_off              0x005b6560 0xe3510008 0xe1a02001
 data sw_struct             0x0081db0c
 data coil_count            0x0085c838
 data coil_table            0x0083238c
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x003ffe84 0xe92d4070 0xe3006af8   # (n): every show numbered n ends
+value show_count          214
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            42 104 105 106 107 108 109 110 111 112 113 114 116 117 119 120 121 122 123 124 125 126 127 128 146 148 149 150 169 171

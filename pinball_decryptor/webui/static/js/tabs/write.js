@@ -154,7 +154,9 @@ function DirectNotes({ s }) {
           aria-expanded=${!s.admin_collapsed}>
           <b>${unwarn(s.admin_title)}</b><span class="muted">${s.admin_collapsed ? "▼" : "▲"}</span>
         </button>
-        ${s.admin_collapsed ? null : html`<div class="wr-panel-bd">${s.admin_body}</div>`}
+        ${s.admin_collapsed ? null : html`<div class="wr-panel-bd">${s.admin_body}
+          <div class="row" style="margin-top:8px"><${Button} size="sm" icon="refresh" onClick=${() => call("write.restart_as_admin")}
+            title=${{ head: "Restart as administrator", lines: [["Click", "Windows asks once (UAC), then PAD closes and reopens here elevated, on this tab with the same source picked"]] }}>Restart as administrator<//></div></div>`}
       </div></div></div>`);
   }
   if (s.show_fda) {
@@ -179,6 +181,8 @@ function Destination({ s }) {
   const note = primaryNote(s);
   const footer = html`<${PrimaryButton} s=${s} />
     ${note ? html`<span class="dim small grow wr-note">${note}</span>` : html`<span class="grow"></span>`}
+    ${s.send_cap ? html`<${Button} icon="globe" onClick=${() => call("write.send_to_machine")} disabled=${s.running}
+      title=${s.running ? T.busyTip : s.send_tip}>Send to machine<//>` : null}
     ${s.diagnose ? html`<${Button} onClick=${() => call("write.diag_open")} disabled=${s.running}>Card diagnostics…<//>` : null}`;
   return html`<${Card} head=${head} bodyCls="wr-dest" footer=${footer}>
     <div class="kv wr-kv">

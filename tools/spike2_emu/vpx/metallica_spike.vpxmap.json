@@ -203,12 +203,15 @@
     "f28":  {"leds": [[9, 19], [9, 20]], "name": "LEFT + RIGHT SPOTLIGHT FLASH", "sub": "SolSparkyFlash"},
     "f29":  {"leds": [[9, 17]], "name": "RIGHT RAMP FLASH", "sub": "SolRightRamp"},
     "f30":  {"leds": [[11, 13]], "name": "SNAKE FLASH", "sub": "SolSnakeFlasher"},
-    "F32":  {"leds": [[9, 13], [9, 14], [9, 15]], "name": "ELECTRIC CHAIR (also l21)", "sub": "SolElecChairInsert"}
+    "F32":  {"leds": [[9, 13], [9, 14], [9, 15]], "name": "ELECTRIC CHAIR (also l21)", "sub": "SolElecChairInsert"},
+    "GI136": {"leds": [[9, 0], [8, 0]], "name": "TOP GI-WHT + BOTTOM GI-WHT (PAD-1687: the SAM white playfield GI, GIW; lit when any is)"},
+    "GI134": {"leds": [[8, 0]], "name": "BOTTOM GI-WHT (PAD-1687: the SAM white spot GI, GIWU, all on the lower playfield)"},
+    "GI130": {"leds": [[8, 1], [9, 1]], "name": "BOTTOM GI-RED + TOP GI-RED (PAD-1687: the SAM red GI, GIR; lit when any is)"},
+    "GI132": {"leds": [[8, 2], [9, 2]], "name": "BOTTOM GI-BLU + TOP GI-BLU (PAD-1687: the SAM blue GI, GIB; lit when any is)"}
   },
-  "gi_on": {
-    "_": "the SAM GI is lamps 130 (red), 132 (blue), 134 (white, upper), 136 (white, playfield); the Spike 2 device table names no playfield GI LED, so the white strings are switched on at init and the red and blue ones left dark",
-    "lights": ["GI134", "GI136"]
-  },
+  "repatch": [
+    {"old": "' PAD: white GI on (no GI LED on Spike 2)", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
+  ],
   "retrofit_timers": {
     "_": "PadTestTimer feeds %TEMP%\\padvpx_keys.txt to the table's key handlers: scripted keys for a test run",
     "PadTestTimer": {"clone": "UpdateTroughTimer", "interval_ms": 100}
@@ -220,8 +223,7 @@
                   "19,21-32": "SolModCallback flashers: on Spike 2 these are LEDs, driven from `lamps` (`sub`)"},
     "flashers": {"f21": "back panel left (no Spike 2 LED)", "f22": "back panel right (no Spike 2 LED)",
                  "F31": "coffin insert flasher (no Spike 2 LED at the coffin)"},
-    "lights": ["GI130 (red GI)", "GI132 (blue GI)",
-               "CN4, CN5, CN9, CN11, CN13, CN19 (the visible RGB inserts: their R/G/B lamps are mapped and drive them)"],
+    "lights": ["CN4, CN5, CN9, CN11, CN13, CN19 (the visible RGB inserts: their R/G/B lamps are mapped and drive them)"],
     "stern_switches_without_object": {
       "58": "LEFT FLIPPER EOS", "69": "RIGHT FLIPPER EOS",
       "70": "TROUGH 6", "71": "TROUGH 5", "76": "TROUGH JAM",

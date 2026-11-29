@@ -113,8 +113,9 @@ def test_the_field_round_trips_and_retarget_drops_a_shot_the_title_lacks(tmp_pat
     back = MP.load(str(project / "modes" / slug / "mode.json"))
     assert back.multiball_on_shot == "Action button"
     assert MP.ModeSpec.from_json({"format": 1, "name": "OLD", "seconds": 30}).multiball_on_shot == ""
-    jaws = MP.profile_for_card("jaws_le", "1.02.0")
-    out, dropped = MP.retarget(spec, jaws)
+    # PAD-1403: every title has the cabinet buttons' shots now; The Beatles has no Action button
+    beatles = MP.profile_for_card("beatles", "1.29.0")
+    out, dropped = MP.retarget(spec, beatles)
     assert out.multiball_on_shot == "" and "Action button" in dropped
     le = MP.profile_for_card("godzilla_le", "1.16.0")
     out, dropped = MP.retarget(spec, le)
@@ -127,7 +128,7 @@ def test_the_interpreter_takes_multiball_on_and_lights_its_shot():
     body = body[:body.index("\n}\n")]
     assert set(re.findall(r'key_is\(line, "([a-z_]+)"\)', body)) == {"multiball", "add_ball", "multiball_on"}
     # the start does not serve the balls while it waits; the shot does, and stops the clock
-    start = src[src.index("static void mode_start("):]
+    start = src[src.index("static void mode_start_in(struct slot *M, const char *why)\n{"):]   # PAD-1401
     start = start[:start.index("\n}\n")]
     assert "run.mball_wait = 1;" in start
     on = src[src.index("static void multiball_on_shot("):]

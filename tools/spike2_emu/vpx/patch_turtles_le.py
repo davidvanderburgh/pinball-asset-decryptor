@@ -290,9 +290,12 @@ def pad_subs(m):
     for k, n in enumerate(up):
         up_sw += ["\tIf padVanUp >= %d Then" % (k + 1), "\t\tController.Switch(%d) = 1" % n,
                   "\tElse", "\t\tController.Switch(%d) = 0" % n, "\tEnd If"]
+    faces = [FACE_MARK] if any(k.startswith("PadTurtle") for k in m["retrofit_lights"]["lights"]) else []
     return [
         "",
         "'---- PAD: what the Spike 2 machine drives that Data East's ROM did not ----",
+    ] + faces + [    # PAD-1489: a copy without it gets Patch again
+
         "' GI: the machine's GI LEDs; SolGi(True) puts the table's GI OUT",
         "Sub PadGiTick",
         "\tDim lit",
@@ -443,6 +446,33 @@ def pad_subs(m):
         "End Sub",
         "",
     ]
+
+
+#: the line the table's exit sub carries; a table patched before PAD-1489 lacks
+#: it (the maps' `repatch`)
+EXIT_MARK = "' PAD: closing the table stops the game, its backglass and DOF"
+#: the line the lamp sub carries once the turtle faces glow just over the sign
+#: (PAD-1489: v1.561.2 floated them far above it, each showing up the table)
+FACE_MARK = "' PAD: the turtle faces glow just over the sign, which tilts up to the player"
+
+
+def exit_sub(text):
+    """The table's exit sub stops the game, B2S.Server and DOF (PADSPIKE2.vbs's
+    PadStopB2S). PAD-1489: the tribute table has no exit sub, so closing it
+    told nothing to stop - the cabinet's DOF toys (LED strips) kept the last
+    colours the game gave them, even with Visual Pinball closed. A cut of
+    the table with an exit sub of its own gets the calls at its top."""
+    have = re.search(r"(?im)^[ \t]*Sub[ \t]+\w+_Exit\b[^\n]*\n", text)
+    if have:
+        end = re.compile(r"(?im)^[ \t]*End[ \t]+Sub\b").search(text, have.end())
+        stops = re.search(r"(?i)\bController\.Stop\b", text[have.end():end.start() if end else len(text)])
+        body = ["\t" + EXIT_MARK, "\tOn Error Resume Next"] + ([] if stops else ["\tController.Stop"]) + ["\tPadStopB2S"]
+        return text[:have.end()] + "\n".join(body) + "\n" + text[have.end():], "its exit sub also stops B2S and DOF"
+    key = re.search(r"(?im)^[ \t]*Sub[ \t]+(\w+)_KeyDown\b", text)
+    table = key.group(1) if key else "table1"
+    body = ["", "Sub %s_Exit" % table, "\t" + EXIT_MARK, "\tOn Error Resume Next",
+            "\tController.Stop", "\tPadStopB2S", "End Sub", ""]
+    return text + "\n".join(body), "%s_Exit stops the game, B2S and DOF" % table
 
 
 def patch_script(src, m):
@@ -713,8 +743,23 @@ def patch_script(src, m):
 
     text = "\n".join(out)
     text += "\n".join(pad_subs(m))
+    text, how = exit_sub(text)
+    rep.append("on close: %s" % how)
     rep.append("switch edges dropped (no Stern switch): %d; edges added: %d" % (dropped, edges))
     return text, rep
+
+
+def retrofit_light(src, name, v):
+    """One retrofit Light: `src` cloned to `at`, then given the map's own
+    `fields` for it (VPX tag -> value, a float as <f, an int as <i: the
+    shadow maps' convention, vpxshadow.retrofit_items). PAD-1483: the turtle
+    faces on the plaque over the shooter lane are bulbs whose glow (BHHI)
+    sits just over their face, in that turtle's colour (COLR)."""
+    item = vpxfile.clone_item(src, name, *v["at"])
+    has = {tag for tag, _, _ in vpxfile.biff_records(item, 4)}   # a stand-in light may lack some
+    fields = {tag: struct.pack("<f" if isinstance(x, float) else "<i", x)
+              for tag, x in (v.get("fields") or {}).items() if tag in has}
+    return vpxfile.set_fields(item, fields) if fields else item
 
 
 def retrofit_items(table, m):
@@ -726,10 +771,13 @@ def retrofit_items(table, m):
         by_name[name.lower()] = (kind, data)
     items = []
     rl = m["retrofit_lights"]
-    kind, src = by_name[rl["clone"].lower()]
-    assert kind == "Light", rl["clone"]
     for name, v in rl["lights"].items():
-        items.append(vpxfile.clone_item(src, name, *v["at"]))
+        clone = v.get("clone", rl["clone"])
+        if clone.lower() not in by_name:    # another cut of the table: the map's own template
+            clone = rl["clone"]
+        kind, src = by_name[clone.lower()]
+        assert kind == "Light", clone
+        items.append(retrofit_light(src, name, v))
     for name, v in m.get("retrofit_triggers", {}).items():
         if name.startswith("_"):
             continue

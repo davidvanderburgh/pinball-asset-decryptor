@@ -1,0 +1,3 @@
+# PAD (PAD-1685): a Realtek Wi-Fi + Bluetooth stick that arrives as its driver disc (0bda:1a2b) is switched to the
+# stick itself, at start-up or when plugged in, as usb_modeswitch would.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0bda", ATTR{idProduct}=="1a2b", RUN+="/usr/local/padbt/pad-usb-switch $attr{busnum} $attr{devnum}"

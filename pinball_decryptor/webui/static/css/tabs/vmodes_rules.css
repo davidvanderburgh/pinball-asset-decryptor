@@ -1,0 +1,31 @@
+/* Rule cards and numbers in the video mode editor's inspector (PAD-1665). The Blocks views' look: a card is a
+   "When" sentence with its pickers in place and its "Then" steps under it. */
+.vmr-card { border: 1px solid var(--line); border-left: 3px solid var(--accent-line); border-radius: 6px; background: var(--bg-2);
+  padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.vmr-card.off { opacity: .55; border-left-color: var(--line-2); }
+.vmr-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vmr-n { font: 600 11px var(--cond); color: var(--ink-3); min-width: 12px; text-align: right; }
+.vmr-k { font: 600 11px var(--cond); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); flex: 0 0 auto; }
+.vmr-tools { display: inline-flex; gap: 0; flex: 0 0 auto; margin-left: auto; }
+.vmr-tools .btn.on { color: var(--accent); }
+.vmr-when { padding-left: 2px; }
+.vmr-args { padding-left: 36px; }
+.vmr-say { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--ink-2); line-height: 1.3; }
+.vmr-say .field.sm { min-width: 0; max-width: 150px; }
+.vmr-w { white-space: nowrap; }
+.vmr-grp { display: inline-flex; align-items: center; gap: 6px; }
+.vmr-num { display: inline-flex; width: 66px; }
+.vmr-num .vme-nf { width: 100%; }
+.vmr-say input[type=color].vme-colour { width: 40px; height: 24px; }
+.vmr-then { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.vmr-step { display: grid; grid-template-columns: auto minmax(0, 1fr) 24px; gap: 4px 6px; align-items: center; }
+.vmr-step .vmr-k { color: var(--info); min-width: 30px; }
+.vmr-step .vmr-args { grid-column: 1 / -1; }
+.vmr-then > .btn { align-self: flex-start; }
+.vmr-prob { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.4; color: var(--err);
+  background: var(--err-soft); border-radius: 6px; padding: 6px 8px; }
+.vmr-prob .i { flex: 0 0 14px; margin-top: 2px; }
+.vmr-val { display: grid; grid-template-columns: minmax(0, 1fr) 84px 76px 24px 24px; gap: 4px; align-items: center; }
+.vmr-val .btn.on { color: var(--accent); }
+.vmr-name input { width: 100%; }
+.vmr-adds { display: flex; flex-wrap: wrap; gap: 2px; }

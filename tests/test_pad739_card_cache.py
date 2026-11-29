@@ -64,7 +64,8 @@ touch -d "@20" "$T/desk/custom.raw"                                      # rebui
 img "$T/img/gone.raw" 10;   entry gone "$T/img/gone.raw" 940; rm "$T/img/gone.raw"
 truncate -s 1M "$CACHE/half.raw.partial"; echo x > "$CACHE/half.log"    # a copy that never finished
 # a reader of the copy, as fuse2fs is in another rig slot: its argv names the copy, nothing is under $CARDS
-bash -c 'sleep 60; :' _ "$CACHE/inuse.raw" & HOLD=$!
+# (output away from the test's pipe: the killed reader's sleep would hold it open 60 s)
+bash -c 'sleep 60; :' _ "$CACHE/inuse.raw" >/dev/null 2>&1 & HOLD=$!
 sleep 0.5
 for l in old inuse recent custom gone; do echo "state $l $(cache_source_state $l)"; done
 cache_in_use inuse && echo "inuse is in use"
@@ -82,8 +83,8 @@ CACHE=/mnt/wsl/cards/cardcache; echo "store $(cache_limit_gb)"
                     reason="cardmount.sh is the rig's (WSL/Linux) and speaks GNU stat/touch; macOS has BSD ones")
 def test_the_cache_keeps_under_its_limit_dead_first_never_one_in_use():
     script = _funcs("cache_stamp", "stamp_key", "cache_valid", "copier_alive", "cache_pinned", "label_mounted",
-                    "cache_readers", "cache_in_use", "cache_source_state", "cache_limit_gb",
-                    "cache_need_kb", "room_say", "cache_make_room") + DRIVER
+                    "cache_readers", "cache_in_use", "src_is_scratch", "src_drive_present", "cache_source_state", "cache_limit_gb",
+                    "cache_need_kb", "room_say", "cache_settle", "cache_kind", "cache_make_room") + DRIVER
     out = subprocess.run(["bash", "-s"], input=script.encode(), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=120).stdout.decode("utf-8", "replace")
     lines = out.splitlines()
@@ -101,7 +102,7 @@ def test_the_cache_keeps_under_its_limit_dead_first_never_one_in_use():
     ], out
     assert "rc=0" in lines, out
     assert "inuse recent " in lines, out            # the mounted one stays though it was booted longest ago
-    assert "default 64" in lines and "store 0" in lines, out
+    assert "default 64" in lines and "store 25" in lines, out          # PAD-1453: the store has a cap too
 
 
 def test_the_limit_and_the_drop_guard_in_the_script():
@@ -141,7 +142,8 @@ def test_the_list_carries_image_state_use_and_unfinished_copies():
     assert by["half"]["leftover"] is True and by["half"]["real_kb"] == 600000
     assert disk == (900000000, 1000000000)
     assert emulate_core.parse_cache_meta(_LIST) == {
-        "limit_gb": 64, "used_kb": 34474368, "dir": "/home/u/cardcache", "store": False}
+        "limit_gb": 64, "used_kb": 34474368, "dir": "/home/u/cardcache", "store": False,
+        "kind": "distro"}
     # an older rig's list: no state lines, no limit - read as before
     old, _ = emulate_core.parse_cache_list("entry\ta\t1\t1\t0\t/x.raw\n")
     assert old[0]["source"] == "" and old[0]["use"] == "" and old[0]["leftover"] is False

@@ -94,7 +94,7 @@ def test_the_page_says_when_a_game_step_has_no_show_to_play():
 def test_the_build_reads_the_table_off_the_cards_own_program(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from pinball_decryptor.plugins.stern import mode_write as MW
-    monkeypatch.setattr(CS, "title_refusal", lambda prof: "")
+    monkeypatch.setattr(CS, "title_refusal", lambda prof, added=None: "")
     monkeypatch.setattr(ST, "read", lambda elf: STOCK if elf == b"ELF" else None)
     shows = [CS.norm_show({"name": "Mine", "slot": 291, "blades": [CS.game_step(63, 9000)]})]
     said = []
@@ -110,7 +110,7 @@ def test_the_build_reads_the_table_off_the_cards_own_program(tmp_path, monkeypat
 
 def test_the_runtime_paints_a_game_step_from_the_games_memory():
     rt = _read(os.path.join(SDK, "pad_mode_runtime.c"))
-    assert '"meter", "game" };' in rt and "case CX_GAME: break;" in rt
+    assert '"meter", "game", "rec" };' in rt and "case CX_GAME: break;" in rt
     for frag in ('str_starts(s, "songs ")', 'str_starts(s, "songspk ")', "cab_src[k] = cab_src_of(x->name);",
                  "frames = *(const unsigned *)(row + (st->b ? 16 : 12));", "f = (st->rate + t) / per;",
                  "if (!maps_has((unsigned long)fr, cab_songs_px * 3u, MAP_R)) return 0;"):

@@ -48,6 +48,8 @@ cloned from `clone` and given a `shape` (drag points), drawn as nothing; the
 switches map names them like any other object. On a ramp (`surface`), with a
 `radius`, one is also where a magnet the table lacks goes (Rush's time
 machine, a cvpmMagnet in `extra_vbs` that its coil turns on and off).
+`retrofit_items` copy any other kind of object (a kicker, a wall) the same
+way, moved to `at` or laid along a `shape`, with `fields` of their own.
 
 The map (<title>.shadow.json) says which object is which switch; see
 rush_le.shadow.json for the fields. The patched table is re-signed and gets
@@ -61,6 +63,7 @@ import re
 import shutil
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -1116,6 +1119,8 @@ def gen(m, had, quiet=None, dof=None):
         # paddle's shake; the sub's rules stay out)
         return " : " + s["also"] if s.get("also") else ""
     lamps = lamp_groups(m) or lamp_calls(m)
+    # PAD-1622: a kicker taking the ball takes it off the ramp-roll list
+    off = "WireRampOff : " if had.get("WireRampOff") else ""
 
     def calls_orig(name):
         return _calls_orig(m, name)
@@ -1173,6 +1178,11 @@ def gen(m, had, quiet=None, dof=None):
             "\tSet Controller = CreateObject(\"PAD.Controller\")",
             "\tIf Err Then MsgBox \"Can't load PAD.Controller: \" & Err.Description",
             "\tController.GameName = %s" % vb(m["title"]),
+            # PAD-1480: the B2S.Server LoadEM made, to PAD.Controller: DOF runs
+            # inside it here, so the cabinet's E events (the shaker, the
+            # buttons) and the BACKBOX GI bulbs go through it
+            "\tIf IsObject(PadB2S) Then Controller.PadB2S PadB2S",
+            "\tErr.Clear",
             "\tController.Run GetPlayerHWnd",
             "\tIf Err Then MsgBox \"Can't start the game: \" & Err.Description",
             "\tOn Error Goto 0",
@@ -1222,7 +1232,8 @@ def gen(m, had, quiet=None, dof=None):
             "\tController.Stop"]
     if had["Table1_Exit"]:
         out.append("\tTable1_Exit_orig")
-    out += ["\tIf IsObject(PadB2S) Then PadB2S.Stop   ' its backglass closes with the table",
+    out += ["\tController.PadB2SFinish",
+            "\tIf IsObject(PadB2S) Then PadB2S.Stop  ' its backglass closes with the table",
             "End Sub",
             "Sub Table1_Paused : Controller.Pause = 1 : End Sub",
             "Sub Table1_UnPaused : Controller.Pause = 0 : End Sub", ""]
@@ -1557,7 +1568,7 @@ def gen(m, had, quiet=None, dof=None):
         if s.get("stack"):
             # a full lane: the ball has nowhere to stop and rolls back out
             if s.get("kick_from"):
-                full = ["\t\tMe.DestroyBall : vpmCreateBall %s" % s["kick_from"],
+                full = ["\t\t%sMe.DestroyBall : vpmCreateBall %s" % (off, s["kick_from"]),
                         "\t\t%s.Kick %d, %d" % (s["kick_from"], s["dir"], s["power"])]
             else:
                 full = ["\t\tMe.Kick %d, %d" % (s["dir"], s["power"])]
@@ -1565,7 +1576,7 @@ def gen(m, had, quiet=None, dof=None):
                     "\tIf bs%s.Balls >= %d Then" % (k, 1 + len(s["stack"]))] + full + [
                     "\t\tExit Sub",
                     "\tEnd If",
-                    "\tbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s" % (k, k, fx(k + "_Hit"))]
+                    "\t%sbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s" % (off, k, k, fx(k + "_Hit"))]
             if s.get("held_ms"):          # the post is down: it rolls on through
                 out.append("\tIf PadHeld%s And Not PadHeld%sRun Then PadHeld%s_Next" % (k, k, k))
             out.append("End Sub")
@@ -1576,9 +1587,9 @@ def gen(m, had, quiet=None, dof=None):
             # the ball at this height first (ElevatorKickOut: eBall.Z = 35);
             # the coil does the same here, on the ball the kicker holds
             out += ["Dim PadLiftBall%s" % k,
-                    "Sub %s_Hit : Set PadLiftBall%s = ActiveBall : %sbs%s.AddBall Me : "
+                    "Sub %s_Hit : Set PadLiftBall%s = ActiveBall : %s%sbs%s.AddBall Me : "
                     "PlaySoundAt \"fx_kicker_enter\", %s%s : End Sub"
-                    % (k, k, enter + " : " if enter else "", k, k, fx(k + "_Hit")),
+                    % (k, k, enter + " : " if enter else "", off, k, k, fx(k + "_Hit")),
                     "Sub PadLift%s_Sol(e)" % k,
                     "\tIf e Then",
                     "\t\tOn Error Resume Next",
@@ -1588,21 +1599,21 @@ def gen(m, had, quiet=None, dof=None):
                     "\tbs%s.SolOut e" % k,
                     "End Sub"]
         else:
-            out.append("Sub %s_Hit : %sbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s : End Sub"
-                       % (k, enter + " : " if enter else "", k, k, fx(k + "_Hit")))
+            out.append("Sub %s_Hit : %s%sbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s : End Sub"
+                       % (k, enter + " : " if enter else "", off, k, k, fx(k + "_Hit")))
         for f, fs in s.get("feeders", {}).items():
             # PAD-952: another hole into the same lane (Halloween's three left
             # scoops, one subway): its own entry opto, then the lane's stack
             fenter = "vpmTimer.PulseSw 1%03d : " % fs["enter"] if fs.get("enter") else ""
             cap = 1 + len(s.get("stack", []))
             if s.get("kick_from"):      # a full lane: out where the lane lets balls out
-                full = "Me.DestroyBall : vpmCreateBall %s : %s.Kick %d, %d" % (
-                    s["kick_from"], s["kick_from"], s["dir"], s["power"])
+                full = "%sMe.DestroyBall : vpmCreateBall %s : %s.Kick %d, %d" % (
+                    off, s["kick_from"], s["kick_from"], s["dir"], s["power"])
             else:
                 full = "Me.Kick %d, %d" % (s["dir"], s["power"])
             out += ["Sub %s_Hit" % f,
                     "\t%sIf bs%s.Balls >= %d Then %s : Exit Sub" % (fenter, k, cap, full),
-                    "\tbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s" % (k, f, fx(f + "_Hit")),
+                    "\t%sbs%s.AddBall Me : PlaySoundAt \"fx_kicker_enter\", %s%s" % (off, k, f, fx(f + "_Hit")),
                     "End Sub"]
         if s.get("held_ms"):
             # a lock POST (PAD-901): the game holds it down for as long as it
@@ -1718,12 +1729,55 @@ SERVICE_KEYS = [(8, 9011, "7: Service Back"), (9, 9010, "8: Service Minus"),
                 (10, 9009, "9: Service Plus"), (11, 9008, "0: Service Select")]
 
 
+#: PAD-1482: the arrow keys on the same four buttons, as a menu reads them:
+#: Up and Down move (Minus, Plus), Right goes in (Select), Left comes out
+#: (Back). DirectInput's codes. An arrow Visual Pinball already has for one of
+#: its own keys (a cabinet with its flippers or nudges there) stays its own.
+ARROW_KEYS = [(200, 9010, "Up: Service Minus"), (208, 9009, "Down: Service Plus"),
+              (203, 9011, "Left: Service Back"), (205, 9008, "Right: Service Select")]
+#: Visual Pinball's own keys, by the names its script engine gives them; read
+#: with Eval, so a name an older Visual Pinball lacks is passed over.
+VPX_OWN_KEYS = ("LeftFlipperKey", "RightFlipperKey", "StagedLeftFlipperKey",
+                "StagedRightFlipperKey", "LeftMagnaSave", "RightMagnaSave", "PlungerKey",
+                "StartGameKey", "AddCreditKey", "AddCreditKey2", "LockbarKey",
+                "LeftTiltKey", "RightTiltKey", "CenterTiltKey", "MechanicalTilt")
+
+
+def arrow_function_vbs():
+    """PadArrow(k): the service switch an arrow key presses, 0 for any other
+    key or an arrow Visual Pinball has for its own. The same text is in
+    PADSPIKE2.vbs, for tables that load the system script."""
+    out = ["' PAD: the arrow keys on the coin door's buttons (vpxshadow.py, PAD-1482):",
+           "' Up Minus, Down Plus, Left Back, Right Select. An arrow Visual Pinball",
+           "' has for one of its own keys stays its own.",
+           "Function PadArrow(ByVal k)",
+           "\tPadArrow = 0",
+           "\tSelect Case k"]
+    out += ["\t\tCase %d PadArrow = %d   ' %s" % (k, sw, what) for k, sw, what in ARROW_KEYS]
+    out += ["\t\tCase Else Exit Function",
+            "\tEnd Select",
+            "\tDim n, v",
+            "\tOn Error Resume Next",
+            "\tFor Each n In Array(%s)" % ", ".join('"%s"' % n for n in VPX_OWN_KEYS),
+            "\t\tv = Empty : v = Eval(n)",
+            "\t\tIf v = k Then PadArrow = 0",
+            "\tNext",
+            "\tOn Error Goto 0",
+            "End Function"]
+    return out
+
+
+_PAD882_LINE = re.compile(r"If KeyCode = (8|9|10|11) Then Controller\.Switch\(90(08|09|10|11)\) = ")
+_PAD882_GUARD = "If KeyCode < 8 Or KeyCode > 11 Then "
+
+
 def with_service_keys(lines):
     """`lines` (a script's) with the service buttons in the bridge's
-    Table1_KeyDown / Table1_KeyUp, and the table's own handler kept off those
-    four keys. Used by the patch and, for a table patched before PAD-882, by
-    service_keys_in_place: both give the same script. -> (lines, changed)."""
-    if any("Controller.Switch(%d)" % SERVICE_KEYS[0][1] in ln for ln in lines):
+    Table1_KeyDown / Table1_KeyUp, on 7 8 9 0 and the arrow keys, and the
+    table's own handler kept off those keys. Used by the patch and, for a
+    table patched before PAD-882 or PAD-1482, by service_keys_in_place: all
+    give the same script. -> (lines, changed)."""
+    if any("PadArrow(KeyCode)" in ln for ln in lines):
         return lines, False
     out, sub, changed = [], None, False
     lo, hi = SERVICE_KEYS[0][0], SERVICE_KEYS[-1][0]
@@ -1731,23 +1785,31 @@ def with_service_keys(lines):
         s, cr = ln.strip(), "\r" if ln.endswith("\r") else ""
         if s in ("Sub Table1_KeyDown(ByVal KeyCode)", "Sub Table1_KeyUp(ByVal KeyCode)"):
             sub = "True" if "KeyDown" in s else "False"
+            if sub == "True":
+                out += [x + cr for x in arrow_function_vbs()]
             out.append(ln)
             out += ["\tIf KeyCode = %d Then Controller.Switch(%d) = %s   ' %s%s"
                     % (k, sw, sub, what, cr) for k, sw, what in SERVICE_KEYS]
+            out.append("\tIf PadArrow(KeyCode) Then Controller.Switch(PadArrow(KeyCode)) = %s"
+                       "   ' arrows: Up Minus, Down Plus, Left Back, Right Select%s" % (sub, cr))
             changed = True
             continue
         if sub and s == "End Sub":
             sub = None
-        elif sub and s in ("Table1_KeyDown_orig KeyCode", "Table1_KeyUp_orig KeyCode"):
-            ln = "%sIf KeyCode < %d Or KeyCode > %d Then %s%s" % (
-                ln[:len(ln) - len(ln.lstrip())], lo, hi, s, cr)
+        elif sub and _PAD882_LINE.match(s):
+            continue                        # a PAD-882 table's: written again above
+        elif sub:
+            call = s[len(_PAD882_GUARD):] if s.startswith(_PAD882_GUARD) else s
+            if call in ("Table1_KeyDown_orig KeyCode", "Table1_KeyUp_orig KeyCode"):
+                ln = "%sIf (KeyCode < %d Or KeyCode > %d) And PadArrow(KeyCode) = 0 Then %s%s" % (
+                    ln[:len(ln) - len(ln.lstrip())], lo, hi, call, cr)
         out.append(ln)
     return out, changed
 
 
 def service_keys_in_place(path):
-    """A table this patcher wrote before PAD-882 gets the service keys where
-    it is, once (the tab's Play runs this, as it quiets old soundtracks).
+    """A table this patcher wrote before PAD-882 (or PAD-1482's arrow keys)
+    gets the service keys where it is, once (the tab's Play runs this, as it quiets old soundtracks).
     Returns the report lines, [] when there was nothing to do."""
     table = vpxfile.VpxTable(path)
     script = table.script()
@@ -1767,7 +1829,8 @@ def service_keys_in_place(path):
         return ["WARNING: %s with the service keys does not verify; left as it was"
                 % os.path.basename(path)]
     os.replace(tmp, path)
-    return ["keys: the coin door's service buttons on 7 8 9 0 (Back, Minus, Plus, Select)"]
+    return ["keys: the coin door's service buttons on 7 8 9 0 (Back, Minus, Plus, Select) "
+            "and the arrow keys (Left Back, Up Minus, Down Plus, Right Select)"]
 
 
 def flipper_subs(m, had):
@@ -1797,9 +1860,46 @@ def flipper_warnings(m, had, lines):
         return ["WARNING: the machine's flipper coils move nothing: the table has no "
                 "SolLFlipper/SolRFlipper and the map names no `flippers`"]
     extra = (m.get("extra_vbs") or "").split("\n")
-    return ["WARNING: the map's flipper sub %s is in neither the table's script nor extra_vbs"
-            % sub for sub in dict.fromkeys(flips.values())
-            if not has_sub(lines, sub) and not has_sub(extra, sub)]
+    out = ["WARNING: the map's flipper sub %s is in neither the table's script nor extra_vbs"
+           % sub for sub in dict.fromkeys(flips.values())
+           if not has_sub(lines, sub) and not has_sub(extra, sub)]
+    # PAD-1511: the machine's upper flipper coil (core.vbs's sURFlipper 34 /
+    # sULFlipper 36) calls only a sub the map names for it: RebelB's JP 30th
+    # flips its third bat in SolRFlipper2, which no default picks, and that
+    # bat never moved. A table whose lower flipper's sub moves the upper bat
+    # too (JPSalas's JP 4.02: RightFlipper and RightFlipper1) needs none
+    sols = {str(k) for k in m.get("solenoids", {})}
+    for num, const, lower in (("34", "sURFlipper", "sLRFlipper"), ("36", "sULFlipper", "sLLFlipper")):
+        if num in sols and const not in flips and len(bats_moved(lines + extra, flips.get(lower))) < 2:
+            out.append("WARNING: the machine's %s coil (%s) moves nothing: the map's `flippers` "
+                       "names no sub for %s" % (m["solenoids"][num].get("name", num), num, const))
+    return out
+
+
+def bats_moved(lines, sub, seen=None):
+    """The flipper objects `sub` turns up (`X.RotateToEnd`, `X.Fire`), and
+    those of the subs it hands on to (Bond's map: PadLFlip calls the table's
+    SolLFlipper)."""
+    seen = set() if seen is None else seen
+    if not sub or sub.lower() in seen:
+        return set()
+    seen.add(sub.lower())
+    start = re.compile(r"^\s*(?:Public\s+|Private\s+)?Sub\s+%s\b" % re.escape(sub), re.I)
+    bats, inside, calls = set(), False, set()
+    for ln in lines:
+        if not inside:
+            inside = bool(start.match(ln))
+            if not inside:
+                continue
+            ln = start.sub("", ln)
+        bats |= {b.lower() for b in re.findall(r"(\w+)\.(?:RotateToEnd|Fire)\b", ln, re.I)}
+        calls |= set(re.findall(r"(?:^|:|\bThen\b|\bElse\b)\s*(\w+)(?=\s|$)", ln, re.I))
+        if re.search(r"(?:^|:)\s*End\s+Sub\b", ln, re.I):
+            break
+    for c in calls:
+        if has_sub(lines, c):
+            bats |= bats_moved(lines, c, seen)
+    return bats
 
 
 def flipper_flag(m):
@@ -1814,6 +1914,18 @@ def flipper_flag(m):
     if not re.match(r"^[A-Za-z_]\w*$", f):
         raise ValueError("flipper_flag %r is not a VBScript variable name" % (f,))
     return f
+
+
+def ramp_roll_off(lines):
+    """PAD-1622: a Fleep / nFozzy table's ramp-roll sounds. `WireRampOn` puts
+    the ActiveBall on a RampBalls list of 5, `WireRampOff` takes it off; on its
+    own a ball leaves the list only once it is down on the playfield (Z < 30).
+    The table's own kicker subs up on a ramp call WireRampOff before they
+    swallow the ball; the bridge's stand-ins must too, or each ball a lock on
+    a ramp takes stays on the list for good (Deadpool Color Rush: the Katana
+    lock's four balls, their wire loop never stopping, one slot left)."""
+    pat = re.compile(r"^\s*(?:Public\s+)?Sub\s+WireRampOff\s*(?:\(\s*\))?\s*(?::|'|$)", re.I)
+    return any(pat.match(ln) for ln in lines)
 
 
 def has_sub(lines, name):
@@ -1897,6 +2009,10 @@ def patch(script, m):
             rename_sub(lines, f + "_Hit", rep)
     for sub in ("SolLFlipper", "SolRFlipper", "SolULFlipper", "SolURFlipper"):
         had[sub] = has_sub(lines, sub)
+    had["WireRampOff"] = ramp_roll_off(lines)
+    if had["WireRampOff"] and saucers(m):
+        rep.append("ramp sounds: each kicker takes the ball it holds off the table's "
+                   "ramp-roll list first (WireRampOff), so no held ball stays on it")
     rep.extend(flipper_warnings(m, had, lines))
     quiet = {}
     for name in m.get("quiet_subs", []):
@@ -2000,6 +2116,50 @@ def retrofit_items(table, m):
             fields["RADI"] = struct.pack("<f", float(v["radius"]))
         item = vpxfile.reshape_item(vpxfile.clone_item(src, name, 0, 0), v["shape"])
         items.append(vpxfile.set_fields(item, fields))
+    # PAD-1392: a drop target's look on a primitive the script can move - Visual
+    # Pinball 10.8 bakes a drop target's place into its mesh when play starts
+    # (put_X/put_Y move nothing), but redraws a non-static primitive where its
+    # X, Y, Z and RotZ say every frame. JAWS 50th's fin glides along the chum
+    # line on one of these while JP's seven targets stay its unseen physics.
+    for name, v in m.get("retrofit_targets", {}).items():
+        if name == "_":
+            continue
+        kind, src = source(v["clone"], "Primitive")
+        k, look = by_name.get(v["look"].lower(), ("", None))
+        assert k == "HitTarget", "%s: no drop target named %s to take the look of" % (name, v["look"])
+        items.append(target_primitive(src, look, name))
+    # PAD-1431: a ramp the table has none of: a copy of one of its own
+    # (`clone`, which must be there: its wires, material and look) along drag
+    # points of its own (`shape`, as many as the clone has; the first is the
+    # ramp's foot at HTBT, the last its head at HTTP), given `fields` as
+    # item_fields does. JAWS 50th's center ramp turnaround is a wire form,
+    # as the machine's is, where JP's middle lane ran on to his wave ramp.
+    for name, v in m.get("retrofit_ramps", {}).items():
+        if name == "_":
+            continue
+        k, src = by_name.get(v["clone"].lower(), ("", None))
+        assert k == "Ramp", "%s: the table has no ramp named %s to copy" % (name, v["clone"])
+        item = vpxfile.reshape_item(vpxfile.clone_item(src, name, 0, 0), v["shape"])
+        if v.get("fields"):
+            item = vpxfile.set_fields(item, {tag: _field_bytes(x) for tag, x in v["fields"].items()})
+        items.append(item)
+    # PAD-1511: any other object the table lacks - a copy of its own `clone`
+    # (which must be there, of the `kind` given), moved to `at` [x, y] or laid
+    # along drag points of its own (`shape`), and given `fields` as item_fields
+    # does. RebelB's JP 30th has its Newton ball only painted on the playfield:
+    # two kickers hold real balls there and a wall round them takes the hit.
+    for name, v in m.get("retrofit_items", {}).items():
+        if name == "_":
+            continue
+        k, src = by_name.get(v["clone"].lower(), ("", None))
+        assert k == v["kind"], "%s: the table has no %s named %s to copy" % (name, v["kind"], v["clone"])
+        if "shape" in v:
+            item = vpxfile.reshape_item(vpxfile.clone_item(src, name, 0, 0), v["shape"])
+        else:
+            item = vpxfile.clone_item(src, name, *v["at"])
+        if v.get("fields"):
+            item = vpxfile.set_fields(item, {tag: _field_bytes(x) for tag, x in v["fields"].items()})
+        items.append(item)
     for name, v in m.get("retrofit_timers", {}).items():
         if name == "_":
             continue
@@ -2008,6 +2168,79 @@ def retrofit_items(table, m):
         items.append(vpxfile.set_fields(item, {"TMON": struct.pack("<i", 1),
                                                "TMIN": struct.pack("<i", int(v["interval_ms"]))}))
     return items
+
+
+#: PAD-1392: a drop target's box, in the units Visual Pinball sizes one by
+#: (x 1.05 wide, y 0.35 thick, z 0.135..1.735 high, times the target's size),
+#: and where its faces sit on the target's picture: a simple drop target's
+#: picture holds its face (u 0.0035..0.8274, v 0.2281 top .. 0.8545 bottom)
+#: and plain colour above it (the band v 0.02..0.18), which the box's back,
+#: ends and top take.
+DROP_BOX = (0.525, 0.175, 0.135, 1.735)
+DROP_FACE_UV = (0.0035, 0.8274, 0.2281, 0.8545)
+DROP_SIDE_UV = (0.05, 0.75, 0.02, 0.18)
+
+
+def drop_target_mesh():
+    """(vertex bytes, index bytes, vertices, indices) of a drop target's box as
+    a primitive's mesh: x, y, z, normal, u, v per vertex (Visual Pinball's
+    Vertex3D_NoTex2), WORD indices, each triangle wound so its edges' cross
+    product points along its face's normal (VPX's own meshes and a table's
+    ball shadow quads are wound so; the other side is culled). The face
+    towards the player (+y) shows the picture's face."""
+    x, y, z0, z1 = DROP_BOX
+    fu0, fu1, fvt, fvb = DROP_FACE_UV
+    su0, su1, sv0, sv1 = DROP_SIDE_UV
+    faces = [   # (normal, four corners going round, their (u, v))
+        ((0, 1, 0), [(-x, y, z0), (x, y, z0), (x, y, z1), (-x, y, z1)],
+         [(fu0, fvb), (fu1, fvb), (fu1, fvt), (fu0, fvt)]),
+        ((0, -1, 0), [(x, -y, z0), (-x, -y, z0), (-x, -y, z1), (x, -y, z1)], None),
+        ((1, 0, 0), [(x, y, z0), (x, -y, z0), (x, -y, z1), (x, y, z1)], None),
+        ((-1, 0, 0), [(-x, -y, z0), (-x, y, z0), (-x, y, z1), (-x, -y, z1)], None),
+        ((0, 0, 1), [(-x, y, z1), (x, y, z1), (x, -y, z1), (-x, -y, z1)], None),
+    ]
+    verts, idx = bytearray(), []
+    for n, corners, uv in faces:
+        uv = uv or [(su0, sv1), (su1, sv1), (su1, sv0), (su0, sv0)]
+        base = len(verts) // 32
+        for (px, py, pz), (u, v) in zip(corners, uv):
+            verts += struct.pack("<8f", px, py, pz, n[0], n[1], n[2], u, v)
+        a, b, c = corners[0], corners[1], corners[2]
+        cross = ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+                 (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+                 (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        tri = [0, 1, 2, 0, 2, 3]
+        if sum(cross[i] * n[i] for i in range(3)) < 0:
+            tri = [0, 2, 1, 0, 3, 2]
+        idx += [base + i for i in tri]
+    return bytes(verts), struct.pack("<%dH" % len(idx), *idx), len(verts) // 32, len(idx)
+
+
+def target_primitive(src, look, name):
+    """PAD-1392: primitive `src` (any of the table's: only its record layout
+    is kept) remade as drop target `look` standing - its picture, material,
+    size, place and turn on drop_target_mesh() - named `name`: shown, drawn
+    every frame (not static), no collision, so a script can slide it."""
+    rec = {}
+    for tag, payload, _ in vpxfile.item_records(look, 4):
+        rec.setdefault(tag, payload)
+    prim = {}
+    for tag, payload, _ in vpxfile.item_records(src, 4):
+        prim.setdefault(tag, payload)
+    vb, ib, nv, ni = drop_target_mesh()
+    cx, ci = zlib.compress(vb), zlib.compress(ib)
+    pos = rec["VPOS"][:12] + prim["VPOS"][12:]
+    size = rec["VSIZ"][:12] + prim["VSIZ"][12:]
+    fields = {"VPOS": pos, "VSIZ": size, "IMAG": rec["IMAG"], "MATR": rec["MATR"],
+              "M3VN": struct.pack("<i", nv), "M3CY": struct.pack("<i", len(cx)), "M3CX": cx,
+              "M3FN": struct.pack("<i", ni), "M3CJ": struct.pack("<i", len(ci)), "M3CI": ci,
+              "TVIS": struct.pack("<i", 1), "STRE": struct.pack("<i", 0), "CLDR": struct.pack("<i", 0),
+              "ISTO": struct.pack("<i", 1), "U3DM": struct.pack("<i", 1), "HTEV": struct.pack("<i", 0),
+              "ADDB": struct.pack("<i", 0), "EBFC": struct.pack("<i", 0), "REEN": struct.pack("<i", 0)}
+    for i in range(9):
+        fields["RTV%d" % i] = struct.pack("<f", 0.0)
+    fields["RTV2"] = rec["ROTZ"]
+    return vpxfile.set_fields(vpxfile.clone_item(src, name, 0, 0), fields)
 
 
 def auto_plunger_item(table, m):
@@ -2033,6 +2266,10 @@ def _field_bytes(v):
     if isinstance(v, list):
         # PAD-1366: a vector field, floats (a spinner's VCEN moved off the table)
         return struct.pack("<%df" % len(v), *[float(x) for x in v])
+    if isinstance(v, str):
+        # PAD-1511: a name (an image, a material), as VPX keeps one: its length, then its bytes
+        b = v.encode("latin1")
+        return struct.pack("<i", len(b)) + b
     return struct.pack("<f" if isinstance(v, float) else "<i", v)
 
 
@@ -2042,7 +2279,9 @@ def item_fields(table, m):
     300.0}} is Foo Fighters' kick target with a stronger slingshot kick. A
     JSON float is written as a float, an int as an int (VPX's bools are
     ints), a list as that many floats ({"VCEN": [-400.0, -400.0]}: JAWS
-    50th's spinner the machine has not, moved off the table, PAD-1366).
+    50th's spinner the machine has not, moved off the table, PAD-1366), a
+    string as a name ({"IMAG": "", "TOMA": "Metal"}: JP 30th's up posts with
+    no playfield photo on top, PAD-1511).
     GameItems are not in the MAC, so each stream is replaced."""
     want = {k.lower(): v for k, v in m.get("item_fields", {}).items() if k != "_"}
     rounds = {k.lower() for k in m.get("round_lights", []) if k != "_"}
@@ -2114,7 +2353,9 @@ def main(argv):
         return 1
     info = [table.item_info(d) for d in table.items]
     names = {n.lower() for _, n, _ in info} | {n.lower() for n in m.get("retrofit_triggers", {})} \
-        | {n.lower() for n in m.get("retrofit_lights", {}).get("lights", {})}
+        | {n.lower() for n in m.get("retrofit_lights", {}).get("lights", {})} \
+        | {n.lower() for n in m.get("retrofit_targets", {})} \
+        | {n.lower() for n in m.get("retrofit_items", {})}
     unlit = drop_missing_lights(m, names)
     for name in list(m["switches"]) + list(saucers(m)):
         if name != "_" and name.lower() not in names:
@@ -2127,7 +2368,8 @@ def main(argv):
     if unlit:
         rep.insert(0, "left out light(s) this copy of the table does not have: %s"
                    % ", ".join(unlit))
-    script, streams = vpxsounds.quiet(script, table.ole, rep)   # PAD-858
+    script, streams = vpxsounds.quiet(script, table.ole, rep,          # PAD-858
+                                      m.get("mute_sounds", ()))     # PAD-1511
     items = retrofit_items(table, m)
     streams.update(auto_plunger_item(table, m))
     streams.update(item_fields(table, m))

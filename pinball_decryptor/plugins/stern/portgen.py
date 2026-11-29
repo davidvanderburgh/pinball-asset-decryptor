@@ -45,8 +45,23 @@ import numpy as np
 #: read off an older build that reads the player up inline (data mode_player_at), PAD-714
 #: 9: the attract mode's page table (PAD-782, portattract.py)
 #: 10: the cabinet's expression lights (`cablamp` lines, PAD-1040) off the target's own tables
-REVISION = 10
+#: 11: a build whose event bus has more or fewer ids than the reference's keeps the reference's events, each at
+#: this build's own id read off the event map (PAD-1389: King Kong LE 1.00 added one, so its port lost game_start
+#: and ball_start, and with them the Score feed)
+#: 12: the same model's port ranks before the title's other models' (port_derive.merge, PAD-1555: King Kong LE 1.01 took
+#: King Kong Pro 0.97's values, shots and lamps)
+#: 13: the callers of the award screens and light shows that use what they get back are read off the build (ret_use.py);
+#: `own_ret_scanned` and `own_pass_*` are never copied (PAD-1555: a copied `own_ret_scanned 1` came with no list)
+#: 14: another title's value is copied only when two titles or more name it and every other-title reference agrees on
+#: it (PAD-1555: the November 2026 builds' derivations took other titles' coil devices, drives and message numbers)
+#: 15: the scoop's event and which argument its handler takes it in are the title's (PAD-1555: D&D's and Venom's
+#: `scoop_event_arg 1` reached King Kong, Avengers, Foo Fighters and Metallica, whose handlers take it in the first)
+#: 16: two inserts of one name each get their own lamp line (portgen._named_insert, PAD-1555: Foo Fighters Pro 1.05's
+#: RGB OVERLORD was drafted as its single OVERLORD, twice)
+REVISION = 16
 RECIPE_FORMAT = 1
+#: PAD-1389: the event map's format (:func:`compile_busmap`)
+BUSMAP_FORMAT = 1
 
 CORE_SITES = ("tick", "shot_dispatch", "ball_end", "score_add")
 CORE_DATA = ("cur_player", "scores")
@@ -82,7 +97,10 @@ TITLE_VALUES = ("light_owner", "light_lts", "award_screen_type", "magnet_shot", 
                 # PAD-714: the START and "active?" slots of the title's own mode classes' vtables (Godzilla's cmode
                 # 8 / 14, the crule titles' 33-41 / 39-49): another title's called another virtual (Foo Fighters 1.03
                 # was derived with 38 / 44, its own 41 / 49); a derived port reads its START slot off its own program
-                "stock_slot_start", "stock_slot_active")
+                "stock_slot_start", "stock_slot_active",
+                # PAD-1555: the scoop's event and the argument its handler reads it from (D&D's and Venom's handlers
+                # take it in the second; King Kong's, Metallica's in the first - another title's held no ball)
+                "scoop_event", "scoop_event_arg")
 #: values that are a shot mask, not an address, however large: copied within a title
 SHOT_VALUES = ("magnet_shot",)
 MIN_N, MAX_N = 8, 48
@@ -891,9 +909,9 @@ _GENERATED = re.compile(r"^(?:site block_start_\d+|data block_obj_\d+|text block
                         r"site challenge_go_\d+|value challenge_flag_\d+|text challenge_name_\d+|"   # PAD-615:
                         r"value challenge_on_flag|site challenge_menu(?:_pick)?|value challenge_menu_\w+|value challenge_name_msg_\d+|"
                         r"data game_play_modes|value game_play_mode_at|value challenge_mode_\w+|"
-                        r"site challenge_balls(?:_2)?|site challenge_extra_ball|"   # portchallenge.py (PAD-619: + the balls-per-game getters, the extra-ball test)
+                        r"site challenge_balls(?:_2)?|site challenge_extra_ball|site extra_ball_award|"   # portchallenge.py (PAD-619: + the balls-per-game getters, the extra-ball test)
                         r"site challenge_end_ball|"   # PAD-630
-                        r"site coop_(?:player_change|add_player|first_ball|panel_lit|panel_up(?:_\d)?|panel_name(?:_\d|_user)?|icon_draw|up_call)|data coop_players?|"   # PAD-1017 (PAD-1043: + the panel; PAD-1046: + first_ball; PAD-1202: + up_call; PAD-1267: + panel_name; PAD-1315: + panel_name_user, icon_draw): portcoop.py
+                        r"site coop_(?:player_change|add_player|first_ball|panel_lit|panel_up(?:_\d)?|panel_name(?:_\d|_user)?|icon_draw|up_call)|data coop_players?|site serve_ball|"   # PAD-1017 (PAD-1043: + the panel; PAD-1046: + first_ball; PAD-1202: + up_call; PAD-1267: + panel_name; PAD-1315: + panel_name_user, icon_draw; PAD-1478: + serve_ball): portcoop.py
                         r"site challenge_score(?:s|_entry|s_gate)|value challenge_scores_cat(?:_\d+)?|"   # PAD-640 (PAD-663: + the gate)
                         r"site game_scores|"   # PAD-641 round 2
                         r"value challenge_scores_gate_(?:id|cat_at|entry_at)|data challenge_scores_(?:table|count)|"
@@ -905,6 +923,7 @@ _GENERATED = re.compile(r"^(?:site block_start_\d+|data block_obj_\d+|text block
                         r"site audit_add|value place_(?:audit_started|audit_completed|flag_played|flag_completed)_\d+|"
                         r"site place_start_\d+|"   # PAD-715
                         r"value challenge_place_\d+|"
+                        r"data addcab_\w+|value addcab_\w+|"   # PAD-1448: the added cabinet lights' anchors (lampmap)
                         r"data attract_table|value attract_(?:entry_size|page_at|count)|site attract_sleep|"
                         r"data attract_video|site attract_video_\w+|text attract_video_clip|site attract_show)\b")   # PAD-782
 
@@ -991,6 +1010,175 @@ def subscriptions(elf):
                 out[ident].append(h)
     elf._subs = dict(out)
     return elf._subs
+
+
+# ---- the event map (PAD-1389) ------------------------------------------------------------------
+# A build may number its events differently from the reference's: King Kong LE 1.00 added one id at 0xb6, so every
+# id from there up moved by one while those below stayed. The ids carry no names in the program, but the handlers
+# subscribed to them are mostly the framework's own functions, which a ladder finds in any build. The event map is
+# one reference build's handlers (ladders only, never its code), compiled at the desk (``port_tool.py busmap``) and
+# shipped as ``ports/recipes/eventbus-<bus bound>.busmap.gz``; a target's own subscriptions then tell where each
+# reference id went.
+
+#: the fewest ids the target must agree on before an event map is trusted
+BUSMAP_MIN_IDS = 12
+
+
+def compile_busmap(ref_elf):
+    """The event map of one reference program: a ladder for every handler subscribed to its event bus."""
+    ref = ref_elf if isinstance(ref_elf, Elf) else Elf(ref_elf)
+    c = _Compiler(ref)
+    subs = subscriptions(ref)
+    handlers, seen = [], set()
+    for ident in sorted(subs):
+        for h in subs[ident]:
+            if h in seen or not is_hooked_ok(ref, h):
+                continue
+            seen.add(h)
+            handlers.append([ident, h, c.ladder(ref.idx(h))])
+    bound = bus_bound(ref)
+    return {"format": BUSMAP_FORMAT, "elf_sha1": ref.sha1, "bus_bound": bound, "generation": generation(bound),
+            "chains": c.chains, "ladders": c.ladders, "handlers": handlers}
+
+
+def load_busmap(path):
+    """An event map (:func:`compile_busmap`) saved with :func:`save_recipe`."""
+    with gzip.open(path, "rb") as f:
+        r = json.loads(f.read().decode("utf-8"))
+    if r.get("format") != BUSMAP_FORMAT:
+        raise PortgenError("%s is an event map of another format" % path)
+    for c in r["chains"]:
+        c[3] = {int(k): v for k, v in c[3].items()}
+    return r
+
+
+def busmap_path(bound, recipes_dir=None):
+    """Where the event map of builds whose bus ends at ``bound`` ships."""
+    import os
+    if recipes_dir is None:
+        from .mode_runtime import sdk_dir
+        recipes_dir = os.path.join(sdk_dir(), "ports", "recipes")
+    return os.path.join(recipes_dir, "eventbus-%d.busmap.gz" % bound)
+
+
+_BUSMAPS = {}
+
+
+def busmap_for(bound):
+    """The shipped event map for reference ids numbered up to ``bound``, or None."""
+    if bound not in _BUSMAPS:
+        try:
+            _BUSMAPS[bound] = load_busmap(busmap_path(bound))
+        except (OSError, ValueError, KeyError, PortgenError):
+            _BUSMAPS[bound] = None
+    return _BUSMAPS[bound]
+
+
+def fit_bus_offsets(votes, rbound, tbound):
+    """``{reference id: target id}`` for the ids whose place in the target is certain, from ``votes`` ({reference id:
+    Counter(target id)}: where its handlers are subscribed in the target).
+
+    The target's bus is the reference's with ``tbound - rbound`` ids added (or taken out), so a reference id's move
+    (target id - reference id) never goes back: from 0 up to the difference (or down to it). The moves are fitted to
+    the votes (the fewest votes left out; a handler the ladder put on another function is a stray vote); an id is
+    mapped only where the nearest agreeing ids below and above it moved by the same amount, so an id between the
+    last unmoved one and the first moved one (where the new one went in) is left out. ``{}`` when fewer than
+    :data:`BUSMAP_MIN_IDS` ids agree."""
+    if not rbound or not tbound:
+        return {}
+    delta = tbound - rbound
+    step = 1 if delta >= 0 else -1
+    moves = list(range(0, delta + step, step))          # in the order the fit may take them
+    ids = sorted(i for i in votes if votes[i])
+    if not ids:
+        return {}
+    cost = [[0] * len(moves) for _ in ids]                # cost[k][m]: the fewest votes left out with ids[k] at moves[m]
+    back = [[0] * len(moves) for _ in ids]
+    for k, i in enumerate(ids):
+        tot = sum(votes[i].values())
+        best, arg = None, 0
+        for m, mv in enumerate(moves):
+            if k == 0:
+                best, arg = 0, m
+            elif best is None or cost[k - 1][m] < best:
+                best, arg = cost[k - 1][m], m
+            cost[k][m] = best + tot - votes[i].get(i + mv, 0)
+            back[k][m] = arg
+    m = min(range(len(moves)), key=lambda x: (cost[-1][x], x))
+    fit = {}
+    for k in range(len(ids) - 1, -1, -1):
+        fit[ids[k]] = moves[m]
+        m = back[k][m]
+    agree = [i for i in ids if votes[i].get(i + fit[i], 0) * 2 > sum(votes[i].values())]
+    if len(agree) < BUSMAP_MIN_IDS:
+        return {}
+    out, k = {}, -1
+    for i in range(rbound + 1):
+        while k + 1 < len(agree) and agree[k + 1] <= i:
+            k += 1
+        below = fit[agree[k]] if k >= 0 else 0
+        if k >= 0 and agree[k] == i:
+            above = below
+        else:
+            above = fit[agree[k + 1]] if k + 1 < len(agree) else delta
+        if below == above and 0 <= i + below <= tbound:
+            out[i] = i + below
+    return out
+
+
+def bus_id_map(tgt, busmap):
+    """``{reference id: this build's id}`` (:func:`fit_bus_offsets`) for the event map ``busmap``, cached on ``tgt``
+    (an :class:`Elf`). ``{}`` when the map is missing or too few of its handlers line up here."""
+    if not busmap:
+        return {}
+    cache = tgt.__dict__.setdefault("_bus_id_maps", {})
+    key = busmap.get("elf_sha1")
+    if key in cache:
+        return cache[key]
+    tb = bus_bound(tgt)
+    out = {}
+    if tb:
+        where = defaultdict(set)
+        for ident, hs in subscriptions(tgt).items():
+            for h in hs:
+                where[h].add(ident)
+        T = Target(tgt, busmap)
+        votes = defaultdict(Counter)
+        for ident, _h, lid in busmap["handlers"]:
+            ti, _how = T.locate(lid)
+            if ti is None:
+                continue
+            for j in where.get(tgt.va(ti), ()):
+                votes[ident][j] += 1
+        out = fit_bus_offsets(votes, busmap["bus_bound"], tb)
+    cache[key] = out
+    return out
+
+
+def event_id_here(tgt, ident, rbound):
+    """``(this build's id, how)`` for the reference's bus id ``ident`` (its bus ends at ``rbound``): the same id where
+    the buses match (how ``""``), else the id the event map places it at; ``(None, why)`` when it cannot be told."""
+    tb = bus_bound(tgt)
+    if not tb or not rbound:
+        return None, "this build's event bus could not be read"
+    if tb == rbound:
+        if 0 <= ident <= tb:
+            return ident, ""
+        return None, "the id is outside this build's event bus (0..%d)" % tb
+    differ = ("this build's event bus numbers its events differently (its ids end at %d, the reference's at %d)"
+              % (tb, rbound))
+    bm = busmap_for(rbound)
+    if bm is None:
+        return None, differ + " and no event map reads them across"
+    m = bus_id_map(tgt, bm)
+    if not m:
+        return None, differ + " and too few of the event map's handlers line up here"
+    if ident not in m:
+        return None, differ + " and the event map cannot tell where 0x%x went" % ident
+    if m[ident] == ident:
+        return ident, "the same id here: %s, and the event map's handlers place 0x%x unmoved" % (differ, ident)
+    return m[ident], ("0x%x here for the reference's 0x%x: %s, and the event map's handlers place it there"
+                      % (m[ident], ident, differ))
 
 
 def generation(bound):
@@ -1245,13 +1433,14 @@ class Target:
 
     def via_bus(self, rec, rbound):
         """The end of ball as an event-bus handler: one of the reference's handlers of its
-        end-of-ball event, located here and subscribed to the same event here. Only where the
-        bus numbers its events as the reference's does."""
+        end-of-ball event, located here and subscribed to the same event here (PAD-1389: at this
+        build's own id for it where its bus numbers its events differently, the event map)."""
         ident, handlers = rec
         tgt = self.elf
-        tb = bus_bound(tgt)
-        if not tb or tb != rbound:
-            return None, "this build's event bus numbers its events differently"
+        here, why = event_id_here(tgt, ident, rbound)
+        if here is None:
+            return None, why
+        ident = here
         mine = set(subscriptions(tgt).get(ident, []))
         found = {}
         for h, lid in handlers:
@@ -1321,6 +1510,37 @@ def cabinet_draft(target):
         return []
 
 
+_LED_COUNT = re.compile(r"\s*\(X\d+\)\s*$")
+
+
+def _same_but_count(by_name, name):
+    """PAD-1476 round 4: the target's one insert named like *name* but for the LED count the name ends with: a GI
+    string is "LOWER PLAYFIELD GI-WHT(X9)" on Godzilla LE 1.16 and "(X8)" on the Pro - the Pro 1.16 port lost it, so
+    a block mode's GI dark and the co-op intro's left that string lit. None when the name carries no count, or more
+    than one insert matches."""
+    stem = _LED_COUNT.sub("", name or "")
+    if not stem or stem == name:
+        return None
+    hits = [i for n, i in by_name.items() if _LED_COUNT.sub("", n) == stem]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _named_insert(cache, ref):
+    """The target's insert for a reference `lamp` line by name. PAD-1555: a title may name two inserts alike - Foo
+    Fighters Pro's OVERLORD is an RGB insert (lamp 46) and a single one (lamp 76) - and a map by name kept the last,
+    so the Pro 1.05 port had the single one twice and the RGB insert no line at all. Each reference line takes the one
+    of its kind (RGB or single) not taken yet, in the target's order; the first of the name when none is left."""
+    hits = cache.get("named", {}).get(ref[3]) or []
+    used = cache.setdefault("used", set())
+    for want_kind in (True, False):
+        for i in hits:
+            if id(i) in used or (want_kind and (len(i["lights"]) == 1) != ref[1]):
+                continue
+            used.add(id(i))
+            return i
+    return hits[0] if hits else None
+
+
 def lamp_draft(rest, target, other_title, report, cache):
     """One `lamp` line for the target (item mode-leds), placed by the insert's name in the target's own
     tables (lampmap), with the target's own shot tie where its shot table was read; or a comment."""
@@ -1335,11 +1555,15 @@ def lamp_draft(rest, target, other_title, report, cache):
     if "inserts" not in cache:
         try:
             ins, how, _t = lampmap.inserts(lampmap.Elf(target.b, target.path))
-            cache["inserts"] = ({i["name"]: i for i in ins}, how)
         except SystemExit as e:
-            cache["inserts"] = ({}, str(e))
+            ins, how = [], str(e)
+        named = {}
+        for i in ins:
+            named.setdefault(i["name"], []).append(i)
+        cache["inserts"] = ({n: l[0] for n, l in named.items()}, how)
+        cache["named"], cache["used"] = named, set()
     by_name, how = cache["inserts"]
-    ins = by_name.get(ref[3])
+    ins = _named_insert(cache, ref) or _same_but_count(by_name, ref[3])
     if ins is None:
         report["lamp missing"] += 1
         return "# lamp %-40s left out: the target names no insert %s (%s)" % (rest.split("#")[0].strip(), ref[3], how)
@@ -1365,6 +1589,38 @@ class Draft:
         return "\n".join(self.lines) + "\n"
 
 
+def _draft_event(rest, parts, tgt, recipe, placed, out, report):
+    """One `event` entry of the reference's port into the draft ``out``. Item 147: bus ids are dispatched by shared
+    framework code, but what each id MEANS is measured per build (event_probe.c); a copy is a lead until a mark proves
+    it. PAD-1389: on a bus with more or fewer ids it is kept at this build's own id (:func:`event_id_here`), and left
+    out (with why) where that cannot be told or is past the ids the mode runtime watches."""
+    words = rest.split("#", 1)[0].split()
+    why, how, line = None, "", rest
+    if len(words) >= 3 and words[1] == "site":
+        if ("site", words[2]) not in placed:
+            why = "its site %s was not placed" % words[2]
+    elif len(words) >= 2:
+        try:
+            ident = int(words[1], 0)
+        except ValueError:
+            ident = -1
+        here, how = event_id_here(tgt, ident, recipe.get("bus_bound", 0))
+        if here is None:
+            why, how = how, ""
+        elif here >= BUS_IDS:
+            why, how = ("0x%x here, past the ids the mode runtime watches (0..%d)" % (here, BUS_IDS - 1)), ""
+        elif here != ident:
+            line = re.sub(r"^(\s*\S+\s+)\S+", lambda m: m.group(1) + "0x%x" % here, rest, count=1)
+    if why:
+        out.append("# event %s   <- left out: %s" % (rest, why))
+        report["event left out"] += 1
+        return
+    out.append("#   event %s: COPIED, unverified - prove it with event_probe.c (MODE_SDK.md, Events)%s"
+               % (parts[0] if parts else "?", ("; " + how) if how else ""))
+    out.append("event %s" % line)
+    report["event copied"] += 1
+
+
 def apply_recipe(recipe, port_text, target, game=None, version=None, port_name=None, target_name=None,
                  progress=None, cancel=None):
     """The draft of the target's port from one reference's recipe and port text. `target` is an
@@ -1385,6 +1641,7 @@ def apply_recipe(recipe, port_text, target, game=None, version=None, port_name=N
     started = False
     ref_game = target_game = game
     lamp_cache = tgt.__dict__.setdefault("_lamp_cache", {})
+    lamp_cache["used"] = set()                  # PAD-1555: each draft places its own same-named inserts afresh
     total = max(1, sum(1 for k, _r in entries if k != "#"))
     done = 0
     for key, rest in entries:
@@ -1541,34 +1798,7 @@ def apply_recipe(recipe, port_text, target, game=None, version=None, port_name=N
                                "reference - prove it holds this role" % (cand, anchor))
                 report["scene missing"] += 1
         elif key == "event":
-            # item 147: bus ids are dispatched by shared framework code, but what each id MEANS
-            # is measured per build (event_probe.c); a copy is a lead until a mark proves it
-            words = rest.split("#", 1)[0].split()
-            why = None
-            if len(words) >= 3 and words[1] == "site":
-                if ("site", words[2]) not in placed:
-                    why = "its site %s was not placed" % words[2]
-            elif len(words) >= 2:
-                if tbound is None:
-                    tbound = bus_bound(tgt)
-                rbound = recipe.get("bus_bound", 0)
-                try:
-                    ident = int(words[1], 0)
-                except ValueError:
-                    ident = -1
-                if not tbound or tbound != rbound:
-                    why = ("this build's event bus numbers its events differently (its ids end at %d, "
-                           "the reference's at %d)" % (tbound, rbound))
-                elif not 0 <= ident <= tbound:
-                    why = "the id is outside this build's event bus (0..%d)" % tbound
-            if why:
-                out.append("# event %s   <- left out: %s" % (rest, why))
-                report["event left out"] += 1
-                continue
-            out.append("#   event %s: COPIED, unverified - prove it with event_probe.c (MODE_SDK.md, Events)"
-                       % (parts[0] if parts else "?"))
-            out.append("event %s" % rest)
-            report["event copied"] += 1
+            _draft_event(rest, parts, tgt, recipe, placed, out, report)
         elif key == "lamp":
             out.append(lamp_draft(rest, tgt, title_of(target_game) != title_of(ref_game), report, lamp_cache))
         elif key == "cablamp":

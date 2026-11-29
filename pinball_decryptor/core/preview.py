@@ -58,18 +58,15 @@ PUBLIC_KEYS = (
 )
 
 #: The preview features this version of the app has, by id, with the name people see.
-FEATURES = {
-    # Stern Spike 3 (Pi-4 secure-boot era): decrypt a secure SD image or a
-    # .spk package and extract its assets.  Behind a code while it is new.
-    "spike3": "Stern Spike 3",
-}
+FEATURES = {}
 #: Features that WERE previews and are now in every copy, switched on with no code
 #: (the mode maker, PAD-763). :func:`enabled` answers yes for them; a code that names
 #: one says it is no longer needed. The Visual Pinball tab (PAD-802) joined them in
-#: PAD-1136.
+#: PAD-1136, and Stern Spike 3 (a secure SD image or a .spk package) in PAD-1440.
 RELEASED = {
     "modes": "Mode maker",
     "vpx": "Visual Pinball",
+    "spike3": "Stern Spike 3",
 }
 
 _NAME_MAX = 64
@@ -297,6 +294,26 @@ def judge(codes, today=None, public_keys=None):
             st.active = bool(known)
         rows.append(st)
     return frozenset(active), rows
+
+
+def without_spent(codes, public_keys=None):
+    """The stored *codes* without the ones nobody needs any more: a code that
+    checks out and names only features now in every copy (:data:`RELEASED`).
+    A code that does not decode, or names anything else (a preview still to
+    unlock, a feature this version lacks), is kept: its line in the log is
+    the only word its holder gets about it."""
+    kept = []
+    for text in codes or ():
+        if isinstance(text, str) and text.strip():
+            try:
+                g = decode(text, public_keys)
+            except PreviewCodeError:
+                g = None
+            if g is not None and g.features and all(
+                    f in RELEASED for f in g.features):
+                continue
+        kept.append(text)
+    return kept
 
 
 def load(codes, today=None, public_keys=None):

@@ -422,6 +422,10 @@ def test_modes_tab_new_code_mode_copies_the_template_and_opens_the_sdk(tmp_path,
         assert opened == [path]
         w.call("modes.open_sdk_doc")
         assert opened[-1].endswith("MODE_SDK.md") and os.path.isfile(opened[-1])
+        # PAD-1410: the MPF porting guide beside it, offered in the same step
+        w.call("modes.open_mpf_doc")
+        assert opened[-1].endswith("MPF_PORTING.md") and os.path.isfile(opened[-1])
+        assert _st(w)["mpf_doc"] == opened[-1]
 
 
 @pytest.mark.usefixtures("preview_modes_on")
@@ -975,6 +979,32 @@ def test_keep_built_screen_names_only_the_screen_the_build_made():
 
 
 @pytest.mark.usefixtures("preview_modes_on")
+def test_try_it_record_follows_its_own_launch_when_the_run_comes_up(tmp_path, monkeypatch):
+    """PAD-1669: Try it's record of what the game carries is made before the emulator launches, so it held the run
+    before that launch; once the run came up the next look at it took the run as gone, and the video mode editor's
+    try rebuilt and rebooted a game that carried its mode. The run going live now hands the record its launch."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    with web_app(tmp_path, mfr="stern") as w:
+        _project(w, project)
+        _no_wsl(monkeypatch)
+        svc = _svc(w)
+        launch, up = [6], [False]
+        svc._running_fn = lambda: up[0]
+        svc._run_id_fn = lambda: launch[0]
+        svc._tryit_live = {"project": str(project), "slots": {}, "signatures": {}, "stage": "", "run": 6,
+                           "codes": ["night-harbour"]}
+        w.run(lambda: svc._tryit_set("starting"))
+        launch[0], up[0] = 7, True                       # the emulator's launch is up
+        w.run(svc._tryit_tick)
+        assert svc._tryit["state"] == "live" and svc._tryit["run"] == 7
+        live = w.run(svc._tryit_live_now)
+        assert live is not None and live["run"] == 7 and live["codes"] == ["night-harbour"]
+        launch[0] = 8                                    # another Start: the record is not this run's
+        assert w.run(svc._tryit_live_now) is None
+
+
+@pytest.mark.usefixtures("preview_modes_on")
 def test_modes_tab_start_mode_now_reaches_only_a_mode_the_running_game_has(tmp_path, monkeypatch):
     """Start mode now names a SLOT, and the game's slot K is whatever Try it installed
     there. A mode added after Try it (BRAVO, between ALPHA and CHARLIE) would take
@@ -1494,10 +1524,10 @@ def test_modes_tab_on_a_tmnt_pro_project_lists_its_shots_and_greys_what_it_canno
         _project(w, project)
         st = _st(w)
         names = [n for n, _m in tmnt.shots]
-        assert len(names) == 17
+        assert len(names) == 17 + 18                    # PAD-1403: + the buttons' shots
         assert st["profile"]["shots"] == names
         title = st["title_text"]
-        assert "TMNT Pro 1.59" in title and "17 shots" in title and "port" not in title
+        assert "TMNT Pro 1.59" in title and "35 shots" in title and "port" not in title
         assert st["title_port"] == "turtles_pro-1.59.port"          # the head's tooltip has it
         assert [e["name"] for e in st["examples"]] == ["TARGET RUSH"]
         assert st["new_ok"] is True
@@ -1541,7 +1571,7 @@ def test_modes_tab_premium_1_16_project_offers_godzillas_names(tmp_path):
         _project(w, project)
         st = _st(w)
         names = st["profile"]["shots"]
-        assert len(names) == 26 and "Shield target center" in names and "Maser target" in names
+        assert len(names) == 26 + 15 and "Shield target center" in names and "Maser target" in names
         assert {"Right scoop", "Mecha exit top"} <= set(names)                                 # PAD-658
         assert {"Action button", "Left flipper button", "Right flipper button"} <= set(names)   # PAD-228
         assert "Left spinner" in names and "Top spinner" in names and "Shield ramp spinner" in names
@@ -1604,7 +1634,7 @@ def test_modes_tab_jaws_greys_lights_and_screen_and_a_godzilla_mode_is_retargete
         monkeypatch.setattr(w.window, "append_log", log)
         _project(w, project)
         st = _st(w)
-        assert len(st["profile"]["shots"]) == 27 and st["profile"]["cols"] == 3
+        assert len(st["profile"]["shots"]) == 27 + 18 and st["profile"]["cols"] == 3   # PAD-1403
         assert not st["dis"]["screen"]              # item 164: its score panel carries a screen
         assert not st["dis"]["lights"]              # item 164: every insert in the mode's colour
         assert not st["dis"]["clip"] and "clip" not in st["reasons"]
@@ -1729,7 +1759,7 @@ def test_modes_tab_no_port_card_after_another_title_never_rewrites_a_modes_shots
         jaws = _modes_card_project(tmp_path, "jaws_le-1_02_0.Release.16G.sdcard.raw", "1.02.0",
                                    folder="jaws")
         _project(w, jaws)
-        assert len(_st(w)["profile"]["shots"]) == 27
+        assert len(_st(w)["profile"]["shots"]) == 27 + 18
         empty = _modes_card_project(tmp_path, "godzilla_pro-1_14_0_spike2.Release.8G.sdcard.raw",
                                     "1.14.0", folder="empty")
         _project(w, empty)

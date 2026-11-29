@@ -7,7 +7,8 @@ machine nothing preloads anything, so this writes an install ISO whose root
 carries the SDK and one guarded line in scripts/rungame.sh that loads it:
 
   /jjpe/gen1/padmodes/jjpmodes.so      the runtime (built by buildmods.sh)
-  /jjpe/gen1/padmodes/modes/           title.cfg + *.mode, as given
+  /jjpe/gen1/padmodes/modes/           title.cfg + *.mode + the modes' own sound,
+                                       picture and video files, as given
   /jjpe/gen1/padmodes/build.json       what was written, with sha256s
   /jjpe/gen1/scripts/padmodes.sh       exports LD_PRELOAD + JJP_MODS_DIR
   /jjpe/gen1/scripts/rungame.sh        + MODES_HOOK_LINES after runonce.sh
@@ -23,7 +24,9 @@ Turning the modes off on a machine without reinstalling: create
 /jjpe/perm/padmodes.off (padmodes.sh checks for it).
 
     mkjjpmodes.py check --modes DIR [--port PORT.json]
-    mkjjpmodes.py build --iso IN.iso --modes DIR --out OUT.iso [--so jjpmodes.so]   (root, WSL)
+    mkjjpmodes.py code --modes DIR [--all]     (the modes' own C++ -> <name>.so; needs g++, root installs it)
+    mkjjpmodes.py build --iso IN.iso --modes DIR --out OUT.iso [--port P.json] [--so jjpmodes.so]   (root, WSL)
+        (no --so: the runtime is built from jjpmodes.c against the ISO's own glibc)
     mkjjpmodes.py inspect --iso OUT.iso
 """
 import argparse
@@ -33,7 +36,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +54,8 @@ RUNONCE_LINE = "$JJPEDIR/scripts/runonce.sh"
 ISO_MODES_DIR = "/jjp/padmodes"
 OFF_SWITCH = "/jjpe/perm/padmodes.off"
 SO_DEFAULT = "/var/tmp/jjpmodes.so"
+#: the image's glibc, where the runtime is linked against it (buildmods.sh JJP_MODS_LIBDIR)
+ROOT_LIBDIR = "/lib/x86_64-linux-gnu"
 MODES_HOOK_MARK = "# PAD custom modes:"
 MODES_HOOK_LINES = [
     "",
@@ -64,7 +71,7 @@ PADMODES_SH = """#!/bin/sh
 if [ -r $JJPEDIR/padmodes/jjpmodes.so ] && [ ! -e %(off)s ]; then
     export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }$JJPEDIR/padmodes/jjpmodes.so"
     export JJP_MODS_DIR=$JJPEDIR/padmodes/modes
-    echo "PAD custom modes: $(ls $JJPEDIR/padmodes/modes | grep -c '\\.mode$') mode(s) loaded"
+    echo "PAD custom modes: $(ls $JJPEDIR/padmodes/modes | grep -c '\\.mode$') mode(s), $(ls $JJPEDIR/padmodes/modes | grep -c '\\.stock$') changed game mode(s) loaded"
 fi
 """ % {"off": OFF_SWITCH}
 
@@ -73,25 +80,325 @@ class Refused(Exception):
     pass
 
 
+# ============================================================================= USB stick
+# A mode stick (PAD-1349): modes onto a machine with no reinstall.  The game's
+# service menu Update USB screen has a hot fix: on that screen Plus, Minus, Plus,
+# Minus asks "Press ENTER to apply HOTFIX", two ENTERs run scripts/hotfix.sh,
+# and that runs /mnt/usb/hotfix/runme.sh with /bin/dash (as the game, root)
+# and reboots.  Nothing is verified, and nothing outside what runme.sh writes
+# changes: scores and settings in /jjpe/perm stay as they are.  The same stick
+# turns the modes off, on, or takes them out again.
+STICK_ACTIONS = ("install", "off", "on", "remove")
+STICK_DIR = "hotfix"
+STICK_LOG = "padmodes_install.log"
+RUNME_SH = r"""#!/bin/dash
+# PAD custom modes stick (mkjjpmodes.py stick, PAD-1349), written @WRITTEN@.
+# Run by the game's own scripts/hotfix.sh from the service menu's Update USB
+# screen (Plus, Minus, Plus, Minus, then ENTER twice); the game reboots after.
+# Scores and settings in /jjpe/perm are never touched (only @OFF@).
+ACTION=@ACTION@
+GAME=@GAME@
+SRC=$(dirname "$0")
+STICK=$(dirname "$SRC")
+J=${JJPEDIR:-/jjpe/gen1}
+OFF=${PAD_STICK_OFF:-@OFF@}            # the two overrides are for tests only
+LOG=${PAD_STICK_LOG:-/jjpe/temp/@LOG@}
+MARK='@MARK@'
+ANCHOR='@ANCHOR@'
+say() {
+    echo "$(date '+%F %T') $*" >> "$LOG"
+    echo "$(date '+%F %T') $*" >> "$STICK/@LOG@" 2>/dev/null
+}
+fail() { say "FAILED: $*"; exit 1; }
+say "PAD custom modes stick: $ACTION${GAME:+ for $GAME} on $J"
+if [ -n "$GAME" ] && [ ! -e "$J/$GAME/game" ]; then
+    fail "this stick is for $GAME, and this machine has no $J/$GAME/game - nothing changed"
+fi
+unhook() {
+    # rungame.sh without the hook lines (mkjjpmodes.strip_modes_hook)
+    awk -v m="$MARK" '
+        index($0, m) == 1 { h = 0; s = 1; next }
+        s { s = 0; next }
+        { if (h) print ""; h = 0 }
+        $0 == "" { h = 1; next }
+        { print }
+        END { if (h) print "" }' "$J/scripts/rungame.sh" > "$J/scripts/rungame.sh.pad" || return 1
+    cat "$J/scripts/rungame.sh.pad" > "$J/scripts/rungame.sh" && rm -f "$J/scripts/rungame.sh.pad"
+}
+case "$ACTION" in
+off)
+    mkdir -p "$(dirname "$OFF")" && touch "$OFF" || fail "could not create $OFF"
+    sync; say "modes OFF ($OFF created); a stick with 'on' turns them back on"
+    ;;
+on)
+    rm -f "$OFF"; sync; say "modes ON ($OFF removed)"
+    ;;
+remove)
+    if grep -q "^$MARK" "$J/scripts/rungame.sh"; then unhook || fail "could not edit rungame.sh"; fi
+    rm -rf "$J/padmodes" "$J/scripts/padmodes.sh"
+    sync; say "modes REMOVED: $J/padmodes gone, rungame.sh as shipped"
+    ;;
+install)
+    [ -r "$SRC/padmodes/jjpmodes.so" ] || fail "no padmodes/jjpmodes.so on the stick"
+    ( cd "$SRC" && sha256sum -c --quiet padmodes.sha256 ) >> "$LOG" 2>&1 \
+        || fail "a file on the stick does not match what was written (copy it again)"
+    if ! grep -q "^$MARK" "$J/scripts/rungame.sh"; then
+        n=$(awk -v a="$ANCHOR" '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) } t == a { n++ } END { print n + 0 }' "$J/scripts/rungame.sh")
+        [ "$n" = 1 ] || fail "rungame.sh has $n '$ANCHOR' lines, not 1 - not edited, nothing changed"
+    fi
+    rm -rf "$J/padmodes.new" && mkdir -p "$J/padmodes.new" \
+        && cp -r "$SRC/padmodes/." "$J/padmodes.new/" || fail "could not copy the modes"
+    chown -R 0:0 "$J/padmodes.new"; chmod 0755 "$J/padmodes.new/jjpmodes.so"
+    chmod 0644 "$J/padmodes.new/modes/"* "$J/padmodes.new/build.json"
+    rm -rf "$J/padmodes" && mv "$J/padmodes.new" "$J/padmodes" || fail "could not put the modes in place"
+    cp "$SRC/padmodes.sh" "$J/scripts/padmodes.sh" && chmod 0755 "$J/scripts/padmodes.sh" \
+        || fail "could not write scripts/padmodes.sh"
+    if ! grep -q "^$MARK" "$J/scripts/rungame.sh"; then
+        awk -v a="$ANCHOR" -v m='@HOOK1@' -v g='@HOOK2@' '
+            { print; t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
+            t == a { print ""; print m; print g }' "$J/scripts/rungame.sh" > "$J/scripts/rungame.sh.pad" \
+            && cat "$J/scripts/rungame.sh.pad" > "$J/scripts/rungame.sh" && rm -f "$J/scripts/rungame.sh.pad" \
+            || fail "could not hook rungame.sh"
+    fi
+    rm -f "$OFF"
+    sync
+    say "INSTALLED $(ls "$J/padmodes/modes" | grep -c '\.mode$') mode(s): @NAMES@"
+    ;;
+*)
+    fail "unknown action $ACTION"
+    ;;
+esac
+exit 0
+"""
+
+STICK_README = """PAD custom modes stick: %(what)s
+Written %(written)s by mkjjpmodes.py %(version)s.
+
+1. Copy the folder "hotfix" (and this file) to the top of a USB stick (FAT32).
+2. Machine on, coin door open: open the service menu and go to its USB update
+   screen (Software Update > USB Update), stick in. It says "No update data
+   was found"; that is expected.
+3. Hold the LEFT FLIPPER button and, still holding it, press
+   Plus, Minus, Plus, Minus. It asks "Press ENTER to apply HOTFIX".
+   Press ENTER, then ENTER again.
+4. The game reboots. Take the stick out. What happened is written to
+   %(log)s on the stick (and /jjpe/temp/%(log)s on the machine).
+
+Scores, audits and settings are not touched. This stick only runs on
+%(game)s.
+"""
+
+
+def stick(a):
+    """A USB stick folder that installs the modes (or turns them off/on, or removes them) through
+    the game's own Update USB hot fix.  No root, no ISO: plain files, any OS."""
+    action = a.action
+    written = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    out = os.path.abspath(a.out)
+    hot = os.path.join(out, STICK_DIR)
+    if os.path.exists(hot) and not a.force:
+        raise Refused("%s already exists (--force replaces it)" % hot)
+    game = a.game or ""
+    modes, names = [], ""
+    if action == "install":
+        if not a.modes:
+            raise Refused("install needs --modes")
+        so = a.so
+        if not so and a.iso:
+            so = runtime(argparse.Namespace(iso=a.iso, out=os.path.join(tempfile.mkdtemp(prefix="padmodes_rt_"), "jjpmodes.so"),
+                                            workdir=None, cache_dir=None), quiet=True)
+        so = os.path.abspath(so or SO_DEFAULT)
+        if not os.path.isfile(so):
+            raise Refused("%s does not exist - build it with buildmods.sh, or give --iso (the stock ISO) "
+                          "and it is built against the game's own glibc" % so)
+        with open(so, "rb") as f:
+            if f.read(4) != b"\x7fELF":
+                raise Refused("%s is not an ELF library" % so)
+        port = json.load(open(a.port)) if a.port else None
+        modes, problems = check_modes(a.modes, port)
+        for p in problems:
+            print("problem: " + p)
+        if problems and not a.force:
+            raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
+        if not modes:
+            raise Refused("no .mode files in %s" % a.modes)
+        tc = os.path.join(a.modes, "title.cfg")
+        if not game and os.path.isfile(tc):
+            with open(tc, encoding="utf-8") as f:
+                game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
+        names = ", ".join(m.get("name") or m["file"] for m in modes)
+    if not re.match(r"^[A-Za-z0-9_.-]*$", game):
+        raise Refused("game %r: letters, digits, _ . - only" % game)
+    if not game and not a.any_game:
+        raise Refused("which game is this stick for? title.cfg's 'game' key or --game "
+                      "(--any-game writes one that runs on any title)")
+    if os.path.exists(hot):
+        shutil.rmtree(hot)
+    os.makedirs(hot)
+
+    def write(rel, data, binary=False):
+        p = os.path.join(hot, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data if binary else data.encode("utf-8"))
+        return p
+
+    sums = []
+    if action == "install":
+        def put(src, rel):
+            with open(src, "rb") as f:
+                data = f.read()
+            write(rel, data, binary=True)
+            sums.append((hashlib.sha256(data).hexdigest(), rel))
+        put(so, "padmodes/jjpmodes.so")
+        for fn, p in folder_files(a.modes):       # .mode, .stock, title.cfg and the modes' own media
+            put(p, "padmodes/modes/" + fn)
+        manifest = collections.OrderedDict([
+            ("tool", TOOL), ("version", VERSION), ("written", written), ("via", "usb hot fix"),
+            ("game", game),
+            ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
+                       for m_ in modes]),
+            ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+            ("so_sha256", sums[0][0]),
+        ])
+        bj = (json.dumps(manifest, indent=1) + "\n").encode()
+        write("padmodes/build.json", bj, binary=True)
+        sums.append((hashlib.sha256(bj).hexdigest(), "padmodes/build.json"))
+        write("padmodes.sh", PADMODES_SH)
+        write("padmodes.sha256", "".join("%s  %s\n" % s for s in sums))
+    runme = RUNME_SH
+    for k, v in (("@WRITTEN@", written), ("@ACTION@", action), ("@GAME@", game), ("@OFF@", OFF_SWITCH),
+                 ("@LOG@", STICK_LOG), ("@MARK@", MODES_HOOK_MARK), ("@ANCHOR@", RUNONCE_LINE),
+                 ("@HOOK1@", MODES_HOOK_LINES[1]), ("@HOOK2@", MODES_HOOK_LINES[2]),
+                 ("@NAMES@", names.replace("'", "").replace('"', "").replace("$", "").replace("`", ""))):
+        runme = runme.replace(k, v)
+    write("runme.sh", runme)
+    what = {"install": "install %d mode(s): %s" % (len(modes), names), "off": "turn the custom modes OFF",
+            "on": "turn the custom modes back ON", "remove": "take the custom modes out"}[action]
+    with open(os.path.join(out, "PADMODES_README.txt"), "wb") as f:
+        f.write((STICK_README % {"what": what, "written": written, "version": VERSION, "log": STICK_LOG,
+                                 "game": game or "any JJP title"}).replace("\n", "\r\n").encode())
+    print("wrote %s: %s%s" % (hot, what, " (%s only)" % game if game else ""))
+    return 0
+
+
 # ============================================================================= mode files
 #: every key jjpmodes.c reads (apply_kv), and what its value is
 KEYS = collections.OrderedDict([
     ("name", "text"), ("title", "text"), ("start", "switches"), ("start_count", "int"),
     ("shots", "switches"), ("points", "int"), ("seconds", "int"), ("complete", "int"),
-    ("complete_points", "int"), ("sound_start", "sound"), ("sound_shot", "sound"),
-    ("sound_end", "sound"), ("sound_complete", "sound"), ("lamps", "lamps"), ("lamp_color", "rgb"),
+    ("complete_points", "int"), ("sound_start", "sound_or_file"), ("sound_shot", "sound_or_file"),
+    ("sound_end", "sound_or_file"), ("sound_complete", "sound_or_file"),
+    ("sound_channel", ("fanfare", "fx", "speech", "music")), ("sound_like", "sound"), ("music_like", "sound"),
+    ("music", "sound_file"), ("picture", "picture_file"), ("picture_at", "box"),
+    ("video", "video_file"), ("video_at", "box"), ("video_loop", ("yes", "no")),
+    ("lamps", "lamps"), ("lamp_color", "rgb"),
     ("lamp_blink", "int"), ("font_title", "font"), ("font_value", "font"), ("font_timer", "font"),
     ("title_color", "rgba"), ("value_color", "rgba"), ("timer_color", "rgba"), ("panel_color", "rgba"),
-    ("game_modes", ("pause", "end", "ignore")),
-    ("panel", ("middle", "bottom", "top")),
+    ("game_modes", ("hold", "pause", "end", "ignore")),
+    ("hold_multiballs", ("yes", "no")), ("allow_game_modes", "text"),
+    ("panel", ("middle", "bottom", "top", "none")),
+    # PAD-1515: the layout editor's places: the panel's box (% of the screen; it takes the panel word's
+    # place) and its three lines' boxes (% of the panel), each line fitted into its box
+    ("panel_at", "box"), ("title_at", "box"), ("value_at", "box"), ("timer_at", "box"),
+    # PAD-1353: balls and coils
+    ("multiball", "multiball"), ("multiball_on", "switches"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
+    ("coil_start", "coil_pulse"), ("coil_shot", "coil_pulse"), ("coil_complete", "coil_pulse"),
+    ("coil_hold", "coil_hold"), ("coil_hold_on", "hold_on"),
+    # PAD-1354 start rules (jjpmodes.c "start rules")
+    ("start_on", "events"), ("start_after", "after"), ("start_score", "int"),
+    ("start_combo", "switches"), ("combo_seconds", "int"),
+    ("start_count_reset", ("game", "ball")), ("start_once", ("no", "ball", "game")),
+    # PAD-1384: its own C++ - <name>.cpp, built to <name>.so in the mode folder (modes/sdk/jjp_mode.h)
+    ("code", "code"),
+    # PAD-1674: a video mode (the app's Video modes editor; <slug>.vmpack / .vmcfg and its files beside it), and
+    # where its ball is held: a ball holder's global (BallHolder: vuk_tv...), none, or empty (the start switch's)
+    ("video_mode", "code"), ("video_hold", "code"),
+    # PAD-1508: Spike 2's rules, carried over (MODES.md "Spike 2's rules")
+    ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
+    ("penalty", "penalty"), ("start_max", "int"), ("cooldown", "int"), ("start_also", "start_also"),
+    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_shot_every", "int"),
+    ("lamp_pattern", ("solid", "blink", "pulse", "chase")),
+    # PAD-1508 run 2: a mode in a game mode's place; a mode inside another (Spooky only)
+    ("in_place_of", "in_place"), ("inside", "no_inside"),
+    # PAD-1512: the game's modes played (a wizard mode's rule), its progress board, a game type
+    ("start_all", "played"), ("start_all_count", "int"), ("progress", "progress"), ("progress_at", "box"),
+    ("progress_seconds", "int"), ("game_type", "game_type"),
 ])
+#: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32}
+#: title.cfg keys given on several lines (PAD-1515)
+TITLE_REPEATABLE = ("screen_move", "screen_hide")
+#: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
+START_EVENTS = collections.OrderedDict([
+    ("ball_start", "HookBallStart_"), ("first_ball", "HookFirstBall_"), ("last_ball", "HookLastBall_"),
+    ("valid_playfield", "HookValidPlayfield_"), ("ball_saved", "HookBallSave_"),
+    ("extra_ball", "HookExtraBallAwarded_"), ("multiball_end", "HookMultiballEnd_"),
+])
+#: keys that start a mode on their own
+START_RULES = ("start", "start_on", "start_after", "start_score", "start_combo", "in_place_of", "start_all", "game_type")
+
+
+def start_text(m):
+    """What starts a mode, for a summary line: its start switches and any start rules."""
+    parts = [m["start"]] if m.get("start") else []
+    for k, label in (("start_on", "on"), ("start_after", "after"), ("start_score", "score"), ("start_combo", "combo"),
+                     ("in_place_of", "in place of"), ("start_all", "after all of"), ("game_type", "game type")):
+        if m.get(k):
+            parts.append("%s %s" % (label, m[k]))
+    return "; ".join(parts)
 #: keys only title.cfg takes
 TITLE_KEYS = collections.OrderedDict([
     ("game", "text"), ("ingame_state", "int"), ("background_modes", "modes"),
+    ("coil_holds", ("on", "off")),
+    ("game_type_normal", "text"), ("game_type_title", "text"),     # PAD-1512: the attract menu's lines
+    # PAD-1512: the attract menu's look (MODES.md "The game type menu's look")
+    ("game_type_hint", "text"), ("game_type_at", "box"),
+    ("game_type_panel_color", "rgba"), ("game_type_bar_color", "rgba"), ("game_type_title_color", "rgba"),
+    ("game_type_item_color", "rgba"), ("game_type_pick_color", "rgba"), ("game_type_pick_bar_color", "rgba"),
+    ("game_type_hint_color", "rgba"),
+    ("game_type_font_title", "font"), ("game_type_font_item", "font"), ("game_type_font_hint", "font"),
+    ("game_type_picture", "picture_file"), ("game_type_picture_at", "box"),
+    # PAD-1515: the menu's heading, its lines and its hint, each a box in % of the menu's box
+    ("game_type_title_at", "box"), ("game_type_lines_at", "box"), ("game_type_hint_at", "box"),
+    # PAD-1515: the game's own screen: a part it draws (a sprite, an animation, a movie, a font: the game's
+    # object that holds it, by its exported name) moved, scaled or hidden (MODES.md "The game's own screen")
+    ("screen_move", "screen_move"), ("screen_hide", "screen_hide"),
 ])
-MAX_MODES, MAX_LIST, MAX_SHOT_SWITCHES = 24, 24, 96
+#: how many screen_move + screen_hide lines the runtime takes (jjpmodes.c GS_MOVES)
+MAX_SCREEN_LINES = 64
+#: keys a .stock file takes (jjpmodes.c apply_stock_kv): one of the GAME's own modes, changed (PAD-1351)
+STOCK_KEYS = collections.OrderedDict([
+    ("mode", "stockmode"), ("seconds", "int"), ("points", "int"), ("points_x", "decimal"),
+    ("shots_off", "shots"), ("shots_add", "shotadds"),
+])
+MAX_MODES, MAX_LIST, MAX_SHOT_SWITCHES, MAX_STOCK = 24, 24, 96, 32
+MAX_ALL, MAX_GAME_TYPES = 32, 9     # jjpmodes.c: start_all names / progress lines; game types on the menu
+MODE_FILES = (".mode", ".stock")
+#: a mode's own files (PAD-1352): what the runtime's Allegro / FFmpeg read, by extension
+MEDIA_EXTS = {
+    "sound_file": ("wav", "ogg", "flac", "opus"),
+    "picture_file": ("png", "jpg", "jpeg", "bmp", "tga"),
+    "video_file": ("webm", "mkv", "mp4"),
+}
 _INT = re.compile(r"^-?[0-9][0-9,_]*$")
+_BOX = re.compile(r"^\s*-?[0-9.]+%?([ ,\t]+-?[0-9.]+%?){3}\s*$")
+
+
+def media_kind(fn):
+    """'sound_file' / 'picture_file' / 'video_file' for a file name by its extension, or None."""
+    ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+    for kind, exts in MEDIA_EXTS.items():
+        if ext in exts:
+            return kind
+    return None
+
+
+def is_sound_file(v):
+    """A sound_* value naming a file of the mode's own (as jjpmodes.c's is_media_file reads it)."""
+    return media_kind(v) == "sound_file"
 _HEX = re.compile(r"^#?[0-9A-Fa-f]+$")
+_DEC = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 
 
 def parse_cfg(text):
@@ -114,16 +421,226 @@ def _names(v):
     return [t for t in re.split(r"[ ,\t]+", v) if t]
 
 
+def _coil_problem(name, want, port):
+    """A coil a mode names, against the port's `coils` (jjpport.py coil_rules)."""
+    if not name.startswith("coil_"):
+        return "%s is not a coil name (coil_...)" % name
+    coils = {c["symbol"]: c for c in (port or {}).get("coils", [])}
+    if not coils:
+        return None
+    c = coils.get(name)
+    if c is None:
+        return "not in %s: %s" % (port.get("title", "this game"), name)
+    if not c["pulse"]:
+        return "%s is one of the game's own ball, flipper, power or motor coils: a mode may not fire it" % name
+    if want == "hold" and not c["hold"]:
+        return "%s is not built to stay on (a magnet, diverter, post, gate, shaker or light): a mode may only pulse it" % name
+    return None
+
+
+def _int_in(v, lo, hi, what):
+    if not _INT.match(v):
+        return "%s must be a whole number" % what
+    return None if lo <= int(v.replace(",", "").replace("_", "")) <= hi else "%s must be %d-%d" % (what, lo, hi)
+
+
+def progress_box(words):
+    """A progress line's words -> (its words without a box, its box "x y w h" or None) (PAD-1515):
+    four numbers after its pictures are the pane's own box, % of the screen."""
+    if len(words) >= 6 and all(_NUMW.match(w) for w in words[-4:]):
+        return words[:-4], " ".join(words[-4:])
+    return words, None
+
+
+_NUMW = re.compile(r"^-?[0-9.]+%?$")
+_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
+    words = _names(v)
+    if kind == "code":
+        return None if CODE_NAME.match(v) else "must be a name of letters, digits and _ (its <name>.cpp)"
+    if kind == "multiball":       # <balls in play 2-6> [ball save s 0-120]
+        if not 1 <= len(words) <= 2:
+            return "must be <balls in play> [ball save seconds]"
+        return _int_in(words[0], 2, 6, "balls") or (len(words) > 1 and _int_in(words[1], 0, 120, "ball save")) or None
+    if kind == "ball_save":
+        return _int_in(v, 1, 120, "seconds")
+    if kind == "add_ball":        # <switches> [times 1-6]
+        if words and _INT.match(words[-1]):
+            p = _int_in(words[-1], 1, 6, "times")
+            if p:
+                return p
+            words = words[:-1]
+        if not words:
+            return "must name a switch"
+        return check_value("switches", " ".join(words), port)
+    if kind == "coil_pulse":      # <coil> [ms]
+        if not 1 <= len(words) <= 2:
+            return "must be <coil> [ms]"
+        return (len(words) > 1 and _int_in(words[1], 1, 1000, "ms")) or _coil_problem(words[0], "pulse", port)
+    if kind == "coil_hold":       # <coil> <ms> [power of 32]
+        if not 2 <= len(words) <= 3:
+            return "must be <coil> <ms> [power of 32]"
+        return (_int_in(words[1], 100, 5000, "ms") or (len(words) > 2 and _int_in(words[2], 1, 16, "power"))
+                or _coil_problem(words[0], "hold", port))
+    if kind == "hold_on":
+        return None if v in ("start", "shots") else check_value("switches", v, port)
+    if kind in ("shot_points", "start_also"):   # <switches> <points> / <switches> [count 1-99] (PAD-1508)
+        parts = v.split()                     # the last word by spaces: points may be written 3,000,000
+        last = parts[-1] if parts else ""
+        if kind == "shot_points":
+            if len(parts) < 2 or not _INT.match(last):
+                return "must be <switches> <points>"
+            return check_value("switches", " ".join(parts[:-1]), port)
+        if _INT.match(last):
+            p = _int_in(last, 1, 99, "count")
+            if p:
+                return p
+            parts = parts[:-1]
+        return check_value("switches", " ".join(parts), port) if parts else "must name a switch"
+    if kind == "needs":           # <a mode of ours> [ball|game]; the name is checked against the folder
+        return None if v.strip() and v.strip() not in ("ball", "game") else "must name one of the folder's modes"
+    if kind == "sound_at":        # <seconds left> <sound or file>
+        parts = v.split(None, 1)
+        if len(parts) < 2 or not _INT.match(parts[0]):
+            return "must be <seconds left> <sound>"
+        return _int_in(parts[0], 1, 600, "seconds left") or check_value("sound_or_file", parts[1].strip(), port)
+    if kind == "in_place":        # the game's modes (globals or classes), as start_after without "any"
+        if not words or "any" in words:
+            return "must name the game's modes (any is start_after's)"
+        return check_value("after", v, port)
+    if kind == "played":          # PAD-1512 start_all: the game's modes / multiballs (globals or classes)
+        if not words:
+            return "must name the game's modes or multiballs"
+        if len(words) > MAX_ALL:
+            return "names %d; the runtime takes %d" % (len(words), MAX_ALL)
+        pl = (port or {}).get("played")
+        if port is None or pl is None:
+            return None       # a report from before PAD-1512: the runtime says on the machine
+        if not pl.get("can_watch"):
+            return "cannot work on %s: it has no game start hook or player-up call to count plays by" % port.get("title", "this game")
+        st = port.get("stock") or {}
+        objects = set(st.get("objects") or ()) | set(port.get("game_modes") or ())
+        known = set(pl.get("names") or ()) | objects
+        # a mode global's name is known only from a live map (jjpstock.py live): without one, only
+        # a class-like name (CamelCase) can be refused
+        missing = [t for t in words if t not in known and (objects or t[:1].isupper())]
+        return None if not missing else "not a game mode or multiball of %s: %s" % (port.get("title", "this game"), " ".join(missing))
+    if kind == "progress":        # <game mode> <picture> [<unlit picture>] [x y w h]
+        words, box = progress_box(words)
+        if box is not None:
+            p = check_value("box", box)
+            if p:
+                return "its box " + p
+        if not 2 <= len(words) <= 3:
+            return "must be <game mode> <picture> [<unlit picture>] [x y w h]"
+        for w in words[1:]:
+            p = check_value("picture_file", w, port)
+            if p:
+                return p
+        return None
+    if kind == "game_type":       # its line on the attract menu
+        if not v.strip() or len(v) > 40:
+            return "must be its line on the attract menu (1-40 characters)"
+        gt = ((port or {}).get("played") or {}).get("game_type")
+        if gt is not None and not gt.get("can"):
+            return "cannot work on %s: it exports no flipper button calls (jjpe_is_left/right_flipper_pressed)" % port.get("title", "this game")
+        return None
+    if kind == "inside":          # one of the folder's modes, checked against the folder (Spooky)
+        return None if v.strip() else "must name one of the folder's modes"
+    if kind == "no_inside":
+        return ("cannot work on JJP: our modes run one at a time there (game_modes), so one cannot run "
+                "inside another")
+    if kind == "penalty":
+        return ("cannot work on JJP: the game's engine has no call that takes points away "
+                "(it only adds them), so the runtime ignores it")
     if isinstance(kind, tuple):
         return None if v in kind else "must be one of %s" % ", ".join(kind)
     if kind == "int":
         return None if _INT.match(v) else "must be a whole number"
+    if kind == "sound_or_file":
+        if is_sound_file(v):
+            return None
+        kind = "sound"
+    if kind in MEDIA_EXTS:
+        ok = media_kind(v) == kind and "/" not in v and "\\" not in v
+        return None if ok else "must be a file in the mode folder ending .%s" % ", .".join(MEDIA_EXTS[kind])
+    if kind in ("screen_move", "screen_hide"):   # PAD-1515: <name> [<dx> <dy> [<scale>]]
+        w = v.split()
+        if not w or not _PART.match(w[0]):
+            return "must start with the name of a part the game draws (its object's name, e.g. sp_brat_charlie or font_score)"
+        if kind == "screen_hide":
+            return None if len(w) == 1 else "must be the part's name alone"
+        if len(w) not in (3, 4, 6) or not all(_NUMW.match(t) for t in w[1:]):
+            return "must be <name> <dx> <dy> [<scale> [<ax> <ay>]]: percent of the screen"
+        dx, dy = float(w[1].rstrip("%")), float(w[2].rstrip("%"))
+        if abs(dx) > 100 or abs(dy) > 100:
+            return "moves it off the screen (dx and dy are percent of the screen, -100 to 100)"
+        if len(w) == 4 and not 0.05 <= float(w[3].rstrip("%")) <= 10:
+            return "scale must be between 0.05 and 10"
+        fonts = (port or {}).get("fonts")
+        if w[0].startswith("font_") and fonts and w[0] not in fonts:
+            return "%s is not one of this game's fonts" % w[0]
+        return None
+    if kind == "box":
+        if not _BOX.match(v):
+            return "must be x y w h, percent of the screen"
+        w, h = [float(t.rstrip("%")) for t in re.split(r"[ ,\t]+", v.strip())][2:]
+        return None if w > 0 and h > 0 else "width and height must be above 0"
+    if kind == "decimal":
+        return None if _DEC.match(v) else "must be a number such as 2 or 1.5"
+    if kind == "shotadds":
+        bad = [t for t in _names(v) if t.count(":") != 1 or t.startswith(":") or t.endswith(":")]
+        if bad:
+            return "wants switch:shot pairs, not %s" % " ".join(bad)
+        if port is None:
+            return None
+        p = check_value("switches", " ".join(t.split(":")[0] for t in _names(v)), port)
+        return p or check_value("shots", " ".join(t.split(":")[1] for t in _names(v)), port)
+    if kind == "shots":
+        stock = (port or {}).get("stock") or {}
+        known = set(s["name"] for s in stock.get("shots") or [])
+        if not known:
+            return None       # this title's shot names are read on the machine (jjpmodes.log)
+        missing = [t for t in _names(v) if t not in known and not t.isdigit()]
+        return None if not missing else "no shot called %s on this title" % " ".join(missing)
+    if kind == "stockmode":
+        stock = (port or {}).get("stock") or {}
+        if port is None or not stock:
+            return None
+        known = set(stock.get("classes") or {}) | set(stock.get("objects") or {})
+        return None if v in known else "is not one of this title's modes (its mode global or class)"
     if kind in ("rgb", "rgba"):
         h = v.lstrip("#")
         ok = _HEX.match(v) and len(h) in ((6,) if kind == "rgb" else (6, 8))
         return None if ok else "must be %s hex" % ("rrggbb" if kind == "rgb" else "rrggbb or rrggbbaa")
+    if kind == "events":
+        bad = [t for t in _names(v) if t not in START_EVENTS]
+        if bad:
+            return "%s: not a start event (%s)" % (" ".join(bad), ", ".join(START_EVENTS))
+        hooks = (port or {}).get("hooks")
+        if hooks:
+            missing = [t for t in _names(v) if not hooks.get(START_EVENTS[t])]
+            if missing:
+                return "%s: %s has no %s hook" % (" ".join(missing), port.get("title", "this game"),
+                                                  " ".join(START_EVENTS[t] for t in missing))
+        return None
+    if kind == "after":
+        # the game's mode globals are known only from a live map (stock.objects, jjpstock.py
+        # live); without one a name cannot be refused, as a global is not in the file
+        names = [t for t in _names(v) if t != "any"]
+        st = (port or {}).get("stock") or {}
+        # PAD-1365: on the proc engine (no Mode class) a game mode is one of its mode procs
+        objects = (set(st.get("objects") or ()) | set((port or {}).get("game_modes") or ())
+                   | set((port or {}).get("proc_modes") or ()))
+        if port is None or not objects:
+            return None
+        known = objects | set(st.get("classes") or ()) | set(port.get("mode_classes") or ())
+        missing = [t for t in names if t not in known]
+        return None if not missing else "not a game mode or Mode class of %s: %s" % (
+            port.get("title", "this game"), " ".join(missing))
     if port is None:
         return None
     table = {"switches": "switches", "lamps": "lamps", "sound": "sounds", "font": "fonts",
@@ -131,6 +648,9 @@ def check_value(kind, v, port=None):
     if table is None:
         return None
     known = set(port.get(table, []))
+    if table == "lamps":
+        # a mode lights lamps (lp_*) or whole lamp groups (ls_*): MODES.md, jjpmodes.c find_lamps
+        known |= set(port.get("lamp_groups", []))
     if table == "switches":
         known = set(s["symbol"] if isinstance(s, dict) else s for s in port.get("switches", []))
     if not known:
@@ -139,13 +659,110 @@ def check_value(kind, v, port=None):
     return None if not missing else "not in %s: %s" % (port.get("title", "this game"), " ".join(missing))
 
 
+def _whole(v, default=0):
+    v = (v or "").replace(",", "").replace("_", "").strip()
+    return int(v) if _INT.match(v) else default
+
+
+def spike2_rule_problems(fn, m, mode_dir=None):
+    """PAD-1508: what Spike 2's rules need of the rest of a mode file."""
+    out = []
+    for line in (m.get("sound_at") or "").split("\n"):
+        w = line.split(None, 1)
+        if mode_dir and len(w) == 2 and is_sound_file(w[1].strip()) and not os.path.isfile(os.path.join(mode_dir, w[1].strip())):
+            out.append("%s: sound_at = %s, but there is no %s in the mode folder" % (fn, line, w[1].strip()))
+    if m.get("start_also") and not m.get("start"):
+        out.append("%s: start_also adds to start, and there is no start line (it is ignored)" % fn)
+    secs = _whole(m.get("seconds"), 20)
+    for line in (m.get("sound_at") or "").split("\n"):
+        w = line.split()
+        if w and _INT.match(w[0]) and secs and _whole(w[0]) >= secs:
+            out.append("%s: sound_at %s: the mode runs %d s, so it would never play (seconds left must be below that)"
+                       % (fn, w[0], secs))
+    return out
+
+
+def played_problems(fn, m, mode_dir=None):
+    """PAD-1512: what start_all, progress and game_type need of the rest of a mode file."""
+    out = []
+    names = _names(m.get("start_all", ""))
+    if m.get("start_all_count") and not names:
+        out.append("%s: start_all_count without a start_all line (it is ignored)" % fn)
+    elif names and m.get("start_all_count") and _whole(m["start_all_count"]) > len(names):
+        out.append("%s: start_all_count %s is more than the %d start_all names (every one is used)"
+                   % (fn, m["start_all_count"], len(names)))
+    for line in [l for l in (m.get("progress") or "").split("\n") if l.strip()]:
+        w = line.split()
+        if not names:
+            out.append("%s: progress lines need a start_all line (a pane lights for each start_all mode played)" % fn)
+            break
+        if w and w[0] not in names:
+            out.append("%s: progress %s: not one of its start_all modes (the line is skipped)" % (fn, w[0]))
+        for pic in w[1:3]:
+            if mode_dir and media_kind(pic) == "picture_file" and not os.path.isfile(os.path.join(mode_dir, pic)):
+                out.append("%s: progress %s: there is no %s in the mode folder" % (fn, w[0], pic))
+    if (m.get("progress_at") or m.get("progress_seconds")) and not m.get("progress"):
+        out.append("%s: progress_at / progress_seconds without a progress line (nothing to show)" % fn)
+    return out
+
+
+def game_type_problems(modes):
+    """PAD-1512: the attract menu shows MAX_GAME_TYPES game types, each line once."""
+    out, seen = [], {}
+    gts = [m for m in modes if (m.get("game_type") or "").strip()]
+    if len(gts) > MAX_GAME_TYPES:
+        out.append("%d modes have a game_type: the attract menu shows %d (%s left off)" % (
+            len(gts), MAX_GAME_TYPES, ", ".join(m["file"] for m in gts[MAX_GAME_TYPES:])))
+    for m in gts:
+        k = m["game_type"].strip().lower()
+        if k in seen:
+            out.append("%s: game_type %s is %s's too (two menu lines would read the same)" % (m["file"], m["game_type"], seen[k]))
+        seen.setdefault(k, m["file"])
+    return out
+
+
+def inside_problems(modes):
+    """PAD-1508: an inside must name another mode of the folder, and no ring of them."""
+    out = []
+    by = {(m.get("name") or "").strip().lower(): m for m in modes}
+    for m in modes:
+        seen, cur = [], m
+        while (cur.get("inside") or "").strip():
+            nxt = by.get(cur["inside"].strip().lower())
+            if nxt is None or nxt is cur:
+                out.append("%s: inside %s: no other mode in the folder has that name (it would never start)"
+                           % (cur["file"], cur["inside"].strip()))
+                break
+            if nxt is m or nxt in seen:
+                out.append("%s: inside %s: the modes run inside each other in a ring (none could start)"
+                           % (m["file"], m["inside"].strip()))
+                break
+            seen.append(nxt)
+            cur = nxt
+    return sorted(set(out))
+
+
+def start_needs_problems(modes):
+    """PAD-1508: a start_needs must name another mode of the folder."""
+    out = []
+    names = {(m.get("name") or "").strip().lower() for m in modes}
+    for m in modes:
+        need = (m.get("start_needs") or "").split()
+        if need and need[-1] in ("ball", "game"):
+            need = need[:-1]
+        if need and " ".join(need).lower() not in names - {(m.get("name") or "").strip().lower()}:
+            out.append("%s: start_needs %s: no other mode in the folder has that name (it would never start)"
+                       % (m["file"], " ".join(need)))
+    return out
+
+
 def check_modes(mode_dir, port=None):
     """A mode folder checked the way jjpmodes.c will read it -> (modes, problems):
     modes = [{file, name, start, ...}], problems = ["file:line: ..."]."""
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
-    title = {}
+    title, screen = {}, []
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -157,10 +774,20 @@ def check_modes(mode_dir, port=None):
                 p = check_value(kind, v, port)
                 if p:
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
+                if k in TITLE_REPEATABLE:               # PAD-1515: a line each, up to the runtime's count
+                    screen.append(v)
+                    if len(screen) == MAX_SCREEN_LINES + 1:
+                        problems.append("title.cfg:%d: more than %d screen_move / screen_hide lines; the runtime takes %d"
+                                        % (n, MAX_SCREEN_LINES, MAX_SCREEN_LINES))
+                    continue
                 title[k] = v
+    pic = title.get("game_type_picture", "")
+    if pic and media_kind(pic) and "/" not in pic and not os.path.isfile(os.path.join(mode_dir, pic)):
+        problems.append("title.cfg: game_type_picture = %s, but there is no %s in the mode folder" % (pic, pic))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
-    if not files:
-        problems.append("no .mode files in %s" % mode_dir)
+    stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
+    if not files and not stocks:
+        problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))
     shot_switches = set()
@@ -181,17 +808,200 @@ def check_modes(mode_dir, port=None):
                 problems.append("%s:%d: %s %s" % (fn, n, k, p))
             if kind in ("switches", "lamps") and len(_names(v)) > MAX_LIST:
                 problems.append("%s:%d: %s lists %d; the runtime takes %d" % (fn, n, k, len(_names(v)), MAX_LIST))
+            if k in REPEATABLE and m.get(k):
+                if m[k].count("\n") + 1 >= REPEATABLE[k]:
+                    problems.append("%s:%d: more than %d %s lines; the runtime takes %d" % (fn, n, REPEATABLE[k], k, REPEATABLE[k]))
+                m[k] = m[k] + "\n" + v   # every line, newline-joined (PAD-1508)
+                continue
             m[k] = v
-        if not m.get("start"):
-            problems.append("%s: no start = <switch> (the mode would never start)" % fn)
+        for k in ("sound_start", "sound_shot", "sound_end", "sound_complete", "music", "picture", "video"):
+            v = m.get(k, "")
+            if v and (k in ("music", "picture", "video") or is_sound_file(v)) and media_kind(v) \
+                    and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
+                problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
+        code = m.get("code", "")
+        if code and CODE_NAME.match(code):
+            problems.extend(code_problems(mode_dir, fn, code, port, shot_switches))
+        problems.extend(video_problems(mode_dir, fn, m))
+        if not any(m.get(k) for k in START_RULES) and not (code and code_starts_itself(mode_dir, code)):
+            problems.append("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all or "
+                            "game_type%s): the mode would never start"
+                            % (fn, ", or an idle() or game_mode() in its code that calls jm_start" if code else ""))
+        if m.get("start_combo") and len(_names(m["start_combo"])) < 2:
+            problems.append("%s: start_combo needs two switches or more" % fn)
+        if m.get("start_score") and _INT.match(m["start_score"]) and int(m["start_score"].replace(",", "").replace("_", "")) <= 0:
+            problems.append("%s: start_score must be above 0" % fn)
+        complete = (m.get("complete") or "0").replace(",", "").replace("_", "")
+        if not m.get("start") and not m.get("shots") and _INT.match(complete) and int(complete) > 0:
+            problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
         m["file"] = fn
         m.setdefault("name", fn[:-5])
-        for k in ("start", "shots"):
-            shot_switches.update(_names(m.get(k, "")))
+        for k in ("start", "shots", "start_combo", "multiball_on", "add_ball", "coil_hold_on"):
+            shot_switches.update(t for t in _names(m.get(k, "")) if t.startswith(("switch_", "dswitch_")))
+        if m.get("in_place_of") and port is not None and port.get("engine") == "proc":
+            problems.append("%s: in_place_of: %s has no Mode class whose start could be held off, so a mode "
+                            "cannot take a game mode's place there" % (fn, port.get("title", "this game")))
+        if (m.get("game_modes") or "").strip().lower() == "hold" and port is not None and port.get("engine") == "proc":
+            problems.append("%s: game_modes = hold, but %s has no Mode class to hold off: use pause (hold "
+                            "runs as pause there)" % (fn, port.get("title", "this game")))
+        problems.extend(spike2_rule_problems(fn, m, mode_dir))
+        problems.extend(played_problems(fn, m, mode_dir))
+        if m.get("multiball_on") and not m.get("multiball"):
+            problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
+        if m.get("coil_hold") and title.get("coil_holds") != "on":
+            problems.append("%s: coil_hold is off on this title until title.cfg says coil_holds = on "
+                            "(after a check on the machine)" % fn)
+        modes.append(m)
+    problems.extend(start_needs_problems(modes))
+    problems.extend(game_type_problems(modes))
+    if stocks and port is not None and port.get("engine") == "proc":
+        problems.append("%s: %s has no Mode class, so its own modes cannot be changed (.stock files are "
+                        "ignored there)" % (" ".join(stocks), port.get("title", "this game")))
+    if len(stocks) > MAX_STOCK:
+        problems.append("%d .stock files: the runtime takes %d, the rest are ignored" % (len(stocks), MAX_STOCK))
+    seen = {}
+    for fn in stocks:
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            rows = parse_cfg(f.read())
+        m = {"file": fn, "stock": True}
+        for n, k, v in rows:
+            kind = STOCK_KEYS.get(k)
+            if kind is None:
+                problems.append("%s:%d: unknown key %s (a .stock file takes %s)" % (fn, n, k, ", ".join(STOCK_KEYS)))
+                continue
+            p = check_value(kind, v, port)
+            if p:
+                problems.append("%s:%d: %s %s" % (fn, n, k, p))
+            if kind in ("shots", "shotadds") and len(_names(v)) > MAX_LIST:
+                problems.append("%s:%d: %s lists %d; the runtime takes %d" % (fn, n, k, len(_names(v)), MAX_LIST))
+            m[k] = v
+        if not m.get("mode"):
+            problems.append("%s: no mode = <the game's mode> (its global, e.g. cl_mode, or its class)" % fn)
+        elif m["mode"] in seen:
+            problems.append("%s: %s is already changed by %s (the runtime keeps the first)" % (fn, m["mode"], seen[m["mode"]]))
+        else:
+            seen[m["mode"]] = fn
+        if m.get("points") and m.get("points_x"):
+            problems.append("%s: points and points_x both set (points wins)" % fn)
+        if not any(m.get(k) for k in ("seconds", "points", "points_x", "shots_off", "shots_add")):
+            problems.append("%s: changes nothing (seconds, points, points_x, shots_off or shots_add)" % fn)
+        shot_switches.update(t.split(":")[0] for t in _names(m.get("shots_add", "")))
         modes.append(m)
     if len(shot_switches) > MAX_SHOT_SWITCHES:
         problems.append("%d different shot switches; the runtime wraps %d" % (len(shot_switches), MAX_SHOT_SWITCHES))
     return modes, problems
+
+
+# ============================================================================= a mode's own C++ (PAD-1384)
+CODE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
+#: string literals in a mode's C++ that name the game's things, by prefix -> (what, port check)
+_CODE_LITERAL = re.compile(r'"((?:switch|dswitch|coil|lp|ls|se)_[A-Za-z0-9_]+)"')
+
+
+def code_source(mode_dir, code):
+    p = os.path.join(mode_dir, code + ".cpp")
+    if not os.path.isfile(p):
+        return None
+    with open(p, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def code_starts_itself(mode_dir, code):
+    """A mode whose C++ registers idle() or game_mode() (PAD-1512) starts itself (jm_start), so needs
+    no start rule. With no source here (a built .so alone), it is taken at its word."""
+    src = code_source(mode_dir, code)
+    return src is None or re.search(r"\.(idle|game_mode)\s*=", src) is not None
+
+
+def code_names(src):
+    return sorted(set(_CODE_LITERAL.findall(src or "")))
+
+
+def code_problems(mode_dir, fn, code, port, shot_switches):
+    """A mode's code: built, and every game name its C++ writes is one the game has."""
+    out = []
+    so = os.path.join(mode_dir, code + ".so")
+    src_path = os.path.join(mode_dir, code + ".cpp")
+    src = code_source(mode_dir, code)
+    if src is None and not os.path.isfile(so):
+        return ["%s: code = %s, but there is no %s.cpp (or %s.so) in the mode folder" % (fn, code, code, code)]
+    if not os.path.isfile(so):
+        out.append("%s: %s.cpp is not built yet (Check builds it)" % (fn, code))
+    elif src is not None and os.path.getmtime(src_path) > os.path.getmtime(so) + 1:
+        out.append("%s: %s.cpp changed since it was built (Check builds it)" % (fn, code))
+    for name in code_names(src):
+        if name.startswith(("switch_", "dswitch_")):
+            p = check_value("switches", name, port)
+            shot_switches.add(name)
+        elif name.startswith("coil_"):
+            p = _coil_problem(name, "pulse", port) if port else None
+        elif name.startswith(("lp_", "ls_")):
+            p = check_value("lamps", name, port)
+        else:
+            p = check_value("sound", name, port)
+        if p:
+            out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
+    return out
+
+
+def build_code(mode_dir, code, cxx=None):
+    """<code>.cpp -> <code>.so in the mode folder with modes/sdk/build_code.sh (g++ in this Linux)
+    -> (ok, output)."""
+    env = dict(os.environ)
+    if cxx:
+        env["CXX"] = cxx
+    r = subprocess.run(["bash", os.path.join(HERE, "modes", "sdk", "build_code.sh"),
+                        os.path.join(mode_dir, code + ".cpp"), os.path.join(mode_dir, code + ".so")],
+                       env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    return r.returncode == 0, r.stdout
+
+
+def code_modes(mode_dir):
+    """[(mode file, code name)] of the folder's modes that have code."""
+    out = []
+    for fn in sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode")):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            for _n, k, v in parse_cfg(f.read()):
+                if k == "code" and CODE_NAME.match(v):
+                    out.append((fn, v))
+    return out
+
+
+def ensure_cxx():
+    """g++ here, installed the first time (as root: the app's Linux), as the JJP pipeline does
+    gcc -> None, or why there is none."""
+    if shutil.which("g++"):
+        return None
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print("g++ is not in this Linux: installing it (once)...", flush=True)
+        for cmd in ("DEBIAN_FRONTEND=noninteractive apt-get install -y g++",
+                    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y g++",
+                    "dnf install -y gcc-c++", "pacman -S --noconfirm gcc", "apk add --no-cache g++"):
+            if subprocess.run(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0                     and shutil.which("g++"):
+                return None
+    return "no g++ in this Linux (install it: apt-get install g++)"
+
+
+def build_codes(a):
+    """`code`: build every mode's C++ in a folder (only those changed, or all with --all)."""
+    bad = 0
+    todo = [c for _f, c in code_modes(a.modes) if os.path.isfile(os.path.join(a.modes, c + ".cpp"))]
+    why = ensure_cxx() if todo else None
+    if why:
+        print("refused: " + why)
+        return 2
+    for fn, code in code_modes(a.modes):
+        src, so = os.path.join(a.modes, code + ".cpp"), os.path.join(a.modes, code + ".so")
+        if not os.path.isfile(src):
+            print("%s: no %s.cpp (keeping %s)" % (fn, code, "its .so" if os.path.isfile(so) else "nothing"))
+            continue
+        if not a.all and os.path.isfile(so) and os.path.getmtime(so) + 1 >= os.path.getmtime(src):
+            print("%s: %s.so is up to date" % (fn, code))
+            continue
+        ok, out = build_code(a.modes, code)
+        print("%s: %s" % (fn, out.strip() or ("built" if ok else "FAILED")))
+        bad += not ok
+    return 1 if bad else 0
 
 
 # ============================================================================= rungame.sh
@@ -226,7 +1036,49 @@ def strip_modes_hook(text):
     return "\n".join(out)
 
 
+def video_problems(mode_dir, fn, m):
+    """PAD-1674: a video mode's built files are there, and every file its .vmcfg names (jjp_vmode.c reads them)."""
+    slug = m.get("video_mode", "")
+    if not slug:
+        return ["%s: video_hold without video_mode" % fn] if m.get("video_hold") else []
+    if not CODE_NAME.match(slug):
+        return []
+    out = []
+    cfg = os.path.join(mode_dir, slug + ".vmcfg")
+    for ext in (".vmpack", ".vmcfg"):
+        if not os.path.isfile(os.path.join(mode_dir, slug + ext)):
+            out.append("%s: video_mode = %s, but %s%s is not in the mode folder (the app builds it from %s/video_mode.json)"
+                       % (fn, slug, slug, ext, slug))
+    if os.path.isfile(cfg):
+        with open(cfg, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                w = line.split()
+                at = {"pic": 2, "clip": 2, "sound": 3, "quiet": 1}.get(w[0] if w else "")    # the file's word
+                names = [w[at]] if at is not None and len(w) > at else []
+                if w and w[0] == "clip" and len(w) > 3:
+                    names.append(w[3])                                   # the clip's own sound
+                for name in names:
+                    if not os.path.isfile(os.path.join(mode_dir, name)):
+                        out.append("%s: video mode %s names %s, which is not in the mode folder" % (fn, slug, name))
+    if m.get("code"):
+        pass                    # its code reads the play's outcome (jm_video_outcome): both may be on one mode
+    return out
+
+
 # ============================================================================= build
+def folder_files(mode_dir):
+    """The files a mode folder carries to the machine: title.cfg, every .mode and .stock, every
+    sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
+    (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
+    <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)."""
+    out = []
+    for fn in sorted(os.listdir(mode_dir)):
+        p = os.path.join(mode_dir, fn)
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn == "title.cfg" or media_kind(fn)):
+            out.append((fn, p))
+    return out
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -235,9 +1087,24 @@ def sha256_file(p):
     return h.hexdigest()
 
 
+def build_runtime(libdir, out):
+    """jjpmodes.c built by buildmods.sh against the glibc in *libdir* (an image's own) -> out.
+    Raises Refused with the build's last lines when it fails (no gcc, a glibc too new...)."""
+    import subprocess
+    env = dict(os.environ, JJP_MODS_LIBDIR=libdir, JJP_MODS_SO=out)
+    r = subprocess.run(["bash", os.path.join(HERE, "buildmods.sh")], env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors="replace")
+    if r.returncode != 0 or not os.path.isfile(out):
+        tail = " | ".join([ln for ln in (r.stdout or "").splitlines() if ln.strip()][-4:])
+        raise Refused("building the mode runtime failed (rc %d): %s" % (r.returncode, tail))
+    print("runtime: built against the image's glibc (%d bytes)" % os.path.getsize(out), flush=True)
+    return out
+
+
 def stage_modes(mj, raw, so_path, mode_dir, manifest):
     """The SDK + modes into a root image (loop-mounted rw), rungame.sh hooked; e2fsck after.
-    -> {path in the root: sha256}."""
+    *so_path* None builds the runtime against this root's own glibc first (PAD-1350: the app
+    builds with no runtime of its own lying about).  -> {path in the root: sha256}."""
     staged = collections.OrderedDict()
 
     def put(src, rel, mode):
@@ -262,11 +1129,12 @@ def stage_modes(mj, raw, so_path, mode_dir, manifest):
         d = mnt + PADMODES_DIR
         if os.path.isdir(d):
             shutil.rmtree(d)
+        if so_path is None:
+            so_path = build_runtime(mnt + ROOT_LIBDIR, os.path.join(os.path.dirname(raw), "jjpmodes.so"))
+        manifest["so_sha256"] = sha256_file(so_path)
         put(so_path, PADMODES_DIR + "/jjpmodes.so", 0o755)
-        for fn in sorted(os.listdir(mode_dir)):
-            p = os.path.join(mode_dir, fn)
-            if os.path.isfile(p) and (fn.endswith(".mode") or fn == "title.cfg"):
-                put(p, PADMODES_DIR + "/modes/" + fn, 0o644)
+        for fn, p in folder_files(mode_dir):
+            put(p, PADMODES_DIR + "/modes/" + fn, 0o644)
         put(PADMODES_SH.encode(), MODES_HOOK, 0o755)
         with open(rg, "r", encoding="utf-8", errors="surrogateescape") as f:
             text = f.read()
@@ -285,27 +1153,64 @@ def stage_modes(mj, raw, so_path, mode_dir, manifest):
     return staged
 
 
+class _UnpackMeter:
+    """PAD-1375: the first use of an ISO restores its game partition (2.5 GB compressed, about
+    20 minutes reading from a Windows drive); a line every 2% so the app's status line moves."""
+
+    def __init__(self, mj, info, iso):
+        self.total = max(1, info.piece_bytes(mj.ROOT_PART))
+        self.name = os.path.basename(iso)
+        self.t0, self.last = time.time(), -1
+
+    def sample(self, fed):
+        pct = int(100 * fed / self.total)
+        if pct // 2 != self.last // 2 and pct < 100:
+            self.last = pct
+            el = time.time() - self.t0
+            left = el * (100 - pct) / pct if pct else 0
+            print("unpacking %s's game partition (once per ISO): %d%%%s" % (
+                self.name, pct, ", about %d min left" % max(1, round(left / 60)) if pct >= 4 else ""), flush=True)
+
+
+def _stop_on_sigterm():
+    """A SIGTERM (the app's Cancel) raises Refused, so the with-blocks unmount and the
+    finally deletes the scratch, instead of dying with the ISO and the root still mounted."""
+    import signal
+
+    def stop(*_a):
+        raise Refused("cancelled")
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except (ValueError, OSError):                       # not the main thread
+        pass
+
+
 def build(a):
     import mkjjpmulti as mj
     mj.require_root("build")
+    _stop_on_sigterm()
     mj.need_tools("partclone.ext4", "partclone.restore", "gunzip", "split", "e2fsck", "losetup", "mount",
                   "umount", "debugfs", "xorriso", "cp")
     iso = os.path.abspath(a.iso)
     if not os.path.isfile(iso):
         raise Refused("%s does not exist" % iso)
-    so = os.path.abspath(a.so)
-    if not os.path.isfile(so):
-        raise Refused("%s does not exist - build it with buildmods.sh" % so)
-    with open(so, "rb") as f:
-        if f.read(4) != b"\x7fELF":
-            raise Refused("%s is not an ELF library" % so)
+    so = None
+    if a.so:
+        so = os.path.abspath(a.so)
+        if not os.path.isfile(so):
+            raise Refused("%s does not exist - build it with buildmods.sh (or leave out --so)" % so)
+        with open(so, "rb") as f:
+            if f.read(4) != b"\x7fELF":
+                raise Refused("%s is not an ELF library" % so)
+    else:
+        mj.need_tools("gcc", "objdump", "nm")
     port = json.load(open(a.port)) if a.port else None
     modes, problems = check_modes(a.modes, port)
     for p in problems:
         print("problem: " + p)
     if problems and not a.force:
         raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-    out = os.path.abspath(mj.check_output_path(a.out, [iso], force=a.force))
+    out = os.path.abspath(mj.check_output_path(a.out, [iso], force=a.force or a.overwrite))
     work = os.path.abspath(a.workdir) if a.workdir else os.path.join(os.path.dirname(out), ".mkjjpmodes_" + os.path.basename(out))
     os.makedirs(work, exist_ok=True)
     t0 = time.time()
@@ -313,7 +1218,7 @@ def build(a):
         with mj.IsoMount(iso, os.path.join(work, "iso")) as m:
             info = mj.iso_info(iso, m)
             info.check_stock_shape("the ISO")
-            cache = mj.cached_root_raw(iso, a.cache_dir, m, info, None)
+            cache = mj.cached_root_raw(iso, a.cache_dir, m, info, _UnpackMeter(mj, info, iso))
             work_raw = os.path.join(work, "sda3.raw")
             mj.say("copying the cached root %s -> %s" % (cache, work_raw))
             mj.sparse_copy(cache, work_raw)
@@ -322,8 +1227,12 @@ def build(a):
                 ("source_iso", os.path.basename(iso)), ("title", info.title or info.name),
                 ("game_version", info.game_version),
                 ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
-                           for m_ in modes]),
-                ("so_sha256", sha256_file(so)),
+                           for m_ in modes if not m_.get("stock")]),
+                ("stock", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file",) + tuple(STOCK_KEYS))
+                           for m_ in modes if m_.get("stock")]),
+                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+                # so_sha256: stage_modes records it - with no --so the runtime is built there,
+                # against the root's own glibc (PAD-1350)
             ])
             staged = stage_modes(mj, work_raw, so, a.modes, manifest)
             chunks = mj.partclone_root(work_raw, os.path.join(work, "chunks"), info.split_size(), None, None)
@@ -332,10 +1241,8 @@ def build(a):
             if os.path.isdir(iso_dir):
                 shutil.rmtree(iso_dir)
             os.makedirs(os.path.join(iso_dir, "modes"))
-            for fn in os.listdir(a.modes):
-                p = os.path.join(a.modes, fn)
-                if os.path.isfile(p) and (fn.endswith(".mode") or fn == "title.cfg"):
-                    shutil.copyfile(p, os.path.join(iso_dir, "modes", fn))
+            for fn, p in folder_files(a.modes):
+                shutil.copyfile(p, os.path.join(iso_dir, "modes", fn))
             manifest["staged"] = dict(staged)
             with open(os.path.join(iso_dir, "build.json"), "w") as f:
                 f.write(json.dumps(manifest, indent=1) + "\n")
@@ -354,6 +1261,40 @@ def build(a):
             shutil.rmtree(work, ignore_errors=True)
 
 
+def runtime(a, quiet=False):
+    """PAD-1375: jjpmodes.so built against the glibc in a stock ISO's own root, the same build
+    ``build`` runs, without writing an ISO: what a stick installs.  The root comes from the
+    rig-shaped root cache (restored once per ISO) and is mounted read-only.  -> the .so path."""
+    import mkjjpmulti as mj
+    mj.require_root("runtime")
+    _stop_on_sigterm()
+    mj.need_tools("partclone.restore", "gunzip", "losetup", "mount", "umount", "gcc", "objdump", "nm")
+    iso = os.path.abspath(a.iso)
+    if not os.path.isfile(iso):
+        raise Refused("%s does not exist" % iso)
+    out = os.path.abspath(a.out)
+    work = os.path.abspath(a.workdir or "/var/tmp/pad_jjpmodes_runtime")
+    os.makedirs(work, exist_ok=True)
+    built = os.path.join(work, "jjpmodes.so")
+    with mj.IsoMount(iso, os.path.join(work, "iso")) as m:
+        info = mj.iso_info(iso, m)
+        info.check_stock_shape("the ISO")
+        raw = mj.cached_root_raw(iso, a.cache_dir, m, info, _UnpackMeter(mj, info, iso))
+    with mj.LoopRW(raw, readonly=True) as mnt:
+        if not os.path.isfile(mnt + RUNGAME):
+            raise Refused("%s: no %s in its root - not a JJP game image" % (iso, RUNGAME))
+        build_runtime(mnt + ROOT_LIBDIR, built)
+    with open(built, "rb") as f:
+        data = f.read()
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    with open(out + ".part", "wb") as f:
+        f.write(data)
+    os.replace(out + ".part", out)
+    if not quiet:
+        print("runtime %s: %d bytes, sha256 %s" % (out, len(data), hashlib.sha256(data).hexdigest()))
+    return out
+
+
 def inspect(a):
     """What a mode ISO carries (its /jjp/padmodes/build.json), read with xorriso: no root needed."""
     import subprocess
@@ -370,8 +1311,11 @@ def inspect(a):
         print("%s %s: %d custom mode(s), written %s by %s %s" % (man.get("title"), man.get("game_version"),
               len(man.get("modes", [])), man.get("written"), man.get("tool"), man.get("version")))
         for m in man.get("modes", []):
-            print("  %-24s start %-28s %s s, %s a shot" % (m.get("name"), m.get("start"), m.get("seconds") or "20",
+            print("  %-24s start %-28s %s s, %s a shot" % (m.get("name"), start_text(m), m.get("seconds") or "20",
                                                            m.get("points") or "1000000"))
+        for m in man.get("stock", []):
+            print("  game mode %-14s %s" % (m.get("mode"), ", ".join("%s %s" % (k, m[k]) for k in STOCK_KEYS
+                                                                      if k != "mode" and m.get(k))))
         return 0
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -383,31 +1327,63 @@ def main(argv=None):
     s = sub.add_parser("check", help="check a mode folder (and, with --port, its names against a title)")
     s.add_argument("--modes", required=True)
     s.add_argument("--port", help="the title's port JSON (jjpport.py) to check every name against")
+    s = sub.add_parser("code", help="build the modes' own C++ (<name>.cpp -> <name>.so; needs g++)")
+    s.add_argument("--modes", required=True)
+    s.add_argument("--all", action="store_true", help="build them all, not only the changed ones")
     s = sub.add_parser("build", help="write the install ISO with the modes (root, WSL)")
     s.add_argument("--iso", required=True)
     s.add_argument("--modes", required=True)
     s.add_argument("--out", required=True)
-    s.add_argument("--so", default=SO_DEFAULT, help="the runtime (default %s, buildmods.sh's)" % SO_DEFAULT)
+    s.add_argument("--so", help="a runtime built already (buildmods.sh's %s); left out, it is built "
+                              "against the ISO's own glibc" % SO_DEFAULT)
     s.add_argument("--port")
     s.add_argument("--cache-dir")
     s.add_argument("--workdir")
     s.add_argument("--keep-work", action="store_true")
-    s.add_argument("--force", action="store_true")
+    s.add_argument("--force", action="store_true", help="write it despite problems in the modes")
+    s.add_argument("--overwrite", action="store_true", help="replace an earlier output")
     s = sub.add_parser("inspect", help="list the modes a mode ISO carries")
     s.add_argument("--iso", required=True)
+    s = sub.add_parser("stick", help="write a USB stick folder: the Update USB hot fix installs the modes "
+                                     "(or turns them off/on, or removes them), no reinstall")
+    s.add_argument("--out", required=True, help="the stick (or a folder to copy to one)")
+    s.add_argument("--action", choices=STICK_ACTIONS, default="install")
+    s.add_argument("--modes", help="the mode folder (install)")
+    s.add_argument("--so", help="the runtime (left out: built from --iso, else buildmods.sh's %s)" % SO_DEFAULT)
+    s.add_argument("--iso", help="the stock install ISO: the runtime is built against its glibc (root, WSL)")
+    s.add_argument("--port")
+    s.add_argument("--game", help="the game directory it runs on (default: title.cfg's 'game')")
+    s.add_argument("--any-game", action="store_true", help="no title check (off/on/remove)")
+    s.add_argument("--force", action="store_true")
+    s = sub.add_parser("runtime", help="build the mode runtime against a stock ISO's own glibc (root, WSL): "
+                                       "what a stick installs")
+    s.add_argument("--iso", required=True)
+    s.add_argument("--out", required=True, help="where the jjpmodes.so goes")
+    s.add_argument("--workdir")
+    s.add_argument("--cache-dir")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
             port = json.load(open(a.port)) if a.port else None
             modes, problems = check_modes(a.modes, port)
             for m in modes:
-                print("mode %-28s start %s" % (m["name"], m.get("start", "")))
+                if m.get("stock"):
+                    print("game mode %-23s %s" % (m.get("mode", "?"), m["file"]))
+                else:
+                    print("mode %-28s start %s" % (m["name"], start_text(m)))
             for p in problems:
                 print("problem: " + p)
             print("%d mode(s), %d problem(s)" % (len(modes), len(problems)))
             return 1 if problems else 0
+        if a.cmd == "code":
+            return build_codes(a)
         if a.cmd == "build":
             return build(a)
+        if a.cmd == "stick":
+            return stick(a)
+        if a.cmd == "runtime":
+            runtime(a)
+            return 0
         return inspect(a)
     except Refused as e:
         print("refused: %s" % e, file=sys.stderr)

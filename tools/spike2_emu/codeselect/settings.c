@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #include <errno.h>
 #include <math.h>
 #include <unistd.h>
@@ -11,7 +12,23 @@
 #include "testpics.h"
 #include "art.h"
 #include "video.h"
+#include "gstclip.h"
+#include "overlay.h"
 #include "log.h"
+
+/* PAD-1586: the buttons the footers name. A Spike 3 machine's menu reads only the coin door
+ * (stubs_s3.c: SELECT, NEXT = plus, PREVIOUS = minus, BACK), so a SEL_COIN_DOOR build names
+ * those; every other build keeps the flipper words, byte for byte. */
+#ifdef SEL_COIN_DOOR
+#define K_MOVE "PREVIOUS / NEXT"
+#define K_GO   "SELECT"
+#define K_BACK "BACK"
+#else
+#define K_MOVE "LEFT / RIGHT FLIPPER"
+#define K_GO   "START"
+#define K_BACK "ACTION"
+#endif
+
 
 #define TH(e, role) ((e)->th->rgb[TH_##role])
 
@@ -60,10 +77,11 @@ enum screen { S_LIST, S_COLOR, S_TEST, S_DONE, S_MENU, S_PICK };
  * VIDEOS / SCENES / SOUNDS"), and Color correction after them when the card
  * has a profile to tune.  G_FLAT is the multi-boot card's one list of
  * everything (Settings > Test pictures). */
-enum { G_CARD, G_IMAGES, G_VIDEOS, G_SCENES, G_SOUNDS, G_COLOR, G_NMENU, G_FLAT = -1 };
+/* Simon (2026-11-26): LAYERED SCENE TESTS, the layered tests' own list (a clip with scenes over it), after SCENES */
+enum { G_CARD, G_IMAGES, G_VIDEOS, G_SCENES, G_LAYERED, G_SOUNDS, G_COLOR, G_NMENU, G_FLAT = -1 };
 static const char *const G_TITLE[G_NMENU] = { "DEFAULT PAD TEST CARD", "IMAGES", "VIDEOS",
-                                              "SCENES", "SOUNDS", "COLOR CORRECTION" };
-static const char *const G_ONE[G_NMENU] = { "pattern", "picture", "video", "scene", "sound", "" };
+                                              "SCENES", "LAYERED SCENE TESTS", "SOUNDS", "COLOR CORRECTION" };
+static const char *const G_ONE[G_NMENU] = { "pattern", "picture", "video", "scene", "layered test", "sound", "" };
 /* the viewer's BACK entry (the flat list only) */
 #define T_BACK (TP_NBUILTIN + CONF_MAX_TESTS)
 #define T_MAX (TP_NBUILTIN + CONF_MAX_TESTS + 1)
@@ -101,6 +119,24 @@ struct state {
     struct audio_clip *t_vsound;             /* ...and its sound */
     int t_vloops;                            /* its loops so far: a new one restarts the sound */
     long long t_vstart;                      /* when it last started */
+    struct ovl *t_ovl;                       /* the scene over it (overlay.h), or NULL */
+    int t_gpu;                               /* the graphics chip draws the clip (test_gpu) */
+    int t_vw, t_vh;                          /* ...at this size, centred (0: no frame yet) */
+    long long t_vk;                          /* ...and the clip's frame number on screen (-1: none) */
+    /* THE CAPTION'S FPS over the last two seconds (the table, 2026-11-25: since the start,
+     * the slow first second read 5-10 and a freeze read 22-24 on a clip at 30) */
+#define FPS_WIN 8
+    long long t_fw_t[FPS_WIN];
+    int t_fw_s[FPS_WIN], t_fw_i, t_fw_n;
+    long long t_fw_due, t_cap_due;
+    const struct art_image *t_ovl_shown;     /* the scene's picture on the canvas now */
+    int t_ovl_x, t_ovl_y;                    /* ... and where, on the canvas */
+    long long t_perf_due, t_draw_ms;         /* the video's 5 s account in the log */
+    int t_draws;
+    /* Simon (2026-11-22): on a moving test item "quick press to freeze, long press to back
+     * out" with the button that backs out of a test (ACTION on a test card) */
+    int t_frozen;                            /* the frame shown is held */
+    long long t_act_down;                    /* when ACTION went down on a moving item, 0: not */
     /* the TEST CARD menu and its lists (PAD-1279) */
     int menu_sel;
     int pick_sel, pick_top;
@@ -344,6 +380,7 @@ static int group_of_kind(int kind)
     case TK_VIDEO: return G_VIDEOS;
     case TK_SCENE: return G_SCENES;
     case TK_SOUND: return G_SOUNDS;
+    case TK_LAYERED: return G_LAYERED;
     }
     return -2;
 }
@@ -396,11 +433,30 @@ static const char *test_name(const struct state *st, int k)
     return st->t_from == S_COLOR ? "Back to color correction" : "Back to settings";
 }
 
+static int test_moves(const struct state *st);
+
+static void fps_reset(struct state *st);
+static void draw_caption(struct state *st, int visual);
+
 static void test_unload(struct state *st)
 {
     if (st->t_img) { art_image_free(st->t_img); st->t_img = NULL; }
     if (st->t_anim) { art_anim_free(st->t_anim); st->t_anim = NULL; }
-    if (st->t_vid) { vid_close(st->t_vid); st->t_vid = NULL; }
+    if (st->t_vid) {
+        int shown = 0, dropped = 0;
+        vid_stats(st->t_vid, &shown, &dropped);
+        sel_log("test: the video ran %lld ms: %d frames shown, %d late, a JPEG frame %d ms to decode on %d thread%s",
+                sel_now_ms() - st->t_vstart, shown, dropped, vid_decode_ms(st->t_vid), vid_threads(st->t_vid),
+                vid_threads(st->t_vid) == 1 ? "" : "s");
+        vid_close(st->t_vid);
+        st->t_vid = NULL;
+    }
+    if (st->t_gpu && st->e->video) st->e->video(st->e->ctx, NULL, 0, 0, 0, 0);
+    st->t_gpu = 0;
+    st->t_vw = st->t_vh = 0;
+    st->t_vk = -1;
+    st->t_ovl_shown = NULL;
+    if (st->t_ovl) { ovl_close(st->t_ovl); st->t_ovl = NULL; }
     if (st->t_vsound) {
         /* its voice fades out first: the clip is freed when that is over */
         long long until = sel_now_ms() + 200;
@@ -437,6 +493,10 @@ static void test_load(struct state *st, long long now)
     const struct conf_test *t = test_own(st, st->t_item);
     char path[2 * CONF_STR + 2];
     test_unload(st);
+    st->t_frozen = 0;
+    st->t_act_down = 0;
+    fps_reset(st);
+    st->t_cap_due = 0;
     if (t) {
         snprintf(path, sizeof path, "%s/%s", e->media_dir && *e->media_dir ? e->media_dir : ".",
                  t->file);
@@ -455,6 +515,13 @@ static void test_load(struct state *st, long long now)
             char snd[sizeof path + 8], *dot;
             st->t_vid = vid_open(path, e->g->w, e->g->h, now, st->t_err, sizeof st->t_err);
             if (!st->t_vid) break;
+            /* the table (2026-11-25): the CPU converting a 1360x768 frame is 64 ms - 10 fps;
+             * the game gives vpudec's frames to the graphics chip, and so does this */
+            st->t_gpu = e->video && e->video_gpu && vid_is_clip(st->t_vid);
+            if (st->t_gpu) {
+                vid_want_rgba(st->t_vid, 0);
+                sel_say("test: the graphics chip converts the clip's frames");
+            }
             st->t_vloops = 0;
             st->t_vstart = now;
             snprintf(snd, sizeof snd, "%s", path);
@@ -464,6 +531,22 @@ static void test_load(struct state *st, long long now)
                 char why[200] = "";
                 st->t_vsound = audio_load_wav(snd, why, sizeof why);
                 if (!st->t_vsound) sel_say("test: the video's sound: %s", why);
+            }
+            /* THE LAYERED TEST (overlay.h): a scene beside it with the same name */
+            if (dot) {
+                char why[200] = "";
+                strcpy(dot, ".pado");
+                if (access(snd, R_OK) == 0) {
+                    int cw, ch;
+                    st->t_ovl = ovl_open(snd, e->g->w, e->g->h, why, sizeof why);
+                    if (!st->t_ovl) sel_say("test: the scene over the video: %s", why);
+                    else {
+                        ovl_canvas(st->t_ovl, &cw, &ch);
+                        sel_say("test: a scene over it: %d frames at %.3f fps, %d picture%s, %dx%d",
+                                ovl_frames(st->t_ovl), ovl_fps(st->t_ovl), ovl_pictures(st->t_ovl),
+                                ovl_pictures(st->t_ovl) == 1 ? "" : "s", cw, ch);
+                    }
+                }
             }
             sel_say("test: video %d frames at %.3f fps, %d decoder%s%s", vid_frames(st->t_vid),
                     vid_fps(st->t_vid), vid_threads(st->t_vid), vid_threads(st->t_vid) == 1 ? "" : "s",
@@ -478,7 +561,7 @@ static void test_load(struct state *st, long long now)
             break;
         }
         default:
-            snprintf(st->t_err, sizeof st->t_err, "%s is not a PNG, GIF, PADV or WAV", t->file);
+            snprintf(st->t_err, sizeof st->t_err, "%s is not a PNG, GIF, PADV, MP4/MOV or WAV", t->file);
         }
     }
     sel_say("test: %d/%d %s%s%s%s", st->t_pos + 1, test_count(st), test_name(st, st->t_item),
@@ -527,16 +610,83 @@ static void test_close(struct state *st)
     sel_say("test: closed");
 }
 
+/* the caption's fps: frames shown over the last samples (250 ms apart, two seconds) */
+static void fps_reset(struct state *st)
+{
+    st->t_fw_n = st->t_fw_i = 0;
+    st->t_fw_due = 0;
+}
+
+static void fps_sample(struct state *st, long long now)
+{
+    int shown = 0, dropped = 0;
+    if (!st->t_vid || st->t_frozen || now < st->t_fw_due) return;
+    vid_stats(st->t_vid, &shown, &dropped);
+    if (st->t_fw_n && shown < st->t_fw_s[(st->t_fw_i + FPS_WIN - 1) % FPS_WIN]) fps_reset(st);  /* looped */
+    st->t_fw_t[st->t_fw_i] = now;
+    st->t_fw_s[st->t_fw_i] = shown;
+    st->t_fw_i = (st->t_fw_i + 1) % FPS_WIN;
+    if (st->t_fw_n < FPS_WIN) st->t_fw_n++;
+    st->t_fw_due = now + 250;
+}
+
+/* -1 until half a second has been measured */
+static double fps_now(const struct state *st)
+{
+    int newest = (st->t_fw_i + FPS_WIN - 1) % FPS_WIN;
+    int oldest = st->t_fw_n < FPS_WIN ? 0 : st->t_fw_i;
+    long long dt;
+    if (st->t_fw_n < 2) return -1;
+    dt = st->t_fw_t[newest] - st->t_fw_t[oldest];
+    if (dt < 500) return -1;
+    return (st->t_fw_s[newest] - st->t_fw_s[oldest]) * 1000.0 / (double)dt;
+}
+
+/* the graphics chip draws the clip: not through a colour correction (the CPU's LUT) */
+static int test_gpu(const struct state *st)
+{
+    return st->t_gpu && st->t_vid && st->t_col < 0 && !st->t_err[0];
+}
+
+static void test_gpu_off(struct state *st, const char *why)
+{
+    struct settings_env *e = st->e;
+    if (e->video) e->video(e->ctx, NULL, 0, 0, 0, 0);
+    st->t_gpu = 0;
+    if (st->t_vid) vid_want_rgba(st->t_vid, 1);
+    sel_say("test: %s: the CPU converts the clip", why);
+}
+
 /* one animation tick: 0 nothing, 1 the frame changed (only the frame's own
  * rectangle needs drawing), 2 the caption went (the whole screen does) */
 static int test_tick(struct state *st, long long now)
 {
     int changed = 0;
+    if (st->t_frozen) return 0;              /* held: nothing moves on the screen */
     if (st->t_vid) {
         int k;
-        if (vid_frame(st->t_vid, now, &k)) changed = 1;
+        if (st->t_gpu) vid_want_rgba(st->t_vid, !test_gpu(st));    /* START: corrected / not */
+        if (test_gpu(st)) {
+            struct gclip_yuv f;
+            if (vid_yuv_take(st->t_vid, &f)) {
+                struct settings_env *e = st->e;
+                int first = !st->t_vw;
+                int r = e->video(e->ctx, &f, (e->g->w - f.ow) / 2, (e->g->h - f.oh) / 2, f.ow, f.oh);
+                vid_yuv_done(st->t_vid);
+                if (r < 0) {
+                    test_gpu_off(st, "the graphics chip cannot show this clip");
+                    changed = 2;
+                } else {
+                    st->t_vw = f.ow;
+                    st->t_vh = f.oh;
+                    st->t_vk = f.k;
+                    changed = first ? 2 : 1;            /* the first one cuts the hole */
+                }
+            }
+        } else if (vid_frame(st->t_vid, now, &k)) changed = 1;
         if (vid_loops(st->t_vid) != st->t_vloops) {
             st->t_vloops = vid_loops(st->t_vid);
+            st->t_vstart = now;                      /* the scene over it starts again too */
             if (st->t_vsound) test_play(st);         /* the clip started again: so does its sound */
         }
     }
@@ -549,6 +699,11 @@ static int test_tick(struct state *st, long long now)
     if (st->t_caption && st->t_caption_until && now >= st->t_caption_until) {
         st->t_caption = 0;
         changed = 2;
+    }
+    fps_sample(st, now);
+    if (st->t_vid && st->t_caption && changed != 2 && now >= st->t_cap_due) {
+        if (st->t_cap_due) draw_caption(st, !st->t_err[0]);
+        st->t_cap_due = now + 500;
     }
     return changed;
 }
@@ -609,7 +764,7 @@ static void draw_list(struct state *st)
                      on ? TH(e, TITLE_HL) : TH(e, TITLE));
         }
     }
-    draw_footer(e, "LEFT / RIGHT FLIPPER: choose      START: open");
+    draw_footer(e, K_MOVE ": choose      " K_GO ": open");
 }
 
 static const char *row_label(const struct state *st, const struct row *r)
@@ -730,24 +885,122 @@ static void draw_colour(struct state *st)
     }
 
     if (st->editing)
-        draw_footer(e, "LEFT / RIGHT FLIPPER: less / more      START: done");
+        draw_footer(e, K_MOVE ": less / more      " K_GO ": done");
     else if (st->rows[st->sel].kind >= R_SAVE)
-        draw_footer(e, "LEFT / RIGHT FLIPPER: move      START: do it");
+        draw_footer(e, K_MOVE ": move      " K_GO ": do it");
     else
-        draw_footer(e, "LEFT / RIGHT FLIPPER: move      START: change");
+        draw_footer(e, K_MOVE ": move      " K_GO ": change");
 }
 
 /* THE TEST PICTURE UP, full screen, through the correction picked; then the
  * caption, which is never corrected */
+/* the scene's time: the clip's own frame on screen when the graphics chip draws it (the
+ * table, 2026-11-25: on the clock, the scene ran ahead of a clip a little behind its pace
+ * and the 0s did not line up), else the clock since the clip started */
+static long long scene_ms(const struct state *st, long long now)
+{
+    if (test_gpu(st) && st->t_vk >= 0 && vid_fps(st->t_vid) > 0)
+        return (long long)((double)st->t_vk * 1000.0 / vid_fps(st->t_vid));
+    return now - st->t_vstart;
+}
+
+/* where two pictures of the same size differ: 0 when they do not, else 1 and the rectangle (in the pictures) */
+static int picture_diff(const struct art_image *a, const struct art_image *b, int *rx, int *ry, int *rw, int *rh)
+{
+    size_t row = (size_t)a->w * 4;
+    int y0 = -1, y1 = -1, x0 = a->w, x1 = -1, y;
+    for (y = 0; y < a->h; y++)
+        if (memcmp(a->rgba + row * y, b->rgba + row * y, row)) { if (y0 < 0) y0 = y; y1 = y; }
+    if (y0 < 0) return 0;
+    for (y = y0; y <= y1; y++) {
+        const uint32_t *p = (const uint32_t *)(const void *)(a->rgba + row * y);
+        const uint32_t *q = (const uint32_t *)(const void *)(b->rgba + row * y);
+        int l = 0, r = a->w - 1;
+        while (l < x0 && p[l] == q[l]) l++;
+        if (l < x0) x0 = l;
+        while (r > x1 && p[r] == q[r]) r--;
+        if (r > x1) x1 = r;
+    }
+    if (x1 < x0) return 0;
+    *rx = x0; *ry = y0; *rw = x1 - x0 + 1; *rh = y1 - y0 + 1;
+    return 1;
+}
+
+static void unite(int *x0, int *y0, int *x1, int *y1, int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    if (*x1 <= *x0 || *y1 <= *y0) { *x0 = x; *y0 = y; *x1 = x + w; *y1 = y + h; return; }
+    if (x < *x0) *x0 = x;
+    if (y < *y0) *y0 = y;
+    if (x + w > *x1) *x1 = x + w;
+    if (y + h > *y1) *y1 = y + h;
+}
+
+/* THE LAYERED TEST'S NEXT PICTURE, over a clip the graphics chip draws: only where it differs from the one shown.
+ * Simon (2026-11-27, the table): "still had the frame rate problem" - the menu's own log: while the Match digit
+ * zooms in (a new picture a frame), 27 of 57 frames late, against 17 of 121 before it.  Each new picture painted
+ * the whole canvas again (black, the clip's hole, the picture blended a pixel at a time - and, with the caption up,
+ * the whole test screen) and sent the whole screen to the graphics chip: ~1M pixels on the Cortex-A9 for a digit.
+ * Now only the rectangle where the old and new pictures differ is painted and sent; the caption band again only
+ * when that rectangle reaches it. */
+static void repaint_overlay(struct state *st, const struct art_image *was, int wx, int wy,
+                            const struct art_image *im, int ix, int iy, int cw, int ch)
+{
+    struct settings_env *e = st->e;
+    int W = e->g->w, H = e->g->h, cx = (W - cw) / 2, cy = (H - ch) / 2;
+    int vx = (W - st->t_vw) / 2, vy = (H - st->t_vh) / 2;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, rx, ry, rw, rh, a0, b0, a1, b1;
+    if (was && im && wx == ix && wy == iy && was->w == im->w && was->h == im->h) {
+        if (picture_diff(was, im, &rx, &ry, &rw, &rh)) unite(&x0, &y0, &x1, &y1, cx + ix + rx, cy + iy + ry, rw, rh);
+    } else {
+        if (was) unite(&x0, &y0, &x1, &y1, cx + wx, cy + wy, was->w, was->h);
+        if (im) unite(&x0, &y0, &x1, &y1, cx + ix, cy + iy, im->w, im->h);
+    }
+    st->t_ovl_shown = im;
+    st->t_ovl_x = ix;
+    st->t_ovl_y = iy;
+    /* inside the canvas */
+    if (x0 < cx) x0 = cx;
+    if (y0 < cy) y0 = cy;
+    if (x1 > cx + cw) x1 = cx + cw;
+    if (y1 > cy + ch) y1 = cy + ch;
+    if (x1 <= x0 || y1 <= y0) return;
+    gfx_rect(e->g, x0, y0, x1 - x0, y1 - y0, 0x000000);
+    /* the clip's hole, where it falls in the rectangle */
+    a0 = x0 > vx ? x0 : vx; b0 = y0 > vy ? y0 : vy;
+    a1 = x1 < vx + st->t_vw ? x1 : vx + st->t_vw; b1 = y1 < vy + st->t_vh ? y1 : vy + st->t_vh;
+    if (a1 > a0 && b1 > b0) gfx_clear(e->g, a0, b0, a1 - a0, b1 - b0);
+    if (im) gfx_blit_part(e->g, cx + ix, cy + iy, im->rgba, im->w, im->h,
+                          x0 - (cx + ix), y0 - (cy + iy), x1 - x0, y1 - y0);
+    if (st->t_caption && y1 > H - (int)(96 * S(e))) draw_caption(st, 1);
+}
+
+/* THE LAYERED TEST (overlay.h): the scene's frame for the clip's time, over the clip,
+ * after the colour correction - the scene is the game's own drawing, not the picture
+ * under test; the canvas is centred on the screen, as the clip is */
+static void draw_overlay(struct state *st, long long now)
+{
+    struct settings_env *e = st->e;
+    const struct art_image *im;
+    int x, y, cw, ch;
+    if (!st->t_ovl) return;
+    im = ovl_at(st->t_ovl, scene_ms(st, now), &x, &y);
+    st->t_ovl_shown = im;
+    st->t_ovl_x = x;
+    st->t_ovl_y = y;
+    if (!im) return;
+    ovl_canvas(st->t_ovl, &cw, &ch);
+    gfx_blit(e->g, (e->g->w - cw) / 2 + x, (e->g->h - ch) / 2 + y, im->rgba, im->w, im->h);
+}
+
 static void draw_test(struct state *st)
 {
     struct settings_env *e = st->e;
-    const struct conf *c = e->c;
     float s = S(e);
     int W = e->g->w, H = e->g->h, k = st->t_item, kind = test_kind(st, k), visual = 1;
-    char buf[400], col[260];
 
     gfx_fill(e->g, 0x000000);
+    if (st->t_gpu && !test_gpu(st) && e->video) e->video(e->ctx, NULL, 0, 0, 0, 0);
     if (k < TP_NBUILTIN) {
         testpics_draw(k, e->g->px, W * 4, W, H);
     } else if (test_is_back(st, k)) {
@@ -773,6 +1026,9 @@ static void draw_test(struct state *st)
         text_fit(e, !e->au ? "the menu has no sound on this machine"
                  : audio_playing(e->au, st->t_voice) ? "playing" : "press START to play it again",
                  28 * s, 18 * s, W - (int)(80 * s), W / 2, H / 2 + (int)(60 * s), 0, TH(e, TITLE));
+    } else if (test_gpu(st)) {
+        /* the clip is the graphics chip's, under the canvas: a see-through hole for it */
+        if (st->t_vw) gfx_clear(e->g, (W - st->t_vw) / 2, (H - st->t_vh) / 2, st->t_vw, st->t_vh);
     } else {
         const struct art_image *im = st->t_img ? st->t_img
                                    : st->t_vid ? vid_current(st->t_vid)
@@ -784,7 +1040,20 @@ static void draw_test(struct state *st)
         colour_lut_build(&lut, &st->work[st->imgs[st->t_col]]);
         colour_lut_apply(&lut, e->g->px, W, H, W * 4);
     }
+    if (visual) draw_overlay(st, sel_now_ms());
     if (!st->t_caption) return;
+    draw_caption(st, visual);
+}
+
+/* the caption's band alone (opaque): drawn by draw_test, and again every half second
+ * while a video plays so its fps is the current one */
+static void draw_caption(struct state *st, int visual)
+{
+    struct settings_env *e = st->e;
+    const struct conf *c = e->c;
+    float s = S(e);
+    int W = e->g->w, H = e->g->h, k = st->t_item, kind = test_kind(st, k);
+    char buf[400], col[260];
 
     if (!visual) {
         col[0] = 0;                            /* nothing on this one is colored */
@@ -804,13 +1073,17 @@ static void draw_test(struct state *st)
         gfx_rect(e->g, 0, y, W, bh, 0x101114);
         gfx_rect(e->g, 0, y, W, line, TH(e, FRAME_HL));
         if (st->t_vid) {
-            /* what the machine really manages, against what the video asks for */
-            int shown = 0, dropped = 0;
-            long long el = sel_now_ms() - st->t_vstart;
-            vid_stats(st->t_vid, &shown, &dropped);
-            snprintf(buf, sizeof buf, "%d / %d   %s   %.1f of %.0f fps", st->t_pos + 1, test_count(st),
-                     test_name(st, k), el > 500 ? shown * 1000.0 / (double)el : (double)vid_fps(st->t_vid),
-                     (double)vid_fps(st->t_vid));
+            /* what the machine really manages, against what the video asks for: over the
+             * last two seconds, so a slow start or a freeze does not stay in the figure */
+            double f = fps_now(st);
+            if (st->t_frozen)
+                snprintf(buf, sizeof buf, "%d / %d   %s   FROZEN", st->t_pos + 1, test_count(st), test_name(st, k));
+            else if (f < 0)
+                snprintf(buf, sizeof buf, "%d / %d   %s   -- of %.0f fps", st->t_pos + 1, test_count(st),
+                         test_name(st, k), (double)vid_fps(st->t_vid));
+            else
+                snprintf(buf, sizeof buf, "%d / %d   %s   %.1f of %.0f fps", st->t_pos + 1, test_count(st),
+                         test_name(st, k), f, (double)vid_fps(st->t_vid));
         } else {
             snprintf(buf, sizeof buf, "%d / %d   %s", st->t_pos + 1, test_count(st), test_name(st, k));
         }
@@ -820,16 +1093,18 @@ static void draw_test(struct state *st)
                  0xF0C040);
         if (e->testcard) {
             static char tk[200];
-            snprintf(tk, sizeof tk, "LEFT / RIGHT FLIPPER: previous / next      %s      ACTION: back",
-                     kind == TF_SOUND || st->t_err[0] ? (kind == TF_SOUND ? "START: play again" : "")
-                     : c->ncolour > 0 ? "START: corrected / not" : "");
+            snprintf(tk, sizeof tk, test_moves(st)
+                     ? K_MOVE ": previous / next      %s      " K_BACK ": freeze / play, hold: back"
+                     : K_MOVE ": previous / next      %s      " K_BACK ": back",
+                     kind == TF_SOUND || st->t_err[0] ? (kind == TF_SOUND ? K_GO ": play again" : "")
+                     : c->ncolour > 0 ? K_GO ": corrected / not" : "");
             keys = tk;
         }
-        else if (test_is_back(st, k)) keys = "LEFT / RIGHT FLIPPER: previous / next      START: back";
-        else if (kind == TF_SOUND) keys = "LEFT / RIGHT FLIPPER: previous / next      START: play again";
-        else if (c->ncolour > 1) keys = "LEFT / RIGHT FLIPPER: previous / next      START: another game's colors";
-        else if (c->ncolour > 0) keys = "LEFT / RIGHT FLIPPER: previous / next      START: corrected / not";
-        else keys = "LEFT / RIGHT FLIPPER: previous / next";
+        else if (test_is_back(st, k)) keys = K_MOVE ": previous / next      " K_GO ": back";
+        else if (kind == TF_SOUND) keys = K_MOVE ": previous / next      " K_GO ": play again";
+        else if (c->ncolour > 1) keys = K_MOVE ": previous / next      " K_GO ": another game's colors";
+        else if (c->ncolour > 0) keys = K_MOVE ": previous / next      " K_GO ": corrected / not";
+        else keys = K_MOVE ": previous / next";
         snprintf(buf, sizeof buf, "%s%s%s", hint, *hint ? "      " : "", keys);
         text_fit(e, buf, 20 * s, 12 * s, W - (int)(60 * s), W / 2, y + (int)(78 * s), 0, 0xB8BCC4);
     }
@@ -844,6 +1119,18 @@ static void draw_test_frame(struct state *st)
     int W = e->g->w, H = e->g->h, x, y, bottom;
     const struct art_image *im;
     if ((!st->t_anim && !st->t_vid) || st->t_err[0]) return;
+    if (test_gpu(st)) {
+        /* the frame went to the graphics chip already (test_tick): the canvas changes
+         * only when the scene over it moves to another picture */
+        int ox, oy, cw, ch;
+        const struct art_image *was = st->t_ovl_shown;
+        if (!st->t_ovl || !st->t_vw) return;
+        im = ovl_at(st->t_ovl, scene_ms(st, sel_now_ms()), &ox, &oy);
+        if (im == was) return;
+        ovl_canvas(st->t_ovl, &cw, &ch);
+        repaint_overlay(st, was, st->t_ovl_x, st->t_ovl_y, im, ox, oy, cw, ch);
+        return;
+    }
     im = st->t_vid ? vid_current(st->t_vid) : art_anim_frame(st->t_anim, st->t_frame);
     if (!im) return;
     x = (W - im->w) / 2;
@@ -854,6 +1141,7 @@ static void draw_test_frame(struct state *st)
         colour_lut_build(&lut, &st->work[st->imgs[st->t_col]]);
         colour_lut_apply(&lut, e->g->px + ((size_t)y * (size_t)W + (size_t)x) * 4, im->w, im->h, W * 4);
     }
+    draw_overlay(st, sel_now_ms());
     bottom = y + im->h;
     if (st->t_caption && bottom > H - (int)(96 * S(e))) draw_test(st);   /* under the caption: all of it */
 }
@@ -869,8 +1157,10 @@ static void draw_menu(struct state *st)
     struct settings_env *e = st->e;
     float s = S(e);
     int W = e->g->w, k, n = menu_count(st);
-    int rw = (int)(820 * s), rh = (int)(80 * s), gap = (int)(14 * s), x = (W - rw) / 2;
-    int y0 = (int)((n > 5 ? 128 : 150) * s);
+    /* seven rows (LAYERED SCENE TESTS and COLOR CORRECTION both there) are shorter, to stay above the footer */
+    int rw = (int)(820 * s), rh = (int)((n > 6 ? 68 : 80) * s), gap = (int)((n > 6 ? 10 : 14) * s);
+    int x = (W - rw) / 2;
+    int y0 = (int)((n > 6 ? 118 : n > 5 ? 128 : 150) * s);
     char sub[200];
 
     gfx_fill(e->g, TH(e, BACKGROUND));
@@ -887,12 +1177,13 @@ static void draw_menu(struct state *st)
             snprintf(sub, sizeof sub, "%d %s%s", cnt, G_ONE[k], cnt == 1 ? "" : "s");
         gfx_round_frame(e->g, x, y, rw, rh, (int)(20 * s), (int)((on ? 7 : 3) * s),
                         on ? TH(e, FRAME_HL) : TH(e, FRAME), on ? TH(e, CARD_HL) : TH(e, CARD));
-        text_fit(e, G_TITLE[k], 34 * s, 20 * s, rw - (int)(60 * s), W / 2, y + (int)(38 * s), 0,
-                 !cnt ? TH(e, SUBTITLE) : on ? TH(e, TITLE_HL) : TH(e, TITLE));
-        text_fit(e, sub, 22 * s, 14 * s, rw - (int)(60 * s), W / 2, y + (int)(66 * s), 0,
+        text_fit(e, G_TITLE[k], (n > 6 ? 30 : 34) * s, 20 * s, rw - (int)(60 * s), W / 2,
+                 y + rh * 38 / 80, 0, !cnt ? TH(e, SUBTITLE) : on ? TH(e, TITLE_HL) : TH(e, TITLE));
+        text_fit(e, sub, (n > 6 ? 20 : 22) * s, 14 * s, rw - (int)(60 * s), W / 2, y + rh * 66 / 80, 0,
                  on ? TH(e, SUBTITLE_HL) : TH(e, SUBTITLE));
     }
-    draw_footer(e, "LEFT / RIGHT FLIPPER: choose      START: open");
+    draw_footer(e, e->leave ? K_MOVE ": choose      " K_GO ": open      " K_BACK ": back to the games"
+                            : K_MOVE ": choose      " K_GO ": open");
 }
 
 /* ONE LIST: its items by name, PICK_ROWS at a time */
@@ -919,8 +1210,8 @@ static void draw_pick(struct state *st)
                  on ? TH(e, TITLE_HL) : TH(e, TITLE));
     }
     draw_footer(e, st->t_group == G_SOUNDS
-                   ? "LEFT / RIGHT FLIPPER: choose      START: play      ACTION: back"
-                   : "LEFT / RIGHT FLIPPER: choose      START: show      ACTION: back");
+                   ? K_MOVE ": choose      " K_GO ": play      " K_BACK ": back"
+                   : K_MOVE ": choose      " K_GO ": show      " K_BACK ": back");
 }
 
 static void pick_scroll(struct state *st)
@@ -1039,6 +1330,12 @@ static void activate(struct state *st)
     }
 }
 
+/* a test item that moves (a video, a moving GIF): ACTION freezes it on a quick press */
+static int test_moves(const struct state *st)
+{
+    return st->t_vid || (st->t_anim && st->t_anim->n > 1);
+}
+
 static void key(struct state *st, int ev, long long now)
 {
     int dir = (ev == EV_LEFT || ev == EV_MINUS) ? -1 : (ev == EV_RIGHT || ev == EV_PLUS) ? 1 : 0;
@@ -1050,6 +1347,7 @@ static void key(struct state *st, int ev, long long now)
         int n = menu_count(st);
         if (dir) { st->menu_sel = (st->menu_sel + n + dir) % n; click(st); }
         else if (go) activate(st);
+        else if (back && st->e->leave) { st->screen = S_DONE; sel_say("test card: back to the games"); }
         return;
     }
     if (st->screen == S_PICK) {
@@ -1077,6 +1375,9 @@ static void key(struct state *st, int ev, long long now)
             test_load(st, now);
         } else if (go) {
             activate(st);
+        } else if (back && test_moves(st)) {
+            /* how long it is held decides: settings_run watches it */
+            st->t_act_down = now;
         } else if (back) {
             test_close(st);
             pick_scroll(st);
@@ -1143,6 +1444,11 @@ void settings_run(struct settings_env *e)
         while ((ev = input_poll(e->in, now)) != EV_NONE) {
             if (ev >= EV_RAW_BASE) continue;
             sel_say("key: %s", input_event_name(ev));
+#ifdef SEL_COIN_DOOR
+            /* PAD-1586: no ACTION button on a Spike 3 machine's coin door: BACK backs out of a
+             * test card's screens instead */
+            if (ev == EV_BACK && e->testcard) ev = EV_ACTION;
+#endif
             if (ev == EV_BACK) continue;        /* ignored, as in the menu */
             key(&st, ev, now);
             last = now;
@@ -1163,11 +1469,52 @@ void settings_run(struct settings_env *e)
                 last = now;
             }
         }
-        if (st.screen == S_TEST && !dirty) {
-            int tick = test_tick(&st, now);
-            if (tick == 1) draw_test_frame(&st);
-            else if (tick) dirty = 1;
+        /* ACTION on a moving item: let go soon = freeze / play on, held = back */
+        if (st.screen == S_TEST && st.t_act_down) {
+            if (input_held(e->in, EV_ACTION)) {
+                if (now - st.t_act_down >= TEST_HOLD_BACK_MS) {
+                    st.t_act_down = 0;
+                    sel_say("test: ACTION held: back");
+                    test_close(&st);
+                    pick_scroll(&st);
+                    dirty = 1;
+                }
+            } else {
+                st.t_act_down = 0;
+                st.t_frozen = !st.t_frozen;
+                if (st.t_vid) vid_pause(st.t_vid, st.t_frozen);    /* the clip waits too */
+                fps_reset(&st);
+                if (st.t_frozen && st.t_voice >= 0) { audio_stop(e->au, st.t_voice); st.t_voice = -1; }
+                sel_say("test: %s", st.t_frozen ? "frozen" : "playing on");
+                st.t_caption = 1;
+                st.t_caption_until = now + TEST_CAPTION_MS;
+                dirty = 1;
+            }
         }
+        if (st.screen == S_TEST && !dirty) {
+            long long t_draw = now;
+            int tick = test_tick(&st, now);
+            if (tick == 1) {
+                draw_test_frame(&st);
+                st.t_draw_ms += sel_now_ms() - t_draw;
+                st.t_draws++;
+            } else if (tick) dirty = 1;
+        }
+        /* A VIDEO'S OWN ACCOUNT every 5 s, for the log (the table, 2026-11-25: 0.1 fps) */
+        if (st.screen == S_TEST && st.t_vid && now >= st.t_perf_due) {
+            int shown = 0, dropped = 0;
+            if (st.t_perf_due) {
+                vid_stats(st.t_vid, &shown, &dropped);
+                sel_log("test: video at %lld ms: %d shown, %d late, decode %d ms, draw %lld ms a frame (%d draws)%s",
+                        now - st.t_vstart, shown, dropped, vid_decode_ms(st.t_vid),
+                        st.t_draws ? st.t_draw_ms / st.t_draws : -1, st.t_draws,
+                        st.t_frozen ? ", frozen" : "");
+            }
+            st.t_perf_due = now + 5000;
+            st.t_draw_ms = 0;
+            st.t_draws = 0;
+        }
+        if (st.screen != S_TEST || !st.t_vid) st.t_perf_due = 0;
         /* the test pictures are looked at, not pressed: a longer wait there
          * (unless the tests shortened every wait) */
         long long wait = st.screen == S_TEST && idle == SETTINGS_IDLE_MS ? TEST_IDLE_MS : idle;
@@ -1205,7 +1552,7 @@ int settings_snapshot(struct settings_env *e, const char *screen, int row, int e
     memset(&st, 0, sizeof st);
     st.e = e;
     st.move_voice = -1;
-    static const char *const GNAME[G_COLOR] = { "card", "images", "videos", "scenes", "sounds" };
+    static const char *const GNAME[G_COLOR] = { "card", "images", "videos", "scenes", "layered", "sounds" };
     const char *colon = strchr(screen, ':');
     int group = e->testcard ? G_CARD : G_FLAT, k;
     size_t base = colon ? (size_t)(colon - screen) : strlen(screen);
@@ -1215,7 +1562,8 @@ int settings_snapshot(struct settings_env *e, const char *screen, int row, int e
             if (!strcmp(colon + 1, GNAME[k])) found = k;
         group = found;
         if (found < 0) {
-            snprintf(why, (size_t)whylen, "--screen %s: after ':' comes card, images, videos, scenes or sounds",
+            snprintf(why, (size_t)whylen,
+                     "--screen %s: after ':' comes card, images, videos, scenes, layered or sounds",
                      screen);
             return -1;
         }

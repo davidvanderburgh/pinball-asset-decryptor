@@ -99,7 +99,9 @@ def gen_update_lamps(m):
         by_num.setdefault(lamp_num(v["leds"]), []).append((light, v["name"]))
     for light, v in m["retrofit_lights"]["lights"].items():
         by_num.setdefault(lamp_num(v["leds"]), []).append((light, v["name"]))
-    out = ["\t'---- PAD: every insert on its Spike 2 LED (1000 + node * 100 + index)"]
+    # PAD-1687: the header's words changed when the GI collection joined the inserts;
+    # the old words are the map's repatch mark for a copy patched before
+    out = ["\t'---- PAD: every insert and GI bulb on its Spike 2 LED (1000 + node * 100 + index)"]
     for num, lights in by_num.items():
         for light, name in lights[1:]:
             out.append("\tNFadeLm %d, %s    ' %s" % (num, light, name))

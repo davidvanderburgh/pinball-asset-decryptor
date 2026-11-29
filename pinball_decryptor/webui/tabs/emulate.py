@@ -43,6 +43,7 @@ from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
 from .base import TabService, rpc
+from ...core import pad_temp
 
 log = logging.getLogger(__name__)
 
@@ -254,12 +255,13 @@ class EmulateTab(EmulateLogMixin, TabService):
     icon = "emulate"
     exports = (
         "emulate_card_var", "emulate_savestates_var", "emulate_overrides_var",
-        "emulate_country_var", "emulate_power_var",
+        "emulate_country_var", "emulate_power_var", "emulate_launch_hold_var",
     )
 
     BACKSTOP_MIN = rig.BACKSTOP_MIN
     POLL_MS = rig.POLL_MS
     POLL_IDLE_MS = rig.POLL_IDLE_MS
+    POLL_HIDDEN_MS = 60000
     COUNTRIES = rig.COUNTRIES
     COUNTRY_GAME = rig.COUNTRY_GAME
     POWER_CHOICES = rig.POWER_CHOICES
@@ -288,6 +290,10 @@ class EmulateTab(EmulateLogMixin, TabService):
                                             rig.COUNTRY_GAME)
         self.emulate_power_var = self.var("power", "str",
                                           rig.POWER_CHOICES[0][0])
+        # PAD-1487 (DragonRR): keep a served ball in the shooter lane - the
+        # game's TIMED PLUNGER held at Off for the run (mechguard.py).
+        # Remembered, like the rest of the machine row.
+        self.emulate_launch_hold_var = self.var("launch_hold", "bool", False)
         # PAD-519: which model the board says the machine is (Premium, LE,
         # SLE ...); "" is the card's own.  Not remembered: the choices are the
         # card's, so each session starts on the card's own model.
@@ -363,6 +369,7 @@ class EmulateTab(EmulateLogMixin, TabService):
         self._docker_engine = None
         self._docker_report_next = False
         self._setup = None
+        self._setup_deferred = False   # the startup probe waits for WSL (PAD-1457)
         self._rt_last = None         # the last runtime.status() the poll read
         self._setup_busy = False
         self._setup_fixing = False
@@ -444,6 +451,7 @@ class EmulateTab(EmulateLogMixin, TabService):
             edition_tip=rig.EDITION_TIP, editions=[], editions_on=False,
             edition_note="",
             topper_tip=rig.TOPPER_TIP, states_tip=rig.STATES_TIP,
+            launch_hold_tip=rig.LAUNCH_HOLD_TIP,
             launch_tip=rig.LAUNCH_TIP, select_tip=rig.SELECT_TIP_IDLE,
             vals=dict(self._vals), state_kind="", state_tip="", host_tip="",
             hint="",
@@ -581,7 +589,10 @@ class EmulateTab(EmulateLogMixin, TabService):
         if sys.platform == "darwin":
             self._docker_check()
         else:
-            self._setup_check()
+            # not at app start while WSL is down: the probe would boot it
+            # (PAD-1457); the poll that first sees the rig up runs it, or
+            # this tab's first showing does
+            self._setup_check(unless_asleep=True)
         self._schedule_poll()
 
     def _bind_assets(self):
@@ -611,6 +622,12 @@ class EmulateTab(EmulateLogMixin, TabService):
 
     def on_show(self):
         self._bind_assets()
+        if getattr(self, "_setup_deferred", False):
+            # the user came to the emulator: the setup notice is worth the
+            # boot now (PAD-1457 put it off at app start)
+            self._setup_check()
+        if self._spike3_probed is None:
+            self._spike3_kick()
         # the Stern ladder, then what the last poll said (Tk showed idle
         # here and let the next poll repaint; this is that repaint, early)
         try:
@@ -722,7 +739,15 @@ class EmulateTab(EmulateLogMixin, TabService):
                 and os.path.isfile(os.path.join(rig.rig_dir(), "parts.py"))):
             return
 
+        # off screen (the card the app opened with), the question waits
+        # for WSL to be up rather than booting it (PAD-1457); a card picked
+        # on this tab is answered at once
+        visible = self._tab_visible()
+
         def run():
+            if not visible and self._rig_asleep():
+                self._spike3_probed = None
+                return
             try:
                 cmd = rig.spike3_cmd(path)
             except Exception:                            # noqa: BLE001
@@ -1373,7 +1398,7 @@ class EmulateTab(EmulateLogMixin, TabService):
                 self._log("[emulate] %s did not finish (exit %s)."
                           % (label, rc))
             return rc == 0
-        work = tempfile.mkdtemp(prefix="pad_engine_")
+        work = pad_temp.mkdtemp(prefix="pad_engine_")
         script = os.path.join(work, "setup.sh")
         out = os.path.join(work, "setup.log")
         with open(script, "w", encoding="utf-8") as f:
@@ -1425,15 +1450,19 @@ class EmulateTab(EmulateLogMixin, TabService):
     # ------------------------------------------------------------------
     # setup probe (Windows / Linux)
     # ------------------------------------------------------------------
-    def _setup_check(self):
+    def _setup_check(self, unless_asleep=False):
         if self._setup_busy or sys.platform == "darwin" or no_rig():
             return
         self._setup_busy = True
         self._setup_ticks = 0
+        self._setup_deferred = False
 
         def run():
             facts = None
             try:
+                if unless_asleep and self._rig_asleep():
+                    self._setup_deferred = True
+                    return
                 facts = rig.setup_state()
                 if sys.platform == "win32":
                     # warm the launch's account answer here, off the UI
@@ -1771,6 +1800,7 @@ class EmulateTab(EmulateLogMixin, TabService):
             return
         d = runtime.wsl_distro()
         self._reattach_card_store(d)
+        self._ensure_cache_disk(d)
         if not rigdata.exists():
             return
         try:
@@ -1795,6 +1825,80 @@ class EmulateTab(EmulateLogMixin, TabService):
         except Exception as exc:                         # noqa: BLE001
             self._log("[emulate] could not attach the card store (%s); cards "
                       "are copied into the runtime's own cache instead." % exc)
+
+    # the user's card cache on a disk of its own (PAD-1459) ---------------
+    def _cache_disk_size(self):
+        """The new disk's maximum, from the cache it is replacing: its limit,
+        or what it holds when that is more."""
+        try:
+            out = self._run(self._cmd("cardmount.sh", "--cache-list"),
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, timeout=60)
+            meta = rig.parse_cache_meta(out.stdout.decode("utf-8", "replace"))
+        except Exception:                                # noqa: BLE001
+            meta = None
+        if not meta:
+            return rigdata.cache_disk_size_gb()
+        return rigdata.cache_disk_size_gb(
+            meta["limit_gb"], -(-meta["used_kb"] // 1048576))
+
+    def _ensure_cache_disk(self, d):
+        """Make (once) and attach the card cache's own disk, then bring the
+        old cache over in the background. Never on a machine with the card
+        store, and never a refusal: without it cards are cached inside
+        Linux, as they always were."""
+        if sys.platform != "win32" or rigdata.cards_exists():
+            return
+        try:
+            size = 0 if rigdata.cache_disk_exists() else self._cache_disk_size()
+            mkfs = ["bash", "%s/cachedisk.sh" % rig.wsl_path(rig.rig_dir()),
+                    "mkfs"]
+            if rigdata.ensure_cache_disk(
+                    d, mkfs, size_gb=size,
+                    log=lambda m: self._log("[emulate] %s" % m)):
+                self._cache_move_later()
+        except Exception as exc:                         # noqa: BLE001
+            self._log("[emulate] could not set up the card cache's own disk "
+                      "(%s); cards are cached inside Linux as before." % exc)
+
+    def _cache_move_later(self):
+        """``cachedisk.sh move`` in the background: the old cache onto the
+        disk, once. It switches only when nothing uses the old cache, so a
+        Start runs it (a new user: an empty cache, done in a moment) and
+        every Stop runs it again until it has moved (a copy already made is
+        not made twice)."""
+        if sys.platform != "win32" or getattr(self, "_cache_moved", False) \
+                or getattr(self, "_cache_moving", False) \
+                or not rigdata.cache_disk_exists() or rigdata.cards_exists():
+            return
+        self._cache_moving = True
+
+        def work():
+            try:
+                out = self._run(rig.rig_cmd_root("cachedisk.sh", "move"),
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=6 * 3600)
+                for line in out.stdout.decode("utf-8", "replace").splitlines():
+                    p = line.split()
+                    if line.startswith("moved ") and len(p) >= 3:
+                        self._cache_moved = True
+                        if p[1].isdigit() and int(p[1]):
+                            self._log(
+                                "[emulate] the Spike 2 card cache (%s card%s, "
+                                "%s) is on its own disk now; identical blocks "
+                                "are stored once." % (
+                                    p[1], "" if p[1] == "1" else "s",
+                                    rig.human_size(int(p[2]))
+                                    if p[2].isdigit() else p[2]))
+                    elif line.startswith("[cachedisk]"):
+                        self._log("[emulate] " + line[len("[cachedisk] "):])
+            except Exception as exc:                     # noqa: BLE001
+                self._log("[emulate] the card cache move did not run (%s); "
+                          "it is tried again after the next Stop." % exc)
+            finally:
+                self._cache_moving = False
+
+        self._thread(work)
 
     def _ensure_data_disk(self):
         d = runtime.wsl_distro()
@@ -2144,6 +2248,7 @@ class EmulateTab(EmulateLogMixin, TabService):
         "ok": "Image found",
         "changed": "Image rebuilt since: copy never used again",
         "gone": "Image deleted or renamed",
+        "lost": "Image deleted: this may be the only copy left",
         "unreachable": "Image's drive not attached",
         "": "",
     }
@@ -2182,7 +2287,17 @@ class EmulateTab(EmulateLogMixin, TabService):
         total = sum(e["real_kb"] for e in entries)
         unused = [e for e in entries if rig.cache_unused(e, now)]
         bits = []
-        if entries:
+        if entries and meta and meta.get("kind") == "disk" \
+                and meta["used_kb"] < total:
+            # the cache's own disk (PAD-1459): its cards share identical
+            # blocks, so what they hold together is the disk's real use,
+            # less than their sizes added up
+            bits.append("%d cached card%s — %s on disk (%s of cards: "
+                        "identical blocks are stored once)" % (
+                            len(entries), "" if len(entries) == 1 else "s",
+                            rig.human_size(meta["used_kb"]),
+                            rig.human_size(total)))
+        elif entries:
             bits.append("%d cached card%s — %s on disk" % (
                 len(entries), "" if len(entries) == 1 else "s",
                 rig.human_size(total)))
@@ -2198,8 +2313,10 @@ class EmulateTab(EmulateLogMixin, TabService):
         elif meta:
             bits.append("no size limit")
         if disk:
-            bits.append("%s free of %s (WSL disk)" % (
-                rig.human_size(disk[0]), rig.human_size(disk[1])))
+            bits.append("%s free of %s (%s)" % (
+                rig.human_size(disk[0]), rig.human_size(disk[1]),
+                "the cache's own disk" if meta and meta.get("kind") == "disk"
+                else "WSL disk"))
         if unused:
             bits.append("%d unused (%s)" % (
                 len(unused), rig.human_size(sum(e["real_kb"]
@@ -2390,6 +2507,8 @@ class EmulateTab(EmulateLogMixin, TabService):
         env = ["PAD_CARD=%s" % rig.wsl_path(path)]
         if not self._topper_var.get():
             env.append("PAD_TOPPER=0")
+        if self.emulate_launch_hold_var.get():
+            env.append("PAD_LAUNCH_HOLD=1")     # PAD-1487
         return env
 
     def _prepare_overrides(self, card, assets, selector=False):
@@ -2477,6 +2596,13 @@ class EmulateTab(EmulateLogMixin, TabService):
     def _prepare_overrides_inner(self, card, assets, selector=False):
         from ...core.checksums import read_checksums
         from ...plugins.stern import engine as stern_engine
+        from ...core.ssh_card import guard_flash
+        from ...core.card_extras import ExtrasError
+        try:
+            guard_flash(assets, card)
+        except ExtrasError as e:
+            self._overrides_refuse(str(e))
+            return None
         if not os.path.isdir(assets):
             self._overrides_refuse(
                 "There is no assets folder to apply: %s" % (assets or "(none)"))
@@ -2844,9 +2970,46 @@ class EmulateTab(EmulateLogMixin, TabService):
     def _overrides_refuse(self, message, say=True):
         """A refused Start: the reason stays beside the opt-in (orange)
         until the box or the folder changes, and goes to the log."""
+        self._last_refusal = message            # PAD-1382: menu_shot says it on the Service menu tab
         if say:
             self._log("[emulate] " + message)
         self._post(lambda: self.set(ovr_hint=message, ovr_refused=True))
+
+    # -- PAD-1382: the Service menu tab's "Show the real menu" ----------------
+    def menu_shot(self, card, assets, steps, png, game=""):
+        """Boot *card* with the project's edits (the same override set a Start prepares and reuses), hidden and muted,
+        walk the operator menu by *steps* (switch numbers, ``w<s>`` waits; ``menushot.sh``) and write the frame shown
+        to *png*. Runs on the caller's worker thread; ``""`` when the picture is written, else why not. Refused while
+        this tab has a run up: the rig and the override set are the run's."""
+        if self._proc is not None or self._last_up or self._starting or self._preparing is not None \
+                or getattr(self, "_menushot", False):
+            return "The emulator is busy: stop it on the Emulate tab, then read the real menu again."
+        if no_rig() or not rig.rig_available():
+            return "This computer has no emulator set up yet (Emulate tab)."
+        self._menushot = True
+        try:
+            self.log("[emulate] Service menu: reading the game's real menu (a hidden, muted run)")
+            self._last_refusal = ""
+            if not self._rig_layer_up():         # as a Start: the rig's own layer before an install
+                return getattr(self, "_last_refusal", "") or "This rig could not be set up for the run."
+            env = self._prepare_overrides(card, assets)
+            if env is None:
+                return getattr(self, "_last_refusal", "") or                     "The project's edits could not be prepared for the emulator (see the log)."
+            env = list(env) + ["PAD_MENUSHOT_GAME=%s" % (game or "game"), "PAD_HIDDEN=1", "PAD_AUDIO=0",
+                               "PAD_PLAYFIELD=0"]
+            cmd = self._cmd("menushot.sh", rig.wsl_path(card), rig.wsl_path(png), *[str(s) for s in steps], env=env)
+            try:
+                r = self._run(cmd, capture_output=True, timeout=1800)
+                said = ((r.stdout or b"") + (r.stderr or b"")).decode("utf8", "replace")
+            except (OSError, subprocess.SubprocessError) as exc:
+                return "The emulator could not be run: %s" % exc
+            verdict = [ln for ln in said.splitlines() if "VERDICT" in ln]
+            if r.returncode == 0 and os.path.isfile(png) and os.path.getsize(png):
+                return ""
+            return "The emulator could not show the menu: %s" % ((verdict[-1] if verdict else said.strip()[-300:])
+                                                                   or "no answer")
+        finally:
+            self._menushot = False
 
     # -- the launch API the Modes tab uses (item 127) ----------------------
     def prepare_refuse(self, reason, say=True):
@@ -2948,6 +3111,10 @@ class EmulateTab(EmulateLogMixin, TabService):
                 self._repaint_preparing()
             return True
         if self._starting or self._stopping:
+            return False
+        if getattr(self, "_menushot", False) and not (self._last_up or self._launched()):
+            # PAD-1382: the Service menu tab is reading the real menu on this rig
+            self.log("[emulate] the Service menu tab is reading the game's real menu on this rig; Start when it is done")
             return False
         if self._last_up or self._launched():
             self.stop()
@@ -3133,6 +3300,13 @@ class EmulateTab(EmulateLogMixin, TabService):
             return
         if self._backup and self._backup_probed == self._card():
             self._refuse_start(self._backup)
+            return
+        # PAD-1644: Stern's game code download (.spk.zip) is not a card: say so
+        # here, before a rig is claimed, rather than the rig's "no games partition"
+        from ...plugins.stern.spike2_spk import not_a_card_words
+        why = not_a_card_words(self._card())
+        if why:
+            self._refuse_start(why)
             return
         if not rig.rig_available():
             self._refuse_start("the emulator is not set up on this PC; use "
@@ -3710,6 +3884,9 @@ class EmulateTab(EmulateLogMixin, TabService):
                 self._post(self._offer_wsl_restart)
             # the next poll re-reads the status (Stop is VERIFIED)
             self._post(self._poll_soon)
+            # nothing uses the old card cache now: its move can finish
+            # (PAD-1459), in a thread of its own, after Stop's own work
+            self._cache_move_later()
 
         self._thread(run)
 
@@ -4144,9 +4321,39 @@ class EmulateTab(EmulateLogMixin, TabService):
         if ms is None:
             if not self._polled_once:
                 ms = 700
+            elif self._last_up:
+                ms = self.POLL_MS
+            elif not self._tab_visible():
+                # idle and off screen (PAD-1457): nobody sees the reading
+                ms = self.POLL_HIDDEN_MS
             else:
-                ms = self.POLL_MS if self._last_up else self.POLL_IDLE_MS
+                ms = self.POLL_IDLE_MS
         self._poll_job = self._after(ms, self._poll)
+
+    def _tab_visible(self):
+        try:
+            return self.window.current_tab_key() == self.key
+        except Exception:                                # noqa: BLE001
+            return True
+
+    def _rig_asleep(self):
+        """True when the rig's distro is certainly not running, so no game
+        is either: answered WITHOUT wsl.exe while the WSL VM is down, and
+        with a list that never starts anything while it is up (PAD-1457).
+        The status call it saves would have booted WSL every poll."""
+        if sys.platform != "win32":
+            return False
+        try:
+            from ...core import wsl_up
+            if not wsl_up.vm_running():
+                return True
+            if self._last_up:
+                return False            # its game is running: so is WSL
+            if wsl_up.running_distros() is None:
+                return False            # WSL could not say: ask as before
+            return not wsl_up.distro_running(runtime.distro_for("spike2"))
+        except Exception:                                # noqa: BLE001
+            return False
 
     def _poll(self):
         self._poll_job = None
@@ -4173,20 +4380,24 @@ class EmulateTab(EmulateLogMixin, TabService):
         self._poll_busy = True
 
         def run():
-            try:
-                # as root: the rig is told apart from the others by a read
-                # only root can make (rig.status_cmd, PAD-496)
-                out = self._run(rig.status_cmd(),
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=20)
-                text = out.stdout.decode("utf-8", "replace")
-            except Exception:                            # noqa: BLE001
-                text = ""
-            info = rig.parse_status(text)
-            try:
-                rt = runtime.status()
-            except Exception:                            # noqa: BLE001
-                rt = None
+            if self._rig_asleep():
+                from ...core import wsl_up
+                info, rt = wsl_up.asleep_info(), None
+            else:
+                try:
+                    # as root: the rig is told apart from the others by a
+                    # read only root can make (rig.status_cmd, PAD-496)
+                    out = self._run(rig.status_cmd(),
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=20)
+                    text = out.stdout.decode("utf-8", "replace")
+                except Exception:                        # noqa: BLE001
+                    text = ""
+                info = rig.parse_status(text)
+                try:
+                    rt = runtime.status()
+                except Exception:                        # noqa: BLE001
+                    rt = None
             # WHO HOLDS THE OTHER RIGS (core/rigslot.py): file reads on the
             # Windows side, no WSL call, so it rides this poll for free.
             try:
@@ -4209,6 +4420,12 @@ class EmulateTab(EmulateLogMixin, TabService):
                 self._polled_once = True
                 self._runtime_apply(rt)
                 self._apply(info)
+                if not info.get("_wsl_asleep"):
+                    # WSL is up now: what app start put off is free
+                    if getattr(self, "_setup_deferred", False):
+                        self._setup_check()
+                    if self._spike3_probed is None:
+                        self._spike3_kick()
                 self._follow_audio_ctl()
                 self._follow_restart_req()
                 self._follow_stop_req()

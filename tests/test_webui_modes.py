@@ -86,12 +86,16 @@ def _mfr_keys():
 
 
 @pytest.mark.parametrize("mfr", MFRS)
-def test_visible_only_for_spike2_with_the_preview_switch(tmp_path, preview_on, mfr):
+def test_visible_only_for_spike2_and_jjp_with_the_preview_switch(tmp_path, preview_on, mfr):
     if mfr not in _mfr_keys():
         pytest.skip("no %s plugin" % mfr)
     with web_app(tmp_path, mfr=mfr) as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
-        assert tabs["modes"]["visible"] == (mfr == "stern")
+        # PAD-1350: JJP has the tab too - its custom-modes editor (tests/test_webui_modes_jjp.py);
+        # PAD-1417: Spooky too (tests/test_webui_modes_spooky.py)
+        assert tabs["modes"]["visible"] == (mfr in ("stern", "jjp", "spooky"))
+        if mfr == "stern":
+            w.call("ui.select_tab", "modes")       # PAD-1546: the tab reads its state when shown
         st = w.state("modes")
         if mfr == "stern":
             # no project yet: the Tk tab's no-project state
@@ -446,10 +450,10 @@ def test_jaws_greys_what_its_port_cannot_do(tmp_path, preview_on):
         _project(w, proj)
         st = w.state("modes")
         assert st["title_text"].startswith("Card: jaws_le-1_02_0.raw, Jaws LE 1.02 (from ")
-        assert "Modes of your own use its 27 shots." in st["title_text"]
+        assert "Modes of your own use its 45 shots." in st["title_text"]     # PAD-1403: 27 + 18 buttons
         assert "port" not in st["title_text"] and st["title_port"] == "jaws_le-1.02.port"
         assert st["profile"]["label"] == "Jaws LE 1.02"
-        assert len(st["profile"]["shots"]) == 27 and st["profile"]["cols"] == 3
+        assert len(st["profile"]["shots"]) == 27 + 18 and st["profile"]["cols"] == 3   # PAD-1403
         names = [e["name"] for e in st["examples"]]
         assert names == ["TARGET RUSH"]                   # not Godzilla's four, no code examples
         w.call("modes.new")
@@ -511,7 +515,7 @@ def test_beatles_switch_shots_are_proven_and_its_countdown_heard(tmp_path, previ
         _project(w, proj)
         st = w.state("modes")
         # PAD-420: 36 with the Top magnet opto's switch line (Mode > Magnet's shot; its hit started the proof mode)
-        assert st["profile"]["label"] == "The Beatles 1.29" and len(st["profile"]["shots"]) == 36
+        assert st["profile"]["label"] == "The Beatles 1.29" and len(st["profile"]["shots"]) == 36 + 12   # PAD-1403: no Action
         assert "shots from switches" not in st["title_note"]      # beatles-1.29 is in SWITCH_SHOTS_PROVEN
         w.call("modes.new")
         st = w.state("modes")
@@ -525,7 +529,7 @@ def test_tmnt_shots_and_greying(tmp_path, preview_on):
         _project(w, proj)
         w.call("modes.new")
         st = w.state("modes")
-        assert st["profile"]["label"] == "TMNT Pro 1.59" and len(st["profile"]["shots"]) == 17
+        assert st["profile"]["label"] == "TMNT Pro 1.59" and len(st["profile"]["shots"]) == 17 + 18   # PAD-1403
         # item 163: its countdown is heard (441); item 164: with no time-up call, a mode's own
         # end sound rides a carrier (heard at time-up in the emulator), so nothing is greyed
         assert not st["dis"]["countdown"] and not st["dis"]["own_sound"]
@@ -1344,6 +1348,7 @@ def test_a_project_with_no_card_knows_no_game(tmp_path, preview_on):
     from pinball_decryptor.plugins.stern import mode_project as MP
     proj = tmp_path / "bare"
     with web_app(tmp_path, mfr="stern") as w:
+        w.call("ui.select_tab", "modes")       # PAD-1546: the tab reads its state when shown
         _project(w, proj, card=None)
         st = w.state("modes")
         # said once, in the note: the head keeps only the counts
@@ -1695,3 +1700,23 @@ def test_the_one_blocks_example_is_target_rush(tmp_path, preview_on):
         starts = [s["hat"]["shot"] for s in prog["scripts"] if s["hat"].get("kind") == "shot"
                   and s["hat"].get("when") == "idle"]
         assert starts and starts[0]                                        # a start shot of the card's own
+
+
+def test_try_on_chip_names_a_game_code_package(tmp_path):
+    """PAD-1644: a project extracted from Stern's .spk.zip download named the package "the
+    project's own card" (green) and Try it then stopped on "no games partition"."""
+    pkg = tmp_path / "iron_maiden_le-1_18_0.spk.zip"
+    pkg.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    project = tmp_path / "project"
+    os.makedirs(str(project))
+    with open(str(project / ".extract_source.json"), "w", encoding="utf-8") as f:
+        json.dump({"input_path": str(pkg), "input_name": pkg.name}, f)
+    with web_app(tmp_path, mfr="stern") as w:
+        _project(w, project)
+        w.run(lambda: w.window.emulate_card_var.set(str(pkg)))
+        w.run(_svc(w)._show_emu)
+        w.drain()
+        emu = w.state("modes")["emu"]
+        assert emu["verdict"] == "game code, not an SD card image"
+        assert emu["verdict_kind"] == "err"
+        assert "download this game's SD card image" in emu["verdict_tip"]

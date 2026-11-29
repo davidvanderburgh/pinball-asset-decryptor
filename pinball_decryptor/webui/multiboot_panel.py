@@ -384,6 +384,11 @@ class _WebImageDialog:
             self.source = mt._cell_image(rows[self._index])
         self.sync_preview()
 
+    def sync_source(self):
+        """PAD-1544: the image's file changed - the title and the line under
+        it name the new one, and the card draws its logo."""
+        self.sync_members()
+
     def show(self):
         self.sync_kind()
         self.sync_preview()
@@ -814,6 +819,11 @@ class WebMultibootPanel(_Base):
             "scores_column": bool(be.scores_column),
             "emulate": bool(be.emulate),
             "flash": bool(be.flash),
+            # Simon (2026-11-26): a TEST CARD entry in the menu - Spike 2 cards (mkmulticard --test-entry)
+            "test_entry": be.key == "stern",
+            # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards only
+            # (core/menu_network.py: padnet on the card's system partition, select.sh starts it)
+            "menu_network": be.key == "stern",
             "new_text": "New update" if be.update_file else "New card",
             "out_label": be.out_label,
             "out_noun": be.out_noun,
@@ -852,6 +862,7 @@ class WebMultibootPanel(_Base):
             "build_tip": self.BUILD_FLASH_TIP,
             "cancel_tip": self.CANCEL_TIP,
             "play_tip": mt.PLAY_TIP,
+            "stop_tip": mt.STOP_TIP,
             "row_hint": self.ROW_HINT,
             "row_actions": dict((k, t) for k, t in self.ROW_ACTIONS),
             "cancel_text": self.CANCEL_TEXT,
@@ -1141,6 +1152,10 @@ class WebMultibootPanel(_Base):
         out["ed"] = {
             "index": d._index, "title": d.title, "source": d.source,
             "group": d._group, "kinds": kinds, "kind": kind,
+            # PAD-1544: a newer build of this one image, everything else kept
+            "can_replace": not d._group,
+            "replaced": self.replaced_note(),
+            "replace_tip": mt.REPLACE_TIP,
             "file_kind": shown if shown in d.file_kinds else None,
             "file_label": "Video file:" if shown == "video"
             else "Picture file:",
@@ -1252,6 +1267,9 @@ class WebMultibootPanel(_Base):
             # PAD-1309: Jersey Jack and The Big Lebowski have no BACK hold (Version Select
             # is The Big Lebowski's way back), so the row is not shown for them
             "back_hold_ok": self._backend.key not in ("jjp", "dp"),
+            # Simon, 2026-11-22: the right flipper back to the menu reads a Spike 2 game's node bus (padmenu.so),
+            # so the Boot menu choice is a Stern Spike 2 card's alone
+            "flip_ok": self._backend.key == "stern",
             "own_note": own,
             "sounds_note": (
                 "auto = a click and a stinger pulled from the primary "

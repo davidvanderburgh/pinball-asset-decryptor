@@ -673,6 +673,22 @@ def test_jaws_fireball_bulbs_stay_dark():
         assert n not in m["lamps"] and n in m["dark"]
 
 
+def test_jaws_fin_target_triangles_light_once():
+    # PAD-1383: each FIN TARGET lit two of JP's lights - its triangle over the
+    # harpoon below the black arc (Lchum1-7) and a second light at the fin's
+    # spot above the arc (PAD-1311). The machine lights the triangles only.
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    lamps = m["lamps"]
+    for i in range(1, 8):
+        name = "FIN TARGET %d" % i
+        on = [k for k, v in lamps.items() if k != "_" and v["name"].startswith(name)]
+        assert on == ["Lchum%d" % i], (name, on)
+    for n in ("Lbeachfinal", "Lnightfinal", "Lbarrelshark", "Ljackpotchum", "Lsharkfinal",
+              "Lhammerfinal", "Lsmimerfinal", "Lbeachfinal1", "Lnightfinal1",
+              "Lbarrelshark1", "Lhammerfinal1", "Lsmimerfinal1"):
+        assert n not in lamps and n in m["dark"]
+
+
 def test_jaws_shark_and_fin_follow_the_machine():
     # PAD-1311: the shark follows SHARK UP-MAG / DOWN-MAG (no visible pop-up
     # targets in front of it); the fin is the chum line target at SHARK
@@ -699,7 +715,7 @@ def test_jaws_center_ramp_reel_and_upper_deck_lights():
     # its red circles, and its upper arrow was dark
     m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
     sw = m["switches"]
-    assert sw["Target2"] == {"id": 94, "event": "hit", "name": sw["Target2"]["name"]}
+    assert sw["Target2"] == {"id": 94, "event": "hit", "name": sw["Target2"]["name"], "also": "PadMidShot"}
     assert sw["Spinner2"]["id"] == 90 and sw["Spinner2"]["event"] == "spin"
     assert sw["Spinner4"]["id"] == 83 and sw["Spinner4"]["event"] == "spin"
     assert "PyramidKicker" not in sw, "Quint's hole is not the reel"
@@ -925,16 +941,22 @@ def test_jaws_newton_ball_is_shark_hit_under_vbscript(tmp_path):
     # PAD-1339: SHARK HIT is the newton ball (JP's captive ball beside
     # CaptiveKick) being knocked while the shark is up - not two unseen targets
     # standing at the ends of the SHARK! insert. One pulse per knock; nothing
-    # while the shark is down; the other captive ball is not it; the pop-up
-    # targets stay down and JP's outlane save wire stays shut
+    # while the shark is down; the pop-up targets stay down and JP's outlane
+    # save wire stays shut. PAD-1374: the other captive ball (CaptiveKick1) is
+    # the chum bucket's newton ball: CHUM BUCKET TGT on a knock at any angle,
+    # not when it reached Tchum1 up its lane; slowing at the top of its swing
+    # does not count it again; neither ball counts before it has settled
     m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    assert "Tchum1" not in m["switches"] and 89 not in [v["id"] for k, v in m["switches"].items() if k != "_"]
     vbs = m["extra_vbs"].replace("On Error Resume Next", "")     # an error ends the run here
-    tick = "\n".join(["Sub Tick : PadMechTimer_Timer : End Sub"])
+    tick = "\n".join(["Sub Tick : PadMechTimer_Timer : End Sub",
+                      "Sub Settle : Dim j : For j = 1 To 12 : Tick : Next : End Sub"])
     script = "\n".join([
         "Dim Log, Sw(2000), Balls",
         "Class FakeObj : Public IsDropped, Visible, Enabled, Collidable, Name : End Class",
         "Class FakeBall : Public X, Y, VelX, VelY : End Class",
-        "Class FakeController : Public Default Property Get Switch(n) : Switch = Sw(n) : End Property : End Class",
+        "Class FakeController : Public Default Property Get Switch(n) : Switch = Sw(n) : End Property",
+        "  Public Function GetMech(n) : GetMech = 0 : End Function : End Class",     # PAD-1392: no motor place
         "Class FakeTimer : Public Sub PulseSw(n) : Log = Log & \"pulse\" & n & \" \" : End Sub : End Class",
         "Function GetBalls : GetBalls = Balls : End Function",
         "Function Obj(d) : Set Obj = New FakeObj : Obj.IsDropped = d : Obj.Collidable = True : End Function",
@@ -945,17 +967,22 @@ def test_jaws_newton_ball_is_shark_hit_under_vbscript(tmp_path):
         "\n".join("Dim %s : Set %s = Obj(False)" % (n, n) for n in (
             "Tquick1", "Tquick2", "Tquick3", "Tquick4", "Tbeachfinal", "Tnightfinal", "Tbarrelshark", "Tjackpot",
             "Tsharkfinal", "Thammerfinal", "Tsmimerfinal", "Targetshark1", "Targetshark2", "Targetshark3",
-            "Targetshark4", "shark", "Rsaveball", "lockpostG", "lockpostD")),
+            "Targetshark4", "shark", "Rsaveball", "lockpostG", "lockpostD", "PyramidKicker", "PadMidTimer", "PadWaveTimer")),
         vbs, tick,
-        "Dim newton, other : Set newton = Ball(546, 490) : Set other = Ball(325, 582)",
-        "Balls = Array(other, newton)",
-        "Tick",                                                   # finds the newton ball
-        "newton.VelY = -12 : Tick : Log = Log & \"down \"",      # shark down: no SHARK HIT
-        "newton.VelY = 0 : Sw(1079) = 1 : Tick : Sw(1079) = 0",  # SHARK UP-MAG: up
-        "other.VelX = 20 : Tick : other.VelX = 0 : Log = Log & \"other \"",
+        "Dim newton, bucket : Set newton = Ball(546, 490) : Set bucket = Ball(325, 582)",
+        "Balls = Array(bucket, newton)",
+        "Tick",                                                   # finds both newton balls
+        "newton.VelY = -12 : bucket.VelY = -12 : Tick : Log = Log & \"unsettled \"",   # not yet at rest: nothing
+        "newton.VelY = 0 : bucket.VelY = 0 : Settle",
+        "newton.VelY = -12 : Tick : newton.VelY = 0 : Settle : Log = Log & \"down \"",   # shark down: no SHARK HIT
+        "Sw(1079) = 1 : Tick : Sw(1079) = 0",                    # SHARK UP-MAG: up
         "newton.VelY = -12 : Dim i : For i = 1 To 20 : Tick : Next",          # one knock, however long it swings
         "newton.VelY = 9 : Tick : newton.VelY = -3 : Tick : Log = Log & \"knock \"",
-        "newton.VelY = 0 : Tick : newton.VelY = -15 : Tick : Log = Log & \"again \"",   # settled, knocked again
+        "newton.VelY = 0 : Settle : newton.VelY = -15 : Tick : newton.VelY = 0 : Settle : Log = Log & \"again \"",   # settled, knocked again
+        "bucket.VelX = 1.8 : bucket.VelY = -1.5 : Tick : Tick : Log = Log & \"glancing \"",   # off the straight: counts once
+        "bucket.Y = 500 : bucket.VelX = 0 : bucket.VelY = 0 : Tick : Tick : Tick",           # the top of its swing
+        "bucket.VelY = 8 : Tick : Log = Log & \"swing \"",                                 # rolling back: no second hit
+        "bucket.Y = 584 : bucket.VelY = 0 : Tick : Tick : Tick : bucket.VelY = -2.5 : Tick : Log = Log & \"back \"",   # home again: a new knock
         "Rsaveball.Collidable = False : Tick",                   # JP's Targetsave_Hit opened it
         "Log = Log & Targetshark1.IsDropped & Targetshark2.IsDropped & Targetshark3.IsDropped & Targetshark4.IsDropped",
         "Log = Log & \" \" & Rsaveball.Collidable",
@@ -964,7 +991,8 @@ def test_jaws_newton_ball_is_shark_hit_under_vbscript(tmp_path):
     import subprocess
     r = subprocess.run(["cscript", "//nologo", str(tmp_path / "t.vbs")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
-    assert r.stdout.split() == ["down", "other", "pulse1081", "knock", "pulse1081", "again",
+    assert r.stdout.split() == ["unsettled", "down", "pulse1081", "knock", "pulse1081", "again",
+                                "pulse1089", "glancing", "swing", "pulse1089", "back",
                                 "TrueTrueTrueTrue", "True", "|"], r.stdout
 
 
@@ -1040,10 +1068,13 @@ def test_jaws_far_right_lane_is_the_right_ramp():
     assert sw["Krampquint"]["id"] == 68 and sw["Krampquint"]["also"] == "PadQuintIn"
     assert sw["LeftRampDone"]["id"] == 67 and sw["LeftRampDone"]["unless"] == "PadQuintBall()"
     assert sw["RightRampDone"]["id"] == 93
-    assert "sw5" not in sw and "sw5_Hit" in m["quiet_subs"], "JP's own sw5 sub put the Orca board out"
+    # PAD-1413: sw5 is no stand-in for the deck's ramp; it is the Marina lane's LEFT RAMP MADE now, and JP's own
+    # sw5 sub (it put the Orca board out) stays out because the bridge's sw5_Hit never calls it (orig_hits false)
+    assert sw["sw5"]["id"] == 67 and "sw5_Hit" not in m["quiet_subs"] and m["orig_hits"] is False
+    assert "sw5" not in m["orig_keep"]
     assert "Krampquint" not in m["orig_keep"], "its flash is JP's rules; PadQuintIn moves the ball"
     ids = lambda n: sorted(k for k, v in sw.items() if k != "_" and v["id"] == n)   # noqa: E731
-    assert ids(68) == ["Krampquint"] and ids(67) == ["LeftRampDone"] and ids(93) == ["RightRampDone"]
+    assert ids(68) == ["Krampquint"] and ids(67) == ["LeftRampDone", "sw5"] and ids(93) == ["RightRampDone"]
     assert m["item_fields"]["Spinner1"] == {"SVIS": 0, "VCEN": [-400.0, -400.0]}
     assert m["item_fields"]["Primitive89"] == {"TVIS": 0}
     assert "Spinner1" not in sw
@@ -1083,19 +1114,22 @@ def test_jaws_far_right_ball_is_no_left_ramp_under_vbscript(tmp_path):
         "Dim vpmTimer : Set vpmTimer = New FakeTimer",
         "Dim Krampquint : Set Krampquint = New FakeKicker : Krampquint.Nm = \"K\"",
         "Dim Krampquint1 : Set Krampquint1 = New FakeKicker : Krampquint1.Nm = \"K1\"",
+        "Class FakeHole : Public Enabled : End Class",
+        "Dim PyramidKicker : Set PyramidKicker = New FakeHole : PyramidKicker.Enabled = 1",
         "Sub PlaySound(s) : End Sub",
         vbs[start:]] + subs + [
         "Krampquint_Hit : LeftRampDone_Hit : Log = Log & \"| \"",           # far right: no left ramp
         "LeftRampDone_Hit : Log = Log & \"| \"",                             # a real left ramp
         "Krampquint_Hit : Krampquint_Hit : LeftRampDone_Hit : LeftRampDone_Hit : LeftRampDone_Hit : Log = Log & \"| \"",
         "Krampquint_Hit : PadQuintAt = Timer - 20 : LeftRampDone_Hit",     # never came round: forgotten
-        "WScript.Echo Log"])
+        "WScript.Echo Log & \" hole\" & PyramidKicker.Enabled"])
     (tmp_path / "t.vbs").write_text(script, encoding="latin-1")
     r = subprocess.run(["cscript", "//nologo", str(tmp_path / "t.vbs")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
-    k = "1068 K.destroy K1.create K1.kick270/5"
+    # PAD-1392: handed on at 6, and Quint's hole on the wire is off, so the ball rolls straight on
+    k = "1068 K.destroy K1.create K1.kick270/6"
     assert r.stdout.split() == (k.split() + ["|", "1067", "|"] + k.split() + k.split() + ["1067", "|"]
-                                + k.split() + ["1067"]), r.stdout
+                                + k.split() + ["1067", "hole0"]), r.stdout
 
 
 @pytest.mark.skipif(not os.path.exists(r"C:\tmp\vpx_new\JAWS_50Th_Anniversary.3.2\JAWS_50Th_Anniversary.vpx"),
@@ -1135,6 +1169,518 @@ def test_jaws_copy_patched_before_the_far_right_ramp_asks_for_a_new_patch(tmp_pa
     name = "JAWS_50Th_Anniversary (PAD).vpx"
     (tmp_path / (name[:-4] + ".script.vbs")).write_text("Sub LeftRampDone_Hit : vpmTimer.PulseSw 1067 : End Sub\n",
                                                         encoding="utf-8")
+    assert why[0] in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"], encoding="utf-8")
+    assert why[0] not in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+
+
+# ---- PAD-1392 ----------------------------------------------------------------
+# Mike: "harpoon mode just started without the ball in the inlane, held by the
+# post"; "can the fin stay up and move along the path slowly ... The real game
+# is a single fin traveling along the arc"; "the far right lane ... should be
+# one continuous ramp without stopping the ball".
+
+def _jaws_fakes(extra=()):
+    """The objects jaws_le's extra_vbs touches, as cscript stand-ins."""
+    return "\n".join([
+        "Dim Log, Sw(2000), Balls, MechVal, GameTime, ActiveBall",
+        "Class FakeObj : Public IsDropped, Visible, Enabled, Collidable, X, Y, Z, RotZ, Orientation : End Class",
+        "Class FakeBall : Public X, Y, Z, VelX, VelY, VelZ : End Class",
+        "Class KpisteKicker : Public X, Y : Public Sub Kick(a, f) : Log = Log & \"kick\" & a & \",\" & f & \" \" : End Sub : End Class",
+        "Dim Kpiste : Set Kpiste = New KpisteKicker : Kpiste.X = 380 : Kpiste.Y = 339",
+        "Class GoneBall : Public Property Get X : Err.Raise 424 : End Property",
+        "  Public Property Get Y : Err.Raise 424 : End Property : End Class",
+        "Class FakeController : Public Default Property Get Switch(n) : Switch = Sw(n) : End Property",
+        "  Public Function GetMech(n) : GetMech = MechVal : End Function : End Class",
+        "Class FakeTimer : Public Sub PulseSw(n) : Log = Log & \"pulse\" & n & \" \" : End Sub : End Class",
+        "Function GetBalls : GetBalls = Balls : End Function",
+        "Function Obj(d) : Set Obj = New FakeObj : Obj.IsDropped = d : Obj.Collidable = True : End Function",
+        "Function Ball(x, y) : Set Ball = New FakeBall : Ball.X = x : Ball.Y = y : Ball.VelX = 3 : Ball.VelY = 14 : Ball.VelZ = 0 : End Function",
+        "Dim Controller : Set Controller = New FakeController",
+        "Dim vpmTimer : Set vpmTimer = New FakeTimer",
+        "Balls = Array() : MechVal = 0 : GameTime = 0",
+        "\n".join("Dim %s : Set %s = Obj(False)" % (n, n) for n in (
+            "Tquick1", "Tquick2", "Tquick3", "Tquick4", "Tbeachfinal", "Tnightfinal", "Tbarrelshark", "Tjackpot",
+            "Tsharkfinal", "Thammerfinal", "Tsmimerfinal", "Targetshark1", "Targetshark2", "Targetshark3",
+            "Targetshark4", "shark", "Rsaveball", "lockpostG", "lockpostD", "PyramidKicker", "PadFin", "TimerQuick",
+            "PadMidTimer", "PadWaveTimer") + tuple(extra))])
+
+
+def _cscript(tmp_path, script):
+    (tmp_path / "t.vbs").write_text(script, encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(tmp_path / "t.vbs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
+    return r.stdout.split()
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_jaws_inlane_post_catches_the_ball_under_vbscript(tmp_path):
+    # The game raises LT INLANE UP POST on the shots that come back to the left
+    # inlane (CENTER RAMP MADE, QUICKSHOT TOP after the left loop, QUICKSHOT
+    # BOTTOM after the gate) and RT on RIGHT RAMP MADE; a ball can be past the
+    # post when the coil reaches the table. A post going up within 800 ms of a
+    # lane trigger the ball crossed puts that ball back resting on the post
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    assert m["switches"]["sw2"]["also"] == "PadInlane 0" and m["switches"]["sw3"]["also"] == "PadInlane 1"
+    assert m["switches"]["Tquick1"]["also"] == "PadInlane 0" and m["switches"]["Tquick3"]["also"] == "PadInlane 0"
+    assert m["solenoids"]["8"]["callback"] == "PadPostL" and m["solenoids"]["7"]["callback"] == "PadPostR"
+    show = "Sub Show(b) : Log = Log & Round(b.X) & \",\" & Round(b.Y) & \",\" & b.VelX & b.VelY & b.VelZ & \" \" : End Sub"
+    out = _cscript(tmp_path, "\n".join([
+        _jaws_fakes(), m["extra_vbs"], show,
+        # left: over sw2 at 1.000 s, on the left flipper by 1.150 s when the post comes up
+        "Dim b1 : Set b1 = Ball(135, 1538) : Set ActiveBall = b1 : GameTime = 1000 : PadInlane 0",
+        "b1.X = 300 : b1.Y = 1770 : GameTime = 1150 : PadPostL True : Show b1",
+        "Log = Log & lockpostG.IsDropped & \" \"",
+        "b1.X = 310 : PadPostL True : Show b1",                       # still up: no second catch
+        "PadPostL False : Log = Log & lockpostG.IsDropped & \" | \"",
+        # right: caught the same way
+        "Dim b2 : Set b2 = Ball(732, 1548) : Set ActiveBall = b2 : GameTime = 2000 : PadInlane 1",
+        "b2.X = 600 : b2.Y = 1765 : GameTime = 2090 : PadPostR True : Show b2 : PadPostR False",
+        # too late (900 ms): another reason for the post, the ball left alone
+        "Dim b3 : Set b3 = Ball(732, 1548) : Set ActiveBall = b3 : GameTime = 3000 : PadInlane 1",
+        "b3.X = 600 : b3.Y = 1765 : GameTime = 3900 : PadPostR True : Show b3 : PadPostR False",
+        # not down to the post yet: the post stops it itself
+        "Dim b4 : Set b4 = Ball(732, 1548) : Set ActiveBall = b4 : GameTime = 5000 : PadInlane 1",
+        "b4.Y = 1600 : b4.X = 700 : GameTime = 5040 : PadPostR True : Show b4 : PadPostR False",
+        # flipped away up the playfield already: left alone
+        "Dim b5 : Set b5 = Ball(135, 1538) : Set ActiveBall = b5 : GameTime = 6000 : PadInlane 0",
+        "b5.X = 420 : b5.Y = 900 : GameTime = 6300 : PadPostL True : Show b5 : PadPostL False",
+        # the ball is gone (drained, destroyed): nothing, no error
+        "Dim b6 : Set b6 = New GoneBall : Set ActiveBall = b6 : GameTime = 7000 : PadInlane 0",
+        "GameTime = 7100 : PadPostL True : Log = Log & \"gone \" & lockpostG.IsDropped",
+        "WScript.Echo Log"]))
+    assert out == ["199,1630,000", "False", "310,1630,000", "True", "|",
+                   "680,1632,000",
+                   "600,1765,3140", "700,1600,3140", "420,900,3140",
+                   "gone", "False"], out
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_jaws_center_ramp_ball_comes_back_to_the_left_post_under_vbscript(tmp_path):
+    # Mike (reopened): "The harpoon should only be on the left inlane. You
+    # shoot from the left flipper." jaws_le 1.02 starts the harpoon on CENTER
+    # RAMP MADE and holds it on the LEFT post (0x1d0254 / 0x1cc80c); JP's
+    # middle lane (Target2) carries the ball up onto the upper deck instead.
+    # PAD-1425 (Mike): it "works the first time but then ... the center shot
+    # is triggering it but sending ball to upper playfield": PAD-1392 sent the
+    # ball back only on a fresh post edge within 1.5 s. Every ball going up the
+    # lane now goes to Kpiste, the head of JP's center return wire (Ramp053,
+    # down to the left inlane), as the machine's center ramp always returns
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    assert m["switches"]["Target2"]["id"] == 94 and m["switches"]["Target2"]["also"] == "PadMidShot"
+    assert m["retrofit_timers"]["PadMidTimer"]["interval_ms"] == 100
+    assert "PadMidReturn" not in m["extra_vbs"]
+    show = "Sub Show(b) : Log = Log & Round(b.X) & \",\" & Round(b.Y) & \",\" & b.Z & \",\" & b.VelX & b.VelY & \" \" : End Sub"
+    out = _cscript(tmp_path, "\n".join([
+        _jaws_fakes(), m["extra_vbs"], show,
+        "Log = Log & PadMidTimer.Enabled & \" \"",                     # off until wanted
+        # up the middle: straight onto the wire, kicked down it 100 ms later
+        "Dim b1 : Set b1 = Ball(440, 192) : b1.VelY = -14 : Set ActiveBall = b1 : GameTime = 1000 : PadMidShot",
+        "Show b1 : Log = Log & PadMidTimer.Enabled & \" \"",
+        "PadMidTimer_Timer : Log = Log & PadMidTimer.Enabled & \" | \"",
+        # a second and a third time, whatever the post does (still up from the first, or never moving)
+        "PadPostL True",
+        "Dim b2 : Set b2 = Ball(440, 192) : b2.VelY = -14 : Set ActiveBall = b2 : GameTime = 9000 : PadMidShot",
+        "Show b2 : PadMidTimer_Timer",
+        "Dim b3 : Set b3 = Ball(440, 192) : b3.VelY = -14 : Set ActiveBall = b3 : GameTime = 30000 : PadMidShot",
+        "Show b3 : PadMidTimer_Timer : PadPostL False : Log = Log & \"| \"",
+        # the post going up moves no ball by itself now
+        "Dim b4 : Set b4 = Ball(300, 150) : Set ActiveBall = b4 : PadPostL True : PadPostL False : Show b4",
+        # a ball coming down the lane: left alone
+        "Dim b5 : Set b5 = Ball(440, 192) : Set ActiveBall = b5 : PadMidShot : Show b5",
+        # JP's shark quickshot holds a ball in Kpiste: left alone
+        "Dim b6 : Set b6 = Ball(440, 192) : b6.VelY = -14 : Set ActiveBall = b6",
+        "TimerQuick.Enabled = True : PadMidShot : Show b6 : TimerQuick.Enabled = False",
+        # the ball is gone: nothing, no error
+        "Dim b7 : Set b7 = New GoneBall : Set ActiveBall = b7 : PadMidShot : Log = Log & \"gone \" & PadMidTimer.Enabled",
+        "WScript.Echo Log"]))
+    assert out == ["0",
+                   "380,339,80,00", "1", "kick180,10", "0", "|",
+                   "380,339,80,00", "kick180,10", "380,339,80,00", "kick180,10", "|",
+                   "300,150,,314",
+                   "440,192,,314",
+                   "440,192,,3-14",
+                   "gone", "0"], out
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_jaws_beach_panic_goes_up_the_wave_ramp_under_vbscript(tmp_path):
+    # PAD-1425 (Mike): "The beach panic shot should send the ball up the wave
+    # ramp to the upper playfield"; PAD-1425 put it straight on the deck by
+    # JP's lock. PAD-1431 (Mike): "it needs to do so via the wave ramp. The
+    # real game has a ball path that goes to the right and up the wave ramp".
+    # JP's wave ramp is the channel his middle lane ran into: KrampBoucle at
+    # its foot kicks (85, 30) up the curl onto Ramp015 and the deck. A ball
+    # going up over sw5 (LEFT RAMP MADE) rolls on round the orbit; at
+    # PadWaveIn (Tpanic's place, over the channel) it drops into KrampBoucle
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    sw5 = m["switches"]["sw5"]
+    assert sw5["id"] == 67 and sw5["up"] is True and sw5["also"] == "PadMarinaUp"
+    assert m["retrofit_triggers"]["PadWaveIn"]["clone"] == "Tpanic"
+    xs = [p[0] for p in m["retrofit_triggers"]["PadWaveIn"]["shape"]]
+    ys = [p[1] for p in m["retrofit_triggers"]["PadWaveIn"]["shape"]]
+    assert min(xs) <= 576 <= max(xs) and min(ys) <= 88 <= max(ys), "on the orbit where Tpanic is"
+    assert m["retrofit_timers"]["PadWaveTimer"] == {"clone": "PulseTimer", "interval_ms": 100}
+
+    def code(sub):
+        body = m["extra_vbs"].split("Sub " + sub)[1].split("End Sub")[0]
+        return "\n".join(ln.split("'")[0] for ln in body.split("\n"))
+    assert "lock." not in code("PadMarinaUp") + code("PadWaveIn_Hit")
+    show = ("Sub Show(b) : Log = Log & Round(b.X) & \",\" & Round(b.Y) & \",\" & b.Z & \",\" & Round(b.VelX, 2) & \",\""
+            " & Round(b.VelY, 2) & \",\" & b.VelZ & \" \" : End Sub")
+    out = _cscript(tmp_path, "\n".join([
+        _jaws_fakes(),
+        "Dim KrampBoucle : Set KrampBoucle = New KpisteKicker : KrampBoucle.X = 636 : KrampBoucle.Y = 144",
+        m["extra_vbs"], show,
+        # up over sw5: it rolls on; at PadWaveIn, going right, into the kicker and kicked up the wave
+        "Dim b1 : Set b1 = Ball(367, 165) : b1.VelY = -14 : Set ActiveBall = b1 : GameTime = 1000 : PadMarinaUp : Show b1",
+        "b1.X = 576 : b1.Y = 88 : b1.VelX = 9 : b1.VelY = -2 : GameTime = 1300 : PadWaveIn_Hit : Show b1",
+        "Log = Log & PadWaveTimer.Enabled & \" \" : PadWaveTimer_Timer : Log = Log & PadWaveTimer.Enabled & \" | \"",
+        # once only: past it again with no new shot, left alone
+        "b1.X = 576 : b1.Y = 88 : b1.VelX = 9 : b1.VelY = -2 : GameTime = 1500 : PadWaveIn_Hit : Show b1",
+        # the plunge coming round the other way is left on the orbit, and takes no shot's place
+        "Dim b2 : Set b2 = Ball(367, 165) : b2.VelY = -14 : Set ActiveBall = b2 : GameTime = 2000 : PadMarinaUp",
+        "Dim b3 : Set b3 = Ball(700, 70) : b3.VelX = -9 : Set ActiveBall = b3 : GameTime = 2200 : PadWaveIn_Hit : Show b3",
+        "b2.X = 576 : b2.Y = 88 : b2.VelX = 9 : Set ActiveBall = b2 : GameTime = 2400 : PadWaveIn_Hit : Show b2 : PadWaveTimer_Timer",
+        "Log = Log & \"| \"",
+        # too long after the shot (3.5 s): another ball
+        "Dim b4 : Set b4 = Ball(367, 165) : b4.VelY = -14 : Set ActiveBall = b4 : GameTime = 5000 : PadMarinaUp",
+        "b4.X = 576 : b4.Y = 88 : b4.VelX = 9 : GameTime = 8500 : PadWaveIn_Hit : Show b4",
+        # coming down the lane over sw5 is no shot
+        "Dim b5 : Set b5 = Ball(367, 165) : Set ActiveBall = b5 : GameTime = 10000 : PadMarinaUp",
+        "b5.X = 576 : b5.Y = 88 : b5.VelX = 9 : GameTime = 10100 : PadWaveIn_Hit : Show b5",
+        "Dim b6 : Set b6 = New GoneBall : Set ActiveBall = b6 : PadMarinaUp : PadWaveIn_Hit : Log = Log & \"gone\" & PadWaveTimer.Enabled",
+        "WScript.Echo Log"]))
+    assert out == ["367,165,,3,-14,0", "636,144,25,0,0,0", "1", "kick85,30", "0", "|",
+                   "576,88,25,9,-2,0",
+                   "700,70,,-9,14,0", "636,144,25,0,0,0", "kick85,30", "|",
+                   "576,88,,9,-14,0",
+                   "576,88,,9,14,0",
+                   "gone0"], out
+    mark = "' PAD-1431: Beach Panic goes up the wave ramp; the center ramp turns round on a wire form"
+    assert mark in m["extra_vbs"]
+    assert any(r.get("absent") == mark for r in m["repatch"])
+    # the center ramp's own line from PAD-1425 is still written
+    assert ("' PAD-1425: the center ramp always comes back to the left inlane; Beach Panic goes up to the upper deck"
+            in m["extra_vbs"])
+    assert not any("PAD-1392: the center ramp" in r.get("absent", "") for r in m["repatch"])
+
+
+def test_jaws_center_ramp_turns_round_on_a_wire_form(vpxfile):
+    # PAD-1431 (Mike): "make the turnaround on scars shot look like a
+    # turnaround wire form ... You can still see the ball path wall headed up
+    # the wave ramp". The center ramp's ball goes down the return wire from
+    # Kpiste (PAD-1425); PadMidTurn, a copy of that wire (Ramp053), curls from
+    # the lane's bend at Target2 round the corridor's mouth and back to the
+    # wire's head, drawn only
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    r = m["retrofit_ramps"]["PadMidTurn"]
+    assert r["clone"] == "Ramp053" and len(r["shape"]) == 13, "as many drag points as JP's return wire"
+    assert r["shape"][-1] == [374, 299], "ends at the return wire's head"
+    assert r["fields"]["CLDR"] == 0, "drawn only: the ball's way is the script's"
+    assert r["fields"]["HTBT"] == 0.0 and r["fields"]["HTTP"] == 55.0
+    assert max(p[0] for p in r["shape"]) > 439 + 28, "round past Target2, in the corridor's mouth"
+    # vpxshadow builds it from the clone: its drag points, the fields
+    vs = pytest.importorskip("vpxshadow")
+
+    def pt(x, y):
+        return _rec("DPNT", b"") + _rec("VCEN", struct.pack("<ff", x, y)) + _rec("SMTH", struct.pack("<i", 1)) + \
+            _rec("ENDB", b"")
+    src = (struct.pack("<i", 12) + _rec("HTBT", struct.pack("<f", 54)) + _rec("HTTP", struct.pack("<f", 55)) +
+           _rec("WDBT", struct.pack("<f", 60)) + _rec("WDTP", struct.pack("<f", 60)) + _rec("TYPE", struct.pack("<i", 2)) +
+           _rec("CLDR", struct.pack("<i", 1)) + _rec("NAME", vpxfile.wide("Ramp053")) +
+           b"".join(pt(k, k) for k in range(13)) + _rec("ENDB", b""))
+
+    class Table:
+        items = [src]
+        item_info = staticmethod(vpxfile.VpxTable.item_info)
+    (item,) = vs.retrofit_items(Table, {"retrofit_ramps": m["retrofit_ramps"]})
+    assert vpxfile.VpxTable.item_info(item)[:2] == ("Ramp", "PadMidTurn")
+    recs = list(vpxfile.item_records(item, 4))
+    assert [tuple(round(v) for v in struct.unpack_from("<ff", p)) for t, p, _ in recs if t == "VCEN"] == \
+        [tuple(p) for p in r["shape"]]
+    top = {t: p for t, p, _ in vpxfile.biff_records(item, 4)}
+    assert struct.unpack("<i", top["TYPE"]) == (1,) and struct.unpack("<i", top["CLDR"]) == (0,)
+    assert struct.unpack("<f", top["HTBT"]) == (0.0,) and struct.unpack("<f", top["WDTP"]) == (36.0,)
+    with pytest.raises(AssertionError):
+        vs.retrofit_items(Table, {"retrofit_ramps": {"X": dict(r, clone="Ramp999")}})
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_jaws_one_fin_glides_under_vbscript(tmp_path):
+    # One fin, PadFin, slid to where the emulated motor says its car is
+    # (GetMech(0): 38000 = POSITION 1 .. 32000 = POSITION 7), rising and
+    # sinking with SHARK FIN UP/DOWN; the chum line's seven targets are unseen,
+    # its physics: PAD-1460, each within 3/4 of a position of the fin stands, so
+    # mid move both neighbours do and the fin seen is always covered; with no
+    # motor place it falls back to the position switches
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    assert m["mechs"]["0"]["stepper"] == [9, 0]
+    assert m["retrofit_targets"]["PadFin"] == {"clone": "BallShadow1", "look": "Tbeachfinal"}
+    assert m["retrofit_timers"]["PadFinTimer"]["interval_ms"] == 10
+    fins = ["Tbeachfinal", "Tnightfinal", "Tbarrelshark", "Tjackpot", "Tsharkfinal", "Thammerfinal", "Tsmimerfinal"]
+    assert all(m["item_fields"][f] == {"TVIS": 0} for f in fins)
+    show = "\n".join([
+        "Sub Show : Log = Log & Round(PadFin.X) & \",\" & Round(PadFin.Y) & \",\" & Round(PadFin.RotZ) & \",\" "
+        "& PadFin.Z & \",\" & PadFin.Visible & \" \" : End Sub",
+        "Sub Standing : Dim o : For Each o In PadFins : If o.IsDropped Then Log = Log & \"d\" Else Log = Log & \"U\"",
+        "  Next : Log = Log & \" \" : End Sub",
+        "Sub Ticks(n) : Dim j : For j = 1 To n : PadFinTimer_Timer : Next : End Sub"])
+    places = "\n".join("%s.X = %d : %s.Y = %d : %s.Orientation = %d" % (f, 100 * i, f, 700 + 10 * i, f, 10 * i)
+                       for i, f in enumerate(fins))
+    out = _cscript(tmp_path, "\n".join([
+        _jaws_fakes(), places, "PadFin.Z = -10", m["extra_vbs"], show,
+        "MechVal = 38000 : Ticks 1 : Show",                          # POSITION 1, down out of sight
+        "PadFinUpDown True : Ticks 5 : Show : Ticks 6 : Show",       # rising 5 a tick, then up
+        "MechVal = 35500 : Ticks 1 : Show",                          # half way from 3 to 4
+        "MechVal = 35400 : PadMechTimer_Timer : Standing",           # 3.6: the targets at 3 and 4 stand
+        "MechVal = 35200 : PadMechTimer_Timer : Standing",           # 3.8: only the one at 4
+        "MechVal = 35000 : PadMechTimer_Timer : Standing",           # at POSITION 4: only it
+        "MechVal = 34500 : PadMechTimer_Timer : Standing",           # 4.5: 4 and 5
+        "MechVal = 32000 : Ticks 1 : Show",                          # POSITION 7
+        "MechVal = 0 : Sw(1103) = 1 : PadMechTimer_Timer : Ticks 1 : Show : Standing",   # no motor place: the switch
+        "PadFinUpDown False : Ticks 11 : Show : PadMechTimer_Timer : Standing",
+        "WScript.Echo Log"]))
+    assert out == ["0,700,0,-62,False",
+                   "0,700,0,-37,True", "0,700,0,-10,True",
+                   "250,725,25,-10,True",
+                   "ddUUddd", "dddUddd", "dddUddd", "dddUUdd",
+                   "600,760,60,-10,True",
+                   "100,710,10,-10,True", "dUddddd",
+                   "100,710,10,-62,False", "ddddddd"], out
+
+
+def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
+    # PAD-1460: a map's `absent` mark is a line every newer patched script has;
+    # one no patcher writes any more marks every table, the freshest included,
+    # as missing that fix (jaws_le's PAD-1356 line, gone from its script since
+    # PAD-1362, asked for Patch again on every Jaws table)
+    import glob
+    import re
+    squash = lambda t: re.sub(r"\s+", " ", t).lower().strip()      # noqa: E731
+    src = squash("".join(open(f, encoding="utf-8").read()
+                         for f in glob.glob(os.path.join(VPX, "*.py"))))
+    orphans = []
+    for f in sorted(glob.glob(os.path.join(VPX, "*.json"))):
+        m = json.load(open(f, encoding="utf-8"))
+        if not isinstance(m, dict):
+            continue
+        extra = m.get("extra_vbs") if isinstance(m.get("extra_vbs"), str) else ""
+        # a retrofit trigger's own Sub, written for it by the patcher
+        extra += "".join(" Sub %s_Hit " % n for n in (m.get("retrofit_triggers") or {}) if n != "_")
+        for k in m.get("repatch") or []:
+            a = k.get("absent")
+            if a and squash(a) not in squash(extra) and squash(a) not in src:
+                orphans.append((os.path.basename(f), a))
+    assert orphans == []
+
+
+@pytest.mark.skipif(not os.path.exists(JAWS_TABLE), reason="JP's JAWS 50th 3.2 is not on this machine")
+def test_jaws_fresh_patch_misses_no_fix(tmp_path):
+    # PAD-1460: a table patched now is not told to patch again
+    pv = pytest.importorskip("padvpx")
+    vs = pytest.importorskip("vpxsetup")
+    pv.patch(JAWS_TABLE, str(tmp_path), None, None)
+    out = [n for n in os.listdir(tmp_path) if n.endswith(" (PAD).vpx")]
+    assert len(out) == 1
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    assert vs.missed_fixes(str(tmp_path), out[0], m["repatch"]) == []
+    # PAD-1571: nor by the marks every scripted tribute carries (the B2S hand-over)
+    assert vs.missed_fixes(str(tmp_path), out[0], vs.SHADOW_REPATCH) == []
+    script = open(os.path.join(tmp_path, out[0][:-4] + ".script.vbs"), encoding="utf-8").read()
+    assert "PadFinUp And Abs(p - (i + 1)) < 0.75" in script
+
+
+@pytest.mark.skipif(not os.path.exists(JAWS_TABLE), reason="JP's JAWS 50th 3.2 is not on this machine")
+def test_jaws_real_table_fin_primitive():
+    # PadFin is built off JP's table: BallShadow1's record layout, Tbeachfinal's
+    # picture, material, size, place and turn, the drop target box mesh, shown,
+    # not static, no collision; the seven chum line targets are unseen
+    vs = pytest.importorskip("vpxshadow")
+    vf = pytest.importorskip("vpxfile")
+    import zlib
+    t = vf.VpxTable(JAWS_TABLE)
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    by = {t.item_info(d)[1]: d for d in t.items}
+    look = {tag: pl for tag, pl, _ in vf.item_records(by["Tbeachfinal"])}
+    fin = [d for d in vs.retrofit_items(t, m) if t.item_info(d)[1] == "PadFin"]
+    assert len(fin) == 1 and t.item_info(fin[0])[0] == "Primitive"
+    r = {tag: pl for tag, pl, _ in vf.item_records(fin[0])}
+    for tag in ("IMAG", "MATR"):
+        assert r[tag] == look[tag]
+    assert r["VPOS"][:12] == look["VPOS"][:12] and r["VSIZ"][:12] == look["VSIZ"][:12]
+    assert r["RTV2"] == look["ROTZ"]
+    i = lambda tag: struct.unpack("<i", r[tag])[0]
+    assert (i("TVIS"), i("STRE"), i("CLDR"), i("U3DM"), i("ISTO")) == (1, 0, 0, 1, 1)
+    vb, ib, nv, ni = vs.drop_target_mesh()
+    assert zlib.decompress(r["M3CX"]) == vb and zlib.decompress(r["M3CI"]) == ib
+    assert (i("M3VN"), i("M3FN"), i("M3CY"), i("M3CJ")) == (nv, ni, len(r["M3CX"]), len(r["M3CI"]))
+    streams = vs.item_fields(t, m)
+    out = {t.item_info(d)[1]: d for d in streams.values()}
+    for f in ("Tbeachfinal", "Tnightfinal", "Tbarrelshark", "Tjackpot", "Tsharkfinal", "Thammerfinal", "Tsmimerfinal"):
+        assert struct.unpack("<i", {tag: pl for tag, pl, _ in vf.item_records(out[f])}["TVIS"])[0] == 0
+
+
+def test_drop_target_mesh_faces_out_and_shows_the_picture():
+    # PAD-1392: a closed box but for its bottom, every triangle wound so its
+    # cross product points along its face's normal (VPX culls the other side),
+    # the face towards the player carrying the picture's face
+    vs = pytest.importorskip("vpxshadow")
+    vb, ib, nv, ni = vs.drop_target_mesh()
+    v = [struct.unpack_from("<8f", vb, k * 32) for k in range(nv)]
+    idx = struct.unpack("<%dH" % ni, ib)
+    assert (nv, ni) == (20, 30)
+    for k in range(0, ni, 3):
+        a, b, c = (v[j] for j in idx[k:k + 3])
+        u = [b[q] - a[q] for q in range(3)]
+        w = [c[q] - a[q] for q in range(3)]
+        cross = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        assert sum(cross[q] * a[3 + q] for q in range(3)) > 0
+    front = [p for p in v if p[4] == 1.0]
+    assert sorted({(round(p[6], 4), round(p[7], 4)) for p in front}) == sorted(
+        {(0.0035, 0.8545), (0.8274, 0.8545), (0.8274, 0.2281), (0.0035, 0.2281)})
+    assert round(max(p[2] for p in v), 4) == 1.735 and round(min(p[2] for p in v), 4) == 0.135
+
+
+def test_jaws_copy_patched_before_pad1392_asks_for_a_new_patch(tmp_path):
+    vsu = pytest.importorskip("vpxsetup")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    why = [r["why"] for r in m["repatch"] if "inlane post" in r["why"]]
+    assert len(why) == 1
+    name = "JAWS_50Th_Anniversary (PAD).vpx"
+    old = m["extra_vbs"].split("' PAD-1392: the inlane posts catch the ball, one fin")[0]
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(old, encoding="utf-8")
+    assert why[0] in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"], encoding="utf-8")
+    assert why[0] not in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+
+
+def test_jaws_copy_patched_before_pad_1425_asks_for_a_new_patch(tmp_path):
+    # a copy patched while the center ramp's ball came back only on a fresh
+    # left post edge (PAD-1392, v1.505.5 on), and Beach Panic was an orbit,
+    # asks for a new patch; a copy patched now does not
+    vsu = pytest.importorskip("vpxsetup")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    why = [r["why"] for r in m["repatch"] if "Beach Panic went round an orbit" in r["why"]]
+    assert len(why) == 1
+    name = "JAWS_50Th_Anniversary (PAD).vpx"
+    mark = "' PAD-1425: the center ramp always comes back to the left inlane; Beach Panic goes up to the upper deck"
+    old = m["extra_vbs"].replace(mark, "")
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(old, encoding="utf-8")
+    assert why[0] in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"], encoding="utf-8")
+    assert why[0] not in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+
+def test_jaws_copy_patched_before_pad_1431_asks_for_a_new_patch(tmp_path):
+    # a copy whose Beach Panic ball came out by the lock (PAD-1425, v1.509.1
+    # on) asks for a new patch; a copy patched now does not
+    vsu = pytest.importorskip("vpxsetup")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    why = [r["why"] for r in m["repatch"] if "instead of going up the wave ramp" in r["why"]]
+    assert len(why) == 1
+    name = "JAWS_50Th_Anniversary (PAD).vpx"
+    mark = "' PAD-1431: Beach Panic goes up the wave ramp; the center ramp turns round on a wire form"
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"].replace(mark, ""), encoding="utf-8")
+    assert why[0] in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"], encoding="utf-8")
+    assert why[0] not in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
+
+# ---- PAD-1413 ----------------------------------------------------------------
+# Mike: "Jaws VPX - Beach Panic lane is not registering any shots". The lane
+# under Lpanic (Beach Panic, MARINA) is Stern's LEFT RAMP; on JP's table it is
+# his orbit, up over sw9 and under the deck to sw5. Neither was a switch, and
+# LEFT RAMP MADE's LeftRampDone only saw the far right ramp's ball (let by
+# since PAD-1366): no shot reached the game as the left ramp.
+
+def test_jaws_marina_lane_is_the_left_ramp():
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    sw = m["switches"]
+    assert sw["sw9"] == {"id": 73, "event": "hit", "up": True, "name": sw["sw9"]["name"]}
+    # PAD-1425: and the ball going up it goes on up to the upper deck (PadMarinaUp)
+    assert sw["sw5"] == {"id": 67, "event": "hit", "up": True, "name": sw["sw5"]["name"], "also": "PadMarinaUp"}
+    assert "LEFT RAMP ENTER" in sw["sw9"]["name"] and "LEFT RAMP MADE" in sw["sw5"]["name"]
+    # the ids are the rig's switch_list.txt rows for jaws_le: 73 LEFT RAMP ENTER, 67 LEFT RAMP MADE OPTO
+    assert not {"sw9_Hit", "sw5_Hit"} & set(m["quiet_subs"]) and not {"sw9", "sw5"} & set(m["orig_keep"])
+    # Lpanic is the MARINA lane's shark insert, Lbeach2 its CLOSED X: the lane this is
+    assert m["lamps"]["Lpanic"]["leds"] == [[9, 22]] and m["lamps"]["Lbeach2"]["leds"] == [[9, 23]]
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_jaws_marina_lane_counts_a_ball_going_up_only_under_vbscript(tmp_path):
+    # a shot up the lane crosses sw9 then sw5 going up the table: LEFT RAMP
+    # ENTER then MADE. The plunge and any ball coming round the top the other
+    # way roll down the lane over sw5 then sw9: nothing. JP's own subs (his
+    # skill shot, the Orca board) never run
+    vs = pytest.importorskip("vpxshadow")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    tribute = MINI_TRIBUTE + ("Sub sw9_Hit : Log = Log & \"jp9 \" : End Sub\n"
+                              "Sub sw5_Hit : Log = Log & \"jp5 \" : End Sub\n")
+    # PAD-1425: sw5's PadMarinaUp runs on every hit and itself moves only a ball going up (tested on its own)
+    mini = json.loads(json.dumps(MINI_SHADOW))
+    mini["switches"] = {k: m["switches"][k] for k in ("sw9", "sw5")}
+    mini["orig_hits"] = False
+    out = vs.patch(tribute, mini)[0].split("\n")
+    subs = []
+    for n in ("sw9", "sw5"):
+        a = out.index("Sub %s_Hit" % n)
+        b = out.index("End Sub", a)
+        subs += out[a:b + 1]
+    assert not any("_orig" in ln for ln in subs), subs
+    script = "\n".join([
+        "Dim Log",
+        "Class FakeTimer : Public Sub PulseSw(n) : Log = Log & n & \" \" : End Sub : End Class",
+        "Class FakeBall : Public VelX, VelY : End Class",
+        "Dim vpmTimer : Set vpmTimer = New FakeTimer",
+        "Dim ActiveBall : Set ActiveBall = New FakeBall",
+        "Sub PadMarinaUp : Log = Log & \"deck \" : End Sub"] + subs + [
+        "ActiveBall.VelX = 6 : ActiveBall.VelY = -14 : sw9_Hit : sw5_Hit : Log = Log & \"| \"",   # up the lane
+        "ActiveBall.VelX = -9 : ActiveBall.VelY = 11 : sw5_Hit : sw9_Hit : Log = Log & \"| \"",   # down it
+        "ActiveBall.VelY = -3 : sw9_Hit : ActiveBall.VelY = 4 : sw9_Hit",                          # up, falls back
+        "WScript.Echo Log"])
+    (tmp_path / "t.vbs").write_text(script, encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(tmp_path / "t.vbs")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
+    assert r.stdout.split() == ["1073", "1067", "deck", "|", "deck", "|", "1073"], r.stdout
+
+
+@pytest.mark.skipif(not os.path.exists(r"C:\tmp\vpx_new\JAWS_50Th_Anniversary.3.2\JAWS_50Th_Anniversary.vpx"),
+                    reason="JP's JAWS 50th 3.2 is not on this machine")
+def test_jaws_real_table_marina_lane_triggers():
+    # read off JP's table: sw9 and sw5 are on the playfield (no ramp surface),
+    # in the Marina lane above its inserts (Lbeach2, Lpanic), sw9 first on the
+    # way up and sw5 at the top of the climb; the patched script sends them
+    vs = pytest.importorskip("vpxshadow")
+    vf = pytest.importorskip("vpxfile")
+    t = vf.VpxTable(r"C:\tmp\vpx_new\JAWS_50Th_Anniversary.3.2\JAWS_50Th_Anniversary.vpx")
+    by = {t.item_info(d)[1]: d for d in t.items}
+
+    def surf(d):
+        p = [pl for tag, pl, _ in vf.item_records(d) if tag == "SURF"][0]
+        return p[4:4 + struct.unpack_from("<I", p)[0]].decode("latin-1")
+    assert surf(by["sw9"]) == "" and surf(by["sw5"]) == ""
+    pos = {n: t.item_info(by[n])[2] for n in ("sw9", "sw5", "Lpanic", "Lbeach2")}
+    assert pos["Lbeach2"][1] > pos["Lpanic"][1] > pos["sw9"][1] > pos["sw5"][1]
+    assert all(abs(pos[n][0] - pos["Lpanic"][0]) < 100 for n in ("sw9", "sw5", "Lbeach2"))
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    out = vs.patch(t.script(), m)[0].split("\n")
+    for n, sid in (("sw9", 1073), ("sw5", 1067)):
+        a = out.index("Sub %s_Hit" % n)
+        assert out[a + 1].strip() == "If ActiveBall.VelY < 0 Then vpmTimer.PulseSw %d" % sid, out[a:a + 3]
+
+
+def test_jaws_copy_patched_before_pad1413_asks_for_a_new_patch(tmp_path):
+    vsu = pytest.importorskip("vpxsetup")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    why = [r["why"] for r in m["repatch"] if "Marina lane" in r["why"]]
+    assert len(why) == 1
+    name = "JAWS_50Th_Anniversary (PAD).vpx"
+    old = m["extra_vbs"].split("' PAD-1413:")[0]
+    (tmp_path / (name[:-4] + ".script.vbs")).write_text(old, encoding="utf-8")
     assert why[0] in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
     (tmp_path / (name[:-4] + ".script.vbs")).write_text(m["extra_vbs"], encoding="utf-8")
     assert why[0] not in vsu.missed_fixes(str(tmp_path), name, m["repatch"])
@@ -1457,6 +2003,7 @@ def test_rushs_drum_clock_is_the_boards_stepper():
     assert "Controller.GetMech(0)" in m["extra_vbs"]
     pc = pytest.importorskip("padcontroller")
     assert pc.VpxMap("rush_le").mechs == {0: (10, 0)}
+    assert pc.VpxMap("jaws_le").mechs == {0: (9, 0)}     # PAD-1392: the fin's end-stop motor
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -1665,6 +2212,44 @@ def test_shadow_saucer_kicks_from_another_kicker():
     assert ("\tIf bsKicker1.Balls >= 4 Then\n\t\tMe.DestroyBall : vpmCreateBall Kicker2\n"
             "\t\tKicker2.Kick 190, 15\n\t\tExit Sub") in out, "a full lane sends the ball out the exit"
     assert out.count("End Sub") == len(re.findall(r"(?im)^\s*(?:public |private )?sub\s", out))
+
+
+FLEEP_RAMP_ROLL = (
+    "\ndim RampBalls(5,2)\n"
+    "Sub WireRampOn(input)  : Waddball ActiveBall, input : RampRollUpdate: End Sub\n"
+    "Sub WireRampOff() : WRemoveBall ActiveBall.ID\t: End Sub\n")
+
+
+def test_shadow_kickers_take_the_ball_off_the_ramp_roll_list():
+    # PAD-1622: masonm's Deadpool Color Rush (nFozzy/Fleep) puts a ball on its
+    # 5-slot RampBalls list on the lock lane's wire; its own Lock_Hit took it
+    # off (WireRampOff) before the kick. The bridge's lock sub did not, and
+    # each locked ball stayed on the list for good (headless VPX: after four
+    # locks and the post's release, four dead balls and the timer still on)
+    vs = pytest.importorskip("vpxshadow")
+    tribute = MINI_TRIBUTE + FLEEP_RAMP_ROLL
+    variants = {}
+    variants["saucer"] = json.loads(json.dumps(MINI_SHADOW))
+    variants["stack"] = _lock_stack_shadow()
+    variants["stack_kick_from"] = _lock_stack_shadow()
+    variants["stack_kick_from"]["saucers"]["Kicker1"]["kick_from"] = "Kicker2"
+    variants["lift"] = json.loads(json.dumps(MINI_SHADOW))
+    variants["lift"]["saucers"]["Kicker1"]["lift"] = 35
+    variants["feeder"] = _lock_stack_shadow()
+    variants["feeder"]["saucers"]["Kicker1"]["feeders"] = {"Kicker3": {}}
+    for name, m in variants.items():
+        out, rep = vs.patch(tribute, m)
+        adds = [ln for ln in out.split("\n") if "AddBall Me" in ln and "bsTrough" not in ln]
+        assert adds and all("WireRampOff : bsKicker1.AddBall Me" in ln for ln in adds), (name, adds)
+        assert "WireRampOff" in " ".join(rep), name
+        if "kick_from" in name:
+            assert "WireRampOff : Me.DestroyBall : vpmCreateBall Kicker2" in out
+        # without the table's ramp roll, no call to a sub it lacks
+        plain, rep = vs.patch(MINI_TRIBUTE, m)
+        assert "WireRampOff" not in plain and "WireRampOff" not in " ".join(rep), name
+    # a WireRampOff that wants arguments is another table's own sub: left alone
+    out, _ = vs.patch(MINI_TRIBUTE + "\nSub WireRampOff(a, b) : End Sub\n", variants["stack"])
+    assert "WireRampOff : bsKicker1" not in out
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -2470,7 +3055,7 @@ def test_a_tribute_patched_before_its_sounds_were_carried_asks_for_a_new_patch(t
     again. The ROM tables other patchers make never carry the mark."""
     vs = pytest.importorskip("vpxshadow")
     vset = pytest.importorskip("vpxsetup")
-    (mark,) = vset.SHADOW_REPATCH
+    mark = vset.SHADOW_REPATCH[0]
     assert mark["absent"] == vs.SOUNDS_NOTE
     out, _ = vs.patch(DOF_TRIBUTE, _dof_shadow())
     assert "\n" + vs.SOUNDS_NOTE + "\n" in out
@@ -2480,6 +3065,25 @@ def test_a_tribute_patched_before_its_sounds_were_carried_asks_for_a_new_patch(t
     assert vset.missed_fixes(str(tmp_path), name, vset.SHADOW_REPATCH) == [mark["why"]]
     script.write_text(out, encoding="utf-8")
     assert vset.missed_fixes(str(tmp_path), name, vset.SHADOW_REPATCH) == []
+
+
+def test_a_tribute_patched_before_the_b2s_handover_asks_for_a_new_patch(tmp_path):
+    """PAD-1571: PAD-1480 (v1.552.2) hands the table's B2S.Server to
+    PAD.Controller, the only road the cabinet's E events (shaker, buttons,
+    light strips) have to DOF on a scripted tribute. A copy patched before
+    lacks that line (Mike St P's Jaws), and its row says Patch again."""
+    vs = pytest.importorskip("vpxshadow")
+    vset = pytest.importorskip("vpxsetup")
+    (mark,) = [k for k in vset.SHADOW_REPATCH if "PadB2S" in (k.get("absent") or "")]
+    out, _ = vs.patch(DOF_TRIBUTE, _dof_shadow())
+    line = [ln for ln in out.splitlines() if mark["absent"] in ln]
+    assert len(line) == 1
+    name = "T (PAD).vpx"
+    script = tmp_path / "T (PAD).script.vbs"
+    script.write_text(out, encoding="utf-8")
+    assert vset.missed_fixes(str(tmp_path), name, vset.SHADOW_REPATCH) == []
+    script.write_text(out.replace(line[0], ""), encoding="utf-8")
+    assert vset.missed_fixes(str(tmp_path), name, vset.SHADOW_REPATCH) == [mark["why"]]
     # no script beside the copy: nothing is claimed
     script.unlink()
     assert vset.missed_fixes(str(tmp_path), name, vset.SHADOW_REPATCH) == []
@@ -2639,6 +3243,256 @@ def test_munsters_flips_on_the_machines_coils():
     assert r.stdout.strip() == (
         "LF.Fire DOF 101=1 fx_flipperup LeftFlipper.RotateToStart DOF 101=0 fx_flipperdown "
         "RF.Fire DOF 102=1 fx_flipperup RightFlipper.RotateToStart DOF 102=0 fx_flipperdown"), r.stdout + r.stderr
+
+
+def _munsters_mod_map():
+    sys.path.insert(0, VPX)
+    import gen_munsters_mod_map as gen
+    base = json.load(open(os.path.join(VPX, "munsters_pro.shadow.json"), encoding="utf-8"))
+    return gen, base, json.load(open(os.path.join(VPX, "munsters_pro_mod.shadow.json"), encoding="utf-8"))
+
+
+def test_munsters_mod_map_is_the_generators():
+    # PAD-1491: burger's Munsters MOD's map is written from the 1.05's; a
+    # change to that one without running the generator again fails here
+    gen, base, mod = _munsters_mod_map()
+    assert open(gen.OUT, encoding="utf-8").read() == gen.text(gen.build(base))
+    assert mod["title"] == "munsters_pro_mod" and mod["game"] == "munsters_pro"
+    assert mod["output"] != base["output"] and "33195" in mod["table"]["url"]
+
+
+def test_munsters_maps_each_fit_their_own_table(monkeypatch):
+    # PAD-1491: the MOD still names Allknowing2012 and mmunsters, so the
+    # 1.05's map fitted it too, and a card for munsters_pro chose that map
+    # by name: each table fits its own map only
+    pv = pytest.importorskip("padvpx")
+    old = "' Allknowing2012 - Please dont redistribute\nConst cGameName = \"mmunsters\"\n"
+    script = {"old.vpx": old, "mod.vpx": old + "Sub BallNotAtHermanTrigger_Hit()\nEnd Sub\n"}
+
+    class Fake:
+        def __init__(self, p):
+            self.p = p
+
+        def script(self):
+            return script[self.p]
+    monkeypatch.setattr(pv.vpxfile, "VpxTable", Fake)
+    assert [t for t, _ in pv.fitting("old.vpx")] == ["munsters_pro"]
+    assert [t for t, _ in pv.fitting("mod.vpx")] == ["munsters_pro_mod"]
+    card = "D:/c/munsters_pro-1_28_0.Release.8G.sdcard.raw"
+    assert pv.recognise("mod.vpx", card=card)[0] == "munsters_pro_mod", "the card's game, the mod's map"
+    assert pv.maps()["munsters_pro_mod"]["game"] == "munsters_pro"
+
+
+def test_munsters_mod_magnet_takes_every_ball():
+    # PAD-1491: the MOD's HMagnet_Hit hands a ball to Herman's magnet only
+    # `If BallAtHerman`, which only its own sw45_Hit sets (the machine's
+    # rules replace it): neutered, the magnet takes every ball as the 1.05's
+    vs = pytest.importorskip("vpxshadow")
+    _, _, m = _munsters_mod_map()
+    script = "\n".join(["Dim mHMagnet, BallAtHerman", "Sub HMagnet_Hit", "    If Not BallAtHerman Then Exit Sub",
+                        "    mHMagnet.AddBall ActiveBall", "End Sub", "Sub sw45_Hit", "\tHermanShake", "End Sub"])
+    gen, _ = vs.patch(script, m)
+    assert "    'PAD neutered: If Not BallAtHerman Then Exit Sub\n    mHMagnet.AddBall ActiveBall" in gen
+    # the Herman opto (the 1.05's hold and knock, on the magnet's own trigger:
+    # PAD-1497) and the magnet coil are the 1.05's (PAD-1117, PAD-1121)
+    assert "\tController.Switch(1082) = (PadIn_HMagnet > 0) And Not CBool(PadKnocked_HMagnet)" in gen
+    assert "\tmHMagnet.MagnetOn = e\n" in gen
+
+
+_MUNSTERS_MOD_HERMAN = "\n".join([
+    "Dim mHMagnet, BallAtHerman", "Sub HMagnet_Hit", "    If Not BallAtHerman Then Exit Sub",
+    "    mHMagnet.AddBall ActiveBall", "    If mHMagnet.MagnetOn = True Then", "        DOF 135, DOFOn",
+    "    End If", "End Sub", "Sub HMagnet_UnHit:mHMagnet.RemoveBall ActiveBall:End Sub",
+    "Sub sw45_hit ' Herman Opto", "\tHermanShake", "\tBallAtHerman=True", "\tmHMagnet.AddBall ActiveBall",
+    "End Sub"])
+
+
+def test_munsters_mod_herman_opto_is_the_magnets_trigger():
+    # PAD-1497: the MOD made sw45 a solid wall at Herman's face (the 1.05's is
+    # the trigger under the magnet). A wall never un-hits, so the held opto
+    # latched closed on the first touch and the game, reading a ball caught
+    # on the magnet, started the hurry-up with no ball there. HMagnet, where
+    # the 1.05's sw45 was, is the opto; the wall's own rules are quieted.
+    vs = pytest.importorskip("vpxshadow")
+    _, base, m = _munsters_mod_map()
+    assert "sw45" not in m["switches"] and m["switches"]["HMagnet"]["id"] == 82
+    assert m["switches"]["HMagnet"]["event"] == "hold"
+    assert m["switches"]["HMagnet"]["knock"] == base["switches"]["sw45"]["knock"]
+    assert "sw45" in base["switches"] and "HMagnet" not in base["switches"], "the 1.05's is unchanged"
+    gen, rep = vs.patch(_MUNSTERS_MOD_HERMAN, m)
+    assert "Sub sw45_Hit() : End Sub   ' PAD: quiet; the machine runs this now" in gen
+    assert "PadIn_sw45" not in gen
+    assert "\tController.Switch(1082) = Not CBool(PadKnocked_HMagnet)\n\tHMagnet_Hit_orig\n" in gen
+    assert "HMagnet_UnHit_orig" in gen[gen.index("Sub HMagnet_UnHit\n"):]
+    marks = [r["old"] for r in m["repatch"] if r["since"].startswith("PAD-1497")]
+    assert marks == ["Dim PadIn_sw45, PadKnocked_sw45"] and not any(k in gen for k in marks)
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_munsters_mod_herman_opto_under_vbscript(tmp_path):
+    vs = pytest.importorskip("vpxshadow")
+    _, _, m = _munsters_mod_map()
+    gen, _ = vs.patch(_MUNSTERS_MOD_HERMAN, m)
+    i = gen.index("Dim PadIn_HMagnet")
+    subs = gen[i:gen.index("End Sub", gen.index("Sub HMagnet_UnHit\n")) + 7]
+    j = gen.index("Sub HMagnet_Hit_orig")
+    orig = gen[j:gen.index("End Sub", j) + 7] + "\n" + gen[gen.index("Sub HMagnet_UnHit_orig"):].split("\n")[0]
+    quiet = "Sub sw45_Hit() : End Sub"
+    assert quiet in gen
+    mag = gen[gen.index("Sub PadMagnet(e)"):gen.index("End Sub", gen.index("Sub PadMagnet(e)")) + 7]
+    vbs = tmp_path / "t.vbs"
+    vbs.write_text("\n".join([
+        "Class Ctl", "Public sw",
+        "Private Sub Class_Initialize : Set sw = CreateObject(\"Scripting.Dictionary\") : sw(1082) = False : End Sub",
+        "Public Property Let Switch(n, v) : sw(n) = CBool(v) : End Property",
+        "Public Property Get Switch(n) : Switch = sw(n) : End Property", "End Class",
+        "Class Mag", "Public MagnetOn, Held",
+        "Public Sub AddBall(b) : Held = Held + 1 : End Sub",
+        "Public Sub RemoveBall(b) : Held = Held - 1 : End Sub", "End Class",
+        "Dim Controller, mHMagnet, BallAtHerman, ActiveBall, Log",
+        "Set Controller = New Ctl : Set mHMagnet = New Mag : mHMagnet.Held = 0",
+        "Const DOFOff = 0", "Const DOFOn = 1",
+        "Sub DOF(n, s) : End Sub", "Sub GIOn : End Sub",
+        "Sub S : Log = Log & Controller.Switch(1082) & \" \" : End Sub",
+        subs, orig, quiet, mag,
+        "mHMagnet.MagnetOn = False",
+        "sw45_Hit : S : sw45_Hit : S",                # the ball strikes the wall at Herman's face: no opto
+        "HMagnet_Hit : S",                            # the ball on the magnet: closed, and the magnet has it
+        "Log = Log & mHMagnet.Held & \" \"",
+        "PadMagnet 1 : sw45_Hit : HMagnet_Hit : S",   # the next ball knocks it loose
+        "PadMagnet 0 : HMagnet_UnHit : S : HMagnet_UnHit : S",
+        "WScript.Echo Log"]).replace("\n", "\r\n"), encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert r.stdout.split() == ["False", "False", "True", "1", "False", "False", "False"], r.stdout + r.stderr
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_munsters_mod_flips_with_nfozzy_and_fleep(tmp_path):
+    # PAD-1491: the flipper keys never reach the MOD's key handler, where it
+    # calls nFozzy's FlipperActivate/Deactivate and its Fleep sounds: the
+    # machine's flipper coils do, in the same order as its handler
+    _, _, m = _munsters_mod_map()
+    stub = lambda n: "Sub %s(f) : calls = calls & \"%s \" & f.Name & \" \" : End Sub" % (n, n)  # noqa: E731
+    harness = "\n".join([
+        "Option Explicit", "Dim calls : calls = \"\"",
+        "Const DOFOff = 0", "Const DOFOn = 1", "Const DOFFlippers = 7",
+        "Dim ReflipAngle : ReflipAngle = 20", "Dim FlipperUpSoundLevel : FlipperUpSoundLevel = 1",
+        "Dim FlipperLeftHitParm, FlipperRightHitParm, LFPress, RFPress",
+        "Sub DOF(ev, st) : calls = calls & \"DOF \" & ev & \"=\" & st & \" \" : End Sub",
+        "Sub PlaySound(n, a, b, c, d, e, f, g, h) : End Sub",
+        "Function AudioPan(o) : AudioPan = 0 : End Function",
+        "Function AudioFade(o) : AudioFade = 0 : End Function",
+        "Function SoundFXDOF(Sound, DOFevent, State, Effect) : SoundFXDOF = Sound : DOF DOFevent, State : End Function",
+        "Sub FlipperActivate(f, p) : p = 1 : calls = calls & \"Activate \" & f.Name & \" \" : End Sub",
+        "Sub FlipperDeactivate(f, p) : p = 0 : calls = calls & \"Deactivate \" & f.Name & \" \" : End Sub",
+        stub("RandomSoundReflipUpLeft"), stub("RandomSoundReflipUpRight"),
+        stub("SoundFlipperUpAttackLeft"), stub("SoundFlipperUpAttackRight"),
+        stub("RandomSoundFlipperUpLeft"), stub("RandomSoundFlipperUpRight"),
+        stub("RandomSoundFlipperDownLeft"), stub("RandomSoundFlipperDownRight"),
+        "Class Obj : Public Name, CurrentAngle, StartAngle, EndAngle",
+        "\tSub Fire : calls = calls & Name & \".Fire \" : End Sub",
+        "\tSub RotateToStart : calls = calls & Name & \".RotateToStart \" : End Sub",
+        "End Class",
+        "Dim LF : Set LF = New Obj : LF.Name = \"LF\"",
+        "Dim RF : Set RF = New Obj : RF.Name = \"RF\"",
+        # resting flippers: up from rest (not a reflip); down from fully up
+        "Dim LeftFlipper : Set LeftFlipper = New Obj : LeftFlipper.Name = \"LeftFlipper\"",
+        "LeftFlipper.StartAngle = 120 : LeftFlipper.EndAngle = 70 : LeftFlipper.CurrentAngle = 120",
+        "Dim RightFlipper : Set RightFlipper = New Obj : RightFlipper.Name = \"RightFlipper\"",
+        "RightFlipper.StartAngle = -120 : RightFlipper.EndAngle = -70 : RightFlipper.CurrentAngle = -120",
+        m["extra_vbs"].split("' the flippers (PAD-1112)")[1].split("\n", 1)[1],
+        "PadLFlip True : calls = calls & \"press=\" & LFPress & \" \"",
+        "LeftFlipper.CurrentAngle = 70 : PadLFlip False : calls = calls & \"press=\" & LFPress & \" \"",
+        "PadRFlip 1 : RightFlipper.CurrentAngle = -70 : PadRFlip 0",
+        "WScript.Echo calls"])
+    vbs = tmp_path / "flip.vbs"
+    vbs.write_text(harness, encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip() == (
+        "Activate LeftFlipper LF.Fire SoundFlipperUpAttackLeft LeftFlipper RandomSoundFlipperUpLeft LeftFlipper "
+        "DOF 101=1 press=1 "
+        "Deactivate LeftFlipper LeftFlipper.RotateToStart RandomSoundFlipperDownLeft LeftFlipper DOF 101=0 press=0 "
+        "Activate RightFlipper RF.Fire SoundFlipperUpAttackRight RightFlipper RandomSoundFlipperUpRight RightFlipper "
+        "DOF 102=1 "
+        "Deactivate RightFlipper RightFlipper.RotateToStart RandomSoundFlipperDownRight RightFlipper DOF 102=0"
+    ), r.stdout + r.stderr
+
+
+def _deadpool_mod_map():
+    sys.path.insert(0, VPX)
+    import gen_deadpool_mod_map as gen
+    base = json.load(open(os.path.join(VPX, "deadpool_pro.shadow.json"), encoding="utf-8"))
+    return gen, base, json.load(open(os.path.join(VPX, "deadpool_pro_mod.shadow.json"), encoding="utf-8"))
+
+
+def test_deadpool_mod_map_is_the_generators():
+    # PAD-1610: masonm's Color Rush mod's map is written from the 6.10's; a
+    # change to that one without running the generator again fails here
+    gen, base, mod = _deadpool_mod_map()
+    assert open(gen.OUT, encoding="utf-8").read() == gen.text(gen.build(base))
+    assert mod["title"] == "deadpool_pro_mod" and mod["game"] == "deadpool_pro"
+    assert mod["output"] != base["output"] and "28212" in mod["table"]["url"]
+    # the playfield is the 6.10's: every switch, coil and light the same,
+    # bar the Hell House eject the mod kicks harder
+    for key in ("switches", "solenoids", "lamps", "trough", "cabinet"):
+        assert mod[key] == base[key], key
+    assert base["saucers"]["HellHouse"]["power"] == 30 and mod["saucers"]["HellHouse"]["power"] == 40
+
+
+def test_deadpool_maps_each_fit_their_own_table(monkeypatch):
+    # PAD-1610: the Color Rush mod still names itself JP's Deadpool v6.10 and
+    # jpsdeadpool, so the 6.10's map took it, patched it under the 6.10's
+    # name, and its nFozzy flippers never armed: each table fits its own map
+    pv = pytest.importorskip("padvpx")
+    old = "'           JP's Deadpool v6.10 for VISUAL PINBALL X 10.8\nConst cGameName = \"jpsdeadpool\"\n"
+    script = {"old.vpx": old, "mod.vpx": old + "pupflasher3.VideoCapUpdate = \"\"\n"}
+
+    class Fake:
+        def __init__(self, p):
+            self.p = p
+
+        def script(self):
+            return script[self.p]
+    monkeypatch.setattr(pv.vpxfile, "VpxTable", Fake)
+    assert [t for t, _ in pv.fitting("old.vpx")] == ["deadpool_pro"]
+    assert [t for t, _ in pv.fitting("mod.vpx")] == ["deadpool_pro_mod"]
+    card = "D:/c/deadpool_pro-1_16_0.Release.8G.sdcard.raw"
+    assert pv.recognise("mod.vpx", card=card)[0] == "deadpool_pro_mod", "the card's game, the mod's map"
+    assert pv.maps()["deadpool_pro_mod"]["game"] == "deadpool_pro"
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
+def test_deadpool_mod_flips_with_nfozzy(tmp_path):
+    # PAD-1610: the mod arms nFozzy's flipper tricks (FlipperActivate) in its
+    # key handler, which a patched table never reaches, then calls its
+    # SolLFlipper; the machine's coils called SolLFlipper alone. Now they arm
+    # them first, and release them before the flipper falls, as its handler
+    vs = pytest.importorskip("vpxshadow")
+    _, _, m = _deadpool_mod_map()
+    assert vs.flipper_subs(m, {}) == {"sLLFlipper": "PadLFlip", "sLRFlipper": "PadRFlip"}
+    assert vs.flipper_warnings(m, {}, []) == []
+    harness = "\n".join([
+        "Option Explicit", "Dim calls : calls = \"\"", "Dim LFPress, RFPress",
+        "Sub FlipperActivate(f, p) : p = 1 : calls = calls & \"Activate \" & f & \" \" : End Sub",
+        "Sub FlipperDeActivate(f, p) : p = 0 : calls = calls & \"Deactivate \" & f & \" \" : End Sub",
+        # stand-ins for the mod's SolLFlipper/SolRFlipper: the press each one flips with
+        "Sub SolLFlipper(e) : calls = calls & \"SolLFlipper=\" & CBool(e) & \" press=\" & LFPress & \" \" : End Sub",
+        "Sub SolRFlipper(e) : calls = calls & \"SolRFlipper=\" & CBool(e) & \" press=\" & RFPress & \" \" : End Sub",
+        "Dim LeftFlipper : LeftFlipper = \"LeftFlipper\"",
+        "Dim RightFlipper : RightFlipper = \"RightFlipper\"",
+        m["extra_vbs"].split("(gen_deadpool_mod_map.py, PAD-1610)")[1].split("\n", 1)[1],
+        "PadLFlip True : PadLFlip False : PadRFlip 1 : PadRFlip 0",
+        "WScript.Echo calls"])
+    vbs = tmp_path / "flip.vbs"
+    vbs.write_text(harness, encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip() == (
+        "Activate LeftFlipper SolLFlipper=True press=1 Deactivate LeftFlipper SolLFlipper=False press=0 "
+        "Activate RightFlipper SolRFlipper=True press=1 Deactivate RightFlipper SolRFlipper=False press=0"
+    ), r.stdout + r.stderr
 
 
 def test_shadow_lamps_drive_the_tables_lights():
@@ -3488,7 +4342,7 @@ def test_generator_shapes_carry_their_points():
     assert vg.ident("LEFT RAMP ENTER OPTO") == "LeftRampEnterOpto" and vg.ident("3 BANK") == "X3Bank"
 
 
-@pytest.mark.parametrize("title", ["rush_le", "foo_fighters_le", "foo_fighters_pro", "deadpool_pro"])
+@pytest.mark.parametrize("title", ["rush_le", "foo_fighters_le", "foo_fighters_pro", "deadpool_pro", "deadpool_pro_mod"])
 def test_shadow_maps_are_consistent(title):
     vs = pytest.importorskip("vpxshadow")
     path = os.path.join(VPX, title + ".shadow.json")
@@ -4253,9 +5107,10 @@ def test_jurassic_park_table_is_dropped(tmp_path, monkeypatch):
     # marty's "Jurassic Park Pro Le" 4.02 is the Jurassic Park table now
     vs = pytest.importorskip("vpxsetup")
     pv = pytest.importorskip("padvpx")
-    rows = [r for r in vs.known_tables("") if any("jurassic" in t for t in r["titles"])]
-    assert [r["output"] for r in rows] == ["Jurassic Park Pro Le (PAD).vpx"]
-    assert sorted(rows[0]["titles"]) == ["jurassic_park_le", "jurassic_park_pro"]
+    rows = {r["output"]: r for r in vs.known_tables("") if any("jurassic" in t for t in r["titles"])}
+    # PAD-1511: RebelB's JP 30th LE is listed beside it
+    assert sorted(rows) == ["Jurassic Park 30TH LE (Stern 2023) (PAD).vpx", "Jurassic Park Pro Le (PAD).vpx"]
+    assert sorted(rows["Jurassic Park Pro Le (PAD).vpx"]["titles"]) == ["jurassic_park_le", "jurassic_park_pro"]
 
     class Fake:
         text = "' Jurassic Parc Limited Edition\nSub TRexlockhaut_Hit\n"
@@ -4273,6 +5128,329 @@ def test_jurassic_park_table_is_dropped(tmp_path, monkeypatch):
     assert vs.patched_in(str(tmp_path)) == ["Rush LE 2.0.2 (PAD).vpx"]
     monkeypatch.setattr(vs, "find_vpx", lambda: str(tmp_path))
     assert "no longer supported" in vs.open_table("Jurassic Park Limited Edition (PAD).vpx")
+
+
+# ------------------------------------- PAD-1511: RebelB's JP 30th LE -----
+
+JP30 = "' Jurassic Park 30TH LE\n'   Created by Rebel B\n' Based on JPSalas,Nailbuster & Marcade Script\n"
+
+
+def _jp30_map(model):
+    return json.load(open(os.path.join(VPX, "jurassic_park_30th_%s.shadow.json" % model), encoding="utf-8"))
+
+
+def test_jp30th_is_its_own_table_beside_the_402(monkeypatch):
+    # Mike St P: RebelB's "Jurassic Park 30TH LE (Stern 2023)" 2.0 (VPU 20485)
+    # is truer to Stern's playfield than the 4.02. It gets maps of its own,
+    # playing the Pro (preferred) or LE code; the 4.02 keeps its maps
+    pv = pytest.importorskip("padvpx")
+    vs = pytest.importorskip("vpxsetup")
+    row = [r for r in vs.known_tables("") if r["output"] == "Jurassic Park 30TH LE (Stern 2023) (PAD).vpx"][0]
+    assert sorted(row["titles"]) == ["jurassic_park_30th_le", "jurassic_park_30th_pro"]
+    assert "20485" in row["url"]
+    for model in ("pro", "le"):
+        m = _jp30_map(model)
+        assert m["title"] == "jurassic_park_30th_" + model and m["game"] == "jurassic_park_" + model
+    assert _jp30_map("pro")["preferred"] and not _jp30_map("le")["preferred"]
+
+    class Fake:
+        text = JP30 + "Const BallsPerGame = 3   ' usually 3 or 5\n"
+
+        def script(self):
+            return self.text
+
+    monkeypatch.setattr(pv.vpxfile, "VpxTable", lambda p: Fake())
+    assert pv.recognise("x.vpx")[0] == "jurassic_park_30th_pro"
+    assert pv.recognise("x.vpx", title="jurassic_park_30th_le")[0] == "jurassic_park_30th_le"
+    # the download's Escape Nublar Challenge copy: the same playfield with a
+    # one-ball rule set of the table's own, which the machine replaces; kept
+    # off the map so its patched copy cannot take the main table's name
+    Fake.text = JP30 + "Const BallsPerGame = 1   ' usually 3 or 5\n"
+    assert pv.recognise("x.vpx") == (None, None)
+    Fake.text = "'                 Jurassic Park Le Script JPSalas & marty\n"
+    assert pv.recognise("x.vpx")[0] == "jurassic_park_pro"           # the 4.02, as before
+
+
+@pytest.mark.parametrize("model", ["pro", "le"])
+def test_jp30th_ids_are_the_machines_by_name(model):
+    # every switch and coil was looked up by the machine's own name in that
+    # model's tables (the LE numbers most switches one or more higher); the
+    # name each entry carries is the one its id has on that model
+    sw = {"pro": {"LEFT OUTLANE": 51, "SPINNER": 78, "LEFT RAMP EXIT OPTO": 79, "TARGET-POPS": 92,
+                  "RIGHT ORBIT ENTER OPTO": 46, "NEWTON BALL-RIGHT OPTO": 86, "TARGET CONTROL ROOM": 87},
+          "le": {"LEFT OUTLANE": 52, "SPINNER": 85, "LEFT RAMP EXIT OPTO": 87, "TARGET-POPS": 103,
+                 "RIGHT ORBIT ENTER OPTO": 46, "NEWTON BALL-RIGHT OPTO": 97, "TARGET CONTROL ROOM": 98,
+                 "HELICOPTOR OPTO": 49}}[model]
+    m = _jp30_map(model)
+    byname = {s["name"].split(" (")[0]: s["id"] for k, s in m["switches"].items() if k != "_"}
+    for name, sid in sw.items():
+        assert byname[name] == sid, name
+    assert ("HELICOPTOR OPTO" in byname) == (model == "le")
+    old = json.load(open(os.path.join(VPX, "jurassic_park_%s.shadow.json" % model), encoding="utf-8"))
+    assert m["cabinet"] == old["cabinet"] and m["trough"]["switches"] == old["trough"]["switches"]
+    assert m["plunger"]["lane_switch"] == old["plunger"]["lane_switch"]
+    for k, s in old["solenoids"].items():
+        assert m["solenoids"][k]["coil"] == s["coil"] and m["solenoids"][k]["name"] == s["name"]
+    # orbits: one table trigger, both of the machine's optos; the Newton ball's
+    # knock (PadNewtonWall, PAD-1511 round 2) pulses both of its optos too
+    assert "PulseSw 1047" in m["switches"]["sw7"]["also"]
+    assert "Target9" not in m["switches"]
+    assert "vpmTimer.PulseSw 10" in m["switches"]["PadNewtonWall"]["also"]
+
+
+def test_jp30th_quiets_the_trex_and_drops_what_its_own_game_would():
+    # Mike: the T-Rex head is the LE's; on the Pro it stays still. Its head
+    # only moves from the table's rules (trextimer), quieted. The table's own
+    # game drops its posts and the raptor pen's door; that game never starts
+    for model in ("pro", "le"):
+        m = _jp30_map(model)
+        assert {"trextimer_Timer", "trextimer2_Timer", "OpenDoor", "CloseDoor"} <= set(m["quiet_subs"])
+        assert {"door.IsDropped = 1", "plock.IsDropped = 1", "plock2.IsDropped = 1",
+                "plock3.IsDropped = 1"} <= set(m["after_init"])
+        assert m["solenoids"]["3"]["callback"] == "PadReturnPost"
+        assert m["solenoids"]["4"]["callback"] == "PadControlRoomPost"
+        assert m["item_fields"]["jptruck"] == {"VSIZ": [100.0, 100.0, 100.0, 0.0], "HTEV": 0}
+        assert "LEFT BALL LOST" in m["mute_sounds"] and "SUPPLY DROP 1" in m["mute_sounds"]
+
+
+def test_jp30th_mikes_second_round(vpxfile):
+    # PAD-1511 round 2 (Mike): the 3rd flipper never moved; the Newton ball
+    # is a smaller painted one and the jeep turned when the CAR was hit; the
+    # ball showed through the control room's roof; RebelB's wireforms sat
+    # over the photographed ones; SHOOT AGAIN lit above its insert; the
+    # raptor pit never locked a ball
+    vs = pytest.importorskip("vpxshadow")
+    for model in ("pro", "le"):
+        m = _jp30_map(model)
+        # the machine's upper flipper coil is the table's SolRFlipper2
+        assert vs.flipper_subs(m, {})["sURFlipper"] == "SolRFlipper2"
+        assert vs.flipper_warnings(m, {}, ["Sub SolLFlipper(e)", "Sub SolRFlipper(e)", "Sub SolRFlipper2(e)"]) == []
+        # two real balls, ball-sized, as the machine's: the front one on the
+        # painted one, the other on the jeep's own little ball at its bumper
+        # (round 3: it rides the jeep, the script lifts it there); a wall
+        # round the front one and the post behind it takes the knock (the
+        # painted ball's own post is off)
+        ri = m["retrofit_items"]
+        front, rear = ri["PadNewtonFront"], ri["PadNewtonRear"]
+        assert front["kind"] == rear["kind"] == "Kicker" and front["at"] == [514.0, 725.0]
+        assert rear["at"] == [532.0, 673.0]
+        assert "PadNewtonFront.CreateSizedBallWithMass BallSize / 2, BallMass" in m["after_init"]
+        assert "Set PadJeepBall = PadNewtonRear.CreateSizedBallWithMass(BallSize / 2, BallMass) : " \
+            "PadJeepBallAt 532, 673" in m["after_init"]
+        wall = ri["PadNewtonWall"]
+        assert wall["kind"] == "Wall" and len(wall["shape"]) == 16       # wall65's drag points
+        for p in wall["shape"]:
+            assert min(math.dist(p, front["at"]), math.dist(p, (514.0, 675.0))) >= 25.9
+        assert wall["fields"]["HTEV"] == 1 and wall["fields"]["VSBL"] == 0
+        assert m["item_fields"]["wall65"] == {"CLDW": 0}
+        sw = m["switches"]["PadNewtonWall"]
+        assert sw["also"].count("PulseSw") == 1 and sw["also"].endswith("PadJeepTurn")
+        assert "Target9_Hit" in m["quiet_subs"] and m["item_fields"]["jptruck"]["HTEV"] == 0
+        # the roof's picture over the left orbit: above a resting ball's top (50)
+        assert m["item_fields"]["Wall022"]["HTBT"] > 50 and m["item_fields"]["Wall022"]["HTTP"] > 50
+        # the wireforms drawn over the photographed ones: hidden, still the
+        # ball's way; the plastic centre ramp (its own picture) stays
+        hidden = {k for k, v in m["item_fields"].items() if k != "_" and v.get("RVIS") == 0}
+        assert {"Ramp003", "Ramp012", "Ramp013", "Ramp002", "Ramp010", "Ramp001"} <= hidden
+        assert "Ramp014" not in m["item_fields"] and all(set(m["item_fields"][k]) == {"RVIS"} for k in hidden)
+        # SHOOT AGAIN on the table's own light, on the insert
+        assert m["lamps"]["LightShootAgain"]["leds"] == [[8, 5]]
+        assert "LightShootAgain" not in m["dark"] and "PadShootAgain" not in m["retrofit_lights"]["lights"]
+        # the machine's control room post stands at its raptor pit's foot
+        # (coil 4 up 6 s on the rig); round 3 (Mike): the Pro has no lock in
+        # the raptor pen, so RebelB's pen post (plock3) stays down. UP
+        # POST-TOP (the top centre) has no post on this table
+        assert m["solenoids"]["4"]["callback"] == "PadControlRoomPost" and m["solenoids"]["5"]["callback"] is None
+        assert "Sub PadControlRoomPost(e) : plock2.IsDropped = Not e : End Sub" in m["extra_vbs"]
+        assert "plock3.IsDropped = Not" not in m["extra_vbs"] and "plock3.IsDropped = 1" in m["after_init"]
+    # a map whose table flips its upper bat in a sub no default picks is told
+    m = {"solenoids": {"34": {"name": "UP RIGHT FLIPPER"}}}
+    lines = ["Sub SolLFlipper(e)", "Sub SolRFlipper(e)", "Sub SolRFlipper2(e)"]
+    had = {"SolLFlipper": True, "SolRFlipper": True}
+    assert any("UP RIGHT FLIPPER coil (34) moves nothing" in w for w in vs.flipper_warnings(m, had, lines))
+    # retrofit_items: a kicker moved to `at`, a wall laid along a `shape`
+    kicker = struct.pack("<i", 8) + _rec("VCEN", struct.pack("<ff", 782, 952)) + \
+        _rec("RADI", struct.pack("<f", 25)) + _rec("NAME", vpxfile.wide("k11")) + _rec("ENDB", b"")
+    wall = struct.pack("<i", 0) + b"".join(_rec(t, struct.pack("<i", 0)) for t in ("HTEV", "VSBL", "SVBL", "CLDW", "DSPT")) + \
+        b"".join(_rec(t, struct.pack("<f", 20)) for t in ("HTBT", "HTTP", "THRS", "ELAS")) + \
+        _rec("NAME", vpxfile.wide("wall65")) + \
+        b"".join(_rec("DPNT", b"") + _rec("VCEN", struct.pack("<ff", k, k)) + _rec("ENDB", b"") for k in range(16)) + \
+        _rec("ENDB", b"")
+
+    trigger = struct.pack("<i", 6) + _rec("VCEN", struct.pack("<ff", 783, 952)) + \
+        _rec("RADI", struct.pack("<f", 23)) + _rec("VSBL", struct.pack("<i", 0)) + \
+        _rec("NAME", vpxfile.wide("Target10")) + _rec("ENDB", b"")
+
+    class Table:
+        items = [kicker, wall, trigger]
+        item_info = staticmethod(vpxfile.VpxTable.item_info)
+    m = _jp30_map("pro")
+    items = vs.retrofit_items(Table, {"retrofit_items": m["retrofit_items"]})
+    assert [vpxfile.VpxTable.item_info(i)[:2] for i in items] == \
+        [("Kicker", "PadNewtonFront"), ("Kicker", "PadNewtonRear"), ("Wall", "PadNewtonWall"),
+         ("Trigger", "PadTowerGate"), ("Trigger", "PadHelipadGate")]
+    assert [vpxfile.VpxTable.item_info(i)[2] for i in items[3:]] == [(204.0, 651.0), (782.0, 952.0)]
+    gate = {t: p for t, p, _ in vpxfile.biff_records(items[3], 4)}
+    assert struct.unpack("<f", gate["RADI"]) == (50.0,) and struct.unpack("<i", gate["VSBL"]) == (0,)
+    assert vpxfile.VpxTable.item_info(items[1])[2] == (532.0, 673.0)
+    recs = list(vpxfile.item_records(items[2], 4))
+    assert [list(struct.unpack_from("<ff", p)) for t, p, _ in recs if t == "VCEN"] == \
+        [[pytest.approx(c, abs=1e-3) for c in pt] for pt in m["retrofit_items"]["PadNewtonWall"]["shape"]]
+    top = {t: p for t, p, _ in vpxfile.biff_records(items[2], 4)}
+    assert struct.unpack("<i", top["HTEV"]) == (1,) and struct.unpack("<f", top["HTTP"]) == (50.0,)
+    with pytest.raises(AssertionError, match="no Wall named"):
+        vs.retrofit_items(Table, {"retrofit_items": {"X": {"kind": "Wall", "clone": "k11", "at": [0, 0]}}})
+
+
+def test_jp30th_mikes_third_round(vpxfile):
+    # PAD-1511 round 3 (Mike): the tower and helipad holes took a ball
+    # rolling past at any speed; the inlane's up post did not sit on its
+    # hole; the jeep's Newton ball did not ride the jeep (its own is too
+    # small); the Pro has no raptor pen lock (above, round 2's test)
+    vs = pytest.importorskip("vpxshadow")
+    for model in ("pro", "le"):
+        m = _jp30_map(model)
+        ri = m["retrofit_items"]
+        # an unseen ring round each hole, wider than the hole (25), so it
+        # times the ball before the hole takes it
+        for gate, at in (("PadTowerGate", [204.0, 651.0]), ("PadHelipadGate", [782.0, 952.0])):
+            g = ri[gate]
+            assert g["kind"] == "Trigger" and g["at"] == at
+            assert g["fields"]["RADI"] > 25 + 15 and g["fields"]["VSBL"] == 0
+            assert "Sub %s_Hit" % gate in m["extra_vbs"] and "Sub %s_UnHit" % gate in m["extra_vbs"]
+        assert m["switches"]["k1"]["name"].startswith("LEFT HALFPIPE OPTO")
+        assert m["switches"]["Target10"]["name"].startswith("RIGHT HALF PIPE")
+        # the up posts: a metal post a little over a ball high, not 240 high
+        # with the playfield's picture of its own hole on top
+        for post in ("plock", "plock2"):
+            f = m["item_fields"][post]
+            assert 50 < f["HTTP"] <= 70 and f["IMAG"] == "" and f["TOMA"] == f["SIMA"] == "Metal" and f["SVBL"] == 1
+        # the left side's lights: CONTROL ROOM lit beside its insert (a
+        # stand-in 27 units off it) while RAPTOR PIT FLASH had the insert's
+        # own light; the pit's two bulbs are its flash and upper left target
+        assert m["lamps"]["Light19"]["leds"] == [[9, 50]]
+        assert m["lamps"]["Light001"]["leds"] == [[9, 51]] and m["lamps"]["Light002"]["leds"] == [[9, 47]]
+        lights = m["retrofit_lights"]["lights"]
+        assert "PadControlRoom" not in lights and "PadRaptorPitUpperLeftTarget" not in lights
+        leds = [tuple(l) for k, v in m["lamps"].items() if k != "_" for l in v["leds"]] + \
+            [tuple(l) for v in lights.values() for l in v["leds"]]
+        assert [leds.count(l) for l in ((9, 50), (9, 51), (9, 47))] == [1, 1, 1]   # each lights only there
+    # item_fields writes a name as VPX keeps one: its length, then its bytes
+    assert vs._field_bytes("Metal") == struct.pack("<i", 5) + b"Metal"
+    assert vs._field_bytes("") == struct.pack("<i", 0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows VBScript engine")
+def test_jp30th_jeep_turns_round_once_on_the_playfields_vertical():
+    # Mike: the jeep "doesn't spin around when hit" - and then: "You don't
+    # actually hit the car you hit the newton ball". A knock on the Newton
+    # ball calls PadJeepTurn (a second while it turns is ignored), and
+    # each 25 ms step of PadJeepTimer sets its three turns; every step must be
+    # the jeep as it stands, turned about the playfield's vertical (VPX turns
+    # a primitive Z, then Y, then X: Rx Ry Rz), and the last puts it back
+    import math
+    np = pytest.importorskip("numpy")
+    pythoncom = pytest.importorskip("pythoncom")
+    axsite = pytest.importorskip("win32com.axscript.server.axsite")
+    from win32com.client import VARIANT
+    from win32com.server import policy, util
+
+    class Obj:
+        _public_methods_ = []
+
+        def __init__(self, **p):
+            self.p, self.log = dict(p), []
+
+        def _dynamic_(self, name, lcid, wFlags, args):
+            k = name.lower()
+            if wFlags & 4:
+                self.p[k] = args[0]
+                if k.startswith("rotandtra"):
+                    self.log.append((k, float(args[0])))
+                return None
+            v = self.p[k]
+            return VARIANT(pythoncom.VT_BOOL, v) if isinstance(v, bool) else VARIANT(pythoncom.VT_R4, float(v))
+
+    class Ball(Obj):
+        def _dynamic_(self, name, lcid, wFlags, args):
+            r = Obj._dynamic_(self, name, lcid, wFlags, args)
+            if wFlags & 4 and name.lower() == "z":
+                self.log.append((self.p["x"], self.p["y"], self.p["z"]))
+            return r
+
+    m = _jp30_map("pro")
+    jeep = Obj(rotandtra0=124.0, rotandtra1=250.0, rotandtra2=0.0)
+    timer, plock, plock2 = Obj(enabled=False), Obj(isdropped=True), Obj(isdropped=True)
+    plock3 = Obj(isdropped=True)
+    ball = Ball(x=532.0, y=673.0, z=25.0, velx=0.0, vely=0.0, velz=0.0)
+    k1, k11, t10 = Obj(enabled=True), Obj(enabled=True), Obj(enabled=True)
+    rolling = Obj(velx=0.0, vely=0.0)
+    objs = {"jptruck": jeep, "PadJeepTimer": timer, "plock": plock, "plock2": plock2, "plock3": plock3,
+            "TheJeepBall": ball, "k1": k1, "k11": k11, "Target10": t10, "ActiveBall": rolling}
+    site = axsite.AXSite({k: util.wrap(v, usePolicy=policy.DynamicPolicy) for k, v in objs.items()})
+    eng = site.AddEngine("VBScript")
+    eng.AddCode(m["extra_vbs"] + "\nSub PadTest\n\tSet PadJeepBall = TheJeepBall : PadJeepBallAt 532, 673\n"
+                "\tPadJeepTurn\n\tPadJeepTurn\n"
+                "\tDim i : For i = 1 To 30 : If PadJeepTimer.Enabled Then PadJeepTimer_Timer\n\tNext\n"
+                "\tPadReturnPost True : PadControlRoomPost True\nEnd Sub\n"
+                "Sub PadGateTest(o)\n\tIf o = 0 Then PadTowerGate_Hit\n\tIf o = 1 Then PadTowerGate_UnHit\n"
+                "\tIf o = 2 Then PadHelipadGate_Hit\n\tIf o = 3 Then PadHelipadGate_UnHit\nEnd Sub\n")
+    eng.Start()
+    sd = eng.GetScriptDispatch()
+    sd.Invoke(sd.GetIDsOfNames("PadTest"), 0, pythoncom.DISPATCH_METHOD, False)
+
+    def gate(o, vx, vy):
+        rolling.p.update(velx=vx, vely=vy)
+        sd.Invoke(sd.GetIDsOfNames("PadGateTest"), 0, pythoncom.DISPATCH_METHOD, False, o)
+        return k1.p["enabled"], k11.p["enabled"], t10.p["enabled"]
+    # the tower and helipad holes take a ball that comes in at a shot's
+    # speed; one rolling by slowly rolls on over them, and they are back on
+    # once it has left the ring
+    assert gate(0, 3.0, -4.0) == (False, True, True)
+    assert gate(1, 3.0, -4.0) == (True, True, True)
+    assert gate(0, 9.0, -12.0) == (True, True, True)
+    assert gate(2, -2.0, 6.0) == (True, False, False)
+    assert gate(3, -2.0, 6.0) == (True, True, True)
+    assert gate(2, -12.0, -20.0) == (True, True, True)
+    eng.Close()
+    assert not plock.p["isdropped"] and not plock2.p["isdropped"]    # coil on = post up
+    assert plock3.p["isdropped"]                                     # the Pro has no raptor pen lock
+    # the jeep's Newton ball: on the jeep's own little ball (532, 673, 76 up)
+    # and carried round with it, step by step, back home at the end
+    home = np.array([532.0, 673.0, 76.0])
+    pivot = np.array([514.135, 622.537, 64.0])
+    assert ball.log[0] == pytest.approx(tuple(home)) and ball.log[-1] == pytest.approx(tuple(home))
+
+    def R(ax, d):
+        a = math.radians(d)
+        c, s = math.cos(a), math.sin(a)
+        return [np.array([[1, 0, 0], [0, c, -s], [0, s, c]]), np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]),
+                np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])][ax]
+    steps = [tuple(v for _, v in jeep.log[i:i + 3]) for i in range(0, len(jeep.log), 3)]
+    assert len(steps) == 24 and steps[-1] == (124.0, 250.0, 0.0) and timer.p["enabled"] is False
+    m0 = R(0, 124) @ R(1, 250)
+    for i, (a, b, c) in enumerate(steps[:-1], 1):
+        turned = R(0, a) @ R(1, b) @ R(2, c)
+        assert np.allclose(turned, R(2, 15.0 * i) @ m0, atol=1e-3), i
+        assert np.allclose((turned @ np.linalg.inv(m0))[2], [0, 0, 1], atol=1e-3)   # up stays up
+        carried = (turned @ np.linalg.inv(m0)) @ (home - pivot) + pivot
+        assert np.allclose(ball.log[i], carried, atol=0.15), i
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="writes through Windows structured storage")
+def test_a_maps_mute_sounds_go_whatever_their_names_say(tmp_path, vpxfile):
+    # PAD-1511: RebelB's own copies of the game's effects carry playfield
+    # words ("LEFT BALL LOST", "SUPPLY DROP 1"); a map names them to mute
+    vs = pytest.importorskip("vpxsounds")
+    p = tmp_path / "t.vpx"
+    _mini_vpx(p, vpxfile, [_snd("fx_flipperup", "C:/a.wav", bytes(400), 0, fmt=WAVFMT),
+                           _snd("LEFT BALL LOST", "C:/b.wav", bytes(400), 0, fmt=WAVFMT)], "")
+    t = vpxfile.VpxTable(str(p))
+    assert [k for _, _, k in vs.survey(t.ole)] == [True, True]
+    rep = []
+    assert sorted(vs.quiet_streams(t.ole, rep, ["left ball lost"])) == ["Sound1"]
+    assert "kept 1 " in rep[0] and "muted 1 " in rep[0]
+    t.ole.close()
 
 
 def test_player_resize_keeps_the_side_the_user_dragged():
@@ -5996,6 +7174,35 @@ def test_padspike2_puts_all_four_service_buttons_on_7_8_9_0():
         assert re.search(r"Case %s\s+\.Switch\(%s\)\s+= False" % (key, var), s), key
     # a table patched before still sets these: they stay declared
     assert "Dim swBlack, swGreen, swRed" in s
+    # PAD-1482: the arrow keys on the same buttons, by the tributes' PadArrow
+    vs = pytest.importorskip("vpxshadow")
+    assert "\n".join(vs.arrow_function_vbs()) in s.replace("\r\n", "\n")
+    assert re.search(r"Case Else\s+If PadArrow\(keycode\) Then \.Switch\(PadArrow\(keycode\)\) = True "
+                     r"Else vpmKeyDown = False", s)
+    assert re.search(r"Case Else\s+If PadArrow\(keycode\) Then \.Switch\(PadArrow\(keycode\)\) = False "
+                     r"Else vpmKeyUp = False", s)
+    assert [(k, sw) for k, sw, _ in vs.ARROW_KEYS] == [(200, 9010), (208, 9009), (203, 9011), (205, 9008)]
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not shutil.which("cscript"),
+                    reason="runs PadArrow in Windows Script Host")
+def test_pad_arrow_runs_and_leaves_visual_pinballs_own_arrows_alone(tmp_path):
+    """PAD-1482: Mike St P asked for the arrow keys in the game's menu. The
+    function runs as VBScript, with Option Explicit and a Visual Pinball that
+    lacks some of the key names, and an arrow that is a flipper stays one."""
+    vs = pytest.importorskip("vpxshadow")
+    script = tmp_path / "arrow.vbs"
+    script.write_text("Option Explicit\n" + "\n".join(vs.arrow_function_vbs()) + "\n"
+                      "Dim LeftFlipperKey, RightFlipperKey : LeftFlipperKey = 42 : RightFlipperKey = 54\n"
+                      "WScript.Echo PadArrow(200) & \" \" & PadArrow(208) & \" \" & PadArrow(203) & \" \" & "
+                      "PadArrow(205) & \" \" & PadArrow(42) & \" \" & PadArrow(11)\n"
+                      "LeftFlipperKey = 203 : RightFlipperKey = 205\n"
+                      "WScript.Echo PadArrow(200) & \" \" & PadArrow(203) & \" \" & PadArrow(205)\n",
+                      encoding="ascii")
+    out = subprocess.run(["cscript", "//nologo", str(script)], capture_output=True, text=True,
+                         timeout=60).stdout.split("\n")
+    assert out[0].strip() == "9010 9009 9011 9008 0 0"
+    assert out[1].strip() == "9010 0 0"
     assert "swBlack = 1028" not in open(os.path.join(VPX, "patch_turtles_le.py"), encoding="utf-8").read()
 
 
@@ -6011,15 +7218,29 @@ def test_a_tribute_gets_the_service_keys_and_an_old_patch_the_same_in_place():
     for k, sw in ((8, 9011), (9, 9010), (10, 9009), (11, 9008)):
         assert "If KeyCode = %d Then Controller.Switch(%d) = True" % (k, sw) in down
         assert "If KeyCode = %d Then Controller.Switch(%d) = False" % (k, sw) in up
-    # the shadow game never sees those four keys
-    assert "If KeyCode < 8 Or KeyCode > 11 Then Table1_KeyDown_orig KeyCode" in down
-    assert "If KeyCode < 8 Or KeyCode > 11 Then Table1_KeyUp_orig KeyCode" in up
+    # PAD-1482: the arrow keys too, by PadArrow, defined once before the subs
+    assert "If PadArrow(KeyCode) Then Controller.Switch(PadArrow(KeyCode)) = True" in down
+    assert "If PadArrow(KeyCode) Then Controller.Switch(PadArrow(KeyCode)) = False" in up
+    assert new.count("Function PadArrow(ByVal k)") == 1
+    assert new.index("Function PadArrow(ByVal k)") < new.index("Sub Table1_KeyDown(ByVal KeyCode)")
+    # the shadow game never sees those keys
+    guard = "If (KeyCode < 8 Or KeyCode > 11) And PadArrow(KeyCode) = 0 Then "
+    assert guard + "Table1_KeyDown_orig KeyCode" in down
+    assert guard + "Table1_KeyUp_orig KeyCode" in up
+    fn = "\n".join(vs.arrow_function_vbs()) + "\n"
     # a script patched before PAD-882 (no service lines, a bare orig call)
-    old = [ln for ln in new.split("\n") if "Service " not in ln]
-    old = [ln.replace("If KeyCode < 8 Or KeyCode > 11 Then ", "") for ln in old]
+    old = new.replace(fn, "").split("\n")
+    old = [ln for ln in old if "Service " not in ln and "PadArrow(KeyCode)) = " not in ln]
+    old = [ln.replace(guard, "") for ln in old]
     up_again, changed = vs.with_service_keys(old)
     assert changed and "\n".join(up_again) == new
     assert vs.with_service_keys(up_again) == (up_again, False)      # once
+    # and one patched between PAD-882 and PAD-1482: 7 8 9 0, no arrows
+    mid = [ln for ln in new.replace(fn, "").split("\n") if "PadArrow(KeyCode)) = " not in ln]
+    mid = [ln.replace(guard, "If KeyCode < 8 Or KeyCode > 11 Then ") for ln in mid]
+    assert any("Controller.Switch(9011)" in ln for ln in mid)
+    up_again, changed = vs.with_service_keys(mid)
+    assert changed and "\n".join(up_again) == new
     # CRLF scripts keep their line ends
     crlf = [ln + "\r" for ln in old]
     got, _ = vs.with_service_keys(crlf)
@@ -7929,7 +9150,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]
@@ -7939,3 +9160,148 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
             lines = [ln for ln in out.split("\n") if k["absent"] not in ln]
             (tmp_path / "T (PAD).script.vbs").write_text("\n".join(lines), encoding="utf-8")
             assert vsu.missed_fixes(str(tmp_path), name, marks) == [k["why"]], (title, k["since"])
+
+
+def test_jaws_map_has_no_center_post():
+    # PAD-1445: the machine has no center post between the flippers; JP's is a
+    # red rubber and a metal post (drawn only) round an unseen collision sleeve
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    f = m["item_fields"]
+    assert f["Rubber007"] == {"RVIS": 0}
+    assert f["Primitive034"] == {"TVIS": 0}
+    assert f["zCol_Rubber_Sleeve010"] == {"CLDR": 0}
+
+
+@pytest.mark.skipif(not os.path.exists(JAWS_TABLE), reason="JP's JAWS 50th 3.2 is not on this machine")
+def test_jaws_real_table_flipper_gap_is_open():
+    # PAD-1445 on the real table: between the flippers (the gap round 436, 1900)
+    # nothing is drawn or hit any more but the shoot-again insert and the
+    # lights and triggers that were always there
+    vs = pytest.importorskip("vpxshadow")
+    vf = pytest.importorskip("vpxfile")
+    m = json.load(open(os.path.join(VPX, "jaws_le.shadow.json"), encoding="utf-8"))
+    t = vf.VpxTable(JAWS_TABLE)
+    items = list(t.items)
+    for k, data in vs.item_fields(t, m).items():
+        items[int(k[len("GameItem"):])] = data
+
+    def gap(data):
+        top, pts, depth = {}, [], 0
+        for tag, p, _ in vf.item_records(data, 4):
+            if tag == "DPNT":
+                depth += 1
+            elif tag == "ENDB" and depth:
+                depth -= 1
+            elif depth and tag == "VCEN":
+                pts.append(struct.unpack_from("<ff", p))
+            elif not depth:
+                top.setdefault(tag, p)
+        if "VPOS" in top and not pts:
+            pts = [struct.unpack_from("<ff", top["VPOS"])]
+        return top, any(395 < x < 480 and 1860 < y < 1950 for x, y in pts)
+
+    def flag(top, tag):
+        return struct.unpack_from("<i", top[tag])[0] if len(top.get(tag, b"")) == 4 else 0
+
+    post = []
+    for data in items:
+        kind, name, pos = vf.VpxTable.item_info(data)
+        top, inside = gap(data)
+        if not inside or kind in ("Light", "Trigger"):
+            continue
+        if flag(top, "CLDR") or flag(top, "RVIS") or flag(top, "TVIS") or flag(top, "ISBV"):
+            post.append(name)
+    assert post == []
+
+
+def test_shadow_hands_its_b2s_server_to_the_controller():
+    # PAD-1480: an original table's DOF runs inside the B2S.Server LoadEM made;
+    # PAD.Controller gets it before the run starts (the shaker's E event, the
+    # BACKBOX GI bulbs) and lets go of it before the table stops it
+    vs = pytest.importorskip("vpxshadow")
+    out, rep = vs.patch(B2S_TRIBUTE, json.loads(json.dumps(MINI_SHADOW)))
+    init = out[out.index("\nSub Table1_Init\n"):]
+    assert init.index('CreateObject("PAD.Controller")') < init.index("\tIf IsObject(PadB2S) Then Controller.PadB2S PadB2S") \
+        < init.index("\tController.Run GetPlayerHWnd")
+    ex = out[out.index("\nSub Table1_Exit\n"):]
+    assert ex.index("\tController.PadB2SFinish") < ex.index("PadB2S.Stop")
+
+
+def test_turtle_faces_on_the_shooter_lane_plaque_light_by_the_turtle_leds(vpxfile):
+    # PAD-1483: TMNT's plaque over the shooter lane (Primitive017) had no
+    # light behind any face, only the GI on the sign, so the turtle the
+    # player picked never showed. Each face is now a bulb on its own LED
+    # (TURTLE MICHEALANGELO..LEONARDO 8/59..62), glowing just over its face.
+    P = pytest.importorskip("patch_turtles_le")
+    want = {"PadTurtleMichelangelo": 59, "PadTurtleRaphael": 60, "PadTurtleDonatello": 61, "PadTurtleLeonardo": 62}
+    for key in ("turtles_pro", "turtles_le"):
+        m = json.load(open(os.path.join(VPX, key + ".vpxmap.json"), encoding="utf-8"))
+        retro = m["retrofit_lights"]["lights"]
+        assert {k: retro[k]["leds"] for k in want} == {k: [[8, i]] for k, i in want.items()}
+        assert not any("TURTLE MICHEALANGELO" in s for s in m["unmapped"]["stern_leds_without_light"])
+        # front (Michelangelo, by the player) to back: the sign tilts up to the
+        # player, 123 high at the front and 222 at the back, so each glow is
+        # higher than the one before it. PAD-1489: v1.561.2 had it the other
+        # way up (295..234): a glow far over the sign shows further up the
+        # table than its face, and Michelangelo's landed between Donatello's
+        # and Raphael's (Mike's video). Each is now 4 over the sign and its
+        # flash overlays under its 50-unit outline (157/177/198/218).
+        ys = [retro[k]["at"][1] for k in want]
+        halos = [retro[k]["fields"]["BHHI"] for k in want]
+        assert ys == sorted(ys, reverse=True) and halos == sorted(halos)
+        assert halos == [161.0, 181.0, 202.0, 222.0]
+        sign = lambda y: 123 + (1158 - y) * (222 - 123) / (1158 - 799)     # its top along the column
+        for y, h in zip(ys, halos):
+            assert 0 < h - sign(y - 50) <= 8, (key, y, h)     # clear of the sign, but only just
+        lamps = "\n".join(P.gen_lamp_lines(m))
+        assert P.FACE_MARK in P.pad_subs(m) and any(r["absent"] == P.FACE_MARK for r in m["repatch"])
+        for k, i in want.items():
+            assert "NFadeL %d, %s" % (1800 + i, k) in lamps
+
+    def light(name):
+        return struct.pack("<i", 7) + _rec("VCEN", struct.pack("<ff", 835, 921)) + \
+            _rec("RADI", struct.pack("<f", 50)) + _rec("COLR", struct.pack("<I", 0xFFFFFF)) + \
+            _rec("BWTH", struct.pack("<f", 10)) + _rec("BHHI", struct.pack("<f", 56)) + \
+            _rec("NAME", vpxfile.wide(name)) + _rec("ENDB", b"")
+
+    class Table:
+        items = [light("l58a"), light("flasher16b")]
+        item_info = staticmethod(vpxfile.VpxTable.item_info)
+    m = {"retrofit_lights": {"clone": "l58a", "lights": {
+        "PadTurtleLeonardo": {"leds": [[8, 62]], "clone": "flasher16b", "at": [889, 868],
+                              "fields": {"BHHI": 213.0, "RADI": 40.0, "COLR": 0xFF6C2A}},
+        "PL_PLAIN": {"leds": [[9, 26]], "at": [381, 678]}}}}
+    leo, plain = P.retrofit_items(Table, m)
+    assert vpxfile.VpxTable.item_info(leo) == ("Light", "PadTurtleLeonardo", (889, 868))
+    f = {tag: pl for tag, pl, _ in vpxfile.biff_records(leo, 4)}
+    assert struct.unpack("<f", f["BHHI"])[0] == 213 and struct.unpack("<f", f["RADI"])[0] == 40
+    assert f["COLR"][:3] == bytes((0x2A, 0x6C, 0xFF))              # #2a6cff, a COLORREF
+    g = {tag: pl for tag, pl, _ in vpxfile.biff_records(plain, 4)}
+    assert struct.unpack("<f", g["BHHI"])[0] == 56                  # no fields: the clone's own look
+
+
+def test_tmnt_closing_the_table_stops_the_game_backglass_and_dof(tmp_path):
+    # PAD-1489: the tribute table has no exit sub, so closing it never called
+    # Controller.Stop or PADSPIKE2.vbs's PadStopB2S: DOF was never finished and
+    # the cabinet's LED strips kept the game's last colours after Visual Pinball closed
+    tm = pytest.importorskip("patch_turtles_le")
+    assert "Sub PadStopB2S" in open(os.path.join(VPX, "PADSPIKE2.vbs"), encoding="utf-8").read()
+    for name in ("turtles_pro", "turtles_le"):
+        m = json.load(open(os.path.join(VPX, name + ".vpxmap.json"), encoding="utf-8"))
+        out, rep = tm.patch_script("Sub table1_KeyDown(ByVal keycode)\nEnd Sub\n", m)
+        sub = out[out.index("Sub table1_Exit"):]
+        sub = sub[:sub.index("End Sub")]
+        assert "\tController.Stop\n" in sub and "\tPadStopB2S\n" in sub
+        assert any(r["absent"] == tm.EXIT_MARK for r in m["repatch"]) and tm.EXIT_MARK in out
+        assert "on close: table1_Exit stops the game, B2S and DOF" in rep
+    # a cut of the table with an exit sub of its own: the calls go at its top, Stop once
+    out, rep = tm.exit_sub("Sub Table1_Exit\n\tController.Stop\nEnd Sub\n")
+    assert out.count("Controller.Stop") == 1 and out.count("Sub Table1_Exit") == 1
+    assert out.index("PadStopB2S") < out.index("End Sub")
+    # and run: the exit sub the patch writes finishes DOF (PADSPIKE2.vbs under VBScript)
+    if not (sys.platform == "win32" and shutil.which("cscript")):
+        return
+    exit_lines = tm.exit_sub("Sub table1_KeyDown(ByVal keycode)\nEnd Sub\n")[0].split("\n")
+    vbs, _ = _run_padspike2(tmp_path, ["Set Controller = New FakePad", 'PadB2SName = "tmnt_104"', "DofUp = True",
+                                       "PadStartDOF", "PadStartB2S"] + exit_lines + ["table1_Exit"])
+    assert vbs[-2:] == ["stop", "doffinish"], vbs

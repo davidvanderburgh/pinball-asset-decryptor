@@ -43,6 +43,8 @@ from . import spike3_spk as _spike3_spk
 from . import spike3_extract as _spike3_extract
 from .spike3_extract import Spike3ExtractPipeline
 from .spike3_spk import Spike3SpkExtractPipeline
+from . import spike2_spk as _spike2_spk
+from .spike2_spk import Spike2SpkExtractPipeline
 from .spike3_games import SPIKE3_DB, spike3_key_for_path, spike3_display
 
 # Stern handles four hardware eras under one picker entry:
@@ -123,6 +125,11 @@ from ...core import lineage as _lineage  # noqa: E402
 _lineage.register_printer(_spike2_print)
 _lineage.register_off_stock(_spike2_off_stock)
 
+# the Select card tab's Existing extraction box checks a name-and-size match by content
+from ...core import existing_extract as _existing  # noqa: E402
+from .stock_prints import card_matches_project as _card_matches  # noqa: E402
+_existing.register_contents_check(_card_matches)
+
 # My machines' daily game-code check (PAD-783): Stern's public page
 from ...core import code_watch as _code_watch  # noqa: E402
 from .machine_info import GAME_CODE_PAGE as _GAME_CODE_PAGE  # noqa: E402
@@ -185,6 +192,7 @@ _SPIKE3_CAPS = Capabilities(
     replace_audio=True,
     replace_video=True,
     replace_image=True,
+    scenes=True,
     replace_text=True,
     # PAD-1090: the Emulate tab runs a Spike 3 card on the Spike 3 rig
     # (tools/spike3_emu/s3launch.sh), with the virtual playfield beside it
@@ -199,6 +207,17 @@ _SPIKE3_CAPS = Capabilities(
     # PAD-1263: several Spike 3 card images on one card with a boot menu
     # (the Multi-boot tab's "s3" platform, tools/spike3_emu/mks3multi.py)
     multiboot=True,
+    # PAD-1586: the Mod Pack tab (export / import), its Move Your Mods
+    # section (transfer, one-click port, What's new) and the Partition
+    # Explorer.  A Spike 3 project is laid out as Spike 2's (the same
+    # .staged_changes.json, text/strings.tsv, audio/idxNNNN.wav and
+    # checksum baseline), so the folder-to-folder code is shared; the port
+    # extracts and writes with the era's own pipelines.  The explorer
+    # unlocks the card's LUKS2 partitions with its key and browses them
+    # read-only (explorer.CardImage._scan_spike3).
+    modpack=True,
+    mod_transfer=True,
+    partition_explorer=True,
 )
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
@@ -459,6 +478,8 @@ class SternManufacturer(Manufacturer):
         # tab stages a replacement scaled to the original's dimensions, and
         # Write patches it back in place the same size-neutral way as video.
         replace_image=True,
+        # ...laid out in the card's scene trees: the Scenes tab
+        scenes=True,
         # Flash a pre-built SD-card image (.img/.raw) straight onto a card from
         # the GUI — a dd-style whole-image write, so users no longer need a
         # separate imaging tool (and the built-in size guard refuses an image
@@ -560,6 +581,8 @@ class SternManufacturer(Manufacturer):
     #: scores" (PAD-736): a whole-image flash that puts the card's own /data
     #: back.  make_flash_pipeline takes ``keep_data=``; no other brand does.
     flash_keep_data = True
+    #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
+    flash_keep_network = True
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")
@@ -619,20 +642,12 @@ class SternManufacturer(Manufacturer):
     # Hardware eras, surfaced as a segmented pill switcher in the working-view
     # header so the user picks the era explicitly (which makes the input field
     # single-mode per era — Card image vs ROM zip — instead of multi-modal).
-    # A 3rd tuple element is an optional corner badge on that pill (the GUI's
-    # _build_era_badges renders it) — e.g. "BETA" to mark a preview era.
-    _ERAS = (("spike2", "SPIKE 2"), ("spike3", "SPIKE 3", "BETA"),
-             ("spike1", "SPIKE 1"),
-             ("sam", "SAM"), ("whitestar", "WHITESTAR"))
-
-    @property
-    def eras(self):
-        # Spike 3 is a preview feature (core/preview.py "spike3"): it only
-        # appears in the era switcher once a preview code unlocks it.
-        from ...core import preview
-        if preview.enabled("spike3"):
-            return self._ERAS
-        return tuple(e for e in self._ERAS if e[0] != "spike3")
+    # A 3rd tuple element is an optional badge on that era (the
+    # header's era menu shows it beside the name) — e.g. "BETA" to mark a
+    # preview era.  Spike 3 was one, behind a preview code, until PAD-1440.
+    eras = (("spike2", "SPIKE 2"), ("spike3", "SPIKE 3"),
+            ("spike1", "SPIKE 1"),
+            ("sam", "SAM"), ("whitestar", "WHITESTAR"))
     # Mirror the destination radio so the action button names what it does
     # (the generic "Build update" / "Apply Modifications" don't connect to
     # the SD-card wording above them).
@@ -715,6 +730,26 @@ class SternManufacturer(Manufacturer):
         Spike 3's game opens the Pi 4's HEVC and H.264 decoders itself
         (PAD-1090 stage 5, PAD-1186)."""
         return ("h264", "hevc") if self._era == "spike3" else ("h264",)
+
+    def video_size_limit(self, assets_dir, rel, slot):
+        """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088, and a 4K
+        clip on tilt_warning showed right in the emulator, scaled into its
+        box (Simon, 2026-11-21).  Spike 3: the Pi 4 decodes HEVC up to 4K and
+        H.264 up to 1920x1088 (the slot's own codec is kept); not yet tested."""
+        if self._era == "spike3":
+            codec = ((getattr(getattr(slot, "info", None), "vcodec", "") or "")
+                     .lower())
+            return ((4096, 2160) if codec == "hevc" else (1920, 1088)), None, False
+        from . import video_sizes
+        return video_sizes.DECODER_MAX, None, True
+
+    def video_players(self, assets_dir):
+        """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
+        Spike 3 keeps every clip at its slot's size."""
+        if self._era == "spike3":
+            return None
+        from . import video_sizes
+        return video_sizes.player_zooms(assets_dir)
 
     def colour_profile_on_display(self):
         """Spike 2: the Write patches the game's drawing shaders
@@ -906,11 +941,16 @@ class SternManufacturer(Manufacturer):
         # — the era it reports on the Game is applied to the live
         # manufacturer by the GUI.
         # Spike 3 .spk package (a .spk.zip Stern publishes) — checked before the
-        # Whitestar .zip branch so it isn't mistaken for a MAME ROM zip.  Behind
-        # the preview code.  A .spk works for ANY title (fleet key), so it is
-        # always "supported".
-        from ...core import preview
-        if preview.enabled("spike3") and _spike3_spk.is_spk_input(path):
+        # Whitestar .zip branch so it isn't mistaken for a MAME ROM zip.  A .spk
+        # works for ANY title (fleet key), so it is always "supported".
+        # A Spike 2 update package has the same .spk.zip name; its content
+        # (an unencrypted SquashFS) says which it is (PAD-1641).
+        if _spike2_spk.is_spike2_spk(path):
+            key = _spike2_spk.game_key(path)
+            return Game(key=key, display=display_for_key(key, path),
+                        manufacturer_key="stern", era="spike2",
+                        notes="Spike 2 update package (.spk)")
+        if _spike3_spk.is_spk_input(path):
             key = spike3_key_for_path(path)
             return Game(key=key, display=spike3_display(key, path),
                         manufacturer_key="stern", era="spike3",
@@ -940,10 +980,8 @@ class SternManufacturer(Manufacturer):
         from ...core.rawdevice import is_device_path
         noun = "card" if is_device_path(path) else "card image"
         # Spike 3 (secure SD image) before Spike 2: its boot/LUKS layout is
-        # distinct, and detect_game only matches the Spike 2 signature.  Behind
-        # the preview code: an app without it doesn't claim a Spike 3 card.
-        from ...core import preview
-        if preview.enabled("spike3") and _spike3.is_spike3_card(path):
+        # distinct, and detect_game only matches the Spike 2 signature.
+        if _spike3.is_spike3_card(path):
             key = spike3_key_for_path(path)
             info = SPIKE3_DB.get(key, {})
             return Game(key=key, display=spike3_display(key, path),
@@ -1116,6 +1154,66 @@ class SternManufacturer(Manufacturer):
         from .compare import compare_cards
         return compare_cards(path_a, path_b, assets_a, assets_b)
 
+    def mode_news(self, raw, project=None, progress=None, cancel=None):
+        """Can the project's modes run on the game program of card *raw*?
+        One sentence for the Mod Pack tab's What's new (PAD-1388).  A build
+        PAD has no port for is worked out here (a few minutes the first time,
+        kept after), the same port a Write or Try it would use."""
+        from . import port_derive, title_reader
+        from .mode_project import list_modes, title_label
+        n = 0
+        if project:
+            try:
+                n = len(list_modes(project)[0])
+            except Exception:                        # noqa: BLE001
+                n = 0
+        yours = ("this project's %d mode%s" % (n, "" if n == 1 else "s")
+                 if n else "modes")
+        from .mode_project import card_arch
+        if card_arch(raw) == "a64":
+            return self._spike3_mode_news(raw, yours)
+        try:
+            game, version, elf = title_reader.game_program(raw)
+        except Exception as e:                       # noqa: BLE001
+            return "the game program could not be read (%s)" % e
+        label = title_label(game, version)
+        pr = port_derive.ensure_port(elf, game, version, progress=progress,
+                                     cancel=cancel)
+        if not pr.path:
+            lacks = ", ".join(pr.missing) or "the game's own hooks"
+            return ("%s can't run on %s yet: the app could not place %s in its "
+                    "game program." % (yours[0].upper() + yours[1:], label,
+                                       lacks))
+        if pr.origin == "shipped":
+            return "%s run on %s." % (yours[0].upper() + yours[1:], label)
+        if port_derive.ran_live(pr.path):
+            return ("%s run on %s (worked out on this PC and tried in the "
+                    "emulator)." % (yours[0].upper() + yours[1:], label))
+        return ("%s can run on %s: the app worked out its new game program on "
+                "this PC. Press Try it once on the Modes tab before a Write, "
+                "so they have run in the emulator before they go on a card."
+                % (yours[0].upper() + yours[1:], label))
+
+    @staticmethod
+    def _spike3_mode_news(raw, yours):
+        """:meth:`mode_news` for a Spike 3 card (PAD-1586): its game program
+        is the 64-bit ARM one, so the answer is whether a Spike 3 port is
+        there for its build (ports/spike3, or one worked out on this PC);
+        the card's title and version come from its own index, read through
+        the card's encryption."""
+        from .mode_project import (probe_card_title, profile_for_card,
+                                   title_label)
+        game, version = probe_card_title(raw)
+        if not game:
+            return ("the card's game could not be read (is its Spike 3 key "
+                    "on this PC?)")
+        label = title_label(game, version)
+        Yours = yours[0].upper() + yours[1:]
+        if profile_for_card(game, version, arch="a64") is None:
+            return ("%s can't run on %s yet: the app has no port for that "
+                    "Spike 3 build." % (Yours, label))
+        return "%s run on %s." % (Yours, label)
+
     def compare_folders(self, dir_a, dir_b, progress=None, cancel=None):
         # The decoded sounds pair by slot and past the codec's lead-in, the
         # same diff the card report runs on two extracts (PAD-442).
@@ -1187,6 +1285,38 @@ class SternManufacturer(Manufacturer):
                 out[rel] = got[int(m.group(1))]
         return out
 
+    def sound_song_parts(self, assets_dir, rels):
+        # PAD-1542: Extract's sound_requests.tsv - the songs the game plays in
+        # parts, and the pieces a replacement of a song's music leaves out.  The
+        # list is drawn before its lengths are read, so the few records a
+        # request plays in turn have their headers read here.
+        import wave
+        from .clip_sounds import _IDX_RE, song_pieces
+        rel_of, secs = {}, {}
+        for rel in rels:
+            d, _s, name = rel.rpartition("/")
+            m = _IDX_RE.search(name) if d == "audio" else None
+            if m:
+                rel_of.setdefault(int(m.group(1)), rel)
+
+        def length(i):
+            rel = rel_of.get(i)
+            if rel is None:
+                return 0.0
+            try:
+                with wave.open(os.path.join(assets_dir, rel), "rb") as w:
+                    secs[rel] = w.getnframes() / float(w.getframerate() or 1)
+            except Exception:                           # noqa: BLE001
+                secs[rel] = 0.0
+            return secs[rel]
+        got = song_pieces(assets_dir, length)
+        out = {}
+        for i, v in got.items():
+            if i in rel_of:
+                out[rel_of[i]] = {k: [(rel_of[j], secs.get(rel_of[j], 0.0)) for j in v[k]
+                                      if j in rel_of] for k in ("pieces", "kept", "music")}
+        return out
+
     def video_quality(self, path, log=None, progress=None, cancel=None):
         # Spike 2 cards only — the clips are ftyp assets on an ext4 games
         # partition, which neither a Whitestar ROM zip nor a Spike 1 card has.
@@ -1235,6 +1365,12 @@ class SternManufacturer(Manufacturer):
             return Spike3ExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, extract_categories=extract_categories)
+        if _spike2_spk.is_spike2_spk(input_path):
+            # Stern's own download: read as the card would be (PAD-1641)
+            return Spike2SpkExtractPipeline(
+                input_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         return SternExtractPipeline(
             input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             extract_categories=extract_categories,
@@ -1323,6 +1459,9 @@ class SternManufacturer(Manufacturer):
         (card_size.size_fixed), which builds each card at its own size."""
         if self._era != "spike2":
             return None
+        why = _spike2_spk.not_a_card_words(original_path)     # PAD-1644
+        if why:
+            return why
         from . import card_size as _cs
         from .pipeline import card_class_words
         want = _cs.requested()
@@ -1517,10 +1656,11 @@ class SternManufacturer(Manufacturer):
 
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb,
-                            menu_only=False, verify=True, keep_data=False):
+                            menu_only=False, verify=True, keep_data=False, network_from=None):
         return SternFlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
-            menu_only=menu_only, verify=verify, keep_data=keep_data)
+            menu_only=menu_only, verify=verify, keep_data=keep_data,
+            network_from=network_from if self._era == "spike2" else None)
 
     def make_revert_pipeline(self, source, assets_dir, rels,
                              log_cb, phase_cb, progress_cb, done_cb,

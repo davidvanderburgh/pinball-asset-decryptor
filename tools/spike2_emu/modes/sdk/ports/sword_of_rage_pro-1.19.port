@@ -19,6 +19,27 @@ site callout          0x000d9f3c 0xe92d4010 0xe30ee398
 site callout_nth      0x000da0f0 0xe92d4010 0xe30ee398
 site lamp_group       0x002c9050 0xe92d4038 0xe1a04000
 site award_screen     0x001c7e88 0xe92d4070 0xe24dd008
+# PAD-1400: the trough's drain asking the game's own callback (event 10) whether to serve the ball back
+# (framework code, one per build); a whole-game mode answers 0 for it: the drain ends the ball
+site drain_rule_call  0x002700a4 0xe3a0000a 0xe12fff33
+# PAD-1400: award_screen / show_start callers that use what they get back (a refused 0 would crash them:
+# scan_ret_use.py); a whole-game mode never refuses these, every other caller of the two it does
+value own_ret_scanned      1
+value own_pass_0          0x0004611c
+value own_pass_1          0x0005ccd0
+value own_pass_2          0x000a6e90
+value own_pass_3          0x000aee4c
+value own_pass_4          0x000bb2d8
+value own_pass_5          0x000ca824
+value own_pass_6          0x002164a4
+value own_pass_7          0x00217038
+value own_pass_8          0x00232610
+value own_pass_9          0x00246440
+value own_pass_10         0x0030dc0c
+value own_pass_11         0x0032c6ac
+# PAD-1400: the game's start-a-light-show, held back by pm_own_game - located (strict) in this build's own
+# program from elvira3-1.13, foo_fighters_le-1.04, godzilla_le-1.16 and 14 more (every reference agreed)
+site show_start       0x001e2de8 0xe92d47f0 0xe2508000
 site string_new       0x000167e0 0xe28fc605 0xe28ccac1
 site dynamic_cast     0x000161e0 0xe28fc605 0xe28ccac1
 site resource_get     0x00387c0c 0xe92d43f0 0xe1a04000
@@ -363,6 +384,17 @@ lamp 130          0              RIGHT SIDE 1  # lamp 78, I/O group 8 index 13, 
 lamp 131          0              RIGHT SIDE 2  # lamp 79, I/O group 8 index 14, at 0,0
 lamp 132          0              RIGHT SIDE 3  # lamp 80, I/O group 8 index 15, at 0,0
 
+# ---- added cabinet lights (PAD-1448): a card's addcab.cfg adds lights on the Cabinet Lights board, node 2 ----
+data addcab_light_tab  0x005e472c  # the light table's pointer (24-byte records)
+data addcab_dev_tab    0x005e4744  # the device table's pointer (48-byte records)
+data addcab_light_n    0x00484354  # the light count the game copies at start-up
+data addcab_dev_n      0x004844b0  # the device count it copies
+value addcab_lights    135
+value addcab_devices   245
+value addcab_clone     6  # the LED light the added ones copy: LOCKDOWN BUTTON-R
+value addcab_slot      216  # the first free light slot
+value addcab_group     1
+
 # PAD-363: the game's own modes a mode of ours may keep from starting (game_mode_blocks.py, from the
 # game program: each mode's start = its vtable + 8 + 4 * the title's start slot). Never a multiball.
 # #
@@ -652,6 +684,7 @@ value challenge_flag_1  68
 text  challenge_name_1  Ransom
 site  challenge_balls     0x002b6628 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x00331ee8 0xe3083770 0xe3403066
+site  extra_ball_award   0x0033221c 0xe92d4070 0xe1a06000
 site  challenge_menu      0x00042a2c 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x00042b88 0xe2433001 0xe3530004
 value challenge_menu_list_at   176
@@ -713,6 +746,8 @@ site  coop_add_player    0x002b6598 0xe92d4038 0xe3a00051
 data  coop_player        0x005e3fed
 data  coop_players       0x00663984
 site  coop_first_ball    0x001fe4ac 0xeb02e076 0xe1a04000
+# PAD-1478: the ball start's serve (portcoop.serve_ball): ball 1 waits there for each player's character pick
+site  serve_ball         0x001fe584 0xeb01c604 0xe3a00026
 site  coop_icon_draw         0x000d79c4 0xebfffdf3 0xe1560004
 
 # ---- PAD-1017: more for co-op play (the message table and its BALL line; the end-of-game high scores) ----
@@ -725,3 +760,40 @@ site  coop_lobby_add         0x001fe7f4 0xebfffea3 0xe2506000
 
 # ---- PAD-1028: co-op awards - the game's audit add (portcoop.py, read off this build's program) ----
 site  audit_add              0x002b7130 0xe92d43f0 0xe2505000
+
+# PAD-1406: the framework's all-flippers off and on (each flipper record's enable bit at +6, the node board's rule
+# follows), placed from Godzilla LE/Pro 1.16 by code (strict: only branch and literal offsets masked; the pair 0xd4
+# apart on every build): pm_flippers for the mode that has the whole game, and pm_drain_to_one
+site flippers_off         0x0032455c 0xe92d4070 0xe3075d34
+site flippers_on          0x00324630 0xe92d4070 0xe3075d34
+# PAD-1406: the framework's flipper policy asks its listeners (bus hook 0x40: 1 = off, 2 = on) whether each flipper may
+# be on, and switches it as answered (flippers_on + 0x78; this call at +0x44): while a whole-game mode has the flippers
+# off the runtime answers 1 here, as a rule of the game's would - Metallica's own listener re-enabled them every pass
+site flipper_query_call  0x003246ec 0xebfaa810 0xe3500000
+
+# PAD-1406: the framework's ball devices (the table the balls-in-play count walks: 40-byte entries, +0x1c each
+# one's name) and its keep(device, n, 1) - how many balls a lock or scoop keeps, the rest ejected the device's
+# own way (placed from Turtles Pro 1.59 by code; its count address checked against this table's): pm_device_keep
+site ball_device_keep     0x0026f59c 0xe30f3f48 0xe3403046
+data ball_devices         0x005f6b40
+data ball_device_count    0x0046ff48
+# PAD-1464: the game's Start plays its title screen over the whole glass, looped, until it asks for MainplayV1 (7.4 s)
+text start_film_clips BlackKnight_PhotoShoot_TitleScreen
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x00307284 0xe92d4070 0xe3046d48   # (n): every show numbered n ends
+value show_count          158
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            63 68 94 106 112 115
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x0026dad4 0xe92d4010 0xe3024c20
+site  launch_hold_1       0x00271f04 0xe92d4030 0xe3024c20
+site  launch_hold_2       0x00272918 0xe92d4070 0xe3024c20
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x005799e4) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x0026d580 0xe0803100 0xe3062b40
+site  device_fire_1       0x0026f158 0xe0803100 0xe3062b40
+site  device_fire_2       0x0026d130 0xe0803100 0xe3062b40
+site  device_fire_3       0x0026ecb0 0xe0803100 0xe3062b40
+data  plunger_device      0x00662c34

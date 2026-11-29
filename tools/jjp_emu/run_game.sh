@@ -82,6 +82,13 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
     # proof runs only: start a game mode from a switch (jjpmodes.c, test_hook)
     [ -n "${JJP_MODS_TEST_GAMEMODE:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TEST_GAMEMODE='$JJP_MODS_TEST_GAMEMODE' JJP_MODS_TEST_SWITCH='${JJP_MODS_TEST_SWITCH:-}'"
+    # ...and end it from another (PAD-1354; passed into the game since PAD-1512)
+    [ -n "${JJP_MODS_TEST_END_SWITCH:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TEST_END_SWITCH='$JJP_MODS_TEST_END_SWITCH'"
+    # PAD-1515: the game's own screen: where a census goes, and the load probe
+    [ -n "${JJP_MODS_SCREEN_DIR:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_SCREEN_DIR='$JJP_MODS_SCREEN_DIR'"
+    [ -n "${JJP_MODS_SCREEN_PROBE:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_SCREEN_PROBE='$JJP_MODS_SCREEN_PROBE'"
+    # proof runs only: log what a lamp_pattern puts (PAD-1508)
+    [ -n "${JJP_MODS_TRACE_LAMPS:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TRACE_LAMPS=1"
 fi
 rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log"
 
@@ -132,6 +139,25 @@ jjp_nosync() {
         || echo /lib/pad_nosync.so >> "$JJP_JAIL/etc/ld.so.preload"
 }
 jjp_nosync
+
+# NO REBOOTS FROM THE GAME (PAD-1349).  The game's own scripts reboot the
+# machine when they are done: hotfix.sh (the Update USB screen's hot fix),
+# waitforusbremoval.sh, factoryreset.pl.  In the jail reboot/poweroff/halt/
+# shutdown are links to systemctl, which must never get a chance to reach this
+# WSL distro.  Each is replaced, in the overlay's upper layer only, by a note in
+# /jjpe/temp/rig_reboot.log; a proof restarts the game itself where the machine
+# would have rebooted.
+jjp_noreboot() {
+    local b f
+    for b in reboot poweroff halt shutdown; do
+        f="$JJP_JAIL/usr/sbin/$b"
+        grep -qs "PAD rig: no reboots" "$f" && continue
+        rm -f "$f"
+        printf '#!/bin/sh\n# PAD rig: no reboots from the game (run_game.sh, PAD-1349)\necho "$(date "+%%F %%T") %s $*: asked for, not done on the rig" >> /jjpe/temp/rig_reboot.log\nexit 0\n' "$b" > "$f"
+        chmod 0755 "$f"
+    done
+}
+jjp_noreboot
 
 # MUTED UNLESS ASKED (PAD-1340).  audio.sh's PAD_AUDIO=0 null asound.conf was
 # not enough: Allegro's autodetect tries PulseAudio BEFORE ALSA, and with

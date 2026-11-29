@@ -27,6 +27,23 @@ the app closed if it happens somewhere else.  So:
   controller from the new folder and starts the app through ``launcher.vbs``
   as the shortcuts do.  The shortcuts never change: they name ``<app>``.
 
+THE STAGED FOLDER NEED NOT COME FROM THE SETUP EXE (PAD-1519).  A release
+that publishes a file list is staged from the files already installed plus
+the changed ones (core/update_delta.py, :func:`stage_delta_install`): a few
+seconds instead of unpacking 710 MB.  Everything after the folder is filled
+- the layout check, what is carried over, the ACL repair, the marker, the
+swap - is the same code.
+
+A FOLDER THAT WILL NOT RENAME IS SWAPPED ONE LEVEL DOWN (PAD-1529).  A
+program whose working directory is ``<app>`` holds the folder itself open,
+and Windows renames no folder that is: Explorer, started from the app by
+v1.578.1's Restart Explorer button, sat in the install folder until the next
+sign-in, and every update on that PC took the installer route - twice over,
+since the old version came back up, fetched the setup exe and tried the same
+swap again.  The helper now moves what is inside instead (every entry of
+``<app>`` into ``<app>.old``, every entry of ``<app>.next`` into ``<app>``), which such a handle does
+not stop, and undoes it when a file inside really is open.
+
 ANY FAILURE FALLS BACK TO THE INSTALLER.  Staging that fails leaves Restart to
 update running the downloaded setup exe the way the app always has.  A swap
 that cannot rename (something still has a file open in the app's folder)
@@ -107,6 +124,46 @@ def old_dir(app_dir):
     return app_dir + OLD_SUFFIX
 
 
+def _app_tag(app_dir):
+    """A short name for one install folder (two installs never share a
+    staging folder or a swap lock)."""
+    import hashlib
+    import ntpath       # a Windows path, whatever host builds the text
+    return hashlib.sha1(ntpath.normcase(ntpath.abspath(app_dir))
+                        .encode("utf-8")).hexdigest()[:12]
+
+
+def user_stage_dir(app_dir, local=None):
+    """Where a copy of the app that runs WITHOUT Administrator gets the new
+    version ready (PAD-1646), or None when it cannot.
+
+    The app has started unelevated since PAD-1563, and ``<app>.next`` is in
+    Program Files, which only an elevated program writes.  So from then on
+    nothing was installed in the background at all, and every Restart to
+    update ran the whole setup program: 37 s on David's PC against 6 s for
+    the swap ("I'm seeing this screen for far too long").  Nothing about
+    GETTING THE VERSION READY needs Administrator though - only putting it
+    in place does.  So the folder is filled here, in the user's own
+    ``%LOCALAPPDATA%``, and the swap helper, started elevated by the Restart
+    click (one consent prompt, as the setup program had), renames it to
+    ``<app>.next`` and swaps as before.
+
+    ON THE SAME DRIVE AS THE APP, or not at all: the helper's move is then a
+    rename, instant however big the folder; across drives it would be a copy
+    of the whole app with the user waiting.
+    """
+    import ntpath
+    local = local or os.environ.get("LOCALAPPDATA") or ""
+    if not local or not app_dir:
+        return None
+    drive = ntpath.splitdrive(ntpath.abspath(app_dir))[0]
+    if not drive or drive.lower() != ntpath.splitdrive(
+            ntpath.abspath(local))[0].lower():
+        return None
+    return ntpath.join(ntpath.abspath(local), "pinball_decryptor", "update",
+                       _app_tag(app_dir), "next")
+
+
 def tree_version(folder):
     """The ``__version__`` an app folder holds, or None."""
     try:
@@ -128,11 +185,12 @@ def _layout_problem(folder, version):
     return None
 
 
-def staged_version(app_dir):
-    """The version waiting in ``<app>.next``, or None when there is no whole
-    one (no marker: staging never finished, or never started)."""
+def staged_version(app_dir, staged=None):
+    """The version waiting in ``<app>.next`` (or in *staged*, the user's own
+    staging folder), or None when there is no whole one (no marker: staging
+    never finished, or never started)."""
     try:
-        with open(os.path.join(next_dir(app_dir), MARKER),
+        with open(os.path.join(staged or next_dir(app_dir), MARKER),
                   encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
@@ -140,11 +198,11 @@ def staged_version(app_dir):
     return data.get("version") if isinstance(data, dict) else None
 
 
-def staged_install_ok(app_dir, version):
-    """True when ``<app>.next`` holds a whole, finished install of
-    *version*."""
-    return (staged_version(app_dir) == version
-            and _layout_problem(next_dir(app_dir), version) is None)
+def staged_install_ok(app_dir, version, staged=None):
+    """True when ``<app>.next`` (or *staged*) holds a whole, finished
+    install of *version*."""
+    return (staged_version(app_dir, staged) == version
+            and _layout_problem(staged or next_dir(app_dir), version) is None)
 
 
 def _dist_name(entry):
@@ -221,6 +279,26 @@ def _repair_acls(folder, run):
             pass
 
 
+def _grant_before_fill(target, run):
+    """The same permissions as :func:`_repair_acls` leaves, for a folder
+    about to be filled by this process (PAD-1519): make ``<target>/python``
+    empty and give it the grant, and every file then written under it
+    inherits it.  ``icacls /reset /T`` then ``/grant /T`` over the finished
+    tree walks 8,500 files twice - 9 of the 13 seconds a delta took - to
+    arrive at what new files under a folder have anyway: nothing but
+    inherited entries, and the Users read grant."""
+    py = os.path.join(target, "python")
+    os.makedirs(py)
+    icacls = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                          "System32", "icacls.exe")
+    try:
+        run([icacls, py, "/grant", "*S-1-5-32-545:(OI)(CI)RX", "/C", "/Q"],
+            capture_output=True, timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
 #: one background install at a time: a newer release found while one runs
 #: cancels it, but its setup exe finishes its copy before the cancel is seen,
 #: and the next must not clear the folder under it
@@ -257,6 +335,94 @@ def _stage_install(setup_path, app_dir, version, run=None, cancel_cb=None,
     if not ok:
         shutil.rmtree(target, ignore_errors=True)
     return ok, info
+
+
+#: how the bar is shared out while a delta fills the folder
+#: (:func:`stage_delta_install`): copying, then compiling
+DELTA_COPY_SHARE = 70
+
+
+def stage_delta_install(fill, app_dir, version, run=None, cancel_cb=None,
+                        progress_cb=None, target=None):
+    """Stage *version* into ``<app>.next`` from the running install's own
+    files plus the changed ones, without the setup exe (PAD-1519).
+
+    ``fill(target, progress)`` makes the folder (core.update_delta
+    ``build_tree``; ``progress`` takes 0-100 of the copy) and returns the
+    command that compiles what changed, or None.  What follows is what
+    follows the setup exe in :func:`_stage_into`.  Returns ``(True,
+    carried)`` or ``(False, reason)`` like :func:`stage_install`; whatever
+    *fill* raises is the caller's to read (DeltaUnavailable says why the
+    setup exe is needed), with the folder already removed.
+
+    *target* is the folder to fill when it is not ``<app>.next``: the
+    user's own staging folder (:func:`user_stage_dir`, PAD-1646).
+    """
+    run = run or subprocess.run
+    progress_cb = progress_cb or (lambda pct: None)
+    with _STAGE_LOCK:
+        if cancel_cb and cancel_cb():
+            raise InterruptedError("staging canceled")
+        target = target or next_dir(app_dir)
+        shutil.rmtree(target, ignore_errors=True)
+        if os.path.exists(target):
+            return False, "%s could not be cleared" % target
+        try:
+            progress_cb(0)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            _grant_before_fill(target, run)
+            compile_cmd = fill(target, lambda pct: progress_cb(
+                min(DELTA_COPY_SHARE, int(pct * DELTA_COPY_SHARE / 100))))
+            if cancel_cb and cancel_cb():
+                raise InterruptedError("staging canceled")
+            problem = _layout_problem(target, version)
+            if problem:
+                shutil.rmtree(target, ignore_errors=True)
+                return False, problem
+            progress_cb(DELTA_COPY_SHARE)
+            if compile_cmd:
+                try:
+                    # best effort, as in the installer: an uncompiled
+                    # module is compiled by its first import
+                    run(compile_cmd, cwd=target, capture_output=True,
+                        timeout=600, creationflags=getattr(
+                            subprocess, "CREATE_NO_WINDOW", 0))
+                except Exception:                       # noqa: BLE001
+                    pass
+            if cancel_cb and cancel_cb():
+                raise InterruptedError("staging canceled")
+            progress_cb(COPY_SHARE)
+            carried = carry_over(app_dir, target)
+            with open(os.path.join(target, MARKER), "w",
+                      encoding="utf-8") as f:
+                json.dump({"version": version, "setup": None,
+                           "delta": True}, f)
+            progress_cb(100)
+            return True, carried
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+
+
+#: where the swap helper notes a swap it could not do and had no setup exe
+#: to hand over to (PAD-1519): the version it was for.  The app then gets
+#: that version's setup exe instead of staging from changed files again.
+SWAP_FAILED_NOTE = "pad_update_swap_failed.txt"
+
+
+def swap_failed_note_path():
+    return os.path.join(tempfile.gettempdir(), SWAP_FAILED_NOTE)
+
+
+def swap_failed_version(path=None):
+    """The version whose swap failed with no installer to fall back on, or
+    None."""
+    try:
+        with open(path or swap_failed_note_path(),
+                  encoding="utf-8-sig") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
 
 
 def folder_bytes(folder):
@@ -405,6 +571,13 @@ def clear_leftovers(app_dir, current_version):
     staged = staged_version(app_dir)
     if staged and _version(staged) <= _version(str(current_version)):
         targets.append(next_dir(app_dir))
+    # the user's own staging folder (PAD-1646), when what it holds is not
+    # newer than this version, or was never finished
+    mine = user_stage_dir(app_dir)
+    if mine and os.path.isdir(mine):
+        staged = staged_version(app_dir, mine)
+        if not staged or _version(staged) <= _version(str(current_version)):
+            targets.append(mine)
     for path in targets:
         if not os.path.isdir(path):
             continue
@@ -436,6 +609,13 @@ $ErrorActionPreference = 'Stop'
 $log = %(log)s
 function Say($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $m) } catch {} }
 $app = %(app)s; $next = %(next)s; $old = %(old)s
+# PAD-1646: started elevated by an app that runs without Administrator.
+# $staged is the new version in the user's own folder, moved to $next here;
+# $done is where this says how it ended, for the helper that starts the app
+# again WITHOUT Administrator (anything started from here would be elevated)
+$staged = %(staged)s; $done = %(done)s
+function Done($what) { if ($done) { try { [System.IO.File]::WriteAllText($done, $what) } catch { Say ('could not write ' + $done + ': ' + $_) } } }
+trap { Say ('stopped: ' + $_); Done 'inplace'; exit 1 }
 # ONE HELPER AT A TIME (PAD-1034): a second Restart to update click starts a
 # second helper, which renamed the version the first had just swapped in to
 # .old - the folder the first deletes - and ran the installer on top.  Per
@@ -443,7 +623,7 @@ $app = %(app)s; $next = %(next)s; $old = %(old)s
 # the same thing, and were refusing each other
 $lock = New-Object System.Threading.Mutex($false, ('Global\PinballAssetDecryptorUpdateSwap-' + %(tag_q)s))
 try { $owned = $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
-if (-not $owned) { Say 'another Restart to update is already switching versions - leaving it to that one'; exit 0 }
+if (-not $owned) { Say 'another Restart to update is already switching versions - leaving it to that one'; Done 'none'; exit 0 }
 function AppVersion {
   try { $m = Select-String -LiteralPath (Join-Path $app 'pinball_decryptor\__init__.py') -Pattern '^__version__\s*=\s*["'']([^"'']+)' | Select-Object -First 1
         if ($m) { return $m.Matches[0].Groups[1].Value } } catch {}
@@ -465,14 +645,75 @@ function KeepUsers($from, $to) {
 }
 function Fallback($why) {
   Say ('swap not done: ' + $why + ' - running the installer instead')
-  if (%(setup)s -and (Test-Path -LiteralPath %(setup)s)) { Start-Process -FilePath %(setup)s -ArgumentList %(setup_args)s }
-  else { Say 'the installer is not there to run' }
+  if (%(setup)s -and (Test-Path -LiteralPath %(setup)s)) { Start-Process -FilePath %(setup)s -ArgumentList %(setup_args)s; Done 'installer' }
+  else {
+    # staged from changed files (PAD-1519): no setup exe was downloaded.
+    # Note the version, so the app fetches its installer this time, and
+    # bring the version in place back up - closing and never reopening is
+    # the one outcome nobody can act on
+    Say 'the installer is not there to run - starting the version in place again'
+    try { Set-Content -LiteralPath %(failed_note)s -Value %(version_q)s -Encoding UTF8 } catch {}
+    $vbs = Join-Path $app 'launcher.vbs'
+    if (%(launch)s -and (Test-Path -LiteralPath $vbs)) { Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $vbs + '"') -WorkingDirectory $app }
+    Done 'inplace'
+  }
   exit 1
 }
+# THE FOLDER ITSELF HELD OPEN (PAD-1529).  A program whose working directory
+# is the app's folder keeps a handle on it for as long as it runs, and
+# Windows will not rename a folder with one: Explorer, once v1.578.1's
+# Restart Explorer button had started it from the app, sat there until the
+# next sign-in, and every update on that PC ended in the setup program.  What
+# such a handle does NOT stop is renaming what is INSIDE the folder, so the
+# swap is then done one level down: every top-level entry of the app's
+# folder into .old, every one of .next into the app's folder.  Still renames
+# on one volume, a fraction of a second, and what follows finds the same
+# three folders either way.  MoveAll undoes itself when an entry will not
+# move (a file inside it really is open), leaving everything as it was
+$moveWhy = ''
+function MoveAll($from, $to) {
+  $done = @()
+  foreach ($e in @(Get-ChildItem -LiteralPath $from -Force)) {
+    try { Move-Item -LiteralPath $e.FullName -Destination (Join-Path $to $e.Name); $done += $e.Name }
+    catch {
+      $script:moveWhy = $e.Name + ': ' + $_
+      foreach ($n in $done) {
+        try { Move-Item -LiteralPath (Join-Path $to $n) -Destination (Join-Path $from $n) }
+        catch { Say ('could not put ' + $n + ' back in ' + $from + ': ' + $_) }
+      }
+      return $false
+    }
+  }
+  return $true
+}
+function SwapInside {
+  try { [void][System.IO.Directory]::CreateDirectory($old) } catch { $script:moveWhy = [string]$_; return $false }
+  if (-not (MoveAll $app $old)) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue; return $false }
+  if (-not (MoveAll $next $app)) {
+    $why = $script:moveWhy
+    if (MoveAll $old $app) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+    $script:moveWhy = $why
+    return $false
+  }
+  Remove-Item -LiteralPath $next -Recurse -Force -ErrorAction SilentlyContinue
+  return $true
+}
 Say 'waiting for the app (pid %(pid)d) to close'
+$t0 = Get-Date
 try { Wait-Process -Id %(pid)d -Timeout 180 -ErrorAction SilentlyContinue } catch {}
+Say ('the app closed after ' + [int]((Get-Date) - $t0).TotalSeconds + ' s')
+$fromUser = $false
+if ($staged -and (Test-Path -LiteralPath (Join-Path $staged %(marker)s))) {
+  # the version got ready in the user's own folder: a rename on one drive
+  try {
+    if (Test-Path -LiteralPath $next) { Remove-Item -LiteralPath $next -Recurse -Force }
+    Move-Item -LiteralPath $staged -Destination $next
+    $fromUser = $true
+  } catch { Fallback ('the new version would not move beside the app: ' + $_) }
+}
 if (-not (Test-Path -LiteralPath (Join-Path $next %(marker)s)) -and ((AppVersion) -eq %(version_q)s)) {
   Say 'already on v%(version)s - nothing to switch'
+  Done 'none'
   exit 0
 }
 if (Test-Path -LiteralPath $old) {
@@ -480,13 +721,21 @@ if (Test-Path -LiteralPath $old) {
 }
 if (Test-Path -LiteralPath $old) { Fallback ($old + ' is still there') }
 if (-not (Test-Path -LiteralPath (Join-Path $next %(marker)s))) { Fallback 'the new version is not staged' }
-$moved = $false
+$moved = $false; $inside = $false
 for ($i = 0; $i -lt 30 -and -not $moved; $i++) {
   try { Rename-Item -LiteralPath $app -NewName (Split-Path $old -Leaf); $moved = $true }
-  catch { Start-Sleep -Milliseconds 500 }
+  catch {
+    # the swap one level down, at once (PAD-1646: it used to wait a
+    # second first, on every restart of a PC where something sits in the
+    # folder).  A straggler with a file open fails it too, and it puts
+    # back what it moved: then a wait, and both again
+    if (SwapInside) { $moved = $true; $inside = $true }
+    else { Start-Sleep -Milliseconds 250 }
+  }
 }
-if (-not $moved) { Fallback 'a file in the app folder is still in use' }
-try { Rename-Item -LiteralPath $next -NewName (Split-Path $app -Leaf) }
+if (-not $moved) { Fallback ('a file in the app folder is still in use (' + $moveWhy + ')') }
+if ($inside) { Say 'another program has the app folder itself open (its working directory is there) - switched what is inside it instead' }
+else { try { Rename-Item -LiteralPath $next -NewName (Split-Path $app -Leaf) }
 catch {
   $why = [string]$_
   # put the running version back, however long whatever holds .old takes:
@@ -495,9 +744,10 @@ catch {
     try { Rename-Item -LiteralPath $old -NewName (Split-Path $app -Leaf) } catch { Start-Sleep -Milliseconds 500 }
   }
   Fallback ('the new folder would not move: ' + $why)
-}
+} }
 Remove-Item -LiteralPath (Join-Path $app %(marker)s) -Force -ErrorAction SilentlyContinue
 Say 'swapped in v%(version)s'
+Remove-Item -LiteralPath %(failed_note)s -Force -ErrorAction SilentlyContinue
 foreach ($k in @(%(keys)s)) {
   try {
     # only the entry of THIS install: Inno writes its folder as InstallLocation
@@ -508,14 +758,6 @@ foreach ($k in @(%(keys)s)) {
       Set-ItemProperty -LiteralPath $k -Name DisplayName -Value %(display_q)s
     }
   } catch { Say ('uninstall entry not updated: ' + $_) }
-}
-if (%(register)s) {
-  try {
-    $vpx = Join-Path $app 'tools\spike2_emu\vpx\padvpx.py'
-    if (Test-Path -LiteralPath $vpx) {
-      Start-Process -FilePath (Join-Path $app 'python\python.exe') -ArgumentList ('"' + $vpx + '" register') -WorkingDirectory $app -WindowStyle Hidden -Wait
-    }
-  } catch { Say ('Visual Pinball controller not registered: ' + $_) }
 }
 # the shortcuts start launcher.vbs: never delete the old version while the
 # new one has none (an antivirus may have taken it from the new folder)
@@ -530,29 +772,108 @@ if (%(launch)s) {
   Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $app 'launcher.vbs') + '"') -WorkingDirectory $app
   Say 'started the new version'
 }
+Done 'ok'
+# AFTER the new version is started, never before it (PAD-1548).  Registering
+# the Visual Pinball controller loads the kit, which asks WSL where the rig
+# is - and the app shut WSL down on its way out, so that ask boots WSL cold:
+# 4 to 12 s that every Restart to update spent with nothing on screen.
+# Nothing in a start needs the registration.  Started from the temp folder
+# and not waited for: a working directory inside the app's folder would
+# hold it open against the next update's rename.
+if (%(register)s) {
+  try {
+    $vpx = Join-Path $app 'tools\spike2_emu\vpx\padvpx.py'
+    if (Test-Path -LiteralPath $vpx) {
+      Start-Process -FilePath (Join-Path $app 'python\python.exe') -ArgumentList ('"' + $vpx + '" register') -WorkingDirectory $env:TEMP -WindowStyle Hidden
+      Say 'registering the Visual Pinball controller'
+    }
+  } catch { Say ('Visual Pinball controller not registered: ' + $_) }
+}
+if ($fromUser) {
+  # WHAT CAME FROM THE USER'S FOLDER STILL HAS THAT FOLDER'S PERMISSIONS: a
+  # rename keeps them, so the user could write the new version's files.
+  # Make them Program Files' own again - owned by Administrators, nothing
+  # but inherited entries, and the installer's read grant on the bundled
+  # Python.  After the new version is started, never before it: it walks
+  # every file, and nothing in a start waits on it
+  try {
+    $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+    & $icacls $app /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+    & $icacls $app /reset /T /C /Q | Out-Null
+    & $icacls (Join-Path $app 'python') /grant '*S-1-5-32-545:(OI)(CI)RX' /T /C /Q | Out-Null
+    Say 'the new version''s files have the install folder''s permissions'
+  } catch { Say ('permissions not set: ' + $_) }
+}
 if ($whole -and -not $stuck) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
 if (Test-Path -LiteralPath $old) { Say ($old + ' is left for the next start to delete') }
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
 
 
+#: Started WITHOUT Administrator beside an elevated swap (PAD-1646): waits
+#: for the swap to say how it ended and starts the app as the user.  A swap
+#: that says nothing (it never ran, it was ended) still gets the app back.
+_RELAUNCH_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$log = %(log)s; $app = %(app)s; $done = %(done)s
+function Say($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $m) } catch {} }
+$t0 = Get-Date; $what = ''
+while (((Get-Date) - $t0).TotalSeconds -lt %(timeout)d) {
+  if (Test-Path -LiteralPath $done) {
+    try { $what = ([System.IO.File]::ReadAllText($done)).Trim() } catch { $what = '' }
+    if ($what) { break }
+  }
+  Start-Sleep -Milliseconds 40
+}
+Remove-Item -LiteralPath $done -Force
+if (-not $what) { Say 'the switch never said it was done - starting the app again' }
+if ($what -ne 'none' -and $what -ne 'installer' -and %(launch)s) {
+  $vbs = Join-Path $app 'launcher.vbs'
+  if (Test-Path -LiteralPath $vbs) {
+    Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $vbs + '"') -WorkingDirectory $app
+    Say 'started the app without Administrator'
+  } else { Say ('nothing to start: ' + $vbs + ' is not there') }
+}
+Remove-Item -LiteralPath $PSCommandPath -Force
+"""
+
+#: how long the unelevated helper waits for the swap (the swap itself gives
+#: the app three minutes to close)
+RELAUNCH_TIMEOUT = 300
+
+#: start_swap's reason when the user said No to the consent prompt
+NOT_ALLOWED = "Administrator permission was not given"
+
+
+def relaunch_script(app_dir, done_path, log_path, launch=True,
+                    timeout=RELAUNCH_TIMEOUT):
+    """The PowerShell text of the unelevated helper beside an elevated
+    swap."""
+    return _RELAUNCH_SCRIPT % {
+        "log": _psq(log_path), "app": _psq(app_dir), "done": _psq(done_path),
+        "timeout": int(timeout), "launch": "$true" if launch else "$false"}
+
+
 def swap_script(app_dir, version, setup_path, pid, log_path, launch=True,
-                register=True, setup_args=None):
-    """The PowerShell text of the swap (see module docstring)."""
-    from .updater import INSTALLER_ARGS
-    keys = ", ".join(_psq("HKLM:\\" + k) for k in (
+                register=True, setup_args=None, failed_note=None,
+                staged=None, done_path=None):
+    """The PowerShell text of the swap (see module docstring).  *staged* is
+    the user's own staging folder to take the new version from and
+    *done_path* where to say how it ended (PAD-1646, both for a swap started
+    elevated by an unelevated app)."""
+    from .updater import installer_args
+    keys =", ".join(_psq("HKLM:\\" + k) for k in (
         UNINSTALL_KEY,
         UNINSTALL_KEY.replace("SOFTWARE\\", "SOFTWARE\\WOW6432Node\\", 1)))
-    import hashlib
-    import ntpath       # a Windows path, whatever host builds the text
-    tag = hashlib.sha1(ntpath.normcase(ntpath.abspath(app_dir))
-                       .encode("utf-8")).hexdigest()[:12]
+    tag = _app_tag(app_dir)
     return _SWAP_SCRIPT % {
+        "staged": _psq(staged or ""), "done": _psq(done_path or ""),
         "log": _psq(log_path), "app": _psq(app_dir), "tag_q": _psq(tag),
         "next": _psq(next_dir(app_dir)), "old": _psq(old_dir(app_dir)),
         "setup": _psq(setup_path or ""),
+        "failed_note": _psq(failed_note or swap_failed_note_path()),
         "setup_args": _psq(setup_args if setup_args is not None
-                           else INSTALLER_ARGS),
+                           else installer_args()),
         "pid": int(pid), "marker": _psq(MARKER), "version": version,
         "version_q": _psq(version),
         "display_q": _psq("Pinball Asset Decryptor v%s" % version),
@@ -561,7 +882,8 @@ def swap_script(app_dir, version, setup_path, pid, log_path, launch=True,
 
 
 def start_swap(app_dir, version, setup_path, pid=None, popen=None,
-               launch=True, register=True, log_path=None):
+               launch=True, register=True, log_path=None, failed_note=None,
+               staged=None, elevate=False, shell_execute=None):
     """Write the swap script to the temp folder and start it detached.
     Returns ``(True, log_path)`` or ``(False, reason)``.
 
@@ -576,27 +898,97 @@ def start_swap(app_dir, version, setup_path, pid=None, popen=None,
     back.  CREATE_NO_WINDOW gives it a console nobody sees, and a child
     outlives its parent on Windows anyway; the new process group keeps the
     app's Ctrl+C / Ctrl+Break from reaching it.
+
+    ``elevate`` (PAD-1646) is for an app running WITHOUT Administrator: the
+    swap is started with the "runas" verb - Windows asks the user once, the
+    same prompt the setup program raised - and takes the new version from
+    *staged*, the user's own staging folder.  A second helper, unelevated,
+    starts the app afterwards, so the new version runs as the user and not
+    as Administrator.  A No at the prompt returns ``(False, NOT_ALLOWED)``
+    with nothing started and nothing changed.
     """
     popen = popen or subprocess.Popen
     tmp = tempfile.gettempdir()
     log_path = log_path or os.path.join(tmp, "pad_update_swap.log")
-    fd, script = tempfile.mkstemp(prefix="pad-swap-", suffix=".ps1")
-    with os.fdopen(fd, "w", encoding="utf-8-sig", newline="\r\n") as f:
-        f.write(swap_script(app_dir, version, setup_path,
-                            pid if pid is not None else os.getpid(),
-                            log_path, launch=launch, register=register))
+    pid = pid if pid is not None else os.getpid()
     flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
              | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    try:
-        popen(["powershell.exe", "-NoProfile", "-NonInteractive",
-               "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-               "-File", script], cwd=tmp, creationflags=flags,
-              close_fds=True, stdin=subprocess.DEVNULL,
+    ps_args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+               "-WindowStyle", "Hidden", "-File"]
+
+    def _write(prefix, text):
+        fd, path = tempfile.mkstemp(prefix=prefix, suffix=".ps1", dir=tmp)
+        with os.fdopen(fd, "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write(text)
+        return path
+
+    def _drop(*paths):
+        for p in paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+    def _popen(script):
+        popen(["powershell.exe"] + ps_args + [script], cwd=tmp,
+              creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError as e:
+
+    if not elevate:
+        script = _write("pad-swap-", swap_script(
+            app_dir, version, setup_path, pid, log_path, launch=launch,
+            register=register, failed_note=failed_note, staged=staged))
         try:
-            os.unlink(script)
+            _popen(script)
+        except OSError as e:
+            _drop(script)
+            return False, str(e)
+        return True, log_path
+
+    # the swap elevated, and the app started again by an unelevated helper.
+    # That helper first: it only waits, and a swap with nothing to start
+    # the app after it is the one outcome nobody can act on
+    import uuid
+    from .updater import installer_args
+    done = os.path.join(tmp, "pad-swap-done-%d-%s.txt" % (
+        pid, uuid.uuid4().hex[:8]))
+    script = _write("pad-swap-", swap_script(
+        app_dir, version, setup_path, pid, log_path, launch=False,
+        register=register, failed_note=failed_note, staged=staged,
+        done_path=done,
+        # the setup program, should the swap hand over to it, is started by
+        # an elevated program here (PAD-1635)
+        setup_args=installer_args(elevated=True)))
+    relaunch = _write("pad-relaunch-", relaunch_script(
+        app_dir, done, log_path, launch=launch))
+
+    def _call_off(why):
+        # tell the waiting helper there is nothing to start
+        try:
+            with open(done, "w", encoding="utf-8") as f:
+                f.write("none")
         except OSError:
             pass
+        _drop(script)
+        return False, why
+
+    try:
+        _popen(relaunch)
+    except OSError as e:
+        _drop(script, relaunch)
         return False, str(e)
+    if shell_execute is None:
+        import ctypes
+        shell_execute = ctypes.windll.shell32.ShellExecuteW  # noqa
+    try:
+        # returns once the user has answered the prompt; > 32 is started
+        ret = int(shell_execute(
+            None, "runas", "powershell.exe",
+            subprocess.list2cmdline(ps_args + [script]), tmp, 0))
+    except Exception as e:                              # noqa: BLE001
+        return _call_off(str(e))
+    if ret <= 32:
+        # 5 = SE_ERR_ACCESSDENIED: No at the consent prompt
+        return _call_off(NOT_ALLOWED if ret == 5
+                         else "the helper did not start (code %d)" % ret)
     return True, log_path

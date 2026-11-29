@@ -4,7 +4,7 @@ Where the Modes tab's reach ends, with the things people ask for most as example
 
 ## The short version
 
-Stern's own modes are compiled into the game program, and the app doesn't rewrite that code. Your mode runs next to it and talks to the game through hooks the app knows for each build. That gives three zones:
+Stern's own modes are compiled into the game program, and the app doesn't rewrite that code. Your mode runs next to it and talks to the game through hooks the app knows for each build. Or your mode can be the whole game: Stern's rules are switched off underneath it and only the game's machinery is left (see "Make my own game" below). That gives three zones:
 
 - **Your modes:** wide open. Your own start, shots, scoring, screen, clips, sounds, music and lights.
 - **The game's modes:** you can change their numbers (timers, awards), not how they work.
@@ -18,14 +18,16 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 |---|---|
 | Make a new mode with its own name, screen, clip, music and callouts | Yes. [Example 2](#2-a-mothra-mode-of-my-own) |
 | Start it on shots, a timer or a game event (ball start, skill shot, multiball...) | Yes. Events vary by game. |
-| Start it on a flipper or Action button | Godzilla only |
+| Start it on a flipper, Action or Start button: a press, a release, a hold of 1 s or 3 s, or a flipper + Action combo | Yes, every title (no Action button on The Beatles, Iron Maiden, Jurassic Park The Pin, Star Wars ELG). [The cabinet buttons as shots](MODE_SDK.md#the-cabinet-buttons-as-shots-pad-1403) |
 | Start it after another of my modes | Yes, with "Only after" |
 | Start it when the player picks one of the game's battles | Godzilla: yes, in that battle's place. [Example 1](#1-add-mothra-to-godzillas-battle-selection) |
 | Start it when the player beats one of the game's battles | No. No game reports a win. |
 | Start it as one of the game's challenges (a Player Challenge game, one ball, picked as the game starts or set by Default Game Mode) | James Bond 007 LE / Pro 1.06 (Chaos at Crab Key, Ahoy Mr. Bond, Goldfinger's Jackpot, Duel on the Disco Volante, Her Majesty's Secret Service) and Stranger Things 1.13 / LE 1.12 / LE 1.13 (Demogorgon, Send It Back, Light the Fire, Final Showdown): yes, in that challenge's place, at the first ball. Mode > Starts on > a challenge game of, or the block When the player picks the challenge. A quick way to play a mode that is hard to reach. On James Bond the start menu also shows the mode's name, and a mode can be a new challenge of its own after the game's five (room for 2). A challenge game a mode played keeps the mode's own high score, entered under its name. The attract mode shows that champion after the game's own challenge champions. Other games' challenges are not a list a mode can join |
-| Run two of mine at once | No. One at a time. |
+| Run two of mine at once | Yes, as layers. A mode runs one at a time unless you set it to run over your other modes (Mode > With my other modes, in Blocks and the form): then it starts while another of yours runs and sits on top of it - the whole game at the bottom, the modes stacking on it, a multiball or wizard over those. Up to 8 layers at once, the higher priority on top. A layer can live inside one of your modes (it starts only while that one runs and ends with it), make the ones under it wait (their clocks stop) and keep the shots to itself. The top one's screen and HUD show; a light it holds stays its while one under it lights the same insert, which gets it back after. A layer never takes over the game's modes being held off or the backdrop: those stay the bottom one's |
+| Make my own game: switch Stern's rules off and have mine be the whole game | Yes, on every Spike 2 game (tested in the emulator on 52 of the 53 newest builds; Dungeons & Dragons LE could not be tested there). Mode > The game's own modes > *are off: this is the whole game* (or the same choice in Blocks). It starts with every game, lasts every ball and every player (each keeps their own count), and ends with the game. While a ball is in play none of Stern's rules does anything: no points, calls, award screens, light shows, modes, multiballs or ball saves of the game's, so every point scored in play is yours. The game still runs the balls, the trough, ball search, tilt and the high scores, and its own end-of-ball bonus (on some games it counts every switch hit, so it adds points of the game's). A ball that lands in a lock stays there until your mode lets it go (Blocks: *The ... lets its balls go*) or the game's ball search frees it; a scoop kicks it out at once unless your mode holds it. A few of the game's light shows and award screens still play, where its own code needs them. On older versions more of them still play, and its features may still count your shots quietly. Your own modes run inside it as layers (Run two of mine at once, above) |
 | Take points away | Form modes only (a minus number under Points per shot) |
 | Give it sounds of its own | Yes, up to 16. Each rides on a game sound that never plays; the card has a fixed number of those (21 on Godzilla), shared by every mode on it. |
+| Make a video mode: a small game on the screen, played with the flipper buttons and Action while the ball waits | Yes, on the newest version of every Spike 2 title (all 53 played one inside a real game in the emulator, frame for frame with the app's player). On The Beatles, Iron Maiden, Jurassic Park The Pin and Star Wars ELG, which have no Action button, Start plays its part. Not on an older version the app has not found how to keep the ball, the flippers and the buttons from the game on (the Modes tab says so on the video mode's row, and Write and Try it refuse it there), and on Spike 3 as [Video modes](#video-modes) below says |
 
 ### The game's modes
 
@@ -38,8 +40,27 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Give it different music | Not for one mode. A swap on the Audio tab changes it everywhere. |
 | Add a monster to Godzilla's battle selection | No, but you can take over a slot. [Example 1](#1-add-mothra-to-godzillas-battle-selection) |
 | Keep them from starting while mine runs | Yes, and that's the usual: while yours runs, nothing of the game's starts or counts. [Example 5](#5-running-alongside-the-games-modes) |
+| Switch them all off for the whole game | Yes: a mode set to be the whole game (above, "Make my own game") |
 | Make their screens wait for mine | No. [Why](#why-your-mode-always-gives-way) |
 | Change progression (Godzilla's cities, tier 2 battles, King of the Monsters, wizard modes) | No |
+
+### Video modes
+
+A video mode is a small game on the screen, played with the flipper buttons and Action while the ball waits: made and
+played on the Video modes tab, the same game on every machine below (one engine, so what you play in the app is what
+the machine plays). New mode > Video mode starts one from a starter: a boat chase with a boss, a thrust flight, or a
+rhythm and button-sequence fight, each whole and playable, with placeholder art, music, sounds and clips to swap for
+your own.
+
+| Platform | Plays a video mode? |
+|---|---|
+| Stern Spike 2 | Yes, on the newest version of every title (all 53 newest builds played one inside a real game in the emulator, frame for frame with the app's player). It starts as your mode says (a blocks mode's Play video mode step, a shot, Start mode now) and pays into the pinball game: points, add-a-balls, an extra ball, a lit jackpot, a multiplier. The operator's VIDEO MODES row in the service menu sets it Off, Short, Normal or Long. Older versions: no, update the game. |
+| Stern Spike 3 | Yes, on Star Wars ELG 1.10 (played inside a real game in the emulator, frame for frame with the app's player), Star Wars 2025 LE 0.96 and Pro 0.84, The Walking Dead Remastered LE 0.92, Pokémon LE 0.82, Pokémon Pro 0.87 and Fallout LE 0.82 (the ball held and the buttons handed over, proven in the emulator). Not yet on Transformers LE 0.96. |
+| Stern Spike 1 (dot-matrix) | Not yet. |
+| Jersey Jack | Yes, on Guns N' Roses (and LE), The Wizard of Oz, Willy Wonka, The Godfather, Dialed In, Elton John, The Hobbit, Pirates of the Caribbean and Toy Story 4, from the JJP Modes page: the ball held at a VUK, scoop or saucer while it plays. Proven in the emulator on Willy Wonka; the others are read from their game programs. Not on Harry Potter, Avatar or Sonic. |
+| Spooky | Yes, on Scooby-Doo, Beetlejuice, Evil Dead, The Texas Chainsaw Massacre, Halloween, Ultraman, Rick and Morty and Looney Tunes, from the Spooky Modes page, each proven in the emulator. Not on Alice Cooper's Nightmare Castle (its screen is a separate program) or the pinHeck titles (Jetsons, Domino's, Rob Zombie: a dot-matrix display of their own). |
+| Chicago Gaming remakes | Medieval Madness: yes, as coloured dots on its dot-matrix display, in place of the game's own video mode (lit by spelling F-I-R-E, started in the left popper). Attack From Mars, Monster Bash and Cactus Canyon: not yet. |
+| American Pinball, Barrels of Fun, Dutch Pinball, Multimorphic, Pinball Brothers | Not yet. |
 
 ### The machine
 
@@ -53,6 +74,12 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Start the game's own mini-wizard from a film (or any start) | James Bond 007 LE / Pro 1.06: Chaos at Crab Key, Ahoy Mr. Bond, Goldfinger's Jackpot, Duel on the Disco Volante - lit for the Right ramp (the only one lit until it starts), or started at once or the moment the game would start one; the game's own lighting no longer lights one a mode hands out. The other games marked *mini-wizards* below (their own, by name: Godzilla's Monster Zero, King Kong's Crash the Gate, ...): started at once, or the moment none of the game's own modes is in the way, that ball; lit for the start shot only where the game lights it through a mode of its own (Star Wars' Lightsaber Duel, TMNT's Team-Up); Rush's Cygnus X-1 Books, when the ball is not in the Time Machine, wait for it to drain before their intro plays; Aerosmith's Medley Tour and Guardians' Cherry Bomb Multiball start only while none of the game's own songs or modes runs (the game's rule), so they wait for one to end or the next ball's launch; the game's own rules still start them too. One handed over never starts while another of the game's own mini-wizards runs. The Munsters, Star Wars Home and Bond 60th have none of their own. The game's own mode runs, nothing of yours |
 | Move the building | Godzilla Premium/LE 1.16: to one of the game's own floors (floor 3 is the furthest it ever goes), as the mode starts or on a shot, and back where it was when the mode ends. Only while the game's modes can't start. A ball hitting the building has the game move it back itself. Tested in the emulator so far |
 | Shake the cabinet | Every build marked *shaker* in "Which games" below, with a shaker fitted (an optional kit on most models, fitted on many LEs): as the mode starts, on a shot or as it ends - a shake of its own, at a strength the game itself uses and never longer than its own longest (Godzilla: up to 1 s hard, 5 s soft; most others one strength, 1 to 2 s), or one of the game's (Godzilla's jackpot shake, its multiball start; another game's short, medium or long shake). Tested in the emulator so far |
+| Count toward an online co-op campaign | Every build the score feed works on (every Spike 2 build with its game's end known, and Spike 3): as the mode starts, on a shot, when it is won or as it ends, n added to one of the game's online counts - up to 4 lines a mode, 8 names a game; sent with the game's report to the campaign's server (PAD-1479) |
+| Switch the flippers off and back on | In a mode that is the whole game (above, "Make my own game"), on every build: through the game's own switch for them, the flippers alone, for the rest of the ball at most; back on by itself when the mode ends and at the next ball. Never back on after a tilt. Tested in the emulator on all 53 newest builds |
+| Hold balls in a lock, scoop or eject of the game's, and let them go | In a mode that is the whole game, on every build that has them (by the game's own name for each: Turtles' Upper Lock, Godzilla's Scoop...): the game's own call for it, so they are kicked out at the game's power with its retries. Not the trough or the auto plunger. Tested in the emulator |
+| Move a toy of the game's | In a mode that is the whole game, where the app knows the toy's own commands: Uncanny X-Men LE's Sentinel head, up or down, by the game's own command for each (its motor, its switches). Tested in the emulator |
+| Switch the kickbacks on or off | In a mode that is the whole game, on Guardians of the Galaxy (the only newest build with kickbacks of the framework's): through the game's own switch for them, each back as the game had it when the mode ends. Tested in the emulator |
+| Raise a post or move a toy of the game's, or fire its kicking toy | In a mode that is the whole game, where the app knows the device: Uncanny X-Men LE and Pro 0.98's Cerebro post and Sentinel jaw (the LE also its Sentinel hand ramp and finger), held up to the game's own longest, and the Sentinel's kicking target fired once at a time - each the game's own command at the operator's settings. Tested in the emulator |
 | Fire a flipper, slingshot, pop bumper, kickback, lock, the trough or any other coil of the game's | No |
 | Use a switch you added (wired to a node board input the game has no switch on) | Yes, as a shot of its own: Blocks' When a spare switch closes, or pm_spare_shot. Only an input nothing of the game's uses; anything else is refused. On the builds tested in the emulator |
 | Fire a coil, flasher or toy you added (wired to a driver output the game never fires) | Yes, one command at a time: Blocks' Drive a spare output, or pm_spare_drive. 48 V into wiring PAD has never seen, so the limits cannot be raised: only while the mode runs in a game, a pulse of at most 1 s, 5 s a command, on at most half of any 10 s, off when the mode, the ball or the game ends. An output the game uses is refused. On the builds tested in the emulator |
@@ -60,7 +87,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Change settings, audits or high scores from a mode | No. Settings are on the Defaults tab. |
 | Send scores to Insider Connected | No. Players can log in, but a card with modes sends no scores, and the game awards no Insider achievements. |
 | Write modes from a Mac, or straight to an SD card | No. Write an image file on Windows or Linux. |
-| Make modes for Spike 1, Spike 3 or another maker | No. Spike 2 only. |
+| Make modes for another platform or maker | Stern Spike 2: everything on this page. Stern Spike 3: the builds marked *(Spike 3)* in [Which games](#which-games). Jersey Jack and Spooky: modes of their own on those games' Modes pages, video modes included (below). Chicago Gaming's remakes: a video mode on Medieval Madness (below). Spike 1 and the other makers: not yet. |
 
 ## Examples
 
@@ -168,82 +195,94 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 
 | Game | Screen, clip, sounds | Countdown | Ball save | Lights | Also |
 |---|---|---|---|---|---|
-| Aerosmith 1.16 | ✓ | no | ✓ | shots | scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Aerosmith LE 1.15 | ✓ | no | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Aerosmith LE 1.16 | ✓ | no | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Avengers: Infinity Quest LE 1.09 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Avengers: Infinity Quest LE 1.10 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Avengers: Infinity Quest Pro 1.10 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Batman 66 1.13 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Batman 66 1.14 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Deadpool LE 1.14 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Deadpool LE 1.16 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Deadpool Pro 1.16 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Dungeons & Dragons LE 1.00 | ✓ | ✓ | ✓ | all | starts on game modes completed |
-| Dungeons & Dragons LE 1.10 | ✓ | ✓ | ✓ | shots | magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| Dungeons & Dragons Pro 1.10 | ✓ | ✓ | ✓ | shots | magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| Elvira 1.13 | ✓ | no | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Fallout LE 0.82 (Spike 3) | no | no | ✓ | no | never waits |
-| Foo Fighters LE 1.04 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Foo Fighters Pro 1.04 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Godzilla Premium/LE 1.16 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, mechanisms, shield, building, shaker, light shows, mini-wizards, battle slot, challenges, game mode places, starts on game modes completed |
-| Godzilla Pro 1.15 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, battle slot, challenges, game mode places, starts on game modes completed |
-| Godzilla Pro 1.16 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, shaker, light shows, mini-wizards, battle slot, challenges, game mode places, starts on game modes completed |
-| Guardians of the Galaxy 1.15 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Guardians of the Galaxy LE 1.14 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Guardians of the Galaxy LE 1.15 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Iron Maiden LE 1.16 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Iron Maiden LE 1.18 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Iron Maiden Pro 1.18 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| James Bond 007 LE 1.06 | ✓ | ✓ | ✓ | shots | magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| James Bond 007 Pro 1.06 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| James Bond 60th LE 1.11 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, light shows, game mode places |
-| Jaws LE 1.02 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Jaws Pro 1.02 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| John Wick LE 1.01 | ✓ | no | ✓ | all | challenges, game mode places, starts on game modes completed |
-| John Wick LE 1.02 | ✓ | no | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| John Wick Pro 1.02 | ✓ | no | ✓ | shots | scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Jurassic Park LE 1.16 | ✓ | ✓ | ✓ | shots | magnet, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Jurassic Park Pin 1.05 | ✓ | ✓ | ✓ | shots | mechanisms, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Jurassic Park Pro 1.16 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| King Kong LE 0.97 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| King Kong Pro 0.97 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| Led Zeppelin LE 1.22 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Led Zeppelin Pro 1.22 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Metallica Remastered 1.03 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Metallica Remastered 1.04 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Pokemon LE 0.82 (Spike 3) | no | no | ✓ | no | never waits |
-| Rush LE 1.18 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Rush LE 1.19 | ✓ | ✓ | ✓ | shots | magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Rush Pro 1.19 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Star Wars 2025 LE 0.96 (Spike 3) | no | no | ✓ | no | never waits |
-| Star Wars 2025 Pro 0.84 (Spike 3) | no | no | ✓ | no | waits for multiballs only |
-| Star Wars ELG 1.10 | ✓ | ✓ | ✓ | shots | mechanisms, light shows, challenges, game mode places, starts on game modes completed |
-| Star Wars ELG 1.10 (Spike 3) | ✓ | ✓ | ✓ | shots | mechanisms, light shows, game mode places, starts on game modes completed |
-| Star Wars LE 1.30 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Star Wars LE 1.31 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Star Wars Pro 1.31 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Stranger Things 1.13 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Stranger Things LE 1.12 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Stranger Things LE 1.13 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Sword of Rage LE 1.18 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| Sword of Rage LE 1.19 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Sword of Rage Pro 1.19 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| TMNT LE 1.59 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| TMNT Pro 1.58 | no | no | ✓ | no | challenges, game mode places, starts on game modes completed, never waits |
-| TMNT Pro 1.59 | ✓ | ✓ | ✓ | shots | mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| The Beatles 1.29 | ✓ | ✓ | ✓ | shots | magnet, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, waits for multiballs only |
-| The Mandalorian LE 1.44 | ✓ | ✓ | ✓ | all | challenges, game mode places, starts on game modes completed |
-| The Mandalorian LE 1.45 | ✓ | ✓ | ✓ | shots | magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| The Mandalorian Pro 1.45 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| The Munsters LE 1.28 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed |
-| The Munsters Pro 1.28 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed |
-| Transformers LE 0.96 (Spike 3) | no | no | ✓ | no | never waits |
-| Uncanny X-Men LE 0.98 | ✓ | ✓ | ✓ | shots | magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| Uncanny X-Men Pro 0.98 | ✓ | ✓ | ✓ | shots | magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed |
-| Venom LE 1.07 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Venom Pro 1.07 | ✓ | ✓ | ✓ | shots | scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed |
-| Walking Dead Remastered LE 0.92 (Spike 3) | no | no | ✓ | no | never waits |
+| Aerosmith 1.16 | ✓ | no | ✓ | shots | buttons, scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Aerosmith LE 1.15 | ✓ | no | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Aerosmith LE 1.16 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Avengers: Infinity Quest LE 1.09 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Avengers: Infinity Quest LE 1.10 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
+| Avengers: Infinity Quest LE 1.12 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Avengers: Infinity Quest Pro 1.10 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
+| Avengers: Infinity Quest Pro 1.12 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Batman 66 1.13 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Batman 66 1.14 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Deadpool LE 1.14 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Deadpool LE 1.16 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Deadpool Pro 1.16 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Dungeons & Dragons LE 1.00 | ✓ | ✓ | ✓ | all | buttons, light shows, starts on game modes completed |
+| Dungeons & Dragons LE 1.10 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes |
+| Dungeons & Dragons LE 1.11 | ✓ | ✓ | ✓ | all | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Dungeons & Dragons Pro 1.10 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes |
+| Dungeons & Dragons Pro 1.11 | ✓ | ✓ | ✓ | all | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Elvira 1.13 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Fallout LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Foo Fighters LE 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
+| Foo Fighters LE 1.05 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Foo Fighters Pro 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
+| Foo Fighters Pro 1.05 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Godzilla Premium/LE 1.16 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, mechanisms, shield, building, shaker, light shows, mini-wizards, battle slot, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Godzilla Pro 1.15 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, light shows, battle slot, challenges, game mode places, starts on game modes completed |
+| Godzilla Pro 1.16 | ✓ | ✓ | ✓ | shots | HUD, buttons, magnet, scoop, shaker, light shows, mini-wizards, battle slot, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Guardians of the Galaxy 1.15 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Guardians of the Galaxy LE 1.14 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Guardians of the Galaxy LE 1.15 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Iron Maiden LE 1.16 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Iron Maiden LE 1.18 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Iron Maiden Pro 1.18 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| James Bond 007 LE 1.06 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| James Bond 007 Pro 1.06 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| James Bond 60th LE 1.11 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, light shows, game mode places, intros and outros for game modes, video modes |
+| Jaws LE 1.02 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Jaws Pro 1.02 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| John Wick LE 1.01 | ✓ | no | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| John Wick LE 1.02 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| John Wick Pro 1.02 | ✓ | no | ✓ | shots | buttons, scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Jurassic Park LE 1.16 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Jurassic Park Pin 1.05 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Jurassic Park Pro 1.16 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| King Kong LE 0.97 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes |
+| King Kong LE 1.00 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes |
+| King Kong LE 1.01 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| King Kong Pro 0.97 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes |
+| King Kong Pro 1.01 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Led Zeppelin LE 1.22 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Led Zeppelin Pro 1.22 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Metallica Remastered 1.03 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Metallica Remastered 1.04 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
+| Metallica Remastered 1.05 | ✓ | ✓ | ✓ | all | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Pokemon LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Pokemon LE 0.87 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Pokemon Pro 0.87 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Rush LE 1.18 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Rush LE 1.19 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Rush Pro 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Star Wars 2025 LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Star Wars 2025 Pro 0.84 (Spike 3) | no | no | ✓ | no | challenges, waits for multiballs only |
+| Star Wars ELG 1.10 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Star Wars ELG 1.10 (Spike 3) | ✓ | ✓ | ✓ | shots | mechanisms, light shows, challenges, game mode places, starts on game modes completed |
+| Star Wars LE 1.30 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Star Wars LE 1.31 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Star Wars Pro 1.31 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Stranger Things 1.13 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Stranger Things LE 1.12 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Stranger Things LE 1.13 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Sword of Rage LE 1.18 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| Sword of Rage LE 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Sword of Rage Pro 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| TMNT LE 1.59 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| TMNT Pro 1.58 | no | no | ✓ | no | buttons, light shows, challenges, game mode places, starts on game modes completed, never waits |
+| TMNT Pro 1.59 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| The Beatles 1.29 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes, waits for multiballs only |
+| The Mandalorian LE 1.44 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
+| The Mandalorian LE 1.45 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| The Mandalorian Pro 1.45 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| The Munsters LE 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| The Munsters Pro 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Transformers LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Uncanny X-Men LE 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Uncanny X-Men Pro 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Venom LE 1.07 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Venom Pro 1.07 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
+| Walking Dead Remastered LE 0.92 (Spike 3) | no | no | ✓ | no | challenges, never waits |
 
 - **Countdown no:** the game's voice never says a number on its own.
 - **When time is up:** the voice of The Beatles, Deadpool, Elvira, John Wick, Jurassic Park Pin, Led Zeppelin, Star Wars (LE, Pro and ELG), TMNT and Uncanny X-Men has no line saying the time is up, so the game's own call cannot end a mode there; a sound of your own can. The Beatles and Deadpool play every piece of their music themselves, so a mode cannot have music of its own there.
@@ -258,6 +297,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 - **Battle slot:** a mode may take one of the game's battles' places on its selection screen.
 - **Game mode places:** a mode may run in the place of one of the game's own modes, and the game counts it as that mode: its starts, its completions and what the game gives for them. A challenge that is one of the game's modes counts the same way.
 - **Starts on game modes completed:** a mode may start once the player has completed a number of the game's own modes in one game (you tick which ones count), like a mini-wizard after four of them or a bigger wizard after all of them.
+- **Video modes:** a video mode (the Video modes tab) plays here, inside a game, on the flipper buttons and Action (Start where the cabinet has no Action button). Proven in the emulator on every title's newest version; on an older version without it the Modes tab says why, and Write and Try it refuse it there.
 - **Never waits:** a mode can't be set to wait for the game's modes.
 - **Not listed?** Pick the card anyway. The app works out its hooks; press Check this game (about two minutes) before trusting them.
 
@@ -285,7 +325,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 
 ## Before you flash a real machine
 
-- It's a preview. Treat a card with modes as a test card and keep your stock image.
+- Treat a card with modes as a test card and keep your stock image.
 - A card with modes never sends scores to Insider Connected, and the game awards no Insider achievements.
 - Modes are built for one game version. After a Stern update, Write the card again: until then the modes don't run and the game plays stock.
 

@@ -42,15 +42,19 @@ KINDS = (
     ("modes", "Modes",
      "Every mode made in this project, with its picture, clip and sound (the modes folder), "
      "and every change to the game's own modes."),
+    ("extras", "Remote access",
+     "The project's remote access (SSH) setting and public keys, and its Wi-Fi start-up choice, back to the "
+     "source card's settings."),
 )
 KEYS = tuple(k for k, _l, _d in KINDS)
 LABELS = {k: label for k, label, _d in KINDS}
 
 #: the sidecar keys each kind owns (besides what :func:`drop_records` does by hand)
 _SIDECAR = {
+    "extras": ("extras",),
     "scenes": ("score_colors",),
-    "images": ("image", "image_keep_size"),
-    "videos": ("video", "video_asis_slots", "video_length_slots", "video_variants",
+    "images": ("image", "image_keep_size", "image_place_own"),
+    "videos": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_variants",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "grow_keep_whole",
                "sound_modes"),
@@ -65,7 +69,7 @@ _RECORD_FILES = frozenset({"text/strings.tsv"})
 def _colour_keys():
     from . import colour_profile as cp
     return (cp.KEY, cp.ASSET_KEY, cp.ALL_IMAGES_KEY, cp.ALL_VIDEOS_KEY, cp.IMAGE_SLOTS_KEY,
-            cp.VIDEO_SLOTS_KEY, cp.STOCK_IMAGES_KEY, cp.STOCK_VIDEOS_KEY, cp.TEXT_SLOTS_KEY,
+            cp.VIDEO_SLOTS_KEY, cp.STOCK_IMAGES_KEY, cp.STOCK_VIDEOS_KEY, cp.STOCK_TEXT_KEY, cp.TEXT_SLOTS_KEY,
             cp.LOCKED_SWITCHES_KEY) + tuple(cp.FILE_PROFILES_KEY.values())
 
 

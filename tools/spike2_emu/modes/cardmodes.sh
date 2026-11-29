@@ -73,7 +73,7 @@ forget() {
     [ -f "$MARK" ] || return 0
     rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP/game.port" \
           "$DUMP"/mode.start "$DUMP"/mode[1-7].start "$DUMP/mode.stop" "$DUMP/mode.clip" \
-          "$DUMP/mode.log" "$DUMP"/*.assets "$DUMP/stock.cfg" "$DUMP/clips.cfg" "$DUMP/sounds.cfg" "$DUMP/picture.cfg" "$DUMP/attract.cfg" "$DUMP/coop.cfg" "$DUMP/idle.cfg" "$DUMP/handicap.cfg" "$DUMP/comp.cfg" "$DUMP/cabshow.cfg" "$DUMP/scorefeed.cfg" "$DUMP/records.cfg" "$MARK" 2>/dev/null
+          "$DUMP/mode.log" "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP/stock.cfg" "$DUMP/clips.cfg" "$DUMP/sounds.cfg" "$DUMP/picture.cfg" "$DUMP/settings.cfg" "$DUMP/attract.cfg" "$DUMP/coop.cfg" "$DUMP/idle.cfg" "$DUMP/handicap.cfg" "$DUMP/access.cfg" "$DUMP/comp.cfg" "$DUMP/cabshow.cfg" "$DUMP"/cabrec[0-7].bin "$DUMP/addcab.cfg" "$DUMP/scorefeed.cfg" "$DUMP/records.cfg" "$DUMP/saved.cfg" "$DUMP/videomodes.cfg" "$DUMP/buttons.cfg" "$DUMP/padmenu.cfg" "$DUMP/scenes.cfg" "$DUMP"/scn_*.radium "$MARK" 2>/dev/null
     return 0
 }
 
@@ -227,9 +227,46 @@ if [ "$REC" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ]; then WHAT="records on the high scores"
     else WHAT="$WHAT and records on the high scores"; fi
 fi
+# Image sets (PAD-1390; Simon 2026-11-18: a card whose only runtime feature was its image sets booted without the
+# runtime, so the operator's IMAGE SET changed nothing in the emulator): scenes.cfg is a reason of its own too
+SCENES=0
+[ -f "$S/scenes.cfg" ] && SCENES=$(grep -c "^scene	" "$S/scenes.cfg" 2>/dev/null)
+case "$SCENES" in ''|*[!0-9]*) SCENES=0 ;; esac
+if [ "$SCENES" != 0 ]; then
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ]; then WHAT="image sets ($SCENES scene file(s))"
+    else WHAT="$WHAT and image sets ($SCENES scene file(s))"; fi
+fi
+# PAD-1589: access.cfg (colour-blind insert colours, spoken scores) is a reason of its own too
+ACC=0
+[ -f "$S/access.cfg" ] && ACC=$(grep -c -E "^(cvd|spoken)	" "$S/access.cfg" 2>/dev/null)
+case "$ACC" in ''|*[!0-9]*) ACC=0 ;; esac
+if [ "$ACC" != 0 ]; then
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ]; then WHAT="accessibility"
+    else WHAT="$WHAT and accessibility"; fi
+fi
 
-if ! python3 "$RIG/parts.py" --rootfs-file /etc/init.d/game_monitor "$CARD" 2>/dev/null \
-        | grep -qF "$HOOK"; then
+# BOOT MENU FLIPPER (2026-11-25): padmenu.cfg (where the service menu row's value is, for padmenu.so) is a reason of
+# its own too - a card whose only change is that row has nothing else beside the object
+FLIPROW=0
+[ -f "$S/padmenu.cfg" ] && FLIPROW=$(grep -c "^flip_secs	" "$S/padmenu.cfg" 2>/dev/null)
+case "$FLIPROW" in ''|*[!0-9]*) FLIPROW=0 ;; esac
+if [ "$FLIPROW" != 0 ]; then
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ]; then WHAT="the BOOT MENU FLIPPER row"
+    else WHAT="$WHAT and the BOOT MENU FLIPPER row"; fi
+fi
+
+
+# PAD-1552: THREE forms of the hook load the runtime (modehook.py BLOCKS). A single card's names the object
+# on its LD_PRELOAD line ($HOOK); a multi-boot card's (PAD-1309) and a remote-buttons card's (PAD-1467)
+# gather what is there into PADPRE and preload that. Looking for the first form alone, every multi-boot
+# card booted here without its modes ("a machine would not run them either") while a machine ran them.
+MONITOR=$(python3 "$RIG/parts.py" --rootfs-file /etc/init.d/game_monitor "$CARD" 2>/dev/null)
+hooked() {
+    printf '%s\n' "$MONITOR" | grep -qF "$HOOK" && return 0
+    printf '%s\n' "$MONITOR" | grep -qF "PADPRE=\${PADPRE:+\$PADPRE:}$CARD_DIR/mode.so" \
+        && printf '%s\n' "$MONITOR" | grep -qF 'LD_PRELOAD=$PADPRE $1'
+}
+if ! hooked; then
     [ -n "${PAD_MODE_SO:-}" ] || forget
     say "$WHO holds $WHAT, but the card's game_monitor does not load them:"
     say "  a machine would not run them either, so this run does not"
@@ -240,7 +277,7 @@ if [ -n "${PAD_MODE_SO:-}" ]; then
         "(PAD_MODE_SO=$PAD_MODE_SO): that one runs, the card's own modes are left out"
     exit 0
 fi
-if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ]; }; then
+if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ]; }; then
     forget
     say "$WHO carries a mode object but no $([ -f "$S/game.port" ] && echo "mode file" || echo "port file") beside it:"
     say "  nothing the emulator can run. This run boots without it"
@@ -262,7 +299,7 @@ fi
 if [ "$(id -u)" = 0 ]; then
     _o=$(stat -c %U "$PAD_HOME" 2>/dev/null)
     [ -n "$_o" ] && [ "$_o" != root ] && chown "$_o" "$ROOT$OBJECT" "$DUMP/game.port" \
-        "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$MARK" 2>/dev/null
+        "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/buttons.cfg "$DUMP"/padmenu.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$MARK" 2>/dev/null
 fi
 say "$WHO carries $WHAT: their runtime runs in this game, as on the machine"
 echo "$OBJECT"

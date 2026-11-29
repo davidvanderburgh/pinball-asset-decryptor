@@ -15,6 +15,7 @@ with the loop below. Everything you need is in these files.
 | `examples/README.md` | The kit every code and blocks mode can build with, `examples/intricate_kit.h` (a shot debounce, the HUD at the glass's edges, the playfield's inserts, light shows, the display priority, a countdown, a pack ledger), and `examples/desk_harness.c`, which plays any mode at the desk against a fake game. No example modes: the app ships none written for one title (PAD-691). |
 | `pad_mode_assets.h` | A code mode's OWN clip, screen, music and calls, as the build carried them (see "A code mode's own clip, screen, music and calls"). |
 | `mode_file.c` | The mode that runs the Modes tab's mode files. It is an ordinary mode on this API. |
+| `MPF_PORTING.md` | A game already written in the Mission Pinball Framework (YAML + Python): each MPF part and the SDK call it becomes, with a whole game ported and played (PAD-1410). |
 | `MODE_PARAMETERS.md` | Every key a mode file takes, every field the Modes tab saves, every call above, and what is measured about each. |
 | `pad_mode_runtime.c` | The runtime, compiled into every mode. You do not edit it. |
 | `ports/<game>-<version>.port` | One per game build: where the game's functions are, plus its shot names, scenes and callouts. |
@@ -25,21 +26,19 @@ with the loop below. Everything you need is in these files.
 | `census_mode.c`, `shot_census.py` | Measure which shot each switch makes, and turn that into a port's `shot` lines. |
 | `lamp_map.py`, `lamp_probe.c` | Read a game's playfield inserts into a port's `lamp` lines; hold and read inserts by hand in the emulator ("Lights: named inserts"). |
 
-## The mode maker is a preview feature (in the app)
+## The mode maker is in every copy of the app
 
-In the app the mode maker ships DARK: the Modes tab, its example (TARGET RUSH) and film cutter, Try it,
-the Write tab's "Pending (Modes)" rows, a Write carrying a project's modes and code modes,
-and the game's own modes' numbers (item 145) reaching a card all ride on one preview
-switch, and it is off in every copy until a personal code turns it on (Settings, the gear,
-> Preview features: paste the code, Unlock). A code names the person, the features and the
-last day it works, and is signed with David's Ed25519 key (`tools/preview_code.py issue
---name "..." --days 90`; the app checks it in pure Python, `pinball_decryptor/core/preview.py`,
-once at start-up). With the switch off, a Write of a project that holds modes builds
-everything else exactly as a build without the mode editor does, leaves the modes and the
-game's own modes' numbers off the card, and says so in one log line. What ships to everyone
-is the emulator side: a card's own modes run in the Emulate tab either way. Nothing in this
-folder needs the switch: a mode built here with `build_mode.sh` and tried with the loop below
-runs in the emulator as it always did.
+Anyone can use it: no code, no sign-up, nothing to unlock. The Modes tab, its example (TARGET
+RUSH) and film cutter, Try it, the Write tab's "Pending (Modes)" rows, a Write carrying a
+project's modes and code modes, and the game's own modes' numbers (item 145) reaching a card
+are on in every copy (PAD-763; `pinball_decryptor/core/preview.py` lists the mode maker under
+`RELEASED`, and an old preview code that names it says it is no longer needed). That includes
+the whole-game route: a mode that switches Stern's rules off and is the game (PAD-1400), your
+modes layered over it (PAD-1401), progress saved between games (PAD-1402), the Action and
+flipper buttons as shots (PAD-1403), bar meters and a screen fade (PAD-1405) and your own
+attract in place of the game's (PAD-1407). A game already written in MPF ports onto them by `MPF_PORTING.md`
+(PAD-1410). Nothing in this folder needs the app either: a mode
+built here with `build_mode.sh` and tried with the loop below runs in the emulator.
 
 ## What a mode is
 
@@ -799,6 +798,7 @@ The mode reads it with `pad_mode_assets.h` (a header, nothing added to the runti
 | every tick, running or not | `pa_tick(&own)` (an end call outlives the mode; the game's music comes back after) |
 | the mode starts | `pa_start(&own)`: the carriers' priorities, the music (the game's fades out 250 ms first), the start clip half a second later |
 | an event | `pa_call(&own, "sever")`: 1 if the card carries that cue, else 0 (play the game's own call then) |
+| another bed, with a fade | `pa_music_change(&own, "swamp", 1500)` (PAD-1667): the bed playing fades out over the ms, then this one starts and fades in over the same; `"music"` is its own first bed; `NULL` fades the music out and keeps it quiet while the mode plays on (the game's music comes back only at `pa_end`); the same bed again plays on. A video mode's music changes this way (`vm_sound.h`) |
 | the mode ends | `pa_end(&own)`: the music fades (400 ms), the carrier's list is put back, the game's music plays again |
 
 It follows mode_file.c's rules (the section above): no steal flag on any carrier, the game's lower
@@ -807,7 +807,8 @@ speech faded before a call, a call the bus refuses waits (1.5 s, 0.8 s at priori
 mode's own that still sounds is faded (30 ms) for the next one (the newest event speaks), and a
 priority-4 call played again while its previous play still sounds starts over (the sound engine
 does not restart a request that is still playing; without the fade the second event is silent).
-It logs every play, and what holds the music bus
+A call ducks the mode's music while it plays unless its line in the file ends `noduck` (PAD-1667: a
+code mode's `assets.json` call with `"duck": false`; a video mode's effects that do not duck). It logs every play, and what holds the music bus
 whenever that changes and a second after the end (`own sound: the music bus now holds: 125`).
 
 On the card the files sit beside `mode.so` in `/usr/local/padmode` (`mode_install.py --asset`); a
@@ -926,6 +927,63 @@ these lines from "How often it can start"; a mode written in C keeps its own cou
 - **Not measured:** a multiball drain, a tilt, a game ended from the service menu, and a
   cooldown cleared by a new game while it still had time left (the clear is desk-tested
   only).
+
+## Several of your modes at once: layers (PAD-1401)
+
+`pm_begin` keeps your modes to one at a time; that one is the **base**. A mode that begins with
+`pm_begin_layer(priority, flags)` runs **over** it as a **layer**, beside up to seven more, ranked by its
+priority (0-255; at the same priority the one that began later is on top; every layer is over the base).
+The shape a whole new game needs: a game-long base (a mode that is the whole game, `own_game`), modes
+stacking on it, and a multiball or wizard over those.
+
+```c
+static void start(void)
+{
+    if (!pm_begin_layer(50, PM_LAYER_PAUSE_BELOW)) return;   /* a wizard: the ones under it wait */
+    pm_running_name("PHOENIX");
+}
+static void on_shot(uint64_t shot)
+{
+    if (!pm_running()) return;
+    if (pm_paused() || pm_shot_taken()) return;   /* a layer over this one has the shot, or stands it still */
+    pm_shot_claim();                              /* and none of ours under this one sees it */
+    pm_score_add(pm_player(), 3);
+}
+```
+
+What the layers share, by rank:
+
+- **Shots.** A shot reaches your running modes top-down first, then every other mode (their start counts).
+  A mode that calls `pm_shot_claim()` in `.shot` keeps it: the running modes under it see `pm_shot_taken()`.
+- **Pausing.** While a layer begun with `PM_LAYER_PAUSE_BELOW` runs, every mode of yours under it reads
+  `pm_paused()`: it holds its clock and scores nothing, and carries on where it was when the layer ends.
+- **Lights.** An insert a higher layer holds stays its while a lower one lights it: the lower one's light
+  waits under it and is handed back when the higher one lets go (PAD-601's hand-down, in layer order).
+- **The screen.** `pm_layer_top()` is 1 for the top one of yours: its own screen, HUD, info line and the
+  game's bar show; the ones under it wait hidden and come back when they are on top again. Display priority
+  goes back to the one under when a layer ends.
+- **What stays the base's.** The game's modes held off (`pm_block_game_modes`: a layer asking never takes
+  that hold or its list), the whole game (`pm_own_game`) and the backdrop.
+- **Ending.** `pm_end` ends a layer as it ends the base. Ending the base does not end the layers: a mode that
+  lives inside another checks `pm_mode_running_named(parent)` and ends itself (Blocks and mode files do).
+  The held mechanisms (magnet, coils, scoop, building, shield, shaker, spare outputs) are let go when no mode
+  of yours runs any more.
+
+With no layer running nothing here changes anything: every order, owner and check is what it was.
+
+**Mode files**: `layer <priority> [pause] [shots]` and `inside <name>` (MODE_PARAMETERS.md). `mode_file.c`
+runs one file as the base and up to seven layered ones at once, each on a runner of its own: a `pm_mode` of
+the object's, unregistered, that the calls are made as (`pm_as`). **Blocks**: Mode > With my other modes
+(one at a time, or over them as a layer at a priority, inside one of your modes, the ones under it waiting,
+the shots its alone). The runtime's lines: `layers: <name> begins as a layer at priority <n> over <the one
+under it>` / `ends`; a mode under a layer says `a layer of mine is over it` / `on top again`.
+
+**Proven** in the emulator on Uncanny X-Men LE and Pro 0.98 (hidden, muted, 4x; C:/tmp/PAD-1401
+layerjob.sh): FUTURE the whole game (a mode file, the base), STORM a file layer inside it keeping the shots,
+PHOENIX a file layer that pauses the ones under it, WOLVERINE a Blocks layer, in one object. Over 3 and 5
+balls: 0 of the base's 42 and 70 awards came while STORM held the shots, nothing under PHOENIX was paid
+while it ran (STORM's clock stood still for PHOENIX's 6 s), and each mode's screen and HUD waited under a
+layer and came back. Desk: tests/test_pad1401_layers.py.
 
 ## The game's own modes (stacking)
 
@@ -1158,6 +1216,48 @@ unless the mode keeps that rule counting - the same `keep_rules` / Keep counting
 `game_mode_blocks.read_gate_rules` reads the three from a Bond program (LE and Pro 1.06; the 60th Anniversary's
 rules ask no such check) and `gate_rule_lines` writes the port lines; a drafted Bond port gets its own
 (`portgen.own_gate_rules`).
+
+**The whole game (PAD-1400).** A maker who wants a game of his own on Stern's board (20SidedDies' Uncanny X-Men
+2.0, the PAD-1398 analysis) needs more than isolation: Stern's per-shot scoring, callouts, shows, multiballs and ball
+saves go on under a blocking mode. `pm_own_game(1)` (a mode file's `game_modes own_game`, a blocks mode's "are off: this
+is the whole game", `GAME_MODES 3`) switches them off for as long as the mode has it. The runtime holds the
+game's modes and rules off as `pm_block_game_modes` does, and refuses the game's OWN calls at the entry of sites
+every Spike 2 port names: `shot_dispatch` (the rules hear no shot; the veto hands it to our modes' `.shot`),
+`score_add` / `score_add32` (not refused: the call runs with 0 points, from the bus's ball_start, so the game's own
+bookkeeping still happens - Star Wars LE serves back any ball that drains before something has scored),
+`callout` / `callout_nth` (on Uncanny X-Men the game's every sound request: its `sound_play` is the same function), `multiball_serve` (its multiballs and rule ball saves), `award_screen` (its award
+screens and videos) and `show_start` (its light shows; one of ours, `pm_game_show`, still plays: its process is the
+game's code, so `show_start` passes while it runs). A refused call answers 0, as each function's own failures do - but
+only from a caller that throws that value away. Every build has callers that store into the show or screen they get
+back (TMNT Pro's show_start(178) at 0x147cf0 writes [r5,#168]: a refused 0 crashed the game in the library sweep), so
+each scanned port lists them (`value own_ret_scanned 1`, `value own_pass_<k> <bl address>`: scan_ret_use.py follows
+r0 after every call - used as a base, stored, passed on or returned = listed) and those calls are never refused; a
+port whose callers were not scanned (the older versions) only counts the two. Three more sites hold the RULES back on builds whose rules do not hear one
+`shot_dispatch`: `rule_dispatch` (Foo Fighters LE, Venom LE / Pro: Foo Fighters Pro's dispatcher, named apart because
+their modes take shots from `switch` lines; refused, nothing handed on); `switch_spawn` (19 builds: Rush, Batman,
+Star Wars, Stranger Things, Guardians, Iron Maiden, Jurassic Park, Metallica, Elvira, Aerosmith, Bond 60th), the
+framework switch drain's call that starts a switch's handler as a process, wrapped where it is made: a RULE handler -
+its descriptor flags have none of the low 10 bits, the ones that run in normal play only - is not started (0, which
+the drain tests), device, cabinet and service handlers start as always, read from the switch records at arm time
+(Rush: 21 rule handlers of 105 switches, Batman 31 refused a ball, the game's own score calls down from 109 to 22 and
+140 to 12); and `drain_rule_call` (all 53 newest builds), the trough's drain asking the game's own callback (event 10,
+`mov rN, #10; blx reg`) whether to serve the drained ball back - skipped with r0 = 0, the framework's own no-callback
+answer, so the drain ends the ball (Star Wars LE's video-mode branch served every drained ball back for ever; Guardians
+LE and Aerosmith LE looped too). The framework's own ball saver and playfield validation are not that call and stay the
+game's: on Star Wars LE the ball-start save covers about three drains, where a stock game whose modes run ends it at
+once (its saver's countdown pauses while none of its own modes runs). A call is ours when its
+return address is in this object, or while one of our own calls into the game runs (`OG_SELF`): `pm_score_add`,
+`pm_callout`, `pm_multiball_start`, `pm_award_screen` go through as before. The vetoes are installed on first use, on
+top of any logger already hooked there (`hook_veto` moves a logger's jump pair as it is). What the game keeps: ball
+handling, trough, ball search, tilt (3 s from the `tilt_warning` event, and a tilted ball to its end), the node bus,
+display and audio, each ball's start up to its first switch, the end of each ball with its bonus (the game's own: on Uncanny X-Men LE 0.98 its per-switch handlers count every playfield switch toward it themselves, after their shot dispatch - 0x11da30, 5,710 a hit - so a ball of 28 switches ends with 160,810 of the game's on top of the mode's; disassembled, docs/plans/pad1400_own_game.md) and the end of the game with its high-score
+entry, from the scores the mode gave. A mode file's whole-game mode starts with each game (no trigger, no clock), runs
+through every drain, keeps each player's hits and total across their turns and ends with the game. Each ball's end logs
+what was held back and where the first call came from. Emulator (Uncanny X-Men LE 0.98, a two-player game, every shot
+1000): each ball the game's 27-32 shots, 28-34 point awards and 18-26 calls were refused and the score at each ball's
+end was exactly the mode's awards (ball 1: 27000 = 27000); the control (the same mode as an ordinary one) saw the game
+score 5,880,640 on one ball. `display_effect_start` (the score display's own effects, about 200 a ball) and `sound_play`
+(sound effects and music beds) are hooked only to count the game's calls.
 
 **Coverage.** `pm_aside()` is as good as the port's stock route (above and below). On the 37
 shipped builds: the manager's own queries on the three Godzillas, the mode table on 21, and the
@@ -1523,6 +1623,75 @@ what was asked); Venom LE 1.07 (its control's first drain never ended the ball);
 own multiball; two players.
 
 `mode_project.BALL_SAVE_PROVEN` lists the proven builds, and the tab greys Ball save on any other build.
+
+## The flippers, in a mode that is the whole game (PAD-1406)
+
+A mode that is the whole game (`pm_own_game`, above) has switched off the rules that would kill the flippers - a
+"dead flippers" feature, the end of a wizard mode - so it may do it itself: `pm_flippers(0)` switches them off and
+`pm_flippers(1)` back on (the blocks: Mechanisms, *Flippers off* / *Flippers back on*). It goes through the game's own
+code, the framework's all-flippers off and on that PAD-733 found on Godzilla (`site flippers_off` / `flippers_on`, placed
+on every newest build by code: Uncanny X-Men LE 0.98 `0x38a114` / `0x38a1e8`, Pro `0x3ca20c` / `0x3ca2e0`). Emulator-proven on all 53 newest builds:
+each one's 2 to 4 flipper rules (padled v7) go dead with them off and come back on, and nothing else changes. They set
+or clear each flipper record's enable bit and nothing else; the node board's own flipper rule follows it, so the coils
+fire, when they fire, at the game's own powers, from the board, as they always do. The flippers alone: slingshots, pop
+bumpers, kickbacks and the ball devices play on.
+
+The runtime's limits, not the mode's to change:
+
+- Off: only the mode that has the whole game, in a game, not on a tilted ball, not while a drain to one ball runs.
+  It lasts the ball. The framework re-decides each flipper now and then by asking its listeners (bus hook `0x40`:
+  1 = off, 2 = on, then the single flipper's off or on), and a listener of the game's may answer on - Metallica 1.04's
+  did on every pass, so switching them off again each tick fought it (about 950 rule frames a second to its flipper
+  board, the flippers live). The runtime wraps that one call (`site flipper_query_call`, `flippers_on + 0xbc` on every
+  newest build) and answers 1 while a mode has them off, as a rule of the game's would.
+- Back on: only flippers a mode switched off. A tilt, the game's end of a ball (its bonus) and the game's own dead
+  flippers are the game's, never undone from here.
+- They come back by themselves when the mode ends or gives the game its rules back mid-ball, and at the next ball
+  (the game's own ball start turns them on, as after any ball). A tilt leaves them to the game.
+
+**The game's own devices (PAD-1406).** The coils the game's rules drive - toys, posts - are the whole game's mode's
+too. Two routes, both the game's own commands at the operator's adjustments, never a power or time of the mode's:
+
+- Held coils marked `value <name>_own_game 1` in the port: `pm_coil_hold` (the blocks' *Hold the ...*, marked "whole
+  game") refuses them to any other mode. Uncanny X-Men LE and Pro 0.98: the Cerebro post (node 9 coil 6, up to the
+  game's own 3.5 s) and the Sentinel jaw (9.2, 5 s); the LE also the Sentinel hand ramp (9.7) and finger (9.8), 3 s.
+  Each board address was read off the game's own coil records in the emulator, each command off the game's own
+  coil_fire calls that read those adjustments.
+- One-shot devices: `pm_coil_pulse(name)` (the blocks' *Fire the ...*) calls the game's own function that fires the
+  device (`site <name>_fire`, `text pulse_coils`): X-Men's Sentinel kicking target, the Sentinel's bash toy (LE
+  `0x337dc`, Pro `0x30148`: coil_fire(12, SENTINEL KICK TARGET DRAW POWER, DRAW TIME)). At most once a second, 20 a
+  minute, never when the operator disabled it.
+
+**The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
+lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go
+of every lock, scoop and eject through one call, keep(device, n): how many balls the device keeps, the rest ejected its own
+way (its power adjustment, its retries) - the call the game's own lock rules make (Turtles Pro: keep(3, 0) and keep(4, 0)
+release both locks). `pm_device_keep(name, n)` makes it for the whole game's mode (the blocks: *The ... keeps every ball*
+/ *lets its balls go*), by the game's own name for the device; the port lists them (`text ball_device_names`). The
+trough and the auto plunger are the game's alone, and so are the device kinds the call does not take (a VUK that cannot
+hold a ball). When the mode ends each device it touched keeps what the game had it keep.
+
+**A toy's own moves (PAD-1406).** A toy the game drives with a motor to its own switches is moved by the game's own
+command for each move: Uncanny X-Men LE's Sentinel head, `pm_toy("sentinel_head", "up")` / `"down"` (the blocks: *Move
+the Sentinel head up*), the two commands its service menu's test page gives (0x32f34, 0x32f78). The game ignores one
+while the head moves, while one of its own head processes runs, or unless the head sits at the other end; its motor
+(node 9 coil 5, the game's 86/255) runs it to the switch and the game stops it there. The X-Men Pro has no head motor.
+
+**Kickbacks (PAD-1406).** The framework keeps its kickbacks as a list beside the pop bumpers and slingshots (the three
+its tilt switches off together). Only Guardians of the Galaxy (Pro and LE 1.15) has any among the newest builds: the
+kickback on input 12 (off until the game's rules light it) and on input 23. `pm_kickback(on)` switches them all through
+the framework's own set(index, on) for each, which the node board's kickback rule follows - the board fires them, at
+the game's power; each is put back as the game had it when the mode ends. Sword of Rage's "kickback" is its own rule's,
+not the framework's, and stays the game's.
+
+The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
+Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.
+
+`pm_drain_to_one` (below) uses the same pair, on every build now. With the flippers dead the served ball must bring
+them back, so it needs the shooter lane: the port's `value shooter_lane_switch` (Godzilla 1.16), else the switch the
+game itself names "Shooter Lane" (or "Shooter Lane Opto"), and the trough's "Trough 1".."Trough 6", found by name in
+the game's own switch entries (`data sw_struct`; any case) and read as levels where the switch-edge hook counts no hits
+(Uncanny X-Men: the last ball home 10 s after the drain to one began, the flippers back then).
 
 ## Drain to one ball (PAD-733)
 
@@ -2457,6 +2626,41 @@ A form mode plays one on each hit of a shot that scores too (`show_hit <name>`, 
 a shot is hit), in place of the shot's white flash (PAD-415), as the game's own modes answer a lit shot; a blocks mode
 puts "Play the game's light show" in a "When a shot is hit" script.
 
+**Any show the game's own modes play, by the game's number (PAD-1476).** DoomWalrus666 (Godzilla): "I would like to
+select from an existing game light show to add to a custom mode or my Co-op teams intro video." The ports' named shows
+are a dozen generic ones; the shows the game's OWN modes start are read off the program per mode (PAD-1475,
+`clip_shows.ShowReading.modes`: Godzilla LE 1.16's Hedorah starts 211 and 210, Mechagodzilla Multiball 259 and 263).
+Every port now carries what plays any of them:
+
+```
+site show_start           0x001f34d4 ...   # show_start(n) -> the show's record, or 0
+site show_stop_number     0x003f3bd8 ...   # (n): every show numbered n ends
+value show_count          361              # the table's rows; a number at or past it is the game's own error
+```
+
+The game's starter looks n up in its 12-byte table and starts that row's body as a show process of its own, flagged as
+a show (0x20 at +2) and numbered n (+0x96); a show of a higher priority playing makes it refuse (0). Its "stop every
+show with this number" walks the same running-show list and ends each one whose number matches. It has no name in any
+program, so `clip_shows.locate_stopper` finds it off the starter: a function that loads the list's head the starter
+loads, compares each record's +0x96 (`ldrh` then `cmp`) and makes two calls or more to end it (the process fork beside
+it reads +0x96 only to copy it). One function fits on each of 82 Spike 2 builds, James Bond LE/Pro 1.06's the two
+PAD-642 named by hand; `tools/spike2_emu/modes/port_show_numbers.py <folder of programs>` wrote the lines into all 69
+ports.
+
+`pm_game_show_number(n)` (or `pm_game_show_named("#211")`, so a mode file's `show_start #211` needs nothing new) plays
+one with every limit of `pm_game_show`: the running mode, in a game, one at a time, not while the ball ends, 20 s at
+most; `pm_game_show_stop` ends it through the stopper. `pm_game_show_numbers()` is the table's size (0: not on this
+build). The co-op intro plays one too (coop.cfg `intro_show <n>`): started with the intro, on either of its paths (the
+game's own intro screen or a full-screen clip), stopped when it ends, is skipped or the game ends, or after the
+intro's own length.
+
+**From the Modes tab.** Lights > The game's light shows (start, end, a hit), a blocks mode's "Play the game's light
+show" and the Co-op characters dialog's "Light show with it" (under Intro video) list them under the mode that plays
+each one ("From Hedorah"; one several modes start under "From Started by several of its modes"), once the card is read
+(the How it works worker, `CardClips`), and only when the card is the build of the title shown. A number is that
+build's alone, so Port to... another build drops it; a named show still moves. A show whose number the game works out
+while it plays is not listed (PAD-1475's note).
+
 ## The game's own mini-wizards (PAD-436)
 
 James Bond LE 1.06 has four mini-wizards, each with its insert on the Right ramp: Chaos at Crab Key (Dr. No, insert
@@ -3333,6 +3537,12 @@ shot a port leaves unnamed (`Shot 0x..`) never matches.
      the runtime uses only when it points at the manager of `award_screen_arg`'s table.
    - **Shots, callouts and struct offsets** are copied, and the draft marks them unverified.
      For another title, shots, callouts, examples and the title values are left out instead.
+   - **Events** (`event <name> <bus id>`) are copied where the new build's event bus ends at the
+     reference's id. Where it ends elsewhere (King Kong LE 1.00 added one at 0xb6: 208 ids, the
+     references 207), each is copied at the new build's own id, read off the **event map**
+     (`ports/recipes/eventbus-<bus bound>.busmap.gz`: a ladder for every handler on one reference
+     build's bus; `port_tool.py busmap <program>` rebuilds it), and left out where the map cannot
+     tell (PAD-1389).
    - An entry it cannot place is left as a comment saying why, and the runtime treats that
      capability as absent. Under it are **candidates**: the calls the reference function
      makes that the new game also has, or for a scene the first id after the same
@@ -4548,6 +4758,69 @@ When the player has completed 2 of the eight missions) on X-Men LE 0.98 did not 
 started on Mayhem in Midtown, the second mission (`C:\tmp\PAD-747\rig\run_bw.sh`). James Bond 60th keeps no books of its Villain
 Mode (nothing to count there).
 
+## An intro and an outro for one of the game's own modes (PAD-1537)
+
+A tester asked to "attach custom video clips, along with their accompanying audio, as Intros and Outros for the
+machine's native modes ... ideally ducking or pausing conflicting native audio". A mode file that runs WITH one of the
+game's own modes does it, with nothing new to learn about clips and sounds: its start clip and start sound are the
+intro, its end sound and end clip the outro.
+
+```
+name           JET INTRO
+starts_on      with_game 21          # Godzilla's Jet Fighter Attack (block_name_21)
+seconds        0                     # until the game's mode ends (where the runtime sees it end)
+shots          0x00000000
+award          0
+clip_start     PadMode_jet_intro_Clip
+clip_end       PadMode_jet_intro_Clip2
+sound_start    <request>
+sound_end      <request>
+```
+
+- **The edges.** The runtime counts each of the game's modes starting and stopping (`pm_game_mode_follow`): a start where
+  the game's START goes ahead (PAD-363's `block_start_<id>` hook, not one a mode of ours took the place of or held off;
+  a check's mode at its own start, PAD-715) - on a C++ title once the mode then runs for the player (not stopped, its
+  start count up where the port names it): a START the game enters and turns down (Deadpool 1.16's Disco Loops a
+  second time in a ball) is `follow: ... its START ran but did not start it - not a start`, and plays no intro - and
+  a stop where the mode's STOP is entered for a mode not stopped already,
+  any outcome (the PAD-747 hook, which before counted only a completed one). On a plain-C title there is no STOP of a
+  mode class: only the mode's completion (its COMPLETED audit or flag) is seen, so the follower's clock ends it when
+  the player does not complete it. Each edge is logged the first few times: `follow: the game's Jet Fighter Attack
+  (mode 21) started (its start)`, `... stopped (not completed)`.
+- **The mode.** It starts on the tick after the game's START (`START (the game's Jet Fighter Attack started)`) and ends
+  as the STOP is seen (`END (the game's Jet Fighter Attack stopped)`), its end sound played first as at a clock's
+  end. It always stacks with the game's modes and runs as a layer (`layer 0`), so it never holds a game mode off, takes
+  no shots from the modes under it, and runs over a mode of yours. `seconds 0` is valid where the stop is seen.
+- **The music.** While its start or end sound plays, every music request of the game's that plays is ducked
+  (`pm_sound_duck`, 28 steps over 150 ms) - including the music the game's mode starts a moment after its START - and
+  ramped back (400 ms) once the sound is over: `own sound: the game's music 78 turned down under call 1291`, then
+  `... back up (call 1291 over)`.
+- **The clips.** The game plays a clip of its own as many of its modes start and end, on the one surface, a moment
+  after ours (Godzilla 1.16 Jet Fighter Attack: "fighter_intro" 55 ms after the START, "fighter_total" 41 ms after the
+  STOP). The game's displays are never held back for a mode (PAD-353), so instead every one-shot clip the game plays
+  in the 400 ms after ours plays ours in its place (`pm_clip_swap_next`, the co-op intro's swap of the clip's name,
+  PAD-1114): the game's own start or TOTAL screen shows the user's video under its words. `clip swap: the game's own
+  clip "fighter_intro" plays "intro4" in its place`. A looped clip (a background's) is never swapped.
+- **Test path.** `/dump/game_mode.start` and `/dump/game_mode.stop` (the id in the file) call the game's own START and
+  STOP of that mode (`pm_game_mode_start`, `pm_game_mode_stop`: the function its clock running out calls).
+
+**Proven in the emulator** (hidden, muted; `C:\tmp\PAD-1537\job.sh`): Godzilla Premium/LE 1.16, a follower of Jet
+Fighter Attack with a start and an end clip and sound: started 50 ms after the game's START, its clip in the place of
+"fighter_intro", the game's music 78 ducked under its start sound and back up after it; ended on the game's STOP, its
+end sound with the game's music 67 ducked, its end clip; a second start and stop the same way. The other builds of the
+sweep (`mode_project.WITH_PROVEN`, 53 of the 69 ports) followed one of the game's modes: the C++ builds its START
+and STOP twice (Iron Maiden on Fear of the Dark and John Wick on Job Assassination: the hurry-ups the PAD-710 sweep
+used refuse a forced START; Deadpool, Iron Maiden and Venom refuse a second one in a ball, and the follower stays
+out; Star Wars once - its STOP returns at once on a mode STARTed a second time in a ball, as its stopped byte +0x17
+stays set, so nothing stops it but the ball's end). The plain-C titles: the game's start seen and the mode's clock
+ending it (`PAD_TEST_PLAIN_START=1` in the game's environment lets the test path call a plain-C start with no claim;
+rig only - X-Men's starts take the mode's object, so there only the start was seen, the test call hangs). Elvira 3
+1.13 (PAD-1541) through the game instead: its one start is the House manager's, which takes the manager, so the test
+call dies on a null; a game's House Lock started the selected House, the follower with it, its clock ended it. Not
+offered: the older builds no card is left of to run (Stern keeps only the current one). Not measured: a game mode that ends at a drain (the emulator's Godzilla
+did not end the ball on a lone drain): the follower ends with the ball, as every mode does, and plays no outro then;
+a plain-C mode's completion ending it (the same COMPLETED audit or flag PAD-747's sweep saw).
+
 ## A mode in the game's Challenge list (PAD-615)
 
 Stern's framework has a **Player Challenge** game on every Spike 2 title: the player picks it on the game's own
@@ -4696,7 +4969,11 @@ already hold them, and copies a 16-byte entry's fourth word from the entry ours 
 (Deadpool Pro 1.16, flag 18 alone: ball 2 followed). `site challenge_balls` - `push {r4, r5, lr} ; mov r5, r0 ; sub sp,
 sp, #12 ; mov r0, #<AD_BALLS_PER_GAME> ; bl ...`, the same on every Spike 2 build - is hooked to answer 1 from the
 moment a mode takes a challenge game until the next game starts, so every challenge game a mode plays is one ball,
-as Bond's own are.
+as Bond's own are. PAD-1330: a Spike 3 program builds that getter into each of its callers - the whole-function ones
+are `site challenge_balls` / `challenge_balls_2` as before, and each copy inside a function is `site
+challenge_balls_at_<k>` (k 0-3: the compare of the ball number with it) with `value challenge_balls_at_<k>_reg` (the
+register holding it, hook_full's numbering: x19 = 19), which the runtime sets to 1 there (Star Wars ELG 1.10's Spike 3
+port: four of them).
 
 Proven (emulator, 2026-10-19, the stock cards, hidden, muted): Deadpool Pro 1.16 - two of our own on the menu
 (CHALLENGE over MERC WIZARD and TACO RUN), MERC WIZARD picked: START (challenge pick) as the ball started, GAME OVER
@@ -4764,6 +5041,15 @@ the game's own (flags 29, 37). The start menu on every build of the generation: 
   Proven (emulator, 2026-10-22, David's Heisei card with 13 modes, hidden, muted): the entry stepped through all 13
   names and on to STANDARD; JET JAGUAR, KING KONG and OXYGEN DESTROYER picked, each START as the ball started, one
   ball; MODE CHALLENGE then left back onto KING OF THE MONSTERS played the game's own challenge (its battle, no mode).
+  PAD-1369: the Spike 3 index menus (Fallout LE, Pokemon LE, Star Wars 2025 LE / Pro, Transformers LE) take the same
+  entry at Prolonged Competition's frame point, hooked after the frame's press moved the cursor
+  (`value challenge_menu_frame_moved 1`: the press is read off the cursor's change, and while a mode is left to step to
+  the cursor is put back); their list and count may be in registers (`challenge_menu_frame_list_reg`, `_count_reg`) and
+  Pokemon keeps a copy of the last index (`_last_at`). Three of the five have no challenge of their own to repeat, so
+  the entry is Standard's index again on all five: `challenge_menu_slot -1`, `challenge_menu_sets_on 1`, and the
+  runtime letters Standard's caption (`value challenge_menu_frame_caption_msg`) with the game's own CHALLENGE (`value
+  challenge_menu_caption`) and its name (`value challenge_menu_frame_name_msg`) with the mode's. Proven on all five
+  (emulator, 2026-11-17): the game's menu showing CHALLENGE / the mode's name, picked, one ball, GAME OVER.
 * **No challenge at all** - King Kong 0.97, X-Men 0.98 and D&D have none among their game modes; Bond 60th's only
   one is Challenge Mode, the whole game against the clock: their profiles say so.
 
@@ -5014,6 +5300,10 @@ static void on_ball_end(void)
   of ball goes on.
 - Never on a tilted ball: the port's `tilt` event counted since the last ball ended refuses the ask, and a tilt
   during a hold ends it.
+- The flippers are off for the hold (PAD-1521), as at the game's own end of ball: the hold runs before the game
+  switches them off, so they stayed live through the total. The runtime switches them off through the game's own
+  all-flippers off (`site flippers_off`, PAD-1406) at the hold's start and each tick, and answers the game's flipper
+  policy "off" meanwhile; never back on - the game's next ball brings them back, as after any ball.
 - The held coils (magnet, building, shield, shaker) still let go at the drain, before the hold; the display
   priority's ending and the backdrop are given back after it.
 
@@ -5701,6 +5991,26 @@ or hidden (a Text's visibility slot is another virtual), so the badge, the gauge
 are Sprite groups of their own. The names are `PadMode_<folder>_Hud`, `..._Hud_Title`, `..._Hud_C1_Value`,
 `..._Hud_Timer.PadMode_<folder>_Hud_Timer_Num`, `..._Hud_Gauge.PadMode_<folder>_Hud_G1_On` and so on.
 
+### Bar meters and the screen fade (PAD-1405)
+
+On every title that takes a mode's screens (not only Godzilla), a mode can have up to four BAR METERS (a health bar
+per character, an energy meter) and up to three SCREEN FADES (the whole glass to a colour: X-Men 2.0's fade to black
+with a red glow before the Optic Blast), with no clip. The card build (`mode_meters.py`) adds them as screens of the
+mode's own in the title's `hud` scene: a meter `PadMode_<folder>_Meter<k>` is a frame, its words
+(`..._Meter<k>_Words`, the game's words font) and 20 fill pictures `..._Meter<k>_L<j>` (the bar filled to j of 20);
+a fade `PadMode_<folder>_Fade<k>` is 16 pictures `..._Fade<k>_L<j>` of one colour over the whole glass at stepped
+strengths, even (`flat`) or strongest at the edges (`glow`). Each level is a Sprite holding its picture (only a
+Sprite can be shown and hidden), premultiplied as the game blends them. A blocks mode names them in its settings
+(`meters`) and with Fade the screen blocks (`{"op": "fade", "color", "style", "to": percent, "ms"}`): one fade
+per colour and look its blocks use.
+
+In C, `intricate_kit.h`: `struct kit_meter` (`{ .scene = "hud", .node = "PadMode_<folder>_Meter1" }`),
+`kit_meter_set(m, value, most, words)` (words 0 = the label the build gave it), `kit_meter_hide`, and
+`kit_meter_tick` every tick; `struct kit_fade`, `kit_fade_to(f, percent, ms)` (0 ms = at once; from wherever it is
+now), `kit_fade_off`, `kit_fade_tick` every tick. The ticks find the nodes twice a second until the scene has loaded,
+hide every one at once (a built screen is visible until a mode hides it) and then write only what changed. A card
+built without them finds nothing and shows nothing; the mode runs. Emulator-proven on Uncanny X-Men LE and Pro 0.98.
+
 ### Clips by cue
 
 `assets.json` `"clips": {"intro": "intro.mp4", "loop": "loop.mp4", "sever": "sever.mp4", "won": ..., "lost": ...}`:
@@ -6126,6 +6436,202 @@ game's default line, "SHOOT POP BUMPER FOR FINAL BLOW!" after the third stage); 
 screens, which name the spinner completed, read well over a ramp. A rewrite's own words would need
 the rule's display layer, which this item does not touch.
 
+## The cabinet buttons as shots (PAD-1403)
+
+Every Spike 2 title's modes can use the cabinet buttons as shots, picked like any other shot on the Mode page (start
+on, score on, add a ball on, the blocks' "When a shot is made"):
+
+| Shot | When it comes |
+|---|---|
+| Action button, Left flipper button, Right flipper button, Start button | the press |
+| ... released | the release of a press made in a game |
+| ... held 1 s, ... held 3 s | once, when the button has been held that long since its press |
+| Left flipper + Action button, Right flipper + Action button, Both flipper buttons | the press that makes both held, either order (Cyclops' visor in Uncanny X-Men 2.0) |
+
+Only while a game is played: a press in attract, the press of Start that begins a game, a tilt or the bonus give
+none. The Beatles, Iron Maiden, Jurassic Park The Pin and Star Wars ELG have no Action button, so they offer no Action shots (Iron Maiden's program names a LOCKDOWN BUTTON (OPTIONAL) its cabinet lacks, PAD-1447). Each
+button shot takes a shot bit the title's port does not use, highest first, in the table's order; a port short of
+bits (King Kong: 9) offers the first ones (the presses, the flipper + Action combos, the 1 s holds). Godzilla's
+ports already name the Action and flipper buttons' presses as `switch` lines (PAD-228); those stay, the rest are
+added. A code mode asks for one by name (`pm_shot_mask("Action button held 1 s")`).
+
+The card carries `buttons.cfg` beside the runtime (`/usr/local/padmode`, or `/dump` on a rig), written from the
+card's OWN game program's switch table (LEFT/RIGHT FLIPPER BUTTON, LOCKDOWN/ACTION BUTTON, START BUTTON), so an
+older or derived build gets its own ids:
+
+    button <mask> press <id> <name>
+    button <mask> release <id> <name>
+    button <mask> hold <id> <ms> <name>
+    button <mask> combo <id> <id2> <name>
+
+The runtime counts each button's edges from the framework's switch drain (`site switch_edge`, which every Spike 2
+port names), whatever the switch's handler bits or the game's mode mask say, and reads a hold's or a combo's level
+from the switch's level byte. Its log says `button shots: 18 from buttons.cfg on 4 switch(es) ...` at the gate and
+`button shot: <name> (<mask>, press|release|held|both held)` for the first 64 each boot. A write refuses a mode that
+uses a button shot whose button the card's program does not name.
+
+Proven in the emulator (C:/tmp/PAD-1403, a blocks mode logging every button shot, started by Left flipper + Action):
+every newest library build, 53 of 53 (Uncanny X-Men LE and Pro 0.98 first), gave each button shot its card carries
+exactly as often as pressed, none in attract, and the visor combo started the mode on every title with an Action button
+(`mode_project.BUTTON_SHOTS_PROVEN`; an older build of a proven title counts as proven: the same drain, its own ids).
+
+## A menu picked with the flippers (PAD-1404)
+
+A list on the screen the player picks from, as Stern's own choose screens do: Uncanny X-Men 2.0's episode through the
+portal, a mutant or a roster at the game's start, any "choose your mode". X-Men has no challenge route and the team start
+menu skips it, so this is the mode's own, on every title that takes a mode's screens.
+
+- **Moving and picking.** The left flipper button moves up, the right one down (both wrap round); Action or Start takes
+  the one highlighted. When its seconds run out the one highlighted is taken: it opens on the default, so a player who
+  does nothing gets the default. A title with no Action button (The Beatles, Jurassic Park The Pin, Star Wars ELG) picks
+  with Start.
+- **Its buttons are its own.** While it is open the runtime holds the menu's switches back from the game
+  (`pm_button_hide`, PAD-1051's hider: the level byte reads released, the handler bits are held back), so Start adds no
+  player on ball 1, Action launches no ball, a flipper press changes no lanes; the button shots (PAD-1403) still come.
+  The flippers still flip: the node boards fire them. The ask lapses 500 ms after the mode stops renewing it. On the
+  framework generation the hider does not know (10 of the 69 ports: older builds of Aerosmith, Avengers, Batman,
+  Guardians, Iron Maiden, Mandalorian, Rush, Stranger Things, Sword of Rage and TMNT) the game sees the presses too;
+  the menu works the same.
+- **The ball.** `lane`: a menu at a ball's start, the ball in the shooter lane; the launch button is the menu's, and a
+  plunge (any named playfield shot) takes the one highlighted, the game moving on. `scoop`: the ball held in the scoop
+  (`pm_scoop_hold`: the running mode, on a title with a scoop; the kick-out comes at most 10 s after it settled, so the
+  menu's time is cut to 9 s). `none`: nothing is held. In every case the mode's clock waits while the menu is open.
+- **On the glass.** The build (`mode_menus.py`) adds, per menu, `PadMode_<folder>_Menu<k>` (a dark panel in the middle of
+  the glass, its words the title in the menu's colour), five rows `..._Menu<k>_R<j>` (an item's words over a highlight bar
+  `..._R<j>.<row>_Hi`) and `..._Menu<k>_Foot` ("FLIPPERS MOVE   ACTION PICKS   7"). Twelve items at most; five show and
+  the rest scroll. Drawn over every other screen of the modes'.
+
+A blocks mode names its menus in its settings (Menus: a name, its title, its items one a line, the one it opens on, its
+seconds, how the ball waits, its colour; up to two), opens one with **Open the menu** (Close the menu takes it away with
+nothing picked), runs **When the player picks from a menu** on the pick, and reads **the item picked** (1 = the first; the
+player up's last pick this game, 0 before they pick). The mode's end and the ball's close an open menu with nothing
+picked; a When the mode ends script may open another. While it is open the menu's buttons reach none of the mode's
+scripts.
+
+In C, `intricate_kit.h`:
+
+```c
+static struct kit_menu menu = { .scene = "hud", .node = "PadMode_episode_Menu1" };
+static const char *const EPISODES[] = { "DAYS OF FUTURE PAST", "DARK PHOENIX", "SENTINELS" };
+
+kit_menu_open(&menu, "CHOOSE YOUR EPISODE", EPISODES, 3, 0 /* the default */, 10000, KIT_MENU_HOLD_LANE);
+/* .shot */  if (kit_menu_shot(&menu, shot)) return;      /* one of its buttons: not the mode's */
+/* .tick */  int got = kit_menu_tick(&menu);              /* 0..n-1 on the tick it is picked, else -1 */
+```
+
+`kit_menu_close` takes it away with nothing picked, `kit_menu_is_open` and `kit_menu_taken` (the last pick, -1 none)
+say where it is. The assets.json of a C mode names its menus for the build: `"menus": [{"title": "CHOOSE YOUR EPISODE",
+"color": "#ffb000"}]`.
+
+**Godzilla hears Action and Start a second way (PAD-1656).** With switches 34 and 36 held back, Godzilla LE 1.16 still
+launched the ball at the first hidden Action press and added a player at a hidden Start (emulator), as its flipper
+buttons reach the language select as cabinet keys (PAD-1078). While a menu hides Start, the runtime now also holds back
+the game's own add a player (`site coop_add_player`), and while it hides Action the game's launch; Uncanny X-Men hears
+neither another way. See "A game on the screen" below.
+
+**Proven in the emulator**, each card built by the app's own Write: on Uncanny X-Men LE and Pro 0.98 every way of
+picking (the flippers wrapping and scrolling, Action, Start - no player added - its time, and the launched ball's first
+hit) with the ball waiting in the shooter lane meanwhile; and on all 53 newest Spike 2 builds the menu drawn, a flipper
+move and Action (Start on the three with no Action button) and its time each taking the one highlighted
+(`docs/plans/pad1404_flipper_menus.md`).
+
+**A menu at the game's start (PAD-1410, PAD-1464).** Many games play a film of their own when Start is pressed, over the whole glass with their HUD taken off, so over every screen of the modes' (Uncanny X-Men 0.98's GameIntro about 15 s, Avengers' splash and GameIntro 14 s, Jurassic Park's island flight 24 s, Jaws', King Kong's, Black Knight's title, Godzilla's intro, Foo Fighters', The Beatles', Star Wars ELG's crawl, Stranger Things LE's title). No flipper press skips it, and `pm_display_covered` and `pm_game_words` read 0 through it. `pm_start_film()` is 1 while it plays: the runtime watches the clips the game asks for as its game starts (the video bank's surface, `clip_play`, the video layer), and a port can name its films (`text start_film_clips <names>`, a trailing `*` a prefix) or say its Start plays none over the HUD (`text start_film_clips -`: James Bond, John Wick, Jurassic Park The Pin). The kit's menu waits for it by itself: a `kit_menu_open` under the film (a whole-game mode's roster on the game's first ball; a blocks mode's Open the menu at its start) is not drawn, its time does not run and its buttons stay the game's until the film is over, then it comes up with its whole time; a lane menu's plunge meanwhile takes the one it opened on. In the first 1.5 s of a game, before the game has asked for its film, it reads 1 too, so a menu opened on the game's start tick waits that long at most where there is none. A menu opened later in a game (a mode's start, a scoop) is not affected. Census and proof: `docs/plans/pad1464_start_film.md`.
+
+## The buttons right now (PAD-1656)
+
+The button shots say that something happened. A game played on the screen (a video mode: steer with the flippers,
+hold Action to thrust, mash it to pull away, alternate the flippers to charge a meter) asks what the buttons are doing
+NOW. `pm_input()` answers, filled once a step (every tick, before your `.tick` runs) from the same press and release
+edges the button shots count:
+
+```c
+const struct pm_input *in = pm_input();
+const struct pm_button_level *act = &in->b[PM_BTN_ACTION];
+if (act->down && act->held_steps > 30) thrust();            /* held half a second */
+if (in->b[PM_BTN_LEFT].pressed) steer(-1);                  /* a press this step */
+if (act->per_sec >= 6) pull_away();                         /* mashed */
+meter += in->alt_step;                                      /* flippers alternated this step */
+```
+
+| Field | What it is |
+|---|---|
+| `b[k].known` | 1 = the game has the button and the runtime reads it (`PM_BTN_LEFT`, `_RIGHT`, `_ACTION`, `_START`) |
+| `b[k].down` | held now |
+| `b[k].pressed`, `released` | how many presses / releases this step: a tap shorter than a step reads 1, 1 and down 0, never lost |
+| `b[k].held_steps`, `held_ms` | how long it has been down: steps (1 on the step it went down; a release and a new press in one step start it at 1), and milliseconds since the switch's own press edge, so a slow frame does not stretch it |
+| `b[k].last_hold_ms` | how long the last press was held, set at its release: edge to edge, a tap that went down and up between two steps included |
+| `b[k].per_sec` | presses in the last second: a mash at 8 a second reads 8 |
+| `b[k].presses` | presses since the game began, `pm_input_reset()` or `pm_screen_game(1)` |
+| `alternations`, `alt_step`, `alt_per_sec` | flipper presses that were the other flipper from the one before (L R L R = 3), in all, this step, in the last second |
+
+Only while a game is played: out of one every button reads up and nothing counts. A button the title has not (no Action
+button on The Beatles, Iron Maiden, Jurassic Park The Pin, Star Wars ELG) reads `known` 0 and never moves. Spike 2
+only for now.
+
+The card's `buttons.cfg` names the four switches first, from the card's own program (`cabinet_buttons.input_lines`),
+whatever button shots the title had bits for:
+
+    input left 60
+    input right 59
+    input action 34
+    input start 36
+
+A card written before these lines still works: the runtime finds each button by the names of its button shots and the
+port's own `switch` lines. Its log says `input: left flipper 60, right flipper 59, Action 34, Start 36 (0 = none) -
+buttons.cfg's input lines` at the gate. The desk harness has the same block, run by the same code (`pm__input_fold` in
+`pad_mode.h`), with `press`, `release`, `tap <button> [ms]`, `mash <button> <per_s> <secs>`, `alternate <per_s> <secs>`
+and `inputlog 1`.
+
+## A game on the screen (PAD-1656)
+
+While a game plays on the screen the pinball game waits. `pm_screen_game(1)` puts it there for the calling mode (it must
+be running, as the base or a layer, in an untilted game) and returns the `PM_SG_` bits that took (0 = refused):
+
+| Bit | While it lasts |
+|---|---|
+| `PM_SG_BUTTONS` | the flipper buttons, Action and Start are hidden from the game (PAD-1051's hider, as `pm_button_hide`; no lapse to renew): Start adds no player, Action launches no ball, a flipper press changes no lanes. `pm_input` and your button shots still see every press |
+| `PM_SG_FLIPPERS` | the flippers are dead (the game's all-flippers off, PAD-1406's route; slings, pops and ball devices play on) |
+| `PM_SG_BALL` | a ball in the scoop, or one that lands there, is held past `pm_scoop_hold`'s 10 s, for as long as it lasts; a ball in the shooter lane stays there (a cabinet's manual plunger is the player's own hand), and one the game would launch by itself (a ball save's serve) is kept the player's to launch: left with it still there, Action or the plunger launches it |
+| `PM_SG_SEARCH` | the game's ball search is put off every step, as its own holds put it off |
+| `PM_SG_CLOCK` | the other modes of yours that run (the base under a layer, the layers beside it) read `pm_paused()` 1: their clocks wait (mode_file.c's modes do so by themselves). Your own clock is yours: `pm_screen_game_on()` says it lasts |
+
+`pm_screen_game(0)` leaves it and gives everything back: each button is the game's from its next press or release, the
+flippers come back on (unless the game or another mode has them off for its own reason), the ball is let go (the game
+kicks it out), the ball search starts its whole time again. It is left by itself, all of it given back, when the mode
+ends (its own `pm_end` or ended from outside), the ball ends, the game ends, the ball tilts, or `PM_SG_MAX_MS` (5 minutes)
+pass. Each enter calls `pm_input_reset()`.
+
+`pm_ball_in_shooter_lane()` is 1 while a ball waits in the shooter lane (the game's launch flag, or its shooter lane
+switch as the switch drain has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the
+ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
+later (Rush, Godzilla), and from the enter on that launch is held.
+
+A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
+ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
+search with the ball in the lane. Spike 2 only for now.
+
+**Godzilla hears Action and Start a second way.** With switches 34 and 36 hidden, Godzilla LE 1.16 still launched the
+ball at an Action press and added a player at a Start, so while a screen game lasts (and while a menu hides Start or
+Action, PAD-1404) the runtime also holds back the game's own add a player (`site coop_add_player`, wrapped by co-op when
+it is on) and the auto plunger's launch. The log says `screen game: the game's add a player held back` when it does.
+
+**The game's own launches.** A ball save's serve, or a ball left in the lane past the game's own time (Guardians LE 1.15
+launched one 13 s on), goes by the ball device's own state machine, past every launch routine. Every eject fires its
+device's coil by the device kind's handler (`site device_fire_<n>`, four on all 53 newest ports) and the port names the
+auto plunger's device (`data plunger_device`), so while a screen game keeps the ball those do nothing for the plunger
+(any other device, a scoop or the trough, goes on); the log says `screen game: the game's own fire of the auto plunger
+(device N) held back`. A screen game begun with the ball in play holds a ball the game serves to the lane meanwhile the
+same way. `PAD_TEST_SG_FIRE_ONLY=1` (an emulator proof only) leaves the launch routines and the launch flag to the game,
+so the fire handlers alone keep the ball: Godzilla LE, Guardians LE and Rush Pro kept it through every screen game check.
+
+**Proven in the emulator** on Godzilla LE 1.16 and Uncanny X-Men LE 0.98 (`newbuild/sgjob.sh`, `sgdrive.py`,
+`sgcheck.py`; `screen_game_test_mode.c`): a scripted swpoke sequence (taps of all four, an Action hold of 1.5 s, a left
+flipper hold of 0.7 s, Action mashed at 8 a second, 24 alternating flipper presses) read exactly (presses 14 / 13 / 26
+/ 1, holds 150 / 1501 / 700 ms, 90 steps, mash 8 a second, 26 alternations at 8 a second); the flipper rules cleared in
+it and back after; twenty enters and leaves, a layer beside it pausing each time; an end from outside giving it all back;
+the scoop holding a ball 13 s and letting go as it ended; and the next ball the same player's. Details:
+`docs/plans/pad1656_input_screen_game.md`.
+
 ## Co-op play (PAD-1017)
 
 2 to 4 players play one game as a team, on a game without co-op of its own. TMNT, Venom, The Mandalorian, D&D,
@@ -6176,6 +6682,16 @@ or the game's end). So the game ends after the last teammate's last ball.
   challenge game keeps its own (PAD-640/663: the record in `/dump/pad_challenge_scores`, HIGHEST SCORES' first entry
   pointed at it for the game's end, the game's own records shut for that game). The attract champion pages show
   each board that has a champion.
+- **Every teammate's initials (PAD-1441, DoomWalrus666: "the high score is attributed only to player 1"):** the
+  end-of-game function walks a category's entry list and, for each entry, files the best player not filed in it yet
+  who beats it, asking that player for initials first (its own screen, `PLAYER n - ENTER INITIALS`, once a game;
+  Godzilla LE 1.16 0x300d20). With the one entry only player 1 was asked. For a co-op or team board the runtime
+  counts every player back in for the call (the game's end counts one: one match draw), each with the team's score
+  (a team game: their own team's), and gives the list one entry per player holding the top score, each a copy of
+  the board's record: a team that beats it beats them all, and each player is asked in turn. Their initials are
+  joined in the board's one record after (`DWL+DAV`, at most 15 letters, what the champion page's width takes:
+  longer names get an even share each).
+  Emulator-proven on Godzilla LE 1.16: 2 and 4 teammates, and TEAM PLAY 2 VS 2.
 - **The lit score box (PAD-1043, DoomWalrus666):** the game lights and enlarges the player up's score box, so with
   the game playing player 1 it lit player 1's box all game. The score panel's own calls of the framework's player-up
   getter (`movw/movt ; ldrb r0, [<player>] ; bx lr`) are wrapped where they are made (`hook_call`) and answer the
@@ -6298,7 +6814,8 @@ players 2..4 itself on the one Start; `team_play_get_player_score` makes players
   (`tm.kind`). The team fill takes its size from that pick (`tm.size`, read by `coop_teams_switched_on`); coop.cfg's
   `teams` still makes its one team game. A store an older card's 0-6 row left reads as near as it can
   (`coop_row_mode`: 3 Enhanced, 4-6 Classic). The right flipper held at Start still makes a co-op game (a team of one
-  alone) at 1 or 2, and a later Start in it adds a co-op teammate.
+  alone) at 1 or 2, and a later Start in it adds a co-op teammate - only on a build whose start menu the port does not
+  know (PAD-1449 round 10, below).
   Emulator-proven with Write-built override sets and their pinned runtime (rig kit `C:/tmp/PAD-1073`: tryset.py
   `<code> <card> <out> <default> <project> [chars]`, rig/job.sh steps the start menu entry by entry to `TARGET`; a
   fresh store so the row reads its default): Godzilla LE 1.16 (an index menu) at 1 Classic - entries 4-6 CO-OP PLAY,
@@ -6393,6 +6910,190 @@ the drawer call; the four with box names (Godzilla LE / Pro, X-Men LE / Pro) the
 read PLAYER 2 and box 2 PLAYER 1, after PLAYER 1 and PLAYER 2. The emulator has no Insider session, so the overlay
 never draws there (its draw gates on the session's state and a feature check); the drawer call's hook arms and full
 co-op games run with it.
+
+### Always on the start menu, Insider Connected per game (PAD-1443)
+
+daveyvandy: "I don't think we need to make it a setting in the service menu. I think we can just always have it available
+and if you select it then you don't send anything to insider connect." The app no longer puts a CO-OP PLAY row on the
+card (`coop_play.menu_asked` is always False), so coop.cfg has no `setting`, and a card of co-op and nothing else says
+`only` on its own. With no row the runtime's start menu always has CO-OP PLAY, and with characters ENHANCED CO-OP (kind 6,
+each teammate picks a character, its ability holds) and ENHANCED STANDARD, then TEAM PLAY 2 VS 2, 2 VS 1 and 3 VS 1
+(`team_menu_kinds`). CO-OP PLAY there is the plain style: `coop.plain`, no pick and no ability. The team games pick with
+the abilities. A card with the old row keeps the old behaviour (Off / Classic / Enhanced).
+
+Insider Connected on such a card is held back per GAME (`insider_per_game`): at the header of
+`/api/v3/game/session_start` the runtime latches `insider_game_held` from `coop_game_now()` (co-op teammates, or the
+start menu's cursor on one of our entries within TEAM_PICK_MS), and a teammate joining mid-game latches it for the rest
+of the game. While it is latched the session, high scores, events, the achievement query and (PAD-1108) the award are
+held as before; a Standard game is the game's own. A card with modes still holds everything always.
+
+
+### The start menu's play styles (PAD-1449)
+
+DoomWalrus666: "whenever a mode is selected from the start menu ... a dialog box ... would pop up and ask if player wants
+to continue in Normal, Normal with Character Selection, or Enhanced ... This would reduce the amount of options needed to
+scroll on the start menu." On a card with characters to pick and no CO-OP PLAY row (`sty_wanted`) the start menu has one
+entry per game of ours: CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1, 3 VS 1 (ENHANCED CO-OP and ENHANCED STANDARD are off
+it). A game begun from the menu holds ball 1's serve (`sty_hold`, first in `ci_serve_wrap`) for a chooser:
+**NORMAL** (co-op/team: `coop.plain`, no pick; Standard/challenge: the game's own game), **CHARACTERS** (a pick with no
+abilities: `coop.style` 2, which `coop_classic()` reads on a no-row card) or **ENHANCED** (`coop.style` 3). It follows our
+entries, the game's STANDARD and its challenges (`tm.own`: `sty_own_of_kind` on the entry lists, kind 0 and the port's
+`challenge_menu_kind`; `sty_own_of_index` on the index menus, Standard's index and `value comp_menu_challenge_<k>`, the
+game-mode table's entries with FG_PLAYER_CHALLENGE_MODE_ACTIVE, from `prolonged_comp.challenge_indices`) - never
+Competition or the DJ MIXER, and never a plain Start.
+
+- A Standard or challenge pick forms an Enhanced Standard game at ball 1 (so a Start in the chooser adds a player through
+  the game's own add) and dissolves it at NORMAL.
+- The chooser comes up once the game's start film (Godzilla's, with its language bar: `ci_film_up`) is down 0.5 s and no
+  co-op intro runs before its ball (`sty_may_show`); until then the flippers are the game's. Its flippers walk it, Action
+  takes one (no Action button: the one shown after 20 s).
+- It shows `PadCoopStyle_1..3` (`coop_play.style_card`, added with the pick's screens, the Classic patches always with
+  them now) and says `<GAME> <STYLE>`, what it is and how to pick on the top line.
+- After it the pick opens at once (the team games say their teams' lines once first); the co-op intro, where there is
+  one, plays after the chooser for a Standard or challenge game (`ci_film_due` leaves the game's film alone until then).
+- Insider Connected: Standard or a challenge stays the game's own while choosing and at CHARACTERS
+  (`coop_insider_free`); ENHANCED latches the rest of the game held, as a joining teammate does.
+
+Round 2 (DoomWalrus666: "Can we make this selection appear BEFORE the game starts, while still in the menu? ... the
+intro plays, THEN the character selection, which feels weird"). On the index menus (`team_menu_frame`: Godzilla, Jaws,
+John Wick, King Kong, Metallica, X-Men) the style is asked on the menu itself. The menus read no Start of their own: the
+game's Start button begins the game and the menu goes with it, and Start's switch descriptor has no handler bits to hold
+back at the drain (emulator, Godzilla LE 1.16). So the game start waits: `coop_start_game_wrap` (`site
+coop_start_game`, the call PAD-1316 wraps for the Insider lobby) first runs `sty_menu_ask`, which, when the menu's frame
+was seen in the last 0.5 s (`sty_menu_live`) on an entry the chooser is for (`sty_menu_kind`: ours, Standard, a
+challenge), sleeps in the game's `proc_sleep` while the menu keeps drawing:
+
+- the entry's name line (`comp_menu_end_msg`; a challenge's `value comp_menu_challenge_msg_<k>`, its game-mode table
+  entry's name message, `prolonged_comp.frame_lines`) says `<GAME> <STYLE>`, then what it is (`sty_menu_words`: THE
+  GAME AS IT IS, NO SPECIAL ABILITIES, POWERS UP `team_words`), turn about every 1.5 s, the game's own USE FLIPPERS TO
+  CHANGE / START TO SELECT under it. `coop.cfg` `team_words YOUR GODZILLA TEAM` (`coop_play.team_words`, written with
+  characters to pick). The chooser's card is not shown there: the pick's scene is not drawn in attract.
+- the flippers walk NORMAL, CHARACTERS, ENHANCED (`sty_menu_walk`, taken out of the frame's buttons, so the cursor stays;
+  the Competition and MODE CHALLENGE entries leave them to it, `sty_menu_up`).
+- the next Start takes the one shown (a press edge from the drain, `sty_menu_edge`, or the switch's level polled in the
+  wait); a minute alone, or the menu's frames gone 3 s, takes the one shown (`sty_menu_wait`). The game start then goes
+  on with the words it was called with, so an Insider lobby's popup, which comes before the start, is shown once.
+- the game that begins takes the style at once (`sty_begin` -> `sty_menu_preset`): Standard or a challenge at NORMAL is
+  the game's own game from its start; any other goes in where the card would have closed (the start film and any intro
+  over, `sty_tick`), so the pick follows the intro as it always has - with no card at ball 1. A plain Start (no menu)
+  never waits; a menu without the game start wrapped asks at ball 1 as before.
+
+Round 3 (DoomWalrus666: "There should not be a single entry for each type ... There should be: Standard, Challenge,
+Co-op, Teams ... when choosing one, the dialog opens to select Regular, characters, or enhanced"). Where the menu asks
+(`sty_wanted`, the index menus, the game start wrapped) `team_menu_kinds` puts two entries of ours on it, CO-OP PLAY and
+one TEAM PLAY (`TEAM_TEAMS`), not the three team games. Its step asks first which team game: the name line says `TEAMS
+2 VS 2`, then who plays (`sty_menu_shape_words`), the flippers walk 2 VS 2, 2 VS 1, 3 VS 1 (`smn.shaping`), Start takes
+one (`sty_menu_take`: a drain edge counts only once the press before it is let go) and `tm.kind` becomes it; then the
+style is asked as above. While the cursor is on one of ours the entry's caption, Standard's (`value
+comp_menu_end_caption_msg`, the game-mode table entry's caption message, `prolonged_comp.standard_caption`), says CO-OP
+or TEAMS (`team_kind_caption`), so the menu reads STANDARD, COMPETITION, CHALLENGE, ..., CO-OP, TEAMS.
+
+Round 4 (DoomWalrus666: the version asked only after Start, the card at ball 1 anyway, a menu that timed out left stuck
+on CO-OP or began the game, "the action button should be the primary selector not the start button", Action picks the
+mode, then the version, then Start begins; a version not chosen is regular). Round 2-3's wait inside the game start
+(`sty_menu_ask`) is gone: a menu that timed out under it left the call asleep and the step up for good, and its minute
+alone began the game. The step is now the menu's own and the game start never waits:
+
+- Action works the step from the menu's frame (`sty_menu_edge` sets `smn.act`; `sty_menu_frame`, `sty_menu_act`): it
+  opens the style step (TEAMS: its team step first), Action takes each. Godzilla LE 1.16's Action on the start menu
+  begins the entry's game through the game start itself, never the menu's buttons word (emulator), so on the live menu,
+  on an entry the chooser is for, with no Start pressed on it since, `coop_hides` keeps Action from the game at the
+  drain (`sty_menu_owns_action`; emulator: "switch 34: the game does not see it") - no game start, no Home Team
+  screen. A Start on the menu arms its pick first (`go`), so a Home Team screen it brings keeps its own Action (go on
+  without logging in). Where the drain cannot hide it, `coop_start_game_wrap` holds back the start Action began
+  (`sty_menu_held`, `sty_menu_hold_back`: Action in the last 0.6 s on the live menu, no Start since) and returns
+  without starting; the game's callers loop on whatever it answers.
+- Round 6 (DoomWalrus666: "Selecting a mode no longer brings up the other options"; "after I used left flipper and
+  start button to reset the game, the options are no longer available"; "it never works in the home team screen"): a
+  left flipper held alone out of a game (`sty_home_tick`) gives Action to the game - the Home Team screen's, and the
+  game's reset (left flipper + Start) ends the game under that hold and brings the Home Team screen too, with the mode
+  list under it (his videos). Round 5 kept it so until a game began, where Godzilla's Action on a mode begins the game:
+  NORMAL, never a step. Now the mode list's cursor walking after the hold (`smn.home_walk`, from `sty_menu_frame`; a
+  login or GAME MODE SELECT walks no mode) gives Action on a mode back to the step, and before that `sty_menu_edge`
+  notes the Action (`smn.hold_ms`) so a game it begins from a mode entry is held back (`sty_menu_held`, only a Start on
+  the menu - `go` - lets it through) and the step opens on it.
+- Round 7 (DoomWalrus666, on v1.561.1: "other times the action button does nothing on the home team screen, and
+  sometimes the version options do not appear"; his Home Team profile picker ignored Action): rounds 5/6 guessed the
+  Home Team screen from the left flipper, wrong both ways (Start brings it too; a walk outlived it). The game says it:
+  its `NetLoginOverlay` (the same on all 12 titles with `comp_menu_frame`) has a state word (`value
+  comp_menu_overlay_state`, singleton + 0x9c: 1 the plain menu, 2 attract, 3 Insider player boxes, 4 = 3 + its
+  game-mode select, 5 the Home Team roster, 6 = 5 + its game-mode select; forced to 1 each frame with no network) and a
+  sub-state word (`comp_menu_overlay_sub`, + 0x4c: 4 the game-mode select is up, 5 PRESS ACTION TO START GAME). Both
+  keep their values after the menu, so `sty_overlay_read` reads them at the menu's frame (`team_menu_frame`) into
+  `smn.ov` (`sty_overlay_kind`). On the plain menu Action on a mode is the step's as before; on the overlay's own
+  screens (logins, roster, profile picker, dialogs) it is the game's; in its game-mode select the Action that opens
+  the step is kept from the game and the one that takes the style reaches it too - Action there takes the mode and goes
+  back to the roster (it begins no game); at PRESS ACTION TO START GAME Action keeps the pick as Start does
+  (`sty_menu_go`). A port without the two values keeps rounds 5/6's left-flipper guess.
+- Round 8 (DoomWalrus666, on v1.561.7: "Once a version selection is made, version selection is no longer available
+  until a game is started and ended"; he took a version, then added a player): a Start on the live menu arms `go`
+  until a game begins, and rounds 4-7 gave the plain menu's Action to the game while it was armed (the Home Team
+  screen a Start brings has its own Action). A Start that adds a player begins no game and the menu draws on under the
+  Home Team screens, so `go` stayed armed and the plain mode list never opened the step again until a game was played.
+  With the overlay read, an armed Start keeps Action from the step only where the overlay is not known, or the plain
+  menu is off its mode list (`sty_go_keeps_action`; sub-state 4 is the mode list, kept as `smn.ov_sub`); a style taken
+  while it is armed re-arms it with the new pick. Emulator, Godzilla LE 1.16, the overlay forced to the plain menu
+  after a Start in the Home Team mode select: v1.561.7 began the game on that Action (NORMAL, no step), round 8 opened
+  the step and the game began as the style taken. Godzilla Pro 1.16 (his title) reads 1/4 on its plain menu.
+- Round 9 (DoomWalrus666, on v1.564.1: "When on Standard Regular (started via Start Button default), if Start button
+  is pressed during the Match screen, co-op intro plays and Enhanced mode is started"): PAD-1054's "held at Start" was
+  the right flipper down at the game's start or let go at most 1.5 s before it, and Godzilla LE 1.16 begins the game on
+  a Start in the match draw at once (emulator), so a right flipper tapped to hurry the draw along and let go just
+  before the Start made a co-op game of one: the co-op intro, then a character with its ability. Where coop.cfg names
+  the Start switch (`intro_start`) the drain keeps each Start out of a game and whether the button was down AT it
+  (`coop_go_edge`: `coop_go_ms`, `coop_go_held`); a game that starts within `COOP_GO_GAP_MS` (20 s) of that press is
+  the button's only when it was down at the press or is down at the start, for the co-op game of one
+  (`coop_solo_check`) and the intro's film (`ci_film_due`) both (`coop_start_held`). No such press (a port without
+  `intro_start`), as before.
+- With no step up the entry's line says the style taken and START TO PLAY, or its name and ACTION TO CHOOSE
+  (`sty_menu_rest_words`); leaving the entry forgets the choice.
+- Start on the live menu (`sty_menu_go`) keeps what the line says - the style taken, the one shown while a step is up,
+  else NORMAL - and the game start takes it (`sty_menu_begin`, no wait, `tm.seen_ms` refreshed so a login between
+  keeps the team fill); no card at ball 1.
+- A menu whose frames come back after `STY_MENU_GONE_MS` starts every step over (`sty_menu_walk`); `sty_menu_up` reads
+  0 once its frames stop, so nothing keeps the flippers. The game's own menu timeout goes to attract; nothing of ours
+  starts a game.
+- The co-op intro plays only in co-op and team games at CHARACTERS or ENHANCED (`ci_film_due` reads the menu's style
+  while the chooser waits, `coop.plain` after; `sty_close` and `coop_pick_open` never begin it for Standard or a
+  challenge, `coop.standard`): Standard or a challenge plays the game's own start film, language bar and music, then
+  the pick, and `coop_pick_hold` keeps ball 1 out of the lane until the character is taken (an intro begun after the
+  film had let it be served under the pick, where TIMED PLUNGER launched it). The handicap pick waits for the
+  character's (`hand_waits_for_coop`).
+- The game asks for its music right after its serve (`serve_ball`; Godzilla LE 1.16 request 66, 7 ms into a stock
+  game), so a Standard or challenge game holding ball 1 for the pick had none under its intro. `value serve_music`
+  (Godzilla LE 1.16: 66, from the emulator's sound log; Pro 1.16 too since round 5, where request 66 is the same
+  SE GZ MX MAIN PLAY START by the program's own Sound Test names) is asked for as the hold begins (`srv_music_early`,
+  `srv_music_wanted`); at the serve the game asks for none while it still plays, so it runs on unbroken.
+
+Round 5 (DoomWalrus666's list per mode: one intro video a game, played first; the co-op/teams intro only for Co-op and
+Teams at CHARACTERS or ENHANCED, with its music; language selection only during the intro; only the handicap in the
+lane; Challenge with no versions; handicaps never carried to the next game):
+
+- `coop_tick` began the intro for any game with teammates once the chooser closed - Standard at CHARACTERS/ENHANCED
+  (`coop.standard`) and co-op/teams at NORMAL (`coop.plain`) included, so it played after the game's own film, under the
+  pick. `ci_tick_begins` now asks for a co-op or team game with characters, and lets it begin while the chooser still
+  waits when the game's film was just swapped for the intro, so the intro's phase (`CI_FILM`, its sound on the carrier)
+  starts with the film; before, it started when the chooser closed, ~9.5 s on (emulator, LE 1.16), and the intro ran
+  silent.
+- One intro a game: a start film of the game's own that plays unswapped (`ci_film_swap`, `ci.own_film_game`) means no
+  intro of ours after it (`coop_intro_begin`).
+- No language window of ours with the ball in the lane: `CI_BALL` ends the intro instead of opening `CI_LANG`. On
+  Godzilla, the only title with PLAYER LANGUAGE SELECT, the language is the game's own bar over its start film, where
+  the intro plays.
+- A challenge is the game's own (`sty_chooser_own`): no ACTION TO CHOOSE, no step, Action the game's.
+- The handicap pick waits for the lane (`hand_may_open`) and starts at 0 each game (Handicaps, below).
+
+PAD-1558 (David, on his three-image Godzilla card: "if i do this from the stern IC menu, it doesn't have those extra
+options. i can only select co-op normal"): a co-op or team game that no step asked a style for plays the card's
+default, coop.cfg `style normal|characters|enhanced` (`coop.style_default`; the Modes tab's co-op panel, "Style when
+none is chosen"). That is Start pressed on CO-OP or a team game with no Action (`sty_menu_go`), a game begun from the
+Insider Connected Home Team screen, whose own game-mode select keeps Action (`sty_begin`, after `sty_default_normal`),
+and the right flipper or a held Start where those still begin co-op (`coop_style_held`). `sty_default_for` gives the
+game's own STANDARD and challenges NORMAL whatever the line says. No line (or NORMAL, which the app writes as none, or a
+project with the characters' pick off) is the game as it was. The style is then what the chooser's would be
+(`sty_close`): CHARACTERS and ENHANCED pick a character at the first ball. Emulator: Godzilla LE 1.16 Heisei V2.3
+(image 1 of David's card), Start on CO-OP and on TEAM PLAY 2 VS 2 with `style characters`: CHOOSE YOUR GODZILLA at ball 1 (without the line: NORMAL, no pick). The emulator has no Insider login, so the Home Team screen's route is
+proven only as the same `sty_begin` path.
 
 ### Co-op awards (PAD-1028)
 
@@ -6636,12 +7337,31 @@ player 1's ball waited 20 s for its pick, player 2's was served at the Action pi
     co-op: player 2's ball waits to be served until their character is picked
     co-op: player 2's ball is served after 4513 ms (the character is taken)
 
+PAD-1478: only the Godzilla ports had `site serve_ball`, so on every other title ball 1 came to the lane before the
+pick. portcoop.serve_ball reads it off each build's own program - the ball start's `mov r0, #3 ; bl <serve> ;
+mov r0, #0x26 ; mov r1, #0`, 54 words after its first-ball call (63 on Jaws, Jurassic Park The Pin, Star Wars ELG),
+the same on all 53 shipped programs - and it is a generated line (portgen), as `coop_first_ball` is. A Start with
+the right flipper held (PAD-1054's co-op game of one) formed on the tick after the serve, so the serve now asks first
+(`coop_solo_check`). And our words on the game's BALL line are fitted to `value coop_ball_msg_max` (default 16; 0
+none): the older titles strcpy that line into a fixed buffer, and the pick's `PLAYER 1 PICK  20: ALPHA` crashed
+Aerosmith, Batman, Bond, Guardians Pro, Star Wars and Stranger Things at a game's start (on main too). Fitting drops
+double spaces, keeps a closing `BALL %d` whole, and the pick says `P1 ALPHA 20`. `value serve_music` is on the start
+menu's titles too (the request right after the serve in the emulator's sound log: Jaws 66, John Wick
+77, King Kong 124, Metallica 65, X-Men 191 - the first of the two long tracks it asks there). Emulator: 53 of 53 builds hold ball 1 until the character is taken.
+Not every game asks for none while that music still plays: X-Men asks for 191 again at the serve, and its record was
+looked up again (the track started over 6.6 s in). Taking its steal flag away did not help (it was looked up again all
+the same), so from our early request until 3 s past the serve, the game's repeat of it while ours plays is not passed
+on: the sound worker is given request 0 (no record: nothing plays) and the track plays on (`srv_worker`, `srv_tick`;
+the sound worker is hooked at the co-op arm where the port names `serve_music`). Emulator: X-Men LE's 191 is not looked
+up again and still plays a second after the repeat.
+
 PAD-1045's guard (an Action press at a launch is not half of the save's double press) reads the same flags: Godzilla
 LE's shooter lane level byte reads the opposite sense to its flippers', so the lane said "out" while the ball waited and
 a press there counted toward x2 (emulator). Without the flags it reads `lane` as before.
 
 PAD-1054 (DoomWalrus666): a player alone picks too. A game whose start (`game_start`) comes with `button` held, or
-let go of at most 1.5 s before, is a co-op game of ONE when it plays one player, CO-OP PLAY is not Off (any of Co-op,
+let go of at most 1.5 s before (PAD-1449 round 9: where the Start switch is known, down AT the Start that began it, or
+at the start itself), is a co-op game of ONE when it plays one player, CO-OP PLAY is not Off (any of Co-op,
 Team 2v2, Team 2v1; always, with no `setting`) and there is a pick: player 1 picks at once and the ability holds as a
 teammate's. Its score goes on the game's own boards, no co-op awards follow it and the top line stays the game's own
 `BALL n`. A Start in its first ball still adds a teammate (any Start, button held or not, as in a co-op game), or with
@@ -6649,6 +7369,38 @@ a team mode on begins the team game, player 1 keeping the character.
 
     co-op: the right flipper was held at Start - one player with a character (the game's own boards; a Start in ball 1 still adds a teammate)
     co-op: the right flipper was held at Start - no character pick (CO-OP PLAY is Off)
+
+PAD-1449 round 10 (DoomWalrus666, on v1.566.1: "Please remove the function of starting Co-op when holding down right
+flipper, it is no longer necessary with the new mode options"): the button held at Start makes no co-op game where the
+start menu has CO-OP PLAY to pick one with (the start menu hooked, `tm.armed`). Every place the held button turned a
+Start into co-op reads `coop_start_button_held()` instead of the button itself: the team of one above, the co-op intro
+(`ci_film_due`, and TIMED PLUNGER answered off for it), the Start that began the game (`coop_go_edge`) and a held Start
+in ball 1 of a one-player game adding a co-op teammate (`coop_add_wrap`: now a competing player, as a plain Start). On
+a build whose start menu the port does not know the hold is the only way into co-op, and it stays. coop.cfg
+overrides either way:
+
+    hold on                   the button held at Start makes a co-op game even with the start menu's CO-OP PLAY
+    hold off                  never
+
+The button still walks the character pick and the menus; only its Start meaning goes. `mode.log` says which, once
+the start menu is armed:
+
+    co-op: the right flipper held at Start starts no co-op - the start menu's CO-OP PLAY does (the start menu has CO-OP PLAY)
+
+PAD-1449 round 11 (DoomWalrus666: "Sometimes language selection did not appear during the intro. This happened
+sporadically"): Godzilla's PLAYER LANGUAGE SELECT bar and its flipper toggle both ask one check each time, has play
+begun (`site language_begun`, LE 1.16 0x1712cc, Pro 1.15/1.16 0x16d8f4, their only two callers). It answers the rule's
+own cached byte, else `data language_play_begun` (LE 0x712748), which the game clears at a Start. A ball launched, or a playfield
+switch the game counts as play, makes it answer yes, and from then on the bar's two lines are written empty and a
+flipper flips nothing. A ball still rolling or kicked out after a reset or a quick restart, or a launch, did that during
+the intro (emulator, LE 1.16: the ball launched 1 s into a Standard game's film, 3 of 3 games with no bar at all; the
+global byte poked alone changed nothing). While the game's intro screen is up in ball 1 (`ci_film_up`), the check is
+refused and answers 0 (`lang_bar_kept`), so the bar and its flips last as long as that screen, for our intro swapped in
+or the game's own film; after it the game's own answer counts again. Armed with the co-op characters or an intro on the
+card (`coop_chars_arm`), as the language keys' veto is:
+
+    language: the game's PLAYER LANGUAGE SELECT bar stays up through the intro screen in ball 1, whatever the playfield switches do
+    language: play began (the ball launched, or a playfield switch) while the game's intro screen is up in ball 1 - its PLAYER LANGUAGE SELECT bar and flips are kept until that screen closes
 
 `mode.log`:
 
@@ -6743,6 +7495,19 @@ the name, and `<NAME> - <WHAT IT DOES>` under it. coop.cfg `screens <scene>` nam
 once the scene is up, keeps them hidden, shows the one the pick is on, and the top line then says only `PLAYER 2
 PICK`. With modes they go in the modes' own HUD pass (mode_assets.build); co-op alone, Write rewrites the HUD itself.
 
+**The card on a held left flipper at a later ball (PAD-1450).** Beside the pick's screens each character gets a view
+card `PadCoopView_<n>` (the pick card's look with only that character: no roster strip, no count, no how to choose,
+the title without its CHOOSE, a header box whose words line `PadCoopView_<n>_Words` the runtime fills with `PLAYER 2`
+or `TEAM 1 P2`), and the HUD gets a hint pill `PadCoopPeek` ("HOLD LEFT FLIPPER TO SEE CHARACTER CARD") above the
+bottom-right score panel. A turn that begins with its teammate's character already taken (never the ball they pick
+on) shows the hint until the ball leaves the shooter lane (the plunger flags going from waiting to not, the lane
+switch moving after it waited, or with neither 20 s); while the left flipper is held the view card replaces it.
+Godzilla's own left flipper hold opens its CITY CONTROL pages over everything, and the card comes first: while the
+ball sits in the plunger a left flipper press is kept from the game (the pick's edge hiding, `coop_hides`) with the
+card up, and after 4 s of holding the press is handed to the game mid-hold (`edge_give_held`: its level byte reads
+pressed again), the card goes and the game's own pages follow. Once the ball is out the flipper is the game's.
+Cards built before this have neither node and show nothing.
+
 **The game's start logo stays off the pick (PAD-1107).** A game whose start-of-game logo is a scene of its own, drawn
 over the HUD, would cover the card when the pick opens at the game's start (Godzilla: the GODZILLA logo reveal, at a
 CO-OP PLAY start with a teammate's Start, or a team start). The port names it:
@@ -6792,8 +7557,12 @@ way round, -3 with no ball save). Any other game's are worked out of its program
 in by thirds - level 1 the first third a step, level 2 two thirds two steps, level 3 all of them three steps.
 
 **The pick.** At each player's first ball (the ball byte is 1, the player's pick not yet shown this game) the game's
-top line ("BALL %d", co-op's borrow) reads `P2 HANDICAP 0`; the flippers walk it, starting at what that player had
-last game (0 at power-up, and 0 for everyone after a game reset with Start + the left flipper: it ends without the game's own game_over); the ball's first score takes it. The player's level holds from the game's first read of an
+top line ("BALL %d", co-op's borrow) reads `P2 HANDICAP 0`; the flippers walk it, starting at 0 every game (PAD-1449
+round 5, DoomWalrus666: "Any handicap selections should not carry over to the next game ever": `hand_game_check` puts
+every level back to 0 at each new game); the ball's first score takes it. It opens only once the ball waits in the
+shooter lane with nothing of the start up (`hand_may_open`): not while the game's start film shows (its language bar
+has the flippers), a co-op intro plays, the style chooser is up or a character pick is open or to come, nor before ball
+1 is served where the plunger flags tell. The player's level holds from the game's first read of an
 adjustment in their first ball: the game reads the ball save time as it serves the ball, before the pick shows, so
 ball 1's save is the level the pick opened at and every later ball's the one taken. Before their first ball the
 getter answers the operator's own values: nothing the game reads for every player before then carries anyone's
@@ -6816,6 +7585,22 @@ adjustment by each player on each ball): two players, player 1 -1 and player 2 +
 written at the pick (battles 2 / 0, the operator's 1), the heat ray read 8 (its own 20) in player 2's turns and 20 in
 player 1's, the ball save 11 / 15 (the operator's 12) from ball 2; a second game, both players' ball 1 save at their
 kept level.
+
+## Color-blind insert colors and spoken scores (PAD-1589)
+
+Nothing for a mode to call: the Play options tab's two ticks put `access.cfg` beside the runtime
+(`plugins/stern/accessibility.py`; docs/plans/pad1589_accessibility.md):
+
+    cvd     <preset> <row>          1 red-green, 2 blue-yellow; the COLOR BLIND row's value (0 Off, 1, 2), 0 = no row
+    spoken  <row> <left>,<right>    the SPOKEN SCORES row's value (1 On), 0 = no row; the flipper buttons' switches
+    only                            the card carries no modes (no score gate: these change no score)
+
+**Color blind**: every tick, each RGB insert no mode holds is read as the game shows it and, where the preset moves
+its color, held in the preset's color on a layer of ours over the game's; a mode's own colors are remapped where
+`lamp_write` sends them, so `pm_lamp_*` calls need nothing new. One-color inserts keep their lens's color.
+**Spoken scores**: the number words ride a carrier of their own (`sounds.cfg` `sword` lines); at each ball's end the
+runtime says "player N <score>" and holds the end of the ball for it (as `pm_ball_end_hold`: a mode asking a longer
+hold gets the longer one), and the left flipper button held two seconds in attract says each player's last score.
 
 ## Inactivity pauses the timers (PAD-1022)
 
@@ -6973,6 +7758,106 @@ panel showed them, both marker ids in player order; game 2 with the server down:
 apart, dropped, and the machine played on; game 3, server back: posted as game_number 3.
 Elvira 3 1.13 (its port names no game_over), one player, three balls: after the last drain nothing was pressed, and 30 s later `game 1 over (play stopped with no new ball)` posted 2,269,300, the score the game's own end-of-game screen showed; one report, none between balls. An earlier run whose job pressed Start inside the 30 s sent the finished game's 500,100 at the next game's first ball (`the next game started`).
 
+### Live events during a game (PAD-1575)
+
+David (idea 9): "a live event feed for streaming ... score, ball and mode events over the network to an OBS overlay or
+a second screen". The Network tab's **Also during the game** (under the Score feed's address, off by default) adds a
+`live` line to `scorefeed.cfg`, and with it the runtime posts, besides each game's report, one small JSON object for
+each thing that happens while a game is played, to the same address:
+
+    {"source":"PAD score feed","event":"ball_start","seq":12,"game":"Godzilla Premium/LE 1.16","game_number":3,
+     "ms":81234,"time":1794326400,"players":2,"player":2,"ball":1,"scores":[123450,0]}
+
+| event | when |
+|---|---|
+| `game_start` | the bus's game_start |
+| `ball_start` | the bus's ball_start (after a `player_change` when the player up changed) |
+| `player_change` | the player-up byte changed in a game |
+| `score` | a score changed: at most once a second (LIVE_SCORE_MS), while scores change |
+| `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
+| `tilt` | the port's tilt event |
+| `ball_end` | the bus's ball_end |
+| `game_end` | a game's report is queued: its final scores and number, just before the report itself |
+
+Every event carries the whole state - players, the player up, that player's ball, every score - so an overlay needs
+only the latest. `seq` counts events since boot (a gap: some were dropped); `game_number` is the number the game's
+report will carry; `ms` the runtime's clock. The players and ball are the game's own bytes when `scorefeed.cfg` has
+`players <player> <count>` (the app writes it off co-op's finder, `portcoop.player_change`: the framework's player-up
+byte, the ball in play next to it, and the count of players, so a player added with Start shows at once); without it
+they are counted (the most players seen up, the ball starts of each player).
+
+It never holds the game: its own non-blocking socket, stepped once a tick after the report's own work (so a game's
+end goes out before the next game's start), 1.5 s for each part of a post, and no second try. An event the server
+does not take is dropped and the next ones wait 5 s; 24 wait at most (the oldest go first), and a score update
+waiting is replaced by the next instead of queueing behind it. mode.log:
+
+    score feed: live - while a game is played its events are posted too (bus 0x4d game, 0x25 ball, a ball end, ...)
+    score feed: live - the players and each ball read off the game's own bytes
+    score feed: live - from the port's site events: multiball start multiball end
+    score feed: live - the first event was taken (HTTP 204)
+    score feed: live - an event was not taken (the server refused the connection): dropped, as the next ones are ...
+    score feed: live - the server takes them again (HTTP 204); 3 event(s) dropped meanwhile
+    score feed: live - game 1: 61 event(s) posted, 0 dropped; the live work on 21750 ticks: 4 us a tick on average,
+      at most 921 us, 0 tick(s) over 1 ms (two clock reads back to back took up to 34 us: the host's own pauses)
+
+The sample overlay (`examples/score_feed_overlay/`: `overlay_server.py`, standard-library Python, takes the posts and
+serves `overlay.html`, a transparent page for an OBS Browser source that reads its `/state` four times a second) is
+what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`.
+
+**Proof** (emulator, Godzilla LE 1.16, real speed, hidden and muted; the stub server is the sample overlay server on
+127.0.0.1): a card of the runtime with two rig instruments (a mode of ours started by a trigger file, the game's own
+Battle vs Ebirah started and stopped through its rules) and `scorefeed.cfg` with `live` and `players 0x00713b94
+0x007d116c`. Game 1, two players (the second added with Start in ball 1: `players` 2 from the next event on), each
+ball tilted and drained: 61 live events in order - game_start, ball_start p1 b1, the card mode and the battle's
+mode_start / mode_end, then for each ball tilt, ball_end naming the player and ball that ended, player_change,
+ball_start - then game_end with 5,273,940 and 23,940, and the game's own report after it; score updates never closer
+than 1000 ms. Game 2, one player, the server stopped for 20 s mid-game: one refusal said, 3 events dropped (seq
+67 -> 71), the server taken again, the game played on, its game_end and report posted. The live work: 4 us a tick on
+average over 21,750 ticks, at most 921 us, none over 1 ms (game 2, with the outage: 7 us, one tick of 3.9 ms).
+
+## Online co-op (PAD-1479)
+
+Captain Gordon (Discord): "A peer to peer mode for spike 2 co op mode, where asynchronous gameplay effects a shared
+target like a high score" - machines in different places, teams (Team Godzilla against Team King Ghidorah, taking over
+cities as their scores pass the targets), a Pokemon island that fills up with every Pokemon rescued. It rides on the
+score feed above: the Network tab's **Online co-op** points the card's feed at the campaign's server and adds four lines
+to `scorefeed.cfg`:
+
+    online Kaiju War                  the campaign the machine plays in
+    team Team Godzilla                its team in it
+    machine Dave's Godzilla LE        its own name
+    key monster-island                the campaign's join key (when the server asks for one)
+
+and each game's report then carries them, and the game's online COUNTS, after `insider`:
+
+    ...,"insider":[null],"campaign":"Kaiju War","team":"Team Godzilla","machine":"Dave's Godzilla LE",
+    "key":"monster-island","counts":{"cities_saved":2,"kaiju_hits":14}}
+
+A count is a number a mode of yours adds to through the game - up to 8 names a game, each letters, digits and `_ - .`
+(up to 23): `pm_online_add(name, n)` from C, a blocks mode's **Add to online count**, or a mode file's `online` lines
+(the Modes tab's Scoring page, **Online co-op counts**):
+
+    online start <count> <n>            as the mode starts
+    online shot <count> <n> <mask>      on every hit of <mask> while it runs
+    online won <count> <n>              as it ends won: its end shot made, or its clock run out when it has none
+    online end <count> <n>              as it ends, however it ends
+
+`pm_online_count(name)` is this game's count so far; `pm_online()` is 1 when the card plays in a campaign. The counts
+start from nothing at each game's start and are counted only while a game is played (and only with the score feed or
+online co-op on: a card with neither counts nothing). A card whose modes count but which plays in no campaign still
+sends `counts` on its score feed.
+
+**The server** (`python -m pinball_decryptor.online_coop_server --campaign campaign.json`) adds every machine's games
+up per team: the campaign's goal is each game's score (a co-op game's team score once, every player's otherwise) or one
+named count, and the teams race for one region at a time - the first whose progress reaches the region's target takes
+it, and every team starts again on the next. It answers 200 for a game counted, 202 for one it takes without counting
+(a resend), 400 / 403 for what it refuses (another campaign, a wrong join key, a team the campaign has not), serves
+its page, `map.png` and `state.json`, and posts the map to a Discord webhook as regions fall. The **vanilla** campaign
+needs nothing designed: one team, every game's score, five rising goals - one shared high score for every machine.
+The campaign file (the Network tab's **Save campaign file**) is what the server runs and what the other machines'
+owners load (**Load campaign file**) to join it. The machines post plain http:// to an IPv4 address and look no names
+up, so the server needs a fixed public IPv4 address (a small cloud server, or a home computer with the port forwarded).
+
 ## Records of your own on the high scores (PAD-1280)
 
 The Modes tab's **High scores…** keeps the project's records (`plugins/stern/mode_records.py`, the project sidecar's
@@ -7002,6 +7887,73 @@ back):
   modes' challenge champions, PAD-660/663), unless the Attract tab's Champions tick is off.
 - mode.log: `records: <NAME> - player 1 <n>, ...` at each game's end, then `... beats ...: the game's initials entry`
   or `... record stands`.
+
+## Saved progress: what a mode keeps between games (PAD-1402)
+
+A mode's variables last a ball, a mode or a game, `pm_read_file` only reads, and a record (above) is a high-score
+entry no mode can read back. Saved progress is the place for what must outlive the game and the power-off: a Story
+mode's chapter, New Game Plus, a character unlocked for good. The runtime keeps a small store of numbers by name
+(`pad_mode_runtime.c` "SAVED PROGRESS") on the card's data partition, beside the challenge scores:
+
+    long long pm_saved_get(const char *key, unsigned player, long long dflt);   /* the value, or dflt */
+    int       pm_saved_put(const char *key, unsigned player, long long value);  /* 1 kept */
+    unsigned  pm_saved_stamp(unsigned player);   /* changes when player's owner does, or the store is cleared */
+
+- **Whose.** Player 0 is the machine's: one value for everyone. Players 1-4 are that player's: their Stern Insider
+  Connected login while they are logged in (the 16-byte user id the game keeps per player, read where co-op reads it:
+  `coop_play.insider_users`), else the game's player slot. So a logged-in player's story follows them to whatever
+  player number they start as; a guest's belongs to the slot. Read your values again whenever `pm_saved_stamp(p)`
+  changes (a login, a logout, a clear).
+- **Keys** are letters, digits and `_ . : -`, up to 47. Values are `long long`.
+- **The file**: `/dump/pad_saved_progress`, one `<owner> <key> <value>` line each (owner `m`, `p1`..`p4` or
+  `u<32 hex>`), 16 KB at most. A put changes memory; the file is written whole (a new file renamed over the old) about
+  two seconds after a change, never on every change. A changed value moves to the end, and when the file would pass its
+  size the lines at the front (the values longest unchanged) make room.
+- **Clearing it**: the service menu's **SAVED PROGRESS** row (Custom Code page; `menu_settings.SAVED_PROGRESS`),
+  `1 = Keep, 2 = Clear`. Whenever it reads Clear (for 5 s: a booting game's records may read a moment's value first)
+  the runtime clears every value and puts the row back to Keep. Its default is Clear, so a factory reset (every row
+  back to its default) clears the progress with the game's own settings, and so does the row's first boot.
+  The Keep the runtime puts back is the game's memory only: the game stores its settings (`/data/nv/<title>/NVM`, a
+  ring of numbered generations) only when it saves them - its menu on a change, Guided Setup's Save & Exit, a factory
+  reset. Measured on X-Men LE 0.98: two games and a power cycle later the stored row still said Clear. So the store
+  keeps a line of its own (`! row <stamp>`): the newest settings generation (number and a hash of its head) when the
+  Keep was put back. A boot that reads Clear with that generation still the newest is the old Clear: not cleared
+  again. A newer one means the game saved its settings since - with the Keep in them, unless it was a factory reset or
+  the operator's Clear - so it clears. A boot that reads Keep, or a new generation saved while the row shows Keep,
+  drops the line. On the shared MORE SETTINGS rows (PAD-1382) the value is the runtime's word, which a factory reset
+  does not reach: there only the row clears it.
+- **On a card** only when one of its modes uses it: the Write looks for `pm_saved_` in each mode's C (a blocks mode's
+  is written from its blocks) and puts `saved.cfg` beside the runtime (`saved_progress.cfg_text`):
+
+      on
+      clear <the SAVED PROGRESS row's value: an address, or MSET_BASE + 4k on the shared rows>
+      nvm /data/nv/<title>/NVM         where the game saves its settings' generations
+      users <manager> <A> <B>          where the game keeps its players' Insider logins
+
+  With the store off, `pm_saved_get` answers `dflt` and `pm_saved_put` does nothing (0).
+
+**Blocks**: a variable's reset **never: saved, each player's** (`"saved"`) or **never: saved, for everyone**
+(`"saved_all"`) keeps it between games. It is read when the game starts (and again when a player logs in, or the
+store is cleared) and each change is kept; a game's start, a ball's end and the mode's start never zero it. A shared
+variable may be saved too (key `shared:<name>`: every mode naming it keeps the same value); a mode's own is
+`<slug>:<name>`. New Game Plus is a Set block putting the chapter back to 0.
+
+## The operator's VIDEO MODES (PAD-1668)
+
+A card that carries a video mode (a `modes/<slug>/video_mode.json` of the Video modes tab) gets **VIDEO MODES** in the
+game's own service menu (`menu_settings.VIDEO_MODES`, beside CO-OP PLAY and HANDICAP; help line "Video modes: 0 = Off,
+1 = Short, 2 = Normal, 3 = Long"), Normal to start with. A mode reads it with
+
+    int pm_video_modes(void);   /* 0 Off, 1 Short, 2 Normal, 3 Long; 2 when the card has no such setting */
+
+read from the row each call, so an operator's change counts at once. The Write puts `videomodes.cfg` beside the
+runtime (`video_modes_setting.cfg_text`: `setting <the row's value: an address, or MSET_BASE + 4k on the shared
+rows>`); without it (no video mode, no spare row left) or with a value that is not mapped, the answer is 2.
+
+Proof (emulator, X-Men LE and Pro 0.98; `docs/plans/pad1402_saved_progress.md`): a 2-player game and a 1-player game
+counted each player's balls and everyone's total on from the store, power cycles kept them, and a factory reset (the
+title's NVRAM wiped) put the row back at Clear: the runtime cleared the store and the next game counted from 1. A
+power cut before the game had saved its settings after such a clear booted on the same Clear: not cleared again.
 
 ## Expression light shows (PAD-1040)
 
@@ -7047,7 +7999,7 @@ Up to 32 shows, 128 steps a lane, 8 sound ids a show. A lane with no steps leave
 steps ran out holds them dark.
 
 **In step with the song, not a clock.** A show's time is where its song IS: the played-sample count of the voice of
-the channel playing its request (voice `+12`, `value sound_voice_played`, 44,100 a second; the channel and voice layout
+the channel playing its request (voice `+12`, `+24` on Spike 3, `value sound_voice_played`, 44,100 a second; the channel and voice layout
 is the framework's, the same on all 68 ports; measured on Led Zeppelin LE 1.22 and Rush LE 1.19). A re-used voice shows
 its last sound's count for a tick or two, so the show takes the count once it has moved off its first reading and
 advances with the game's clock; until then (and on a port without the channel lines) it runs on its own clock from the
@@ -7090,3 +8042,234 @@ In step with the song (C:/tmp/PAD-1040/probe/sync_probe.c, a show whose speakers
 song): the colour matched the song's second in every frame away from a second's edge while it played (73 of 79), while
 the probe held the song's count for 3 s (25 of 25: the lights held), after it let go (16 of 16: the mixer's own cursor,
 13 s, and the lights jumped to it), and from the replay on; the probe's stop handed the lights back 251 ms later.
+
+### Cabinet lights your cabinet adds (PAD-1448)
+
+Friday (Pinside): "add speaker light effects to stern games that don't have them ... stranger things or Munsters".
+31 ports name no blades and no speaker lights (Stranger Things, Munsters, Mando, TMNT, Iron Maiden, Avengers,
+Aerosmith, Beatles, Guardians, Sword of Rage, Bond 60th, Jurassic Park and Star Wars Home). Their node directory still
+lists node 2, Cabinet Lights (520-8511-00, the board Stern's Expression Lighting kit and the game-driven speaker kits
+hang off), as device group 1, with nothing on it: a fitted board is registered and never sent a light. A board at an
+address the directory does not list is "UNEXPECTED NODE ADDRESS", so node 2 is the one an older cabinet can carry.
+
+`addcab.cfg` (beside the runtime, or /dump on a rig; the Expression lights tab writes it with the shows):
+
+    channels <n>                              the board's channels added, G R B a pixel (at most 360)
+    fixture <channel> <u> <x> <y> <name>      a pixel: its first channel, its place on its strip and on the drawing
+
+`addcab_arm` runs right after the port gate, in the constructor, before the game's static initialisers copy its light
+and device counts out of read-only data. It checks the build against the port's `value addcab_lights` /
+`addcab_devices`, copies the two tables with a light and device per channel appended (each a copy of the port's
+`value addcab_clone` light, on group 1, its channel the index, a free `addcab_slot`), repoints `data addcab_light_tab` /
+`addcab_dev_tab` and raises `data addcab_light_n` / `addcab_dev_n`. The game then configures node 2 channel by channel
+and refreshes it itself, and each fixture is a cabinet light of the runtime's (CAB0 on, `pm_cab_*`, cabshow.cfg).
+The port lines are each build's own (lampmap.added_cabinet_lines; addcab_map.py writes the shipped ports'; a derived
+port drafts its own), never a recipe's. On a rig, run_game.sh answers node 2 when addcab.cfg is staged.
+
+**Emulator-proven** (docs/plans/pad1448_added_cabinet_lights.md): on all 21 latest builds that take them, 23 added
+speaker lights (Godzilla's layout) - 69 channel configs on node 2, and a show's red, green and blue on every pixel in
+the game's own colour frames (cmd b6 / 96).
+
+## Moving pictures (PAD-1655)
+
+A mode can draw pictures of its own over the game's display, placed freely every frame: position, scale, turn,
+alpha, tint and depth per quad, words in the card's own font, and a switch that covers the game's display. It is
+the drawing half of a video mode (the video mode maker, PAD-1654). The calls are in `pad_mode.h` ("moving
+pictures"); `gfx_test_mode.c` is a whole example.
+
+```c
+static int set, orb, font;
+static void on_tick(void)
+{
+    if (!set) { set = pm_gfx_load("my_mode.padgfx"); orb = pm_gfx_picture(set, "orb"); font = pm_gfx_font(set, ""); }
+    if (pm_gfx_begin()) {
+        struct pm_quad q = { 0 };
+        q.pic = orb; q.x = 680; q.y = 384; q.ax = q.ay = 0.5f; q.turn = pm_ms() / 10 % 360; q.alpha = 1;
+        q.tint = PM_RGB(255, 128, 0);
+        pm_gfx_quad(&q);
+        pm_gfx_text(font, "HIT THE TARGET", 680, 40, 48, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 1);
+        pm_gfx_end();
+    }
+}
+```
+
+**The picture set** is one `.padgfx` file beside `mode.so` (or in `/dump` in the emulator), written by
+`pinball_decryptor/plugins/stern/gfx_set.py`: PNGs (each named after its file), PAD's own placeholder shapes
+(`--placeholder`), and a font - the card's own from an extract (`--card-font <extract>`, laid out by the same
+rule the Scenes preview uses, so the letters are the game's) or a desktop one (`--ttf`). A picture is at most 2048
+a side; many small ones go in one sheet, and a quad draws a part of it (`sx, sy, sw, sh`). A quad's anchor
+(`ax, ay`, 0..1 inside that part, 0, 0 its top left) lands at `x, y` and it turns and scales about it; `blend`
+`PM_GFX_ADD` adds its light (glows, sparks) where `PM_GFX_NORMAL` lays it over. This is the backend contract of the
+video mode engine's draw list (docs/plans/video_mode_maker.md section 4): pictures are drawn premultiplied, a set
+says whether it stores them so.
+
+**Where it draws.** At the end of every frame the game builds, in its own `eglSwapBuffers` (the import slot is
+found from the game program's relocations the first time a mode loads a set, so no port names a site for it). The
+pictures go to the GPU there, a few MB a frame; then the newest list the tick finished is drawn with a program of
+the runtime's own and every piece of GL state touched is put back. The game's display is never held back: its frame
+is built as before and the quads go on top, so nothing of the game (a magnet's hold, a coil) ever waits on a mode's
+drawing. A list not replaced is drawn again; `pm_gfx_clear` takes it off.
+
+**When it ends.** When the mode stops running (`pm_end`, its ball, the game's end) its list comes off the glass at
+the next frame, the cover with it, and its sets' textures and memory are freed. `pm_gfx_free` frees one sooner.
+
+**The budget**, logged once a minute while armed (`gfx: in the last 60 s ...`): the frames that went to the glass
+and how many carried the list, quads a frame, the runtime's part of a frame in microseconds, a list's build time on
+the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
+`docs/plans/video_mode_spike2_drawing.md`.
+
+## Video modes for C authors: where to start (PAD-1670)
+
+A video mode needs no C: the Video modes tab makes one from game kinds and rule cards, and New mode > Video mode starts
+one from a whole game. This section is for a C author who wants to read how one works, drive one from a mode of their
+own, or add code of their own to one.
+
+**Start from a starter.** Three whole games ship with the app, each a `video_mode.json` with its art, sounds and clips
+(placeholders made for PAD), in `pinball_decryptor/core/video_mode/starter_games/<id>/`:
+
+| Starter | Its phases (game kinds) |
+|---|---|
+| `night-harbour` | a chase (steer between lanes, fire, dodge, pick up), a boss (hit its weak points with Action as the sight passes), alternate the flippers to get away |
+| `star-hopper` | a thrust flight (hold Action to climb, right flipper fires), a boss (the mothership's engines), a tug (hold the flipper shown and mash Action; alternate to shake off a grab) |
+| `rooftop-showdown` | rhythm (press on the beat), a sequence from memory, fast dodges, a shield held |
+
+Each runs intro clip, phases, then a won or a lost clip. The document's format is `video_mode.schema.json` beside the
+engine; each key is described in `docs/plans/video_mode_maker.md` section 3.
+
+**The engine** is one C file set, `pinball_decryptor/core/video_mode/engine/` (`vm_engine.h` says how to use it): the
+same C runs in mode.so on the machine, in the app's player (WebAssembly) and in the tests. The compiler
+(`core/video_mode/compiler.py`) turns a document into a pack; then:
+
+```c
+static vm_engine e;                 /* about 0.6 MB: keep it static */
+vm_load(&e, pack, pack_len);
+vm_start(&e, 1, 0);                 /* the play's seed (the app plays seed 1), the level */
+while (vm_step(&e, buttons)) {      /* once every 1/60 s; buttons: VM_IN_LEFT | VM_IN_RIGHT | VM_IN_ACTION held,
+                                       VM_IN_CLIP_DONE when the clip the engine asked for has ended */
+    /* e.list is this step's draw list; e.events[] and e.cues[] what happened and what to play */
+}
+```
+
+The engine never draws and never reads a clock: the same pack, seed and buttons give the same draw list, step for
+step, on every machine.
+
+**Try one without a machine.** `python -m pinball_decryptor.core.video_mode.harness <video_mode.json> --bot` plays it
+with the engine's test player and prints what happened (phases won and lost, clips, the end); `--inputs <file>` plays a
+recording (one byte of `VM_IN_*` bits a step, as the app's player saves), `--record <file>` writes one, `--engine wasm`
+runs the app's own build (needs Node).
+
+**The match check.** A run's last line is `END steps=N hash=H outcome=O score=S`: H is a hash of every step's draw
+list. The same document, seed and buttons give the same H natively, in the app's player and on the Spike 2's ARM build
+of mode.so; that is how "what you play in the app is what the machine plays" is checked, with your art in or the
+starter's (`tests/test_video_mode_starters.py` swaps every picture of each starter and checks all three). On the
+machine the runtime logs the same line (`vm <slug>: END ...`), so a recording replayed there must end on the same H
+(below, "A video mode on the machine").
+
+**Play one from your own mode.** A video mode is a code mode of its own in mode.so. Your mode asks for it and hears how
+it went through one shared struct (`vm_link.h`, the same a blocks mode's Play video mode step uses):
+
+```c
+#include "vm_link.h"
+PAD_VM_LINK(night_harbour);         /* pad_vm_night_harbour: the video mode's folder, anything not a letter, digit or _ made _ */
+static unsigned asked;
+static void play_it(void)
+{
+    if (!pad_vm_night_harbour.present) { pm_log("no video mode on this card"); return; }
+    pad_vm_night_harbour.ask_mult = 1;                  /* a multiplier earned before it, 1 none */
+    asked = ++pad_vm_night_harbour.ask;                 /* it starts over your mode, which stands still under it */
+}
+static void on_tick(void)
+{
+    if (asked && pad_vm_night_harbour.answered == asked) {
+        asked = 0;
+        if (pad_vm_night_harbour.won) pm_log("won %d phases", pad_vm_night_harbour.phases_won);
+        /* also: played, points, score, kills, pickups, add_a_balls, extra_balls, jackpots, multiplier */
+    }
+}
+```
+
+**Code of your own inside one.** A custom phase calls a step function of yours every play step: "A video mode's own
+step" below. It runs only where your C is (the machine), not in the app's player.
+
+**Its sizes and where it plays.** MODE_LIMITS.md, "Video modes": every platform and what it takes.
+
+## A video mode on the machine (PAD-1660)
+
+A video mode (the Video modes tab, `<project>/modes/<slug>/video_mode.json`) goes on the card as a code mode of its
+own: Write, Try it, Start mode now, the card's `pad_modes.zip` and Copy to carry it with nothing of their own. Before a
+build lists the code modes, `plugins/stern/video_mode_build.py` writes beside the document, where anything changed:
+
+| File | What it is |
+|---|---|
+| `<slug>.c` | GENERATED: `VM_FOLDER`, `VM_TITLE`, then the data, the engine, its sound and `vm_runtime.h` |
+| `assets.json` | GENERATED: its sounds (the machine's files, PAD-1667) and its clips, cue `v<n>` for the engine's clip n |
+| `machine/vm_data.h` | the compiled pack, seed 1 (the app's player's), the machine name of each sound and clip |
+| `machine/vm_*.c`, `*.h` | the engine's own sources, the same C the app's player is built from |
+| `machine/<slug>.padgfx` | its pictures and font sheets, each named `a<atlas>` as the engine names them |
+| `machine/*.wav` | its sounds, 48 kHz, each bed baked to keep its loop |
+
+It is compiled as the app's player compiles it (the fonts as baked, the same pictures, seed 1), so the machine's draw
+lists are the player's for the same buttons. One video mode of a project carries the engine's code; the others include
+only its header (one copy in mode.so). The picture set goes beside mode.so (`/usr/local/padmode/<slug>.padgfx` on a
+card, `/dump` under Try it); `pad_modes.zip` carries the source and leaves `machine/` out (the build makes it again).
+
+**A play** (`vm_runtime.h`): Start mode now (`/dump/<slug>.start`) in a game; `pm_begin`, then `pm_screen_game(1)` (the
+ball held where it waits, the flippers dead, the four buttons the mode's, the ball search waiting); the picture set
+loads (the engine waits for it, at most 3 s); the game's music fades. Each tick the engine steps 60 times a second of
+the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step; a cabinet with no Action button, whose buttons.cfg names none, plays Action with Start, which a screen game hides from the game too: PAD-1672);
+its sound cues go out through `vm_sound.h`; a clip card plays the mode's clip full screen (`pa_clip_full`) with nothing
+of ours over it and tells the engine when it ended (a clip with no file stands as the engine's card 2 s, as in the
+app); the newest list is drawn at the game's next frame, the game's display covered while the list says so. The end,
+won or lost after its clip, and every end from outside (a tilt or slam, the ball's end, the game's end, the screen
+game's cap or the game taking it back) do the same: its music fades, the list comes off, the cover goes, the set is
+freed, `pm_screen_game(0)` gives the ball, the flippers and the buttons back, `pm_end`. The log's last line is the
+native runner's: `vm <slug>: END steps=N hash=H outcome=O score=S (why)`.
+
+For the emulator only (never on a machine): `/dump/<slug>.replay` (`seed S level L offset O`) plays the buttons of
+`/dump/<slug>.inputs` (the app player's recording, one byte a step) instead of the cabinet's; `/dump/<slug>.holds`
+names steps the engine stops at (its list stays on the glass) until `/dump/<slug>.go` appears. That is how a frame on
+the machine is compared with the app's at the same step (`scripts/proof_pad1660_rig.py`).
+
+Where it can play (PAD-1672): every Spike 2 title's newest version, proven in the emulator (`docs/plans/pad1672_video_modes_every_spike2_title.md`, `modes/newbuild/vmjob.sh`). The title profile's part `video` (`mode_project._video_cannot`) is off on Spike 3 and on a port without the screen game's sites (`VIDEO_SITES`, the buttons read on their own level, `data plunger_device`): the Modes tab marks the video mode's row "not on this game" with the reason, the change scan says Write stops at it, and Write and Try it refuse it (`code_plan`).
+
+What it pays into the pinball game and how a game starts it are PAD-1668's; Try it from the video mode editor is
+PAD-1669's.
+
+## A video mode's own step (PAD-1665)
+
+A video mode is made without code: game kinds, and for the rest rule cards (when this happens, then do that;
+docs/plans/video_mode_rules.md). A phase whose kind is `custom` is only its things and its cards. For a maker who
+wants code of their own there, the video mode engine (`pinball_decryptor/core/video_mode/engine/vm_engine.h`) calls
+a step function of yours once every play step of every custom phase, after the phase's cards and before its things
+collide:
+
+```c
+#include "vm_engine.c"
+static vm_engine E;
+/* a coin every time Action is pressed; the phase won after two seconds of play */
+static void my_step(vm_engine *e, int32_t phase, void *user)
+{
+    if (vm_button_pressed(e, VM_BTN_ACTION)) { vm_spawn_thing(e, 2, 300 << 16, 300 << 16); vm_add_points(e, 7); }
+    if (e->t >= 120) vm_end_phase(e, 1);
+}
+...
+vm_load(&E, pack, len);
+vm_set_step_hook(my_step, 0);       /* before vm_start; NULL calls nothing */
+vm_start(&E, seed, 0);
+```
+
+It may read the buttons (`vm_button_held`, `vm_button_pressed`), the play (`e->t` steps into the phase, `e->score`,
+`e->health`, `e->values[]` in 16.16, the things in `e->th[]`, `e->player`), and change it only through
+`vm_spawn_thing` (a kind's index, stage px in 16.16; its slot or -1), `vm_remove_thing`, `vm_add_points`,
+`vm_set_value` (kept inside the value's range; a timer set runs from it) and `vm_end_phase` (1 win, 0 lose, at the end
+of the step). Those keep the engine's bounds. It runs under the engine's rules: no malloc, no floats, no stdio, a
+fixed amount of work a step. Two things to know:
+
+- **Only where your C is.** The app's player and Try it play the engine built for the browser, which has no hook:
+  there a custom phase plays its cards only. Say so in the phase's objective, or keep what the hook does to what the
+  cards cannot.
+- **The same everywhere it runs.** A replay is the same only if the hook is: it must decide from the engine's state
+  and buttons alone (no clock, no other randomness).
+
+`tests/test_video_mode_rules.py::test_the_step_hook_runs_a_makers_own_c` builds the example above with the engine
+and plays it.

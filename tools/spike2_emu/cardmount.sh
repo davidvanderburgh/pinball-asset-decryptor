@@ -44,10 +44,18 @@ CARDS=$PAD_CARDS          # per rig slot (padpath.sh): a slot unmounts only its 
 # Ubuntu, the app's runtime and the app's data disk, sized for the newest build of every title. Without it (a
 # machine without the store, a reboot before the logon task ran) the cache is $PAD_HOME/cardcache as it always was.
 # PAD_CARD_CACHE_DIR names another.
+# THE USER'S CACHE DISK (PAD-1459). A user has no store, and their cache lived inside a Linux disk that only ever
+# grows on C:. The app now gives it a disk of its own (rigdata.ensure_cache_disk: pad-cardcache.vhdx, XFS with
+# reflink, attached by name at /mnt/wsl/padcache in every distro), moves the old cache into it once (cachedisk.sh
+# move), and the copier below shares each new copy's identical blocks with what is there (storededupe.py): a custom
+# build is the stock card with a few files changed, an LE card shares 73-80% with its Pro. cache_kind `disk`.
+CACHE_DISK=${PAD_CACHE_DISK_MOUNT:-/mnt/wsl/padcache}
 if [ -n "${PAD_CARD_CACHE_DIR:-}" ]; then
     CACHE=$PAD_CARD_CACHE_DIR
 elif [ -d /mnt/wsl/cards/cardcache ] && mountpoint -q /mnt/wsl/cards 2>/dev/null; then
     CACHE=/mnt/wsl/cards/cardcache
+elif [ -d "$CACHE_DISK/cardcache" ] && mountpoint -q "$CACHE_DISK" 2>/dev/null; then
+    CACHE=$CACHE_DISK/cardcache
 else
     CACHE=$PAD_HOME/cardcache
 fi
@@ -80,7 +88,7 @@ fi
 # The space the copier leaves free. On a distro's own disk that space is the distro's (cardstage.sh asks 30 GB);
 # the store holds nothing but the cache, so it keeps only a margin - with the library pinned in it, that margin is
 # the difference between an older version cached and one booted where it lies.
-if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then
+if [ "$CACHE" = /mnt/wsl/cards/cardcache ] || [ "$CACHE" = "$CACHE_DISK/cardcache" ]; then
     CACHE_KEEP_GB=${PAD_STORE_KEEP_FREE_GB:-2}
 else
     CACHE_KEEP_GB=${PAD_CACHE_KEEP_FREE_GB:-8}
@@ -235,8 +243,21 @@ cache_in_use() {   # <label>
 # Where the entry's image stands (PAD-739), for the Cache window and the clean-ups:
 #   ok           the image is there with the entry's stamp - the copy is what a boot of it uses
 #   changed      the image is there but rebuilt or replaced since (or the entry has no stamp): never used again
-#   gone         its folder is there but the file is not (deleted or renamed): never used again unless it comes back
+#   gone         its folder is there but the file is not (deleted or renamed), and the folder was scratch (a ticket's
+#                C:\tmp\PAD-n, /tmp, /var/tmp, %TEMP%, a staging folder): never used again unless it comes back
+#   lost         the same, but the folder was somebody's own (a Desktop, Documents, OneDrive, a games drive): the
+#                cached copy may be the LAST copy of a custom build (PAD-1453: "Godzilla ... daveyvandy modes v36",
+#                whose OneDrive Desktop source was deleted, sat in the cache as the only copy left). Nothing
+#                automatic takes it - not the copier making room, not --cache-prune, not the app's clean-up; only
+#                a delete someone asks for (--cache-drop, the Cache window)
 #   unreachable  its folder is not there either (a drive not attached, a share offline): may be used again
+# A folder is scratch when its path says so; anything else counts as somebody's own.
+src_is_scratch() {   # <image path>
+    case $1 in
+        /tmp/*|/var/tmp/*|*/tmp/*|*/Temp/*|*/temp/*|*/pytest-of-*|*/pad_cardstage*|*/PAD-[0-9]*/*|*/pad[0-9]*/*) return 0 ;;
+    esac
+    return 1
+}
 cache_source_state() {   # <label>
     local s img
     s=$(cat "$CACHE/$1.src" 2>/dev/null) || { echo changed; return; }
@@ -246,11 +267,25 @@ cache_source_state() {   # <label>
     case $(readlink -f "$img" 2>/dev/null) in "$(readlink -f "$CACHE" 2>/dev/null)"/*) echo changed; return ;; esac
     if [ -f "$img" ]; then
         cache_valid "$img" "$CACHE/$1.raw" "$CACHE/$1.src" && echo ok || echo changed
-    elif [ -d "$(dirname "$img")" ]; then
-        echo gone
+    elif [ -d "$(dirname "$img")" ] || src_drive_present "$img"; then
+        # (a whole folder deleted from a drive that IS attached is as gone as a file deleted from it: PAD-1453 found
+        # Heisei v36's build folder removed from the Desktop and its copy read as a drive merely offline)
+        if src_is_scratch "$img"; then echo gone; else echo lost; fi
     else
         echo unreachable
     fi
+}
+# Is the drive (or share) the image was on attached right now? /mnt/<letter> with something in it; any other path
+# is on a Linux disk that is always there.
+src_drive_present() {   # <image path>
+    local root
+    case $1 in
+        /mnt/wsl/*) return 1 ;;
+        /mnt/?/*) root=${1:0:6} ;;
+        /mnt/*) return 1 ;;
+        *) return 0 ;;
+    esac
+    [ -d "$root" ] && [ -n "$(ls -A "$root" 2>/dev/null | head -1)" ]
 }
 
 # THE CACHE'S OWN SIZE LIMIT (PAD-739). cache_make_room evicted only when `df` said the disk was nearly full - and on
@@ -258,15 +293,35 @@ cache_source_state() {   # <label>
 # it. So on a machine without the store nothing was ever evicted: a user's ~/cardcache reached 150 GB over a month of
 # custom Godzilla builds, the distro disk 226 GB on C:. A limit on what the cache itself holds is the bound df cannot
 # give. `cardmount.sh --cache-limit N` saves it beside the cache (.limit_gb, 0 = none); without one it is 64 GB on a
-# distro disk (PAD_CACHE_MAX_GB) and none on the store, which is its own sized disk holding nothing else.
+# distro disk (PAD_CACHE_MAX_GB).
+# THE STORE HAS ONE TOO (PAD-1453). It had none ("its own sized disk holding nothing else"), so cardcache grew until
+# the store's 600 GB maximum was in sight: 103 GB on 2026-11-19, nearly all of it ticket scratch (C:\tmp\PAD-n
+# builds booted once) - and the store's file never shrinks, so C: paid for every byte. The library lives beside the
+# cache now (PAD-966: /mnt/wsl/cards/library, outside this count), so the cache holds only what is NOT the library:
+# 25 GB (PAD_STORE_CACHE_MAX_GB) is three or four custom builds in flight.
 cache_limit_gb() {
     local v
     v=$(tr -dc 0-9 2>/dev/null < "$CACHE/.limit_gb")
     if [ -n "$v" ]; then echo $((10#$v)); return; fi
-    if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then echo 0; else echo "${PAD_CACHE_MAX_GB:-64}"; fi
+    if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then echo "${PAD_STORE_CACHE_MAX_GB:-25}"; else echo "${PAD_CACHE_MAX_GB:-64}"; fi
 }
+# ON THE USER'S CACHE DISK (PAD-1459) the limit counts what the disk really holds: `du` counts every file's blocks
+# in full, shared or not, so five custom builds of one title holding 1.3 builds' worth of unique data read as five -
+# and the 64 GB would have held exactly as many builds as before. The disk holds nothing but the cache (and the
+# dedupe's hash index, a few MB), so its own used blocks, less what the empty filesystem takes (.base_kb, written
+# when it was made), are the cache's size. XFS finishes its pending frees before it answers statfs, so a measure
+# right after an eviction already sees it gone.
 cache_used_kb() {
-    local u
+    local u b
+    local d=${CACHE_DISK:-/mnt/wsl/padcache}
+    if [ "$CACHE" = "$d/cardcache" ] && mountpoint -q "$d" 2>/dev/null; then
+        u=$(df -k --output=used "$d" 2>/dev/null | tail -1 | tr -d " ")
+        b=$(tr -dc 0-9 2>/dev/null < "$d/.base_kb")
+        if [ -n "$u" ]; then
+            u=$(( u - ${b:-0} )); [ "$u" -lt 0 ] && u=0
+            echo "$u"; return
+        fi
+    fi
     u=$(du -ck "$CACHE"/*.raw "$CACHE"/*.raw.partial 2>/dev/null | tail -1 | cut -f1)
     echo "${u:-0}"
 }
@@ -401,6 +456,7 @@ cache_make_room() {   # <img> <own-copy-path>
             if cache_pinned "$vlabel"; then pinned=$((pinned + 1)); continue; fi
             case $(cache_source_state "$vlabel") in
                 changed|gone) vboot=0 ;;       # its image is gone or changed: dead weight, first out
+                lost) pinned=$((pinned + 1)); continue ;;   # maybe the last copy (PAD-1453): never taken to make room
                 # ok, or unreachable (a drive not attached: it may boot again once it is) - by its last boot
                 *) vboot=$(stat -c %Y "$CACHE/$vlabel.boot" 2>/dev/null \
                            || stat -c %Y "$f" 2>/dev/null) || continue ;;
@@ -413,7 +469,7 @@ cache_make_room() {   # <img> <own-copy-path>
             if [ $(( free - need )) -ge "$keep" ]; then
                 # only the limit is unmet, by cards in use or the library's: the disk has the room, so cache anyway
                 if [ "$over" = 1 ]; then
-                    room_say "[card] the cache is over its $(( limit / 1048576 )) GB limit and nothing else can go - in use, or the library's ($pinned)${1:+ - caching anyway}"
+                    room_say "[card] the cache is over its $(( limit / 1048576 )) GB limit and nothing else can go - in use, the library's, or the last copy of a deleted build ($pinned)${1:+ - caching anyway}"
                 fi
                 return 0
             fi
@@ -423,7 +479,7 @@ cache_make_room() {   # <img> <own-copy-path>
                 return 1
             fi
             ROOM_WHY=disk
-            room_say "[card] disk too full to cache ($(( free / 1048576 )) GB free, want $(( (need + keep) / 1048576 )) GB) and nothing evictable ($pinned library cards kept) - running off the original"
+            room_say "[card] disk too full to cache ($(( free / 1048576 )) GB free, want $(( (need + keep) / 1048576 )) GB) and nothing evictable ($pinned library cards or last copies kept) - running off the original"
             return 1
         fi
         if [ -n "${why:-}" ]; then
@@ -448,6 +504,31 @@ cache_make_room() {   # <img> <own-copy-path>
         rm -f "$CACHE/$victim.raw" "$CACHE/$victim.raw.partial" \
               "$CACHE/$victim.src" "$CACHE/$victim.log" \
               "$CACHE/$victim.boot" "$CACHE/$victim.pid"
+        cache_settle
+    done
+}
+
+# XFS GIVES AN EVICTED CARD'S BLOCKS BACK IN THE BACKGROUND (PAD-1459). On the user's cache disk a card that shares
+# blocks is thousands of extents, and XFS frees a deleted file's extents after the unlink returns: measured, six
+# Godzilla builds deleted, the disk read 9.7 GB used for a minute before it read its empty 1.96. Measured straight
+# after a delete, the limit (cache_used_kb, the disk's own use there) still saw the card and evicted the next - and
+# the next, until the cache was empty. So after a delete on that disk, wait until its use stops falling: two
+# readings 2 s apart with nothing more freed, at most PAD_CACHE_SETTLE_S (90). Nothing on the other kinds, whose
+# du-based count sees a delete at once.
+cache_settle() {
+    [ "$(cache_kind)" = disk ] && [ "${DRY:-0}" != 1 ] || return 0
+    local a b same=0 t0
+    t0=$(date +%s)
+    sync -f "$CACHE" 2>/dev/null
+    a=$(df -k --output=used "$CACHE" 2>/dev/null | tail -1 | tr -d " ")
+    [ -n "$a" ] || return 0
+    while [ $(( $(date +%s) - t0 )) -lt "${PAD_CACHE_SETTLE_S:-90}" ]; do
+        sleep 2
+        b=$(df -k --output=used "$CACHE" 2>/dev/null | tail -1 | tr -d " ")
+        [ -n "$b" ] || return 0
+        if [ "$b" -lt "$a" ]; then same=0; else same=$((same + 1)); fi
+        [ "$same" -ge 2 ] && return 0
+        a=$b
     done
 }
 
@@ -460,7 +541,7 @@ card_label() {   # <img>
 }
 
 # WHAT A CARD WILL COST THE DISK (PAD-964), without copying or evicting anything: one tab-separated line
-#   check <TAB> state <TAB> need_kb <TAB> free_kb <TAB> keep_kb <TAB> evict_n <TAB> evict_kb <TAB> store|distro
+#   check <TAB> state <TAB> need_kb <TAB> free_kb <TAB> keep_kb <TAB> evict_n <TAB> evict_kb <TAB> store|disk|distro
 #         <TAB> host <TAB> label <TAB> image
 # state: off (PAD_CARD_CACHE=0: the game reads the image where it lies), cached (a valid copy is there), copying
 # (a copier is on it now), room (the copy fits as the cache stands), evict (it fits once evict_n older entries,
@@ -496,7 +577,11 @@ cache_check() {   # <img>
     printf 'check\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$state" "${need:-$(cache_need_kb "$img")}" "$ROOM_FREE_KB" \
         $(( CACHE_KEEP_GB * 1048576 )) "$ROOM_EVICT_N" "$ROOM_EVICT_KB" "$(cache_kind)" "$host" "$label" "$img"
 }
-cache_kind() { if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then echo store; else echo distro; fi; }
+cache_kind() {
+    if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then echo store
+    elif [ "$CACHE" = "${CACHE_DISK:-/mnt/wsl/padcache}/cardcache" ]; then echo disk
+    else echo distro; fi
+}
 
 # AN IMAGE THAT ALREADY LIVES ON THE CACHE'S DISK IS BOOTED WHERE IT LIES (PAD-966): a copy of it would be the same
 # bytes on the same disk at the same speed. Two cases. A file inside the cache itself: ~/cardcache has been a symlink
@@ -511,7 +596,7 @@ on_cache_disk() {   # <img>
     local r c
     r=$(readlink -f "$1" 2>/dev/null) && c=$(readlink -f "$CACHE" 2>/dev/null) && [ -n "$r" ] || return 1
     case $r in "$c"/*) return 0 ;; esac
-    [ "$(cache_kind)" = store ] || return 1
+    case $(cache_kind) in store|disk) ;; *) return 1 ;; esac
     [ -e "$r" ] && [ "$(stat -c %d "$r" 2>/dev/null)" = "$(stat -c %d "$c" 2>/dev/null)" ]
 }
 
@@ -535,12 +620,16 @@ library_copy() {   # <img>
 # come off D: again. This takes, in one pass: an unfinished copy with no copier on it; an entry whose image state is
 # `changed` (a rebuilt image, or a stamp naming the copy itself); and every other entry that is not the library's and
 # was last booted (never booted: copied) more than KEEP days ago - KEEP 0 leaves the library alone in the cache.
-# Never one in use or being copied. With DRY=1 it says what it would take and takes nothing. Tab-separated:
+# Never one in use or being copied, and never the last copy of a deleted build (source state `lost`, PAD-1453).
+# THEN THE LIMIT (PAD-1453): what is left, least recently booted first, until the cache is under cache_limit_gb -
+# the copier enforced the limit only when a NEW copy came in, so a cache nothing new went into stayed over it.
+# With DRY=1 it says what it would take and takes nothing. Tab-separated:
 #   prune  <TAB> why <TAB> label <TAB> real_kb            taken (with DRY=1: would be)
-#   kept   <TAB> why <TAB> label <TAB> real_kb            why: pinned | in use | copying | booted N days ago
+#   kept   <TAB> why <TAB> label <TAB> real_kb            why: pinned | in use | copying | last copy ... | booted N days ago
 #   pruned <TAB> taken_n <TAB> taken_kb <TAB> kept_n <TAB> kept_kb     the sum, last
 cache_prune() {   # <keep-days>
     local keep=${1:-30} keep_s now f l why last kb st seen="" n=0 nkb=0 kn=0 kkb=0
+    local limit used=0 lru=""
     keep_s=$(( keep * 86400 )); now=$(date +%s)
     CACHE_READERS=$(cache_readers)
     take() {   # <why> <label> <kb>
@@ -563,14 +652,32 @@ cache_prune() {   # <keep-days>
         if cache_pinned "$l"; then hold pinned "$l" "$kb"; continue; fi
         st=$(cache_source_state "$l")
         if [ "$st" = changed ]; then take "dead: its image changed, or the stamp names the copy itself" "$l" "$kb"; continue; fi
+        if [ "$st" = lost ]; then hold "last copy: its image was deleted from a folder of your own - save it out, or delete it by hand" "$l" "$kb"; continue; fi
         last=$(stat -c %Y "$CACHE/$l.boot" 2>/dev/null || stat -c %Y "$f" 2>/dev/null || echo 0)
         if [ $(( now - last )) -ge "$keep_s" ]; then
             if [ "$keep" = 0 ]; then why="not the library's ($st)"; else why="not booted in $keep days ($st)"; fi
             take "$why" "$l" "$kb"
         else
-            hold "booted $(( (now - last) / 86400 )) days ago" "$l" "$kb"
+            # a candidate for the limit pass below; held for now
+            lru="$lru$last"$'\t'"$kb"$'\t'"$l"$'\n'
         fi
     done
+    limit=$(( $(cache_limit_gb) * 1048576 ))
+    if [ "$limit" -gt 0 ]; then
+        used=$(cache_used_kb)
+        [ "${DRY:-0}" = 1 ] && used=$(( used - nkb ))
+    fi
+    while IFS=$'\t' read -r last kb l; do
+        [ -n "$l" ] || continue
+        if [ "$limit" -gt 0 ] && [ "$used" -gt "$limit" ]; then
+            take "over the cache's $(( limit / 1048576 )) GB limit, least recently booted" "$l" "$kb"
+            # measured again after a real delete: on the XFS store (PAD-1453) a file's du counts blocks it shares
+            # with others, so what a delete frees can be less than its du
+            if [ "${DRY:-0}" = 1 ]; then used=$(( used - kb )); else cache_settle; used=$(cache_used_kb); fi
+        else
+            hold "booted $(( (now - last) / 86400 )) days ago" "$l" "$kb"
+        fi
+    done < <(printf '%s' "$lru" | sort -n)
     # a copy that never finished with no copier on it, and sidecars whose card is gone (as --cache-list's leftovers)
     for f in "$CACHE"/*.raw.partial "$CACHE"/*.src "$CACHE"/*.log "$CACHE"/*.boot "$CACHE"/*.pid "$CACHE"/*.need; do
         [ -e "$f" ] || continue
@@ -766,7 +873,17 @@ cache_pick() {
                 echo "[card] local cache copy FAILED (disk full?); runs still work off D:"
             fi
             rm -f "$pidf"
-        ' _ "$img" "$copy" "$stamp" "$pidf" "$SELF" \
+            # SHARE ITS BLOCKS (PAD-1459): on the cache disk, the finished copy shares every block it has in common
+            # with what is cached already - the stock card a custom build was made from, the LE beside a Pro. Off
+            # the boot path: the copy is published and its pid file gone before this starts, at the lowest CPU and
+            # disk priority, one at a time (flock) - a card booting now reads the same bytes either way, and an
+            # interrupted pass resumes at the next copy (the hashes it finished are kept).
+            if [ -n "$6" ] && [ -f "$copy" ] && command -v flock >/dev/null 2>&1; then
+                echo "[card] sharing identical blocks with the rest of the cache"
+                nice -n 19 ionice -c3 flock -w 3600 "$6/.dedupe.lock" \
+                    python3 "$self/storededupe.py" dedupe --quiet-s 0 "$6" 2>&1 | tail -3
+            fi
+        ' _ "$img" "$copy" "$stamp" "$pidf" "$SELF" "$( [ "$(cache_kind)" = disk ] && echo "$CACHE_DISK" )" \
             </dev/null >> "$CACHE/$label.log" 2>&1 &
         echo $! > "$pidf"
         give_back "$pidf" "$CACHE/$label.log"
@@ -973,7 +1090,22 @@ title_dir() {
             [ -f "$s/game" ] && [ ! -L "$s" ] && { basename "$d"; return 0; }
         done
     done
+    # PAD-1279: a PAD TEST CARD's games partition holds no game, only its own
+    # test files under testcard/ - which the card's selector reads as
+    # /games/testcard, so that is the "title" a test card run binds.
+    [ "${PAD_TESTCARD:-}" = 1 ] && [ -d "$m/testcard" ] && [ ! -L "$m/testcard" ]         && { echo testcard; return 0; }
     return 1
+}
+
+# PAD-1279: a test card built with no files of its own has an EMPTY games
+# partition (only the DEFAULT PAD TEST CARD, which lives in the selector). Its
+# run still needs a title directory to bind, so it gets an empty one of the
+# rig's own, one component under its parent like every answer here.
+testcard_none() {
+    local d="$ROOT/dump/testcard_none/testcard"
+    mkdir -p "$d" || return 1
+    echo "[card] a PAD test card with no files of its own: an empty /games/testcard" >&2
+    echo "$d"
 }
 
 # ITEM 77: cache-manager queries. No image argument and no mount - these are
@@ -991,7 +1123,7 @@ if [ "${1:-}" = "--cache-list" ]; then
     #                        own mtime, the last-used stand-in for a card never booted
     # leftover <TAB> label <TAB> real_kb <TAB> mtime <TAB> use   (PAD-739) a copy that never finished, or sidecars
     #                        whose card is gone: no .raw. use: copying|-
-    # limit <TAB> limit_gb <TAB> used_kb <TAB> dir <TAB> store|distro   (PAD-739)
+    # limit <TAB> limit_gb <TAB> used_kb <TAB> dir <TAB> store|disk|distro   (PAD-739; disk: PAD-1459)
     CACHE_READERS=$(cache_readers)
     for f in "$CACHE"/*.raw; do
         [ -e "$f" ] || break
@@ -1020,7 +1152,7 @@ if [ "${1:-}" = "--cache-list" ]; then
         if copier_alive "$CACHE/$l.pid" "$CACHE/$l.raw" || cache_in_use "$l"; then u=copying; else u=-; fi
         printf 'leftover\t%s\t%s\t%s\t%s\n' "$l" "${rk:-0}" "${m:-0}" "$u"
     done
-    if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then k=store; else k=distro; fi
+    k=$(cache_kind)
     printf 'limit\t%s\t%s\t%s\t%s\n' "$(cache_limit_gb)" "$(cache_used_kb)" "$CACHE" "$k"
     df -k --output=avail,size "$CACHE" 2>/dev/null | tail -1 \
         | awk '{printf "disk\t%s\t%s\n", $1, $2}'
@@ -1215,7 +1347,10 @@ fi
 # mounted from, and the next mount picks the local copy up. Without this, a
 # card mounted before the cache feature ever ran would stay slow forever.
 if [ -d "$MNT" ] && mountpoint -q "$MNT" 2>/dev/null; then
-    T=$(title_dir "$MNT") || die "$MNT is mounted but holds no game"
+    if ! T=$(title_dir "$MNT"); then
+        [ "${PAD_TESTCARD:-}" = 1 ] && { testcard_none; exit $?; }
+        die "$MNT is mounted but holds no game"
+    fi
     # async: the mount in use stays on whatever it was mounted from, so the
     # copy only helps the NEXT mount - a rejoin must not block on it (item 74).
     cache_pick "$IMG" "$LABEL" async >/dev/null
@@ -1281,6 +1416,7 @@ mountpoint -q "$MNT" 2>/dev/null || die "fuse2fs did not mount $(basename "$SRC"
 
 T=$(title_dir "$MNT") || {
     fusermount -u "$MNT" 2>/dev/null
+    [ "${PAD_TESTCARD:-}" = 1 ] && { testcard_none; exit $?; }
     die "mounted, but no directory in it holds a game ELF"
 }
 

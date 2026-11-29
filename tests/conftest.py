@@ -7,6 +7,58 @@ import sys
 
 import pytest
 
+from tests import _worker_budget
+
+# PAD-1606: the DCS tools download on first use on Windows; no test may
+# reach the network for them by accident.  Tests of the fetch delenv this.
+os.environ.setdefault("PAD_NO_TOOL_DOWNLOAD", "1")
+
+
+# ---------------------------------------------------------------------------
+# PAD-1536: `-n auto` takes a share of one machine-wide worker budget, so
+# two tickets testing at once share the CPU instead of each taking every
+# core.  A run alone still gets the full count.  tests/_worker_budget.py.
+# ---------------------------------------------------------------------------
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_xdist_auto_num_workers(config):
+    if hasattr(config, "workerinput") or not _worker_budget.enabled():
+        return None                  # None: xdist's own count
+    from xdist.plugin import pytest_xdist_auto_num_workers as xdist_count
+    total = _worker_budget.budget(xdist_count(config))
+    capman = config.pluginmanager.getplugin("capturemanager")
+
+    def say(msg):
+        if capman is not None:
+            with capman.global_and_fixture_disabled():
+                sys.stderr.write(msg + "\n")
+                sys.stderr.flush()
+        else:
+            sys.stderr.write(msg + "\n")
+
+    n = _worker_budget.claim(
+        total, where=_worker_budget.where_label(config.rootpath), say=say)
+    if n < total:
+        say("test workers: %d of %d (sharing the machine with other runs)"
+            % (n, total))
+    config._pad_budget_claimed = True
+    return n
+
+
+def pytest_configure(config):
+    if hasattr(config, "workerinput") or not _worker_budget.enabled():
+        return
+    n = getattr(config.option, "numprocesses", None)
+    if (isinstance(n, int) and n > 0
+            and not getattr(config, "_pad_budget_claimed", False)):
+        _worker_budget.record_fixed(
+            n, where=_worker_budget.where_label(config.rootpath))
+
+
+def pytest_unconfigure(config):
+    if not hasattr(config, "workerinput"):
+        _worker_budget.release()
+
 
 # ---------------------------------------------------------------------------
 # Capability probes
@@ -62,6 +114,64 @@ def _bash_usable():
 HAS_WSL = _wsl_usable()
 HAS_BASH = _bash_usable()
 HAS_DOCKER = shutil.which("docker") is not None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _private_temp_dir(tmp_path_factory):
+    """The temp folder is the session's own, inside pytest's (which keeps
+    the last few runs and drops the rest).
+
+    PAD-1596: code the tests drive makes its scratch with
+    ``tempfile.mkdtemp`` / ``gettempdir()``, and what a test did not clean
+    up stayed in the developer's real ``%TEMP%`` - 452 ``spike2_grow_*``
+    build folders of untitled test builds were found there, which the app's
+    own space keeper then counted as a user's leftovers.  Child processes
+    get it too (``TEMP`` / ``TMP`` / ``TMPDIR``)."""
+    import tempfile
+    short = sys.platform == "darwin"
+    if short:
+        # macOS caps a unix socket path at 104 bytes and pytest's folder there
+        # is long (/private/var/folders/../pytest-of-runner/pytest-0/popen-gw1):
+        # gpg's agent socket in a temp GNUPGHOME no longer fitted.  A short
+        # folder of the session's own instead, gone when the session ends.
+        d = tempfile.mkdtemp(prefix="padt-", dir="/tmp")
+    else:
+        d = tmp_path_factory.getbasetemp() / "systemp"
+        d.mkdir(exist_ok=True)
+    keys = ("TEMP", "TMP", "TMPDIR")
+    was = tempfile.tempdir, {k: os.environ.get(k) for k in keys}
+    tempfile.tempdir = str(d)
+    for k in keys:
+        os.environ[k] = str(d)
+    try:
+        yield str(d)
+    finally:
+        tempfile.tempdir = was[0]
+        for k, v in was[1].items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        if short:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _private_space_keeper_state(tmp_path_factory):
+    """The space keeper's record (what it removed, the give-back's dates) is
+    the session's own.  PAD-1600: a Manage disk space test that cleaned 19 GB
+    marked a give-back owed in the developer's REAL space_keeper.json.  A
+    test that sets ``PAD_SPACE_STATE`` itself still wins."""
+    p = tmp_path_factory.getbasetemp() / "space_keeper.json"
+    was = os.environ.get("PAD_SPACE_STATE")
+    os.environ["PAD_SPACE_STATE"] = str(p)
+    try:
+        yield str(p)
+    finally:
+        if was is None:
+            os.environ.pop("PAD_SPACE_STATE", None)
+        else:
+            os.environ["PAD_SPACE_STATE"] = was
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +231,16 @@ def _no_linux_root(monkeypatch):
     meant one.  A test of that launch pins ``_LINUX_ROOT`` itself."""
     from pinball_decryptor.webui import emulate_core
     monkeypatch.setattr(emulate_core, "_LINUX_ROOT", [None, True])
+
+
+@pytest.fixture(autouse=True)
+def _isolate_card_record(tmp_path_factory, monkeypatch):
+    """Every test gets its own empty record of what was written to which card
+    (rawdevice.CardRecord, PAD-1584), so no test reads or writes the
+    developer's own, and one test's card is not remembered in the next."""
+    monkeypatch.setenv("PAD_CARD_RECORD", str(
+        tmp_path_factory.mktemp("cards") / "card_writes.json"))
+    monkeypatch.delenv("PAD_WRITE_EVERY_CHUNK", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -205,6 +325,23 @@ def _isolate_card_edits(tmp_path_factory):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _isolate_wsl_memory(tmp_path_factory):
+    """PAD-1457: the runtime's remembered manifest and the remembered WSL
+    prerequisite passes live beside the settings; a test must never write
+    the developer's.  And "is WSL running?" reads as yes for the suite, so
+    every poll and probe test drives the path it was written for (the
+    PAD-1457 tests set PAD_WSL_UP, or patch core.wsl_up, themselves).""" 
+    from pinball_decryptor.core import prereqs, runtime, wsl_up
+    d = tmp_path_factory.mktemp("wsl_memory")
+    # the registry is the real machine's: read as unavailable, so the list
+    # comes from the wsl.exe a test fakes (runtime._run), as it always did
+    wsl_up.registered_distros = lambda: None
+    runtime._manifest_file = lambda: str(d / "runtime_manifest.json")
+    prereqs._pass_file = lambda: str(d / "wsl_probe_passes.json")
+    os.environ.setdefault("PAD_WSL_UP", "1")
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _isolate_card_prints(tmp_path_factory):
     """Same for the card fingerprint cache (PAD-427, core.lineage): an
     extract or build driven by a test would fingerprint pytest's throwaway
@@ -212,6 +349,36 @@ def _isolate_card_prints(tmp_path_factory):
     from pinball_decryptor.core import lineage
     lineage.PRINT_CACHE = str(
         tmp_path_factory.mktemp("card_prints") / "card_prints.json")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_pad_ssh_key(tmp_path_factory):
+    """PAD-1397: this computer's remote-access key and the machines it has met
+    (core/pad_ssh_key.py) live beside settings.json; a build with remote access
+    on makes the key, so a test would otherwise make one in the developer's
+    own app-data folder."""
+    from pinball_decryptor.core import pad_ssh_key
+    pad_ssh_key.KEY_DIR = str(tmp_path_factory.mktemp("remote_access"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_announce_questions():
+    """PAD-1627: no test puts the "which PAD machines are here?" question to the developer's real network (a test
+    that wants answers patches ``machine_scan.announced``)."""
+    from pinball_decryptor.core import machine_scan
+    machine_scan.ANNOUNCE = False
+
+
+@pytest.fixture(autouse=True)
+def _forget_machines():
+    """PAD-1427: the machines this computer remembers (a list now) and their identities start empty in every
+    test, whichever test ran before it on the same worker; the key itself stays for the session."""
+    from pinball_decryptor.core import pad_ssh_key
+    for name in ("machines.json", "known_hosts.json"):
+        try:
+            os.remove(os.path.join(pad_ssh_key.KEY_DIR, name))
+        except OSError:
+            pass
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -238,6 +405,9 @@ def _isolate_title_cache_session(tmp_path_factory):
     # PAD-1307: a test that starts a rig must never turn off timesyncd in the
     # developer's own distros (core/timesync.py runs real wsl.exe calls).
     os.environ["PAD_KEEP_TIMESYNC"] = "1"
+    # PAD-1595: a successful install prunes the payload download cache, so no
+    # test may ever see the developer's real one.
+    os.environ["PAD_PAYLOAD_DIR"] = str(tmp_path_factory.mktemp("payloads"))
 
 
 

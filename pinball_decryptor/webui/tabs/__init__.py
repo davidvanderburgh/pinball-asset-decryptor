@@ -31,8 +31,17 @@ TABS = (
     ("modes", "modes", "Modes", "Modes", "Make", "modes"),
     ("defaults", "defaults", "Default Settings", "Defaults", "Make",
      "defaults"),
+    # PAD-1658: video modes, small screen games (the video mode maker, docs/plans/video_mode_maker.md)
+    ("vmodes", "vmodes", "Video Modes", "Video modes", "Make", "play"),
     # PAD-1204: what changes how the game plays or reports and keeps Insider Connected (Stern Spike 2)
     ("playopts", "playopts", "Play Options", "Play options", "Make", "gear"),
+    # PR #38 review: what the card does on the owner's home network: the score feed (PAD-1204) and remote access
+    ("network", "network", "Network", "Network", "Make", "globe"),
+    # PAD-1554: optional add-ons made by other people, pulled from their author's own project (the first:
+    # Bluetooth headphones for Stern Spike 2)
+    ("plugins", "plugins", "Plugins", "Plugins", "Make", "blocks"),
+    # PAD-1382: the game's service menu as the card will show it, with the app's rows in it (Stern Spike 2)
+    ("svcmenu", "svcmenu", "Service Menu", "Service menu", "Make", "list"),
     # PAD-782: the attract mode editor (Stern Spike 2)
     ("attract", "attract", "Attract", "Attract", "Make", "film"),
     # PAD-1040: the cabinet's expression light shows (Stern Spike 2)
@@ -69,6 +78,8 @@ TABS = (
     # Not a tab: the app-wide menus, windows and banners (settings, help,
     # projects, updates).  Its key is empty, so the rail never shows it.
     ("shell_extras", "shellx", "", "", "", ""),
+    # Not a tab either: the image sets picker the Images, Video and Scenes tabs share (Simon, 2026-11-18)
+    ("image_sets", "imgsets", "", "", "", ""),
 )
 
 

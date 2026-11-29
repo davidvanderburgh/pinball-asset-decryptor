@@ -63,16 +63,58 @@ NO_EDGE = ("The app cannot read %s's buttons as they are pressed yet, so a teamm
 #: PAD-1042: four, 0 Off, 1 Co-op, 2 Team 2v2, 3 Team 2v1 (daveyvandy: "a designated option for 2V1"; the row shows
 #: the number; Off/On had 0 and 1 and v1.360.0's row 0-2, so a pick is kept). PAD-1065: seven, 1-3 the Enhanced
 #: games (the characters' abilities hold) and 4-6 the same games Classic (a pick, no abilities). PAD-1073: three,
-#: 0 Off, 1 Classic, 2 Enhanced (DoomWalrus666); which game is the start menu's pick
-MENU_VALUES = 3
-MENU_OFF, MENU_CLASSIC, MENU_ENHANCED = 0, 1, 2
-#: the help names the values and says what they cost (63 characters: the spare help lines' room)
-MENU_HELP = "0 Off. 1 Classic. 2 Enhanced. Games on start menu. Insider off"
-#: how a teammate joins, for the tab and the log
-HOW = ("pick CO-OP PLAY on the start menu (both flipper buttons in attract) and each Start in the first ball adds "
-       "a teammate, or hold the right flipper button and press Start to add one (2-4 players share one game); "
-       "a plain Start adds a competing player as always; with characters, a player starting a game alone with the "
-       "right flipper button held picks one")
+#: 0 Off, 1 Classic, 2 Enhanced (DoomWalrus666); which game is the start menu's pick. PAD-1443 took the row away.
+#: Simon (2026-11-27, agreed with daveyvandy): "PAD - Item for coop play in service menu OFF/ON. SERVICE MENU - if
+#: set to have the item on will be able to turn coop off/on.. thats it."
+#: Back as Off / On, ticked on the Service menu tab: On plays exactly as a card with no row (the start menu's own
+#: games and style step); Off, the game is the stock game and reports to Insider Connected as it always has. coop.cfg
+#: says ``switch`` so the runtime reads it so (coop_row_styles); a card of the old three-value row keeps its meaning.
+MENU_VALUES = 2
+MENU_OFF, MENU_ON = 0, 1
+#: On to start with, so a fresh card plays as one with no row until the operator says Off. menu_settings.plan counts an
+#: Off / On row's default from 1 (1 Off, 2 On): seen in the emulator as "Default Value = Off" with 1
+MENU_DEFAULT = MENU_ON + 1
+#: the sidecar's key for that tick. Not round 2's ``menu``: PAD-1443 made co-op always on the start menu and left that
+#: flag in projects and co-op files that asked for the old row, and those owners keep the always-on start menu they have
+#: now (David, PR #53 review: "We need to maintain the existing option of just getting to coop in the menu. We need
+#: flexibility for each person since this is a modular setup"). Only a tick made since asks for the row.
+ROW_KEY = "row"
+#: WHERE THE STYLE IS PICKED (David, PR #53 review: "The user should have the option to place the co-op selection style
+#: in either place ... Do we have options for either or both?"), the sidecar's ``place``, Spike 2:
+#:   start    the start menu's own style step (PAD-1449), as every card has it; CO-OP PLAY, when ticked, is Off / On
+#:   service  CO-OP PLAY is Off / Normal / Characters / Enhanced and every co-op and team game plays that style; no step
+#:   both     the same row, and the start menu's step still asks, starting on the row's style
+#: service and both put the row on the card (menu_asked). coop.cfg ``styles service|both`` (place_line).
+#:   alt      Simon (2026-11-28, with Nathan Hestley, who made the styles; David: "give users the most options we
+#:            can"): the row is ALTERNATIVE MODES, 0 Off / 1 On / 2 Enhanced (:data:`ALT_VALUES`). 2 is the card with
+#:            no row (the start menu's own style step), 1 the co-op and team games at NORMAL only (TEAMS keeps its team
+#:            step), 0 the stock game. coop.cfg ``styles alt`` beside ``switch``.
+PLACES = ("start", "service", "both", "alt")
+PLACE_LABELS = {"start": "On the start menu", "service": "In the service menu", "both": "Both",
+                "alt": "Alternative Modes in the service menu"}
+#: the alt place's row (menu_settings.ALT_MODES): shown as the numbers, stored from 0; its default counts from 1 (3 = 2
+#: Enhanced). The help line names them (the game shows a PAD-added row's value as a number or as Off / On only)
+ALT_VALUES = 3
+ALT_OFF, ALT_ON, ALT_ENHANCED = 0, 1, 2
+ALT_DEFAULT = ALT_ENHANCED + 1
+ALT_HELP = "0 Off. 1 On: co-op and teams, regular. 2 Enhanced: all"
+#: the row's values where the service menu picks the style (stored 0-3: 0 Off, then STYLES_DEFAULT's 1-3)
+MENU_STYLE_NAMES = ("Off", "Normal", "Characters", "Enhanced")
+MENU_STYLE_HELP = {"service": "Off: no co-op. Else the style every co-op game plays",
+                   "both": "Off: no co-op. Else the style the start menu starts on"}
+#: the help says what On does and costs (63 characters: the spare help lines' room)
+MENU_HELP = "On: co-op games on the start menu; they stay off Insider"
+#: how a teammate joins, for the tab and the log. PAD-1443: the games are always on the start menu, no service row
+HOW = ("hold both flipper buttons in attract for the start menu: CO-OP PLAY (each Start in the first ball adds a "
+       "teammate, 2-4 players share one game) and TEAM PLAY 2 VS 2, 2 VS 1 and 3 VS 1. With characters, a game "
+       "picked there (one of these, STANDARD or a challenge) first asks NORMAL, CHARACTERS (each player picks one, "
+       "no special abilities) or ENHANCED (each character's ability holds while its player is up); or hold the right "
+       "flipper button and press Start to add a teammate; a plain Start is the game's own game as always")
+#: PAD-1443: what the card reports, for the tab (daveyvandy: "if you select it then you don't send anything to insider
+#: connect")
+INSIDER_HOW = ("A game played as one of these stays off Insider Connected (its scores, high scores and achievements "
+               "stay on the machine); a Standard game reports as it always has, and so do STANDARD and a challenge "
+               "played NORMAL or CHARACTERS.")
 #: PAD-1042: how a team game is played, for the tab and the log
 TEAMS_HOW = ("pick TEAM PLAY 2 VS 2 on the start menu (both flipper buttons in attract) and one Start adds all "
              "four players: players 1 and 3 against players 2 and 4, each team with its own score and progress, the "
@@ -119,7 +161,11 @@ def load(project):
 
 
 def menu_asked(project):
-    """Round 2: whether co-op is switched in the service menu (CO-OP PLAY) rather than always on."""
+    """Round 2: whether co-op is switched in the service menu (CO-OP PLAY) rather than always on. PAD-1443
+    (daveyvandy: "I don't think we need to make it a setting in the service menu") made it never; Simon (2026-11-27,
+    agreed with daveyvandy): "PAD - Item for coop play in service menu OFF/ON. SERVICE MENU - if set to have the item
+    on will be able to turn coop off/on.. thats it." - so it is the sidecar's ``menu`` again (the Service menu tab's Co-op Play tick), only while co-op play is on. Unticked,
+    PAD-1443's always-on start menu is unchanged."""
     if not load(project):
         return False
     from ...core import staged_changes
@@ -127,7 +173,7 @@ def menu_asked(project):
         raw = staged_changes.load(project).get(STAGED_KEY)
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: no
         return False
-    return bool(isinstance(raw, dict) and raw.get("menu"))
+    return bool(isinstance(raw, dict) and (raw.get(ROW_KEY) or _place_of(raw.get("place")) != "start"))
 
 
 def save(project, on, menu=None):
@@ -138,15 +184,127 @@ def save(project, on, menu=None):
     data = staged_changes.load(project)
     raw = data.get(STAGED_KEY) if isinstance(data.get(STAGED_KEY), dict) else {}
     was = bool(raw.get("on"))
-    keep = {k: v for k, v in raw.items() if k in ("awards", "characters")}
-    if on and (raw.get("menu") if menu is None else menu):
-        keep["menu"] = True
+    keep = {k: v for k, v in raw.items() if k in ("awards", "characters", "style", "place")}   # PAD-1558: the style too
+    if on and (raw.get(ROW_KEY) if menu is None else menu):
+        keep[ROW_KEY] = True                            # round 2's "menu" is not kept (ROW_KEY)
     if on or keep:
         data[STAGED_KEY] = dict(keep, on=bool(on))
     else:
         data.pop(STAGED_KEY, None)
     staged_changes.save(project, data)
     return was
+
+
+#: PAD-1558 (David: "if i do this from the stern IC menu, it doesn't have those extra options"): the style a co-op or
+#: team game plays when no style was chosen for it on the start menu's own step - Start pressed on CO-OP, the Insider
+#: Connected Home Team screen's game-mode select, the right flipper held at Start. coop.cfg ``style <name>``; NORMAL
+#: (the game as it is, no character pick) writes no line. The game's own STANDARD and challenges are never changed.
+STYLES_DEFAULT = ("normal", "characters", "enhanced")
+STYLE_LABELS = {"normal": "Normal", "characters": "Characters", "enhanced": "Enhanced"}
+
+
+def _style_of(v):
+    v = str(v or "").strip().lower()
+    return v if v in STYLES_DEFAULT else "normal"
+
+
+def _place_of(v):
+    v = str(v or "").strip().lower()
+    return v if v in PLACES else "start"
+
+
+def load_place(project):
+    """Where the project's co-op style is picked (:data:`PLACES`), "start" when none is kept."""
+    if not project:
+        return "start"
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: the start menu
+        return "start"
+    return _place_of(raw.get("place")) if isinstance(raw, dict) else "start"
+
+
+def save_place(project, place):
+    """Keep *place* (:data:`PLACES`; "start" keeps none); returns what it was."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    raw = dict(data.get(STAGED_KEY)) if isinstance(data.get(STAGED_KEY), dict) else {"on": False}
+    was = _place_of(raw.get("place"))
+    place = _place_of(place)
+    if place == "start":
+        raw.pop("place", None)
+    else:
+        raw["place"] = place
+    if raw == {"on": False}:
+        data.pop(STAGED_KEY, None)
+    else:
+        data[STAGED_KEY] = raw
+    staged_changes.save(project, data)
+    return was
+
+
+def menu_row(project):
+    """``(values, names, default, help)`` of the CO-OP PLAY row this project's card gets (Spike 2): Off / On, or, where
+    the service menu picks the style, Off / Normal / Characters / Enhanced starting on the project's default style."""
+    place = load_place(project)
+    if place == "start":
+        return MENU_VALUES, (), MENU_DEFAULT, MENU_HELP
+    if place == "alt":                                   # Simon (2026-11-28): ALTERNATIVE MODES 0 / 1 / 2
+        return ALT_VALUES, (), ALT_DEFAULT, ALT_HELP
+    return (len(MENU_STYLE_NAMES), MENU_STYLE_NAMES, STYLES_DEFAULT.index(load_style(project)) + 2,
+            MENU_STYLE_HELP[place])
+
+
+def place_line(project, game_elf):
+    """coop.cfg's ``styles service|both`` line for a Spike 2 card whose row picks the style (``styles alt``: the row
+    is ALTERNATIVE MODES), else ""."""
+    from .adjustments import is_wide
+    place = load_place(project)
+    if place == "start" or is_wide(bytes(game_elf[:0x40])):
+        return ""
+    return "styles %s\n" % place
+
+
+def load_style(project):
+    """PAD-1558: the project's default co-op style, one of :data:`STYLES_DEFAULT` ("normal" when none is kept)."""
+    if not project:
+        return "normal"
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: the plain game
+        return "normal"
+    return _style_of(raw.get("style")) if isinstance(raw, dict) else "normal"
+
+
+def save_style(project, style):
+    """PAD-1558: keep *style* as the project's default co-op style (normal keeps none); returns what it was."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    raw = dict(data.get(STAGED_KEY)) if isinstance(data.get(STAGED_KEY), dict) else {"on": False}
+    was = _style_of(raw.get("style"))
+    style = _style_of(style)
+    if style == "normal":
+        raw.pop("style", None)
+    else:
+        raw["style"] = style
+    if raw == {"on": False}:
+        data.pop(STAGED_KEY, None)                      # nothing of co-op's left to keep
+    else:
+        data[STAGED_KEY] = raw
+    staged_changes.save(project, data)
+    return was
+
+
+def style_line(project, characters=None):
+    """PAD-1558: coop.cfg's ``style`` line for *project* ("" for NORMAL, or with no character pick on: a style with
+    characters needs them)."""
+    style = load_style(project)
+    chars = load_characters(project) if characters is None else characters
+    if style == "normal" or not (chars or {}).get("pick"):
+        return ""
+    return "style %s\n" % style
 
 
 def title_refusal(prof):
@@ -177,7 +335,8 @@ def project_title(project, probe=False):
 def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, setting=0, only=False):
     """``coop.cfg`` for the card whose game program is *game_elf* (bytes): co-op on, the right flipper button,
     (round 2) *setting*, the CO-OP PLAY row's live value, when the service menu switches it; *only* when the card
-    carries no modes (then the Insider Connected gate holds back only while CO-OP PLAY says On); (PAD-1028) an
+    carries no modes (then the Insider Connected gate holds back only while CO-OP PLAY says On; PAD-1443: with no
+    setting, only for a game played as co-op, a team game or ENHANCED); (PAD-1028) an
     ``award`` line for each award ticked (*awards*: the project's choices, :func:`load_awards`); and (PAD-1031) the
     characters' lines (*characters*: :func:`load_characters`; *sites* / *values*: the port's site names and value
     lines)."""
@@ -185,10 +344,13 @@ def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, sett
     buttons = _SMo.flipper_buttons(game_elf)
     if len(buttons) != 2:
         raise CoopError(NO_BUTTON)
+    wide = is_wide(bytes(game_elf[:0x40]))
     head = ("coop on\nbutton %d\n" % buttons[1] + ("setting 0x%08x\n" % setting if setting else "")
-            + ("only\n" if setting and only else "")
+            # Simon: the Spike 2 row is Off / On (MENU_VALUES): On plays as a card with no row, the gate per game
+            + ("switch\n" if setting and not wide else "")
+            + ("only\n" if only else "")                 # PAD-1443: no setting - the gate holds per game
             + "".join(line + "\n" for line in insider_lines(game_elf)))
-    if is_wide(bytes(game_elf[:0x40])):
+    if wide:
         # PAD-1326: a Spike 3 program - co-op and the team games with the logins swapped; the awards and the
         # characters read 32-bit code, so they stay off (A64_LEFT_OUT says so on the Write). The setting is the
         # program's own address: the runtime adds the PIE's load address.
@@ -1013,8 +1175,12 @@ _LANE = re.compile(r"^SHOOTER LANE( OPTO)?$")
 def _switch_named(game_elf, pattern):
     from . import portgen as G
     from . import portswitch as PS
+    from .adjustments import is_wide
     try:
-        sws = PS.switches(G.Elf(bytes(game_elf)))
+        if is_wide(bytes(game_elf[:0x40])):
+            sws = PS.switches_a64(game_elf)             # PAD-1673: a Spike 3 program's device table (its Action button)
+        else:
+            sws = PS.switches(G.Elf(bytes(game_elf)))
     except (G.PortgenError, ValueError, struct.error, IndexError):
         return None
     for sw in sws:
@@ -1037,7 +1203,10 @@ def timed_plunger(game_elf):
 
 def action_button(game_elf):
     """The switch id of the Action button (the lockdown bar's: LOCKDOWN BUTTON, ACTION BUTTON) in the game program
-    *game_elf* (bytes), or None."""
+    *game_elf* (bytes), or None. PAD-1447: None for Iron Maiden, whose table names one its cabinet lacks."""
+    from .cabinet_buttons import program_lacks_action
+    if program_lacks_action(game_elf):
+        return None
     return _switch_named(game_elf, _ACTION)
 
 
@@ -1370,19 +1539,35 @@ def _characters(got):
                         # PAD-1123: what plays full screen once it is picked, and the sound with it
                         "picked_clip": str(c.get("picked_clip") or ""),
                         "picked_sound": str(c.get("picked_sound") or "")})
+            if clean_mode_files(c.get("picked_modes")):     # PAD-1637: its sound once picked in music modes 2..
+                out[-1]["picked_modes"] = clean_mode_files(c.get("picked_modes"))
     theme = got.get("theme") if isinstance(got.get("theme"), dict) else {}
     out = {"pick": bool(got.get("pick")), "time": pick_time(got.get("time")), "list": out[:MAX_CHARACTERS]}
     if got.get("intro"):                                # PAD-1114: the co-op and team games' intro video
         out["intro"] = str(got["intro"])
+    try:                                                # PAD-1476: the game's light show with it, by its number
+        show = int(got.get("intro_show") or 0)
+    except (TypeError, ValueError):
+        show = 0
+    if 0 < show <= 4096:
+        out["intro_show"] = show
     if got.get("ceremony"):                             # PAD-1219: the awards ceremony's background video
         out["ceremony"] = str(got["ceremony"])
     if got.get("ceremony_sound"):                       # PAD-1317: the awards ceremony's own music
         out["ceremony_sound"] = str(got["ceremony_sound"])
+    if got.get("select_sound"):                         # PAD-1611: the music looped while the character select is up
+        out["select_sound"] = str(got["select_sound"])
+    mode_sounds = {k: clean_mode_files(v) for k, v in (got.get("mode_sounds") or {}).items()
+                   if k in MODE_SOUND_KINDS} if isinstance(got.get("mode_sounds"), dict) else {}
+    mode_sounds = {k: v for k, v in mode_sounds.items() if v}
+    if mode_sounds:                                     # PAD-1637: the intro's, select's and ceremony's by music mode
+        out["mode_sounds"] = mode_sounds
     if got.get("bonus"):                                # PAD-1123: the teammate's character on their End of Ball Bonus
         out["bonus"] = True
     if theme:
-        out["theme"] = {k: (int(v) if k == "dim" and str(v).isdigit() else str(v)) for k, v in theme.items()
-                        if k in THEME and v is not None and v != ""}
+        out["theme"] = {k: (int(v) if k == "dim" and str(v).isdigit() else True if k == "match" else str(v))
+                        for k, v in theme.items() if k in THEME and v is not None and v != ""
+                        and (k != "match" or _truthy(v))}       # PAD-1513: match is kept only when on
     return out
 
 
@@ -1392,13 +1577,28 @@ def save_characters(project, characters):
     chars = _characters(characters)
     data = staged_changes.load(project)
     raw = dict(data.get(STAGED_KEY)) if isinstance(data.get(STAGED_KEY), dict) else {"on": False}
-    if chars["list"] or chars["pick"] or any(chars.get(k) for k in ("intro", "ceremony", "ceremony_sound", "bonus")):
+    if chars["list"] or chars["pick"] or any(chars.get(k) for k in ("intro", "ceremony", "ceremony_sound", "select_sound", "bonus",
+                                                                  "mode_sounds")):
         raw["characters"] = chars
     else:
         raw.pop("characters", None)
     data[STAGED_KEY] = raw
     staged_changes.save(project, data)
     return chars
+
+
+def intro_show_number(characters, sites=(), values=None):
+    """PAD-1476: the intro's light show (the characters record's ``intro_show``, the game's own number for a show
+    one of its modes starts) where the card's port can start and stop it by that number (``site show_start``,
+    ``site show_stop_number``, ``value show_count``: pad_mode_runtime.c ci_show_start), else 0."""
+    n = int((characters or {}).get("intro_show") or 0)
+    try:
+        count = int((values or {}).get("show_count", 0))
+    except (TypeError, ValueError, AttributeError):
+        count = 0
+    if not n or not all(s in (sites or ()) for s in ("show_start", "show_stop_number")):
+        return 0
+    return n if 0 < n < count else 0
 
 
 def character_lines(game_elf, characters=None, sites=(), values=None):
@@ -1424,6 +1624,9 @@ def character_lines(game_elf, characters=None, sites=(), values=None):
         hold = timed_plunger(game_elf)
         if hold is not None:
             out.append("intro_hold %d" % hold)      # PAD-1114: no auto-launch while the intro holds the ball
+        show = intro_show_number(chars, sites, values)
+        if show:
+            out.append("intro_show %d" % show)      # PAD-1476: the game's light show with it
     from .handicap import start_button
     start = start_button(game_elf)
     if start is not None:                           # round 3: a Start while ball 1 waits adds a teammate; PAD-1215:
@@ -1518,9 +1721,9 @@ def _project_catalog(project):
 
 def _abilities_v():
     """The abilities cache's version: the catalog itself (round 6: the powers too), so a changed word reads the card
-    again."""
+    again. PAD-1447: and a revision, bumped when what is read off the card changes (Iron Maiden's Action button)."""
     import hashlib
-    return hashlib.sha1((repr(ABILITIES) + repr(POWERS)).encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha1((repr(ABILITIES) + repr(POWERS) + "rev2").encode("utf-8")).hexdigest()[:12]
 
 
 def port_values(prof):
@@ -1574,6 +1777,16 @@ PICTURE_DIR = "coop"
 SCREEN_NODE = "PadCoop_%s"
 #: PAD-1065: a character's Classic patch over its card
 CLASSIC_NODE = "PadCoopClassic_%d"
+#: PAD-1449: the start menu's style chooser's cards, 1 NORMAL, 2 CHARACTERS, 3 ENHANCED
+STYLE_NODE = "PadCoopStyle_%d"
+#: PAD-1449: the chooser's styles: (name, badge, what it is); ``{team}`` is the title's team ("your Godzilla team")
+STYLES = (("NORMAL", "THE GAME AS IT IS", "Plays as the game always does. No characters to pick."),
+          ("CHARACTERS", "NO SPECIAL ABILITIES", "Each player picks a character, with no special abilities: the game "
+                                                 "plays as it always does."),
+          ("ENHANCED", "SPECIAL ABILITIES", "Enhanced powers up {team}: each character's special ability holds while "
+                                            "its player is up."))
+#: PAD-1449: the chooser card's heading
+STYLE_TITLE = "CHOOSE HOW TO PLAY"
 #: the generated panel's colours when a character has no picture of its own
 PANEL_COLOR, TITLE_COLOR = "#3a0a0a", "#ffb400"
 
@@ -1628,30 +1841,187 @@ def pick_screens(project, characters=None, words_for=None, classic=None, videos=
                         words=" ", words_name=(SCREEN_NODE % ("Random" if i == n else i + 1)) + "_Words",
                         x=float(CARD_AT[0]), y=float(CARD_AT[1]), words_at=TIMER_WORDS_AT,
                         words_scale=TIMER_WORDS_SCALE))
-    if classic is None:
-        classic = menu_asked(project)
+    if classic is None:                       # PAD-1449: the start menu's chooser plays CHARACTERS: always wanted now
+        classic = True
     for i in range(n if classic else 0):
         got = classic_patch(project, chars, i, words_for, chars.get("theme"), window=videos)
         if got is not None:
             (x, y), art = got
             out.append(dict(name=CLASSIC_NODE % (i + 1), art_rgba=art, words=" ", x=float(CARD_AT[0] + x),
                             y=float(CARD_AT[1] + y)))
+    for i in range(n):                        # PAD-1450: each one's view card for a later ball, and the hint
+        out.append(dict(name=VIEW_NODE % (i + 1),
+                        art_rgba=pick_card(project, chars, i, words_for, chars.get("theme"), view=True),
+                        words=" ", words_name=VIEW_NODE % (i + 1) + "_Words",
+                        x=float(VIEW_AT[0]), y=float(VIEW_AT[1]), words_at=VIEW_WORDS_AT,
+                        words_scale=VIEW_WORDS_SCALE))
+    for i in range(n if classic else 0):      # PAD-1450 x PAD-1449: a CHARACTERS game has no abilities: its patch
+        got = classic_patch(project, chars, i, words_for, chars.get("theme"), view=True)
+        if got is not None:
+            (x, y), art = got
+            out.append(dict(name=VIEW_CLASSIC_NODE % (i + 1), art_rgba=art, words=" ", x=float(VIEW_AT[0] + x),
+                            y=float(VIEW_AT[1] + y)))
+    out.append(dict(name=PEEK_NODE, art_rgba=peek_hint(chars.get("theme")), words=" ",
+                    x=float(PEEK_AT[0]), y=float(PEEK_AT[1])))
+    team = team_words(project)
+    for i in range(len(STYLES)):              # PAD-1449: the style chooser's cards, after the characters' (over them)
+        out.append(dict(name=STYLE_NODE % (i + 1), art_rgba=style_card(project, chars, i, chars.get("theme"), team=team),
+                        words=" ", x=float(CARD_AT[0]), y=float(CARD_AT[1])))
     return out
 
 
-def classic_patch(project, characters, index, words_for=None, theme=None, window=False):
+def team_words(project):
+    """PAD-1449 (DoomWalrus666: "Enhanced powers up your Godzilla team"): the team the ENHANCED card names - the
+    title's own on Godzilla, else just "your team"."""
+    try:
+        prof = project_title(project)
+        key = _SMo.title_key(prof) if prof is not None else ""
+    except Exception:                                       # noqa: BLE001 - a card that cannot be read: the plain words
+        key = ""
+    return "your Godzilla team" if str(key).lower().startswith("godzilla") else "your team"
+
+
+def style_card(project, characters, index, theme=None, team="your team", scale=2):
+    """PAD-1449: the start menu's style chooser card for style *index* (0 NORMAL, 1 CHARACTERS, 2 ENHANCED) as an RGBA
+    array of :data:`CARD_SIZE`, in the pick card's look: the theme's frame, the characters' portraits (none for
+    NORMAL), the style's name, badge and words, how to choose, and the three styles along the foot, this one lit."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    chars = [dict(c) for c in _characters(characters)["list"]]
+    for c_ in chars:
+        c_["tag"] = tag_of(c_["name"], [x["name"] for x in chars])
+    th = theme_of(theme)
+    S = scale
+    W, H = CARD_SIZE[0] * S, CARD_SIZE[1] * S
+    A, A2 = _hex(th["accent"]), _hex(th["accent2"])
+    ink = {k: _hex(th[k] or th["accent"]) for k in ("heading", "count", "name", "badge", "badge_text", "does")}
+    name, badge, does = STYLES[index]
+    does = does.format(team=team)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    body = _body(project, th, W, H, S)
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=26 * S, fill=255)
+    img.paste(body, (0, 0), mask)
+    img = _glow(img, (4 * S, 4 * S, W - 5 * S, H - 5 * S), 24 * S, A[:3] + (200,), 6 * S, 4 * S)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((3 * S, 3 * S, W - 4 * S, H - 4 * S), radius=25 * S, outline=A[:3] + (255,), width=3 * S)
+    d.rounded_rectangle((12 * S, 12 * S, W - 13 * S, H - 13 * S), radius=18 * S, outline=(255, 255, 255, 40), width=S)
+    L = 46 * S
+    for (x, y, dx, dy) in ((14, 14, 1, 1), (W // S - 15, 14, -1, 1), (14, H // S - 15, 1, -1),
+                           (W // S - 15, H // S - 15, -1, -1)):
+        x, y = x * S, y * S
+        d.line([(x, y), (x + dx * L, y)], fill=A2[:3] + (255,), width=5 * S)
+        d.line([(x, y), (x, y + dy * L)], fill=A2[:3] + (255,), width=5 * S)
+    hf = _fit(d, STYLE_TITLE, _DISPLAY_FONTS, W * 0.62, 46 * S)
+    d.text((40 * S, 44 * S), STYLE_TITLE, font=hf, fill=ink["heading"], anchor="lm")
+    tw = d.textlength(STYLE_TITLE, font=hf)
+    if W - 190 * S > 40 * S + tw + 18 * S:
+        d.line([(40 * S + tw + 18 * S, 44 * S), (W - 190 * S, 44 * S)], fill=A[:3] + (150,), width=2 * S)
+    count = "%02d / %02d" % (index + 1, len(STYLES))
+    d.text((W - 40 * S, 44 * S), count, font=_face(_DISPLAY_FONTS, 34 * S), fill=ink["count"], anchor="rm")
+    # the picture: no one for NORMAL, the characters (up to four, two by two) for the others
+    px, py, pw, ph = 40 * S, 84 * S, 380 * S, 306 * S
+    img = _glow(img, (px - 4 * S, py - 4 * S, px + pw + 4 * S, py + ph + 4 * S), 16 * S, A[:3] + (230,), 10 * S, 6 * S)
+    pic = Image.new("RGBA", (pw, ph), (10, 12, 20, 255))
+    shown = chars[:4] if index else []
+    if shown:
+        cols = 1 if len(shown) == 1 else 2
+        rows = (len(shown) + cols - 1) // cols
+        gw, gh = (pw - (cols - 1) * 6 * S) // cols, (ph - (rows - 1) * 6 * S) // rows
+        for k, c in enumerate(shown):
+            tile = _portrait(project, c, gw, gh, *character_colours(th, c)[:2])
+            if index == 1:                                  # CHARACTERS: the faces, a little quieter
+                tile = Image.blend(tile, Image.new("RGBA", tile.size, (8, 10, 16, 255)), 0.25)
+            pic.paste(tile, ((k % cols) * (gw + 6 * S), (k // cols) * (gh + 6 * S)))
+        if index == 2:                                      # ENHANCED: lit up
+            glow = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            ImageDraw.Draw(glow).rounded_rectangle((6 * S, 6 * S, pw - 7 * S, ph - 7 * S), radius=14 * S,
+                                                   outline=A2[:3] + (255,), width=8 * S)
+            pic = Image.alpha_composite(pic, glow.filter(ImageFilter.GaussianBlur(6 * S)))
+    else:
+        pd = ImageDraw.Draw(pic)
+        for x in range(-ph, pw, 18 * S):
+            pd.line([(x, ph), (x + ph, 0)], fill=(255, 255, 255, 10), width=2 * S)
+        r = min(pw, ph) * 0.3                               # a ball: the game itself, no one in it
+        cx, cy = pw / 2, ph / 2
+        pd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(150, 156, 170, 255), outline=A[:3] + (255,), width=3 * S)
+        pd.ellipse((cx - r * 0.55, cy - r * 0.6, cx - r * 0.05, cy - r * 0.15), fill=(235, 238, 245, 230))
+    pm = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(pm).rounded_rectangle((0, 0, pw - 1, ph - 1), radius=14 * S, fill=255)
+    img.paste(pic, (px, py), pm)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((px, py, px + pw - 1, py + ph - 1), radius=14 * S, outline=A[:3] + (255,), width=3 * S)
+    ix, iw = px + pw + 44 * S, W - (px + pw + 44 * S) - 44 * S
+    ny = 166 * S
+    nf = _fit(d, name, _DISPLAY_FONTS, iw, 92 * S, 30 * S)
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).text((ix + 4 * S, ny + 5 * S), name, font=nf, fill=(0, 0, 0, 220), anchor="ls")
+    img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(4 * S)))
+    d = ImageDraw.Draw(img)
+    d.text((ix, ny), name, font=nf, fill=ink["name"], anchor="ls", stroke_width=max(1, S), stroke_fill=(0, 0, 0, 255))
+    nw = min(iw - 40 * S, d.textlength(name, font=nf))
+    d.rectangle((ix, ny + 14 * S, ix + nw, ny + 20 * S), fill=A[:3] + (255,))
+    d.rectangle((ix + nw + 8 * S, ny + 14 * S, ix + nw + 40 * S, ny + 20 * S), fill=A2[:3] + (255,))
+    bf = _fit(d, badge, _TEXT_FONTS, iw - 40 * S, 24 * S, BADGE_LEAST * S)
+    bw = d.textlength(badge, font=bf) + 40 * S
+    by = 208 * S
+    d.rounded_rectangle((ix, by, ix + bw, by + 46 * S), radius=23 * S, fill=ink["badge"])
+    d.text((ix + bw / 2, by + 23 * S), badge, font=bf, fill=ink["badge_text"], anchor="mm")
+    tf, lines, step = _card_lines(d, does, iw, S)
+    for k, line in enumerate(lines):
+        d.text((ix, by + (88 - (27 * S - tf.size) // S) * S + k * step), line, font=tf, fill=ink["does"], anchor="ls")
+    hy = 372 * S
+    hf2 = _face(_TEXT_FONTS, 20 * S)
+    x = ix
+    for kind, words in (("lr", "FLIPPERS TO CHOOSE"), ("dot", "ACTION BUTTON TO SELECT")):
+        if kind == "lr":
+            d.polygon([(x, hy), (x + 16 * S, hy - 11 * S), (x + 16 * S, hy + 11 * S)], fill=A2[:3] + (255,))
+            d.polygon([(x + 40 * S, hy), (x + 24 * S, hy - 11 * S), (x + 24 * S, hy + 11 * S)], fill=A2[:3] + (255,))
+            x += 52 * S
+        else:
+            d.ellipse((x, hy - 11 * S, x + 22 * S, hy + 11 * S), fill=A2[:3] + (255,))
+            x += 34 * S
+        d.text((x, hy), words, font=hf2, fill=_hex(th["help"], 220), anchor="lm")
+        x += d.textlength(words, font=hf2) + 36 * S
+    gap, sy, sh = 14 * S, 414 * S, 80 * S
+    tw_ = (W - 80 * S - gap * (len(STYLES) - 1)) // len(STYLES)
+    for k, (word, _b, _d) in enumerate(STYLES):
+        x0 = 40 * S + k * (tw_ + gap)
+        on = k == index
+        d.rounded_rectangle((x0, sy, x0 + tw_ - 1, sy + sh - 1), radius=10 * S,
+                            fill=(22, 26, 38, 255) if on else (12, 14, 22, 255))
+        tf2 = _fit(d, word, _DISPLAY_FONTS, tw_ - 30 * S, 40 * S)
+        d.text((x0 + tw_ / 2, sy + sh / 2), word, font=tf2, fill=(255, 255, 255, 255) if on else (120, 124, 136, 255),
+               anchor="mm")
+        if on:
+            img = _glow(img, (x0 - 3 * S, sy - 3 * S, x0 + tw_ + 3 * S, sy + sh + 3 * S), 12 * S, A[:3] + (255,),
+                        6 * S, 5 * S)
+            d = ImageDraw.Draw(img)
+            d.rounded_rectangle((x0 - 2 * S, sy - 2 * S, x0 + tw_ + 2 * S, sy + sh + 2 * S), radius=11 * S,
+                                outline=A[:3] + (255,), width=3 * S)
+        else:
+            d.rounded_rectangle((x0, sy, x0 + tw_ - 1, sy + sh - 1), radius=10 * S, outline=(255, 255, 255, 50),
+                                width=S)
+    out = np.asarray(img.resize(CARD_SIZE, Image.LANCZOS), dtype=np.uint8).copy()
+    a = out[..., 3:4].astype(np.uint16)                     # premultiplied, as the pick card's (the game's blend)
+    out[..., :3] = (out[..., :3].astype(np.uint16) * a // 255).astype(np.uint8)
+    return out
+
+
+def classic_patch(project, characters, index, words_for=None, theme=None, window=False, view=False):
     """PAD-1065: the part of character *index*'s pick card that Classic (CO-OP PLAY 4-6) draws differently: the
     card as a character without an ability draws it (NO SPECIAL ABILITY, "Plays as the game always does."), cut to
     the box where it differs from the card with its ability, out to multiples of 4. ``((x, y) in the card, RGBA)``,
-    or None when the character has no ability (its card says so already)."""
+    or None when the character has no ability (its card says so already). PAD-1450: with *view*, the same for its
+    view card (:func:`pick_card`'s *view*)."""
     import numpy as np
     chars = _characters(characters)
     if not chars["list"][index]["powers"]:                  # round 6: a list of powers (none: the card says so)
         return None
-    full = pick_card(project, chars, index, words_for, theme, window=window)
+    full = pick_card(project, chars, index, words_for, theme, window=window, view=view)
     plain = pick_card(project, dict(chars, list=[dict(c, powers=[], header="", text="") if k == index else c
                                                  for k, c in enumerate(chars["list"])]), index, words_for, theme,
-                      window=window)
+                      window=window, view=view)
     ys, xs = np.nonzero(np.any(full != plain, axis=2))
     if not len(xs):
         return None
@@ -1880,6 +2250,12 @@ def save_ceremony_sound(project, source=None):
     """Copy *source* (a sound file, or a video whose sound is taken) into the project as the music the co-op awards
     ceremony plays, or with None forget it (the ceremony plays with the game's own sounds); returns the characters as
     stored. Raises :class:`CoopError` when the file is not one the app takes."""
+    return _save_sound(project, source, "ceremony_sound", CEREMONY_SOUND_FILE)
+
+
+def _save_sound(project, source, key, stem):
+    """Copy *source* (a sound file, or a video whose sound is taken) into the project's co-op folder as *stem* plus its
+    extension and name it under characters[*key*], or with None forget it; returns the characters as stored."""
     import os
     import shutil
     chars = load_characters(project)
@@ -1890,16 +2266,16 @@ def save_ceremony_sound(project, source=None):
             raise CoopError("That is not a sound file the app can take (%s)." % ", ".join(SOUND_EXTS + VIDEO_EXTS))
     if os.path.isdir(folder):
         for f in os.listdir(folder):                    # one of it: another extension's goes
-            if os.path.splitext(f)[0] == CEREMONY_SOUND_FILE and (
-                    source is None or f != CEREMONY_SOUND_FILE + os.path.splitext(source)[1].lower()):
+            if os.path.splitext(f)[0] == stem and (
+                    source is None or f != stem + os.path.splitext(source)[1].lower()):
                 os.remove(os.path.join(folder, f))
     if source is None:
-        chars.pop("ceremony_sound", None)
+        chars.pop(key, None)
         return save_characters(project, chars)
     os.makedirs(folder, exist_ok=True)
     ext = os.path.splitext(source)[1].lower()
-    shutil.copyfile(source, os.path.join(folder, CEREMONY_SOUND_FILE + ext))
-    chars["ceremony_sound"] = "%s/%s%s" % (PICTURE_DIR, CEREMONY_SOUND_FILE, ext)
+    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    chars[key] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
     return save_characters(project, chars)
 
 
@@ -1907,6 +2283,39 @@ def ceremony_audio(src, out, ffmpeg):
     """*src*'s sound (a sound file, or a video's own) as a 44.1 kHz 16-bit stereo WAV at *out*, no longer than
     :data:`CEREMONY_SOUND_MAX_SECONDS`; ``""`` when it has none. Raises :class:`CoopError` when ffmpeg cannot read it."""
     return intro_audio(src, out, ffmpeg, max_seconds=CEREMONY_SOUND_MAX_SECONDS)
+
+
+# ---- PAD-1611: the character select's own music ----------------------------------------------------------------------
+# DoomWalrus666: "on the Modes - Characters menu in PAD I could select an audio/music track that plays while the
+# character select menu is active. In game, when character select comes up, the assigned music should loop until a
+# character is chosen, and then return to stock game music." A sound file of the owner's (or a video's own sound), made
+# by a Write into a sound of the card's own on the co-op intro's carrier (sound_modes "the co-op character select's
+# music"); sounds.cfg names it (``cselm``) and the runtime plays it while a teammate's pick is open, again each time it
+# ends, the game's own sounds faded under it; once a character is taken it stops and the game's music is asked for
+# again (pad_mode_runtime.c "PAD-1611").
+#: the project's file (its extension the source's)
+SELECT_SOUND_FILE = "select_music"
+#: the longest select music a card takes (it loops, so a short one is fine; the pick's longest limit is 90 s)
+SELECT_SOUND_MAX_SECONDS = 60
+
+
+def select_sound_path(project, characters=None):
+    """The absolute path of the project's character select music (``""`` when it has none, or it is gone)."""
+    chars = _characters(characters) if characters is not None else load_characters(project)
+    return picture_path(project, {"picture": chars.get("select_sound") or ""})
+
+
+def save_select_sound(project, source=None):
+    """Copy *source* (a sound file, or a video whose sound is taken) into the project as the music looped while a
+    teammate picks a character, or with None forget it (the pick plays with the game's own sounds); returns the
+    characters as stored. Raises :class:`CoopError` when the file is not one the app takes."""
+    return _save_sound(project, source, "select_sound", SELECT_SOUND_FILE)
+
+
+def select_audio(src, out, ffmpeg):
+    """*src*'s sound (a sound file, or a video's own) as a 44.1 kHz 16-bit stereo WAV at *out*, no longer than
+    :data:`SELECT_SOUND_MAX_SECONDS`; ``""`` when it has none. Raises :class:`CoopError` when ffmpeg cannot read it."""
+    return intro_audio(src, out, ffmpeg, max_seconds=SELECT_SOUND_MAX_SECONDS)
 
 
 #: PAD-1192: the longest any one co-op clip's or sound's ffmpeg run may take. Each is at most INTRO_MAX_SECONDS of
@@ -1957,6 +2366,155 @@ def intro_audio(src, out, ffmpeg, max_seconds=None):
     if r.returncode != 0:
         raise CoopError("ffmpeg could not take the sound out of %s: %s" % (src, (r.stderr or "").strip()[-300:]))
     return out
+
+
+
+# ---- PAD-1637: the co-op sounds by MUSIC MODE ------------------------------------------------------------------------
+# DoomWalrus666: "a different audio track assigned for co-op teams: intro video music, awards ceremony music, character
+# select music ... the flexibility to alter those music selections with their music mode choices." Each of the co-op
+# intro's sound, the character select's music, the awards ceremony's and every character's sound once picked can have
+# a file of its own for each MUSIC MODE 2.. (the plain file is mode 1's, the card as the operator first finds it). The
+# build makes each a record of its own on the co-op intro's carrier (sound_modes "the co-op sounds by music mode"),
+# sounds.cfg names it with its mode (a 6th / 7th field of cintro, ccer, cselm, cpick) and the runtime plays the file of
+# the mode the operator's MUSIC MODE says at each play: a mode with no file of its own plays mode 1's (pad_mode_runtime.c
+# "PAD-1637"). A card with any gets the MUSIC MODE setting, as one with music mode files on the Audio tab does.
+#: the co-op sounds the project keeps by music mode, beside the characters' own sounds once picked
+MODE_SOUND_KINDS = ("intro", "select", "ceremony")
+#: their files: kind and mode (a character's: CHAR_MODE_SOUND_FILE, its number and the mode)
+MODE_SOUND_FILE = "%s_sound_mode_%d"
+CHAR_MODE_SOUND_FILE = "character_%d_picked_sound_mode_%d"
+#: the highest music mode (sound_modes.MAX_MODES)
+MODE_SOUND_MAX = 8
+
+
+def clean_mode_files(got):
+    """``{"<m>": file}`` for music modes 2..:data:`MODE_SOUND_MAX` out of *got* (junk dropped)."""
+    out = {}
+    if isinstance(got, dict):
+        for m, f in got.items():
+            try:
+                m = int(m)
+            except (TypeError, ValueError):
+                continue
+            if 2 <= m <= MODE_SOUND_MAX and f:
+                out[str(m)] = str(f)
+    return out
+
+
+def _mode_ok(kind, mode):
+    if kind not in MODE_SOUND_KINDS:
+        raise CoopError("There is no co-op sound called %r." % (kind,))
+    if not 2 <= int(mode) <= MODE_SOUND_MAX:
+        raise CoopError("Music mode %d is not one a card can have (2 to %d)." % (int(mode), MODE_SOUND_MAX))
+
+
+def mode_sound_path(project, kind, mode, characters=None):
+    """The absolute path of music mode *mode*'s own file for co-op sound *kind* (one of :data:`MODE_SOUND_KINDS`),
+    ``""`` when it has none (it plays mode 1's) or the file is gone."""
+    chars = _characters(characters) if characters is not None else load_characters(project)
+    rel = ((chars.get("mode_sounds") or {}).get(kind) or {}).get(str(int(mode))) or ""
+    return picture_path(project, {"picture": rel})
+
+
+def picked_mode_sound_path(project, character, mode):
+    """The absolute path of *character*'s own sound once picked in music mode *mode* (``""``: none, or gone)."""
+    rel = ((character or {}).get("picked_modes") or {}).get(str(int(mode))) or ""
+    return picture_path(project, {"picture": rel})
+
+
+def mode_sounds(project, characters=None):
+    """Every co-op sound's file of its own in a music mode that is there: ``[(kind, mode, path)]``, kind one of
+    :data:`MODE_SOUND_KINDS` or ``"picked<n>"`` (character n, 1-based), in kind then mode order."""
+    chars = _characters(characters) if characters is not None else load_characters(project)
+    out = []
+    for kind in MODE_SOUND_KINDS:
+        for m in sorted(int(k) for k in ((chars.get("mode_sounds") or {}).get(kind) or {})):
+            p = mode_sound_path(project, kind, m, chars)
+            if p:
+                out.append((kind, m, p))
+    for i, c in enumerate(chars["list"]):
+        for m in sorted(int(k) for k in (c.get("picked_modes") or {})):
+            p = picked_mode_sound_path(project, c, m)
+            if p:
+                out.append(("picked%d" % (i + 1), m, p))
+    return out
+
+
+def _put_sound_file(project, source, stem):
+    """*source* copied into the co-op folder as *stem* plus its extension (another extension's file of that stem goes),
+    or with None the file of that stem removed; returns its project-relative name, ``""`` with None."""
+    import os
+    import shutil
+    folder = os.path.join(project, PICTURE_DIR)
+    if source is not None:
+        ext = os.path.splitext(source)[1].lower()
+        if ext not in SOUND_EXTS + VIDEO_EXTS or not os.path.isfile(source):
+            raise CoopError("That is not a sound file the app can take (%s)." % ", ".join(SOUND_EXTS + VIDEO_EXTS))
+    if os.path.isdir(folder):
+        for f in os.listdir(folder):
+            if os.path.splitext(f)[0] == stem and (source is None or f != stem + os.path.splitext(source)[1].lower()):
+                os.remove(os.path.join(folder, f))
+    if source is None:
+        return ""
+    os.makedirs(folder, exist_ok=True)
+    ext = os.path.splitext(source)[1].lower()
+    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    return "%s/%s%s" % (PICTURE_DIR, stem, ext)
+
+
+def save_mode_sound(project, kind, mode, source=None):
+    """Copy *source* (a sound file, or a video whose sound is taken) into the project as co-op sound *kind*'s own file
+    in music mode *mode* (2..), or with None forget it (that mode plays mode 1's); returns the characters as stored.
+    Raises :class:`CoopError` when the file is not one the app takes."""
+    _mode_ok(kind, mode)
+    rel = _put_sound_file(project, source, MODE_SOUND_FILE % (kind, int(mode)))
+    chars = load_characters(project)
+    got = dict((chars.get("mode_sounds") or {}).get(kind) or {})
+    if rel:
+        got[str(int(mode))] = rel
+    else:
+        got.pop(str(int(mode)), None)
+    ms = dict(chars.get("mode_sounds") or {})
+    if got:
+        ms[kind] = got
+    else:
+        ms.pop(kind, None)
+    if ms:
+        chars["mode_sounds"] = ms
+    else:
+        chars.pop("mode_sounds", None)
+    return save_characters(project, chars)
+
+
+def save_picked_mode_sound(project, index, mode, source=None):
+    """Copy *source* into the project as the sound character *index* plays once picked in music mode *mode* (2..), or
+    with None forget it (that mode plays the character's own); returns the characters as stored."""
+    if not 2 <= int(mode) <= MODE_SOUND_MAX:
+        raise CoopError("Music mode %d is not one a card can have (2 to %d)." % (int(mode), MODE_SOUND_MAX))
+    chars = load_characters(project)
+    if not 0 <= int(index) < len(chars["list"]):
+        raise CoopError("There is no character %d." % (int(index) + 1))
+    rel = _put_sound_file(project, source, CHAR_MODE_SOUND_FILE % (int(index) + 1, int(mode)))
+    c = chars["list"][int(index)]
+    got = dict(c.get("picked_modes") or {})
+    if rel:
+        got[str(int(mode))] = rel
+    else:
+        got.pop(str(int(mode)), None)
+    c["picked_modes"] = got
+    return save_characters(project, chars)
+
+
+def mode_sound_audio(kind, src, out, ffmpeg):
+    """*src*'s sound as the WAV co-op sound *kind* takes (each kind's own longest: the intro's, the select's, the
+    ceremony's, a character's once picked); ``""`` when it has none."""
+    if kind == "select":
+        return select_audio(src, out, ffmpeg)
+    if kind == "ceremony":
+        return ceremony_audio(src, out, ffmpeg)
+    if kind.startswith("picked"):
+        return picked_audio(src, out, ffmpeg)
+    return intro_audio(src, out, ffmpeg)
 
 
 # ---- PAD-1123: a clip and a sound once a character is picked; the character on its teammate's End of Ball Bonus ------
@@ -2231,6 +2789,7 @@ def bonus_card(name, colour="#ffb400", theme=None, picture="", project="", scale
     th = theme_of(theme)
     acc = clean_colour(colour) or th["accent"]
     A = _hex(acc)
+    name_ink = character_colours(th, {"colour": acc})[2]        # PAD-1513: the frame's colour, with the look's match
     S = scale
     gw, gh = _bonus_card_size()
     W, H = gw * S, gh * S
@@ -2271,7 +2830,7 @@ def bonus_card(name, colour="#ffb400", theme=None, picture="", project="", scale
     photo = Image.alpha_composite(photo, shadow.filter(ImageFilter.GaussianBlur(3 * S)))
     pd = ImageDraw.Draw(photo)
     for t, y in zip(lines, ys):
-        pd.text((pw // 2, y), t, font=nf, fill=_hex(th["name"]), anchor="ms", stroke_width=max(1, S),
+        pd.text((pw // 2, y), t, font=nf, fill=_hex(name_ink), anchor="ms", stroke_width=max(1, S),
                 stroke_fill=(0, 0, 0, 255))
     img.paste(photo, (px, py), pm)
     ImageDraw.Draw(img).rounded_rectangle((px, py, px + pw - 1, py + ph - 1), radius=10 * S, outline=A[:3] + (255,),
@@ -2405,11 +2964,16 @@ def save_look(project, key, value):
         if str(value) not in {str(d) for d in DIMS}:
             raise CoopError("The background can be darkened by %s percent." % ", ".join(str(d) for d in DIMS))
         theme[key] = int(value)
+    elif key == "match":                    # PAD-1513: off is the default, so it is not kept
+        if _truthy(value):
+            theme[key] = True
+        else:
+            theme.pop(key, None)
     elif clean_colour(value):
         theme[key] = clean_colour(value)
     else:
         raise CoopError("%r is not a colour (#rrggbb)." % value)
-    chars["theme"] = {k: v for k, v in theme.items() if v not in (None, "")}
+    chars["theme"] = {k: v for k, v in theme.items() if v is not None and v != ""}
     return save_characters(project, chars)
 
 
@@ -2518,13 +3082,62 @@ TIMER_TEXT_X = 1025
 TIMER_WORDS_SCALE = 0.8
 TIMER_WORDS_AT = (round(TIMER_TEXT_X - CARD_SIZE[0] / 2 * TIMER_WORDS_SCALE, 1),
                   float((TIMER_BOX[1] + TIMER_BOX[3]) // 2))
+# PAD-1450 (DoomWalrus666): "hold left flipper to see character card" at the start of each later ball. The card a
+# teammate sees is the pick card's look with only their own character: shorter (no roster strip), the title without
+# its CHOOSE, and a box in the header where the runtime says whose it is (PLAYER 2, TEAM 1 P2). It sits where the pick
+# card's middle is. The hint is a small pill above the bottom-right score panel.
+VIEW_NODE = "PadCoopView_%d"
+VIEW_CLASSIC_NODE = "PadCoopViewClassic_%d"   # its Classic patch (a CHARACTERS game)
+VIEW_SIZE = (CARD_SIZE[0], 420)
+VIEW_AT = (CARD_AT[0], CARD_AT[1] + (CARD_SIZE[1] - VIEW_SIZE[1]) // 2)
+VIEW_BOX = (900, 20, 1240, 68)
+VIEW_WORDS_SCALE = 0.8
+VIEW_WORDS_AT = (round((VIEW_BOX[0] + VIEW_BOX[2]) / 2 - VIEW_SIZE[0] / 2 * VIEW_WORDS_SCALE, 1),
+                 float((VIEW_BOX[1] + VIEW_BOX[3]) // 2))
+PEEK_NODE = "PadCoopPeek"
+PEEK_TEXT = "HOLD LEFT FLIPPER TO SEE CHARACTER CARD"
+PEEK_SIZE = (460, 36)
+#: right-aligned above Godzilla's bottom-right score panel (its PLAYER 4 plate starts about y 606 on the glass)
+PEEK_AT = (1360 - 14 - PEEK_SIZE[0], 564)
+
+
+def view_title(title):
+    """PAD-1450: the view card's title, the pick's without its CHOOSE ("CHOOSE YOUR GODZILLA" -> "YOUR GODZILLA");
+    a title that does not start so gives "YOUR CHARACTER"."""
+    t = " ".join(str(title or "").split())
+    return t[7:] if t.upper().startswith("CHOOSE ") and len(t) > 7 else "YOUR CHARACTER"
+
+
+def peek_hint(theme=None, text=PEEK_TEXT):
+    """PAD-1450: the hint pill as a premultiplied RGBA array of :data:`PEEK_SIZE`: dark glass, an accent edge, the
+    words in white."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    th = theme_of(theme)
+    S = 2
+    W, H = PEEK_SIZE[0] * S, PEEK_SIZE[1] * S
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=H // 2, fill=(6, 8, 14, 215), outline=_hex(th["accent"])[:3] + (255,),
+                        width=2 * S)
+    f = _fit(d, text, _TEXT_FONTS, W - 36 * S, 19 * S, 10 * S)
+    d.text((W / 2, H / 2), text, font=f, fill=(255, 255, 255, 255), anchor="mm")
+    out = np.asarray(img.resize(PEEK_SIZE, Image.LANCZOS), dtype=np.uint8).copy()
+    a = out[..., 3:4].astype(np.uint16)
+    out[..., :3] = (out[..., :3].astype(np.uint16) * a // 255).astype(np.uint8)
+    return out
+
+
 #: the default look; a preset may give its own ("theme": {"title", "accent", "accent2"}). PAD-1079 (DoomWalrus666: "change
 #: the colors of certain text ... other alterations"): the owner's Look in the Characters dialog, a colour for each
 #: text and the panel ("" for sub/badge/count: the frame's colour, for panel: the stock wash), a background picture
 #: (``backdrop``, the project's file) darkened by ``dim`` percent so the words stay readable
 THEME = {"title": "CHOOSE YOUR CHARACTER", "accent": "#ffb400", "accent2": "#ff5a1f", "heading": "#ffffff",
          "name": "#ffffff", "sub": "", "badge": "", "badge_text": "#0c0c12", "does": "#dee4f0", "help": "#ffffff",
-         "count": "", "panel": "", "backdrop": "", "dim": 40}
+         "count": "", "panel": "", "backdrop": "", "dim": 40, "match": False}
+#: PAD-1513 (DoomWalrus666: "each character's name text and corners to match the Character frame color"): with the
+#: look's ``match`` on, a character's cards draw its name and the corners-and-arrows colour in its frame colour too
+MATCH_ROLES = ("name", "accent2")
 #: PAD-1079: the Look's colours, in the dialog's order: (theme key, what it colours)
 COLOUR_ROLES = (("accent", "Frame and lights"), ("accent2", "Corners and arrows"), ("heading", "Title"),
                 ("count", "Count (01 / 11)"), ("name", "Name"), ("sub", "Sub header"), ("badge", "Ability badge"),
@@ -2596,9 +3209,25 @@ def theme_of(theme=None):
                 t[k] = int(v) if int(v) in DIMS else THEME[k]
             except (TypeError, ValueError):
                 pass
+        elif k == "match":
+            t[k] = _truthy(v)
         elif clean_colour(v):
             t[k] = clean_colour(v)
     return t
+
+
+def _truthy(v):
+    return v is True or str(v).strip().lower() in ("1", "true", "on", "yes")
+
+
+def character_colours(th, character):
+    """A character's card colours ``(frame, corners and arrows, name)`` in the look *th* (:func:`theme_of`): its own
+    frame colour (PAD-1079) or the look's; PAD-1513: with the look's ``match`` the name and the corners take the
+    frame's colour as well. ``character`` None (RANDOM) keeps the look's own."""
+    acc = (character or {}).get("colour") or th["accent"]
+    if character is not None and th.get("match"):
+        return acc, acc, acc
+    return acc, th["accent2"], th["name"] or acc
 
 
 def backdrop_path(project, theme=None):
@@ -2737,10 +3366,12 @@ def _card_lines(draw, text, width, S):
             return f, got, int(size * 1.4) * S
 
 
-def pick_card(project, characters, index, words_for=None, theme=None, scale=2, window=False):
+def pick_card(project, characters, index, words_for=None, theme=None, scale=2, window=False, view=False):
     """The pick's card for character *index* (``len(list)`` = RANDOM) as an RGBA array of :data:`CARD_SIZE`. PAD-1079:
     with *window*, a character with a video has its portrait frame see-through inside its lit edge (its clip plays
-    behind the HUD there)."""
+    behind the HUD there). PAD-1450: with *view*, the card a teammate holds the left flipper for at a later ball:
+    :data:`VIEW_SIZE`, the title without its CHOOSE (:func:`view_title`), a box for the runtime's PLAYER n where the
+    countdown is, and no count, no how to choose, no roster strip (only their own character)."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
     timed = bool(_characters(characters)["time"])
@@ -2749,13 +3380,14 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
         c_["tag"] = tag_of(c_["name"], [x["name"] for x in chars])
     th = theme_of(theme)
     S = scale
-    W, H = CARD_SIZE[0] * S, CARD_SIZE[1] * S
+    W, H = CARD_SIZE[0] * S, (VIEW_SIZE if view else CARD_SIZE)[1] * S
     n = len(chars)
     rnd = index >= n
     c = None if rnd else chars[index]
-    acc, acc2 = (c or {}).get("colour") or th["accent"], th["accent2"]     # PAD-1079: a character's own frame colour
-    A, A2 = _hex(acc), _hex(acc2)
+    acc, acc2, name_ink = character_colours(th, c)      # PAD-1079: a character's own frame colour (PAD-1513: its
+    A, A2 = _hex(acc), _hex(acc2)                       # name and corners too, with the look's match)
     ink = {k: _hex(th[k] or acc) for k in ("heading", "count", "name", "sub", "badge", "badge_text", "does")}
+    ink["name"] = _hex(name_ink)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     # the panel: a near-black body with a cold-to-warm wash, a fine grid (or the owner's background picture), a lit
     # border and corner brackets
@@ -2773,13 +3405,18 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
         d.line([(x, y), (x + dx * L, y)], fill=A2[:3] + (255,), width=5 * S)
         d.line([(x, y), (x, y + dy * L)], fill=A2[:3] + (255,), width=5 * S)
     # the header: the title, a rule, and where in the roster this one is
-    hf = _fit(d, th["title"], _DISPLAY_FONTS, W * 0.62, 46 * S)
-    d.text((40 * S, 44 * S), th["title"], font=hf, fill=ink["heading"], anchor="lm")
-    tw = d.textlength(th["title"], font=hf)
-    rule_end = (TIMER_BOX[0] - 18) * S if timed else W - 190 * S
+    title = view_title(th["title"]) if view else th["title"]
+    hf = _fit(d, title, _DISPLAY_FONTS, W * 0.62, 46 * S)
+    d.text((40 * S, 44 * S), title, font=hf, fill=ink["heading"], anchor="lm")
+    tw = d.textlength(title, font=hf)
+    rule_end = (VIEW_BOX[0] - 18) * S if view else (TIMER_BOX[0] - 18) * S if timed else W - 190 * S
     if rule_end > 40 * S + tw + 18 * S:
         d.line([(40 * S + tw + 18 * S, 44 * S), (rule_end, 44 * S)], fill=A[:3] + (150,), width=2 * S)
-    if timed:                       # PAD-1044: the box the runtime counts the seconds down in, a clock at its left
+    if view:                        # PAD-1450: the box the runtime says whose card it is in
+        x0, y0, x1, y1 = (v * S for v in VIEW_BOX)
+        d.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) // 2, fill=(6, 8, 14, 255), outline=A2[:3] + (255,),
+                            width=3 * S)
+    elif timed:                     # PAD-1044: the box the runtime counts the seconds down in, a clock at its left
         x0, y0, x1, y1 = (v * S for v in TIMER_BOX)
         d.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) // 2, fill=(6, 8, 14, 255), outline=A2[:3] + (255,),
                             width=3 * S)
@@ -2789,7 +3426,8 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
         d.line([(cx, cy), (cx + 6 * S, cy + 3 * S)], fill=(255, 255, 255, 230), width=3 * S)
     count = "?? / %02d" % n if rnd else "%02d / %02d" % (index + 1, n)
     cf = _face(_DISPLAY_FONTS, 34 * S)
-    d.text((W - 40 * S, 44 * S), count, font=cf, fill=ink["count"], anchor="rm")
+    if not view:
+        d.text((W - 40 * S, 44 * S), count, font=cf, fill=ink["count"], anchor="rm")
     # the portrait, in a lit frame
     px, py, pw, ph = 40 * S, 84 * S, 380 * S, 306 * S
     img = _glow(img, (px - 4 * S, py - 4 * S, px + pw + 4 * S, py + ph + 4 * S), 16 * S, A[:3] + (230,), 10 * S, 6 * S)
@@ -2843,7 +3481,7 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
     hy = 372 * S
     hf2 = _face(_TEXT_FONTS, 20 * S)
     x = ix
-    for kind, words in (("lr", "FLIPPERS TO CHOOSE"), ("dot", "ACTION BUTTON TO SELECT")):
+    for kind, words in () if view else (("lr", "FLIPPERS TO CHOOSE"), ("dot", "ACTION BUTTON TO SELECT")):
         if kind == "lr":
             d.polygon([(x, hy), (x + 16 * S, hy - 11 * S), (x + 16 * S, hy + 11 * S)], fill=A2[:3] + (255,))
             d.polygon([(x + 40 * S, hy), (x + 24 * S, hy - 11 * S), (x + 24 * S, hy + 11 * S)], fill=A2[:3] + (255,))
@@ -2854,7 +3492,7 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
         d.text((x, hy), words, font=hf2, fill=_hex(th["help"], 220), anchor="lm")
         x += d.textlength(words, font=hf2) + 36 * S
     # the roster strip: every character and RANDOM, this one lit
-    tiles = chars + [None]
+    tiles = [] if view else chars + [None]
     gap = 10 * S
     sy, sh = 414 * S, 80 * S
     tw_ = min(96 * S, (W - 80 * S - gap * (len(tiles) - 1)) // max(1, len(tiles)))
@@ -2888,11 +3526,11 @@ def pick_card(project, characters, index, words_for=None, theme=None, scale=2, w
     base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     base.paste(Image.new("RGBA", (W, H), (12, 14, 22, 255)), (0, 0), mask)
     img = Image.alpha_composite(base, img)
-    if window and c is not None and video_path(project, c):     # PAD-1079: the video's window, inside the frame line
+    if window and not view and c is not None and video_path(project, c):     # PAD-1079: the video's window, inside the frame line
         hole = Image.new("L", (pw - 6 * S, ph - 6 * S), 0)
         ImageDraw.Draw(hole).rounded_rectangle((0, 0, pw - 6 * S - 1, ph - 6 * S - 1), radius=11 * S, fill=255)
         img.paste((0, 0, 0, 0), (px + 3 * S, py + 3 * S), hole)
-    out = np.asarray(img.resize(CARD_SIZE, Image.LANCZOS), dtype=np.uint8).copy()
+    out = np.asarray(img.resize(VIEW_SIZE if view else CARD_SIZE, Image.LANCZOS), dtype=np.uint8).copy()
     # the game blends its pictures PREMULTIPLIED (emulator: a white line at alpha 7 came out bright white, a body at
     # alpha 240 let the city through): the colour goes in already scaled by its alpha, so the glow and the rounded
     # corners fade as drawn
@@ -2932,8 +3570,8 @@ def award_card(project, characters, index, theme=None, scale=2):
         c_["tag"] = tag_of(c_["name"], [x["name"] for x in chars])
     c = chars[index]
     th = theme_of(theme)
-    acc = c.get("colour") or th["accent"]                       # PAD-1079: the pick card's look, its colours too
-    A, A2 = _hex(acc), _hex(th["accent2"])
+    acc, acc2, name_ink = character_colours(th, c)              # PAD-1079: the pick card's look, its colours too
+    A, A2 = _hex(acc), _hex(acc2)
     S = scale
     W, H = AWARD_SIZE[0] * S, AWARD_SIZE[1] * S
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -2955,7 +3593,7 @@ def award_card(project, characters, index, theme=None, scale=2):
     # the portrait, in a lit frame
     px, py, pw, ph = 40 * S, 80 * S, 340 * S, 300 * S
     img = _glow(img, (px - 4 * S, py - 4 * S, px + pw + 4 * S, py + ph + 4 * S), 16 * S, A[:3] + (230,), 10 * S, 6 * S)
-    por = _portrait(project, c, pw, ph, acc, th["accent2"])
+    por = _portrait(project, c, pw, ph, acc, acc2)
     pm = Image.new("L", (pw, ph), 0)
     ImageDraw.Draw(pm).rounded_rectangle((0, 0, pw - 1, ph - 1), radius=14 * S, fill=255)
     img.paste(por, (px, py), pm)
@@ -2973,7 +3611,7 @@ def award_card(project, characters, index, theme=None, scale=2):
     ImageDraw.Draw(shadow).text((ix + 4 * S, 200 * S + 5 * S), c["name"], font=nf, fill=(0, 0, 0, 220), anchor="ls")
     img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(4 * S)))
     d = ImageDraw.Draw(img)
-    d.text((ix, 200 * S), c["name"], font=nf, fill=_hex(th["name"]), anchor="ls", stroke_width=max(1, S),
+    d.text((ix, 200 * S), c["name"], font=nf, fill=_hex(name_ink), anchor="ls", stroke_width=max(1, S),
            stroke_fill=(0, 0, 0, 255))
     nw = min(iw - 40 * S, d.textlength(c["name"], font=nf))
     d.rectangle((ix, 214 * S, ix + nw, 220 * S), fill=A[:3] + (255,))
@@ -3092,7 +3730,9 @@ def export_settings(project, path):
     prof = project_title(project)
     head = {"kind": FILE_KIND, "version": FILE_VERSION,
             "from": {"label": prof.label if prof is not None else ""},
-            "on": bool(raw.get("on")), "menu": bool(raw.get("menu")), "awards": awards, "characters": chars}
+            "on": bool(raw.get("on")), ROW_KEY: bool(raw.get(ROW_KEY)), "awards": awards, "characters": chars}
+    if _style_of(raw.get("style")) != "normal":
+        head["style"] = _style_of(raw.get("style"))     # PAD-1558: the default co-op style
     as_zip = not path.lower().endswith(".json")
     pictures, left_out = [], 0
     for i, c in enumerate(chars["list"]):
@@ -3131,9 +3771,22 @@ def export_settings(project, path):
             c[field] = "%s/%d_%s_%s%s" % (FILE_PICTURES, i + 1, picture_file_name(c["name"]) or "character", tag,
                                           os.path.splitext(src)[1].lower())
             pictures.append((src, c[field]))
+        got = {}                                                # PAD-1637: its sounds once picked by music mode
+        for m in sorted(int(k) for k in (c.get("picked_modes") or {})):
+            src = picked_mode_sound_path(project, c, m)
+            if not src:
+                continue
+            if not as_zip:
+                left_out += 1
+                continue
+            got[str(m)] = "%s/%d_%s_picked_sound_mode_%d%s" % (
+                FILE_PICTURES, i + 1, picture_file_name(c["name"]) or "character", m, os.path.splitext(src)[1].lower())
+            pictures.append((src, got[str(m)]))
+        c["picked_modes"] = got
     for key, stem, path_of in (("intro", INTRO_FILE, intro_path),          # PAD-1114: the co-op games' intro video
                                ("ceremony", CEREMONY_FILE, ceremony_path),    # PAD-1219: the awards' background
-                               ("ceremony_sound", CEREMONY_SOUND_FILE, ceremony_sound_path)):   # PAD-1317: music
+                               ("ceremony_sound", CEREMONY_SOUND_FILE, ceremony_sound_path),   # PAD-1317: music
+                               ("select_sound", SELECT_SOUND_FILE, select_sound_path)):   # PAD-1611: the pick's
         got = path_of(project, chars)
         chars.pop(key, None)
         if got:
@@ -3142,6 +3795,19 @@ def export_settings(project, path):
                 pictures.append((got, chars[key]))
             else:
                 left_out += 1
+    ms = {}                                                     # PAD-1637: the co-op sounds by music mode
+    for kind, m, src in mode_sounds(project, chars):
+        if kind not in MODE_SOUND_KINDS:
+            continue
+        if not as_zip:
+            left_out += 1
+            continue
+        rel = "%s/%s%s" % (FILE_PICTURES, MODE_SOUND_FILE % (kind, m), os.path.splitext(src)[1].lower())
+        ms.setdefault(kind, {})[str(m)] = rel
+        pictures.append((src, rel))
+    chars.pop("mode_sounds", None)
+    if ms:
+        chars["mode_sounds"] = ms
     back = backdrop_path(project, chars.get("theme"))          # PAD-1079: the pick's background picture
     if back:
         if as_zip:
@@ -3289,9 +3955,23 @@ def import_settings(project, path):
                 f.write(blob)
             c[field] = "%s/%s" % (PICTURE_DIR, name)
             pictures += 1
+        got = {}                                                # PAD-1637: its sounds once picked by music mode
+        for m, rel in clean_mode_files(c.get("picked_modes")).items():
+            blob = read(rel) if read and rel else None
+            ext = os.path.splitext(rel)[1].lower()
+            if not blob or ext not in SOUND_EXTS + VIDEO_EXTS:
+                continue
+            os.makedirs(folder, exist_ok=True)
+            name = (CHAR_MODE_SOUND_FILE % (i + 1, int(m))) + ext
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(blob)
+            got[m] = "%s/%s" % (PICTURE_DIR, name)
+            pictures += 1
+        c["picked_modes"] = got
     for key, stem, exts in (("intro", INTRO_FILE, VIDEO_EXTS), ("ceremony", CEREMONY_FILE, VIDEO_EXTS),
                             # PAD-1114 / PAD-1219: the videos; PAD-1317: the ceremony's music
-                            ("ceremony_sound", CEREMONY_SOUND_FILE, SOUND_EXTS + VIDEO_EXTS)):
+                            ("ceremony_sound", CEREMONY_SOUND_FILE, SOUND_EXTS + VIDEO_EXTS),
+                            ("select_sound", SELECT_SOUND_FILE, SOUND_EXTS + VIDEO_EXTS)):   # PAD-1611
         rel = chars.pop(key, "") or ""
         blob = read(rel) if read and rel else None
         ext = os.path.splitext(rel)[1].lower()
@@ -3304,6 +3984,26 @@ def import_settings(project, path):
                 f.write(blob)
             chars[key] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
             pictures += 1
+    ms = {}                                                     # PAD-1637: the co-op sounds by music mode
+    for kind, files in (chars.pop("mode_sounds", None) or {}).items():
+        if kind not in MODE_SOUND_KINDS:
+            continue
+        for m, rel in clean_mode_files(files).items():
+            blob = read(rel) if read and rel else None
+            ext = os.path.splitext(rel)[1].lower()
+            if not blob or ext not in SOUND_EXTS + VIDEO_EXTS:
+                continue
+            os.makedirs(folder, exist_ok=True)
+            stem = MODE_SOUND_FILE % (kind, int(m))
+            for f in os.listdir(folder):
+                if os.path.splitext(f)[0] == stem:
+                    os.remove(os.path.join(folder, f))
+            with open(os.path.join(folder, stem + ext), "wb") as f:
+                f.write(blob)
+            ms.setdefault(kind, {})[m] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
+            pictures += 1
+    if ms:
+        chars["mode_sounds"] = ms
     theme = chars.get("theme") or {}                            # PAD-1079: the pick's background picture
     rel = theme.pop("backdrop", "")
     blob = read(rel) if read and rel else None
@@ -3323,8 +4023,10 @@ def import_settings(project, path):
     awards = {}
     if not head.get("preset"):
         raw = {"on": bool(head.get("on"))}
-        if head.get("on") and head.get("menu"):
-            raw["menu"] = True
+        if head.get("on") and head.get(ROW_KEY):          # a file's round 2 "menu" asks for no row (ROW_KEY)
+            raw[ROW_KEY] = True
+        if _style_of(head.get("style")) != "normal":
+            raw["style"] = _style_of(head.get("style"))  # PAD-1558: the default co-op style
         got = head.get("awards") if isinstance(head.get("awards"), dict) else {}
         for k, v in got.items():
             if isinstance(v, dict):
@@ -3336,7 +4038,8 @@ def import_settings(project, path):
                 awards[str(k)] = a
         if awards:
             raw["awards"] = awards
-    if chars["list"] or chars["pick"] or any(chars.get(k) for k in ("intro", "ceremony", "ceremony_sound", "bonus")):
+    if chars["list"] or chars["pick"] or any(chars.get(k) for k in ("intro", "ceremony", "ceremony_sound", "select_sound", "bonus",
+                                                                  "mode_sounds")):
         raw["characters"] = chars
     else:
         raw.pop("characters", None)

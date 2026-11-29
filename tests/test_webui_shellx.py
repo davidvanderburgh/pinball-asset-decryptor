@@ -146,7 +146,10 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
                   (it.get("label") + " ▸") if it.get("submenu") is not None
                   else it.get("id")) for it in top]
         want = ["Updates ▸", "Save automatically ▸", "Logs ▸",
-                "AI agents ▸", "sep"]
+                "AI agents ▸"]
+        if sys.platform == "win32":
+            want.append("Card images ▸")        # PAD-1514
+        want.append("sep")
         if sys.platform == "win32":
             want.append("disk_space")
         want += ["Prerequisites ▸", "clear_voice_models", "sep"]
@@ -902,12 +905,19 @@ def test_freed_cards_say_windows_gets_them_back_by_reclaim(tmp_path, monkeypatch
             status = w.state("shellx")["disk"]["status"]
             reclaimable = svc._disk["vhdx"]["reclaimable"]
             if counts:
-                assert status == ("Freed 19.00 GiB inside WSL: Windows gets it "
-                                  "back with Reclaim space to Windows below.")
+                assert status == ("Freed 19.00 GiB inside WSL: it goes back "
+                                  "to Windows by itself once nothing is "
+                                  "running, or now with Reclaim space to "
+                                  "Windows below.")
                 assert reclaimable == 21 * gb
             else:
                 assert status == "Freed 19.00 GiB."
                 assert reclaimable == 2 * gb
+            # PAD-1600: either disk is given back, so 19 GB owes it now
+            from pinball_decryptor.core import space_keeper
+            st = space_keeper.load_state()
+            assert st.pop("giveback_owed") > 0
+            space_keeper._save_state(st)
     assert emu_cache.on_distro_disk({"dir": "/home/pad/cardcache"})
     assert not emu_cache.on_distro_disk({"dir": "/mnt/wsl/paddata/spike2/cardcache"})
     assert not emu_cache.on_distro_disk({"dir": ""}) and not emu_cache.on_distro_disk(None)
@@ -960,24 +970,12 @@ def test_every_form_field_belongs_to_its_project(tmp_path):
         assert w.window.write_output_var.get() == os.path.join(b, "build")
 
 
-def test_top_bar_names_a_run_without_administrator_rights(tmp_path, monkeypatch):
-    """PAD-1336: a Windows start that skipped launcher.vbs ran plain, and nothing said so."""
-    from pinball_decryptor.core import admin
+def test_top_bar_has_no_not_administrator_chip():
+    """PAD-1336 named a Windows run without Administrator in the top bar; since
+    PAD-1563 (GitHub issue #46) every launch is one, on purpose, so the chip
+    would only ever say the normal thing."""
     from pinball_decryptor.webui.tabs import shell_extras
-    monkeypatch.setattr(shell_extras.sys, "platform", "win32")
-    monkeypatch.setattr(admin, "is_admin", lambda: False)
-    assert shell_extras.not_elevated_on_windows() is True
-    monkeypatch.setattr(admin, "is_admin", lambda: True)
-    assert shell_extras.not_elevated_on_windows() is False
-    # Linux and a Mac never show it, whatever the euid
-    monkeypatch.setattr(admin, "is_admin", lambda: False)
-    for plat in ("linux", "darwin"):
-        monkeypatch.setattr(shell_extras.sys, "platform", plat)
-        assert shell_extras.not_elevated_on_windows() is False
-    monkeypatch.undo()
-    monkeypatch.setattr(shell_extras, "not_elevated_on_windows", lambda: True)
-    with web_app(tmp_path, mfr="stern") as w:
-        assert w.state("shell")["not_admin"] is True
+    assert not hasattr(shell_extras, "not_elevated_on_windows")
     js = open(os.path.join(os.path.dirname(shell_extras.__file__), "..", "static", "js", "shell.js"),
               encoding="utf-8").read()
-    assert "shell.not_admin ?" in js and ">Not administrator<" in js
+    assert "not_admin" not in js and "Not administrator" not in js

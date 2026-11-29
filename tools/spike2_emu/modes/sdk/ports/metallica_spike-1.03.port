@@ -699,6 +699,7 @@ text  challenge_name_6  The Unforgiven
 value challenge_name_msg_6  3625
 site  challenge_balls     0x0014c514 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x0032c798 0xe30f3d60 0xe34036fe
+site  extra_ball_award   0x0032cacc 0xe92d4070 0xe1a06000
 # the game's own challenges end the ball when they are over: so does a mode that took the pick
 site  challenge_end_ball  0x0036cbd4 0xe3062956 0xe34026ff
 
@@ -745,3 +746,10 @@ site coil_off              0x00510128 0xe3510008 0xe1a02001
 data sw_struct             0x06fe9ad0
 data coil_count            0x06fff59c
 data coil_table            0x06fefd74
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x002b9720 0xe92d4070 0xe3096508   # (n): every show numbered n ends
+value show_count          531
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            44 45 46 47 54 56 58 130 131 132 133 140 141 142 146 147 149 151 155 156 159 160 163 164 165 183 201 226 227 228 231 233 235 238 239 240 247 248 281 285 286 295 297 298 301 302 311 388 390 406 408 410 411 415 417 421 422 432 449 453 460 463 464 467 468 470 507 508

@@ -1,0 +1,311 @@
+{
+  "format": 5,
+  "kind": "pad-video-mode",
+  "id": "runner",
+  "title": "Runner",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "pic_dawn",
+        "file": "art/pic_dawn.png",
+        "frame_w": 1360,
+        "frame_h": 768,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_track",
+        "file": "art/pic_track.png",
+        "frame_w": 1360,
+        "frame_h": 150,
+        "frames": 1,
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "pic_runner",
+        "file": "art/pic_runner.png",
+        "frame_w": 70,
+        "frame_h": 100,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          1.0
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -24,
+          "y": -96,
+          "w": 48,
+          "h": 92
+        }
+      },
+      {
+        "id": "pic_hurdle",
+        "file": "art/pic_hurdle.png",
+        "frame_w": 56,
+        "frame_h": 60,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          1.0
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -24,
+          "y": -56,
+          "w": 48,
+          "h": 54
+        }
+      },
+      {
+        "id": "pic_wall",
+        "file": "art/pic_wall.png",
+        "frame_w": 60,
+        "frame_h": 200,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          1.0
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -26,
+          "y": -196,
+          "w": 52,
+          "h": 194
+        }
+      },
+      {
+        "id": "pic_gem",
+        "file": "art/pic_gem.png",
+        "frame_w": 40,
+        "frame_h": 40,
+        "frames": 1,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 18
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "runner",
+      "picture": "pic_runner",
+      "team": "player",
+      "health": 3,
+      "depth": 10
+    },
+    {
+      "id": "hurdle",
+      "picture": "pic_hurdle",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "scroll"
+      }
+    },
+    {
+      "id": "wall",
+      "picture": "pic_wall",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "scroll"
+      }
+    },
+    {
+      "id": "gem",
+      "picture": "pic_gem",
+      "team": "pickup",
+      "points": 500,
+      "mover": {
+        "type": "scroll"
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "run",
+      "kind": "runner",
+      "title": "Run!",
+      "objective": "Jump everything in the way",
+      "length_s": 0,
+      "background": [
+        {
+          "picture": "pic_dawn",
+          "speed": 0,
+          "y": 0
+        },
+        {
+          "picture": "pic_track",
+          "speed": -480,
+          "y": 618,
+          "tile": true
+        }
+      ],
+      "settings": {
+        "runner": "runner",
+        "jump": "action",
+        "long_jump": "both_flippers",
+        "jump_px": 170,
+        "long_jump_px": 280,
+        "scroll_speed": 480,
+        "waves": 3
+      },
+      "place": [
+        {
+          "thing": "runner",
+          "x": 300,
+          "y": 618
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "hurdle",
+          "at_s": 1.0,
+          "every_s": 2.6,
+          "count": 3,
+          "x": 1420
+        },
+        {
+          "thing": "wall",
+          "at_s": 2.3,
+          "every_s": 2.6,
+          "count": 2,
+          "x": 1420
+        },
+        {
+          "thing": "gem",
+          "at_s": 1.6,
+          "every_s": 2.6,
+          "count": 3,
+          "x": 1420,
+          "y": 470
+        }
+      ],
+      "win": [
+        {
+          "when": "goal"
+        }
+      ],
+      "lose": [
+        {
+          "when": "health_gone"
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_run",
+    "cards": [
+      {
+        "id": "c_run",
+        "card": "phase",
+        "phase": "run",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "hp",
+      "part": "health",
+      "x": 28,
+      "y": 22,
+      "w": 180,
+      "h": 22,
+      "look": "pips",
+      "colour": "#5ee07a"
+    },
+    {
+      "id": "progress",
+      "part": "progress",
+      "x": 380,
+      "y": 22,
+      "w": 600,
+      "h": 6,
+      "colour": "#e9eae7"
+    },
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 18,
+      "font": "hud",
+      "colour": "#ffffff"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 200,
+      "font": "big",
+      "colour": "#f2c14e",
+      "accent": "#1b1d1f"
+    }
+  ]
+}

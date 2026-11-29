@@ -34,6 +34,43 @@ site lamp_group       0x00285314 0xe92d4038 0xe1a04000
 site show_priority    0x003e9c3c 0xe30d315c 0xe340307d
 #   award_screen: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 site award_screen     0x0035ddc8 0xe92d4070 0xe24dd008
+# PAD-1400: the trough's drain asking the game's own callback (event 10) whether to serve the ball back
+# (framework code, one per build); a whole-game mode answers 0 for it: the drain ends the ball
+site drain_rule_call  0x00371624 0xe3a0000a 0xe12fff33
+# PAD-1400: award_screen / show_start callers that use what they get back (a refused 0 would crash them:
+# scan_ret_use.py); a whole-game mode never refuses these, every other caller of the two it does
+value own_ret_scanned      1
+value own_pass_0          0x000423b0
+value own_pass_1          0x00047afc
+value own_pass_2          0x0008a8e0
+value own_pass_3          0x00090c84
+value own_pass_4          0x000966ac
+value own_pass_5          0x0009d470
+value own_pass_6          0x000a1e88
+value own_pass_7          0x000a898c
+value own_pass_8          0x000b4af0
+value own_pass_9          0x000c25ec
+value own_pass_10         0x000ea818
+value own_pass_11         0x00101550
+value own_pass_12         0x00131158
+value own_pass_13         0x001450a0
+value own_pass_14         0x00148534
+value own_pass_15         0x0014edd4
+value own_pass_16         0x0015f338
+value own_pass_17         0x0016bcd8
+value own_pass_18         0x0018d5b8
+value own_pass_19         0x00195cb4
+value own_pass_20         0x001a0040
+value own_pass_21         0x001a3830
+value own_pass_22         0x001c5878
+value own_pass_23         0x001c5bb0
+value own_pass_24         0x001d2ad8
+value own_pass_25         0x001d4db8
+value own_pass_26         0x0024c8b4
+value own_pass_27         0x002a4390
+value own_pass_28         0x0035c00c
+value own_pass_29         0x003c889c
+value own_pass_30         0x003fd068
 #   string_new: PLT stub for _ZNSsC1EPKcRKSaIcE [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 site string_new       0x00016920 0xe28fc606 0xe28ccae8
 #   dynamic_cast: PLT stub for __dynamic_cast [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
@@ -292,6 +329,10 @@ value roster_select_ms      13000
 # up between English and Japanese at each release of a flipper BUTTON, the cabinet inputs 137 (left) / 139 (right);
 # the co-op pick keeps them from it while it has the flippers (coop.cfg's left / button)
 site language_keys       0x0013c3b8 0xe92d40f8 0xe1a04001
+# PAD-1449 round 11: the play-begun check its PLAYER LANGUAGE SELECT bar and flipper toggle ask (their only two callers);
+# its byte is cleared at a Start and set at the first playfield switch the game counts as play
+site language_begun     0x0016d8f4 0xe5d00008 0xe3500000
+data language_play_begun 0x007074a0
 value language_keys_left   137
 value language_keys_right  139
 # PAD-1114: PLAYER LANGUAGE SELECT (adjustment 14: the bar over the start film) and each player's language
@@ -340,6 +381,10 @@ text intro_hide_2 JapaneseText_Artbox
 text bonus_loop_crop SquareCrop
 # the ball start's serve (bl 0x37131c, the framework's serve with the serve record 0x7d74e4), after its start display
 site serve_ball             0x00459f44 0xebfc5cf4 0xe3a00026
+# PAD-1449 round 5: the music the game asks for right after that serve - request 66, SE GZ MX MAIN PLAY START
+# on every Godzilla build (the program's own Sound Test names) - asked for early when ball 1 waits for a
+# Standard game's character pick
+value serve_music          66
 text roster_screen_scene  cac32730af42b9d26d26c4bb6e667b07da53113e
 text roster_screen_path   SelectOverlay_Textbox.CharacterSelect_Instance.
 text roster_tile_0        Ebirah
@@ -611,6 +656,7 @@ lamp 397          0              SCOOP BB-BATTLE  # lamp 184, I/O group 6 index 
 lamp 398          0              SCOOP BB-GODZILLA PWR UP  # lamp 185, I/O group 6 index 15, at 254,346
 lamp 399          0              SCOOP BB-SUMMON ALLY  # lamp 186, I/O group 6 index 16, at 254,346
 lamp 401          0              LOWER PLAYFIELD GI-RED(X4)  # lamp 188, I/O group 6 index 0, at 0,0
+lamp 402          0              LOWER PLAYFIELD GI-WHT(X8)  # lamp 189, I/O group 6 index 1, at 0,0
 lamp 403          0              UPPER PLAYFIELD GI-RED(X9)  # lamp 190, I/O group 7 index 0, at 0,0
 lamp 404          0              UPPER PLAYFIELD GI-WHT(X12)  # lamp 191, I/O group 7 index 1, at 0,0
 lamp 405          0              MASER FIRE FLASH  # lamp 192, I/O group 6 index 48, at 91,438
@@ -645,6 +691,10 @@ site multiball_serve       0x00371198 0xe92d41f0 0xe305e8ea
 # there with the kickbacks, pops and slings off too; the runtime kills the flippers alone
 site flippers_off         0x00479894 0xe92d4070 0xe3045f98
 site flippers_on          0x00479968 0xe92d4070 0xe3045f98
+# PAD-1406: the framework's flipper policy asks its listeners (bus hook 0x40: 1 = off, 2 = on) whether each flipper may
+# be on, and switches it as answered (flippers_on + 0x78; this call at +0x44): while a whole-game mode has the flippers
+# off the runtime answers 1 here, as a rule of the game's would - Metallica's own listener re-enabled them every pass
+site flipper_query_call  0x00479a24 0xebfcb25b 0xe3500000
 value shooter_lane_switch 62  # the served ball lands here (plunge.py: SHOOTER LANE); the flippers are back then
 data multiball_record      0x007d74e4  # the framework's multiball record (the serve's r5): +0 its ball save's ticks, +4 the grace after it - drain to one ends the save
 
@@ -962,6 +1012,7 @@ text  challenge_name_1  King of the Monsters Time Attack
 value challenge_name_msg_1  3276
 site  challenge_balls     0x00408324 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x0042de20 0xe3023290 0xe340307e
+site  extra_ball_award   0x0042e154 0xe92d4070 0xe1a06000
 # the game's own challenges end the ball when they are over: so does a mode that took the pick
 site  challenge_end_ball  0x00373168 0xe30528ea 0xe340207e
 
@@ -1072,6 +1123,9 @@ site  coop_icon_draw         0x00484440 0xebfffdf3 0xe1560004
 
 # ---- PAD-1017: more for co-op play (the message table and its BALL line; the end-of-game high scores) ----
 value coop_ball_msg          1255
+# PAD-1478: no length limit on our words on that line (every word of PAD-1449 proven here; the older titles
+# copy it into a fixed buffer and get 16)
+value coop_ball_msg_max      0
 
 # ---- PAD-1028: co-op awards - the game's audit add (portcoop.py, read off this build's program) ----
 site  audit_add              0x00409454 0xe92d43f0 0xe2505000
@@ -1108,10 +1162,17 @@ value comp_menu_frame_count_last 0
 value comp_menu_frame_cap        9   # the game-mode table's entries
 value comp_menu_frame_cursor_reg 6
 value comp_menu_frame_buttons_reg 5
+value comp_menu_overlay_state 0x007b61b4   # PAD-1449 round 7: NetLoginOverlay's state word (singleton + 0x9c)
+value comp_menu_overlay_sub   0x007b6164   # ... its sub-state word (+ 0x4c)
 value comp_menu_index            3   # COMPETITION
 value comp_menu_index_msg        1920
 value comp_menu_end_index        1   # STANDARD
 value comp_menu_end_msg          1915
+value comp_menu_end_caption_msg  1914   # PAD-1449 round 3: its caption (STANDARD): CO-OP or TEAMS on ours
+value comp_menu_challenge_0      4   # PAD-1449: a challenge's index (the style chooser follows it)
+value comp_menu_challenge_1      5   # PAD-1449: a challenge's index (the style chooser follows it)
+value comp_menu_challenge_msg_0  3275   # PAD-1449 round 2: its name message (the menu's style step letters it)
+value comp_menu_challenge_msg_1  3276   # PAD-1449 round 2: its name message (the menu's style step letters it)
 # copies BRIDGE ATTACK DIFFICULTY (176) into the bridge rule's record (hooked: the rule's object), as 173/168
 site coop_cache_176       0x001316a0 0xe92d41f0 0xe1a04000
 value coop_cache_176_at   0x4
@@ -1185,3 +1246,29 @@ value coop_keep_perks_at      0x44
 # ---- PAD-1316: co-op play - the game start's adds of the Insider lobby's players, made while ball 1 waits (portcoop.py) ----
 site  coop_start_game        0x0045a08c 0xe92d47f0 0xe3024f6c
 site  coop_lobby_add         0x0045a1b4 0xebfffea3 0xe2506000
+
+# PAD-1406: the framework's ball devices (the table the balls-in-play count walks: 40-byte entries, +0x1c each
+# one's name) and its keep(device, n, 1) - how many balls a lock or scoop keeps, the rest ejected the device's
+# own way (placed from Turtles Pro 1.59 by code; its count address checked against this table's): pm_device_keep
+site ball_device_keep     0x00370b1c 0xe3023250 0xe340305f
+data ball_devices         0x0074b3fc
+text ball_device_names  SCOOP
+data ball_device_count    0x005f2250
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x003abc04 0xe92d4070 0xe30d6158   # (n): every show numbered n ends
+value show_count          361
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            210 214 215 216 217 249 311 319
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x0036f040 0xe92d4010 0xe30744e4
+site  launch_hold_1       0x003733e8 0xe92d4030 0xe30744e4
+site  launch_hold_2       0x00373dfc 0xe92d4070 0xe30744e4
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x006615f8) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x0036ea98 0xe0803100 0xe30b23fc
+site  device_fire_1       0x003706c4 0xe0803100 0xe30b23fc
+site  device_fire_2       0x0036e648 0xe0803100 0xe30b23fc
+site  device_fire_3       0x0037021c 0xe0803100 0xe30b23fc
+data  plunger_device      0x007d74f8

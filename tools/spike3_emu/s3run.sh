@@ -228,6 +228,19 @@ HOSTPID=""; AS_USER=()
 for p in "padglhost $SD/padgl.ring" "s3bridge.py $SD( |\$)" "s3vidhost.py $SD( |\$)" "s3press.py (auto|watch)guide $SLOT( |$)" "s3keys.py $SLOT( |\$)"; do
     pkill -f "$p" 2>/dev/null && echo "[s3run] stopped a leftover: $p"
 done
+# A BUILD FROM THESE SOURCES (PAD-1380). s3launch.sh (the app) rebuilds when the build's .srcsum no longer matches;
+# rig and proof runs come here directly and ran a build from before PAD-1340 for days: no pad_nosync.so, so every
+# game's first settings save called the real sync(), sat in D state for good, and wedged each later run until
+# `wsl --shutdown`. Rebuild here the same way, one at a time machine-wide.
+if [ "$(cat "$B/.srcsum" 2>/dev/null)" != "$(bash "$S/s3build.sh" --sum)" ] || [ ! -e "$B/pad_nosync.so" ]; then
+    mkdir -p "$B"
+    echo "[s3run] the rig build in $B is not from these sources: building it (a few minutes)"
+    ( flock 9
+      [ "$(cat "$B/.srcsum" 2>/dev/null)" = "$(bash "$S/s3build.sh" --sum)" ] && [ -e "$B/pad_nosync.so" ] \
+          || bash "$S/s3build.sh" "$B" 2>&1 | sed -u 's/^/[s3build] /'
+    ) 9>"$B.lock"
+fi
+[ -e "$B/pad_nosync.so" ] || { echo "[s3run] no $B/pad_nosync.so: the game's sync() would wedge WSL (bash s3build.sh)" >&2; exit 1; }
 if [ "$BRIDGE" = 1 ]; then
     for f in libGLESv2.so.2 libEGL.so.1 s3kms.so padglhost; do
         [ -e "$B/$f" ] || { echo "[s3run] --bridge needs $B/$f: bash s3build.sh" >&2; exit 1; }
@@ -405,12 +418,15 @@ if [ "$BUS" = 1 ]; then
             fi
         fi
     fi
-    if [ "$BRIDGE" = 1 ] && [ "${PAD_S3_AUTOGUIDE:-1}" = 1 ]; then
+    if [ "$BRIDGE" = 1 ] && [ "${PAD_S3_AUTOGUIDE:-1}" != 0 ]; then
         # a window run is the user's (David, PAD-1090: no automatic Guided
         # Setup): watchguide never presses a button - it only says when
         # Guided Setup is on the screen, for the footer and the playfield
-        # window. A headless run (tests, nobody to press) walks it.
-        if [ "$WINDOW" = 1 ]; then
+        # window. A headless run (tests, nobody to press) walks it, and so
+        # does a run a Visual Pinball table started (PAD-1560:
+        # PAD_S3_AUTOGUIDE=walk) - its player is at the table, which has no
+        # way to reach the game's service buttons for Save & Exit.
+        if [ "$WINDOW" = 1 ] && [ "${PAD_S3_AUTOGUIDE:-1}" != walk ]; then
             python3 "$S/s3press.py" watchguide "$SLOT" > "$SD/autoguide.log" 2>&1 &
         else
             python3 "$S/s3press.py" autoguide "$SLOT" > "$SD/autoguide.log" 2>&1 &
@@ -627,6 +643,11 @@ if [ "$PROG" = /games/game ] && [ "$(readlink "$R/games/game")" = pad/padmode/pa
 fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
+# PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)
+[ -n "$PRELOAD" ] && [ "${PAD_S3_I2C_TRACE:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_I2C_TRACE=1"
+# PAD-1560: the speakers follow the game's volume (s3dev.so reads the amp);
+# PAD_GAME_VOLUME=0 plays full level, as on Spike 2
+[ -n "$PRELOAD" ] && [ "${PAD_GAME_VOLUME:-1}" = 0 ] && PRELOAD="$PRELOAD PAD_GAME_VOLUME=0"
 # SOUND, only when asked (PAD_S3_AUDIO=1): rig runs are muted. s3alsa.so
 # writes the game's PCM, non-blocking, into $SD/audio/audio.fifo (bound at
 # /run/padaudio) and the format into audio.fmt; Spike 2's playaudio.sh plays
@@ -679,6 +700,13 @@ if [ -n "$MENU_SRC" ]; then
     [ -f "$R/games/pad/images.conf" ] || menu_first     # no menu run to wait for
     echo "[s3run] holding BACK 5 s in the game asks for a restart (connectivity/dump/padmenu.restart)"
 fi
+# PAD-1360: PAD_S3_GDB=<guest path> starts the GAME (not the env in front of it) under
+# qemu's gdb stub on a unix socket there; it waits for a debugger before its first
+# instruction. Attach from the host through the game's own root:
+#   gdb-multiarch -ex "target remote /proc/<qemu pid>/root<guest path>"
+# (the overlay's upper dir holds a different inode: connecting there is refused).
+[ -n "${PAD_S3_GDB:-}" ] && PRELOAD="${PRELOAD:-env} QEMU_GDB=$PAD_S3_GDB" \
+    && echo "[s3run] the game waits for gdb on $PAD_S3_GDB (in its root)"
 QEMU_INTERP=""
 PQ="${PAD_S3_QEMU:-$(dirname "$B")/qemu-aarch64}"
 if [ "$DEVMODE" != kernel ] && [ -z "${PAD_S3_QEMU:-}" ]; then
@@ -686,6 +714,17 @@ if [ "$DEVMODE" != kernel ] && [ -z "${PAD_S3_QEMU:-}" ]; then
 elif [ -x "$PQ" ]; then
     cp "$PQ" "$R/.pad-qemu" && chmod +x "$R/.pad-qemu" && QEMU_INTERP="/.pad-qemu"
     echo "[s3run] game runs under the I2C-patched qemu ($PQ)"
+fi
+# PAD-1371: PAD_S3_GDB=PORT - the game's own qemu (only it: never the system qemu its children run under) waits
+# for gdb on PORT inside the run's private network: `nsenter -t <qemu pid> -n gdb-multiarch -ex 'target remote
+# 127.0.0.1:PORT'`. Needs the patched qemu: set PAD_S3_QEMU (~/.pad-s3/qemu-aarch64) as well.
+if [ -n "${PAD_S3_GDB:-}" ]; then
+    if [ -n "$QEMU_INTERP" ]; then
+        QEMU_INTERP="$QEMU_INTERP -g $PAD_S3_GDB"
+        echo "[s3run] the game waits for gdb on port $PAD_S3_GDB (in the run's network)"
+    else
+        echo "[s3run] PAD_S3_GDB is ignored: the game runs under binfmt's qemu, not the patched one"
+    fi
 fi
 echo "[s3run] exec $PROG $* (${SECS}s cap)"
 [ "$STRACE" = 1 ] && export QEMU_STRACE=1

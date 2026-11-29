@@ -4,6 +4,7 @@
 
 import { html, useEffect, useState, Modal, Button, Field, Check, Radio, Select, Seg, Table, Note,
          Spinner, tip, cx, call, mediaUrl } from "../core/ui.js";
+import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 
 const STOCK_TIP = "The timers, awards and shots of the modes the game shipped with. Pick a row, type a new value (or pick a shot) and press Set. Changes are saved with this project and put on the card by Write, like the Defaults tab. A timer that is an operator setting is the same number the Defaults tab shows (a machine still on the game's default takes the new one when it boots). A number the game works out in code, or one the game never uses in play, can't be changed here; the row says why. To rename a mode, edit its title on the Text tab.";
 
@@ -315,6 +316,9 @@ function CoopLook({ look }) {
           onClick=${() => call("modes.coop_chars_look", c.key, "")} />` : null}
       </span>`)}
     </div>
+    <${Check} checked=${!!look.match} label="Name and corners in each character's frame color"
+      title="Each character's cards draw its name, corners and arrows in its own frame color (the color well on its row, or Frame and lights), so every character has a color of its own. Off: the Name and Corners and arrows colors above, the same on every card."
+      onChange=${(v) => call("modes.coop_chars_look", "match", !!v)} />
     <div class="row" style="gap:8px">
       <${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("modes.coop_chars_backdrop", false)}
         title=${look.backdrop ? "The picture behind every pick card and award card: choose another." : "A picture of your own behind every pick card and award card, in place of the panel (the panel's color then goes unused)."}>
@@ -330,6 +334,21 @@ function CoopLook({ look }) {
   </div>`;
 }
 
+// PAD-1476: the co-op intro's light show: one the game's own modes play, grouped by the mode (s.mode_shows: "#211")
+function introShowOptions(value, modeShows, pick = null) {
+  const out = [{ value: "(none)", label: "(none)" }, ...modeShows.map((x) => ({ value: x.value, label: `${x.label}${x.checked === false ? " (not checked on this game)" : ""}`, group: `From ${x.group}` }))];
+  // PAD-1475 reopened: one the list does not have goes in the number box beside it (useShowNumber)
+  if (value && !modeShows.some((x) => x.value === value) && !(pick && pick.max)) out.push({ value, label: `Light show ${value.replace("#", "")}` });
+  return out;
+}
+
+// PAD-1475 reopened: the intro's show pick, with Another, by its number
+function IntroShowPick({ value, modeShows, pick, disabled, title }) {
+  const n = useShowNumber(value || "(none)", introShowOptions(value, modeShows, pick), pick,
+    (v) => call("modes.coop_intro_show", v === "(none)" ? "" : v));
+  return html`<${Select} sm width=${340} value=${n.sel} disabled=${disabled} options=${n.opts} title=${title} onChange=${n.onSel} />${disabled ? null : n.box}`;
+}
+
 export function CoopCharsDialog({ s, onClose }) {
   const ch = s.coop_ch || {};
   const rows = ch.rows || [];
@@ -339,6 +358,9 @@ export function CoopCharsDialog({ s, onClose }) {
   const [open, setOpen] = useState(-1);
   const [looking, setLooking] = useState(false);
   const [picking, setPicking] = useState(-1);          // PAD-1123: the row whose When picked panel is open
+  const [byMode, setByMode] = useState(false);         // PAD-1637: the By music mode grid
+  const bm = ch.by_mode || { modes: [], rows: [] };
+  const bmSet = (bm.rows || []).reduce((n, r) => n + Object.keys(r.files || {}).length, 0);
   useEffect(() => { call("modes.coop_chars_refresh"); }, []);
   const opts = [{ value: "", label: "Start from..." }, { value: "-", label: "No powers" }].concat(abil.map((a) => (
     { value: a.key, label: a.ok ? a.words : `${a.words} (not on this game)`, disabled: !a.ok })));
@@ -460,6 +482,20 @@ export function CoopCharsDialog({ s, onClose }) {
         onClick=${() => call("modes.coop_intro", true)} />` : null}
       <span class="small dim wrap">${ch.intro ? `${ch.intro} opens each co-op and team game, with its own sound. While it plays the flippers choose the language (when the game's Player Language Select is on), and both flipper buttons together skip it. Then the character pick opens, and the ball comes to the shooter lane once a character is taken.` : "Open each co-op and team game with a video of your own, with its own sound. Both flipper buttons skip it."}</span>
     </div>
+    ${ch.intro ? html`<div class="row" style="margin-top:6px; gap:8px">
+      <span class="small dim" style="white-space:nowrap">Light show with it</span>
+      <${IntroShowPick} value=${ch.intro_show || ""} modeShows=${s.mode_shows || []} pick=${s.show_pick} disabled=${!!ch.intro_show_off}
+        title=${ch.intro_show_off || "One of the game's own light shows (the ones its modes play are listed under the mode, or pick any by its number), the playfield's only lighting while the intro plays: the game's own start lighting goes out and the GI goes dark. It repeats until the intro ends or is skipped, then the game has the lights back."} />
+      <span class="small dim wrap">${ch.intro_show_off || ((s.mode_shows || []).length ? "Each is listed under the game's mode that plays it (its How it works lists them too)." : "The game's modes' light shows are listed once the card has been read.")}</span>
+    </div>` : null}
+    <div class="row" style="margin-top:8px; gap:8px">
+      <${Button} size="sm" kind="ghost" icon="wave" disabled=${!rows.length || !ch.pick} onClick=${() => call("modes.coop_select_sound", false)}
+        title=${ch.select_sound ? "The music that loops while a teammate picks a character: choose another." : "A music track of your own (a sound file, or a video's sound) that loops while a teammate picks a character."}>
+        ${ch.select_sound ? "Select music ✓" : "Select music…"}<//>
+      ${ch.select_sound ? html`<${Button} size="xs" kind="ghost" icon="x" title="No music of your own: the character pick plays with the game's own sounds."
+        onClick=${() => call("modes.coop_select_sound", true)} />` : null}
+      <span class="small dim wrap">${ch.select_sound ? `${ch.select_sound} plays while a teammate picks a character, starting over each time it ends, with the game's own sounds faded under it. Once a character is taken it stops and the game's own music comes back (up to ${ch.select_max || 60} seconds of it, looped).` : "Loop a music track of your own while a teammate picks a character; the game's own music comes back once a character is taken."}</span>
+    </div>
     <div class="row" style="margin-top:8px; gap:8px">
       <${Button} size="sm" kind="ghost" icon="film" disabled=${!rows.length || !ch.pick} onClick=${() => call("modes.coop_ceremony", false)}
         title=${ch.ceremony ? "The video behind the award cards at a co-op game's end: choose another." : "A video of your own that plays behind the award cards at a co-op game's end, in place of the game's End of Ball Bonus loop."}>
@@ -476,6 +512,33 @@ export function CoopCharsDialog({ s, onClose }) {
         onClick=${() => call("modes.coop_ceremony_sound", true)} />` : null}
       <span class="small dim wrap">${ch.ceremony_sound ? `${ch.ceremony_sound} plays as the award cards come up at a co-op or team game's end, the game's own sounds faded under it, and fades out when the last card is done (up to ${ch.ceremony_max || 60} seconds of it).` : "Play a music track of your own while the award cards show at a co-op or team game's end."}</span>
     </div>
+    <div class="row" style="margin-top:8px; gap:8px">
+      <${Button} size="sm" kind=${byMode ? "" : "ghost"} icon="wave" disabled=${!(bm.rows || []).length}
+        title="Give the intro, the select music, the awards music and each character's sound once picked a file of their own for each MUSIC MODE the operator can pick."
+        onClick=${() => setByMode(!byMode)}>${bmSet ? `By music mode (${bmSet}) ✓` : "By music mode…"}<//>
+      <span class="small dim wrap">${bmSet
+        ? `${bmSet} co-op sound${bmSet === 1 ? "" : "s"} change${bmSet === 1 ? "s" : ""} with the MUSIC MODE the operator picks in the service menu. A mode with no file of its own plays the one above.`
+        : "Let these sounds change with the MUSIC MODE the operator picks in the service menu, as the game's own music does with music mode files on the Audio tab."}</span>
+    </div>
+    ${byMode ? html`<div class="modes-coop-ch-picked" style="margin-top:6px">
+      <table class="sg-table">
+        <thead><tr><th>Sound</th><th>Mode 1</th>${(bm.modes || []).map((c) => html`<th key=${c.m}>${c.m}: ${c.name}</th>`)}</tr></thead>
+        <tbody>${(bm.rows || []).map((r) => html`<tr key=${r.kind}>
+          <th>${r.label}</th>
+          <td class="small dim" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${r.plain || r.none || "the game's own"}</td>
+          ${(bm.modes || []).map((c) => {
+            const f = (r.files || {})[String(c.m)];
+            return html`<td key=${c.m}><div class="row" style="gap:2px; flex-wrap:nowrap">
+              <${Button} size="xs" kind=${f ? "" : "ghost"} onClick=${() => call("modes.coop_mode_sound", r.kind, c.m, false)}
+                title=${f ? `${r.label} in music mode ${c.m} (${c.name}): ${f}. Choose another.` : `A file of its own for ${r.label.toLowerCase()} while MUSIC MODE is ${c.m} (${c.name}). Without one it plays mode 1's.`}>${f ? "✓ Set" : "Choose…"}<//>
+              ${f ? html`<${Button} size="xs" kind="ghost" icon="x" title=${`Music mode ${c.m} plays mode 1's again.`}
+                onClick=${() => call("modes.coop_mode_sound", r.kind, c.m, true)} />` : null}
+            </div></td>`;
+          })}
+        </tr>`)}</tbody>
+      </table>
+      <span class="small dim wrap">${bm.off || "Each mode's file plays in place of mode 1's while the operator's MUSIC MODE is set to it. Name the modes, or add more, on the Audio tab."}</span>
+    </div>` : null}
     <div class="row" style="margin-top:8px; gap:8px">
       <${Check} checked=${!!ch.bonus} label="Show each teammate's character on their End of Ball Bonus" disabled=${!rows.length}
         title="Its picture (or video) in a big lit frame in the bottom-right corner, its name across the bottom of the picture, while that teammate's bonus counts."

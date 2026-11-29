@@ -4,6 +4,7 @@
  "game": "EltonJohn",
  "exported_symbols": 22295,
  "can_run_modes": true,
+ "engine": "mode",
  "missing_required": [],
  "mode_vtable": {
   "start": 16,
@@ -15,6 +16,333 @@
   "tick": 168,
   "start_choreo": 176,
   "total_choreo": 184
+ },
+ "hold": {
+  "can_hold": true,
+  "slots": {
+   "mode_start": 16,
+   "mode_restart": 24,
+   "multiball_start": 136,
+   "multiball_restart": 144
+  },
+  "mode_classes": 31,
+  "multiball_classes": [
+   "13MultiballRule",
+   "14PianoMultiball",
+   "15PianoMultiball1",
+   "15PianoMultiball2",
+   "15PianoMultiball3",
+   "15PianoMultiball4",
+   "18RocketmanMultiball",
+   "22CrocodileRockMultiball",
+   "8EncoreMB"
+  ]
+ },
+ "proc_modes": [],
+ "played": {
+  "can_watch": true,
+  "multiballs": true,
+  "names": [
+   "BackstageFrenzy",
+   "BennieAndTheSuperJets",
+   "CrocodileRockMultiball",
+   "EncoreMB",
+   "FinalTour",
+   "JMBash",
+   "JMHurryUp",
+   "JMPattern",
+   "PianoMultiball",
+   "PianoMultiball1",
+   "PianoMultiball2",
+   "PianoMultiball3",
+   "PianoMultiball4",
+   "PianoMultiballWM",
+   "PianoRampMode",
+   "RocketmanMultiball",
+   "SongBeat",
+   "SongBeatMode",
+   "SongBeatModeLoveLiesBleeding",
+   "SongMode",
+   "SongModeBennieJets",
+   "SongModeBitchBack",
+   "SongModeCrocRock",
+   "SongModeGoodbyeYBR",
+   "SongModeHonkyCat",
+   "SongModeLevon",
+   "SongModePhillyFreedom",
+   "SongModePinballWizard",
+   "SongModeRocketman",
+   "SongModeSaturdayNight",
+   "SongModeSisterTwist",
+   "SongModeStillStanding",
+   "SongModeTakePilot",
+   "SongModeTinyDancer",
+   "SongModeYourSong",
+   "StarFrenzy",
+   "SuperSpinnerMode",
+   "TinyDancerMode"
+  ],
+  "game_type": {
+   "can": true,
+   "buttons": {
+    "_Z28jjpe_is_left_flipper_pressedv": true,
+    "_Z29jjpe_is_right_flipper_pressedv": true
+   },
+   "attract_hook": true,
+   "diag_hook": true
+  }
+ },
+ "media": {
+  "can_play_own_media": true,
+  "ok": {
+   "sounds": true,
+   "music": true,
+   "picture": true,
+   "video": true
+  },
+  "pieces": {
+   "sounds": {
+    "_ZN11SoundEffect23create_sample_instancesEPKc": true,
+    "_ZN11SoundEffect7do_playEb": true,
+    "_ZN11SoundEffect9is_loadedEv": true,
+    "_ZN11SoundEffect10is_playingEv": true,
+    "_ZN11SoundEffect17play_audio_streamEv": true,
+    "liballegro_audio.so": true,
+    "liballegro_acodec.so": true
+   },
+   "music": {
+    "_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE": true,
+    "_Z12update_musicv": true,
+    "_Z13music_requestPFvvE": true
+   },
+   "picture": {
+    "liballegro_image.so": true
+   },
+   "video": {
+    "libavformat.so": true,
+    "libavcodec.so": true,
+    "libavutil.so": true
+   }
+  },
+  "sound_object_bytes": 264,
+  "libraries": [
+   "liballegro.so.5.2",
+   "liballegro_acodec.so.5.2",
+   "liballegro_audio.so.5.2",
+   "liballegro_font.so.5.2",
+   "liballegro_image.so.5.2",
+   "liballegro_memfile.so.5.2",
+   "liballegro_primitives.so.5.2",
+   "liballegro_ttf.so.5.2",
+   "libavcodec.so.58",
+   "libavformat.so.58",
+   "libavutil.so.56"
+  ]
+ },
+ "can_balls": true,
+ "can_coils": true,
+ "hooks": {
+  "HookBallStart_": true,
+  "HookFirstBall_": true,
+  "HookLastBall_": true,
+  "HookValidPlayfield_": true,
+  "HookBallSave_": true,
+  "HookExtraBallAwarded_": true,
+  "HookMultiballEnd_": true,
+  "HookGameStart_": true,
+  "HookScore_": true,
+  "HookLampRender_": true,
+  "HookUpdate_": true,
+  "HookSwitchDispatchStart_": true
+ },
+ "start_rules": {
+  "can_start_on_rules": true,
+  "start_on": [
+   "ball_start",
+   "first_ball",
+   "last_ball",
+   "valid_playfield",
+   "ball_saved",
+   "extra_ball",
+   "multiball_end"
+  ],
+  "start_after": true,
+  "start_combo": true,
+  "start_score": true
+ },
+ "stock": {
+  "can_change": true,
+  "slots": {
+   "run_proc": 144,
+   "set_time": 40,
+   "score": 136,
+   "is_running": 72,
+   "is_running_or_grace": 80,
+   "is_running_or_grace_grace": 88
+  },
+  "shot_id": {
+   "read": true,
+   "set_by": "shot_set_proc_shot_id"
+  },
+  "shot_handlers": 36,
+  "classes": {
+   "BackstageFrenzy": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "BennieAndTheSuperJets": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "FinalTour": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "JMBash": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "JMHurryUp": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "JMPattern": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "Mode": {
+    "timer": "Mode::set_time",
+    "points": "Mode::score_and_total",
+    "shots": false
+   },
+   "PianoMultiballWM": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "PianoRampMode": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongBeat": {
+    "timer": "Mode::set_time",
+    "points": "Mode::score_and_total",
+    "shots": true
+   },
+   "SongBeatMode": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongBeatModeLoveLiesBleeding": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongMode": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": false
+   },
+   "SongModeBennieJets": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeBitchBack": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeCrocRock": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeGoodbyeYBR": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeHonkyCat": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeLevon": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModePhillyFreedom": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModePinballWizard": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeRocketman": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeSaturdayNight": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeSisterTwist": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeStillStanding": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeTakePilot": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeTinyDancer": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "SongModeYourSong": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "StarFrenzy": {
+    "timer": "Mode::set_time",
+    "points": "Mode::score_and_total",
+    "shots": true
+   },
+   "SuperSpinnerMode": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   },
+   "TinyDancerMode": {
+    "timer": "Mode::set_time",
+    "points": "own score_and_total",
+    "shots": true
+   }
+  },
+  "live": ""
  },
  "sdk": {
   "mode": {
@@ -52,6 +380,20 @@
   "screen": {
    "_ZN8JJPEFont4fontEv": true,
    "_Z24font_plot_outline_shadowPK12ALLEGRO_FONT13ALLEGRO_COLORS2_iS2_iffiPKc": true
+  },
+  "balls": {
+   "_Z26mb_request_balls_into_playii": true,
+   "_Z22mb_add_balls_into_playii": true,
+   "_Z17mb_kill_ballsaverv": true,
+   "_Z23mb_ballsaver_is_runningv": true,
+   "_Z21mb_get_ballsaver_timev": true
+  },
+  "coils": {
+   "_ZN4Coil10coil_pulseEj": true,
+   "_ZN4Coil9coil_dutyEjjh": true,
+   "_ZN4Coil8coil_offEv": true,
+   "_Z21coil_get_duty_patterni": true,
+   "coil_table": true
   }
  },
  "switch_object_bytes": 104,
@@ -59,13 +401,15 @@
  "defaults": {
   "start": "switch_target_left",
   "shots": "switch_target_left switch_ramp_left_made switch_ramp_right_made",
-  "lamps": "lp_inlane_left",
+  "lamps": "lp_song_target_left",
   "font_title": "font_player_menu_title",
   "font_value": "font_song_mode_total_1",
   "font_timer": "font_song_beat_mode_timer",
   "sound_start": "se_Fanfare_ChampMB_Intro",
   "sound_shot": "se_Fanfare_ChampMB_SuperJackpot",
-  "sound_end": "se_SFX_AlbumTotal"
+  "sound_end": "se_SFX_AlbumTotal",
+  "multiball_start": "switch_ramp_left_made",
+  "coil_shot": "coil_knocker"
  },
  "mode_classes": [
   "10StarFrenzy",
@@ -4420,5 +4764,256 @@
   "se_system_switch_on",
   "se_system_test_report",
   "se_volume_default"
- ]
+ ],
+ "coils": [
+  {
+   "symbol": "coil_autolaunch",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_croc_rocker",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_diverter_piano",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_drop_release_rocketman",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_drop_reset_3_bank",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_drop_reset_rocketman",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_elton_head_stepper_a",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_elton_head_stepper_b",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_elton_head_stepper_c",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_elton_head_stepper_d",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_upper_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_upper_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_hands_left",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_hands_right",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_bot",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_jet_top",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_kickback",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_kicker_rocketman",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_kickout_croc",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_knocker",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_lamp_start_button",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_lockup_release_croc",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_lockup_release_piano",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_magnet_orbit",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_motor_shaker",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_null",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_tiny_dancer",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_topper_light_unit",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_topper_panel_back",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_topper_panel_left",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_topper_panel_right",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_topper_power",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_uppost_inner_lane",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_vuk_left_lane",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_trough",
+   "pulse": false,
+   "hold": false
+  }
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "CrocLockup",
+   "Autoplunger",
+   "CrocKickout",
+   "LeftLaneVUK",
+   "PianoLockup",
+   "MultiballDevice",
+   "RocketmanKicker",
+   "Trough",
+   "TroughJam"
+  ],
+  "ball_holder": true,
+  "hold": true,
+  "third_button": "dswitch_action_button",
+  "third_button_level": "",
+  "third_button_names": [
+   "_Z28jjpe_is_start_button_pressedv",
+   "_Z29start_button_count_held_ticksb",
+   "_Z42start_button_left_flipper_count_held_ticksb",
+   "aud_action_button_pressed"
+  ],
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

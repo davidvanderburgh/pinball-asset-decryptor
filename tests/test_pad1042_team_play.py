@@ -178,15 +178,16 @@ def test_the_service_menu_row_has_team_2v2_and_the_tab_says_how_to_play_it(tmp_p
     from pinball_decryptor.plugins.stern import engine as E
     from pinball_decryptor.webui import help_content
     key, values, names, opts = E._CoopMenu(lambda *a: None).wanted()
-    assert (values, names, opts) == (3, (), {"default": 1, "help_text": CP.MENU_HELP, "from_zero": True})   # PAD-1073
-    assert (CP.MENU_OFF, CP.MENU_CLASSIC, CP.MENU_ENHANCED) == (0, 1, 2)
-    assert len(CP.MENU_HELP) <= 63 and "Games on start menu" in CP.MENU_HELP
+    # PAD-1073's 0/1/2 row is Off / On now (Simon, 2026-11-27); the team games are the start menu's either way
+    assert (values, names, opts) == (2, (), {"default": 2, "help_text": CP.MENU_HELP, "onoff": True})      # 2: On (counted from 1)
+    assert (CP.MENU_OFF, CP.MENU_ON) == (0, 1)
+    assert len(CP.MENU_HELP) <= 63 and "on the start menu" in CP.MENU_HELP
     text = str(help_content.__dict__)
     assert "- **TEAM PLAY 2 VS 1:** the same team game for three players" in text
     assert "- **TEAM PLAY 2 VS 2:** players 1 and 3 play against players 2 and 4" in text
     assert "step to it and press **Start** once. The game starts with all four players" in text
     from pinball_decryptor.webui.tabs import modes as M
-    assert "TEAM PLAY 2 VS 2: players 1 and 3 play as a team against players 2 and 4" in M.ModesTab.COOP_MENU_TIP
+    assert "TEAM PLAY game" in M.ModesTab.COOP_TIP                     # PAD-1443: no row, the start menu's games
 
 
 def test_the_second_start_adds_all_four_and_says_the_teams(tmp_path):
@@ -260,7 +261,7 @@ int main(void)
     picked = R._lift(src, "static void team_menu_picked(pm_reg *r)")
     assert "else r[3] = 0;" in picked                                  # the game plays it as Standard
     frame = R._lift(src, "static void team_menu_frame(pm_reg *r)")
-    assert 'pm_port_value("comp_menu_end_index", 0)' in frame and "pm_message_set(msg, team_kind_name(tm.kind));" in frame
+    assert 'pm_port_value("comp_menu_end_index", 0)' in frame and "pm_message_set(msg, team_kind_name(entry));" in frame
     arm = R._lift(src, "static void team_menu_arm(void)\n{")
     assert 'hook_full(fn("comp_menu_frame"), team_menu_frame)' in arm
     assert 'hook(fn("challenge_menu_pick"), team_menu_picked)' in arm
@@ -285,9 +286,9 @@ int main(void)
 """
     assert R._host_run(tmp_path, main).strip() == "CO-OP PLAY|START ADDS PLAYERS|UP TO 4 PLAYERS|"   # 19 fit
     kind = R._lift(src, "static unsigned team_menu_kinds(unsigned *kinds)\n{")
-    assert "kinds[0] = 1u;\n    if (!coop.setting) return 1;" in kind             # PAD-1073: CO-OP PLAY first
+    assert "kinds[0] = 1u;\n    n = 1;" in kind                                   # PAD-1073: CO-OP PLAY first
     disp = R._lift(src, "static void on_team_dispatch(pm_reg *r)\n{")
-    assert "if (kind == 1u) {" in disp and "coop.n = 1;" in disp and "coop.teams = 0;" in disp
+    assert "if (kind == 1u || kind == 6u) {" in disp and "coop.n = 1;" in disp and "coop.teams = 0;" in disp
     assert "coop.join_n = 1;" in disp
     wrap = R._lift(src, "static unsigned coop_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)")
     assert "coop.join_n = 0;" in wrap                                  # a teammate's join ends the menu's lines

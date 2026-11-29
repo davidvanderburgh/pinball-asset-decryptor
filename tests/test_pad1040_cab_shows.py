@@ -205,7 +205,7 @@ def test_the_build_puts_cabshow_cfg_beside_the_runtime(tmp_path):
     said = []
     result = SimpleNamespace(profile=object(), cabshow_file="", lines=[])
     orig = CS.title_refusal
-    CS.title_refusal = lambda prof: ""
+    CS.title_refusal = lambda prof, added=None: ""
     try:
         MW.cabs_into(result, str(tmp_path), shows, {384: [77]}, only=True, log=lambda *a: said.append(a[0]))
     finally:
@@ -308,7 +308,8 @@ def test_a_show_keeps_time_by_where_its_song_is_not_by_a_clock():
     tick = tick[:tick.index("\n}\n")]
     assert "if ((at = cab_song_ms()) < 0) {" in tick and "el = (unsigned long)at;" in tick
     count = rt[rt.index("static long cab_voice_count(unsigned request)"):]
-    assert 'pm_port_value("sound_voice_played", 12)' in count[:count.index("\n}\n")]
+    # PAD-1379: +12 on Spike 2, +24 on Spike 3's 64-bit voice
+    assert 'pm_port_value("sound_voice_played", PM_PTR == 8 ? 24 : 12)' in count[:count.index("\n}\n")]
     song = rt[rt.index("static long cab_song_ms(void)"):]
     song = song[:song.index("\n}\n")]
     assert "cab_run.first" in song and "ds * 2 >= dt" in song and "CAB_GONE_MS" in song

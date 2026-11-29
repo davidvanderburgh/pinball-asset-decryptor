@@ -1780,4 +1780,507 @@ static KIT_UNUSED void kit_show_stop(struct kit_show *s, struct kit_lamps *lamps
     if (lamps) lamps->n_now = 0;
 }
 
+/* ---- PAD-1405: bar meters and the screen fade ----------------------------------------------------------------------
+ * Built by the card build as screens of the mode's own, on every title that takes a mode's screens (mode_meters.py):
+ *   a METER "PadMode_<slug>_Meter<k>": a frame, its words ("..._Meter<k>_Words") and KIT_METER_LEVELS fill pictures
+ *     ("..._Meter<k>_L<j>": the bar filled to j of them). kit_meter_set(m, value, most, words) shows the one value out
+ *     of most comes to (none at 0, all of them at most), and the words when given (written only when they change);
+ *   a FADE "PadMode_<slug>_Fade<k>": KIT_FADE_LEVELS pictures of one colour over the whole glass at stepped strengths.
+ *     kit_fade_to(f, percent, ms) goes from where it is to percent (0 clear, 100 the colour full) over ms; 0 ms = at once.
+ * Call kit_meter_tick / kit_fade_tick every tick: they find the nodes (twice a second until the scene has loaded, then
+ * every one hidden at once: a built screen is visible until a mode hides it) and write only what changed. A card built
+ * without them finds nothing and shows nothing; the mode runs. */
+#define KIT_METER_LEVELS 20
+#define KIT_FADE_LEVELS  16
+
+struct kit_meter {
+    const char *scene;                       /* "hud": the role the port names */
+    char node[64];                           /* PadMode_<slug>_Meter<k> */
+    void *group, *words, *lvl[KIT_METER_LEVELS];
+    int found, n, up, shown;                 /* shown: the level on the glass now */
+    int want_up, want;                       /* what the mode asked for */
+    unsigned tries;
+    char said[48], say[48];
+};
+
+static KIT_UNUSED void kit_meter_init(struct kit_meter *m, const char *scene, const char *node)
+{
+    int k;
+    m->scene = scene;
+    for (k = 0; k < (int)sizeof m->node - 1 && node[k]; k++) m->node[k] = node[k];
+    m->node[k] = 0;
+    m->found = m->n = m->up = m->shown = m->want_up = m->want = 0;
+    m->tries = 0;
+    m->said[0] = m->say[0] = 0;
+}
+
+static KIT_UNUSED int kit_meter_find(struct kit_meter *m)
+{
+    char p[160];
+    int j;
+    if (m->found) return 1;
+    if (!m->node[0] || !pm_can(PM_CAN_SCREENS) || (m->tries++ % KIT_POLL) != 0) return 0;
+    m->group = pm_node(m->scene, m->node);
+    if (!m->group) return 0;
+    pm_snprintf(p, sizeof p, "%s.%s_Words", m->node, m->node);
+    m->words = pm_text(m->scene, p);
+    for (j = 0; j < KIT_METER_LEVELS; j++) {
+        pm_snprintf(p, sizeof p, "%s.%s_L%d", m->node, m->node, j + 1);
+        m->lvl[j] = pm_node(m->scene, p);
+        if (!m->lvl[j]) break;
+        pm_show(m->lvl[j], 0);
+    }
+    m->n = j;
+    pm_show(m->group, 0);                    /* built shown, as every screen is */
+    m->found = 1;
+    m->up = m->shown = 0;
+    m->said[0] = 0;
+    pm_log("meter %s found: %d levels, words %s", m->node, m->n, m->words ? "yes" : "none");
+    return 1;
+}
+
+/* the level `value` out of `most` comes to: 0 only at 0 (or less), all of them only at most (or more) */
+static KIT_UNUSED int kit_meter_level(long long value, long long most, int n)
+{
+    long long l;
+    if (most <= 0 || value <= 0 || n <= 0) return 0;
+    if (value >= most) return n;
+    l = (value * n + most / 2) / most;
+    if (l < 1) l = 1;
+    if (l >= n) l = n - 1;
+    return (int)l;
+}
+
+static KIT_UNUSED void kit_meter_set(struct kit_meter *m, long long value, long long most, const char *words)
+{
+    int k;
+    m->want_up = 1;
+    m->want = kit_meter_level(value, most, KIT_METER_LEVELS);
+    if (words) {
+        for (k = 0; k < (int)sizeof m->say - 1 && words[k]; k++) m->say[k] = words[k];
+        m->say[k] = 0;
+    }
+}
+
+static KIT_UNUSED void kit_meter_hide(struct kit_meter *m) { m->want_up = 0; }
+
+static KIT_UNUSED void kit_meter_tick(struct kit_meter *m)
+{
+    int lvl, k;
+    if (!kit_meter_find(m)) return;
+    if (m->want_up != m->up) {
+        pm_show(m->group, m->want_up);
+        m->up = m->want_up;
+    }
+    if (!m->up) return;
+    /* a card built with fewer levels than KIT_METER_LEVELS: the same share of them */
+    lvl = m->n == KIT_METER_LEVELS ? m->want : (m->want * m->n + KIT_METER_LEVELS / 2) / KIT_METER_LEVELS;
+    if (m->want > 0 && lvl < 1 && m->n > 0) lvl = 1;
+    if (lvl != m->shown) {
+        if (m->shown > 0 && m->shown <= m->n) pm_show(m->lvl[m->shown - 1], 0);
+        if (lvl > 0 && lvl <= m->n) pm_show(m->lvl[lvl - 1], 1);
+        m->shown = lvl;
+    }
+    if (m->words && m->say[0]) {
+        for (k = 0; m->say[k] && m->say[k] == m->said[k]; k++)
+            ;
+        if (m->say[k] != m->said[k]) {
+            pm_set_text(m->words, m->say);
+            for (k = 0; k < (int)sizeof m->said - 1 && (m->said[k] = m->say[k]) != 0; k++)
+                ;
+            m->said[sizeof m->said - 1] = 0;
+        }
+    }
+}
+
+struct kit_fade {
+    const char *scene;
+    char node[64];                           /* PadMode_<slug>_Fade<k> */
+    void *group, *lvl[KIT_FADE_LEVELS];
+    int found, n, shown;                     /* the step on the glass now (0 = none) */
+    int from, to;                            /* percent */
+    unsigned long t0, ms;
+    unsigned tries;
+};
+
+static KIT_UNUSED void kit_fade_init(struct kit_fade *f, const char *scene, const char *node)
+{
+    int k;
+    f->scene = scene;
+    for (k = 0; k < (int)sizeof f->node - 1 && node[k]; k++) f->node[k] = node[k];
+    f->node[k] = 0;
+    f->found = f->n = f->shown = f->from = f->to = 0;
+    f->t0 = f->ms = 0;
+    f->tries = 0;
+}
+
+/* where the fade is now, in percent */
+static KIT_UNUSED int kit_fade_now(const struct kit_fade *f)
+{
+    unsigned long el;
+    if (!f->ms) return f->to;
+    el = pm_ms() - f->t0;
+    if (el >= f->ms) return f->to;
+    return f->from + (int)((long)(f->to - f->from) * (long)el / (long)f->ms);
+}
+
+static KIT_UNUSED void kit_fade_to(struct kit_fade *f, int percent, int ms)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    f->from = kit_fade_now(f);
+    f->to = percent;
+    f->t0 = pm_ms();
+    f->ms = ms > 0 ? (unsigned long)ms : 0;
+    pm_log("fade %s: %d%% to %d%% over %d ms", f->node, f->from, percent, ms > 0 ? ms : 0);
+}
+
+static KIT_UNUSED void kit_fade_off(struct kit_fade *f) { f->from = f->to = 0; f->ms = 0; }
+
+static KIT_UNUSED void kit_fade_tick(struct kit_fade *f)
+{
+    char p[160];
+    int j, step;
+    if (!f->found) {
+        if (!f->node[0] || !pm_can(PM_CAN_SCREENS) || (f->tries++ % KIT_POLL) != 0) return;
+        f->group = pm_node(f->scene, f->node);
+        if (!f->group) return;
+        for (j = 0; j < KIT_FADE_LEVELS; j++) {
+            pm_snprintf(p, sizeof p, "%s.%s_L%d", f->node, f->node, j + 1);
+            f->lvl[j] = pm_node(f->scene, p);
+            if (!f->lvl[j]) break;
+            pm_show(f->lvl[j], 0);
+        }
+        f->n = j;
+        pm_show(f->group, 0);                /* built shown, as every screen is */
+        f->found = 1;
+        f->shown = 0;
+        pm_log("fade %s found: %d steps", f->node, f->n);
+    }
+    step = (kit_fade_now(f) * f->n + 50) / 100;
+    if (step == 0 && kit_fade_now(f) > 0 && f->n > 0) step = 1;
+    if (step == f->shown) return;
+    if (f->shown > 0) pm_show(f->lvl[f->shown - 1], 0);
+    if (step > 0) pm_show(f->lvl[step - 1], 1);
+    if ((step > 0) != (f->shown > 0)) pm_show(f->group, step > 0);
+    f->shown = step;
+}
+
+/* ---- PAD-1404: a menu picked with the flippers ----------------------------------------------------------------------
+ * A list on the screen the player picks from, as Stern's own choose screens do (X-Men 2.0's episode through the portal,
+ * a mutant or roster pick at the game's start, any "choose your mode"): the left flipper button moves up, the right one
+ * down (both wrap), Action or Start takes the item highlighted, and when its time runs out the highlighted one is taken
+ * (it opens on the default, so a player who does nothing gets the default). The card build (mode_menus.py) adds the
+ * menu's screens to the title's HUD scene: "PadMode_<slug>_Menu<k>" (the panel, its words the title), its rows
+ * "..._Menu<k>_R<j>" (j 1..KIT_MENU_ROWS: the item's words over a highlight bar "<row>.<row>_Hi" shown on the row the
+ * cursor is on) and "..._Menu<k>_Foot" (what the buttons do and the seconds left). More items than rows scroll.
+ * While it is open:
+ *   - the buttons are the menu's: pm_button_hide every tick (the game sees no Start, no Action launch, no lane change
+ *     from them; the flippers still flip) and kit_menu_shot answers 1 for their shots, so the mode does not act on
+ *     them too;
+ *   - the ball is held as `hold` says: KIT_MENU_HOLD_SCOOP holds it in the scoop (pm_scoop_hold: the running mode, on a
+ *     title with a scoop; the kick-out comes at most 10 s after the ball settled, so the menu's time is cut to 9 s),
+ *     KIT_MENU_HOLD_LANE is for a menu at a ball's start with the ball in the shooter lane (the launch button is the
+ *     menu's; a plunge - any playfield switch - takes the item highlighted, the game moving on), KIT_MENU_HOLD_NONE
+ *     holds nothing.
+ * kit_menu_tick every tick: it finds the screens (twice a second until the scene has loaded, then every one hidden at
+ * once), draws what changed, renews the hide and runs the clock; it answers the item taken (0..n-1) on the tick it is
+ * taken, else -1. A game's end closes it with nothing taken. A card built without the screens finds none: the menu
+ * still runs, picks and logs, unseen.
+ * PAD-1464: one opened while the game's own start-of-game film plays (pm_start_film: a whole-game mode's menu at the
+ * game's start, under Uncanny X-Men's 15 s GameIntro) waits for it: it is not drawn, its time does not run and its
+ * buttons stay the game's until the film is over, then it comes up with its whole time. A lane menu's plunge meanwhile
+ * still takes the one it opened on. */
+#define KIT_MENU_ROWS   5
+#define KIT_MENU_ITEMS  12
+#define KIT_MENU_HOLD_NONE  0
+#define KIT_MENU_HOLD_LANE  1
+#define KIT_MENU_HOLD_SCOOP 2
+#define KIT_MENU_MIN_MS 3000u
+#define KIT_MENU_MAX_MS 60000u
+#define KIT_MENU_SCOOP_MAX_MS 10000u
+
+struct kit_menu {
+    const char *scene;                       /* "hud" */
+    char node[64];                           /* PadMode_<slug>_Menu<k> */
+    void *panel, *title, *footg, *foot, *rowg[KIT_MENU_ROWS], *roww[KIT_MENU_ROWS], *hi[KIT_MENU_ROWS];
+    int found, rows;
+    unsigned tries;
+    /* the menu as asked */
+    const char *head, *items[KIT_MENU_ITEMS];
+    int n, dflt, hold;
+    unsigned long ms;
+    /* while it is open */
+    int open, at, top, taken, fresh;         /* taken: 1 + the item last picked (0 none); fresh: not yet answered */
+    int film;                                /* PAD-1464: open, waiting for the game's start film to end */
+    unsigned long t0;
+    uint64_t left, right, pick, action, buttons;   /* the button shots (pm_shot), resolved at the open */
+    /* on the glass */
+    int up, shown_at, shown_top, shown_n;
+    long shown_secs;
+    const char *shown_head;
+};
+
+static KIT_UNUSED void kit_menu_init(struct kit_menu *m, const char *scene, const char *node)
+{
+    int k;
+    m->scene = scene;
+    for (k = 0; k < (int)sizeof m->node - 1 && node[k]; k++) m->node[k] = node[k];
+    m->node[k] = 0;
+    m->found = m->rows = m->open = m->up = m->n = m->fresh = 0;
+    m->tries = 0;
+    m->taken = 0;
+    m->head = 0;
+}
+
+static KIT_UNUSED int kit_menu_find(struct kit_menu *m)
+{
+    char p[192], r[96];
+    int j;
+    if (m->found) return 1;
+    if (!m->node[0] || !pm_can(PM_CAN_SCREENS) || (m->tries++ % KIT_POLL) != 0) return 0;
+    m->panel = pm_node(m->scene, m->node);
+    if (!m->panel) return 0;
+    pm_snprintf(p, sizeof p, "%s.%s_Words", m->node, m->node);
+    m->title = pm_text(m->scene, p);
+    pm_snprintf(r, sizeof r, "%s_Foot", m->node);
+    m->footg = pm_node(m->scene, r);
+    pm_snprintf(p, sizeof p, "%s.%s_Words", r, r);
+    m->foot = pm_text(m->scene, p);
+    if (m->footg) pm_show(m->footg, 0);
+    for (j = 0; j < KIT_MENU_ROWS; j++) {
+        pm_snprintf(r, sizeof r, "%s_R%d", m->node, j + 1);
+        m->rowg[j] = pm_node(m->scene, r);
+        if (!m->rowg[j]) break;
+        pm_snprintf(p, sizeof p, "%s.%s_Words", r, r);
+        m->roww[j] = pm_text(m->scene, p);
+        pm_snprintf(p, sizeof p, "%s.%s_Hi", r, r);
+        m->hi[j] = pm_node(m->scene, p);
+        if (m->hi[j]) pm_show(m->hi[j], 0);
+        pm_show(m->rowg[j], 0);
+    }
+    m->rows = j;
+    pm_show(m->panel, 0);                    /* built shown, as every screen is */
+    m->found = 1;
+    m->up = 0;
+    m->shown_at = m->shown_top = m->shown_n = -1;
+    m->shown_secs = -1;
+    m->shown_head = 0;
+    pm_log("menu %s found: %d rows, title %s, foot %s", m->node, m->rows, m->title ? "yes" : "none",
+           m->foot ? "yes" : "none");
+    return 1;
+}
+
+/* the first row shown so that item `at` is on the glass, scrolled as little as can be from `top` */
+static KIT_UNUSED int kit_menu_top(int at, int top, int n, int rows)
+{
+    if (rows <= 0 || n <= rows) return 0;
+    if (at < top) top = at;
+    if (at >= top + rows) top = at - rows + 1;
+    if (top > n - rows) top = n - rows;
+    return top < 0 ? 0 : top;
+}
+
+/* open it: `head` over `items` (n of them, at most KIT_MENU_ITEMS; kept by pointer, so static strings), the cursor on
+ * `dflt`, `ms` before the highlighted one is taken (KIT_MENU_MIN_MS..KIT_MENU_MAX_MS), the ball held as `hold` says.
+ * 1 = open; 0 = no items, not in a game, or this menu is open already */
+static KIT_UNUSED int kit_menu_open(struct kit_menu *m, const char *head, const char *const *items, int n, int dflt,
+                                    unsigned long ms, int hold)
+{
+    int k;
+    if (m->open || n <= 0 || !pm_in_game()) return 0;
+    if (n > KIT_MENU_ITEMS) n = KIT_MENU_ITEMS;
+    for (k = 0; k < n; k++) m->items[k] = items[k] ? items[k] : "";
+    m->head = head ? head : "";
+    m->n = n;
+    m->dflt = dflt >= 0 && dflt < n ? dflt : 0;
+    if (ms < KIT_MENU_MIN_MS) ms = KIT_MENU_MIN_MS;
+    if (ms > KIT_MENU_MAX_MS) ms = KIT_MENU_MAX_MS;
+    m->hold = hold;
+    m->left = pm_shot("Left flipper button");
+    m->right = pm_shot("Right flipper button");
+    m->action = pm_shot("Action button");
+    m->pick = m->action | pm_shot("Start button");
+    m->buttons = m->left | m->right | m->pick;
+    if (hold == KIT_MENU_HOLD_SCOOP && ms > KIT_MENU_SCOOP_MAX_MS - 1000u)   /* the kick-out comes at most */
+        ms = KIT_MENU_SCOOP_MAX_MS - 1000u;                                    /* KIT_MENU_SCOOP_MAX_MS after it settled */
+    m->ms = ms;
+    m->at = m->dflt;
+    m->top = kit_menu_top(m->at, 0, m->n, m->rows > 0 ? m->rows : KIT_MENU_ROWS);
+    m->fresh = 0;
+    m->t0 = pm_ms();
+    m->open = 1;
+    m->film = pm_start_film();               /* PAD-1464: under the game's start film it waits (kit_menu_tick) */
+    k = m->buttons && !m->film ? pm_button_hide(m->buttons) : 0;
+    pm_log("menu %s: open \"%s\", %d items, on %d, %lu ms, hold %s, buttons %s%s, %d held back from the game", m->node,
+           m->head, n, m->at + 1, ms, hold == KIT_MENU_HOLD_SCOOP ? "scoop" : hold == KIT_MENU_HOLD_LANE ? "lane" : "none",
+           m->left && m->right ? "flippers" : "NO FLIPPERS", m->action ? " + Action + Start" : " + Start", k);
+    if (m->film) pm_log("menu %s: the game's start film is playing - it comes up when the film is over", m->node);
+    else if (hold == KIT_MENU_HOLD_SCOOP && !pm_scoop_hold((unsigned)(ms + 1000u)))
+        pm_log("menu %s: no scoop hold here (the ball is not held)", m->node);
+    return 1;
+}
+
+static KIT_UNUSED int kit_menu_is_open(const struct kit_menu *m) { return m->open; }
+
+/* the item it was last picked on (0..n-1), or -1 */
+static KIT_UNUSED int kit_menu_taken(const struct kit_menu *m) { return m->taken - 1; }
+
+static KIT_UNUSED void kit_menu_take(struct kit_menu *m, int item, const char *why)
+{
+    if (!m->open) return;
+    m->open = 0;
+    m->taken = item + 1;
+    m->fresh = 1;
+    if (!m->film) {                          /* (waiting for the start film: nothing was held) */
+        pm_button_hide(0);
+        if (m->hold == KIT_MENU_HOLD_SCOOP) pm_scoop_hold(0);    /* the ball held now goes */
+    }
+    m->film = 0;
+    pm_log("menu %s: picked %d \"%s\" (%s, after %lu ms)", m->node, item + 1,
+           item >= 0 && item < m->n ? m->items[item] : "", why, pm_ms() - m->t0);
+}
+
+/* close it with nothing taken (the mode ended, the ball drained) */
+static KIT_UNUSED void kit_menu_close(struct kit_menu *m)
+{
+    if (!m->open) return;
+    m->open = 0;
+    m->fresh = 0;
+    if (!m->film) {
+        pm_button_hide(0);
+        if (m->hold == KIT_MENU_HOLD_SCOOP) pm_scoop_hold(0);
+    }
+    m->film = 0;
+    pm_log("menu %s: closed with no pick", m->node);
+}
+
+/* 1 when `shot` (one bit) is a cabinet button's: every button shot's name says "button" (PAD-1403: "Action button",
+ * "Left flipper button released", "Both flipper buttons", "Start button held 1 s") */
+static KIT_UNUSED int kit_menu_is_button(uint64_t shot)
+{
+    const char *n = pm_shot_name(shot);
+    int i;
+    for (i = 0; n && n[i]; i++)
+        if (n[i] == 'b' && n[i + 1] == 'u' && n[i + 2] == 't' && n[i + 3] == 't' && n[i + 4] == 'o' && n[i + 5] == 'n')
+            return 1;
+    return 0;
+}
+
+/* from .shot: 1 = the menu took this shot (a button's: its press, release, hold or combo), and the mode is not to act
+ * on it */
+static KIT_UNUSED int kit_menu_shot(struct kit_menu *m, uint64_t shots)
+{
+    uint64_t rest, b;
+    const char *other = 0;
+    char why[80];
+    if (!m->open) return 0;
+    if (m->film) {                           /* PAD-1464: under the start film the buttons are the game's; a lane */
+        for (rest = shots & ~1ull; rest; rest &= rest - 1) {      /* menu's plunge takes the one it opened on */
+            b = rest & (~rest + 1);
+            if (!kit_menu_is_button(b) && m->hold == KIT_MENU_HOLD_LANE) {
+                pm_snprintf(why, sizeof why, "the ball moved on under the game's start film: %s", pm_shot_name(b));
+                kit_menu_take(m, m->at, why);
+                break;
+            }
+        }
+        return 0;
+    }
+    if (m->left && (shots & m->left)) {
+        m->at = m->at > 0 ? m->at - 1 : m->n - 1;
+        return 1;
+    }
+    if (m->right && (shots & m->right)) {
+        m->at = m->at < m->n - 1 ? m->at + 1 : 0;
+        return 1;
+    }
+    if (m->pick && (shots & m->pick)) {
+        kit_menu_take(m, m->at, shots & m->action ? "Action" : "Start");
+        return 1;
+    }
+    /* every other bit: a button's (a release, a hold, a combo) is the menu's; a named shot of the port's is the ball
+     * (the 0x1 dispatch, "a switch was hit", comes before a button's own shot on some builds, and is neither) */
+    for (rest = shots & ~1ull; rest; rest &= rest - 1) {
+        b = rest & (~rest + 1);
+        if (!other && !kit_menu_is_button(b)) other = pm_shot_name(b);
+    }
+    if (!other) return (shots & ~1ull) != 0;
+    if (m->hold == KIT_MENU_HOLD_LANE) {     /* the plunge: the game goes on with the one shown */
+        pm_snprintf(why, sizeof why, "the ball moved on: %s", other);
+        kit_menu_take(m, m->at, why);
+    }
+    return 0;
+}
+
+/* every tick: the item taken since the last tick (0..n-1), once; else -1 */
+static KIT_UNUSED int kit_menu_tick(struct kit_menu *m)
+{
+    int j, want, it;
+    long secs;
+    char foot[64];
+    kit_menu_find(m);
+    if (m->open && m->film && pm_in_game()) {
+        if (pm_start_film()) m->t0 = pm_ms();                    /* PAD-1464: its time waits for the film */
+        else {
+            m->film = 0;
+            m->t0 = pm_ms();
+            j = m->buttons ? pm_button_hide(m->buttons) : 0;
+            if (m->hold == KIT_MENU_HOLD_SCOOP && !pm_scoop_hold((unsigned)(m->ms + 1000u)))
+                pm_log("menu %s: no scoop hold here (the ball is not held)", m->node);
+            pm_log("menu %s: the game's start film is over - up now, %lu ms, %d button(s) held back from the game",
+                   m->node, m->ms, j);
+        }
+    }
+    if (m->open) {
+        if (!pm_in_game()) kit_menu_close(m);
+        else if (pm_ms() - m->t0 >= m->ms) kit_menu_take(m, m->at, "its time ran out");
+        else if (m->buttons && !m->film) pm_button_hide(m->buttons);
+    }
+    if (m->found) {
+        want = m->open && !m->film;
+        if (want != m->up) {
+            pm_show(m->panel, want);
+            for (j = 0; j < m->rows; j++) pm_show(m->rowg[j], want && j < m->n);
+            if (m->footg) pm_show(m->footg, want);
+            m->up = want;
+            m->shown_at = m->shown_top = m->shown_n = -1;
+            m->shown_secs = -1;
+            m->shown_head = 0;
+        }
+        if (m->up) {
+            if (m->title && m->shown_head != m->head) {
+                pm_set_text(m->title, m->head[0] ? m->head : " ");
+                m->shown_head = m->head;
+            }
+            m->top = kit_menu_top(m->at, m->top, m->n, m->rows);
+            if (m->top != m->shown_top || m->n != m->shown_n) {
+                for (j = 0; j < m->rows; j++) {
+                    it = m->top + j;
+                    if (m->roww[j]) pm_set_text(m->roww[j], it < m->n && m->items[it][0] ? m->items[it] : " ");
+                    pm_show(m->rowg[j], it < m->n);
+                }
+                m->shown_top = m->top;
+                m->shown_n = m->n;
+                m->shown_at = -1;
+            }
+            if (m->at != m->shown_at) {
+                for (j = 0; j < m->rows; j++)
+                    if (m->hi[j]) pm_show(m->hi[j], m->top + j == m->at);
+                m->shown_at = m->at;
+            }
+            secs = (long)((m->ms - (pm_ms() - m->t0) + 999u) / 1000u);
+            if (m->foot && secs != m->shown_secs && secs >= 0) {
+                pm_snprintf(foot, sizeof foot, "FLIPPERS MOVE   %s PICKS   %ld", m->action ? "ACTION" : "START", secs);
+                pm_set_text(m->foot, foot);
+                m->shown_secs = secs;
+            }
+        }
+    }
+    if (m->fresh) {
+        m->fresh = 0;
+        return m->taken - 1;
+    }
+    return -1;
+}
+
 #endif

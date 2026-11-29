@@ -63,7 +63,7 @@ def test_the_runtime_swaps_the_looked_up_key_in_turn():
     assert 'str_eq(f[0], "turn")' in c and "sndt_line(f[1], f[2], f[3])" in c
     assert "#define SNDT_MAX        16" in c and SMo.TURN_MAX == 16
     assert "if (sndt_live && r[1]) sndt_lookup(r);" in c
-    assert c.count('hook(fn("sound_lookup"), on_sound_lookup)') == 10  # PAD-685: the jukebox's; PAD-945: the shots'; PAD-1071: the sound log's; PAD-1114: the co-op intro's; PAD-1123: the picked sound's; PAD-1317: the ceremony's; PAD-1324: Spike 3's music modes'
+    assert c.count('hook(fn("sound_lookup"), on_sound_lookup)') == 12  # PAD-1611: the character select music's; PAD-1589: spoken scores'; PAD-685: the jukebox's; PAD-945: the shots'; PAD-1071: the sound log's; PAD-1114: the co-op intro's; PAD-1123: the picked sound's; PAD-1317: the ceremony's; PAD-1324: Spike 3's music modes'
     assert '!lookup_hooked && !hook(fn("sound_lookup"), on_sound_lookup)' in c        # the turns'
     assert '!lookup_hooked && hook(fn("sound_lookup"), on_sound_lookup)' in c         # the modes'
     assert '!lookup_hooked && !(lookup_hooked = hook(fn("sound_lookup"), on_sound_lookup))' in c   # PAD-641'
@@ -357,4 +357,4 @@ def test_the_turns_are_offered_on_one_build_per_game_its_latest():
     assert len(games) == len(set(games)) == 53
     assert {"james_bond_pro-1.06", "james_bond_le-1.06", "godzilla_le-1.16"} <= SMo.TURN_PROVEN
     assert "godzilla_pro-1.15" not in SMo.TURN_PROVEN
-    assert {"avengers_infinity_le-1.10", "avengers_infinity_pro-1.10"} <= SMo.TURN_PROVEN     # PAD-481
+    assert {"avengers_infinity_le-1.12", "avengers_infinity_pro-1.12"} <= SMo.TURN_PROVEN     # PAD-481; PAD-1555: 1.12

@@ -9,8 +9,8 @@ Windows
     saves carry the Mark-of-the-Web, so every release (a brand-new
     unsigned binary with zero reputation) would make the user re-run the
     SmartScreen "Windows protected your PC" gauntlet.  A file the app
-    writes has no MOTW, and the app already runs elevated
-    (launcher.vbs), so the whole update is zero extra security prompts.
+    writes has no MOTW, so the whole update is one security prompt: the
+    setup exe's own UAC, the app starting unelevated (PAD-1563).
 
 Linux
     Downloads the ``.AppImage`` and offers to start it.  Here the reason
@@ -29,6 +29,7 @@ import urllib.request
 
 from . import net
 from .config import GITHUB_REPO
+from . import pad_temp
 
 #: the ⚙ Updates > "Download and install updates in the background" switch
 #: (PAD-1024): settings.json key, default and tooltip
@@ -223,8 +224,15 @@ def _pick_installer_asset(assets, platform=None, machine=None):
     digest = asset.get("digest") or ""
     sha256 = (digest[len("sha256:"):]
               if digest.startswith("sha256:") else None)
-    return {"name": asset["name"], "url": asset["browser_download_url"],
-            "size": asset.get("size") or 0, "sha256": sha256, "kind": kind}
+    picked = {"name": asset["name"], "url": asset["browser_download_url"],
+              "size": asset.get("size") or 0, "sha256": sha256, "kind": kind}
+    if kind == "windows-installer":
+        # PAD-1519: the release's file list, when it publishes one - an
+        # installed copy then updates from the changed files alone
+        # (core/update_delta.py) and never downloads the setup exe
+        from .update_delta import pick_manifest_asset
+        picked["delta"] = pick_manifest_asset(assets, asset["name"])
+    return picked
 
 
 def check_for_update(current_version, repo=None, not_ready_cb=None):
@@ -291,10 +299,41 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
         if not _release_ready(release):
             if not_ready_cb:
                 not_ready_cb(tag.lstrip("v"))
-            return None
+            # PAD-1697: the Mac and Linux installers upload from their own
+            # CI jobs, 20 to 85 minutes after Windows', and on a day of
+            # releases every few minutes the newest one is ALWAYS still
+            # uploading for a Mac - a v1.625.1 user sat on "v1.669.2 is
+            # being published" while v1.669.1's DMG had been up for half an
+            # hour.  So offer the newest release that IS ready and still
+            # newer than this copy; the not-ready one stays named above,
+            # and the app moves on to it once its download is up.
+            release = _newest_ready_release(payload, current, latest)
+            if release is None:
+                return None
+            tag = release.get("tag_name", "")
+            html_url = release.get("html_url", "")
+            if not tag or not html_url:
+                return None
         return (tag.lstrip("v"), html_url, release.get("body", "") or "",
                 _pick_installer_asset(release.get("assets")))
     return None
+
+
+def _newest_ready_release(releases, current, below):
+    """The newest app release in *releases* newer than *current*, older
+    than *below*, whose installer for this platform is up, or None."""
+    best = None
+    for data in releases:
+        if not isinstance(data, dict):
+            continue
+        if data.get("draft") or data.get("prerelease"):
+            continue
+        version = _parse_version(data.get("tag_name") or "")
+        if (version and current < version < below
+                and (best is None or version > best[0])
+                and _release_ready(data)):
+            best = (version, data)
+    return best[1] if best else None
 
 
 def download_installer(url, dest_path, *, expected_sha256=None,
@@ -385,7 +424,14 @@ def staged_update_ok(path, installer, check_digest=True):
 
 
 # Inno Setup switches for the unattended install-over-the-top:
-#   /SILENT                   progress window only, no wizard
+#   /VERYSILENT               no wizard and no progress window either
+#                             (PAD-1529, David: "why am i suddenly seeing
+#                             the setup window").  The update splash
+#                             (core/update_splash) is what the user watches
+#                             from the click to the new version's window; a
+#                             Setup window on top of it read as something
+#                             having gone wrong.  Not /SUPPRESSMSGBOXES: an
+#                             install that cannot go on still says so
 #   /NORESTART                never reboot out from under the user
 #   /FORCECLOSEAPPLICATIONS   let Setup close our python process if it's
 #                             somehow still holding files when the copy
@@ -402,22 +448,38 @@ def staged_update_ok(path, installer, check_digest=True):
 #                             "Install Missing" if any are actually gone);
 #                             MERGETASKS keeps the user's other remembered
 #                             choices (e.g. desktop icon) intact.
-INSTALLER_ARGS = ('/SILENT /NORESTART /FORCECLOSEAPPLICATIONS /RELAUNCH=1 '
+INSTALLER_ARGS = ('/VERYSILENT /NORESTART /FORCECLOSEAPPLICATIONS /RELAUNCH=1 '
                   '/MERGETASKS="!runprereqs"')
 
 
-def launch_installer_windows(path, shell_execute=None):
+def installer_args(elevated=None):
+    """:data:`INSTALLER_ARGS`, plus ``/NOREDIRECTIONGUARD`` when this
+    process is already elevated (PAD-1635).
+
+    Inno Setup 6.7+ turns on Windows' RedirectionGuard for Setup.  Since
+    6.7.4 the app it relaunches as the original user does not inherit it -
+    but a Setup started by an ELEVATED app has no original user to drop to,
+    so the relaunched app still inherits it, and then opens no folder
+    reached through a junction a non-admin made (WinError 448).  Only that
+    case turns the guard off; an unelevated app's update keeps it."""
+    if elevated is None:
+        from .admin import is_admin
+        elevated = is_admin()
+    return INSTALLER_ARGS + (" /NOREDIRECTIONGUARD" if elevated else "")
+
+
+def launch_installer_windows(path, shell_execute=None, elevated=None):
     """Run the downloaded setup exe unattended; True on successful launch.
 
     Uses ShellExecuteW so the exe's requireAdministrator manifest is
-    honoured.  The app itself already runs elevated (launcher.vbs), so
-    no UAC prompt appears; if it ever runs unelevated, the same call
-    just raises the standard consent dialog instead of failing.
+    honoured: the app starts unelevated (PAD-1563), so this raises the
+    standard consent dialog once (none in a run that is elevated already).
     """
     if shell_execute is None:
         import ctypes
         shell_execute = ctypes.windll.shell32.ShellExecuteW  # noqa
-    ret = shell_execute(None, "open", str(path), INSTALLER_ARGS, None, 1)
+    ret = shell_execute(None, "open", str(path), installer_args(elevated),
+                        None, 1)
     # Per the ShellExecute contract, values > 32 mean success.
     return int(ret) > 32
 
@@ -568,7 +630,7 @@ def stage_update_macos(dmg_path, bundle=None, run=None):
         # caller fall back to the browser rather than half-doing it.
         return False, "%s is not writable by you" % parent
 
-    mnt = tempfile.mkdtemp(prefix="pad-update-")
+    mnt = pad_temp.mkdtemp(prefix="pad-update-")
     staged = macos_staged_path(bundle)
     try:
         r = run(["hdiutil", "attach", "-nobrowse", "-readonly",

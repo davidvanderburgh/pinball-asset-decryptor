@@ -153,8 +153,9 @@ def code_modes(project):
         names = sorted(os.listdir(root))
     except OSError:
         return []
+    from . import video_mode_build as VMB
     return [slug for slug in names
-            if os.path.isfile(os.path.join(root, slug, slug + ".c"))
+            if (os.path.isfile(os.path.join(root, slug, slug + ".c")) or VMB.is_video(project, slug))
             and not os.path.isfile(os.path.join(root, slug, MP.MODE_FILE))]
 
 
@@ -600,22 +601,41 @@ class ModePlan:
     sounds_file: str = ""
     #: PAD-537: ``picture.cfg`` beside the mode files, the picture settings ("" = none)
     picture_file: str = ""
+    #: PAD-1382: ``settings.cfg`` beside the mode files, the settings sharing the MORE SETTINGS rows ("" = none)
+    settings_file: str = ""
+    #: BOOT MENU FLIPPER: ``padmenu.cfg`` beside the mode files, where padmenu.so reads the row ("" = none)
+    flip_file: str = ""
+    #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
+    scenes_file: str = ""
+    scene_files: list = field(default_factory=list)
     #: PAD-782: ``attract.cfg`` beside the mode files, the owner's attract items ("" = none)
     attract_file: str = ""
     #: PAD-1017: ``coop.cfg`` beside the mode files, co-op play ("" = none)
     coop_file: str = ""
     #: PAD-1033: ``handicap.cfg`` beside the mode files, a handicap for each player ("" = none)
     handicap_file: str = ""
+    #: PAD-1589: ``access.cfg`` beside the mode files, colour-blind insert colours and spoken scores ("" = none)
+    access_file: str = ""
     #: PAD-1022: ``idle.cfg`` beside the mode files, inactivity pausing the timers ("" = none)
     idle_file: str = ""
     #: PAD-1040: ``cabshow.cfg`` beside the mode files, the card's expression light shows ("" = none)
     cabshow_file: str = ""
+    #: PAD-1448: ``addcab.cfg`` beside it, the cabinet lights the owner's cabinet adds ("" = none)
+    addcab_file: str = ""
+    #: PAD-1516: the recordings of a game's cabinet lights its shows play (``cabrec<n>.bin``), beside it
+    cabrec_files: list = field(default_factory=list)
     #: PAD-1041: ``comp.cfg`` beside the mode files, Prolonged Competition on the start menu ("" = none)
     comp_file: str = ""
     #: PAD-1204: ``scorefeed.cfg`` beside the mode files, each game's final scores posted to the owner's server ("" = none)
     scorefeed_file: str = ""
     #: PAD-1280: ``records.cfg`` beside the mode files, the owner's records on the high scores ("" = none)
     records_file: str = ""
+    #: PAD-1402: ``saved.cfg`` beside the mode files, the modes' saved progress ("" = none)
+    saved_file: str = ""
+    #: PAD-1668: ``videomodes.cfg`` beside the mode files, the service menu's VIDEO MODES row ("" = none)
+    videomodes_file: str = ""
+    #: PAD-1403: ``buttons.cfg`` beside the mode files, the cabinet buttons as shots ("" = none)
+    buttons_file: str = ""
     #: PAD-446: the names of the modes on the card ([] for a card of random clips only)
     mode_names: list = field(default_factory=list)
 
@@ -674,6 +694,9 @@ def carried_keys(prof):
 
 
 def _wav_name(spec, key):
+    base, m = MP.split_key(key)
+    if m > 1:                                           # PAD-1637: its file for a music mode
+        return ((getattr(spec, "sound_modes", None) or {}).get(base) or {}).get(str(m), "")
     return getattr(spec, _SPEC_FIELD.get(key, key), "")
 
 
@@ -729,6 +752,13 @@ def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None):
     prof = MP.profile(modes[0][1].title)
     wanted = [(slug, spec, key) for slug, spec in modes for key in carried_keys(prof)
               if _wav_name(spec, key)]
+    alts = [(slug, spec, MP.alt_key(key, m)) for slug, spec in modes for key, m, _f in MP.own_mode_files(spec)
+            if key in carried_keys(prof)]
+    if alts and _music_mode_off(project):              # PAD-1637: MUSIC MODE unticked: their files stay off
+        log("Modes: MUSIC MODE is not ticked on the Service menu tab, so the modes' sounds for the other music modes "
+            "are left out: each plays its own. Tick its row there to put them on the card.", "info")
+        alts = []
+    wanted += alts
     if not wanted:
         return []
     ok, why = sound_ok
@@ -748,24 +778,25 @@ def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None):
     taken_beds = []
     out = []
     for slug, spec, key in wanted:
-        if MS.swapped(c, key):
+        base = MP.split_key(key)[0]                     # PAD-1637: a music mode's file rides its sound's kind
+        if MS.swapped(c, base):
             # hud-layers: a carrier shared with the other modes; the engine picks which
             out.append({"slug": slug, "name": spec.name, "key": key, "request": 0,
                         "wav": os.path.join(MP.mode_folder(project, slug), _wav_name(spec, key)),
-                        "music": key == "music", "swap": True})
+                        "music": base == "music", "swap": True})
             continue
         try:
-            got = MS.assign(game, version, [(key,)], taken=taken, taken_beds=taken_beds)[0]
+            got = MS.assign(game, version, [(base,)], taken=taken, taken_beds=taken_beds)[0]
         except MS.ModeSoundError as e:
-            log("Modes: %s's %s is not put on this card: %s." % (spec.name, SOUND_WORDS[key], e),
+            log("Modes: %s's %s is not put on this card: %s." % (spec.name, sound_words(key), e),
                 "warning")
             continue
-        request = got[key]
+        request = got[base]
         taken.append(request)
         entry = {"slug": slug, "name": spec.name, "key": key, "request": int(request),
                  "wav": os.path.join(MP.mode_folder(project, slug), _wav_name(spec, key)),
-                 "music": key == "music"}
-        if key == "music" and got.get("music_sid"):
+                 "music": base == "music"}
+        if base == "music" and got.get("music_sid"):
             # item 150 follow-up: the mode's own bed, on the one music carrier, long enough that the
             # mode never reaches the record's own loop
             entry["sid"] = int(got["music_sid"])
@@ -777,8 +808,17 @@ def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None):
     out, dropped = _share_swapped(out, c, taken)
     for e in dropped:
         log("Modes: %s's %s is not put on this card: %s %s has no %s carrier." % (
-            e["name"], SOUND_WORDS[e["key"]], game, version, "music" if e["music"] else "call"), "warning")
+            e["name"], sound_words(e["key"]), game, version, "music" if e["music"] else "call"), "warning")
     return out
+
+
+def _music_mode_off(project):
+    """PAD-1637: whether MUSIC MODE is left off the card (unticked on the Service menu tab)."""
+    from . import service_menu as SvM
+    try:
+        return "music_mode" in SvM.off_keys(project)
+    except Exception:                                   # noqa: BLE001 - unreadable: as unticked
+        return True
 
 
 def _names(wanted):
@@ -798,18 +838,20 @@ def own_cfg_args(project, slug, spec, own_sounds):
         return None, None
     requests = {u["key"]: int(u["request"]) for u in mine}
     for u in mine:
-        if u["key"] == "music" and u.get("bank_sid"):
+        base = MP.split_key(u["key"])[0]                # PAD-1637: a music mode's own (music@2) as its sound's
+        sid_key = "music_sid" if u["key"] == "music" else u["key"] + "_sid"
+        if base == "music" and u.get("bank_sid"):
             # PAD-595: its bed in a sound bank of its own, played by that bank's sound id
-            requests["music_sid"] = int(u["bank_sid"])
-        elif u["key"] == "music" and u.get("sid"):
-            requests["music_sid"] = int(u["sid"])     # item 150 follow-up: the mode's own bed
-        if u.get("bank_sid") and u["key"] != "music":
+            requests[sid_key] = int(u["bank_sid"])
+        elif base == "music" and u.get("sid"):
+            requests[sid_key] = int(u["sid"])         # item 150 follow-up: the mode's own bed
+        if u.get("bank_sid") and base != "music":
             # PAD-595: a call in a sound bank: its carrier is pointed at the bank's sound id
             requests.setdefault("sids", []).append((int(u["request"]), int(u["bank_sid"])))
         elif u.get("stock_key") and u.get("our_key"):
             # item 163: the mode swaps its own record in on this carrier
             requests.setdefault("swaps", []).append((int(u["request"]), u["stock_key"], u["our_key"]))
-    ms = {u["key"]: int(u["ms"]) for u in mine if u.get("ms") and u["key"] != "music"}
+    ms = {u["key"]: int(u["ms"]) for u in mine if u.get("ms") and MP.split_key(u["key"])[0] != "music"}
     return requests, ms or None
 
 
@@ -834,7 +876,9 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          attract=False, attract_prof=None, find_scene=None, coop=False, coop_prof=None, coop_setting=0, idle=False,
          idle_prof=None, handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
-         score_feed_prof=None, records=None, records_prof=None, code_ok=True, arch="arm"):
+         score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
+         scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
+         video_setting=0):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -891,7 +935,19 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     PAD-1280: *records* (:func:`.mode_records.load`'s) put ``records.cfg`` beside the mode files: the owner's records
     on the game's high scores, each game's mode named by its object read off *game_elf*; with nothing else it is a
     plan of its own, for *records_prof* (a whole install, as co-op play: the score gate holds Insider's reports
-    back)."""
+    back).
+
+    Image sets: *scenes* ``(scenes.cfg, [variant files])`` the engine staged (:mod:`.scene_variants`) go beside the
+    mode files; with nothing else they are a plan of their own, for *scenes_prof*.
+
+    PAD-1589: *access* (``{"cvd": preset, "cvd_setting": row, "spoken": bool, "spoken_setting": row}``) puts
+    ``access.cfg`` beside the mode files (colour-blind insert colours, spoken scores: :mod:`.accessibility`); with
+    nothing else it is a plan of its own, for *access_prof*, and the file says the card has no modes (they change no
+    score, so the card stays on Insider Connected).
+
+    PAD-1668: *video_setting* is the live value of the service menu's VIDEO MODES row the engine added (0: none, the
+    video modes play as made); with a video mode among the code modes it puts ``videomodes.cfg`` beside the mode
+    files."""
     from . import mode_assets
     log = log or (lambda *a, **k: None)
     modes = card_modes(project, project_modes(project)) if modes_on else []
@@ -956,13 +1012,27 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                 result = feed_plan(project, game_elf, score_feed_prof or screen_prof or comp_prof or handicap_prof
                                    or idle_prof or coop_prof or attract_prof or variants_prof or sound_modes_prof
                                    or picture_prof)
-            feed_into(result, game_elf, scratch, score_feed, only=True)
+            feed_into(result, game_elf, scratch, score_feed, only=True, online_setting=online_setting)
         if records:                                  # PAD-1280: the owner's records, alone or with the above
             if result is None:
                 result = records_plan(project, game_elf, records_prof or score_feed_prof or screen_prof or comp_prof
                                       or handicap_prof or idle_prof or coop_prof or attract_prof or variants_prof
                                       or sound_modes_prof or picture_prof)
             records_into(result, game_elf, scratch, records)
+        if scenes and scenes[0]:                     # image sets, alone or with the above
+            if result is None:
+                result = scenes_plan(project, game_elf, scenes_prof or records_prof or score_feed_prof or screen_prof
+                                     or comp_prof or handicap_prof or idle_prof or coop_prof or attract_prof
+                                     or variants_prof or sound_modes_prof or picture_prof)
+            result.scenes_file, result.scene_files = scenes[0], list(scenes[1])
+        if access:                                   # PAD-1589: accessibility, alone or with the above
+            if result is None:
+                result = access_plan(project, game_elf, access_prof or scenes_prof or records_prof or score_feed_prof
+                                     or screen_prof or comp_prof or handicap_prof or idle_prof or coop_prof
+                                     or attract_prof or variants_prof or sound_modes_prof or picture_prof)
+            access_into(result, game_elf, scratch, access, only=True)
+        if result is None and menu_prof is not None:  # BOOT MENU FLIPPER (or shared rows) and nothing else
+            result = menu_plan(project, game_elf, menu_prof)
         return result
     titles = {spec.title for _s, spec in modes}
     if len(titles) > 1:
@@ -1034,6 +1104,10 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         result.lines += describe_code(code, result, prof=prof, project=project)
     stock_plan(project, result, tree)
     result.mode_names = [spec.name for _s, spec in modes] + [c.name for _s, c in code]
+    # PAD-1403: the cabinet buttons as shots; PAD-1673: on Spike 3 (no button shots there) the buttons as levels alone,
+    # for a code mode's pm_input and a video mode's screen game
+    if getattr(prof, "button_shots", ()) or (arch == "a64" and code):
+        buttons_into(result, game_elf, scratch, prof, modes, code)
     if variants:
         variants_into(project, result, stock_bank, tree, only=False, log=log, progress=progress,
                       cancel=cancel, read_card=read_card, scan_card=scan_card)
@@ -1042,6 +1116,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                      read_card=read_card, find_scene=find_scene)
     result.sounds_file = sound_modes or ""
     result.picture_file = picture or ""
+    if scenes and scenes[0]:                         # image sets
+        result.scenes_file, result.scene_files = scenes[0], list(scenes[1])
     if coop:                                         # PAD-1017
         coop_into(result, game_elf, scratch, coop_setting,   # PAD-1031: the pick's screens went in with the modes' build
                   stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card)
@@ -1049,6 +1125,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         idle_into(result, scratch, only=False)
     if handicap:                                     # PAD-1033
         handicap_into(result, game_elf, scratch, handicap_setting, only=False)
+    if access:                                       # PAD-1589
+        access_into(result, game_elf, scratch, access, only=False)
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
@@ -1056,9 +1134,100 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if screen_times:                                 # PAD-1115
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
     if score_feed:                                   # PAD-1204
-        feed_into(result, game_elf, scratch, score_feed, only=False)
+        feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting)
     if records:                                      # PAD-1280
         records_into(result, game_elf, scratch, records)
+    if saved:                                        # PAD-1402
+        saved_into(result, game_elf, scratch, saved_setting)
+    if video_setting and code:                       # PAD-1668: VIDEO MODES, when a video mode is on the card
+        from . import video_modes_setting as VMS
+        if VMS.wanted(project, code):
+            video_modes_into(result, scratch, video_setting)
+    return result
+
+
+# ---- PAD-1403: the cabinet buttons as shots ---------------------------------------------------------------------
+def _named_in(name, modes, code):
+    """True when a mode (*modes*: ``[(slug, spec)]``) or a code mode (*code*) names the shot *name*."""
+    import json
+    from dataclasses import asdict, is_dataclass
+    want = json.dumps(name)
+    for _s, spec in modes or ():
+        try:
+            text = json.dumps(asdict(spec) if is_dataclass(spec) else spec.__dict__, default=str)
+        except (TypeError, ValueError):
+            text = repr(spec)
+        if want in text or repr(name) in text:
+            return True
+    for _s, c in code or ():
+        if want in repr(getattr(c, "__dict__", c)) or name in str(getattr(c, "source", "") or ""):
+            return True
+    return False
+
+
+def buttons_into(result, game_elf, scratch, prof, modes=(), code=()):
+    """``buttons.cfg`` for *result*'s card (:mod:`.cabinet_buttons`): each of the title's button shots, on the switch
+    ids the card's own game program names. Raises :class:`ModeWriteError` when a mode uses a button shot whose
+    button the program does not name."""
+    from . import cabinet_buttons as CB
+    names = set(getattr(prof, "button_shots", ()) or ())
+    shots = [(n, m) for n, m in prof.shots if n in names]
+    ids = CB.switch_ids(game_elf)
+    lines, missing = CB.cfg_lines(shots, ids)
+    used = [n for n, _m in shots if _named_in(n, modes, code)]
+    for name in missing:
+        if name in used:
+            raise ModeWriteError(CB.NO_BUTTON % (prof.label, " and ".join(
+                "the %s button" % b for b in CB.buttons_of(name) if b not in ids), name))
+    if not lines and not CB.input_lines(ids):      # PAD-1656: the buttons as levels need the file too
+        return result
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, CB.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(CB.cfg_text(shots, ids))
+    result.buttons_file = path
+    result.lines.append("cabinet buttons: %d button shots on switches %s%s" % (
+        len(lines), ", ".join("%s %d" % (b, ids[b]) for b in ("action", "left", "right", "start") if b in ids),
+        ("; the modes use " + ", ".join(used)) if used else ""))
+    return result
+
+
+# ---- PAD-1402: saved progress ------------------------------------------------------------------------------------
+def saved_into(result, game_elf, scratch, setting=0):
+    """``saved.cfg`` for *result*'s card: the store on, the service menu's SAVED PROGRESS value *setting* (0: none),
+    and where *game_elf* keeps its players' Insider logins (a logged-in player's progress is their own)."""
+    from . import coop_play as CP
+    from . import saved_progress as SP
+    try:
+        users = CP.insider_users(game_elf)
+    except Exception:                                   # noqa: BLE001 - then each player's is their slot's
+        users = None
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, SP.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SP.cfg_text(setting, users, getattr(getattr(result, "profile", None), "game_dir", "") or ""))
+    result.saved_file = path
+    result.lines.append("saved progress: %s" % SP.HOW)
+    result.lines.append("saved progress: %s" % ("cleared by the service menu's SAVED PROGRESS (Clear) and by a factory "
+                                                "reset" if setting else "no SAVED PROGRESS row in the service menu: "
+                                                "nothing on the machine clears it"))
+    if not users:
+        result.lines.append("saved progress: this game program's Insider logins were not found - each player's "
+                            "progress is their player number's")
+    return result
+
+
+# ---- PAD-1668: VIDEO MODES ------------------------------------------------------------------------------------------
+def video_modes_into(result, scratch, setting):
+    """``videomodes.cfg`` for *result*'s card: where the service menu's VIDEO MODES row keeps its value *setting* (an
+    address, or the runtime's word on the shared MORE SETTINGS rows), for ``pm_video_modes()``."""
+    from . import video_modes_setting as VMS
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, VMS.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(VMS.cfg_text(setting))
+    result.videomodes_file = path
+    result.lines.append("video modes: %s" % VMS.HOW)
     return result
 
 
@@ -1126,17 +1295,26 @@ def feed_plan(project, game_elf, prof):
     return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
-def feed_into(result, game_elf, scratch, url, only):
+def feed_into(result, game_elf, scratch, url, only, online_setting=0):
     """``scorefeed.cfg`` for *result*'s card: *url*, the game's name, the logins' tables read off *game_elf*; *only*
-    when the card carries no modes (the runtime then arms this alone)."""
+    when the card carries no modes (the runtime then arms this alone); *online_setting* the ONLINE CO-OP row's live
+    value (Simon, 2026-11-27; 0: no such row)."""
     from . import score_feed as SF
     why = SF.title_refusal(result.profile)
     if why:
         raise ModeWriteError(why)
     try:
-        text = SF.cfg_text(url, getattr(result.profile, "label", ""), game_elf, only)
+        live = bool(getattr(result, "project", "")) and SF.live_wanted(result.project)     # PAD-1575
+        text = SF.cfg_text(url, getattr(result.profile, "label", ""), game_elf, only, live=live)
     except SF.ScoreFeedError as e:
         raise ModeWriteError(str(e)) from None
+    from . import online_coop as OC                 # PAD-1479: the campaign this card plays in
+    oc = OC.wanted(getattr(result, "project", "")) if getattr(result, "project", "") else None
+    if oc and oc["url"].strip() == url.strip():
+        text += "".join(l + "\n" for l in OC.cfg_lines(oc))
+        if online_setting:                          # Simon: the ONLINE CO-OP row switches it
+            text += "online_row 0x%08x\n" % online_setting
+        result.lines.append("online co-op: %s" % (OC.HOW % (oc["campaign"], oc["team"], url)))
     os.makedirs(scratch, exist_ok=True)
     path = os.path.join(scratch, SF.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -1144,6 +1322,8 @@ def feed_into(result, game_elf, scratch, url, only):
     result.scorefeed_file = path
     result.lines.append("score feed: %s%s" % (SF.HOW % url, "" if "\nusers " in text
                                               else " (this game's Insider logins are not known: the reports name none)"))
+    if live:                                        # PAD-1575
+        result.lines.append("score feed: and while a game is played, its events (balls, players, scores, modes)")
     return result
 
 
@@ -1257,7 +1437,7 @@ def cabs_plan(project, game_elf, prof):
     """A plan carrying only the expression light shows: no mode, no scene; the runtime and the title's port on p2
     with ``cabshow.cfg`` (:func:`cabs_into`)."""
     from . import cab_shows as CS
-    why = CS.title_refusal(prof)
+    why = CS.title_refusal(prof, CS.load_added(project))
     if why:
         raise ModeWriteError(why)
     try:
@@ -1273,7 +1453,8 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
     alone, before the score gate: the card stays on Insider Connected). PAD-1063: a show with a step of the game's own
     show needs *game_elf*'s show table (:func:`.cab_stock.read`); without it that show is left out."""
     from . import cab_shows as CS
-    why = CS.title_refusal(result.profile)
+    added = CS.load_added(getattr(result, "project", "") or "")
+    why = CS.title_refusal(result.profile, added)
     if why:
         raise ModeWriteError(why)
     stock = None
@@ -1284,7 +1465,8 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
         except Exception as e:                          # noqa: BLE001 - those shows are left out, said below
             if log:
                 log("Expression lights: the game's own shows could not be read (%s)." % e, "warning")
-    text, skipped = CS.cfg_text(shows, sids_of, only, stock=stock)
+    recs = _cab_recs(result, scratch, shows, added, log)          # PAD-1516
+    text, skipped = CS.cfg_text(shows, sids_of, only, stock=stock, recs=recs)
     for name in skipped:
         if log:
             log("Expression lights: the show \"%s\" is left out: it has no song this game plays, no steps, or a "
@@ -1297,10 +1479,138 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
         f.write(text)
     result.cabshow_file = path
     result.lines.append("expression lights: %d show(s), each played with its song" % (len(shows) - len(skipped)))
+    addcab_into(result, scratch, added)
+    return result
+
+
+def _cab_recs(result, scratch, shows, added, log=None):
+    """PAD-1516: the recordings *shows* play, copied into *scratch* as ``cabrec<n>.bin`` (result.cabrec_files), each
+    with the map of THIS cabinet's lights (the port's ``cablamp`` order, or the lights the owner adds) onto its own:
+    ``{name: {file, period, frames, lights, map}}`` for :func:`.cab_shows.cfg_text`."""
+    from . import cab_rec as CR
+    from . import cab_shows as CS
+    from . import mode_project as MP
+    names = sorted({r for s in shows for r in CS.recs_of(s)})
+    if not names:
+        return {}
+    project = getattr(result, "project", "") or ""
+    try:
+        port = MP.read_port(MP.port_path(result.profile))
+    except (OSError, MP.ModeProjectError):
+        return {}
+    lights = CS.added_layout(port, added) if added and added.get("on") else CS.layout_from_port(port)
+    out = {}
+    os.makedirs(scratch, exist_ok=True)
+    for name in names:
+        r = CR.find(project, name)
+        if r is None:
+            if log:
+                log("Expression lights: the recording \"%s\" is not in this project any more." % name, "warning")
+            continue
+        if len(out) >= CS.REC_FILES_MAX:
+            if log:
+                log("Expression lights: a card carries %d recordings at most; \"%s\" is left out."
+                    % (CS.REC_FILES_MAX, name), "warning")
+            continue
+        if os.path.getsize(r["file"]) > CR.BYTES_MAX:
+            if log:
+                log("Expression lights: the recording \"%s\" is too long for the card." % name, "warning")
+            continue
+        fn = "cabrec%d.bin" % len(out)
+        dst = os.path.join(scratch, fn)
+        shutil.copyfile(r["file"], dst)
+        result.cabrec_files.append(dst)
+        out[name] = {"file": fn, "period": r["period"], "frames": r["frames"], "lights": r["lights"],
+                     "map": CR.source_map(r["places"], lights)}
+    return out
+
+
+def addcab_into(result, scratch, added):
+    """PAD-1448: ``addcab.cfg`` beside ``cabshow.cfg`` when the owner's cabinet adds lights the game has none of
+    (cab_shows.norm_added): the runtime adds them to the game's own lights before it starts."""
+    from . import cab_shows as CS
+    from . import mode_project as MP
+    if not added or not added.get("on"):
+        return result
+    try:
+        port = MP.read_port(MP.port_path(result.profile))
+    except (OSError, MP.ModeProjectError):
+        return result
+    text = CS.added_cfg_text(port, added)
+    if not text:
+        return result
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, CS.ADD_CFG)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    result.addcab_file = path
+    result.lines.append("added cabinet lights: %d speaker light(s), %d blade pixel(s) a side, on the Cabinet Lights "
+                        "board" % (added["speakers"], added["blades"]))
+    return result
+
+
+# ---- PAD-1589: colour-blind insert colours and spoken scores ------------------------------------
+def access_plan(project, game_elf, prof):
+    """A plan carrying only the accessibility options: no mode, no scene; the runtime and the title's port on p2 with
+    ``access.cfg`` (:func:`access_into`)."""
+    from . import accessibility as AC
+    why = AC.title_refusal(prof, "cvd") and AC.title_refusal(prof, "spoken")
+    if why:
+        raise ModeWriteError(why)
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows" % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def access_into(result, game_elf, scratch, access, only=False):
+    """``access.cfg`` for *result*'s card: *access* (:func:`plan`'s), the flipper buttons read off *game_elf*, *only*
+    when the card carries no modes."""
+    from . import accessibility as AC
+    from . import sound_modes as SMo
+    access = dict(access or {})
+    preset = access.get("cvd") or ""
+    if preset and AC.title_refusal(result.profile, "cvd"):
+        result.lines.append("color-blind inserts: left out - %s" % AC.title_refusal(result.profile, "cvd"))
+        preset = ""
+    spoken = bool(access.get("spoken"))
+    flippers = ((SMo.flipper_buttons(game_elf) + [0, 0])[:2] if spoken and AC.flipper_hold_ok(result.profile)
+                else (0, 0))                        # PAD-1607: no flipper hold where the runtime cannot see the edges
+    if not preset and not spoken:
+        return result
+    text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
+                       only=only)
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, AC.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    result.access_file = path
+    if preset:
+        result.lines.append("color-blind inserts: %s colors on the game's RGB inserts, %s" % (
+            AC.PRESETS[preset][1].lower(), "switched in the service menu (COLOR BLIND)" if access.get("cvd_setting")
+            else "always (no COLOR BLIND row in the service menu)"))
+    if spoken:
+        result.lines.append("spoken scores: player and score at each ball's end%s, %s" % (
+            " and on the left flipper button held in attract" if flippers[0] else "",
+            "switched in the service menu (SPOKEN SCORES), Off to start with" if access.get("spoken_setting")
+            else "always on (no SPOKEN SCORES row in the service menu)"))
     return result
 
 
 # ---- PAD-1033: a handicap for each player ------------------------------------------------------
+def menu_plan(project, game_elf, prof):
+    """A plan carrying only service menu settings (BOOT MENU FLIPPER's ``padmenu.cfg``, the shared rows'
+    ``settings.cfg``): no mode, no scene; the runtime and the title's port on p2 beside them. Simon (2026-11-25): the
+    first Write of the row alone stopped with "none of the project's random clips can go on this card"."""
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows how to add service menu settings "
+                             "to" % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
 def handicap_plan(project, game_elf, prof):
     """A plan carrying only the players' handicaps: no mode, no scene; the runtime and the title's port on p2 with
     ``handicap.cfg`` (:func:`handicap_into`)."""
@@ -1417,11 +1727,10 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
         try:
-            bank, info = VB.add_clip(bank, name, os.path.getsize(made))
+            bank = _coop_clip_put(result, bank, name, made, assets)
         except VB.VideoBankError as e:
             raise ModeWriteError("the co-op characters' videos: %s could not be added to the video bank (%s)"
                                  % (name, e)) from None
-        result.new.append((assets + info["path"], made))
         out.append((i + 1, name))
     if not bank_src:
         bank_src = os.path.join(scratch, "coop_tree", *bank_card.split("/"))
@@ -1433,6 +1742,29 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     result.lines.append("co-op characters: a video in the picture's place for %s"
                         % ", ".join(names.get(n - 1, str(n)) for n, _name in out))
     return out
+
+
+
+def _coop_clip_put(result, bank, name, made, assets):
+    """PAD-1552: the co-op clip ``name`` (the file ``made``) into the bank scene ``bank``; returns the new bank.
+    A card an earlier build gave co-op clips (Heisei V2.3 written over by another project with co-op characters)
+    already has clips of our names: the bank has no way to take one out, and adding one again was refused ("the
+    bank already has a clip called 'PadCoopIntro'"), so the build stopped. Such a clip's entry and file take this
+    one instead, as a random clip's does (PAD-862, clip_variants): the bank keeps its size and the card one file.
+    ``assets``: the bank's ``scene.assets/`` folder on the card."""
+    from . import video_bank as VB
+    size = os.path.getsize(made)
+    try:
+        there = any(c.name == name for c in VB.parse_scene(bank).library.entries)
+    except VB.VideoBankError:                           # not a bank this reads: add_clip says why
+        there = False
+    if there:
+        bank, path = VB.set_clip_size(bank, name, size)
+        result.replaced.append((assets + path, made))
+        return bank
+    bank, got = VB.add_clip(bank, name, size)
+    result.new.append((assets + got["path"], made))
+    return bank
 
 
 def coop_intro_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
@@ -1475,10 +1807,9 @@ def coop_intro_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     info = detect_video_info(made)
     ms = int(round(float(getattr(info, "duration", 0) or 0) * 1000)) if info else 0
     try:
-        bank, got = VB.add_clip(bank, CP.INTRO_CLIP, os.path.getsize(made))
+        bank = _coop_clip_put(result, bank, CP.INTRO_CLIP, made, bank_card[:-len("scene.radium")] + "scene.assets/")
     except VB.VideoBankError as e:
         raise ModeWriteError("the co-op intro video could not be added to the video bank (%s)" % e) from None
-    result.new.append((bank_card[:-len("scene.radium")] + "scene.assets/" + got["path"], made))
     if not bank_src:
         bank_src = os.path.join(scratch, "coop_tree", *bank_card.split("/"))
         os.makedirs(os.path.dirname(bank_src), exist_ok=True)
@@ -1523,10 +1854,10 @@ def coop_ceremony_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
         raise ModeWriteError(str(e)) from None
     info = detect_video_info(made)
     try:
-        bank, got = VB.add_clip(bank, CP.CEREMONY_CLIP, os.path.getsize(made))
+        bank = _coop_clip_put(result, bank, CP.CEREMONY_CLIP, made,
+                              bank_card[:-len("scene.radium")] + "scene.assets/")
     except VB.VideoBankError as e:
         raise ModeWriteError("the co-op awards ceremony video could not be added to the video bank (%s)" % e) from None
-    result.new.append((bank_card[:-len("scene.radium")] + "scene.assets/" + got["path"], made))
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op awards: %s (%.1f s, looped) plays behind the award cards"
                         % (os.path.basename(src), float(getattr(info, "duration", 0) or 0) if info else 0.0))
@@ -1600,11 +1931,10 @@ def coop_picked_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
         info = detect_video_info(made)
         ms = int(round(float(getattr(info, "duration", 0) or 0) * 1000)) if info else 0
         try:
-            bank, added = VB.add_clip(bank, name, os.path.getsize(made))
+            bank = _coop_clip_put(result, bank, name, made, assets)
         except VB.VideoBankError as e:
             raise ModeWriteError("the co-op characters' picked clips: %s could not be added to the video bank (%s)"
                                  % (name, e)) from None
-        result.new.append((assets + added["path"], made))
         out.append((i + 1, name, ms))
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op characters: a clip once picked for %s"
@@ -1676,11 +2006,10 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
         try:
-            bank, added = VB.add_clip(bank, name, os.path.getsize(made))
+            bank = _coop_clip_put(result, bank, name, made, assets)
         except VB.VideoBankError as e:
             raise ModeWriteError("the co-op characters on the bonus: %s could not be added to the video bank (%s)"
                                  % (name, e)) from None
-        result.new.append((assets + added["path"], made))
         out.append((i + 1, name))
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op characters: on their teammate's End of Ball Bonus (%s, its portrait bottom-right, its name across the picture's foot) "
@@ -1722,6 +2051,11 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     try:
         text = CP.cfg_text(game_elf, CP.load_awards(project), CP.load_characters(project),     # PAD-1028/1031
                            CP.port_sites(result.profile), CP.port_values(result.profile), setting=setting, only=only)
+        if CP.load_characters(project).get("pick"):          # PAD-1449 round 2: the start menu's ENHANCED line
+            text += "team_words %s\n" % CP.team_words(project).upper()
+        text += CP.style_line(project)                       # PAD-1558: the style when none is chosen
+        if setting:
+            text += CP.place_line(project, game_elf)         # PR #53 review: the row picks the style
         if screens:
             text += "screens %s\n" % result.profile.hud_scene
             text += "award_cards on\n"            # PAD-1028 round 2: the awards on the winners' cards
@@ -1762,15 +2096,26 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         result.lines.append("co-op play: %s" % CP.A64_LEFT_OUT)
         return result
     result.lines.append("co-op play: %s" % CP.HOW)
-    if setting:
-        result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 Classic, 2 Enhanced; "
-                            "CO-OP PLAY, TEAM PLAY 2 VS 2, 2 VS 1 and 3 VS 1 on the start menu at 1 or 2, "
-                            "ENHANCED STANDARD at 2); %s" % (
-            "Insider Connected is off only while it is 1 or 2" if only
+    place = CP.load_place(project) if setting and not a64 else "start"
+    if place == "alt":                                   # Simon (2026-11-28, with Nathan Hestley)
+        result.lines.append("co-op play: switched in the service menu (ALTERNATIVE MODES: 0 Off, 1 On - the co-op and "
+                            "team games regular only, TEAMS keeping its team step, 2 Enhanced - everything with the "
+                            "start menu's version step, 2 to start with); at 0 the game is the stock game, with no "
+                            "co-op or team games; %s" % (
+            "at 0 every game reports to Insider Connected as it always has" if only
             else "the card's modes keep its scores off Insider Connected either way"))
-        result.lines.append("co-op play: Team 2v2, 2v1 and 3v1: %s" % CP.TEAMS_HOW)    # PAD-1042
-        result.lines.append("co-op play: %s" % CP.STANDARD_HOW)                   # PAD-1224
-        result.lines.append("co-op play: %s" % CP.CLASSIC_HOW)                     # PAD-1065
+    elif place != "start":                                 # PR #53 review: the row picks the style
+        result.lines.append("co-op play: the style is picked in the service menu (CO-OP PLAY: Off, Normal, Characters "
+                            "or Enhanced, %s to start with); %s" % (
+                                CP.STYLE_LABELS[CP.load_style(project)],
+                                "the start menu has no style step" if place == "service"
+                                else "the start menu's style step starts on it"))
+    elif setting:
+        # Simon (2026-11-27): the row is Off / On (coop.cfg `switch`); On is the card with no row, as HOW says
+        result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: Off or On, On to start with); at "
+                            "Off the game is the stock game, with no co-op or team games; %s" % (
+            "at Off every game reports to Insider Connected as it always has" if only
+            else "the card's modes keep its scores off Insider Connected either way"))
     got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
     result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
     got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
@@ -1899,6 +2244,20 @@ def picture_plan(project, game_elf, prof, cfg):
     result = ModePlan(project=project, profile=prof, port=port, build=None)
     result.picture_file = cfg
     return result
+
+
+# ---- image sets: a scene's variants by IMAGE SET ---------------------------------------------------
+def scenes_plan(project, game_elf, prof):
+    """A plan carrying only the image sets (:mod:`.scene_variants`): the runtime and the title's port on p2 with
+    the engine's ``scenes.cfg`` (which says ``only``) and the variants' files."""
+    if prof is None:
+        raise ModeWriteError("The app cannot tell which game this project is for, so it cannot give it image sets.")
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows how to swap screens on"
+                             % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
 # ---- PAD-446: clips that play one of several at random -----------------------------------------
@@ -2073,6 +2432,11 @@ def _own_sound_parts(slug, spec, result):
         else:
             parts.append("not its own %s (this card cannot carry it; the log says why)"
                          % SOUND_WORDS[key])
+    for key, m, name in MP.own_mode_files(spec):         # PAD-1637: its files for the other music modes
+        alt = carried.get(MP.alt_key(key, m))
+        if result is not None and key in CARRIED_SOUNDS:
+            parts.append("its own %s %s (request %d)" % (sound_words(MP.alt_key(key, m)), name, alt["request"])
+                         if alt else "not its own %s (the log says why)" % sound_words(MP.alt_key(key, m)))
     return parts
 
 
@@ -2085,7 +2449,7 @@ class _EndSoundOnly:
 
 def _has_code_modes(project):
     from . import code_modes as CM
-    return bool(CM.code_slugs(project))
+    return bool(CM.code_slugs(project)) or bool(code_modes(project))   # PAD-1660: a video mode not built yet
 
 
 def describe_code(code, result=None, prof=None, project=None):
@@ -2127,7 +2491,7 @@ def pending_lines(project, modes=None):
         except ModeWriteError:
             code = []
         return (["%s: not put on the card. %s" % (spec.name, refused) for _s, spec in modes]
-                + ["%s (code mode): not put on the card. %s" % (c.name, refused)
+                + ["%s (%s): not put on the card. %s" % (c.name, _code_kind(c), refused)
                    for _s, c in code])
     chosen = choose_end_sound(project, modes, sound_gate())
     own = choose_own_sounds(project, modes, sound_gate(), end_sound=chosen)
@@ -2142,7 +2506,7 @@ def pending_lines(project, modes=None):
         cprof = prof or (_title_profile(modes[0][1]) if modes else None) or _code_title(code)
         if cprof is None:
             from . import code_modes as CM
-            return lines + ["%s (code mode): not put on the card. %s" % (c.name, CM.NO_TITLE)
+            return lines + ["%s (%s): not put on the card. %s" % (c.name, CM.kind_word(c), CM.NO_TITLE)
                             for _s, c in code]
         req, beds = own_sounds_taken(own)
         if chosen and chosen.get("request"):
@@ -2151,6 +2515,11 @@ def pending_lines(project, modes=None):
         lines += describe_code(code, _EndSoundOnly(chosen, list(own) + carried), prof=cprof, project=project)
     lines += stock_lines(project, carried=True, prof=prof)
     return lines
+
+
+def _code_kind(spec):
+    from . import code_modes as CM
+    return CM.kind_word(spec)
 
 
 def _code_title(code):
@@ -2380,6 +2749,25 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, PS.CFG_NAME)
             shutil.copyfile(result.picture_file, dst)
             extras.append(dst)
+        if getattr(result, "settings_file", ""):       # PAD-1382: settings.cfg, the shared MORE SETTINGS rows
+            from . import menu_settings as MSet
+            dst = os.path.join(out_dir, MSet.SHARED_CFG)
+            shutil.copyfile(result.settings_file, dst)
+            extras.append(dst)
+        if getattr(result, "flip_file", ""):           # BOOT MENU FLIPPER: padmenu.cfg, for padmenu.so
+            from . import boot_flip as BF
+            dst = os.path.join(out_dir, BF.CFG_NAME)
+            shutil.copyfile(result.flip_file, dst)
+            extras.append(dst)
+        if getattr(result, "scenes_file", ""):         # image sets: scenes.cfg and the variants' scene files
+            from . import scene_variants as SV
+            dst = os.path.join(out_dir, SV.CFG_NAME)
+            shutil.copyfile(result.scenes_file, dst)
+            extras.append(dst)
+            for src in getattr(result, "scene_files", None) or ():
+                dst = os.path.join(out_dir, os.path.basename(src))
+                shutil.copyfile(src, dst)
+                extras.append(dst)
         if getattr(result, "attract_file", ""):        # PAD-782: attract.cfg, the attract items
             from . import attract_items as AI
             dst = os.path.join(out_dir, AI.CFG_NAME)
@@ -2400,10 +2788,24 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, HC.CFG_NAME)
             shutil.copyfile(result.handicap_file, dst)
             extras.append(dst)
+        if getattr(result, "access_file", ""):         # PAD-1589: access.cfg, colour-blind inserts, spoken scores
+            from . import accessibility as AC
+            dst = os.path.join(out_dir, AC.CFG_NAME)
+            shutil.copyfile(result.access_file, dst)
+            extras.append(dst)
         if getattr(result, "cabshow_file", ""):        # PAD-1040: cabshow.cfg, the card's expression light shows
             from . import cab_shows as CS
             dst = os.path.join(out_dir, CS.CFG_NAME)
             shutil.copyfile(result.cabshow_file, dst)
+            extras.append(dst)
+        if getattr(result, "addcab_file", ""):         # PAD-1448: addcab.cfg, the cabinet lights the owner adds
+            from . import cab_shows as CS
+            dst = os.path.join(out_dir, CS.ADD_CFG)
+            shutil.copyfile(result.addcab_file, dst)
+            extras.append(dst)
+        for src in getattr(result, "cabrec_files", None) or ():   # PAD-1516: the recordings the shows play
+            dst = os.path.join(out_dir, os.path.basename(src))
+            shutil.copyfile(src, dst)
             extras.append(dst)
         if getattr(result, "comp_file", ""):           # PAD-1041: comp.cfg, Prolonged Competition
             from . import prolonged_comp as PCo
@@ -2419,6 +2821,21 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import mode_records as MRec
             dst = os.path.join(out_dir, MRec.CFG_NAME)
             shutil.copyfile(result.records_file, dst)
+            extras.append(dst)
+        if getattr(result, "saved_file", ""):          # PAD-1402: saved.cfg, the modes' saved progress
+            from . import saved_progress as SP
+            dst = os.path.join(out_dir, SP.CFG_NAME)
+            shutil.copyfile(result.saved_file, dst)
+            extras.append(dst)
+        if getattr(result, "videomodes_file", ""):     # PAD-1668: videomodes.cfg, the VIDEO MODES row
+            from . import video_modes_setting as VMS
+            dst = os.path.join(out_dir, VMS.CFG_NAME)
+            shutil.copyfile(result.videomodes_file, dst)
+            extras.append(dst)
+        if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
+            from . import cabinet_buttons as CB
+            dst = os.path.join(out_dir, CB.CFG_NAME)
+            shutil.copyfile(result.buttons_file, dst)
             extras.append(dst)
     except OSError as e:
         raise ModeWriteError("the modes' system-partition files could not be staged (%s)"
@@ -3071,10 +3488,12 @@ def code_mode_list(project):
     naming a code mode whose assets.json does not load (never dropped quietly)."""
     from . import block_modes as BM
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not project:
         return []
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
+        VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
         return CM.list_code(project)
     except CM.CodeModeError as e:
         raise ModeWriteError(str(e)) from None
@@ -3087,6 +3506,9 @@ def sound_words(key):
         return "%s call" % str(key)[5:]
     if str(key).startswith("music:"):                   # PAD-658: a further music bed
         return "%s music bed" % str(key)[6:]
+    base, m = MP.split_key(key)
+    if m > 1:                                           # PAD-1637: a music mode's own
+        return "%s in music mode %d" % (SOUND_WORDS.get(base, base), m)
     return SOUND_WORDS.get(key, key)
 
 
@@ -3277,6 +3699,16 @@ def _keep_object(key, built):
         pass
 
 
+def _shared_object(sources, key):
+    """PAD-1408: the compiled object a loaded shared game brought the project of *sources*
+    (``modes/<slug>/<slug>.c``) for *key*, or None (:func:`.game_file.shared_object`)."""
+    if not sources:
+        return None
+    from ...core import game_file
+    project = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sources[0]))))
+    return game_file.shared_object(project, key)
+
+
 def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch="arm"):
     """Build the object a card with code modes carries: the runtime, every code mode and the
     mode-file interpreter (so the project's form modes run beside them). Returns *out*. Raises
@@ -3301,6 +3733,13 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
             key = None
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     if key:
+        shared = _shared_object(sources, key)
+        if shared:
+            # PAD-1408: the very object the maker of a shared game built from these sources
+            shutil.copyfile(shared, out)
+            say("Modes: the code mode(s) %s are as the shared game's maker built them, so the "
+                "maker's own mode.so is used (%d bytes)." % (names, os.path.getsize(out)), "info")
+            return out
         kept = _cached_object(key, wait=timeout)
         if kept:
             shutil.copyfile(kept, out)
@@ -3353,6 +3792,8 @@ def prefetch_code_object(sources, timeout=600, arch="arm"):
         key = code_object_key(sources, arch)
     except OSError:
         return None
+    if _shared_object(sources, key):           # PAD-1408: the maker's object, nothing to compile
+        return None
     with _PENDING_LOCK:
         if key in _PENDING or os.path.isfile(os.path.join(code_cache_dir(), key + ".so")):
             return None
@@ -3389,8 +3830,17 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
     ``<slug>.assets`` per code mode naming its screen, its clip and the own sounds the engine
     carried (``result.own_sounds``). Code modes' screens and clips are already in ``result.build``."""
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not code:
         return result
+    # PAD-1672: a video mode goes on a card only where it can play: refused with the title's reason, as a code mode that
+    # would not load is (the Modes tab shows the same sentence on the video mode's row)
+    videos = [slug for slug, _spec in code if VMB.is_video(project, slug)]
+    if videos and not prof.can("video"):
+        raise ModeWriteError("video mode%s %s cannot go on this card: %s Leave %s out of the project (or move %s to "
+                             "another) to write the rest." % (
+                                 "s" if len(videos) > 1 else "", ", ".join(videos), prof.why_not("video"),
+                                 "them" if len(videos) > 1 else "it", "them" if len(videos) > 1 else "it"))
     padmode = os.path.join(tree, "padmode")
     os.makedirs(padmode, exist_ok=True)
     for slug, spec in code:
@@ -3401,6 +3851,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
+        result.asset_files.extend(VMB.set_files(project, slug, arch))   # PAD-1660: its pictures; PAD-1673: sharper
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

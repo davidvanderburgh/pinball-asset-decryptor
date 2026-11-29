@@ -31,6 +31,45 @@ site lamp_group       0x00133fa0 0xe92d4038 0xe1a04000
 site show_priority    0x003c7bb0 0xe308370c 0xe340305f
 #   award_screen: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Deadpool LE 1.14, Deadpool Pro 1.16, Jaws LE 1.02, TMNT Pro 1.59]
 site award_screen     0x003505f4 0xe92d4070 0xe24dd008
+# PAD-1400: the trough's drain asking the game's own callback (event 10) whether to serve the ball back
+# (framework code, one per build); a whole-game mode answers 0 for it: the drain ends the ball
+site drain_rule_call  0x0016c074 0xe3a0000a 0xe12fff33
+# PAD-1400: award_screen / show_start callers that use what they get back (a refused 0 would crash them:
+# scan_ret_use.py); a whole-game mode never refuses these, every other caller of the two it does
+value own_ret_scanned      1
+value own_pass_0          0x0001be8c
+value own_pass_1          0x0002fa18
+value own_pass_2          0x0003c0b0
+value own_pass_3          0x00041dd4
+value own_pass_4          0x000421f4
+value own_pass_5          0x00045bfc
+value own_pass_6          0x0004b350
+value own_pass_7          0x00054d2c
+value own_pass_8          0x000602b4
+value own_pass_9          0x00061ef8
+value own_pass_10         0x000823d4
+value own_pass_11         0x00086684
+value own_pass_12         0x0008c9a0
+value own_pass_13         0x0008cc38
+value own_pass_14         0x0008f310
+value own_pass_15         0x0008f350
+value own_pass_16         0x0008f384
+value own_pass_17         0x000a3e50
+value own_pass_18         0x000a5508
+value own_pass_19         0x000a7760
+value own_pass_20         0x000a866c
+value own_pass_21         0x000a97cc
+value own_pass_22         0x000aaba8
+value own_pass_23         0x000bd36c
+value own_pass_24         0x000c090c
+value own_pass_25         0x000d61a0
+value own_pass_26         0x0011f20c
+value own_pass_27         0x001684a4
+value own_pass_28         0x00188adc
+value own_pass_29         0x00192d0c
+value own_pass_30         0x002aef7c
+value own_pass_31         0x002c17c4
+value own_pass_32         0x0034f1a8
 #   string_new: PLT stub for _ZNSsC1EPKcRKSaIcE [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Deadpool LE 1.14, Deadpool Pro 1.16, Jaws LE 1.02, TMNT Pro 1.59]
 site string_new       0x00016784 0xe28fc605 0xe28cca7c
 #   dynamic_cast: PLT stub for __dynamic_cast [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Deadpool LE 1.14, Deadpool Pro 1.16, Jaws LE 1.02, TMNT Pro 1.59]
@@ -147,6 +186,9 @@ site switch_hit2      0x0011abbc 0xe92d4010 0xe2504000
 site switch_edge      0x000e41b0 0xe3093380 0xe3403062
 #   switch_drain: the drain itself, never hooked: an edge counts only when switch_edge is called from it
 site switch_drain     0x000e4e90 0xe92d4ff0 0xe3079ce0
+# PAD-1400: inside the drain, where it starts a switch's handler (r0 group, r1 handler, r2 argument); a
+# whole-game mode refuses the game's RULE handlers there (descriptor flags with no low 10 bits)
+site switch_spawn     0x000e4f18 0xeb00e13f 0xe3500000
 
 # ---- globals: data <name> <address> ----
 #   cur_player: derived from 2 places, e.g. 0x338790+0x60 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Deadpool Pro 1.16, Jaws LE 1.02, TMNT Pro 1.59]
@@ -457,6 +499,17 @@ lamp 46           0              HAT TOP RIGHT  # lamp 94, I/O group 9 index 50,
 lamp 47           0              HAT RIGHT  # lamp 95, I/O group 9 index 51, at 122,182
 lamp 49           0              HAT ARROW  # lamp 96, I/O group 9 index 31, at 61,201
 
+# ---- added cabinet lights (PAD-1448): a card's addcab.cfg adds lights on the Cabinet Lights board, node 2 ----
+data addcab_light_tab  0x0059fa94  # the light table's pointer (24-byte records)
+data addcab_dev_tab    0x005a0134  # the device table's pointer (48-byte records)
+data addcab_light_n    0x0050bf30  # the light count the game copies at start-up
+data addcab_dev_n      0x0050c028  # the device count it copies
+value addcab_lights    440
+value addcab_devices   577
+value addcab_clone     125  # the LED light the added ones copy: TOPPER 1-R
+value addcab_slot      495  # the first free light slot
+value addcab_group     1
+
 # ---- the game's own multiballs (item 164): the framework's count of the balls in play (The Beatles 1.29
 # 0x1fd194, found here by its code); two or more is a multiball
 site balls_in_play         0x0016ba6c 0xe92d4010 0xe30d4e08
@@ -564,6 +617,11 @@ text show_name_6          Small chase
 text show_kind_6          accent
 value show_secs_6         2
 
+# ---- the game's Challenge list (PAD-615, portchallenge.py): each challenge's own start on the ball's start event ----
+# PAD-1668: no challenge list on this build - only the framework's take-an-extra-ball test (its movw/movt: the count byte)
+site  challenge_extra_ball 0x0014fee4 0xe30d3940 0xe340305f
+site  extra_ball_award   0x00150218 0xe92d4070 0xe1a06000
+
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x001ca984 0xe92d4ff0 0xe24dd0bc
 
@@ -583,6 +641,8 @@ site  coop_add_player    0x00373d74 0xe92d4038 0xe3a00051
 data  coop_player        0x0059fa14
 data  coop_players       0x00626f6c
 site  coop_first_ball    0x0034324c 0xeb00c305 0xe1a04000
+# PAD-1478: the ball start's serve (portcoop.serve_ball): ball 1 waits there for each player's character pick
+site  serve_ball         0x00343324 0xebf8a290 0xe3a00026
 site  coop_icon_draw         0x0034c4c8 0xebfffdf3 0xe1560004
 
 # ---- PAD-1316: co-op play - the game start's adds of the Insider lobby's players, made while ball 1 waits (portcoop.py) ----
@@ -606,3 +666,39 @@ value comp_menu_obj_vec      516   # +0x204: the entries' begin, +0x208 their en
 value comp_menu_obj_index    528   # +0x210: the selected entry
 value comp_menu_obj_kind     2     # COMPETITION's kind (flag 17)
 value comp_menu_obj_end_kind 1     # STANDARD's
+
+# PAD-1406: the framework's all-flippers off and on (each flipper record's enable bit at +6, the node board's rule
+# follows), placed from Godzilla LE/Pro 1.16 by code (strict: only branch and literal offsets masked; the pair 0xd4
+# apart on every build): pm_flippers for the mode that has the whole game, and pm_drain_to_one
+site flippers_off         0x0011bcd4 0xe92d4070 0xe30856d4
+site flippers_on          0x0011bda8 0xe92d4070 0xe30856d4
+# PAD-1406: the framework's flipper policy asks its listeners (bus hook 0x40: 1 = off, 2 = on) whether each flipper may
+# be on, and switches it as answered (flippers_on + 0x78; this call at +0x44): while a whole-game mode has the flippers
+# off the runtime answers 1 here, as a rule of the game's would - Metallica's own listener re-enabled them every pass
+site flipper_query_call  0x0011be64 0xeb09681c 0xe3500000
+
+# PAD-1406: the framework's ball devices (the table the balls-in-play count walks: 40-byte entries, +0x1c each
+# one's name) and its keep(device, n, 1) - how many balls a lock or scoop keeps, the rest ejected the device's
+# own way (placed from Turtles Pro 1.59 by code; its count address checked against this table's): pm_device_keep
+site ball_device_keep     0x0016b56c 0xe30735e4 0xe340304f
+data ball_devices         0x005b640c
+text ball_device_names  LEFT_SCOOP RIGHT_SCOOP
+data ball_device_count    0x004f75e4
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x0011e034 0xe92d4070 0xe3086708   # (n): every show numbered n ends
+value show_count          128
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            55 66 68 71
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x00169aa4 0xe92d4010 0xe30d4e08
+site  launch_hold_1       0x0016de38 0xe92d4030 0xe30d4e08
+site  launch_hold_2       0x0016e84c 0xe92d4070 0xe30d4e08
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x0051f99c) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x001694fc 0xe0803100 0xe306240c
+site  device_fire_1       0x0016b128 0xe0803100 0xe306240c
+site  device_fire_2       0x001690ac 0xe0803100 0xe306240c
+site  device_fire_3       0x0016ac80 0xe0803100 0xe306240c
+data  plunger_device      0x005fde1c

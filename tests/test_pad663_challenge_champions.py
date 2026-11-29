@@ -148,7 +148,8 @@ def test_the_wrap_shuts_the_games_records_only_around_its_end_of_game_call():
     arm = R._lift(src, "static void chg_scores_arm(void)")
     assert 'hook_call(\n                     fn("challenge_scores_gate")' in arm or 'hook_call(fn("challenge_scores_gate")' in arm
     # a menu of the modes' own challenges (no challenge of the game's a mode may take) keeps their champions too
-    assert re.search(r"if \(challenges_n \|\| site\(\"challenge_menu\"\)\) chg_scores_arm\(\);", src)
+    assert re.search(r"if \(challenges_n \|\| site\(\"challenge_menu\"\)( \|\| site\(\"challenge_menu_frame\"\))?\) "
+                     r"chg_scores_arm\(\);", src)
 
 
 def test_the_score_belongs_to_the_game_its_mode_began_in():
@@ -244,7 +245,8 @@ def test_the_host_category_is_its_first_entry_alone_for_the_call():
     assert "one[0] = l[0];" in one and "one[1] = 0;" in one and "desc[7] = (pm_addr)(unsigned long)one;" in one
     wrap = R._lift(src, "static unsigned chg_scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)")
     call = wrap.index("list = chg_scores_one_entry(cat, &list_was);")
-    assert call < wrap.index("ret = chg_scores_game(r0, r1, r2, r3);", call) < wrap.index("if (list) *list = list_was;")
+    game = wrap.index("ret = chg_scores_game(r0, r1, r2, r3);", call)
+    assert call < game < wrap.index("if (list) *list = list_was;", game)     # PAD-1441: a co-op board's list too
 
 
 @pytest.mark.parametrize("key", ["avengers_infinity_le-1.10", "deadpool_le-1.16", "batman-1.14", "godzilla_le-1.16",

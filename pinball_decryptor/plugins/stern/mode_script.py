@@ -35,16 +35,19 @@ from . import block_modes as BM
 VALUE_FIELDS = {
     "score": {"points"}, "set": {"value"}, "change": {"by"}, "set_hits": {"value"}, "timer_start": {"ms"},
     "words": {"value"}, "light_shot": {"rate"}, "add_time": {"seconds"}, "set_time": {"seconds"},
-    "hud_text": {"value"}, "hud_counter": {"value"}, "hud_gauge": {"value"}, "hud_award": {"value"},
+    "hud_text": {"value"}, "hud_counter": {"value"}, "hud_gauge": {"value"}, "hud_award": {"value"}, "fade": {"to", "ms"},
     "hud_progress": {"value"}, "roster_progress": {"done", "of"},
     "hold": {"ms"}, "scoop_hold": {"ms"}, "shake": {"ms"},
+    "video_play": {"multiplier"},                                                    # PAD-1668
 }
 NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "op", "timer_left",
-             "combo_chain", "combo_steps", "women_mult")                          # PAD-708, PAD-889
+             "combo_chain", "combo_steps", "women_mult", "menu_pick",            # PAD-708, PAD-889, PAD-1404
+             "video_result")                                                      # PAD-1668
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "shields_away")
 #: value kinds written as a call of their own name, with their fields as keywords: hits(shot="Left ramp")
 CALL_KINDS = {"hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "running", "stock",
-              "can_start", "lit", "shields_away", "combo_chain", "combo_steps", "women_mult"}
+              "can_start", "lit", "shields_away", "combo_chain", "combo_steps", "women_mult", "menu_pick",
+              "video_result"}
 BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div}
 CMPOPS = {"<": ast.Lt, "<=": ast.LtE, "=": ast.Eq, "!=": ast.NotEq, ">=": ast.GtE, ">": ast.Gt}
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

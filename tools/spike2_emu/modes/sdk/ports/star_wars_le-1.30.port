@@ -754,6 +754,7 @@ data  game_flag_count     0x004baf24
 value challenge_on_flag   17
 site  challenge_balls     0x0018357c 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x001e86e0 0xe3043be8 0xe3403062
+site  extra_ball_award   0x001e8a20 0xe92d4070 0xe1a06000
 site  challenge_menu      0x00060c8c 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x00060e50 0xe1a07000 0xe51330e0
 value challenge_menu_pick_back 224
@@ -795,3 +796,10 @@ site coil_off              0x00475b00 0xe3510008 0xe1a02001
 data sw_struct             0x0061b1ec
 data coil_count            0x0064f738
 data coil_table            0x00614a38
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+site show_stop_number     0x002c7610 0xe92d4070 0xe3066448   # (n): every show numbered n ends
+value show_count          188
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            95 110 113 150 151

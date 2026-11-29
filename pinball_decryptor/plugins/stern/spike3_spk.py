@@ -33,14 +33,27 @@ from .spike3_extract import (CATEGORIES, want_category,
                              extract_videos, is_sound_container,
                              is_video_head, video_brand, _MAX_RADIUM)
 from .formats import _title_from_filename
+from ...core import pad_temp
 
 _LUKS2_MAGIC = spike3.LUKS2_MAGIC
 
 
 def is_spk_input(path):
     """True if *path* looks like a Spike 3 ``.spk`` package (a ``.spk.zip``, a
-    raw ``.spk`` with a LUKS2 header at offset 0, or a split ``.spk.NNN.000``)."""
+    raw ``.spk`` with a LUKS2 header at offset 0, or a split ``.spk.NNN.000``).
+
+    A Spike 2 package has the very same names (Stern's page publishes both
+    as ``<title>-<version>.spk.zip``), so a package that can be read is told
+    by its content: a SquashFS one is Spike 2 (:mod:`.spike2_spk`, PAD-1641)
+    and never this."""
+    from . import spike2_spk as _s2
     low = path.lower()
+    if os.path.isfile(path):
+        kind = _s2.package_kind(path)
+        if kind is not None:
+            return kind == "spike3"
+    if "_spike2." in os.path.basename(low):
+        return False
     if low.endswith(".spk.zip") or ".spk." in low:
         return True
     if low.endswith(".spk"):
@@ -63,7 +76,12 @@ def reconstruct_spk(zip_path, out_path, progress=None, cancel=None):
     """Concatenate a split ``.spk.zip``'s parts (in name order) into *out_path*.
 
     Members are decompressed as they are read.  ``progress(done_bytes,
-    total_bytes)`` is called as it runs."""
+    total_bytes)`` is called as it runs.  A split set's parts on disk
+    (``x.spk.006.000`` ...) are joined the same way."""
+    if not zipfile.is_zipfile(zip_path):
+        from .spike2_spk import unpack_package
+        return unpack_package(zip_path, out_path, progress=progress,
+                              cancel=cancel)
     with zipfile.ZipFile(zip_path) as z:
         parts = sorted((m for m in z.infolist() if ".spk." in m.filename.lower()),
                        key=lambda m: m.filename)
@@ -127,7 +145,7 @@ class Spike3SpkExtractPipeline(BasePipeline):
             if low.endswith(".spk") and not zipfile.is_zipfile(self.input_path):
                 spk_path = self.input_path
             else:
-                tmpdir = tempfile.mkdtemp(prefix="pad_spk_")
+                tmpdir = pad_temp.mkdtemp(prefix="pad_spk_")
                 spk_path = os.path.join(tmpdir, "package.spk")
                 self._log("Reconstructing package (this needs ~12 GB temp)...",
                           "info")
@@ -221,6 +239,21 @@ class Spike3SpkExtractPipeline(BasePipeline):
         if want_i:
             self._set_phase(3)
             counts["images"] = self._copy(arc, images, "images")
+        if want_i or want_v:
+            # PAD-1621: the Godot game's pictures and clips (spike3_godot)
+            from . import spike3_godot
+
+            def pack_read(fobj):
+                return lambda off, n: arc._read(
+                    fobj.offset + off, max(0, min(n, fobj.size - off)))
+            packs = [(f.path, pack_read(f)) for f in arc.files
+                     if f.path.lower().endswith(".pck") and f.size >= 0x60]
+            got = spike3_godot.extract_packs(
+                packs, self.output_dir, want_images=want_i, want_video=want_v,
+                log=self._log, progress=self._progress,
+                cancel=lambda: self._cancelled)
+            counts["images"] += got[0]
+            counts["video"] += got[1]
         if want_s:
             self._set_phase(4)
             counts["scenes"] = self._copy(arc, scenes, "scenes")

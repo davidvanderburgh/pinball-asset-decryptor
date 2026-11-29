@@ -10,7 +10,9 @@ sweep) are ``webui/emulate_jjp_core.py``'s functions, called, not copied.
 
 Exports ``jjp_emulate_iso_var`` (the run logic persists it per project) and
 answers ``emulate_shutdown`` (the app-quit fan-out).  ``launch_iso(path)`` is
-the Multi-boot tab's "Run in emulator" for a JJP multi-boot ISO.
+the Multi-boot tab's "Run in emulator" for a JJP multi-boot ISO, and the Modes
+tab's Try it (PAD-1605) with ``modes=(runtime, folder)``: the stock ISO run
+with the person's custom modes preloaded, for that start only.
 """
 
 import os
@@ -45,16 +47,27 @@ FIX_TIP = ("Force-restart WSL to clear a wedged emulator — a frozen window "
 KEY_TIP = ("Where the purple key is. In this PC: usbipd-win hands it to WSL. "
            "On another PC: that PC shares it over the network (USB/IP: "
            "usbipd-win's 'usbipd bind', or Linux usbipd) and Start attaches "
-           "it here; Stop hands it back so the other PC can use it. The "
-           "Extract tab's dongle decrypt uses the same key.")
+           "it here; Stop hands it back so the other PC can use it. A JJP "
+           "machine can lend its own key the same way once a key sharing "
+           "stick has been run on it. The Extract tab's dongle decrypt uses "
+           "the same key.")
 
-SERVER_TIP = ("The PC the key is plugged into: its name or IP address, and "
-              ":port only if usbipd there does not use 3240.")
+SERVER_TIP = ("The PC or JJP machine the key is plugged into: its name or IP "
+              "address, and :port only if usbipd there does not use 3240.")
 
-BUSID_TIP = ("The key's bus ID as that PC lists it ('usbipd list' on Windows, "
-             "'usbip list -l' on Linux), like 1-4. Every JJP key has the same "
-             "hardware ID, so with several keys on a hub the bus ID is what "
-             "picks this game's.")
+BUSID_TIP = ("Leave it empty when there is one key there (a JJP machine always "
+             "has one): the key it offers is used. With several keys on a hub, "
+             "type this game's bus ID as that PC lists it ('usbipd list' on "
+             "Windows, 'usbip list -l' on Linux), like 1-4: every JJP key has "
+             "the same hardware ID.")
+
+STICK_TIP = ("Writes a USB stick that makes a JJP machine lend its security key "
+             "to PAD on the same network, so it can stay in the machine. Run "
+             "it with the game's hot fix (the stick's PADKEYSHARE_README.txt "
+             "says how; no reinstall, scores and settings are kept). While PAD "
+             "uses the key the machine shows SECURITY KEY MISSING; when PAD "
+             "stops, the game starts again by itself. Only one of them can use "
+             "the key at a time.")
 
 VOLUME_TIP = ("This PC's volume for the emulated game and its boot menu - not "
               "the machine's own volume setting. It changes a running game at "
@@ -91,6 +104,8 @@ WRONG_KEY = ("Wrong key for this game",
 _REMOTE_FAULTS = {"unreachable": "Key server not answering",
                   "busy": "Key in use by another PC",
                   "notexported": "Key not offered by the server",
+                  "nokey": "Key not offered by the server",
+                  "several": "Several keys: type the bus ID",
                   "noclient": "No USB/IP client"}
 
 #: The footer ladder (Tk's MainWindow.EMULATE_PHASES_JJP, item 118).
@@ -181,7 +196,8 @@ class EmulateJJPTab(RigTabMixin, TabService):
                                         str(entry.get("server") or ""))
         self._key_busid_var = self.var("key_busid", "str",
                                        str(entry.get("busid") or ""))
-        self.set(key_tip=KEY_TIP, server_tip=SERVER_TIP, busid_tip=BUSID_TIP)
+        self.set(key_tip=KEY_TIP, server_tip=SERVER_TIP, busid_tip=BUSID_TIP,
+                 stick_tip=STICK_TIP)
         self._key_check(entry)
         for v in (self._key_where_var, self._key_server_var,
                   self._key_busid_var):
@@ -200,7 +216,7 @@ class EmulateJJPTab(RigTabMixin, TabService):
         if entry.get("where") == "usbip":
             try:
                 remote_key.parse_server(entry.get("server"))
-                remote_key.parse_busid(entry.get("busid"))
+                remote_key.parse_busid(entry.get("busid"), True)
                 msg = ("Start attaches the key (%s) over the network; Stop "
                        "hands it back." % remote_key.describe(remote))
             except ValueError as exc:
@@ -227,8 +243,7 @@ class EmulateJJPTab(RigTabMixin, TabService):
         """Ask the key server about the key, without taking it."""
         remote = self._remote()
         if remote is None:
-            self.set(key_msg="Type the key server and the key's bus ID "
-                             "first.", key_bad=True)
+            self.set(key_msg="Type the key server first.", key_bad=True)
             return False
 
         def work():
@@ -243,6 +258,32 @@ class EmulateJJPTab(RigTabMixin, TabService):
         threading.Thread(target=work, daemon=True,
                          name="pad-jjp-keytest").start()
         return True
+
+    @rpc
+    def keyshare_stick(self, action="install"):
+        """Write a key sharing stick (PAD-1416): *action* "install" makes a
+        JJP machine lend its key to PAD, "remove" takes that out again."""
+        from ...plugins.jjp import keyshare
+        if action not in keyshare.ACTIONS:
+            raise ValueError("unknown stick action %r" % action)
+        path = self.window.ask_folder(
+            "jjp_keyshare_stick",
+            "Pick the USB stick (or a folder to copy to one)")
+        if not path:
+            return False
+        ok, lines = keyshare.write_stick(path, action)
+        for ln in lines:
+            self._log("JJP: key sharing stick: " + ln)
+        if ok:
+            msg = ("Stick written in %s: run it on the machine with the game's "
+                   "hot fix (PADKEYSHARE_README.txt on the stick says how)%s."
+                   % (path, ", then type the machine's IP address here"
+                      if action == "install" else ""))
+        else:
+            msg = lines[-1].replace("refused: ", "") if lines else \
+                "The stick was not written."
+        self.set(key_msg=msg, key_bad=not ok)
+        return ok
 
     def _attach_remote(self, remote):
         """Attach the network key under this tab's lease and wait until WSL
@@ -344,12 +385,23 @@ class EmulateJJPTab(RigTabMixin, TabService):
     def fix_state(self):
         return self._fix_state()
 
-    def launch_iso(self, path):
+    #: PAD-1605: (runtime .so, mode folder) for the start being handed over
+    #: by the Modes tab's Try it; read by _start_async, then cleared
+    _try_modes = None
+
+    def launch_iso(self, path, modes=None):
         """Start the rig on *path* - the Multi-boot tab's 'Run in emulator'
         (item 118), handed a multi-boot install ISO it just built.  Exactly
         the Start button's launch: the rig itself shows the boot menu when the
         image carries one.  Refused, in a log line, while a start or stop is
-        already in flight."""
+        already in flight.
+
+        *modes* (PAD-1605, the Modes tab's Try it) is ``(runtime, folder)``:
+        the JJP mode SDK runtime built for this ISO and the title's mode
+        folder, preloaded into the game the way an ISO PAD built carries them
+        (run_game.sh's JJP_MODS_SO / JJP_MODS_DIR).  For this start only: the
+        Start button afterwards runs the stock game.  A game already running is
+        stopped first, so a changed mode is tried at once."""
         path = (path or "").strip()
         if not path:
             return False
@@ -358,8 +410,20 @@ class EmulateJJPTab(RigTabMixin, TabService):
                       "then start %s." % os.path.basename(path))
             return False
         self.jjp_emulate_iso_var.set(path)
-        self._start_async()
+        self._try_modes = tuple(modes) if modes else None
+        try:
+            self._start_async()             # reads it before any worker starts
+        finally:
+            self._try_modes = None          # a refused start leaves nothing for the next one
         return True
+
+    @staticmethod
+    def _modes_env(modes):
+        """The rig's environment for *modes* ``(runtime, folder)``: Linux paths."""
+        if not modes:
+            return []
+        so, folder = modes
+        return ["JJP_MODS_SO=" + _rig.wsl_path(so), "JJP_MODS_DIR=" + _rig.wsl_path(folder)]
 
     # ------------------------------------------------------------------
     # start / stop
@@ -388,6 +452,8 @@ class EmulateJJPTab(RigTabMixin, TabService):
             # Not fatal here: the attach below may be exactly what is missing.
             self._log("JJP: security key not visible in WSL yet — attaching.")
 
+        modes = self._try_modes
+        stop_first = bool(modes) and self._last_up
         self._busy = True
         self._go_busy = True
         self._started_here = True
@@ -398,6 +464,16 @@ class EmulateJJPTab(RigTabMixin, TabService):
         def work():
             up = False
             try:
+                if stop_first:
+                    # PAD-1605: Try it again with a game up - the modes are read at its start
+                    self._log("JJP: stopping the running game to start it with your modes.")
+                    out = subprocess.run(
+                        jjp.rig_cmd_root("stop.sh"),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        timeout=180, creationflags=_rig.CREATE_FLAGS)
+                    self._log("JJP: " + out.stdout.decode("utf-8", "replace").strip())
+                if modes:
+                    self._log("JJP: with your custom modes (Modes tab, Try it): %s" % modes[1])
                 if not self._attach_dongle():
                     # The key never became visible: stop here with the
                     # guidance instead of a redundant minute of restore + wait.
@@ -413,6 +489,7 @@ class EmulateJJPTab(RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
+                        + self._modes_env(modes)
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc in (0, None) and not saw_wrong_key
@@ -536,7 +613,7 @@ class EmulateJJPTab(RigTabMixin, TabService):
 
         def work():
             try:
-                if self._attach_dongle():
+                if self._attach_dongle(elevate=False):
                     self._log("JJP: security key attached.")
                 else:
                     self._log("JJP: could not attach the security key "
@@ -549,10 +626,12 @@ class EmulateJJPTab(RigTabMixin, TabService):
         threading.Thread(target=work, daemon=True,
                          name="pad-jjp-attach").start()
 
-    def _attach_dongle(self):
+    def _attach_dongle(self, elevate=True):
         """Hand the key to WSL and WAIT until it is actually there (usbipd
         needs a running distro, and its attach is asynchronous).  True if
-        the key ends up visible in WSL."""
+        the key ends up visible in WSL.  *elevate* False (the attach nobody
+        asked for) never raises a Windows permission prompt: it says to press
+        Start instead."""
         remote = self._remote()
         if remote is not None:
             return self._attach_remote(remote)
@@ -571,41 +650,97 @@ class EmulateJJPTab(RigTabMixin, TabService):
         if self._key_visible_in_wsl():
             self._log("JJP: security key already present in WSL.")
             return True
+        bound = False
+        last = ""
         for _attempt in (1, 2):
-            try:
-                out = subprocess.run(cmd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, timeout=60,
-                                     creationflags=_rig.CREATE_FLAGS)
-                msg = out.stdout.decode("utf-8", "replace").strip()
-            except Exception as exc:                       # noqa: BLE001
-                self._log("JJP: usbipd failed: %s" % exc)
+            got = self._usbipd_attach(cmd)
+            if got is None:
                 return False
-            low = msg.lower()
-            if "no device" in low or "not found" in low:
+            rc, msg = got
+            kind = jjp.attach_verdict(msg)
+            if kind == "nokey":
                 self._log("JJP: the purple JJP key is not plugged into this "
                           "PC.")
                 return False
-            if "not shared" in low or "bind" in low:
-                self._bind_dongle()
+            if kind == "notshared" and not bound:
+                # PAD-1573: a binding belongs to the USB PORT.  The key in a
+                # socket it was never shared from needs one administrator
+                # bind; a plain bind is refused, silently, every time.
+                if not elevate:
+                    self._log("JJP: the key is in a USB port usbipd has not "
+                              "been allowed to share yet. Press Start and "
+                              "say Yes when Windows asks for permission.")
+                    return False
+                self._log("JJP: the key is in a USB port usbipd has not "
+                          "shared yet — sharing it. Windows asks for "
+                          "permission once for each USB port the key is "
+                          "plugged into: say Yes.")
+                if not self._bind_dongle():
+                    return False
+                bound = True
+                got = self._usbipd_attach(cmd)
+                if got is None:
+                    return False
+                rc, msg = got
+                kind = jjp.attach_verdict(msg)
+            if rc != 0 and kind != "already" and msg:
+                # usbipd's own words: firewall, a WSL kernel without USB/IP,
+                # no WSL 2 running - each has its own fix, and a log that
+                # only says "not visible" names none of them.
+                self._log("JJP: usbipd said: " + " ".join(msg.split())[:400])
+                last = msg
             if self._wait_for_key():
                 self._log("JJP: security key attached and visible in WSL.")
                 return True
             self._log("JJP: key attached but not visible yet — retrying.")
-        self._log("JJP: the security key did not appear in WSL. If it is "
-                  "plugged in, unplug and replug it, then press Start again.")
+        if jjp.attach_verdict(last) in ("notshared", "admin"):
+            self._log("JJP: usbipd was not allowed to share the key's USB "
+                      "port. Press Start again and say Yes when Windows "
+                      "asks for permission.")
+        else:
+            self._log("JJP: the security key did not appear in WSL. If it "
+                      "is plugged in, unplug and replug it, then press "
+                      "Start again.")
         return False
 
-    def _bind_dongle(self):
-        exe = jjp.usbipd_path()
-        if not exe:
-            return
+    def _usbipd_attach(self, cmd):
+        """(exit code, what usbipd printed), or None when it could not run."""
         try:
-            subprocess.run([exe, "bind", "--hardware-id", jjp.HASP_VID_PID],
-                           timeout=30, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL,
-                           creationflags=_rig.CREATE_FLAGS)
-        except Exception:                                  # noqa: BLE001
-            pass
+            out = subprocess.run(cmd, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=60,
+                                 creationflags=_rig.CREATE_FLAGS)
+        except Exception as exc:                           # noqa: BLE001
+            self._log("JJP: usbipd failed: %s" % exc)
+            return None
+        return out.returncode, out.stdout.decode("utf-8", "replace").strip()
+
+    def _bind_dongle(self):
+        """Share the key's USB port, as administrator (PAD-1573).  True when
+        usbipd bound it; otherwise says why and returns False."""
+        cmd = jjp.bind_dongle_elevated_cmd()
+        if not cmd:
+            return False
+        try:
+            out = subprocess.run(cmd, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=120,
+                                 creationflags=_rig.CREATE_FLAGS)
+        except Exception as exc:                           # noqa: BLE001
+            self._log("JJP: could not share the key's USB port: %s" % exc)
+            return False
+        if out.returncode == 0:
+            self._log("JJP: the key's USB port is shared now.")
+            return True
+        msg = out.stdout.decode("utf-8", "replace").strip()
+        low = msg.lower()
+        if "cancel" in low:
+            self._log("JJP: Windows' permission prompt was declined, so the "
+                      "key cannot be passed to WSL. Press Start again and "
+                      "say Yes.")
+        else:
+            self._log("JJP: sharing the key's USB port failed (usbipd exit "
+                      "%d). %s" % (out.returncode,
+                                   " ".join(msg.split())[:300]))
+        return False
 
     def _key_visible_in_wsl(self):
         try:

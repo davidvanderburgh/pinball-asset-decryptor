@@ -15,6 +15,12 @@
  *     found and hidden;
  *   - /dump/mode.start starts slot 0, /dump/modeK.start slot K, /dump/mode.stop ends
  *     whichever is running, /dump/mode.clip "<name>" plays any clip.
+ *   - PAD-1401: a file with a `layer <priority> [pause] [shots]` line (or `inside <name>`) runs
+ *     OVER the others, beside them: the runtime's layers. One file runs as the base (one at a
+ *     time, as ever) on runner 0, which is this object itself; up to RUNNERS-1 layered ones run
+ *     at once, each on a runner of its own - a pm_mode of this object's, unregistered, that the
+ *     calls are made as (pm_as) and whose .shot the runtime calls in its layer's place. Every
+ *     runner keeps its own `run`; the trigger counting, the files and the rest stay runner 0's.
  * Its log lines are `[mode] ...`, as before, because the SDK prefixes them with this
  * mode's name - "mode".
  *
@@ -35,6 +41,7 @@ static const char *const MODE_DIRS[] = { "/usr/local/padmode/", "/dump/" };
 #define SHOT_AWARD_MAX  16          /* shot_award lines a file may carry (item 141) */
 #define BLOCK_LIST_MAX  128         /* PAD-363: the game's mode ids a `block_modes` line may list */
 
+#define ONLINE_MAX 4                /* PAD-1479: `online` lines a mode may have */
 #define ALSO_MAX 3                  /* PAD-227: trigger_also lines a mode may have */
 #define SEQ_MAX 8                   /* PAD-314: trigger_seq lines a mode may have (shots in order) */
 
@@ -58,6 +65,9 @@ struct mode_cfg {
     int stack_no;                   /* item 140: `stack no` - never beside the game's battle or multiball */
     int aside_keep;                 /* PAD-347: `aside keep` - its screen stays up beside a game mode */
     int game_modes;                 /* PAD-363: GM_STACK, GM_GIVE_WAY or GM_BLOCK (PAD-398: the default) */
+    unsigned layer_1;               /* PAD-1401 `layer <priority> [pause] [shots]`: the priority + 1; 0 = one at a time */
+    int layer_pause, layer_shots;   /* ... the ones under it wait while it runs; the shots made are its alone */
+    char inside[64];                /* PAD-1401 `inside <name>`: it starts only while that mode of mine runs, ends with it */
     unsigned char block_ids[BLOCK_LIST_MAX];   /* PAD-363: `block_modes` - the game's mode ids it holds off */
     int block_n;                    /* ... how many (0 = every one the port names) */
     unsigned char keep_rules[32];   /* PAD-398: `keep_rules` - the game's rules that go on counting while it blocks */
@@ -114,6 +124,12 @@ struct mode_cfg {
     char shake_name[4][24];           /* one of the game's own shakes; "" = shake_ms at shake_strength */
     uint64_t shake_bits[4];           /* SHAKE_AT_SHOT: on each hit of these shots */
     unsigned n_shake;
+    /* PAD-1479 `online start|shot|won|end <count> <n> [mask]`: add n to an online co-op count (pm_online_add) */
+    unsigned char online_when[ONLINE_MAX];   /* ONLINE_AT_* */
+    char online_name[ONLINE_MAX][24];
+    long long online_n[ONLINE_MAX];
+    uint64_t online_bits[ONLINE_MAX];  /* ONLINE_AT_SHOT: on each hit of these shots */
+    unsigned n_online;
     /* PAD-227: more than one thing to meet before it starts (their own functions below) */
     uint64_t also_bits[ALSO_MAX];
     unsigned also_count[ALSO_MAX], n_also;
@@ -127,6 +143,11 @@ struct mode_cfg {
     int start_on_done;
     unsigned done_need, done_n;
     unsigned char done_ids[BLOCK_LIST_MAX];
+    /* PAD-1537: `starts_on with_game <id>` - it starts when the game's own mode id starts and ends when it stops: its
+     * start clip and sound are the game mode's intro, its end clip and sound its outro */
+    int start_with;
+    unsigned with_id;
+    int with_follow;                  /* pm_game_mode_follow's: 1 start, 2 every stop, 4 its completion only */
 };
 
 struct slot {
@@ -148,13 +169,17 @@ struct slot {
     unsigned seq_at[5], seq_done[5];      /* PAD-314: how far along the sequence each player is; it is complete */
     unsigned done_last[5];                /* PAD-747: the game's modes each player had completed, last looked */
     unsigned char done_pend[5];           /* ... the count was met: it starts the moment nothing is in its way */
+    unsigned with_starts, with_stops;     /* PAD-1537: the game's mode's starts and stops, last looked */
+    int with_seen;                        /* ... looked at least once (the counts so far are not an edge) */
+    int with_outro_played;                /* ... its end clip played already: mode_end does not play it again */
     int done_said, done_wait_said;        /* ... it can never start here / what it waits on, said once */
 };
 static struct slot slots[MODES_MAX];
 static unsigned poll_n = 1;         /* slots re-read each poll: up to one past the last file */
 #define cfg (M->c)
 
-static struct {
+#define RUNNERS 8                   /* PAD-1401: the base (runner 0) and up to 7 layered form modes at once */
+static struct run_state {
     int active;
     struct slot *slot;
     unsigned player, ticks_left, secs_shown, hits;
@@ -179,9 +204,77 @@ static struct {
     unsigned clock_wait;              /* PAD-621: coil line + 1 whose hold the clock waits for; 0 = it runs */
     int at_ball_start;                /* PAD-621: it started as the ball starts (a challenge pick): the ball is in
                                        * the shooter lane, so no `wait` hold as it starts */
-} run;
+    struct slot *end_pending_;        /* the slot whose end shot was hit, until the next tick (end_pending) */
+    int starts_uncounted_;            /* the running mode was started by a trigger file (starts_uncounted) */
+    int under;                        /* PAD-1401: a layer of mine is over it: its screen waits */
+} runners[RUNNERS];
+static int R_;                        /* PAD-1401: the runner the code is on (0: the base, and everything else) */
+#define run (runners[R_])
+#define end_pending (run.end_pending_)
+#define starts_uncounted (run.starts_uncounted_)
 
-static int running(const struct slot *M) { return run.active && run.slot == M; }
+/* M runs, on any runner */
+static int running(const struct slot *M)
+{
+    int r;
+    for (r = 0; r < RUNNERS; r++)
+        if (runners[r].active && runners[r].slot == M) return 1;
+    return 0;
+}
+
+static int layered(const struct slot *M);   /* PAD-1401: below, with the GM_ values */
+
+/* PAD-1401: a runner no layer is on (0 = none free) */
+static int free_layer_runner(void)
+{
+    int r;
+    for (r = 1; r < RUNNERS; r++)
+        if (!runners[r].active) return r;
+    return 0;
+}
+
+/* PAD-1401: the runner M runs on, -1 = none; a layer of mine is over the one M runs on */
+static int runner_of(const struct slot *M)
+{
+    int r;
+    for (r = 0; r < RUNNERS; r++)
+        if (runners[r].active && runners[r].slot == M) return r;
+    return -1;
+}
+static int node_running(const void *node)       /* a running slot's screen is this one */
+{
+    int r;
+    for (r = 0; r < RUNNERS; r++)
+        if (runners[r].active && runners[r].slot && runners[r].slot->node == node) return 1;
+    return 0;
+}
+static int slot_under(const struct slot *M)
+{
+    int r = runner_of(M);
+    return r >= 0 && runners[r].under;
+}
+
+/* PAD-1401: each layered runner is a pm_mode of this object's own, unregistered: the calls a layer makes are made as
+ * it (pm_as), and the runtime calls its .shot in its layer's place, top-down, before the ones under it */
+static void layer_shot(int r, uint64_t mask);
+static void shot_r1(uint64_t m) { layer_shot(1, m); }
+static void shot_r2(uint64_t m) { layer_shot(2, m); }
+static void shot_r3(uint64_t m) { layer_shot(3, m); }
+static void shot_r4(uint64_t m) { layer_shot(4, m); }
+static void shot_r5(uint64_t m) { layer_shot(5, m); }
+static void shot_r6(uint64_t m) { layer_shot(6, m); }
+static void shot_r7(uint64_t m) { layer_shot(7, m); }
+static const struct pm_mode runner_ids[RUNNERS] = {
+    { 0 }, { .name = "mode", .shot = shot_r1 }, { .name = "mode", .shot = shot_r2 }, { .name = "mode", .shot = shot_r3 },
+    { .name = "mode", .shot = shot_r4 }, { .name = "mode", .shot = shot_r5 }, { .name = "mode", .shot = shot_r6 },
+    { .name = "mode", .shot = shot_r7 },
+};
+static const struct pm_mode mode_files;      /* this object, registered (at the end): runner 0 */
+static void as_runner(int r)
+{
+    R_ = r;
+    pm_as(r ? &runner_ids[r] : &mode_files);
+}
 
 /* ---- parsing: key per line, no allocator -------------------------------------------- */
 static int is_space(int c) { return c == ' ' || c == '\t' || c == '\r'; }
@@ -417,6 +510,11 @@ static int clock_waits(struct slot *M)
 #define SHAKE_AT_SHOT  1
 #define SHAKE_AT_END   2
 static int shakes_at(struct slot *M, unsigned when, uint64_t mask);   /* PAD-414: the shaker, below */
+#define ONLINE_AT_START 0
+#define ONLINE_AT_SHOT  1
+#define ONLINE_AT_WON   2
+#define ONLINE_AT_END   3
+static void online_at(struct slot *M, unsigned when, uint64_t mask);   /* PAD-1479: online co-op counts, below */
 
 /* A shot of the running mode's: the magnet, when it is the magnet's shot */
 static void magnet_shot(struct slot *M, uint64_t mask)
@@ -424,6 +522,7 @@ static void magnet_shot(struct slot *M, uint64_t mask)
     coils_at(M, mask);                       /* PAD-381: the held coils on their shots, too */
     building_at(M, mask);                    /* PAD-589: the building on its shots */
     shakes_at(M, SHAKE_AT_SHOT, mask);       /* PAD-414: the shaker on its shots */
+    online_at(M, ONLINE_AT_SHOT, mask);      /* PAD-1479: online co-op counts on its shots */
     if (!cfg.magnet_ms || !(mask & cfg.magnet_bits)) return;
     pm_log("%s: magnet shot %08x_%08x - %s", cfg.name, (unsigned)(mask >> 32), (unsigned)mask,
            pm_magnet_grab(cfg.magnet_ms) ? "holding the ball" : "no grab (the runtime's line says why)");
@@ -497,6 +596,59 @@ static int shakes_at(struct slot *M, unsigned when, uint64_t mask)
     return any;
 }
 
+/* PAD-1479: online co-op (MODE_SDK.md "Online co-op") - a count the game's report carries to the campaign's server
+ *   online start <count> <n>          as the mode starts: n added to the count <count> (letters, digits, _ - .)
+ *   online shot <count> <n> <mask>    on every hit of <mask> while it runs
+ *   online won <count> <n>            as it ends WON: its end shot made, or (no end shot) its clock ran out
+ *   online end <count> <n>            as it ends, however it ends
+ * Up to 4 lines. The runtime keeps up to 8 counts a game; a card with the score feed off counts nothing. */
+static int online_line(struct slot *M, const char *line)
+{
+    const char *a = key_is(line, "online"), *b;
+    unsigned n = cfg.n_online, k = 0;
+    if (!a) return 0;
+    if (n >= ONLINE_MAX) return 1;
+    if ((b = key_is(a, "start"))) cfg.online_when[n] = ONLINE_AT_START;
+    else if ((b = key_is(a, "shot"))) cfg.online_when[n] = ONLINE_AT_SHOT;
+    else if ((b = key_is(a, "won"))) cfg.online_when[n] = ONLINE_AT_WON;
+    else if ((b = key_is(a, "end"))) cfg.online_when[n] = ONLINE_AT_END;
+    else {
+        pm_log("online takes start, shot, won or end - \"%.40s\" ignored", a);
+        return 1;
+    }
+    a = b;
+    while (*a && !is_space(*a) && k + 1 < sizeof cfg.online_name[n]) cfg.online_name[n][k++] = *a++;
+    cfg.online_name[n][k] = 0;
+    while (*a && !is_space(*a)) a++;
+    while (is_space(*a)) a++;
+    cfg.online_n[n] = (*a >= '0' && *a <= '9') ? (long long)num(&a) : 1;
+    while (is_space(*a)) a++;
+    cfg.online_bits[n] = (*a >= '0' && *a <= '9') ? num(&a) : 0;
+    if (!k) {
+        pm_log("online needs a count's name - \"%.60s\" ignored", line);
+        return 1;
+    }
+    if (cfg.online_when[n] == ONLINE_AT_SHOT && !cfg.online_bits[n]) {
+        pm_log("online shot needs a shot mask - \"%.60s\" ignored", line);
+        return 1;
+    }
+    cfg.n_online++;
+    return 1;
+}
+
+/* The online counts of `when` (ONLINE_AT_SHOT: those whose mask the hit has) */
+static void online_at(struct slot *M, unsigned when, uint64_t mask)
+{
+    static const char *const at[] = { "as it starts", "on its shot", "as it was won", "as it ends" };
+    unsigned i;
+    for (i = 0; i < cfg.n_online; i++) {
+        if (cfg.online_when[i] != when || (when == ONLINE_AT_SHOT && !(mask & cfg.online_bits[i]))) continue;
+        pm_log("%s: online count %s +%lld %s - %s (%lld this game)", cfg.name, cfg.online_name[i], cfg.online_n[i],
+               at[when & 3], pm_online_add(cfg.online_name[i], cfg.online_n[i]) ? "counted" : "not counted",
+               pm_online_count(cfg.online_name[i]));
+    }
+}
+
 static int stack_line(struct slot *M, const char *line)
 {
     const char *a = key_is(line, "stack");
@@ -517,6 +669,20 @@ static int stack_line(struct slot *M, const char *line)
 #define GM_STACK    0
 #define GM_GIVE_WAY 1
 #define GM_BLOCK    2
+/* PAD-1400: `game_modes own_game` - the mode IS the game. It starts with each game (no start shot or trigger file),
+ * runs through every ball and player (each player's count and total kept and resumed on their turn; a drain does not
+ * end it) and ends with the game. While it runs, as block, and the game's own rules are switched off underneath it
+ * (pm_own_game): they hear no shot, add no points, make no call and serve no ball. Its clock (`seconds`) is not used. */
+#define GM_OWN      3
+
+/* PAD-1401: M runs over the others, as a layer - not the whole game, nor a pick the game's own screens hand out */
+static int layered(const struct slot *M)
+{
+    return M->c.layer_1 && M->c.game_modes != GM_OWN && !M->c.roster_slot_1 && !M->c.challenge_1 && !M->c.place_1
+        && !M->c.wizard[0];
+}
+static struct { unsigned hits; uint64_t total, lost; int seen; } own_p[5];   /* per player, this game */
+static int own_done;                         /* the whole-game mode ended in this game: not again until the next */
 /* 1 when the line's value is exactly `w` (any case), followed by nothing but spaces or a comment */
 static int value_is(const char *a, const char *w)
 {
@@ -533,9 +699,40 @@ static int game_modes_line(struct slot *M, const char *line)
     if (value_is(a, "block")) cfg.game_modes = GM_BLOCK;
     else if (value_is(a, "give_way")) cfg.game_modes = GM_GIVE_WAY;
     else if (value_is(a, "stack")) cfg.game_modes = GM_STACK;
+    else if (value_is(a, "own_game")) cfg.game_modes = GM_OWN;   /* PAD-1400 */
     else {
         cfg.game_modes = GM_BLOCK;           /* PAD-398: what a file that says nothing does */
-        pm_log("game_modes needs stack, give_way or block - \"%.40s\" read as block", a);
+        pm_log("game_modes needs stack, give_way, block or own_game - \"%.40s\" read as block", a);
+    }
+    return 1;
+}
+
+/* PAD-1401: `layer <priority> [pause] [shots]` - it runs over my other modes, as a layer at that priority (0-255);
+ * `pause`: the ones under it stand still while it runs; `shots`: the shots made while it runs are its alone.
+ * `inside <name>`: it runs inside that mode of mine - starts only while it runs, ends with it (and is a layer) */
+#define LAYER_PRIORITY 10
+static int layer_line(struct slot *M, const char *line)
+{
+    const char *a, *b;
+    uint64_t n;
+    if ((a = key_is(line, "inside")) != 0) {
+        rest_of_line(cfg.inside, sizeof cfg.inside, a);
+        if (cfg.inside[0] && !cfg.layer_1) cfg.layer_1 = LAYER_PRIORITY + 1;
+        return 1;
+    }
+    if (!(a = key_is(line, "layer"))) return 0;
+    if (a[0] < '0' || a[0] > '9') {
+        pm_log("layer needs a priority 0-255 - \"%.40s\" ignored (it runs one at a time)", a);
+        return 1;
+    }
+    n = num(&a);
+    if (n > 255) n = 255;
+    cfg.layer_1 = (unsigned)n + 1;
+    for (;;) {
+        while (is_space(*a)) a++;
+        if ((b = key_is(a, "pause")) != 0) cfg.layer_pause = 1, a = b;
+        else if ((b = key_is(a, "shots")) != 0) cfg.layer_shots = 1, a = b;
+        else break;
     }
     return 1;
 }
@@ -775,11 +972,19 @@ static void display_start(struct slot *M)
 struct own_sounds {
     unsigned start, shot, shot_every, end, music, music_restarts, start_ms, shot_ms, end_ms;
     unsigned music_sid;                 /* item 150 follow-up: the mode's own bed, 0 = none */
-    struct { unsigned request; unsigned char keys[16]; } swap[4];   /* item 163: stock, ours */
+    struct { unsigned request; unsigned char keys[16]; } swap[12];  /* item 163: stock, ours (PAD-1637: 12) */
     unsigned n_swap;
-    struct { unsigned request, sid; } point[8];   /* PAD-595: a call in a sound bank: its bank sid */
+    struct { unsigned request, sid; } point[16];  /* PAD-595: a call in a sound bank: its bank sid */
     unsigned n_point;
     unsigned long shot_until;           /* the previous shot call still sounds until then */
+    /* PAD-1637: a music mode's own file for a sound, on a carrier of its own: `sound_start@<m> <request> [ms]`,
+     * `sound_shot@<m> <request> [every] [ms]`, `sound_end@<m> <request> [ms]`, `music@<m> <request> [bed sid]`.
+     * At each start the mode plays the carriers of the operator's MUSIC MODE (pm_music_mode): that mode's own where
+     * it has one, the plain line's (mode 1's) where not. */
+    struct { unsigned char kind, mode; unsigned request, a, b; } alt[16];   /* kind: 0 start 1 shot 2 end 3 music */
+    unsigned n_alt;
+    int based;                          /* base[] holds the plain lines' values */
+    unsigned base[9];
 };
 
 #define OWN_STOPS_MAX 8
@@ -963,10 +1168,71 @@ static void own_sounds_stops_tick(void)
 }
 static struct own_sounds own_sounds[MODES_MAX];
 
+/* PAD-1637: `<key>@<m>` - a music mode's own carrier for one of the mode's sounds */
+static int own_sounds_alt(struct own_sounds *S, const char *line)
+{
+    static const char *const keys[4] = { "sound_start@", "sound_shot@", "sound_end@", "music@" };
+    const char *a = 0, *w;
+    unsigned k, m, r, x, y;
+    for (k = 0; k < 4 && !a; k++) {
+        const char *p = line;
+        for (w = keys[k]; *w && *p == *w; w++, p++) ;
+        if (!*w) a = p;
+    }
+    if (!a) return 0;
+    k--;
+    m = (unsigned)num(&a);
+    r = (unsigned)num(&a);
+    x = (unsigned)num(&a);
+    y = (unsigned)num(&a);
+    if (m < 2 || m > 255 || !r || S->n_alt >= 16) {
+        pm_log("%s needs <music mode 2..> <request> (at most 16) - ignored", keys[k]);
+        return 1;
+    }
+    S->alt[S->n_alt].kind = (unsigned char)k;
+    S->alt[S->n_alt].mode = (unsigned char)m;
+    S->alt[S->n_alt].request = r;
+    S->alt[S->n_alt].a = x;
+    S->alt[S->n_alt].b = y;
+    S->n_alt++;
+    return 1;
+}
+
+/* PAD-1637: at a start, the carriers of the music mode now: the plain lines' put back, then that mode's own */
+static void own_sounds_music_mode(struct own_sounds *S)
+{
+    static const char *const words[4] = { "start call", "shot call", "end call", "music" };
+    unsigned m, i;
+    if (!S->n_alt) return;
+    if (!S->based) {
+        S->base[0] = S->start; S->base[1] = S->start_ms; S->base[2] = S->shot; S->base[3] = S->shot_every;
+        S->base[4] = S->shot_ms; S->base[5] = S->end; S->base[6] = S->end_ms; S->base[7] = S->music;
+        S->base[8] = S->music_sid;
+        S->based = 1;
+    }
+    S->start = S->base[0]; S->start_ms = S->base[1]; S->shot = S->base[2]; S->shot_every = S->base[3];
+    S->shot_ms = S->base[4]; S->end = S->base[5]; S->end_ms = S->base[6]; S->music = S->base[7];
+    S->music_sid = S->base[8];
+    m = pm_music_mode();
+    if (m < 2) return;
+    for (i = 0; i < S->n_alt; i++) {
+        if (S->alt[i].mode != m) continue;
+        switch (S->alt[i].kind) {
+        case 0: S->start = S->alt[i].request; S->start_ms = S->alt[i].a; break;
+        case 1: S->shot = S->alt[i].request; S->shot_every = S->alt[i].a ? S->alt[i].a : S->base[3];
+                S->shot_ms = S->alt[i].b; break;
+        case 2: S->end = S->alt[i].request; S->end_ms = S->alt[i].a; break;
+        default: S->music = S->alt[i].request; S->music_sid = S->alt[i].a; break;
+        }
+        pm_log("own sound: music mode %u's own %s rides request %u", m, words[S->alt[i].kind], S->alt[i].request);
+    }
+}
+
 static int own_sounds_key(struct slot *M, const char *line)
 {
     struct own_sounds *S = &own_sounds[M->index];
     const char *a;
+    if (own_sounds_alt(S, line)) return 1;              /* PAD-1637: before `music`, `sound_start`... */
     if ((a = key_is(line, "sound_start")) != 0) { S->start = (unsigned)num(&a); S->start_ms = (unsigned)num(&a); return 1; }
     if ((a = key_is(line, "sound_shot")) != 0) {
         S->shot = (unsigned)num(&a);
@@ -978,7 +1244,7 @@ static int own_sounds_key(struct slot *M, const char *line)
     if ((a = key_is(line, "music")) != 0) { S->music = (unsigned)num(&a); S->music_sid = (unsigned)num(&a); return 1; }
     if ((a = key_is(line, "sid")) != 0) {           /* PAD-595: a call in a sound bank of the mode's own */
         unsigned r = (unsigned)num(&a), v = (unsigned)num(&a);
-        if (!r || !v || S->n_point >= 8) pm_log("sid needs <request> <sound id> (at most 8) - ignored");
+        if (!r || !v || S->n_point >= 16) pm_log("sid needs <request> <sound id> (at most 16) - ignored");
         else { S->point[S->n_point].request = r; S->point[S->n_point].sid = v; S->n_point++; }
         return 1;
     }
@@ -994,7 +1260,7 @@ static int own_sounds_key(struct slot *M, const char *line)
             k[n++] = (unsigned char)((hi << 4) | lo);
             a += 2;
         }
-        if (!r || n != 16 || S->n_swap >= 4) {
+        if (!r || n != 16 || S->n_swap >= 12) {
             pm_log("swap needs <request> <stock key> <our key>, 16 hex digits each - ignored");
         } else {
             S->swap[S->n_swap].request = r;
@@ -1033,6 +1299,8 @@ static void own_sounds_clear(struct slot *M)
     S->n_swap = 0;
     S->n_point = 0;                     /* PAD-597: else every reload adds its sid lines again */
     S->shot_until = 0;
+    S->n_alt = 0;                       /* PAD-1637 */
+    S->based = 0;
 }
 
 /* Each sound bus (music, voice, each effect bus) plays one sound at a time, and a request
@@ -1094,6 +1362,7 @@ static void own_sounds_start(struct slot *M)
     int n, i, fading;
     S->music_restarts = 0;
     S->shot_until = 0;
+    own_sounds_music_mode(S);           /* PAD-1637: the carriers of the MUSIC MODE now */
     own_sounds_priorities(S);
     if (S->start) own_call(S->start, own_swap_of(S, S->start), own_sid_of(S, S->start), S->start_ms, own_prio[0], 1500, "start call");
     if (!S->music) return;
@@ -1272,7 +1541,7 @@ static struct {
     unsigned game[STARTS_PLAYERS], ball[STARTS_PLAYERS], ended[STARTS_PLAYERS];
     unsigned long ended_ms[STARTS_PLAYERS];
 } starts_n[MODES_MAX];
-static int starts_uncounted;        /* the running mode was started by a trigger file */
+/* starts_uncounted: the running mode was started by a trigger file (per runner: struct run_state) */
 
 static int starts_policy(const struct slot *M)
 {
@@ -1636,7 +1905,7 @@ static void starts_watch_game(void)
  *                                  runs (pm_score_sub: flat, never below 0; repeatable, 16). A
  *                                  shot that also scores pays and takes nothing
  * An older mode.so logs "unknown key, skipped" for each and pays as before. */
-static struct slot *end_pending;    /* the slot whose end shot was hit, until the next tick */
+/* end_pending: the slot whose end shot was hit, until the next tick (per runner: struct run_state) */
 static uint64_t scoring_bits(struct slot *M);   /* below; PAD-314's load-time note needs it */
 
 static int params_line(struct slot *M, const char *line)
@@ -1945,7 +2214,7 @@ static void ending_gives_way(int starting)
         if (!M->hide_ticks || running(M) || M->ended_begun == now) continue;
         M->hide_ticks = 0;
         M->aside = 0;
-        if (M->node && !(run.active && run.slot && run.slot->node == M->node)) pm_show(M->node, 0);
+        if (M->node && !node_running(M->node)) pm_show(M->node, 0);
         pm_log("%s: its total gives way - another mode began", cfg.name);
     }
 }
@@ -2039,8 +2308,12 @@ static int trigger_on_line(struct slot *M, const char *line)
                 if (v > 255) pm_log("starts_on completed: %u is not one of the game's mode ids (0-255) - skipped", v);
                 else if (cfg.done_n < BLOCK_LIST_MAX) cfg.done_ids[cfg.done_n++] = (unsigned char)v;
             }
+        } else if (key_is(how, "with_game")) {   /* PAD-1537: with one of the game's own modes, its intro + outro */
+            cfg.start_with = 1;
+            cfg.with_id = (unsigned)num(&a);
         } else if (!key_is(how, "shot")) {
-            pm_log("starts_on \"%.40s\" is not shot, sequence, event or completed - the mode starts on its shots", how);
+            pm_log("starts_on \"%.40s\" is not shot, sequence, event, completed or with_game - the mode starts on its "
+                   "shots", how);
         }
         return 1;
     }
@@ -2064,7 +2337,7 @@ static int trigger_on_line(struct slot *M, const char *line)
 /* it has something to run: a clock, a multiball (which may have no clock), or the game's mini-wizard (PAD-436) */
 static int runs(const struct slot *M)
 {
-    return cfg.seconds || cfg.mball_balls || cfg.wizard[0];
+    return cfg.seconds || cfg.mball_balls || cfg.wizard[0] || cfg.game_modes == GM_OWN;   /* PAD-1400: the game is its clock */
 }
 
 static void trigger_on_validate(struct slot *M)
@@ -2089,6 +2362,29 @@ static void trigger_on_validate(struct slot *M)
         cfg.valid = runs(M) && cfg.n_seq > 0;
         pm_log("starts on %u shots in order%s", cfg.n_seq, cfg.valid ? "" : "  - NOT VALID, it needs seconds and a trigger_seq line");
         seq_loaded(M);
+        return;
+    }
+    if (cfg.start_with) {                    /* PAD-1537: the game's mode starting stands in for the trigger count */
+        const char *nm = pm_game_mode_name(cfg.with_id);
+        cfg.start_on_event = cfg.start_on_done = 0;
+        if (cfg.trigger_bits) {
+            pm_log("starts_on with_game: the trigger shots are ignored");
+            cfg.trigger_bits = 0;
+        }
+        /* it plays with the game's mode, never instead of it: it stacks, and runs as a layer (over a mode of yours,
+         * beside the others) whose shots stay everyone's */
+        if (cfg.game_modes != GM_STACK || cfg.stack_no) pm_log("starts_on with_game: it stacks with the game's modes");
+        cfg.game_modes = GM_STACK;
+        cfg.stack_no = 0;
+        if (!cfg.layer_1) cfg.layer_1 = 1;
+        cfg.layer_pause = cfg.layer_shots = 0;
+        cfg.with_follow = cfg.with_id < 256 ? pm_game_mode_follow(cfg.with_id, 0, 0) : 0;
+        cfg.valid = (runs(M) || (cfg.with_follow & 2)) && (cfg.with_follow & 1);   /* seconds 0: until it stops */
+        pm_log("starts with the game's %s (mode %u) and ends %s%s", nm ? nm : "?", cfg.with_id,
+               cfg.with_follow & 2 ? "when it stops" : cfg.with_follow & 4 ? "when it is completed, or on its clock"
+               : "on its clock", cfg.valid ? "" : !(cfg.with_follow & 1) ? "  - NOT VALID, this game's port names no "
+               "start of that mode the runtime can see" : "  - NOT VALID, it needs seconds (the runtime sees no stop of it)");
+        M->with_seen = 0;
         return;
     }
     if (cfg.start_on_done) {                 /* PAD-747: the game's modes completed stand in for the trigger count */
@@ -2190,6 +2486,7 @@ static void cfg_line(struct slot *M, const char *line)
     if (stack_line(M, line)) return;
     if (aside_line(M, line)) return;         /* PAD-347 */
     if (game_modes_line(M, line)) return;    /* PAD-363 */
+    if (layer_line(M, line)) return;         /* PAD-1401 */
     if (block_modes_line(M, line)) return;   /* PAD-363 */
     if (keep_rules_line(M, line)) return;    /* PAD-398 */
     if (multiball_line(M, line)) return;     /* item 167 */
@@ -2200,6 +2497,7 @@ static void cfg_line(struct slot *M, const char *line)
     if (shield_line(M, line)) return;        /* PAD-392 */
     if (building_line(M, line)) return;      /* PAD-589 */
     if (shake_line(M, line)) return;         /* PAD-414 */
+    if (online_line(M, line)) return;        /* PAD-1479 */
     if (params_line(M, line)) return;
     if (trigger_on_line(M, line)) return;
     if (roster_line(M, line)) return;
@@ -2237,6 +2535,7 @@ static void cfg_parse(struct slot *M, const char *buf, long len)
     }
     cfg.valid = runs(M) && cfg.trigger_count;   /* a multiball may have no clock */
     trigger_on_validate(M);
+    if (cfg.game_modes == GM_OWN && !cfg.wizard[0]) cfg.valid = 1;   /* PAD-1400: it starts with the game, no trigger */
     pm_log("loaded \"%s\": trigger %08x_%08x x%u, %u s, shots %08x_%08x, award %llu%s",
            cfg.name, (unsigned)(cfg.trigger_bits >> 32), (unsigned)cfg.trigger_bits, cfg.trigger_count, cfg.seconds,
            (unsigned)(cfg.shot_bits >> 32), (unsigned)cfg.shot_bits, (unsigned long long)cfg.award,
@@ -2276,6 +2575,9 @@ static void cfg_parse(struct slot *M, const char *buf, long len)
     if (cfg.n_shake)                         /* PAD-414 */
         pm_log("\"%s\": %u shake line(s)%s", cfg.name, cfg.n_shake,
                pm_can(PM_CAN_SHAKER) ? "" : " - this game's port has no shaker: no shake");
+    if (cfg.n_online)                        /* PAD-1479 */
+        pm_log("\"%s\": %u online count line(s)%s", cfg.name, cfg.n_online,
+               pm_online() ? "" : " - online co-op is off on this card: nothing is counted");
     if (cfg.wizard[0]) {                     /* PAD-436 */
         pm_log("\"%s\": when it starts, the game's mini-wizard \"%s\" is %s instead - nothing of its own runs%s", cfg.name,
                cfg.wizard, cfg.wizard_start ? "started" : "lit for its start shot",
@@ -2469,7 +2771,29 @@ static int challenge_force;                /* PAD-619: mode_start past the game'
 static int place_force;                    /* PAD-710: the game was starting its own mode: past its other modes too */
 static int roster_force;                   /* PAD-768: a battle picked on the selection screen: it wins over the game's */
 
+static void mode_start_in(struct slot *M, const char *why);
+/* PAD-1401: a layered mode starts on a runner of its own, beside the others; any other on the base runner */
 static void mode_start(struct slot *M, const char *why)
+{
+    int was = R_, r = 0;
+    if (!cfg.valid || !pm_in_game() || running(M)) return;
+    if (layered(M)) {
+        if (cfg.inside[0] && !pm_mode_running_named(cfg.inside)) {
+            pm_log("%s not started (%s): it runs inside %s, which is not running", cfg.name, why, cfg.inside);
+            return;
+        }
+        if (!(r = free_layer_runner())) {
+            pm_log("%s not started (%s): %d of the form modes already run as layers - the most at once", cfg.name, why,
+                   RUNNERS - 1);
+            return;
+        }
+    }
+    as_runner(r);
+    mode_start_in(M, why);
+    as_runner(was);
+}
+
+static void mode_start_in(struct slot *M, const char *why)
 {
     int k;
     if (!cfg.valid || !pm_in_game()) return;
@@ -2483,20 +2807,27 @@ static void mode_start(struct slot *M, const char *why)
     }
     if (!starts_allowed(M, why)) return;     /* item 139: how often it can start */
     if (!roster_force && !stack_allows(M, why)) return;   /* item 140: the game's own modes (PAD-768: not for a pick) */
-    if (cfg.game_modes != GM_STACK && !challenge_force && !place_force && !roster_force
+    if (cfg.game_modes == GM_OWN && (k = pm_stock_mode_running(PM_STOCK_ANY)) > 0)   /* PAD-1400: the game is ours */
+        pm_game_modes_end("the whole game is a mode's own");
+    else if (cfg.game_modes != GM_STACK && !challenge_force && !place_force && !roster_force
         && (k = pm_stock_mode_running(PM_STOCK_ANY)) > 0) { /* PAD-363 */
         pm_log("%s not started (%s): %s is running - its trigger count is kept", cfg.name, why,
                pm_stock_mode_what((unsigned)k));
         return;
     }
-    if (!pm_begin()) return;                 /* a mode written in C is running */
+    if (R_) pm_running_name(cfg.name);       /* PAD-1401: its name in the runtime's line as it begins */
+    if (!(R_ ? pm_begin_layer(cfg.layer_1 - 1, cfg.layer_pause ? PM_LAYER_PAUSE_BELOW : 0u) : pm_begin()))
+        return;                              /* a mode written in C is running (or every layer is taken) */
     pm_running_name(cfg.name);               /* PAD-363: the runtime's lines say this mode, not "mode" */
+    run.under = pm_layers() && !pm_layer_top();   /* PAD-1401: begun under a layer of mine: its screen waits */
     ending_gives_way(1);                     /* PAD-413: before its own screen and clip */
-    if (cfg.game_modes == GM_BLOCK) {        /* PAD-363: the listed game's modes cannot start while it runs */
+    if (cfg.game_modes == GM_BLOCK || cfg.game_modes == GM_OWN) {   /* PAD-363: the listed game's modes cannot start */
         pm_block_list(cfg.block_ids, cfg.block_n);
         pm_block_rules_keep(cfg.keep_rules, cfg.keep_n);   /* PAD-398 */
         if (!pm_block_game_modes(1)) pm_log("%s: this game's port cannot hold its modes off - it gives way to them", cfg.name);
     }
+    if (cfg.game_modes == GM_OWN && !pm_own_game(1))     /* PAD-1400 */
+        pm_log("%s: this game's port cannot switch the game's own rules off - they run beside it", cfg.name);
     run.mball_on = run.mball_wait = 0;
     run.by_challenge = why[0] == 'c' && why[1] == 'h' && why[2] == 'a' && why[3] == 'l';   /* "challenge pick" */
     run.by_place = name_is(why, "in place of the game's mode");                          /* PAD-710 */
@@ -2523,9 +2854,10 @@ static void mode_start(struct slot *M, const char *why)
     run.at_ball_start = name_is(why, "challenge pick");
     coils_at(M, 0);                                      /* PAD-381: held coils with no shot hold as it starts */
     shakes_at(M, SHAKE_AT_START, 0);                     /* PAD-414 */
+    online_at(M, ONLINE_AT_START, 0);                    /* PAD-1479 */
     run.shield_due = cfg.shield ? (pm_ms() + SHIELD_DELAY_MS) | 1ul : 0;   /* PAD-392 */
     run.building_due = cfg.building_1 && !cfg.building_bits ? (pm_ms() + SHIELD_DELAY_MS) | 1ul : 0;   /* PAD-589 */
-    run.no_clock = cfg.seconds == 0;
+    run.no_clock = cfg.seconds == 0 || cfg.game_modes == GM_OWN;   /* PAD-1400: the whole game has no clock */
     run.active = 1;
     run.slot = M;
     run.player = pm_player();
@@ -2536,6 +2868,11 @@ static void mode_start(struct slot *M, const char *why)
     run.lost = 0;                            /* PAD-314 */
     run.score_at_start = pm_score(run.player);
     run.started_ms = pm_ms();
+    if (cfg.game_modes == GM_OWN && run.player <= 4) {   /* PAD-1400: a new game's first player */
+        unsigned q;
+        for (q = 0; q < 5; q++) own_p[q].hits = 0, own_p[q].total = own_p[q].lost = 0, own_p[q].seen = 0;
+        own_p[run.player].seen = 1;
+    }
     if (run.player <= 4) M->trig[run.player] = 0;
     also_clear(M, run.player);               /* PAD-227 */
     seq_clear(M, run.player);                /* PAD-314 */
@@ -2545,7 +2882,7 @@ static void mode_start(struct slot *M, const char *why)
         screen_resolve(M);
         if (M->node) {
             words(M, "", cfg.award, " A SHOT");
-            pm_show(M->node, 1);
+            pm_show(M->node, !run.under);
             M->aside = 0;                    /* PAD-347: on_tick steps it aside if a game mode runs */
             M->hide_ticks = 0;
         } else {
@@ -2583,12 +2920,16 @@ static void mode_end(const char *why)
     uint64_t net;
     if (!run.active || !M) return;
     run.active = 0;
+    if (cfg.game_modes == GM_OWN && pm_in_game()) own_done = 1;   /* PAD-1400: not again until the next game */
     pm_block_game_modes(0);                  /* PAD-363: the game's modes may start again */
     starts_ended(M);
     end_pending = 0;
     clip_later_drop("the mode ended");       /* a start clip still waiting never plays after the end */
     if (cfg.display_priority) pm_display_priority(0);   /* item 154 display: the game's display order again */
     if (shakes_at(M, SHAKE_AT_END, 0)) pm_shake_outlast();   /* PAD-414: before pm_end, which then leaves it to run */
+    if (name_is(why, "end shot") || (!cfg.end_shot_bits && name_is(why, "time ran out")))
+        online_at(M, ONLINE_AT_WON, 0);                  /* PAD-1479: won - roster_ended's rule */
+    online_at(M, ONLINE_AT_END, 0);
     pm_end();
     /* PAD-706: its end shot is the battle won; a mode with no end shot wins it by playing to its clock's end */
     roster_ended(name_is(why, "end shot") || (!cfg.end_shot_bits && name_is(why, "time ran out")));
@@ -2600,7 +2941,10 @@ static void mode_end(const char *why)
     if (cfg.cab_show[0] && pm_cab_show_stop())           /* PAD-1040: the cabinet's lights are the game's again */
         pm_log("%s: its expression light show ends with it", cfg.name);
     if (cfg.light_off[0]) lights(M, cfg.light_off);
-    if (cfg.clip_end[0] && !clip_after_shot(cfg.clip_end, "mode end", why)) clip_now(cfg.clip_end, "mode end");
+    /* PAD-1537: a mode that runs with one of the game's plays its outro as that one ends - never as the ball does */
+    if (cfg.clip_end[0] && !M->with_outro_played && !(cfg.start_with && name_is(why, "ball ended"))
+        && !clip_after_shot(cfg.clip_end, "mode end", why))
+        clip_now(cfg.clip_end, "mode end");
     if (!name_is(why, "ball ended")) game_show(M, cfg.show_end, "its end");   /* PAD-418: none as the ball ends */
     if (cfg.clip_end[0]) {                   /* PAD-413: an ending, until another mode begins */
         ending_clip = 1;
@@ -3106,13 +3450,12 @@ static void multiball_shot(struct slot *M, uint64_t mask)
  * shots, events and end of ball this game really sends. Off, nothing here runs. */
 static int check_on;
 
-static void on_shot(uint64_t mask)
+/* the running mode's part of a shot, on the runner R_ is on */
+static void run_shot(uint64_t mask, unsigned p)
 {
-    unsigned p = pm_player(), k;
     struct slot *M;
-    if (check_on)
-        pm_log("check shot 0x%llx in_game %d", (unsigned long long)mask, pm_in_game());
-    if (!pm_in_game()) return;
+    if (run.active && (pm_paused() || pm_shot_taken())) return;   /* PAD-1401: a layer of mine over it has it */
+    if (run.active && run.slot && run.slot->c.layer_shots && (mask & ~1ull)) pm_shot_claim();   /* none under it sees it */
     if (run.active && (M = run.slot) != 0 && p == run.player && (mask & scoring_bits(M))
         && end_pending != M) {                   /* item 141: nothing pays once its end shot was hit */
         uint64_t asked = shot_value(M, mask, ++run.hits), got = pm_score_add(p, asked);
@@ -3145,6 +3488,26 @@ static void on_shot(uint64_t mask)
     if (run.active && (M = run.slot) != 0 && p == run.player && end_pending != M)
         magnet_shot(M, mask);                /* PAD-381 */
     end_shot_seen(mask, p);
+}
+
+/* PAD-1401: a layer's runner's shot, called by the runtime as it (top-down) */
+static void layer_shot(int r, uint64_t mask)
+{
+    if (!pm_in_game()) return;
+    R_ = r;
+    run_shot(mask, pm_player());
+    R_ = 0;
+}
+
+static void on_shot(uint64_t mask)
+{
+    unsigned p = pm_player(), k;
+    struct slot *M;
+    if (check_on)
+        pm_log("check shot 0x%llx in_game %d", (unsigned long long)mask, pm_in_game());
+    if (!pm_in_game()) return;
+    R_ = 0;
+    run_shot(mask, p);
     if (p < 1 || p > 4) return;
     for (k = 0; k < MODES_MAX; k++) {
         int hit;
@@ -3203,16 +3566,21 @@ static void event_start(struct slot *M)
 static void on_event(unsigned id)
 {
     unsigned k, p = pm_player();
+    int r;
     struct slot *M;
     if (check_on) {
         const char *name = pm_event_name(id);
         pm_log("check event %s (0x%02x) in_game %d", name ? name : "?", id, pm_in_game());
     }
-    if (run.active && (M = run.slot) != 0 && cfg.end_on == END_EVENT && (int)id == cfg.end_event) {
-        char why[64];
-        pm_snprintf(why, sizeof why, "event %s", cfg.end_event_name);
-        mode_end(why);
+    for (r = RUNNERS - 1; r >= 0; r--) {        /* PAD-1401: every runner's */
+        as_runner(r);
+        if (run.active && (M = run.slot) != 0 && cfg.end_on == END_EVENT && (int)id == cfg.end_event) {
+            char why[64];
+            pm_snprintf(why, sizeof why, "event %s", cfg.end_event_name);
+            mode_end(why);
+        }
     }
+    as_runner(0);
     if (p > 4) p = 0;
     if ((int)id == pm_event("game_start"))
         for (k = 0; k < MODES_MAX; k++) {
@@ -3272,7 +3640,10 @@ static void events_tick(void)
 static const char *done_in_way(struct slot *M)
 {
     int k;
-    if (run.active) return run.slot ? run.slot->c.name : "another mode";
+    if (layered(M)) {                                /* PAD-1401: it runs over whatever of mine runs */
+        if (cfg.inside[0] && !pm_mode_running_named(cfg.inside)) return cfg.inside;
+        if (!free_layer_runner()) return "every layer of yours";
+    } else if (run.active) return run.slot ? run.slot->c.name : "another mode";
     if (cfg.wizard[0]) return 0;                     /* PAD-436: the game's mini-wizard waits its own way */
     if (cfg.game_modes != GM_STACK && (k = pm_stock_mode_running(PM_STOCK_ANY)) > 0) return pm_stock_mode_what((unsigned)k);
     if (cfg.stack_no && (k = pm_stock_mode_running(PM_STOCK_BATTLE | PM_STOCK_MULTIBALL)) > 0)
@@ -3325,9 +3696,143 @@ static void done_tick(void)
     }
 }
 
+/* ---- PAD-1537: `starts_on with_game <id>` -------------------------------------------------------------------------
+ * The mode follows one of the game's own modes: it starts as the game's START of it goes ahead (not one a mode of
+ * ours took the place of, nor one held off) and ends as the game's STOP of it runs, whatever the outcome - there its
+ * end sound plays as at its clock's end, then its end clip: the game mode's intro and outro. Where the runtime sees no
+ * stop (a plain-C title: only its completion), its clock ends it. Its own start rules (starts, cooldown, after, stack)
+ * hold as for a shot start; a layer (`layer`), it runs over a mode of yours and never holds the game's modes off. */
+#define WITH_DUCKS 6
+static struct { unsigned req[WITH_DUCKS]; int n; unsigned long until; unsigned call; } with_duck;
+
+/* the game's music turned down under an intro's or an outro's sound (`call`, `ms` long): every music request playing
+ * now and any the game starts while the sound plays (its mode's own music begins a moment after its START), the way
+ * the game ducks its music under a clip's sound; up again when the sound is over */
+static void with_duck_scan(void)
+{
+    unsigned reqs[8], buses[8];
+    int n, i, k;
+    if (!with_duck.until) return;
+    n = pm_sound_playing(reqs, buses, 8);
+    for (i = 0; i < n; i++) {
+        if (!(buses[i] & 1u) || reqs[i] == with_duck.call) continue;
+        for (k = 0; k < with_duck.n && with_duck.req[k] != reqs[i]; k++) ;
+        if (k < with_duck.n || with_duck.n >= WITH_DUCKS) continue;
+        if (pm_sound_duck(reqs[i], MUSIC_DUCK_STEPS, MUSIC_DUCK_DOWN_MS)) {
+            with_duck.req[with_duck.n++] = reqs[i];
+            pm_log("own sound: the game's music %u turned down under call %u", reqs[i], with_duck.call);
+        }
+    }
+}
+
+static void with_duck_down(unsigned call, unsigned ms)
+{
+    if (!call) return;
+    with_duck.call = call;
+    with_duck.until = (pm_ms() + (ms ? ms : 3000) + 150) | 1u;
+    with_duck_scan();
+}
+
+static void with_duck_tick(void)
+{
+    int k;
+    if (!with_duck.until) return;
+    if ((long)(pm_ms() - with_duck.until) < 0) {
+        with_duck_scan();
+        return;
+    }
+    for (k = 0; k < with_duck.n; k++) {
+        pm_sound_duck(with_duck.req[k], 0, MUSIC_DUCK_UP_MS);
+        pm_log("own sound: the game's music %u back up (call %u over)", with_duck.req[k], with_duck.call);
+    }
+    with_duck.n = 0;
+    with_duck.until = 0;
+}
+
+/* PAD-1537: the intro's or the outro's clip in the place of the game's own start or TOTAL clip a moment later
+ * (pm_clip_swap_next): its display shows ours; nothing of the game's is made to wait */
+#define WITH_SWAP_MS 400u      /* Godzilla 1.16: its start clip 55 ms after the START, its TOTAL 41 ms after the STOP */
+static void with_swap(struct slot *M, const char *clip, const char *what)
+{
+    if (pm_clip_swap_next(clip, WITH_SWAP_MS))
+        pm_log("%s: its %s clip plays in the place of the game's own clips for %u ms", cfg.name, what,
+               WITH_SWAP_MS);
+}
+
+static void with_tick(void)
+{
+    unsigned k;
+    with_duck_tick();
+    for (k = 0; k < poll_n; k++) {
+        struct slot *M = &slots[k];
+        unsigned st = 0, sp = 0;
+        char why[80];
+        const char *nm;
+        int r;
+        int f;
+        if (!cfg.valid || !cfg.start_with) continue;
+        f = pm_game_mode_follow(cfg.with_id, &st, &sp);
+        if ((cfg.with_follow & 2) && !(f & 2)) {       /* its STOP could not be hooked after all */
+            pm_log("%s: the runtime cannot see the game's mode %u stop after all - %s", cfg.name, cfg.with_id,
+                   cfg.seconds ? "its clock ends it" : "it ends now and does not start again");
+            if (!cfg.seconds) {
+                if ((r = runner_of(M)) >= 0) {
+                    int was = R_;
+                    as_runner(r);
+                    mode_end("its game mode's stop cannot be seen");
+                    as_runner(was);
+                }
+                cfg.valid = 0;
+            }
+        }
+        cfg.with_follow = f;
+        if (!cfg.valid) continue;
+        if (!M->with_seen) {
+            M->with_seen = 1;
+            M->with_starts = st, M->with_stops = sp;
+            continue;
+        }
+        nm = pm_game_mode_name(cfg.with_id);
+        if (sp != M->with_stops) {
+            M->with_stops = sp;
+            if ((r = runner_of(M)) >= 0) {
+                int was = R_;
+                as_runner(r);
+                pm_snprintf(why, sizeof why, "the game's %s stopped", nm ? nm : "mode");
+                if (cfg.has_sound_key && cfg.sound_callout)   /* its outro's sound, as at its clock's end */
+                    pm_log("own sound %s", pm_callout_own_sound(cfg.sound_callout, cfg.sound_key) ? "substituted" : "missed");
+                else if (own_sounds_time_up(M)) with_duck_down(own_sounds[M->index].end, own_sounds[M->index].end_ms);
+                if (cfg.clip_end[0] && pm_in_game()) {         /* the outro's clip, and in the game's TOTAL's place */
+                    clip_now(cfg.clip_end, "the outro");
+                    M->with_outro_played = 1;
+                    with_swap(M, cfg.clip_end, "outro");
+                }
+                mode_end(why);
+                as_runner(was);
+            }
+        }
+        if (st != M->with_starts) {
+            M->with_starts = st;
+            if (!running(M) && pm_in_game()) {
+                pm_snprintf(why, sizeof why, "the game's %s started", nm ? nm : "mode");
+                M->with_outro_played = 0;
+                mode_start(M, why);
+                if (running(M)) with_duck_down(own_sounds[M->index].start, own_sounds[M->index].start_ms);
+                if (running(M) && cfg.clip_start[0]) with_swap(M, cfg.clip_start, "intro");
+            }
+        }
+    }
+}
+
 /* `ends_on clock`: the running mode goes on through the end of a ball. 1 = keep it running. */
 static int keeps_through_ball_end(void)
 {
+    if (run.active && run.slot && run.slot->c.game_modes == GM_OWN) {   /* PAD-1400 */
+        pm_log("%s: the ball ended - the whole game's mode runs on (player %u: %u hits, awarded %llu, score %llu)",
+               run.slot->c.name, run.player, run.hits, (unsigned long long)run.total,
+               (unsigned long long)pm_score(run.player));
+        return 1;
+    }
     if (!run.active || !run.slot || run.slot->c.end_on != END_CLOCK) return 0;
     if (roster_run) {                        /* item 146: a picked mode running on would get its pick given back */
         pm_log("%s: the ball ended - a roster pick ends with its ball, as the game's battles do (ends_on clock ignored)",
@@ -3341,8 +3846,13 @@ static int keeps_through_ball_end(void)
 static void on_ball_end(void)
 {
     unsigned k, p;
+    int r;
     if (check_on) pm_log("check ball end");
-    if (!keeps_through_ball_end()) mode_end("ball ended");
+    for (r = RUNNERS - 1; r >= 0; r--) {        /* PAD-1401: the layers first, then the base */
+        as_runner(r);
+        if (run.active && !keeps_through_ball_end()) mode_end("ball ended");
+    }
+    as_runner(0);
     for (k = 0; k < MODES_MAX; k++)
         for (p = 0; p < 5; p++) {
             slots[k].trig[p] = 0;
@@ -3381,18 +3891,59 @@ static void screen_aside_tick(struct slot *M)
     w = !a && pm_game_words();           /* PAD-662: a screen of the game's own, listed or not, has its words up */
     if (!(a || w) == !M->aside) return;
     M->aside = a || w;
-    pm_show(M->node, !M->aside);
+    pm_show(M->node, !M->aside && !slot_under(M));   /* PAD-1401: under a layer of mine, it waits */
     if (M->aside && w) pm_log("%s: its screen steps aside - a screen of the game's has its words up", cfg.name);
     else if (M->aside) pm_log("%s: its screen steps aside - %s has the middle of the screen", cfg.name, pm_stock_mode_what((unsigned)a));
     else pm_log("%s: its screen is back - the game's mode is over", cfg.name);
 }
 
+/* PAD-1400: the whole game's mode on another player's turn: the last one's count and total are kept, this one's
+ * (or a fresh one's) come back */
+static void own_turn(struct slot *M, unsigned p)
+{
+    if (run.player <= 4) {
+        own_p[run.player].hits = run.hits;
+        own_p[run.player].total = run.total;
+        own_p[run.player].lost = run.lost;
+    }
+    if (p > 4) return;
+    run.hits = own_p[p].seen ? own_p[p].hits : 0;
+    run.total = own_p[p].seen ? own_p[p].total : 0;
+    run.lost = own_p[p].seen ? own_p[p].lost : 0;
+    pm_log("%s: player %u's turn - %s (%u hits, %llu)", cfg.name, p, own_p[p].seen ? "resumed" : "their first ball",
+           run.hits, (unsigned long long)run.total);
+    own_p[p].seen = 1;
+    run.player = p;
+    run.score_at_start = pm_score(p);
+}
+
+/* PAD-1400: the whole game's mode starts with each game - the first valid slot that says own_game */
+static void own_tick(void)
+{
+    unsigned k;
+    if (!pm_in_game()) {
+        own_done = 0;
+        return;
+    }
+    if (run.active || own_done || pm_player() < 1) return;
+    for (k = 0; k < MODES_MAX; k++) {
+        struct slot *M = &slots[k];
+        if (!cfg.valid || cfg.game_modes != GM_OWN || cfg.wizard[0]) continue;
+        mode_start(M, "the game's start");
+        if (!run.active) own_done = 1;       /* refused (said why): not every tick of this game */
+        return;
+    }
+}
+
+static void run_tick(unsigned ticks);
 static void on_tick(void)
 {
     static unsigned ticks;
-    unsigned secs, i, k;
+    unsigned i, k;
+    int r;
     char name[24], clip[100];
     struct slot *M;
+    R_ = 0;
     if (check_on && pm_trigger_text("census.mark", name, sizeof name))
         pm_log("check mark %s", name);
     starts_watch_game();                     /* item 139: what marks a new game */
@@ -3404,6 +3955,7 @@ static void on_tick(void)
     challenge_tick();                        /* PAD-615: a taken challenge pick starts */
     place_tick();                            /* PAD-710: a mode in the place of one of the game's starts */
     done_tick();                             /* PAD-747: the game's modes completed */
+    with_tick();                             /* PAD-1537: with one of the game's own modes */
     for (k = 0; k < MODES_MAX; k++) {
         M = &slots[k];
         if (ticks % POLL_TICKS == 0 && k < poll_n) {
@@ -3423,13 +3975,58 @@ static void on_tick(void)
     }
     if (ticks % POLL_TICKS == 0) {
         poll_bound();
-        if (pm_trigger("mode.stop")) mode_end("trigger file");
+        {                                        /* PAD-1537 test path: the game's START of one of its modes */
+            char b[16];
+            const char *a = b;
+            if (pm_trigger_text("game_mode.start", b, sizeof b) == 1 && b[0]) {
+                unsigned id = (unsigned)num(&a);
+                pm_log("test: the game's START of its mode %u %s", id, pm_game_mode_start(id) ? "called" : "refused");
+            }
+            if (pm_trigger_text("game_mode.stop", b, sizeof b) == 1 && b[0]) {
+                unsigned id;
+                a = b;
+                id = (unsigned)num(&a);
+                pm_log("test: the game's STOP of its mode %u %s", id, pm_game_mode_stop(id, 0) ? "called" : "refused");
+            }
+        }
+        if (pm_trigger("mode.stop")) {           /* PAD-1401: whichever run, the layers first */
+            int r;
+            for (r = RUNNERS - 1; r >= 0; r--) {
+                as_runner(r);
+                mode_end("trigger file");
+            }
+            as_runner(0);
+        }
         if (pm_trigger_text("mode.clip", clip, sizeof clip) && clip[0]) {
             for (i = 0; clip[i] && clip[i] != ' '; i++) ;
             clip[i] = 0;                               /* a layer after the name is ignored */
             pm_log("clip \"%.80s\" %s (trigger file)", clip, pm_clip(clip) ? "played" : "NOT played");
         }
     }
+    own_sounds_stops_tick();                 /* item 150: a call's own length */
+    own_tick();                              /* PAD-1400 */
+    for (r = 0; r < RUNNERS; r++) {          /* PAD-1401: each runner's mode */
+        as_runner(r);
+        run_tick(ticks);
+    }
+    as_runner(0);
+}
+
+/* PAD-1401: while a layer of mine is over it, its own screen is the top one's; back on top, it is shown again */
+static void layer_glass(struct slot *M)
+{
+    int under = pm_layers() && !pm_layer_top();
+    if (under == run.under) return;
+    run.under = under;
+    pm_log("%s: %s", cfg.name, under ? "a layer of mine is over it - its screen waits" : "on top again - its screen is back");
+    if (own_screen(M) && M->node) pm_show(M->node, !under && !M->aside);
+}
+
+/* the running mode's tick, on the runner R_ is on */
+static void run_tick(unsigned ticks)
+{
+    unsigned secs, i;
+    struct slot *M;
     if (run.restore_ticks && --run.restore_ticks == 0 && !run.active) {
         struct slot *last = run.slot;
         if (last) {
@@ -3438,8 +4035,16 @@ static void on_tick(void)
         }
         pm_log("borrowed messages restored");
     }
-    own_sounds_stops_tick();                 /* item 150: a call's own length */
     if (!run.active || !(M = run.slot)) return;
+    if (cfg.inside[0] && R_ && !pm_mode_running_named(cfg.inside)) {   /* PAD-1401: the mode it runs inside ended */
+        mode_end("the mode it runs inside ended");
+        return;
+    }
+    if (cfg.game_modes == GM_OWN && !pm_in_game()) {    /* PAD-1400 */
+        mode_end("the game is over");
+        return;
+    }
+    if (cfg.game_modes == GM_OWN && pm_player() != run.player && pm_player() >= 1) own_turn(M, pm_player());
     if (!pm_in_game() || pm_player() != run.player) {
         mode_end("left the game, or the player changed");
         return;
@@ -3449,7 +4054,7 @@ static void on_tick(void)
      * PAD-710: nor in the place of one of the game's modes - the game started it as its own (Venom starts a mini mode as
      * a ball starts, beside its other modes) */
     if (run.pick_mball && pm_balls_in_play() < 2) run.pick_mball = 0;   /* PAD-768: the game's multiball is over */
-    if (cfg.game_modes != GM_STACK && !run.by_challenge && !run.by_place && pm_aside()
+    if (cfg.game_modes != GM_STACK && cfg.game_modes != GM_OWN && !run.by_challenge && !run.by_place && pm_aside()
         && !(run.pick_mball && pm_aside() == (int)PM_STOCK_MULTIBALL)) {
         mode_end("the game's own mode began");
         return;
@@ -3458,6 +4063,8 @@ static void on_tick(void)
         mode_end("end shot");
         return;
     }
+    layer_glass(M);                          /* PAD-1401 */
+    if (pm_paused()) return;                 /* PAD-1401: a layer of mine over it stands it still: its clock too */
     own_sounds_tick(M, ticks);
     if (run.shield_due && pm_ms() >= run.shield_due) {      /* PAD-392: the runtime keeps it and turns it back */
         run.shield_due = 0;

@@ -9,6 +9,7 @@ import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Selec
          menuOpen, InfoBadge, tip, Icon, mediaUrl, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Booting } from "../core/booting.js";
+import { MenuWifi } from "../core/menu_wifi.js";
 
 export const css = true;
 
@@ -18,6 +19,40 @@ const noColon = (t) => String(t || "").replace(/:\s*$/, "");
 // A dialog field's id names its store key, so Enter can send what is in the
 // box before it presses OK (see okOnEnter).
 const FID = "mb-f-";
+// The ways back to the menu from a game (PR #48 review, David: "we need to be able to choose either or and label
+// them on the multiboot menu as such"): the coin door's BACK held in a game (PAD-1309, images.conf back_hold=), the
+// right flipper held in attract with no game on (Simon, boot_menu=flipper; After a game = flip_guard=), either, or
+// neither. The card keeps its two keys; this one choice sets both, and the menu names the ones that are on.
+const WAY_BACK_OPTS = [
+  { value: "back", label: "Hold the coin door BACK button during a game" },
+  { value: "flipper", label: "Hold the right flipper button when no game is running" },
+  { value: "both", label: "Either: the coin door BACK button or the right flipper" },
+  { value: "off", label: "Neither: only by switching the machine off and on" },
+];
+const FLIP_GUARD_OPTS = [{ value: "20", label: "20 s" }, { value: "60", label: "60 s" }];
+const wayBack = (s) => {
+  const back = Number(s.back_hold) > 0, flip = (s.boot_menu || "menu") !== "menu";
+  return back && flip ? "both" : back ? "back" : flip ? "flipper" : "off";
+};
+const setWayBack = (s, v) => {
+  const back = v === "back" || v === "both", flip = v === "flipper" || v === "both";
+  setField(NS, "back_hold", back ? String(Number(s.back_hold) > 0 ? Number(s.back_hold) : 3) : "0", { flush: true });
+  setField(NS, "boot_menu", flip ? (s.boot_menu === "hidden" ? "hidden" : "flipper") : "menu", { flush: true });
+};
+// Simon (2026-11-27): "No boot menu with facility to enable/disable via service menu. Boot menu with ditto. Bootmenu -
+// no service menu option (always boots to menu)". One choice sets boot_menu= (hidden or shown) and menu_rows= (the
+// games' BOOT MENU / BOOT MENU TIMER rows may change it). Hidden needs the right flipper: it is the way into the menu.
+const POWER_UP_OPTS = [
+  { value: "hidden", label: "No boot menu: the service menu can turn it on" },
+  { value: "shown", label: "Boot menu: the service menu can turn it off" },
+  { value: "always", label: "Boot menu, always (the service menus cannot change it)" },
+];
+const powerUp = (s) => (s.boot_menu === "hidden" ? "hidden" : s.menu_rows ? "shown" : "always");
+const setPowerUp = (s, v) => {
+  setField(NS, "menu_rows", v !== "always", { flush: true });
+  if (v === "hidden") setField(NS, "boot_menu", "hidden", { flush: true });
+  else if (s.boot_menu === "hidden") setField(NS, "boot_menu", "flipper", { flush: true });
+};
 const fid = (k) => FID + k;
 
 // ------------------------------------------------- Tk's _Modal, on the page
@@ -376,6 +411,7 @@ function CardCard({ s, w, busy }) {
       disabled=${mode === "cancelling"} title=${mode === "build" ? w.build_tip : w.cancel_tip}
       onClick=${() => call("multiboot.build_flash")}>${mode === "build" ? (w.build_text || "Build / flash card…") : mode === "cancel" ? w.cancel_text : w.cancelling_text}<//>
     ${w.emulate === false ? null : html`<${Button} disabled=${busy} onClick=${() => call("multiboot.run_emulator")}>Run in emulator<//>`}
+    ${w.menu_network ? html`<${MbGrow} busy=${busy} />` : null}
     ${w.extract ? html`<${Button} kind="ghost" disabled=${!s.recover_live} title=${w.recover_tip} onClick=${() => call("multiboot.recover")}>Recover images…<//>` : null}`;
   const bad = s.card_state === "bad";
   const noun = String(w.out_noun || "card");
@@ -419,7 +455,7 @@ function SizeStrip({ s, w }) {
 }
 
 // --------------------------------------------------------- shared pieces
-function SoundRow({ label, field, value, words, used, playTip }) {
+function SoundRow({ label, field, value, words, used, playTip, stopTip }) {
   const choose = (e) => openMenu(e.currentTarget, [
     ...(words || []).map((v) => ({ label: v, onClick: () => setField(NS, field, v, { flush: true }) })),
     ...((used || []).length ? [{ sep: true }, ...used.map((u) => ({ label: u.label, title: u.path,
@@ -431,6 +467,7 @@ function SoundRow({ label, field, value, words, used, playTip }) {
         suffix=${html`<button type="button" class="mb-drop" aria-label=${"Choose the " + noColon(label).toLowerCase()} onClick=${choose}>▾</button>`} />
       <${Button} drop onClick=${() => call("multiboot.sound_browse", field)}>Browse…<//>
       <${Button} icon="play" title=${playTip} onClick=${() => call("multiboot.play", field)}>Play<//>
+      <${Button} icon="stop" title=${stopTip} onClick=${() => call("multiboot.stop_sound")}>Stop<//>
     </div>`;
 }
 
@@ -448,7 +485,11 @@ function EditDialog({ s, w }) {
   return html`<${Modal} title=${ed.title} onClose=${grabbed("mb-dlg-edit", cancel)} xwide cls="mb-dlg mb-dlg-edit" footer=${footer}>
     <div class="mb-ed" onKeyDown=${okOnEnter(ok)}>
       <div class="stack mb-ed-main">
-        <span class="small muted mb-src">${ed.source}</span>
+        <div class="row mb-src-row">
+          <span class="small muted mb-src grow">${ed.source}</span>
+          ${ed.can_replace ? html`<${Button} drop title=${ed.replace_tip} onClick=${() => call("multiboot.edit_replace")}>Replace image…<//>` : null}
+        </div>
+        ${ed.replaced ? html`<span class="small ok-ink">${ed.replaced}</span>` : null}
         <div class="kv mb-kv2">
           <label class="k" for=${fid("ed_title")}>Title:</label>
           <${Field} id=${fid("ed_title")} ns=${NS} k="ed_title" value=${s.ed_title} autoFocus />
@@ -488,8 +529,8 @@ function EditDialog({ s, w }) {
         <//>` : null}
         ${w.sound === false ? null : html`<${Box} legend="Sounds">
           <div class="kv mb-kv2">
-            <${SoundRow} label="Music:" field="ed_music" value=${s.ed_music} words=${ed.music_words} used=${ed.used} playTip=${w.play_tip} />
-            <${SoundRow} label="Confirm sound:" field="ed_confirm" value=${s.ed_confirm} words=${ed.confirm_words} used=${ed.used} playTip=${w.play_tip} />
+            <${SoundRow} label="Music:" field="ed_music" value=${s.ed_music} words=${ed.music_words} used=${ed.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
+            <${SoundRow} label="Confirm sound:" field="ed_confirm" value=${s.ed_confirm} words=${ed.confirm_words} used=${ed.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
             <span></span><span class="small dim">${ed.confirm_note}</span>
           </div>
           <span class="small muted">${ed.sounds_note}</span>
@@ -558,6 +599,52 @@ function CardPreview({ card }) {
     <span class="small muted">${card.note}</span>`;
 }
 
+// Simon (2026-11-23/26): a TEST CARD entry on a game card - the test card screens as one of the menu's choices
+// (mkmulticard --test-entry), its files the Test card tab's list
+const TEST_ENTRY_TIP = { head: "TEST CARD entry", lines: [
+  "Adds TEST CARD as one of the menu's choices: it opens the test card screens (pictures, videos, scenes and sounds) without a separate test card. ACTION on the test card's top screen goes back to the games.",
+  "Its files are the Test card tab's list when the card is built, plus the default PAD test card. Remembered as the last choice like a game.",
+  "Not with editions (No menu: boot the edition ...)." ] };
+
+// Simon (2026-11-26): the boot menu on the network with no game running, as a test card is
+// (core/menu_network.py): the wired port and the Wi-Fi saved for both tabs, put on the card after it is written.
+// Saved at once (not with OK): it is the same Wi-Fi the Test card tab keeps.
+const MB_NET_TIP = { head: "Network while the menu shows", lines: [
+  "The menu starts the machine's wired port, and joins the Wi-Fi below, while it is on the screen, so this computer can reach the machine before any game has started. It stops the moment a game is chosen: the game then sets up its own network as Stern ships it.",
+  "Needs remote access on the card: give the first game remote access on the Network tab and Write it before it goes on this card.",
+  "Takes effect the next time the card is built, updated or applied." ] };
+
+function MbNetwork() {
+  const [st, setSt] = useState(null);
+  const load = async () => setSt(await call("testcard.menu_wifi"));
+  useEffect(() => { load(); }, []);
+  if (!st) return null;
+  return html`<${Box} legend="Network">
+    <${Check} checked=${st.multiboot} wrap title=${MB_NET_TIP}
+      label="Start the network while the menu shows (the card needs remote access)"
+      onChange=${async (v) => { await call("testcard.set_menu_multiboot", v); load(); }} />
+    <${MenuWifi} saved=${st} address=${st.address} off=${st.multiboot ? "" : "Tick the box above first."}
+      onSaved=${load} />
+  <//>`;
+}
+
+// Simon (2026-11-26): "Add a Grow button to the Multi-boot tab" - the Test card tab's Grow on the machine
+// (core/testcard_grow.py), which grows whichever PAD card the machine runs; the machine's address as the Network
+// tab has it, read again when the pointer comes to the button
+const MB_GROW_TIP = { head: "Grow the card on the machine", lines: [
+  "Makes the games partition of the multi-boot card the machine is running as big as its SD card allows, over the network: nothing is written to an SD card here.",
+  "The machine restarts once and enlarges it while it starts up (a few minutes). Its games, test files, remote access and settings are kept.",
+  "Only a PAD multi-boot card or test card is grown; a one-game card is refused." ] };
+
+function MbGrow({ busy }) {
+  const [addr, setAddr] = useState("");
+  const load = async () => { try { setAddr((await call("testcard.menu_wifi")).address || ""); } catch (e) { /* keep */ } };
+  useEffect(() => { load(); }, []);
+  const why = busy ? "" : addr ? "" : "Find the machine on the Network tab first";
+  return html`<span onMouseEnter=${load}><${Button} disabled=${busy || !addr} title=${why || MB_GROW_TIP}
+    onClick=${() => call("testcard.grow")}>Grow on the machine…<//></span>`;
+}
+
 // --------------------------------------------------------- Menu settings…
 function MenuDialog({ s, w }) {
   const md = s.md;
@@ -571,8 +658,8 @@ function MenuDialog({ s, w }) {
     <div class="stack mb-md" onKeyDown=${okOnEnter(ok)}>
     ${w.sound === false ? null : html`<${Box} legend="Sounds">
       <div class="kv mb-kv2">
-        <${SoundRow} label="Move sound:" field="move" value=${s.move} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} />
-        <${SoundRow} label="Confirm sound:" field="confirm" value=${s.confirm} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} />
+        <${SoundRow} label="Move sound:" field="move" value=${s.move} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
+        <${SoundRow} label="Confirm sound:" field="confirm" value=${s.confirm} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <label class="k" for=${fid("volume")}>Volume:</label>
         <div class="row"><${Field} id=${fid("volume")} ns=${NS} k="volume" value=${s.volume} ...${num} max=${w.volume_max} /><span class="small muted">0-${w.volume_max}</span></div>
       </div>
@@ -620,18 +707,49 @@ function MenuDialog({ s, w }) {
     <${Box} legend="At power-up">
       <div class="kv mb-kv2">
         <label class="k" for=${fid("timeout")}>Countdown (s):</label>
-        <div class="row"><${Field} id=${fid("timeout")} ns=${NS} k="timeout" value=${s.timeout} ...${num} max=${600} /><span class="small muted">0 = wait for START</span></div>
+        <div class="row wrap"><${Field} id=${fid("timeout")} ns=${NS} k="timeout" value=${s.timeout} ...${num} max=${600} /><span class="small muted">0 = wait for START${md.flip_ok && s.menu_rows ? ". The games' service menus can change it to Off, 15 or 30 s (Boot Menu Timer)" : ""}</span></div>
         <label class="k" for=${fid("countdown_word")}>Countdown says:</label>
         <div class="row wrap"><${Field} id=${fid("countdown_word")} ns=${NS} k="countdown_word" value=${s.countdown_word} width=${180} /><span class="small muted">${md.example}</span></div>
         <label class="k" for=${fid("default")}>Default image:</label>
         <div class="row wrap"><${Field} id=${fid("default")} ns=${NS} k="default" value=${s.default} ...${num} max=${md.default_max} />
           <span class="small muted">highlighted at power-up (the last choice wins once one was made)</span></div>
-        ${md.back_hold_ok !== false && html`
+        ${md.flip_ok ? html`
+        <label class="k" for=${fid("way_back")}>Back to this menu:</label>
+        <div class="row wrap"><${Select} id=${fid("way_back")} value=${wayBack(s)} width=${400} options=${WAY_BACK_OPTS}
+            onChange=${(v) => setWayBack(s, v)} />
+          <span class="small muted">how a player leaves a game and comes back to this menu without switching the machine off. The menu lists the ways that are on along its bottom.</span></div>
+        <label class="k" for=${fid("back_hold")}>Hold BACK for (s):</label>
+        <div class="row wrap"><${Field} id=${fid("back_hold")} ns=${NS} k="back_hold" value=${s.back_hold} ...${num} min=${1} max=${60}
+            disabled=${Number(s.back_hold) <= 0} />
+          <span class="small muted">seconds the coin door BACK button must be held during a game before the machine restarts into this menu</span></div>
+        <label class="k" for=${fid("flip_guard")}>Right flipper waits:</label>
+        <div class="row wrap"><${Select} id=${fid("flip_guard")} ns=${NS} k="flip_guard" value=${String(s.flip_guard)} width=${120}
+            disabled=${(s.boot_menu || "menu") === "menu"} options=${FLIP_GUARD_OPTS} />
+          <span class="small muted">the right flipper is always held for 5 s. So it can never fire by accident during play, that hold only works once no game has been running for this long (after a game ends, a tilt, or the bonus count). This is not how long to hold it.</span></div>
+        <label class="k" for=${fid("power_up")}>Boot menu:</label>
+        <div class="row wrap"><${Select} id=${fid("power_up")} value=${powerUp(s)} width=${400}
+            title=${(s.boot_menu || "menu") === "menu" ? "No boot menu needs the right flipper in Back to this menu: holding it on the start-up screen is the way into a hidden menu." : ""}
+            options=${POWER_UP_OPTS.map((o) => (o.value === "hidden" && (s.boot_menu || "menu") === "menu"
+              ? { ...o, disabled: true, label: o.label + " (needs the right flipper, above)" }
+              : o))}
+            onChange=${(v) => setPowerUp(s, v)} />
+          <span class="small muted">${powerUp(s) === "hidden"
+            ? "no menu at power-up: a short start-up screen, then the last image played (the default until one is picked); holding the right flipper on that screen opens this menu."
+            : "this menu at power-up."}${powerUp(s) === "always" ? " The games' service menus cannot change it."
+            : " A game written with the Service menu tab's Boot Menu and Boot Menu Timer rows ticked can change it from its service menu; the last change in any game wins, for the whole card."}</span></div>`
+        : md.back_hold_ok !== false && html`
         <label class="k" for=${fid("back_hold")}>Hold BACK (s):</label>
         <div class="row wrap"><${Field} id=${fid("back_hold")} ns=${NS} k="back_hold" value=${s.back_hold} ...${num} max=${60} />
           <span class="small muted">in a game, holding the coin door's BACK (EXIT on some machines) this long restarts into this menu; 0 = off</span></div>`}
       </div>
     <//>
+    ${w.menu_network ? html`<${MbNetwork} />` : null}
+    ${w.test_entry ? html`<${Box} legend="Test card">
+      <${Check} ns=${NS} k="test_entry" checked=${s.test_entry} wrap
+        label="Add a TEST CARD entry to the menu (the Test card tab's list, and the default PAD test card)"
+        title=${TEST_ENTRY_TIP} />
+      <span class="small muted">The list is the one on the Test card tab, as it is when the card is built; it goes on the card with the games, so the card needs room for it.</span>
+    <//>` : null}
     </div>
   <//>`;
 }

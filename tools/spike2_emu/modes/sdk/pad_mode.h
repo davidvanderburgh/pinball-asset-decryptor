@@ -109,6 +109,33 @@ unsigned pm_begun(void);   /* PAD-413: how many times one of our modes has begun
                               moves, another mode has the screen, so drop your ending (total, own screen) at once.
                               A full-screen clip of yours still playing is stopped by the runtime then. */
 
+/* ---- several of yours at once: layers (PAD-1401) -----------------------------------------
+ * pm_begin keeps your modes to one at a time: that one is the BASE. A mode that begins with
+ * pm_begin_layer runs OVER it instead, beside up to 7 more layers, ranked by its priority (0-255;
+ * the later begun is over at the same one). A game-long mode of yours (the whole game, PAD-1400)
+ * is the base; modes stacking on it are layers, and a multiball or wizard over them a higher one.
+ * The layers share by rank: a shot reaches your running modes top-down first (pm_shot_claim keeps
+ * it from the ones under), an insert a higher one holds stays its while a lower one paints it (the
+ * lower light waits under it and is back when it lets go), and one HUD shows: the top one's. The
+ * game's modes, held off by the base, stay held off; a layer asking pm_block_game_modes never takes
+ * that hold over. The backdrop is the base's. pm_end ends a layer as it ends the base; ending the
+ * base does not end the layers (a mode that lives inside another ends itself: pm_mode_running_named). */
+#define PM_LAYER_PAUSE_BELOW 0x1u  /* while it runs, your modes under it stand still (pm_paused) */
+int pm_begin_layer(unsigned priority, unsigned flags);   /* 1 = your mode runs now, as a layer */
+int pm_layer_top(void);       /* your mode runs and none of yours runs over it: its HUD and screen show */
+int pm_paused(void);          /* your mode runs under a layer begun with PM_LAYER_PAUSE_BELOW: hold its
+                                 clock, score nothing, wait */
+int pm_layers(void);          /* how many layers run (the base not counted) */
+int pm_mode_running_named(const char *name);   /* one of yours by that name runs (as pm_running_name
+                                                  named it, or its .name; case aside) */
+void pm_shot_claim(void);     /* in .shot, while yours runs: the shot is yours - the modes of yours running
+                                 under it see pm_shot_taken() */
+int pm_shot_taken(void);      /* in .shot: a mode of yours running over yours claimed this shot */
+void pm_as(const struct pm_mode *m);   /* one object running several modes at once (mode_file.c): the calls that
+                                          follow are made as m, another pm_mode of the same object (registered or
+                                          not), until the callback returns; its .shot, while m runs as a layer, is
+                                          called in m's place */
+
 /* ---- scoring ------------------------------------------------------------------------
  * Through the game's own scoring, so its playfield multiplier and its rules about when a
  * score may be added apply. Returns what was actually added (can be 0). A title whose
@@ -166,6 +193,9 @@ int pm_sound_priority_stock(unsigned request);
  * pm_sound_playing fills up to `max` requests (and their bus bits: 0x01 music, 0x02 voice) of
  * the channels playing now; returns how many play, or -1 when the port has no channel table. */
 int pm_sound_sid(unsigned request, unsigned sid);
+/* PAD-1637: the operator's MUSIC MODE now, 1..n (1 on a card without one): a mode's own sounds can have a file of
+ * their own for each music mode, on carriers of their own (mode_file.c `music@2` and the like) */
+unsigned pm_music_mode(void);
 /* Item 163: a sound of your own with NO stock sound id touched. For ONE play, every lookup of the
  * carrier's own record key `stock` takes `ours` instead - a record the build appended that no
  * descriptor names - and `request` plays at `priority` (no steal flag); the key and priority come
@@ -364,6 +394,62 @@ int pm_block_list(const unsigned char *ids, int n);
  * cannot block. */
 int pm_block_rules_keep(const unsigned char *ns, int n);
 int pm_block_rules_keep_names(const char *names);   /* the same by name: "Destruction Jackpot, Bridge" */
+/* PAD-1400: THE WHOLE GAME. A mode that IS the game: while it runs and a ball is in play, the game's own rules are
+ * switched off underneath it. Every one of the game's modes and rules the port names is held off (as
+ * pm_block_game_modes(1), with the mode's own list and kept rules), and the game's OWN calls are refused at their
+ * entry: its rules hear no shot (your .shot still does), it adds no points, makes no call and serves no multiball
+ * or rule ball save. Your own pm_score_add, pm_callout, pm_multiball_start... go through as always, so every point
+ * is yours. What stays the game's: ball handling, the trough, ball search, tilt (its warning too), the node bus,
+ * display and audio, each ball's start (up to its first switch), the end of the ball and its bonus, and the end
+ * of the game with its high-score entry, from the scores you gave. The mode keeps running through a drain (do not
+ * pm_end in .ball_end; a mode file's `game_modes own_game` does this for you) and ends at the game's end.
+ * 1 = on (0 to give the game its rules back; pm_end does too); 0 when this port cannot (no score_add or callout
+ * site to hold back), or the caller is not the running mode. The log says, each ball, how many of the game's
+ * calls were held back. */
+int pm_own_game(int on);
+int pm_own_game_on(void);    /* 1 while a mode of ours has the whole game */
+/* PAD-1406: THE FLIPPERS, for the mode that has the whole game (its rules are the ones that would kill them). Off and
+ * back on through the game's own all-flippers off and on (each flipper's enable, which the node board's rule follows:
+ * the coils fire at the game's own powers, from the board, as ever). The flippers alone: slingshots, pop bumpers,
+ * kickbacks and the ball devices play on. pm_flippers(0): off, while the ball lasts; pm_flippers(1): back on - only
+ * flippers a mode switched off (a tilt, the game's end of a ball and its own dead flippers are never undone). They
+ * come back by themselves when the mode ends or gives the game its rules back mid-ball, and at the next ball (the
+ * game's own ball start). 1 = done (or already off); 0 = refused, the reason in mode.log: not the mode that has the
+ * whole game, no game in play, a tilt, a drain to one running (pm_drain_to_one), or the port names no flippers off/on
+ * (`site flippers_off` / `flippers_on`: every newest Spike 2 build). pm_flippers_off: 1 while a mode has them off. */
+int pm_flippers(int on);
+int pm_flippers_off(void);
+/* PAD-1406: THE GAME'S OWN ONE-SHOT DEVICES, for the mode that has the whole game: a toy or kicker the game fires as one
+ * pulse (Uncanny X-Men's Sentinel kicking target, "sentinel_kick"), fired through the game's own function for it, at
+ * the operator's power and time for it. 1 = fired; 0 = refused, the reason in mode.log: not the whole game's mode, no
+ * game, a tilt, the operator disabled it, less than 1 s since the last, 20 already this minute, or this game has no
+ * such device (pm_coil_pulse_known). Coils a mode holds (pm_coil_hold) that the game's rules drive - X-Men's Cerebro
+ * post and Sentinel jaw (and on the LE its hand and finger) - are likewise the whole game's mode's alone. */
+int pm_coil_pulse(const char *name);
+int pm_coil_pulse_known(const char *name);
+/* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
+ * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
+ * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules
+ * make. 0 = let every ball go; a large n = hold whatever lands (n is cut to the device's capacity). The game's own keep
+ * comes back when the mode ends. 1 = done; 0 = refused, the reason in mode.log: not the whole game's mode, no game, a
+ * tilt, the trough or the auto plunger, a kind of device the game's call does not take, or no such device here.
+ * pm_device_balls: the balls in it now (-1 = no such device). pm_device_known: 1 when this game has it. */
+int pm_device_keep(const char *name, unsigned n);
+int pm_device_balls(const char *name);
+int pm_device_known(const char *name);
+/* PAD-1406: THE GAME'S KICKBACKS, for the mode that has the whole game: pm_kickback(1) switches every kickback the game
+ * has on (its node board rule fires it from its switch, at the game's power), pm_kickback(0) off, through the framework's
+ * own switch for each; what each was is put back when the mode ends. 1 = done; 0 = refused (not the whole game's mode, no
+ * game, a tilt, or no kickback here: of the newest builds only Guardians of the Galaxy has any). */
+int pm_kickback(int on);
+int pm_kickback_known(void);
+/* PAD-1406: A TOY'S OWN MOVES, for the mode that has the whole game: pm_toy(name, action) gives the game's own command
+ * for that move (Uncanny X-Men LE: pm_toy("sentinel_head", "up") / "down" - the Sentinel head, driven by its motor to
+ * its own switch the way the service menu's test page does; the game itself ignores it while the head moves or unless
+ * it sits at the other end). 1 = given; 0 = refused, the reason in mode.log (not the whole game's mode, no game, a
+ * tilt, under 1 s since the last move, or no such toy or move here). pm_toy_known: 1 when this game has that move. */
+int pm_toy(const char *name, const char *action);
+int pm_toy_known(const char *name, const char *action);
 
 /* ---- events -------------------------------------------------------------------------------
  * The game's rules talk through numbered EVENTS (a ball started, a multiball started, the
@@ -470,6 +556,12 @@ int pm_display_priority(unsigned priority);
  * layered foreground: your screen is under it); 0 otherwise. With no priority held (your mode
  * is not running: a qualification note) it looks at the game's display now (PAD-658). */
 int pm_display_covered(void);
+/* PAD-1464: 1 while the game's own start-of-game film plays (the video it shows over the whole glass when Start is
+ * pressed: Uncanny X-Men 0.98's GameIntro, about 15 s, no flipper skips it), and in the first moment of a game before
+ * the game has asked for it; 0 otherwise (a later ball, a later player, a title whose Start plays none). Every screen
+ * of yours is under that film, so a menu, a screen or a clock at the game's start waits it out (the kit's menu does:
+ * kit_menu). Found by the clip the game asks for as its game starts, on every Spike 2 build with clips. */
+int pm_start_film(void);
 /* PAD-662: 1 while a screen of the game's own is on the glass under the HUD - a background of its layered display
  * other than the main play (Godzilla's city): a mode of the game's, a multiball, a qualifying screen like
  * Mechagodzilla's DEFENSE NEO BARRIER, any of them, listed or not. Its scene letters the game's words where a mode's
@@ -545,6 +637,10 @@ int pm_balls_in_play(void);
  * 0 = the game refused (no game in play, a tilt) or the port lacks the call. During the game's
  * own multiball it only lengthens that multiball's save (the framework keeps the longer). */
 int pm_ball_save(unsigned seconds);
+/* PAD-1668: an extra ball for the player up, played as the game's own (its take-an-extra-ball count one higher: the
+ * port's `site challenge_extra_ball`, or `data extra_ball_count`). 1 = given; 0 = no game, a tilt, nine waiting, or
+ * not on this game. */
+int pm_extra_ball(void);
 /* PAD-733: drain to one ball - a multiball that ends with two or more balls still up (MODE_SDK.md "Drain to one
  * ball"). The game's flippers go dead (the flippers alone: pops, slings and the ball devices keep working) until the
  * balls drain; the last one's drain is a ball save's - the game serves it back to the shooter lane and the SAME ball
@@ -673,6 +769,13 @@ int pm_game_show_named(const char *name);   /* the same by the port's name for i
 void pm_game_show_stop(void);
 int pm_game_show_playing(void);
 int pm_game_shows(void);
+/* PAD-1476: any of the game's light shows by the game's OWN number for it (the numbers its own modes start them by:
+ * the Modes tab lists them per mode), through its own show starter, stopped by its own "stop every show with this
+ * number" (`site show_start`, `site show_stop_number`, `value show_count`). The same limits as pm_game_show (the
+ * running mode, in a game, one at a time, not while the ball ends, 20 s at most); pm_game_show_named("#211") is
+ * the same. pm_game_show_numbers: how many numbers the game's table has (0 = not on this game). */
+int pm_game_show_number(int num);
+int pm_game_show_numbers(void);
 
 /* ---- the shaker (PAD-414, PAD-474; MODE_SDK.md "The shaker") ---------------------------------------
  * Godzilla Premium/LE can have a shaker motor in the cabinet (optional on a Premium, fitted on an LE), and so
@@ -764,6 +867,169 @@ int pm_game_wizard_way(void);
  * and not, on James Bond's Right ramp, one of the game's henchman or villain modes. A claim not renewed for 250 ms is
  * gone; one of your modes beginning ends a hold. Shots from switches only (the port's switch lines). 1 = claimed. */
 int pm_lit_claim(uint64_t shots);
+/* PAD-1404: a menu's buttons to itself (MODE_SDK.md "A menu picked with the flippers"). The switches behind the button
+ * shots in `shots` (pm_shot("Left flipper button") ...: the card's buttons.cfg, PAD-1403, or the port's own `switch`
+ * lines for them, Godzilla's) are held back from the game
+ * while you ask - Start adds no player, Action launches no ball, a flipper press changes no lanes - and your button
+ * shots still come for every press. Ask again every tick while you want them: an ask not renewed for 500 ms lapses,
+ * and pm_button_hide(0) ends it at once; each switch is the game's again from its next press or release. The flippers
+ * themselves still flip (the node boards fire them). The number of switches held back; 0 = none (no button shot in
+ * `shots`, not in a game, or a build whose switch drain the runtime cannot hide from: the game sees them too). */
+int pm_button_hide(uint64_t shots);
+
+/* ---- PAD-1656: the cabinet buttons as levels (MODE_SDK.md "The buttons right now") ---------------------------------
+ * The button shots above say that something happened; a game played on the screen (a video mode) asks what the
+ * buttons are doing NOW: is the left flipper button down this step, how long has Action been held, how fast is it
+ * being mashed, are the flippers being alternated. pm_input() answers, filled once a step (each tick, before your
+ * .tick runs) from the same press and release edges the button shots count (the framework's switch drain, PAD-1403):
+ *
+ *   const struct pm_input *in = pm_input();
+ *   if (in->b[PM_BTN_ACTION].down && in->b[PM_BTN_ACTION].held_steps > 30) ...   held half a second
+ *   if (in->b[PM_BTN_LEFT].pressed) ...                                            a press this step
+ *   meter += in->alt_step;                                                         flippers alternated this step
+ *
+ * pressed / released COUNT the edges this step, so a tap shorter than a step reads pressed 1, released 1, down 0
+ * (never lost), and a mash faster than the steps still counts every press. held_steps is 1 on the step the button
+ * goes down and counts on while it stays down; a release and a new press in one step start it again at 1. per_sec
+ * is the presses in the last second (a mash at 8 a second reads 8). An alternation is a flipper button press that is
+ * the OTHER flipper from the flipper press before it (L R L R = 3), counted in the order the drain saw them. Only
+ * while a game is played: out of one every button reads up and nothing counts. presses and alternations count up
+ * from the game's start, pm_input_reset() or pm_screen_game(1). A button the game has not (three titles have no
+ * Action button), or a build whose buttons cannot be read, reads known 0 and never moves. Spike 2 only for now. */
+#define PM_BTN_LEFT   0
+#define PM_BTN_RIGHT  1
+#define PM_BTN_ACTION 2
+#define PM_BTN_START  3
+#define PM_BTN_N      4
+struct pm_button_level {
+    unsigned char known;              /* 1 = this game has the button and the runtime reads it */
+    unsigned char down;               /* held now */
+    unsigned char pressed;            /* presses this step (0 = none) */
+    unsigned char released;           /* releases this step */
+    unsigned held_steps;              /* steps it has been down, 1 on the step it went down; 0 while up */
+    unsigned held_ms;                 /* milliseconds since its press, timed from the switch edge itself (a slow
+                                       * frame does not stretch it) */
+    unsigned last_hold_ms;            /* how long the last press was held, set at its release, edge to edge (a tap
+                                       * inside one step too) */
+    unsigned per_sec;                 /* presses in the last second: the mash rate */
+    unsigned presses;                 /* presses since the game began, pm_input_reset or pm_screen_game(1) */
+};
+struct pm_input {
+    struct pm_button_level b[PM_BTN_N];
+    unsigned long step;               /* steps filled so far (one a tick) */
+    unsigned alternations;            /* flipper presses that were the other flipper from the one before */
+    unsigned alt_step;                /* of those, this step */
+    unsigned alt_per_sec;             /* in the last second */
+};
+const struct pm_input *pm_input(void);   /* never 0 */
+/* PAD-1660: the coin door's Service Select pressed in a game opens the service menu while the game goes on (Spike 2:
+ * the game still reads as in a game). A mode that covers the screen (a video mode) ends when this count moves.
+ * pm_service_known: 1 when the build named the switch (buttons.cfg `input service <id>`), else it never moves. */
+unsigned pm_service_presses(void);
+int pm_service_known(void);
+void pm_input_reset(void);               /* presses, alternations and the last second's counts back to 0 */
+
+/* ---- PAD-1656: screen game state (MODE_SDK.md "A game on the screen") -------------------------------------------
+ * While a game plays on the screen the pinball game must wait. pm_screen_game(1) puts it there, for the calling mode
+ * (running, base or layer, in a game), wrapping what the SDK already has:
+ *   PM_SG_BUTTONS   the flipper buttons, Action and Start are hidden from the game (pm_button_hide's hider, held for
+ *                   you while it lasts: Start adds no player, Action launches no ball, a flipper press changes no
+ *                   lanes) - pm_input and your button shots still see every press;
+ *   PM_SG_FLIPPERS  the flippers are dead (the game's all-flippers off; slings, pops and ball devices play on);
+ *   PM_SG_BALL      a ball in the scoop, or one that lands there, is held (past pm_scoop_hold's 10 s, for as long as
+ *                   it lasts, up to PM_SG_MAX_MS); a ball waiting in the shooter lane stays there, since Action is
+ *                   the game's no more (a cabinet's manual plunger is the player's own hand), and a ball the game
+ *                   would launch by itself (a ball save's serve, a ball left in the lane past the game's own time)
+ *                   stays too: the auto plunger does not fire for the game while it lasts. Begun with the ball in
+ *                   play, a ball the game serves to the lane meanwhile is held the same way. Left with it still
+ *                   there, Action or the plunger launches it;
+ *   PM_SG_SEARCH    the game's ball search is put off every step, as its own holds put it off;
+ *   PM_SG_CLOCK     the other modes of yours that run (the base under a layer, the layers beside it) read pm_paused()
+ *                   1: their clocks wait, they score nothing (mode_file.c's modes do so by themselves). Your own clock
+ *                   is yours to stop: pm_screen_game_on() says it lasts.
+ * It returns the PM_SG_ bits that took (0 = refused: not the running mode, no game, a tilt, or another mode has it;
+ * a part this port lacks is simply missing from the bits). pm_screen_game(0) leaves it and puts all of it back: the
+ * buttons are the game's from their next press or release, the flippers on (unless the game or a mode has them off
+ * for its own reason), the ball let go (the game kicks it out), the search's own countdown from its whole time. It
+ * is left by itself, all of it given back, when the mode ends (pm_end, or ended from outside), the game ends, the
+ * ball tilts, or PM_SG_MAX_MS pass. Returns the bits given back. Spike 2 only for now. */
+#define PM_SG_BUTTONS   0x01u
+#define PM_SG_FLIPPERS  0x02u
+#define PM_SG_BALL      0x04u
+#define PM_SG_SEARCH    0x08u
+#define PM_SG_CLOCK     0x10u
+#define PM_SG_MAX_MS    300000u
+unsigned pm_screen_game(int on);
+int pm_screen_game_on(void);             /* 1 while a mode of yours has the game in screen game state */
+/* 1 while a ball waits in the shooter lane (the game's launch flag, or its shooter lane switch as the switch drain
+ * has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the ball is served calls
+ * pm_screen_game(1) on the first step this reads 1: the game's own launch (Rush, Godzilla: ~0.5 s after the serve)
+ * is held from then on. */
+int pm_ball_in_shooter_lane(void);
+
+#ifdef PM_INPUT_FOLD
+/* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):
+ * presses[k] / releases[k] the edges since the last step, level[k] held now, known[k], alts the alternations since
+ * the last step, now the step's ms; press_ms[k] / release_ms[k] the ms of the button's latest press / release edge
+ * (0, or a null array: not known - the step's own ms stands in). No allocation, no libc. */
+#define PM__IN_RING 32
+struct pm__input_hist {
+    unsigned long down_at[PM_BTN_N];
+    unsigned long press_at[PM_BTN_N][PM__IN_RING];
+    unsigned press_w[PM_BTN_N];
+    unsigned long alt_at[PM__IN_RING];
+    unsigned alt_w;
+};
+static inline unsigned pm__in_last_second(const unsigned long *ring, unsigned w, unsigned long now)
+{
+    unsigned i, n = 0, have = w < PM__IN_RING ? w : PM__IN_RING;
+    for (i = 0; i < have; i++)
+        if (now - ring[i] < 1000ul) n++;
+    return n;
+}
+static inline void pm__input_reset(struct pm_input *in, struct pm__input_hist *h)
+{
+    int k;
+    for (k = 0; k < PM_BTN_N; k++) in->b[k].presses = 0, in->b[k].per_sec = 0, h->press_w[k] = 0;
+    in->alternations = in->alt_step = in->alt_per_sec = 0;
+    h->alt_w = 0;
+}
+static inline void pm__input_fold(struct pm_input *in, struct pm__input_hist *h, const unsigned *presses,
+                           const unsigned *releases, const int *level, const int *known, unsigned alts,
+                           unsigned long now, const unsigned long *press_ms, const unsigned long *release_ms)
+{
+    int k;
+    unsigned j;
+    in->step++;
+    for (k = 0; k < PM_BTN_N; k++) {
+        struct pm_button_level *b = &in->b[k];
+        unsigned dp = known[k] ? presses[k] : 0u, dr = known[k] ? releases[k] : 0u;
+        int was = b->down, now_down = known[k] && level[k];
+        /* PAD-1656: hold times from the edges (Led Zeppelin Pro under a busy rig: a 153 ms tap read 216 ms by the
+         * steps that saw it, the step after its release coming 85 ms late) */
+        unsigned long pt = press_ms && press_ms[k] && press_ms[k] <= now ? press_ms[k] : now;
+        unsigned long rt = release_ms && release_ms[k] && release_ms[k] <= now ? release_ms[k] : now;
+        unsigned long from = dp && rt > pt ? pt : was ? h->down_at[k] : rt;   /* the press the release ended */
+        b->known = (unsigned char)(known[k] != 0);
+        b->pressed = (unsigned char)(dp > 255u ? 255u : dp);
+        b->released = (unsigned char)(dr > 255u ? 255u : dr);
+        if (dr) b->last_hold_ms = rt > from ? (unsigned)(rt - from) : 0u;   /* a tap in one step: its own edges */
+        b->down = (unsigned char)(now_down != 0);
+        if (!now_down) b->held_steps = 0, b->held_ms = 0;
+        else if (dp || !was) { h->down_at[k] = dp ? pt : now; b->held_steps = 1; b->held_ms = (unsigned)(now - h->down_at[k]); }
+        else { b->held_steps++; b->held_ms = (unsigned)(now - h->down_at[k]); }
+        b->presses += dp;
+        for (j = 0; j < dp && j < PM__IN_RING; j++) h->press_at[k][h->press_w[k]++ % PM__IN_RING] = now;
+        if (h->press_w[k] >= 2u * PM__IN_RING) h->press_w[k] = PM__IN_RING + h->press_w[k] % PM__IN_RING;
+        b->per_sec = pm__in_last_second(h->press_at[k], h->press_w[k], now);
+    }
+    in->alt_step = alts;
+    in->alternations += alts;
+    for (j = 0; j < alts && j < PM__IN_RING; j++) h->alt_at[h->alt_w++ % PM__IN_RING] = now;
+    if (h->alt_w >= 2u * PM__IN_RING) h->alt_w = PM__IN_RING + h->alt_w % PM__IN_RING;
+    in->alt_per_sec = pm__in_last_second(h->alt_at, h->alt_w, now);
+}
+#endif
 
 /* ---- the game's own status bar (PAD-521; MODE_SDK.md "The game's status bar") ------------------------------------
  * James Bond LE shows each of its own modes in a coloured bar under the TV: the mode's name, the bar in the mode's
@@ -830,7 +1096,8 @@ int pm_ball_launch_known(void);                                      /* 1 = the 
  * Your tick goes on meanwhile, so the total you show then is drawn. The hold ends at its time, on
  * pm_ball_end_release (from your tick), or at once on a tilted ball. 1 = it will hold; 0 = not from .ball_end, a
  * tilted ball, or no PM_CAN_BALL_END_HOLD (the port's `site proc_sleep`). pm_ball_end_holding: 1 from the ask until
- * the game's end of ball goes on (watch it from your tick to take the total down then). */
+ * the game's end of ball goes on (watch it from your tick to take the total down then). The flippers are off for the
+ * hold, as at the game's own end of ball (PAD-1521; the port's flippers_off), and the game's next ball brings them back. */
 #define PM_CAN_BALL_END_HOLD 0x0800u  /* pm_ball_end_hold / pm_ball_end_release / pm_ball_end_holding */
 int pm_ball_end_hold(unsigned ms);
 void pm_ball_end_release(void);
@@ -880,6 +1147,17 @@ int pm_game_mode_done(unsigned id);
 int pm_game_mode_done_seen(unsigned id);                         /* 1 = its completion is seen here */
 int pm_game_modes_done(const unsigned char *ids, unsigned n);
 
+/* ---- a mode that runs WITH one of the game's own modes: its intro and outro (PAD-1537) -----------------------------
+ * pm_game_mode_follow(id, &starts, &stops): what the runtime sees of the game's mode id - 1 its start (the game's START
+ * going ahead: not taken by a mode in its place, not held off), 2 its every stop (a C++ title's STOP, any outcome), 4
+ * its stop only when it is completed (a plain-C title's COMPLETED audit or flag); 0 = none, or not a mode the port
+ * names. starts / stops (may be 0): how many of each this boot, counted on the game's thread - a change is the edge. */
+int pm_game_mode_follow(unsigned id, unsigned *starts, unsigned *stops);
+int pm_clip_swap_next(const char *ours, unsigned ms);   /* every one-shot clip the game plays in the next ms (400
+                                                          when 0) plays `ours`, a clip of the video bank; 1 = armed */
+int pm_game_mode_stop(unsigned id, int won);   /* for a test: the game's STOP of its mode id (C++ titles), as its clock
+                                                  running out calls it, while it runs for the player up; 1 = called */
+
 /* ---- spare switches and driver outputs (PAD-826; MODE_SDK.md "Spare switches and outputs") -------------------------
  * For hardware a mod ADDS: a switch wired to a node board input the game has no switch on, a coil, flasher or toy
  * wired to a driver output the game never fires. Both are named by the board's own numbers: the node (8, 9 ... as the
@@ -914,5 +1192,104 @@ int pm_spare_drive(unsigned node, unsigned output, unsigned pulse_power, unsigne
 int pm_spare_pulse(unsigned node, unsigned output, unsigned power, unsigned ms);
 void pm_spare_off(unsigned node, unsigned output);
 int pm_spare_output(unsigned node, unsigned output);
+
+/* ---- PAD-1402: saved progress - numbers a mode keeps between games ------------------------------------------------
+ * A small store on the card (/dump/pad_saved_progress, 16 KB) that outlives the game, the power-off and a new game:
+ * a Story mode's chapter, New Game Plus, a character unlocked for good. Values are long longs by `key` (letters,
+ * digits and _ . : -, up to 47), per OWNER: player 0 is the machine's (one for everyone), players 1-4 that player's -
+ * their Stern Insider Connected login while they are logged in, else the game's player slot. The service menu's SAVED
+ * PROGRESS row (Keep / Clear) clears every value, and so does a factory reset. The store is on only when the card's
+ * modes use it (the Write looks for `pm_saved_` in their C); otherwise get answers dflt and put does nothing.
+ *
+ * pm_saved_get: the value, or dflt when there is none (or the store is off).
+ * pm_saved_put: 1 kept (written to the card within two seconds), 0 not (store off, a bad key). Cheap when unchanged.
+ * pm_saved_stamp: changes whenever player p's owner changes (they log in or out) or the store is cleared - read your
+ *   values again then. 0 when the store is off. */
+long long pm_saved_get(const char *key, unsigned player, long long dflt);
+int pm_saved_put(const char *key, unsigned player, long long value);
+unsigned pm_saved_stamp(unsigned player);
+
+/* ---- PAD-1668: the operator's VIDEO MODES -------------------------------------------------------------------------
+ * A card that carries a video mode has VIDEO MODES in the game's own service menu (Adjustments, beside CO-OP PLAY):
+ * the operator's say over how the video modes play. pm_video_modes: 0 Off, 1 Short, 2 Normal, 3 Long - read from
+ * the row each call, so a change in the menu counts at once; 2 when the card has no such setting (or its value cannot
+ * be read). Never outside 0..3. */
+int pm_video_modes(void);
+
+/* ---- PAD-1479: online co-op - counts sent with each game's report ----------------------------------------------
+ * The score feed (PAD-1204; MODE_SDK.md "Online co-op") posts each game's report to the owner's server; with online
+ * co-op on it names the campaign, team and machine, and carries the game's online COUNTS: numbers your modes add up
+ * through the game ("pokemon_rescued", "cities_saved"), up to 8 names a game (letters, digits, _ - . up to 23).
+ * The server adds them to the team's totals. The counts start from nothing at each game's start.
+ * pm_online_add: 1 counted; 0 not (the feed is off, no game is being played, 8 names already, a bad name).
+ * pm_online_count: this game's count so far (0 when none). pm_online: 1 when the card plays in a campaign. */
+int pm_online_add(const char *name, long long n);
+long long pm_online_count(const char *name);
+int pm_online(void);
+
+/* ---- PAD-1655: moving pictures on the glass (MODE_SDK.md "Moving pictures") --------------------------------------
+ * Your mode draws pictures of its own over the game's display, placed freely every frame: what a video mode is built
+ * from. Pictures come in a SET, one file the app packs (PNGs and the card's own fonts, `.padgfx`; gfx_set.py), beside
+ * mode.so on the card or in /dump in the emulator. They are drawn at the end of each of the game's frames, over all of
+ * it, at the game's own frame rate; nothing of the game's display is held back, and when your mode ends what it drew
+ * is gone at the next frame, its pictures freed, and the display is the game's exactly as it was.
+ *
+ * Coordinates are on a STAGE, 1360x768 unless pm_gfx_stage says otherwise, top left 0,0, y down; it is scaled to the
+ * machine's screen in proportion and centred. Build a LIST each tick between pm_gfx_begin and pm_gfx_end; the newest
+ * one finished is what every frame draws (draw nothing new and the last list stays; pm_gfx_clear takes it off).
+ * Quads are drawn by `depth`, lowest first, and in call order among equals. Only a running mode draws.
+ *
+ * pm_gfx_load: the set's handle (1..8), or 0 (not found, not a set, 8 held, or no drawing on this game: the log says
+ *   which). Its pictures go to the GPU over the next frames (a few MB a frame); pm_gfx_ready says when they are all
+ *   there - a quad of a picture not yet there is left out. The set is freed when your mode ends, or by pm_gfx_free.
+ * pm_gfx_picture: a picture of the set by its name (the PNG's, without .png), or 0. pm_gfx_picture_size its size.
+ * pm_gfx_font: a font of the set by name ("" or 0: its first), or 0.
+ * pm_gfx_quad: one picture (or, pic 0, a plain box sw x sh in tint's colour); sx, sy, sw, sh the part of the picture
+ *   (sw or sh 0: all of it); its ANCHOR ax, ay (0..1 inside that part: 0, 0 its top left, 0.5, 0.5 its centre) lands
+ *   at x, y, and it is scaled (scale_x / scale_y, 0 = 1, negative flips) and turned (degrees, clockwise) about it;
+ *   alpha 0..1 (0 draws nothing: set it); tint PM_RGB multiplied in (0 = none, the picture's own colours); blend
+ *   PM_GFX_NORMAL (over) or PM_GFX_ADD (light added: glows, sparks). Pictures are drawn premultiplied (a set's
+ *   picture may be stored either way; gfx_set.py says which). 1 added, 0 not (no list open, a bad picture,
+ *   PM_GFX_MAX_QUADS in the list already - said once in the log).
+ * pm_gfx_box: a plain box, top left x, y. pm_gfx_text: words in a font of a set, each line's top at y, x at its
+ *   left / centre / right edge (PM_ALIGN_*), `size` the line's pixel size (0: the size it was packed at); '
+' starts a
+ *   line; returns the widest line's width. pm_gfx_text_width measures without drawing.
+ * pm_gfx_cover: 1 covers the whole of the game's display with rgb under your quads, so its HUD and clips do not show
+ *   through (the game goes on drawing under it); 0 shows it again. It ends with your mode. */
+#define PM_GFX_MAX_QUADS 2048
+#define PM_GFX_NORMAL    0
+#define PM_GFX_ADD       1
+#define PM_ALIGN_LEFT    0
+#define PM_ALIGN_CENTER  1
+#define PM_ALIGN_RIGHT   2
+struct pm_quad {
+    int pic;                          /* pm_gfx_picture's; 0 = a plain box */
+    float sx, sy, sw, sh;             /* the part of the picture, in its pixels (sw, sh 0: the whole picture) */
+    float x, y;                       /* where its anchor lands on the stage */
+    float ax, ay;                     /* the anchor inside the part, 0..1 (0, 0: top left) */
+    float scale_x, scale_y;           /* 0 = 1 */
+    float turn;                       /* degrees, clockwise */
+    float alpha;                      /* 0..1 */
+    unsigned tint;                    /* PM_RGB; 0 = none */
+    float depth;                      /* lowest first */
+    unsigned blend;                   /* PM_GFX_NORMAL or PM_GFX_ADD */
+};
+int pm_gfx_load(const char *file);
+int pm_gfx_ready(int set);
+void pm_gfx_free(int set);
+int pm_gfx_picture(int set, const char *name);
+int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h);
+int pm_gfx_font(int set, const char *name);
+void pm_gfx_stage(unsigned w, unsigned h);
+int pm_gfx_begin(void);
+int pm_gfx_quad(const struct pm_quad *q);
+int pm_gfx_box(float x, float y, float w, float h, unsigned rgb, float alpha, float depth);
+float pm_gfx_text(int font, const char *s, float x, float y, float size, int align, unsigned rgb, float alpha,
+                  float depth);
+float pm_gfx_text_width(int font, const char *s, float size);
+int pm_gfx_end(void);
+void pm_gfx_clear(void);
+void pm_gfx_cover(int on, unsigned rgb);
 
 #endif

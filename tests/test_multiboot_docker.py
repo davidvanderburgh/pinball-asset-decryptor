@@ -348,8 +348,8 @@ def test_the_image_carries_the_arm_toolchain_and_qemu_for_stern_spike2():
 #: package list under an unchanged tag reaches nobody who needs it - which is
 #: the mistake PAD-194's fix would have made.  Change one, change both.
 _IMAGE_AS_AGREED = (
-    "pad-multiboot:5",
-    "68307675b7e90eba9c7e3c40e0430119caf79233cb698ff5a86917963164e79e",
+    "pad-multiboot:7",
+    "4d22f0616bdd7334a74042773ba3598a7806f3ba08d58bd2fb8b9543f9e50a66",
 )
 
 

@@ -74,7 +74,8 @@ def test_cabinet_lights_from_led_io_and_the_platform_places(tmp_path):
 
 def test_settings_defaults_and_updates():
     c = padcabinet.settings({})
-    assert c == {"backglass": 0, "hide_dmd": False, "dof_start": 0, "dof_lockdown": 0, "gi_bulbs": {}}
+    assert c == {"backglass": 0, "hide_dmd": False, "dof_start": 0, "dof_lockdown": 0, "dof_shaker": 0, "dof_strips": 0, "strip_parts": 1,
+                 "gi_bulbs": {}}
     kit = padcabinet.update({"library": "x"}, backglass=2, hide_dmd=True, dof_start=190)
     assert kit["library"] == "x"
     kit = padcabinet.set_bulbs(kit, "jaws_le", ["g1", "g2", ""])
@@ -239,6 +240,60 @@ def test_bridge_sends_the_buttons_to_dof_as_e_events(tmp_path):
     assert not [g for g in dof.got if g[0] == "E"]
 
 
+def _coil_data(pc, fires):
+    """A padled block with coil (node, idx) fired `fires[(node, idx)]` times."""
+    import coilmap
+    data = bytearray(pc.READ_N)
+    for (node, idx), n in fires.items():
+        data[coilmap.COIL_OFF + node * 16 + idx] = n
+    return bytes(data)
+
+
+def test_bridge_sends_the_shaker_motor_to_dof(tmp_path):
+    """PAD-1460 (Mike St P: "integrate the stern shaker motor activity with the
+    DOF shaker motor"): the machine's SHAKER MOTOR - group 5 index 0, node 1
+    coil 0 here - goes to DOF as the kit's shaker E event while it runs."""
+    kit = padcabinet.update({}, dof_shaker=192)
+    pc, b = _bridge(tmp_path, kit)
+    assert b.cab_shaker == (1, 0)
+    dof = FakeDOF()
+    assert b.dof_init("mtl_180h", "x.vpx", factory=lambda: dof)
+    t = 100.0
+    b._poll_coils(_coil_data(pc, {}), t)                    # first look: nothing fired
+    b._poll_dof(_data(pc, {}))
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 0.01)    # the game shakes
+    b._poll_dof(_data(pc, {}))
+    b._poll_dof(_data(pc, {}))                              # still on: nothing again
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 5)       # the board ended it
+    b._poll_dof(_data(pc, {}))
+    b.dof_finish()
+    assert [g for g in dof.got if g[0] == "E"] == [("E", 192, 0), ("E", 192, 1), ("E", 192, 0)]
+    # another coil firing is no shake
+    pc, b = _bridge(tmp_path / "2", kit)
+    dof = FakeDOF()
+    b.dof_init("mtl_180h", "x.vpx", factory=lambda: dof)
+    b._poll_coils(_coil_data(pc, {}), t)
+    b._poll_coils(_coil_data(pc, {(1, 1): 1}), t + 0.01)
+    b._poll_dof(_data(pc, {}))
+    b.dof_finish()
+    assert [g for g in dof.got if g[0] == "E"] == [("E", 192, 0)]
+    # no shaker number set: nothing sent; a title with no shaker: nothing to send
+    pc, b = _bridge(tmp_path / "3", {})
+    dof = FakeDOF()
+    b.dof_init("mtl_180h", "x.vpx", factory=lambda: dof)
+    b._poll_coils(_coil_data(pc, {}), t)
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 0.01)
+    b._poll_dof(_data(pc, {}))
+    b.dof_finish()
+    assert not [g for g in dof.got if g[0] == "E"]
+    pc = pytest.importorskip("padcontroller")
+    b = pc.Bridge()
+    b.set_game("metallica_spike")
+    coil5 = DEVICE_XY + "coil      KNOCKER                                0     0   30   30    5     0  -      x\n"
+    b._read_cabinet(_tables(tmp_path / "4", device=coil5), kit=kit)
+    assert b.cab_shaker is None
+
+
 def test_bridge_lights_the_backglass_bulbs_with_backbox_gi(tmp_path):
     kit = padcabinet.set_bulbs({}, "metallica_spike", ["g1", "g2"])
     pc, b = _bridge(tmp_path, kit)
@@ -274,6 +329,62 @@ def test_controller_com_hands_the_backglass_over(tmp_path):
     assert seen == ["b2s", "finish"]
 
 
+def test_controller_statement_calls_leave_the_scripts_variables_alone():
+    # PAD-1496: pywin32 writes a call's return value into the first variable a
+    # VBScript statement call passes (by reference). `Controller.PadB2S PadB2S`
+    # left PadB2S = True, so an original table's DOF went to PAD.Controller and
+    # was dropped; `Controller.PadDOF "E", DOFevent, 1` left DOFevent Null.
+    # Proven under cscript against the registered controller: an empty tuple
+    # writes nothing back, and VBScript sets PROPERTYGET when it uses the result.
+    pc = pytest.importorskip("padcontroller")
+    ctl = pc.PadController.__new__(pc.PadController)
+    ctl.bridge = pc.Bridge()
+    ctl.props = {}
+    ctl.bridge.b2s_attach = lambda obj: True
+    M, G, P = pc.DISPATCH_METHOD, pc.DISPATCH_PROPERTYGET, pc.DISPATCH_PROPERTYPUT
+    assert ctl._dynamic_("PadB2S", 0, M, ["b2s"]) == ()                # Controller.PadB2S PadB2S
+    assert ctl._dynamic_("PadB2S", 0, M | G, ["b2s"]) is True          # ok = Controller.PadB2S(PadB2S)
+    assert ctl._dynamic_("PadDOF", 0, M, ["E", 141, 1]) == ()
+    assert ctl._dynamic_("Switch", 0, P, [1062, True]) == ()           # Controller.Switch(sw) = True
+    assert ctl._dynamic_("Switch", 0, M | G, [1062]) is True           # x = Controller.Switch(1062)
+    anything = pc._Anything()
+    assert anything._dynamic_("Value", 0, P, ["volume", 5]) == ()
+    assert anything._dynamic_("Value", 0, M | G, ["volume"]) == 0
+    assert anything._dynamic_("Value", 0, M, ["volume"]) == ()
+
+
+def test_controller_release_lets_go_of_the_run_b2s_and_dof():
+    # PAD-1496: a table released without PadB2SFinish (no exit sub) kept the
+    # controller process up for good, B2S.Server's thread a live COM reference,
+    # and any DOF it hosted held the cabinet's devices for the next table
+    pc = pytest.importorskip("padcontroller")
+    ctl = pc.PadController.__new__(pc.PadController)
+    ctl.bridge = b = pc.Bridge()
+    ctl.props = {}
+    got = []
+
+    class FakeB2S:
+        def B2SSetData(self, n, v):
+            got.append(("data", n, v))
+
+    class FakeDof:
+        up = True
+
+        def finish(self):
+            got.append("dof finish")
+
+    assert b.b2s_attach(FakeB2S(), direct=True)
+    b.dof = FakeDof()
+    b.running = True
+    b.stop = lambda: got.append("stop") or setattr(b, "running", False)
+    host = b.b2s
+    ctl.__del__()
+    assert got == ["stop", "dof finish"]
+    assert b.b2s is None and b.dof is None and not host.up
+    ctl.__del__()                                   # a second release does nothing more
+    assert got == ["stop", "dof finish"]
+
+
 def test_patch_and_setup_write_the_res(tmp_path, monkeypatch):
     import padlaunch
     import padvpx
@@ -289,7 +400,7 @@ def test_patch_and_setup_write_the_res(tmp_path, monkeypatch):
     got = vpxsetup.set_cabinet({"backglass": 2, "dof_start": 190}, tables_dir=str(tables), mons=MONS)
     assert got["cabinet"]["backglass"] == 2 and got["cabinet"]["dof_start"] == 190
     assert [m["n"] for m in got["cabinet"]["screens"]] == [1, 2, 3]
-    assert got["cabinet"]["suggested"] == {"start": 190, "lockdown": 191}
+    assert got["cabinet"]["suggested"] == {"start": 190, "lockdown": 191, "shaker": 192, "strips": 200}
     # only the table with a backglass beside it gets a .res
     assert (tables / "Jaws (PAD).res").exists() and not (tables / "Godzilla (PAD).res").exists()
     assert json.load(open(kit_path))["cabinet"]["backglass"] == 2
@@ -349,3 +460,107 @@ def test_padspike2_hands_b2s_to_the_controller(tmp_path, pre, want):
     r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60, env=env)
     assert not r.stderr.strip(), r.stdout + r.stderr
     assert r.stdout.split() == want
+
+
+class FakeB2SData(FakeB2S):
+    def B2SSetData(self, number, value):
+        self.got.append(("E", number, value))
+
+
+def test_bridge_sends_the_shaker_through_b2s_without_a_dof_of_its_own(tmp_path):
+    """PAD-1480 (Mike St P: E192 mapped to the shaker, nothing on Jaws): an
+    original table PAD drives keeps its DOF inside B2S.Server, PAD hosts none,
+    so the cabinet's E events go to B2S.Server as B2SSetData (controller.vbs's
+    own DOF sub), each change once; with PAD's own DOF up they go there only."""
+    kit = padcabinet.update({}, dof_shaker=192, dof_start=190)
+    pc, b = _bridge(tmp_path, kit)
+    fake = FakeB2SData()
+    assert b.b2s_attach(fake, direct=True)
+    t = 100.0
+    b._poll_coils(_coil_data(pc, {}), t)
+    b._poll_b2s_dof(_data(pc, {}))
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 0.01)    # the game shakes
+    b._poll_b2s_dof(_data(pc, {(1, 2): 255}))               # and lights start
+    b._poll_b2s_dof(_data(pc, {(1, 2): 255}))               # unchanged: nothing again
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 5)       # the board ended it
+    b._poll_b2s_dof(_data(pc, {(1, 2): 255}))
+    b.b2s_finish()
+    assert fake.got == [("E", 190, 0), ("E", 192, 0), ("E", 190, 255), ("E", 192, 1), ("E", 192, 0)]
+    # nothing set: nothing sent through B2S either
+    pc, b = _bridge(tmp_path / "2", {})
+    fake = FakeB2SData()
+    b.b2s_attach(fake, direct=True)
+    b._poll_coils(_coil_data(pc, {}), t)
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), t + 0.01)
+    b._poll_b2s_dof(_data(pc, {(1, 2): 255}))
+    b.b2s_finish()
+    assert fake.got == []
+
+
+def test_poll_routes_cabinet_events_to_one_dof_only():
+    src = open(os.path.join(VPX, "padcontroller.py"), encoding="utf-8").read()
+    i = src.index("            if self.b2s and self.b2s.up:\n                self._poll_b2s(data)")
+    assert "if not (self.dof and self.dof.up):\n                    self._poll_b2s_dof(data)" in src[i:i + 200]
+
+
+def test_the_log_says_when_the_game_ran_its_shaker(tmp_path, monkeypatch):
+    """PAD-1608 (Mike St P: Pro games send no shaker to DOF): a Pro build runs
+    its shaker exactly as the LE does, but the controller log never said
+    whether the game had shaken, so a report could not tell PAD from the DOF
+    config. The first run is logged, then every 30 s how often and how long."""
+    kit = padcabinet.update({}, dof_shaker=192)
+    pc, b = _bridge(tmp_path, kit)
+    said = []
+    monkeypatch.setattr(pc, "log", lambda s: said.append(s) if s.startswith("DOF shaker") else None)
+    route = "the DOF in B2S.Server"
+    b._poll_coils(_coil_data(pc, {}), 0.0)
+    b._note_shaker(route, now=0.0)
+    assert said == []                                          # no shake, nothing said
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), 1.0)            # the game shakes
+    b._note_shaker(route, now=1.0)
+    assert said == ["DOF shaker: the game ran its shaker motor (node 1 coil 0), sent as E192 to"
+                    " the DOF in B2S.Server"]
+    b.sol_state[b._sol_num((1, 0))] = 0                        # the board ended it 0.5 s on
+    b._note_shaker(route, now=1.5)
+    b.sol_state[b._sol_num((1, 0))] = 1                        # and a second one
+    b._note_shaker(route, now=10.0)
+    b.sol_state[b._sol_num((1, 0))] = 0
+    b._note_shaker(route, now=11.0)
+    assert len(said) == 1
+    b._note_shaker(route, now=31.0)
+    assert said[-1] == ("DOF shaker, last 31 s: the game ran it 2 times, 1.5 s in all, sent as E192 to"
+                        " the DOF in B2S.Server")
+    b._note_shaker(route, now=62.0)                            # a quiet 30 s says nothing
+    assert len(said) == 2
+    # the Shaker box off: the log says the shake went nowhere, and why
+    pc, b = _bridge(tmp_path / "off", {})
+    said.clear()
+    monkeypatch.setattr(pc, "log", lambda s: said.append(s) if s.startswith("DOF shaker") else None)
+    b._poll_coils(_coil_data(pc, {}), 0.0)
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), 1.0)
+    b._note_shaker(route, now=1.0)
+    assert said == ["DOF shaker: the game ran its shaker motor (node 1 coil 0), not sent: the Shaker box"
+                    " on the Visual Pinball tab's Cabinet row is off (192 suggested)"]
+
+
+def test_both_routes_log_the_shaker(tmp_path, monkeypatch):
+    kit = padcabinet.update({}, dof_shaker=192)
+    pc, b = _bridge(tmp_path, kit)
+    said = []
+    monkeypatch.setattr(pc, "log", lambda s: said.append(s))
+    dof = FakeDOF()
+    b.dof_init("mtl_180h", "x.vpx", factory=lambda: dof)
+    b._poll_coils(_coil_data(pc, {}), 100.0)
+    b._poll_coils(_coil_data(pc, {(1, 0): 1}), 100.01)
+    b._poll_dof(_data(pc, {}))
+    b.dof_finish()
+    assert any(s.startswith("DOF shaker: the game ran") and "PAD's own DOF" in s for s in said)
+    pc2, b2 = _bridge(tmp_path / "b2s", kit)
+    said.clear()
+    fake = FakeB2SData()
+    assert b2.b2s_attach(fake, direct=True)
+    b2._poll_coils(_coil_data(pc2, {}), 100.0)
+    b2._poll_coils(_coil_data(pc2, {(1, 0): 1}), 100.01)
+    b2._poll_b2s_dof(_data(pc2, {}))
+    b2.b2s_finish()
+    assert any(s.startswith("DOF shaker: the game ran") and "B2S.Server" in s for s in said)

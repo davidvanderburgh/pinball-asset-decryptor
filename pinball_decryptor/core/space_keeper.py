@@ -18,6 +18,12 @@ have clearly stopped being used:
     the Windows temp folder's PAD folders - once nothing inside has changed
     for :data:`STALE_SECS` (a day).  A run that is still going writes all
     the time; a day of silence is a run that ended without cleaning up.
+    PAD-1596: the temp folder's names are core/pad_temp.py's (every one the
+    app makes); a folder whose maker still runs is never taken, and one
+    whose maker has ended goes after :data:`RECENT_SECS` (an hour).
+  * A KEPT CACHE'S ENTRIES in the temp folder (Stern's card copies, clips
+    and compiled objects; the card menu previews) not used for 30 days (7
+    for the previews), and a half-written one whose writer has gone.
   * HALF-UNPACKED GAMES (``*.partial`` / ``*.part`` in an emulator's cache)
     on the same rule.
   * AN EMULATOR'S UNPACKED GAME not started for :data:`UNUSED_SECS` (30
@@ -35,7 +41,7 @@ NEVER: anything of an emulator whose game is running, anything a process has
 open or is working in, anything started in the last hour, settings and high
 scores (``nv*``), save states, the emulators' own Python, a folder the rig
 did not make (``Leftover:`` rows are offered in the window, never removed
-here), and Stern's deliberate build caches in the temp folder.
+here), and the app's deliberate caches in the temp folder as a whole.
 
 ROOM LEFT IS NOT ``df``.  WSL's disk is a file that grows on the Windows
 drive; its own ``df`` reports the virtual size (often 1 TB) and says nothing
@@ -55,13 +61,18 @@ import shutil
 import threading
 import time
 
-from . import host_temp, wsl_disk
+from . import host_temp, pad_temp, wsl_disk
 
 log = logging.getLogger(__name__)
 
 STALE_SECS = 24 * 3600
 UNUSED_SECS = 30 * 24 * 3600
 RECENT_SECS = 3600
+#: PAD-1597: a rig's "Leftover:" folder (Manage disk space lists them under
+#: each emulator) goes once nothing has touched it for this long and no game
+#: of that emulator runs.  Longer than a staging leftover's day: these sit
+#: beside the rig's own folders, and a session may come back to one.
+RIG_LEFTOVER_SECS = 7 * 24 * 3600
 #: The room an extract needs: the biggest titles want 20+ GB while they
 #: stage, and a game unpacked for an emulator 4-8 GB.  15 GB keeps a normal
 #: extract safe without clearing every game off a small disk.
@@ -71,11 +82,22 @@ FLOOR_BYTES = 15 * 1024 ** 3
 CHECK_EVERY_SECS = 30 * 60
 #: A full run at most this often - unless the room left is under the floor.
 MIN_INTERVAL_SECS = 6 * 3600
+#: PAD-1458: the app's WSL disks are compacted when one holds more than it
+#: uses by its slack (:func:`giveback_slack`): this much, or
+#: GIVEBACK_SLACK_SHARE of the file, whichever is larger.  PAD-1600: it was
+#: 20 GB a disk and weekly, so with four disk files up to 80 GB sat trapped
+#: on C: - the difference between working and "disk full" on a 256 GB laptop.
+GIVEBACK_SLACK_BYTES = 5 * 1024 ** 3
+GIVEBACK_SLACK_SHARE = 0.10
+#: ...looked at this often; a clean-up that freed more than the slack makes
+#: it due at once (``giveback_owed``, see :func:`owe_giveback`).
+GIVEBACK_EVERY_SECS = 24 * 3600
 #: Under this a leftover is noise, and the small ones in /var/tmp are often
 #: a rig's live logs or settings (jjp_devices.json, jjp_ui.log).
 _MIN_LEFTOVER = 1 << 20
 
-#: Never removed from the temp folder: Stern keeps these on purpose.
+#: Never removed whole from the temp folder: the app keeps these on purpose
+#: (core/pad_temp.py ``kept``); a cache's own entries age out (``child_days``).
 _HOST_KEEP = frozenset(getattr(host_temp, "_SPIKE2_KEPT", {}))
 
 _lock = threading.Lock()
@@ -155,8 +177,13 @@ def set_auto(on):
 #   C <root> <bytes> <last> <path>   an emulator cache entry; <last> is the
 #                                    newest of its own date and its markers
 #   B <build> <entry>                a PB I/O-board build stacked on <entry>
-_SCAN = r"""
-df -B1 --output=avail,used /var/tmp | tail -1 | awk '{print "D\t" $1 "\t" $2}'
+#   W <path>                         a JJP builder's work folder a process
+#                                    names or works in (wsl_disk.WORK_BUSY)
+#   R <root> <bytes> <newest> <path> a top-level folder of an emulator's root
+#                                    that may be a leftover (PAD-1597)
+#: The L and H lines alone: what runs and what is held.  PAD-1599 asks the
+#: same of the user's previous Linux (core/old_distro.py).
+SCAN_LIVE = r"""
 for r in /var/tmp/pad_*/; do
   r=${r%/}; n=${r##*/}
   case $n in pad_aaiw_*) continue ;; esac
@@ -175,9 +202,19 @@ done | grep -aE '^/(var/)?tmp/' | sort -u | sed 's/^/H\t/'
 cat /sys/block/loop*/loop/backing_file 2>/dev/null | sed 's/^/H\t/'
 awk '{print $5}' /proc/self/mountinfo | grep -aE '^/(var/)?tmp/' |
   sed 's/\\040/ /g; s/^/H\t/'
-newest() { find "$1" -xdev -printf '%T@\n' 2>/dev/null | sort -rn | head -1 | cut -d. -f1; }
-find /tmp /var/tmp -maxdepth 1 \( -name 'cgc_stage_*' -o -name 'bof_*' \
-    -o -name 'jjp_*' -o -name 'pad_aaiw_*' \) 2>/dev/null |
+"""
+_SCAN = r"""
+df -B1 --output=avail,used /var/tmp | tail -1 | awk '{print "D\t" $1 "\t" $2}'
+""" + SCAN_LIVE + r"""
+# The newest change on the entry's own filesystem: -xdev still lists a mount
+# point, whose date is the mounted thing's - a killed JJP build's ISO mount
+# is not activity in its work folder (PAD-1597).
+newest() {
+  d=$(stat -c %d "$1" 2>/dev/null)
+  find "$1" -xdev -printf '%D %T@\n' 2>/dev/null |
+    awk -v d="$d" '$1 == d {print $2}' | sort -rn | head -1 | cut -d. -f1
+}
+find /tmp /var/tmp -maxdepth 1 \( @NAMES@ \) 2>/dev/null |
 while IFS= read -r p; do
   s=$(du -sxb "$p" 2>/dev/null | cut -f1)
   [ "${s:-0}" -ge @MIN@ ] || continue
@@ -204,6 +241,18 @@ for c in /var/tmp/jjp_*/; do
   s=$(du -sxb "$c" 2>/dev/null | cut -f1)
   printf 'C\tjjp\t%s\t%s\t%s\n' "${s:-0}" "${last:-0}" "$c"
 done
+for r in /var/tmp/pad_*/; do
+  r=${r%/}; n=${r##*/}
+  case $n in pad_aaiw_*|pad_jjpmulti_work*|pad_jjpmodes_work*|@BOFMULTI@) continue ;; esac
+  for c in "$r"/*/; do
+    [ -d "$c" ] || continue
+    c=${c%/}; nm=${c##*/}
+    case $nm in cache|rig[0-9]*|nv|nv[0-9]*|home|lower|loctmp|py27*|py3*|mamba*|env*|bin*|site*) continue ;; esac
+    s=$(du -sxb "$c" 2>/dev/null | cut -f1)
+    [ "${s:-0}" -ge @MIN@ ] || continue
+    printf 'R\t%s\t%s\t%s\t%s\n' "$n" "$s" "$(newest "$c")" "$c"
+  done
+done
 for b in /var/tmp/pad_pbio/cache/build-*/; do
   [ -f "$b/layers" ] || continue
   b=${b%/}
@@ -211,14 +260,19 @@ for b in /var/tmp/pad_pbio/cache/build-*/; do
     while IFS= read -r e; do printf 'B\t%s\t%s\n' "$b" "$e"; done
 done
 true
-""".replace("@MIN@", str(_MIN_LEFTOVER)).replace("@BOFMULTI@",
-                                                  wsl_disk.BOFMULTI_ROOT)
+""" + "{\n" + (wsl_disk.WORK_BUSY % " ".join(
+    "/var/tmp/%s*" % n for n in wsl_disk.JJP_WORK)) + "} | sed 's/^/W\\t/'\n"
+_SCAN = _SCAN.replace("@MIN@", str(_MIN_LEFTOVER)).replace(
+    "@BOFMULTI@", wsl_disk.BOFMULTI_ROOT).replace(
+    "@NAMES@", " -o ".join("-name '%s'" % n for n in wsl_disk._SCAN_NAMES))
 
 
 def parse_scan(text):
-    """The scan's lines -> ``{free, used, live, held, staging, cache, deps}``."""
+    """The scan's lines -> ``{free, used, live, held, staging, cache, deps,
+    work_busy, rig_left}``."""
     out = {"free": None, "used": None, "live": set(), "held": set(),
-           "staging": [], "cache": [], "deps": {}}
+           "staging": [], "cache": [], "deps": {}, "work_busy": set(),
+           "rig_left": []}
     for line in (text or "").splitlines():
         bits = line.rstrip("\r").split("\t")
         tag = bits[0]
@@ -238,6 +292,12 @@ def parse_scan(text):
                                      "path": bits[4]})
             elif tag == "B" and len(bits) == 3:
                 out["deps"].setdefault(bits[2], []).append(bits[1])
+            elif tag == "W" and len(bits) == 2:
+                out["work_busy"].add(bits[1].rstrip("/"))
+            elif tag == "R" and len(bits) == 5:
+                out["rig_left"].append({"root": bits[1], "size": int(bits[2]),
+                                        "last": int(bits[3] or 0),
+                                        "path": bits[4]})
         except ValueError:
             continue
     return out
@@ -280,10 +340,35 @@ def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES):
         if not (wsl_disk._is_safe_staging_path(e["path"])
                 and is_leftover_name(e["path"])):
             continue
-        if _held(e["path"], held) or now - e["last"] < STALE_SECS:
+        if wsl_disk.is_jjp_work(e["path"]):
+            # A JJP builder's scratch: a killed build leaves its ISO mounts
+            # in it, so "held" is judged by the processes alone - and with
+            # nobody using it, it is no use to anybody after an hour.
+            if (e["path"] in scan.get("work_busy", ())
+                    or now - e["last"] < RECENT_SECS):
+                continue
+        elif _held(e["path"], held) or now - e["last"] < STALE_SECS:
             continue
         mfr, detail = wsl_disk._classify(e["path"])
         take(e, "leftover", "%s: %s" % (mfr, detail))
+
+    for e in scan.get("rig_left", ()):
+        m = wsl_disk._RIG_PATH_RE.match(e["path"])
+        if (not m or m.group(2) or m.group(1) != e["root"]
+                or not wsl_disk._is_rig_path(e["path"])
+                or e["root"] in live or _held(e["path"], held)
+                or now - e["last"] < RIG_LEFTOVER_SECS):
+            continue
+        detail, kind = wsl_disk._rig_detail(m.group(1), None, m.group(3))
+        if kind != "leftover":
+            continue
+        if detail.startswith("Leftover: "):
+            detail = detail[len("Leftover: "):]
+        what = "%s: %s" % (wsl_disk.RIG_MAKERS.get(e["root"], "Emulator"),
+                           detail)
+        if e["root"] in wsl_disk.RIG_VARIANTS:
+            what += " (%s)" % wsl_disk.RIG_VARIANTS[e["root"]]
+        take(e, "leftover", what)
 
     games = []
     for e in scan["cache"]:
@@ -392,14 +477,60 @@ def _newest_mtime(path):
     return newest
 
 
+def _plan_cache(path, reg, now):
+    """A kept cache's entries nobody has used for ``child_days`` (a use
+    touches the entry), and a half-written ``<key>.tmp<pid>`` whose writer
+    has gone, after an hour, or any after a day (PAD-1596: Stern's card
+    copies were capped by count but never aged out)."""
+    out = []
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return out
+    for name in names:
+        p = os.path.join(path, name)
+        last = _newest_mtime(p)
+        if last is None:
+            continue
+        idle = now - last
+        writer = pad_temp.tmp_writer(name)
+        if writer is not None:
+            if idle < RECENT_SECS or (idle < STALE_SECS
+                                      and pad_temp.pid_alive(writer)):
+                continue
+            why, what = "leftover", "unfinished copy"
+        elif idle >= reg.child_days * 86400:
+            why, what = "unused", "not used for %d days" % reg.child_days
+        else:
+            continue
+        out.append({"path": p, "size": host_temp._entry_size(p), "why": why,
+                    "what": "%s: %s, %s" % (reg.maker, reg.detail, what),
+                    "extra": []})
+    return out
+
+
 def plan_host(entries, now):
+    """What to remove from the temp folder.  A folder whose maker still
+    runs is never taken (an open tab's, a build's); one whose maker has
+    ended goes once nothing in it has changed for an hour; one nobody
+    said the maker of after a day.  Empty leftovers go too: on David's PC
+    427 ``spike2_grow_*`` under the 1 MB the window lists sat for ever."""
     out = []
     for e in entries:
         name = os.path.basename(e["path"])
-        if name in _HOST_KEEP or e["size"] < _MIN_LEFTOVER:
+        reg = pad_temp.lookup(name)
+        if reg is None or name == pad_temp.OWNERS:
+            continue
+        if reg.kept or name in _HOST_KEEP:
+            if reg.child_days:
+                out += _plan_cache(e["path"], reg, now)
+            continue
+        owner = pad_temp.owner_state(name)
+        if owner == "alive":
             continue
         last = _newest_mtime(e["path"])
-        if last is None or now - last < STALE_SECS:
+        wait = RECENT_SECS if owner == "dead" else STALE_SECS
+        if last is None or now - last < wait:
             continue
         out.append({"path": e["path"], "size": e["size"], "why": "leftover",
                     "what": "%s: %s" % (e["manufacturer"], e["detail"]),
@@ -425,7 +556,11 @@ def plan_cards(rows, now):
         itself (``copied``) rather than staying for ever.  That is when it was
         copied, not used: but nothing has used it since either.
     An image deleted or on a drive not attached (gone / unreachable) is left
-    to the 30-day rule: the cached copy may be the only one left."""
+    to the 30-day rule: the cached copy may be the only one left.
+
+    PAD-1453: an image deleted from a folder of the user's own (``lost``:
+    not a ticket's or a staging folder) is never taken at all - the cached
+    copy of a custom build was found to be the last one left."""
     out = []
 
     def take(r, why, what):
@@ -433,7 +568,7 @@ def plan_cards(rows, now):
                     "why": why, "what": "Stern Spike 2: " + what, "extra": []})
 
     for r in rows:
-        if r.get("pinned") or r.get("use"):
+        if r.get("pinned") or r.get("use") or r.get("source") == "lost":
             continue
         if r.get("leftover"):
             last = int(r.get("copied") or 0)
@@ -509,7 +644,8 @@ def _tidy(force, cards, now, dry_run, wsl):
         plan += [dict(p, where="wsl") for p in plan_wsl(scan, now, room)]
     try:
         plan += [dict(p, where="host")
-                 for p in plan_host(host_temp.scan(), now)]
+                 for p in plan_host(host_temp.scan(include_empty=True), now)]
+        pad_temp.prune_owners()
     except Exception as exc:                                # noqa: BLE001
         log.info("space keeper: temp folder scan failed (%s)", exc)
     if cards and scan is not None:      # listing cards runs wsl.exe
@@ -544,6 +680,9 @@ def _tidy(force, cards, now, dry_run, wsl):
             log.info("space keeper: card cache drop failed (%s)", exc)
 
     freed = sum(p["size"] for p in done)
+    # PAD-1600: freed inside the app's Linux disks reaches Windows only by
+    # a give-back; a big clean makes it due now, not at its next look
+    owe = sum(p["size"] for p in done if p["where"] in ("wsl", "card"))
     for p in done:
         log.info("space keeper: removed %s (%s, %s)", p["path"], p["what"],
                  _WHY.get(p["why"], p["why"]))
@@ -556,14 +695,80 @@ def _tidy(force, cards, now, dry_run, wsl):
     if done:
         st["last"] = rec
         st["freed_total"] = int(st.get("freed_total") or 0) + freed
+    if owe >= GIVEBACK_SLACK_BYTES:
+        st["giveback_owed"] = now
     _save_state(st)
     return rec
 
 
-def summary(st=None, now=None):
-    """One sentence for the window: what the automatic clean-up last did."""
+def giveback_slack(size):
+    """What a disk file of *size* bytes may hold above what it uses before
+    it is given back: 5 GB, or 10% of the file, whichever is larger."""
+    return max(GIVEBACK_SLACK_BYTES, int(GIVEBACK_SLACK_SHARE * (size or 0)))
+
+
+def owe_giveback(freed, now=None):
+    """A clean-up freed *freed* bytes inside the app's Linux disks: when that
+    is more than the slack, the give-back is due at once instead of at its
+    next daily look (PAD-1600).  True when it was marked."""
+    if freed < GIVEBACK_SLACK_BYTES:
+        return False
+    st = load_state()
+    st["giveback_owed"] = time.time() if now is None else now
+    _save_state(st)
+    return True
+
+
+def record_giveback(rec=None, checked=None):
+    """What the close-time give-back (core/disk_giveback.py, PAD-1458) did.
+    *rec* ``{"at", "freed", "disks": [{"name", "before", "after"}]}`` when it
+    compacted; *checked* alone when it looked and found nothing due, so the
+    day starts again.  A run that found something busy saves neither (what
+    a clean-up owed stays owed)."""
+    st = load_state()
+    if checked is not None:
+        st["giveback_checked"] = checked
+    # a look that started after the clean-up answered what it owed
+    at = rec["at"] if rec is not None else checked
+    if at is not None and float(st.get("giveback_owed") or 0) <= at:
+        st.pop("giveback_owed", None)
+    if rec is not None:
+        st["giveback"] = rec
+        st["giveback_checked"] = rec["at"]
+        st["giveback_total"] = (int(st.get("giveback_total") or 0)
+                                + int(rec.get("freed") or 0))
+    _save_state(st)
+
+
+def giveback_sentence(st=None, now=None):
+    """'Gave back 23.4 GiB to Windows 2 hours ago.', or '' before the first."""
     st = load_state() if st is None else st
     now = time.time() if now is None else now
+    g = st.get("giveback")
+    if not g or not g.get("freed"):
+        return ""
+    s = "Gave back %s to Windows %s" % (_fmt(g["freed"]), _when(g["at"], now))
+    total = int(st.get("giveback_total") or 0)
+    if total > g["freed"]:
+        s += " (%s in all)" % _fmt(total)
+    return s + "."
+
+
+def summary(st=None, now=None):
+    """One sentence for the window: what the automatic clean-up last did,
+    and what the last give-back to Windows returned (PAD-1458)."""
+    st = load_state() if st is None else st
+    now = time.time() if now is None else now
+    g = giveback_sentence(st, now)
+    if g and not st.get("checked"):
+        # "It has not run on this PC yet." beside a give-back reads wrong
+        return (g + ("" if auto_enabled(st) else
+                     " It is turned off on this PC."))
+    s = _summary(st, now)
+    return (s + " " + g).strip() if g else s
+
+
+def _summary(st, now):
     last = st.get("last")
     off = "" if auto_enabled(st) else " It is turned off on this PC."
     if not st.get("checked"):
@@ -606,5 +811,7 @@ def _when(t, now):
 
 __all__ = ["tidy", "plan_wsl", "plan_host", "plan_cards", "parse_scan",
            "room_left", "summary", "load_state", "due", "disabled",
-           "auto_enabled", "set_auto",
+           "auto_enabled", "set_auto", "record_giveback", "giveback_sentence",
+           "giveback_slack", "owe_giveback", "GIVEBACK_SLACK_SHARE",
+           "GIVEBACK_SLACK_BYTES", "GIVEBACK_EVERY_SECS",
            "FLOOR_BYTES", "STALE_SECS", "UNUSED_SECS"]

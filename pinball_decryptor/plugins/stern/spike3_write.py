@@ -19,6 +19,10 @@ one is appended in front of the directory, its record re-pointed, the
 directory's CRC (the trailer's first word) and the header's two tail pointers
 moved, and the container goes onto the card whole.
 
+The Godot game's pictures and clips (Pokemon's, PAD-1621) are files of its
+resource pack: a changed one rebuilds the pack (:mod:`.spike3_godot`), which
+goes onto the card whole.
+
 A file that has to grow (a longer sound's container, a video larger than its
 slot) is copied over the card's own file through the Linux kernel's ext4
 driver on the volume opened with dm-crypt (:func:`.ext4_grow.grow_files`,
@@ -435,19 +439,24 @@ class NewRecord:
         return struct.pack("<II", self.flags_lo, self.param)
 
 
-def free_key(records, flags_lo, param, taken=()):
+def free_key(records, flags_lo, param, taken=(), like=None, keep=0x3):
     """``(flags_lo, param)`` for a new record shaped like the record keyed
     *flags_lo* / *param* (a carrier's): the same flags word (its channel bit
     and the rest), and the param nearest *param* that no record of the
     container (*records*) nor one already handed out (*taken*, pairs) has
     with it.  Only the param bits some record already varies change, never
     bits 0-1 (Star Wars ELG 1.10: the 0x100000 steps and the top bits), so
-    the key reads like the card's own."""
+    the key reads like the card's own.
+
+    PAD-1358: *like* (records) reads the varying bits off other records than
+    *records* (a music bank of one song varies none: every bank's), and
+    *keep* the bits never changed (a bank's number is in its params' low 12
+    bits, Fallout LE 0.82: ``0x82600008`` in image-sc02.bin)."""
     used = {(r.flags_lo, r.param) for r in records} | {tuple(t) for t in taken}
     var = 0
-    for r in records:
+    for r in (records if like is None else like):
         var |= r.param ^ param
-    var &= ~0x3
+    var &= ~keep
     bits = [b for b in range(32) if var >> b & 1][:16]
     best = None
     for m in range(1, 1 << len(bits)):
@@ -547,7 +556,8 @@ def _sidx_new_files(reader, jobs, work, log):
     return [r for r, _s in new], (sidx_path.lstrip("/"), staged)
 
 
-def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0):
+def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
+                cvd_setting=0, spk_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -556,7 +566,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
     try:
         mplan = spike3_modes.plan(assets_dir, reader, os.path.join(work, "modes"),
                                   log, coop_setting=coop_setting, coop_ok=coop_ok,
-                                  hand_setting=hand_setting)
+                                  hand_setting=hand_setting, saved_setting=saved_setting,
+                                  cvd_setting=cvd_setting, spk_setting=spk_setting)    # PAD-1607
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -567,7 +578,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
             elif line.startswith(("handicaps: ", "handicap ")):   # and the handicaps'
                 line = "Handicaps: " + line[len("handicaps: "):] if line.startswith("handicaps: ") else "H" + line[1:]
             log(line if line.startswith(("Score feed:", "Random clips:", "Screen times:", "Co-op play:", "Handicap",
-                                        "Prolonged Competition:", "Records on the high scores:"))   # PAD-1327
+                                        "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
+                                        "Color-blind inserts:", "Spoken scores:"))                 # PAD-1607
                 else "Modes: %s" % line,
                 "info")
         return mplan, False
@@ -579,7 +591,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
-               progress=None, cancel=None, phase=None, key_source=None):
+               progress=None, cancel=None, phase=None, key_source=None, allow_empty=False):
     """Build *output_path* from the Spike 3 card *original_path* with the
     project's edits.  Returns ``(n_audio, n_video, n_image, n_text)``."""
     from ...core.checksums import read_checksums
@@ -629,10 +641,23 @@ def write_card(original_path, assets_dir, output_path, log=None,
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
         hand_setting = menu.live(MS.HANDICAP) if menu is not None else 0
+        saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
+        cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
+        spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
-                                     coop_ok=coop_ok, hand_setting=hand_setting)
+                                     coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
+                                     cvd_setting=cvd_setting, spk_setting=spk_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None)
+        # PAD-1621: the Godot game's changed pictures and clips, its pack rebuilt
+        from . import godot_pck, spike3_godot
+        try:
+            godot = spike3_godot.plan_write(assets_dir, reader, baseline,
+                                            os.path.join(work, "godot"), log,
+                                            cancel_fn)
+        except godot_pck.PckError as e:
+            raise PipelineError("Encode", "Godot pictures and clips: %s" % e) from None
+        check()
         n_audio = sum(p.n_fit + p.n_grown for p in sounds)
         for p in sounds:
             if p.padded:
@@ -649,8 +674,11 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     % (p.folder, len(p.appended),
                        ", ".join(str(i) for i in p.appended)), "info")
         n_audio_c, n_video, n_image, n_text = tuple(counts)[:4]
+        if godot is not None:
+            n_video += godot.n_video
+            n_image += godot.n_image
         if not writes and not sounds and not (grow_plan or {}).get("jobs") \
-                and mplan is None and not mremove and menu is None:
+                and godot is None and mplan is None and not mremove and menu is None and not allow_empty:
             raise engine.NothingToWrite(
                 "Nothing to write: no sound, video, image, scene or text in "
                 "this project differs from the card it was extracted from.")
@@ -669,6 +697,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 out.write(b)
             out_reader = Ext4Reader(out, 0, out.size)
             jobs = list((grow_plan or {}).get("jobs") or [])
+            if godot is not None:
+                jobs += godot.jobs        # PAD-1621: rebuilt Godot packs, whole
             if mplan is not None:
                 jobs += mplan.jobs        # the title's scenes the modes' screens and clips rewrite
             if menu is not None:
@@ -716,6 +746,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     "sector_size": out._sector,
                     "cipher": out.header.segment("0")["encryption"]}
             poff, psize = out.part_offset, out.part["sectors"] * 512
+            written = getattr(out, "written", None) or []
+            send_ranges = written_by_file(Ext4Reader(out, 0, out.size), written) if written else {}
         finally:
             out.close()
         if jobs:
@@ -746,7 +778,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 raise PipelineError("Write card", "Modes: %s, so this card is not complete."
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
-                      counts=(n_audio, n_video, n_image, n_text))
+                      counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s))."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,
@@ -766,7 +798,45 @@ class _Cancelled(Exception):
     pass
 
 
-def _write_record(output_path, original_path, complete, counts=None):
+def written_by_file(reader, written):
+    """PAD-1397: the games volume's in-place *written* ``[(offset, n)]`` as ``{"/games/<path>": [[file_off, n]]}``,
+    merged, for the files they landed in.  A Send to a machine patches exactly these ranges rather than uploading a
+    sound container or the game's image files whole.  Writes outside any file (a directory block, the
+    filesystem's own bookkeeping) are not file changes and are left out; files copied whole afterwards are found
+    by their changed inodes."""
+    import bisect
+    from . import engine
+    if not written:
+        return {}
+    index = []
+    for path, _ino, node in reader.iter_regular_files(max_depth=32, min_size=1):
+        try:
+            runs = reader.mapped_ranges(node)
+        except Exception:                               # noqa: BLE001 - an inode the reader can't map
+            continue
+        for f_off, disk, n in runs:
+            index.append((disk, disk + n, path, f_off))
+    index.sort()
+    starts = [e[0] for e in index]
+    out = {}
+    for off, n in written:
+        pos = off
+        while pos < off + n:
+            i = bisect.bisect_right(starts, pos) - 1
+            if i < 0 or not (index[i][0] <= pos < index[i][1]):
+                nxt = bisect.bisect_right(starts, pos)
+                if nxt >= len(index) or index[nxt][0] >= off + n:
+                    break
+                pos = index[nxt][0]
+                continue
+            d0, d1, path, f_off = index[i]
+            take = min(d1, off + n) - pos
+            out.setdefault("/games/" + path.lstrip("/"), []).append((f_off + pos - d0, take))
+            pos += take
+    return {p: [[int(a), int(b)] for a, b in engine._merge_ranges(rr)] for p, rr in sorted(out.items())}
+
+
+def _write_record(output_path, original_path, complete, counts=None, send_ranges=None):
     """The build record beside the card (engine.BUILD_MANIFEST_SUFFIX).  Its
     fresh ``build_id`` is what tells the Spike 3 card store this card from
     the last build under the same name (tools/spike3_emu/s3store.py
@@ -776,9 +846,12 @@ def _write_record(output_path, original_path, complete, counts=None):
     from . import engine
     rec = {"spike3": True, "build_id": uuid.uuid4().hex,
            "original": os.path.basename(original_path),
+           "source_path": os.path.abspath(original_path),
            "complete": bool(complete)}
     if counts is not None:
         rec["counts"] = dict(zip(("audio", "video", "image", "text"), counts))
+    if send_ranges is not None:
+        rec["send_ranges"] = send_ranges
     try:
         engine._write_build_manifest(output_path, rec)
     except OSError:
@@ -786,24 +859,38 @@ def _write_record(output_path, original_path, complete, counts=None):
 
 
 class _Copier:
-    """The card image copied to the output on a thread of its own, with the
-    OS's own copy (shutil.copyfile: CopyFileEx on Windows), while the edits
-    are worked out - :func:`write_card` waits for it before the first write."""
+    """The card image copied to the output on a thread of its own while the
+    edits are worked out - :func:`write_card` waits for it before the first
+    write.
+
+    PAD-1507: the copy is SPARSE (core.sparse_card.sparse_copy).  A Spike 3
+    card is the whole 64 GB card and only 3-4 GB of it is data; the OS's
+    own copy (CopyFileEx) wrote all 62 GB back out, zeros and all, so every
+    build took 62 GB of the user's drive and minutes of writing.  Now only
+    the source's allocated ranges are read (a compact library card is read
+    in seconds) and only blocks with data are written; the build reads the
+    same bytes either way.  The destination is full length from the start,
+    so progress is the copy's own count, not the file's size."""
 
     def __init__(self, src, dst):
         import threading
         self.src, self.dst = src, dst
         self.error = None
         self.total = os.path.getsize(src)
+        self.done = 0
         self.t0 = time.monotonic()
         self.thread = threading.Thread(target=self._run, daemon=True,
                                        name="spike3-card-copy")
         self.thread.start()
 
+    def _progress(self, done, total):
+        self.done = done
+
     def _run(self):
-        import shutil
+        from pinball_decryptor.core import sparse_card
         try:
-            shutil.copyfile(self.src, self.dst)
+            sparse_card.sparse_copy(self.src, self.dst,
+                                    progress=self._progress)
         except BaseException as e:          # noqa: BLE001 - raised by wait()
             self.error = e
 
@@ -817,13 +904,10 @@ class _Copier:
         while self.thread.is_alive():
             check()
             if progress:
-                try:
-                    done = os.path.getsize(self.dst)
-                except OSError:
-                    done = 0
-                progress(min(done, self.total), self.total,
+                done = min(self.done, self.total)
+                progress(done, self.total,
                          "Copying the card %d%%"
-                         % (min(done, self.total) * 100 // max(self.total, 1)))
+                         % (done * 100 // max(self.total, 1)))
             self.thread.join(1.0)
         if self.error is not None:
             raise OSError("Could not copy the card image to the build's "
@@ -851,10 +935,30 @@ class Spike3WritePipeline(BasePipeline):
     def _run(self):
         from . import spike3, engine
         from .spike3_keys import Spike3KeyError
+        from ...core import bluetooth_card, ssh_card
+        from ...core.card_extras import ExtrasError
         self._set_phase(0)  # Detect
+        try:
+            config = ssh_card.validate_request(self.original_path, self.assets_dir, key_source=self.key_source)
+            recovering = ssh_card.pending_marker(self.output_path).exists()
+            if config is not None or recovering:
+                ssh_card.validate_output(self.original_path, self.output_path)
+        except ExtrasError as e:
+            raise PipelineError('Remote access', str(e)) from e
+        try:
+            # PAD-1554: the Bluetooth headphones plugin goes on the system partition the same checked way,
+            # and is refused here, before anything is built, when it is ticked and cannot go on
+            bt_config = bluetooth_card.validate_request(self.original_path, self.assets_dir,
+                                                        key_source=self.key_source)
+            if bt_config is not None:
+                ssh_card.validate_output(self.original_path, self.output_path)
+        except ExtrasError as e:
+            raise PipelineError('Bluetooth headphones', str(e)) from e
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
                                 "secure SD-card image.")
+        # PAD-1531: say who the card lets in over the network, before anything is built
+        ssh_card.say_who_gets_in(self.original_path, config, self._log, key_source=self.key_source)
         self._check_cancel()
         try:
             counts = write_card(self.original_path, self.assets_dir,
@@ -862,7 +966,9 @@ class Spike3WritePipeline(BasePipeline):
                                 progress=self._progress,
                                 cancel=lambda: self._cancelled,
                                 phase=self._set_phase,
-                                key_source=self.key_source)
+                                key_source=self.key_source,
+                                **({'allow_empty': True} if config is not None or bt_config is not None
+                                   or recovering else {}))
         except _Cancelled:
             _discard(self.output_path)
             self._check_cancel()
@@ -880,8 +986,78 @@ class Spike3WritePipeline(BasePipeline):
                         (n_image, "image"), (n_text, "display string")):
             if n:
                 bits.append("%d %s%s" % (n, word, "" if n == 1 else "s"))
-        self._done(True, "Wrote %s to %s" % (", ".join(bits) or "the card",
-                                             self.output_path))
+        marker = ssh_card.pending_marker(self.output_path)
+        note = bt_note = ''
+        if config is not None or bt_config is not None:
+            step = 'Remote access'
+            try:
+                marker.write_text('Incomplete SSH preparation; do not flash.\n')
+                if config is not None:
+                    note = ssh_card.apply_to_build(self.original_path, self.output_path, config,
+                        log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
+                    self._check_cancel()
+                if bt_config is not None:
+                    step = 'Bluetooth headphones'
+                    bt_note = bluetooth_card.apply_to_build(
+                        self.original_path, self.output_path, bt_config,
+                        log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
+                    self._check_cancel()
+                ssh_card.note_build(self.output_path, self.assets_dir)
+                marker.unlink(missing_ok=True)
+            except Exception as e:
+                if os.path.isfile(self.output_path):
+                    try:
+                        os.replace(self.output_path, self.output_path + '.ssh-incomplete')
+                    except OSError:
+                        pass
+                raise PipelineError(step, str(e)) from e
+        elif recovering:
+            self._check_cancel()
+            if not engine.read_build_manifest(self.output_path).get('complete'):
+                raise PipelineError('Remote access', 'The rebuild did not record a complete image; its failure marker was retained.')
+            marker.unlink(missing_ok=True)
+        guard_note = '' if self._cancelled else self._guard_updater(marker)
+        named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note))
+                             if said)
+        notes = '\n'.join(n for n in (note, bt_note, guard_note) if n)
+        self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
+                       self.output_path, ('\n' + notes) if notes else ''))
+
+    def _guard_updater(self, marker):
+        """PAD-1585: Stern's own updater guarded on the built image (core/update_guard.py), as on Spike 2: a Stern
+        update on a USB stick or from Insider Connected is never installed over this card. Opened with the
+        card's keys; a failure part way quarantines the image like the add-ons. -> the summary's line or ''."""
+        from . import engine
+        from ...core import ssh_spike3, update_guard
+        from ...core.card_extras import ExtrasError
+        out = self.output_path
+        if not out or not os.path.isfile(out) or os.path.islink(out):
+            return ''
+        try:
+            keys = ssh_spike3.key_for(self.original_path, self.key_source)
+            before = update_guard.state(out, keys)
+        except (ExtrasError, OSError, ValueError) as e:
+            self._log("Stern's updater could not be read on this image (%s), so it was left as it is." % e,
+                      'warning')
+            return ''
+        if before != 'open':
+            return update_guard.apply_to_spike3_build(self.original_path, out, keys, log=self._log)
+        try:
+            marker.write_text('Incomplete system partition preparation; do not flash.' + chr(10))
+            text = update_guard.apply_to_spike3_build(self.original_path, out, keys, log=self._log,
+                                                      cancel=lambda: self._cancelled)
+            rec = engine.read_build_manifest(out)
+            if rec:
+                rec['output'] = engine._file_stamp(out)
+                engine._write_build_manifest(out, rec)
+            marker.unlink(missing_ok=True)
+            return text
+        except Exception as e:
+            try:
+                os.replace(out, out + '.ssh-incomplete')
+            except OSError:
+                pass
+            raise PipelineError('Update guard', str(e)) from e
 
 
 def _discard(path):

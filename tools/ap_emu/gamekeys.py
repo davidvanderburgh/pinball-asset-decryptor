@@ -73,6 +73,18 @@ def code_of(keysym):
     return _NAMED.get(keysym, "")
 
 
+def code_of_levels(sym, shifted):
+    """code_of the unshifted keysym; when that names nothing and the key's
+    shifted level is a digit, that digit (PAD-1693). AZERTY's digit row types
+    & e-acute " ' ( unshifted, so 1 Start and 5 coin were dead in the game
+    window; padglhost.c does the same. Both levels ignore the modifier state,
+    so a press and its release always agree."""
+    code = code_of(sym)
+    if not code and 0x30 <= shifted <= 0x39:
+        code = "Digit" + chr(shifted)
+    return code
+
+
 # --------------------------------------------------------------- the keymaps
 def keymap_from_table(path):
     with open(path, encoding="utf-8") as f:
@@ -298,7 +310,8 @@ class Display:
             self.x.XNextEvent(self.dpy, ctypes.byref(ev))
             if ev.type in (KeyPress, KeyRelease):
                 sym = self.x.XLookupKeysym(ctypes.byref(ev.xkey), 0)
-                yield ev.type == KeyPress, code_of(sym)
+                up = self.x.XLookupKeysym(ctypes.byref(ev.xkey), 1)
+                yield ev.type == KeyPress, code_of_levels(sym, up)
             elif ev.type == FocusOut:
                 yield None, ""
 

@@ -132,15 +132,20 @@ def find(elf):
     Things: the shape above) when every named challenge has one; otherwise the start menu's (:func:`menu_generic`):
     each of its kinds that makes a challenge game with a flag of its own is a challenge, taken by its flag alone
     (`value challenge_flag_<n>`, no site: the runtime clears the flag as the ball starts). A build whose menu has
-    no such kind (only the plain challenge game) still gets the menu lines: challenges of the modes' own."""
+    no such kind (only the plain challenge game) still gets the menu lines: challenges of the modes' own.
+
+    PAD-1668: a build with no challenge route still gets its extra-ball test and award (:func:`extra_ball_lines`,
+    :func:`extra_ball_award_lines`, with the notes saying why there is nothing else): a mode GIVES an extra ball on
+    every build, the newest ones too (D&D, King Kong, X-Men, Bond 60th have no challenge route, so their ports had lost
+    the test). The runtime arms the challenge hooks only with `value challenge_on_flag`, so the lines hook nothing."""
     e = Elf(elf)
     names = flag_names(e)
     if not names:
-        return [], ["no FG_ flag name table"]
+        return _extra_ball(e), ["no FG_ flag name table"]
     try:
         on_flag = names.index("FG_PLAYER_CHALLENGE_MODE_ACTIVE")
     except ValueError:
-        return [], ["no FG_PLAYER_CHALLENGE_MODE_ACTIVE flag"]
+        return _extra_ball(e), ["no FG_PLAYER_CHALLENGE_MODE_ACTIVE flag"]
     lines, notes = _handler_route(e, names, on_flag)
     menu = menu_lines(e) if lines else []                       # Bond's own menu code (PAD-615 round 2)
     # PAD-630's end of the ball when the mode that took the pick ends - PAD-619: on every build that has it, not only
@@ -172,7 +177,7 @@ def find(elf):
         if live:
             lines, menu = ["value challenge_on_flag   %d" % on_flag], live
     if not lines:
-        return [], notes or ["no challenge list and no start menu of the known shape"]
+        return _extra_ball(e), notes or ["no challenge list and no start menu of the known shape"]   # PAD-1668
     if generic:
         menu = generic["lines"]
     # PAD-640: a mode's challenge game keeps its own high score - on the handler builds (Bond, Stranger Things), where
@@ -184,7 +189,7 @@ def find(elf):
         scores += screen_lines(e)
     # PAD-643: a mode's challenge ball launched for the player, and the game's own ball-start work that skips a
     # challenge game run in a mode's
-    return (flag_lines(e) + lines + balls_lines(e) + extra_ball_lines(e) + menu + end_ball + scores
+    return (flag_lines(e) + lines + balls_lines(e) + _extra_ball(e) + menu + end_ball + scores
             + launch_lines(e, names) + plain_lines(e, names, on_flag)), []
 
 
@@ -225,7 +230,14 @@ def extra_ball_lines(e):
         movw rX, <count> ; movt rX, <count> ; ldrb rY, [rX] ; adds r0, rY, #0 ; movne r0, #1 ; cmp r0, #0 ;
         subne rY, rY, #1 ; strbne rY, [rX] ; bx lr
     The ball's end asks it before the balls-per-game getter: an extra ball earned in a mode's challenge game (Star Wars
-    ELG 1.10) was played as a second ball. The runtime has it say 0 then. Empty when it is not there, or not once."""
+    ELG 1.10) was played as a second ball. The runtime has it say 0 then. Empty when it is not there, or not once.
+
+    PAD-1668: the movw/movt pair loads the COUNT BYTE's address, a plain absolute byte (Godzilla LE 1.16 0x007ca5c8,
+    X-Men Pro 0.98 0x00662660): one byte for the game, the extra balls the player up has still to play - one more there
+    and the ball's end plays the ball again. It heads the framework's extra-ball block (+4 / +8 + player - 1: that
+    player's own counts, +0xc: the lit ones), and the game's own award adds 1 to it (X-Men Pro 0.98 0x00291f2c: + 1 at
+    +0 and at +8 + player - 1, then its extra-ball event). The newest builds (the Nov 2026 framework: D&D 1.00-1.11,
+    King Kong 0.97-1.01, X-Men 0.98, Bond 60th 1.11) compile it to this same shape, once each."""
     w, base = e.words, e.text_va
     hits = []
     for k in range(len(w) - 9):
@@ -242,6 +254,96 @@ def extra_ball_lines(e):
         return []
     k = hits[0]
     return ["site  challenge_extra_ball 0x%08x 0x%08x 0x%08x" % (base + 4 * k, w[k], w[k + 1])]
+
+
+#: PAD-1668: the extra-ball award's words, (word, mask) or None for any `bl`
+_AWARD_HEAD_64 = ((0xE92D4070, ~0), (0xE1A06000, ~0), None, (0xE3500000, ~0), (0x1A00000B, ~0),
+                  (0xE3002000, 0xFFF0F000), (0xE3402000, 0xFFF0F000), (0xE1C240D0, ~0), (0xE1943005, ~0),
+                  (0x08BD8070, ~0), (0xE1A00004, ~0), (0xE1A01005, ~0), None, (0xE3560000, ~0), (0x11C600F0, ~0),
+                  (0xE3A00002, ~0), (0xE8BD8070, ~0))
+_AWARD_HEAD_32 = ((0xE92D4010, ~0), (0xE1A04000, ~0), None, (0xE3500000, ~0), (0x1A000009, ~0),
+                  (0xE3003000, 0xFFF0F000), (0xE3403000, 0xFFF0F000), (0xE5930000, ~0), (0xE3500000, ~0),
+                  (0x08BD8010, ~0), None, (0xE3540000, ~0), (0x15840000, ~0), (0xE3A00002, ~0), (0xE8BD8010, ~0))
+
+
+def _words_are(w, k, shape):
+    if k < 0 or k + len(shape) > len(w):
+        return False
+    for j, s in enumerate(shape):
+        x = w[k + j]
+        if s is None:
+            if x & 0xFF000000 != 0xEB000000:
+                return False
+        elif x & s[1] & 0xFFFFFFFF != s[0]:
+            return False
+    return True
+
+
+def _award_count(w, k, pop):
+    """The count byte the award block at word `k` adds 1 to, or None when it is not one (see extra_ball_award_lines)."""
+    end = next((j for j in range(k, min(k + 24, len(w) - 1)) if w[j] == 0xE3A00001 and w[j + 1] == pop), None)
+    if end is None or end - k < 10 or any(x & 0xFF000000 != 0xEB000000 for x in w[end - 2:end]):
+        return None
+    lo, hi, byte, eight = {}, {}, [], 0
+    for x in w[k:end - 2]:
+        r = x >> 12 & 0xF
+        if x & 0xFFF00000 == 0xE3000000:
+            lo[r] = (x >> 16 & 0xF) << 12 | x & 0xFFF
+        elif x & 0xFFF00000 == 0xE3400000:
+            hi[r] = (x >> 16 & 0xF) << 12 | x & 0xFFF
+        elif x & 0xFFF00FFF == 0xE5C00000:
+            byte.append(x >> 16 & 0xF)
+        elif x & 0xFFF00FFF == 0xE5C00008:
+            eight += 1
+        elif x & 0xFFF00000 not in (0xE5D00000, 0xE0800000, 0xE2800000, 0xE2400000, 0xE3A00000, 0xE0400000)                 and x & 0xFF000000 != 0xEB000000:
+            return None                                     # anything else: not the award
+    if len(byte) != 1 or eight != 1 or byte[0] not in lo or byte[0] not in hi:
+        return None
+    return hi[byte[0]] << 16 | lo[byte[0]]
+
+
+def _movw_movt(a, b):
+    return ((b >> 16 & 0xF) << 12 | b & 0xFFF) << 16 | (a >> 16 & 0xF) << 12 | a & 0xFFF
+
+
+def extra_ball_award_lines(e):
+    """PAD-1668: `site extra_ball_award` - the framework's own extra-ball award, one shape on every Spike 2 build that
+    has it (the head as the build's scores are wide: 64-bit, Godzilla LE 1.16 0x002b300c, X-Men Pro 0.98 0x00291f2c;
+    32-bit, Beatles 1.29 0x001992ec):
+        push {r4, r5, r6, lr} ; mov r6, r0 ; bl <allowed?> ; cmp r0, #0 ; bne <award> ;
+          movw/movt r2, <points> ; ldrd r4, r5, [r2] ; orrs r3, r4, r5 ; popeq ; mov r0, r4 ; mov r1, r5 ;
+          bl <score them> ; cmp r6, #0 ; strdne r0, r1, [r6] ; mov r0, #2 ; pop
+        (32-bit: push {r4, lr} ; mov r4, r0 ; bl ; cmp ; bne ; movw/movt r3 ; ldr r0, [r3] ; cmp r0, #0 ; popeq ;
+          bl ; cmp r4, #0 ; strne r0, [r4] ; mov r0, #2 ; pop)
+      award (up to `mov r0, #1 ; pop`, at most 24 words): the count byte + 1 (movw/movt rC, <count> ; ldrb ; add #1 ;
+        strb [rC]), the player up's own count + 1 (strb [rC + player - 1, #8]), mov r0, #<audit> ; bl <audit_add> ;
+        bl <the shoot-again lamp> ; mov r0, #1 ; pop   (the player's number by a call, or read in place: Batman 1.13)
+    r0: where the points go when it is refused (a 64- or 32-bit word as the head is; NULL for none). 1: the extra ball
+    is given (the count byte of `site challenge_extra_ball` + 1, the player's own count + 1, the audit, the lamp); 2:
+    refused (the allowed test: the game-play mode, AD_EXTRA_BALL_LIMIT, ...) and the game's extra-ball points scored to
+    the player up instead; 0: refused, no points. No process, show, display or callout of its own: a title's rule code
+    plays those around its call (X-Men Pro 0.98 0x000e1e88). Its count byte must be the extra-ball test's, when that is
+    found. Empty when it is not there, or not once."""
+    w, base = e.words, e.text_va
+    hits = []
+    for k in range(len(w) - len(_AWARD_HEAD_32)):
+        for head in (_AWARD_HEAD_64, _AWARD_HEAD_32):
+            if _words_are(w, k, head):
+                count = _award_count(w, k + len(head), head[-1][0])
+                if count is not None:
+                    hits.append((k, count))
+    if len(hits) != 1:
+        return []
+    k, count = hits[0]
+    xb = extra_ball_lines(e)
+    if xb and _movw_movt(int(xb[0].split()[3], 16), int(xb[0].split()[4], 16)) != count:
+        return []
+    return ["site  extra_ball_award   0x%08x 0x%08x 0x%08x" % (base + 4 * k, w[k], w[k + 1])]
+
+
+def _extra_ball(e):
+    """PAD-1668: the extra-ball test and the award, on every build (with or without a challenge route)."""
+    return extra_ball_lines(e) + extra_ball_award_lines(e)
 
 
 def _short(stem):
@@ -399,6 +501,124 @@ def launch_lines(e, names):
             "site  ball_launch         0x%08x 0x%08x 0x%08x" % (base + 4 * k, w[k], w[k + 1]),
             "value ball_launch_flag       %d" % ball,
             "value ball_launch_wait_flag  %d" % wait]
+
+
+def _branch_target(va, w):
+    """The target of an unconditional `b` or `bl` at `va`, else None."""
+    if w & 0xFE000000 != 0xEA000000:
+        return None
+    return (va + 8 + (((w & 0xFFFFFF) << 8 & 0xFFFFFFFF) - ((w & 0x800000) << 9) >> 6)) & 0xFFFFFFFF
+
+
+def launch_hold_lines(elf):
+    """PAD-1656: `site launch_hold_<n>` - every OTHER routine of the framework's that fires the auto plunger when a
+    ball waits in it, besides the launch-button handler (:func:`launch_lines`): Godzilla LE 1.16 0x38bbec (Action
+    launches the ball, reached from the cabinet switch's own handler past the switch records PAD-1051's hider holds
+    back) and 0x38b1d8 (the flippers launch it, adjustment FLIPPER BALL LAUNCH); Uncanny X-Men LE 0.98 0x138a70. One
+    shape: a function (`push {..., lr}`) that loads FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL and _BALL_IN_DEVICE into r0
+    and then, `mov r2, #8`, branches to the device eject (the target most of them share). The runtime holds them
+    while a screen game lasts and while a menu hides the buttons (pad_mode_runtime.c "THE OTHER INPUT PATH")."""
+    e = elf if isinstance(elf, Elf) else Elf(elf)
+    names = flag_names(e)
+    try:
+        wait, ball = names.index("FG_MBDEV_AUTO_PLUNGER_PLAYER_CONTROL"), names.index("FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE")
+    except ValueError:
+        return []
+    w, base = e.words, e.text_va
+    found = []                                   # (function index, eject target)
+    for k in range(len(w) - 2):
+        if w[k] & 0xFFFF4000 != 0xE92D4000:      # push {..., lr}
+            continue
+        win = []
+        for x in w[k + 1:k + 90]:
+            if x & 0xFFFF0000 == 0xE92D0000:     # the next function's push
+                break
+            win.append(x)
+        if not (any(x in mov_r0(wait) for x in win) and any(x in mov_r0(ball) for x in win)):
+            continue
+        for j, x in enumerate(win):
+            if x != 0xE3A02008:                  # mov r2, #8
+                continue
+            t = next((_branch_target(base + 4 * (k + 1 + j + d), win[j + d]) for d in (1, 2, 3)
+                      if j + d < len(win) and _branch_target(base + 4 * (k + 1 + j + d), win[j + d]) is not None), None)
+            if t is not None:
+                found.append((k, t))
+                break
+    if not found:
+        return []
+    targets = [t for _k, t in found]
+    eject = max(set(targets), key=targets.count)
+    skip = {int(ln.split()[2], 16) for ln in launch_lines(e, names) if ln.startswith("site")}
+    ks = [k for k, t in found if t == eject and base + 4 * k not in skip]
+    if not ks or len(ks) > 4:
+        return []
+    return (["# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the "
+             "flippers): held while a screen game lasts or a menu hides the buttons"]
+            + ["site  launch_hold_%d       0x%08x 0x%08x 0x%08x" % (n, base + 4 * k, w[k], w[k + 1])
+               for n, k in enumerate(ks)]
+            + device_fire_lines(e, [base + 4 * k for k in ks]))
+
+
+def device_fire_lines(e, holds):
+    """PAD-1656: `site device_fire_<n>` and `data plunger_device` - the calls every route that kicks a ball out of a
+    ball device ends in, and the auto plunger's device number. Godzilla LE 1.16: the launch routines read the
+    plunger's device from its object (`ldrh r0, [r4, #20]`, r4 = 0x7d3930) and hand it to the eject (0x386c14), which
+    starts a process (0x38a9dc); that process, and the device's own state machine (0x38a780: a ball save's serve, a
+    ball left in the lane past the game's own time - Guardians LE 1.15 launched one 13 s on), fire the device's coil
+    by its KIND's handler, (device, kind), from a table of 16-byte entries (the handler at +8, kinds 0-8; Godzilla
+    0x667eb4 through 0x386d60, Guardians LE 1.15 0x531f20 inlined in each caller):
+        movw r3, #lo ; movt r3, #hi ; add r3, r3, rN, lsl #4 ; ldr r3, [r3, #8]
+    The table is the one most of those name; each distinct handler in it is a site (4 on every build seen). All the
+    lines or none (the halfword is the same one in every launch routine found)."""
+    w, base = e.words, e.text_va
+    tabs = []
+    for k in range(2, len(w) - 1):
+        if w[k] & 0xFFFFFFF0 == 0xE0833200 and w[k + 1] == 0xE5933008                 and w[k - 2] & 0xFFF0F000 == 0xE3003000 and w[k - 1] & 0xFFF0F000 == 0xE3403000:
+            lo, hi = w[k - 2], w[k - 1]
+            tabs.append(((((hi >> 4) & 0xF000) | (hi & 0xFFF)) << 16) | (((lo >> 4) & 0xF000) | (lo & 0xFFF)))
+    if not tabs:
+        return []
+    tab = max(set(tabs), key=tabs.count)
+    end = base + 4 * len(w)
+    fns = []
+    for i in range(9):
+        try:
+            h = e.word(tab + 16 * i + 8)
+        except Exception:  # noqa: BLE001 - not in the file
+            return []
+        if h and h not in fns:
+            if not base <= h < end - 8:
+                return []
+            fns.append(h)
+    if not fns or len(fns) > 4:
+        return []
+    dev = set()
+    for va in holds:
+        k = (va - base) // 4
+        regs = {}
+        for x in w[k + 1:k + 90]:
+            if x & 0xFFFF0000 == 0xE92D0000:
+                break
+            if x & 0xFFF00000 == 0xE3000000:                     # movw rd, #imm16
+                regs[(x >> 12) & 15] = ((x >> 4) & 0xF000) | (x & 0xFFF)
+            elif x & 0xFFF00000 == 0xE3400000:                   # movt rd, #imm16
+                rd = (x >> 12) & 15
+                regs[rd] = (regs.get(rd, 0) & 0xFFFF) | ((((x >> 4) & 0xF000) | (x & 0xFFF)) << 16)
+            elif x & 0xFFF0F0F0 == 0xE1D000B0:                   # ldrh r0, [rn, #imm8]
+                rn = (x >> 16) & 15
+                if rn in regs:
+                    dev.add(regs[rn] + (((x >> 4) & 0xF0) | (x & 0xF)))
+            elif x == 0xE3A02008:                                # mov r2, #8: the eject's call
+                break
+    if len(dev) != 1:
+        return []
+    out = ["# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own "
+           "launch of a ball left in the lane, table 0x%08x) and the auto plunger's device number: its fire held "
+           "while a screen game keeps the ball" % tab]
+    for n, h in enumerate(fns):
+        k = (h - base) // 4
+        out.append("site  device_fire_%d       0x%08x 0x%08x 0x%08x" % (n, h, w[k], w[k + 1]))
+    return out + ["data  plunger_device      0x%08x" % dev.pop()]
 
 
 def plain_lines(e, names, on_flag):
@@ -747,9 +967,10 @@ def table_lines(e, names, on_flag):
     return (["value challenge_on_flag   %d" % on_flag] + lines) if slot else []
 
 
-def _table_entries(e, tbl, n):
+def _table_entries(e, tbl, n, caption=False):
     """[(flag, flag2, name message)] of the table's n entries, read off its constructor's stores: the function that
-    stores to tbl + 32 * i + 4 / 6 / 10 from immediates (mov/movw), the table in a register by movw/movt or a literal."""
+    stores to tbl + 32 * i + 4 / 6 / 10 from immediates (mov/movw), the table in a register by movw/movt or a literal.
+    With *caption* (PAD-1449 round 3) each has its caption message (+8: STANDARD, CHALLENGE) last."""
     w, base = e.words, e.text_va
     for k in range(len(w) - 1):
         x = w[k]
@@ -788,6 +1009,8 @@ def _table_entries(e, tbl, n):
                 break
         entries = [(mem.get(32 * i + 4), mem.get(32 * i + 6, 0), mem.get(32 * i + 10, 0)) for i in range(n)]
         if sum(1 for f, _f2, _m in entries if f) >= 3:
+            if caption:
+                return [(f or 0, f2, m, mem.get(32 * i + 8, 0)) for i, (f, f2, m) in enumerate(entries)]
             return [(f or 0, f2, m) for f, f2, m in entries]
     return []
 
@@ -865,14 +1088,30 @@ def _gpm_singleton(e):
     return singles.pop() if len(singles) == 1 else None
 
 
+#: PAD-1555: where an adapter entry's flag is (index +0, flag +4, messages +6, +8, +10)
+GPM_FLAG_AT = 4
+#: PAD-1555: the most an adapter object holds before its table (Foo Fighters 1.05: 40 bytes)
+GPM_HEAD_MAX = 64
+
+
 def _gpm_table(e):
     """(table va, entries) of the GamePlayModeAdapter's table, by its accessors' one shape; (None, 0)."""
-    w, found = e.words, set()
-    for k in range(len(w) - 4):
+    w, found, flag_at = e.words, set(), set()
+    for k in range(len(w) - 5):
         if w[k] & 0xFFFFFF00 == 0xE3510000 and w[k + 1] == 0x90611181 and w[k + 2] & 0xFFF0F000 == 0x93003000 \
                 and w[k + 3] & 0xFFF0F000 == 0x93403000 and w[k + 4] == 0x90831101:
             found.add((_imm16(w[k + 3]) << 16 | _imm16(w[k + 2]), (w[k] & 0xFF) + 1))
-    return found.pop() if len(found) == 1 else (None, 0)
+            z = w[k + 5]
+            if z & 0xFFF0F0F0 == 0x91D000B0 and (z >> 16) & 0xF == 1:          # ldrhls r0, [r1, #off]: the flag
+                flag_at.add(((z >> 4) & 0xF0) | (z & 0xF))
+    if len(found) != 1:
+        return None, 0
+    tbl, n = found.pop()
+    # PAD-1555: Foo Fighters 1.05's adapter keeps its table 40 bytes into the object its accessors load (their fields
+    # at +0x2c, +0x34, +0x38 where Metallica's are at +4, +0xc, +0x10); the entries start where the flag's field says
+    if len(flag_at) == 1:
+        tbl += flag_at.pop() - GPM_FLAG_AT
+    return tbl, n
 
 
 def _gpm_entries(e, tbl, n):
@@ -880,13 +1119,17 @@ def _gpm_entries(e, tbl, n):
     its stores (str/strh/strb, immediate, register and post-indexed offsets) emulated from immediates, and its string
     assignments (bl with r0 = an entry's name field, r1 = a C string)."""
     w, base = e.words, e.text_va
+
+    def ours(a):
+        # the table, or (PAD-1555: Foo Fighters 1.05) the object it sits in, a header before it
+        return a is not None and 0 <= tbl - a <= GPM_HEAD_MAX
     for k in range(len(w) - 1):
         x = w[k]
         if x & 0xFF7F0000 == 0xE51F0000:                     # ldr rX, =tbl
-            if _lit(e, base + 4 * k, x) != tbl:
+            if not ours(_lit(e, base + 4 * k, x)):
                 continue
-        elif not (x & 0xFFF00000 == 0xE3000000 and _imm16(x) == tbl & 0xFFFF and any(
-                z & 0xFFF00000 == 0xE3400000 and (z >> 12) & 0xF == (x >> 12) & 0xF and _imm16(z) == tbl >> 16
+        elif not (x & 0xFFF00000 == 0xE3000000 and any(
+                z & 0xFFF00000 == 0xE3400000 and (z >> 12) & 0xF == (x >> 12) & 0xF and ours(_imm16(z) << 16 | _imm16(x))
                 for z in w[k + 1:k + 4])):
             continue
         regs, mem, names = {}, {}, {}
@@ -944,13 +1187,32 @@ def _gpm_entries(e, tbl, n):
                         mem.pop(addr, None)
         if sum(1 for v in names.values() if v) < 3:
             continue
+        at = _gpm_msgs_at(e, tbl, n, mem, names)
         out = {}
         for i in range(n):
             a = tbl + GPM_ENTRY * i
             out[i] = {"index": mem.get(a), "flag": mem.get(a + 4),
-                      "msgs": tuple(mem.get(a + o) for o in (6, 8, 10)), "name": names.get(i, "")}
+                      "msgs": tuple(mem.get(a + o) for o in (at, at + 2, at + 4)), "name": names.get(i, "")}
         return out
     return {}
+
+
+def _gpm_msgs_at(e, tbl, n, mem, names):
+    """Where an adapter entry's three messages start (caption, the line under it, a third): +6 (Metallica, Foo
+    Fighters), or +8 where the program letters STANDARD there on the plain entry - PAD-1555: Avengers 1.12's entries keep
+    a colour pair at +6 (Yel-Org, Red-Wht) and their messages one field on."""
+    table, count = message_table(e)
+    if not table:
+        return 6
+    for i in range(n):
+        if names.get(i) != "sys_standard" or mem.get(tbl + GPM_ENTRY * i + 4):
+            continue
+        for at in (6, 8):
+            m = mem.get(tbl + GPM_ENTRY * i + at)
+            if m is not None and m < count and message_text(e, table, m) == "STANDARD":
+                return at
+        break
+    return 6
 
 
 def gpm_lines(e, names, on_flag, debug=False):

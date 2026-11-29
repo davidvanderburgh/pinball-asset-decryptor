@@ -31,6 +31,35 @@ site lamp_group       0x0026b5b0 0xe92d4038 0xe1a04000
 site show_priority    0x00311b88 0xe3063dfc 0xe3403082
 #   award_screen: located (strict) [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 site award_screen     0x00367660 0xe92d4070 0xe24dd008
+# PAD-1400: the trough's drain asking the game's own callback (event 10) whether to serve the ball back
+# (framework code, one per build); a whole-game mode answers 0 for it: the drain ends the ball
+site drain_rule_call  0x003f5e78 0xe3a0000a 0xe12fff33
+# PAD-1400: award_screen / show_start callers that use what they get back (a refused 0 would crash them:
+# scan_ret_use.py); a whole-game mode never refuses these, every other caller of the two it does
+value own_ret_scanned      1
+value own_pass_0          0x00027ccc
+value own_pass_1          0x000326ec
+value own_pass_2          0x00057960
+value own_pass_3          0x00088458
+value own_pass_4          0x00099ce4
+value own_pass_5          0x0009cdf8
+value own_pass_6          0x000b198c
+value own_pass_7          0x000c43c4
+value own_pass_8          0x000ce67c
+value own_pass_9          0x001080c4
+value own_pass_10         0x0015e114
+value own_pass_11         0x00173288
+value own_pass_12         0x00176f78
+value own_pass_13         0x00197de0
+value own_pass_14         0x0019fc68
+value own_pass_15         0x001acf04
+value own_pass_16         0x001e2118
+value own_pass_17         0x001f4554
+value own_pass_18         0x00352ce8
+value own_pass_19         0x003a27dc
+value own_pass_20         0x003e76d8
+value own_pass_21         0x004e9384
+value own_pass_22         0x004eb7a8
 #   string_new: PLT stub for _ZNSsC1EPKcRKSaIcE [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 site string_new       0x00016810 0xe28fc607 0xe28cca8c
 #   dynamic_cast: PLT stub for __dynamic_cast [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
@@ -954,6 +983,7 @@ value challenge_menu_caption   1921
 # ---- PAD-619: the game's Challenge list and start menu, read off this build's own code (portchallenge.py) ----
 site  challenge_balls     0x0026847c 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x00301a80 0xe3073158 0xe3403082
+site  extra_ball_award   0x00301db4 0xe92d4070 0xe1a06000
 # the game's own challenges end the ball when they are over: so does a mode that took the pick
 site  challenge_end_ball  0x003f79bc 0xe305211e 0xe3402082
 # PAD-640: the game's end-of-game high scores (a mode's challenge game keeps the mode's own) and each challenge's champion category
@@ -1113,6 +1143,8 @@ site  coop_add_player    0x002683ec 0xe92d4038 0xe3a00051
 data  coop_player        0x007aa910
 data  coop_players       0x0082503c
 site  coop_first_ball    0x001e24b0 0xeb02180a 0xe1a04000
+# PAD-1478: the ball start's serve (portcoop.serve_ball): ball 1 waits there for each player's character pick
+site  serve_ball         0x001e2588 0xeb084d78 0xe3a00026
 site  coop_icon_draw         0x00308d08 0xebfffdf3 0xe1560004
 
 # ---- PAD-1202: co-op play - the ball start's "player N, you're up" call's read of the player up (portcoop.py) ----
@@ -1125,3 +1157,45 @@ value coop_ball_msg          1255
 # ---- PAD-1316: co-op play - the game start's adds of the Insider lobby's players, made while ball 1 waits (portcoop.py) ----
 site  coop_start_game        0x001e26d0 0xe92d47f0 0xe3064a30
 site  coop_lobby_add         0x001e27f8 0xebfffea3 0xe2506000
+
+# PAD-1406: the framework's all-flippers off and on (each flipper record's enable bit at +6, the node board's rule
+# follows), placed from Godzilla LE/Pro 1.16 by code (strict: only branch and literal offsets masked; the pair 0xd4
+# apart on every build): pm_flippers for the mode that has the whole game, and pm_drain_to_one
+site flippers_off         0x00391e78 0xe92d4070 0xe3005f5c
+site flippers_on          0x00391f4c 0xe92d4070 0xe3005f5c
+# PAD-1406: the framework's flipper policy asks its listeners (bus hook 0x40: 1 = off, 2 = on) whether each flipper may
+# be on, and switches it as answered (flippers_on + 0x78; this call at +0x44): while a whole-game mode has the flippers
+# off the runtime answers 1 here, as a rule of the game's would - Metallica's own listener re-enabled them every pass
+site flipper_query_call  0x00392008 0xeb005605 0xe3500000
+
+# PAD-1406: the framework's ball devices (the table the balls-in-play count walks: 40-byte entries, +0x1c each
+# one's name) and its keep(device, n, 1) - how many balls a lock or scoop keeps, the rest ejected the device's
+# own way (placed from Turtles Pro 1.59 by code; its count address checked against this table's): pm_device_keep
+site ball_device_keep     0x003f5370 0xe3083380 0xe340305f
+data ball_devices         0x007d56e8
+text ball_device_names  LEFT_EJECT RIGHT_VUK_OPTO ROCKET_VUK ROCKET_LOCKUP
+data ball_device_count    0x005f8380
+# PAD-1464: the game's Start plays GLDFNGR_Intro1 in the TV, under the HUD (a mode's screens are drawn over it): no start
+# film for a menu to wait for
+text start_film_clips -
+# ---- PAD-1476: the game's light shows by its own number (pad_mode_runtime.c pm_game_show_number): the
+# starter, the game's "stop every show with this number" (found off the starter: it walks the same
+# running-show list and ends each record whose number matches) and how many numbers the starter's table has
+value show_count          538
+# the show reel (emulator): the shows above seen lighting the playfield on their own
+text show_lit            3 4 5 6 7 9 10 13 14 15 16 17 18 24 36 37 38 39 40 41 42 43 46 47 48 49 50 51 52 63 66 67 68 74 76 79 81 84 86 87 90 94 98 99 100 103 104 109 113 115 116 130 151 152 154 156 157 161 162 165 166 170 171 173 174 175 177 179 204 206 208 211 212 213 215 217 219 230 239 240 241 242 250 251 257 261 262 263 264 266 272 276 277 278 279 294 301 307 313 319 325 331 337 341 345 346 347 348 350 353 361 364 365 366 372 375 377 382 385 386 387 388 389 390 391 392 394 397 398 399 400 404 405 410 411 412 413 418 420 429 435 436 438 444 447 448 449 451 456 457 460 461 464 465 468 469 472 473 476 478 482 483 484 488 489 490 493 495 498 500 503 506 509 510 514 526 533 535 536
+text show_reeled         1-7 9-10 13-18 20 24 35-43 46-52 63 66-68 74 76 79 81 83-84 86-87 90 94 98-100 103-104 109 113 115-116 129-130 151-152 154 156-157 161-162 165-166 170-171 173-175 177 179 204 206 208 211-213 215 217 219 230 239-242 247-258 260-274 276-292 294-299 301-329 331-343 345-351 353-362 364-373 375-383 385-392 394-395 397-416 418-429 435-436 438 440 444 447-449 451 455-457 459-461 463-465 467-473 475-476 478 481-484 486 488-493 495 497-498 500 502-503 506 508-510 513-514 526 533 535-536
+# PAD-1475: the shows that stop the game when one of ours starts them by number (the show reel: the game logs
+# nothing more after its "on"; Bond LE 1.06: 12 and 19, 2026-11-21) - the runtime never plays them, the Modes tab says so
+text show_hangs          12 19
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x003f38a8 0xe92d4010 0xe30b44d4
+site  launch_hold_1       0x003f7c3c 0xe92d4030 0xe30b44d4
+site  launch_hold_2       0x003f8650 0xe92d4070 0xe30b44d4
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x00732c70) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x003f3300 0xe0803100 0xe30526e8
+site  device_fire_1       0x003f4f2c 0xe0803100 0xe30526e8
+site  device_fire_2       0x003f2eb0 0xe0803100 0xe30526e8
+site  device_fire_3       0x003f4a84 0xe0803100 0xe30526e8
+data  plunger_device      0x0089b4e8

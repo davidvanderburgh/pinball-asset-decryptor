@@ -839,6 +839,131 @@ def test_edit_random_card_over_the_cards_images_ticks_them(tmp_path):
         assert mc.validate_form(panel.form()) == []
 
 
+def test_replace_image_keeps_everything_but_the_file(tmp_path):
+    """PAD-1544: Replace image… in Edit image… puts a newer build in the
+    row.  Its place, the title and subtitle the owner typed, its picture,
+    its sounds and the store its settings and high scores live in stay; a
+    title still reading what the old file's name suggested follows the new
+    file; Cancel puts the old file back."""
+    a = _raw(tmp_path, "a_pro-1_59_0.Release.8G.sdcard.raw")
+    b = _raw(tmp_path, "b_pro-1_59_0.V23.8G.sdcard.raw")
+    b2 = _raw(tmp_path, "b_pro-1_59_0.V24.8G.sdcard.raw")
+    c = _raw(tmp_path, "c_pro-1_59_0.Other.8G.sdcard.raw")
+    pic = tmp_path / "logo.png"
+    from PIL import Image
+    Image.new("RGB", (32, 18), (200, 30, 30)).save(pic)
+    with web_app(tmp_path, mfr="stern") as w:
+        for p in (a, b, c):
+            _add(w, p)
+        panel = _panel(w)
+        w.call("multiboot.edit", 1)
+        s = _st(w)
+        assert s["ed"]["can_replace"] is True and s["ed"]["replaced"] == ""
+        assert s["ed_sub"] == "V23"
+        w.call("ui.set", "multiboot", "ed_title", "HEISEI")
+        w.call("ui.set", "multiboot", "ed_own_settings", True)
+        w.call("ui.set", "multiboot", "ed_own_scores", True)
+        w.answers.append(str(pic))
+        w.call("multiboot.edit_browse", "picture")
+        w.call("multiboot.edit_ok")
+        panel._rows[1].version = "1.59.0"
+        store = panel._rows[1].own_scores
+        assert store == "heisei"
+
+        # the newer build, then Cancel: nothing moved
+        w.call("multiboot.edit", 1)
+        w.answers.append(b2)
+        assert w.call("multiboot.edit_replace") is True
+        s = _st(w)
+        assert s["ed"]["title"] == "Edit image 1 — " + os.path.basename(b2)
+        assert s["ed"]["source"] == b2
+        assert s["ed"]["replaced"].startswith(
+            "Was %s. Only the game changes" % os.path.basename(b))
+        w.call("multiboot.edit_cancel")
+        row = panel._rows[1]
+        assert (row.path, row.subtitle, row.version) == (b, "V23", "1.59.0")
+
+        # ...and OK: the file moved, and only what followed the file
+        w.call("multiboot.edit", 1)
+        w.answers.append(b2)
+        assert w.call("multiboot.edit_replace") is True
+        # the same file again is no change
+        w.answers.append(b2)
+        assert w.call("multiboot.edit_replace") is False
+        w.call("multiboot.edit_ok")
+        s = _st(w)
+        row = panel._rows[1]
+        assert [r.path for r in panel._rows] == [a, b2, c]
+        assert row.title == "HEISEI"            # typed: kept
+        assert row.subtitle == "V24"            # the old file's name: follows
+        assert row.version == ""                # read again off the new file
+        assert row.own_scores == store
+        assert s["rows"][1]["media"] == "logo.png"
+        assert s["rows"][1]["scores"] == "own"
+        assert mt.validate_form(panel.form()) == []
+
+
+def test_replace_image_is_a_list_change_the_update_carries(tmp_path):
+    """PAD-1544: against a loaded card, a replaced image is 'an image was
+    replaced' - what the in-place update writes (PAD-1386) - and the menu
+    fields do not move with it."""
+    a = _raw(tmp_path, "a_pro-1_59_0.Release.8G.sdcard.raw")
+    b = _raw(tmp_path, "b_pro-1_59_0.V23.8G.sdcard.raw")
+    b2 = _raw(tmp_path, "b_pro-1_59_0.V24.8G.sdcard.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        _add(w, a)
+        _add(w, b)
+        panel = _panel(w)
+        panel._rows[1].title, panel._rows[1].subtitle = "HEISEI", "Kaiju"
+        before = panel.form()
+        before = mt.replace(before, images=[mt.replace(r)
+                                            for r in before.images])
+        w.call("multiboot.edit", 1)
+        w.answers.append(b2)
+        assert w.call("multiboot.edit_replace") is True
+        w.call("multiboot.edit_ok")
+        assert mt.diff_forms(before, panel.form()) == (
+            [], ["an image was replaced"])
+
+
+def test_replace_image_takes_the_random_cards_claim_along(tmp_path):
+    """PAD-1544: a random card over the card's own images names its games by
+    file, so it follows a replaced one - and Cancel puts that back too.  A
+    random card itself has no file to replace."""
+    from pinball_decryptor.webui import multiboot_core as mc
+    paths = [_raw(tmp_path, "%s_pro-1_59_0.Release.8G.sdcard.raw" % n)
+             for n in "abc"]
+    new = _raw(tmp_path, "b_pro-1_60_0.Release.8G.sdcard.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        for p in paths:
+            _add(w, p)
+        w.call("multiboot.add_choice", "_add_random_over_existing")
+        panel = _panel(w)
+        w.call("multiboot.edit", 3)
+        assert _st(w)["ed"]["can_replace"] is False
+        w.answers.append(new)
+        assert w.call("multiboot.edit_replace") is False
+        assert w.answers == [new]               # the picker was never opened
+        w.answers.clear()
+        w.call("multiboot.edit_cancel")
+
+        w.call("multiboot.edit", 1)
+        w.answers.append(new)
+        assert w.call("multiboot.edit_replace") is True
+        assert mc.row_paths(panel._rows[3]) == [paths[0], new, paths[2]]
+        assert mc.validate_form(panel.form()) == []
+        w.call("multiboot.edit_cancel")
+        assert mc.row_paths(panel._rows[3]) == paths
+        assert panel._rows[1].path == paths[1]
+
+        w.call("multiboot.edit", 1)
+        w.answers.append(new)
+        w.call("multiboot.edit_replace")
+        w.call("multiboot.edit_ok")
+        assert mc.row_paths(panel._rows[3]) == [paths[0], new, paths[2]]
+        assert mc.validate_form(panel.form()) == []
+
+
 def test_picture_browse_picks_the_option(tmp_path):
     a = _raw(tmp_path, "a_pro-1_59_0.Release.8G.sdcard.raw")
     pic = tmp_path / "logo.png"
@@ -1321,6 +1446,101 @@ def test_hidden_tab_plays_nothing(tmp_path):
         assert not panel._pv_hidden
         w.call("multiboot.visible", False)
         assert panel._pv_hidden
+
+
+class _FakeAudio(object):
+    """The preview's player, as calls: (what, arg) per call."""
+    status = ""
+
+    def __init__(self):
+        self.calls = []
+
+    def loop(self, path):
+        self.calls.append(("loop", path))
+
+    def play(self, path):
+        self.calls.append(("play", path))
+
+    def set_volume(self, volume):
+        self.calls.append(("vol", volume))
+
+    def stop(self):
+        self.calls.append(("stop", None))
+
+    def last(self, what):
+        return [a for k, a in self.calls if k == what][-1]
+
+
+def _wav(path, seconds=0.1):
+    import wave
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(44100)
+        f.writeframes(b"\0\0\0\0" * int(44100 * seconds))
+    return str(path)
+
+
+@pytest.mark.parametrize("dialog", ["edit", "menu_settings"])
+def test_a_sub_menu_plays_its_sound_past_the_preview_mute(tmp_path, dialog):
+    """David, PAD-1530: "when I'm muting music from the preview, i still want
+    to be able to hear the music or audio selected from specific game image
+    menu. Right now, the music from the preview always overplays when i have
+    the sub-menus open."  The preview's music steps aside while Edit image…
+    or Menu settings… is up, and that window's Play is heard with the
+    preview muted; closing it brings the bed back, muted again."""
+    with web_app(tmp_path, mfr="stern") as w:
+        _add(w, _raw(tmp_path, "a.raw"))
+        panel = _panel(w)
+        bed = _wav(tmp_path / "bed.wav")
+        clip = _wav(tmp_path / "pick.wav")
+        panel.menu_sounds = lambda highlight=None: {
+            "music": bed, "confirm": "", "move": ""}
+        fake = _FakeAudio()
+        panel._audio = fake
+        w.call("multiboot.visible", True)
+        w.run(lambda: panel._volume_var.set(80))
+        w.run(lambda: panel._pv_mute_var.set(True))
+        w.run(panel._sound_follow)
+        assert fake.last("loop") == bed and fake.last("vol") == 0
+
+        if dialog == "edit":
+            w.call("multiboot.edit")
+            field = "ed_music"
+            w.run(lambda: panel._ed_music.set(clip))
+        else:
+            w.call("multiboot.menu_settings")
+            field = "move"
+            w.run(lambda: panel._move_var.set(clip))
+        assert panel._image_dialog is not None or \
+            panel._menu_dialog is not None
+        # the bed is stopped the moment the window opens...
+        assert fake.last("loop") is None
+        # ...and a highlight change under it does not bring it back
+        w.run(panel._sound_follow)
+        assert fake.last("loop") is None
+        # Play: heard at the menu's volume, Mute or not
+        n = len(fake.calls)
+        assert w.call("multiboot.play", field) is True
+        assert fake.last("play") == clip
+        assert ("vol", 80) in fake.calls[n:]
+        # Stop: a long clip is cut off without closing the window (David:
+        # "I should also have the option to stop the music that is playing")
+        assert w.call("multiboot.stop_sound") is True
+        assert fake.calls[-1] == ("stop", None)
+        assert panel._sub_menu_open()
+        # ...and the page offers it, with its own tip
+        st = _st(w)
+        assert st["w"]["stop_tip"] == mt.STOP_TIP
+
+        if dialog == "edit":
+            w.call("multiboot.edit_cancel")
+        else:
+            w.call("multiboot.menu_cancel")
+        assert panel._image_dialog is None and panel._menu_dialog is None
+        # closed: the bed plays again, through the preview's Mute
+        assert fake.last("loop") == bed
+        assert fake.last("vol") == 0
 
 
 # ------------------------------------------ PAD-188: the restore's own read
@@ -1824,3 +2044,79 @@ def test_every_step_of_a_run_is_routed_when_it_starts(tmp_path, monkeypatch):
         assert done == [(0, None)]
         assert [a[:3] for a in started] == [["wsl.exe", "-d", "PAD-Runtime"]] * 2
         assert len(asked) == 2
+
+
+def test_a_new_cards_default_path_is_the_open_projects(tmp_path):
+    """PAD-1385: inside a project the first image no longer names the card -
+    the project does, so two projects from one stock card never collide."""
+    from pinball_decryptor.core import project_file
+    proj = tmp_path / "Godzilla Heisei multi"
+    proj.mkdir()
+    project_file._write_maybe_hidden(project_file.anchor_path(str(proj)),
+                                     {"manufacturer": "stern"})
+    card = _raw(tmp_path, "godzilla_pro-1_16_0.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        w.run(w.window.write_assets_var.set, str(proj))
+        w.call("ui.select_tab", "multiboot")
+        w.drain()
+        _add(w, card)
+        assert os.path.normpath(_panel(w)._out_var.get()) == os.path.normpath(
+            str(proj / "multi" / "Godzilla Heisei multi.multi.raw"))
+
+
+def test_a_plain_folder_keeps_the_card_beside_the_image(tmp_path):
+    """Not a project (no anchor): the default stays beside the first image."""
+    plain = tmp_path / "just a folder"
+    plain.mkdir()
+    card = _raw(tmp_path, "godzilla_pro-1_16_0.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        w.run(w.window.write_assets_var.set, str(plain))
+        w.call("ui.select_tab", "multiboot")
+        w.drain()
+        _add(w, card)
+        assert os.path.normpath(_panel(w)._out_var.get()) == os.path.normpath(
+            str(tmp_path / "multi" / "godzilla_pro-1_16_0.multi.raw"))
+
+
+# PAD-1498 (pb_lawww, Pinside): "multiples of the same image to have
+# different scores and settings for different events" - the second copy was
+# refused as 'listed twice' and the preview stopped following the list.
+def test_the_same_image_twice_on_a_stern_card_keeps_its_own_store(tmp_path):
+    a = _raw(tmp_path, "godzilla_pro-1_16_0.Release.8G.sdcard.raw")
+    b = _raw(tmp_path, "godzilla_pro-1_16_0.Heisei.8G.sdcard.raw")
+    with web_app(tmp_path, mfr="stern") as w:
+        _add(w, a)
+        _add(w, b)
+        _add(w, a)
+        s = _st(w)
+        assert len(s["rows"]) == 3
+        checks = {c["key"]: c for c in s["checks"]}
+        assert checks["images"]["state"] == "ok", checks["images"]
+        assert checks["images"]["label"] == "3 images"
+        # the preview follows the list: the third card is drawn
+        assert [c["title"] for c in s["preview"]["sketch"]["cards"]] == [
+            "godzilla_pro-1_16_0"] * 3
+        rows = _panel(w)._rows
+        assert mt.validate_form(_panel(w).form()) == []
+        # the copy keeps settings, audits and high scores apart from the first
+        assert not mt.row_own_settings(rows[0]) and not mt.row_own_settings(rows[1])
+        assert mt.row_own_settings(rows[2]) and mt.row_own_hiscores(rows[2])
+        assert mt.row_store(rows[2]) == "godzilla-pro-1-16-0"
+        args = mt.own_scores_args(_panel(w).form())
+        assert args == ["--own-scores", ";;godzilla-pro-1-16-0"]
+        # a third copy gets a store of its own again, not the second's
+        _add(w, a)
+        rows = _panel(w)._rows
+        assert len(rows) == 4
+        assert mt.row_store(rows[3]) not in ("", mt.row_store(rows[2]))
+
+
+def test_the_same_build_twice_is_refused_where_copies_cannot_be_kept_apart(tmp_path):
+    a = _raw(tmp_path, "one.fun")
+    with web_app(tmp_path, mfr="bof") as w:
+        _add(w, a)
+        _add(w, a)
+        s = _st(w)
+        assert len(s["rows"]) == 1
+        assert "one.fun is already on the update" in s["message"]
+        assert "cannot keep two copies of one game apart" in s["message"]

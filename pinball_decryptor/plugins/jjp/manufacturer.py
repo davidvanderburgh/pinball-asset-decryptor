@@ -163,6 +163,9 @@ class _WriteWrapper(StandaloneModPipeline):
             # shutil.move handles cross-drive moves on Windows where
             # os.rename would raise OSError(EXDEV).
             shutil.move(produced, target)
+            # PAD-1587: the build's Send record goes with it
+            from .remote_access import move_record
+            move_record(produced, target)
             self._user_log_cb(
                 f"Moved output ISO to: {target}", "success")
             return f"{original_summary}\n\nFinal output: {target}"
@@ -187,6 +190,10 @@ class JJPManufacturer(Manufacturer):
         # ISO intermediate).  Surfaces the "From ISO / From SSD"
         # radio on the Extract + Write tabs.
         direct_ssd=True,
+        # PAD-1350: the Modes tab's JJP editor (webui/modes_jjp.py) - custom
+        # modes for every title whose port report can run them, built into
+        # the title's install ISO (tools/jjp_emu/mkjjpmodes.py build).
+        jjp_modes=True,
         # Multi-boot (item 118): the Multi-boot tab with its JJP backend -
         # two install ISOs of the same game code become ONE install stick
         # with a boot menu (tools/jjp_emu/mkjjpmulti.py; the menu is the
@@ -220,6 +227,13 @@ class JJPManufacturer(Manufacturer):
         # generic changed-file repack re-encrypts like any other asset, so a
         # swapped clip round-trips with no special handling.
         replace_video=True,
+        # PAD-1612: the pictures are loose files too (graphics/, ecoredata/),
+        # so the Replace Images tab stages a pick over the extracted file and
+        # the same changed-file repack re-encrypts it.  On a Sonic-era image
+        # the slot's byte size is pinned; the encrypt step pads a PNG or JPEG
+        # onto it, squeezing it first when it came out bigger.  No scenes:
+        # JJP's pictures are not laid out in scene trees the app can read.
+        replace_image=True,
         # "Flash" surface — for JJP this is NOT a dd write: the machine
         # boots the stick's own Clonezilla live system (syslinux or EFI),
         # which runs the installer from its FAT volume, so a raw-imaged
@@ -358,6 +372,35 @@ class JJPManufacturer(Manufacturer):
         # JJP's Write always trims/pads to the original slot length, so the
         # "Trim / pad" checkbox is forced on + disabled (see audio_length_note).
         return True
+
+    def video_size_limit(self, assets_dir, rel, slot):
+        """Simon (2026-11-21): a bigger clip is offered (untested); a
+        ``.ogv`` / ``.avi`` slot must already be the exact size.  A Sonic-era
+        card then fits the clip to the stock clip's bytes at the Write."""
+        if os.path.splitext(rel or "")[1].lower() in (".ogv", ".avi"):
+            return None, ("a .ogv or .avi clip must be the slot's exact size "
+                          "on this machine"), False
+        return super().video_size_limit(assets_dir, rel, slot)
+
+    def image_slot_dirs(self, assets_dir):
+        # PAD-1612: every folder the extract wrote game assets into
+        # (graphics/, ecoredata/, ...), not system/: the File System dump is
+        # the machine's own OS (icons, themes), not the game's pictures.
+        try:
+            names = sorted(os.listdir(assets_dir))
+        except OSError:
+            return None
+        roots = [os.path.join(assets_dir, n) for n in names
+                 if not n.startswith(".") and n.lower() != "system"
+                 and os.path.isdir(os.path.join(assets_dir, n))]
+        return roots or None
+
+    def image_note(self):
+        return ("Replacements are scaled to the original picture's size in "
+                "pixels. Assign a picture to a slot, then build the install "
+                "ISO on the Write tab. On Sonic-era games every file keeps "
+                "its byte size: a picture that comes out bigger is "
+                "compressed to fit.")
 
     def video_pins_byte_size(self, assets_dir=None):
         # Sonic-era images (asset scheme 3) hold every clip to its original

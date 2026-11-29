@@ -27,7 +27,74 @@ S=$RIG
 # never put under games/, a working copy, a network share. Same bind mount, one
 # fewer step. Both take a title that is not in the rootfs and put it there for
 # the length of the run without copying it.
+# ★ PAD-1279: A PAD TEST CARD'S MENU IS THE CARD'S OWN, AS IT IS. There are no
+# games trees to resolve and none to boot: the selector reads testcard=on and
+# stays in its TEST CARD menu, showing the files under test_dir=/games/testcard -
+# which is this run's title bind (cardmount.sh answers <p3>/testcard as the title
+# of a test card, watch.sh exports PAD_TESTCARD=1). So the card's images.conf goes
+# over verbatim but for media= and font= (paths on the card's rootfs, handed over
+# with --media exactly as for any card), with its media, and SEL_DIRS names the
+# one bind that is already in place. Called from the selector block below.
+sel_testcard() {
+    python3 "$S/parts.py" --rootfs-file /usr/local/codeselect/images.conf "$PAD_CARD" 2>/dev/null \
+        | tr -d '\r' | grep -vE '^[[:space:]]*(media|font)[[:space:]]*=' > "$R/dump/codeselect.conf"
+    : > "$R/dump/codeselect.cardidx"
+    rm -rf "$R/dump/media" 2>/dev/null
+    python3 "$S/parts.py" --rootfs-dir /usr/local/codeselect/media "$R/dump" "$PAD_CARD" >/dev/null 2>&1
+    if [ "$(id -u)" = 0 ] && [ -d "$R/dump/media" ]; then
+        local o
+        o=$(stat -c %U "$PAD_HOME" 2>/dev/null)
+        [ -n "$o" ] && [ "$o" != root ] && chown -R "$o" "$R/dump/media" 2>/dev/null
+    fi
+    # ★ AND ITS MENU PROGRAM IS THE CARD'S OWN TOO (Simon, 2026-11-22: "PAD runs the test
+    # card as a normal image. That way it will always be version independent"). The
+    # emulator used to run PAD's own build of the menu (buildselect.sh, from the sources
+    # of whichever PAD started the run) in place of the one on the card, so a card made
+    # by a newer PAD showed an older menu: a test video it did not know was dropped
+    # without a word, and the buttons on the glass were not the card's. The card's
+    # /usr/local/codeselect comes over beside its media and that program runs; PAD's
+    # build stands in only when the card has none.
+    #   ONLY A PROGRAM THAT KNOWS EVERY OPTION THE RIG GIVES IT (PR #44 review): the menu
+    # refuses an option it does not know and exits, and a test card's menu ending ends the
+    # run. Every option in SEL_OPTS predates test cards (2026-11-16), but the next one the
+    # rig passes would stop every older card emulating; such a card gets PAD's build.
+    local f miss=""
+    rm -rf "$R/dump/cardmenu" 2>/dev/null
+    if python3 "$S/parts.py" --rootfs-dir /usr/local/codeselect "$R/dump/cardmenu" "$PAD_CARD" >/dev/null 2>&1 \
+        && [ -s "$R/dump/cardmenu/codeselect/codeselect" ]; then
+        for f in $SEL_OPTS; do
+            grep -aqF -- "$f" "$R/dump/cardmenu/codeselect/codeselect" || miss="$miss $f"
+        done
+    fi
+    if [ -n "$miss" ]; then
+        echo "[select] this test card's menu program does not know$miss: PAD's own build stands in"
+    elif [ -s "$R/dump/cardmenu/codeselect/codeselect" ]; then
+        chmod 755 "$R/dump/cardmenu/codeselect/codeselect"
+        SEL_BIN=/dump/cardmenu/codeselect/codeselect
+        [ -s "$R/dump/cardmenu/codeselect/font.ttf" ] && SEL_FONT="--font /dump/cardmenu/codeselect/font.ttf"
+        if [ "$(id -u)" = 0 ]; then
+            local u
+            u=$(stat -c %U "$PAD_HOME" 2>/dev/null)
+            [ -n "$u" ] && [ "$u" != root ] && chown -R "$u" "$R/dump/cardmenu" 2>/dev/null
+        fi
+        echo "[select] the card's own menu program runs: $(grep -a -o -m1 'codeselect [0-9][0-9.]* - ' "$R$SEL_BIN" | sed 's/ - $//')"
+    else
+        echo "[select] this test card carries no menu program of its own: PAD's own build stands in"
+    fi
+    SEL_N=1
+    SEL_DIRS="testcard"$'\t'"$CARD_SRC"$'\n'
+    echo "[select] a PAD test card: its own menu, $(grep -cE '^[[:space:]]*test_(image|video|scene|sound)[[:space:]]*=' "$R/dump/codeselect.conf") file(s) of its own in /games/testcard, $( [ -d "$R/dump/media" ] && ls "$R/dump/media" | wc -l || echo 0) media file(s)"
+}
+
 CARD_SRC=""
+# the menu program the boot selector runs: PAD's own build, or a test card's own (sel_testcard).
+# Exported: the selector runs inside `bash -s` below, which a plain variable does not reach.
+SEL_BIN=/usr/local/codeselect/codeselect
+SEL_FONT=""
+export SEL_BIN SEL_FONT
+# every option the selector's launch line can pass (sel_testcard checks that a card's own
+# program knows them all; tests/test_pad1279_test_card_emulate.py keeps the list whole)
+SEL_OPTS="--conf --out --input --timeout --log --media --font --no-invert --pick"
 if [ -n "${PAD_CARD:-}" ]; then
     CARD_SRC=$(bash "$S/cardmount.sh" "$PAD_CARD" | tail -1)
     [ -d "$CARD_SRC" ] || { echo "[run] could not mount $PAD_CARD" >&2; exit 1; }
@@ -123,6 +190,13 @@ if [ -n "${PAD_CARD:-}" ]; then
         }
         [ -x "$PAD_SELECT_BIN" ] \
             || sel_giveup "the boot selector is not built ($PAD_SELECT_BIN is missing)"
+        # PAD-1279: a test card's menu is the card's own (sel_testcard, above);
+        # SEL_GIVEUP=1 then only skips the multi-boot steps - SEL_DIRS stays set,
+        # so the selector below still runs.
+        if [ -z "$SEL_GIVEUP" ] && [ "${PAD_TESTCARD:-}" = 1 ]; then
+            sel_testcard
+            SEL_GIVEUP=1
+        fi
         if [ -z "$SEL_GIVEUP" ]; then
             SEL_LIST=$(python3 "$S/parts.py" --list-games "$PAD_CARD" 2>/dev/null)
             [ -n "$SEL_LIST" ] \
@@ -174,6 +248,16 @@ if [ -n "${PAD_CARD:-}" ]; then
             echo "[select] menu: $SEL_N = $tok ${t%%|*} ($d)"
             SEL_N=$((SEL_N + 1))
         done <<< "$SEL_LIST"
+        # THE TEST CARD ENTRY (Simon, 2026-11-23: "a 1.16 vanilla plus the test card"): the
+        # card's image=testcard line is a menu entry with no games tree, always the last
+        # line, so it goes over as it is and counts toward a menu - one game and the entry
+        # is a menu.  SEL_TESTENTRY carries its test_dir= / test_*= lines below.
+        SEL_TESTENTRY=$(printf '%s\n' "$SEL_CARDCONF" | grep -m1 -E '^[[:space:]]*image[[:space:]]*=[[:space:]]*testcard[[:space:]]*\|')
+        if [ -z "$SEL_GIVEUP" ] && [ -n "$SEL_TESTENTRY" ]; then
+            SEL_IMAGES="${SEL_IMAGES}$(printf '%s' "$SEL_TESTENTRY" | sed 's/^[[:space:]]*//')"$'\n'
+            echo "[select] menu: $SEL_N = the TEST CARD entry (files in /games/padtest)"
+            SEL_N=$((SEL_N + 1))
+        fi
         fi
         # ★ THE DECISION AND THE MENU ARE COUNTED FROM DIFFERENT THINGS, so
         # reconcile them HERE (2026-09-02). "Does this card boot into a menu"
@@ -291,8 +375,15 @@ if [ -n "${PAD_CARD:-}" ]; then
             # ...and counter= / countdown_word= / footer= (PAD-190), same reason:
             # a card whose counter line is off and whose countdown says
             # 'Launching' must preview as that card, not as the default menu.
-            printf '%s\n' "$SEL_CARDCONF" | grep -E '^[[:space:]]*(sound_move|sound_confirm|volume|machine_volume|mixer_volume|heading|text_size|counter|countdown_word|footer|theme|settings|back_hold|color_[a-z_]+)[[:space:]]*=' \
+            # ...and boot_menu= / flip_hold= / flip_guard= (Simon, 2026-11-22): how the card's menu is reached,
+            # which this menu (the start-up screen, the right flipper's line) and padmenu.so both read.
+            # ...and menu_rows= (Simon, 2026-11-27): the games' BOOT MENU / BOOT MENU TIMER rows may change the card.
+            printf '%s\n' "$SEL_CARDCONF" | grep -E '^[[:space:]]*(sound_move|sound_confirm|volume|machine_volume|mixer_volume|heading|text_size|counter|countdown_word|footer|theme|settings|back_hold|boot_menu|flip_hold|flip_guard|menu_rows|color_[a-z_]+)[[:space:]]*=' \
                 | grep -vE '^[[:space:]]*color_profile[[:space:]]*=' || true
+            # ...and the TEST CARD entry's lists, which it is nothing without
+            if [ -n "${SEL_TESTENTRY:-}" ]; then
+                printf '%s\n' "$SEL_CARDCONF" | grep -E '^[[:space:]]*(test_dir|test|test_image|test_video|test_scene|test_sound)[[:space:]]*=' || true
+            fi
             # ★ PAD-307: EACH IMAGE'S BUILT COLOR PROFILE, the lines that put the SETTINGS tile
             # in the menu. They name IMAGE INDEXES, so they ride on the group lines' gate: only
             # when the card's image lines and what resolved here are the same count, or a line
@@ -643,6 +734,8 @@ OVERRIDE_SRC="$7"
 # `<partition idx><TAB><mounted title directory>`. Empty on every run that
 # did not ask for the selector, and then nothing below reads it.
 SEL_DIRS="$8"
+# the menu program (sel_testcard: a test card's own), through the environment
+SEL_BIN="${SEL_BIN:-/usr/local/codeselect/codeselect}"
 # The rig's own directory (item 107): codeselect/materialize.py lives there, and
 # the plain variable does not cross into `bash -s`.
 S="$9"
@@ -739,6 +832,13 @@ for m in games data dump; do mount --bind "$R/$m" "$R/$m"; done
 if [ -n "$CARD_SRC" ]; then
     mount --bind "$CARD_SRC" "$R/games/$GAME" \
         || { echo "[run] could not bind the card at $CARD_SRC" >&2; exit 1; }
+    # THE TEST CARD ENTRY's files (Simon, 2026-11-23): /games/padtest on the card's games
+    # partition, beside the title directory, which is all the bind above shows
+    if [ -n "$SEL_DIRS" ] && [ -d "$(dirname "$CARD_SRC")/padtest" ]; then
+        mkdir -p "$R/games/padtest" \
+            && mount --bind "$(dirname "$CARD_SRC")/padtest" "$R/games/padtest" \
+            || echo "[run] could not show the TEST CARD entry's files at /games/padtest" >&2
+    fi
 fi
 
 # real host char devices
@@ -803,6 +903,13 @@ fi
 # while its game came up the right way round. PAD_DISPLAY_INVERT=1 keeps the
 # machine's behaviour for the game, so then the selector is left to auto-detect
 # and the two agree either way.
+# PAD-1427 PROOF HOOK: PAD_PREGAME=<a script's path inside the rootfs> runs here, in the chroot, before the
+# game: it draws through the same GL ring as the game and the selector. Made to photograph the card's own
+# boot_display + dprint (the message screen a Send to machine shows) with glshot.sh. The app never sets it.
+if [ -n "${PAD_PREGAME:-}" ]; then
+    echo "[run] PAD_PREGAME: running $PAD_PREGAME before the game"
+    chroot "$R" /bin/sh "$PAD_PREGAME" </dev/null
+fi
 if [ -n "$SEL_DIRS" ]; then
     rm -f "$R/dump/vidroot"
     rm -f "$R$PAD_SELECT_CHOICE"
@@ -823,7 +930,18 @@ if [ -n "$SEL_DIRS" ]; then
     # this keyboard, and its own on-screen footer names both - a log that
     # named only "1" sent the person at the PC looking for the wrong key.
     echo "[select] menu up: LEFT/RIGHT flipper (arrows) move, START (1) or ACTION (Space) confirms; auto-boot in ${PAD_SELECT_TIMEOUT:-30} s"
-    chroot "$R" /usr/local/codeselect/codeselect --conf /dump/codeselect.conf --out "$PAD_SELECT_CHOICE" --input padsw --timeout "${PAD_SELECT_TIMEOUT:-30}" --log /dump/codeselect.log --media /dump/media $SEL_INV $SEL_PICK </dev/null
+    # A TEST CARD's clips play through the game's own video chain (Simon, 2026-11-22;
+    # codeselect/gstclip.c), which here is the PC's decoder behind padgst.so - the
+    # video bridge alone, never hwshim (see "NO LD_PRELOAD" above).  The same for a
+    # card with the TEST CARD entry (2026-11-23).
+    SEL_ENV=""
+    if { [ "${PAD_TESTCARD:-0}" = 1 ] || grep -qE '^image=testcard\|' "$R/dump/codeselect.conf" 2>/dev/null; } \
+        && [ "${PAD_VID:-0}" = 1 ] && [ -f "$R/lib/padgst.so" ]; then
+        SEL_ENV="LD_PRELOAD=/lib/padgst.so"
+        echo "[select] test card: clips play through the video host (padgst.so)"
+    fi
+    # env only when there is something to preload: every other menu run starts as before
+    chroot "$R" ${SEL_ENV:+/usr/bin/env $SEL_ENV} $SEL_BIN --conf /dump/codeselect.conf --out "$PAD_SELECT_CHOICE" --input padsw --timeout "${PAD_SELECT_TIMEOUT:-30}" --log /dump/codeselect.log --media /dump/media $SEL_FONT $SEL_INV $SEL_PICK </dev/null
     SEL_RC=$?
     # ★ A KILLED SELECTOR IS A STOP, NOT A CHOICE (item 90, 2026-09-02).
     #
@@ -854,6 +972,12 @@ if [ -n "$SEL_DIRS" ]; then
             echo "[select]   the primary." >&2
             exit "$SEL_RC" ;;
     esac
+    # PAD-1279: a test card has no game to fall back to; its menu ending (it
+    # only does by a fault) is the end of the run.
+    if [ "${PAD_TESTCARD:-}" = 1 ]; then
+        echo "[select] the test card menu ended (exit $SEL_RC); a test card boots no game" >&2
+        exit "$SEL_RC"
+    fi
     SEL_CHOICE=$(head -1 "$R$PAD_SELECT_CHOICE" 2>/dev/null | tr -dc '0-9')
     SEL_DIR=""; SEL_IDX=""; SEL_PRIMARY_DIR=""; n=0
     while IFS=$'\t' read -r idx d; do
@@ -1234,6 +1358,15 @@ if [ -n "$OVERRIDE_SRC" ]; then
     fi
 fi
 
+# PAD-1448: a card (or a Try it stage) that adds cabinet lights is a cabinet with a Cabinet Lights board fitted -
+# node 2, which the node census silences on a title that names nothing on it. Answer it, as the fitted board would,
+# so the game registers it and lights what addcab.cfg added (the runtime reads that file from /dump on a rig).
+if [ -f "$R/dump/addcab.cfg" ] && [ -n "${PAD_NB_SILENT:-}" ]; then
+    _nb_s=$(printf '%s
+' $(printf '%s' "$PAD_NB_SILENT" | tr ',' ' ') | grep -vx 2 | paste -sd, -)
+    [ "$_nb_s" != "$PAD_NB_SILENT" ] && echo "[watch] addcab.cfg: node 2 (Cabinet Lights) answers - the card adds lights on it"
+    export PAD_NB_SILENT="$_nb_s"
+fi
 cd "$R"
 if [ -n "$PIVOT" ]; then
     # THE CHECKPOINTABLE EXEC (item 13). Three steps, each measured on the

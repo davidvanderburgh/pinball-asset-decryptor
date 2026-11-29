@@ -17,14 +17,16 @@
 #            this emulator runs (the reason on stderr), 5 no game in it
 #
 # The name is <title>_<version.txt>.  The same file again (name, size and
-# time) starts at once.  Only SPK_CACHE_KEEP builds are kept (a Unity build
-# is ~5 GB); the oldest idle ones go first.  The update is only ever read.
+# time) starts at once.  Only SPK_CACHE_KEEP builds are kept (default 6; a
+# Unity build is 1-2 GB unpacked); the oldest idle ones go first.  The update
+# is only ever read.  One prepare at a time machine-wide (PAD-1418: several
+# tickets' rigs share the cache, and a second prepare's clean-up deleted the
+# first one's unpack.partial half way: "could not unpack ... damaged").
 set -u
 . "$(dirname "$0")/spkpath.sh"
 UPD=${1:-}
 [ -f "$UPD" ] || { echo "prepare.sh: no such file: $UPD" >&2; exit 2; }
-KEEP=${SPK_CACHE_KEEP:-2}
-mkdir -p "$SPK_CACHE"
+KEEP=${SPK_CACHE_KEEP:-6}
 NAME=$(basename "$UPD")
 
 # Spooky's other boards, known by the name before anything is unpacked.
@@ -36,13 +38,27 @@ esac
 
 size=$(stat -c %s "$UPD")
 SOURCE="$NAME $size $(stat -c %Y "$UPD")"
-for d in "$SPK_CACHE"/*/; do
-    d=${d%/}
-    [ -f "$d/.pad_source" ] && [ "$(cat "$d/.pad_source")" = "$SOURCE" ] || continue
-    touch "$d"
-    echo "build=$(basename "$d")"
-    exit 0
-done
+cached() {
+    for d in "$SPK_CACHE"/*/; do
+        d=${d%/}
+        [ -f "$d/.pad_source" ] && [ "$(cat "$d/.pad_source")" = "$SOURCE" ] || continue
+        touch "$d"
+        echo "build=$(basename "$d")"
+        exit 0
+    done
+}
+cached
+# One unpack at a time (PAD-1419): every slot shares the cache and its unpack.partial, and the
+# clean-up below removes any *.partial - two rigs preparing at once wiped each other's unpack
+# ("could not unpack").  The one that waited finds the other's build in the cache if it is
+# the same update.
+mkdir -p "$SPK_CACHE"
+exec 9>"$SPK_CACHE/.prepare.lock"
+if ! flock -n 9; then
+    echo "prepare.sh: another rig is unpacking an update into the cache; waiting for it" >&2
+    flock -w 3600 9 || { echo "prepare.sh: the cache stayed busy for an hour" >&2; exit 3; }
+fi
+cached
 
 live=$(cat "$SPK_ROOT"/rig*/build 2>/dev/null)
 ls -1dt "$SPK_CACHE"/*/ 2>/dev/null | sed 's:/$::' | grep -v '\.partial$' |
@@ -117,6 +133,10 @@ v=$(head -1 "$TMP/version.txt" 2>/dev/null | tr -d '\r' | tr -cs 'A-Za-z0-9._-' 
 # the name is the version.
 [ -z "$v" ] && v=$(cd "$TMP/uptest" 2>/dev/null && ls version_*.txt 2>/dev/null | head -1 | sed 's/^version_/v/; s/\.txt$//')
 DEST=$SPK_CACHE/${key}_${v:-unknown}
+# PAD-1417: an update with PAD's custom modes in it (pad/padunity.so) is the same version as
+# the stock one: kept beside it, never in its place.
+[ -f "$TMP/pad/padunity.so" ] || [ -f "$TMP/uptest/pad/padunity.so" ] || [ -f "$TMP/pad/pad_modes.gd" ] \
+    && DEST=${DEST}_padmodes
 echo "$key" > "$TMP/.pad_title"
 echo "$SOURCE" > "$TMP/.pad_source"
 rm -rf "$DEST"

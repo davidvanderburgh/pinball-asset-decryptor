@@ -116,7 +116,9 @@ class MultibootTab(TabService):
     _MENU = (
         ("move", "_move_var"), ("confirm", "_confirm_var"),
         ("volume", "_volume_var"), ("machine_vol", "_machine_vol_var"),
-        ("timeout", "_timeout_var"), ("back_hold", "_back_hold_var"), ("heading", "_heading_var"),
+        ("timeout", "_timeout_var"), ("back_hold", "_back_hold_var"),
+        ("boot_menu", "_boot_menu_var"), ("flip_guard", "_flip_guard_var"), ("test_entry", "_test_entry_var"),
+        ("menu_rows", "_menu_rows_var"), ("heading", "_heading_var"),
         ("same_text", "_same_text_var"), ("counter", "_counter_var"),
         ("settings_tile", "_settings_var"), ("editions", "_editions_var"),
         ("countdown_word", "_countdown_word_var"),
@@ -151,6 +153,7 @@ class MultibootTab(TabService):
             raise RuntimeError("its module did not load: %s"
                                % _PANEL_IMPORT_ERROR)
         panel = mbp.WebMultibootPanel(self)
+        panel._project_fn = self._project_for_card
         try:
             for key, attr in self._BOUND:
                 mbp.mirror(getattr(panel, attr), self.store, self.window,
@@ -324,6 +327,16 @@ class MultibootTab(TabService):
         started = bool(panel.load_card(path))
         self._done()
         return started
+
+    def _project_for_card(self):
+        """The open PROJECT's folder, which a new card's default path is
+        named for (PAD-1385), or "" when the folder is not a project."""
+        try:
+            folder = self.app._project_folder() or ""
+            from ...core import project_file
+            return folder if project_file.has_anchor(folder) else ""
+        except Exception:                               # noqa: BLE001
+            return ""
 
     def _project_key(self):
         try:
@@ -642,6 +655,40 @@ class MultibootTab(TabService):
             panel._ed_media.set(kind)
         return True
 
+    @rpc
+    def edit_replace(self):
+        """Replace image… beside the image's file (PAD-1544): another build
+        of this one image, with its place in the menu, its title, picture,
+        sounds, settings and high scores kept (MultibootPanel.replace_image).
+        Cancel puts the old file back."""
+        panel = self._live()
+        if panel._image_dialog is None or panel._dialog_group()[1] is not None:
+            return False
+        path = mbp._FILEDIALOG.askopenfilename(
+            title="Pick the image that replaces this one",
+            filetypes=list(panel._backend.image_types))
+        if not path or panel._image_dialog is None:
+            return False            # the dialog went while the picker was up
+        # PAD-1630: A LOGO DROPPED ON THE DIALOG.  With the game's own logo
+        # showing, Replace image… is the dialog's only drop target, so a
+        # picture dragged onto its title went into the card's place
+        # (Dustin's GameLogo.png).  A picture or clip here is the image's
+        # Picture: it goes there, as the Picture row's Browse… would put it.
+        kind = mt.file_media_kind(path)
+        if kind in getattr(panel._image_dialog, "file_kinds", ()):
+            var = panel._ed_picture if kind == "picture" else panel._ed_video
+            var.set(path)
+            panel._ed_media.set(kind)
+            panel._ok("%s is a %s, so it is now this image's %s. The image's "
+                      "own file is unchanged."
+                      % (os.path.basename(path), kind,
+                         "picture" if kind == "picture" else "video"))
+            panel._dirty("preview", "editor")
+            return True
+        changed = panel.replace_image(path)
+        panel._dirty("rows", "checks", "preview", "editor")
+        return bool(changed)
+
     # -- the random card's games (PAD-239) --------------------------------
     @rpc
     def member_add(self):
@@ -713,6 +760,11 @@ class MultibootTab(TabService):
             image = getattr(panel._image_dialog, "_index", None)
         return bool(panel.play_sound_choice(label, getattr(panel, attr),
                                             image=image))
+
+    @rpc
+    def stop_sound(self):
+        """Stop beside ▶ Play: silence what Play started."""
+        return bool(self._live().stop_sound_choice())
 
     def _sound(self, field):
         entry = self._SOUNDS.get(field)

@@ -179,7 +179,7 @@ HELP_CONTENT = {
         ("Music modes",
          "Spike 2, the latest version of each game (not James Bond 007 Premium/LE, James Bond 60th or Star Wars Premium/LE, whose game programs cannot grow). One card can carry more "
          "than one set of sounds, and the machine's service menu picks the set: **Music "
-         "Mode** under Adjustments > Machine Settings > Audio Content (on a game whose "
+         "Mode** under Adjustments > Machine Settings > Custom Code (on a game whose "
          "Adjustments have Standard Adjustments: at the end of that list).\n\n"
          "- Right-click a sound > **Music modes** > **Mode 2 (Custom A): choose a "
          "sound…** (modes 2 to 4 are offered; **Add a music mode…** adds more, up to "
@@ -223,7 +223,7 @@ HELP_CONTENT = {
          "the sound as it plays now: its replacement, or the stock one. The row shows how "
          "many it plays in turn.\n"
          "- **At random** in the same menu plays one of them at random each time "
-         "instead, never the same one twice in a row: several songs for one "
+         "instead, and none of them again in the same game until all have played: several songs for one "
          "multiball, like a jukebox. **One after another** goes back to taking turns.\n"
          "- **Play sound 2 (…)** previews one; **Take off sound 2 (…)** drops it.\n"
          "- Each file plays for as long as the sound it stands in for: a longer one is "
@@ -537,7 +537,12 @@ HELP_CONTENT = {
             "- Picks are stored in the project folder, not the card: they survive "
             "closing the app or pointing Extract at another card image.\n"
             "- **Full screen:** the button at the right of a player's bar, or a "
-            "double-click on the picture, fills the window with it; Esc comes back.",
+            "double-click on the picture, fills the window with it; Esc comes back.\n"
+            "- **Play sequentially** plays down the list on its own, following your "
+            "sort, search, Show and mode filter, on the side you started it on "
+            "(under Replacement, a row with no replacement plays its original). It "
+            "stops at the end, on ■, on a click on another row, when you open a "
+            "replacement picker, or when you go to another tab.",
         ]),
         ("Replace from a folder", [
             "**Replace from folder…**, beside the project folder, picks each file in a "
@@ -638,8 +643,8 @@ HELP_CONTENT = {
         ("Random clips",
          "Spike 2, the latest version of each game. Right-click > **Random clips** > "
          "**Add clips to play at random…** gives a slot more clips than its own: each "
-         "time the game plays it, one is picked at random, never the same twice in a "
-         "row, and the slot's own clip is one of them.\n\n"
+         "time the game plays it, one is picked at random, none of them again in the "
+         "same game until all have played, and the slot's own clip is one of them.\n\n"
          "- The row shows a shuffle badge with the count; the same menu takes a clip "
          "off.\n"
          "- Only clips the game plays by name (modes, battles, awards, bonuses). A clip "
@@ -811,7 +816,8 @@ HELP_CONTENT = {
             "build (a direct-SD write leaves it out); the other mode keeps the clip it had.\n"
             "- Clear the replacement and the row is the **Same clip as** the first again.\n"
             "- **Not played**: nothing in the game asks for the clip, so the machine never "
-            "shows it; a replacement there changes nothing.",
+            "shows it; a replacement there changes nothing. Untick **Show unused** in the "
+            "toolbar to leave those clips out of the list.",
             "**Sounds with a clip** (Spike 2): under the panes, the sounds the game plays "
             "with the clip, read from its program: kept with the clip, asked for right after "
             "it, or named after it. Each is named by its file in the project's audio folder; "
@@ -1038,7 +1044,10 @@ HELP_CONTENT = {
          "and the like |\n"
          "| Glyph | one letter cut out of a font (see [Fonts](#fonts)) |\n"
          "| Boot screen | the picture shown while the machine starts (SternLogo.png); "
-         "an older extract needs Extract again |\n\n"
+         "an older extract needs Extract again |\n"
+         "| Godot | a picture of the screens a game draws with the Godot engine "
+         "(Pokemon's pokedex, battles and arenas); an older extract needs Extract "
+         "again |\n\n"
          "The **Source** dropdown narrows the list to one kind; click the Source "
          "header to sort by it."),
         ("Size limits", [
@@ -1054,17 +1063,25 @@ HELP_CONTENT = {
             "Font and sprite atlases in scenes are the exception: they are re-encoded "
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
+        # Simon (2026-11-21): written for the screen, not "as big as possible"
         ("A bigger picture (Spike 2)",
          "On Stern Spike 2 a picture inside a game scene (Source **Radium**, not a "
-         "font) can keep its own size, e.g. a longer name banner.\n\n"
-         "- Tick **Keep this picture's own size** under the preview, or its box in "
-         "the **Keep size** column.\n"
-         "- It shows in the original's place and size, fitted and centered, with "
-         "the extra pixels for where the scene zooms in. Make it bigger or smaller "
-         "on the **Scenes** tab.\n"
+         "font) can keep its own size and shape, e.g. a longer name banner or "
+         "high-resolution art.\n\n"
+         "- **Imported size** (under the preview, and its column) is on for every new pick: "
+         "your picture is placed full size where the original was. Scale and move it "
+         "on the **Scenes** tab. Off, it is squeezed into the original's pixels.\n"
+         "- Your file stays full size in the project, however big it is.\n"
+         "- The Write puts it on the card at the most the screen ever shows it: its "
+         "place on the screen times the biggest zoom the scene gives it, with your "
+         "layout as it is now (the **Current** and **Written** columns). A bigger "
+         "picture would not look sharper, and can look grainy, since the game shrinks "
+         "pictures without smoothing.\n"
+         "- A written card holds those sizes: keep your own artwork, since extracting "
+         "the card again gives the reduced pictures.\n"
          "- Needs an image build, not a direct SD write.\n"
          "- A few pictures can't change size (font atlases, for one): the build "
-         "fits those to the original size and the log names each.\n"
+         "squeezes those to the original size and the log names each.\n"
          "- Tested in the PC emulator; no machine has run one yet."),
         ("Color column (Spike 2)", [
             "Every row has a Color mark saying whether a color profile goes into "
@@ -1086,7 +1103,7 @@ HELP_CONTENT = {
             "- **Compare** puts up to 4 selected pictures side by side beside the "
             "**Colors** bar. Click one: the bar changes its colors while you see the "
             "others.\n"
-            "- Tick **Unlock extracted images** under Advanced to give the game's own "
+            "- Open the **Images** padlock under Advanced to give the game's own "
             "pictures a palette too. Detaching one, or locking again, puts the "
             "original back.\n"
             "- To keep a copy on your PC, right-click a row (or several) and pick "
@@ -1445,8 +1462,8 @@ HELP_CONTENT = {
          "A line of text in the Scenes layers has a palette too, and its own "
          "profile like a file.\n\n"
          "- A line you add has its own palette. The game's lines show a blue lock "
-         "until **Unlock extracted images and text** (Advanced, beside Preview "
-         "colors) is ticked.\n"
+         "until the **Text** padlock (Advanced, beside Preview "
+         "colors) is opened.\n"
          "- Most fonts have white letters the scene colors, so the profile goes into "
          "the color the line is drawn in.\n"
          "- A font whose letters have colors of their own (Godzilla's orange title "
@@ -1525,54 +1542,61 @@ HELP_CONTENT = {
     # The Modes tab's own tips are in PREVIEW_HELP, read through sections_for;
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
-    "Modes": [],
-    "Play Options": [
-        ("What it's for", lambda: _play_options_intro()),
-        ("Handicap per player", [
-            "**Handicap per player** lets each player of a game pick a handicap from "
-            "**-3** (hardest) to **+3** (easiest), so players of different skill can play one game. Tick "
-            "it, then Write. On the machine:\n\n"
-            "1. Start a game and add players as usual.\n"
-            "2. At each player's first ball the top of the screen shows **P1 HANDICAP 0** (P2 for "
-            "player 2, and so on). The **left flipper button** makes it harder, the **right** easier. "
-            "It starts at what that player had in the last game, or at 0 for everyone after a game "
-            "reset with Start and the left flipper button.\n"
-            "3. Plunge: the ball's first score takes the handicap, and it holds for that player until "
-            "the game ends.\n\n"
-            "- **0** is the game's own settings, as the operator set them.\n"
-            "- A level reads the game's own settings easier or harder for that player only: a longer or "
-            "shorter ball save, and the game's difficulty settings (how hard its modes and multiballs "
-            "are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
-            "easier with a longer ball save, +2 adds an easier heat ray and Building Multiball, +3 easier "
-            "tanks, bridge, powerline and jets as well; -1 to -3 the same the other way, and -3 has no "
-            "ball save.\n"
-            "- **Levels…**, under the tick, shows them as a table: a row for each of the game's own "
-            "difficulty settings (the ball save, how hard each mode, multiball and qualifier is, the "
-            "ball save timers) and a column for each level. Each cell says what the app does there "
-            "(app: easier 2); change it to the game's own value, or to any value that setting offers in "
-            "the service menu. **Defaults** puts the app's choices back.\n"
-            "- The machine's settings are never changed: the game reads the player's level while they "
-            "are up.\n"
-            "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Attract Mode, "
-            "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
-            "handicaps. Off: no player is asked and the game plays as it always has. A game with no spare "
-            "row left for it has handicaps always on.\n"
-            "- Like the operator's own settings, handicaps keep the card on Insider Connected. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.\n"
-            "- In a co-op game each teammate picks one at their first ball.",
+    # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    "Plugins": [
+        ("What it's for", [
+            "Optional add-ons that other people made and publish themselves. A plugin is not part of this app: "
+            "when you install one, the app downloads the version you pick from its author's own project and "
+            "keeps it on this computer beside your settings. Updating the app leaves it installed.",
+            "Installing a plugin puts nothing on a card. Tick it for a project, then Write: the cards you write "
+            "from that project carry it. Untick it and Write again to take it off.",
         ]),
-        ("Prolonged Competition", [
-            "**Prolonged Competition** adds the start menu entry Venom and Dungeons & "
-            "Dragons have to any other game whose start menu the app knows. Tick it, then Write:\n\n"
-            "- Hold both flipper buttons in attract to open **CHOOSE YOUR MODE OF PLAY**. The last entry "
-            "reads **COMPETITION / UNTIL POWERED OFF**: pick it with Start and that game and every game "
-            "after it is a Competition game (all randomness removed), exactly as the game's own "
-            "COMPETITION entry makes one game.\n"
-            "- It lasts until the machine is switched off. To end it sooner, pick the same entry again: "
-            "it now reads **STANDARD / ENDS PROLONGED COMPETITION**.\n"
-            "- The machine's settings are never changed.\n"
-            "- On its own it keeps the card on Insider Connected, as the game's own Competition does. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.",
+        ("Versions", [
+            "Each plugin lists the versions its author has published, and offers the newest. The ones marked "
+            "**tested with this app** were proven with this release of the app, and the app checks those "
+            "downloads against checksums of its own. The tab says when a newer version than yours is out.\n\n"
+            "- A newer version can be installed too. It is checked against its author's published checksums "
+            "and is marked as not tested yet, because this page describes the tested one.\n"
+            "- **Install from files** is for a computer that cannot reach gitlab.com: download the release's "
+            "two .tar.gz files and its SHA256SUMS on another computer and pick all three. Only a tested "
+            "version is taken this way.\n"
+            "- **Remove** takes the plugin off this computer. Cards already written keep it.",
+        ]),
+        ("Bluetooth headphones", [
+            "Made by mattlqx (https://gitlab.com/mattlqx/spike-pinball-bluetooth). It gives a Stern machine "
+            "a Bluetooth entry in the game's own menus, a volume for each headset, and cabinet speakers that "
+            "can go quiet while headphones play.\n\n"
+            "- A Spike 2 machine needs a USB Bluetooth adapter plugged in. A stick that is Wi-Fi and "
+            "Bluetooth in one does both (Realtek RTL8821CU, RTL8851BU or RTL8822BU sticks, such as TP-Link's "
+            "Archer T2UB Nano or Archer TX10UB Nano): this app adds their drivers with the plugin. A Spike 3 machine uses its own radio.\n"
+            "- It works on the game versions its author lists. From v0.4 it finds what it needs in the game "
+            "each time the game starts, so a game program this app has changed (Music Mode "
+            "rows, editions) can have the Bluetooth entry too. v0.3 knew exact game programs only and showed "
+            "no Bluetooth entry on a changed one: update the plugin if that is what you see.\n"
+            "- **How it works on the machine**, at the bottom of the plugin's card, shows pairing, player use "
+            "and the volume controls with pictures.\n"
+            "- My machines lists the plugin and its version under **From PAD on this card** when it is on a "
+            "machine.\n"
+            "- With remote access set up, **Put it on the machine now** puts it on the machine's card over "
+            "your network, with no card to write, and **Take it off the machine** undoes that. The machine "
+            "restarts either way; the game, its settings and high scores stay as they are. The open "
+            "project's tick follows, so a card you write from it later matches.\n"
+            "- If the Bluetooth entry goes away after the game crashed, the plugin has switched itself "
+            "off. With remote access set up, **Check it on the machine** switches it back on.\n"
+            "- In the game: hold the left flipper in attract mode and choose Bluetooth, or open Service and "
+            "choose Bluetooth with the coin door buttons.\n"
+            "- Paired headphones and their settings are kept on the machine, not on the card you write.",
+        ]),
+    ],
+    # PR #38 review: what the card does on the owner's home network (webui/tabs/network.py)
+    "Network": [
+        ("What it's for", [
+            "Three things for a machine connected to your home network, by the same cable or Wi-Fi Insider "
+            "Connected uses: the **score feed**, which sends each game's final scores to a computer of yours, "
+            "**remote access**, which lets a computer of yours log in to the machine, and **Wi-Fi**, which makes "
+            "a machine on Wi-Fi join your network at the first attempt and, with a second tick, on 5 GHz. Tick "
+            "what you want, then Write the card.",
+            "None of them changes a score: a card with only these stays on Insider Connected.",
         ]),
         ("Score feed", [
             "**Score feed** has the machine send each game's final scores to a server of "
@@ -1604,7 +1628,200 @@ HELP_CONTENT = {
             "| `insider` | each player's Insider Connected account id, null for a player not logged in |\n\n"
             "**What your server receives (API contract)**, on the Score feed card once it is ticked, shows the "
             "whole request as the machine sends it to your address, the body laid out, every field with its type, "
-            "and what your server should answer.",
+            "and what your server should answer.\n\n"
+            "**Also during the game** (under the address, off to start with) has the machine post each thing that "
+            "happens while a game is played as well: the game's start, each ball's start and end, a change of "
+            "player, the scores once a second while they change, multiballs, bonus and modes starting and ending, "
+            "a tilt, and the game's end. Each message carries every score, the player up and their ball, so a "
+            "stream overlay or a second screen can show the game live. The machine never waits for your server: "
+            "a message it does not take straight away is dropped, and the game plays on.\n\n"
+            "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
+            "player up, the ball and the modes running: run the server on the computer at your address, then add "
+            "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+        ]),
+        ("Remote access (SSH)", [
+            "**Remote access** lets a computer on your home network log in to the machine and copy files to and "
+            "from it, without taking the SD card out. People use it to:\n\n"
+            "- copy the machine's saved settings and high scores off it, as a backup\n"
+            "- read the game's logs when something goes wrong\n"
+            "- run add-on programs of their own on the machine",
+            "**What you need:** an SSH key on your computer. Paste its **public** half (the line that starts "
+            "`ssh-ed25519`, `ssh-rsa` or `ecdsa-`), one per line; a private key is never accepted. Then connect "
+            "as **root** on port **22** at the machine's address on your network.",
+            {"note": "Leave it off if you are not sure you need it. Anyone with a matching key has full control "
+                     "of the machine. There is no password login.", "kind": "warn"},
+            "It works on Stern Spike 2 and Spike 3 cards. A Spike 3 card has to be unlocked with your own key on "
+            "the Extract tab first.",
+        ]),
+        ("Building and changing remote access", [
+            "Remote access alone is a change: Write lists it in **Modified Files** and builds the card even when "
+            "nothing else changed.",
+            "- Build the complete card image, then flash that build. A direct SD/SSD write or an emulator asset "
+            "override cannot put it on the card. Flashing an existing image is allowed only when it already "
+            "matches what is ticked here.\n"
+            "- Changing the keys replaces the ones the next build accepts. The machine keeps its own identity "
+            "(host keys) on its data partition, so your computer does not warn about a new machine.\n"
+            "- Unticking it on a card that already has it turns it off at the next build. Your keys stay in the "
+            "box, ready to use again.\n"
+            "- The setting and keys stay in this project: they never go into a mod pack you export. **Reset…** "
+            "with **Remote access** clears them and goes back to the source card's setting.",
+        ]),
+        ("Wi-Fi start-up", [
+            "For a Stern Spike 2 machine that uses a USB Wi-Fi adapter. **Use the reliable Wi-Fi start-up** "
+            "makes the machine join your Wi-Fi at the first attempt when it is switched on.",
+            "As shipped, the machine starts its Wi-Fi program, `wpa_supplicant`, with the old `wext` driver "
+            "interface (`-D wext`). With it, joining often fails and is tried again, so the machine can take "
+            "minutes to appear on your network, or not appear at all until it is switched off and on. The option "
+            "starts it with `-D nl80211,wext`: the current Linux Wi-Fi interface, `nl80211`, with `wext` kept as "
+            "the fallback for an adapter whose driver cannot do nl80211.\n\n"
+            "Exactly what goes on the card:\n\n"
+            "| | |\n"
+            "|---|---|\n"
+            "| File added | `/etc/wpa_supplicant/driver.wlan0` on the system partition (owner root, permissions 644) |\n"
+            "| What it says | `nl80211,wext` |\n"
+            "| Read by | `/etc/network/if-pre-up.d/wpa-supplicant`, Stern's own start-up script, not changed |\n"
+            "| Not changed | the game, the Wi-Fi driver modules, `/etc/wpa_supplicant.conf` |\n\n"
+            "- It does not change which Wi-Fi network the machine uses, its password or its band. A machine "
+            "still joins on 2.4 GHz where that is what it joined before.\n"
+            "- The Network tab lists these same details beside the option, with what the card you picked "
+            "has now.\n"
+            "- Tick it, then Write the card, or use Send to machine on a machine that already has remote "
+            "access. Writing a card without it puts the machine back as shipped.\n"
+            "- A card whose system does not have the start-up step this option uses says so here and is left "
+            "as it is.",
+            "Measured on a Godzilla LE with an AC1200 adapter (RTL8822BU): with `wext`, nine tries of nine "
+            "to join failed on one access point; with `nl80211` the machine joined at the first try, 14 to 15 "
+            "seconds after `wpa_supplicant` started, on three starts of three.",
+        ]),
+        ("5 GHz", [
+            "**Also use the newer adapter driver** is for a machine with an AC1200 USB Wi-Fi adapter "
+            "(Realtek RTL8822BU). The driver the machine ships for it, a 2018 build, joins a current router's "
+            "5 GHz signal and is dropped the same moment, so the machine only ever works on 2.4 GHz. A 2019 build "
+            "of the same Realtek driver holds a 5 GHz connection.",
+            "Exactly what goes on the card:\n\n"
+            "| | |\n"
+            "|---|---|\n"
+            "| File replaced | `/usr/local/spike/8812bu.ko`: Realtek rtl88x2bu v5.3.1 (April 2018) becomes "
+            "v5.8.7.1 (November 2019), built from Realtek's unmodified open-source code for the card's own kernel |\n"
+            "| Files added | `/usr/local/bin/pad-wifi-band`, `/etc/init.d/padwifi` and its start-up link "
+            "`/etc/rc5.d/S31padwifi` |\n"
+            "| What they do | once the machine has joined on 2.4 GHz, a short script asks `wpa_supplicant` to move "
+            "to the same network's 5 GHz access point (`wpa_cli roam`) when one is in reach |\n"
+            "| Menu wording | the game's network menus stop saying \"2.4GHz\" |\n\n"
+            "- It needs **Use the reliable Wi-Fi start-up**, and goes off with it.\n"
+            "- Nothing is forced. If the move to 5 GHz fails, the machine stays on 2.4 GHz; after three failed "
+            "moves the script stops asking until the machine is next switched on.\n"
+            "- A driver fits one version of the machine's system only. A card with another version says so here "
+            "and keeps its own driver.\n"
+            "- Unticking it and writing the card puts Stern's driver back, from the original card image, and "
+            "takes the added files off.\n"
+            "- A machine with a different Wi-Fi adapter is not affected: its adapter uses another driver.",
+            "Measured on a Godzilla LE with an eero router: the shipped driver was dropped on 12 tries of 12 to "
+            "join 5 GHz; the newer one joined and held, 80 MHz wide. The driver's source and how it was built are "
+            "in the app's `resources/wifi` folder.",
+        ]),
+        ("How fast Send to machine is", [
+            "What holds a Send back is the machine's own processor, not your Wi-Fi: everything sent over the "
+            "encrypted connection has to be decrypted on the machine's small two-core board, which tops out at "
+            "about 3 to 4 MB a second on either band.",
+            "So on your home network the app sends a Send's big writes over plain connections straight to its "
+            "helper on the machine, and keeps everything else on the encrypted one. Every piece is signed with a "
+            "key that went over the encrypted connection and is checked on the machine before it is written. Game "
+            "files are not secrets; nothing that is (the login, the keys) leaves the encrypted connection.\n\n"
+            "- On a Godzilla on 5 GHz this ran at 7 to 13 MB a second, against 3 to 4 the encrypted way.\n"
+            "- To keep everything encrypted, start the app with the environment variable `PAD_SEND_RAW=0`.",
+        ]),
+    ],
+    "Modes": [],
+    # PAD-1382: the game's service menu with the app's rows in it
+    "Service Menu": [
+        ("What it's for", [
+            "The settings the app adds to the game's own **service menu** (Music Mode, Edition, Handicap), "
+            "as this card will show them at the machine. They all go on a page of their own, **Custom Code**: "
+            "Service menu > Adjustments > Machine Settings > Custom Code. The tab draws that page as the machine "
+            "does, with the way there and the Machine Settings list where it sits.",
+            "Click a row to see its help and its Current and Default values, as the machine shows them.",
+            "A game with the older dot-matrix menu (Aerosmith, Venom, TMNT and others) has no pages to add to: there "
+            "the app's settings are the last rows of Adjustments > Standard Adjustments, shown one adjustment at a "
+            "time as that menu does.",
+            "The menu is read from the card the project was made from. When that card has been moved or deleted, any "
+            "card of the same game and version will do: the project's own Write output, a card the app has been "
+            "pointed at, or the copy kept from the last time it was read. The tab says which card it read.",
+        ]),
+        ("The app's settings", [
+            "Tick Handicap to put its row on the card (untick to leave it off). Co-op play has no row: its games are "
+            "always on the game's start menu. Music Mode is set on the "
+            "Audio tab, Edition on the Write tab. Values are the operator's: they are set at the machine, and **+** "
+            "and **-** here only show what each one looks like. Nothing changes on the card until you Write it.",
+            "The arrows put them in **your order**: their order on the page, and their numbers on More Settings when "
+            "they share. Each one's value is kept by name, so reordering never loses one.",
+        ]),
+        ("More settings than the game has room for", [
+            "A game has only a few spare rows for the app's settings (three on Godzilla). When a card has more "
+            "settings than that, they share two rows: **More Settings** picks one, and the row under it becomes that "
+            "setting. The card keeps each setting's value in a file of its own, so it stays set after the machine is "
+            "switched off.",
+        ]),
+        ("The game's other pages", [
+            "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
+        ]),
+        ("The real menu", [
+            "**Show the real menu from the emulator** boots the game in the emulator - hidden and muted, with this "
+            "project's edits, as the Emulate tab runs it - walks its service menu to the page and row picked above, "
+            "and shows the picture the game itself draws. It takes a minute or more (longer the first time a card is "
+            "used) and needs the emulator stopped, so it is off until ticked. **Read the real menu** reads it again "
+            "after a change.",
+        ]),
+    ],
+    "Play Options": [
+        ("What it's for", lambda: _play_options_intro()),
+        ("Handicap per player", [
+            "**Handicap per player** lets each player of a game pick a handicap from "
+            "**-3** (hardest) to **+3** (easiest), so players of different skill can play one game. Tick "
+            "it, then Write. On the machine:\n\n"
+            "1. Start a game and add players as usual.\n"
+            "2. At each player's first ball the top of the screen shows **P1 HANDICAP 0** (P2 for "
+            "player 2, and so on). The **left flipper button** makes it harder, the **right** easier. "
+            "It starts at what that player had in the last game, or at 0 for everyone after a game "
+            "reset with Start and the left flipper button.\n"
+            "3. Plunge: the ball's first score takes the handicap, and it holds for that player until "
+            "the game ends.\n\n"
+            "- **0** is the game's own settings, as the operator set them.\n"
+            "- A level reads the game's own settings easier or harder for that player only: a longer or "
+            "shorter ball save, and the game's difficulty settings (how hard its modes and multiballs "
+            "are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
+            "easier with a longer ball save, +2 adds an easier heat ray and Building Multiball, +3 easier "
+            "tanks, bridge, powerline and jets as well; -1 to -3 the same the other way, and -3 has no "
+            "ball save.\n"
+            "- **Levels…**, under the tick, shows them as a table: a row for each of the game's own "
+            "difficulty settings (the ball save, how hard each mode, multiball and qualifier is, the "
+            "ball save timers) and a column for each level. Each cell says what the app does there "
+            "(app: easier 2); change it to the game's own value, or to any value that setting offers in "
+            "the service menu. **Defaults** puts the app's choices back.\n"
+            "- The machine's settings are never changed: the game reads the player's level while they "
+            "are up.\n"
+            "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Custom Code, "
+            "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
+            "handicaps. Off: no player is asked and the game plays as it always has. When a card has more "
+            "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
+            "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
+            "game that cannot give even those has handicaps always on.\n"
+            "- Like the operator's own settings, handicaps keep the card on Insider Connected. With "
+            "modes or co-op play on the same card, the scores stay on the machine as those always do.\n"
+            "- In a co-op game each teammate picks one at their first ball.",
+        ]),
+        ("Prolonged Competition", [
+            "**Prolonged Competition** adds the start menu entry Venom and Dungeons & "
+            "Dragons have to any other game whose start menu the app knows. Tick it, then Write:\n\n"
+            "- Hold both flipper buttons in attract to open **CHOOSE YOUR MODE OF PLAY**. The last entry "
+            "reads **COMPETITION / UNTIL POWERED OFF**: pick it with Start and that game and every game "
+            "after it is a Competition game (all randomness removed), exactly as the game's own "
+            "COMPETITION entry makes one game.\n"
+            "- It lasts until the machine is switched off. To end it sooner, pick the same entry again: "
+            "it now reads **STANDARD / ENDS PROLONGED COMPETITION**.\n"
+            "- The machine's settings are never changed.\n"
+            "- On its own it keeps the card on Insider Connected, as the game's own Competition does. With "
+            "modes or co-op play on the same card, the scores stay on the machine as those always do.",
         ]),
         ("Inactivity pauses timers", [
             "**Inactivity pauses timers** shows on Guardians of the Galaxy (Pro and "
@@ -1659,7 +1876,8 @@ HELP_CONTENT = {
          "- A press while one is still playing does not start another.\n"
          "- **Time between sounds** spaces them out: any time, or at most one every 10 "
          "seconds up to one every 5 minutes; a press before then plays nothing.\n"
-         "- They do not play while the game takes the initials for a high score.\n"
+         "- They do not play while the game takes the initials for a high score, nor "
+         "during the MATCH at the end of a game.\n"
          "- They ride one of the game's own sounds, so each plays for at most that "
          "sound's length (about 2 seconds on Star Wars, almost 15 on James Bond 007 LE, "
          "45 on Jaws); a longer file is cut to it, and the log says so.\n"
@@ -1791,7 +2009,7 @@ HELP_CONTENT = {
          "editions...** and give every project the same names in the same order: "
          "Standard, 70th Anniversary.\n"
          "2. Write each one. Its card gets **EDITION** in the operator menu "
-         "(Adjustments > Machine Settings > Attract Mode, its help line naming the editions; "
+         "(Adjustments > Machine Settings > Custom Code, its help line naming the editions; "
          "on a game whose Adjustments have Standard Adjustments, the last row of that list).\n"
          "3. On the Multi-boot tab, add the images in that order, edition 1 first, "
          "and tick **No menu: boot the edition the game's EDITION setting names** "
@@ -1973,17 +2191,26 @@ HELP_CONTENT = {
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),
         ("Port + build", [
-            "**Port + build onto card image(s)…** does it all for one or more **stock** "
-            "card images: a new firmware, the other model (Pro, Premium, LE), or several.",
+            "Pick the new **stock card image** (the .raw straight from the manufacturer, "
+            "no extracting by hand) and press **Port + build**: a new firmware, the "
+            "other model (Pro, Premium, LE), or several cards at once.",
             {"flow": [
                 {"icon": "extract", "title": "Extract", "text": "each card"},
                 {"icon": "copy", "title": "Transfer", "text": "your mods onto it"},
                 {"icon": "write", "title": "Build", "text": "its modded image"}]},
-            "Extracts are kept for next time. Audio slots that now hold a different "
-            "sound are skipped; the log names everything skipped.",
+            "- **What's new in this version?** extracts the card and lists the videos, "
+            "sounds, pictures and text it **adds**, changes and drops against your "
+            "project's version, so you know what may need a replacement of your own. "
+            "It also says whether your modes can run on the new game program. The full "
+            "list is saved beside the builds.\n"
+            "- Each card is extracted once and kept: a What's new and the Port + build "
+            "after it share that extract.\n"
+            "- Audio slots that now hold a different sound are skipped; the log names "
+            "everything skipped.",
         ]),
         ("Transfer mods",
-         "**Transfer mods from another extract** (where available) carries your edits "
+         "**Advanced** (folded under Port + build) does the same move one step at a "
+         "time. **Transfer mods from another extract** (where available) carries your edits "
          "onto a newer firmware's extract, or the other model's.\n\n"
          "| Field | What it is |\n"
          "|---|---|\n"
@@ -2305,7 +2532,11 @@ HELP_CONTENT = {
             "- Plug it into this PC before **Start**; the app hands it to the emulator.\n"
             "- Key on another PC? Pick **On another PC** in the Security key card, enter "
             "the key server and bus ID, and **Test**: **Start** borrows it over the "
-            "network and **Stop** hands it back.",
+            "network and **Stop** hands it back.\n"
+            "- Key in your JJP machine? Write a **Key sharing stick for a JJP machine** "
+            "there and run it on the machine with the game's hot fix. Then type the "
+            "machine's IP address and leave the bus ID empty. While PAD uses the key "
+            "the machine shows SECURITY KEY MISSING; it plays again after **Stop**.",
         ]),
         ("Getting started", [
             {"flow": [
@@ -2778,7 +3009,11 @@ HELP_CONTENT = {
             "nothing writes to it. A stock card and your own build both work.\n"
             "- The path is remembered per project.\n"
             "- **Boot selector** ticks itself when the card carries a boot menu (a "
-            "multi-image card); pick the build with the flipper buttons, as on the machine.",
+            "multi-image card); pick the build with the flipper buttons, as on the machine.\n"
+            "- **Hold the ball in the shooter lane** is for testing: a served ball waits "
+            "in the lane until you plunge it. The game's own TIMED PLUNGER setting, which "
+            "launches a waiting ball by itself, is held at Off while it runs; your "
+            "machine's own setting comes back at the next Start without the tick.",
             {"cards": [
                 {"icon": "check", "tone": "ok", "title": "Green line",
                  "text": "The card the project was extracted from, or one PAD built from it."},
@@ -3252,7 +3487,11 @@ HELP_CONTENT = {
          "list of what its card shows: the game's logo, a picture, the game's "
          "attract video, a video file, or nothing. A video's first frame is the "
          "still shown when the card is not highlighted. The right side of the "
-         "dialog draws the card as the menu will."),
+         "dialog draws the card as the menu will.\n\n"
+         "**Replace image…** beside the file's name puts another build of that "
+         "game in the row, a newer version say. Its place in the menu, title, "
+         "picture, sounds, settings and high scores stay as they are, and a "
+         "loaded card is then updated with only the files that differ."),
         ("Menu settings",
          "**Menu settings…** on the action bar holds everything that belongs to the "
          "whole menu rather than one image:\n\n"
@@ -3306,7 +3545,7 @@ HELP_CONTENT = {
          "each written with the same edition names on its Write tab (Editions). "
          "Add them edition 1 first.\n\n"
          "On the machine there is no menu. The operator sets **EDITION** in the "
-         "game's menu (Adjustments > Machine Settings > Attract Mode, or the last row of "
+         "game's menu (Adjustments > Machine Settings > Custom Code, or the last row of "
          "Standard Adjustments) and the edition it names boots "
          "at the next power-up. No setting yet means edition 1.\n\n"
          "- The build refuses an image without EDITION, another game or version, "
@@ -3351,8 +3590,11 @@ HELP_CONTENT = {
         ]),
         ("Sounds",
          "Every sound row (the menu's move and confirm, an image's music and "
-         "confirm) has a **▶ Play** beside **Browse…**, played through the "
-         "preview's volume and Mute.\n\n"
+         "confirm) has a **▶ Play** beside **Browse…**, played at the "
+         "preview's volume even when the preview is muted. The preview's music "
+         "stops while Edit image or Menu settings is open, so you hear only the "
+         "sound you picked. **Stop** beside it ends that sound, for a long music "
+         "file you have heard enough of.\n\n"
          "- A WAV file plays straight off disk. A word (auto, synth, menu) plays "
          "what the last preview made for THAT row. If nothing plays, tick **Sound** "
          "under the preview to make it; the Log says why.\n"
@@ -3629,8 +3871,9 @@ def modes_games_rows(ports=None):
                                 ("shield", "shield"), ("building", "building"), ("shaker", "shaker"),
                                 ("shows", "light shows"), ("wizard", "mini-wizards"), ("roster", "battle slot"),
                                 ("challenge", "challenges"), ("place", "game mode places"),
-                                ("done", "starts on game modes completed"))
-                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747
+                                ("done", "starts on game modes completed"),
+                                ("with", "intros and outros for game modes"), ("video", "video modes"))
+                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747; PAD-1672
         if p.stack_note and p.can("stack"):
             also.append("waits for multiballs only")
         if not p.can("stack"):
@@ -3682,6 +3925,8 @@ def _modes_which_games():
                      "in its own color. **Real LEDs** previews that (give each insert its color "
                      "under Insert colors; white = not set); **All RGB** paints every insert in the "
                      "show's colors.\n"
+                     "- **Video modes:** a video mode (the Video modes tab) plays here, inside a game, on the "
+                     "flipper buttons and Action (Start where the cabinet has no Action button).\n"
                      "- **Never waits:** a mode can't be set to wait for the game's modes.\n\n"
                      "> **Not listed?** Pick the card anyway: the app works out its hooks. "
                      "Press Check this game (about two minutes) before trusting them. "
@@ -3744,9 +3989,14 @@ PREVIEW_HELP = {
                 "Tick it, then Write. On the machine:\n\n"
                 "1. Hold both flipper buttons in attract to open the start menu, step to **CO-OP PLAY** "
                 "and press **Start**. The top of the screen says **START ADDS PLAYERS**: each Start in the "
-                "first ball adds a teammate, up to 4.\n"
-                "2. Or start a game as usual and hold the **right flipper button** while pressing **Start** to "
-                "add a teammate, once for each. A plain Start adds a competing player as always.\n\n"
+                "first ball adds a teammate, up to 4. The menu always has the TEAM PLAY games too. With "
+                "characters (below), a game picked on the menu first asks how to play it (see **The start "
+                "menu's games**): NORMAL, CHARACTERS or ENHANCED. No service menu setting is needed: they are on "
+                "every card with co-op play.\n"
+                "2. On the few builds whose start menu PAD cannot add CO-OP PLAY to, start a game as usual and "
+                "hold the **right flipper button** while pressing **Start** to add a teammate, once for each. "
+                "Where the start menu has CO-OP PLAY, holding the right flipper at Start does nothing special: "
+                "a Start adds a competing player as always.\n\n"
                 "- The team shares one score and all of the game's progress. Every teammate has a "
                 "score panel, and every panel shows the team's score.\n"
                 "- Teammates take turns ball by ball: every teammate plays ball 1, then ball 2, and "
@@ -3756,8 +4006,15 @@ PREVIEW_HELP = {
                 "- Each team size has its own high score board (2-PLAYER CO-OP, 3-PLAYER CO-OP, "
                 "4-PLAYER CO-OP), shown with the game's champions in attract. A team's score never "
                 "goes on the game's own boards.\n"
-                "- Like a card with modes, a card with co-op play keeps its scores and achievements "
-                "off Insider Connected: they stay on the machine.\n\n"
+                "- When a team beats its board's high score, every teammate enters their initials, one "
+                "after the other (PLAYER 2 - ENTER INITIALS), and the board shows them together: "
+                "**DWL+DAV+ABC**. In a team game the same goes for every player on the winning team. "
+                "Long names (the game's 10-letter name entry) are shortened so they all fit.\n"
+                "- A game played as CO-OP PLAY or a TEAM PLAY game, or STANDARD or a challenge played "
+                "ENHANCED (or one a teammate joined), keeps its scores and achievements off Insider Connected: "
+                "they stay on the machine. A Standard game reports to Insider Connected as it always has, and so "
+                "do STANDARD and a challenge played NORMAL or CHARACTERS (a card that also carries modes keeps "
+                "every game's scores on the machine).\n\n"
                 "**Awards…**, under the tick, picks the awards shown after each co-op game: who of the "
                 "team scored the most points, used the most ball saves, had the longest ball, started "
                 "the most modes, and any count the game keeps itself (on Godzilla, the jet fighters "
@@ -3778,12 +4035,11 @@ PREVIEW_HELP = {
                 "is taken. So: Action picks, the flippers choose the language, then the plunger or Action "
                 "launches. Each player's first ball only comes to the shooter lane once they have picked, so "
                 "neither the Action press that picks nor the game's timed plunger can launch it early. The seconds left count down on the machine, and every flipper press starts them again from the top (so a player can read each character as long as they like; the time only runs out when the flippers are left alone), and the one taken stays on the glass a "
-                "moment saying PICKED. A player on their own gets the pick too: hold the **right flipper button** "
-                "while pressing Start to begin the game (with CO-OP PLAY on, when it is in the service menu). The "
-                "right flipper held through that Start belongs to the pick, so it does not change the game's "
-                "language; let go of it and walk the characters as usual. The machine's top line also says how "
-                "to take one (ACTION PICKS). The "
-                "score then goes on the game's own boards, and a Start in ball 1 still adds a teammate. "
+                "moment saying PICKED. A player on their own gets the pick too: pick the game on the start menu "
+                "and choose CHARACTERS or ENHANCED (on a build with no such menu, hold the **right flipper "
+                "button** while pressing Start to begin the game; the right flipper held through that Start "
+                "belongs to the pick, so it does not change the game's language). The machine's top line also "
+                "says how to take one (ACTION PICKS). "
                 "**Time to pick** sets how long (30 seconds unless you change it, or "
                 "no time limit). RANDOM picks one nobody has. The box under a character's name takes a smaller "
                 "sub header for its cards, as typed (Godzilla vs Biollante (1989)). **Picture…** gives a "
@@ -3795,7 +4051,9 @@ PREVIEW_HELP = {
                 "frame and the panel, and a **Background…** picture of your own behind every pick card and "
                 "award card, darkened as much as you like so the words stay easy to read; **Default look** "
                 "puts the game's set's look back. The color well on a character's row gives its cards a "
-                "frame color of their own, and **Video…** puts a video of your own in its picture's frame: "
+                "frame color of their own; tick **Name and corners in each character's frame color** in the "
+                "look and its name, corners and arrows take that color too, so every character has a color of "
+                "its own. **Video…** puts a video of your own in its picture's frame: "
                 "it plays over and over while the pick is on that character (on a game the app cannot play "
                 "it on yet, the dialog says so and the picture shows). **Intro video…** opens each co-op and "
                 "team game with a video of your own, full screen and with its own sound (the video's own "
@@ -3811,7 +4069,9 @@ PREVIEW_HELP = {
                 "the bottom and the score panels, the power-up meter and the credits line off the screen; "
                 "**Awards video…** plays a video of your own there instead (looped, silent). "
                 "**Awards music…** plays a music track of your own while the cards show (the game's own "
-                "sounds faded under it, faded out at the end). **When picked…** on a character gives it a "
+                "sounds faded under it, faded out at the end). **Select music…** loops a music track of "
+                "your own while a teammate picks a character (the game's own sounds faded under it); once a "
+                "character is taken it stops and the game's own music comes back. **When picked…** on a character gives it a "
                 "short clip (a video, or a "
                 "picture such as a movie poster, shown 3 seconds or as long as its sound, up to 10) that plays "
                 "full screen once a teammate picks it, and a sound (a roar of that era) played at the pick; "
@@ -3847,19 +4107,34 @@ PREVIEW_HELP = {
                 "named after a Godzilla film's suit (SHODAIGOJI, Godzilla (1954) ... FINALGOJI, Godzilla: Final "
                 "Wars (2004)) with its powers; rename and recompose them as you like.\n\n"
                 "**Save…**, beside them, keeps every co-op setting of the project in one zip: co-op on, "
-                "the service menu switch, the awards, the characters with their abilities and time to "
+                "the awards, the characters with their abilities and time to "
                 "pick, and each character's picture (save a .json instead to leave the pictures out). "
                 "**Load…** puts a saved file into any project in place of its co-op settings, and also "
                 "takes a characters file of the kind Load Godzilla's set reads.",
-                "**Switch it on and off in the service menu**, under the tick, gives the game's own "
-                "menu a **CO-OP PLAY** row instead (Adjustments > Machine Settings > Attract Mode, or "
-                "at the end of Standard Adjustments), 0 to start with. It says how co-op and the team games "
-                "play; which one is picked at the machine, on the game's start menu:\n\n"
-                "- **1 (Classic):** each player still picks a character at their first ball, and its card says "
-                "**NO SPECIAL ABILITY**, but none of them changes the game.\n"
-                "- **2 (Enhanced):** the characters' abilities hold, as described above.\n"
-                "- At **1** or **2**, hold both flipper buttons in attract to open the start menu. Besides the "
-                "game's own entries it offers these, each below (**ENHANCED STANDARD** at 2 only):\n"
+                "**The start menu's games.** Hold both flipper buttons in attract to open the game's start "
+                "menu. Besides the game's own entries it always offers these (no service menu setting):\n\n"
+                "- **How to play it.** With characters, any game picked on the menu (CO-OP PLAY, a TEAM PLAY "
+                "game, the game's own STANDARD or one of its challenges; not Competition) first asks how to play "
+                "it, on the menu itself before the game starts. On Godzilla, Jaws, John Wick, King Kong, "
+                "Metallica and X-Men: step to the entry (its line says **ACTION TO CHOOSE** in turn with its name) "
+                "and press the **Action** button. The line then shows the game and **NORMAL** (no characters: the "
+                "game as it is), **CHARACTERS** (each player picks a character at their first ball, with no "
+                "special abilities) or **ENHANCED** (each character's ability holds while its player is up), then "
+                "what it does; the flipper buttons step through them and **Action** takes one. The line then says "
+                "the game and the one taken, and **START TO PLAY**: **Start** starts the game, with no question "
+                "after its intro. **Start** without choosing plays it NORMAL. Leaving the entry forgets the choice, "
+                "and a menu that times out goes back to attract as the game's always does (no game starts), every "
+                "step over the next time it opens. CO-OP PLAY shows under a **CO-OP** heading and the three team "
+                "games are one **TEAM PLAY** entry under a **TEAMS** heading: **Action** on it shows **TEAMS 2 VS "
+                "2** and who plays it, the flipper buttons step to **2 VS 1** and **3 VS 1**, **Action** takes one, "
+                "then it asks NORMAL, CHARACTERS or ENHANCED as above. The game then starts the way the choice "
+                "says: STANDARD or a challenge plays the game's own intro (its language select and music), then "
+                "the character pick; a co-op or team game at CHARACTERS or ENHANCED plays the co-op intro (with "
+                "the language select), then the pick; at NORMAL it is the game's own start. The ball comes to the "
+                "shooter lane only once the character is picked, and a handicap (when switched on) is asked after "
+                "the pick. On other games the choice comes up once the game's start film is over, the flipper "
+                "buttons stepping and the Action button taking one. A plain Start without the menu never asks: it "
+                "is the game's own game.\n"
                 "- **CO-OP PLAY:** step to it and press **Start**; each Start in the first ball then adds a "
                 "teammate (or teammates join with the right flipper button held, as above).\n"
                 "- **TEAM PLAY 2 VS 2:** players 1 and 3 play against players 2 and 4, picked the way Stern's "
@@ -3869,8 +4144,8 @@ PREVIEW_HELP = {
                 "progress, and the teams take turns: player 1, player 2, player 3, player 4, then the next "
                 "ball. The top of the screen says whose turn it is (**TEAM 1 P3** while player 3 is up), the first two "
                 "score panels are team 1's and team 2's, and the higher team score goes on a **TEAM PLAY** "
-                "board of its own. Characters work as in co-op: each player picks one at their first ball, "
-                "no two the same. Without the credits for four, "
+                "board of its own. Characters (CHARACTERS or ENHANCED) work as in co-op: each player picks one "
+                "at their first ball, no two the same. Without the credits for four, "
                 "the team game starts with as many players as the credits allow, and each later Start in the first "
                 "ball adds the next player.\n"
                 "- **TEAM PLAY 2 VS 1:** the same team game for three players: players 1 and 3 against player 2, "
@@ -3881,16 +4156,15 @@ PREVIEW_HELP = {
                 "who plays all three of team 2's turns each ball (player 1, player 2, player 3, player 2, player 4, "
                 "player 2). One Start adds all four (**4 PLAYERS ADDED**, **TEAM 1: P1, P3, P4**, **TEAM 2: P2**), "
                 "and the higher team score goes on a **TEAM 3V1** board of its own.\n"
-                "- **ENHANCED STANDARD** (at 2 only): the game's own normal game of competing players, with "
-                "characters. Step to it and press **Start**; each Start in the first ball adds a player, as it "
-                "always does. Every player has their own score and their own progress, nothing shared, and the "
-                "scores go on the game's own high score boards. Each player picks a character at their first ball "
-                "(no two the same), and its ability holds while that player is up.\n"
-                "- A plain **Start** is still a normal one-player game. At 1 or 2 most Insider Connected features "
-                "are off: the card's scores, high scores and achievements stay on the machine.\n"
-                "- **0 (Off):** the game plays and reports to Insider Connected as it always has, on a card "
-                "with no modes. A card that also carries modes keeps its scores off Insider Connected "
-                "either way.",
+                "- **STANDARD** or a challenge with CHARACTERS or ENHANCED: the game's own game of competing "
+                "players. Each Start in the first ball adds a player, as it always does. Every player has their "
+                "own score and their own progress, nothing shared, and the scores go on the game's own high score "
+                "boards. Each player picks a character at their first ball (no two the same); at ENHANCED its "
+                "ability holds while that player is up.\n"
+                "- A plain **Start** is still a normal one-player game, and it reports to Insider Connected as it "
+                "always has; so do STANDARD and a challenge played NORMAL or CHARACTERS. CO-OP PLAY, the TEAM PLAY "
+                "games, ENHANCED (and a game a teammate joined) keep their scores, high scores and achievements on "
+                "the machine. A card that also carries modes keeps every game's scores off Insider Connected.",
             ]),
             ("Making a mode", [
                 "**New mode**, over the list, asks how you want to build it, with a "
@@ -3910,7 +4184,12 @@ PREVIEW_HELP = {
                 "instead start when the player picks one of the game's battles on the battle "
                 "selection screen: your mode runs in that battle's place. Or it can start once the player "
                 "has completed a number of the game's own modes in one game (tick which ones count): a "
-                "mini-wizard after four of them, a bigger wizard after all of them.\n"
+                "mini-wizard after four of them, a bigger wizard after all of them. Or it can run *with* one "
+                "of the game's own modes, as its intro and outro: it starts when the game starts that mode "
+                "and ends when the game's mode ends, playing its start clip and sound, then its end clip and "
+                "sound. The game's mode plays as always; the game's music is turned down under your sounds, "
+                "and where the game shows a clip of its own as the mode starts or ends, yours plays in its "
+                "place. Each of the game's own modes has **Add an intro and outro…** on its page.\n"
                 "3. **Runs for:** how long it runs.\n"
                 "4. **Points per shot:** which shots score and what the first one "
                 "pays. A minus number takes that much away on each hit.\n"
@@ -4212,7 +4491,14 @@ PREVIEW_HELP = {
              "| Left and right Shift | flippers |\n"
              "| Enter | the plunger: hold to pull it back, let go to shoot (on Godzilla, the launch button) |\n"
              "| Left Alt | the machine's Action button, which also launches the ball (Visual Pinball's lockbar key) |\n"
+             "| 7, 8, 9, 0 | the coin door's buttons: Back, Minus, Plus, Select |\n"
+             "| Arrow keys | the same buttons: Left Back, Up Minus, Down Plus, Right Select |\n"
              "| Esc | leave; the game stops with the table |\n\n"
+             "The game's own menu (its settings, audits and tests): press 0 or the Right "
+             "arrow while the game shows its attract screens. The Up and Down arrows move "
+             "through it, Right goes in, Left comes back out. An arrow Visual Pinball "
+             "already uses for one of its own keys (a flipper or a nudge) stays Visual "
+             "Pinball's; 7, 8, 9 and 0 always work.\n\n"
              "The first time, the game's screen may take the keyboard: click the "
              "playfield once and play on."),
             ("If it does not start",
@@ -4227,6 +4513,38 @@ PREVIEW_HELP = {
     },
 }
 
+# PAD-1658: the Video modes tab rides the mode maker's switch
+PREVIEW_HELP["modes"]["Video Modes"] = [
+    ("What it's for", [
+        "A video mode is a short game on the machine's screen, played with the left and right flipper buttons and "
+        "Action while the ball is held. This tab holds the pictures it is made of: bring art in, set how each "
+        "picture plays, give each phase its background, and see what it all costs on the machine before anything "
+        "goes on a card.",
+    ]),
+    ("Bring art in", [
+        "**Bring art in…** reads a picture, a numbered run of PNGs (pick any file of the run), an animated GIF, a "
+        "sprite sheet cut by a grid or at its empty gutters, or a few seconds of a video. A video is cut out by a "
+        "key color (a green or blue screen) or by its own see-through parts (a WebM or a ProRes 4444 MOV). Each "
+        "becomes one picture with its frames.",
+        "Pick a picture to set its **frame rate**, whether it **loops** or plays **once**, its **anchor** (the cross: "
+        "the point that sits where the thing is placed) and its **hit box** (box or circle: what collides). Drag "
+        "both on the frame. **Touch up frame** opens a frame in the pixel editor.",
+    ]),
+    ("Backgrounds", [
+        "Each phase has up to 8 layers behind everything, back to front. **Still** is drawn once, **Tiled** is "
+        "repeated across the stage, **Scrolling** is tiled and moving at its own speed in pixels a second (minus "
+        "is to the left). Layers at different speeds give depth; the preview plays them as they will move.",
+    ]),
+    ("What it costs", [
+        "**Check the cost** packs the pictures as the machine loads them: every frame trimmed to what it shows, "
+        "frames that are the same kept once, all packed into atlases no larger than the machine takes, "
+        "premultiplied. It shows the memory they take and the card space the mode needs, against what the "
+        "machine you pick allows, and how much each picture costs.",
+        "**Pack for the card** writes the packed atlases into the mode's build folder. Over a budget, nothing is "
+        "written and it names the pictures to shrink.",
+    ]),
+]
+
 
 def _play_options_intro():
     """The Play Options tab's opening section. The tab rides the game's modes
@@ -4234,9 +4552,9 @@ def _play_options_intro():
     its co-op play) only while the mode maker is on: a copy where it is a
     preview again, switched off, shows nothing of it."""
     from ..core import preview
-    text = ("Options for how the game itself plays and what it reports, without making a mode: a handicap for "
-            "each player, Prolonged Competition, a score feed to a server of your own, and inactivity pausing the "
-            "timers on a game that ignores its own setting. Tick what you want, then Write the card.\n\n"
+    text = ("Options for how the game itself plays, without making a mode: a handicap for each player, Prolonged "
+            "Competition, and inactivity pausing the timers on a game that ignores its own setting. Tick what "
+            "you want, then Write the card. (The score feed is on the Network tab.)\n\n"
             "**Insider Connected keeps working.** Nothing here changes a score, so ")
     if not preview.enabled("modes"):
         return [text + "players keep Insider Connected as before: scores, high scores and achievements."]
@@ -4245,10 +4563,186 @@ def _play_options_intro():
             "are what keep a card's scores on the machine."]
 
 
-def sections_for(tab_name):
+def _jjp_modes_games():
+    """The JJP titles that can run custom modes, read off their port reports now."""
+    from ..plugins.jjp import custom_modes as CM
+    names = [t["name"] for t in CM.titles() if t["can_run"]]
+    return ("Every game whose code the app has read and found able to run them: "
+            + ", ".join(names) + ". The game is the selected card's: select another card for "
+            "another game's modes.") if names else ""
+
+
+#: PAD-1350: the Modes tab on a Jersey Jack game (webui/modes_jjp.py) - a different editor
+#: from Stern's mode maker, so its own tips
+JJP_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Jersey Jack game. A mode runs inside the "
+        "game's own code: a switch of the game's or one of its own events starts it, "
+        "the game's mode timer "
+        "times it, its shots score through the game's scoring, it lights the game's "
+        "lamps and draws its panel in the game's fonts. The game's own modes go on as "
+        "they were. While yours runs it holds off the game's own mode and multiball "
+        "starts, and pauses for the few it cannot hold; **When a game mode runs** can "
+        "make it pause, end or carry on instead.",
+    ]),
+    ("Which games", lambda: _jjp_modes_games()),
+    ("Making a mode", [
+        "The game is the selected card's (its name shows at the top right). Your modes are on the left; **New mode** "
+        "starts one from picks that suit the game. Every switch, lamp, lamp group, "
+        "sound and font is picked from the game's own list, so nothing can be "
+        "misspelt. A game takes 24 modes.\n\n"
+        "- **Started by**: the switch (or switches) that start it; **Hits to start** "
+        "how many hits that takes.\n"
+        "- **Starts**: what else starts it, from the game's own events: **Starts on a "
+        "game event** (a ball starting, the first or last ball, a ball saved, an extra "
+        "ball, a multiball ending; the picker lists what the game has), **Starts after a "
+        "game mode ends** (one of the game's modes, or any), **Starts at a score** (once "
+        "a game for each player), or **Starts on a combo**: switches hit in that order, "
+        "each within **Combo seconds** of the last. Any of them, or the start switch, "
+        "starts it. **Hits to start** counts these too (2 with a game mode: after that "
+        "mode ends twice); **Start count resets every** ball or game says when that count "
+        "starts over. **Starts at most once a** ball or game keeps it from starting again "
+        "sooner. A mode needs a start switch or one of these.\n"
+        "- **Scoring shots**, **Points a shot**, **Seconds**, **Shots to complete** and "
+        "**Completion bonus**: how it plays.\n"
+        "- **Sounds**, **Lamps** and **Screen**: what it plays, lights and shows. "
+        "Leave one empty for the game's default.\n\n"
+        "**Every mode of this game** holds defaults for all of them (the fonts, the "
+        "colours, where the panel sits).",
+    ]),
+    ("Hearing the sounds", [
+        "Extract the game once (the Extract tab) and point **Hear sounds from** at "
+        "that folder: every sound the game's list names and the folder holds gets a "
+        "**Hear** button, in the list and beside the picked one.",
+    ]),
+    ("The check", [
+        "Every change is checked the way the build checks it: a name the game does "
+        "not have, a number that is not one, a mode with nothing to start it. The "
+        "Build button waits until the check finds nothing.",
+    ]),
+    ("Trying your modes", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
+        "install ISO picked under Build, without building an ISO or writing a stick. Start a "
+        "game there and make a mode's start shots: it runs inside the game as it would on the "
+        "machine. The first time for an ISO, the mode runtime is built for it in the app's "
+        "Linux first (as administrator); after that Try it starts at once. Changed a mode? "
+        "Press Try it again: a running game is stopped and started again with the change. The "
+        "Emulate tab's own Start button runs the stock game, without your modes. The purple "
+        "key is needed, as for any JJP game in the emulator.",
+    ]),
+    ("Putting it on the machine", [
+        "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
+        "FAT32 USB stick, and the game's own USB update screen installs your modes "
+        "from it with no reinstall; scores, audits and settings are kept. At the "
+        "machine: service menu, Software Update > USB Update, stick in; hold the left "
+        "flipper button and press Plus, Minus, Plus, Minus; ENTER, ENTER; the game "
+        "reboots with the modes. The card shows these steps. The same card writes a "
+        "stick that turns the modes off, back on, or takes them out.",
+        "The first stick for a game builds the mode runtime from its stock install "
+        "ISO (pick it under Build) in the app's Linux as administrator: seconds, or "
+        "about 20 minutes the first time that ISO's game partition is unpacked. "
+        "After that every stick for that ISO is written in seconds.",
+        "A stick that already carries another hot fix is never written over.",
+        "**Build** writes the game's stock install ISO again with your modes in it "
+        "(it runs in the app's Linux as administrator, a few minutes). Install that "
+        "ISO the way the stock one installs. To turn the modes off on the machine "
+        "without reinstalling, create the file /jjpe/perm/padmodes.off; delete it to "
+        "turn them back on.",
+    ]),
+]
+
+
+def _spooky_modes_games():
+    """The Spooky titles custom modes run on, read off their port reports now."""
+    from ..plugins.spooky import custom_modes as SM
+    names = [t["name"] for t in SM.titles() if t["can_run"]]
+    return ("The games whose update the app has read and run the modes in: " + ", ".join(names)
+            + ". The game is the selected update's: select another update for another game's "
+            "modes.") if names else ""
+
+
+#: PAD-1417: the Modes tab on a Spooky game (webui/modes_spooky.py) - the JJP editor's form
+SPOOKY_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Spooky game. A mode runs inside the game: the "
+        "game's own switches start it, its shots score through the game's own scoring, "
+        "the game's own callouts announce it, and a panel in the game's fonts shows its "
+        "title, its total and its time left over the game's screen. The game's own modes "
+        "go on as they were.",
+    ]),
+    ("Which games", lambda: _spooky_modes_games()),
+    ("Making a mode", [
+        "The game is the selected update's (its name shows at the top right). Your modes are "
+        "on the left; **New mode** starts one. Every switch, sound and font is picked from "
+        "the game's own list, so nothing can be misspelt. **Started by** and **Hits to start** "
+        "say what starts it; **Scoring shots** and **Points a shot** what it scores; "
+        "**Seconds** how long it runs (0: until the ball ends); **Shots to complete** and "
+        "**Completion bonus** when it is done early. A mode ends when its time runs out, "
+        "when it is completed, and when the ball ends.",
+        "Each game rounds its awards: Scooby-Doo to 100 points, Looney Tunes to 10, so the "
+        "check asks for points that are a multiple of that. The other games score what a mode "
+        "says (Texas Chainsaw Massacre doubles it while its 2X playfield runs, as it does its "
+        "own awards). On Looney Tunes the game's playfield multiplier counts for a mode's "
+        "points, as for its own awards.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Starts, lamps, balls, coils and your own files", [
+        "**Starts** begins a mode on a game event (a ball starting, the first or last ball, the "
+        "ball's first playfield switch, a ball save, an extra ball, a multiball ending), after one "
+        "of the game's own modes ends, at a score, or on switches hit in order; it can also run "
+        "at most once a ball or a game.",
+        "**A challenge of its own (hold Start)** (Halloween and Ultraman) keeps a mode out of the "
+        "normal game. It becomes one more choice of the game's **START BUTTON HOLD** setting "
+        "(Feature Settings in the service menu). With it chosen and free play on, holding Start "
+        "for 3 seconds at the attract screen plays a one-ball game of just that mode: the game's "
+        "own rules, skill shot and wizard stay out of it. Make several and pick one there.",
+        "**Lamps** lights the game's own lamps in your colour while the mode runs, flashing if "
+        "you like, and hands them back after. The game's ball-save light still shows its save.",
+        "**Balls** adds balls: a multiball of up to 6 balls with its own ball save (it ends when "
+        "one ball is left), a ball on a switch, or a ball save when the mode starts.",
+        "**Coils** fires the game's own coils (only those a mode can fire safely: no flippers, "
+        "trough or scoops). Holding a magnet, post, diverter or the shaker on is off until "
+        "**Coil holds on this title** in Every mode of this game is on.",
+        "Sounds, music, a picture and a video of your own go in this game's mode folder (Open "
+        "the mode folder). Sounds and music: .ogg or .wav (.wav only on Looney Tunes). "
+        "Pictures: .png or .jpg. Video: .webm (VP8) on Scooby-Doo, Beetlejuice, Texas Chainsaw "
+        "Massacre, Evil Dead, Halloween and Ultraman, .ogv (Theora) on Looney Tunes, .mp4 "
+        "(H.264) on Rick and Morty. Alice Cooper's screen shows only the game's own pictures "
+        "and videos. The game's music goes quiet while your music plays.",
+        "On the DMD games (Jetsons, Domino's and Rob Zombie) a mode starts on every game event "
+        "above, at a score or on switches in order, but not after one of the game's modes (they "
+        "have none a mode can watch). Lamps go by the number the game's lamp test shows "
+        "(lamp_0 to lamp_63); these lamps have one colour, so your colour sets how bright. Balls "
+        "come from the game's own trough: Jetsons has 2, Domino's 3. Coils: the knocker and "
+        "shaker on Jetsons; the knocker, shaker, magnet and stop post on Domino's; none on Rob "
+        "Zombie, whose coil test numbers its coils without saying what they are. Sounds are the "
+        "game's own from its card, with no files of your own.",
+    ]),
+    ("Trying and installing", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
+        "update, without building anything. Start a game there and make a mode's start shots.",
+        "**Build** writes the stock update again with your modes in it, under the same name "
+        "(the machine reads an update by its name). Install it as you would a stock update. "
+        "Scooby-Doo restarts once by itself on its first start after the update, to take up the "
+        "modes; Looney Tunes has them from the next power-up, and the other games from their "
+        "first start. Beetlejuice asks before it installs an update the app built, as it does "
+        "for any update the Write tab makes for it. The Write tab carries your modes too, with "
+        "any pictures or sounds you changed.",
+        "To take the modes out, install the stock update again.",
+    ]),
+]
+
+
+def sections_for(tab_name, mfr=None):
     """The (title, body) sections the "?" window shows for *tab_name*: the
     tab's own, plus those of every preview feature switched on in this run
-    (:data:`PREVIEW_HELP`).  Never raises."""
+    (:data:`PREVIEW_HELP`).  The Modes tab on a JJP game (*mfr* with
+    ``jjp_modes``) is the JJP editor, with tips of its own.  Never raises."""
+    caps = getattr(mfr, "capabilities", None)
+    if tab_name == "Modes" and getattr(caps, "jjp_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(JJP_MODES_HELP)
+    if tab_name == "Modes" and getattr(caps, "spooky_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(SPOOKY_MODES_HELP)
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview
@@ -4257,6 +4751,10 @@ def sections_for(tab_name):
                 out += list(tabs.get(tab_name) or [])
     except Exception:                                   # noqa: BLE001
         pass
+    return _render_sections(out)
+
+
+def _render_sections(out):
     # a body that is a function is read now, at render time (a tip that lists
     # what the app has at the moment); one that fails is left out, not a crash
     sections = []

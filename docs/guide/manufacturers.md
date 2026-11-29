@@ -102,6 +102,7 @@ encryption. The app opens all three; you get the game's asset tree.
 ### Code mods on Write
 
 - **pad_mods folder:** C files in the project's `pad_mods` folder are built for the machine on Write (`pad_mods/lib/hook.c` becomes `lib/hook.so`). They are linked against the libraries on the card being written, and the sources never ship. Building needs `arm-linux-gnueabihf-gcc`.
+- **Video modes (Medieval Madness):** a video mode made in the Video modes tab goes on the card with Write and plays on the remake's dot-matrix display as coloured dots, in place of the game's own video mode: when the game lights it (spell F-I-R-E) and the ball lands in the left popper, the game pauses, the video mode plays on the flipper buttons and the launch button, and its score is added to the player's. The player's Dots view shows exactly what the panel will show.
 - **Checked before writing:** every program or library going onto the card must be 32-bit ARM hard-float and need nothing newer than the machine's glibc 2.13. One that fails stops the Write before anything changes, since a bad preloaded library boot-loops the machine.
 
 ### Options on the Extract and Replace tabs
@@ -187,7 +188,7 @@ per scene.
 
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
-- **Tabs:** Extract, Write, Mod Pack, Replace Audio, Replace Video, Emulate, Multi-boot
+- **Tabs:** Extract, Write, Mod Pack, Replace Audio, Replace Video, Replace Images, Emulate, Multi-boot
 
 - **No dongle needed** to extract or write, on every title including the
   Sonic-era engine. The app recognises each title's scheme from the image.
@@ -212,6 +213,9 @@ per scene.
 - **Sonic-era titles:** a replacement must keep its original byte size,
   and the app fits it for you. A PNG or WAV takes the slack in its own
   file; a video is padded with no re-encode, or encoded down to fit first.
+- **Pictures** go on the **Replace Images** tab, scaled to the original's
+  size. On Sonic-era titles one that comes out bigger than its slot is
+  compressed to fit (fewer colors for a PNG, lower quality for a JPEG).
 - **`.ogv` and `.avi`** clips can't be padded, so one that isn't the
   slot's exact size is refused, naming the size to hit.
 - **Checksums** the game checks on load are re-made for you.
@@ -285,8 +289,16 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 ## Stern Pinball (Spike 2)
 
 - **Games:** 28 (Godzilla, Jurassic Park, Deadpool, Star Wars, Iron Maiden, Led Zeppelin, James Bond, The Beatles, etc.)
-- **Reads:** raw SD-card `.img` / `.bin` / `.raw`, or **directly from the SD card**
+- **Reads:** raw SD-card `.img` / `.bin` / `.raw`, **directly from the SD card**,
+  or (Extract only) **Stern's own update download**, the `<title>-<version>.spk.zip`
+  from Stern's game-code page: no card or machine needed
 - **Tabs:** every tab the app has
+
+Stern publishes Spike 2 and Spike 3 updates under the same `.spk.zip` name;
+the app tells them apart by what is inside. A Spike 2 package is not
+encrypted, so it needs no key: Extract takes the same videos, pictures, text
+and sounds out of it that it takes from the card. Write, Emulate and the other
+build tabs still need a card image to work on.
 
 Spike 2 cards are unencrypted ext4: videos and pictures are loose files.
 The sounds are the hard part: each is scrambled with a keystream only the
@@ -321,7 +333,8 @@ decode and re-encode them bit-exact.
 - **Rebuilds are quick:** a second build onto the same image updates it in
   place, and unchanged sounds come from a cache.
 - **Port + build** puts your mods onto other stock cards (a new version,
-  the other model) and builds each, in one click.
+  the other model) and builds each, in one click. **What's new in this
+  version?** lists what a new card adds before you build.
 
 ### Reading cards
 
@@ -459,7 +472,7 @@ tables.
 | `dmd_scenes/browse.mp4` | Every scene at 2 fps, to skim |
 | `animations/anim_*.mp4` | The game's animations, one MP4 each |
 | `fonts/font_*.png` | Every DMD font as a sprite sheet |
-| `sounds/track_*.wav` | Every DCS music cue, voice line and effect (1993+ games only), via a bundled [DCSExplorer](https://github.com/mjrgh/DCSExplorer) |
+| `sounds/track_*.wav` | Every DCS music cue, voice line and effect (1993+ games only), via [DCSExplorer](https://github.com/mjrgh/DCSExplorer), which PAD downloads the first time it is needed (PAD does not ship it: antivirus programs flag it by mistake) |
 
 **Auto-transcribe samples to callouts.csv** (DCS games) names the sounds
 by their spoken callouts, as on CGC.

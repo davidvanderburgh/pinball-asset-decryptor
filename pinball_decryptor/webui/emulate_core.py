@@ -88,6 +88,7 @@ from ..core import config, pkgnames, prereqs, rigdata, rigslot, runtime
 from ..plugins.stern.cards import _title_label, override_base_card  # noqa: F401
 from . import rig as _rig
 from . import runtime_prompt as _runtime_ui
+from ..core import wsl_up as _wsl_up
 
 _CREATE_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -442,7 +443,7 @@ def parse_cache_list(text):
             continue
         e["leftover"] = False
         src, use, copied = state.get(e["label"], ("", "-", 0))
-        e["source"] = src if src in ("ok", "changed", "gone",
+        e["source"] = src if src in ("ok", "changed", "gone", "lost",
                                      "unreachable") else ""
         e["use"] = use if use in ("mounted", "copying") else ""
         e["copied"] = copied
@@ -452,14 +453,18 @@ def parse_cache_list(text):
 
 def parse_cache_meta(text):
     """The ``limit`` line of ``--cache-list`` (PAD-739): ``{limit_gb,
-    used_kb, dir, store}``, or None from an older rig without one."""
+    used_kb, dir, store, kind}``, or None from an older rig without one.
+    *kind* is ``store``, ``disk`` (a user's cache on its own disk, whose
+    used_kb is the disk's real use with shared blocks counted once:
+    PAD-1459) or ``distro``."""
     for line in (text or "").splitlines():
         parts = line.rstrip("\r").split("\t")
         if parts[0] == "limit" and len(parts) >= 5:
             try:
                 return {"limit_gb": int(parts[1]), "used_kb": int(parts[2]),
                         "dir": "\t".join(parts[3:-1]),
-                        "store": parts[-1] == "store"}
+                        "store": parts[-1] == "store",
+                        "kind": parts[-1]}
             except ValueError:
                 return None
     return None
@@ -479,8 +484,10 @@ def cache_last_used(e):
 
 def cache_unused(e, now, days=CACHE_UNUSED_DAYS):
     """Why the entry is safe to delete without being missed, or "".  Never one
-    in use, being copied, or the library's (PAD-727)."""
-    if e.get("use") or e.get("pinned"):
+    in use, being copied, or the library's (PAD-727), and never the last copy
+    of a build whose image was deleted from a folder of the user's own
+    (``lost``, PAD-1453): that one goes only when someone picks it."""
+    if e.get("use") or e.get("pinned") or e.get("source") == "lost":
         return ""
     if e.get("leftover"):
         return "a copy that never finished"
@@ -1229,6 +1236,8 @@ def state_text(info):
     on, "finished the job" and "gave up" both showed as the same unchanging
     "Waiting at Tech Alerts", and the two want opposite things from the human.
     """
+    if info.get(_wsl_up.ASLEEP_KEY):
+        return "Not running", _wsl_up.ASLEEP_HINT
     label, hint = _STATE_TEXT.get(info.get("state", "off"),
                                   (info.get("state", ""), ""))
     if info.get("state") == "techalerts":

@@ -1,0 +1,2181 @@
+{
+  "format": 7,
+  "kind": "pad-video-mode",
+  "id": "stage-300",
+  "title": "Stage 300",
+  "notes": "300 things placed on one stage, for the editor's frame rate (PAD-1661). Made by make_stage_300.py.",
+  "seed": 1654,
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    },
+    "dots": {
+      "band_top": 300
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "sea",
+        "file": "art/sea.png",
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "skyline",
+        "file": "art/skyline.png",
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "boat",
+        "file": "art/boat.png",
+        "frame_w": 192,
+        "frame_h": 128,
+        "frames": 4,
+        "anchor": [
+          0.5,
+          0.8
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -70,
+          "y": -60,
+          "w": 140,
+          "h": 60
+        },
+        "animations": [
+          {
+            "id": "wake",
+            "frames": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "fps": 12
+          }
+        ]
+      },
+      {
+        "id": "drone",
+        "file": "art/drone.png",
+        "frame_w": 96,
+        "frame_h": 64,
+        "frames": 2,
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 26
+        },
+        "animations": [
+          {
+            "id": "hover",
+            "frames": [
+              0,
+              1
+            ],
+            "fps": 8
+          }
+        ]
+      },
+      {
+        "id": "mine",
+        "file": "art/mine.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 22
+        }
+      },
+      {
+        "id": "bolt",
+        "file": "art/bolt.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -4,
+          "y": -16,
+          "w": 8,
+          "h": 32
+        }
+      },
+      {
+        "id": "crate",
+        "file": "art/crate.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -24,
+          "y": -24,
+          "w": 48,
+          "h": 48
+        }
+      },
+      {
+        "id": "warship",
+        "file": "art/warship.png",
+        "anchor": [
+          0.5,
+          0.5
+        ]
+      },
+      {
+        "id": "sight",
+        "file": "art/sight.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 10
+        }
+      },
+      {
+        "id": "shell",
+        "file": "art/shell.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 14
+        }
+      }
+    ],
+    "sounds": [
+      {
+        "id": "chase_music",
+        "file": "sound/chase.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": true,
+        "loop_start_s": 4.0
+      },
+      {
+        "id": "boss_music",
+        "file": "sound/boss.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": true
+      },
+      {
+        "id": "zap",
+        "file": "sound/zap.wav",
+        "role": "effect",
+        "volume": 0.6
+      },
+      {
+        "id": "boom",
+        "file": "sound/boom.wav",
+        "role": "effect"
+      },
+      {
+        "id": "ouch",
+        "file": "sound/ouch.wav",
+        "role": "effect"
+      },
+      {
+        "id": "chime",
+        "file": "sound/chime.wav",
+        "role": "effect"
+      },
+      {
+        "id": "go_now",
+        "file": "sound/go_now.wav",
+        "role": "callout"
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      }
+    ],
+    "clips": []
+  },
+  "values": [
+    {
+      "id": "charge",
+      "type": "meter",
+      "start": 0,
+      "min": 0,
+      "max": 100,
+      "drain_per_s": 12
+    },
+    {
+      "id": "crates",
+      "type": "counter",
+      "start": 0,
+      "min": 0,
+      "max": 99
+    }
+  ],
+  "things": [
+    {
+      "id": "player_boat",
+      "picture": "boat",
+      "animation": "wake",
+      "team": "player",
+      "health": 6,
+      "depth": 10
+    },
+    {
+      "id": "player_bolt",
+      "picture": "bolt",
+      "team": "player_shot",
+      "blend": "add",
+      "depth": 9,
+      "mover": {
+        "type": "straight",
+        "speed": 1400,
+        "direction": -90
+      }
+    },
+    {
+      "id": "drone",
+      "picture": "drone",
+      "animation": "hover",
+      "team": "enemy",
+      "health": 1,
+      "points": 500,
+      "mover": {
+        "type": "path",
+        "speed": 260,
+        "path": [
+          [
+            1420,
+            180
+          ],
+          [
+            900,
+            260
+          ],
+          [
+            400,
+            200
+          ],
+          [
+            -80,
+            260
+          ]
+        ],
+        "easing": "in_out"
+      }
+    },
+    {
+      "id": "mine",
+      "picture": "mine",
+      "team": "enemy_shot",
+      "points": 0,
+      "mover": {
+        "type": "scroll",
+        "speed": 420
+      }
+    },
+    {
+      "id": "crate",
+      "picture": "crate",
+      "team": "pickup",
+      "points": 1000,
+      "mover": {
+        "type": "scroll",
+        "speed": 420
+      }
+    },
+    {
+      "id": "gold_crate",
+      "picture": "crate",
+      "team": "pickup",
+      "scale": 1.3,
+      "points": 0,
+      "mover": {
+        "type": "scroll",
+        "speed": 520
+      }
+    },
+    {
+      "id": "warship",
+      "picture": "warship",
+      "team": "enemy",
+      "health": 6,
+      "points": 25000,
+      "depth": 2,
+      "mover": {
+        "type": "orbit",
+        "speed": 40,
+        "radius": 18
+      }
+    },
+    {
+      "id": "sight",
+      "picture": "sight",
+      "team": "scenery",
+      "depth": 20,
+      "blend": "add"
+    },
+    {
+      "id": "shell",
+      "picture": "shell",
+      "team": "enemy_shot",
+      "mover": {
+        "type": "home",
+        "target": "player_boat",
+        "speed": 300,
+        "turn_per_s": 90
+      }
+    },
+    {
+      "id": "swarm_orbit",
+      "picture": "drone",
+      "animation": "hover",
+      "team": "enemy",
+      "health": 999,
+      "points": 10,
+      "mover": {
+        "type": "orbit",
+        "speed": 120,
+        "radius": 40
+      }
+    },
+    {
+      "id": "swarm_path",
+      "picture": "mine",
+      "team": "enemy",
+      "health": 999,
+      "points": 10,
+      "mover": {
+        "type": "path",
+        "speed": 300,
+        "path": [
+          [
+            60,
+            60
+          ],
+          [
+            1300,
+            120
+          ],
+          [
+            1300,
+            260
+          ],
+          [
+            60,
+            200
+          ],
+          [
+            60,
+            60
+          ]
+        ],
+        "loop": true,
+        "easing": "in_out"
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "stage",
+      "kind": "custom",
+      "title": "Stage",
+      "settings": {},
+      "place": [
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 40
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 40,
+          "turn": -106
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 40
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 40
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 40
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 40,
+          "scale": 0.6,
+          "turn": 79
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 40
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 40
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 40
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 40,
+          "turn": -96
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 40
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 40
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 40,
+          "turn": 89
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 40
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 40,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 86
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 86
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 86,
+          "scale": 0.6,
+          "turn": -86
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 86
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 86
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 86,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 86
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 86,
+          "turn": 99
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 86,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 86
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 86
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 86,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 86,
+          "turn": -76
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 86
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 86,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 86
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 86
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 86,
+          "scale": 0.6,
+          "turn": 109
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 86
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 86
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 132
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 132,
+          "turn": -66
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 132
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 132
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 132,
+          "turn": 119
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 132
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 132
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 132
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 132,
+          "scale": 0.6,
+          "turn": -56
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 132
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 132
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 132
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 132,
+          "turn": 129
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 132,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 132
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 178
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 178,
+          "turn": -46
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 178
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 178
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 178
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 178,
+          "scale": 0.6,
+          "turn": 139
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 178
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 178
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 178
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 178,
+          "turn": -36
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 178
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 178
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 178,
+          "turn": 149
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 178
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 178,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 224
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 224
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 224,
+          "scale": 0.6,
+          "turn": -26
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 224
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 224
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 224,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 224
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 224,
+          "turn": 159
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 224,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 224
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 224
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 224,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 224,
+          "turn": -16
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 224
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 224,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 224
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 224
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 224,
+          "scale": 0.6,
+          "turn": 169
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 224
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 224
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 270
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 270,
+          "turn": -6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 270
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 270
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 270,
+          "turn": 179
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 270
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 270
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 270
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 270,
+          "scale": 0.6,
+          "turn": 4
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 270
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 270
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 270
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 270,
+          "turn": -171
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 270,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 270
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 316
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 316,
+          "turn": 14
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 316
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 316
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 316
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 316,
+          "scale": 0.6,
+          "turn": -161
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 316
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 316
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 316
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 316,
+          "turn": 24
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 316
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 316
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 316,
+          "turn": -151
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 316
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 316,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 362
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 362
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 362,
+          "scale": 0.6,
+          "turn": 34
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 362
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 362
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 362,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 362
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 362,
+          "turn": -141
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 362,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 362
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 362
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 362,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 362,
+          "turn": 44
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 362
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 362,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 362
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 362
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 362,
+          "scale": 0.6,
+          "turn": -131
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 362
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 362
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 408
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 408,
+          "turn": 54
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 408
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 408
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 408,
+          "turn": -121
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 408
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 408
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 408
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 408,
+          "scale": 0.6,
+          "turn": 64
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 408
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 408
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 408
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 408,
+          "turn": -111
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 408,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 408
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 454
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 454,
+          "turn": 74
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 454
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 454
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 454
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 454,
+          "scale": 0.6,
+          "turn": -101
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 454
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 454
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 454
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 454,
+          "turn": 84
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 454
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 454
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 454,
+          "turn": -91
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 454
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 454,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 500
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 500
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 500,
+          "scale": 0.6,
+          "turn": 94
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 500
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 500
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 500,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 500
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 500,
+          "turn": -81
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 500,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 500
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 500
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 500,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 500,
+          "turn": 104
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 500
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 500,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 500
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 500
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 500,
+          "scale": 0.6,
+          "turn": -71
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 500
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 500
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 546
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 546,
+          "turn": 114
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 546
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 546
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 546,
+          "turn": -61
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 546
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 546
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 546
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 546,
+          "scale": 0.6,
+          "turn": 124
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 546
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 546
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 546
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 546,
+          "turn": -51
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 546,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 546
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 592
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 592,
+          "turn": 134
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 592
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 592
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 592
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 592,
+          "scale": 0.6,
+          "turn": -41
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 592
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 592
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 592
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 592,
+          "turn": 144
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 592
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 592
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 592,
+          "turn": -31
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 592
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 592,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 40,
+          "y": 638
+        },
+        {
+          "thing": "shell",
+          "x": 107,
+          "y": 638
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 174,
+          "y": 638,
+          "scale": 0.6,
+          "turn": 154
+        },
+        {
+          "thing": "swarm_path",
+          "x": 241,
+          "y": 638
+        },
+        {
+          "thing": "drone",
+          "x": 308,
+          "y": 638
+        },
+        {
+          "thing": "mine",
+          "x": 375,
+          "y": 638,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 442,
+          "y": 638
+        },
+        {
+          "thing": "gold_crate",
+          "x": 509,
+          "y": 638,
+          "turn": -21
+        },
+        {
+          "thing": "sight",
+          "x": 576,
+          "y": 638,
+          "scale": 0.6
+        },
+        {
+          "thing": "shell",
+          "x": 643,
+          "y": 638
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 710,
+          "y": 638
+        },
+        {
+          "thing": "swarm_path",
+          "x": 777,
+          "y": 638,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 844,
+          "y": 638,
+          "turn": 164
+        },
+        {
+          "thing": "mine",
+          "x": 911,
+          "y": 638
+        },
+        {
+          "thing": "crate",
+          "x": 978,
+          "y": 638,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1045,
+          "y": 638
+        },
+        {
+          "thing": "sight",
+          "x": 1112,
+          "y": 638
+        },
+        {
+          "thing": "shell",
+          "x": 1179,
+          "y": 638,
+          "scale": 0.6,
+          "turn": -11
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 1246,
+          "y": 638
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1313,
+          "y": 638
+        },
+        {
+          "thing": "drone",
+          "x": 40,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "mine",
+          "x": 107,
+          "y": 684
+        },
+        {
+          "thing": "crate",
+          "x": 174,
+          "y": 684,
+          "turn": 174
+        },
+        {
+          "thing": "gold_crate",
+          "x": 241,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "sight",
+          "x": 308,
+          "y": 684
+        },
+        {
+          "thing": "shell",
+          "x": 375,
+          "y": 684
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 442,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "swarm_path",
+          "x": 509,
+          "y": 684,
+          "turn": -1
+        },
+        {
+          "thing": "drone",
+          "x": 576,
+          "y": 684
+        },
+        {
+          "thing": "mine",
+          "x": 643,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "crate",
+          "x": 710,
+          "y": 684
+        },
+        {
+          "thing": "gold_crate",
+          "x": 777,
+          "y": 684
+        },
+        {
+          "thing": "sight",
+          "x": 844,
+          "y": 684,
+          "scale": 0.6,
+          "turn": -176
+        },
+        {
+          "thing": "shell",
+          "x": 911,
+          "y": 684
+        },
+        {
+          "thing": "swarm_orbit",
+          "x": 978,
+          "y": 684
+        },
+        {
+          "thing": "swarm_path",
+          "x": 1045,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "drone",
+          "x": 1112,
+          "y": 684
+        },
+        {
+          "thing": "mine",
+          "x": 1179,
+          "y": 684,
+          "turn": 9
+        },
+        {
+          "thing": "crate",
+          "x": 1246,
+          "y": 684,
+          "scale": 0.6
+        },
+        {
+          "thing": "gold_crate",
+          "x": 1313,
+          "y": 684
+        }
+      ],
+      "win": [
+        {
+          "when": "survive_s",
+          "value": 30
+        }
+      ],
+      "lose": [
+        {
+          "when": "time_up"
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "start": "c_stage",
+    "cards": [
+      {
+        "id": "c_stage",
+        "card": "phase",
+        "phase": "stage",
+        "won": "e_won",
+        "lost": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "pays": {
+    "multiplier_in": true,
+    "awards": [
+      {
+        "when": "each_kill",
+        "award": "score",
+        "amount": 500
+      },
+      {
+        "when": "collected",
+        "of": "gold_crate",
+        "award": "extra_ball",
+        "amount": 1
+      },
+      {
+        "when": "flawless",
+        "award": "score",
+        "amount": 5000000
+      },
+      {
+        "when": "pickups_reach",
+        "at": 4,
+        "award": "extra_ball",
+        "amount": 1
+      },
+      {
+        "when": "won",
+        "award": "saved_value",
+        "name": "night_harbour_best",
+        "amount": 1
+      }
+    ],
+    "start_score": 250000,
+    "floor": 500000,
+    "score_scale": 1
+  },
+  "entry": {
+    "declinable": true,
+    "decline_score": 2000000,
+    "skip_clips": "double_flip",
+    "from_attract": true
+  },
+  "levels": {
+    "carry": "player",
+    "max_level": 5,
+    "speed_step_pct": 10,
+    "pay_step_pct": 25
+  },
+  "operator": {
+    "can_turn_off": true,
+    "length_pct_min": 50,
+    "length_pct_max": 150
+  }
+}

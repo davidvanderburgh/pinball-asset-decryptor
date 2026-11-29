@@ -29,12 +29,21 @@ Every tab has a **?** button in the top bar with tips for that tab.
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that
   manufacturer.
-- **My machines** sits above the picker: one row per Stern, JJP or BoF
-  machine, with its card or file, its projects and the build it runs. Tick
-  "Check for new game code once a day" and the app reads each of your
-  makers' code pages and says when a newer build is out (off by default).
+- **My machines** (top bar) opens its own page: one row per Stern, JJP or
+  BoF machine, with its card or file, its projects and the build it runs.
+  Add a machine by the card image it runs (a machine remote access found on
+  your network is offered there), and tick "Check for new game code once a
+  day" to hear when a newer build is out.
   Each row can open the project, extract, write, or change and rename the
   machine; Stern rows can also transfer mods.
+- **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
+  pick the new card image you downloaded from Stern, and the app carries
+  the machine's project onto it (replacements, text, modes), saying what
+  can't be carried before it builds anything. On a multi-boot card every
+  image of that game is updated and the other games stay as they are.
+- **Putting the update on the machine:** Send to machine, or Build / flash
+  SD card with Keep the card's own settings ticked, keeps its settings,
+  audits and high scores. A card built here refuses Stern's own updater.
 - **Prerequisites** sit in a row at the top: green ✓ or red ✗ per tool, with
   an install hint on hover. Once all are green the row tucks itself away.
 - **The ⚙ settings menu** (top right) keeps the theme, language and zoom,
@@ -198,8 +207,8 @@ Right-click a sound > **Play in turn** > **Add sounds to play in turn…**
 - Under **Music modes**, picking several files for a mode makes the first its song and the
   rest its sounds in turn.
 
-- **At random** in the same menu picks one at random instead, never the
-  same twice in a row.
+- **At random** in the same menu picks one at random instead, and none of
+  them again in the same game until all have played.
 - Each file plays for as long as the sound it stands in for.
 - Needs an image build, not a direct SD write.
 
@@ -343,8 +352,8 @@ The **Convert** column says it before you build:
 ### Random clips (Stern Spike 2)
 
 Right-click a slot > **Random clips** > **Add clips to play at random…**.
-Each time the game plays the slot, one of its clips plays at random, never
-the same twice in a row.
+Each time the game plays the slot, one of its clips plays at random, and
+none of them again in the same game until all have played.
 
 - The slot's own clip is one of them, and the row shows a shuffle badge.
 - Only clips the game plays by name (modes, battles, awards). A clip a
@@ -405,6 +414,44 @@ lasts until the app closes or another project opens.
 tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
+### Edit pixels (small pictures, Sonic's ring displays)
+
+Right-click a small PNG on the Images tab (up to 256 x 256) and pick **Edit
+pixels…**, or press it beside **Choose…**, to paint it pixel by pixel:
+Pencil, Eraser, Fill and Pick, the picture's own colors, Undo, and the
+other frames of its folder to step through and play. **Save** makes it the
+picture's replacement (kept in the project's `Pixel edits` folder), built
+onto the card by the Write like any other.
+
+Jersey Jack's Sonic draws its micro-LED ring displays from the pictures in
+`graphics/Mini LED`: each ring is 14 x 14 full-color LEDs, each frame a
+14 x 14 picture (a bigger one is a sheet of 14 x 14 frames, marked in
+yellow). Sonic keeps every file at the byte size it shipped at, so the
+editor saves as small as it can without changing a pixel and shows the
+size against the game's; a picture that will not fit is not saved.
+
+**Where the rings are:** beside a ring picture, the editor shows Sonic's
+playfield with its five ring displays marked: top left, left ramp, left
+orbit, top right and right ramp (all on the upper half). The marks are drawn
+on the game's own playfield picture, which was taken before the rings were
+fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
+given picture is decided by the game.
+
+### Attract screens (Stern Spike 2)
+
+The **Attract** tab lists the screens the game shows in attract mode, in
+order, named by what they show where the card says so (High Scores,
+Replay At, the champions...). Put your own photos, clips and text cards
+between them with **Add**, each for as many seconds as you like.
+
+For a whole new game of your own, **Replace the game's attract** takes off
+every screen of the game's except its high score and champion screens, and
+puts a title card of yours first (type your game's name on it, PRESS START
+under it). **Hide** and **Show** on each screen take one off or put it back.
+The high score screens keep the game's own words (GRAND CHAMPION, HIGH
+SCORE #1...): rename them on the Text tab. **Run in emulator** shows the
+result before you Write.
+
 ## Bulk picks and clearing
 
 These work on the Audio, Video and Images tabs.
@@ -445,6 +492,8 @@ card image with every change since the extract, from every session.
 - **Build / flash SD card…** (Stern Spike 2, CGC) builds a fresh image,
   flashes one onto an SD card, or both in one go. It remembers your last
   ticks. Flashing erases the whole card.
+- **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
+- **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written.
 - **Picks made in another folder?** The warning names both folders and says
@@ -487,8 +536,64 @@ Spike 3, Star Wars ELG 1.10, Fallout 0.81 and 0.82 and Transformers 0.96
    EDITION setting names** in Menu settings.
 
 The card then shows no menu, and a change to Edition takes effect at the
-next power-up. The editions share the machine's settings, so give every
+next power-up. A whole new game built on the stock one can be one of the
+editions: give it its own name with **Name the editions…**, and its own
+title and attract with **Replace the game's attract** on the Attract tab. The editions share the machine's settings, so give every
 edition music modes, or none.
+
+## Plugins tab (Stern Spike 2 and Spike 3)
+
+My machines shows what the app has put on a machine's card as a list under **From PAD on this card** (remote
+access, remote buttons, the mode runtime, the Bluetooth headphones plugin and its version), so you can see
+at a glance whether a plugin is on it.
+
+Optional add-ons that other people made and publish themselves. A plugin is not part of this app: when you
+install one, the app downloads the version you pick from its author's own project and keeps it on this
+computer beside your settings, so updating the app leaves it installed.
+
+Each plugin has these parts:
+
+- **On this computer.** The versions its author has published, newest first. The newest is the one offered,
+    and the tab says when a newer one than yours is out. The ones marked *tested with this app* were proven
+    with this release of the app.
+  - **Install** downloads and checks it. A version newer than the app has been tested with can be installed too
+    and is marked as not tested yet.
+  - If gitlab.com answers that this computer must wait, the tab says for how long: gitlab.com allows a set
+    number of requests an hour from one internet address, and its pages in a browser count.
+  - **Install from files** is for a computer that cannot reach gitlab.com: download the release's two `.tar.gz`
+    files and its `SHA256SUMS` elsewhere and pick all three.
+  - **Remove** takes it off this computer; cards already written keep it.
+- **On your cards.** Tick it for the open project, then Write: cards written from that project carry it.
+  Untick it and Write again to take it off. *Exactly what it changes on the card* lists every file.
+- **On your machine.** Shown when remote access is set up (Network tab).
+  - **Put it on the machine now** makes the same changes on the machine's card over your network, with no card
+    to write. **Take it off the machine** undoes them.
+  - The machine restarts either way (about a minute). The game, its settings and high scores stay as they are.
+  - The open project's tick follows, so a card you write from it later matches.
+
+### Bluetooth headphones
+
+Made by mattlqx (<https://gitlab.com/mattlqx/spike-pinball-bluetooth>). It adds a Bluetooth entry to the game's
+own menus, a volume for each headset, and cabinet speakers that can go quiet while headphones play.
+
+- **Spike 2** needs a USB Bluetooth adapter plugged into the machine. A stick that is Wi-Fi and Bluetooth in one
+  does both from one port: with the plugin on, this app adds the drivers for Realtek RTL8821CU sticks (such as
+  TP-Link's Archer T2UB Nano, 2.4 and 5 GHz), Realtek RTL8851BU Wi-Fi 6 sticks (such as TP-Link's Archer TX10UB
+  Nano, 2.4 and 5 GHz) and the Bluetooth half of RTL8822BU ones, plus Realtek Bluetooth 5
+  dongles (TP-Link UB500). A stick that arrives as its "driver disc" is switched to the stick by itself.
+- **Spike 3** uses the machine's own radio; its card must be unlocked with your own key, as for anything else written to a Spike 3 card.
+- **Which games.** The game versions its author lists on his project page. Plugin versions 0.4 and newer find what the menu
+  needs in the game each time the game starts, so a game program this app has changed (Music
+  Mode rows, editions) can have the Bluetooth entry too. v0.3 knew exact game programs only: on a changed one
+  it showed no Bluetooth entry at all, so update the plugin if that is what you see.
+- **How it works on the machine** is on the tab itself, with pictures: pairing in Service, using it as a player
+  (hold the left flipper with no game running), each headset's volume and the cabinet speakers.
+- **Spike 3, v0.4.4 on:** one line of the machine's Bluetooth start-up script is changed as well, so paired
+  headphones are still paired after the machine is switched off and on. It is the change the plugin's own
+  installer makes; taking the plugin off puts the script back.
+- **If the Bluetooth entry goes away** after the game crashed: the plugin switches itself off when a game ends
+  badly. With remote access set up (Network tab), **Check it on the machine** on this tab switches it back on.
+- Paired headphones and their settings are kept on the machine, not on the card.
 
 ## Mod Pack tab
 
@@ -508,14 +613,24 @@ A mod pack is a small zip of only your changed files, to share.
 
 ### Port + build
 
-**Port + build onto card image(s)…** takes one or more stock card images
-(a new firmware, the other model, or several), extracts each, transfers
-your mods and builds it, in one click. The log names everything skipped.
+Pick one or more stock card images (the .raw from the manufacturer: a new
+firmware, the other model, or several) and a folder to build into, then
+press **Port + build**: each card is extracted, your mods are transferred
+onto it and it is built, in one click. The log names everything skipped.
+
+**What's new in this version?** extracts the card (once: Port + build
+reuses that extract) and lists the videos, sounds, pictures and on-screen
+text the new version adds, changes and drops against your project's
+version, so you know what may need a replacement of your own. It says
+which of your replaced slots the new version changed or dropped, and
+whether your modes can run on its game program. The full list is saved
+beside the builds as `<card> - what's new.txt`.
 
 ### Transfer Mods to New Version (Stern Spike 2)
 
 New game code re-lays-out the card, so a pack can't simply be applied.
-This panel moves your mods from an old extract onto a fresh one.
+This panel (**Advanced**, folded under Port + build) moves your mods from
+an old extract onto a fresh one, one step at a time.
 
 | Field | What it is |
 |---|---|

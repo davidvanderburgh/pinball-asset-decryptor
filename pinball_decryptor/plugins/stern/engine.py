@@ -38,7 +38,8 @@ from collections import namedtuple
 # 260-character limit — with an error that reads as "file not found" (a tester's
 # build failed until he shortened the path).  _lp() opts each call out of it.
 from ...core.longpath import ext as _lp
-from ...core.checksums import MUSIC_MODE_FILES_DIR, is_other_extract
+from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
+from ...core import pad_temp
 
 # The engine is wired; a missing unicorn/numpy is surfaced via the plugin's
 # prerequisite probe + a lazy import error, not by hiding the tabs.
@@ -433,6 +434,23 @@ def _is_spike3(disk_f):
     return bool(getattr(disk_f, "pad_spike3", False))
 
 
+def part_reader(disk_f, part):
+    """The reader for one entry of a card's partition list: an ``(offset,
+    size)`` pair is an ext partition of ``disk_f``; an entry that is already
+    a volume (a Spike 2 update package's section, :mod:`.spike2_spk`, PAD-1641)
+    is used as it is."""
+    if hasattr(part, "find_spike_assets"):
+        return part
+    from .ext4 import Ext4Reader
+    off, size = part
+    return Ext4Reader(disk_f, off, size)
+
+
+def _part_base(part):
+    """The byte offset (a volume's own tag) one partition-list entry starts at."""
+    return part.base if hasattr(part, "find_spike_assets") else part[0]
+
+
 def _locate(disk_f, partitions):
     """Find the Spike 2 game directory (the one holding ``image.bin``) and its
     firmware ELF across the card's ext partitions (largest first).  Returns
@@ -441,11 +459,10 @@ def _locate(disk_f, partitions):
     On the card the firmware binary is the ``game`` ELF sitting next to
     ``image.bin`` (with a top-level ``game`` *symlink* the locator skips by
     validating the ELF magic)."""
-    from .ext4 import Ext4Reader
     img_only = None
-    for off, size in partitions:
+    for part in partitions:
         try:
-            r = Ext4Reader(disk_f, off, size)
+            r = part_reader(disk_f, part)
         except Exception:
             continue
         img_ino, fw_ino = r.find_spike_assets()
@@ -492,10 +509,10 @@ def _extract_board_firmware(disk_f, partitions, work_dir, log):
     versioned name, for a game program that keys its sounds through the board
     (:mod:`.spike2.netbridge`).  Returns the copy's path, or None when the
     card has none (the codec emulator then says so)."""
-    from .ext4 import S_IFLNK, S_IFMT, Ext4Reader
-    for off, size in partitions:
+    from .ext4 import S_IFLNK, S_IFMT
+    for part in partitions:
         try:
-            r = Ext4Reader(disk_f, off, size)
+            r = part_reader(disk_f, part)
             ino = r.find_files(["netbridge.hex"]).get("netbridge.hex")
             if ino is None:
                 continue
@@ -814,10 +831,13 @@ def _work_dir(label=None, base="spike2_"):
         path = os.path.join(tempfile.gettempdir(), name)
         try:
             os.makedirs(path)
-            return path
         except FileExistsError:
             continue
-    return tempfile.mkdtemp(prefix=base)  # astronomically unlikely fallback
+        # PAD-1596: the space keeper leaves a running build's folder alone,
+        # and takes a dead one's after an hour rather than a day
+        pad_temp.mark_owner(path)
+        return path
+    return pad_temp.mkdtemp(prefix=base)  # astronomically unlikely fallback
 
 
 def _read_video_manifest(vid_dir):
@@ -1162,12 +1182,12 @@ def _boot_screen_dir(disk_f, partitions, games_base=None):
 
     Every ext partition but the games one (*games_base*, its byte offset) is
     tried in turn; on a Spike 2 card only the rootfs holds that folder."""
-    from .ext4 import S_IFDIR, S_IFMT, Ext4Reader
-    for off, size in partitions:
-        if games_base is not None and off == games_base:
+    from .ext4 import S_IFDIR, S_IFMT
+    for part in partitions:
+        if games_base is not None and _part_base(part) == games_base:
             continue
         try:
-            reader = Ext4Reader(disk_f, off, size)
+            reader = part_reader(disk_f, part)
             node = reader.read_inode(2)
             for name in _BOOT_IMAGE_DIR.split("/"):
                 child = next((c for n, c, _t in reader._iter_dir(node)
@@ -3692,7 +3712,7 @@ def _intact_verdict(src, staged):
     if slot is None or not slot.width or not slot.height:
         return True, None     # nothing to compare against; the above stands
     if (info.width, info.height) != (slot.width, slot.height):
-        return False, ("it's %dx%d and this slot's clip is %dx%d"
+        return False, ("it's %dx%d and it goes on at %dx%d"
                        % (info.width, info.height, slot.width, slot.height))
     if slot.fps > 0 and info.fps > 0 and abs(info.fps - slot.fps) > 0.5:
         return False, ("it runs at %.3g fps and this slot's clip is %.3g fps"
@@ -3909,6 +3929,13 @@ def _select_changed_idx_wavs(assets_dir, baseline):
         # an edit here re-encoded every sound on the card from the wrong one.
         _dirs[:] = [d for d in _dirs if not d.startswith(".")
                     and not is_other_extract(os.path.join(root, d))]
+        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(assets_dir)):
+            # PAD-1552: nor the folders that hold the user's OWN files for the card's slots ("Music mode
+            # files", the build output, ...): never slots of their own.  An Extract of a card with music
+            # modes brings their files back under the names the card recorded, and one named
+            # "idx0644 - Biollante Theme.wav" was taken for an edit of sound 644 - the next Write put a
+            # music mode's song over the game's own (Heisei V2.3: 15 sounds).
+            _dirs[:] = [d for d in _dirs if d not in NON_ASSET_DIRS]
         for fn in files:
             if not fn.lower().endswith(".wav"):
                 continue
@@ -4132,28 +4159,45 @@ class _WriteCounts(tuple):
     and ``restored``, True when a Write with nothing staged put this
     project's build back to the original.  The completion dialog reads both
     (``pipeline._write_summary``), so a Write whose only change was a timer
-    or an award no longer reports "no changes"."""
+    or an award no longer reports "no changes".
+    ``menu``: the service menu settings of ours the Write put on the card (Simon: a Write whose only change was the
+    Service menu tab's rows said "Wrote no changes"), each ``(name, placeholder)``."""
 
     stock_modes = 0
     restored = False
+    menu = ()
 
 
-def _with_stock_modes(counts, n=0, restored=False):
-    """*counts* as a :class:`_WriteCounts` carrying *n* and *restored*."""
+def _with_stock_modes(counts, n=0, restored=False, menu=None):
+    """*counts* as a :class:`_WriteCounts` carrying *n*, *restored* and *menu* (when ``None``, the menu settings
+    *counts* already carries)."""
     out = _WriteCounts(tuple(counts))
     out.stock_modes = int(n or 0)
     out.restored = bool(restored)
+    out.menu = tuple(getattr(counts, "menu", ()) if menu is None else menu)
     return out
 
 
-def _compute_patches_or_restore(restore_ok, log, *args, **kwargs):
+def _menu_done(menu_job):
+    """The settings of *menu_job* (:class:`_MenuJobs`) that went on the card, ``[(name, placeholder)]`` in the
+    menu's order, for :attr:`_WriteCounts.menu`."""
+    if menu_job is None:
+        return []
+    from .menu_settings import caption_of
+    return [(caption_of(j.KEY), bool(getattr(j, "placeholder", False))) for j in menu_job.jobs if j.ok]
+
+
+def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwargs):
     """:func:`_compute_patches`, except that its "Nothing to write" becomes an
     empty build when *restore_ok* (:func:`_stock_mode_restore_ok`)."""
     try:
         return _compute_patches(*args, **kwargs)
     except _NothingToWrite:
-        if not restore_ok:
+        if not restore_ok and not allow_empty:
             raise
+    if allow_empty:
+        log('No asset replacements: preparing the complete image for remote access (SSH).', 'info')
+        return [], _with_stock_modes((0, 0, 0, 0)), None, None, None
     log("Nothing is staged any more (the game's own modes are all back at "
         "stock), so this Write puts the card back to the original: the last "
         "build's changes come out.", "info")
@@ -4205,6 +4249,12 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
     else:
         raw = reader.read_file_bytes(node)
     edits = dict(pairs)
+    # PAD-1467: the Wi-Fi option's menu wording is asked of every Spike 2 game; a game program that does not
+    # have a line is left alone without a word (the user's own edits still say when theirs is not found)
+    from ...core import wifi_card as _wifi
+    for o, n in _wifi.MENU_TEXT:
+        if edits.get(o) == n and (b"\x00" + o.encode() + b"\x00") not in raw:
+            del edits[o]
     # Only an edit longer than its original can need new space (a longer
     # standalone name grows its host line too, and is itself longer).
     over = [o for o, n in edits.items() if len(n) > len(o)]
@@ -4749,6 +4799,186 @@ def _classify_audio_edits(byidx, audio_edits, assets_dir):
     return fits, grows
 
 
+def _whole_song_plans(byidx, wide, audio_edits, idle=()):
+    """PAD-1542: ``(plans, kept)`` for the songs in parts whose music the user replaced.
+    ``plans`` ``{sid: (idx, [idx, ...])}``: each sound id of the game's that plays a replaced
+    record of music (at least :data:`_SONG_PART_SECONDS`) with other records, the replaced
+    record and what the sound id plays now, to play that record alone in place of the whole
+    song.  ``kept`` ``{sid: (idx, [shared idx, ...])}``: the ones left as they are because a
+    record they play beside it is one the game also plays without it (alone, or in another
+    song), which the replacement must not take away.  A sound id that plays two replaced
+    records, or a record the user replaced beside the music, plays them as the user made them.
+    *idle* are the sound ids the game never plays (:func:`.bank_build.never_played`: Iron
+    Maiden LE 1.18's 978 plays idx 786 and 895, which no request names): they neither keep a
+    piece in a song nor are rewritten.
+
+    Iron Maiden LE 1.18's song select plays "MUSIC: ICARUS" as sound id 977, idx 471's 0.6 s
+    and then idx 950's 219 s, and 968 goes on into idx 941's 10.5 s ending: a tester's own song
+    on idx 950 started with the first second of Flight of Icarus."""
+    music = {i for i in audio_edits
+             if i in byidx and int(byidx[i].get("length", 0) or 0) >= _SONG_PART_SECONDS * 44100}
+    if not music:
+        return {}, {}
+    idle = {int(s) for s in idle or ()}
+    plays_of = {}
+    for sid, (_d, idxs) in wide.items():
+        if sid in idle:
+            continue
+        for i in idxs:
+            plays_of.setdefault(i, set()).add(sid)
+    plans, kept = {}, {}
+    for sid, (_d, idxs) in sorted(wide.items()):
+        if sid >> 16 or sid in idle or len(idxs) < 2 or None in idxs:
+            continue
+        own = sorted({i for i in idxs if i in music})
+        if len(own) != 1:
+            continue
+        r = own[0]
+        others = [j for j in dict.fromkeys(idxs) if j != r]
+        if any(j in audio_edits for j in others):
+            continue
+        shared = [j for j in others
+                  if any(r not in wide[s][1] for s in plays_of.get(j, ()))]
+        if shared:
+            kept[sid] = (r, shared)
+        else:
+            plans[sid] = (r, list(idxs))
+    return plans, kept
+
+
+def _whole_song_writes(img_path, params, sites, wide, plans, mask):
+    """PAD-1542: ``({file offset: bytes}, {sid: why})`` - each sound id of *plans*
+    (:func:`_whole_song_plans`) with its descriptor in ``image.bin`` rewritten to play its
+    replaced record in place of the whole song (:func:`_mode_song_descriptor`: the opening
+    play names that record, the song's later plays in the same stretch of the script are
+    dropped with their waits, one in a loop names it again, and the declared length is that
+    record's), whitened as the card carries it; ``why`` the ones that could not be."""
+    byidx = {q["idx"]: q for q in params}
+    dec0 = {}
+    for s in sites:
+        dec0.setdefault(s.sid, s.dur_off - _DESC_DUR_OFF)
+    writes, why = {}, {}
+    with open(_lp(img_path), "rb") as f:
+        for sid, (r, idxs) in sorted(plans.items()):
+            plain = bytes(wide[sid][0])
+            if sid not in dec0:
+                why[sid] = "no play table of the game's names it"
+                continue
+            parts = [byidx.get(i) for i in idxs]
+            keys = [_play_key(pl, sid, mask) for _o, pl in _own_payloads(plain)]
+            if not all(q and q.get("findkey") for q in parts) or keys != [
+                    bytes(q["findkey"]) for q in parts]:
+                why[sid] = "its script does not name the records it plays as this app reads them"
+                continue
+            units = [_duration_units_emitted(q["length"]) for q in parts]
+            d = _mode_song_descriptor(plain, sid, mask, keys[0], bytes(byidx[r]["findkey"]),
+                                      _duration_units_emitted(byidx[r]["length"]), units[0],
+                                      units[1:], extent=len(plain))
+            if d is None or len(d) != len(plain):
+                why[sid] = "its script holds a step this app does not know"
+                continue
+            f.seek(dec0[sid])
+            cipher = f.read(len(plain))
+            if len(cipher) != len(plain):
+                why[sid] = "its script runs past the end of image.bin"
+                continue
+            i = 0
+            while i < len(d):
+                if d[i] == plain[i]:
+                    i += 1
+                    continue
+                j = i
+                while j < len(d) and d[j] != plain[j]:
+                    j += 1
+                writes[dec0[sid] + i] = bytes(d[k] ^ plain[k] ^ cipher[k] for k in range(i, j))
+                i = j
+    return writes, why
+
+
+def _whole_songs(gr_path, img_path, params, sites, audio_edits, log):
+    """PAD-1542: ``{file offset: bytes}`` written into *img_path* (the build's working copy of
+    ``image.bin``) so a replaced song's music plays in place of the whole song: every sound id
+    the game plays it by in parts (:func:`_whole_song_plans`) plays the replaced record alone,
+    so the game's own opening, ending and other pieces of that song drop out, whatever their
+    length.  The caller patches the card's ``image.bin`` with the same bytes and reads the
+    play tables again.  ``{}`` (the file untouched) when there is nothing to do, the card's
+    descriptors cannot be read, or the rewritten ones do not read back as planned."""
+    byidx = {q["idx"]: q for q in params}
+    if not sites or not any(
+            int((byidx.get(i) or {}).get("length", 0) or 0) >= _SONG_PART_SECONDS * 44100
+            for i in audio_edits):
+        return {}
+    try:
+        mask = _desc_key_mask(params, sites)
+        wide = _wide_descriptors_once(gr_path, img_path, params, mask)
+    except Exception as e:  # noqa: BLE001 - the songs play as they did
+        log("Songs in parts: the game's descriptors could not be read (%s), so a replaced "
+            "song's other pieces still play beside it." % e, "warning")
+        return {}
+    try:
+        from . import bank_build as BB
+        with open(_lp(gr_path), "rb") as f:
+            elf = f.read()
+        with open(_lp(img_path), "rb") as f:
+            head = f.read(1 << 16)
+        idle = BB.never_played(wide, BB.stock_slots(BB.request_list_slots(elf, head), {}))
+    except Exception:  # noqa: BLE001 - every sound id counts, as if the game played them all
+        idle = set()
+    plans, kept = _whole_song_plans(byidx, wide, audio_edits, idle)
+    for sid, (r, shared) in sorted(kept.items()):
+        log("idx %d: sound id %d plays it with idx %s, which the game also plays without it, "
+            "so that sound id keeps playing %s beside the replacement."
+            % (r, sid, ", ".join(str(j) for j in shared),
+               "it" if len(shared) == 1 else "them"), "info")
+    if not plans:
+        return {}
+    writes, why = _whole_song_writes(img_path, params, sites, wide, plans, mask)
+    for sid, w in sorted(why.items()):
+        log("idx %d: sound id %d still plays the game's other pieces of the song beside the "
+            "replacement (%s)." % (plans[sid][0], sid, w), "warning")
+        plans.pop(sid)
+    if not writes:
+        return {}
+    with open(_lp(img_path), "r+b") as f:
+        undo = {}
+        for off, b in writes.items():
+            f.seek(off)
+            undo[off] = f.read(len(b))
+            f.seek(off)
+            f.write(b)
+    try:
+        now = _wide_descriptors_once(gr_path, img_path, params, mask)
+        bad = sorted(sid for sid, (r, _i) in plans.items()
+                     if not now.get(sid) or set(now[sid][1]) != {r})
+    except Exception as e:  # noqa: BLE001
+        bad, now = sorted(plans), None
+        log("Songs in parts: the rewritten descriptors could not be read back (%s)." % e,
+            "warning")
+    if bad:
+        with open(_lp(img_path), "r+b") as f:
+            for off, b in undo.items():
+                f.seek(off)
+                f.write(b)
+        _WIDE_ONCE[:] = [None, None]
+        log("Songs in parts: sound id%s %s did not read back as the replaced record alone, so "
+            "the songs play as they did, with the game's other pieces beside the replacement."
+            % ("s" if len(bad) > 1 else "", ", ".join(str(s) for s in bad)), "warning")
+        return {}
+    by_r = {}
+    for sid, (r, idxs) in sorted(plans.items()):
+        by_r.setdefault(r, (set(), set()))
+        by_r[r][0].add(sid)
+        by_r[r][1].update(j for j in idxs if j != r)
+    for r, (sids, gone) in sorted(by_r.items()):
+        log("idx %d plays in place of the whole song: sound id%s %s no longer play%s the "
+            "game's other piece%s of it (idx %s, %.1f s)."
+            % (r, "s" if len(sids) > 1 else "", ", ".join(str(s) for s in sorted(sids)),
+               "" if len(sids) > 1 else "s", "s" if len(gone) > 1 else "",
+               ", ".join(str(j) for j in sorted(gone)),
+               sum(int(byidx[j].get("length", 0) or 0) for j in gone) / 44100.0), "info")
+    return writes
+
+
 #: A replacement at least this much (card samples, 0.1 s) shorter than the sound
 #: it replaces ends at its own length when the bank may grow (PAD-800); one
 #: closer to the stock length is fitted in place, its few ms of silence not
@@ -4994,6 +5224,18 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
         else:
             edits = dict(edits)
             edits.setdefault(fw_path, [])
+    # PAD-1467: with the 5 GHz Wi-Fi choice on (Network tab), the game's network menus stop saying "2.4GHz".
+    # The words are program text like any other; a line the user changed themselves stays theirs.
+    from ...core import wifi_card as _wifi
+    wifi_text = _wifi.menu_text(assets_dir)
+    if wifi_text:
+        if fw_path is None:
+            fw_path, _fw_node = _game_program_path(reader, cancel)
+        if fw_path is not None:
+            edits = dict(edits)
+            mine = list(edits.get(fw_path, []))
+            have = {o for o, _n in mine}
+            edits[fw_path] = mine + [(o, n) for o, n in wifi_text.items() if o not in have]
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
@@ -5172,11 +5414,18 @@ def _stage_grown_radiums(reader, grown_radium, radium_overlays, grow_dir, log,
                 if assets_dir:
                     # PAD-981: a layout made over the picture at its own size stays so;
                     # PAD-1301: in that picture's box once another has taken its place
-                    from . import scene_edit as _scene_edit
+                    from . import scene_edit as _scene_edit, scene_tree as _scene_tree
                     own = _scene_edit.own_size_nodes(assets_dir, card_path)
                     boxes = _scene_edit.own_boxes(assets_dir, card_path)
+                    # Simon (2026-11-21): a picture picked since is drawn at its own size from the
+                    # original's origin
+                    own = own | _scene_edit.placed_nodes(assets_dir, card_path,
+                                                         _scene_tree.parse(bytes(buf)))
+                # the pictures' own sizes, where the Write wrote them smaller for the screen
+                natural = {off: v[3] for off, v in images.items() if len(v) > 3}
                 new, n_fit, n_box, n_left = radium_grow.keep_boxes(bytes(buf), new,
-                                                                    got["images"], own, boxes)
+                                                                    got["images"], own, boxes,
+                                                                    natural)
             except Exception as e:                          # noqa: BLE001
                 n_fit = n_box = n_left = 0
                 log("Scene %s: its resized picture(s) couldn't be fitted to the original's "
@@ -5239,6 +5488,121 @@ def _scene_with_overlay(reader, node, overlays):
     for off, b in (ov[1] if ov else {}).items():
         buf[off:off + len(b)] = b
     return bytes(buf)
+
+
+def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_whole, work, log, cancel,
+                  dest_is_device=False):
+    """Themes (PAD-1462): *sets* (``scene_variants.load``) with a scene file of its own made for each theme and each
+    scene holding a picture the theme changes.
+
+    Simon (2026-11-20): a theme's pictures can keep their own size ("Keep size" per theme), and a theme's scene is
+    theme 1's in everything else - its layout, longer text and colors ("layout stays theme 1"). So each one is built
+    the way theme 1's own scene is: the card's scene with theme 1's in-place edits (*grown_overlays*, taken before
+    the grown scenes were staged), the theme's pictures written by :func:`_radium_image_writes` (a picture that keeps
+    its own size grows the scene; one that does not is fitted to its place), then - when theme 1 grew the scene
+    (*grown_radium*: longer text, pictures at their own size; *tree_whole*: the Scenes tab's edits) or a theme picture
+    keeps its own size - re-serialized by :func:`_stage_grown_radiums` with theme 1's growth and the theme's pictures
+    in place of theme 1's. Before, a theme's scene was the card's scene with theme 1's in-place edits only, so a scene
+    theme 1 grew lost its edits in every other theme."""
+    from . import scene_variants as _SV
+    from . import mode_write as _MWt
+    sources = _SV.theme_sources(assets_dir, sets, os.path.join(work, "src"), log)
+    if not sources:
+        return sets
+    from PIL import Image
+    out = dict(sets)
+    scenes = {c: dict(v) for c, v in (sets.get("scenes") or {}).items()}
+    node_of = {}
+    for n, got in sorted(sources.items()):
+        if cancel():
+            break
+        name = _SV.theme_name(sets, n)
+        keep = {rel for rel, (_src, k) in got.items() if k}
+        by_card = _SV.theme_places(assets_dir, n, name, {rel: src for rel, (src, _k) in got.items()}, log)
+        edits, fitted = [], {}
+        for card, places in sorted(by_card.items()):
+            if n in scenes.get(card, {}):
+                log("Themes: theme %d (%s) has a scene file of its own for %s; its pictures are not added to it."
+                    % (n, name, card), "info")
+                continue
+            for src, rel, off, length, pw, ph, fmt in places:
+                png = src
+                if rel not in keep:
+                    # Keep size off: fitted to its place, as the Images tab fits theme 1's replacement
+                    png = fitted.get((src, pw, ph))
+                    if png is None:
+                        png = src
+                        try:
+                            with Image.open(src) as im:
+                                w, h = im.size
+                                if (w, h) != (pw, ph) and (_padded4(w), _padded4(h)) != (pw, ph):
+                                    png = os.path.join(work, "fit%d_%dx%d_%s.png" % (
+                                        n, pw, ph, re.sub(r"[^\w.-]", "_", rel)))
+                                    im.convert("RGBA").resize((pw, ph), Image.LANCZOS).save(png)
+                        except Exception as e:          # noqa: BLE001
+                            log("Themes: %s cannot be read (%s); that place keeps theme 1's picture." % (src, e),
+                                "warning")
+                            continue
+                        fitted[(src, pw, ph)] = png
+                edits.append((rel, card, png, off, length, pw, ph, fmt))
+        if not edits:
+            continue
+        grown_n = {}
+        _w, _n_img, overlays_n = _radium_image_writes(
+            reader, assets_dir, None, log, cancel, grow_dir=os.path.join(work, "grow%d" % n),
+            dest_is_device=dest_is_device, grown=grown_n, edits=edits)
+        made = 0
+        for card in sorted({e[1] for e in edits}):
+            node = node_of.get(card)
+            if node is None:
+                node = node_of[card] = _MWt.lookup(reader, card)
+            if node is None:
+                log("Themes: the card has no %s; theme %d (%s)'s pictures in it are left out." % (card, n, name),
+                    "warning")
+                continue
+            ib = bytes(node["i_block"])
+            mine = (overlays_n.get(ib) or (None, {}))[1]
+            grew = (grown_n.get(card) or (None, {}))[1]
+            if not mine and not grew:
+                continue
+            buf = bytearray(reader.read_file_bytes(node))
+            for off, b in list(((grown_overlays or {}).get(ib) or (None, {}))[1].items()) + list(mine.items()):
+                buf[off:off + len(b)] = b
+            _g = (grown_radium or {}).get(card)
+            texts = dict(_g[1]) if _g else {}
+            # theme 1's pictures at their own size, but not where the theme put a picture of its own in
+            images = {o: v for o, v in (dict(_g[2]) if _g and len(_g) > 2 else {}).items() if o not in mine}
+            images.update(grew)
+            plan = (tree_whole or {}).get(card)
+            path = os.path.join(work, "set%d_%s.radium" % (n, _SV.scene_id(card)[:12]))
+            if texts or images or plan:
+                built = bytes(buf)
+
+                class _Built:
+                    @staticmethod
+                    def read_file_bytes(_node, _b=built):
+                        return _b
+
+                where = os.path.join(work, "scene%d_%d" % (n, made))
+                os.makedirs(_lp(where), exist_ok=True)
+                jobs, _f = _stage_grown_radiums(
+                    _Built(), {card: (node, texts, images)}, {}, where,
+                    log, tree_ops={card: plan[1]} if plan else None, assets_dir=assets_dir)
+                if not jobs:
+                    log("Themes: theme %d (%s)'s copy of %s could not be rebuilt; it is left out." % (n, name, card),
+                        "warning")
+                    continue
+                shutil.copyfile(_lp(jobs[0][1]), _lp(path))
+            else:
+                with open(_lp(path), "wb") as f:
+                    f.write(bytes(buf))
+            scenes.setdefault(card, {})[n] = {"file": path}
+            made += 1
+        if made:
+            log("Themes: theme %d (%s): %d picture(s) of its own (chosen or color profiled%s), in %d scene(s)."
+                % (n, name, len(got), ", %d at its own size" % len(keep) if keep else "", made), "info")
+    out["scenes"] = scenes
+    return out
 
 
 def _pad_leftover_scenes(assets_dir):
@@ -6592,7 +6956,7 @@ def _encode_workers():
 
 def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                          grow_dir=None, dest_is_device=False, grown=None,
-                         cache=None):
+                         cache=None, edits=None):
     """Re-encode each edited radium-embedded image to its format (BC3/DXT5 or
     BC1/DXT1) and resolve it to a flat ``[(disk_offset, bytes), ...]`` list
     patching the bytes in place inside the ``scene.radium`` inode (same form
@@ -6635,12 +6999,20 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
 
     *cache* (a :class:`_PictureCache`) hands back the bytes of a picture that
     keeps its slot's size when the picture and the slot are what an earlier
-    build encoded (PAD-509); a fitted or grown one is made every time."""
-    glyph_atlases = _glyph_atlas_overrides(assets_dir, baseline, log)
-    scope = _load_glyph_scopes(assets_dir)
-    edits = _changed_radium_images(assets_dir, baseline,
-                                   extra_changed=set(glyph_atlases),
-                                   scope=scope)
+    build encoded (PAD-509); a fitted or grown one is made every time.
+
+    *edits* (Simon, per-theme Keep size): the pictures to write, ``[(output,
+    card path, PNG, data_off, length, pad_w, pad_h, fmt)]``, instead of the
+    project's edited ones - a theme's own pictures, written by the same rules
+    as theme 1's (a PNG of another size keeps it, or is fitted, as above)."""
+    if edits is not None:
+        glyph_atlases, scope = {}, None
+    else:
+        glyph_atlases = _glyph_atlas_overrides(assets_dir, baseline, log)
+        scope = _load_glyph_scopes(assets_dir)
+        edits = _changed_radium_images(assets_dir, baseline,
+                                       extra_changed=set(glyph_atlases),
+                                       scope=scope)
     if scope:
         per_output = {}
         for (o, *_r) in edits:
@@ -6767,32 +7139,63 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                  else None)
         return max(fills, key=lambda s: s[0] * s[1]) if fills else None
 
-    def _kept_size(radium_path, data_off, w, h, pad_w, pad_h):
-        """``(w, h)`` the picture kept at its own size at *data_off* is written at
-        (PAD-1200, :func:`radium_grow.kept_texture_size`): shrunk once, properly, to twice
-        the box the game fits it into, when every place that draws it is fitted (so its
-        place on the glass stays put), else its own *w* x *h*."""
+    seen_scenes = {}               # card path -> its scene with the Scenes tab's edits on
+
+    def _seen_scene(radium_path, node, sc):
+        """*sc* (the card's scene, parsed) with the Scenes tab's edits applied, as the Write will write it: the
+        layout a picture's size on the glass is measured on (Simon, 2026-11-21: what "you have set by scaling
+        for the asset in the scenes")."""
+        if radium_path in seen_scenes:
+            return seen_scenes[radium_path]
+        got = sc
+        try:
+            from . import scene_edit as _scene_edit, scene_tree as _scene_tree
+            ops = _scene_edit.load(assets_dir).get(radium_path) if assets_dir else None
+            if ops and node is not None:
+                trees = _load_scene_trees(assets_dir)
+                names = _scene_edit.names_of(trees[radium_path]) if radium_path in trees else {}
+                new, n = _apply_tree_ops(_scene(radium_path, node), radium_path, ops, names, assets_dir,
+                                         lambda *_a, **_k: None)
+                if n:
+                    got = _scene_tree.parse(new)
+        except Exception:                                   # noqa: BLE001 - measured on the card's own
+            got = sc
+        seen_scenes[radium_path] = got
+        return got
+
+    def _kept_size(radium_path, data_off, w, h, pad_w, pad_h, node=None):
+        """``((w, h), scale)``: the size the picture kept at its own size at *data_off* is written at, and the
+        biggest scale the game shows it at (None when it could not be measured).
+
+        Simon (2026-11-21): written at the most the game ever shows it on the glass - its box times its biggest
+        zoom, with the Scenes tab's layout on (:func:`radium_grow.shown_scale`) - shrunk once, properly; never
+        enlarged.  A scene that can't be measured keeps PAD-1200's rule: twice the box the game fits it into,
+        when every place that draws it is fitted, else its own *w* x *h*."""
         from . import radium_grow as _rg
         facts = scenes.get(radium_path)
         sc = facts[2] if facts else None
         if sc is None or os.environ.get("PAD_KEEP_SIZE_FULL") == "1":
-            return w, h
+            return (w, h), None
         how = facts[1].get(data_off) or {}
-        own, boxes = (), {}
+        own, boxes = frozenset(), {}
         if assets_dir:
             from . import scene_edit as _scene_edit
             own = _scene_edit.own_size_nodes(assets_dir, radium_path)
             boxes = _scene_edit.own_boxes(assets_dir, radium_path)
+            own = own | _scene_edit.placed_nodes(assets_dir, radium_path, sc)
         tids = {tid for tid, t in sc.textures.items() if t.get("data_off") == data_off}
+        scale, left = _rg.shown_scale(_seen_scene(radium_path, node, sc), tids, (w, h), own, boxes)
+        if scale is not None and not left:
+            return _rg.shown_size((w, h), scale), scale
         # PAD-1301: an own-size node with its box (scene_edit.own_boxes) is fitted too
         mine = _rg.nodes_drawing(sc, tids) & set(boxes)
         want = _rg.kept_texture_size(w, h, [(pad_w, pad_h)] + list(how.get("fills") or ())
                                      + [boxes[n] for n in mine])
         if want is None:
-            return w, h
+            return (w, h), None
         if not _rg.every_draw_fitted(sc, tids, set(own) - mine):
-            return w, h
-        return want
+            return (w, h), None
+        return want, None
 
     moved = {}                     # card path -> outputs whose record isn't there
     # The block encodes run on a pool (PAD-599): a BC3 encode of a screen
@@ -6863,8 +7266,8 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                         why = _resize_refusal(radium_path, node, data_off)
                         ok = not why
                     if ok:
-                        tw, th = _kept_size(radium_path, data_off, w, h, pad_w,
-                                            pad_h)
+                        (tw, th), shown = _kept_size(radium_path, data_off, w, h,
+                                                     pad_w, pad_h, node)
                         got = resized.get((staged, fmt, tw, th))
                         if got is None:
                             src = im
@@ -6874,12 +7277,22 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                                 # edges
                                 src = im.convert("RGBa").resize(
                                     (tw, th), Image.LANCZOS).convert("RGBA")
-                                log("Radium image %s is %dx%d, far bigger than "
-                                    "the %dx%d place the game draws it in, which "
-                                    "it would shrink unsmoothed (grainy, jagged): "
-                                    "written at %dx%d instead, smoothed, in the "
-                                    "same place and size on the screen."
-                                    % (output, w, h, pad_w, pad_h, tw, th), "info")
+                                if shown is not None:
+                                    log("Radium image %s is %dx%d; the game shows "
+                                        "it at most %dx%d (%.2fx its own size, "
+                                        "measured from the scene with its "
+                                        "layout): written at %dx%d, smoothed. A "
+                                        "bigger picture would not look sharper "
+                                        "on this screen." % (
+                                            output, w, h, tw, th, shown, tw, th),
+                                        "info")
+                                else:
+                                    log("Radium image %s is %dx%d, far bigger than "
+                                        "the %dx%d place the game draws it in, which "
+                                        "it would shrink unsmoothed (grainy, jagged): "
+                                        "written at %dx%d instead, smoothed, in the "
+                                        "same place and size on the screen."
+                                        % (output, w, h, pad_w, pad_h, tw, th), "info")
                             grid = Image.new("RGBA", (_padded4(tw), _padded4(th)),
                                              (0, 0, 0, 0))
                             grid.paste(src, (0, 0))
@@ -6887,9 +7300,11 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                                 np.asarray(grid, dtype=np.uint8), output,
                                 radium_path, node, data_off, length, pad_w,
                                 pad_h, fmt)
+                            # the fourth: the picture's own size, for the places
+                            # that draw it at that size (radium_grow.keep_boxes)
                             got = resized[(staged, fmt, tw, th)] = (
                                 tw, th, _dds.encode_bc1(arr) if fmt == _DXT1_FORMAT
-                                else _dds.encode_bc3(arr))
+                                else _dds.encode_bc3(arr), (w, h))
                         grown.setdefault(radium_path, (node, {}))[1][data_off] = got
                         patched_outputs.add(output)
                         log("Radium image %s is %dx%d, not the original %dx%d: "
@@ -6913,7 +7328,7 @@ def _radium_image_writes(reader, assets_dir, baseline, log, cancel,
                 if payload is None:
                     log("Radium image %s is %dx%d, and this picture can't take "
                         "a new size (%s), so it is fitted to the original "
-                        "%dx%d instead - the same as leaving Keep size off on "
+                        "%dx%d instead - the same as leaving Imported size off on "
                         "the Images tab." % (output, w, h, why, pad_w, pad_h),
                         "warning")
                     im = im.resize((pad_w, pad_h), Image.LANCZOS)
@@ -8200,6 +8615,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         progress(0, 100, "Checking the project for changes...")
     baseline = read_checksums(assets_dir)
     audio_edits = _select_changed_idx_wavs(assets_dir, baseline)
+    _song_writes = {}           # PAD-1542: image.bin descriptor bytes, {offset: bytes}
 
     video_edits = _changed_videos(assets_dir, baseline)
     image_edits = _changed_images(assets_dir, baseline)
@@ -8226,6 +8642,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # Edited LCD display strings (text/strings.tsv rows where replacement !=
     # original) — patched size-neutral, in place, into their .radium scenes.
     text_edits = _changed_radium_text(assets_dir)
+    # PAD-1467: the 5 GHz Wi-Fi choice's menu wording is a game-program edit of its own: a project with nothing
+    # else staged still gets it (found by the end-to-end build, which had only the two Wi-Fi switches on)
+    from ...core import wifi_card as _wifi_card
+    wifi_menu = bool(_wifi_card.menu_text(assets_dir))
     # PAD-305: the color profile, applied to everything the game draws by
     # patching its drawing shaders (plugins/stern/shader_profile.py) - a game
     # program edit with no file of the project behind it
@@ -8434,6 +8854,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-494: a slot's files for the other music modes ride the same delivery, as
     # records of their own in the bank and MUSIC MODE in the operator menu
     # (PAD-1324: a Spike 3 card's are spike3_modes.plan's, records swapped at the 64-bit lookup: not built here)
+    # PAD-1393 round 2: the settings the owner left off the card on the Service menu tab (round 3: until ticked)
+    from . import service_menu as _SvM_off
+    _menu_off = _SvM_off.off_keys(assets_dir)
     _sm_off = "music_modes" in _left or _is_spike3(disk_f)
     sound_modes, sound_modes_prof = ((None, None) if _sm_off else _sound_modes_for_build(
         assets_dir, dest_is_device, log, **_mode_gate_kw))
@@ -8446,9 +8869,18 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # this game's editions boots by
     # (PAD-1325: a Spike 3 card's is spike3_write's, spike3_menu grows its 64-bit program)
     editions = [] if _is_spike3(disk_f) else _editions_for_build(assets_dir, log)
+    if editions and "edition" in _menu_off:
+        editions = []
+        log("Editions: EDITION is not ticked on the Service menu tab, so it is left off this card.", "info")
     # PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu, which the
     # runtime applies to the whole screen live (the modes' delivery, as the music modes')
     picture_prof = _picture_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    # image sets: a scene's variants, the one IMAGE SET picks read in its place (the modes' delivery)
+    scenes_prof, scenes_sets = _scenes_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    if scenes_sets and "image_set" in _menu_off:
+        scenes_prof, scenes_sets = None, None
+        log("Image sets: IMAGE SET is not ticked on the Service menu tab, so the scenes' variants are left out of "
+            "this card.", "info")
     # PAD-782: the owner's attract items: clips in the video bank and attract.cfg beside the runtime
     attract_prof = _attract_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _attract_on = attract_prof is not None
@@ -8461,6 +8893,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1033: a handicap for each player - handicap.cfg beside the runtime (the modes' delivery)
     hand_prof = _handicap_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _hand_on = hand_prof is not None
+    # PAD-1589: color-blind insert colors and spoken scores - access.cfg beside the runtime (the modes' delivery)
+    acc_prof, acc_preset, _acc_spoken = _access_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _acc_on = acc_prof is not None
     # PAD-1040: the cabinet's expression light shows - cabshow.cfg beside the runtime (the modes' delivery)
     cabs_prof, cabs_shows = _cabs_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _cabs_on = cabs_prof is not None
@@ -8487,27 +8922,51 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # (PAD-1325: spike3_menu grows the 64-bit program's menu), and co-op play (PAD-1326:
         # spike3_modes.coop_wanted, its CO-OP PLAY row spike3_menu's) and the handicaps (hand_wanted,
         # HANDICAP), and Prolonged Competition (PAD-1327: _comp_for_build above has said
-        # whether it goes on). The rest of
+        # whether it goes on), and the attract items (PAD-1328: spike3_modes.attract_wanted;
+        # _attract_for_build above has said whether they go on), and the expression light shows
+        # (PAD-1379: spike3_modes.cabs_wanted; _cabs_for_build above has said whether they go
+        # on). Inactivity pausing the timers
+        # is no Spike 3 game's need (PAD-1328: each that shows the setting honours it):
+        # _idle_for_build has said so. The rest of
         # what rides the modes' Spike 2 delivery needs 64-bit runtime, port or menu work first
         # (the census: docs/plans/spike3_modes.md "The family on Spike 3"): each part the project
         # asked for is left out with its own sentence.
         from . import spike3_modes as _S3M
         for _line in _S3M.family_left_out_lines([w for w, on in (
                 ("picture settings", picture_prof is not None),
-                ("attract items", _attract_on),
-                ("inactivity pausing the timers", _idle_on),
-                ("expression light shows", _cabs_on)) if on]):
+                ("image sets", scenes_prof is not None)) if on]):
             log(_line, "warning")
         variant_slots, variant_prof, sound_modes, sound_modes_prof = {}, None, None, None
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
+        scenes_prof, scenes_sets = None, None
         attract_prof = coop_prof = idle_prof = hand_prof = comp_prof = None
         _attract_on = _coop_on = _idle_on = _hand_on = _comp_on = False
+        # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said
+        # whether they go on)
+        acc_prof, acc_preset, _acc_spoken, _acc_on = None, "", False, False
         cabs_prof, cabs_shows, _cabs_on = None, [], False
         feed_prof, feed_url, _feed_on = None, "", False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
 
+    # PAD-1467: nothing staged but the Wi-Fi menu wording.  Such a Write changes six lines of the game program and
+    # must leave everything else on the card as it is: a card someone else built with PAD (a shared mod image)
+    # keeps the operator-menu rows its own modes use (the end-to-end build on a Heisei card took them off).
+    wifi_menu_only = bool(
+        wifi_menu
+        and not audio_edits and not music_edits and not video_edits
+        and not image_edits and not texture_edits and not radimg_edits
+        and not text_edits and not color_edits and not layout_edits
+        and not tree_edits
+        and not boot_edits and not mode_list and not code_list
+        and not variant_slots and not sound_modes and not editions
+        and picture_prof is None and not _attract_on and not _coop_on and not _idle_on
+        and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
+        and not stock_mode_edits and shader_prof is None
+        and not own_clips and not score_edits
+        and not (not _is_spike3(disk_f)
+                 and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None)))
     if (not audio_edits and not music_edits and not video_edits
             and not image_edits and not texture_edits and not radimg_edits
             and not text_edits and not color_edits and not layout_edits
@@ -8515,9 +8974,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not boot_edits and not mode_list and not code_list
             and not variant_slots and not sound_modes and not editions
             and picture_prof is None and not _attract_on and not _coop_on and not _idle_on
-            and not _hand_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
+            and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
-            and not own_clips and not score_edits):
+            and not own_clips and not score_edits and not wifi_menu
+            and not (not _is_spike3(disk_f)
+                     and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))):
+        # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
+        # project has nothing behind it yet - the Write tab lists it, so the Write must not say there is nothing)
         raise NothingToWrite(
             "Nothing to write: " + _modes_left_out_clause(_modes_left_out)
             + "every sound (idxNNNN.wav / music_catNN_*.wav) "
@@ -8830,6 +9293,21 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grows = {}
                     grow_places = None
                     _greads = None      # the staged bank's consumed map, once derived
+                    # PAD-1542: a replaced song's music plays in place of the
+                    # whole song: the game's own other pieces of it drop out of
+                    # its descriptors (image.bin's working copy, and the card's
+                    # image.bin by the same bytes), so its play tables are read
+                    # again from here on
+                    if audio_edits and any(
+                            int(p.get("length", 0) or 0) >= _SONG_PART_SECONDS * 44100
+                            for p in params if p["idx"] in audio_edits):
+                        _song_writes = _whole_songs(
+                            gr_path, img_path, params,
+                            _card_descriptor_sites(gr_path, img_path, log,
+                                                   card_key=_sites_key),
+                            audio_edits, log)
+                        if _song_writes:
+                            _sites_key = None
                     _fits, _grows = _classify_audio_edits(
                         {p["idx"]: p for p in params}, audio_edits, assets_dir)
                     # PAD-800: a shorter replacement ends at its own length
@@ -8969,6 +9447,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                            desc_sites, assets_dir, audio_edits,
                                            sound_modes, sound_modes_prof,
                                            mode_own_used, log)
+                        if sound_modes.speak:
+                            # PAD-1589: the spoken scores' words ride a
+                            # carrier of their own
+                            _speak_carrier(gr_path, img_path, params,
+                                           desc_sites, assets_dir, audio_edits,
+                                           sound_modes, sound_modes_prof,
+                                           mode_own_used, log)
                         # PAD-791: the records the game plays in a sequence,
                         # off its descriptors read whole (the play tables stop
                         # at 80 bytes; Iron Maiden's 974 plays idx 919 past
@@ -8984,10 +9469,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     if len(_ix) > 1 for i in _ix if i is not None}
                             except Exception:  # noqa: BLE001 - the play tables' alone
                                 _sm_parts = ()
+                        # PAD-1378: the game's own sound banks whose songs have
+                        # music modes' files, read off the card
+                        _sm_bsongs = _game_bank_songs(
+                            gr_path, img_path, reader, sound_modes, work, log,
+                            cancel=cancel)
                         audio_edits, grows, sound_mode_used = _sound_modes_grow(
                             assets_dir, params, audio_edits, grows, sound_modes,
                             log, longer_ok=_sm_long, longer_why=_sm_why,
-                            sites=desc_sites, seq_parts=_sm_parts)
+                            sites=desc_sites, seq_parts=_sm_parts,
+                            banks=_sm_bsongs)
                         _sm_grows = {int(u["host"]): grows[int(u["host"])]
                                      for u in sound_mode_used}
                     # PAD-595: the modes' own sounds image.bin cannot take
@@ -9021,6 +9512,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                    if _SMo_is_attract(u["mode"])
                                    or _SMo_is_shot(u["mode"])
                                    or _SMo_is_intro(u["mode"])
+                                   or _SMo_is_speak(u["mode"])
                                    or _SMo_is_juke(u["mode"])]
                         _sm_frags, _sm_sids, _sm_seqs = _sound_modes_for_banks(
                             gr_path, img_path, params, desc_sites,
@@ -9029,6 +9521,21 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                         if mode_sound_used else []),
                             _old_bank_map, log, grows=grows,
                             user_grows=_user_grows, fixed=_sm_key)
+                    # PAD-1378: a file for a song of the game's own sound banks
+                    # plays from a bank of ours or not at all: one that found no
+                    # bank road comes off the card again
+                    _sm_lost = [u for u in sound_mode_used if u.get("vbank")
+                                and int(u["host"]) not in _sm_frags]
+                    if _sm_lost:
+                        sound_mode_used = [u for u in sound_mode_used
+                                           if not any(u is x for x in _sm_lost)]
+                        _sm_left = {int(u["host"]) for u in sound_mode_used}
+                        for _u in _sm_lost:
+                            _h = int(_u["host"])
+                            if _h not in _sm_left:
+                                grows.pop(_h, None)
+                                audio_edits.pop(_h, None)
+                                _sm_grows.pop(_h, None)
                     if (_user_grows or _old_bank_map) and desc_sites:
                         (_game_ok, _game_why, _bank_touched,
                          _game_seqs) = _game_sounds_for_banks(
@@ -9038,28 +9545,58 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                         if mode_sound_used else []),
                             _old_bank_map, log, exclude_sids=_sm_sids,
                             busy=set(grows) - set(_user_grows))
-                    if (mode_own_used or _game_ok or _sm_frags or _game_seqs
-                            or _sm_seqs):
-                        bank_plan, audio_edits, grows = _plan_sound_banks(
-                            gr_path, img_path, params, audio_edits, grows,
-                            _user_grows, mode_own_used, reader, img_node,
-                            space_chk, log, game_sids=_game_ok,
-                            game_why=_game_why, sm_frags=_sm_frags,
-                            game_seqs=_game_seqs, sm_seqs=_sm_seqs,
-                            sm_hold=_sm_turn_hosts(sound_mode_used, _sm_frags),
-                            # PAD-1235: the mode runtime's files go on again, so an
-                            # earlier Write's banks of its sounds are this one's to replace
-                            retire_touched=(set(_bank_touched.values()) if (
-                                mode_list or code_list or sound_mode_used or _clips_on
-                                or _attract_on or _coop_on or _idle_on or _hand_on
-                                or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
-                                else None))
-                        if bank_plan is not None:
-                            bank_plan.old_map = dict(_old_bank_map)
-                            _user_grows = {i: g for i, g in _user_grows.items()
-                                           if i not in bank_plan.grows}
-                            _sm_grows = {i: g for i, g in _sm_grows.items()
-                                         if i not in bank_plan.grows}
+                    for _bank_try in (0, 1):
+                        if not (mode_own_used or _game_ok or _sm_frags or _game_seqs
+                                or _sm_seqs):
+                            break
+                        try:
+                            bank_plan, audio_edits, grows = _plan_sound_banks(
+                                gr_path, img_path, params, audio_edits, grows,
+                                _user_grows, mode_own_used, reader, img_node,
+                                space_chk, log, game_sids=_game_ok,
+                                game_why=_game_why, sm_frags=_sm_frags,
+                                game_seqs=_game_seqs, sm_seqs=_sm_seqs,
+                                sm_hold=_sm_turn_hosts(sound_mode_used, _sm_frags),
+                                # PAD-1235: the mode runtime's files go on again, so an
+                                # earlier Write's banks of its sounds are this one's to replace
+                                retire_touched=(set(_bank_touched.values()) if (
+                                    mode_list or code_list or sound_mode_used or _clips_on
+                                    or _attract_on or _coop_on or _idle_on or _hand_on or _acc_on
+                                    or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
+                                    else None))
+                            break
+                        except SoundRoomError as _room:
+                            # PAD-1378: a file for a song of the game's own sound banks
+                            # has no road but a bank: where none fits beside the game's
+                            # own (Dungeons & Dragons 1.10: image.bin and its biggest
+                            # bank fill the machine's limit) it is left out, not the Write
+                            _sm_lost = [u for u in sound_mode_used if u.get("vbank")
+                                        and int(u["host"]) in _sm_frags]
+                            if _bank_try or not _sm_lost:
+                                raise
+                            for _u in _sm_lost:
+                                log("%s: %s is left out: no sound bank has room beside "
+                                    "the game's own on this card (%s)" % (
+                                        _SMo_who(_u["mode"]), _SMo_what(_u),
+                                        str(_room).split("\n")[0].rstrip(".")), "warning")
+                            sound_mode_used = [u for u in sound_mode_used
+                                               if not any(u is x for x in _sm_lost)]
+                            _sm_left = {int(u["host"]) for u in sound_mode_used}
+                            for _u in _sm_lost:
+                                _h = int(_u["host"])
+                                if _h not in _sm_left:
+                                    _sm_frags.pop(_h, None)
+                                    grows.pop(_h, None)
+                                    audio_edits.pop(_h, None)
+                                    _sm_grows.pop(_h, None)
+                    # PAD-1438: after the tries, not inside them: a plan that came out at once
+                    # breaks out of the loop, and its banked sounds must still leave _user_grows
+                    if bank_plan is not None:
+                        bank_plan.old_map = dict(_old_bank_map)
+                        _user_grows = {i: g for i, g in _user_grows.items()
+                                       if i not in bank_plan.grows}
+                        _sm_grows = {i: g for i, g in _sm_grows.items()
+                                     if i not in bank_plan.grows}
                     if _user_grows:
                         # The bank's budget: the game's 2 GB, and the room on
                         # the games partition beside the full-size videos,
@@ -9391,7 +9928,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     int(_u["host"])), "warning")
                         sound_mode_used = [u for u in sound_mode_used
                                            if int(u["host"]) not in _dead]
-                    if sound_mode_used:
+                    if sound_modes is not None:   # PAD-1637: the game modes' sounds for a music mode
+                        sound_modes.own_mm = any(_MW_split_key(u.get("key"))[1] > 1 for u in mode_own_used or ())
+                    if sound_mode_used or (sound_modes is not None and sound_modes.own_mm):
                         # PAD-494: every sound id that plays a slot with a
                         # mode file, that mode's descriptor, off the bank as
                         # it now stands
@@ -9701,17 +10240,67 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if picture_prof is not None else [])
         from . import coop_play as _CP_m
         # PAD-1017 round 2: CO-OP PLAY, when the service menu switches co-op
-        coop_menu = (_CoopMenu(log) if _coop_on and _CP_m.menu_asked(assets_dir) else None)
+        coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) else None)
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
         hand_menu = _HandicapMenu(log) if _hand_on else None
-        menu_job = (_MenuJobs(music_menu, edition_menu, *picture_menus, coop_menu, hand_menu)
-                    if music_menu is not None or edition_menu is not None
-                    or picture_menus or coop_menu is not None or hand_menu is not None else None)
+        # PAD-1589: COLOR BLIND (the project's preset to start with) and SPOKEN SCORES (once the words are in sounds.cfg)
+        cvd_menu = _ColourBlindMenu(acc_preset, log) if _acc_on and acc_preset else None
+        _spoken_on = bool(_acc_on and _acc_spoken and sound_modes_cfg and _spoken_in(sound_modes_cfg))
+        if _acc_on and _acc_spoken and not _spoken_on and getattr(sound_modes, "speak", None):
+            # (made, but none landed in sounds.cfg; no voice or no carrier was said where it happened)
+            log("Spoken scores: left out of this build: the card's sounds carry none of the spoken numbers.", "warning")
+        spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
+        # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
+        image_menu = _ImageSetMenu(scenes_sets["names"], log) if scenes_sets else None
+        # PAD-1402: SAVED PROGRESS, when one of the card's modes keeps progress between games (Keep / Clear)
+        from . import saved_progress as _SP
+        _saved_modes = _SP.wanted(assets_dir, list(mode_list) + list(code_list))
+        saved_menu = _SavedProgressMenu(log) if _saved_modes else None
+        # PAD-1668: VIDEO MODES, when the card carries a video mode (Off / Short / Normal / Long)
+        from . import video_modes_setting as _VMS
+        _video_modes = _VMS.wanted(assets_dir, list(mode_list) + list(code_list))
+        video_menu = _VideoModesMenu(log) if _video_modes and not _is_spike3(disk_f) else None
+        # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
+        from . import service_menu as _SvM_f
+        flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
+                     else None)
+        # Simon (2026-11-27): BOOT MENU and BOOT MENU TIMER, the multi-boot card's power-up menu, when ticked
+        show_menu = (_BootShowMenu(log) if not _is_spike3(disk_f) and _SvM_f.SHOW_KEY in _SvM_f.on_keys(assets_dir)
+                     else None)
+        timer_menu = (_BootTimerMenu(log) if not _is_spike3(disk_f) and _SvM_f.TIMER_KEY in _SvM_f.on_keys(assets_dir)
+                      else None)
+        # Simon (2026-11-27): ONLINE CO-OP, when ticked and the card's score feed carries online co-op
+        from . import online_coop as _OC_m
+        online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
+                       and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
+        # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
+        from . import service_menu as _SvM
+        if not _is_spike3(disk_f):
+            # a row the owner ticked with nothing behind it yet still goes on, with placeholder values (NULL1, NULL2)
+            for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu)
+                                                          if j is not None}, log):
+                if _ph.KEY == "music_mode":
+                    music_menu = _ph
+                elif _ph.KEY == "edition":
+                    edition_menu = _ph
+                else:
+                    image_menu = _ph
+        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, hand_menu,
+                                              image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
+                                              show_menu, timer_menu, online_menu], log)
+        menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
+        settings_cfg = ""
         coop_setting = 0
+        online_setting = 0
         hand_setting = 0
+        image_setting = 0
+        saved_setting = 0
+        video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
+        cvd_setting = spk_setting = 0
+        flip_cfg = ""
         if (text_edits or shader_prof is not None or clip_job is not None
-                or menu_job is not None):
+                or menu_job is not None or wifi_menu):
             if progress:
                 progress(90, 100, "Preparing display text...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
@@ -9732,9 +10321,38 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _coop_on = False
             elif coop_menu is not None:
                 coop_setting = coop_menu.setting.live
+            if online_menu is not None and online_menu.ok:
+                online_setting = online_menu.setting.live           # Simon: ONLINE CO-OP, for scorefeed.cfg
+            if image_menu is not None and image_menu.ok:
+                image_setting = image_menu.setting.live
+            elif image_menu is not None:
+                # PAD-1390: no IMAGE SET, no way to pick a set: the variants stay off the card
+                scenes_sets = None
             if hand_menu is not None and hand_menu.ok:
                 # PAD-1033: no HANDICAP row (no spare setting left): the handicaps are always on
                 hand_setting = hand_menu.setting.live
+            if any(m is not None and m.ok for m in (flip_menu, show_menu, timer_menu)):
+                # the rows' value words, for padmenu.so (a row of its own, or the runtime's word on MORE SETTINGS)
+                _ok = lambda m: m if m is not None and m.ok else None
+                flip_cfg = _boot_flip_cfg(_ok(flip_menu), grow_work, _ok(show_menu), _ok(timer_menu))
+            if saved_menu is not None and saved_menu.ok:
+                # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
+                saved_setting = saved_menu.setting.live
+            if video_menu is not None and video_menu.ok:
+                # PAD-1668: no VIDEO MODES row (no spare setting left): the video modes play as made (Normal)
+                video_setting = video_menu.setting.live
+            if cvd_menu is not None and cvd_menu.ok:
+                # PAD-1589: no COLOR BLIND row: the project's preset always on
+                cvd_setting = cvd_menu.setting.live
+            if spk_menu is not None and spk_menu.ok:
+                spk_setting = spk_menu.setting.live
+            elif spk_menu is not None:
+                _spoken_on = False                       # PAD-1589: never on without the operator's say
+            # PAD-1382: settings sharing the MORE SETTINGS rows - the runtime's table of them, and MUSIC MODE's
+            # cfg (written before the menu was planned) pointed at the value the menu gave it
+            settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
+            if music_menu is not None and music_menu.ok and sound_modes_cfg:
+                _point_sounds_cfg(sound_modes_cfg, music_menu.setting.live)
             # PAD-537: the rows that went in, and the runtime's table for them
             picture_cfg = _picture_cfg(picture_menus, grown_text,
                                        not (mode_list or code_list),
@@ -9821,6 +10439,20 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _merge_radium_overlays(
                     radium_overlays,
                     {bytes(fw_node["i_block"]): (fw_node, dict(_sc_ov))})
+
+        # PAD-1394: a Write that wants no setting of ours in the operator menu
+        # takes the rows an earlier Write gave its settings off it (one that
+        # wants some does it in the menu step above), as the score colours
+        retire_writes, n_retired = [], 0
+        if menu_job is None and fw_node is not None and not wifi_menu_only:
+            retire_writes, _rt_ov, n_retired = _retire_menu_rows(
+                reader, fw_node, log, patched_fw=patched_gr)
+            if _rt_ov:
+                fw_text_overlay = dict(fw_text_overlay)
+                fw_text_overlay.update(_rt_ov)
+                _merge_radium_overlays(
+                    radium_overlays,
+                    {bytes(fw_node["i_block"]): (fw_node, dict(_rt_ov))})
 
         # PAD-606: the game's request lists name the bank sid of every game sound
         # this Write put in a bank (and the game's own sid again for one an earlier
@@ -9983,6 +10615,28 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # every other edit's record refresh is known (below).
         mode_plan = mode_payload = None
         _modes_on = bool(mode_list or code_list)
+        # image sets: each variant's scene file and scenes.cfg, for the runtime beside the modes
+        scenes_staged = ("", [])
+        if scenes_sets:
+            from . import scene_variants as _SV
+            from . import mode_write as _MWs
+            grow_work = grow_work or _work_dir(label, base="spike2_grow_")
+            # Simon: a set's own pictures (the Images tab with that set picked) - a variant of each scene holding one,
+            # built as theme 1's scene is (its in-place edits, its growth and the Scenes tab's), the theme's pictures
+            # in, each at its own size where the theme keeps it (_theme_scenes)
+            scenes_sets = _theme_scenes(
+                reader, assets_dir, scenes_sets, grown_radium, grown_overlays, tree_whole,
+                os.path.join(grow_work, "scene_sets"), log, cancel, dest_is_device=dest_is_device)
+            scenes_staged = _SV.stage(
+                assets_dir, scenes_sets, bytes(reader.read_file_bytes(fw_node)),
+                lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
+                    _MWs.lookup(reader, _card)),
+                os.path.join(grow_work, "scenes"), live=image_setting,
+                only=not (mode_list or code_list), log=log)
+        _scenes_on = bool(scenes_staged[0])
+        # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
+        # of theirs goes on the card
+        _acc_on = bool(_acc_on and (acc_preset or _spoken_on))
         # PAD-446: a build of random clips and no mode says so in its own words
         _who = ("Modes" if _modes_on else "Random clips" if variant_slots
                 else "Music modes" if sound_modes_cfg and (sound_modes.count or sound_modes.turns)
@@ -9994,16 +10648,19 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "Co-op play" if _coop_on
                 else "Inactivity pauses timers" if _idle_on
                 else "Handicaps" if _hand_on
+                else "Accessibility" if _acc_on
                 else "Expression lights" if _cabs_on
                 else "Prolonged Competition" if _comp_on
                 else "High score records" if _rec_on and not _feed_on and not _stime_on   # PAD-1280
                 else "Score feed" if _feed_on and not _stime_on
-                else "Screen times")
+                else "Image sets" if _scenes_on and not _stime_on
+                else "Screen times" if _stime_on
+                else "Service menu settings")
         _who_hud = _who
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
-                         or _attract_on or _coop_on or _idle_on or _hand_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on)):
+                         or _attract_on or _coop_on or _idle_on or _hand_on or _acc_on or _cabs_on
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
             raise RuntimeError(
@@ -10013,7 +10670,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "card without the earlier build's music modes, or keep a music mode or "
                 "another mode feature in the project.")
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
-                or _hand_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on):
+                or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
+                or _scenes_on
+                or flip_cfg):
             t0 = time.monotonic()
             if progress:
                 progress(91, 100, "Building the project's modes..." if _modes_on
@@ -10025,16 +10684,24 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if _attract_on else "Adding co-op play..."
                          if _coop_on else "Adding inactivity pausing the timers..."
                          if _idle_on else "Adding the handicaps..."
-                         if _hand_on else "Adding the expression light shows..."
+                         if _hand_on else "Adding the accessibility options..."
+                         if _acc_on else "Adding the expression light shows..."
                          if _cabs_on else "Adding Prolonged Competition..."
                          if _comp_on else "Adding the records on the high scores..."
                          if _rec_on and not _feed_on and not _stime_on else "Adding the score feed..."
-                         if _feed_on and not _stime_on else "Adding the screen times...")
+                         if _feed_on and not _stime_on else "Adding the screen times..."
+                         if _stime_on else "Adding the service menu settings...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
             try:
+                # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
+                # game, so the card's own title does (the first Write of the row alone stopped here)
+                _menu_prof = None
+                if (flip_cfg or settings_cfg) and not (mode_list or code_list):
+                    from .clip_variants import project_title as _CV_pt
+                    _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
                     variant_prof, sound_modes_prof, picture_prof, attract_prof, coop_prof, idle_prof,
-                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof))
+                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof))
                 # PAD-1040: each show's song, as the sound ids that start it on this card
                 _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows)
                               if _cabs_on else {})
@@ -10107,12 +10774,20 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     idle=_idle_on, idle_prof=idle_prof,               # PAD-1022
                     handicap=_hand_on, handicap_prof=hand_prof,       # PAD-1033
                     handicap_setting=hand_setting,
+                    access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
+                             "spoken_setting": spk_setting} if _acc_on and (acc_preset or _spoken_on) else None),
+                    access_prof=acc_prof,
                     cabs=cabs_shows if _cabs_on else None, cabs_prof=cabs_prof,   # PAD-1040
                     cabs_sids=_cabs_sids,
                     comp=_comp_on, comp_prof=comp_prof,               # PAD-1041
                     screen_times=stime_lines, screen_prof=stime_prof,  # PAD-1115
                     score_feed=feed_url, score_feed_prof=feed_prof,   # PAD-1204
+                    online_setting=online_setting,                     # Simon: ONLINE CO-OP
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
+                    saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
+                    video_setting=video_setting,                       # PAD-1668: VIDEO MODES
+                    scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg) else None,   # service menu rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -10121,6 +10796,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 if mode_plan is None:
                     raise _MW.ModeWriteError("none of the project's random clips can go on "
                                              "this card")
+                mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
+                mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
                 # on in the rewritten scene: in-place ones were in the bytes it was built from,
@@ -10193,6 +10870,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     log("Handicaps: %s." % (_line[len("handicaps: "):] if _line.startswith("handicaps: ")
                                             else _line[len("handicap "):]).rstrip("."), "info")
                     continue
+                if _line.startswith(("color-blind inserts: ", "spoken scores: ")):   # PAD-1589: their own names
+                    _k = _line.index(": ")
+                    log("%s: %s." % (_line[:1].upper() + _line[1:_k], _line[_k + 2:].rstrip(".")), "info")
+                    continue
+                if _line.startswith("expression lights: "):   # PAD-1414: theirs, not "Random clips"
+                    log("Expression lights: %s." % _line[len("expression lights: "):].rstrip("."), "info")
+                    continue
                 log("%s: %s." % ("Modes" if _modes_on else "Random clips",
                                  _line[len("random clips: "):]
                                  if _line.startswith("random clips: ") and not _modes_on
@@ -10207,6 +10891,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                               else "adding co-op play" if _coop_on
                               else "adding inactivity pausing the timers" if _idle_on
                               else "adding the handicaps" if _hand_on
+                              else "adding the accessibility options" if _acc_on
                               else "adding the expression light shows" if _cabs_on
                               else "adding Prolonged Competition" if _comp_on
                               else "adding the records on the high scores"
@@ -10314,7 +10999,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and not boot_writes and boot_grow is None
                 and patched_gr is None and mode_plan is None
                 and not clip_files
-                and not stock_mode_edits and not n_score
+                and not stock_mode_edits and not n_score and not n_retired
                 and bank_plan is None and not n_lists):
             raise RuntimeError(
                 "Nothing could be written: no sound re-encoded, no replaced "
@@ -10332,6 +11017,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                   + list(radimg_writes) + list(tree_writes) + list(pad_left_writes))
         writes += stock_mode_writes          # the game's own modes (item 145)
         writes += score_writes               # the score panel's colours (PAD-507)
+        writes += retire_writes              # menu rows no longer wanted (PAD-1394)
         writes += sound_list_writes          # the request lists' bank sids (PAD-606)
         # A grown sound bank is longer than the file on the card, so it can't be
         # patched in place: every re-encoded body is composed into the staged
@@ -10339,6 +11025,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # the in-place writes as well would be wasted work on an image build
         # and actively wrong on an override set, which patches the file and
         # then copies over it.
+        if _song_writes and grow_places is None:
+            # PAD-1542: the songs' rewritten descriptors, patched into the card's
+            # image.bin with the sounds.  A staged image.bin was copied from the
+            # working copy that already holds them, and its play tables were
+            # re-pointed since: writing them again would put back the stock key
+            # of a record that grew (the first proof run played no tone at all).
+            audio_patches = {**_song_writes, **(audio_patches or {})}
         audio_inplace = audio_patches
         if grow_places is not None:
             if progress:
@@ -10519,6 +11212,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "idle": bool(getattr(mode_plan, "idle_file", "")),
                 # PAD-1033: a handicap for each player
                 "handicap": bool(getattr(mode_plan, "handicap_file", "")),
+                # PAD-1589: color-blind insert colors, spoken scores
+                "access": bool(getattr(mode_plan, "access_file", "")),
                 # PAD-1040: the card's expression light shows
                 "cabs": bool(getattr(mode_plan, "cabshow_file", "")),
                 # PAD-1041: Prolonged Competition on the start menu
@@ -10527,6 +11222,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "score_feed": (feed_url if getattr(mode_plan, "scorefeed_file", "") else ""),
                 # PAD-1280: the owner's records on the game's high scores (their names)
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
+                # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
+                "themes": ([scenes_sets["names"][n - 1] for n in sorted(
+                    {n for per in (scenes_sets.get("scenes") or {}).values() for n in per})
+                    if n - 1 < len(scenes_sets["names"])] if scenes_staged[0] and scenes_sets else []),
                 "lines": list(mode_plan.lines),
                 "added": [r for r, _s in mode_plan.new] + [r for r, _s in bank_new],
                 "rewritten": ([r for r, _s in mode_plan.replaced]
@@ -10639,7 +11338,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                   + n_boot,
                   n_text + n_color + n_layout)
         # the game's own modes ride along without changing the tuple's shape
-        counts = _with_stock_modes(counts, n_stock_mode_numbers)
+        counts = _with_stock_modes(counts, n_stock_mode_numbers, menu=_menu_done(menu_job))
         return writes, counts, grow_plan, audio_mode, valpatch_mode
     finally:
         _rmtree(work)
@@ -10720,6 +11419,21 @@ def _mark_building(output_path):
         return False
 
 
+def _log_copy_on_disk(output_path, log):
+    """PAD-1593: say what the build's card copy takes on its drive (the
+    copy is sparse; its free space costs nothing).  Never raises."""
+    try:
+        from ...core import sparse_card
+        size = os.path.getsize(_lp(output_path))
+        disk = sparse_card.on_disk_size(_lp(output_path))
+    except Exception:                                   # noqa: BLE001
+        return
+    if size and disk < size:
+        log("The card copy takes %.1f GB on disk of its %.1f GB: the card's "
+            "free space is left out and reads back as zeros."
+            % (disk / 1e9, size / 1e9), "info")
+
+
 def _discard_output(output_path):
     """Remove a half-prepared output and its record together."""
     _safe_remove(output_path)
@@ -10779,6 +11493,9 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
         return "it was built from a different project folder"
     if not _stamp_matches(prev.get("output") or {}, output_path):
         return "the file has changed since it was built"
+    from ...core.card_extras import digest as extras_digest
+    if prev.get('ssh_extras') != extras_digest(assets_dir):
+        return 'remote access (SSH) changed; the system partition is built from the original'
     try:
         from .multiimage import images_for_path
         if len(images_for_path(original_path)) > 1:
@@ -10947,6 +11664,17 @@ def _map_writes(files, writes):
     index = []
     for key, (reader, node) in files.items():
         runs = _file_extents(reader, node)
+        if runs is None:
+            # PAD-1467: a file with a HOLE (PAD-491's grown game program on a shared card: two blocks of zeros the
+            # card never stored) still has every other stretch on the disk, and a write into one of those is
+            # traced like any other.  Without this a build that changed six words of that program left its record
+            # incomplete, and Send to machine refused it.
+            try:
+                for f_off, disk, n in reader.mapped_ranges(node):
+                    index.append((int(disk), int(disk) + int(n), key, reader, node, int(f_off)))
+            except Exception:                               # noqa: BLE001 - an inode the reader can't follow
+                pass
+            continue
         if not runs:
             continue
         f_off = 0
@@ -11337,17 +12065,36 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
     """``(modes, profile)`` - the project's music modes (:mod:`.sound_modes`) this build carries
     and the title of the card they are for; ``(None, None)`` when it has none or they are left
     out (one warning says why). The modes' gate without the mode maker's preview switch, as the
-    random clips': an image file, a host that can add files to it, a title they were proven on."""
+    random clips': an image file, a host that can add files to it, a title they were proven on.
+    PAD-1393 round 2: MUSIC MODE unticked on the Service menu tab leaves the other music modes (and
+    their own files in turn) out, and keeps the rest: sounds in turn, in attract, on shots, co-op's."""
     from . import jukebox as _JB
     from . import mode_write as _MW
+    from . import service_menu as _SvM
     from . import sound_modes as _SMo
     modes = _SMo.load(assets_dir)
+    mm_off = "music_mode" in _SvM.off_keys(assets_dir)
+    if modes.own_top and mm_off:                        # PAD-1637: nor the game modes' (mode_write says so)
+        modes.own_top = 0
+    if modes.coop_top and mm_off:                       # PAD-1637: nor co-op's own files in a music mode
+        log("Co-op sounds: MUSIC MODE is not ticked on the Service menu tab, so their files for the other music "
+            "modes are left out: each plays its own. Tick its row there to put them on the card.", "info")
+        modes.coop_top = 0
+    if modes.count and mm_off:
+        log("Music modes: MUSIC MODE is not ticked on the Service menu tab, so this card carries no other music "
+            "mode: every sound plays its own. Tick its row there to put it on the card.", "info")
+        modes.slots, modes.levels = {}, {}
+        modes.mode_turns, modes.mode_random, modes.mode_turn_levels = {}, {}, {}
     box = _JB.load(assets_dir)                 # PAD-685: the jukebox rides the same road
     if box.any:
         modes.jukebox = [s.audio for s in box.songs]
     modes.intro = _coop_intro_wav(assets_dir, log)    # PAD-1114: and the co-op intro's sound
     modes.picks = _coop_picked_wavs(assets_dir, log)  # PAD-1123: and the co-op characters' sounds once picked
     modes.ceremony = _coop_ceremony_wav(assets_dir, log)   # PAD-1317: and the co-op awards ceremony's music
+    modes.select = _coop_select_wav(assets_dir, log)       # PAD-1611: and the co-op character select's music
+    if not mm_off:                                         # PAD-1637: and their own files in the music modes
+        modes.coop_modes = _coop_mode_wavs(assets_dir, log)
+    modes.speak = _spoken_wavs(assets_dir, log)         # PAD-1589: and the spoken scores' number words
     if not modes.any:
         return None, None
     n = len(modes.files())
@@ -11412,13 +12159,22 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
             i_why = _SMo.title_refusal(prof, turns=True)
             if i_why:
                 log("Co-op %s: left out of this build (it plays without them): %s"
-                    % ("intro's sound" if modes.intro and not modes.picks and not modes.ceremony else "sounds",
-                       i_why.rstrip(".")), "warning")
-                modes.intro, modes.picks, modes.ceremony = "", [], ""
+                    % ("intro's sound" if modes.intro and not modes.picks and not modes.ceremony
+                       and not modes.select else "sounds", i_why.rstrip(".")), "warning")
+                modes.intro, modes.picks, modes.ceremony, modes.select = "", [], "", ""
+                modes.coop_modes, modes.coop_top = [], 0                    # PAD-1637
+                if not modes.any:
+                    return None, None
+        if modes.speak:
+            # PAD-1589: the spoken scores' words: the record lookup and a carrier, as the co-op sounds
+            k_why = _SMo.title_refusal(prof, turns=True)
+            if k_why:
+                log("Spoken scores: left out of this build: %s." % k_why.rstrip("."), "warning")
+                modes.speak = []
                 if not modes.any:
                     return None, None
         why = _SMo.title_refusal(prof) if modes.count else ""
-        if why and (modes.attract or modes.shots or modes.coop) and not modes.turns:
+        if why and (modes.attract or modes.shots or modes.coop or modes.speak) and not modes.turns:
             log("Music modes: %d file(s) for the other music modes are left out of this build: %s."
                 % (len(modes.files()), why.rstrip(".")), "warning")
             modes.slots, modes.names, modes.mode_turns, why = {}, [], {}, ""
@@ -11430,7 +12186,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
             modes.slots, modes.names, modes.mode_turns, why = {}, [], {}, ""
         elif not why and modes.turns:
             why = _SMo.title_refusal(prof, turns=True)
-            if why and (modes.attract or modes.shots or modes.coop):
+            if why and (modes.attract or modes.shots or modes.coop or modes.speak):
                 log("Sounds in turn: %d file(s) the game would play in turn are left out of this "
                     "build: %s." % (sum(map(len, modes.turns.values())), why.rstrip(".")), "warning")
                 modes.slots, modes.names, modes.turns, why = {}, [], {}, ""
@@ -11448,6 +12204,8 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
         elif modes.coop and not modes.count and not modes.turns:
             log("Co-op sounds: left out of this build (the intro and the picks play without them): %s."
                 % why.rstrip("."), "warning")
+        elif modes.speak and not modes.count and not modes.turns:
+            log("Spoken scores: left out of this build: %s." % why.rstrip("."), "warning")
         elif modes.count:
             log("Music modes: %d file(s) for the other music modes are left out of this build: %s."
                 % (n, why.rstrip(".")), "warning")
@@ -11482,6 +12240,8 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
         log("Found %d co-op character sound(s) to play once picked." % len(modes.picks), "info")
     if modes.ceremony:
         log("Found the co-op awards ceremony's music.", "info")
+    if modes.select:
+        log("Found the co-op character select's music.", "info")
     if modes.jukebox:
         log("Found a jukebox of %d song(s) (%d with an intro video of its own) for the game's %d "
             "musics in %d pool(s)." % (len(modes.jukebox), sum(1 for s in box.songs if s.video),
@@ -11509,13 +12269,39 @@ class _MusicModeMenu:
     def wanted(self):
         return self.KEY, self.count, self.names
 
+    #: a row the owner ticked with nothing behind it yet (:func:`.service_menu.placeholder_jobs`)
+    placeholder = False
+
+    def _placeholder_done(self):
+        """The log line for a placeholder row that went on; ``True`` when this job is one."""
+        if not self.placeholder:
+            return False
+        self.ok = True
+        self.log("Operator menu: %s is on the card (%s) as a placeholder, values %s - nothing on this card uses it "
+                 "yet." % (self.KEY.replace("_", " ").upper(), self.setting.where, ", ".join(self.names)), "info")
+        return True
+
+    def _placeholder_fail(self, why):
+        """The log line for a placeholder row that could not go on; ``True`` when this job is one."""
+        if not self.placeholder:
+            return False
+        if not (self.why or self.ok):
+            self.why = str(why).rstrip(".") or "unknown"
+            self.log("Operator menu: the placeholder %s row could not be added (%s)."
+                     % (self.KEY.replace("_", " ").upper(), self.why), "warning")
+        return True
+
     def done(self):
+        if self._placeholder_done():
+            return
         self.ok = True
         self.log("Music modes: MUSIC MODE is in the operator menu (%s), values 1 "
                  "to %d, its help line \"%s\"." % (self.setting.where, self.count,
                                                    self.setting.help), "info")
 
     def fail(self, why):
+        if self._placeholder_fail(why):
+            return
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
@@ -11531,6 +12317,8 @@ class _EditionMenu(_MusicModeMenu):
     KEY = "edition"
 
     def done(self):
+        if self._placeholder_done():
+            return
         self.ok = True
         self.log("Editions: EDITION is in the operator menu (%s), values 1 to %d, "
                  "its help line \"%s\". Put this card on a "
@@ -11540,6 +12328,8 @@ class _EditionMenu(_MusicModeMenu):
                  "info")
 
     def fail(self, why):
+        if self._placeholder_fail(why):
+            return
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
@@ -11565,7 +12355,7 @@ class _PictureMenu(_MusicModeMenu):
         from . import picture_settings as _PS
         self.ok = True
         self.log("Picture settings: %s is in the operator menu (%s), values 1 to %d, %d "
-                 "(no change) to start with." % (self.setting.caption.upper(), _PS.menu_path(),
+                 "(no change) to start with." % (self.setting.caption.upper(), (self.setting.where or _PS.menu_path()),
                                                  self.count, _PS.NORMAL), "info")
 
     def fail(self, why):
@@ -11609,9 +12399,10 @@ def _attract_for_build(assets_dir, dest_is_device, log, ext4_available=None):
             % why.rstrip("."), "warning")
         return None
     n = len(rec.items)
-    log("Attract items: %s%s. %s" % (
+    log("Attract items: %s%s%s. %s" % (
         "%d item(s) of your own go between the game's attract screens" % n if n else
         "the attract mode is changed",
+        "; %d of the game's own attract screens are taken off" % len(rec.hidden) if rec.hidden else "",
         "" if rec.champions else "; the modes' challenge champions are not shown in attract",
         _AI.INSIDER_WORDS), "info")
     return prof
@@ -11709,7 +12500,7 @@ def _cabs_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     prof = None
     if not why:
         prof = _CS.project_title(assets_dir, probe=True)
-        why = _CS.title_refusal(prof)
+        why = _CS.title_refusal(prof, _CS.load_added(assets_dir))     # PAD-1448: lights the cabinet adds
     if why:
         log("Expression lights: left out of this build: %s." % why.rstrip("."), "warning")
         return None, []
@@ -11722,12 +12513,13 @@ def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
     """PAD-1040: ``{slot: [sound id, ...]}`` - the game's sound ids that start each show's song on this card, off its
     play tables (read here when this build read no sound: a card whose only change is its light shows)."""
     from . import cab_shows as _CS
+    from . import sound_modes as _SMo
     slots = sorted({s["slot"] for s in shows if s.get("slot") is not None})
     if not slots:
         return {}
+    cwork = os.path.join(work, "cabs")
     try:
         if gr_path is None or img_path is None:
-            cwork = os.path.join(work, "cabs")
             os.makedirs(cwork, exist_ok=True)
             gr_path, img_path, _r, _fw, _img = _extract_inputs_kept(disk_f, parts, cwork, log)
         params = _params_for(gr_path, img_path, log, None)
@@ -11737,6 +12529,23 @@ def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
         log("Expression lights: the game's play tables could not be read (%s): no show starts with its song." % e,
             "warning")
         return {}
+    # PAD-1414: a show of a song of the game's own sound banks (Rush, Foo Fighters, Metallica...): the bank's sound
+    # ids that start it, read through the game's own bank loader on the emulator, as the music modes' are (a bank the
+    # music modes of this build read already is not read again)
+    cats = sorted({_SMo.bank_of_key(s)[0] for s in slots if _SMo.bank_of_key(s) is not None})
+    if cats:
+        plays = dict(plays)
+        try:
+            os.makedirs(cwork, exist_ok=True)
+            readers = _open_readers(disk_f, parts)
+            banks = _game_banks_read(gr_path, img_path, readers[0][1] if readers else None, cats, cwork, log,
+                                     who="Expression lights", left="the shows of its songs are left out")
+        except Exception as e:                          # noqa: BLE001 - those shows are left out; said
+            log("Expression lights: the game's sound banks could not be read (%s); the shows of their songs are "
+                "left out." % e, "warning")
+            banks = {}
+        for bk in banks.values():
+            plays.update(bk.keyed_plays())
     return {slot: _CS.sids_for_slot(plays, slot) for slot in slots}
 
 
@@ -11908,6 +12717,61 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, url
 
 
+def _spoken_in(sounds_cfg):
+    """PAD-1589: whether the card's ``sounds.cfg`` carries the spoken scores' words."""
+    try:
+        with open(_lp(sounds_cfg), encoding="utf-8") as f:
+            return any(line.startswith("sword\t") for line in f)
+    except OSError:
+        return False
+
+
+def _access_for_build(assets_dir, dest_is_device, log, ext4_available=None):
+    """PAD-1589: ``(title, color-blind preset or "", spoken scores asked)`` of the accessibility options the card
+    carries, or ``(None, "", False)`` when the project asks for none or they are left out (a warning says why). The
+    modes' gate, as the handicaps'. The spoken numbers themselves ride the sound modes' road
+    (:func:`_sound_modes_for_build`)."""
+    from . import accessibility as _AC
+    from . import mode_write as _MW
+    preset, spoken = _AC.load_cvd(assets_dir), _AC.load_spoken(assets_dir)
+    if not preset and not spoken:
+        return None, "", False
+    if dest_is_device:
+        why = "a direct-SD write cannot add files to the card; build an image file to carry them"
+    else:
+        why = _MW.host_refusal()
+        if not why:
+            if ext4_available is None:
+                from ...core import ext4_grow
+                ext4_available = ext4_grow.available
+            ok, e4 = ext4_available()
+            if not ok:
+                why = "this system cannot write new files into the card image (%s)" % e4
+    prof = None
+    if not why:
+        from . import handicap as _HC
+        prof = _HC.project_title(assets_dir, probe=True)
+        if preset:
+            c_why = _AC.title_refusal(prof, "cvd")
+            if c_why:
+                log("Color-blind inserts: left out of this build: %s." % c_why.rstrip("."), "warning")
+                preset = ""
+        if spoken:
+            s_why = _AC.title_refusal(prof, "spoken")
+            if s_why:
+                log("Spoken scores: left out of this build: %s." % s_why.rstrip("."), "warning")
+                spoken = False
+        if not preset and not spoken:
+            return None, "", False
+    if why:
+        log("Accessibility: left out of this build: %s." % why.rstrip("."), "warning")
+        return None, "", False
+    if preset:
+        log("Color-blind inserts: the game's RGB inserts in %s colors (one-color inserts keep their lens's color)."
+            % preset.replace("_", "-"), "info")
+    return prof, preset, spoken
+
+
 def _handicap_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     """PAD-1033: the title of the card the players' handicaps go on, or ``None`` when the project does not ask for them
     or they are left out (one warning says why). The modes' gate, as co-op play's."""
@@ -11994,37 +12858,330 @@ class _HandicapMenu(_MusicModeMenu):
                  "on this card." % self.why, "info")
 
 
-class _CoopMenu(_MusicModeMenu):
-    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op (and, on
-    a card of nothing else, the Insider Connected gate) only while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
-    PAD-1073: 0 Off, 1 Classic, 2 Enhanced; the game is the start menu's pick."""
+class _ColourBlindMenu(_MusicModeMenu):
+    """PAD-1589: COLOR BLIND in the game's own service menu (:mod:`.accessibility`): 0 Off, 1 red-green, 2
+    blue-yellow, starting on the project's preset. A row of its own, or one of the settings on the MORE SETTINGS rows
+    (PAD-1382). With no row left the preset is always on."""
 
-    KEY = "coop_play"
+    KEY = "colour_blind"
 
-    def __init__(self, log):
-        from . import coop_play as _CP
-        super().__init__(_CP.MENU_VALUES, (), log)
+    def __init__(self, preset, log):
+        from . import accessibility as _AC
+        self.preset = preset
+        super().__init__(_AC.CVD_MENU_VALUES, (), log)
 
     def wanted(self):
-        from . import coop_play as _CP
-        return self.KEY, _CP.MENU_VALUES, (), {"default": 1, "help_text": _CP.MENU_HELP, "from_zero": True}
+        from . import accessibility as _AC
+        return self.KEY, _AC.CVD_MENU_VALUES, (), {"default": _AC.preset_value(self.preset) + 1,
+                                                   "help_text": _AC.CVD_MENU_HELP, "from_zero": True}
 
     def done(self):
         self.ok = True
-        self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), 0 (Off) to start with: set it to 1 "
-                 "(Classic: a character each, no special abilities) or 2 (Enhanced: with the abilities) and the "
-                 "start menu offers CO-OP PLAY, TEAM PLAY 2 VS 2 (players 1 and 3 against 2 and 4), TEAM PLAY 2 "
-                 "VS 1 (players 1 and 3 against 2) and TEAM PLAY 3 VS 1 (players 1, 3 and 4 against 2); at 2 also "
-                 "ENHANCED STANDARD (competing players, a character each). While it is 1 or 2 most Insider "
-                 "Connected features are off; at 0 the card reports as it always has (with no modes on it)."
+        self.log("Color-blind inserts: COLOR BLIND is in the operator menu (%s), %s to start with: 0 turns it off."
+                 % (self.setting.where, self.preset.replace("_", "-")), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Color-blind inserts: COLOR BLIND could not be added to the operator menu (%s), so the %s colors are "
+                 "always on on this card." % (self.why, self.preset.replace("_", "-")), "info")
+
+
+class _SpokenScoresMenu(_MusicModeMenu):
+    """PAD-1589: SPOKEN SCORES in the game's own service menu (:mod:`.accessibility`), Off/On, Off to start with. A
+    row of its own, or one of the settings on the MORE SETTINGS rows. With no row left the card says no scores (they
+    are never on without the operator's say)."""
+
+    KEY = "spoken_scores"
+
+    def __init__(self, log):
+        super().__init__(2, (), log)
+
+    def wanted(self):
+        from . import accessibility as _AC
+        return self.KEY, 2, (), {"default": 1, "help_text": _AC.SPOKEN_MENU_HELP, "onoff": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off to start with: set it to On and the "
+                 "machine says each player's score at the end of each ball." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card says no "
+                 "scores." % self.why, "warning")
+
+
+class _BootFlipMenu(_MusicModeMenu):
+    """Simon (2026-11-25, on the table: "there is no way to enable or disable the right flipper action"): BOOT MENU
+    FLIPPER in the game's own service menu (:mod:`.boot_flip`): seconds with no game on before a multi-boot card's
+    right flipper hold back to the boot menu counts, 0 Off. padmenu.so reads it (``padmenu.cfg``), not the runtime."""
+
+    KEY = "boot_flip"
+
+    def __init__(self, log):
+        from . import boot_flip as _BF
+        super().__init__(_BF.MENU_VALUES, (), log)
+
+    def wanted(self):
+        from . import boot_flip as _BF
+        return self.KEY, self.count, self.names, {"default": _BF.MENU_DEFAULT, "help_text": _BF.MENU_HELP,
+                                                  "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Boot menu flipper: BOOT MENU VIA FLIPPER is in the operator menu (%s), 15 to start with (the "
+                 "recommended minimum). On a "
+                 "multi-boot card it sets the right flipper hold back to the boot menu: 0 Off, else the seconds the "
+                 "flippers must have been off (no game on) first; it wins over the Multi-boot tab's setting."
                  % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
-        self.log("Co-op play: CO-OP PLAY could not be added to the operator menu (%s), so co-op play is left out of "
-                 "this card." % self.why, "warning")
+        self.log("Boot menu flipper: BOOT MENU VIA FLIPPER could not be added to the operator menu (%s), so a multi-boot "
+                 "card keeps the Multi-boot tab's flipper setting." % self.why, "warning")
+
+
+class _BootShowMenu(_MusicModeMenu):
+    """Simon (2026-11-27: "No boot menu with facility to enable/disable via service menu. Boot menu with ditto"): BOOT
+    MENU in the game's own service menu (:mod:`.boot_flip`): Off / On, whether a multi-boot card shows its boot menu at
+    power-up. One value for the whole card (padmenu.so's /data/padmenu.boot); padmenu.so reads it (``padmenu.cfg``)."""
+
+    KEY = "boot_show"
+
+    def __init__(self, log):
+        super().__init__(2, (), log)
+
+    def wanted(self):
+        from . import boot_flip as _BF
+        return self.KEY, 2, (), {"default": _BF.SHOW_DEFAULT, "help_text": _BF.SHOW_HELP, "onoff": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Boot menu: BOOT MENU is in the operator menu (%s). On a multi-boot card whose Multi-boot tab lets the "
+                 "service menu decide, Off starts the last game played at power-up and On shows the boot menu; the "
+                 "last change in any game's menu wins, and every game's menu shows the card's value."
+                 % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Boot menu: BOOT MENU could not be added to the operator menu (%s), so this game cannot change the "
+                 "boot menu; the Multi-boot tab's choice (or another game's row) decides." % self.why, "warning")
+
+
+class _BootTimerMenu(_MusicModeMenu):
+    """Simon (2026-11-27: "We should also be able to set boot menu timer OFF/15 seconds. 30 seconds"): BOOT MENU TIMER
+    (:mod:`.boot_flip`): the boot menu's countdown, 0 (Off: it waits for START), 15 or 30 seconds, the card's one value
+    as BOOT MENU's."""
+
+    KEY = "boot_timer"
+
+    def __init__(self, log):
+        from . import boot_flip as _BF
+        super().__init__(_BF.TIMER_VALUES, (), log)
+
+    def wanted(self):
+        from . import boot_flip as _BF
+        return self.KEY, self.count, self.names, {"default": _BF.TIMER_DEFAULT, "help_text": _BF.TIMER_HELP,
+                                                  "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Boot menu timer: BOOT MENU TIMER is in the operator menu (%s): the seconds a multi-boot card's boot "
+                 "menu counts down before it starts the game highlighted, 0 (Off: it waits for START), 15 or 30. One "
+                 "setting for the whole card, as BOOT MENU's." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Boot menu timer: BOOT MENU TIMER could not be added to the operator menu (%s), so this game cannot "
+                 "change the boot menu's countdown." % self.why, "warning")
+
+
+class _ImageSetMenu(_MusicModeMenu):
+    """PAD-1390: IMAGE SET in the game's own service menu (:mod:`.scene_variants`): which of the project's image sets
+    the screens with variants show, 1 to n by the sets' names, 1 (the scenes as the project has them) to start with.
+    A row of its own, or one of the settings on the MORE SETTINGS rows (PAD-1382). Without it the variants stay off
+    the card: nothing could pick one."""
+
+    KEY = "image_set"
+
+    def __init__(self, names, log):
+        super().__init__(len(names), names, log)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Image sets: IMAGE SET is in the operator menu (%s), values 1 to %d, its help line \"%s\". A change "
+                 "shows from the next start of the game." % (self.setting.where, self.count, self.setting.help),
+                 "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Image sets: IMAGE SET could not be added to the operator menu (%s), so the scenes' variants are "
+                 "left out of this card." % self.why, "warning")
+
+
+class _SavedProgressMenu(_MusicModeMenu):
+    """PAD-1402: SAVED PROGRESS in the game's own service menu (:mod:`.saved_progress`): 1 Keep, 2 Clear. Its default is
+    Clear, so a factory reset clears the modes' saved progress along with the game's own settings; the mode runtime
+    clears it whenever the row reads Clear and puts the row back to Keep. A row of its own, or one of the settings on
+    the MORE SETTINGS rows (PAD-1382: there a factory reset does not reach it, only the row clears it). Without it the
+    progress is still kept; only the operator cannot clear it."""
+
+    KEY = "saved_progress"
+
+    def __init__(self, log):
+        from . import saved_progress as _SP
+        super().__init__(len(_SP.MENU_NAMES), _SP.MENU_NAMES, log)
+
+    def wanted(self):
+        from . import saved_progress as _SP
+        return self.KEY, self.count, self.names, {"default": _SP.MENU_DEFAULT}
+
+    def done(self):
+        self.ok = True
+        self.log("Saved progress: SAVED PROGRESS is in the operator menu (%s), its help line \"%s\". Set it to Clear to "
+                 "clear what the modes saved; a factory reset clears it too." % (self.setting.where, self.setting.help),
+                 "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so the modes' saved "
+                 "progress is kept but nothing on the machine clears it." % self.why, "warning")
+
+
+class _VideoModesMenu(_MusicModeMenu):
+    """PAD-1668: VIDEO MODES in the game's own service menu (:mod:`.video_modes_setting`): 0 Off, 1 Short, 2 Normal,
+    3 Long, Normal to start with - on a card that carries a video mode. A row of its own, or one of the settings on
+    the MORE SETTINGS rows (PAD-1382). Without it the video modes play as made (pm_video_modes() answers Normal)."""
+
+    KEY = "video_modes"
+
+    def __init__(self, log):
+        from . import video_modes_setting as _VMS
+        super().__init__(_VMS.MENU_VALUES, (), log)
+
+    def wanted(self):
+        from . import video_modes_setting as _VMS
+        return self.KEY, _VMS.MENU_VALUES, (), {"default": _VMS.MENU_DEFAULT, "help_text": _VMS.MENU_HELP,
+                                                "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Video modes: VIDEO MODES is in the operator menu (%s), its help line \"%s\": Normal to start with, 0 "
+                 "turns the video modes off." % (self.setting.where, self.setting.help), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Video modes: VIDEO MODES could not be added to the operator menu (%s), so the video modes always "
+                 "play as made (Normal)." % self.why, "warning")
+
+
+class _CoopMenu(_MusicModeMenu):
+    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op (and, on
+    a card of nothing else, the Insider Connected gate) only while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
+    PAD-1073: 0 Off, 1 Classic, 2 Enhanced; the game is the start menu's pick. PAD-1443 took it away; Simon
+    (2026-11-27, agreed with daveyvandy) put it back as Off / On, ticked on the Service menu tab: On is the card
+    with no row (the start menu's games and its own style step), Off the stock game."""
+
+    KEY = "coop_play"
+
+    def __init__(self, log, project=None):
+        from . import coop_play as _CP
+        # David (PR #53 review): where the style is picked is the owner's - Off / On, or Off and the three styles
+        self.row = (_CP.menu_row(project) if project else
+                    (_CP.MENU_VALUES, (), _CP.MENU_DEFAULT, _CP.MENU_HELP))
+        # Simon (2026-11-28, with Nathan Hestley): the Modes tab's "Alternative Modes" - the row is ALTERNATIVE MODES,
+        # 0 Off / 1 On / 2 Enhanced, shown as the numbers (its own caption: menu_settings.ALT_MODES)
+        self.alt = bool(project) and _CP.load_place(project) == "alt"
+        if self.alt:
+            from . import menu_settings as _MSa
+            self.KEY = _MSa.ALT_MODES
+        super().__init__(self.row[0], self.row[1], log)
+
+    def wanted(self):
+        values, names, default, help_text = self.row
+        if self.alt:
+            return self.KEY, values, (), {"default": default, "help_text": help_text, "from_zero": True}
+        if names:
+            return self.KEY, values, names, {"default": default, "help_text": help_text}
+        return self.KEY, values, (), {"default": default, "help_text": help_text, "onoff": True}
+
+    def done(self):
+        self.ok = True
+        if self.alt:
+            self.log("Co-op play: ALTERNATIVE MODES is in the operator menu (%s), 2 to start with. 2 Enhanced, the "
+                     "start menu (both flipper buttons in attract) offers the co-op and team games as it does on a "
+                     "card with no such row, with its own version step; 1 On, the same games played regular only "
+                     "(no version step; TEAMS keeps its team step); 0 Off, the game is the stock game: no co-op or "
+                     "team games." % self.setting.where, "info")
+            return
+        if self.row[1]:                                 # the row picks the style (the Modes tab's "Style picked")
+            self.log("Co-op play: CO-OP PLAY is in the operator menu (%s): Off, Normal, Characters or Enhanced, %s to "
+                     "start with. Off, the game is the stock game; otherwise the start menu (both flipper buttons in "
+                     "attract) offers the co-op and team games, and %s." % (
+                         self.setting.where, self.row[1][self.row[2] - 1],
+                         "every one of them plays the style this row says, with no style step on the start menu"
+                         if "every" in self.row[3] else "the start menu's style step starts on this row's style"),
+                     "info")
+            return
+        self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On to start with. On, the start menu (both "
+                 "flipper buttons in attract) offers the co-op and team games as it does on a card with no such row, "
+                 "and a game played as one of them stays off Insider Connected. Off, the game is the stock game: "
+                 "no co-op or team games, and it reports to Insider Connected as it always has (with no modes on "
+                 "the card)." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Co-op play: %s could not be added to the operator menu (%s), so co-op play is left out of "
+                 "this card." % ("ALTERNATIVE MODES" if self.alt else "CO-OP PLAY", self.why), "warning")
+
+
+class _OnlineCoopMenu(_MusicModeMenu):
+    """Simon (2026-11-27): ONLINE CO-OP Off / On in the game's own service menu, ticked on the Service menu tab, on a
+    card whose score feed carries online co-op (online_coop.wanted). Off, the score feed's reports carry no online
+    co-op fields and pm_online() answers 0; the scores still go. On to start with."""
+
+    KEY = "online_coop"
+
+    def __init__(self, log):
+        super().__init__(2, (), log)
+
+    def wanted(self):
+        from . import online_coop as _OC
+        return self.KEY, 2, (), {"default": 2, "help_text": _OC.MENU_HELP, "onoff": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Online co-op: ONLINE CO-OP is in the operator menu (%s), On to start with. Off, this machine sends "
+                 "no online co-op counts; its scores still go." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Online co-op: ONLINE CO-OP could not be added to the operator menu (%s), so online co-op stays as "
+                 "set, with no switch." % self.why, "warning")
 
 
 def _picture_for_build(assets_dir, dest_is_device, log, ext4_available=None):
@@ -12062,6 +13219,87 @@ def _picture_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof
 
 
+def _shared_settings_cfg(menu_job, work, log):
+    """PAD-1382: ``settings.cfg`` in *work* when the settings of *menu_job* that went in share the MORE SETTINGS rows
+    (:func:`.menu_settings.shared_cfg_text`): its path, or ``""``."""
+    if menu_job is None or not menu_job.shared_text or not any(j.ok for j in menu_job.jobs):
+        return ""
+    from . import menu_settings as _MSet
+    shared = [j for j in menu_job.jobs if j.ok and _MSet.is_shared(j.setting)]
+    if not shared:
+        return ""
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _MSet.SHARED_CFG)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(menu_job.shared_text)
+    log("More settings: the game has too few spare settings for each of ours to have a row, so %s share two: MORE "
+        "SETTINGS picks one and the row under it shows its value (%s). The card keeps each one's value."
+        % (", ".join(_MSet.SETTINGS[j.KEY][1] for j in shared),
+           shared[0].setting.where.rsplit(",", 1)[0]), "info")
+    return path
+
+
+def _boot_flip_cfg(flip_menu, work, show_menu=None, timer_menu=None):
+    """BOOT MENU FLIPPER, BOOT MENU and BOOT MENU TIMER (Simon): ``padmenu.cfg`` in *work* (:func:`.boot_flip.cfg_text`,
+    :func:`.boot_flip.card_lines`) for the rows that went on (None: not on the card), its path."""
+    from . import boot_flip as _BF
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _BF.CFG_NAME)
+    text = (_BF.cfg_text(flip_menu.setting.live, flip_menu.KEY, flip_menu.setting.default)   # from_zero: seconds
+            if flip_menu is not None else "")
+    text += _BF.card_lines(
+        (show_menu.setting.live, show_menu.KEY, show_menu.setting.default) if show_menu is not None else None,
+        (timer_menu.setting.live, timer_menu.KEY, timer_menu.setting.default) if timer_menu is not None else None)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return path
+
+
+def _point_sounds_cfg(path, live):
+    """PAD-1382: the music modes' ``sounds.cfg`` *path* read MUSIC MODE's value at *live* (its ``setting`` line), the
+    address the menu gave it - a row of its own, or its word on the shared rows."""
+    with open(_lp(path), encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    for k, line in enumerate(lines):
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[0] == "setting":
+            lines[k] = "setting\t0x%08x\t%s" % (int(live), parts[2])
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+
+
+def _scenes_for_build(assets_dir, dest_is_device, log, ext4_available=None):
+    """Image sets: ``(profile, sets)`` of the card the project's scene variants go on, or ``(None, None)`` when it has
+    none or they are left out (one warning says why). The modes' gate: an image file, a host that can add files to
+    it."""
+    from . import scene_variants as _SV
+    from . import mode_write as _MW
+    sets = _SV.load(assets_dir)
+    if not sets:
+        return None, None
+    if dest_is_device:
+        why = "a direct-SD write cannot add files to the card; build an image file to carry them"
+    else:
+        why = _MW.host_refusal()
+        if not why:
+            if ext4_available is None:
+                from ...core import ext4_grow
+                ext4_available = ext4_grow.available
+            ok, e4 = ext4_available()
+            if not ok:
+                why = "this system cannot write new files into the card image (%s)" % e4
+    prof = None
+    if not why:
+        from . import picture_settings as _PS
+        prof = _PS.project_title(assets_dir, probe=True)
+        if prof is None:
+            why = "the app cannot tell which game this project is for"
+    if why:
+        log("Image sets: the scenes' variants are left out of this build: %s." % why.rstrip("."), "warning")
+        return None, None
+    return prof, sets
+
+
 def _picture_cfg(menus, grown, only, work, log):
     """PAD-537: ``picture.cfg`` for the rows in *menus* that went into the menu, written
     under *work*; ``""`` when none did or the program cannot be re-pointed (said why)."""
@@ -12092,6 +13330,57 @@ def _picture_cfg(menus, grown, only, work, log):
     return path
 
 
+def _retire_menu_rows(reader, fw_node, log, patched_fw=None):
+    """PAD-1394: ``(writes, overlay, n)`` taking off the game program's operator menu the rows an
+    earlier Write gave settings of ours, on a Write that wants none of them
+    (:func:`.menu_settings.retire`): flat in-place writes and the same bytes as ``{file_offset:
+    bytes}`` for the ``.sidx`` refresh, or INTO the staged whole-file program (*patched_fw*) with no
+    in-place write, as :func:`.score_colours.compute_writes`. *n* is how many rows went. A program
+    no earlier Write grew (no text extension segment: its header is all that is read) has none.
+    Never raises."""
+    from . import menu_settings as _MSet
+    from . import progreloc as _pr
+    from .adjustments import AdjustmentTable
+    try:
+        if patched_fw is not None:
+            with open(_lp(patched_fw), "rb") as f:
+                elf = f.read()
+        else:
+            head = bytes(reader.read_range(fw_node, 0, 0x1000))
+            if not any(t == _pr.PT_LOAD and fs >= len(_pr.EXT_MAGIC) and bytes(
+                    reader.read_range(fw_node, off, len(_pr.EXT_MAGIC))) == _pr.EXT_MAGIC
+                    for (_o, t, off, _va, fs, _ms, _fl, _al) in _pr.iter_phdrs(head)):
+                return [], {}, 0
+            elf = bytes(reader.read_file_bytes(fw_node))
+        if _pr.extension_segment(elf) is None:
+            return [], {}, 0
+        ov, captions = _MSet.retire(AdjustmentTable(elf))
+        if not ov:
+            return [], {}, 0
+        said = ("Operator menu: %s, which an earlier Write added and this card no longer has, "
+                "%s taken off the menu." % (", ".join(captions),
+                                           "is" if len(captions) == 1 else "are"))
+        if patched_fw is not None:
+            buf = bytearray(elf)
+            for off, b in ov.items():
+                buf[off:off + len(b)] = b
+            with open(_lp(patched_fw), "wb") as f:
+                f.write(bytes(buf))
+            log(said, "info")
+            return [], {}, len(captions)
+        writes = []
+        for off, b in sorted(ov.items()):
+            payload = b
+            for disk, cnt in reader.disk_ranges(fw_node, off, len(b)):
+                writes.append((disk, payload[:cnt]))
+                payload = payload[cnt:]
+        log(said, "info")
+        return writes, ov, len(captions)
+    except Exception as e:                      # noqa: BLE001 - never fail a Write over this
+        log("Operator menu: rows an earlier Write added are left on it (%s)." % e, "warning")
+        return [], {}, 0
+
+
 class _MenuJobs:
     """Settings of ours that go into one game program together (PAD-494's
     MUSIC MODE, PAD-495's EDITION): their same-size writes, and ONE category
@@ -12100,6 +13389,7 @@ class _MenuJobs:
 
     def __init__(self, *jobs):
         self.jobs = [j for j in jobs if j is not None]
+        self.shared_text = ""      # PAD-1382: settings.cfg when the settings share the MORE SETTINGS rows
 
     @property
     def ok(self):
@@ -12113,6 +13403,8 @@ class _MenuJobs:
         t = AdjustmentTable(raw)
         settings, writes, cat, refused = _MSet.plan_many(
             t, [j.wanted() for j in self.jobs])
+        # PAD-1382: more settings than the game has spare rows share two; the runtime's table of them
+        self.shared_text = _MSet.shared_cfg_text(settings)
         by_key = {s.key: s for s in settings}
         for j in self.jobs:
             j.setting = by_key.get(j.KEY)
@@ -12120,6 +13412,16 @@ class _MenuJobs:
                 j.fail(refused.get(j.KEY) or "unknown")
         if not settings:
             raise _MSet.MenuSettingError(next(iter(refused.values()), "nothing to add"))
+        # PAD-1394: plan_many takes off the rows an earlier Write gave settings this one no longer wants
+        try:
+            from .adjustments import menu_label
+            gone = sorted({menu_label(t, i) for _c, i in _MSet.stale_rows(t, _MSet.menu_table(t), settings)})
+        except Exception:                                   # noqa: BLE001 - only the log line
+            gone = []
+        if gone and getattr(self.jobs[0], "log", None):
+            self.jobs[0].log("Operator menu: %s, which an earlier Write added and this card no longer "
+                             "has there, %s taken off the menu." % (", ".join(gone),
+                                                                    "is" if len(gone) == 1 else "are"), "info")
         out, blob = list(writes.items()), b""
         if cat is not None:
             blob = _MSet.table_blob(cat, *settings)
@@ -12167,7 +13469,24 @@ def _sm_hosts(used):
 def _sm_level_refs(used):
     """``{host: slot}``: each music mode's file matches the loudness of the slot it plays for (of
     a song in parts, its longest part: PAD-511)."""
-    return {int(u["host"]): int(u.get("level_ref", u["slot"])) for u in used or ()}
+    return {int(u["host"]): _ref_value(u.get("level_ref", u["slot"])) for u in used or ()}
+
+
+#: PAD-1378: a level reference (``level_refs`` value) that is a WAV file, ``"wav:<path>"``: a
+#: music mode's file for a song of the game's own sound banks matches that song's loudness, off
+#: the project's copy of it (no record of ``image.bin`` holds it)
+_LEVEL_WAV = "wav:"
+
+
+def _ref_value(ref):
+    """A ``level_ref`` as :func:`_sm_level_refs` hands it on: a record's idx, or a
+    :data:`_LEVEL_WAV` reference as it is."""
+    return ref if isinstance(ref, str) else int(ref)
+
+
+def _wav_ref(ref):
+    """The WAV path of a :data:`_LEVEL_WAV` reference, else None."""
+    return ref[len(_LEVEL_WAV):] if isinstance(ref, str) and ref.startswith(_LEVEL_WAV) else None
 
 
 def _chain_level_refs(mode_refs, used):
@@ -12319,8 +13638,79 @@ def _sound_mode_bodies(slot, song, plays, byidx):
     return out
 
 
+#: PAD-1378: ``[program path, {cat: BankSongs}]`` - what :func:`_game_bank_songs` read last
+_BANK_SONGS_ONCE = [None, {}]
+
+
+def _game_bank_songs(gr_path, img_path, reader, modes, work, log, cancel=None):
+    """PAD-1378: ``{cat: .bank_songs.BankSongs}`` for the game's own sound banks whose songs
+    (``music_catNN_NNNN``) have music modes' files in *modes* (:func:`_game_banks_read`). The
+    first read of a build: what an earlier build read is forgotten."""
+    from . import sound_modes as _SMo
+    _BANK_SONGS_ONCE[:] = [None, {}]
+    cats = sorted({b[0] for b in (_SMo.bank_slot(r) for r in modes.slots
+                                  if _SMo.slot_idx(r) is None) if b is not None})
+    return _game_banks_read(gr_path, img_path, reader, cats, work, log, cancel=cancel)
+
+
+def _game_banks_read(gr_path, img_path, reader, cats, work, log, cancel=None, who="Music modes",
+                     left="the files for their songs are left out"):
+    """PAD-1378: ``{cat: .bank_songs.BankSongs}`` for the game's own sound banks *cats*
+    (``image-scNN.bin``): each bank copied off the card (*reader*) into *work* and read through
+    the game's own loader and resolver (:func:`.bank_songs.read_banks`). Kept for the later steps
+    of the same build (:func:`_bank_songs_read`); PAD-1414: a later step reads only the banks not
+    read yet (the expression light shows' songs after the music modes'). *who* names the step in
+    the log, *left* what it leaves out when a bank cannot be read."""
+    from . import bank_songs as _BS
+    from .spike2 import soundbank as SB
+    from .spike2.category import read_category_id
+    have = dict(_bank_songs_read(gr_path))
+    cats = sorted(set(int(c) for c in cats))
+    need = [c for c in cats if c not in have]
+    if not need or reader is None:
+        return {c: have[c] for c in cats if c in have}
+    local = {}
+    try:
+        for path, _ino, node in reader.iter_regular_files(min_size=1):
+            base = path.rsplit("/", 1)[-1]
+            cid = read_category_id(base)
+            if cid not in need or cid in local:
+                continue
+            size = int(node["size"])
+            if SB.is_pad_bank_at(lambda off, k, _n=node: reader.read_range(_n, off, k), size):
+                continue                    # (a bank of this app's, not the game's)
+            dst = os.path.join(work, "game_" + base)
+            reader.extract_file(node, dst)
+            local[cid] = dst
+    except Exception as e:  # noqa: BLE001 - the bank songs' files are then left out
+        log("%s: the game's sound banks could not be read off the card (%s); %s." % (who, e, left),
+            "warning")
+        return {c: have[c] for c in cats if c in have}
+    for cid in need:
+        if cid not in local:
+            log("%s: this card has no sound bank image-sc%02d.bin; %s." % (who, cid, left), "warning")
+    got = _BS.read_banks(gr_path, img_path, local, log, cancel=cancel, who=who, left=left)
+    if got:
+        log("%s: read %d of the game's own sound bank(s) (%s): which of their sound ids "
+            "play each song." % (who, len(got), ", ".join("image-sc%02d.bin" % c for c in sorted(got))),
+            "info")
+    have.update(got)
+    _BANK_SONGS_ONCE[:] = [os.path.abspath(gr_path), have]
+    return {c: have[c] for c in cats if c in have}
+
+
+def _bank_songs_read(gr_path):
+    """PAD-1378: what :func:`_game_bank_songs` read for this build's game program *gr_path*."""
+    return _BANK_SONGS_ONCE[1] if _BANK_SONGS_ONCE[0] == os.path.abspath(gr_path) else {}
+
+
+def _bank_song_name(vb):
+    """PAD-1378: how the log names a song of the game's own sound banks (``vbank`` ``[cat, record]``)."""
+    return "song %d of the game's sound bank image-sc%02d.bin" % (int(vb[1]), int(vb[0]))
+
+
 def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer_ok=True,
-                      longer_why="", sites=(), seq_parts=()):
+                      longer_why="", sites=(), seq_parts=(), banks=None):
     """PAD-494: every music mode's file, made into its slot's format and put in a HOST record
     (:func:`_sound_mode_host`) as a forced grow, left un-pointed. Returns ``(audio_edits, grows,
     used)``: *used* ``[{"rel", "slot", "mode", "host", "frames", "name", "idx", "level_ref",
@@ -12342,7 +13732,13 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
 
     PAD-791: a record the game plays in a sequence with others (the play tables', and
     *seq_parts*, read off the descriptors whole) holds a file only when no other will do
-    (:func:`_sound_mode_host`)."""
+    (:func:`_sound_mode_host`).
+
+    PAD-1378: a song of the game's own sound banks (``music_catNN_NNNN``, *banks*
+    :func:`_game_bank_songs`) has a host as an idx slot does (its channels, its length); its
+    entry's ``slot`` is :func:`.sound_modes.bank_slot_key`, ``vbank`` ``[cat, record]``, and its
+    file matches the song's loudness off the project's copy (``level_ref`` a
+    :data:`_LEVEL_WAV`). Such a file can only play from a sound bank (:func:`_sound_modes_for_banks`)."""
     from . import sound_modes as _SMo
     from .spike2.emulator import emitted_length
     byidx = {q["idx"]: q for q in params}
@@ -12365,6 +13761,22 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
         db = modes.level(rel, mode)
         slot = _SMo.slot_idx(rel)
         p = byidx.get(slot) if slot is not None else None
+        vb = _SMo.bank_slot(rel) if slot is None else None
+        if vb is not None:
+            # PAD-1378: a song of one of the game's own sound banks
+            bk = (banks or {}).get(vb[0])
+            row = bk.rows.get(vb[1]) if bk is not None else None
+            if row is None:
+                log("%s: %s is not put on this card: the game's sound bank image-sc%02d.bin %s." % (
+                    who, what, vb[0], "has no song %d" % vb[1] if bk is not None
+                    else "could not be read"), "warning")
+                continue
+            if _SMo.is_turn(mode):
+                log("%s: %s is not put on this card: a song of the game's own sound banks takes one "
+                    "file for each music mode, not files in turn." % (who, what), "warning")
+                continue
+            slot = _SMo.bank_slot_key(*vb)
+            p = {"idx": slot, "chan": row.get("chan"), "length": int(row.get("length", 0) or 0)}
         if p is None:
             log("%s: %s is not put on this card: %s" % (who, what, _SMo.NOT_SOUND), "warning")
             continue
@@ -12382,8 +13794,8 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
         own = {i for i in (_SMo.slot_idx(r) for r, f in modes.slots.items() if mode in f)
                if i is not None and i != slot} if not _SMo.is_turn(mode) else set()
         # PAD-685: a jukebox song is a record of its own the runtime hands every part of a song mode
-        song = {} if _SMo.is_juke(mode) else _sound_mode_song(slot, plays, byidx, own)
-        bodies = {} if _SMo.is_juke(mode) else _sound_mode_bodies(slot, song, plays, byidx)
+        song = {} if _SMo.is_juke(mode) or vb else _sound_mode_song(slot, plays, byidx, own)
+        bodies = {} if _SMo.is_juke(mode) or vb else _sound_mode_bodies(slot, song, plays, byidx)
         room = emitted_length(int(p.get("length", 0) or 0))
         rest = sorted({i for parts in song.values() for i in parts})
         if song:
@@ -12399,9 +13811,15 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                     % (who, what, _m), "warning")
                 continue
             room = int(_own["frames"])
-        level_ref = max([slot] + rest, key=lambda i: (int(byidx[i].get("length", 0) or 0), -i))
+        if vb is not None:
+            # PAD-1378: no record of image.bin holds the song: its loudness off the project's copy
+            level_ref = _LEVEL_WAV + os.path.abspath(_SMo._pristine(assets_dir, rel))
+        else:
+            level_ref = int(max([slot] + rest, key=lambda i: (int(byidx[i].get("length", 0) or 0), -i)))
         entry = {"rel": rel, "slot": int(slot), "mode": int(mode), "name": modes.name(mode),
-                 "level_ref": int(level_ref), "db": db}
+                 "level_ref": level_ref, "db": db}
+        if vb is not None:
+            entry["vbank"] = [int(vb[0]), int(vb[1])]
         if song:
             entry["song"] = {int(s): [int(i) for i in parts] for s, parts in song.items()}
         if bodies:
@@ -12431,7 +13849,8 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                     who, ", ".join(map(str, sorted(bodies))), "s" if len(bodies) == 1 else "", what,
                     when), "info")
         if (not longer_ok or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
-                               and not _SMo.is_shot(mode) and not _SMo.is_intro(mode))) and want > room \
+                               and not _SMo.is_shot(mode) and not _SMo.is_intro(mode)
+                               and not _SMo.is_speak(mode))) and want > room \
                 and not _SMo.is_juke(mode):
             # as a replacement is when the bank can't grow (direct-SD, PAD_STERN_AUDIO_GROW=0); a file
             # in turn always (PAD-565: the game plays it for as long as its slot's descriptor says).
@@ -12463,9 +13882,10 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
         hosted[key] = (host, int(want))
         used.append(dict(entry, host=int(host), frames=int(want), idx=int(host)))
         log("%s: %s (%s, %.2f s%s) goes on the card as a new record (a copy of sound idx "
-            "%d) that the game plays for sound idx %d %s." % (
+            "%d) that the game plays for %s %s." % (
                 who, what, os.path.basename(src), want / 44100.0,
-                ", its own loudness %+d dB" % db if db else "", host, slot, when), "info")
+                ", its own loudness %+d dB" % db if db else "", host,
+                _bank_song_name(vb) if vb is not None else "sound idx %d" % slot, when), "info")
     return audio_edits, grows, used
 
 
@@ -12561,7 +13981,12 @@ def _mode_descriptor_swaps(desc, sid, mask, swaps, extent=None):
 #: 0x03 (back to the 0x07 mark: a loop; always "07 00" / "03 00", a mark's number, not an
 #: offset). 0x0b plays a record (three zero bytes, then the 8-byte payload) and 0x11 waits for
 #: it; 0x01, 0x02, 0x06 and 0x08 are kept as they are.
-_DESC_OPS = {0x00: 1, 0x01: 3, 0x02: 3, 0x03: 2, 0x06: 6, 0x07: 2, 0x08: 5, 0x0b: 12, 0x11: 2}
+#: PAD-1542: 0x10 is a wait of a u32 (1/4000 s, :data:`_DESC_WAIT`), and 0x0e takes four bytes
+#: too: with both, all 30 of Iron Maiden LE 1.18's descriptors that play more than one record
+#: read to exactly their own end (sound id 950, The Trooper looped, waits 20.7 s, then
+#: ``0e 01 00 00 00``, then waits 25 s); any other length for 0x0e leaves 950 unread.
+_DESC_OPS = {0x00: 1, 0x01: 3, 0x02: 3, 0x03: 2, 0x06: 6, 0x07: 2, 0x08: 5, 0x0b: 12, 0x0e: 5,
+             0x10: 5, 0x11: 2}
 _DESC_OPS_AT = 7
 
 
@@ -12614,7 +14039,7 @@ def _mode_song_descriptor(desc, sid, mask, slot_key, host_key, mode_units, slot_
     for b in ops:
         if drop_wait:
             drop_wait = False
-            if b[0] == 0x11:
+            if b[0] in (0x10, 0x11):        # the dropped play's own wait (PAD-1542: 0x10 too)
                 continue
         if b[0] == 0x07:
             mark += 1
@@ -12809,10 +14234,18 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     who = ("Music modes" if modes.count else "Sounds in turn" if modes.turns
            else "Attract flipper sounds" if modes.attract
            else "Sounds on shots" if modes.shots
-           else "Co-op intro" if modes.coop and not modes.jukebox else "Jukebox")
+           else "Co-op intro" if modes.coop and not modes.jukebox
+           else "Spoken scores" if modes.speak and not modes.jukebox else "Jukebox")
     live = 0
     banked = [u for u in used if u.get("bank") is not None]
     used = [u for u in used if u.get("bank") is None]
+    for u in [u for u in used if u.get("vbank")]:
+        # PAD-1378: a file for a song of the game's own sound banks plays from a bank of ours alone
+        u["lines"] = 0
+        log("%s: %s is left out: it could not go into a sound bank, and a song of the game's own "
+            "sound banks plays a file from nowhere else." % (
+                _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", ""))), "warning")
+    used = [u for u in used if not u.get("vbank")]
     # PAD-685: a jukebox song in a sound bank has no key to swap in (:func:`_jukebox_lines`)
     bsids, tsids = _bank_sid_lines(params, [u for u in banked if not _SMo.is_juke(u["mode"])],
                                    list_ids or {}, log)
@@ -12820,6 +14253,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
                              modes, log)
     shots = _shot_lines(params, [u for u in used if _SMo.is_shot(u["mode"])], modes, log)
     intro = _intro_lines(params, [u for u in used if _SMo.is_intro(u["mode"])], modes, log)   # PAD-1114
+    speak = _speak_lines(params, [u for u in used if _SMo.is_speak(u["mode"])], modes, log)   # PAD-1589
     # PAD-638: a music mode's own files in turn are turned at that mode file's record (one in
     # image.bin: a mode file in a sound bank is played by a bank sound id, never its key)
     mode_hosts = {(u["rel"], int(u["mode"])): int(u["host"]) for u in used
@@ -12831,6 +14265,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
                                      and not _SMo.is_attract(u["mode"])
                                      and not _SMo.is_shot(u["mode"])
                                      and not _SMo.is_intro(u["mode"])
+                                     and not _SMo.is_speak(u["mode"])
                                      and not _SMo.is_juke(u["mode"])], log,
                             mode_hosts=mode_hosts)
     jukebox = _jukebox_lines(params, [u for u in used + banked if _SMo.is_juke(u["mode"])],
@@ -12847,14 +14282,16 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     except (RuntimeError, ValueError, OSError, struct.error) as e:
         log("%s: not put on this card: %s. Every sound plays its own." % (who, e), "warning")
         return ""
-    if modes.count and not sounds and not bsids:
+    coop_mm = bool((intro or {}).get("by_mode")) or bool(getattr(modes, "own_mm", False))
+    # PAD-1637: co-op's own files in a music mode want it too, and the game modes' own sounds' (on carriers of theirs)
+    if modes.count and not sounds and not bsids and not coop_mm:
         log("Music modes: none of the files for the other modes can be played on this card, so "
             "MUSIC MODE is not added.", "warning")
-        if not turns and not tsids and not jukebox and not attract and not shots and not intro:
+        if not turns and not tsids and not jukebox and not attract and not shots and not intro and not speak:
             return ""
         modes.slots, modes.names = {}, []
     if not sounds and not turns and not bsids and not tsids and not attract and not jukebox and not shots \
-            and not intro:
+            and not intro and not speak and not coop_mm:
         log("%s: none of the files can be played on this card; every sound plays its "
             "own." % ("Sounds in turn" if modes.turns or not (modes.attract or modes.shots)
                       else "Attract flipper sounds" if modes.attract else "Sounds on shots"), "warning")
@@ -12864,6 +14301,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     randoms = sorted({bytes(byidx[int(u["slot"])]["findkey"]) for u in used + banked
                       if _SMo.is_turn(u["mode"]) and not _SMo.is_mode_turn(u["mode"])
                       and not _SMo.is_shot(u["mode"]) and not _SMo.is_intro(u["mode"])
+                      and not _SMo.is_speak(u["mode"])
                       and u.get("lines") and u["rel"] in modes.random
                       and (byidx.get(int(u["slot"])) or {}).get("findkey")})
     for u in used:                            # PAD-638: a music mode's own, by its file's record
@@ -12880,9 +14318,9 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     os.makedirs(_lp(out_dir), exist_ok=True)
     path = os.path.join(out_dir, _SMo.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_SMo.cfg_text(live, modes.count if sounds or bsids else 0, sounds, only,
+        f.write(_SMo.cfg_text(live, modes.count if sounds or bsids or coop_mm else 0, sounds, only,
                               turns=turns, bsids=bsids, tsids=tsids, randoms=randoms, attract=attract,
-                              jukebox=jukebox, shots=shots, intro=intro,
+                              jukebox=jukebox, shots=shots, intro=intro, speak=speak,
                               record=_SMo.card_record(modes, used + banked)))
     return path
 
@@ -13144,13 +14582,16 @@ def _intro_carrier(gr_path, img_path, params, sites, assets_dir, audio_edits, mo
         log("Co-op sounds: left out of this build (the intro and the picks play without them): %s." % why,
             "warning")
         modes.intro, modes.intro_rel, modes.intro_plan, modes.picks, modes.ceremony = "", "", {}, [], ""
+        modes.select = ""
+        modes.coop_modes, modes.coop_top = [], 0                            # PAD-1637
         return None
     modes.intro_rel = rel
     modes.intro_plan = {"request": request, "slot": slot}
     log("Co-op %s ride request %d (sound idx %d, %s)." % (
-        "intro's sound" if not modes.picks and not modes.ceremony else "sounds (%s)" % ", ".join(
+        "intro's sound" if not modes.picks and not modes.ceremony and not modes.select else "sounds (%s)" % ", ".join(
             w for w, on in (("the intro's", modes.intro), ("the characters' once picked", modes.picks),
-                            ("the awards ceremony's music", modes.ceremony)) if on),
+                            ("the awards ceremony's music", modes.ceremony),
+                            ("the character select's music", modes.select)) if on),
         request, slot, whose), "info")
     return None
 
@@ -13163,26 +14604,95 @@ def _intro_lines(params, used, modes, log):
     if not used or not plan:
         return None
     byidx = {p["idx"]: p for p in params}
-    out = {"request": int(plan["request"]), "key": None, "host": None, "ms": 0, "picks": [], "ceremony": None}
+    out = {"request": int(plan["request"]), "key": None, "host": None, "ms": 0, "picks": [], "ceremony": None,
+           "select": None, "by_mode": []}
     for u in used:
         sp, hp = byidx.get(int(u["slot"])), byidx.get(int(u["host"]))
         n = _SMo_picked_of(u["mode"])
         cer = _SMo_is_ceremony(u["mode"])                # PAD-1317: the awards ceremony's music
+        sel = _SMo_is_select(u["mode"])                  # PAD-1611: the character select's music
         if not sp or not hp or not hp.get("grown") or not sp.get("findkey") or not hp.get("findkey"):
             log("Co-op %s: left out: its record did not come out of the grown bank." % (
-                "awards ceremony's music" if cer else
-                "character %d's sound once picked" % n if n else "intro's sound"), "warning")
+                "awards ceremony's music" if cer else "character select's music" if sel else
+                "character %d's sound once picked" % n if n else "intro's sound")
+                + (" in music mode %d" % _SMo_coop_music_mode(u["mode"]) if _SMo_coop_music_mode(u["mode"]) > 1
+                   else ""), "warning")
             continue
         u["lines"] = 1
         out["key"] = bytes(sp["findkey"])
         ms = int(-(-int(u["frames"]) * 1000 // 44100))
-        if cer:
+        mm = _SMo_coop_music_mode(u["mode"])
+        if mm > 1:                                      # PAD-1637: a co-op sound's own file in music mode mm
+            out["by_mode"].append((_SMo_coop_role(u["mode"]), mm, bytes(hp["findkey"]), ms))
+        elif cer:
             out["ceremony"] = (bytes(hp["findkey"]), ms)
+        elif sel:
+            out["select"] = (bytes(hp["findkey"]), ms)
         elif n:                                         # PAD-1123: a co-op character's sound once picked
             out["picks"].append((n, bytes(hp["findkey"]), ms))
         else:
             out["host"], out["ms"] = bytes(hp["findkey"]), ms
     return out if out["key"] is not None else None
+
+
+def _speak_carrier(gr_path, img_path, params, sites, assets_dir, audio_edits, modes, prof, mode_own_used, log):
+    """PAD-1589: the carrier the spoken scores' words ride (*modes*.speak), a request the game never plays
+    (:func:`_free_carrier`), not the attract flipper sounds', the shot sounds' nor the co-op sounds'. Sets
+    ``modes.speak_rel`` and ``modes.speak_plan`` ``{"request", "slot"}``; with none, logs why and empties
+    ``modes.speak`` (the card says no scores)."""
+    skip = [plan["slot"] for plan in (modes.attract_plan if modes.attract else None,
+                                      modes.shot_plan if modes.shots else None,
+                                      modes.intro_plan if modes.coop else None) if plan]
+    request, slot, rel, whose, why = _free_carrier(gr_path, img_path, params, sites, assets_dir,
+                                                   audio_edits, modes, prof, mode_own_used, skip=skip)
+    if request is None:
+        log("Spoken scores: left out of this build: %s." % why, "warning")
+        modes.speak, modes.speak_rel, modes.speak_plan = [], "", {}
+        return None
+    modes.speak_rel = rel
+    modes.speak_plan = {"request": request, "slot": slot}
+    log("Spoken scores: %d spoken numbers ride request %d (sound idx %d, %s)." % (len(modes.speak), request, slot,
+                                                                                 whose), "info")
+    return None
+
+
+def _speak_lines(params, used, modes, log):
+    """PAD-1589: the ``sounds.cfg`` entries of the spoken scores' words (*used*, their entries off the grow) for
+    :func:`.sound_modes.cfg_text`: ``{"request", "key" (the carrier's own record key), "words": [(word, its record's
+    key, ms)]}``, or ``None`` when none landed."""
+    from . import accessibility as _AC
+    from . import sound_modes as _SMo
+    plan = getattr(modes, "speak_plan", None) or {}
+    if not used or not plan:
+        return None
+    byidx = {p["idx"]: p for p in params}
+    out = {"request": int(plan["request"]), "key": None, "words": []}
+    for u in used:
+        sp, hp = byidx.get(int(u["slot"])), byidx.get(int(u["host"]))
+        k = _SMo.speak_of(u["mode"])
+        if not sp or not hp or not hp.get("grown") or not sp.get("findkey") or not hp.get("findkey"):
+            log("Spoken scores: the word \"%s\" is left out: its record did not come out of the grown bank."
+                % (_AC.WORDS[k] if 0 <= k < len(_AC.WORDS) else k), "warning")
+            continue
+        u["lines"] = 1
+        out["key"] = bytes(sp["findkey"])
+        out["words"].append((k, bytes(hp["findkey"]), int(-(-int(u["frames"]) * 1000 // 44100))))
+    return out if out["key"] is not None and out["words"] else None
+
+
+def _spoken_wavs(assets_dir, log):
+    """PAD-1589: ``[(word number, WAV)]`` the spoken scores' words, made with the computer's own voice into the
+    project's write cache (once), or ``[]`` when the project does not ask for spoken scores or the words cannot be
+    made (one warning says why)."""
+    from . import accessibility as _AC
+    from . import sound_modes as _SMo
+    if not _AC.load_spoken(assets_dir):
+        return []
+    try:
+        return _AC.make_words(os.path.join(assets_dir, _SMo.CACHE_DIR, "spoken"), log)
+    except Exception as e:  # noqa: BLE001 - no voice, or it failed: the card says no scores
+        log("Spoken scores: left out of this build: %s" % str(e).rstrip("."), "warning")
+        return []
 
 
 def _coop_intro_wav(assets_dir, log):
@@ -13271,6 +14781,108 @@ def _coop_ceremony_wav(assets_dir, log):
     if not got:
         log("Co-op awards: %s has no sound, so the ceremony has no music of its own." % os.path.basename(src), "info")
     return got
+
+
+def _coop_select_wav(assets_dir, log):
+    """PAD-1611: the co-op character select's music (a sound file of the owner's, or a video's own sound) as a WAV in
+    the project's write cache, or ``""`` when co-op is off, there is none, it has no sound, or ffmpeg cannot take it
+    out. Named for the source as it is (as the intro's: the build reads the sound set several times)."""
+    from . import coop_play as _CP
+    from . import sound_modes as _SMo
+    try:
+        src = _CP.select_sound_path(assets_dir) if _CP.load(assets_dir) else ""
+    except Exception:  # noqa: BLE001 - an unreadable sidecar: none
+        src = ""
+    if not src:
+        return ""
+    from ...core.audio import find_ffmpeg
+    ff = find_ffmpeg()
+    if not ff:
+        log("Co-op characters: the character select's music is left out of this build: ffmpeg was not found.",
+            "warning")
+        return ""
+    folder = os.path.join(assets_dir, _SMo.CACHE_DIR)
+    try:
+        st = os.stat(src)
+        out = os.path.join(folder, "coop_select_%s.wav" % hashlib.md5(
+            ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+        os.makedirs(folder, exist_ok=True)
+        if os.path.isfile(out) and os.path.getsize(out) > 44:
+            return out
+        for f in os.listdir(folder):                    # an older track's
+            if f.startswith("coop_select_") and f.endswith(".wav"):
+                try:
+                    os.remove(os.path.join(folder, f))
+                except OSError:
+                    pass
+        got = _CP.select_audio(src, out + ".part.wav", ff)
+        if got:
+            os.replace(got, out)
+            got = out
+    except (OSError, _CP.CoopError) as e:
+        log("Co-op characters: the character select's music is left out of this build: %s." % e, "warning")
+        return ""
+    if not got:
+        log("Co-op characters: %s has no sound, so the character select has no music of its own."
+            % os.path.basename(src), "info")
+    return got
+
+
+def _coop_mode_wavs(assets_dir, log):
+    """PAD-1637: the co-op sounds' own files in music modes 2.. (coop_play.mode_sounds) as WAVs in the project's write
+    cache, ``[(role, music mode, WAV)]`` (role: the sound's pseudo mode in mode 1): [] when co-op is off or none has
+    one. Each named for its source as it is (as the intro's: the build reads the sound set several times), under a
+    prefix of its own, so making one never removes another's."""
+    from . import coop_play as _CP
+    from . import sound_modes as _SMo
+    try:
+        chars = _CP.load_characters(assets_dir) if _CP.load(assets_dir) else None
+        files = _CP.mode_sounds(assets_dir, chars) if chars else []
+    except Exception:  # noqa: BLE001 - an unreadable sidecar: none
+        files = []
+    if files and not chars["pick"]:
+        files = [f for f in files if not f[0].startswith("picked")]
+    if not files:
+        return []
+    from ...core.audio import find_ffmpeg
+    ff = find_ffmpeg()
+    if not ff:
+        log("Co-op sounds: their files for the other music modes are left out of this build: ffmpeg was not found.",
+            "warning")
+        return []
+    folder = os.path.join(assets_dir, _SMo.CACHE_DIR)
+    out, keep = [], set()
+    for kind, m, src in files:
+        if kind.startswith("picked"):
+            role = _SMo.INTRO_MODE + int(kind[6:])
+        else:
+            role = {"intro": _SMo.INTRO_MODE, "ceremony": _SMo.CEREMONY_MODE, "select": _SMo.SELECT_MODE}[kind]
+        what = _SMo._coop_what(_SMo.coop_mode(role, m))
+        try:
+            st = os.stat(src)
+            name = "coopmm_%s_m%d_%s.wav" % (kind, int(m), hashlib.md5(
+                ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+            path = os.path.join(folder, name)
+            keep.add(name)
+            os.makedirs(folder, exist_ok=True)
+            if not (os.path.isfile(path) and os.path.getsize(path) > 44):
+                got = _CP.mode_sound_audio(kind, src, path + ".part.wav", ff)
+                if not got:
+                    log("Co-op sounds: %s has no sound, so %s plays mode 1's." % (os.path.basename(src), what), "info")
+                    continue
+                os.replace(got, path)
+            out.append((role, int(m), path))
+        except (OSError, _CP.CoopError) as e:
+            log("Co-op sounds: %s is left out of this build: %s." % (what, e), "warning")
+    try:
+        for f in os.listdir(folder):                    # the files of sources there no longer
+            if f.startswith("coopmm_") and f.endswith(".wav") and f not in keep:
+                os.remove(os.path.join(folder, f))
+    except OSError:
+        pass
+    if out:
+        log("Co-op sounds: %d file(s) of their own for the other music modes." % len(out), "info")
+    return out
 
 
 def _coop_picked_wavs(assets_dir, log):
@@ -13579,7 +15191,8 @@ def _install_modes(output_path, modes, landed, planned, log):
     if modes.get("names") or not (modes.get("variants") or modes.get("music_modes")
                                   or modes.get("picture") or modes.get("attract") or modes.get("coop")
                                   or modes.get("idle") or modes.get("handicap") or modes.get("comp")
-                                  or modes.get("score_feed") or modes.get("records")):
+                                  or modes.get("score_feed") or modes.get("records")
+                                  or modes.get("themes")):     # PAD-1462: a themes-only card is no "0 mode(s)"
         log("Modes: %d mode(s) on the card: %s."
             % (len(modes.get("names") or ()), ", ".join(modes.get("names") or ())),
             "success")
@@ -13609,6 +15222,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                      "p2", "end_sound", "variants", "music_modes", "picture")}
     if modes.get("own_sounds"):
         rec["own_sounds"] = modes.get("own_sounds")
+    if modes.get("themes"):                   # PAD-1462: the finished Write names them (pipeline)
+        rec["themes"] = list(modes["themes"])
     return rec, True
 
 
@@ -13691,7 +15306,7 @@ def _report_failed_copies(failed, counts, audio_mode, log, no_space=False):
 
 
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
-                cancel=None, label=None, update=None):
+                cancel=None, label=None, update=None, allow_empty=False):
     """Patch a copy of the card image at ``output_path`` with the user's edits
     (size-neutral, in place): re-encoded cat-0 audio bodies inside ``image.bin``,
     re-encoded per-song music bodies inside their ``image-scNN.bin`` banks,
@@ -13827,8 +15442,15 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
     copy_err = []
 
     def _bg_copy():
+        # PAD-1593: the copy is SPARSE, as Spike 3's is (PAD-1507): only the
+        # original's allocated ranges are read and only blocks holding data
+        # are written, so the card's free space (about half a Spike 2 card)
+        # stays holes that cost nothing on disk and read back as zeros - the
+        # same bytes a plain copy writes.  A drive without sparse files
+        # (FAT32, exFAT, some shares) gets the zeros written out instead.
         try:
-            shutil.copyfile(_lp(original_path), _lp(output_path))
+            from ...core import sparse_card
+            sparse_card.sparse_copy(_lp(original_path), _lp(output_path))
         except BaseException as e:          # surfaced to the caller after join
             copy_err.append(e)
 
@@ -13885,7 +15507,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                     _compute_patches_or_restore(restore_ok, log,
                                                 disk_f, parts, assets_dir,
                                                 log, progress, cancel,
-                                                label=label)
+                                                label=label, allow_empty=allow_empty)
         except NothingToWrite:
             # Item 149: every mode taken out of a project with nothing else to
             # write.  The card at the output still carries the last build's
@@ -13954,6 +15576,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         # are rebuilt as plain tuples when a copy fails
         n_stock_mode_numbers = getattr(counts, "stock_modes", 0)
         restored_to_original = getattr(counts, "restored", False)
+        menu_rows = getattr(counts, "menu", ())          # and the service menu settings this Write adds (Simon)
         wlist = _as_write_list(writes)
 
         # What this build puts on the card whole, digested BEFORE any copy
@@ -14002,6 +15625,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 raise OSError("Could not copy the card image to the build's "
                               "destination:\n\n    %s\n\n%s"
                               % (output_path, copy_err[0])) from copy_err[0]
+            _log_copy_on_disk(output_path, log)
 
         whole_record, complete = {}, True
         mode_rec = None
@@ -14146,7 +15770,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         # when the card will fail Stern's SD-card validation on the machine.
         # The game's own modes ride on the counts (item 145, _WriteCounts).
         counts = _with_stock_modes(counts, n_stock_mode_numbers,
-                                   restored_to_original)
+                                   restored_to_original, menu_rows)
         return counts, audio_mode, valpatch_mode
     finally:
         disk_f.close()
@@ -16256,6 +17880,8 @@ def _level_ref_render(emu, byidx, p, ref, np, wav=None):
     (PAD-855)."""
     if ref == _LEVEL_SELF:
         return _self_level_render(wav, p, np) if wav else _LEVEL_REF_UNSET
+    if _wav_ref(ref):                                   # PAD-1378: a bank song's own WAV
+        return _self_level_render(_wav_ref(ref), p, np)
     q = byidx.get(ref) if ref is not None else None
     if q is None:
         return _LEVEL_REF_UNSET
@@ -17782,8 +19408,12 @@ class _AudioBodyCache:
         if idx in self.refs:
             # PAD-494: levelled against another record (a music mode's file
             # matches its slot's loudness, not its host's)
-            h.update(b"ref%d" % self.refs[idx])
-            h.update(self._fp_param(self.byidx.get(self.refs[idx])))
+            ref = self.refs[idx]
+            if _wav_ref(ref):                           # PAD-1378: a bank song's own WAV
+                h.update(b"refwav" + (_scan_md5(self.assets_dir, _wav_ref(ref)) or "").encode())
+            else:
+                h.update(b"ref%d" % ref)
+                h.update(self._fp_param(self.byidx.get(ref)))
         return h.hexdigest()
 
     def _path(self, idx, key):
@@ -18000,7 +19630,7 @@ def _grown_cache_sounds(assets_dir, audio_edits, grows, gains, loop_idx, own_use
             continue
         if u.get("level_ref") is not None:
             # PAD-494: a music mode's file in a host record, levelled as its slot
-            names[int(u["idx"])] = ("slot", int(u["level_ref"]), int(u["mode"]))
+            names[int(u["idx"])] = ("slot", _ref_value(u["level_ref"]), int(u["mode"]))
             continue
         names[int(u["idx"])] = (("sid", int(u["sid"])) if u.get("sid")
                                 else ("request", int(u["request"])))
@@ -20698,10 +22328,12 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
         # (PAD-855: a carried sound's reference is its own file)
         own = {i: w for i, w in want.values()}
         refs = _LazyRefs(
-            {idx: (_LEVEL_SELF if ref == _LEVEL_SELF else byidx[ref])
+            {idx: (_LEVEL_SELF if ref == _LEVEL_SELF else ref if _wav_ref(ref) else byidx[ref])
              for idx, ref in level_refs.items()
-             if (ref == _LEVEL_SELF and idx in own) or byidx.get(ref) is not None},
+             if (ref == _LEVEL_SELF and idx in own) or _wav_ref(ref)
+             or (not isinstance(ref, str) and byidx.get(ref) is not None)},
             lambda idx, q: (_self_level_render(own[idx], byidx[idx], np) if q == _LEVEL_SELF
+                            else _self_level_render(_wav_ref(q), byidx[idx], np) if _wav_ref(q)
                             else _stock_render(emu_e, q, np,
                                                stereo=byidx[idx].get("chan") == 2)))
         emu_d.boot()
@@ -20743,7 +22375,8 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                          if p["chan"] == 2 else
                          _encode_mono(emu_e, state["gr"], pe, wav, np, **refs.kw(idx, kw))),
                 gain_db=kw["gain_db"], loop=kw["loop"],
-                ref=(({"level": _LEVEL_SELF} if level_refs[idx] == _LEVEL_SELF
+                ref=(({"level": level_refs[idx]} if (level_refs[idx] == _LEVEL_SELF
+                                                     or _wav_ref(level_refs[idx]))
                       else byidx.get(level_refs[idx])) if idx in refs else None),
                 chan=p["chan"])
             emu_d._ensure_range(EM.DESC_BASE + off, len(body))
@@ -21811,6 +23444,18 @@ def _SMo_is_mode_turn(mode):
     return _SMo.is_mode_turn(mode)
 
 
+def _SMo_who(mode):
+    """PAD-1378: :func:`.sound_modes.who`."""
+    from . import sound_modes as _SMo
+    return _SMo.who(mode)
+
+
+def _SMo_what(u):
+    """PAD-1378: :func:`.sound_modes.what` of a used entry *u*."""
+    from . import sound_modes as _SMo
+    return _SMo.what(u["rel"], u["mode"], u.get("name", ""))
+
+
 def _SMo_is_attract(mode):
     from . import sound_modes as _SMo
     return _SMo.is_attract(mode)
@@ -21822,11 +23467,23 @@ def _SMo_is_shot(mode):
     return _SMo.is_shot(mode)
 
 
+def _SMo_is_speak(mode):
+    """PAD-1589: the spoken scores' words stay in image.bin: the runtime swaps their records' keys in."""
+    from . import sound_modes as _SMo
+    return _SMo.is_speak(mode)
+
+
 def _SMo_is_intro(mode):
     """PAD-1114: the co-op intro's sound stays in image.bin: the runtime swaps its record's key in (PAD-1123: and the
     co-op characters' sounds once picked)."""
     from . import sound_modes as _SMo
     return _SMo.is_intro(mode)
+
+
+def _SMo_is_select(mode):
+    """PAD-1611: :func:`.sound_modes.is_select`."""
+    from . import sound_modes as _SMo
+    return _SMo.is_select(mode)
 
 
 def _SMo_is_ceremony(mode):
@@ -21839,6 +23496,16 @@ def _SMo_picked_of(mode):
     """PAD-1123: the co-op character a sound built under *mode* is for (1-based), 0 for the intro's."""
     from . import sound_modes as _SMo
     return _SMo.picked_of(mode)
+
+
+def _SMo_coop_music_mode(mode):
+    from . import sound_modes as _SMo
+    return _SMo.coop_music_mode(mode)
+
+
+def _SMo_coop_role(mode):
+    from . import sound_modes as _SMo
+    return _SMo.coop_role(mode)
 
 
 def _SMo_is_juke(mode):
@@ -21876,7 +23543,13 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
     opening, PAD-511) is a plain id of ``image.bin`` a request list names, plays the
     slot alone (or as the song it opens: its descriptor then plays the file in place of
     the whole song), and is not one a mode of this Write plays (*used*).  The others
-    stay in ``image.bin``, as before."""
+    stay in ``image.bin``, as before.
+
+    PAD-1378: a file for a song of the game's own sound banks (an entry's ``vbank``) is played
+    by the bank sound ids of the game's that play that song (:func:`_game_bank_songs`) and a
+    request list names, one fragment each; where files for two songs of one sound id share a
+    mode, the longer song's has it.  Such a file has no road through ``image.bin``: one no
+    request can reach is left out (logged), and the Write takes it off the card."""
     from . import bank_build as BB
     from . import mode_write as _MW
     from . import sound_modes as _SMo
@@ -21907,9 +23580,46 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
         by_host.setdefault(int(u["host"]), []).append(u)
     idle = BB.never_played(plays, slots, exclude)   # PAD-784: ids the game never plays
     frags, why, in_parts = {}, {}, {}
+    # PAD-1378: the songs of the game's own sound banks, and which file has each of their sound
+    # ids in each mode (the longest song's, where one sound id plays two with files)
+    bsongs = _bank_songs_read(gr_path)
+    claim = {}
+    for u in sm_used or ():
+        vb = u.get("vbank")
+        bk = bsongs.get(int(vb[0])) if vb else None
+        if bk is None:
+            continue
+        n = int((bk.rows.get(int(vb[1])) or {}).get("length", 0) or 0)
+        for sid in bk.sids_of(int(vb[1])):
+            k = (int(u["mode"]), sid)
+            if k not in claim or n > claim[k][0]:
+                claim[k] = (n, u["rel"])
     for host, us in sorted(by_host.items()):
         got, bad, parted = [], None, None
         for u in us:
+            if u.get("vbank"):
+                # PAD-1378: a song of one of the game's own sound banks
+                vb = u["vbank"]
+                bk = bsongs.get(int(vb[0]))
+                sids = bk.sids_of(int(vb[1])) if bk is not None else []
+                every.update(sids)
+                host_sids.setdefault(host, set()).update(sids)
+                mine = [sid for sid in sids if claim.get((int(u["mode"]), sid), (0, None))[1] == u["rel"]]
+                listed = [sid for sid in mine if slots.get(sid) and sid not in exclude]
+                if not listed:
+                    bad = ("no sound id of the game's plays %s" % _bank_song_name(vb) if not sids
+                           else "every sound id of the game's that plays it plays a longer song "
+                                "that has a file in this mode too" if not mine
+                           else "no sound request of the game's plays %s" % _bank_song_name(vb)
+                           if not any(slots.get(sid) for sid in mine)
+                           else "its sound ids are ones a mode of this card plays")
+                    break
+                for sid in sorted(set(sids) - set(mine)):
+                    log("%s: sound id %#x plays %s and a longer song with a file in this mode: "
+                        "that one's file plays there." % (_SMo.who(u["mode"]), sid,
+                                                          _bank_song_name(vb)), "info")
+                got.extend((u, sid) for sid in listed)
+                continue
             slot = int(u["slot"])
             song = {int(k) for k in (u.get("song") or {})}
             bodies = {int(k) for k in (u.get("bodies") or {})}
@@ -21945,6 +23655,12 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
         if bad:
             why[host] = bad
             for u in us:
+                if u.get("vbank"):
+                    # PAD-1378: a bank song's file plays from a sound bank or not at all
+                    log("%s: %s is not put on this card: %s." % (
+                        _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", "")),
+                        bad), "warning")
+                    continue
                 log("%s: %s stays in image.bin rather than a sound bank: %s." % (
                     _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", "")), bad),
                     "info")
@@ -22961,8 +24677,10 @@ def _bank_mode_descs(gr_path, img_path, params, sites, plan, cat, places, rows, 
     fragment)]``, the ones the runtime can point the game at.  A fragment no descriptor
     could be made for takes another of its record's, and is never played."""
     from . import bank_build as BB
+    from . import bank_songs as _BS
     from . import sound_modes as _SMo
     from .spike2 import soundbank as SB
+    bsongs = _bank_songs_read(gr_path)              # PAD-1378: the game's own banks' songs
     order = {}
     for pl in sorted(places, key=lambda pl: pl.new_idx):
         if pl.idx in plan.sm_frags:
@@ -22992,13 +24710,22 @@ def _bank_mode_descs(gr_path, img_path, params, sites, plan, cat, places, rows, 
         mine = [p for p in params if p["idx"] != host] + [dict(
             byidx[host], findkey=held, length=int(r["length"]), grown=True)]
         tables, spare = {}, None
+        units = _duration_units_emitted(int(r["length"]))
         for (u, sid), pl in zip(frs, pls):
-            if id(u) not in tables:
-                tables[id(u)] = {s_: d for _m, s_, d in _mode_descriptor_table(
-                    found, mine, mask, [dict(u)], lambda *a, **k: None, ends=ends)}
-            d = tables[id(u)].get(sid)
-            if d is not None and sid in at:
-                d = _bank_descriptor(d, sid, extents[at[sid][0]], held, key, mask)
+            if u.get("vbank"):
+                # PAD-1378: the game's own bank descriptor for the sound id, every play the file
+                play = bsongs.get(int(u["vbank"][0]))
+                play = play.plays.get(sid) if play is not None else None
+                d = _BS.mode_descriptor(play[0], play[1], key, units) if play else None
+                if d is None and play and spare is None:
+                    spare = BB.compose_descriptor(play[0], key, units, False)
+            else:
+                if id(u) not in tables:
+                    tables[id(u)] = {s_: d for _m, s_, d in _mode_descriptor_table(
+                        found, mine, mask, [dict(u)], lambda *a, **k: None, ends=ends)}
+                d = tables[id(u)].get(sid)
+                if d is not None and sid in at:
+                    d = _bank_descriptor(d, sid, extents[at[sid][0]], held, key, mask)
             if d is None:
                 log("%s: %s plays its own sound for sound id %d: that sound id cannot play it "
                     "from a sound bank." % (_SMo.who(u["mode"]), _SMo.what(
@@ -23034,7 +24761,18 @@ def _bank_seq_descs(params, sites, groups, places, rows, family, first_alias):
     if not groups:
         return {}, {}
     mask = _desc_key_mask(params, sites)
-    byidx = {p["idx"]: p for p in params}
+    # PAD-1438: the game's own records as its own descriptors name them.  A part the user
+    # made longer is also re-pointed at its longer record in the staged image.bin, so its
+    # params carry that record's key and length; the game's descriptors still name the stock
+    # record's key (and declare its length), the one to match and move from.
+    byidx = {}
+    for p in params:
+        q = dict(p)
+        if p.get("stock_findkey"):
+            q["findkey"] = p["stock_findkey"]
+        if p.get("stock_length") is not None:
+            q["length"] = p["stock_length"]
+        byidx[q["idx"]] = q
     byrow = {r["idx"]: r for r in rows}
     rec = {pl.idx: pl for pl in SB.records(places)}
     more = sorted((pl for pl in places if pl.record is not None),
@@ -24103,7 +25841,7 @@ def _assert_bank_integrity(gr_path, img_path, rev, cid, sc_path, patches,
     import shutil
 
     from .spike2.category import CatEmu
-    fd, tmp = tempfile.mkstemp(suffix=".scbin")
+    fd, tmp = tempfile.mkstemp(prefix="pad_scbin_", suffix=".scbin")
     os.close(fd)
     try:
         shutil.copyfile(sc_path, tmp)
@@ -24306,3 +26044,9 @@ def _safe_remove(path):
         os.remove(_lp(path))
     except OSError:
         pass
+
+
+def _MW_split_key(key):
+    """PAD-1637: ``(sound key, music mode)`` of a mode's own-sound key (``music@2`` -> ``("music", 2)``)."""
+    from . import mode_project as _MP
+    return _MP.split_key(key or "")

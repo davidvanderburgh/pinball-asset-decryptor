@@ -410,7 +410,10 @@ def test_preview_conf_is_the_form_with_placeholder_devices(tmp_path):
         "text_size=uniform",
         # ...and PAD-190: with the card's own two lines under the cards
         "counter=on", "countdown_word=starting", "volume=40",
-        "font=/usr/local/codeselect/font.ttf", "theme=midnight"]
+        "font=/usr/local/codeselect/font.ttf",
+        # PR #48 review: the ways back to the menu, which the menu names along the bottom
+        "back_hold=3", "boot_menu=menu", "flip_guard=60",
+        "theme=midnight"]
     assert text.endswith("\n") and "\r" not in text
     # PAD-135: an emptied heading reaches the preview as 'heading=', which is
     # what the selector reads as no line across the top
@@ -602,10 +605,13 @@ def test_ensure_selector_builds_from_the_checkout_then_falls_back(
     argv = ensure_selector_args(form, cwd="/mnt/c/repo")
     assert argv[:4] == ["wsl.exe", "-e", "bash", "-lc"]
     line = _line(argv)
-    assert line.startswith("cd /mnt/c/repo && if make -C "
+    # previewselect.sh (PAD-1534): `make all`, but only when a digest of
+    # the sources moved, and the compiler's output kept out of the log
+    assert line.startswith("cd /mnt/c/repo && if bash "
+                           "tools/spike2_emu/previewselect.sh "
                            "/mnt/c/repo/tools/spike2_emu/codeselect "
-                           "BUILD=~/emusrc/codeselect-preview "
-                           "ROOT=~/spike2root all; then echo "
+                           "~/emusrc/codeselect-preview "
+                           "~/spike2root; then echo "
                            "'[preview] selector:' "
                            "~/emusrc/codeselect-preview/codeselect; "
                            "elif [ -x ~/spike2root/usr/local/codeselect/"
@@ -620,12 +626,13 @@ def test_ensure_selector_builds_from_the_checkout_then_falls_back(
     # refusal at the end of it names `apt install make` (PAD-126).
     assert "install" not in line.split("elif ! command -v make", 1)[0]
     # ...and with no card to unpack one from, nothing runs before the make
-    assert line.startswith("cd /mnt/c/repo && if make")
+    assert line.startswith("cd /mnt/c/repo && if bash tools/spike2_emu/"
+                           "previewselect.sh ")
     assert PREVIEW_BUILD_DIR == "~/emusrc/codeselect-preview"
     # a selector build elsewhere names its own rootfs
     form.selector_dir = "~/my root/usr/local/codeselect"
     line = _line(ensure_selector_args(form, cwd="/mnt/c/repo"))
-    assert "ROOT=~/'my root' all" in line
+    assert "~/emusrc/codeselect-preview ~/'my root'; then" in line
     assert "[ -x ~/'my root/usr/local/codeselect/codeselect' ]" in line
     assert parse_selector_path("make: Nothing to be done for 'all'.\n"
                                "[preview] selector: /home/d/emusrc/"
@@ -672,7 +679,7 @@ def test_ensure_selector_unpacks_a_guest_filesystem_when_there_is_none(
     quoted = multiboot_core._q(multiboot_core.wsl(str(card)))
     line = _line(ensure_selector_args(form, cwd="/mnt/c/repo",
                                       card=str(card)))
-    head, _make = line.split("; if make", 1)
+    head, _make = line.split("; if bash tools/spike2_emu/previewselect.sh", 1)
     assert head == ("cd /mnt/c/repo && if [ ! -d ~/spike2root/usr/lib ] "
                     "&& [ -f %s ]; then PAD_ROOT=~/spike2root bash "
                     "tools/spike2_emu/ensureselect.sh %s; fi"
@@ -1916,6 +1923,10 @@ def test_a_half_written_state_costs_the_tab_its_state_not_the_startup():
     assert menu.pop("compact") is False
     assert menu == {"move": "auto", "confirm": "auto", "volume": 50,
                     "timeout": 15, "back_hold": 3, "default": 2,
+                    # Simon, 2026-11-22: a state from before the Boot menu choice is a menu at power-up
+                    "boot_menu": "menu", "flip_guard": 60, "test_entry": False,
+                    # Simon (2026-11-27): ...and before the service menus could change it, a menu always as built
+                    "menu_rows": False,
                     "machine_volume": True,
                     # PAD-135: a state written before the field existed
                     # described a menu that said SELECT GAME CODE
@@ -2241,7 +2252,8 @@ def test_the_project_switch_saves_before_it_restores(tmp_path):
     stub = SimpleNamespace(
         _settings={}, _project_path=str(a), _current_mfr=mfr, window=window,
         _registry_touch=lambda f: None, _set_loaded_project=lambda f: None,
-        _save_settings=lambda: None, _capture_run=lambda: False)
+        _save_settings=lambda: None, _capture_run=lambda: False,
+        _warn_project_needs_admin=lambda f: False)   # PAD-1563's own test
     stub.multiboot_state = lambda: App.multiboot_state(stub)
     stub.save_multiboot_state = (
         lambda folder: App.save_multiboot_state(stub, folder))
@@ -3221,10 +3233,18 @@ def test_the_form_refuses_a_group_that_cannot_be_built(tmp_path):
     first.images = [first.images[2], first.images[0], first.images[1]]
     assert any("primary and cannot be a random group" in e
                for e in validate_form(first))
-    # the same .raw twice, once plain and once as a member
+    # the same .raw twice, once plain and once as a member: a Stern card
+    # carries both copies (PAD-1498); a platform that cannot keep them apart
+    # refuses it
     dup = _group_form(tmp_path)[0]
     dup.images[1].path = dup.images[2].members[0].path
+    assert validate_form(dup) == []
+    dup.platform = "spooky"
     assert any("listed twice" in e for e in validate_form(dup))
+    # ...but one random card rolling between two copies of one game, never
+    twice = _group_form(tmp_path)[0]
+    twice.images[2].members[1].path = twice.images[2].members[0].path
+    assert any("names the same game twice" in e for e in validate_form(twice))
     # a member file that is not there
     gone = _group_form(tmp_path)[0]
     gone.images[2].members[1].path = str(tmp_path / "nope.raw")
@@ -3645,3 +3665,60 @@ def test_the_plan_says_which_images_run_custom_modes():
     assert [r.modes for r in rows] == ["1 mode file, 0 code modes", ""]
     assert multiboot_core.modes_line(rows[1]) == "" and "runs custom modes (1 mode file" in \
         multiboot_core.modes_line(rows[0])
+
+
+def test_default_output_is_the_projects_with_one_open(tmp_path):
+    """PAD-1385: with a project open the card is the PROJECT'S - two projects
+    starting from the same stock card no longer share one default file."""
+    primary = _images(tmp_path, 1)[0]
+    a = tmp_path / "Godzilla two"
+    b = tmp_path / "Godzilla three"
+    got_a = default_output_path(primary, project=str(a))
+    got_b = default_output_path(primary, project=str(b))
+    assert os.path.normpath(got_a) == os.path.normpath(
+        str(a / "multi" / "Godzilla two.multi.raw"))
+    assert os.path.normpath(got_b) == os.path.normpath(
+        str(b / "multi" / "Godzilla three.multi.raw"))
+    # a trailing separator still names the project
+    assert default_output_path(primary, project=str(a) + os.sep) == got_a
+    # no project: beside the primary, as before
+    assert default_output_path(primary, project="") == default_output_path(primary)
+    # a JJP ISO is named for the project too; a BOF update keeps the name
+    # its machine's updater looks for, in the project's folder
+    assert default_output_path(primary, "jjp", project=str(a)).endswith(
+        os.path.join("multi", "Godzilla two.multi.iso"))
+    assert os.path.normpath(default_output_path("D:/x/lab.fun", "bof", project=str(a))) \
+        == os.path.normpath(str(a / "multi" / "lab.fun"))
+
+
+def test_one_image_listed_twice_is_a_menu_on_stern_only(tmp_path):
+    """PAD-1498: the same .raw twice is a card on Spike 2 (each copy its own
+    settings and high scores), and the status row says so; elsewhere it is
+    refused, by the form and by the status row alike."""
+    form = _form(tmp_path, 2)
+    form.images.append(ImageRow(path=form.images[0].path, title="IMG 0 AGAIN",
+                                own_scores="img-0-again"))
+    assert validate_form(form) == []
+    assert "--extra" in build_args(form)
+    assert build_args(form).count(multiboot_core.wsl(form.images[0].path)) == 2
+    st = {c[0]: c for c in status_checks(form.images, ("missing", "x", "gray", False), "")}
+    assert st["images"][2] == "ok", st["images"]
+    st = {c[0]: c for c in status_checks(form.images, ("missing", "x", "gray", False), "",
+                                         repeats=False)}
+    assert st["images"][2] == "bad" and "listed twice" in st["images"][3]
+    form.platform = "jjp"
+    assert any("Image 2 is listed twice" in e for e in validate_form(form))
+
+
+def test_a_card_store_or_share_image_comes_back_as_a_path_windows_opens(monkeypatch):
+    """PAD-1585: rig.wsl_path spells a \\wsl.localhost store path as /mnt/wsl/... and a share as
+    /mnt/unc/<server>/<share>/...; a card read back named those images by paths Windows could not open, so an
+    update found them unreadable.  host_path reverses both."""
+    _win(monkeypatch)
+    monkeypatch.setattr(multiboot_core, "_WSL_SHARE", {"name": "PAD-Runtime"})
+    assert host_path("/mnt/wsl/cards/cardcache/kk.raw") == "//wsl.localhost/PAD-Runtime/mnt/wsl/cards/cardcache/kk.raw"
+    assert host_path("/mnt/unc/nas/pinball/kk.raw") == "//nas/pinball/kk.raw"
+    assert host_path("/mnt/d/Pinball/x.mov") == "D:/Pinball/x.mov"
+    assert host_path("/home/david/x.png") == "/home/david/x.png"
+    monkeypatch.setattr(multiboot_core, "_WSL_SHARE", {"name": ""})        # no distro Windows can open: left as it was
+    assert host_path("/mnt/wsl/cards/x.raw") == "/mnt/wsl/cards/x.raw"

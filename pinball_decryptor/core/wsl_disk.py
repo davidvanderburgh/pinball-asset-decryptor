@@ -71,6 +71,13 @@ def _decode_wsl(b):
 #   BoF  -> /tmp/bof_<game>_*             (bof/pipeline.py)
 #   JJP  -> /tmp/jjp_* , /var/tmp/jjp_*   (jjp/pipeline.py)
 #   DP   -> /tmp/pad_aaiw_*               (dp/aaiw.py)
+#   Spooky Clonezilla -> /tmp/spooky_raw*, /tmp/spooky_partclone_*
+#                                         (spooky/clonezilla.py)
+#   Clonezilla restore (CGC, PB) -> /tmp/pad_raw*  (core/clonezilla.py)
+#   JJP multi-boot / custom modes work folders -> /var/tmp/pad_jjpmulti_work*,
+#        /var/tmp/pad_jjpmodes_work*  (webui/multiboot_core.py JJP_WORKDIR,
+#        plugins/jjp/custom_modes.py WORKDIR; PAD-1597: a killed build
+#        never reaches mkjjpmulti's rmtree, and these were never listed)
 _ALLOWED_PREFIXES = (
     "/tmp/cgc_stage_",
     "/tmp/bof_",
@@ -80,20 +87,55 @@ _ALLOWED_PREFIXES = (
     "/var/tmp/bof_",
     "/var/tmp/jjp_",
     "/var/tmp/pad_aaiw_",
+    "/tmp/spooky_raw",
+    "/tmp/spooky_partclone_",
+    "/tmp/pad_raw",
+    "/var/tmp/pad_jjpmulti_work",
+    "/var/tmp/pad_jjpmodes_work",
 )
+
+#: The JJP builders' work folders (see above): scratch a build makes and
+#: removes, never reused - but while a build runs it is in use, so they are
+#: deleted only when no process names them (:data:`WORK_BUSY`).
+JJP_WORK = ("pad_jjpmulti_work", "pad_jjpmodes_work")
+
+
+def is_jjp_work(path):
+    """``/var/tmp/pad_jjpmulti_work[_verify]`` / ``pad_jjpmodes_work``."""
+    return (path.startswith("/var/tmp/")
+            and path.count("/") == 3
+            and path[len("/var/tmp/"):].startswith(JJP_WORK))
+
+
+# Which of these work folders (%s, quoted literals) a process names on its
+# command line - the build itself and the mount/debugfs it runs - or works
+# in (cwd / an open file).  "[/]" keeps grep from matching its own line.
+WORK_BUSY = r"""
+held=$(for p in /proc/[0-9]*; do readlink "$p/cwd" "$p"/fd/* 2>/dev/null; done)
+for d in %s; do
+  [ -e "$d" ] || continue
+  pat="[/]${d#/}"
+  if grep -aqlE "$pat" /proc/[0-9]*/cmdline 2>/dev/null ||
+     printf '%%s\n' "$held" | grep -aqE "^$d(/|\$)"; then echo "$d"; fi
+done
+true
+"""
 
 # The scan looks for these top-level name patterns under both staging roots
 # (``/tmp`` + ``/var/tmp``).  Searching both roots for every name is harmless --
 # a name simply won't match where that plugin doesn't stage -- and ``delete``
 # re-validates each hit against _ALLOWED_PREFIXES, so the scan can be broad.
 _SCAN_ROOTS = ("/tmp", "/var/tmp")
-_SCAN_NAMES = ("cgc_stage_*", "bof_*", "jjp_*", "pad_aaiw_*")
+_SCAN_NAMES = ("cgc_stage_*", "bof_*", "jjp_*", "pad_aaiw_*",
+               "spooky_raw*", "spooky_partclone_*", "pad_raw*",
+               "pad_jjpmulti_work*", "pad_jjpmodes_work*")
 
 # Friendly manufacturer label per prefix (matches plugin `display` strings).
 _CGC = "Chicago Gaming Company"
 _BOF = "Barrels of Fun"
 _JJP = "Jersey Jack Pinball"
 _DP = "Dutch Pinball"
+_SPOOKY = "Spooky Pinball"
 
 _SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9_./ \-]+$")
 
@@ -163,6 +205,9 @@ def is_running():
     """
     if not is_supported():
         return False
+    from . import wsl_up
+    if not wsl_up.vm_running():
+        return False            # the VM is down: asked of nothing (PAD-1457)
     try:
         proc = subprocess.run(
             ["wsl", "-l", "--running", "-q"],
@@ -325,6 +370,16 @@ def _classify(path):
         return _JJP, _jjp_detail(base)
     if base.startswith("pad_aaiw_"):
         return _DP, "Alice in Wonderland staging"
+    if base.startswith(("spooky_raw", "spooky_partclone_")):
+        return _SPOOKY, "Clonezilla restore staging"
+    if base.startswith("pad_raw"):
+        return "Clonezilla restore", "partition image staging"
+    if base.startswith("pad_jjpmulti_work"):
+        return _JJP, ("multi-boot check work folder"
+                      if base.endswith("_verify")
+                      else "multi-boot build work folder")
+    if base.startswith("pad_jjpmodes_work"):
+        return _JJP, "custom modes build work folder"
     return "Other", base
 
 
@@ -512,7 +567,7 @@ _RIG_PATH_RE = re.compile(
 _RIG_SCAN = r"""
 for r in /var/tmp/pad_*/; do
   r=${r%/}; n=${r##*/}
-  case $n in pad_aaiw_*) continue ;; esac
+  case $n in pad_aaiw_*|pad_jjpmulti_work*|pad_jjpmodes_work*) continue ;; esac
   live=0
   for f in "$r"/*.pid "$r"/rig*/*.pid; do
     [ -f "$f" ] || continue
@@ -637,6 +692,15 @@ def delete(paths):
     # mounted inside and remove (_UNMOUNT_AND_REMOVE).  An emulator's folder
     # is never deleted while a game of it runs - checked again here, not just
     # at scan time (the game may have started since).
+    work = [p for p in paths if is_jjp_work(p)]
+    if work:
+        busy = _wsl_script(WORK_BUSY % " ".join("'%s'" % p for p in work),
+                           timeout=60).split()
+        if busy:
+            raise WslDiskError(
+                "A Jersey Jack multi-boot or custom modes build is still "
+                "using %s - let it finish first; nothing was deleted."
+                % ", ".join(busy))
     roots = sorted({_RIG_PATH_RE.match(p).group(1) for p in paths
                     if _is_rig_path(p)})
     if roots:
@@ -915,19 +979,34 @@ def _trim():
     a compact then returns nothing).  Best effort: WSL down, no fstrim, or a
     root denied all leave the compact to do what it can."""
     try:
-        _wsl_bash("fstrim -v / 2>&1 || true", timeout=600)
+        # ...and the card cache's own disk (PAD-1459): an evicted card's
+        # blocks go back to its file the same way
+        _wsl_bash("fstrim -v / 2>&1 || true; mountpoint -q /mnt/wsl/padcache "
+                  "&& fstrim -v /mnt/wsl/padcache 2>&1 || true", timeout=600)
     except Exception:                                   # noqa: BLE001
         pass
+
+
+def _cache_disk():
+    """The user's card cache disk (PAD-1459), when there is one: Reclaim
+    compacts it with the distro's, so the Card cache window's "Reclaim
+    space to Windows" is true of it too."""
+    try:
+        from . import rigdata
+        p = rigdata.cache_disk_path()
+    except Exception:                                   # noqa: BLE001
+        return None
+    return p if os.path.isfile(p) else None
 
 
 def reclaim(progress=None):
     """Shut WSL down and compact the app distro's ``.vhdx``.
 
     Returns ``bytes_reclaimed`` (the drop in the ``.vhdx`` file size).  Raises
-    :class:`WslDiskError` with a user-facing message on any failure -- the most
-    common being "not running as Administrator" (``diskpart``'s ``compact
-    vdisk`` needs elevation).  This terminates *all* WSL activity, so the GUI
-    must confirm before calling and must not have a pipeline running.
+    :class:`WslDiskError` with a user-facing message on any failure.  No
+    Administrator needed since PAD-1458 (:func:`virtdisk_compact`).  This
+    terminates *all* WSL activity, so the GUI must confirm before calling and
+    must not have a pipeline running.
 
     PAD-739: WSL is held down for the whole compact (:func:`wsl_paused`), the
     disk file is waited for until WSL has really let go of it, and a compact
@@ -939,28 +1018,113 @@ def reclaim(progress=None):
     if not is_supported():
         raise WslDiskError("Reclaim is only available on Windows.")
 
-    from .admin import is_admin
-    if not is_admin():
-        raise WslDiskError(
-            "Reclaiming space compacts the WSL virtual disk, which needs "
-            "Administrator rights.\n\nClose the app, right-click it and choose "
-            "\"Run as administrator\", then try again. (Cleaning up staging "
-            "above does NOT need admin.)")
-
     name, vhdx = _default_distro_vhdx()
     if not vhdx or not os.path.isfile(vhdx):
         raise WslDiskError(
             "Could not locate the WSL virtual disk (ext4.vhdx). Your distro "
             "may be stored somewhere non-standard; reclaiming isn't available.")
 
+    disks = [vhdx] + [p for p in [_cache_disk()] if p]
     try:
-        before = os.path.getsize(vhdx)
+        before = sum(os.path.getsize(p) for p in disks)
     except OSError as e:
         raise WslDiskError(f"Cannot read the virtual disk: {e}")
 
     if progress:
         progress("Trimming the Linux filesystem…")
     _trim()
+    with wsl_paused():
+        for p in disks:
+            _compact(p, progress)
+    try:
+        after = sum(os.path.getsize(p) for p in disks)
+    except OSError:
+        after = before
+    return max(0, before - after)
+
+
+class VirtDiskError(OSError):
+    """CompactVirtualDisk refused; ``winerror`` 32 means WSL still holds the
+    file."""
+
+
+def virtdisk_compact(vhdx):
+    """Compact *vhdx* through Windows' own virtual-disk API, NOT ATTACHED and
+    WITHOUT ADMINISTRATOR (PAD-1458).
+
+    Measured 2026-11-19: a WSL disk file of 3084 MB holding 2 MB after a
+    delete + fstrim came down to 55 MB, compacted by an ordinary user, and
+    booted and wrote afterwards.  Unattached, the compaction is
+    "file-system-unaware": it drops the blocks the VHDX itself marks as
+    unused - which is what fstrim inside WSL leaves - and touches nothing
+    else, so it cannot damage the filesystem.  The file must be free (WSL
+    shut down): a held one fails with ``winerror`` 32.
+    """
+    if sys.platform != "win32":
+        raise VirtDiskError("virtual disks are compacted on Windows only")
+    import ctypes
+    from ctypes import wintypes
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("d1", ctypes.c_uint32), ("d2", ctypes.c_uint16),
+                    ("d3", ctypes.c_uint16), ("d4", ctypes.c_ubyte * 8)]
+
+    class _StorageType(ctypes.Structure):
+        _fields_ = [("DeviceId", ctypes.c_uint32), ("VendorId", _GUID)]
+
+    class _Open2(ctypes.Structure):          # OPEN_VIRTUAL_DISK_PARAMETERS v2
+        _fields_ = [("Version", ctypes.c_uint32),
+                    ("GetInfoOnly", wintypes.BOOL),
+                    ("ReadOnly", wintypes.BOOL),
+                    ("ResiliencyGuid", _GUID)]
+
+    class _Compact1(ctypes.Structure):       # COMPACT_VIRTUAL_DISK_PARAMETERS
+        _fields_ = [("Version", ctypes.c_uint32),
+                    ("Reserved", ctypes.c_uint32)]
+
+    vd = ctypes.WinDLL("virtdisk")
+    k32 = ctypes.WinDLL("kernel32")
+    st = _StorageType()                      # UNKNOWN: read from the file
+    op = _Open2(Version=2)
+    h = wintypes.HANDLE()
+    # access NONE and flags NONE: what v2 parameters require
+    rc = vd.OpenVirtualDisk(ctypes.byref(st), ctypes.c_wchar_p(vhdx), 0, 0,
+                            ctypes.byref(op), ctypes.byref(h))
+    if rc:
+        raise VirtDiskError(rc, "could not open the virtual disk "
+                                "(Windows error %d)" % rc)
+    try:
+        cp = _Compact1(Version=1)
+        rc = vd.CompactVirtualDisk(h, 0, ctypes.byref(cp), None)
+    finally:
+        k32.CloseHandle(h)
+    if rc:
+        raise VirtDiskError(rc, "could not compact the virtual disk "
+                                "(Windows error %d)" % rc)
+
+
+def _compact(vhdx, progress=None):
+    """Compact one disk file, WSL held down by the caller.
+
+    Not elevated (the usual case) it goes through :func:`virtdisk_compact`,
+    which needs no Administrator (PAD-1458); elevated, through diskpart as
+    before, whose read-only attach also finds free blocks fstrim missed."""
+    from .admin import is_admin
+    if not is_admin():
+        err = None
+        for attempt in (1, 2, 3):
+            _shutdown_until_free(vhdx, progress)
+            if progress:
+                progress("Compacting the virtual disk (this can take a "
+                         "few minutes)…")
+            try:
+                virtdisk_compact(vhdx)
+                return
+            except VirtDiskError as e:
+                err = e
+                if e.errno != 32:
+                    raise WslDiskError(str(e))
+        raise WslDiskError(_IN_USE_HELP + "\n\nWindows said: %s" % err)
 
     # diskpart compacts an attached-read-only vdisk in place.  It's present on
     # every Windows install (unlike the Hyper-V Optimize-VHD cmdlet), and
@@ -972,50 +1136,45 @@ def reclaim(progress=None):
         f"detach vdisk\n"
     )
     sf = None
-    with wsl_paused():
-        try:
-            with tempfile.NamedTemporaryFile(
-                    "w", suffix=".txt", delete=False, encoding="ascii") as f:
-                f.write(script)
-                sf = f.name
-            out = ""
-            for attempt in (1, 2, 3):
-                _shutdown_until_free(vhdx, progress)
-                if progress:
-                    progress("Compacting the virtual disk (this can take a "
-                             "few minutes)…")
-                proc = subprocess.run(
-                    ["diskpart", "/s", sf], capture_output=True, text=True,
-                    encoding="utf-8", errors="replace", timeout=1800,
-                    creationflags=_CREATE_FLAGS)
-                if proc.returncode == 0:
-                    break
-                out = ((proc.stdout or "") + (proc.stderr or "")).strip()
-                if "used by another process" not in out:
-                    raise WslDiskError(
-                        "diskpart could not compact the disk:\n" + out)
-                # a half-done attach must not stay attached for the retry
-                _diskpart_detach(vhdx)
-            else:
-                raise WslDiskError(_IN_USE_HELP + "\n\ndiskpart said:\n" + out)
-        finally:
-            if sf:
-                try:
-                    os.remove(sf)
-                except OSError:
-                    pass
-
     try:
-        after = os.path.getsize(vhdx)
-    except OSError:
-        after = before
-    return max(0, before - after)
+        with tempfile.NamedTemporaryFile(
+                "w", prefix="pad_diskpart_", suffix=".txt", delete=False,
+                encoding="ascii") as f:
+            f.write(script)
+            sf = f.name
+        out = ""
+        for attempt in (1, 2, 3):
+            _shutdown_until_free(vhdx, progress)
+            if progress:
+                progress("Compacting the virtual disk (this can take a "
+                         "few minutes)…")
+            proc = subprocess.run(
+                ["diskpart", "/s", sf], capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=1800,
+                creationflags=_CREATE_FLAGS)
+            if proc.returncode == 0:
+                break
+            out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+            if "used by another process" not in out:
+                raise WslDiskError(
+                    "diskpart could not compact the disk:\n" + out)
+            # a half-done attach must not stay attached for the retry
+            _diskpart_detach(vhdx)
+        else:
+            raise WslDiskError(_IN_USE_HELP + "\n\ndiskpart said:\n" + out)
+    finally:
+        if sf:
+            try:
+                os.remove(sf)
+            except OSError:
+                pass
 
 
 def _diskpart_detach(vhdx):
     try:
         with tempfile.NamedTemporaryFile(
-                "w", suffix=".txt", delete=False, encoding="ascii") as f:
+                "w", prefix="pad_diskpart_", suffix=".txt", delete=False,
+                encoding="ascii") as f:
             f.write(f'select vdisk file="{vhdx}"\ndetach vdisk\n')
             sf = f.name
         subprocess.run(["diskpart", "/s", sf], capture_output=True,

@@ -511,7 +511,8 @@ def test_delete_code_mode_removes_only_a_code_mode_folder_under_modes(tmp_path):
 
 def test_code_trigger_names_are_what_tryit_sh_accepts():
     assert MT.code_trigger_name("blitz_2") and MT.code_trigger_name("x9")
-    for bad in ("", "Blitz", "blitz rush", "blitz-rush", "blitz.start", "../x"):
+    assert MT.code_trigger_name("blitz-rush")          # PAD-1669: a video mode's folder made in the app
+    for bad in ("", "Blitz", "blitz rush", "-blitz", "blitz.start", "../x"):
         assert not MT.code_trigger_name(bad), bad
     codes = [("blitz", "/p/modes/blitz/blitz.c"), ("Made-By-Hand", "/p/modes/Made-By-Hand/Made-By-Hand.c")]
     assert MT.unreachable_code_modes(codes) == ["Made-By-Hand"]
@@ -779,7 +780,8 @@ def test_the_real_cards_give_a_run_through_writes_code(tmp_path, monkeypatch, ke
         name="RUSH", title=prof.key, start_shot=prof.example_start_shot,
         scoring_shots=[n for n, _m in prof.shots][:2], screen=False, clip="none"))
     ts = MT.build_set(project, card, base=str(tmp_path / "try"))
-    assert sorted(os.listdir(ts.stage_dir)) == ["game.port", "mode.cfg", "pad_mode.so"]
+    # PAD-1403: buttons.cfg, the cabinet buttons as shots, on the switch ids the card's own program names
+    assert sorted(os.listdir(ts.stage_dir)) == ["buttons.cfg", "game.port", "mode.cfg", "pad_mode.so"]
     with open(os.path.join(ts.stage_dir, "game.port"), "rb") as a, open(MP.port_path(prof), "rb") as b:
         assert a.read() == b.read()
     with open(os.path.join(ts.stage_dir, "pad_mode.so"), "rb") as a, \
@@ -887,7 +889,7 @@ def test_tryit_sh_check_asks_the_ownership_question_before_any_build(tmp_path):
 @pytest.mark.skipif(not _bash(), reason="the rig script runs under Linux bash")
 def test_tryit_sh_start_code_touches_the_code_modes_own_trigger(tmp_path):
     """A mode written in C reads only its own ``/dump/<folder>.start``; ``start-code
-    NAME`` touches exactly that, and a name that is not a plain [a-z0-9_] folder name
+    NAME`` touches exactly that, and a name that is not a plain [a-z0-9_-] folder name
     is refused before anything is written (the rule ``stop`` uses)."""
     root, run = _tryit_rig(tmp_path)
     r = run("start-code", "blitz_2")
@@ -895,9 +897,12 @@ def test_tryit_sh_start_code_touches_the_code_modes_own_trigger(tmp_path):
     assert r.stdout.strip() == "[tryit] blitz_2.start"
     assert os.listdir(root / "dump") == ["blitz_2.start"]
     os.unlink(root / "dump" / "blitz_2.start")
-    for bad in ("../lib/x", "Blitz", "a b", ""):
+    r = run("start-code", "night-harbour")              # PAD-1669: a video mode's folder made in the app
+    assert r.returncode == 0 and os.listdir(root / "dump") == ["night-harbour.start"], r.stderr
+    os.unlink(root / "dump" / "night-harbour.start")
+    for bad in ("../lib/x", "Blitz", "a b", "", "-x", "a.b"):
         r = run("start-code", bad)
-        assert r.returncode != 0 and "[a-z0-9_] only" in r.stderr, bad
+        assert r.returncode != 0 and "[a-z0-9_-] only" in r.stderr, bad
         assert os.listdir(root / "dump") == [], bad
     assert run("start-code").returncode != 0 and os.listdir(root / "dump") == []
 

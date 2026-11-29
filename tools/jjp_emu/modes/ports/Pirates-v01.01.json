@@ -4,6 +4,7 @@
  "game": "Pirates",
  "exported_symbols": 18693,
  "can_run_modes": true,
+ "engine": "mode",
  "missing_required": [],
  "mode_vtable": {
   "start": 16,
@@ -15,6 +16,161 @@
   "tick": 168,
   "start_choreo": 176,
   "total_choreo": 184
+ },
+ "hold": {
+  "can_hold": true,
+  "slots": {
+   "mode_start": 16,
+   "mode_restart": 24,
+   "multiball_start": 136,
+   "multiball_restart": 144
+  },
+  "mode_classes": 2,
+  "multiball_classes": [
+   "13MultiballRule",
+   "15PirateMultiball",
+   "16RagettiMultiball",
+   "16TortugaMultiball",
+   "19BlackPearlMultiball",
+   "20AtWorldsEndMultiball",
+   "20PirateMovieMultiball",
+   "22DeadMansChestMultiball",
+   "24OnStrangerTidesMultiball",
+   "27DeadMenTellNoTalesMultiball"
+  ]
+ },
+ "proc_modes": [],
+ "played": {
+  "can_watch": true,
+  "multiballs": true,
+  "names": [
+   "AtWorldsEndMultiball",
+   "BlackPearlMultiball",
+   "DeadMansChestMultiball",
+   "DeadMenTellNoTalesMultiball",
+   "OnStrangerTidesMultiball",
+   "PirateMode",
+   "PirateMovieMultiball",
+   "PirateMultiball",
+   "RagettiMultiball",
+   "TortugaMultiball"
+  ],
+  "game_type": {
+   "can": true,
+   "buttons": {
+    "_Z28jjpe_is_left_flipper_pressedv": true,
+    "_Z29jjpe_is_right_flipper_pressedv": true
+   },
+   "attract_hook": true,
+   "diag_hook": true
+  }
+ },
+ "media": {
+  "can_play_own_media": true,
+  "ok": {
+   "sounds": true,
+   "music": true,
+   "picture": true,
+   "video": true
+  },
+  "pieces": {
+   "sounds": {
+    "_ZN11SoundEffect23create_sample_instancesEPKc": true,
+    "_ZN11SoundEffect7do_playEb": true,
+    "_ZN11SoundEffect9is_loadedEv": true,
+    "_ZN11SoundEffect10is_playingEv": true,
+    "_ZN11SoundEffect17play_audio_streamEv": true,
+    "liballegro_audio.so": true,
+    "liballegro_acodec.so": true
+   },
+   "music": {
+    "_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE": true,
+    "_Z12update_musicv": true,
+    "_Z13music_requestPFvvE": true
+   },
+   "picture": {
+    "liballegro_image.so": true
+   },
+   "video": {
+    "libavformat.so": true,
+    "libavcodec.so": true,
+    "libavutil.so": true
+   }
+  },
+  "sound_object_bytes": 264,
+  "libraries": [
+   "liballegro.so.5.2",
+   "liballegro_acodec.so.5.2",
+   "liballegro_audio.so.5.2",
+   "liballegro_font.so.5.2",
+   "liballegro_image.so.5.2",
+   "liballegro_memfile.so.5.2",
+   "liballegro_primitives.so.5.2",
+   "liballegro_ttf.so.5.2",
+   "libavcodec.so.58",
+   "libavformat.so.58",
+   "libavutil.so.56"
+  ]
+ },
+ "can_balls": true,
+ "can_coils": true,
+ "hooks": {
+  "HookBallStart_": true,
+  "HookFirstBall_": true,
+  "HookLastBall_": true,
+  "HookValidPlayfield_": true,
+  "HookBallSave_": true,
+  "HookExtraBallAwarded_": true,
+  "HookMultiballEnd_": true,
+  "HookGameStart_": true,
+  "HookScore_": true,
+  "HookLampRender_": true,
+  "HookUpdate_": true,
+  "HookSwitchDispatchStart_": true
+ },
+ "start_rules": {
+  "can_start_on_rules": true,
+  "start_on": [
+   "ball_start",
+   "first_ball",
+   "last_ball",
+   "valid_playfield",
+   "ball_saved",
+   "extra_ball",
+   "multiball_end"
+  ],
+  "start_after": true,
+  "start_combo": true,
+  "start_score": true
+ },
+ "stock": {
+  "can_change": true,
+  "slots": {
+   "run_proc": 144,
+   "set_time": 40,
+   "score": 136,
+   "is_running": 72,
+   "is_running_or_grace": 80,
+   "is_running_or_grace_grace": 88
+  },
+  "shot_id": {
+   "read": true,
+   "set_by": "shot_set_proc_shot_id"
+  },
+  "shot_handlers": 46,
+  "classes": {
+   "Mode": {
+    "timer": "Mode::set_time",
+    "points": "Mode::score_and_total",
+    "shots": false
+   },
+   "PirateMode": {
+    "timer": "Mode::set_time",
+    "points": "Mode::score_and_total",
+    "shots": false
+   }
+  },
+  "live": ""
  },
  "sdk": {
   "mode": {
@@ -52,6 +208,20 @@
   "screen": {
    "_ZN8JJPEFont4fontEv": true,
    "_Z24font_plot_outline_shadowPK12ALLEGRO_FONT13ALLEGRO_COLORS2_iS2_iffiPKc": true
+  },
+  "balls": {
+   "_Z26mb_request_balls_into_playii": true,
+   "_Z22mb_add_balls_into_playii": true,
+   "_Z17mb_kill_ballsaverv": true,
+   "_Z23mb_ballsaver_is_runningv": true,
+   "_Z21mb_get_ballsaver_timev": true
+  },
+  "coils": {
+   "_ZN4Coil10coil_pulseEj": true,
+   "_ZN4Coil9coil_dutyEjjh": true,
+   "_ZN4Coil8coil_offEv": true,
+   "_Z21coil_get_duty_patterni": true,
+   "coil_table": true
   }
  },
  "switch_object_bytes": 104,
@@ -59,13 +229,15 @@
  "defaults": {
   "start": "switch_upf_target_1",
   "shots": "switch_upf_target_1 switch_l_orbit_hi switch_l_ramp_made",
-  "lamps": "lp_spot_gold_1",
+  "lamps": "lp_upf_left_spinner",
   "font_title": "font_plunder_title",
   "font_value": "font_bonus_total",
   "font_timer": "font_argh_text_timer",
   "sound_start": "se_VS_Tortuga_Intro",
   "sound_shot": "se_Fanfare_TreasureHoard_Jackpot",
-  "sound_end": "se_Fanfare_Bonus_Total"
+  "sound_end": "se_Fanfare_Bonus_Total",
+  "multiball_start": "switch_l_orbit_hi",
+  "coil_shot": "coil_knocker"
  },
  "mode_classes": [
   "10PirateMode",
@@ -2367,5 +2539,300 @@
   "se_tab_disc_middle",
   "se_tab_disc_outer",
   "se_volume_default"
- ]
+ ],
+ "coils": [
+  {
+   "symbol": "coil_autolaunch",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_cannon",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_disc_motor",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_disc_relay",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_diverter_cannon",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_diverter_maelstrom",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_flipper_hold_left_hi",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_left_lo",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_right_lo",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_upf_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_hold_upf_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_left_hi",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_left_lo",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_right_lo",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_upf_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_flipper_power_upf_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_fork_diverter_release",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_fork_diverter_up",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_knocker",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_left_lane_diverter",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_light_start_button",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_magnet_orbit",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_magnet_singapore_captive",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_motor_shaker",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_motor_ship",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_motor_ticket_mech",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_null",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_1",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_1_toy",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_2",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_3",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_3_toy",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_pop_4",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_relay_motor_ship",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_right_ramp_strip_blue",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_right_ramp_strip_green",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_right_ramp_strip_red",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_scoop_left",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_left",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_right",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_sling_top",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_spotlights",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_topper_lamp",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_topper_motor",
+   "pulse": false,
+   "hold": false
+  },
+  {
+   "symbol": "coil_treasure_chest_release",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_uppost_mode_select",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_uppost_orbit",
+   "pulse": true,
+   "hold": true
+  },
+  {
+   "symbol": "coil_vuk_lower_right",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_rear",
+   "pulse": true,
+   "hold": false
+  },
+  {
+   "symbol": "coil_vuk_trough",
+   "pulse": false,
+   "hold": false
+  }
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "VUKBumpers",
+   "Autoplunger",
+   "ChestLockup",
+   "MultiballDevice",
+   "Cannon",
+   "Trough",
+   "VUKShip",
+   "ScoopLeft",
+   "TroughJam"
+  ],
+  "ball_holder": true,
+  "hold": true,
+  "third_button": "dswitch_action_button",
+  "third_button_level": "",
+  "third_button_names": [
+   "_Z28jjpe_is_start_button_pressedv",
+   "_Z29start_button_count_held_ticksb",
+   "_Z42start_button_left_flipper_count_held_ticksb",
+   "aud_action_button_gold_pressed",
+   "aud_action_button_pressed",
+   "aud_action_button_pressed_fire_cannon",
+   "aud_action_button_pressed_gold_gone",
+   "aud_action_button_pressed_pi"
+  ],
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

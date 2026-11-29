@@ -120,8 +120,8 @@ def test_star_wars_elg_spike3_is_offered_it():
     v = port["value"]
     assert (v["challenge_menu_list_at"], v["challenge_menu_count_reg"], v["challenge_menu_cap"],
             v["challenge_menu_entry"], v["challenge_menu_pick_reg"]) == (248, 22, 7, 16, 1)
-    # the mode challenges stay off on Spike 3: no challenge_on_flag, no menu slot of theirs
-    assert "challenge_on_flag" not in v and "challenge_menu_slot" not in v
+    # PAD-1330: the modes' own challenges share the menu: flag 18, the plain challenge kind, no challenge of the game's
+    assert (v["challenge_on_flag"], v["challenge_menu_kind"], v["challenge_menu_slot"]) == (18, 2, -1)
     profs = MP.profiles()
     assert PCo.title_refusal(profs["star_wars_elg_1_10_spike3"]) == ""
     # (round 2, below: the newer titles; Star Wars 2025 Pro's port has no game_start / ball_start event yet)
@@ -396,13 +396,13 @@ def test_walking_dead_remastered_takes_star_wars_elgs_route(tmp_path):
     v = port["value"]
     assert (v["challenge_menu_list_at"], v["challenge_menu_count_reg"], v["challenge_menu_cap"],
             v["challenge_menu_entry"], v["challenge_menu_pick_reg"]) == (296, 22, 8, 16, 0)
-    assert "challenge_on_flag" not in v
+    assert v["challenge_on_flag"] == 18           # PAD-1369: its challenges too (FG_PLAYER_CHALLENGE_MODE_ACTIVE)
 
 
 #: the Spike 3 titles Prolonged Competition goes on (Transformers LE has no port yet)
-OFFERED3 = {"star_wars_elg_1_10_spike3", "fallout_le_0_82_spike3", "pokemon_le_0_82_spike3",   # each emulator-proven
+OFFERED3 = {"star_wars_elg_1_10_spike3", "fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # each emulator-proven
             "star_wars_2025_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3", "star_wars_2025_pro_0_84_spike3",
-            "transformers_mtmte_le_0_96_spike3"}
+            "transformers_mtmte_le_0_96_spike3", "pokemon_pro_0_87_spike3"}   # PAD-1506: the Pro, menu opened by its flippers
 
 
 def test_star_wars_2025_pros_bus_events_are_one_lower_past_56():
@@ -448,6 +448,12 @@ static void say(const char *f, ...) { va_list a; va_start(a, f); printf("say: ")
 static unsigned lettered; static const char *letter;
 static int pm_message_set(unsigned id, const char *w) { lettered = id; letter = w; return 1; }
 static void pm_message_restore(unsigned id) { if (lettered == id) lettered = 0; }
+static int sty_menu_up(void) { return 0; }   /* PAD-1449: no start-menu style step up, the cursor is the game's */
+/* PAD-1572: the game's own list (no other object's copy): ours goes after the last entry */
+static unsigned *frame_list_read(pm_reg *r, const char *n, unsigned *stack, unsigned cap, int *copy)
+{ (void)r; (void)n; (void)cap; *copy = 0; return stack; }
+static unsigned frame_append_at(const unsigned *l, unsigned cnt, int copy) { (void)l; (void)copy; return cnt; }
+static void frame_own(const unsigned *l, unsigned at) { (void)l; (void)at; }
 @FNS@
 static unsigned char frame[0x200] __attribute__((aligned(16)));
 static unsigned char f2[0x200] __attribute__((aligned(16)));

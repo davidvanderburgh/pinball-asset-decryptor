@@ -20,7 +20,7 @@ process:
     vpxsetup.py ontop on|off              whether the game's screen stays on top of every other
                                           window (PAD-1231); an open game's window at once
     vpxsetup.py cabinet '<json>'          PAD-1304: backglass screen, hide_dmd, dof_start,
-                                          dof_lockdown; rewrites each patched table's .res
+                                          dof_lockdown, dof_shaker (PAD-1460), dof_strips + strip_parts (PAD-1571); rewrites each patched table's .res
     vpxsetup.py bulbs <output> <title>    a patched table's backglass bulbs, and those
                                           chosen to follow BACKBOX GI
     vpxsetup.py gi <title> '<json list>'  the bulbs that follow BACKBOX GI
@@ -547,6 +547,12 @@ GENERIC_REPATCH = [
 SHADOW_REPATCH = [
     {"absent": "' PAD: the table's own playfield sounds play beside the machine's switches and coils",
      "why": "its targets, lanes, spinners, bumpers and trough make no sound"},
+    # PAD-1480 (v1.552.2) handed the table's B2S.Server to PAD.Controller, the
+    # only way the cabinet's E events reach DOF on a scripted tribute; it set
+    # no mark, so Mike St P's older Jaws copy kept dark strips and shaker
+    # with nothing saying why (PAD-1571)
+    {"absent": "If IsObject(PadB2S) Then Controller.PadB2S PadB2S",
+     "why": "the shaker, the start and lockdown button lights and the cabinet light strips never reach DOF"},
 ]
 
 
@@ -717,6 +723,9 @@ def cabinet_state(kit, mons):
     screens to pick from and the bulbs chosen per title."""
     c = padcabinet.settings(kit)
     c["suggested"] = dict(padcabinet.SUGGESTED_DOF)
+    # PAD-1571: the light strips' DOF config text, per side, to paste
+    c["strip_lines"] = padcabinet.strip_dof_lines(c["dof_strips"], c["strip_parts"])
+    c["strip_colours"] = [n for n, _h in padcabinet.STRIP_COLOURS]
     c["screens"] = [{"n": m["n"], "w": m["w"], "h": m["h"], "x": m["x"], "y": m["y"],
                      "primary": bool(m.get("primary"))} for m in mons]
     return c

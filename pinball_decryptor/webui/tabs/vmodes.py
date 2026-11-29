@@ -1015,6 +1015,26 @@ class VideoModesTab(TabService):
         }
 
     @rpc
+    def play_dots(self):
+        """PAD-1676: what the player's dots preview needs, made as the dot-matrix machines get it: the band (the
+        stage's and each phase's own), and the dots picture set (core/video_mode/dots.py, from the pictures the
+        machine build takes), the same bytes the CGC Write puts in its library."""
+        from ...core.video_mode import dots as DT
+        from ...plugins.stern import video_mode_build as VMB
+        if self._doc is None:
+            return {"problems": ["Pick a video mode first."]}
+        md, doc = self._mode_dir(), self._doc
+        try:
+            comp, font_files = VMB.compile_for_machine(md, doc)
+            if not comp.ok:
+                return {"problems": comp.problems[:20]}
+            blob = DT.set_blob(DT.picture_set(VMB.pictures(md, doc, comp, font_files)))
+        except Exception as e:                       # noqa: BLE001 - the preview says why rather than breaking the player
+            return {"problems": ["The dots could not be made: %s" % e]}
+        return {"problems": [], "band_top": DT.band_top(doc), "bands": DT.phase_bands(doc, comp.names.get("phases")),
+                "set": base64.b64encode(blob).decode("ascii"), "set_bytes": len(blob), "mono": DT.MONO_RGB}
+
+    @rpc
     def play_save(self, data_b64, meta):
         """Keep a recording of the buttons a play was given (one byte a step, the engine's input word) beside its
         seed, start card, steps and the run's draw list hash, in ``<mode>/replays/``. Returns its name."""

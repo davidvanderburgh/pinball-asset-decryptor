@@ -417,6 +417,7 @@
       "title": "Chase",
       "objective": "Reach the warship",
       "length_s": 45,
+      "dots_band_top": 428,
       "music": "chase_music",
       "background": [
         {
@@ -510,6 +511,7 @@
       "title": "Warship",
       "objective": "Hit the weak spots",
       "length_s": 40,
+      "dots_band_top": 200,
       "music": "boss_music",
       "background": [
         {
@@ -598,6 +600,7 @@
       "title": "Full speed",
       "objective": "Left, right, left, right!",
       "length_s": 10,
+      "dots_band_top": 400,
       "settings": {
         "meter": "charge",
         "per_pair": 9,

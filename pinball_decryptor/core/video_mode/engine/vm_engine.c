@@ -1769,6 +1769,7 @@ static void text_fx(vm_engine *e, int32_t font, const char *s, int32_t n, int32_
 {
     const vm_font *f;
     int32_t w;
+    uint32_t first;
     if (font < 0) font = 0;
     if (font >= e->doc.nfont || n <= 0) return;
     f = &e->doc.font[font];
@@ -1780,6 +1781,7 @@ static void text_fx(vm_engine *e, int32_t font, const char *s, int32_t n, int32_
         if (align < 0) x -= text_width(f, s, n, scale - ONE) / 2;
         else if (align > 0) x += text_width(f, s, n, scale - ONE) / 2;
     }
+    first = e->list.n;
     if (st->shadow) {
         int32_t d = vm_fxmul(f->size >= 32 ? DEG(4) : DEG(2), scale);
         glyph_pass(e, f, s, n, x + d, y + d, st->outline ? GP_OUTLINE : GP_FILL, st->shadow, alpha, scale);
@@ -1787,6 +1789,16 @@ static void text_fx(vm_engine *e, int32_t font, const char *s, int32_t n, int32_
     if (st->outline) glyph_pass(e, f, s, n, x, y, GP_OUTLINE, st->outline, alpha, scale);
     glyph_pass(e, f, s, n, x, y, GP_FILL, st->fill, alpha, scale);
     if (st->gradient) glyph_pass(e, f, s, n, x, y, GP_RAMP, st->gradient, alpha, scale);
+    if (e->nwruns < VM_MAX_WORDRUNS && e->list.n > first) {     /* PAD-1676: the run, for the dots renderer */
+        vm_wordrun *r = &e->wruns[e->nwruns++];
+        int32_t k;
+        r->first = first; r->count = e->list.n - first;
+        r->line_h = vm_fxmul(f->line_h, scale);
+        r->cx = x + w / 2; r->cy = y + r->line_h / 2;
+        r->fill = st->fill; r->outline = st->outline; r->alpha = alpha;
+        r->n = n < VM_WORDRUN_CHARS ? n : VM_WORDRUN_CHARS;
+        for (k = 0; k < r->n; k++) r->s[k] = s[k];
+    }
 }
 static void text(vm_engine *e, int32_t font, const char *s, int32_t n, int32_t x, int32_t y, int32_t align,
                  uint32_t colour, int32_t alpha, int32_t scale)
@@ -2370,6 +2382,7 @@ static void build_list(vm_engine *e)
     const vm_doc *d = &e->doc;
     int32_t i;
     e->list.n = 0; e->list.dropped = 0; e->list.step = e->step_no;
+    e->nwruns = 0;
     e->list.frame.clear = (uint32_t)d->background;
     e->list.frame.cover_game = 1;
     e->list.frame.shake_x = e->shake_x; e->list.frame.shake_y = e->shake_y;

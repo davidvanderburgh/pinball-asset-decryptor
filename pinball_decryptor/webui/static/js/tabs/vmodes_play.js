@@ -551,6 +551,7 @@ class Run {
     const t0 = performance.now();
     const d = this.stage.draw(this.lastList);
     this.drawOverlay(d);
+    if (this.dots) this.drawDots();
     const ms = performance.now() - t0;
     const pf = this.pf;
     if (this.lastDraw && now) { const gap = now - this.lastDraw; pf.gaps.push(gap); if (pf.gaps.length > 600) pf.gaps.shift(); }
@@ -559,12 +560,39 @@ class Run {
     pf.things = this.e.things(); pf.maxThings = Math.max(pf.maxThings, pf.things); pf.maxQuads = Math.max(pf.maxQuads, d.quads);
     this.lastDrawn = d;
   }
+  // PAD-1676: the dot-matrix panel, 128 x 32 dots from the machines' own renderer (vm_dots.c in the WebAssembly),
+  // round dots on black as the remake's LCD shows them
+  drawDots() {
+    const cv = this.dots.canvas;
+    if (!cv || !cv.clientWidth) return;
+    const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), h = Math.round(w / 4);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const px = this.e.dots(), g = cv.getContext("2d"), p = w / 128, rad = p * 0.436;
+    g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 128; x++) {
+        const o = (y * 128 + x) * 3;
+        if (!(px[o] | px[o + 1] | px[o + 2])) continue;
+        g.fillStyle = "rgb(" + px[o] + "," + px[o + 1] + "," + px[o + 2] + ")";
+        g.beginPath(); g.arc((x + 0.5) * p, (y + 0.5) * p, rad, 0, 6.2832); g.fill();
+      }
+    this.dotsDrawn = px;
+  }
   drawOverlay(d) {
     const cv = this.overlay;
     if (!cv) return;
     const g = cv.getContext("2d");
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, cv.width, cv.height);
+    if (this.dots) {                 // PAD-1676: the 4:1 band of the stage the dot-matrix panel shows
+      const kb = cv.width / this.info.stage[0], top = this.e.dotsBand() * kb, dpr = Math.max(1, window.devicePixelRatio || 1);
+      g.fillStyle = "rgba(0,0,0,0.45)";
+      g.fillRect(0, 0, cv.width, top); g.fillRect(0, top + 340 * kb, cv.width, cv.height - top - 340 * kb);
+      g.strokeStyle = getComputedStyle(cv).getPropertyValue("--accent").trim() || "#f5a623";
+      g.lineWidth = dpr; g.setLineDash([6 * dpr, 4 * dpr]);
+      g.strokeRect(dpr / 2, top + dpr / 2, cv.width - dpr, 340 * kb - dpr);
+      g.setLineDash([]);
+    }
     if (!this.hits) return;
     const k = cv.width / this.info.stage[0];
     g.setTransform(k, 0, 0, k, d.shx * k, d.shy * k);
@@ -743,6 +771,7 @@ const T = {
   step: "One engine step, a sixtieth of a second, while paused (.)",
   restart: "Play again from where this play started (Home)",
   speed: "Slow motion: the engine still takes its 60 steps a second of game time, just fewer of them a second of yours.",
+  view: "Dots: the dot-matrix panel under the stage, 128 x 32 dots as Chicago Gaming's remakes show it, from the same renderer the machine runs; the band of the stage it shows is outlined, and words are drawn in its dot font",
   fps: "How often the screen is drawn. The engine always steps 60 times a second; a real Spike 2 draws about 29 frames a second, so the same steps are shown about every other one.",
   rec: "Every play keeps the buttons it was given, step by step. Save keeps this one beside the mode (its replays folder) with the run's draw list hash.",
   replay: "Play the buttons of this play (or the recording picked) again from the same start. It must end on the same draw list hash: the engine is the same code as the machine's, so the native build gives that hash too.",
@@ -762,9 +791,12 @@ export function VideoModePlayer({ s, onClose, startCard }) {
   const [speed, setSpeed] = useState(1);
   const [fps, setFps] = useState(60);
   const [hits, setHits] = useState(false);
+  const [view, setView] = useState("stage");
+  const [dotsNote, setDotsNote] = useState("");
   const [saved, setSaved] = useState("");
   const [recs, setRecs] = useState([]);
   const wrap = useRef(null), canvas = useRef(null), over = useRef(null), clipEl = useRef(null), run = useRef(null);
+  const dotsEl = useRef(null), dotsSet = useRef(null);
 
   // open: compile, load the engine and the pictures, start
   useEffect(() => {
@@ -880,6 +912,23 @@ export function VideoModePlayer({ s, onClose, startCard }) {
     speed: (v) => { setSpeed(v); if (r) r.speed = v; },
     fps: (v) => { setFps(v); if (r) r.fps = v; },
     hits: (v) => { setHits(v); if (r) r.hits = v; },
+    // PAD-1676: the dot-matrix panel under the stage, as CGC's remakes (and Spike 1's dot-matrix titles) show it
+    view: async (v) => {
+      setView(v);
+      if (!r) return;
+      if (v !== "dots") { r.dots = null; r.draw(0); return; }
+      if (!dotsSet.current) {
+        setDotsNote("Making the dots…");
+        const d = await call("vmodes.play_dots");
+        if (!d || (d.problems || []).length) { setDotsNote((d && d.problems || ["The dots could not be made."]).join(" ")); return; }
+        r.e.dotsLoad(b64bytes(d.set));
+        r.e.dotsPanel(d.band_top, 0, d.mono, d.bands || []);
+        dotsSet.current = d;
+      }
+      setDotsNote("");
+      r.dots = { canvas: dotsEl.current };
+      r.draw(0);
+    },
     sound: (v) => { setSound(v); if (r) r.setSound(v); },
   };
   const save = async () => {
@@ -937,6 +986,10 @@ export function VideoModePlayer({ s, onClose, startCard }) {
           ${ui.done && !ui.replay ? html`<div class="vmp-done">
             <div class="vmp-done-t">${ui.done.outcome === 1 ? "Won" : "Lost"} · ${ui.done.score.toLocaleString()}</div>
             <div class="small">Press Enter (or Start) to play again.</div></div>` : null}
+        </div>
+        <div class="vmp-dotsrow" hidden=${view !== "dots"}>
+          <canvas ref=${dotsEl} class="vmp-dots"></canvas>
+          <div class="vmp-dots-cap small">${dotsNote || "Dot-matrix panel · 128 × 32 · the outlined band of the stage, words in the panel's dot font"}</div>
         </div>
         <div class="vmp-pads">
           <button type="button" class="vmp-pad" ...${hold(IN.LEFT)} ...${tip("Left flipper button (Left Shift, LB)")}><span class="kbd">L Shift</span>Left flipper</button>
@@ -997,6 +1050,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
       <span class="vsep"></span>
       <span ...${tip(T.speed)}><${Seg} value=${speed} onChange=${set.speed} options=${[{ value: 0.25, label: "¼×" }, { value: 0.5, label: "½×" }, { value: 1, label: "1×" }]} /></span>
       <span ...${tip(T.fps)}><${Seg} value=${fps} onChange=${set.fps} options=${[{ value: 60, label: "60 fps" }, { value: MACHINE_FPS, label: "Machine · " + MACHINE_FPS + " fps" }]} /></span>
+      <span ...${tip(T.view)}><${Seg} value=${view} onChange=${set.view} options=${[{ value: "stage", label: "Stage" }, { value: "dots", label: "Dots" }]} /></span>
       <span class="vsep"></span>
       <span class="vmp-meter" ...${tip(T.calib)}>Sound offset <b class="mono">${calib > 0 ? "+" : ""}${calib} ms</b></span>
       <${Button} kind="ghost" icon="audio" title="Measure this computer's sound offset with a short tap-along" onClick=${() => { set.paused(true); setCalOpen(true); }}>Calibrate<//>

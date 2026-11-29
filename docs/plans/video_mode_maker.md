@@ -372,6 +372,7 @@ world), `orbit` (`radius`). `easing` is one of `linear`, `in`, `out`, `in_out`,
 | `kind` | One of the game kinds of section 2 |
 | `title`, `objective` | The title card: "Chase" / "Reach the warship" |
 | `length_s` | How long it runs; 0 or absent: until a win or lose condition |
+| `dots_band_top` | Dot-matrix screens (PAD-1676): this phase's own band of the stage (1360x340 from here); absent: the stage's `stage.dots.band_top` |
 | `music` | A sound whose role is music |
 | `background` | Layers: `picture`, `speed` (scroll, pixels a second), `y`, `tile`, `alpha` |
 | `settings` | The kind's own settings (below); the schema checks them against the kind |
@@ -706,6 +707,86 @@ shades of the dot colour on a mono panel, the remake's palette on a colour one).
 are not shrunk: the dots renderer draws them with a dot font at dot size, laid out on
 the same anchor. The editor shows the band and a "dots" preview (PAD-1676) so a maker
 can keep the action inside it.
+
+As built (PAD-1676): `engine/vm_dots.c` is the dots renderer, one C file the dot-matrix machines' runtimes and the
+app's WebAssembly both carry, so the app's dots preview and the machine's panel are the same dots by construction (the
+proof compares them dot for dot). It samples the band 2 x 2 a dot (a sample every 5.3125 stage px), inverts each quad
+exactly as the WebGL backend places it, blends premultiplied (normal and add), averages a dot's samples in linear
+light and quantises: 16 levels a channel on a colour panel (the "dots" style: coloured dots; CGC's LCD shows any
+colour), or 16 shades of one dot colour on a mono one. Pictures are sampled from 1/8 copies made once in
+`core/video_mode/dots.py` (the same bytes for the app and the card; Night Harbour's are 83 KB). Words: the engine keeps
+each run of words it lays out (`vm_wordrun`, beside the draw list, never hashed, so no hash changed), and the renderer
+draws them in PAD's 3 x 5 dot font (tools/pinheck_emu/tinyfont.py) at a whole number of dots a font pixel, centred on
+the run's anchor, its outline as the font grown by half a dot. Two rules the band needs, found on the worked example:
+**the HUD is pinned** (words on the stage but outside the band are moved to the panel's nearest edge, a run that would
+cover one pinned there before it moving a line in, as a dot-matrix game keeps its score in view; words off the stage
+stay off), and **a phase may move the band** (`phases[].dots_band_top`; the stage's `stage.dots.band_top` otherwise):
+Night Harbour's chase plays at the stage's foot (428, the player's boat), its boss near the top (200), so no one band
+showed both. The editor has the two fields ("Dots band", in the phase and stage groups) and its Glass overlay shows
+the phase's band; the player has a Stage / Dots switch that adds the 128 x 32 panel under the stage, drawn by the
+WebAssembly renderer, with the band outlined on the stage.
+
+### Chicago Gaming's remakes (PAD-1676)
+
+CGC has no mode SDK; what it has is PAD-877's code mods (`pad_mods/` C, built against the card's own glibc 2.13 by the
+Write). The remakes' program (`emumm`: CGC's WPC-95 emulator running the Williams ROM, CGC's LCD, menus and sound on
+top; one thread; it keeps its symbols) gives a video mode everything it needs at two places it already calls, with
+nothing new asked of the machine:
+
+- **The freeze is CGC's own.** The main loop asks `sam_dmd_need_override()` ("is my menu or an error screen up?") and,
+  while it says yes, stops stepping the 6809 and draws CGC's overlay: the Williams game stands still where it is, the
+  ball held, flippers and rules dead, the board exchange (`io`) and sound going on. The runtime rewrites that function
+  (by name) to also say yes while a video mode plays. On the rig, no coil fired while a play ran.
+- **The drawing is at the frame flip.** The LCD gets each frame through libdrm's `drmModeSetCrtc`; the runtime
+  (preloaded) wraps it and, before the frame goes out, steps the engine by wall time (60 a second, at most 4 a frame),
+  draws the dots and paints them over the DMD's place on that frame (Medieval Madness: 128 x 32 dots of 10 px from
+  y 150 of the 1280 x 768 LCD, round dots on black). It follows the frame buffers from libdrm's own calls (`open`,
+  MAP_DUMB, `mmap`, `drmModeAddFB`).
+- **The buttons** are the program's own switch state: the left and right flipper buttons (bank 1 bits 3 and 1) and the
+  launch button (switch 11) as Action, read as levels; the frozen ROM sees none of it.
+- **Start**: in a game (the ROM's players count, RAM 0x170D, is 1-4), the game's own video mode lit (Medieval Madness's
+  rules light it after F-I-R-E is spelt as often as its LANE VIDEO setting asks, 8 by default: RAM 0x02CB bit 3) and the
+  ball settled in the LEFT POPPER: the game's flag is cleared (its own video mode never plays as well) and ours starts.
+  Medieval Madness collects its video mode at a shot the rig does not model as a hole, so the LEFT POPPER is the hold
+  this runtime uses; the game's own lit rule is what earns it.
+- **Pays**: the document's `pays` as score, into the player up's score in the ROM's own BCD (RAM 0x16A0, 5 bytes a
+  player; player up 0x1166): `start_score + score_scale x` the mode's score, at least `floor`, plus the flat score
+  awards for won, lost, flawless and start. Then the freeze lifts and the game kicks the ball out of the popper by its
+  own rules.
+- **Ends from outside**: CGC's menu or an error screen coming up, or the game no longer in play, end the play with no
+  award.
+- **On the card**: the Write builds `pad_video_modes.so` beside the program (one video mode a card, the first by name)
+  and puts one preload line in `launch.sh`, before the line that starts the program (and takes it out when the project
+  has no video mode); `modes/` never ships. Titles are a table (`plugins/cgc/video_modes.py` TITLES): what was read
+  off each title on the rig. Only Medieval Madness is mapped; the others are refused by name.
+
+The proof (rig, hidden, muted; `scripts/proof_pad1676_rig.py`, results in `pad1676_cgc_video_modes.md`): Night Harbour
+in dots style inside Medieval Madness 3.0, the win and the loss replayed from the app's recordings, ended on the desk's
+own END lines (steps, hash, outcome, score), their dots on the LCD the desk's dot for dot at every chosen step, and the
+app's WebAssembly dots the native's at every one of them.
+
+**What a full mode maker on CGC would take beyond this:**
+
+1. **Every remake mapped.** Attack From Mars, Monster Bash and Cactus Canyon each need their table row read off the
+   rig: scores, players, player up, their own video-mode flag (where they have one) and the hole that holds the ball,
+   the DMD's place on the LCD. Cactus Canyon runs CGC's own engine (`pin`, no 6809): its freeze, switches and scores
+   are other names (`z5_*`), and Pulp Fiction (SDL/GLES, no DMD) would need a backend of its own.
+2. **The game's own collect shot.** Starting exactly where the game would collect its video mode needs that shot per
+   title (on Medieval Madness it is not one of the three holes the rig models), so the ball is held where the game
+   itself would hold it.
+3. **The other awards.** `add_a_ball`, `extra_ball`, `light_jackpot`, `multiplier` and `saved_value` reach into each
+   ROM's own rules (its extra-ball count, its jackpot flags): an address and a way to set each, per title, proven.
+4. **Sound.** The remakes play CGC's own sound engine (DCS replacement, `audio_play_sound`); a mode's music and calls
+   need its sounds packed as CGC's and played through that engine while the 6809 is frozen (CGC's menu plays its own
+   sounds the same way), with ducking of whatever the frozen game left playing.
+5. **Clips.** No clip plays on a dots panel today (a clip card stands 2 s, as in the app with no file); dot-matrix clips
+   would be the 1/8 frames of the clip run through the same renderer, or a WPC-style animation in the card's art.
+6. **Several video modes a card**, each with its own start (the game's lit rule, a hole, a combo), and the operator's
+   on/off and length setting in CGC's own menu (`sam_menu_adj*`).
+7. **The real machine.** The rig answers libdrm and the boards; on a BeagleBone the frame flip, the switch state while
+   frozen (`io` keeps running under CGC's menu, so it should) and the cost of drawing 4096 dots in software (about
+   1280 x 320 pixels a frame) on the Cortex-A8 must be measured, and the engine step against the 2 ms budget.
+8. **Spike 1 dot-matrix titles** (PAD-1677) take the same renderer; only their runtime is new.
 
 ### The engine (PAD-1657)
 
@@ -1250,7 +1331,7 @@ Status is kept current here as tickets land.
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
 | 3 | PAD-1674 | JJP | PAD-1660 | queued |
 | 3 | PAD-1675 | Spooky | PAD-1660 | queued |
-| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
+| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done, waiting to ship (the dots renderer, the app's Dots view, Medieval Madness) |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |

@@ -22,6 +22,29 @@ export class VideoModeEngine {
     return this.x.vmw_load(bytes.length);
   }
   errAt() { return this.x.vmw_err_at(); }
+  // PAD-1676: the dots renderer (vm_dots.c), the same C as the dot-matrix machines'. set: the bytes of a dots picture
+  // set (core/video_mode/dots.py set_blob); bands: [[phase, top], ...]; panel 0 colour, 1 mono
+  dotsLoad(set) {
+    this.x.vmw_dots_clear();
+    if (!set || set.length < 8) return 0;
+    const dv = new DataView(set.buffer, set.byteOffset, set.byteLength), n = dv.getUint16(6, true), base = 8 + 12 * n;
+    const max = this.x.vmw_dots_mem_max(), mem = new Uint8Array(this.mem(), this.x.vmw_dots_mem(), max);
+    let used = 0;
+    for (let k = 0; k < n; k++) {
+      const r = 8 + 12 * k, atlas = dv.getUint16(r, true), w = dv.getUint16(r + 2, true), h = dv.getUint16(r + 4, true);
+      const off = dv.getUint32(r + 8, true), len = w * h * 4;
+      if (off + len > max || base + off + len > set.length) continue;
+      mem.set(set.subarray(base + off, base + off + len), off);
+      if (this.x.vmw_dots_pic(atlas, off, w, h)) used++;
+    }
+    return used;
+  }
+  dotsPanel(bandTop, panel = 0, mono = 0xFF8C1A, bands = []) {
+    this.x.vmw_dots_panel(bandTop | 0, panel | 0, mono >>> 0);
+    for (const [ph, top] of bands) this.x.vmw_dots_phase_band(ph | 0, top | 0);
+  }
+  dotsBand() { return this.x.vmw_dots_band(); }
+  dots() { return new Uint8Array(this.mem(), this.x.vmw_dots(), 128 * 32 * 3).slice(); }
   start(seed, level = 0) { this.x.vmw_start(seed >>> 0, level | 0); }
   // PAD-1659: start at another card (the player's "Start here"); false when there is no such card
   startAt(seed, level, card) { return this.x.vmw_start_at(seed >>> 0, level | 0, card | 0) !== 0; }

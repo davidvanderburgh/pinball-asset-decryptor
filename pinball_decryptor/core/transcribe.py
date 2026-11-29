@@ -4,7 +4,7 @@ Asset extraction yields audio as many WAVs named only by index — when
 you want to mod "the callout where the witch laughs" you'd otherwise
 have to open WAVs blind because nothing maps index -> spoken text.
 
-This module runs Whisper (Metal on Apple Silicon, CUDA on Windows, or
+This module runs Whisper (Metal on Apple Silicon, CUDA on Windows and Linux, or
 `faster-whisper`_ on CPU) across every WAV under an assets directory,
 with the built-in Silero VAD filter
 enabled so non-speech samples (sound effects, music beds, crowd
@@ -289,7 +289,7 @@ class TranscribePipeline(BasePipeline):
         result = None
         if transcribe_metal.available(self.model_size):
             result = self._transcribe_metal(wavs)
-        elif sys.platform == "win32":
+        elif sys.platform == "win32" or sys.platform.startswith("linux"):
             result = self._transcribe_cuda(wavs)
 
         # Fan out CPU inference when there is enough work to amortise the

@@ -564,6 +564,62 @@ def save_sprite(mode_dir, doc, sid, sprite, anchor=None, hitbox=None):
     return entry
 
 
+# ---- PAD-1673: sharper art for a screen that shows the stage larger -------------------------------------------------
+#: a sharper sheet is 1 to SHARP_MAX times the plain one, and at most SHARP_SIDE a side (Spike 3's GPU takes 4096)
+SHARP_MAX = 4.0
+SHARP_SIDE = 4096
+
+
+def sharp_scale(plain_size, sharp_size):
+    """How many times larger a sharper sheet is than the plain one, or ArtError saying why it cannot be one: the same
+    layout drawn larger, both sides by the same factor (within a pixel), 1 to SHARP_MAX times, SHARP_SIDE a side."""
+    (w, h), (sw, sh) = plain_size, sharp_size
+    k = sw / float(w)
+    if k <= 1.0:
+        raise ArtError("The sharper art is %dx%d, no larger than the picture's own %dx%d." % (sw, sh, w, h))
+    if k > SHARP_MAX:
+        raise ArtError("The sharper art is %.2f times the picture; it may be up to %d times." % (k, SHARP_MAX))
+    if abs(sh - h * k) > 1.0:
+        raise ArtError("The sharper art is %dx%d: to match the picture's %dx%d it must be %dx%d (the same shape, "
+                       "larger)." % (sw, sh, w, h, sw, int(round(h * k))))
+    if max(sw, sh) > SHARP_SIDE:
+        raise ArtError("The sharper art is %dx%d; a side may be up to %d." % (sw, sh, SHARP_SIDE))
+    return k
+
+
+def set_sharp(mode_dir, doc, pid, src):
+    """Bring in ``src`` as picture ``pid``'s sharper art (``art/<pid>.sharp.png``, its entry's ``sharp``); returns how
+    many times larger it is. ``src`` None takes it out of the entry. The document itself is not written; the caller saves it."""
+    p = next((x for x in (doc.get("assets") or {}).get("pictures") or [] if x.get("id") == pid), None)
+    if p is None:
+        raise ArtError('There is no picture "%s".' % pid)
+    if src is None:
+        p.pop("sharp", None)                  # its file stays: an undo puts the entry back and finds it
+        return 0.0
+    plain = _open(picture_path(mode_dir, p)).size
+    img = _rgba(_open(src))
+    k = sharp_scale(plain, img.size)
+    rel = "art/%s.sharp.png" % pid
+    path = os.path.join(mode_dir, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    img.save(path + ".part", format="PNG", optimize=False, compress_level=6)
+    os.replace(path + ".part", path)
+    p["sharp"] = rel
+    return k
+
+
+def sharp_sheet(mode_dir, picture):
+    """``(RGBA image, k)`` of a picture's sharper art, or None when it has none (or its file is gone)."""
+    rel = picture.get("sharp")
+    if not rel:
+        return None
+    try:
+        img = _rgba(_open(os.path.join(mode_dir, *str(rel).split("/"))))
+        return img, sharp_scale(_open(picture_path(mode_dir, picture)).size, img.size)
+    except ArtError:
+        return None
+
+
 def _frame_size(p, mode_dir):
     if p.get("frame_w") and p.get("frame_h"):
         return (int(p["frame_w"]), int(p["frame_h"]))

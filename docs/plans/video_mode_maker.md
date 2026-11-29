@@ -227,7 +227,7 @@ machines (section 1b).
 A single press after a charge ("UNLEASH", "THROW IT") is a `timing` phase with a wide
 window; title cards are part of every phase (its `title` and `objective`).
 
-## 3 The document: video_mode.json, format 6
+## 3 The document: video_mode.json, format 7
 
 Format 6 (PAD-1665) plays the rule cards: a card's `when` gained `dir` and its then-steps `on`, `at`, `x`, `y`,
 `spread`, `count`, `colour`, `animation` and the `move` step; a card can be turned `off`; values gained the `timer` type
@@ -323,6 +323,10 @@ frame, the point that sits at a thing's x, y); a default `hitbox`; and `animatio
 with `id`, `frames` (indexes into the sheet), `fps` and `loop`.
 A `hitbox` has a `shape` (`box` with `x`, `y`, `w`, `h`, or `circle` with `x`, `y`, `r`),
 relative to the anchor.
+A picture may also have `sharp` (format 7, PAD-1673): the same sheet drawn larger, 1 to 4 times its size with the
+same layout, for a screen that shows the stage larger than 1360x768 (Spike 3's 1920x1080 at 1.40625). Only that
+machine's picture set carries it; the engine, the app's player and every size in the document stay the plain
+sheet's, so what plays is the same.
 
 `sounds`: `id`, `file`, `role` (`music`, `effect` or `callout`), `volume` (0..1), `loop`,
 `loop_start_s` (where a looping music bed loops back to). Music only (format 2): `fade_s`

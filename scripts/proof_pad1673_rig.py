@@ -1,7 +1,8 @@
 """PAD-1673 emulator proof: the worked example (Night Harbour) played inside a real game on Spike 3, frame for frame
 with the app, on Star Wars ELG 1.10.
 
-    python scripts/proof_pad1673_rig.py <out dir> stage          the recordings and the card's files, as Try it stages them
+    python scripts/proof_pad1673_rig.py <out dir> stage [--sharp] the recordings and the card's files, as Try it stages them
+                                                                 (--sharp: the boat given sharper art, drawn twice as large)
     python scripts/proof_pad1673_rig.py <out dir> app            the app's player, served headless: its frames
     python scripts/proof_pad1673_rig.py <out dir> pairs          app | machine at each chosen step, and the verdict
 
@@ -60,6 +61,16 @@ def stage(out):
                     ignore=shutil.ignore_patterns("machine", "assets.json", SLUG + ".c"))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": "1.10.0"}, f)
+    if "--sharp" in sys.argv:                 # the boat's sharper art: the same shapes drawn twice as large
+        import vm_demo_art
+        from pinball_decryptor.core.video_mode import art as ART
+        from pinball_decryptor.core.video_mode import document as D
+        md = os.path.join(project, "modes", SLUG)
+        src = os.path.join(out, "boat_2x.png")
+        vm_demo_art.sheet(vm_demo_art.boat_frames(2)).save(src)
+        doc = D.load(os.path.join(md, D.FILE_NAME))
+        say("sharper art: boat at %.2fx" % ART.set_sharp(md, doc, "boat", src))
+        D.save(os.path.join(md, D.FILE_NAME), doc)
     from pinball_decryptor.plugins.stern import video_mode_build as VMB
     from pinball_decryptor.plugins.stern import spike3_card, spike3_modes as S3M
     from pinball_decryptor.plugins.stern.ext4 import Ext4Reader

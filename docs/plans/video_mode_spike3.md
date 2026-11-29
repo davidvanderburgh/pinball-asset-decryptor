@@ -164,20 +164,43 @@ same on all (each imports the same presentation calls).
 
 | build | what it needs | done here |
 |---|---|---|
-| Star Wars ELG 1.10 | the screen game's lines | yes: proven (stage 2 and 4) |
-| Fallout LE 0.82 | the lines are found, but its flippers stay live: its flipper flag sync (0x8f96a0) walks a second list first and skips the boards while an entry is pending (0x8f85b0), so the all-flippers off never reaches them (the rig: rules never cleared, 28 flipper fires in the screen game). Needs that sync traced | no |
-| Pokemon LE 0.82, Pokemon Pro 0.87 | the edge point's lines (found: 0x59e444, 0x708144) and the screen game's | lines found, rig run next |
-| Star Wars 2025 LE 0.96, Pro 0.84 | the edge point's lines (0x593414, 0x2b94d4) and the screen game's | lines found, rig run next |
-| Transformers LE 0.96, Walking Dead Remastered LE 0.92 | the screen game's lines | lines found, rig run next |
+| Star Wars ELG 1.10 | the screen game's lines | yes: proven (stages 2 and 4), 15/15 and the control |
+| Star Wars 2025 LE 0.96, Pro 0.84 | the drain's edge point lines (0x593414, 0x2b94d4) and the screen game's | yes: `sgrun.sh` 16/16 each (Action is its LOCKDOWN BUTTON, 26) |
+| Walking Dead Remastered LE 0.92 | the screen game's lines | yes: 16/16 |
+| Pokemon LE 0.82 | the edge point's lines (0x59e444) and the screen game's | yes: 16/16 |
+| Fallout LE 0.82, Pokemon Pro 0.87, Transformers LE 0.96 | more than a port file: the lines are found (and kept in a patch), the buttons are hidden and the ball held, but **the flipper rules stay armed** (the rig: none cleared at sg.on, 27 to 28 flipper fires in the screen game). Their framework's flag sync (Fallout 0x8f96a0) walks a second list and skips the boards while an entry is pending (0x8f85b0), so the all-flippers off never reaches them. Transformers also stops handing its flipper and Start edges to the edge point once the right flipper (which reads held with nothing pressing it) is taken | not yet |
 | Pokemon LE 0.87 | its card is not in the library | cannot be read here |
 
-The lines found for the six are kept out of their ports until each passes `sgrun.sh` (with `TITLE=`, `BTNS=`; the
-first batch showed each title's start needs its own care: Transformers' start loop pressed Start into a second
-player before the screen game).
+Where a port gains the edge point for its buttons (Pokemon LE 0.82, both Star Wars 2025), `value switch_edge_shots 0`
+keeps its shots on the switch_hit sites the rig proved (the runtime's PAD-645 switch; the buttons hook the edge point
+on their own). The edge point also makes their flipper buttons readable for the accessibility flipper hold (PAD-1607),
+the same path. Co-op's lines stay commented there (not proven).
+
+Each run is `sgbatch.sh` over `sgrun.sh` (`TITLE=` the title's env file, `BTNS=` the ids `cabinet_buttons.switch_ids`
+reads off the program, `ACTION_SW=` its Action switch's name), the checks `sgcheck64.py`'s: every press once, the
+hider's takes and give-backs, the flipper rules on the bridge, the ball in the lane, the next ball player 1's.
+
+## Sharper art for the 1920x1080 glass
+
+A picture may name `sharp` (document format 7): the same sheet drawn 1 to 4 times larger (`art.sharp_scale` checks
+the layout: both sides by one factor within a pixel, 4096 a side at most). The editor's picture inspector has a
+**Sharper art** row (Add / Replace / take out; taking it out leaves the file so an undo finds it).
+
+- The machine build writes a second picture set, `<slug>.sharp.padgfx`, where each such picture is its sharper sheet
+  marked with its texel scale in the set file's spare word (16.16); a Spike 3 card takes it under the plain name
+  (`set_files(..., arch="a64")`), a Spike 2 card the plain set.
+- The runtime keeps each picture's size as the mode names it (`lw`, `lh` = texels / scale) beside its texels, and a
+  quad samples the same box from the larger texture: the engine, the app's player and every size in the document are
+  unchanged, so what plays is the same (the engine's pack is byte for byte the same with or without it).
+- Spike 3's cost check counts a picture with sharper art at its sharper size.
+
+Proof: `tests/test_pad1673_sharp_art.py` (the runtime section compiled: a sheet given at 2x with scale 2 gives every
+vertex and texture place of the plain one, its texture uploaded 512x256); on the rig, Night Harbour with the boat's
+sharper art drawn at 2x (`proof_pad1673_rig.py stage --sharp`): both recordings end on the native hashes, the 11
+frames 0.59 to 1.64 of 255 from the app's, and the pictures on GL 8,905 KB against 7,753 KB, exactly the boat's
+1,536 KB sheet for its 384 KB one.
 
 ## Still to do
 
-1. The six builds above: their rig runs with `sgbatch.sh`, then their lines.
-2. Fallout LE 0.82's flipper sync.
-3. Sharper art for the 1920x1080 glass: the picture set's spare word per picture carrying a texel scale, so a picture
-   packed at the screen's scale is sampled from the same boxes the engine (and the app) use, the stage unchanged.
+1. Fallout LE 0.82, Pokemon Pro 0.87 and Transformers LE 0.96: the flipper rule sync of their framework (and
+   Transformers' flipper and Start edges), then their parked lines.

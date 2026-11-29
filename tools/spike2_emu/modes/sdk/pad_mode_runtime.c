@@ -35849,7 +35849,9 @@ static float gfx_stage_w = 1360, gfx_stage_h = 768;
 
 /* pictures and fonts. [0] of the pictures is the plain colour: one white texel. Entries of a set are the main
  * thread's until the set is LOADED, then the renderer writes `tex`; the renderer clears them when it frees the set. */
-struct gfx_pic { unsigned short w, h; unsigned char set, pm; unsigned tex; const unsigned char *px; char name[24]; };
+/* w, h: its texels; lw, lh: its size as the mode's boxes name it (PAD-1673: a sharper picture's texels are its texel
+ * scale times that - the set file's spare word, 16.16 - and a quad samples the same box from them) */
+struct gfx_pic { unsigned short w, h, lw, lh; unsigned char set, pm; unsigned tex; const unsigned char *px; char name[24]; };
 struct gfx_font { unsigned short pic, size, line_h; short ascent; unsigned first, n; unsigned char set; char name[24]; };
 struct gfx_glyph { unsigned short cp, x, y, w, h; short ox, oy, adv; };   /* ox, oy, adv in 1/8 px of the baked size */
 static struct gfx_pic gfx_pic[GFX_PICS + 1];
@@ -36749,6 +36751,8 @@ int pm_gfx_load(const char *file)
         if (!w || !h || w > GFX_SIDE_MAX || h > GFX_SIDE_MAX || (off & 3) ||
             (unsigned long)off + (unsigned long)w * h * 4 > (unsigned long)len)
             GFX_BAD("a picture's size or place is wrong");
+        if (gfx_u32(e + 36) && (gfx_u32(e + 36) < 65536u || gfx_u32(e + 36) > 4u * 65536u))
+            GFX_BAD("a picture's texel scale is not 1 to 4");     /* PAD-1673: the sharper art's */
     }
     for (i = 0; i < n_fonts; i++) {
         const unsigned char *e = m + 24 + 40 * (n_pics + i);
@@ -36764,6 +36768,9 @@ int pm_gfx_load(const char *file)
         p->h = (unsigned short)gfx_u16(e + 26);
         p->px = m + gfx_u32(e + 28);
         p->pm = (unsigned char)(gfx_u32(e + 32) & 1u);       /* flags bit 0: its colours are premultiplied */
+        k = gfx_u32(e + 36);                                 /* PAD-1673: its texel scale, 16.16 (0: 1) */
+        p->lw = k ? (unsigned short)(((unsigned long)p->w * 65536u + (unsigned)k / 2u) / (unsigned)k) : p->w;
+        p->lh = k ? (unsigned short)(((unsigned long)p->h * 65536u + (unsigned)k / 2u) / (unsigned)k) : p->h;
         p->tex = 0;
         p->set = (unsigned char)(s + 1);
     }
@@ -36826,8 +36833,8 @@ int pm_gfx_picture(int set, const char *name)
 int pm_gfx_picture_size(int pic, unsigned *w, unsigned *h)
 {
     if (pic < 1 || pic > GFX_PICS || !gfx_pic[pic].set) return 0;
-    if (w) *w = gfx_pic[pic].w;
-    if (h) *h = gfx_pic[pic].h;
+    if (w) *w = gfx_pic[pic].lw;
+    if (h) *h = gfx_pic[pic].lh;
     return 1;
 }
 
@@ -36895,10 +36902,10 @@ int pm_gfx_quad(const struct pm_quad *q)
         const struct gfx_pic *p;
         if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
         p = &gfx_pic[q->pic];
-        sw = q->sw > 0 ? q->sw : p->w;
-        sh = q->sh > 0 ? q->sh : p->h;
-        u0 = (q->sw > 0 ? q->sx : 0) / p->w; u1 = u0 + sw / p->w;
-        v0 = (q->sh > 0 ? q->sy : 0) / p->h; v1 = v0 + sh / p->h;
+        sw = q->sw > 0 ? q->sw : p->lw;
+        sh = q->sh > 0 ? q->sh : p->lh;
+        u0 = (q->sw > 0 ? q->sx : 0) / p->lw; u1 = u0 + sw / p->lw;
+        v0 = (q->sh > 0 ? q->sy : 0) / p->lh; v1 = v0 + sh / p->lh;
     } else {
         sw = q->sw;
         sh = q->sh;

@@ -49,7 +49,8 @@ rm -f "$D/mode.log"
       n=$(echo "$new" | grep -ao "held at step [0-9]*" | tail -1 | grep -o "[0-9]*$")
       if [ -n "$n" ] && [ ! -f "$OUT/rig_${run}_$(printf %05d "$n").png" ]; then
         sleep 1.5
-        f=$(ls -t "$SD/frames" | head -1); cp "$SD/frames/$f" "$OUT/rig_${run}_$(printf %05d "$n").png"
+        f=$(ls -t "$SD/frames" | sed -n 2p)      # the newest may be half written; the held step is in both
+        cp "$SD/frames/$f" "$OUT/rig_${run}_$(printf %05d "$n").png"
         echo "[vm] $run: held at $n, frame $f"
         from=$(lines); rmd "$SLUG.go"; touchd "$SLUG.go"
         continue

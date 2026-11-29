@@ -3352,6 +3352,9 @@ def screen_game_lines(t, have):
                       for n in EDGE_VALUES if n not in names]
             if e["mode_mask"] and "mode_mask" not in names:
                 lines.append("data %-22s 0x%08x   # the drain's own (PAD-1322)" % ("mode_mask", e["mode_mask"]))
+            if any(n.startswith("switch_hit") for n in names) and "switch_edge_shots" not in names:
+                lines.append("value switch_edge_shots        0    # the edge point is for the buttons; the shots stay "
+                             "the switch_hit sites'")
         else:
             missing.append("switch_edge")
     found = screen_game_a64(t, names.get("ball_launch"), names.get("hook_dispatch"))

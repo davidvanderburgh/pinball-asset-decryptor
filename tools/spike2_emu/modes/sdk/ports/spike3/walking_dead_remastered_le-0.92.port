@@ -604,3 +604,15 @@ value challenge_menu_slot      -1   # a plain challenge: nothing of the game's t
 value challenge_menu_kind      3    # kind 3 sets flag 18 alone (0x1f01e0): the plain challenge game
 value challenge_menu_caption   1920   # CHALLENGE
 value challenge_page_title_max 18   # as Star Wars ELG's (the same 800x480 one-screen cabinet)
+# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this program by the shape Star Wars ELG 1.10's was matched by (s3port.py screen_game_a64)
+site flippers_off        0x00396e70 0xa9bd53f3 0xa9015bf5
+site flippers_on         0x00396f50 0xa9bd53f3 0xa9015bf5
+site flipper_query_call  0x00397020 0x97fddec4 0x360000c0
+site launch_hold_0       0x00368e60 0xa9bf7bf3 0xd00028f3
+site launch_hold_1       0x0036e9a0 0xa9bd53f3 0x900028d3
+site launch_hold_2       0x0036f600 0xa9bf7bf3 0xf00028b3
+site device_fire_0       0x003698c0 0xd10243ff 0x52800023
+site device_fire_1       0x003694d0 0xd10203ff 0xa90463f7
+site device_fire_2       0x00369110 0xd10203ff 0xa90463f7
+site device_fire_3       0x00369cf0 0xa9ba53f3 0xa90263f7
+data plunger_device      0x008862d2

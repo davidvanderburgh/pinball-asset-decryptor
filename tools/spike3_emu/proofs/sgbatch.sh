@@ -18,7 +18,7 @@ total=$(grep -c '|' "$LIST"); done_n=0
 report() {
   [ -n "${PAD_PROGRESS:-}" ] || return 0
   python.exe "C:/Users/david/Documents/development/pad-triage/padtriage_cli.py" progress "$PAD_PROGRESS" \
-    "screen game on $1: $2" --step "sg $1" --count "$done_n/$total" > /dev/null 2>&1 || true
+    "screen game on $1: $2" --step "sg $1" --count "$done_n/$total" < /dev/null > /dev/null 2>&1 || true
 }
 run_one() {   # tag slot envs
   local tag=$1 slot=$2 envs=$3 copy=/var/tmp/pad1673/sgrun_$1.sh

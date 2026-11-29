@@ -1,6 +1,8 @@
 """PAD-1673 GUI shot: the Video modes tab's "Pack for the machine" card with Stern Spike 3 picked and its cost checked.
 
-    python scripts/shot_pad1673.py <project with modes/night_harbour> <out.png>
+    python scripts/shot_pad1673.py <project with modes/night_harbour> <out.png> [pack|inspector]
+
+pack: the "Pack for the machine" card with Spike 3 picked; inspector: the boat picture's inspector (its sharper art).
 
 Served headless from THIS tree (scripts/webui_shot.py) on a scratch copy of the project, muted, no rig; the card is
 shot with Playwright (Edge). Run from a main export for the before shot.
@@ -60,6 +62,17 @@ def main():
                 time.sleep(0.5)
             webui_shot.api(url, "vmodes.select", "night_harbour")
             time.sleep(2)
+            if len(sys.argv) > 3 and sys.argv[3] == "inspector":
+                pg.locator(".vm-grid >> text=boat").first.click()
+                pg.mouse.move(2, 2)                  # no tooltip over the shot
+                time.sleep(2)
+                card = pg.locator(".vm-insp").first
+                card.scroll_into_view_if_needed()
+                time.sleep(1)
+                card.screenshot(path=png)
+                b.close()
+                print("shot", png)
+                return
             webui_shot.api(url, "vmodes.set_machine", "spike3")
             time.sleep(1)
             webui_shot.api(url, "vmodes.pack", False)

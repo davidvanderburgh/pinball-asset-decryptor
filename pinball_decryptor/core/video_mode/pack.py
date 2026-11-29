@@ -121,15 +121,22 @@ def _scaled(img, k):
     return img.convert("RGBa").resize((w, h), Image.Resampling.BOX).convert("RGBA")
 
 
-def collect(mode_dir, doc, trim=True, scale=1.0):
+def collect(mode_dir, doc, trim=True, scale=1.0, sharp=False):
     """Every frame of every picture as an :class:`Item` (at ``scale`` of its size), and the
-    problems met. ``ox, oy, fw, fh`` are in packed texels."""
+    problems met. ``ox, oy, fw, fh`` are in packed texels. ``sharp`` (PAD-1673: a machine whose screen
+    shows the stage larger): a picture with sharper art counts at its sharper size."""
     items, problems = [], []
     tiled = tiled_pictures(doc)
     for p in (doc.get("assets") or {}).get("pictures") or []:
         pid = p.get("id")
         try:
             frames = ART.load_frames(mode_dir, p)
+            got = ART.sharp_sheet(mode_dir, p) if sharp else None
+            if got:
+                img, k = got
+                plain = ART._open(ART.picture_path(mode_dir, p)).size
+                frames = [img.crop((int(round(x * k)), int(round(y * k)), int(round((x + w) * k)),
+                                    int(round((y + h) * k)))) for x, y, w, h in ART.frame_boxes(p, plain)]
         except ART.ArtError as e:
             problems.append("Picture \"%s\": %s" % (pid, e))
             continue
@@ -318,7 +325,8 @@ def pack(mode_dir, doc, machine=B.DEFAULT, fonts=True, resolve_font=None, trim=T
     t0 = time.perf_counter()
     m = B.machine(machine)
     limit = int(m["atlas"])
-    items, problems = collect(mode_dir, doc, trim, float(m["art_scale"]))
+    items, problems = collect(mode_dir, doc, trim, float(m["art_scale"]),
+                              sharp=bool(m.get("screen")) and (B.stage_scale(m["key"]) or 1) > 1)
     font_meta = {}
     if fonts:
         fi, font_meta, fp = bake_fonts(mode_dir, doc, resolve_font, float(m["art_scale"]))

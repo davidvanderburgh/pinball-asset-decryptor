@@ -3813,7 +3813,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
-        result.asset_files.extend(VMB.set_files(project, slug))     # PAD-1660: a video mode's pictures beside it
+        result.asset_files.extend(VMB.set_files(project, slug, arch))   # PAD-1660: its pictures; PAD-1673: sharper
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

@@ -24,6 +24,8 @@ const T = {
     + "sprite with its frames.",
   anchor: "The anchor: the point of the frame that sits where the thing is placed on the stage. Drag the cross.",
   hitbox: "What collides: drag inside it to move it, drag its corner handle to size it. Relative to the anchor.",
+  sharp: "The same picture drawn larger (1 to 4 times, the same layout), for a screen that shows the stage larger than " +
+    "1360 × 768: Spike 3's 1920 × 1080 draws it at 1.41×. Only that machine's card carries it; play and sizes stay this picture's.",
   fps: "How many frames a second the animation plays (1 to 60; the machine steps 60 times a second).",
   touch: "Open this frame in the pixel editor to touch it up. Frames up to 512 pixels a side.",
   layers: "A phase's background, back to front. Still: drawn once. Tiled: repeated across the stage. Scrolling: "
@@ -276,6 +278,15 @@ function SpriteInspector({ p, running }) {
           onChange=${setShape} />
         ${hb ? html`<span></span><span class="mono small muted">${hb.shape === "circle" ? `at ${hb.x}, ${hb.y} · r ${hb.r}`
           : `${hb.x}, ${hb.y} · ${hb.w} × ${hb.h}`}</span>` : null}
+        <label class="vm-lbl" ...${tip(T.sharp)}>Sharper art</label>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          ${p.sharp ? html`<${Chip} sm title=${p.sharp.file}>${p.sharp.w} × ${p.sharp.h} · ${p.sharp.k.toFixed(2)}×<//>
+            <${Button} size="sm" kind="ghost" icon="trash" disabled=${running} title="Take the sharper art out"
+              onClick=${() => call("vmodes.set_sharp", p.id, false)} />`
+          : html`<span class="small muted">none: scaled up on larger screens</span>`}
+          <${Button} size="sm" icon="image" disabled=${running || p.missing} title=${T.sharp}
+            onClick=${() => call("vmodes.set_sharp", p.id, true)}>${p.sharp ? "Replace…" : "Add…"}<//>
+        </div>
       </div>
     </div>
     ${p.frames > 1 ? html`<div class="vm-strip-row">

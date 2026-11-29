@@ -123,8 +123,25 @@ END line) is `tools/padvm/padvm_play.h`, shared with Barrels of Fun's runtime.
   Alien 4.1.2 and on Alien 4.0 (from its restore image) - "the game's score call from the mode's file", END at the
   native hash, "paid 500000 into the game's score: player 1 0 -> 500000", the game running on; and the 4.1.2 mode
   played on 4.0: "this game program is not the one the mode's score places were found in", no pay, END still at the
-  native hash. Queen's and ABBA's programs: their rig images were pruned, so they are found the same way once
-  prepared (an unfound one says so and does not pay).
+  native hash. Queen 2.1G and ABBA 1.41 / 1.45 keep their symbols (the door's own lookup); the signatures, run
+  on them as a check, give exactly their symbol tables' four places too.
+
+## Predator (FAST Neuron; emulator, hidden, muted; `PROOF_RIG=pb_emu tools/padvm/proof_pbio.sh`)
+
+The same two programs as the other PB titles, so the same runtime (`padvm_pbio.so`) with a second board protocol,
+`tools/padvm/pbio_fast.h` (the `.vmcfg`'s `proto fast`; `plugins/pb/video_modes.py` reads Predator from
+`tools/pb_emu/pbtitles.py`): the FAST lines as Barrels of Fun's door reads them, the flippers' and the auto-launcher's
+drivers (`block 16`) turned off with `TL:` and given back. Three things Predator does its own way, read off its
+program (it keeps full symbols): its FAST code wraps the port in a FILE (`fdopen`) and reads lines with `fgets` in
+an OS thread of its own (`fast_thread`), so the runtime wraps `fgets` on the board's ports; a FAST board sends a
+line only when a switch changes (a ball resting in the shooter lane sends none), so the play is also ticked from
+`pth_nap`, which every FreeWPC task sleeps through; and a play is paid from there too, inside a game task on the main
+thread, never from the board's thread. The rig (`tools/pb_emu/run_game.sh`) takes `PADVM_DIR`. Proven on Predator
+1.0.1: a game started (four coins a credit), the play asked for with the ball in the shooter lane, the drivers off
+(`8 9 A B 14 15` flippers, `10` the auto-launcher), `END steps=3141 hash=01442fa9ef7e2654 outcome=1 score=33000`,
+the drivers back, "paid 500000 into the game's score: player 1 0 -> 500000", the game running on; the mode drawn
+over Predator's 1920x1080 screen (`after_pb_predator_game.png`). Alien 4.1.2 and Labyrinth replayed after the change:
+the same hashes, Alien paid.
 
 ## Proof on Alien (emulator, hidden, muted; `tools/padvm/proof_pbio.sh`)
 
@@ -290,8 +307,8 @@ each column and `tests/test_pad1677_other_makers.py` keeps this table and `budge
 In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
-1. **Pinball Brothers, the rest.** Queen's and ABBA's programs checked against the signatures (their rig images to be
-   prepared again). Predator (FAST, `tools/pb_emu`): the same two parts, its buttons from FAST lines as `padvm_fast.c` reads them, its flippers off with `TL:`.
+1. **Pinball Brothers, the rest.** Predator's update (its `/opt/game` only: wrappers that start the real programs with
+   the runtime, tried in its rig as a stacked delta).
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):

@@ -28,7 +28,8 @@ ENGINE = ("fast", "pbio")
 def sources(name):
     if name not in ENGINE:
         return [os.path.join(HERE, RUNTIMES[name][0])]
-    return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_play.h"),
+    extra = [os.path.join(HERE, "pbio_fast.h")] if name == "pbio" else []
+    return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_play.h")] + extra + [
             os.path.join(ENG, "vm_engine.h"), os.path.join(ENG, "vm_engine.c"), os.path.join(ENG, "vm_host.c")]
 
 

@@ -128,12 +128,24 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"
 fi
+# PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_pbio.so (its FAST path, the
+# folder's `proto fast`) goes in front of the shim in both programs (vidprog inherits it through pinprog's own
+# restart of it), reading the folder the app built (plugins/pb/video_modes.py), copied into the rig.
+VM_PRE=""
+VM_ENV=""
+if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
+    rm -rf "$PB_RIG/vm"; cp -r "$PADVM_DIR" "$PB_RIG/vm"; chmod -R a+rwX "$PB_RIG/vm"
+    cp -f "${PADVM_SO:-$(dirname "$0")/../padvm/padvm_pbio.so}" "$PB_RIG/padvm_pbio.so"; chmod 755 "$PB_RIG/padvm_pbio.so"
+    VM_PRE="$PB_RIG/padvm_pbio.so:"
+    VM_ENV="PADVM_DIR=$PB_RIG/vm "
+    echo "run_game.sh: video mode folder $PB_RIG/vm (from $PADVM_DIR)"
+fi
 # The video link: pinprog's fixed TCP 5555, moved per slot by the shim.
 VIDPORT=$((15555 + PB_SLOT))
 GST="GST_PLUGIN_SYSTEM_PATH=$PB_ENV/lib/gstreamer-1.0 GST_PLUGIN_SCANNER=$PB_ENV/libexec/gstreamer-1.0/gst-plugin-scanner GST_REGISTRY=$PB_ROOT/gst-registry.bin"
 ENVS="PATH=$PB_RIG/bin:/usr/local/bin:/usr/bin:/bin HOME=$PB_RIG/home USER=$PB_USER LANG=C.UTF-8 \
 DISPLAY=$DISP $AUDIO_ENV PB_MARK=$PB_RIG PB_DEV=$PB_RIG/dev PB_VIDPORT=$VIDPORT \
-PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
+PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} ${VM_ENV}LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=${VM_PRE}$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
 
 # vidprog (the game's user) writes its frame rate here (pbshim.c)
 : > "$PB_RIG/fps.log"; chmod 666 "$PB_RIG/fps.log"

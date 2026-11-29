@@ -91,6 +91,7 @@ static volatile int n_held_back, n_game_coils;
 static double both_since;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame split over reads */
+#include "pbio_fast.h"
 
 static void our_frame(const uint8_t *f, size_t n)
 {
@@ -104,6 +105,7 @@ static void our_frame(const uint8_t *f, size_t n)
 
 static void coils(int on)
 {
+    if (C.fast) { fast_drivers(!on); return; }          /* a FAST Neuron: the flippers and the launcher, by TL: */
     uint8_t f[3] = {0xA3, 0x14, (uint8_t)(on ? (game_coils < 0 ? 1 : game_coils) : 0)};
     our_frame(f, 3);
     say("%s: the coils %s (0x14 %d)", C.slug, on ? "back as the game had them" : "off for the play", f[2]);
@@ -211,6 +213,8 @@ static void pay(long pts)
     say("%s: paid %ld into the game's score: player %d %s -> %s", C.slug, pts, up, before, after);
 }
 
+static volatile long pay_owed;                     /* a FAST game's play, to pay from inside a game task */
+
 static void rules_finish(const char *why, int from_outside)
 {
     if (!playing) return;
@@ -221,10 +225,12 @@ static void rules_finish(const char *why, int from_outside)
         S->stop_seq++;
     } else if (S && S->outcome >= 0) {                  /* the engine's own end, won or lost: it pays */
         long pts = (long)S->score * C.pay_scale;
-        pay(pts < C.pay_floor ? C.pay_floor : pts);
+        if (pts < C.pay_floor) pts = C.pay_floor;
+        if (C.fast) pay_owed = pts;                     /* the board's own OS thread: paid in a game task (pth_nap) */
+        else pay(pts);
     }
     say("%s: the play is over for the rules (%s); %d presses of its buttons kept from the game, %d of the game's "
-        "coil commands turned off", C.slug, why, n_held_back, n_game_coils);
+        "coil commands turned off", C.slug, why, n_held_back, C.fast ? n_game_tl : n_game_coils);
 }
 
 /* the rules' side of a play: start, the screen's end, the ends from outside */
@@ -235,7 +241,7 @@ static void rules_tick(void)
         if (S->start_seq != seen_start) seen_start = S->start_seq;
         if (start_token()) { rules_begin("asked for"); return; }
         if (C.start_ms > 0) {
-            int ready = S->lv[C.sw_left] && S->lv[C.sw_right] && (C.hold < 0 || S->lv[C.hold]) && game_coils == 1;
+            int ready = S->lv[C.sw_left] && S->lv[C.sw_right] && (C.hold < 0 || S->lv[C.hold]) && (C.fast ? fast_flippers_on() : game_coils == 1);
             double now = now_s();
             if (!ready) both_since = 0;
             else if (!both_since) both_since = now;
@@ -308,10 +314,59 @@ HOOK ssize_t read(int fd, void *buf, size_t n)
     for (;;) {
         ssize_t r = real_read(fd, buf, n);
         if (role != 1 || !C.ok || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
-        size_t k = board_in(fd, (uint8_t *)buf, (size_t)r);
+        size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
         /* all of it was ours (an ACK): read on, as if it had never come (a non-blocking port says so) */
+    }
+}
+
+/* a FAST game that reads its board through the C library's FILE (Predator's fast_read: fgets on an fdopen'd port,
+ * in an OS thread of its own): each line handled whole, our own replies read past, the play ticked */
+HOOK char *fgets(char *s, int n, FILE *f)
+{
+    static char *(*next)(char *, int, FILE *);
+    if (!next) next = (char *(*)(char *, int, FILE *))dlsym(RTLD_NEXT, "fgets");
+    for (;;) {
+        char *r = next(s, n, f);
+        if (!r || role != 1 || !C.ok || !C.fast) return r;
+        int fd = fileno(f);
+        if (fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        int keep = fast_fgets_line(fd, s);
+        rules_tick();
+        if (keep) return r;
+    }
+}
+
+/* every FreeWPC task sleeps through task_sleep -> pth_nap, on the main thread inside a game task: where a FAST
+ * game's play is paid, as an I/O-board game's is from inside its own read */
+typedef struct { long sec, usec; } pad_pth_time_t;
+HOOK int pth_nap(pad_pth_time_t t)
+{
+    static int (*next)(pad_pth_time_t);
+    if (!next) next = (int (*)(pad_pth_time_t))dlsym(RTLD_NEXT, "pth_nap");
+    if (role == 1 && pay_owed > 0) {
+        long p = pay_owed;
+        pay_owed = 0;
+        pay(p);
+    }
+    /* a FAST board pushes a line only when a switch changes (a ball resting in the shooter lane: none), so its
+     * play is ticked here too, as the game's own tasks run */
+    if (role == 1 && C.ok && C.fast) rules_tick();
+    return next(t);
+}
+
+/* the same for a game whose serial reads come through _FORTIFY_SOURCE's __read_chk */
+HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
+{
+    static ssize_t (*next)(int, void *, size_t, size_t);
+    if (!next) next = (ssize_t (*)(int, void *, size_t, size_t))dlsym(RTLD_NEXT, "__read_chk");
+    for (;;) {
+        ssize_t r = next(fd, buf, n, buflen);
+        if (role != 1 || !C.ok || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
+        rules_tick();
+        if (k > 0) return (ssize_t)k;
     }
 }
 
@@ -342,9 +397,10 @@ HOOK ssize_t write(int fd, const void *buf, size_t n)
     uint8_t stack[512], *b = n <= sizeof stack ? stack : malloc(n);
     if (!b) return real_write(fd, buf, n);
     memcpy(b, buf, n);
-    board_fd = fd;
+    if (!C.fast) board_fd = fd;
     pthread_mutex_lock(&wr_mx);
-    game_out(b, n);
+    if (C.fast) fast_out((char *)b, n);
+    else game_out(b, n);
     ssize_t r = real_write(fd, b, n);
     pthread_mutex_unlock(&wr_mx);
     if (b != stack) free(b);
@@ -356,6 +412,7 @@ static void mark(int fd, const char *p)
     if (fd >= 0 && fd < MAXFD) {
         is_port[fd] = (unsigned char)(p && (strstr(p, "ttyACM") || strstr(p, "ttyUSB")));
         rx[fd].need = 0;
+        if (is_port[fd] && role == 1 && C.ok) say("the game opened its board's port %s (fd %d)", p, fd);
     }
 }
 
@@ -379,6 +436,32 @@ HOOK int open64(const char *p, int fl, ...)
     va_end(ap);
     if (!real_open64) real_open64 = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
     int fd = real_open64(p, fl, mode);
+    mark(fd, p);
+    return fd;
+}
+
+HOOK int openat(int dfd, const char *p, int fl, ...)
+{
+    static int (*next)(int, const char *, int, ...);
+    va_list ap;
+    va_start(ap, fl);
+    int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat");
+    int fd = next(dfd, p, fl, mode);
+    mark(fd, p);
+    return fd;
+}
+
+HOOK int openat64(int dfd, const char *p, int fl, ...)
+{
+    static int (*next)(int, const char *, int, ...);
+    va_list ap;
+    va_start(ap, fl);
+    int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
+    va_end(ap);
+    if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
+    int fd = next(dfd, p, fl, mode);
     mark(fd, p);
     return fd;
 }

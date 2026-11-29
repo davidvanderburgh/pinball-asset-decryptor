@@ -82,6 +82,7 @@ static struct {
     int scoreat_bps;
     unsigned long scoreat_size;
     unsigned long long scoreat_hash;
+    int fast;                         /* proto fast: the game's boards are a FAST Neuron (Predator: pbio_fast.h) */
     int scr[4], scr_of[2];            /* the screen the play is on: x y w h of the window's W H (0: all of it) */
     pic_t pics[64];
     int npics;
@@ -180,6 +181,7 @@ static void load_cfg(int pack)
             C.scr_of[0] = v[4]; C.scr_of[1] = v[5];
         }
         else if (!strncmp(line, "pay ", 4) && ints(line + 4, v, 2) == 2) { C.pay_scale = v[0]; C.pay_floor = v[1]; }
+        else if (!strcmp(line, "proto fast")) C.fast = 1;
         else if (!strncmp(line, "scoreat ", 8))
             sscanf(line + 8, "%lu %lu %lu %lu %d %lu %llx", &C.scoreat[0], &C.scoreat[1], &C.scoreat[2],
                    &C.scoreat[3], &C.scoreat_bps, &C.scoreat_size, &C.scoreat_hash);

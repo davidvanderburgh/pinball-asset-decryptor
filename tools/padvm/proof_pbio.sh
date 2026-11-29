@@ -7,15 +7,20 @@
 # it go on, wait for the END line; PROOF_EXTRA=<script> is sourced once the play has begun.
 set -u
 VMD=$1; OUT=$2; PFX=$3; UPD=${4:-/mnt/d/Pinball/images/Pinball Brothers/pbap412.upd}
-T=$(cd "$(dirname "$0")/../pbio_emu" && pwd)
-. "$T/pbiopath.sh"
-R=$PBIO_RIG
+# PROOF_RIG=pb_emu: Predator on its FAST rig (tools/pb_emu; UPD its 1.0.1 delta), the same steps
+RIG=${PROOF_RIG:-pbio_emu}
+T=$(cd "$(dirname "$0")/../$RIG" && pwd)
+if [ "$RIG" = pb_emu ]; then
+    . "$T/pbpath.sh"; R=$PB_RIG; COIN=5; NCOIN=5; START=10; alive() { pb_game_alive; }
+else
+    . "$T/pbiopath.sh"; R=$PBIO_RIG; COIN=82; NCOIN=4; START=75; alive() { pbio_game_alive; }
+fi
 mkdir -p "$OUT"
 exec > >(tee "$OUT/${PFX}_run.txt") 2>&1
 ctl() { bash "$T/ctl.sh" "$@"; }
 say() { echo "[$(date +%T)] $*"; }
 balls() { ctl state | python3 -c 'import json,sys; print(json.load(sys.stdin)["balls"])'; }
-coils_on() { ctl state | python3 -c 'import json,sys; print(json.load(sys.stdin)["coils"]["enabled"])'; }
+coils_on() { ctl state | python3 -c 'import json,sys; print(json.load(sys.stdin).get("coils", {}).get("enabled", "-"))'; }
 export PAD_VISIBLE=0
 PADVM_DIR=$VMD bash "$T/watch.sh" "$UPD" > "$OUT/${PFX}_watch.log" 2>&1
 grep -q "running=1\|attract" "$OUT/${PFX}_watch.log" || { say "the game did not come up"; tail -5 "$OUT/${PFX}_watch.log"; exit 3; }
@@ -24,9 +29,9 @@ LOG=$R/vm/padvm.log
 CFG=$R/vm/$SLUG.vmcfg
 L=$(awk '/^buttons /{print $2}' "$CFG"); RB=$(awk '/^buttons /{print $3}' "$CFG")
 sleep 3
-for _ in 1 2 3 4; do ctl tap 82 >/dev/null; sleep 1.4; done   # Alien: four coins a credit, ~1 s apart
-sleep 1; ctl tap 75 >/dev/null
-for _ in $(seq 1 60); do balls | grep -q "'shooter': 1" && break; sleep 1; done
+for _ in $(seq 1 $NCOIN); do ctl tap $COIN >/dev/null; sleep 1.4; done   # Alien: four coins a credit, ~1 s apart
+sleep 1; ctl tap $START >/dev/null
+for _ in $(seq 1 60); do balls | grep -qE "'shooter': (1|True)" && break; sleep 1; done
 say "balls $(balls), coils enabled $(coils_on)"
 bash "$T/shot.sh" "$OUT/${PFX}_before_full.png" main >/dev/null 2>&1
 if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
@@ -52,4 +57,4 @@ say "after: balls $(balls), coils enabled $(coils_on)"
 echo "--- padvm.log"
 cat "$LOG"
 cp "$LOG" "$OUT/${PFX}_padvm.log"
-pbio_game_alive && echo "game still running" || echo "GAME GONE"
+alive && echo "game still running" || echo "GAME GONE"

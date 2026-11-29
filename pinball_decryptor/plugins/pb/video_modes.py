@@ -29,16 +29,33 @@ _TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.di
                       "tools")
 
 
-def _titles_module():
-    spec = importlib.util.spec_from_file_location("pad_pbiotitles", os.path.join(_TOOLS, "pbio_emu", "pbiotitles.py"))
+def _load(name, rel):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(_TOOLS, *rel))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
+def _titles_module():
+    """Every PB title in one table: the I/O-board ones (tools/pbio_emu/pbiotitles.py) as they are, and the FAST ones
+    (Predator, tools/pb_emu/pbtitles.py) in the same shape: switch numbers as ints, ``shooter``, ``fast`` with the
+    drivers that launch the ball, and ``dir`` "" (its game is the update's whole /opt/game, not /game/<dir>)."""
+    import types
+    merged = dict(_load("pad_pbiotitles", ("pbio_emu", "pbiotitles.py")).TITLES)
+    for key, t in _load("pad_pbtitles", ("pb_emu", "pbtitles.py")).TITLES.items():
+        merged[key] = {"name": t["title"], "switches": {int(k): v for k, v in t["switches"].items()},
+                       "shooter": t["shooter_switch"], "dir": "", "fast": list(t.get("launch_drivers", []))}
+    return types.SimpleNamespace(TITLES=merged)
+
+
 def titles():
-    """The I/O-board titles (``alien``, ``abba``, ``queen``)."""
+    """Every PB title: the I/O-board ones (``abba``, ``alien``, ``queen``) and the FAST one (``predator``)."""
     return sorted(_titles_module().TITLES)
+
+
+def io_titles():
+    """The titles on PB's own I/O boards, whose update the machine installs under /game/<dir> (:func:`write_update`)."""
+    return sorted(k for k, t in _titles_module().TITLES.items() if t.get("dir"))
 
 
 def _switch(t, *names):
@@ -71,6 +88,8 @@ def cfg_lines(title):
              "ends %s" % " ".join(str(x) for x in ends) if ends else "",
              # the flippers launch Queen's ball: holding both there is no way to start a play
              "start %d" % (0 if _switch(t, "LAUNCH BUTTON") is None else START_MS)]
+    if "fast" in t:                                   # a FAST Neuron: its lines, and the auto-launcher held off
+        lines += ["proto fast"] + (["block %s" % " ".join(str(d) for d in t["fast"])] if t["fast"] else [])
     return [x for x in lines if x]
 
 

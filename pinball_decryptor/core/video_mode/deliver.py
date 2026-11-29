@@ -57,9 +57,9 @@ def title_of(machine, src):
     if machine == "pb":
         from ...plugins.pb import formats
         key = formats.detect_game(src)
-        if key not in _plugin("pb").titles():
+        if key not in _plugin("pb").io_titles():
             raise Refused("%s is not an update for a Pinball Brothers game with PB's own boards (%s)%s."
-                          % (os.path.basename(src), ", ".join(_plugin("pb").titles()),
+                          % (os.path.basename(src), ", ".join(_plugin("pb").io_titles()),
                              ": Predator's video modes are not made yet" if key == "predator" else ""))
         return key
     raise Refused("Make the machine's files is for Barrels of Fun, Pinball Brothers, The Big Lebowski and "

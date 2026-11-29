@@ -575,3 +575,19 @@ def test_stripped_pinball_brothers_program_still_pays():
     # a section of another size (another layout): no score, rather than a wrong one
     bad = _elf([(".text", taddr, bytes(code))] + [(n, places[n], secs[n]["size"] + 8) for n in sorted(secs)])
     assert SS.find(bad) is None
+
+
+def test_predator_plays_on_its_fast_board():
+    """Pinball Brothers' Predator (a FAST Neuron, tools/pb_emu): the PB runtime's FAST path (`proto fast`), its own
+    buttons, the auto-launcher held off (`block`), the shooter lane; the I/O-board titles alone get the conf update."""
+    from pinball_decryptor.plugins.pb import video_modes as PV
+    assert "predator" in PV.titles() and "predator" not in PV.io_titles() and PV.io_titles() == ["abba", "alien", "queen"]
+    assert PV.buttons("predator") == (8, 16, 18, "LAUNCH")
+    lines = PV.cfg_lines("predator")
+    assert lines == ["hide 9 17", "hold 31", "ends 11 0", "start 1000", "proto fast", "block 16"]
+    assert "proto fast" not in PV.cfg_lines("alien")
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_pbio.c"), encoding="utf-8").read()
+    assert '#include "pbio_fast.h"' in src and "HOOK char *fgets(" in src and "HOOK int pth_nap(" in src
+    assert "if (C.fast) pay_owed = pts;" in src                # paid from inside a game task, not the board's thread
+    play = open(os.path.join(REPO, "tools", "padvm", "padvm_play.h"), encoding="utf-8").read()
+    assert 'strcmp(line, "proto fast")' in play

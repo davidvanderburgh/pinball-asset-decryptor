@@ -328,7 +328,9 @@ _MUSIC_FINGERPRINT_PREREQ = Prerequisite(
     reason="Identify songs with Auto-name music (optional).",
     install_hint=("Install fpcalc (brew install chromaprint on macOS, "
                   "apt-get install libchromaprint-tools on Debian/Ubuntu) "
-                  "or an FFmpeg build with the Chromaprint muxer."),
+                  "or an FFmpeg build with the Chromaprint muxer (on "
+                  "Windows, the full build: winget install Gyan.FFmpeg, "
+                  "not Essentials)."),
     mac_pkg="chromaprint")
 
 _EXT4_GROW_REASON = (

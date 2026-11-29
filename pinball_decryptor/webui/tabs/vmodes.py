@@ -19,6 +19,7 @@ The rules live in :mod:`...core.video_mode.art` and :mod:`...core.video_mode.pac
 import base64
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ from .. import compat
 from .base import TabService, rpc
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
+
+log = logging.getLogger(__name__)
 
 INTRO = ("Small games played on the screen with the flipper buttons and Action while the ball is held. Bring in "
          "their pictures here and see what they cost on the machine.")
@@ -46,6 +49,11 @@ TOUCH_MAX = 512          # the pixel editor's canvas: a frame up to this a side
 def _mods():
     from ...core.video_mode import art as A, budgets as B, document as D, pack as P
     return A, B, D, P
+
+
+def _deliver():
+    from ...core.video_mode import deliver
+    return deliver
 
 
 class VideoModesTab(VmMachineMixin, TabService):
@@ -211,7 +219,8 @@ class VideoModesTab(VmMachineMixin, TabService):
         from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
                  starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
-                 machines=[{"key": k, "label": B.MACHINES[k]["label"]} for k in B.ORDER])
+                 machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+                           for k in B.ORDER])
         mfr = getattr(self.window, "current_mfr", None)
         if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
             self._doc = None
@@ -1026,6 +1035,46 @@ class VideoModesTab(VmMachineMixin, TabService):
                 report = {"ok": False, "problems": ["The pack failed: %s" % e], "sprites": [], "atlases": []}
             self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
         threading.Thread(target=work, daemon=True, name="vmodes-pack").start()
+        return True
+
+    @rpc
+    def make_files(self):
+        """Make the machine's files (PAD-1677): from the game's own file the user brings, what the machine picked
+        takes - a Pinball Brothers update, an American Pinball package, or the folder a Barrels of Fun / Big
+        Lebowski multi-boot update carries. Packed first, and refused over budget as Pack for the card is."""
+        _, _, _, P = _mods()
+        V = _deliver()
+        machine = self.get("machine") or "spike2"
+        if self._doc is None or machine not in V.SOURCES:
+            return False
+        what, types = V.SOURCES[machine]
+        start = self.window.last_browse_dir("vmodes_game") if hasattr(self.window, "last_browse_dir") else ""
+        got = compat.filedialog.askopenfilename(title="Bring %s" % what, filetypes=types,
+                                                initialdir=start if start and os.path.isdir(start) else "")
+        src = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not src:
+            return False
+        self._pack_id += 1
+        pid = self._pack_id
+        md, doc, slug = self._mode_dir(), self._doc, self._slug
+        self.set(packing=True, written="Making the machine's files from %s…" % os.path.basename(src))
+
+        def work():
+            written, report = "", None
+            try:
+                pk = P.for_card(md, doc, machine)
+                report = pk.report
+                written = V.make(machine, md, doc, slug, src)["msg"]
+            except P.OverBudget as e:
+                report = e.report
+                written = "Not made: the mode is over what the machine takes."
+            except V.Refused as e:
+                written = "Not made: %s" % e
+            except Exception as e:                       # noqa: BLE001 - said on the page
+                log.exception("vmodes: make the machine's files")
+                written = "Not made: %s" % e
+            self.ctx.loop.post(lambda: self._pack_done(pid, report, written))
+        threading.Thread(target=work, daemon=True, name="vmodes-files").start()
         return True
 
     def _pack_done(self, pid, report, written):

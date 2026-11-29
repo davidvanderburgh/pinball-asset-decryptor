@@ -162,6 +162,18 @@ SCREEN=$(tget screen); SCREEN=${SCREEN:-2166x768}
 VIDARGS=$(tget vidargs)
 echo "$SCREEN" > "$PBIO_RIG/window"
 
+# PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_pbio.so is preloaded into
+# pinprog (the buttons, the coils, start and end) and vidprog (the engine and the screen), both reading the
+# folder the app built (plugins/pb/video_modes.py), copied into the rig: /mnt/log/vm in the machine's root.
+VM_PIN=""
+VM_VID=""
+if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
+    rm -rf "$PBIO_RIG/vm"; cp -r "$PADVM_DIR" "$PBIO_RIG/vm"; chmod -R a+rwX "$PBIO_RIG/vm"
+    cp -f "${PADVM_SO:-$PBIO_TOOLS/../padvm/padvm_pbio.so}" "$PBIO_RIG/padvm_pbio.so"
+    VM_PIN="LD_PRELOAD=/mnt/log/padvm_pbio.so PADVM_DIR=/mnt/log/vm "
+    VM_VID="/mnt/log/padvm_pbio.so:"
+    echo "run_game.sh: video mode folder $PBIO_RIG/vm (from $PADVM_DIR)"
+fi
 R=$PBIO_RIG/root
 cat > "$PBIO_RIG/inner.sh" <<EOF
 # in private mount + network namespaces (run_game.sh)
@@ -189,7 +201,7 @@ else
 fi
 export DISPLAY=$DISP SDL_AUDIODRIVER=$SDLAUDIO HOME=/root TERM=linux
 DROP=-sys_time,-sys_boot,-sys_module,-sys_rawio,-mknod
-setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && exec ./pinprog -o /mnt/log/pinprog.log' \
+setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && ${VM_PIN}exec ./pinprog -o /mnt/log/pinprog.log' \
     > $PBIO_RIG/pinprog.out 2>&1 < /dev/null &
 PIN=\$!
 echo \$PIN > $PBIO_RIG/game.pid
@@ -197,7 +209,7 @@ echo \$PIN > $PBIO_RIG/game.pid
 (
     while kill -0 \$PIN 2>/dev/null; do
         sleep 1
-        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && LD_PRELOAD=/usr/lib/pbioshim.so PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
+        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && LD_PRELOAD=${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
             >> $PBIO_RIG/vidprog.out 2>&1 < /dev/null &
         echo \$! > $PBIO_RIG/vidprog.pid
         echo \$PIN \$! > $PBIO_RIG/game.pids

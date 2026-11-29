@@ -59,13 +59,18 @@ from s1early import EarlyParser
 TROUGH_SLOTS = [(8, 14), (8, 13), (8, 12), (8, 11), (8, 10), (8, 9)]  # #1..#6
 SHOOTER = (9, 1)
 START = (1, 11)
+#: how long a coin or Start press is held (S1_PULSE_S): the older framework's titles (Whoa Nellie, can crusher,
+#: Primus) run several times slower in the emulator and miss a 0.35 s press (PAD-1677)
+PULSE_S = float(os.environ.get("S1_PULSE_S", "0.35"))
 LEFT_COIN = (1, 16)
 # Coils whose fire means "the game wants a ball moved out of the trough".
 # For GOT LE, (9,2) is the trough eject proper (it RETRIES until the
 # shooter-lane switch closes); the node-1 idx 1/2 fires observed at game
 # start are kept as belt-and-braces triggers.
 TROUGH_COILS = {(1, 1), (1, 2), (9, 2)}
-LAUNCH_AFTER = 2.5               # s in the shooter lane before "plunging"
+#: s in the shooter lane before "plunging" (the player the rig stands in for). S1_LAUNCH_AFTER=0: never by itself -
+#: the ball waits there for `s1ball.py plunge` or the game's own plunger coil (PAD-1677: a video mode holds it there)
+LAUNCH_AFTER = float(os.environ.get("S1_LAUNCH_AFTER", "2.5"))
 ARM_WINDOW = 30.0                # s a start/drain arms the serve reaction
 
 # CPU-SPI file bits (empirical, system-level — the same on GOT LE and
@@ -260,7 +265,8 @@ class Keeper:
             f.write(pack_input(self.closed_slots(), self.seq))
         os.replace(tmp, self.auto_path)
 
-    def pulse(self, slot, secs=0.35):
+    def pulse(self, slot, secs=None):
+        secs = max(secs or 0.35, PULSE_S)
         self.pulses[slot] = time.monotonic() + secs
         self.write_state()
 
@@ -417,7 +423,7 @@ class Keeper:
                 and now >= self.no_serve_until):
             self.balls -= 1
             self.in_shooter = True
-            self.launch_at = now + LAUNCH_AFTER
+            self.launch_at = now + LAUNCH_AFTER if LAUNCH_AFTER > 0 else None
             self.armed_until = now + ARM_WINDOW   # keep armed for the launch
             print("serve: ball -> shooter lane (%d left in trough)"
                   % self.balls, flush=True)
@@ -616,8 +622,8 @@ class Keeper:
             if (self.coin_queue and now >= serial_release
                     and self.coin not in self.pulses):
                 self.coin_queue -= 1
-                self.pulses[self.coin] = now + 0.35
-                serial_release = now + 0.95
+                self.pulses[self.coin] = now + PULSE_S
+                serial_release = now + PULSE_S + 0.6
                 changed = True
             if self.in_shooter and self.launch_at and now >= self.launch_at:
                 self.in_shooter = False

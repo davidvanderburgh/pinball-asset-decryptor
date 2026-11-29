@@ -199,6 +199,22 @@ if [ -n "${BOF_MENU_SO:-}" ] && [ -f "$BOF_MENU_SO" ]; then
     echo "run_game.sh: holding EXIT (switch 5) 5 s asks for a restart ($BOF_RIG/padmenu.restart)"
 fi
 
+# PAD-1677: PADVM_DIR=<folder> plays a video mode in the game: tools/padvm/padvm_fast.so goes in front of
+# everything (it wraps dlsym, so it must see the game's GL lookups first) and reads the folder the app built
+# (plugins/bof/video_modes.py), copied into the rig as the game's own user's, so its log and the proofs'
+# trigger files (<slug>.start / .go) live there: $BOF_RIG/vm.
+VM_PRE=""
+VM_ARGS=()
+if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
+    VM_SO=${PADVM_SO:-$BOF_TOOLS/../padvm/padvm_fast.so}
+    rm -rf "$BOF_RIG/vm"; cp -r "$PADVM_DIR" "$BOF_RIG/vm"
+    cp -f "$VM_SO" "$BOF_RIG/padvm_fast.so" && chmod 755 "$BOF_RIG/padvm_fast.so"
+    chown -R "$BOF_USER" "$BOF_RIG/vm"
+    VM_PRE="$BOF_RIG/padvm_fast.so:"
+    VM_ARGS=("PADVM_DIR=$BOF_RIG/vm" "PADVM_ONLY=$(basename "$BIN")")
+    echo "run_game.sh: video mode folder $BOF_RIG/vm (from $PADVM_DIR)"
+fi
+
 cd "$BOF_RIG" || exit 3
 # shellcheck disable=SC2086
 setsid -f runuser -u "$BOF_USER" -- env -i \
@@ -207,7 +223,7 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     HOME="$HOMEDIR" USER="$BOF_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" XDG_RUNTIME_DIR="$BOF_RIG" $AUDIO_ENV $GL_ENV \
     BOFEMU_LOG_DIR="$BOF_RIG" GODOT_SILENCE_ROOT_WARNING=1 \
-    "${MENU_ARGS[@]}" LD_PRELOAD="$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
+    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do

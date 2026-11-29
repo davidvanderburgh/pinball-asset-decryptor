@@ -74,6 +74,12 @@ boot() {        # boot <folder>: never returns when it starts something
     shift
     if [ -n "${PADSELECT_DRY:-}" ]; then echo "would start $f $*"; say "dry run: $f"; exit 0; fi
     say "starting $f"
+    # PAD-1677: a video mode (pad/vm, the app's build) plays in the game: the door (padvm_py.so) runs its Python
+    # runtime inside the game's own interpreter
+    if [ -f "$P/padvm_py.so" ] && [ -d "$P/vm" ]; then
+        export PADVM_DIR="$P/vm" LD_PRELOAD="$P/padvm_py.so${LD_PRELOAD:+:$LD_PRELOAD}"
+        say "video mode: $(ls "$P/vm" | sed -n 's/\.vmcfg$//p' | tr '\n' ' ')preloaded"
+    fi
     exec 3>&-
     cd "$G/$f" && chmod +x start 2>/dev/null; exec ./start "$@"
 }

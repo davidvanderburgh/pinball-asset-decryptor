@@ -1040,6 +1040,7 @@ class MultibootForm:
     # clean on both images: "we tested that this bypass works, we don't need
     # to make it optional. it should always be on now.")
     media_dir: str = ""            # a prepared media dir (holds media.json)
+    video_mode: str = ""           # PAD-1677: a video mode folder for the game (BOF / Big Lebowski: --video-mode)
     selector_dir: str = DEFAULT_SELECTOR_DIR
     force: bool = False
     #: The menu's colours: a built-in theme's name, or ``custom`` with every
@@ -1908,6 +1909,13 @@ def validate_form(form, sources=True):
     sources that may not be on THIS machine, and neither drawing its menu
     nor injecting a new one opens them."""
     errs = []
+    vm = (getattr(form, "video_mode", "") or "").strip()
+    if vm:                                     # PAD-1677
+        if not getattr(backend_for(form), "video_mode", False):
+            errs.append("A video mode rides only in a Barrels of Fun or Big Lebowski update.")
+        elif not os.path.isdir(vm) or not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
+            errs.append("The video mode folder %s holds no video mode: make it again with the video mode "
+                        "editor's Make the machine's files." % vm)
     be = backend_for(form)
     n = len(form.images)
     if sources and n < 2:
@@ -3105,6 +3113,8 @@ def _bof_build_args(form):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
+    if form.video_mode and be.video_mode:      # PAD-1677: the video mode plays in the game
+        args += ["--video-mode", wsl(form.video_mode)]
     if form.force:
         args.append("--force")
     return args
@@ -7857,6 +7867,9 @@ class MultibootPanel:
         #: Made here unless the size strip (built earlier) already did.
         if not hasattr(self, "_compact_var"):
             self._compact_var = tk.BooleanVar(value=False)
+        #: PAD-1677: the video mode folder the update carries ("" = none)
+        if not hasattr(self, "_vmode_var"):
+            self._vmode_var = tk.StringVar(value="")
         # THE SELECTOR BUILD PATH is no longer an entry box (David: the
         # Advanced section - "people are likely to mess it up").  It is the
         # default, overridable only by an env var for the rig.
@@ -10933,6 +10946,7 @@ class MultibootPanel:
         return MultibootForm(
             images=[replace(r) for r in self._rows],
             out=out,
+            video_mode=(self._vmode_var.get().strip() if hasattr(self, "_vmode_var") else ""),
             sound_move=self._move_var.get().strip() or "none",
             sound_confirm=self._confirm_var.get().strip() or "none",
             volume=_int(self._volume_var, self._backend.volume_default),

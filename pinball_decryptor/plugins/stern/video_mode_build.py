@@ -328,6 +328,12 @@ def build(project, slug, force=False, log=None, engine=True):
     # premultiplied, as the backend contract draws pictures (video_mode_maker.md section 4) and the app's WebGL
     # uploads them: a straight set is multiplied by its alpha after filtering, so every scaled or turned sprite's edge
     # had a dark fringe the app's player has not (PAD-1669's match check)
+    names = comp.names.get("pictures") or []
+    for n, im in pics[:len(names)]:                    # PAD-1711: said in words, not as the set writer's own error
+        if max(im.size) > gfx_set.MAX_SIDE:
+            raise _error("video mode %s cannot go on a card: its picture \"%s\" is %d x %d, and the machine takes a "
+                         "picture up to %d a side. Lay its frames out in rows (a sheet is read left to right, top to "
+                         "bottom) or make it smaller." % (slug, names[int(n[1:])], im.size[0], im.size[1], gfx_set.MAX_SIDE))
     gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, premultiplied=True)
     sharp, scales = sharp_pictures(folder, doc, comp, pics)       # PAD-1673: Spike 3's set, with the sharper art
     sharp_path = os.path.join(gen, slug + SHARP_SUFFIX)

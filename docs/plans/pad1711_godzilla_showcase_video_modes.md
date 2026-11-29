@@ -1,0 +1,59 @@
+# PAD-1711: Godzilla showcase video modes in two art styles
+
+David's ask (2026-11-29): video modes for Godzilla that show what the video mode maker can do, to share on Discord.
+Wanted: a variety of game kinds, both of the two art directions he sent, working end to end on the emulated machine,
+playable in the Video modes tab, and screen-capture videos of them.
+
+The two art directions (his pictures): a modern 16-bit pixel-art city at dusk with a big shaded monster and a HUD
+along the top and foot; and an 8-bit home-computer look, fat scanlined pixels in sixteen colours on black, a city of
+slabs seen from up and to the side.
+
+## What was made
+
+Four video modes, twelve different game kinds, made by `scripts/make_godzilla_video_modes.py` (the modes) and
+`scripts/gz_vm_art.py` (every drawing, and the pixel font as a TrueType file). Nothing is taken from a game or a
+film: every picture is drawn from shapes by the script, every sound and tune synthesized, every clip rendered.
+
+| Mode | Look | Phases (game kind) |
+|---|---|---|
+| Godzilla: Tokyo Twilight (`gz_tokyo_twilight`) | A, 16-bit | AIR RAID (defend: left flipper tail whip, right claw) → ATOMIC BREATH (aim and fire, with heat) → TOPPLE IT (mash) |
+| Godzilla: Titan Clash (`gz_titan_clash`) | A, 16-bit | INCOMING! (quick dodge) → TITAN-X (boss, weak points; two tries) → BEAM LOCK (tug of war) |
+| Godzilla: Block City (`gz_block_city`) | B, 8-bit | FEEDING TIME (catch) → MONSTER STOMP (rhythm, on a chip tune) → ROAR BACK (button sequence from memory) |
+| Godzilla: Bay Run (`gz_bay_run`) | B, 8-bit | CROSS THE BAY (chase in lanes, Action breathes fire) → BRACE! (hold shield) → STOMP ASHORE (alternate) |
+
+Each has an intro, a win and a loss clip, its own music and effects, pays (points, an add-a-ball, a lit jackpot, a
+flawless bonus, a saved best), levels and the operator's row, as the starters have. The AIR RAID phase uses rule
+cards on top of its kind: a press plays the monster's tail-whip or claw animation and a timer puts it back to
+breathing.
+
+## Where they live
+
+Outside the app. PAD ships no game content, so these are not starters in the New mode wizard: the scripts are in
+`scripts/`, and what they write is a folder a mode. They reach a project the way any shared mode does: the Modes
+tab's **Load from a file** takes `godzilla_showcase_modes.zip` (made with the same code as **Save to a file**).
+
+## Findings
+
+1. **A picture wider than 2048 px stopped the card's build with the set writer's own error** ("picture a3 is
+   2784x416 - 1 to 2048 a side"): the monster's six frames were one row. The mode checked clean and played in the
+   app; only the build for a Spike 2 said no, and named no picture a person knows. Fixed twice: the sheets are laid
+   out in rows (`gz_vm_art.sheet`), and `video_mode_build.build` now refuses such a picture in words, naming it and
+   saying what to do (`tests/test_pad1711_video_mode_wide_picture.py`).
+2. The tug of war's two captions ("HOLD ACTION" over the flipper, "MASH TO PULL" over Action) stand 150 px apart
+   whatever the font, so a wide face overlaps them. The showcase gives the prompts a 17 px size of its pixel font.
+3. The boss's sight sweeps one line through the mean height of its weak points, so weak points must sit in a row:
+   Titan-X's are its two shoulder cannons and its visor, not its chest.
+4. A non-looping animation holds its last frame, so a strike animation ends on the idle frame and a timer card
+   starts the idle animation again.
+
+## Proof
+
+- `scripts/pad1711_capture.py`: the engine's bot wins each mode on the pack the app and the machine both play; the
+  app's own player (Edge) replays those buttons, stepped by the script so the film is exactly the play, and must end
+  on the native engine's hash. `--stills` shoots two frames a phase; without it, `<mode>.mp4` with the play's own
+  sounds mixed from its cues.
+- `scripts/proof_pad1711_rig.py`: Godzilla LE 1.16 in the emulator (hidden, muted, a rig slot of the ticket's): Try
+  it builds the card with the four modes, a game is started, each mode is played by the same buttons inside the
+  game and must end won on the native engine's steps and hash; two frames a phase are shot off the machine's screen.
+
+Results are in the ticket's record.

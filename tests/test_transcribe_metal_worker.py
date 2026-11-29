@@ -147,7 +147,7 @@ def test_run_carries_on_on_cpu_when_the_worker_dies(tmp_path, fake_binding,
     monkeypatch.setattr(pipe, "_load_cpu_model", lambda: cpu)
     model = transcribe_metal.MetalModel(fake_binding)
     try:
-        rows, counts = pipe._transcribe_in_order(wavs, model)
+        rows, counts = pipe._transcribe_in_order(wavs, model, accelerator="Metal")
     finally:
         model.close()
     assert [r[2] for r in rows] == ["pinball wizard", "cpu", "cpu"]

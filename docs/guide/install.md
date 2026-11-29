@@ -71,6 +71,15 @@ machine can actually do.
 
 ### Other Windows notes
 
+- **GPU-accelerated Auto-name call-outs** uses a compatible NVIDIA GPU
+  automatically when the Windows driver and CUDA 12 libraries are available.
+  The [CUDA 12 Toolkit](https://developer.nvidia.com/cuda-toolkit-archive)
+  supplies cuBLAS. If your CTranslate2 build requires cuDNN, install the
+  [cuDNN 9 runtime for CUDA 12](https://docs.nvidia.com/cudnn/installation/backend/windows/)
+  and add its `bin` directory to Windows `PATH`. Restart PAD after installing
+  the libraries. The run log reports `NVIDIA CUDA` when active. PAD falls back
+  to its CPU engine if CUDA is unavailable or fails.
+
 - **`make: command not found`** on a multi-boot build: `make` builds the
   boot menu. Install Prerequisites installs it, or `apt install make` in
   WSL.

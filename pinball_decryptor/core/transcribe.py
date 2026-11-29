@@ -4,7 +4,7 @@ Asset extraction yields audio as many WAVs named only by index — when
 you want to mod "the callout where the witch laughs" you'd otherwise
 have to open WAVs blind because nothing maps index -> spoken text.
 
-This module runs Whisper (Metal on Apple Silicon when available,
+This module runs Whisper (Metal on Apple Silicon, CUDA on Windows, or
 `faster-whisper`_ on CPU) across every WAV under an assets directory,
 with the built-in Silero VAD filter
 enabled so non-speech samples (sound effects, music beds, crowd
@@ -30,7 +30,8 @@ import shutil
 import sys
 
 from .pipeline_base import BasePipeline, PipelineError
-from . import name_memory, transcribe_metal
+from .transcribe_worker import WhisperWorkerError
+from . import name_memory, transcribe_cuda, transcribe_metal
 
 
 WHISPER_IMPORT_HINT = (
@@ -288,6 +289,8 @@ class TranscribePipeline(BasePipeline):
         result = None
         if transcribe_metal.available(self.model_size):
             result = self._transcribe_metal(wavs)
+        elif sys.platform == "win32":
+            result = self._transcribe_cuda(wavs)
 
         # Fan out CPU inference when there is enough work to amortise the
         # cost of loading a separate model in each worker.
@@ -697,9 +700,31 @@ class TranscribePipeline(BasePipeline):
         try:
             self._log(f"  Model loaded ({self.model_size}, Apple Silicon Metal).",
                       "success")
-            return self._transcribe_in_order(wavs, model)
+            return self._transcribe_in_order(wavs, model, accelerator="Metal")
         finally:
             model.close()
+
+    def _transcribe_cuda(self, wavs):
+        model = None
+        try:
+            try:
+                model = transcribe_cuda.open_worker()
+                path = self._resolve_model_dir()
+                self._check_cancel()
+                self._log("Loading Whisper model for NVIDIA CUDA...", "info")
+                device = model.request({"model": path})
+            except (OSError, WhisperWorkerError) as e:
+                self._check_cancel()
+                self._log(f"  NVIDIA CUDA transcription unavailable ({e}). Using CPU.",
+                          "info")
+                return None
+            self._log(f"  Model loaded ({self.model_size}, NVIDIA CUDA device "
+                      f"{device['device_index']}, {device['compute_type']}).",
+                      "success")
+            return self._transcribe_in_order(wavs, model, accelerator="NVIDIA CUDA")
+        finally:
+            if model is not None:
+                model.close()
 
     def _load_cpu_model(self):
         self._log("Loading faster-whisper model...", "info")
@@ -710,7 +735,7 @@ class TranscribePipeline(BasePipeline):
     def _transcribe_serial(self, wavs):
         return self._transcribe_in_order(wavs, self._load_cpu_model())
 
-    def _transcribe_in_order(self, wavs, model):
+    def _transcribe_in_order(self, wavs, model, *, accelerator=None):
         self._set_phase(1)
         self._log(f"Transcribing {len(wavs)} sample(s) "
                   f"(non-speech files skip Whisper via VAD)...", "info")
@@ -723,11 +748,11 @@ class TranscribePipeline(BasePipeline):
             try:
                 _rel, kind, text, errored = _transcribe_one(
                     model, rel, abs_path, self.music_min_seconds)
-            except transcribe_metal.MetalError as e:
+            except WhisperWorkerError as e:
                 self._check_cancel()
                 model.close()
-                self._log(f"  Metal transcription stopped ({e}). Continuing on CPU.",
-                          "info")
+                self._log(f"  {accelerator} transcription stopped ({e}). "
+                          "Continuing on CPU.", "info")
                 model = self._load_cpu_model()
                 _rel, kind, text, errored = _transcribe_one(
                     model, rel, abs_path, self.music_min_seconds)
@@ -906,7 +931,7 @@ def _transcribe_one(model, rel, abs_path, music_min_seconds, oom_retries=2):
             segments = list(segments)
             last = None
             break
-        except transcribe_metal.MetalError:
+        except WhisperWorkerError:
             raise
         except Exception as e:
             last = e

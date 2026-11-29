@@ -579,7 +579,7 @@ $ManufacturerPrereqs = [ordered]@{
             @{ command="ffmpeg"; probe="ffplay"; winget="Gyan.FFmpeg"; label="ffmpeg + ffplay"; manualUrl="https://www.gyan.dev/ffmpeg/builds/ (pick the *full* build, not essentials)"; reason="Replace Audio: format-match replacements on Write + ffplay preview" }
         )
         PipPackages  = @(
-            @{ probe="faster_whisper"; pkg="faster-whisper"; label="faster-whisper"; reason="Auto-transcribe samples to callouts.csv (Whisper tiny.en on CPU)" }
+            @{ probe="faster_whisper"; pkg="faster-whisper"; label="faster-whisper"; reason="Auto-transcribe samples to callouts.csv (uses NVIDIA CUDA when available)" }
         )
     }
 

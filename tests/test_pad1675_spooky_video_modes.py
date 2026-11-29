@@ -339,18 +339,20 @@ def test_the_proc_coil_gate_holds_back_the_games_coils_and_kicks_the_one_it_aske
             fired.append((self.name, "disable"))
 
     class Game(object):
-        coils = [Driver("scoop"), Driver("slingL")]
+        coils = [Driver("scoopEject"), Driver("slingL"), Driver("speakerLightsRed")]
     g = Game()
     logs = []
-    gate = PV.Gate(g, logs.append)
+    gate = PV.Gate(g, logs.append, "scoop")
     gate.open()
+    g.coils[0].pulse(30)
     for _ in range(3):
-        g.coils[0].pulse(30)
-    g.coils[1].schedule(0xff, 1)
+        g.coils[1].schedule(0xff, 1)
+    g.coils[2].schedule(0xff, 1)             # a light: never held back (Rick and Morty's speaker lights)
     g.coils[1].disable()                     # turning a coil off still goes
-    assert fired == [("slingL", "disable")]
-    assert gate.most() == [("scoop", 3), ("slingL", 1)]
+    assert fired == [("speakerLightsRed", "schedule"), ("slingL", "disable")]
+    assert gate.most() == [("slingL", 3), ("scoopEject", 1)]
+    assert gate.holder_coil() == "scoopEject"          # named after the holder, not the most asked
     gate.close()
-    assert gate.kick("scoop") and fired[-1] == ("scoop", "pulse")
+    assert gate.kick("scoopEject") and fired[-1] == ("scoopEject", "pulse")
     g.coils[1].pulse()                       # closed: the game's own calls go again, the class as it was
     assert fired[-1] == ("slingL", "pulse") and "pulse" in Driver.__dict__ and not getattr(Driver.pulse, "_pad_gated", False)

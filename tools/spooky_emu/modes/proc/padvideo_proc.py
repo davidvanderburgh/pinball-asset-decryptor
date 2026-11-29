@@ -28,6 +28,9 @@ IN_LEFT, IN_RIGHT, IN_ACTION, IN_CLIP_DONE = 1, 2, 4, 8
 EV_CLIP_START, EV_CLIP_STOP, EV_PHASE_START, EV_PHASE_WON, EV_PHASE_LOST, EV_FINISHED = 1, 2, 3, 4, 5, 12
 STRAIGHT = 2
 GATED = ("pulse", "future_pulse", "patter", "pulsed_patter", "schedule", "enable")
+#: drivers that only light something (SkeletonGame keeps flashers and lamp strings among its coils): never held back,
+#: never the kick
+LIGHT_WORDS = ("light", "flash", "lamp", "led", "gi", "spot")
 
 
 def read_files(d, slug):
@@ -87,8 +90,9 @@ class Gate(object):
     """The game's coil calls held back while a play holds the ball: each driver class's pulse, patter, schedule and
     enable replaced by one that keeps the call (the last per coil) and drops it; disable still goes."""
 
-    def __init__(self, game, log):
+    def __init__(self, game, log, holder=""):
         self.game, self.log = game, log
+        self.holder = (holder or "").lower()
         self.on = False
         self.count, self.last = {}, {}
         self.patched = []
@@ -116,9 +120,9 @@ class Gate(object):
 
                 def make(orig, name):
                     def gated(drv, *a, **kw):
-                        if not gate.on:
-                            return orig(drv, *a, **kw)
                         n = getattr(drv, "name", "?")
+                        if not gate.on or any(w in n.lower() for w in LIGHT_WORDS):
+                            return orig(drv, *a, **kw)
                         gate.count[n] = gate.count.get(n, 0) + 1
                         gate.last[n] = (orig, drv, a, kw, name)
                         return None
@@ -145,6 +149,16 @@ class Gate(object):
 
     def most(self):
         return sorted(self.count.items(), key=lambda kv: -kv[1])
+
+    def holder_coil(self):
+        """The coil to kick the ball out with: one named after the holder that started the play (scoop -> scoopEject),
+        else the one the game asked to fire most while it held."""
+        stem = self.holder.rstrip("0123456789_").replace("_", "")
+        named = [n for n, _c in self.most() if stem and stem in n.lower().replace("_", "")]
+        if named:
+            return named[0]
+        m = self.most()
+        return m[0][0] if m else None
 
     def kick(self, name):
         """The kept call of coil *name* made now (the gate closed): True when it went."""
@@ -226,7 +240,7 @@ class Play(object):
         self.last_sub = -1
         self.ended = False
         # the ball held, the flippers dead, the ball search waiting
-        self.gate = Gate(g, self.log)
+        self.gate = Gate(g, self.log, (self.m.get("start") or [""])[0])
         try:
             self.gate.open()
         except Exception:
@@ -475,7 +489,11 @@ class Play(object):
             lay = dmd.ScaledLayer(nw, nh, ml) if (nw, nh) != (w, h) else ml
             lay.set_target_position((self.dw - nw) // 2, (self.dh - nh) // 2)
             self.clip_movie, self.clip_layer = ml, lay
-            self.clip_len = float(getattr(ml, "duration", 0) or 0)
+            d = getattr(ml, "duration", 0)
+            try:
+                self.clip_len = float(d() if callable(d) else (d or 0))
+            except Exception:
+                self.clip_len = 0.0
             self.clip_t0 = time.time()
             self.layer = lay
         except Exception:
@@ -516,9 +534,9 @@ class Play(object):
             most = self.gate.most()
             self.gate.close()
             if most:
+                coil = self.gate.holder_coil()
                 kick = "; the game asked to fire %s while it held" % ", ".join("%s x%d" % kv for kv in most[:4])
-                kick += "; %s fired now (the ball kicked out)" % most[0][0] if self.gate.kick(most[0][0]) else \
-                    "; the kick did not go"
+                kick += ("; %s fired now (the ball kicked out)" % coil) if self.gate.kick(coil) else "; the kick did not go"
             else:
                 kick = "; the game asked to fire nothing while it held"
         except Exception:

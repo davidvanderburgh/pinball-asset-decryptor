@@ -1,0 +1,98 @@
+name: Release caches
+
+# PAD-1700: keeps the release builds' caches on MAIN, where a release can
+# find them.
+#
+# A release runs on its v* tag, and GitHub lets a tag's run restore only the
+# caches saved on that same tag or on the default branch.  Every release
+# saved its pip cache (and Windows its bundled Python, PAD-1581) under its
+# own tag, where no later release could see it, so every release missed:
+# the Intel Mac DMG built the cryptography wheel from source and downloaded
+# every dependency again (3.6 of its 13 minutes), the Linux AppImage the
+# same, and Windows rebuilt the bundled Python PAD-1581 was meant to keep -
+# it never hit once.  Those ~800 MB of unreachable caches per release also
+# pushed the repository past GitHub's 10 GB cache limit, evicting the rest.
+#
+# This workflow makes the same caches on main, under the SAME keys the
+# release jobs compute (same setup-python inputs on the same runner labels,
+# the same actions/cache key; tests/test_pad1700_release_caches.py holds
+# them together).  A release then gets an exact hit, and an exact hit is
+# not saved again, so releases stop filling the cache store too.
+#
+# It runs when what the keys hash changes, once a week (a cache nobody reads
+# for 7 days is dropped, and a runner image's new Python patch level makes a
+# new key), on the 1st of the month (the bundled Python's key carries the
+# month), and by hand.  The macOS jobs here are the only macOS work it adds,
+# a few minutes each on those occasions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "requirements*.txt"
+      - "installer/build.ps1"
+      - ".github/workflows/release-caches.yml"
+  schedule:
+    - cron: "23 5 * * 1"   # weekly
+    - cron: "41 5 1 * *"   # the month the bundled Python's key names
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-caches
+  cancel-in-progress: true
+
+jobs:
+  # build-macos (release.yml), build-macos-intel (release-intel-mac.yml) and
+  # build-linux (release.yml): setup-python's pip cache, filled by the same
+  # install those jobs run.
+  pip:
+    name: pip ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Install build dependencies
+        run: pip install -r requirements.txt -r requirements-build.txt
+
+  # build-windows (release.yml): its pip cache and the bundled Python.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        id: py
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+
+      - name: Bundled Python cache key
+        id: pybundle
+        shell: pwsh
+        run: '"month=$(Get-Date -Format yyyy-MM)" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT'
+
+      - name: Restore the bundled Python
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pad-python
+          key: pad-python-win-${{ steps.py.outputs.python-version }}-${{ steps.pybundle.outputs.month }}-${{ hashFiles('installer/build.ps1', 'requirements.txt', 'requirements-windows.txt', 'requirements-ui.txt') }}
+
+      - name: Make the bundled Python
+        shell: pwsh
+        run: installer/build.ps1 -PythonCache (Join-Path $env:RUNNER_TEMP 'pad-python') -PythonCacheOnly

@@ -12,6 +12,7 @@
 
 import { html, useEffect, useRef, useState, Button, Icon, Empty, tip, cx } from "../core/ui.js";
 import { Scrub, Group } from "./vmodes_edit.js";
+import { menuAt } from "./vmodes_more.js";
 
 for (const href of ["/static/css/tabs/vmodes_timeline.css"]) {
   if (!document.querySelector(`link[href="${href}"]`)) {
@@ -682,11 +683,35 @@ export function Timeline({ ed }) {
   };
   const sel1 = ed.sel.length === 1 ? ed.sel[0] : -1;
 
+  // PAD-1671: the right-click menus. What was clicked is picked first, so the menu and the Delete key agree.
+  const itemMenu = (e, kind, i, at, name) => {
+    tlc.pick = { kind, i }; tlc.key = null; ed.notify.panels();
+    menuAt(e, [
+      { header: name },
+      kind === "marker" ? { label: "Rename", icon: "edit", onClick: () => setRename(i) } : null,
+      { label: "Move the playhead here", icon: "clock", onClick: () => tlc.seek(at) },
+      { sep: true },
+      { label: "Remove", icon: "trash", kbd: "Delete", onClick: () => { tlc.pick = { kind, i }; tlc.key = null; removePicked(ed); } },
+    ]);
+  };
+  const keyMenu = (e, ti, k) => {
+    tlc.key = { tr: ti, k }; tlc.pick = null; ed.notify.panels(); ed.dirty(true);
+    const t = ph.tracks[ti], key = t.keys[k];
+    menuAt(e, [
+      { header: PROP_LABEL[t.prop] + " key · " + fmtTime(keyAtOf(ti, k)) },
+      { label: "Move the playhead here", icon: "clock", onClick: () => tlc.seek(keyAtOf(ti, k)) },
+      { label: "How it moves on from here", icon: "wave", disabled: k === t.keys.length - 1, title: "The easing from this key to the next one",
+        submenu: EASES.map((n) => ({ label: EASE_LABEL[n] || n, checked: !key.curve && (key.ease || "linear") === n,
+          onClick: () => ed.edit("Ease a keyframe", (d, p) => { const kk = p.tracks[ti].keys[k]; delete kk.curve; if (n === "linear") delete kk.ease; else kk.ease = n; }) })) },
+      { sep: true },
+      { label: "Remove this key", icon: "trash", kbd: "Delete", onClick: () => { tlc.key = { tr: ti, k }; removePicked(ed); } },
+    ]);
+  };
   const rowEl = (row, ri) => {
     if (row.kind === "markers") return html`<div class="vtl-row vtl-markers" key="m">
       ${markers.map((m, i) => { const at = L.item && L.item.kind === "marker" && L.item.i === i ? L.item.at : stepOf(m.at_s);
         return html`<span class=${cx("vtl-marker", tlc.pick && tlc.pick.kind === "marker" && tlc.pick.i === i && "on")} style=${{ left: X(at) + "px" }}
-          onPointerDown=${(e) => itemDrag(e, "marker", i)} onDblClick=${() => setRename(i)} ...${tip({ head: m.label, lines: [fmtTime(at) + " · drag to move, double-click to rename, Delete removes it"] })}>
+          onPointerDown=${(e) => { if (e.button === 0) itemDrag(e, "marker", i); }} onDblClick=${() => setRename(i)} onContextMenu=${(e) => itemMenu(e, "marker", i, at, "Marker · " + m.label)} ...${tip({ head: m.label, lines: [fmtTime(at) + " · drag to move, double-click to rename, Delete removes it"] })}>
           ${rename === i ? html`<input class="vtl-rename" value=${m.label} autofocus onPointerDown=${(e) => e.stopPropagation()}
               onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setRename(null); } e.stopPropagation(); }}
               onBlur=${(e) => { const v = e.currentTarget.value.trim().slice(0, 40); setRename(null);
@@ -698,11 +723,13 @@ export function Timeline({ ed }) {
       const t = ph.tracks[row.ti], d = curvePath(t);
       return html`<div class=${cx("vtl-row", tlc.key && tlc.key.tr === row.ti && "on")} key=${"k" + row.ti}
           onDblClick=${(e) => { if (e.target === e.currentTarget || e.target.tagName === "svg" || e.target.tagName === "path") addKeyOnRow(e, row); }}
+          onContextMenu=${(e) => { if (e.defaultPrevented) return; const ev = { clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget, target: e.currentTarget };
+            menuAt(e, [{ header: PROP_LABEL[t.prop] + " track" }, { label: "Add a key here", icon: "plus", onClick: () => addKeyOnRow(ev, row) }]); }}
           ...${tip("Double-click to add a " + PROP_LABEL[t.prop].toLowerCase() + " key here")}>
         ${t.keys.map((k, i) => i < t.keys.length - 1 ? html`<span class="vtl-span" style=${{ left: X(keyAtOf(row.ti, i)) + "px", width: Math.max(0, X(keyAtOf(row.ti, i + 1)) - X(keyAtOf(row.ti, i))) + "px" }}></span>` : null)}
         ${d ? html`<svg class="vtl-curve"><path d=${d} /></svg>` : null}
         ${t.keys.map((k, i) => html`<span class=${cx("vtl-kf", tlc.key && tlc.key.tr === row.ti && tlc.key.k === i && "on", t.prop)}
-            style=${{ left: X(keyAtOf(row.ti, i)) + "px" }} onPointerDown=${(e) => keyDown(e, row.ti, i)}
+            style=${{ left: X(keyAtOf(row.ti, i)) + "px" }} onPointerDown=${(e) => { if (e.button === 0) keyDown(e, row.ti, i); }} onContextMenu=${(e) => keyMenu(e, row.ti, i)}
             ...${tip({ head: PROP_LABEL[t.prop] + " key · " + fmtTime(keyAtOf(row.ti, i)), lines: [k.curve ? "A curve of its own" : EASE_LABEL[k.ease || "linear"], "Drag to move it in time (Ctrl: by single steps)"] })}></span>`)}
       </div>`;
     }
@@ -713,7 +740,7 @@ export function Timeline({ ed }) {
           ...${tip("Drag across an empty stretch to paint a wave of " + row.thing)}>
         ${list.map(([sp, si]) => { const v = waveOf(sp, si), on = tlc.pick && tlc.pick.kind === "wave" && tlc.pick.i === si;
           return html`<span class=${cx("vtl-wave", on && "on")} style=${{ left: X(v.at) + "px", width: Math.max(8, X(v.end) - X(v.at) + 8) + "px" }}
-              onPointerDown=${(e) => waveDown(e, si, "body")}
+              onPointerDown=${(e) => { if (e.button === 0) waveDown(e, si, "body"); }} onContextMenu=${(e) => itemMenu(e, "wave", si, v.at, "Wave of " + row.thing)}
               ...${tip({ head: row.thing + " · " + v.n + (v.n === 1 ? " spawn" : " spawns"), lines: [fmtTime(v.at) + (v.ev ? " · one every " + (v.ev / SPS) + " s" : ""), "Drag to move; drag its right end to change how many"] })}>
             ${v.ev > 0 ? Array.from({ length: Math.min(v.n, 200) }, (_, j) => html`<i style=${{ left: (j * v.ev * pps) + "px" }}></i>`) : html`<i style=${{ left: "0px" }}></i>`}
             ${v.ev > 0 ? html`<b class="vtl-wave-end" onPointerDown=${(e) => waveDown(e, si, "end")}></b>` : null}
@@ -725,7 +752,7 @@ export function Timeline({ ed }) {
     return html`<div class="vtl-row vtl-sounds" key="snd">
       ${(ph.sound_track || []).map((sn, i) => { const at = L.item && L.item.kind === "sound" && L.item.i === i ? L.item.at : stepOf(sn.at_s);
         return html`<span class=${cx("vtl-snd", tlc.pick && tlc.pick.kind === "sound" && tlc.pick.i === i && "on")} style=${{ left: X(at) + "px" }}
-          onPointerDown=${(e) => itemDrag(e, "sound", i)} ...${tip({ head: sn.sound, lines: [fmtTime(at) + " · drag to move, Delete removes it"] })}><${Icon} name="music" />${sn.sound}</span>`; })}
+          onPointerDown=${(e) => { if (e.button === 0) itemDrag(e, "sound", i); }} onContextMenu=${(e) => itemMenu(e, "sound", i, at, "Sound · " + sn.sound)} ...${tip({ head: sn.sound, lines: [fmtTime(at) + " · drag to move, Delete removes it"] })}><${Icon} name="music" />${sn.sound}</span>`; })}
     </div>`;
   };
   const nameEl = (row) => {
@@ -794,8 +821,8 @@ export function Timeline({ ed }) {
         <div class="vtl-head" ref=${head} style=${{ transform: `translateX(${X(tlc.step)}px)` }} onPointerDown=${scrub}></div>
         ${empty ? html`<div class="vtl-empty"><${Empty} icon="clock" title="Nothing on the timeline yet"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
-              <${Button} size="sm" icon="plus" onClick=${(e) => setMenu({ kind: "add-wave", x: e.currentTarget.getBoundingClientRect().left })}>Add a spawn wave<//>
-              <${Button} size="sm" icon="plus" disabled=${!(ph.place || []).length} onClick=${() => { if (!ed.sel.length && (ph.place || []).length) ed.setSel([0]); tlc.addKeys(); }}>Add a keyframe<//></div>`}>
+              <${Button} size="sm" icon="plus" title="Things that arrive during the phase: pick which, then drag the wave out along its row" onClick=${(e) => setMenu({ kind: "add-wave", x: e.currentTarget.getBoundingClientRect().left })}>Add a spawn wave<//>
+              <${Button} size="sm" icon="plus" disabled=${!(ph.place || []).length} title=${(ph.place || []).length ? "Move, scale, turn or fade a thing over time: a key here, another later (K)" : "Put a thing on the stage first"} onClick=${() => { if (!ed.sel.length && (ph.place || []).length) ed.setSel([0]); tlc.addKeys(); }}>Add a keyframe<//></div>`}>
             Pick a thing on the stage and add keyframes to move it, or paint spawn waves.<//></div>` : null}
       </div>
     </div>

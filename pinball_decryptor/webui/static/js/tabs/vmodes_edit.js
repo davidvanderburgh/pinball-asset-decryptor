@@ -1303,7 +1303,8 @@ export function Scrub({ label, value, unit, step = 1, min = -1e9, max = 1e9, dig
     setText(null);
     if (text.trim() !== "" && Number.isFinite(v) && v !== Number(value)) onCommit(clamp(v, min, max));
   };
-  return html`<label class=${cx("vme-nf", disabled && "disabled")} ...${tip(title || T.scrub)}>
+  const help = !title ? T.scrub : typeof title === "string" ? { head: title, lines: [T.scrub] } : title;
+  return html`<label class=${cx("vme-nf", disabled && "disabled")} ...${tip(help)}>
     <span class="l" onPointerDown=${down}>${label}</span>
     <input class="mono" inputmode="decimal" disabled=${disabled} value=${text != null ? text : shown} placeholder=${mixed ? "mixed" : ""}
       onFocus=${(e) => { setText(shown); e.target.select(); }} onInput=${(e) => setText(e.target.value)} onBlur=${commit}
@@ -1320,10 +1321,10 @@ export function Scrub({ label, value, unit, step = 1, min = -1e9, max = 1e9, dig
   </label>`;
 }
 
-function TextIn({ value, onCommit, placeholder, max = 60 }) {
+function TextIn({ value, onCommit, placeholder, max = 60, title }) {
   const [t, setT] = useState(null);
   const done = () => { if (t != null && t !== (value || "")) onCommit(t.slice(0, max)); setT(null); };
-  return html`<div class="field sm"><input value=${t != null ? t : value || ""} placeholder=${placeholder} maxlength=${max}
+  return html`<div class="field sm" ...${tip(title)}><input value=${t != null ? t : value || ""} placeholder=${placeholder} maxlength=${max}
     onInput=${(e) => setT(e.target.value)} onBlur=${done} onKeyDown=${(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { setT(null); e.target.blur(); } }} /></div>`;
 }
 
@@ -1343,9 +1344,9 @@ function Inspector({ ed, pics, cat }) {
     const st = doc.stage || {};
     return html`<div class="vme-dock-b">
       <${Group} label="Phase">
-        <div class="vme-row"><span class="vme-k">Title</span><${TextIn} value=${ph.title} max=${40} placeholder=${ph.id}
+        <div class="vme-row"><span class="vme-k">Title</span><${TextIn} title=${"The phase's name: on its title card, in the storyboard and in the phase picker"} value=${ph.title} max=${40} placeholder=${ph.id}
           onCommit=${(v) => ed.edit("Name the phase", (d, p) => { if (v) p.title = v; else delete p.title; })} /></div>
-        <div class="vme-row"><span class="vme-k">Objective</span><${TextIn} value=${ph.objective} placeholder="What the player does"
+        <div class="vme-row"><span class="vme-k">Objective</span><${TextIn} title=${"One line telling the player what to do, shown under the title when the phase opens"} value=${ph.objective} placeholder="What the player does"
           onCommit=${(v) => ed.edit("Change the objective", (d, p) => { if (v) p.objective = v; else delete p.objective; })} /></div>
         <div class="vme-two">
           <${Scrub} label="Length" unit="s" value=${ph.length_s || 0} step=${0.5} min=${0} max=${600}
@@ -1365,13 +1366,13 @@ function Inspector({ ed, pics, cat }) {
         <${RulesPage} ed=${ed} cat=${cat} ui=${UI} /><${NumbersPage} ed=${ed} ui=${UI} />` : null}
       <${Group} label="Stage">
         <div class="vme-row"><span class="vme-k">Background</span>
-          <input type="color" class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
+          <input type="color" ...${tip("The color behind everything, where no background picture covers the stage")} class="vme-colour" value=${(st.background || "#000000").slice(0, 7)}
             onChange=${(e) => ed.edit("Change the background color", (d) => { d.stage.background = e.target.value; })} /></div>
         ${st.safe ? html`<div class="vme-two">
-          <${Scrub} label="Safe X" value=${st.safe.x} min=${0} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.x = v; })} />
-          <${Scrub} label="Y" value=${st.safe.y} min=${0} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.y = v; })} />
-          <${Scrub} label="W" value=${st.safe.w} min=${1} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.w = v; })} />
-          <${Scrub} label="H" value=${st.safe.h} min=${1} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.h = v; })} />
+          <${Scrub} title=${"The safe area's left edge. Keep what the player must see inside the safe area: every machine's glass shows it"} label="Safe X" value=${st.safe.x} min=${0} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.x = v; })} />
+          <${Scrub} title=${"The safe area's top edge"} label="Y" value=${st.safe.y} min=${0} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.y = v; })} />
+          <${Scrub} title=${"The safe area's width"} label="W" value=${st.safe.w} min=${1} max=${1360} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.w = v; })} />
+          <${Scrub} title=${"The safe area's height"} label="H" value=${st.safe.h} min=${1} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.h = v; })} />
         </div>` : html`<${Button} size="sm" icon="plus" title="Mark the part of the stage every machine's glass shows"
             onClick=${() => ed.edit("Add a safe area", (d) => { d.stage.safe = { x: 40, y: 24, w: 1280, h: 720 }; })}>Safe area<//>`}
         <div class="vme-two">
@@ -1394,13 +1395,13 @@ function Inspector({ ed, pics, cat }) {
       <//>
       <${Group} label="Place">
         <div class="vme-two">
-          <${Scrub} label="X" unit="px" disabled=${!b} value=${b ? r2(b.l) : 0} onLive=${live(sel, (p, v) => ({ x: p.x + v - b.l }))}
+          <${Scrub} title=${"The left edge of everything picked, in stage pixels: they all move together"} label="X" unit="px" disabled=${!b} value=${b ? r2(b.l) : 0} onLive=${live(sel, (p, v) => ({ x: p.x + v - b.l }))}
             onCommit=${(v) => ed.setPlaces("Move " + sel.length + " things", (p) => ({ x: p.x + v - b.l }))} />
-          <${Scrub} label="Y" unit="px" disabled=${!b} value=${b ? r2(b.t) : 0} onLive=${live(sel, (p, v) => ({ y: p.y + v - b.t }))}
+          <${Scrub} title=${"The top edge of everything picked, in stage pixels: they all move together"} label="Y" unit="px" disabled=${!b} value=${b ? r2(b.t) : 0} onLive=${live(sel, (p, v) => ({ y: p.y + v - b.t }))}
             onCommit=${(v) => ed.setPlaces("Move " + sel.length + " things", (p) => ({ y: p.y + v - b.t }))} />
-          <${Scrub} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${same("scale", 1)} mixed=${same("scale", 1) == null}
+          <${Scrub} title=${"The size of each picked thing on the stage, as a multiple of its picture"} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${same("scale", 1)} mixed=${same("scale", 1) == null}
             onLive=${live(sel, (p, v) => ({ scale: v }))} onCommit=${(v) => ed.setPlaces("Scale", () => ({ scale: v }))} />
-          <${Scrub} label="Turn" unit="°" min=${-360} max=${360} value=${same("turn", 0)} mixed=${same("turn", 0) == null}
+          <${Scrub} title=${"How far each picked thing is turned, in degrees clockwise"} label="Turn" unit="°" min=${-360} max=${360} value=${same("turn", 0)} mixed=${same("turn", 0) == null}
             onLive=${live(sel, (p, v) => ({ turn: v }))} onCommit=${(v) => ed.setPlaces("Turn", () => ({ turn: v }))} />
         </div>
         <div class="vme-chip-row"><span class="chip sm mono">${b ? Math.round(b.r - b.l) + " × " + Math.round(b.b - b.t) + " px" : ""}</span></div>
@@ -1430,11 +1431,11 @@ function Inspector({ ed, pics, cat }) {
   return html`<div class="vme-dock-b">
     <${Group} label="Place">
       <div class="vme-two">
-        <${Scrub} label="X" unit="px" value=${one.x} onLive=${live([i0], (p, v) => ({ x: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ x: v }))} />
-        <${Scrub} label="Y" unit="px" value=${one.y} onLive=${live([i0], (p, v) => ({ y: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ y: v }))} />
-        <${Scrub} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${pscale} digits=${3}
+        <${Scrub} title=${"Where it starts across the stage, in stage pixels from the left edge (the stage is 1360 wide)"} label="X" unit="px" value=${one.x} onLive=${live([i0], (p, v) => ({ x: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ x: v }))} />
+        <${Scrub} title=${"Where it starts down the stage, in stage pixels from the top edge (the stage is 768 high)"} label="Y" unit="px" value=${one.y} onLive=${live([i0], (p, v) => ({ y: v }))} onCommit=${(v) => ed.setPlaces("Move " + one.thing, () => ({ y: v }))} />
+        <${Scrub} title=${"This one's size on the stage, as a multiple of its picture. Size, below, scales every one of its kind"} label="Scale" unit="×" step=${0.01} min=${0.01} max=${16} value=${pscale} digits=${3}
           onLive=${live([i0], (p, v) => ({ scale: v }))} onCommit=${(v) => ed.setPlaces("Scale " + one.thing, () => ({ scale: v }))} />
-        <${Scrub} label="Turn" unit="°" min=${-360} max=${360} value=${one.turn || 0}
+        <${Scrub} title=${"How far this one is turned, in degrees clockwise"} label="Turn" unit="°" min=${-360} max=${360} value=${one.turn || 0}
           onLive=${live([i0], (p, v) => ({ turn: v }))} onCommit=${(v) => ed.setPlaces("Turn " + one.thing, () => ({ turn: v }))} />
         <${Scrub} label="W" unit="px" min=${1} max=${8192} value=${Math.round(fw * tscale * pscale)} title="Its width on the stage: sets the scale, keeping its shape"
           onLive=${live([i0], (p, v) => ({ scale: clamp(v / (fw * tscale), 0.01, 16) }))} onCommit=${(v) => ed.setPlaces("Size " + one.thing, () => ({ scale: clamp(v / (fw * tscale), 0.01, 16) }))} />
@@ -1454,12 +1455,12 @@ function Inspector({ ed, pics, cat }) {
       <div class="vme-pic">
         <${Thumb} p=${pinfo} />
         <div class="stack" style="gap:6px;flex:1;min-width:0">
-          <${Select} sm value=${th.picture} options=${((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id + (p.frames > 1 ? " · " + p.frames + " frames" : "") }))}
+          <${Select} title=${"The picture every thing of this kind is drawn with"} sm value=${th.picture} options=${((doc.assets || {}).pictures || []).map((p) => ({ value: p.id, label: p.id + (p.frames > 1 ? " · " + p.frames + " frames" : "") }))}
             onChange=${(v) => ed.setThing("Change " + th.id + "'s picture", th.id, (t, d) => {
               t.picture = v; const np = pictureOf(d, v) || {};
               if (t.animation && !(np.animations || []).some((a) => a.id === t.animation)) delete t.animation;
             })} />
-          <${Select} sm value=${th.animation || ""} disabled=${!(pic.animations || []).length}
+          <${Select} title=${"Which of the picture's animations plays; without one it shows the first frame"} sm value=${th.animation || ""} disabled=${!(pic.animations || []).length}
             options=${[{ value: "", label: (pic.animations || []).length ? "No animation: frame 1" : "No animations" },
                        ...(pic.animations || []).map((a) => ({ value: a.id, label: a.id + " · " + a.fps + " fps" + (a.loop === false ? "" : " · loop") }))]}
             onChange=${(v) => ed.setThing("Change " + th.id + "'s animation", th.id, (t) => { if (v) t.animation = v; else delete t.animation; })} />
@@ -1467,20 +1468,20 @@ function Inspector({ ed, pics, cat }) {
       </div>
     <//>
     <${Group} label="Team, health and points">
-      <${Select} sm value=${th.team} options=${TEAMS.map((t) => ({ value: t, label: TEAM_LABEL[t] }))}
+      <${Select} title=${"What it is in the game: teams decide what hits what, what is collected and what scores. Its dot in Layers and its hit box take the team's color"} sm value=${th.team} options=${TEAMS.map((t) => ({ value: t, label: TEAM_LABEL[t] }))}
         onChange=${(v) => ed.setThing("Change " + th.id + "'s team", th.id, (t) => { t.team = v; })} />
       <div class="vme-two">
-        <${Scrub} label="Health" min=${1} max=${999} value=${th.health || 1} onCommit=${(v) => ed.setThing("Change health", th.id, (t) => { t.health = Math.round(v); })} />
-        <${Scrub} label="Points" min=${0} max=${1000000} step=${10} value=${th.points || 0}
+        <${Scrub} title=${"How many hits one of these takes before it is gone"} label="Health" min=${1} max=${999} value=${th.health || 1} onCommit=${(v) => ed.setThing("Change health", th.id, (t) => { t.health = Math.round(v); })} />
+        <${Scrub} title=${"What the player scores for destroying or collecting one"} label="Points" min=${0} max=${1000000} step=${10} value=${th.points || 0}
           onCommit=${(v) => ed.setThing("Change points", th.id, (t) => { if (v > 0) t.points = Math.round(v); else delete t.points; })} />
         <${Scrub} label="Size" unit="×" step=${0.01} min=${0.01} max=${16} value=${tscale} digits=${3} title="Every one of this kind, placed or spawned"
           onCommit=${(v) => ed.setThing("Scale every " + th.id, th.id, (t) => { if (v === 1) delete t.scale; else t.scale = v; })} />
-        <${Select} sm value=${th.blend || "normal"} options=${[{ value: "normal", label: "Normal" }, { value: "add", label: "Glow (add)" }]}
+        <${Select} title=${"Normal draws it over what is behind; Glow adds its light to it, for fire, beams and sparks"} sm value=${th.blend || "normal"} options=${[{ value: "normal", label: "Normal" }, { value: "add", label: "Glow (add)" }]}
           onChange=${(v) => ed.setThing("Change blend", th.id, (t) => { if (v === "normal") delete t.blend; else t.blend = v; })} />
       </div>
     <//>
     <${Group} label="Hit box">
-      <${Select} sm value=${hb ? hb.shape : ""} options=${[{ value: "", label: "The picture's own" }, { value: "box", label: "A box" }, { value: "circle", label: "A circle" }]}
+      <${Select} title=${"The shape the game tests for hits. The picture's own is the one drawn or found when the art came in; a box or a circle here is this kind's alone. Press H to see them"} sm value=${hb ? hb.shape : ""} options=${[{ value: "", label: "The picture's own" }, { value: "box", label: "A box" }, { value: "circle", label: "A circle" }]}
         onChange=${(v) => ed.setThing("Change the hit box", th.id, (t) => {
           const ax = (pic.anchor || [0.5, 0.5]);
           if (!v) delete t.hitbox;
@@ -1488,31 +1489,31 @@ function Inspector({ ed, pics, cat }) {
           else t.hitbox = { shape: "circle", x: r2((0.5 - ax[0]) * fw), y: r2((0.5 - ax[1]) * fh), r: r2(Math.min(fw, fh) / 2) };
         })} />
       ${hb ? html`<div class="vme-two">
-        <${Scrub} label="X" value=${hb.x || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.x = v; })} />
-        <${Scrub} label="Y" value=${hb.y || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.y = v; })} />
+        <${Scrub} title=${"The hit box's place across, in picture pixels from the picture's anchor"} label="X" value=${hb.x || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.x = v; })} />
+        <${Scrub} title=${"The hit box's place down, in picture pixels from the picture's anchor"} label="Y" value=${hb.y || 0} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.y = v; })} />
         ${hb.shape === "box" ? html`
-          <${Scrub} label="W" min=${0.5} max=${4096} value=${hb.w} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.w = v; })} />
-          <${Scrub} label="H" min=${0.5} max=${4096} value=${hb.h} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.h = v; })} />`
-        : html`<${Scrub} label="R" min=${0.5} max=${4096} value=${hb.r} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.r = v; })} />`}
+          <${Scrub} title=${"The hit box's width, in picture pixels"} label="W" min=${0.5} max=${4096} value=${hb.w} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.w = v; })} />
+          <${Scrub} title=${"The hit box's height, in picture pixels"} label="H" min=${0.5} max=${4096} value=${hb.h} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.h = v; })} />`
+        : html`<${Scrub} title=${"The hit circle's radius, in picture pixels"} label="R" min=${0.5} max=${4096} value=${hb.r} onCommit=${(v) => ed.setThing("Change the hit box", th.id, (t) => { t.hitbox.r = v; })} />`}
       </div>` : null}
     <//>
     <${Group} label="How it moves">
-      <${Select} sm value=${mv.type} options=${MOVERS.map(([v, l]) => ({ value: v, label: l }))}
+      <${Select} title=${"How one of these moves by itself once the phase runs. A game kind may steer its player whatever is set here"} sm value=${mv.type} options=${MOVERS.map(([v, l]) => ({ value: v, label: l }))}
         onChange=${(v) => setMover(v === "path" ? { type: v, path: mv.path || [[0, 0], [240, 0]], speed: mv.speed || 200 }
           : v === "home" ? { type: v, target: mv.target || (doc.things.find((t) => t.team === "player") || doc.things[0]).id, path: null }
           : v === "orbit" ? { type: v, radius: mv.radius || 80, speed: mv.speed || 160, path: null, target: null }
           : { type: v, path: null, target: null, easing: null, loop: null, radius: null, turn_per_s: null })} />
       ${mv.type !== "none" && mv.type !== "lanes" && mv.type !== "free" && mv.type !== "thrust" ? html`<div class="vme-two">
-        <${Scrub} label="Speed" unit="px/s" min=${0} max=${8000} step=${5} value=${mv.speed || 0} onCommit=${(v) => setMover({ speed: v })} />
-        ${mv.type === "straight" ? html`<${Scrub} label="Heading" unit="°" min=${-360} max=${360} value=${mv.direction || 0} onCommit=${(v) => setMover({ direction: v })} />` : null}
-        ${mv.type === "orbit" ? html`<${Scrub} label="Radius" unit="px" min=${1} max=${4096} value=${mv.radius || 80} onCommit=${(v) => setMover({ radius: v })} />` : null}
-        ${mv.type === "home" ? html`<${Scrub} label="Turns" unit="°/s" min=${0} max=${3600} value=${mv.turn_per_s ?? 90} onCommit=${(v) => setMover({ turn_per_s: v })} />` : null}
+        <${Scrub} title=${"How fast it moves, in stage pixels a second"} label="Speed" unit="px/s" min=${0} max=${8000} step=${5} value=${mv.speed || 0} onCommit=${(v) => setMover({ speed: v })} />
+        ${mv.type === "straight" ? html`<${Scrub} title=${"Which way it heads, in degrees: 0 is to the right, 180 to the left"} label="Heading" unit="°" min=${-360} max=${360} value=${mv.direction || 0} onCommit=${(v) => setMover({ direction: v })} />` : null}
+        ${mv.type === "orbit" ? html`<${Scrub} title=${"How wide its circle is, in stage pixels, around where it starts"} label="Radius" unit="px" min=${1} max=${4096} value=${mv.radius || 80} onCommit=${(v) => setMover({ radius: v })} />` : null}
+        ${mv.type === "home" ? html`<${Scrub} title=${"How sharply it can turn toward its target, in degrees a second: low is easy to dodge"} label="Turns" unit="°/s" min=${0} max=${3600} value=${mv.turn_per_s ?? 90} onCommit=${(v) => setMover({ turn_per_s: v })} />` : null}
       </div>` : null}
       ${mv.type === "path" ? html`<div class="vme-two">
-        <${Select} sm value=${mv.easing || "linear"} options=${EASINGS.map((x) => ({ value: x, label: "Ease: " + x.replace("_", " ") }))} onChange=${(v) => setMover({ easing: v === "linear" ? null : v })} />
-        <label class="vme-chk"><input type="checkbox" checked=${!!mv.loop} onChange=${(e) => setMover({ loop: e.target.checked || null })} /> Loop the path</label>
+        <${Select} title=${"How it speeds up and slows down along its path"} sm value=${mv.easing || "linear"} options=${EASINGS.map((x) => ({ value: x, label: "Ease: " + x.replace("_", " ") }))} onChange=${(v) => setMover({ easing: v === "linear" ? null : v })} />
+        <label class="vme-chk"><input type="checkbox" ...${tip("At the end of the path, start it again; off, it stops at the last point")} checked=${!!mv.loop} onChange=${(e) => setMover({ loop: e.target.checked || null })} /> Loop the path</label>
       </div><div class="vme-hint">${(mv.path || []).length} points, from where it starts.</div>` : null}
-      ${mv.type === "home" ? html`<${Select} sm value=${mv.target} options=${doc.things.map((t) => ({ value: t.id, label: "Homes on " + t.id }))} onChange=${(v) => setMover({ target: v })} />` : null}
+      ${mv.type === "home" ? html`<${Select} title=${"The thing it chases"} sm value=${mv.target} options=${doc.things.map((t) => ({ value: t.id, label: "Homes on " + t.id }))} onChange=${(v) => setMover({ target: v })} />` : null}
     <//>
   </div>`;
 }
@@ -1787,7 +1788,8 @@ function Palette({ ed, ctx, onClose, start = "" }) {
   const run = (c) => { onClose(); if (c) setTimeout(() => c.run(), 0); };
   return html`<div class="vme-scrim" onPointerDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="vme-palette" role="dialog" aria-label="Commands">
-      <input autofocus class="vme-pal-in" placeholder="Type a command: add drone, align top, zoom…" value=${q}
+      <input autofocus class="vme-pal-in" placeholder="Type a command: add drone, align top, zoom…" value=${q} aria-label="Type a command"
+        ...${tip({ head: "Every command, by name", lines: ["Type a few letters of what you want", ["↑ ↓", "choose"], ["Enter", "do it"], ["Escape", "close"]] })}
         ref=${inRef}
         onInput=${(e) => { setQ(e.target.value); setAt(0); }}
         onKeyDown=${(e) => {
@@ -2213,8 +2215,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         <canvas class="vme-over" ref=${over}></canvas>
         ${empty ? html`<div class="vme-empty"><${Empty} icon="image" title="Drop pictures here, or pick a game kind"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
-              <${Button} kind="primary" icon="plus" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
-              <${Button} icon="blocks" disabled=${!cat} onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
+              <${Button} kind="primary" icon="plus" title="Pick one of the mode's things by name; it lands in the middle of the stage" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
+              <${Button} icon="blocks" disabled=${!cat} title="Add a ready-made phase (a chase, a boss, a rhythm game and more) that plays at once (Ctrl P)" onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
             Drag a thing or a picture from Assets onto the stage, or add a ready-made phase that opens playable.<//></div>` : null}
         ${dropOn === "stage" ? html`<div class="vme-dropzone"><div><${Icon} name="download" cls="xl" /><b>Drop to put it on the stage</b><span>Each picture becomes a thing right here</span></div></div>` : null}
         ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span>${ed.packErr || "This phase cannot be drawn yet."}</span></div>` : null}

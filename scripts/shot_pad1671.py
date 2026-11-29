@@ -21,7 +21,17 @@ import webui_shot  # noqa: E402
 LAUNCHER = r'''
 import sys
 sys.path.insert(0, %r)
-from pinball_decryptor.webui import host
+from pinball_decryptor.webui import host, drops
+# A browser has no app window, so nothing tells Python where a dropped file lives. For the proof the window's half
+# is stood in for: a dropped file's name is looked up in PAD1671_DROP_DIR. The page's drop handling, the call and
+# the import are the app's own.
+import os
+_take = drops.DropBox.take
+def _take_from_dir(self, names, wait=2.0):
+    d = os.environ.get("PAD1671_DROP_DIR")
+    got = [os.path.join(d, str(n)) for n in names or []] if d else []
+    return got if got and all(os.path.exists(g) for g in got) else _take(self, names, 0.2)
+drops.DropBox.take = _take_from_dir
 sys.argv = ["host"] + sys.argv[1:]
 sys.exit(host.main())
 '''
@@ -57,7 +67,7 @@ def make_project(repo, scratch):
 # the audit run in the page: what leaves the window, what is cut off by its own box, what has no hover help
 AUDIT = r"""() => {
   const root = document.querySelector(".vme") || document.querySelector(".vm-page") || document.body;
-  const W = window.innerWidth, H = window.innerHeight, out = { off: [], cut: [], notip: [] };
+  const W = window.innerWidth, H = window.innerHeight, out = { off: [], cut: [], notip: [], nohelp: [] };
   const name = (el) => (el.className && el.className.baseVal === undefined ? "." + String(el.className).trim().split(/\s+/).slice(0, 2).join(".") : el.tagName) +
       " '" + (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 28) + "'";
   for (const el of root.querySelectorAll("button, input, select, textarea, [tabindex], .chip, .vme-lab, .field > span")) {
@@ -70,7 +80,7 @@ AUDIT = r"""() => {
     if (el.matches("button, input, select, textarea") && !el.disabled) {
       let t = el, has = false;
       for (let k = 0; k < 3 && t; k++, t = t.parentElement) if (t.dataset && (t.dataset.tip != null || t.dataset.tipHead != null || t.hasAttribute("data-tip") || t.__tip)) { has = true; break; }
-      if (!has && !el.closest(".vme-pal-list, .modal-foot")) out.notip.push(name(el));
+      if (!has && !el.closest(".vme-pal-list, .modal-foot, .menu")) (el.matches("button") ? out.nohelp : out.notip).push(name(el));
     }
   }
   return out;

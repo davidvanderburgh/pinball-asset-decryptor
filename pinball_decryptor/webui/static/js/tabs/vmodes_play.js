@@ -822,7 +822,7 @@ function CalibPanel({ onDone, onCancel }) {
     <div class="vmp-cal-t">Sound calibration</div>
     ${phase === "ready" ? html`<div class="small">Four high clicks count you in, then press <span class="kbd">Space</span> on each of the eight low ones.
       This measures how late this computer's sound reaches you, so rhythm phases judge you against the beat you hear.</div>
-      <div class="row" style="gap:8px"><${Button} kind="primary" icon="play" onClick=${start}>Start<//><${Button} kind="ghost" onClick=${onCancel}>Cancel<//></div>` : null}
+      <div class="row" style="gap:8px"><${Button} kind="primary" icon="play" title="Start the beeps, then press Action on each one" onClick=${start}>Start<//><${Button} kind="ghost" title="Close without changing the sound offset" onClick=${onCancel}>Cancel<//></div>` : null}
     ${phase === "run" ? html`<div class="vmp-cal-dots">${dots}</div>
       <div class="small">${beat < CAL_COUNT_IN ? "Get ready…" : "Press Space on each click"}</div>
       <${Button} kind="primary" onPointerDown=${tap}>Tap<//>` : null}
@@ -830,7 +830,7 @@ function CalibPanel({ onDone, onCancel }) {
       : html`<div>Your presses land <b class="mono">${res.off > 0 ? "+" : ""}${res.off} ms</b> from the clicks you hear (${res.n} of 8 counted).</div>`}
       <div class="row" style="gap:8px">${!res.err ? html`<${Button} kind="primary" icon="check" onClick=${() => onDone(res.off)}>Use ${res.off} ms<//>` : null}
         <${Button} kind="ghost" icon="refresh" onClick=${() => { setRes(null); setBeat(-1); setPhase("ready"); }}>Again<//>
-        <${Button} kind="ghost" onClick=${onCancel}>Cancel<//></div>` : null}
+        <${Button} kind="ghost" title="Close without changing the sound offset" onClick=${onCancel}>Cancel<//></div>` : null}
   </div>`;
 }
 

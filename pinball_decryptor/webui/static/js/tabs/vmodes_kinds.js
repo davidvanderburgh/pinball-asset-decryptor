@@ -53,7 +53,8 @@ export function KindPicker({ cat, onPick, onClose }) {
         <span class="sp"></span>
         <${Button} kind="ghost" size="sm" icon="x" title="Close (Escape)" onClick=${onClose} />
       </div>
-      <input class="vme-pal-in" ref=${inRef} placeholder="Find a kind: chase, jump, land, boss…" value=${q}
+      <input class="vme-pal-in" ref=${inRef} placeholder="Find a kind: chase, jump, land, boss…" value=${q} aria-label="Find a game kind"
+        ...${tip({ head: "Find a game kind", lines: ["Type a few letters of what the player does", ["Arrows", "choose"], ["Enter", "add it"], ["Escape", "close"]] })}
         onInput=${(e) => { setQ(e.target.value); setAt(0); }}
         onKeyDown=${(e) => {
           const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
@@ -87,7 +88,7 @@ export function KindPicker({ cat, onPick, onClose }) {
 
 // ---- one setting --------------------------------------------------------------------------------------------
 function choiceRow(label, help, value, options, onChange) {
-  return html`<div class="vme-row"><span class="vme-k" ...${tip({ head: label, lines: [help] })}>${label}</span>
+  return html`<div class="vme-row" ...${tip({ head: label, lines: [help] })}><span class="vme-k">${label}</span>
     <${Select} sm value=${value == null ? "" : String(value)} options=${options} onChange=${onChange} /></div>`;
 }
 
@@ -118,13 +119,13 @@ function ListOf({ f, value, ed, ui, set }) {
       <div class="vme-list-h"><span class="mono small">${i + 1}</span><span class="sp"></span>
         <button type="button" class="btn ghost icon xs" onClick=${() => set(list.filter((_, j) => j !== i))} ...${tip("Remove this one")}><${Icon} name="x" /></button></div>
       <div class="vme-two">${fields.map((x) => {
-        if (x.type === "thing") return html`<${Select} sm value=${r[x.name] || ""} options=${things} onChange=${(v) => put(i, x.name, v)} />`;
-        if (x.type === "button") return html`<${Select} sm value=${r[x.name] || "action"} options=${Object.entries(BTN_WORD).map(([v, l]) => ({ value: v, label: l }))} onChange=${(v) => put(i, x.name, v)} />`;
+        if (x.type === "thing") return html`<${Select} title=${"Which thing this one is"} sm value=${r[x.name] || ""} options=${things} onChange=${(v) => put(i, x.name, v)} />`;
+        if (x.type === "button") return html`<${Select} title=${"Which button it takes"} sm value=${r[x.name] || "action"} options=${Object.entries(BTN_WORD).map(([v, l]) => ({ value: v, label: l }))} onChange=${(v) => put(i, x.name, v)} />`;
         if (x.type === "choice" || x.name === "aim") {
           const ch = x.choices || [["player", "At the player"], ["straight", "Straight down"]];
-          return html`<${Select} sm value=${r[x.name] || ch[0][0]} options=${ch.map(([v, l]) => ({ value: v, label: l }))} onChange=${(v) => put(i, x.name, v)} />`;
+          return html`<${Select} title=${"How this one behaves"} sm value=${r[x.name] || ch[0][0]} options=${ch.map(([v, l]) => ({ value: v, label: l }))} onChange=${(v) => put(i, x.name, v)} />`;
         }
-        return html`<${ui.Scrub} label=${x.label || x.name.replace(/_s$/, "").replace(/_/g, " ")} unit=${/_s$/.test(x.name) ? "s" : ""}
+        return html`<${ui.Scrub} title=${"Drag the label sideways to change it, or type a number"} label=${x.label || x.name.replace(/_s$/, "").replace(/_/g, " ")} unit=${/_s$/.test(x.name) ? "s" : ""}
           value=${r[x.name] == null ? 0 : r[x.name]} step=${/_s$/.test(x.name) ? 0.1 : 1} digits=${/_s$/.test(x.name) ? 2 : 0}
           onCommit=${(v) => put(i, x.name, v)} />`;
       })}</div>
@@ -147,7 +148,7 @@ function Setting({ f, ph, ed, ui }) {
   case "choice": case "button":
     return choiceRow(label, f.help, v, (f.choices || []).map(([cv, cl]) => ({ value: cv, label: cl })), set);
   case "bool":
-    return html`<label class="vme-row"><span class="vme-k">${label}</span><input type="checkbox" checked=${!!v} onChange=${(e) => set(e.target.checked)} /></label>`;
+    return html`<label class="vme-row" ...${tip({ head: label, lines: [f.help] })}><span class="vme-k">${label}</span><input type="checkbox" checked=${!!v} onChange=${(e) => set(e.target.checked)} /></label>`;
   case "thing":
     return choiceRow(label, f.help, v, (doc.things || []).map((t) => ({ value: t.id, label: t.id + " · " + (t.team || "scenery").replace("_", " ") })), set);
   case "value":
@@ -174,9 +175,9 @@ function Setting({ f, ph, ed, ui }) {
     return html`<div class="vme-group sub"><div class="vme-lab"><span ...${tip({ head: label, lines: [f.help] })}>${label}</span>
         <span class="small muted">${pts.length} points</span></div>
       ${pts.map((pt, i) => html`<div class="vme-two">
-        <${ui.Scrub} label=${"X" + (i + 1)} unit="px" value=${pt[0]} min=${-200} max=${1560} digits=${0}
+        <${ui.Scrub} title=${"This point of the path, across the stage in pixels. Drag it on the stage instead, if you like"} label=${"X" + (i + 1)} unit="px" value=${pt[0]} min=${-200} max=${1560} digits=${0}
           onCommit=${(x) => set(pts.map((q, j) => (j === i ? [x, q[1]] : q)))} />
-        <${ui.Scrub} label="Y" unit="px" value=${pt[1]} min=${-200} max=${968} digits=${0}
+        <${ui.Scrub} title=${"This point of the path, down the stage in pixels"} label="Y" unit="px" value=${pt[1]} min=${-200} max=${968} digits=${0}
           onCommit=${(y) => set(pts.map((q, j) => (j === i ? [q[0], y] : q)))} /></div>`)}
       <div class="row" style="gap:6px">
         <${Button} size="sm" kind="ghost" icon="plus" onClick=${() => set(pts.concat([pts.length ? [pts[pts.length - 1][0] + 80, pts[pts.length - 1][1]] : [680, 384]]))}>Point<//>
@@ -212,7 +213,8 @@ export function KindPage({ ed, cat, ui }) {
       ? html`<span class="vme-kind-btn"><span class="kbd">${BTN_KEY[b]}</span>${k.buttons[b]}</span>` : null)}</div>
     ${rows.map((r) => (r.nums ? html`<div class="vme-two">${r.items.map((f) => html`<${Setting} f=${f} ph=${ph} ed=${ed} ui=${ui} />`)}</div>`
       : html`<${Setting} f=${r.items[0]} ph=${ph} ed=${ed} ui=${ui} />`))}
-    ${extra ? html`<button type="button" class="btn ghost sm vme-more" onClick=${() => setMore(!more)} aria-expanded=${more}>
+    ${extra ? html`<button type="button" class="btn ghost sm vme-more" onClick=${() => setMore(!more)} aria-expanded=${more}
+        ...${tip(more ? "Show only the settings most often changed" : "The rest of this game kind's settings: the ones rarely changed")}>
       <${Icon} name=${more ? "up" : "down"} />${more ? "Fewer settings" : extra + " more settings"}</button>` : null}
   <//>`;
 }
@@ -265,15 +267,15 @@ export function EndsPage({ ed, cat, ui }) {
     const put = (label, next) => ed.edit(label, (d, p) => { p[key] = next; });
     return html`<div class="vme-group sub"><div class="vme-lab"><span>${title}</span></div>
       ${list.map((c, i) => html`<div class="vme-end">
-        <${Select} sm value=${c.when} options=${opts}
+        <${Select} title=${"What ends the phase this way. The first one that comes true ends it"} sm value=${c.when} options=${opts}
           onChange=${(v) => put("Change how it ends", list.map((x, j) => (j === i ? (NEEDS_VALUE.has(v) ? { when: v, value: x.value || (v === "survive_s" ? 20 : v === "accuracy" ? 50 : 10) } : { when: v }) : x)))} />
-        ${NEEDS_VALUE.has(c.when) ? html`<${ui.Scrub} label="" unit=${VALUE_UNIT[c.when] || ""} value=${c.value || 0} min=${0}
+        ${NEEDS_VALUE.has(c.when) ? html`<${ui.Scrub} title=${"How many, how much or how long it takes"} label="" unit=${VALUE_UNIT[c.when] || ""} value=${c.value || 0} min=${0}
             max=${c.when === "accuracy" ? 100 : 1e8} step=${c.when === "survive_s" ? 1 : 1} digits=${0}
             onCommit=${(v) => put("Change how it ends", list.map((x, j) => (j === i ? Object.assign({}, x, { value: v }) : x)))} />` : html`<span></span>`}
         <button type="button" class="btn ghost icon xs" disabled=${list.length <= min} onClick=${() => put("Remove an ending", list.filter((_, j) => j !== i))}
           ...${tip(list.length <= min ? "A phase needs one way to win" : "Remove it")}><${Icon} name="x" /></button>
       </div>`)}
-      ${list.length < 4 ? html`<${Button} size="sm" kind="ghost" icon="plus" onClick=${() => put("Add an ending", list.concat([{ when: key === "win" ? "survive_s" : "health_gone", ...(key === "win" ? { value: 20 } : {}) }]))}>
+      ${list.length < 4 ? html`<${Button} size="sm" kind="ghost" icon="plus" title=${key === "win" ? "Another way to win this phase: the first to come true wins it" : "Another way to lose this phase: the first to come true loses it"} onClick=${() => put("Add an ending", list.concat([{ when: key === "win" ? "survive_s" : "health_gone", ...(key === "win" ? { value: 20 } : {}) }]))}>
         ${key === "win" ? "Win when…" : "Lose when…"}<//>` : null}
     </div>`;
   };

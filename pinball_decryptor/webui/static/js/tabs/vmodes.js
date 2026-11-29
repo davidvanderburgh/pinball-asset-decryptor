@@ -7,7 +7,7 @@
 // core/video_mode/art.py and pack.py.
 
 import { html, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Field, Select, Seg, Chip, Note, Icon,
-         Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes } from "../core/ui.js";
+         Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes, openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { PixelEditor } from "./pixel_edit.js";
 import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
@@ -125,20 +125,21 @@ function NewMode() {
   const [name, setName] = useState("");
   const starters = useStarters();
   const [pick, setPick] = useState(null);
-  if (!open) return html`<${Button} icon="plus" onClick=${() => setOpen(true)}>New video mode<//>`;
+  if (!open) return html`<${Button} icon="plus" title="Start a new video mode: from a ready-made game you can play at once, or from nothing" onClick=${() => setOpen(true)}>New video mode<//>`;
   const sid = pick === null ? (starters[0] ? starters[0].id : "") : pick;
   const st = starters.find((x) => x.id === sid);
   const title = name.trim() || (st ? st.title : "");
   const close = () => { setOpen(false); setName(""); setPick(null); };
   const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null); close(); };
   return html`<${Modal} title="New video mode" icon="play" wide cls="vm-new" onClose=${close}
-      footer=${html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
-        <${Button} kind="primary" icon="play" disabled=${!title} onClick=${go}>Make it<//>`}>
+      footer=${html`<span class="grow"></span><${Button} title="Close without making a mode (Escape)" onClick=${close}>Cancel<//>
+        <${Button} kind="primary" icon="play" disabled=${!title} title="Make the mode and open it here, ready to edit and to play" onClick=${go}>Make it<//>`}>
     <div class="stack" style="gap:12px">
       <div class="nmw-sub">Start from this</div>
       <${StarterCards} list=${starters} pick=${sid} onPick=${setPick} />
       <label class="stack" style="gap:4px"><span class="lbl">What is it called?</span>
         <${Field} value=${name} placeholder=${st ? st.title : "Its name"} autoFocus onChange=${setName} maxLength=${40}
+          title="What the mode is called: on its title card, in the app and in the game's list. Left blank, it takes the starter's name"
           onKeyDown=${(e) => { if (e.key === "Enter") go(); }} /></label>
       <div class="small muted wrap">${st ? "A copy of " + st.title + ", whole and playable: its phases, intro, win and loss clips, music and sounds. Its art is placeholder made for PAD; swap it for your own first."
         : "An empty mode: one blank phase. Bring your pictures in and pick game kinds for its phases."}</div>
@@ -173,7 +174,7 @@ function StarterNote({ s, pics, onShow }) {
         <b>Make ${st.title} your own: swap its art first</b>
         <div class="small muted wrap">It plays as it is, but everything in it is placeholder made for PAD. Still to swap: ${what.join(", ")} (of ${st.of}). Bring your own in for each: anything that uses it, uses yours.</div>
       </div>
-      <${Button} size="sm" kind="ghost" onClick=${onShow}>Show the pictures<//>
+      <${Button} size="sm" kind="ghost" title="Go down to this mode's pictures, where each placeholder can be swapped for your own art" onClick=${onShow}>Show the pictures<//>
       <${Button} size="sm" kind="ghost" icon="x" title="Hide this note (it stays hidden for this mode; Undo brings it back)"
         onClick=${() => call("vmodes.starter_note", true)} />
     </div>
@@ -186,7 +187,21 @@ function StarterNote({ s, pics, onShow }) {
 // ---- one sprite's card in the grid ----------------------------------------------------------------------------
 function SpriteCard({ p, on, onPick }) {
   const seq = useMemo(() => (p.anim_frames && p.anim_frames.length ? p.anim_frames : [0]), [p.anim_frames]);
-  return html`<button type="button" class=${cx("vm-sprite", on && "on", p.missing && "bad")} onClick=${onPick}>
+  // PAD-1671: the picture's own menu on a right-click (and the Menu key)
+  const menu = (e) => {
+    e.preventDefault(); onPick();
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY - 4 } : { x: r.left + 12, y: r.top + r.height / 2 }, [
+      { header: p.id },
+      { label: "Swap its art…", icon: "image", title: "Pick another file: everything that uses this picture follows", onClick: () => call("vmodes.pick", p.id) },
+      { label: "Its settings", icon: "edit", onClick: onPick },
+      { sep: true },
+      { label: "Take it out of the mode", icon: "trash", disabled: !!(p.uses && p.uses.length),
+        title: p.uses && p.uses.length ? "Used by " + p.uses.join(", ") + ": take it off there first" : "", onClick: () => call("vmodes.remove_picture", p.id) },
+    ]);
+  };
+  return html`<button type="button" class=${cx("vm-sprite", on && "on", p.missing && "bad")} onClick=${onPick} onContextMenu=${menu}
+      ...${tip({ head: p.id, lines: [p.missing ? "Its file is missing from the mode's folder: swap its art to bring one in" : "Click for its settings: frames, speed, anchor and hit box", "Right-click for more"] })}>
     <div class="vm-thumb">
       ${p.missing ? html`<span class="err small">file missing</span>`
         : html`<${SheetPlayer} src=${srcOf(p.path, p.v)} cols=${p.cols} fw=${p.fw} fh=${p.fh} seq=${seq} fps=${p.fps}
@@ -328,7 +343,9 @@ function SpriteInspector({ p, running }) {
           <span class="muted"> (${anchor[0].toFixed(2)}, ${anchor[1].toFixed(2)})</span></span>
         <label class="vm-lbl" ...${tip(T.hitbox)}>Hit box</label>
         <${Seg} value=${hb ? hb.shape : "none"} disabled=${running}
-          options=${[{ value: "box", label: "Box" }, { value: "circle", label: "Circle" }, { value: "none", label: "None" }]}
+          options=${[{ value: "box", label: "Box", title: "A box the game tests for hits: drag it on the picture" },
+                     { value: "circle", label: "Circle", title: "A circle the game tests for hits: drag it on the picture" },
+                     { value: "none", label: "None", title: "Nothing hits this picture" }]}
           onChange=${setShape} />
         ${hb ? html`<span></span><span class="mono small muted">${hb.shape === "circle" ? `at ${hb.x}, ${hb.y} · r ${hb.r}`
           : `${hb.x}, ${hb.y} · ${hb.w} × ${hb.h}`}</span>` : null}
@@ -385,7 +402,7 @@ function ImportDialog({ d, kinds }) {
     <label class="small muted">Name</label>
     <${Field} sm mono value=${id} width="180px" maxLength=${40} onChange=${setId} />
     <span class="grow"></span>
-    <${Button} kind="ghost" onClick=${() => call("vmodes.draft_close")}>Cancel<//>
+    <${Button} kind="ghost" title="Close without bringing this file in (Escape)" onClick=${() => call("vmodes.draft_close")}>Cancel<//>
     <${Button} kind="primary" icon="plus" disabled=${d.busy || !!d.error || !d.frames}
       onClick=${() => call("vmodes.add", id, fps, loop)}>Add to the mode<//>`;
   return html`<${Modal} title="Bring art in" icon="image" wide onClose=${() => call("vmodes.draft_close")} footer=${footer}>
@@ -498,16 +515,18 @@ function Backgrounds({ s }) {
   const edit = (i, ch) => put(layers.map((l, j) => (j === i ? { ...l, ...ch } : l)));
   const moveL = (i, d) => { const ls = [...layers]; const [x] = ls.splice(i, 1); ls.splice(i + d, 0, x); put(ls); };
   return html`<${Card} title="Backgrounds" sub=${T.layers} cls="vm-bg"
-      extra=${html`<${Select} sm value=${pid} width="200px" options=${phases.map((p) => ({ value: p.id, label: `Phase: ${p.title}` }))} onChange=${setPid} />`}>
+      extra=${html`<${Select} sm value=${pid} width="200px" title="The phase whose backgrounds are shown and changed here" options=${phases.map((p) => ({ value: p.id, label: `Phase: ${p.title}` }))} onChange=${setPid} />`}>
     <div class="vm-bg-body">
       <div class="vm-layers">
         ${layers.length ? null : html`<div class="small muted vm-none">No background on this phase: the stage's color shows.</div>`}
         ${layers.map((l, i) => html`<div class="vm-layer">
           <span class="vm-layer-n mono small muted">${i + 1}</span>
-          <${Select} sm value=${l.picture} width="130px" disabled=${s.running}
+          <${Select} sm value=${l.picture} width="130px" disabled=${s.running} title="The picture this layer shows. Layers draw in order, the first at the back"
             options=${pics.map((p) => ({ value: p.id, label: p.id }))} onChange=${(v) => edit(i, { picture: v })} />
           <${Seg} value=${l.kind} disabled=${s.running} onChange=${(v) => edit(i, { kind: v, speed: v === "scrolling" ? (l.speed || -60) : 0 })}
-            options=${[{ value: "still", label: "Still" }, { value: "tiled", label: "Tiled" }, { value: "scrolling", label: "Scrolling" }]} />
+            options=${[{ value: "still", label: "Still", title: "Drawn once, where it is put" },
+                       { value: "tiled", label: "Tiled", title: "Repeated across the stage" },
+                       { value: "scrolling", label: "Scrolling", title: "Repeated, and moving sideways at its speed: slower layers look farther away" }]} />
           ${l.kind === "scrolling" ? html`<${Field} sm type="number" width="112px" value=${String(l.speed)} disabled=${s.running}
             title="Pixels a second; minus is to the left" suffix=${html`<span class="small muted">px/s</span>`}
             onCommit=${(v) => edit(i, { speed: Number(v) || 0 })} />` : null}
@@ -663,7 +682,7 @@ export default function VideoModesTab() {
       <${Button} kind="ghost" icon="redo" disabled=${!(s.history && s.history.can_redo) || s.running}
       title=${"Redo" + (s.history && s.history.redo_label ? ": " + s.history.redo_label : "") + " (Ctrl+Y)"} onClick=${() => call("vmodes.edit_redo")} />` : null}
     ${s.available ? html`<${NewMode} />` : null}
-    <${Button} icon="refresh" onClick=${() => call("vmodes.refresh")}>Read again<//>
+    <${Button} icon="refresh" title="Read the video modes from the project's folder again, after changing files there by hand" onClick=${() => call("vmodes.refresh")}>Read again<//>
   <//>`;
   if (!s.available) {
     return html`<div class="page vm-page">${head}<${Empty} title="Nothing to show here" icon="info">${s.why}<//></div>`;
@@ -681,7 +700,19 @@ export default function VideoModesTab() {
     <${MachineLine} m=${s.vm_machine} />
     <div class="vm-modes row" style="gap:6px;flex-wrap:wrap">
       ${modes.map((m) => html`<button type="button" class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
-        onClick=${() => call("vmodes.select", m.slug)} ...${tip(m.broken ? { head: "This file does not load", lines: [m.broken] } : null)}>
+        onClick=${() => call("vmodes.select", m.slug)}
+        onContextMenu=${(e) => {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect(), open = (then) => () => { call("vmodes.select", m.slug).then(() => setTimeout(then, 350)); };
+          openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY - 4 } : { x: r.left + 12, y: r.bottom }, [
+            { header: m.title },
+            { label: "Edit", icon: "edit", disabled: !!m.broken || s.running, onClick: open(() => setEditing(true)) },
+            { label: "Play", icon: "play", disabled: !!m.broken || s.running, onClick: open(() => setPlaying({})) },
+            { sep: true },
+            { label: "Read it again from its file", icon: "refresh", onClick: () => call("vmodes.refresh") },
+          ]);
+        }}
+        ...${tip(m.broken ? { head: "This file does not load", lines: [m.broken] } : { head: m.title, lines: [m.pictures + (m.pictures === 1 ? " picture" : " pictures"), "Click to open it here; right-click to edit or play it"] })}>
         <${Icon} name="play" /><span>${m.title}</span><span class="muted small mono">${m.pictures}</span></button>`)}
     </div>
     ${(s.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">

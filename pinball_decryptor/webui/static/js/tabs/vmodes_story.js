@@ -224,15 +224,15 @@ function wirePath(a, port, b) {
 const portPoint = (b, port) => (port === "lost" ? [b.x + b.w * 0.72, b.y + b.h] : [b.x + b.w, b.y + b.h * (port === "won" ? 0.42 : 0.5)]);
 
 // ---- small fields ------------------------------------------------------------------------------------------------
-function TextIn({ value, onCommit, placeholder, max = 60, label }) {
+function TextIn({ value, onCommit, placeholder, max = 60, label, title }) {
   const [t, setT] = useState(null);
   const done = () => { if (t != null && t !== (value || "")) onCommit(t.slice(0, max)); setT(null); };
-  return html`<div class="field sm vms-field"><input value=${t == null ? value || "" : t} placeholder=${placeholder} aria-label=${label}
+  return html`<div class="field sm vms-field" ...${tip(title)}><input value=${t == null ? value || "" : t} placeholder=${placeholder} aria-label=${label}
     onInput=${(e) => setT(e.target.value)} onBlur=${done}
     onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); done(); e.target.blur(); } if (e.key === "Escape") { setT(null); e.target.blur(); } e.stopPropagation(); }} /></div>`;
 }
-function Stepper({ value, min, max, onCommit, label }) {
-  return html`<div class="vms-stepper" role="group" aria-label=${label}>
+function Stepper({ value, min, max, onCommit, label, title }) {
+  return html`<div class="vms-stepper" role="group" aria-label=${label} ...${tip(title)}>
     <button type="button" class="btn ghost icon xs" disabled=${value <= min} onClick=${() => onCommit(value - 1)} ...${tip("One fewer")}><${Icon} name="minus" /></button>
     <span class="mono">${value}</span>
     <button type="button" class="btn ghost icon xs" disabled=${value >= max} onClick=${() => onCommit(value + 1)} ...${tip("One more")}><${Icon} name="plus" /></button>
@@ -271,7 +271,7 @@ function KindSheet({ where, onPick, onClose }) {
       ${flat.length ? null : html`<div class="vms-none">No game kind by that name</div>`}
     </div>
     <div class="vms-sheet-f"><span class="muted">Opens playable, with placeholder art to swap.</span><span class="sp"></span>
-      <${Button} size="sm" onClick=${onClose}>Cancel<//>
+      <${Button} size="sm" title="Close without adding a phase (Escape)" onClick=${onClose}>Cancel<//>
       <${Button} kind="primary" size="sm" disabled=${!cur} onClick=${() => cur && onPick(cur[0])}>${cur ? "Add " + cur[1] : "Add"}<//></div>
   </div>`;
 }
@@ -421,6 +421,24 @@ export function Storyboard({ ed, onOpen, onPlay, onClose }) {
     ]);
   };
 
+  // PAD-1671: a card's own menu on a right-click (and the Menu key): what its side panel and the keys do
+  const cardMenu = (e, c) => {
+    e.preventDefault(); e.stopPropagation();
+    setSel(c.id);
+    const rm = removal(c.id), isStart = flow.start === c.id;
+    const startWhy = isStart ? "It is the start already" : (() => { const d = clone(doc); d.flow.start = c.id; const p = flowProblems(d); return p.length ? p[0] : ""; })();
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY - 4 } : { x: r.left + 16, y: r.top + r.height / 2 }, [
+      { header: cardName(doc, c) },
+      c.card === "phase" ? { label: "Open on the stage", icon: "edit", kbd: "Enter", onClick: () => onOpen(doc.phases.findIndex((p) => p.id === c.phase)) } : null,
+      c.card !== "end" ? { label: "Play from here", icon: "play", onClick: () => onPlay(c.id) } : null,
+      c.card !== "end" ? { sep: true } : null,
+      c.card !== "end" ? { label: "Make this the start", icon: "flag", disabled: !!startWhy, title: startWhy, onClick: () => setStart(c.id) } : null,
+      c.card === "end" ? { label: c.outcome === "won" ? "Make it a loss" : "Make it a win", icon: "flag", onClick: () => setCard(c.id, { outcome: c.outcome === "won" ? "lost" : "won" }, "The end is " + (c.outcome === "won" ? "lost" : "won")) } : null,
+      { label: "Delete", icon: "trash", kbd: "Delete", disabled: !rm.doc, title: rm.doc ? "What led to it leads on" : rm.why, onClick: () => remove(c.id) },
+    ]);
+  };
+
   // -- pointer: pan the board, or draw a wire from a port --------------------------------------------------------------
   const down = (e) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -566,7 +584,7 @@ export function Storyboard({ ed, onOpen, onPlay, onClose }) {
     };
     if (c.card === "end") {
       return html`<div ...${common} class=${cx("vms-end", c.outcome, isSel && "on", target === "ok" && "drop-ok", target === "no" && "drop-no", wire && wire.over === c.id && "over")}
-          onClick=${() => setSel(c.id)} ...${tip(why ? { head: "Cannot wire here", lines: [why] } : (c.outcome === "won" ? "The mode is won here" : "The mode is lost here"))}>
+          onClick=${() => setSel(c.id)} onContextMenu=${(e) => cardMenu(e, c)} ...${tip(why ? { head: "Cannot wire here", lines: [why] } : (c.outcome === "won" ? "The mode is won here" : "The mode is lost here"))}>
         ${c.outcome === "won" ? "Won" : "Lost"}</div>`;
     }
     const ph = c.card === "phase" ? phaseOf(c) : null, clip = c.card === "clip" ? clipOf(c) : null;
@@ -574,7 +592,7 @@ export function Storyboard({ ed, onOpen, onPlay, onClose }) {
     const ports = (PORT_OF[c.card] || []).map((p) => html`<span class=${cx("vms-port", p)} data-port=${p} data-card=${c.id}
         ...${tip({ head: "Drag to wire " + (p === "then" ? "where it goes next" : "where it goes when " + p), lines: [p === "lost" ? "or press L" : "or press W"] })}></span>`);
     return html`<div ...${common} class=${cx("vms-card", c.card, isSel && "on", onStage && "stage", target === "ok" && "drop-ok", target === "no" && "drop-no", wire && wire.over === c.id && "over")}
-        role="button" aria-label=${cardName(doc, c)}
+        role="button" aria-label=${cardName(doc, c)} onContextMenu=${(e) => cardMenu(e, c)}
         onClick=${() => { setSel(c.id); if (c.card === "phase" && !wire) onOpen(doc.phases.findIndex((p) => p.id === c.phase)); }}
         ...${tip(why ? { head: "Cannot wire here", lines: [why] } : c.card === "phase" ? { head: (ph && ph.title) || c.phase, lines: ["Click: open it on the stage", "Arrows then Space: its settings"] } : { head: "Clip " + c.clip, lines: [(clip && clip.file) || "no file named"] })}>
       <div class="vms-band">${kicon(kind)}<span class="kn">${c.card === "clip" ? "Clip" : KIND_NAME[kind] || kind}</span>
@@ -626,7 +644,7 @@ export function Storyboard({ ed, onOpen, onPlay, onClose }) {
       const clips = ((doc.assets || {}).clips) || [];
       const clip = clipOf(sc);
       return html`<div class="vms-group"><span class="lab">Clip</span>
-          ${clips.length ? html`<${Select} sm value=${sc.clip} options=${clips.map((k) => ({ value: k.id, label: k.id + " · " + k.file }))}
+          ${clips.length ? html`<${Select} title=${"The clip this card plays; the mode moves on when it ends"} sm value=${sc.clip} options=${clips.map((k) => ({ value: k.id, label: k.id + " · " + k.file }))}
             title="The clips made with the tab's clip tools" onChange=${(id) => setCard(sc.id, { clip: id }, "Play the clip " + id)} />`
             : html`<div class="muted small">No clips yet: they are made with the tab's clip tools.</div>`}
           <div class="vms-row"><span class="lab">Skip</span><span class="small">${clip && clip.skippable !== false ? "The player may skip it" : "It plays through"}</span></div>
@@ -636,11 +654,11 @@ export function Storyboard({ ed, onOpen, onPlay, onClose }) {
     const ph = phaseOf(sc) || {};
     const pi = doc.phases.findIndex((p) => p.id === sc.phase);
     return html`<div class="vms-group"><span class="lab">Phase</span>
-        <div class="vms-row"><span class="lab">Title</span><${TextIn} label="Title" value=${ph.title} max=${40} placeholder=${ph.id} onCommit=${(t) => setPhase(ph.id, { title: t }, "Rename the phase " + ph.id)} /></div>
-        <div class="vms-row"><span class="lab">Objective</span><${TextIn} label="Objective" value=${ph.objective} placeholder="What to do" onCommit=${(t) => setPhase(ph.id, { objective: t }, "Change the objective")} /></div>
-        <div class="vms-row"><span class="lab">Tries</span><${Stepper} label="Tries" value=${sc.tries || 1} min=${1} max=${9}
+        <div class="vms-row"><span class="lab">Title</span><${TextIn} title=${"The phase's name: on its title card and here on the board"} label="Title" value=${ph.title} max=${40} placeholder=${ph.id} onCommit=${(t) => setPhase(ph.id, { title: t }, "Rename the phase " + ph.id)} /></div>
+        <div class="vms-row"><span class="lab">Objective</span><${TextIn} title=${"One line telling the player what to do"} label="Objective" value=${ph.objective} placeholder="What to do" onCommit=${(t) => setPhase(ph.id, { objective: t }, "Change the objective")} /></div>
+        <div class="vms-row"><span class="lab">Tries</span><${Stepper} title=${"How many times the player may try this phase before it counts as lost"} label="Tries" value=${sc.tries || 1} min=${1} max=${9}
           onCommit=${(n) => setCard(sc.id, { tries: n > 1 ? n : null }, n > 1 ? n + " tries at " + (ph.title || ph.id) : "One try at " + (ph.title || ph.id))} /></div>
-        <${Button} size="sm" kind="primary" icon="edit" onClick=${() => onOpen(pi)}>Open on the stage<//>
+        <${Button} size="sm" kind="primary" icon="edit" title="Lay this phase out on the stage (Enter)" onClick=${() => onOpen(pi)}>Open on the stage<//>
       </div>
       <div class="vms-group"><span class="lab">Wires</span>${wireSelect(sc, "won")}${wireSelect(sc, "lost")}</div>${foot}`;
   };

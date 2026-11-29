@@ -591,3 +591,39 @@ def test_predator_plays_on_its_fast_board():
     assert "if (C.fast) pay_owed = pts;" in src                # paid from inside a game task, not the board's thread
     play = open(os.path.join(REPO, "tools", "padvm", "padvm_play.h"), encoding="utf-8").read()
     assert 'strcmp(line, "proto fast")' in play
+
+
+def test_predator_update_puts_its_programs_behind_wrappers(tmp_path):
+    """Make the machine's files on Predator: the next delta after the update brought, its own programs moved into
+    opt/game/pad/ with the runtime and the mode, and in their place scripts that start them with it preloaded."""
+    import io
+    import tarfile
+    from pinball_decryptor.core.video_mode import deliver as DL
+    from pinball_decryptor.plugins.pb import video_modes as PV
+    md, doc = _demo_mode(tmp_path)
+    src = tmp_path / "pbpp_predator_game_1_0_1.upd"
+    with tarfile.open(src, "w:gz") as tf:
+        for name, data in (("opt/game/pinprog", b"P" * 50), ("opt/game/vidprog", b"V" * 40)):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    r = DL.make("pb", md, doc, "night_harbour", str(src))
+    assert os.path.basename(r["path"]) == "pbpp_predator_game_1_0_1_1.upd" and "Predator" in r["msg"]
+    with tarfile.open(r["path"], "r:gz") as tf:
+        names = set(tf.getnames())
+        assert tf.extractfile("opt/game/pinprog.pad").read() == b"P" * 50
+        assert tf.extractfile("opt/game/vidprog.pad").read() == b"V" * 40
+        wrap = tf.extractfile("opt/game/pinprog").read().decode()
+        assert tf.getmember("opt/game/pinprog").mode == 0o775
+        cfg = tf.extractfile("opt/game/pad/vm/night_harbour.vmcfg").read().decode()
+    assert {"opt/game/pad/padvm_pbio.so", "opt/game/vidprog"} <= names
+    assert wrap.startswith("#!/bin/sh") and 'exec env LD_PRELOAD="$d/pad/padvm_pbio.so' in wrap and '"$d/pinprog.pad"' in wrap
+    assert "proto fast" in cfg and "block 16" in cfg
+    assert PV.fast_update_name("pbpp_predator_game_1_0.upd") == "pbpp_predator_game_1_0_1.upd"
+    bare = tmp_path / "pbpp_predator_game_1_0_2.upd"
+    with tarfile.open(bare, "w:gz") as tf:
+        ti = tarfile.TarInfo("opt/game/audio/x.ogg")
+        ti.size = 0
+        tf.addfile(ti, io.BytesIO(b""))
+    with pytest.raises(DL.Refused, match="no opt/game/pinprog"):
+        DL.make("pb", md, doc, "night_harbour", str(bare))

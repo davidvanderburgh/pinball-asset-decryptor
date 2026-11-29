@@ -81,7 +81,7 @@ cat > "$PB_RIG/initd/S11vidprog" <<EOF
 #!/bin/sh
 echo "\$(date +%T) S11vidprog \$*" >> $PB_RIG/shell.log
 case "\$1" in
-    stop) for p in \$(pgrep -u $PB_USER -xf ./vidprog); do
+    stop) for p in \$(pgrep -u $PB_USER -f '^(./vidprog|/.*/vidprog\.pad)\$'); do
               tr '\0' '\n' < /proc/\$p/environ | grep -qx PB_MARK=$PB_RIG && kill \$p
           done ;;
     start) cd /opt/game && ./vidprog >> $PB_RIG/vidprog.out 2>&1 & ;;
@@ -179,7 +179,7 @@ if [ $AUDIO = 1 ] && [ -n "${PAD_AUDIO_CTL:-}" ] && [ -S /mnt/wslg/PulseServer ]
         < /dev/null >> "$PB_RIG/pbvol.log" 2>&1
 fi
 for _ in $(seq 1 50); do
-    p=$(pgrep -u "$PB_USER" -xf './pinprog' | while read -r q; do
+    p=$(pgrep -u "$PB_USER" -f '^(./pinprog|/.*/pinprog\.pad)$' | while read -r q; do
         tr '\0' '\n' < /proc/$q/environ 2>/dev/null | grep -qx "PB_MARK=$PB_RIG" && echo $q; done | head -1)
     [ -n "$p" ] && { echo "$p" > "$PB_RIG/game.pid"; break; }
     sleep 0.1

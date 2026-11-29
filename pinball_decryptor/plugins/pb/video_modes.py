@@ -194,3 +194,82 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
             with open(os.path.join(vm_dir, n), "rb") as f:
                 add(pad + "vm/" + n, f.read(), 0o666)
     return members
+
+
+#: the wrapper a FAST title's update puts where the game program was (its first lines say whose it is)
+WRAPPER = """#!/bin/sh
+# PAD video mode (PAD-1677): starts the game's own %(prog)s (%(prog)s.pad beside it, from the update it came in: it finds
+# its media beside itself) with the video mode runtime preloaded. The maker's next update puts the real %(prog)s back.
+d=$(cd "$(dirname "$0")" && pwd)
+exec env LD_PRELOAD="$d/pad/%(rt)s${LD_PRELOAD:+:$LD_PRELOAD}" PADVM_DIR="$d/pad/vm" "$d/%(prog)s.pad" "$@"
+"""
+
+
+def fast_update_name(src):
+    """Ours is the next delta after the update brought: ``<game>_game_<version>_1.upd`` (the machine's own naming)."""
+    base = os.path.basename(src)
+    if not base.lower().endswith(".upd") or "_game_" not in base:
+        raise ValueError("%s: not a Pinball Brothers game update (<game>_game_<version>.upd)" % base)
+    return base[:-4] + "_1.upd"
+
+
+def programs_of(src):
+    """{"pinprog": bytes, "vidprog": bytes} from a FAST title's update (``opt/game/...``)."""
+    import tarfile
+    got = {}
+    try:
+        with tarfile.open(src, "r:gz") as tf:
+            for m in tf:
+                n = m.name.lstrip("./")
+                if n in ("opt/game/pinprog", "opt/game/vidprog") and m.isfile():
+                    got[n.rsplit("/", 1)[1]] = tf.extractfile(m).read()
+                    if len(got) == 2:
+                        break
+    except (tarfile.TarError, OSError, EOFError) as e:
+        raise ValueError("%s does not read as a Pinball Brothers update (%s)" % (os.path.basename(src), e))
+    if len(got) != 2:
+        raise ValueError("%s carries no opt/game/pinprog and vidprog: bring the update with this machine's programs"
+                         % os.path.basename(src))
+    return got
+
+
+def write_fast_update(vm_dir, src, out, runtime=None):
+    """Write ``out``: a Pinball Brothers FAST title's update (Predator: the machine's whole ``/opt/game``) carrying the
+    video mode built in ``vm_dir``: the game's own programs from ``src`` as ``opt/game/<prog>.pad`` (beside their media,
+    which they find beside themselves), the runtime and ``vm/`` in ``opt/game/pad/``, and in the programs' place
+    :data:`WRAPPER` scripts that start them with it preloaded. Returns the members."""
+    import io
+    import tarfile
+    import time
+    names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
+    if not any(n.endswith(".vmcfg") for n in names):
+        raise ValueError("%s holds no .vmcfg: not a video mode the app built" % vm_dir)
+    progs = programs_of(src)
+    runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
+    now = int(time.time())
+    members = []
+    with tarfile.open(out, "w:gz", format=tarfile.GNU_FORMAT) as tf:
+        def add(arc, data=None, mode=0o644, is_dir=False):
+            ti = tarfile.TarInfo(arc.rstrip("/"))
+            ti.uid = ti.gid = 0
+            ti.uname = ti.gname = "root"
+            ti.mtime = now
+            ti.mode = mode
+            if is_dir:
+                ti.type = tarfile.DIRTYPE
+                tf.addfile(ti)
+            else:
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+            members.append(ti.name)
+        add("opt/game/pad/", mode=0o755, is_dir=True)
+        with open(runtime, "rb") as f:
+            add("opt/game/pad/" + RUNTIME, f.read(), 0o755)
+        for prog in ("pinprog", "vidprog"):
+            add("opt/game/%s.pad" % prog, progs[prog], 0o775)
+            add("opt/game/" + prog, (WRAPPER % {"prog": prog, "rt": RUNTIME}).encode("ascii"), 0o775)
+        add("opt/game/pad/vm/", mode=0o777, is_dir=True)
+        for n in names:
+            with open(os.path.join(vm_dir, n), "rb") as f:
+                add("opt/game/pad/vm/" + n, f.read(), 0o666)
+    return members

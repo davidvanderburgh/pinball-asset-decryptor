@@ -22,11 +22,23 @@ say() { echo "[$(date +%T)] $*"; }
 balls() { ctl state | python3 -c 'import json,sys; print(json.load(sys.stdin)["balls"])'; }
 coils_on() { ctl state | python3 -c 'import json,sys; print(json.load(sys.stdin).get("coils", {}).get("enabled", "-"))'; }
 export PAD_VISIBLE=0
-PADVM_DIR=$VMD bash "$T/watch.sh" "$UPD" > "$OUT/${PFX}_watch.log" 2>&1
+if [ "${PROOF_DELIVERED:-0}" = 1 ]; then
+    # UPD is the update the app wrote (Predator: the next delta, its programs behind wrappers): no PADVM_DIR, no
+    # preload from the rig; the mode is where the update put it, the proof's own inputs copied in
+    rm -rf "$R/vm"
+    env -u PADVM_DIR bash "$T/watch.sh" "$UPD" > "$OUT/${PFX}_watch.log" 2>&1
+    VMR=$R/game/pad/vm
+    for f in "$VMD"/*.replay "$VMD"/*.inputs "$VMD"/*.holds; do [ -f "$f" ] && cp "$f" "$VMR/"; done
+    chmod -R a+rwX "$VMR"
+else
+    PADVM_DIR=$VMD bash "$T/watch.sh" "$UPD" > "$OUT/${PFX}_watch.log" 2>&1
+    VMR=$R/vm
+fi
 grep -q "running=1\|attract" "$OUT/${PFX}_watch.log" || { say "the game did not come up"; tail -5 "$OUT/${PFX}_watch.log"; exit 3; }
-SLUG=$(basename "$(ls "$R"/vm/*.vmcfg | head -1)" .vmcfg)
-LOG=$R/vm/padvm.log
-CFG=$R/vm/$SLUG.vmcfg
+say "the video mode's folder: $VMR"
+SLUG=$(basename "$(ls "$VMR"/*.vmcfg | head -1)" .vmcfg)
+LOG=$VMR/padvm.log
+CFG=$VMR/$SLUG.vmcfg
 L=$(awk '/^buttons /{print $2}' "$CFG"); RB=$(awk '/^buttons /{print $3}' "$CFG")
 sleep 3
 for _ in $(seq 1 $NCOIN); do ctl tap $COIN >/dev/null; sleep 1.4; done   # Alien: four coins a credit, ~1 s apart
@@ -38,18 +50,18 @@ if [ "${PROOF_HOLD_START:-0}" = 1 ]; then
     ctl sw "$L" 1 >/dev/null; ctl sw "$RB" 1 >/dev/null; sleep 1.6; ctl sw "$L" 0 >/dev/null; ctl sw "$RB" 0 >/dev/null
     say "held both flipper buttons 1.6 s"
 else
-    echo "$PFX" > "$R/vm/$SLUG.start"; chmod 666 "$R/vm/$SLUG.start"
+    echo "$PFX" > "$VMR/$SLUG.start"; chmod 666 "$VMR/$SLUG.start"
 fi
 for _ in $(seq 1 30); do grep -q "begins" "$LOG" && break; sleep 0.5; done
 say "$(grep begins "$LOG" | tail -1)"
 say "coils enabled while playing: $(coils_on)"
 [ -n "${PROOF_EXTRA:-}" ] && . "$PROOF_EXTRA"
-for h in $(cat "$R/vm/$SLUG.holds" 2>/dev/null); do
+for h in $(cat "$VMR/$SLUG.holds" 2>/dev/null); do
     for _ in $(seq 1 400); do grep -q "held at step $h\$" "$LOG" && break; grep -q "END steps" "$LOG" && break; sleep 0.5; done
     sleep 1.5
     bash "$T/shot.sh" "$OUT/${PFX}_$(printf %05d "$h")_full.png" main >/dev/null 2>&1
     say "shot at step $h"
-    echo "$h" > "$R/vm/$SLUG.go"; chmod 666 "$R/vm/$SLUG.go"
+    echo "$h" > "$VMR/$SLUG.go"; chmod 666 "$VMR/$SLUG.go"
 done
 for _ in $(seq 1 600); do grep -q "END steps" "$LOG" && break; sleep 0.5; done
 sleep 2

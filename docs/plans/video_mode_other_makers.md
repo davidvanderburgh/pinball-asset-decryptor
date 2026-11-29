@@ -307,8 +307,6 @@ each column and `tests/test_pad1677_other_makers.py` keeps this table and `budge
 In the order they are being done; each ends with its own played and matched worked example (or its wall) here, its
 column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.md.
 
-1. **Pinball Brothers, the rest.** Predator's update (its `/opt/game` only: wrappers that start the real programs with
-   the runtime, tried in its rig as a stacked delta).
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
@@ -348,6 +346,15 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
   `PADVM_DIR` and no preload: "ready in the game", the play started by both flipper buttons, `END steps=3141
   hash=01442fa9ef7e2654 outcome=1 score=33000` (the native win), paid 500000 into the player's score, the game
   running on.
+- **Pinball Brothers' Predator.** Its update is the machine's `/opt/game` alone (no init script or conf in it, and
+  no pb-os image here), so `write_fast_update` makes the next delta after the update the user brings
+  (`pbpp_predator_game_1_0_1_1.upd` after `..._1_0_1.upd`): the game's own programs as `opt/game/pinprog.pad` and
+  `vidprog.pad` (beside their media, which vidprog looks for beside itself), the runtime and `vm/` in
+  `opt/game/pad/`, and in the programs' place `#!/bin/sh` wrappers that `exec` them with the runtime preloaded (the
+  runtime takes `<prog>.pad` as its role). The maker's next update puts the real programs back. Proven in the rig
+  (its prepare stacks the three updates as the machine lays them; it now patches the programs wherever they are and
+  finds the wrapped game): booted with no `PADVM_DIR`, the play ran to `END ... hash=01442fa9ef7e2654`, "paid 500000
+  into the game's score: player 1 0 -> 500000", the game running on.
 - **Spike 1.** The card takes the grown game program (`plugins/stern/spike1_video_modes.write_card`, above).
 
 **In the app.** The video mode editor's Pack card has *Make the machine's files…* for Barrels of Fun, Pinball

@@ -2,7 +2,8 @@
 turned into what the machine it is for takes, from the game's own file the user brings.
 
 * Pinball Brothers (``pb``): the title's ``pb*.upd`` (full or delta, it must hold the game program) -> a small
-  ``pbpad_<slug>.upd`` the machine's own updater installs from a USB stick (``plugins/pb/video_modes.write_update``).
+  ``pbpad_<slug>.upd`` the machine's own updater installs from a USB stick (``plugins/pb/video_modes.write_update``);
+  Predator's (FAST) -> the next delta, its programs behind wrappers (``write_fast_update``).
 * American Pinball (``ap``): the title's ``*-gamecode_*.pkg`` -> the same package with the mode in it
   (``plugins/ap/video_modes.write_pkg``).
 * Barrels of Fun (``bof``) and The Big Lebowski (``dp``): the mode's folder (what ``--video-mode`` takes), for the
@@ -57,10 +58,9 @@ def title_of(machine, src):
     if machine == "pb":
         from ...plugins.pb import formats
         key = formats.detect_game(src)
-        if key not in _plugin("pb").io_titles():
-            raise Refused("%s is not an update for a Pinball Brothers game with PB's own boards (%s)%s."
-                          % (os.path.basename(src), ", ".join(_plugin("pb").io_titles()),
-                             ": Predator's video modes are not made yet" if key == "predator" else ""))
+        if key not in _plugin("pb").titles():
+            raise Refused("%s is not an update for a Pinball Brothers game PAD knows (%s)."
+                          % (os.path.basename(src), ", ".join(_plugin("pb").titles())))
         return key
     raise Refused("Make the machine's files is for Barrels of Fun, Pinball Brothers, The Big Lebowski and "
                   "American Pinball.")
@@ -91,6 +91,18 @@ def make(machine, folder, doc, slug, src, log=None):
     vm = os.path.join(out, "vm_%s" % title)
     shutil.rmtree(vm, ignore_errors=True)
     os.makedirs(out, exist_ok=True)
+    if machine == "pb" and title not in mod.io_titles():          # a FAST title (Predator): its /opt/game
+        try:
+            progs = mod.programs_of(src)
+            name = mod.fast_update_name(src)
+        except ValueError as e:
+            raise Refused(str(e))
+        mod.build(folder, doc, vm, slug, title, log=log, pinprog=progs["pinprog"])
+        path = os.path.join(out, name)
+        mod.write_fast_update(vm, src, path)
+        return {"path": path, "msg": "Made %s, the update after %s: put both on the machine's update stick as it takes "
+                                     "%s's own updates. The game's programs start with the video mode."
+                                     % (name, os.path.basename(src), mod._titles_module().TITLES[title]["name"])}
     if machine == "pb":
         prog = pinprog_of(src, title)
         mod.build(folder, doc, vm, slug, title, log=log, pinprog=prog)

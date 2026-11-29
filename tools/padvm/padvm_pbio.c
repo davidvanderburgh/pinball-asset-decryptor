@@ -621,8 +621,9 @@ __attribute__((constructor)) static void padvm_init(void)
     if (n > 0) exe[n] = 0;
     const char *base = strrchr(exe, '/');
     base = base ? base + 1 : exe;
-    if (!strcmp(base, "pinprog")) role = 1;
-    else if (!strcmp(base, "vidprog")) role = 2;
+    /* the game's own name, or a PAD update's copy of it behind a starting script (Predator: <prog>.pad) */
+    if (!strcmp(base, "pinprog") || !strcmp(base, "pinprog.pad")) role = 1;
+    else if (!strcmp(base, "vidprog") || !strcmp(base, "vidprog.pad")) role = 2;
     else return;                                         /* a launcher's shell, a tool: nothing */
     log_who = role == 1 ? "[pinprog]" : "[vidprog]";
     load_cfg(role == 2);

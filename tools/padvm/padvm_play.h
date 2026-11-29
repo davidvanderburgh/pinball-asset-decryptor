@@ -171,6 +171,10 @@ static void load_cfg(int pack)
         else if (!strncmp(line, "seed ", 5)) C.seed = (uint32_t)strtoul(line + 5, NULL, 10);
         else if (!strncmp(line, "buttons ", 8) && ints(line + 8, v, 3) == 3) {
             C.sw_left = v[0]; C.sw_right = v[1]; C.sw_action = v[2];
+        } else if (!strncmp(line, "buttons ", 8)) {
+            /* a Python game's switch names (American Pinball): its rules write the three buttons into the shared
+             * play's slots 0, 1 and 2 (padvm_proc.SharedNative), which a native screen (apiav) reads */
+            C.sw_left = 0; C.sw_right = 1; C.sw_action = 2;
         } else if (!strncmp(line, "hide ", 5)) C.nhide = ints(line + 5, C.hide, 8);
         else if (!strncmp(line, "ends ", 5)) C.nends = ints(line + 5, C.ends, 8);
         else if (!strncmp(line, "block ", 6)) C.nblock = ints(line + 6, C.block, 8);

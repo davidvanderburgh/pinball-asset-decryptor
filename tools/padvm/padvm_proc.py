@@ -94,6 +94,45 @@ class Shared(object):
         return x.rstrip(b"\0").decode("utf-8", "replace") if name in ("why", "stop_why") else x
 
 
+class SharedNative(Shared):
+    """The same play, in the layout of tools/padvm/padvm_pbio.c's shared_t, for a title whose picture is drawn by a
+    native program the runtime is preloaded into (American Pinball's apiav: `screen native` in the .vmcfg): the
+    rules stay here, the engine and the drawing run there. The three buttons are its switch slots 0, 1 and 2 (the
+    .vmcfg names them, so the native side takes the slots)."""
+    PB_MAGIC = 0x50564d31
+    PB_FMT = "<IIIIii128B128I96s96s"
+    PB_SIZE = struct.calcsize(PB_FMT)                  # 856, as sizeof(shared_t)
+
+    def __init__(self):
+        p = os.path.join(DIR, "padvm.shared")
+        fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            os.fchmod(fd, 0o666)
+        except OSError:
+            pass
+        if os.fstat(fd).st_size < self.PB_SIZE:
+            os.ftruncate(fd, self.PB_SIZE)
+        self.m = mmap.mmap(fd, self.PB_SIZE)
+        os.close(fd)
+        if struct.unpack_from("<I", self.m, 0)[0] != self.PB_MAGIC:
+            self.m[:self.PB_SIZE] = b"\0" * self.PB_SIZE
+            struct.pack_into("<I", self.m, 0, self.PB_MAGIC)
+
+    def get(self):
+        v = struct.unpack(self.PB_FMT, self.m[:self.PB_SIZE])
+        lv, pr = v[6:134], v[134:262]
+        return [MAGIC] + list(v[1:6]) + [lv[0], lv[1], lv[2], pr[0], pr[1], pr[2], v[262], v[263]]
+
+    def put(self, *v):
+        old = list(struct.unpack(self.PB_FMT, self.m[:self.PB_SIZE]))
+        old[1:6] = v[1:6]
+        old[6], old[7], old[8] = v[6], v[7], v[8]
+        old[134], old[135], old[136] = v[9], v[10], v[11]
+        old[262], old[263] = v[12], v[13]
+        old[0] = self.PB_MAGIC
+        self.m[:self.PB_SIZE] = struct.pack(self.PB_FMT, *old)
+
+
 # ================================================================================================ the rules' process
 class Rules(object):
     def __init__(self, cfg, shared):
@@ -573,7 +612,8 @@ def _install():
     if not cfg or "buttons" not in cfg:
         say("no video mode in %s" % DIR)
         return
-    shared = Shared()
+    native = (cfg.get("draw") or [""])[0] == "native"   # the picture is drawn by a native program (apiav)
+    shared = SharedNative() if native else Shared()
     if "procgame.game" in sys.modules and "dp.main" not in sys.modules:
         _install_procgame(cfg, shared)
         return
@@ -622,11 +662,28 @@ def _install_procgame(cfg, shared):
     """American Pinball (SkeletonGame on procgame): one process; the rules' part on GameController.tick, the screen's
     on the HD display manager's flip (its renderer, just before it is presented)."""
     import procgame.game
-    from procgame.dmd import sdl2_displaymanager as SDM
     rules = Rules(cfg, shared)
+    gc_cls = procgame.game.GameController
+    tick0 = gc_cls.tick
+    if isinstance(shared, SharedNative):
+        # an apiav title (Barry-O's BBQ, Hot Wheels, Galactic Tank Force): the game draws nothing itself, apiav does;
+        # the runtime preloaded into apiav (padvm_pbio.so) plays and draws, these rules hold the game
+        def tick_rules(self, *a, **k):
+            r = tick0(self, *a, **k)
+            try:
+                rules.tick(self)
+            except Exception as e:                                   # never into the game
+                say("the rules' part stopped: %r" % (e,), "[rules]")
+                gc_cls.tick = tick0
+            return r
+        gc_cls.tick = tick_rules
+        say("%s: %s ready in the game (procgame: the rules on its tick; the picture drawn in apiav)" % (
+            cfg["slug"], " ".join(cfg.get("title", []))))
+        return
+    from procgame.dmd import sdl2_displaymanager as SDM
     screen = Screen(cfg, shared)
-    gc_cls, dm_cls = procgame.game.GameController, SDM.sdl2_DisplayManager
-    tick0, flip0 = gc_cls.tick, dm_cls.flip
+    dm_cls = SDM.sdl2_DisplayManager
+    flip0 = dm_cls.flip
 
     def tick(self, *a, **k):
         r = tick0(self, *a, **k)

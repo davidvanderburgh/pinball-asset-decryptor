@@ -669,3 +669,63 @@ def test_spike1_wwe_packs_its_own_planes():
     assert "plane p at byte offset" in dmd and "MSB first" in dmd
     plug = open(os.path.join(REPO, "pinball_decryptor", "plugins", "stern", "spike1_video_modes.py"), encoding="utf-8").read()
     assert 'SHOW_PDI + "=pad_show_pdi"' in plug
+
+
+def test_apiav_titles_draw_in_apiav(tmp_path, monkeypatch):
+    """American Pinball's apiav titles (Barry-O's BBQ, Hot Wheels, Galactic Tank Force): the game's Python keeps the
+    rules and shares the play in padvm_pbio.c's layout (buttons in slots 0 1 2); the package wraps apiav so the
+    runtime is preloaded into it, the real program kept as apiav.pad."""
+    import struct as st
+    import zipfile
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    from pinball_decryptor.plugins.ap.crypto import decrypt_aes_pkg, encrypt_aes_pkg
+    assert "draw native" in AV.cfg_lines("bbq") and "draw native" not in AV.cfg_lines("houdini")
+    # the shared play, as the C struct lays it out
+    sys.path.insert(0, os.path.join(REPO, "tools", "padvm"))
+    monkeypatch.setenv("PADVM_DIR", str(tmp_path))
+    import importlib
+    import padvm_proc
+    importlib.reload(padvm_proc)
+    sh = padvm_proc.SharedNative()
+    assert sh.PB_SIZE == 856
+    sh.update(start=3, l=1, a=1, pl=7, pa=2, why="asked for")
+    raw = open(tmp_path / "padvm.shared", "rb").read()
+    assert st.unpack_from("<I", raw, 0)[0] == 0x50564d31 and st.unpack_from("<I", raw, 4)[0] == 3
+    assert raw[24:27] == bytes([1, 0, 1]) and st.unpack_from("<III", raw, 152) == (7, 0, 2)
+    assert raw[664:673] == b"asked for" and sh.field("why") == "asked for" and sh.field("pl") == 7
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_pbio.c"), encoding="utf-8").read()
+    assert 'strcmp(base, "apiav.pad")' in src
+    play = open(os.path.join(REPO, "tools", "padvm", "padvm_play.h"), encoding="utf-8").read()
+    assert "C.sw_left = 0; C.sw_right = 1; C.sw_action = 2;" in play
+    # the package
+    z = tmp_path / "in.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("launcher.py", "import os\n")
+        zf.writestr("apiav", b"\x7fELF-the-program")
+        zf.writestr("bbq/assets/defs/screens.json", "{}")
+    pkg = tmp_path / "bbq-gamecode_24.07.04.pkg"
+    encrypt_aes_pkg(str(z), str(pkg))
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    for n, d in (("nh.vmcfg", "t"), ("nh.vmpack", "p"), ("padvm_proc.py", "x = 1\n")):
+        (vm / n).write_text(d)
+    out = tmp_path / "out.pkg"
+    assert AV.write_pkg(str(vm), str(pkg), str(out)) == "launcher.py"
+    plain = tmp_path / "out.zip"
+    decrypt_aes_pkg(str(out), str(plain))
+    with zipfile.ZipFile(plain) as zf:
+        assert zf.read("apiav.pad") == b"\x7fELF-the-program"
+        wrap = zf.read("apiav").decode()
+        assert zf.getinfo("apiav").external_attr >> 16 & 0o111 and zf.getinfo("apiav.pad").external_attr >> 16 & 0o111
+        assert "pad/padvm_pbio.so" in zf.namelist() and "pad/vm/nh.vmcfg" in zf.namelist()
+    assert wrap.startswith("#!/bin/sh") and '"$d/apiav.pad"' in wrap and 'PADVM_DIR="$d/pad/vm"' in wrap
+    assert "|| d=/game" in wrap
+
+
+def test_apiav_title_launcher_is_its_own():
+    """An apiav title's machine starts <title>/launcher.py (the top-level one is old): the loader goes there."""
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    names = ["launcher.py", "apiav", "bbq/launcher.py", "bbq/assets/defs/screens.json", "bbq/x.py"]
+    assert AV.find_launcher(names) == "bbq/launcher.py"
+    assert AV.find_launcher(["launcher.py", "houdini.py"]) == "houdini.py"
+    assert AV.find_launcher(["launcher.py", "x/launcher.py"]) == "launcher.py"

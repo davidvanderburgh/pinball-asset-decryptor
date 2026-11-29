@@ -624,6 +624,9 @@ __attribute__((constructor)) static void padvm_init(void)
     /* the game's own name, or a PAD update's copy of it behind a starting script (Predator: <prog>.pad) */
     if (!strcmp(base, "pinprog") || !strcmp(base, "pinprog.pad")) role = 1;
     else if (!strcmp(base, "vidprog") || !strcmp(base, "vidprog.pad")) role = 2;
+    /* American Pinball's A/V program: it draws every screen of Barry-O's BBQ, Hot Wheels and Galactic Tank Force;
+     * the game's Python holds the rules (padvm_proc.py, `draw native`) */
+    else if (!strcmp(base, "apiav") || !strcmp(base, "apiav.pad")) role = 2;
     else return;                                         /* a launcher's shell, a tool: nothing */
     log_who = role == 1 ? "[pinprog]" : "[vidprog]";
     load_cfg(role == 2);

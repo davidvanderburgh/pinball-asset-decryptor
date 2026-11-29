@@ -46,8 +46,13 @@ def buttons(title=""):
 
 
 def cfg_lines(title=""):
-    return ["hold %s" % NAMES["hold"], "ends %s" % " ".join(NAMES["ends"]), "block %s" % " ".join(NAMES["block"]),
-            "start %d" % START_MS]
+    lines = ["hold %s" % NAMES["hold"], "ends %s" % " ".join(NAMES["ends"]), "block %s" % " ".join(NAMES["block"]),
+             "start %d" % START_MS]
+    if title and title.lower() not in DRAWN:
+        # an apiav title: the game's Python keeps the rules, the runtime preloaded into apiav plays and draws
+        # (tools/padvm/padvm_pbio.c; the buttons are the shared play's slots 0 1 2)
+        lines.append("draw native")
+    return lines
 
 
 def build(folder, doc, out_dir, slug, title="", log=None):
@@ -131,6 +136,34 @@ def add_loader(src):
     return "".join(lines[:at]) + LOADER + "".join(lines[at:])
 
 
+#: an apiav title's A/V program: the package puts this script where it was and keeps it as apiav.pad (it is started
+#: from /game before the game, so the runtime goes into it here, not through the launcher)
+APIAV_WRAPPER = """#!/bin/sh
+# PAD video mode (PAD-1677): starts the title's own apiav (apiav.pad beside it) with the video mode runtime
+# preloaded: it plays and draws the mode; the game's Python keeps its rules. The maker's next package puts apiav back.
+d=$(cd "$(dirname "$0")" && pwd)
+[ -x "$d/apiav.pad" ] || d=/game        # the OS may run a copy of it from /game/hw
+exec env LD_PRELOAD="$d/%(pad)s/padvm_pbio.so${LD_PRELOAD:+:$LD_PRELOAD}" PADVM_DIR="$d/%(pad)s/vm" "$d/apiav.pad" "$@"
+"""
+NATIVE_RUNTIME = os.path.join(_REPO, "tools", "padvm", "padvm_pbio.so")
+
+
+def find_launcher(names):
+    """The launcher the machine runs: an apiav title's own (<title>/launcher.py beside <title>/assets/defs/
+    screens.json: the machine starts that one, the top-level one is old - Barry-O's BBQ, Hot Wheels), else one PAD
+    knows (:data:`LAUNCHERS`), else a title folder's own launcher.py."""
+    have = set(names)
+    titled = sorted(n for n in have if n.count("/") == 1 and n.endswith("/launcher.py")
+                    and n.split("/")[0] + "/assets/defs/screens.json" in have)
+    if titled:
+        return titled[0]
+    known = next((l for l in LAUNCHERS if l in have), None)
+    if known:
+        return known
+    own = sorted(n for n in have if n.count("/") == 1 and n.endswith("/launcher.py"))
+    return own[0] if own else None
+
+
 def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
     """Write ``out_pkg``: the title's own game-code ``src_pkg`` (AES around a zip of /game/<dir>) with the video mode
     the app built in ``vm_dir`` in ``pad/vm`` beside the launcher and the loader (:data:`LOADER`) at the launcher's
@@ -148,10 +181,11 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
         decrypt_aes_pkg(src_pkg, plain)
         with zipfile.ZipFile(plain) as zin:
             have = set(zin.namelist())
-            launcher = next((l for l in LAUNCHERS if l in have), None)
+            launcher = find_launcher(have)
             if not launcher:
                 raise ValueError("%s has none of %s: not a game-code package PAD knows" % (src_pkg, ", ".join(LAUNCHERS)))
             pad = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + "pad/vm/"
+            native = "apiav" in have or "apiav.pad" in have      # an apiav title: the picture is drawn in apiav
             with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
                 for info in zin.infolist():
                     if info.filename.startswith(pad):
@@ -160,10 +194,28 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
                         src = zin.read(info).decode("utf-8")
                         zout.writestr(info, add_loader(src).encode("utf-8"))
                         continue
+                    if native and info.filename in ("apiav", "apiav.pad", pad[:-3] + "padvm_pbio.so"):
+                        if info.filename == "apiav" and "apiav.pad" not in have:   # the real program, kept
+                            real = zipfile.ZipInfo("apiav.pad", info.date_time)
+                            real.external_attr = 0o100755 << 16
+                            real.compress_type = zipfile.ZIP_DEFLATED
+                            with zin.open(info) as s, zout.open(real, "w", force_zip64=True) as d:
+                                shutil.copyfileobj(s, d, 1 << 20)
+                        elif info.filename == "apiav.pad":
+                            with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
+                                shutil.copyfileobj(s, d, 1 << 20)
+                        continue
                     with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
                         shutil.copyfileobj(s, d, 1 << 20)
                 for n in names:
                     zout.write(os.path.join(vm_dir, n), pad + n)
+                if native:
+                    for arc, data in (("apiav", (APIAV_WRAPPER % {"pad": pad[:-4]}).encode("ascii")),
+                                      (pad[:-3] + "padvm_pbio.so", open(NATIVE_RUNTIME, "rb").read())):
+                        zi = zipfile.ZipInfo(arc, (2026, 1, 1, 0, 0, 0))
+                        zi.external_attr = 0o100755 << 16
+                        zi.compress_type = zipfile.ZIP_DEFLATED
+                        zout.writestr(zi, data)
         encrypt_aes_pkg(out_zip, out_pkg)
         if log:
             log("%s: %s with its loader, %d files in %s" % (os.path.basename(out_pkg), launcher, len(names), pad))

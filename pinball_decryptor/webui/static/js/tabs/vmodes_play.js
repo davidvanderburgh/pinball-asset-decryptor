@@ -473,7 +473,7 @@ class Run {
     else if (ev.type === 10) return;                 // fire: too many to list
     else if (ev.type === 11) say = "weak point " + ev.a + " hit · " + ev.b + " left";
     else if (ev.type >= 13 && ev.type <= 15) {       // the button kinds' prompts (PAD-1663)
-      const btn = ["left", "right", "Action"][ev.a] || "";
+      const btn = ["left", "right", this.third || "Action"][ev.a] || "";
       say = ev.type === 15 ? "miss · " + btn : ev.type === 14 ? "perfect · " + btn : (ev.c === 1 ? "early · " : ev.c === 2 ? "late · " : "good · ") + btn;
     }
     else if (ev.type === 12) say = (ev.a ? "WON" : "LOST") + " · " + ev.b.toLocaleString() + (ev.c ? " · no hit taken" : "");
@@ -752,6 +752,10 @@ const T = {
 };
 
 export function VideoModePlayer({ s, onClose, startCard }) {
+  // PAD-1674: on a JJP title with no Action button its third button is Start (the prompts say START); the player's own
+  // play-again button, Start on a Stern cabinet, is then called Again so the two never share a name
+  const third = s.place && s.place.button === "START" ? "Start" : "Action";
+  const again = third === "Start" ? "Again" : "Start";
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");
   const [ui, setUi] = useState({});
@@ -789,6 +793,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
         if (!live) { stage.dispose(); return; }
         setInfo(inf); setRecs(inf.recordings || []);
         const r = new Run(inf, eng, stage, over.current, clipEl.current, null);
+        r.third = third;                               // PAD-1674: the cabinet's third button, by its own name
         run.current = r;
         if (startCard) { const ci = r.cardIndex(startCard); if (ci >= 0) r.restart(ci); }   // PAD-1661: Play from the editor's phase
         const loop = (t) => { r.frame(t); r.raf = requestAnimationFrame(loop); };
@@ -936,13 +941,13 @@ export function VideoModePlayer({ s, onClose, startCard }) {
             onDone=${(ms) => { setCalOpen(false); setCalib(ms); set.paused(false); if (r) { r.setCalib(ms); r.restart(r.card); } else writeCalib(ms); }} />` : null}
           ${ui.done && !ui.replay ? html`<div class="vmp-done">
             <div class="vmp-done-t">${ui.done.outcome === 1 ? "Won" : "Lost"} · ${ui.done.score.toLocaleString()}</div>
-            <div class="small">Press Enter (or Start) to play again.</div></div>` : null}
+            <div class="small">Press Enter (or ${again}) to play again.</div></div>` : null}
         </div>
         <div class="vmp-pads">
           <button type="button" class="vmp-pad" ...${hold(IN.LEFT)} ...${tip("Left flipper button (Left Shift, LB)")}><span class="kbd">L Shift</span>Left flipper</button>
-          <button type="button" class="vmp-pad act" ...${hold(IN.ACTION)} ...${tip("Action (Space, A)")}><span class="kbd">Space</span>Action</button>
+          <button type="button" class="vmp-pad act" ...${hold(IN.ACTION)} ...${tip(third === "Start" ? "Start, this cabinet's third button: it has no Action button (Space, A)" : "Action (Space, A)")}><span class="kbd">Space</span>${third}</button>
           <button type="button" class="vmp-pad" ...${hold(IN.RIGHT)} ...${tip("Right flipper button (Right Shift, RB)")}><span class="kbd">R Shift</span>Right flipper</button>
-          <button type="button" class="vmp-pad start" onClick=${() => r && r.startPressed()} ...${tip("Start (Enter): play again when it is over, or end a clip")}><span class="kbd">Enter</span>Start</button>
+          <button type="button" class="vmp-pad start" onClick=${() => r && r.startPressed()} ...${tip(again + " (Enter): play again when it is over, or end a clip")}><span class="kbd">Enter</span>${again}</button>
         </div>
       </div>
       <aside class="vmp-dock">

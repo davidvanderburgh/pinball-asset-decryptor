@@ -1,0 +1,1006 @@
+/* jjp_vmode.c - a video mode inside a JJP game (PAD-1674, epic PAD-1654; included by jjpmodes.c).
+ *
+ * A video mode is a small video game on the game's screen, played with the flipper buttons and the cabinet's third
+ * button while the ball is held. It is made in the app's Video modes editor (the same document, video_mode.json, and
+ * the same engine as on Stern: core/video_mode/engine, linked into this runtime by buildmods.sh) and goes in the mode
+ * folder as a mode of its own:
+ *
+ *     <slug>.mode      its settings, as any mode's (start rules, title...) and `video_mode = <slug>`
+ *     <slug>.vmpack    the compiled pack (compiler.py; the engine's vm_load reads it)
+ *     <slug>.vmcfg     what the app's build says about it: its pictures, sounds and clips, seed, buttons, pay
+ *     <slug>.a<N>.png  each picture and font sheet the engine names, atlas N (straight alpha; Allegro premultiplies)
+ *     <slug>.<snd>.wav its sounds (48 kHz, the beds baked to keep their loop), <slug>.quiet.wav the quiet bed
+ *     <slug>.v<N>.*    its clips
+ *
+ * A play, start to finish (one at a time):
+ *   start      the mode starts as any of ours does (its start rule, Start mode now); then, on the game's proc thread:
+ *              the ball is held where it waits - the game's own BallHolder (a scoop, a VUK) whose switch started it,
+ *              or the one `video_hold` names, held through BallHolder::hold - the flippers go dead
+ *              (jjpe_flippers_active(false), what a tilt does), the ball search is paused, the mode's clock is held,
+ *              the cabinet's third button (`dswitch_action_button`, else `dswitch_start`) is the mode's and the game no
+ *              longer sees it. The pictures go to the GPU on the next frames (the play waits for them, 3 s at most).
+ *   each tick  the mode's own run proc (~125 a second): the engine steps 60 times a second of wall time (at most 4
+ *              a tick), its buttons the flipper buttons as the game reads them (jjpe_is_left/right_flipper_pressed)
+ *              and the third button's level; its sound cues play through the game's own sound engine (our files as
+ *              SoundEffects of the game's; the beds as the game's music, our rule heading its music list); a clip
+ *              card plays the clip full screen through the game's FFmpeg and tells the engine when it ended.
+ *   each frame al_flip_display: the newest draw list, the 1360x768 stage fitted to the display at a uniform scale and
+ *              centred (bars filled with the stage's colour when it covers the game; over the game when it does not),
+ *              drawn in list order with the engine's own premultiplied blending; every GPU state put back.
+ *   the end    the flow is won or lost: what it pays (`pay` in the vmcfg: score_scale x the engine's score, at least
+ *              its floor) is scored through the game's own scoring, then the mode ends with why = "won" or "lost"
+ *              (its code's end() reads jm_video_outcome / jm_video_score), the flippers come back, the ball is
+ *              released (BallHolder::release: the game kicks it out), the ball search goes on, the music hands back.
+ *   from outside  a tilt (the game's HookTilt_), the ball's end, the game's end, the game ending the mode: every one
+ *              ends the play with the same clean-up, the flippers left to the game.
+ *
+ * The log says each part; its end line is the native runner's own (vmrun), so a run on the machine is compared with
+ * the desk's and the app's step for step:
+ *     vm <slug>: END steps=N hash=H outcome=O score=S (why)
+ *
+ * For the emulator proof only (a folder the rig makes, $JJP_MODS_VM_DIR, default /tmp/padmodes/vm; never on a machine):
+ *   <slug>.start   Start mode now: raises the mode's start (it begins at the next free moment in a game)
+ *   <slug>.stop    ends the play
+ *   <slug>.replay  "seed S level L offset O": the play takes its buttons, the clip-ended bit too, from <slug>.inputs
+ *                  (one byte a step, the app player's recording) instead of the cabinet
+ *   <slug>.holds   step numbers: the engine stops before stepping past each ("vm <slug>: held at step N") until
+ *                  <slug>.go appears; the list stays on the glass for a frame grab
+ */
+
+#include "vm_engine.h"
+
+#define VMJ_ATLAS_MAX 1100        /* pictures from 0, font sheets from 1000 (compiler.FONT_ATLAS_BASE) */
+#define VMJ_PICS 160              /* picture and font sheet files a video mode carries */
+#define VMJ_STEPS_PER_TICK 4
+#define VMJ_PICS_WAIT_MS 3000
+#define VMJ_CLIP_START_MS 3000
+#define VMJ_NO_FILE_CLIP_STEPS 120
+#define VMJ_REPLAY_CAP 65536
+#define VMJ_HOLDS_MAX 32
+#define VMJ_HOLDERS 16
+
+#define AL_MEMORY_BITMAP 0x1
+#define AL_MIN_LINEAR 0x40
+#define AL_MAG_LINEAR 0x80
+
+enum { VS_NONE, VS_CALL, VS_CALLOUT, VS_BED };
+
+typedef struct vmode {
+    char slug[64], title[64];
+    uint8_t *pack; long npack;
+    unsigned seed;
+    long long pay_scale, pay_floor, pay_start;
+    char action[64];                     /* the third button's switch, as the build named it for this title */
+    char hold[64];                       /* video_hold: a BallHolder's global, "none", or "" (the start switch's) */
+    int npic; struct { int atlas, nearest; char file[96]; void *mem, *bmp; int w, h; } pic[VMJ_PICS];
+    int nsnd; struct { int role; char file[96]; void *se; } snd[VM_MAX_SOUNDS];
+    char quiet[96]; void *quiet_se;
+    char clip[VM_MAX_CLIPS][96];
+    int loaded;                          /* 1 = its pictures are in memory (the loader thread) */
+} vmode_t;
+
+static vmode_t vmodes[MAX_MODES];
+static int nvmodes;
+
+/* the one play */
+static vm_engine vme;
+static struct {
+    volatile int on;
+    pm_t *m; vmode_t *v;
+    long began, t0, last_check, last_search, stat_t;
+    unsigned long steps, stat_steps, behind, max_n, nchg, draws;
+    double draw_ms, draw_max, step_ms, step_max;
+    int pics_ready, finished, outcome, flippers_off, started, probe;
+    long long score, paid;
+    void *holder, *holder_coil; char holder_name[64]; int coil_was, coil_fires, holder_kicker; volatile int kicks_kept; long kick_n;
+    int act_si; volatile int act_down, act_pressed; unsigned act_calls; long act_at;
+    uint32_t last_in;
+    /* the clip the engine asked for */
+    int clip; volatile int clip_ours; long clip_ms; uint32_t clip_step; struct video *clip_v; volatile int clip_kill;
+    /* the proof's replay and holds */
+    unsigned char rec[VMJ_REPLAY_CAP]; unsigned long nrec, hold[VMJ_HOLDS_MAX]; int replay, nhold, held;
+    /* the bed playing (index into v->snd, -1 quiet) */
+    int bed;
+    const char *end_why;
+} vmp = { .clip = -1, .act_si = -1, .bed = -1 };
+/* what the last play gave, for the mode's code (jm_video_outcome / jm_video_score) */
+static struct { pm_t *m; int outcome; long long score, paid; } vm_last = { NULL, -1, 0, 0 };
+
+static pthread_mutex_t vm_mu = PTHREAD_MUTEX_INITIALIZER;   /* the engine's list: stepped on the proc thread, drawn on the render thread */
+static pm_vm_list vm_front;                                   /* the render thread's copy */
+static uint32_t vm_drawn_step = 0xffffffffu;
+
+static int (*vm_flip_l)(void), (*vm_flip_r)(void);
+static void (*vm_flippers_active)(int);
+static void (*vm_search_pause)(void);
+static void (*vm_bh_hold)(void *), (*vm_bh_release)(void *);
+static void *(*vm_clone)(void *);
+static void (*vm_hold_drawing)(int);
+static void (*vm_draw_region)(void *, float, float, float, float, ALLEGRO_COLOR, float, float, float, float, float, float,
+                              float, int);
+static int vm_nholders; static struct { char name[64], sw[64], coil[64]; void *o, *coil_o; int kicker; } vm_holders[VMJ_HOLDERS];
+static uintptr_t vm_bh_vt;
+
+/* a whole number (no strtol: glibc 2.38+ headers name __isoc23_strtol, which the game's glibc lacks) */
+static long long vm_num(const char *p, char **end)
+{
+    long long v = 0; int neg = 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '-') { neg = 1; p++; }
+    while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
+    if (end) *end = (char *)p;
+    return neg ? -v : v;
+}
+static const char *vm_dir(void)
+{
+    const char *d = getenv("JJP_MODS_VM_DIR");
+    return d && *d ? d : "/tmp/padmodes/vm";
+}
+static int vm_file(const vmode_t *v, const char *ext, char *out, size_t n)
+{
+    return snprintf(out, n, "%s/%s.%s", vm_dir(), v->slug, ext) < (int)n;
+}
+/* a trigger file of the proof: there (and taken away), or not */
+static int vm_trigger(const vmode_t *v, const char *ext)
+{
+    char p[700];
+    if (!vm_file(v, ext, p, sizeof p) || access(p, F_OK)) return 0;
+    unlink(p);
+    return 1;
+}
+static long vm_read_file(const char *path, void *buf, long cap)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    long n = (long)fread(buf, 1, (size_t)cap, f);
+    fclose(f);
+    return n;
+}
+
+/* ---- loading: the .mode key, its vmcfg and pack ------------------------------------------------------------------ */
+static vmode_t *vm_of(const pm_t *m) { return m->vm_idx > 0 ? &vmodes[m->vm_idx - 1] : NULL; }
+static int vm_playing(const pm_t *m) { return vmp.on && vmp.m == m; }
+static int vmp_on_any(void) { return vmp.on; }
+
+static void vmj_key(pm_t *m, const char *k, const char *v)
+{
+    if (!strcmp(k, "video_mode")) {
+        if (!m->vm_idx) {
+            if (nvmodes >= MAX_MODES) { lg("%s: too many video modes", m->file); return; }
+            m->vm_idx = ++nvmodes;
+        }
+        snprintf(vmodes[m->vm_idx - 1].slug, sizeof vmodes[0].slug, "%s", v);
+    } else if (!strcmp(k, "video_hold")) {
+        if (!m->vm_idx) { if (nvmodes >= MAX_MODES) return; m->vm_idx = ++nvmodes; }
+        snprintf(vmodes[m->vm_idx - 1].hold, sizeof vmodes[0].hold, "%s", v);
+    }
+}
+
+static char *vm_word(char **p)
+{
+    char *s = *p;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!*s) { *p = s; return s; }
+    char *e = s;
+    while (*e && *e != ' ' && *e != '\t') e++;
+    if (*e) *e++ = 0;
+    *p = e;
+    return s;
+}
+
+/* <slug>.vmcfg and <slug>.vmpack, at the mode's load (the folder's files: nothing of the game's yet). 0 = refused. */
+static int vm_load_files(pm_t *m)
+{
+    vmode_t *v = vm_of(m);
+    if (!v) return 1;
+    if (!*v->slug) { lg("%s: video_hold without video_mode: ignored", m->file); m->vm_idx = 0; return 1; }
+    char path[700], line[400];
+    snprintf(path, sizeof path, "%s/%s.vmcfg", moddir, v->slug);
+    FILE *f = fopen(path, "r");
+    if (!f) { lg("%s: FAIL - video mode %s: no %s.vmcfg in the mode folder (build it in the app)", m->file, v->slug, v->slug); return 0; }
+    v->seed = 1; v->pay_scale = 1; v->npic = v->nsnd = 0;
+    for (int i = 0; i < VM_MAX_SOUNDS; i++) v->snd[i].role = VS_NONE;
+    while (fgets(line, sizeof line, f)) {
+        char *p = line, *e = line + strlen(line);
+        while (e > line && (e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
+        char *k = vm_word(&p);
+        if (!*k || *k == '#') continue;
+        if (!strcmp(k, "title")) { while (*p == ' ') p++; snprintf(v->title, sizeof v->title, "%s", p); }
+        else if (!strcmp(k, "seed")) v->seed = (unsigned)vm_num(vm_word(&p), NULL);
+        else if (!strcmp(k, "action")) snprintf(v->action, sizeof v->action, "%s", vm_word(&p));
+        else if (!strcmp(k, "pay")) {
+            v->pay_scale = vm_num(vm_word(&p), NULL); v->pay_floor = vm_num(vm_word(&p), NULL);
+            v->pay_start = vm_num(vm_word(&p), NULL);
+        } else if (!strcmp(k, "pic") && v->npic < VMJ_PICS) {
+            int a = (int)vm_num(vm_word(&p), NULL);
+            char *fn = vm_word(&p), *fl = vm_word(&p);
+            if (a < 0 || a >= VMJ_ATLAS_MAX || !*fn) continue;
+            v->pic[v->npic].atlas = a; v->pic[v->npic].nearest = !strcmp(fl, "nearest");
+            snprintf(v->pic[v->npic].file, sizeof v->pic[0].file, "%s", fn);
+            v->npic++;
+        } else if (!strcmp(k, "sound")) {
+            int i = (int)vm_num(vm_word(&p), NULL);
+            char *role = vm_word(&p), *fn = vm_word(&p);
+            if (i < 0 || i >= VM_MAX_SOUNDS || !*fn) continue;
+            v->snd[i].role = !strcmp(role, "bed") || !strcmp(role, "music") ? VS_BED : !strcmp(role, "callout") ? VS_CALLOUT : VS_CALL;
+            snprintf(v->snd[i].file, sizeof v->snd[0].file, "%s", fn);
+            if (i >= v->nsnd) v->nsnd = i + 1;
+        } else if (!strcmp(k, "quiet")) snprintf(v->quiet, sizeof v->quiet, "%s", vm_word(&p));
+        else if (!strcmp(k, "clip")) {
+            int i = (int)vm_num(vm_word(&p), NULL);
+            char *fn = vm_word(&p);
+            if (i >= 0 && i < VM_MAX_CLIPS) snprintf(v->clip[i], sizeof v->clip[0], "%s", fn);
+        }
+    }
+    fclose(f);
+    snprintf(path, sizeof path, "%s/%s.vmpack", moddir, v->slug);
+    f = fopen(path, "rb");
+    if (!f) { lg("%s: FAIL - video mode %s: no %s.vmpack (build it in the app)", m->file, v->slug, v->slug); return 0; }
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    v->pack = n > 0 ? malloc((size_t)n) : NULL;
+    if (!v->pack || (long)fread(v->pack, 1, (size_t)n, f) != n) { fclose(f); lg("%s: FAIL - %s.vmpack did not read", m->file, v->slug); return 0; }
+    fclose(f);
+    v->npack = n;
+    int err = vm_load(&vme, v->pack, (uint32_t)n);       /* the pack checked now: a broken one never starts */
+    if (err) { lg("%s: FAIL - video mode %s: the engine refused its pack (%d at word %d)", m->file, v->slug, err, (int)vme.err_at); return 0; }
+    if (!*v->title) snprintf(v->title, sizeof v->title, "%s", m->title);
+    lg("%s: video mode %s - %s, %ld bytes of pack, %d phase(s), %d picture file(s), %d sound(s), seed %u, pays %lld x its score"
+       " (at least %lld, %lld to start)", m->file, v->slug, v->title, n, (int)vme.doc.nphase, v->npic, v->nsnd, v->seed,
+       v->pay_scale, v->pay_floor, v->pay_start);
+    m->panel = 3;                         /* the video mode is its screen: no panel of ours */
+    if (m->cooldown_s < 5) m->cooldown_s = 5;   /* its ball leaving the holder it played in never starts it again */
+    return 1;
+}
+
+/* ---- at install: the game's pieces a play uses --------------------------------------------------------------------- */
+/* The game's ball devices, each a global of its own: a BallHolder (held through BallHolder::hold / release), or a
+ * device whose class has a kick(int) in its vtable - every MultiballDevice (the VUKs, the scoops, the locks, the
+ * trough and the shooter lane: VUK, VUKEjectTV, Autoplunger... on Wonka). A kicker is held by a gate in its class's
+ * kick slot (the hold gate's way of changing a slot, no game code patched): while a play holds that device, a kick the
+ * game asks for is kept, and made when the play ends, so the ball leaves as the game meant it to, only later. */
+static struct { uintptr_t *vt; int slot; uintptr_t orig; } vm_kvts[VMJ_HOLDERS];
+static int vm_nkvts;
+static long vm_kick_gate(void *self, long n);
+static int vm_sym_is(const void *p, const char *pre, char *out, size_t n)
+{
+    Dl_info di;
+    if (!p || !dladdr(p, &di) || !di.dli_sname || di.dli_saddr != p || strncmp(di.dli_sname, pre, strlen(pre))) return 0;
+    snprintf(out, n, "%s", di.dli_sname);
+    return 1;
+}
+static int vm_readable(const void *p) { return p && (uintptr_t)p > 0x10000 && ((uintptr_t)p & 7) == 0; }
+static void cb_holders(const char *name, uintptr_t a, size_t sz)
+{
+    if (vm_nholders >= VMJ_HOLDERS || sz < 32) return;
+    uintptr_t vp = *(uintptr_t *)a;
+    /* each class once: hundreds of switches and lamps share a vtable, and dladdr is a walk of every symbol */
+    static struct { uintptr_t vp; int slot; } seen[1024];
+    static int nseen;
+    int c, slot = -1, holder = vm_bh_vt && vp == vm_bh_vt;
+    for (c = 0; c < nseen && seen[c].vp != vp; c++) {}
+    if (c < nseen) { slot = seen[c].slot; if (slot == -2) return; goto known; }
+    {
+    Dl_info di;
+    if (!vp || !dladdr((void *)vp, &di) || !di.dli_sname || strncmp(di.dli_sname, "_ZTV", 4)) {
+        if (nseen < 1024) { seen[nseen].vp = vp; seen[nseen++].slot = -2; }
+        return;
+    }
+    if (!holder)
+        for (int i = 0; i < 64 && slot < 0; i++) {              /* a kick(int) of its class: VUK::kick, MultiballDevice::kick */
+            uintptr_t f = ((uintptr_t *)vp)[i];
+            Dl_info fi;
+            if (!f || !dladdr((void *)f, &fi)) break;          /* past the vtable's end: not code of any library */
+            if (!fi.dli_sname || fi.dli_saddr != (void *)f) continue;
+            size_t L = strlen(fi.dli_sname);
+            if (L > 7 && !strcmp(fi.dli_sname + L - 7, "4kickEi")) slot = i;
+        }
+    if (nseen < 1024) { seen[nseen].vp = vp; seen[nseen++].slot = holder || slot >= 0 ? slot : -2; }
+    }
+known:
+    if (!holder && slot < 0) return;
+    char swn[64] = "", con[64] = "";
+    void *co = NULL;
+    for (size_t off = 8; off + 8 <= sz && off < 0x200; off += 8) {     /* its switch (or switches) and its coil */
+        void *p = *(void **)(a + off);
+        if (!*swn && vm_sym_is(p, "switch_", swn, sizeof swn)) continue;
+        if (!*con && vm_sym_is(p, "coil_", con, sizeof con)) { co = p; continue; }
+        if (!*swn && vm_readable(p)) {                          /* Switch **: its first switch */
+            Dl_info pi;
+            if (dladdr(p, &pi) && pi.dli_fbase) vm_sym_is(*(void **)p, "switch_", swn, sizeof swn);
+        }
+    }
+    if (!holder && !*swn) return;                               /* a kicker with no switch of its own: not a place */
+    if (slot >= 0) {
+        int k;
+        for (k = 0; k < vm_nkvts && vm_kvts[k].vt != (uintptr_t *)vp; k++) {}
+        if (k == vm_nkvts && k < VMJ_HOLDERS) {
+            uintptr_t *s = (uintptr_t *)vp + slot;
+            vm_kvts[k].vt = (uintptr_t *)vp; vm_kvts[k].slot = slot; vm_kvts[k].orig = *s;
+            if (store_slot(s, (uintptr_t)vm_kick_gate)) vm_nkvts++;
+            else { lg("video modes: %s's kick could not be gated (its vtable is not writable)", name); return; }
+        }
+    }
+    snprintf(vm_holders[vm_nholders].name, sizeof vm_holders[0].name, "%s", name);
+    snprintf(vm_holders[vm_nholders].sw, sizeof vm_holders[0].sw, "%s", swn);
+    snprintf(vm_holders[vm_nholders].coil, sizeof vm_holders[0].coil, "%s", con);
+    vm_holders[vm_nholders].o = (void *)a; vm_holders[vm_nholders].coil_o = co;
+    vm_holders[vm_nholders].kicker = !holder;
+    vm_nholders++;
+}
+
+/* every device's kick, while no play holds it: the game's own, as it was */
+static long vm_kick_gate(void *self, long n)
+{
+    uintptr_t *vt = *(uintptr_t **)self;
+    uintptr_t orig = 0;
+    for (int k = 0; k < vm_nkvts; k++) if (vm_kvts[k].vt == vt) { orig = vm_kvts[k].orig; break; }
+    if (vmp.on && vmp.holder == self) {
+        vmp.kicks_kept++;
+        if (n > vmp.kick_n) vmp.kick_n = n;
+        if (vmp.kicks_kept <= 4) lg("vm %s: the game asked %s to kick (%ld): kept until the play ends", vmp.v->slug, vmp.holder_name, n);
+        return 1;
+    }
+    return orig ? ((long (*)(void *, long))orig)(self, n) : 0;
+}
+static void vm_kick_now(void *self, long n)
+{
+    uintptr_t *vt = *(uintptr_t **)self;
+    for (int k = 0; k < vm_nkvts; k++)
+        if (vm_kvts[k].vt == vt) { ((long (*)(void *, long))vm_kvts[k].orig)(self, n); return; }
+}
+
+static void vm_tilt_hook(int arg);
+static void vm_install(void)
+{
+    if (!nvmodes) return;
+    vm_flip_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
+    vm_flip_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
+    vm_flippers_active = (void (*)(int))sym("_Z20jjpe_flippers_activeb");
+    vm_search_pause = (void (*)(void))sym("_Z29ball_search_pause_ball_searchv");
+    vm_bh_hold = (void (*)(void *))sym("_ZN10BallHolder4holdEv");
+    vm_bh_release = (void (*)(void *))sym("_ZN10BallHolder7releaseEv");
+    vm_clone = sym("al_clone_bitmap");
+    vm_hold_drawing = (void (*)(int))sym("al_hold_bitmap_drawing");
+    vm_draw_region = gs_real("al_draw_tinted_scaled_rotated_bitmap_region");
+    void *vt = sym("_ZTV10BallHolder");
+    vm_bh_vt = vt ? (uintptr_t)vt + 16 : 0;
+    walk_dynsym(cb_holders);
+    char hl[600] = ""; size_t o = 0;
+    for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
+        o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", i ? ", " : "", vm_holders[i].name,
+                              *vm_holders[i].sw ? vm_holders[i].sw : "no switch found", *vm_holders[i].coil ? vm_holders[i].coil : "no coil found");
+    lg("video modes: %d; buttons %s, flippers off %s, ball search pause %s, ball places %d (%d kick gate(s))%s%s; drawing %s",
+       nvmodes, vm_flip_l && vm_flip_r ? "jjpe_is_left/right_flipper_pressed" : "MISSING (no flipper buttons)",
+       vm_flippers_active ? "jjpe_flippers_active" : "MISSING", vm_search_pause ? "yes" : "MISSING", vm_nholders, vm_nkvts,
+       vm_nholders ? ": " : "", hl, vm_draw_region && vm_clone ? "ok" : "MISSING");
+    for (int i = 0; i < npm; i++) {
+        vmode_t *v = vm_of(&pms[i]);
+        if (!v) continue;
+        const char *a = *v->action && sym(v->action) ? v->action : sym("dswitch_action_button") ? "dswitch_action_button" : "dswitch_start";
+        if (strcmp(a, v->action)) {
+            if (*v->action) lg("%s: video mode %s: no %s on this game: %s is its third button", pms[i].file, v->slug, v->action, a);
+            snprintf(v->action, sizeof v->action, "%s", a);
+        }
+        if (vmp.act_si < 0) vmp.act_si = sw_index(v->action);      /* wrapped below with the shots: the play takes it */
+    }
+    if (!hook_add("HookTilt_", (void *)vm_tilt_hook, "pad_video_mode_tilt"))
+        lg("video modes: no HookTilt_ list on this game: a tilt ends a play only at the ball's end");
+}
+
+/* ---- the pictures: read into memory off the game's threads, sent to the GPU on the render thread ------------------ */
+static void *vm_loader(void *arg);
+/* the first frame (the render thread: Allegro is up): the pictures are read on a thread of ours */
+static void vm_start_loader(void)
+{
+    static int done;
+    if (done || !nvmodes) return;
+    done = 1;
+    if (!al.ok) al_media_resolve();
+    if (!al.ok) { lg("video modes: Allegro bitmap calls missing: no pictures"); return; }
+    pthread_t t;
+    if (pthread_create(&t, NULL, vm_loader, NULL) == 0) pthread_detach(t);
+    else lg("video modes: FAIL - no loader thread: no pictures");
+}
+static void *vm_loader(void *arg)
+{
+    (void)arg;
+    int (*getf)(void) = sym("al_get_new_bitmap_flags");
+    void (*setf)(int) = sym("al_set_new_bitmap_flags");
+    void *(*load)(const char *) = sym("al_load_bitmap");
+    if (!getf || !setf || !load) { lg("video modes: Allegro's al_load_bitmap missing: no pictures"); return NULL; }
+    setf(AL_MEMORY_BITMAP);              /* this thread's own flags: memory bitmaps, premultiplied as Allegro loads */
+    for (int i = 0; i < nvmodes; i++) {
+        vmode_t *v = &vmodes[i];
+        long t = now_ms(); int ok = 0; long bytes = 0;
+        for (int k = 0; k < v->npic; k++) {
+            char path[700];
+            snprintf(path, sizeof path, "%s/%s", moddir, v->pic[k].file);
+            v->pic[k].mem = load(path);
+            if (!v->pic[k].mem) { lg("video mode %s: Allegro could not read %s", v->slug, path); continue; }
+            v->pic[k].w = al.bw(v->pic[k].mem); v->pic[k].h = al.bh(v->pic[k].mem);
+            bytes += 4L * v->pic[k].w * v->pic[k].h;
+            ok++;
+        }
+        __atomic_store_n(&v->loaded, 1, __ATOMIC_SEQ_CST);
+        if (v->npic) lg("video mode %s: %d of %d picture files in memory (%ld KB as RGBA8) in %ld ms", v->slug, ok,
+                        v->npic, bytes / 1024, now_ms() - t);
+    }
+    return NULL;
+}
+
+/* render thread, mu held: a few pictures to the GPU a frame; all there (or none can go) = ready */
+static void vm_upload(vmode_t *v)
+{
+    if (vmp.pics_ready || !__atomic_load_n(&v->loaded, __ATOMIC_SEQ_CST) || !vm_clone) return;
+    int fl = al.get_flags(), sent = 0, left = 0;
+    for (int k = 0; k < v->npic; k++) {
+        if (v->pic[k].bmp || !v->pic[k].mem) continue;
+        if (sent >= 2) { left++; continue; }
+        al.set_flags(AL_VIDEO_BITMAP | (v->pic[k].nearest ? 0 : AL_MIN_LINEAR | AL_MAG_LINEAR));
+        v->pic[k].bmp = vm_clone(v->pic[k].mem);
+        if (!v->pic[k].bmp) lg("video mode %s: %s did not go to the GPU", v->slug, v->pic[k].file);
+        sent++;
+    }
+    al.set_flags(fl);
+    if (!left) {
+        __atomic_store_n(&vmp.pics_ready, 1, __ATOMIC_SEQ_CST);
+        lg("vm %s: pictures on the GPU after %ld ms", v->slug, now_ms() - vmp.began);
+    }
+}
+static void vm_free_gpu(vmode_t *v)        /* render thread */
+{
+    for (int k = 0; k < v->npic; k++)
+        if (v->pic[k].bmp) { al_destroy_bitmap_(v->pic[k].bmp); v->pic[k].bmp = NULL; }
+}
+
+/* ---- the sounds: made once the game's own are in (media_loader) -------------------------------------------------- */
+static void vm_make_sounds(void)
+{
+    for (int i = 0; i < npm; i++) {
+        vmode_t *v = vm_of(&pms[i]);
+        if (!v) continue;
+        int made = 0, want = 0;
+        for (int s = 0; s < v->nsnd; s++) {
+            if (v->snd[s].role == VS_NONE) continue;
+            char rel[200]; want++;
+            snprintf(rel, sizeof rel, "%s", v->snd[s].file);
+            v->snd[s].se = make_own_sound(&pms[i], rel, v->snd[s].role == VS_BED ? 1 : pms[i].sound_kind,
+                                          v->snd[s].role == VS_BED ? pms[i].music_like : pms[i].sound_like);
+            made += v->snd[s].se != NULL;
+        }
+        if (*v->quiet) v->quiet_se = make_own_sound(&pms[i], v->quiet, 1, pms[i].music_like);
+        lg("video mode %s: %d of %d sounds made", v->slug, made, want);
+    }
+}
+static int vm_wants_music(void) { return nvmodes > 0; }
+
+/* the bed the game's music is now (our music rule names pms[i].music) */
+static void vm_bed(int s, const char *why)
+{
+    vmode_t *v = vmp.v;
+    pm_t *m = vmp.m;
+    if (!v || !m) return;
+    vmp.bed = s;
+    m->music = s >= 0 && s < v->nsnd ? v->snd[s].se : v->quiet_se;
+    if (update_music_fn) music_reconsider(why);
+}
+
+static void vm_cues(uint32_t step)
+{
+    vmode_t *v = vmp.v;
+    for (int32_t i = 0; i < vme.ncues; i++) {
+        const vm_sndcue *c = &vme.cues[i];
+        const char *did = "NOT on this machine";
+        if (c->op == 0) {                                   /* VM_SND_PLAY */
+            void *se = c->sound >= 0 && c->sound < v->nsnd ? v->snd[c->sound].se : NULL;
+            if (se && v->snd[c->sound].role == VS_CALL && se_is_playing && (se_is_playing(se) & 0xff)) did = "skipped (still sounding)";
+            else if (se) { play(se); did = "played"; }
+        } else if (c->op == 1) {                            /* VM_SND_MUSIC */
+            vm_bed(c->sound, "a video mode's music");
+            did = vmp.m->music ? "the music" : "NOT on this machine";
+        } else if (c->op == 2) {
+            vm_bed(-1, "a video mode's music stops");
+            did = "quiet";
+        }
+        lg("vm sound: step %lu: cue %d op %d -> %s", (unsigned long)step, (int)c->sound, (int)c->op, did);
+    }
+}
+
+/* ---- a play -------------------------------------------------------------------------------------------------------- */
+static void vm_say_end(const char *why)
+{
+    lg("vm %s: END steps=%lu hash=%08lx%08lx outcome=%d score=%ld (%s)", vmp.v->slug, (unsigned long)vme.step_no,
+       (unsigned long)(vme.hash >> 32), (unsigned long)(vme.hash & 0xffffffffu), (int)vme.outcome, (long)vme.score, why);
+}
+
+static long vm_word_after(const char *line, const char *key, long fallback)
+{
+    const char *p = strstr(line, key);
+    if (!p) return fallback;
+    p += strlen(key);
+    while (*p == ' ') p++;
+    if ((*p < '0' || *p > '9') && *p != '-') return fallback;
+    return (long)vm_num(p, NULL);
+}
+
+static void vm_read_replay(vmode_t *v, long *seed, long *level, long *offset)
+{
+    char p[700], line[128];
+    vmp.replay = 0; vmp.nrec = 0; vmp.nhold = 0; vmp.held = 0;
+    vm_file(v, "replay", p, sizeof p);
+    long n = vm_read_file(p, line, sizeof line - 1);
+    if (n <= 0) return;
+    line[n] = 0;
+    *seed = vm_word_after(line, "seed", *seed); *level = vm_word_after(line, "level", *level);
+    *offset = vm_word_after(line, "offset", -1);
+    vm_file(v, "inputs", p, sizeof p);
+    n = vm_read_file(p, vmp.rec, sizeof vmp.rec);
+    if (n <= 0) { lg("vm %s: a replay was asked for but %s is not there", v->slug, p); return; }
+    vmp.nrec = (unsigned long)n; vmp.replay = 1;
+    char holds[600];
+    vm_file(v, "holds", p, sizeof p);
+    long hn = vm_read_file(p, holds, sizeof holds - 1);
+    if (hn > 0) {
+        holds[hn] = 0;
+        for (char *s = holds; *s && vmp.nhold < VMJ_HOLDS_MAX;) {
+            while (*s && (*s < '0' || *s > '9')) s++;
+            if (!*s) break;
+            vmp.hold[vmp.nhold++] = (unsigned long)vm_num(s, &s);
+        }
+    }
+    lg("vm %s: replay of %lu steps, %d hold(s)", v->slug, vmp.nrec, vmp.nhold);
+}
+
+static void *vm_pick_holder(vmode_t *v)
+{
+    vmp.holder_name[0] = 0; vmp.holder_coil = NULL; vmp.holder_kicker = 0; vmp.kicks_kept = 0; vmp.kick_n = 0;
+    if (!strcmp(v->hold, "none")) return NULL;
+    for (int i = 0; i < vm_nholders; i++)
+        if (*v->hold ? !strcmp(vm_holders[i].name, v->hold)
+                     : (vm_last_sw >= 0 && now_ms() - vm_last_sw_at < 3000 && !strcmp(vm_holders[i].sw, wsw[vm_last_sw].name))) {
+            snprintf(vmp.holder_name, sizeof vmp.holder_name, "%s", vm_holders[i].name);
+            vmp.holder_coil = vm_holders[i].coil_o;
+            vmp.holder_kicker = vm_holders[i].kicker;
+            return vm_holders[i].o;
+        }
+    return NULL;
+}
+
+/* the mode has just started (start_mode, the game's proc thread): the play begins */
+static void vm_begin(pm_t *m)
+{
+    vmode_t *v = vm_of(m);
+    if (!v || vmp.on) return;
+    if (!v->pack) { lg("vm %s: not started: its pack did not load", v->slug); return; }
+    long seed = v->seed, level = 0, offset = -1;
+    vm_read_replay(v, &seed, &level, &offset);
+    int err = vm_load(&vme, v->pack, (uint32_t)v->npack);
+    if (err) { lg("vm %s: not started: the engine refused its pack (%d)", v->slug, err); return; }
+    if (offset >= 0) vm_set_audio_offset(&vme, (int32_t)offset);
+    else vm_set_audio_offset(&vme, 14);      /* the game's sound engine, as Spike 2's (to measure on a machine) */
+    vm_start(&vme, (uint32_t)seed, (int32_t)level);
+    pthread_mutex_lock(&vm_mu);
+    vm_front.n = 0; vm_drawn_step = 0xffffffffu;
+    pthread_mutex_unlock(&vm_mu);
+    vmp.m = m; vmp.v = v; vmp.began = vmp.t0 = vmp.stat_t = vmp.last_check = vmp.last_search = now_ms();
+    vmp.steps = vmp.stat_steps = vmp.behind = vmp.max_n = vmp.nchg = vmp.draws = 0; vmp.draw_ms = vmp.draw_max = 0; vmp.step_ms = vmp.step_max = 0;
+    vmp.pics_ready = v->npic ? 0 : 1; vmp.started = 0; vmp.finished = 0; vmp.outcome = -1; vmp.score = vmp.paid = 0;
+    vmp.clip = -1; vmp.clip_ours = 0; vmp.last_in = 0; vmp.act_down = vmp.act_pressed = 0; vmp.end_why = NULL;
+    vmp.bed = -1;
+    { char p[600]; snprintf(p, sizeof p, "%s/swprobe", vm_dir()); vmp.probe = !access(p, F_OK); }
+    vm_last.m = m; vm_last.outcome = -1; vm_last.score = vm_last.paid = 0;
+    /* the ball held, the flippers dead, the ball search waiting */
+    vmp.holder = vm_pick_holder(v);
+    if (vmp.holder && !vmp.holder_kicker && vm_bh_hold) vm_bh_hold(vmp.holder);   /* a kicker: its kick gate keeps it */
+    vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
+    vmp.flippers_off = 0;
+    if (vm_flippers_active) { vm_flippers_active(0); vmp.flippers_off = 1; }
+    if (vm_search_pause) vm_search_pause();
+    if (v->pay_start > 0) { mode_score(m, v->pay_start); m->total += v->pay_start; }
+    vmp.on = 1;
+    m->music = v->quiet_se;                   /* quiet until the engine's first music cue: a bed begins from quiet */
+    if (update_music_fn) music_reconsider("a video mode began");
+    lg("vm %s: begins - %s, seed %ld level %ld, %d phase(s), %d picture file(s); ball %s; flippers %s; third button %s; %s",
+       v->slug, v->title, seed, level, (int)vme.doc.nphase, v->npic,
+       vmp.holder ? vmp.holder_name : *v->hold && strcmp(v->hold, "none") ? "NOT held (no such ball holder)" : "not held (no ball holder started it)",
+       vmp.flippers_off ? "off" : "LIVE (no jjpe_flippers_active)", v->action,
+       vmp.replay ? "buttons from the replay" : "the cabinet's buttons");
+}
+
+/* every way a play ends comes here (the game's proc thread): nothing of it stays behind */
+static void vm_finish(const char *why, int outside)
+{
+    if (!vmp.on) return;
+    vmode_t *v = vmp.v; pm_t *m = vmp.m;
+    vm_say_end(why);
+    vmp.on = 0;
+    vmp.clip_kill = 1;
+    vm_last.outcome = vmp.finished ? vmp.outcome : -1;
+    vm_last.score = vme.score; vm_last.paid = vmp.paid;
+    if (vmp.holder && vmp.holder_kicker) {      /* the kick the game asked for, made now; none asked: the game kicks later */
+        if (vmp.kicks_kept) vm_kick_now(vmp.holder, vmp.kick_n > 0 ? vmp.kick_n : 1);
+        lg("vm %s: %s: %d kick(s) the game asked for were kept%s", v->slug, vmp.holder_name, (int)vmp.kicks_kept,
+           vmp.kicks_kept ? ", the ball kicked out now" : "");
+    } else if (vmp.holder && vm_bh_release) vm_bh_release(vmp.holder);
+    /* from outside (a tilt, the ball's end, the game's end) the game owns its flippers: a tilt keeps them dead */
+    if (vmp.flippers_off && !outside && vm_flippers_active) vm_flippers_active(1);
+    m->music = NULL;
+    if (update_music_fn && music_claimed == (int)(m - pms) + 1) music_reconsider("a video mode ended");
+    if (vmp.holder) lg("vm %s: %s's coil was driven %d time(s) by the game during the play", v->slug, vmp.holder_name, vmp.coil_fires);
+    lg("vm %s: ended - %s; %s, flippers %s, music handed back after %ld ms; %lu frames drawn, %.3f ms a frame on "
+       "average (%.3f the most); an engine step %.3f ms on average (%.3f the most) over %lu steps", v->slug, why, vmp.holder ? "the ball released" : "no ball held",
+       !vmp.flippers_off ? "were never off" : outside ? "left to the game" : "back", now_ms() - vmp.began,
+       vmp.draws, vmp.draws ? vmp.draw_ms / vmp.draws : 0.0, vmp.draw_max, vmp.steps ? vmp.step_ms / vmp.steps : 0.0,
+       vmp.step_max, vmp.steps);
+}
+
+static void vm_tilt_hook(int arg)
+{
+    (void)arg;
+    if (vmp.on) vm_finish("a tilt", 1);
+}
+
+/* starts_tick (the game's proc thread, mu held): the proof's files, and every end from outside */
+static void vm_watch(void)
+{
+    if (!nvmodes) return;
+    long t = now_ms();
+    static long last;
+    if (t - last >= 250) {
+        last = t;
+        for (int i = 0; i < npm; i++) {
+            vmode_t *v = vm_of(&pms[i]);
+            if (!v) continue;
+            if (!vmp.on && vm_trigger(v, "start")) { if (in_game()) raise_start(&pms[i], "Start mode now"); else lg("vm %s: Start mode now: only in a game", v->slug); }
+            if (vmp.on && vmp.v == v && vm_trigger(v, "stop")) { vm_finish("stopped by its stop file", 0); end_mode(&pms[i], "its stop file"); }
+        }
+    }
+    if (!vmp.on) return;
+    if (!in_game()) { vm_finish("the ball is over (the game left ball in play)", 1); return; }
+    if (!running(vmp.m)) vm_finish("the game ended the mode", 1);
+}
+
+/* the third button's switch dispatch (its wrapper): while a play is on, the play's and not the game's */
+static int vm_swallow(int si, unsigned a)
+{
+    if (si != vmp.act_si || !vmp.on) return 0;
+    vmp.act_calls++;
+    if (vmp.act_calls <= 12) lg("vm %s: third button %s dispatch %u (call %u)", vmp.v->slug, wsw[si].name, a, vmp.act_calls);
+    vmp.act_pressed = 1; vmp.act_at = now_ms();
+    return 1;
+}
+/* its level: the switch dispatches on its close; held = closed in the last debounce window (40 ms of the game's
+ * scan), or the replay's */
+static int vm_act_level(void) { return vmp.act_calls && now_ms() - vmp.act_at < 40; }
+
+static uint32_t vm_buttons(int first)
+{
+    uint32_t in = 0;
+    if (vm_flip_l && (vm_flip_l() & 0xff)) in |= VM_IN_LEFT;
+    if (vm_flip_r && (vm_flip_r() & 0xff)) in |= VM_IN_RIGHT;
+    if (vm_act_level() || (first && vmp.act_pressed)) in |= VM_IN_ACTION;
+    if (first) vmp.act_pressed = 0;
+    return in;
+}
+
+static uint32_t vm_clip_bit(void)
+{
+    if (vmp.clip < 0) return 0;
+    if (!vmp.clip_ours) return vme.step_no - vmp.clip_step >= VMJ_NO_FILE_CLIP_STEPS ? VM_IN_CLIP_DONE : 0;
+    struct video *c = vmp.clip_v;
+    if (c && (c->ended || c->failed)) return VM_IN_CLIP_DONE;
+    if (c && !c->frames && now_ms() - vmp.clip_ms >= VMJ_CLIP_START_MS) {
+        lg("vm %s: clip %d did not begin within %d ms: taken as ended", vmp.v->slug, vmp.clip, VMJ_CLIP_START_MS);
+        return VM_IN_CLIP_DONE;
+    }
+    return 0;
+}
+
+static struct video *vm_clip_open(const char *file)
+{
+    if (!av.ok) av_resolve();
+    if (!av.ok || !*file) return NULL;
+    struct video *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    snprintf(c->path, sizeof c->path, "%s/%s", moddir, file);
+    pthread_mutex_init(&c->mu, NULL);
+    if (pthread_create(&c->th, NULL, video_worker, c) == 0) c->started = 1;
+    return c;
+}
+
+static void vm_events(void)
+{
+    vmode_t *v = vmp.v;
+    for (int j = 0; j < vme.nevents; j++) {
+        const vm_event *ev = &vme.events[j];
+        switch (ev->type) {
+        case VM_EV_CLIP_START: {
+            const char *f = ev->a >= 0 && ev->a < VM_MAX_CLIPS ? v->clip[ev->a] : "";
+            vmp.clip = ev->a; vmp.clip_ms = now_ms(); vmp.clip_step = vme.step_no;
+            vmp.clip_kill = 1;                  /* one still on the glass goes first (the render thread) */
+            struct video *c = *f && !vmp.replay ? vm_clip_open(f) : NULL;
+            pthread_mutex_lock(&vm_mu);
+            vmp.clip_v = c; vmp.clip_ours = c != NULL; vmp.clip_kill = 0;
+            pthread_mutex_unlock(&vm_mu);
+            lg("vm %s: step %lu clip %d %s", v->slug, (unsigned long)vme.step_no, (int)ev->a,
+               c ? "plays full screen" : vmp.replay ? "(the replay says when it ends)" : "has no file: its card stands 2 s");
+            break;
+        }
+        case VM_EV_CLIP_STOP:
+            lg("vm %s: step %lu clip %d %s", v->slug, (unsigned long)vme.step_no, (int)ev->a, ev->b ? "skipped" : "ended");
+            vmp.clip = -1; vmp.clip_ours = 0; vmp.clip_kill = 1;
+            break;
+        case VM_EV_PHASE_START:
+            lg("vm %s: step %lu phase %d starts (try %d)", v->slug, (unsigned long)vme.step_no, (int)ev->a, (int)ev->b + 1);
+            break;
+        case VM_EV_PHASE_WON:
+            lg("vm %s: step %lu phase %d WON, health %d", v->slug, (unsigned long)vme.step_no, (int)ev->a, (int)ev->c);
+            break;
+        case VM_EV_PHASE_LOST:
+            lg("vm %s: step %lu phase %d LOST, %d tries left", v->slug, (unsigned long)vme.step_no, (int)ev->a, (int)ev->b);
+            break;
+        case VM_EV_FINISHED:
+            vmp.finished = 1; vmp.outcome = ev->a ? 1 : 0;
+            lg("vm %s: step %lu FINISHED %s, score %d%s", v->slug, (unsigned long)vme.step_no, ev->a ? "WON" : "LOST",
+               (int)ev->b, ev->c ? ", no hit taken" : "");
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+static int vm_holding(void)
+{
+    vmode_t *v = vmp.v;
+    if (vmp.held) {
+        if (vm_trigger(v, "go")) {
+            lg("vm %s: goes on from step %lu", v->slug, (unsigned long)vme.step_no);
+            vmp.held = 0;
+            vmp.t0 = now_ms() - (long)(vmp.steps * 1000ul / 60ul);    /* the held time is not owed */
+            return 0;
+        }
+        return 1;
+    }
+    for (int k = 0; k < vmp.nhold; k++)
+        if (vmp.hold[k] == vme.step_no) {
+            vmp.hold[k] = (unsigned long)-1; vmp.held = 1;
+            lg("vm %s: held at step %lu", v->slug, (unsigned long)vme.step_no);
+            return 1;
+        }
+    return 0;
+}
+
+/* <the proof folder>/swprobe there when a play begins: every change of the third button's Switch object while a play is on, logged (finding where a
+ * title keeps a switch's level) */
+static void vm_swprobe(void)
+{
+    static unsigned char last[0x68];
+    if (!vmp.probe || vmp.act_si < 0 || vmp.probe > 60) return;
+    const unsigned char *o = wsw[vmp.act_si].obj;
+    char b[400]; size_t k = 0;
+    for (int i = 8; i < 0x68 && k < sizeof b - 24; i++)
+        if (o[i] != last[i]) { k += (size_t)snprintf(b + k, sizeof b - k, " +%#x:%02x>%02x", i, last[i], o[i]); last[i] = o[i]; }
+    if (k) { vmp.probe++; lg("vm swprobe %s at %ld ms:%s", wsw[vmp.act_si].name, now_ms(), b); }
+}
+
+/* the mode's own run proc (mode_tick, the game's proc thread) */
+static void vm_tick(pm_t *m)
+{
+    if (!vmp.on || vmp.m != m) return;
+    vmode_t *v = vmp.v;
+    long now = now_ms();
+    if (m->paused) { vmp.t0 = now - (long)(vmp.steps * 1000ul / 60ul); return; }   /* a game mode has the floor: not owed */
+    if (now - vmp.last_search >= 2000) { vmp.last_search = now; if (vm_search_pause) vm_search_pause(); }
+    vm_swprobe();
+    if (vmp.holder_coil) {                     /* the hold kept: the game never drives the holder's coil while we play */
+        int st = *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE);
+        if (st != vmp.coil_was && st && vmp.coil_fires++ < 8)
+            lg("vm %s: the game drove %s's coil (state %d) during the play: the ball may have gone", v->slug, vmp.holder_name, st);
+        vmp.coil_was = st;
+    }
+    if (!__atomic_load_n(&vmp.pics_ready, __ATOMIC_SEQ_CST)) {
+        if (now - vmp.began < VMJ_PICS_WAIT_MS) return;
+        lg("vm %s: the pictures are not all on the GPU after %d ms: the play starts with what is there", v->slug, VMJ_PICS_WAIT_MS);
+        vmp.pics_ready = 1;
+    }
+    if (!vmp.started) { vmp.started = 1; vmp.t0 = vmp.stat_t = now; lg("vm %s: the play starts", v->slug); }
+    unsigned long due = (unsigned long)(now - vmp.t0) * 60ul / 1000ul;
+    int more = 1;
+    for (int k = 0; k < VMJ_STEPS_PER_TICK && vmp.steps < due && more; k++) {
+        uint32_t in;
+        if (vm_holding()) break;
+        if (vmp.replay) {
+            if (vmp.steps >= vmp.nrec) { vm_finish("out of replayed buttons", 0); m->want_end = "its replay ended"; return; }
+            in = vmp.rec[vmp.steps];
+        } else {
+            in = vm_buttons(k == 0) | vm_clip_bit();
+            if ((in & 7u) != vmp.last_in && vmp.nchg++ < 64)
+                lg("vm %s: step %lu buttons %s%s%s", v->slug, (unsigned long)vme.step_no, in & VM_IN_LEFT ? "L" : "-",
+                   in & VM_IN_RIGHT ? "R" : "-", in & VM_IN_ACTION ? "A" : "-");
+            vmp.last_in = in & 7u;
+        }
+        struct timespec s0, s1;
+        pthread_mutex_lock(&vm_mu);
+        clock_gettime(CLOCK_MONOTONIC, &s0);
+        more = vm_step(&vme, in);
+        clock_gettime(CLOCK_MONOTONIC, &s1);
+        pthread_mutex_unlock(&vm_mu);
+        {   /* the engine's step on the game's CPU (the plan's budget row) */
+            double ms = (double)(s1.tv_sec - s0.tv_sec) * 1000.0 + (double)(s1.tv_nsec - s0.tv_nsec) / 1e6;
+            vmp.step_ms += ms; if (ms > vmp.step_max) vmp.step_max = ms;
+        }
+        vmp.steps++; vmp.stat_steps++;
+        if (vme.list.n > vmp.max_n) vmp.max_n = vme.list.n;
+        vm_cues(vme.step_no - 1);
+        vm_events();
+    }
+    if (vmp.steps + VMJ_STEPS_PER_TICK < due && !vmp.held) {     /* far behind (a stall): the clock is not owed */
+        vmp.behind += due - vmp.steps;
+        vmp.t0 = now - (long)(vmp.steps * 1000ul / 60ul);
+    }
+    if (now - vmp.stat_t >= 60000) {
+        lg("vm %s: in the last %ld ms %lu steps (60 a second is %ld), %lu dropped by stalls so far, the largest draw "
+           "list %lu entries", v->slug, now - vmp.stat_t, vmp.stat_steps, (now - vmp.stat_t) * 60 / 1000, vmp.behind, vmp.max_n);
+        vmp.stat_t = now; vmp.stat_steps = 0; vmp.max_n = 0;
+    }
+    if (!more) {
+        const char *word = vme.outcome == 1 ? "won" : "lost";
+        long long pts = (long long)vme.score * v->pay_scale;
+        if (pts < v->pay_floor) pts = v->pay_floor;
+        if (pts > 0) { mode_score(m, pts); m->total += pts; }
+        vmp.paid = pts;
+        lg("vm %s: pays %lld (%d x %lld%s)", v->slug, pts, (int)vme.score, v->pay_scale,
+           pts == v->pay_floor && (long long)vme.score * v->pay_scale < v->pay_floor ? ", its floor" : "");
+        vm_finish(word, 0);
+        if (!m->end_why) m->end_why = word;
+        m->want_end = word;                  /* the mode ends in its own run proc, where the game ends one */
+    }
+}
+
+/* ---- drawing (al_flip_display, the render thread, mu held) -------------------------------------------------------- */
+static float vm_fx(int32_t v) { return (float)v / 65536.0f; }
+static ALLEGRO_COLOR vm_col(uint32_t c, float alpha)      /* straight 0xRRGGBBAA x alpha, premultiplied for Allegro */
+{
+    float a = (float)(c & 0xff) / 255.0f * alpha;
+    ALLEGRO_COLOR k = { (float)((c >> 24) & 0xff) / 255.0f * a, (float)((c >> 16) & 0xff) / 255.0f * a,
+                        (float)((c >> 8) & 0xff) / 255.0f * a, a };
+    return k;
+}
+
+static void vm_draw_clip(float W, float H)
+{
+    struct video *c = vmp.clip_v;
+    gx.fill_rect(0, 0, W, H, vm_col(0x000000ffu, 1));
+    if (!c || !c->seq) return;
+    if (c->seq != c->shown) {
+        pthread_mutex_lock(&c->mu);
+        if (c->bmp && (al.bw(c->bmp) != c->w || al.bh(c->bmp) != c->h)) { al_destroy_bitmap_(c->bmp); c->bmp = NULL; }
+        if (!c->bmp) { int fl = al.get_flags(); al.set_flags(AL_VIDEO_BITMAP | AL_MIN_LINEAR | AL_MAG_LINEAR); c->bmp = al.create(c->w, c->h); al.set_flags(fl); }
+        if (c->bmp) {
+            struct { void *data; int format, pitch, pixel_size; } *lr = al.lock(c->bmp, AL_PIXEL_ABGR_8888_LE, AL_LOCK_WRITEONLY);
+            if (lr) {
+                for (int y = 0; y < c->h; y++) memcpy((char *)lr->data + (long)y * lr->pitch, c->front + (long)y * c->w * 4, (size_t)c->w * 4);
+                al.unlock(c->bmp);
+            }
+        }
+        c->shown = c->seq;
+        pthread_mutex_unlock(&c->mu);
+    }
+    static const float all[4] = { 0, 0, 100, 100 };
+    if (c->bmp) draw_fit(c->bmp, c->w, c->h, all, W, H);
+}
+
+static void vm_frame(pm_t *m)
+{
+    vmode_t *v = vm_of(m);
+    if (!v || !vmp.on || vmp.m != m) return;
+    vm_upload(v);
+    if (vmp.clip_kill && vmp.clip_v) {             /* a clip that ended or was replaced: off the glass, its texture freed */
+        pthread_mutex_lock(&vm_mu);
+        struct video *c = vmp.clip_v;
+        if (vmp.clip_kill) vmp.clip_v = NULL;
+        pthread_mutex_unlock(&vm_mu);
+        if (c && !vmp.clip_v) video_stop(c);
+    }
+    if (!gx_begin()) return;
+    struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+    float W = gx.W, H = gx.H;
+    if (vmp.clip >= 0 && vmp.clip_ours && vmp.clip_v) {   /* a clip of the mode's own: nothing of ours over it */
+        vm_draw_clip(W, H);
+        gx_end();
+        return;
+    }
+    pthread_mutex_lock(&vm_mu);
+    if (vme.list.step != vm_drawn_step) {
+        size_t n = vme.list.n < VM_MAX_ENTRIES ? vme.list.n : VM_MAX_ENTRIES;
+        memcpy(&vm_front, &vme.list, offsetof(pm_vm_list, e) + n * sizeof(pm_vm_entry));
+        vm_drawn_step = vme.list.step;
+    }
+    pthread_mutex_unlock(&vm_mu);
+    const pm_vm_list *l = &vm_front;
+    float sw = (float)(vme.doc.stage_w > 0 ? vme.doc.stage_w : 1360), sh = (float)(vme.doc.stage_h > 0 ? vme.doc.stage_h : 768);
+    float s = W / sw < H / sh ? W / sw : H / sh, ox = (W - sw * s) / 2, oy = (H - sh * s) / 2;
+    float shx = vm_fx(l->frame.shake_x), shy = vm_fx(l->frame.shake_y);
+    if (l->frame.cover_game) gx.fill_rect(0, 0, W, H, vm_col(l->frame.clear | 0xffu, 1));   /* the bars too */
+    ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, s, s); gx.trans_xf(&t, ox, oy); gx.use_xf(&t);
+    int blend = -1, holding = 0;
+    void *last_b = NULL; unsigned runs = 0;
+    for (uint32_t i = 0; i < l->n; i++) {
+        const pm_vm_entry *en = &l->e[i];
+        int b = en->tag == PM_VM_QUAD ? en->u.q.blend : en->u.b.blend;
+        if (b != blend) {
+            if (holding && vm_hold_drawing) { vm_hold_drawing(0); holding = 0; }
+            gx.set_blender(0 /*ADD*/, 1 /*ONE*/, b == PM_BLEND_ADD ? 1 /*ONE*/ : 3 /*INVERSE_ALPHA*/);
+            blend = b; last_b = NULL;
+        }
+        if (en->tag == PM_VM_QUAD) {
+            const pm_vm_quad *q = &en->u.q;
+            void *bmp = NULL;
+            for (int k = 0; k < v->npic; k++) if (v->pic[k].atlas == q->atlas) { bmp = v->pic[k].bmp; break; }
+            if (!bmp || !vm_draw_region) continue;
+            if (!holding && vm_hold_drawing) { vm_hold_drawing(1); holding = 1; }
+            if (bmp != last_b) { runs++; last_b = bmp; }
+            float kx = vm_fx(q->scale_x), ky = vm_fx(q->scale_y);
+            if (kx == 0) kx = 0.0001f;
+            if (ky == 0) ky = 0.0001f;
+            float qa = (float)q->alpha / 255.0f;
+            uint32_t tint = q->tint;
+            vm_draw_region(bmp, (float)q->sx, (float)q->sy, (float)q->sw, (float)q->sh, vm_col(tint, qa),
+                           vm_fx(q->ax) * q->sw, vm_fx(q->ay) * q->sh, vm_fx(q->x) + shx, vm_fx(q->y) + shy, kx, ky,
+                           vm_fx(q->turn) * 3.14159265f / 180.0f, 0);
+        } else {
+            const pm_vm_box *bx = &en->u.b;
+            if (holding && vm_hold_drawing) { vm_hold_drawing(0); holding = 0; }
+            float x = vm_fx(bx->x) + shx, y = vm_fx(bx->y) + shy;
+            gx.fill_rect(x, y, x + vm_fx(bx->w), y + vm_fx(bx->h), vm_col(bx->colour, 1));
+            last_b = NULL; runs++;
+        }
+    }
+    if (holding && vm_hold_drawing) vm_hold_drawing(0);
+    if (l->frame.flash & 0xff) {
+        gx.set_blender(0, 1, 3);
+        gx.fill_rect(0, 0, sw, sh, vm_col(l->frame.flash, 1));
+    }
+    gx_end();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    vmp.draws++; vmp.draw_ms += ms; if (ms > vmp.draw_max) vmp.draw_max = ms;
+    if (vmp.draws == 1 || vmp.draws % 1800 == 0)
+        lg("vm %s: frame %lu at step %u: %u entries, %u draw runs, %.3f ms (display %.0fx%.0f, stage x%.4f at %.0f,%.0f)",
+           v->slug, vmp.draws, l->step, l->n, runs, ms, W, H, s, ox, oy);
+}
+
+/* when the play ends its textures go (the render thread: they are GL's) */
+static void vm_frame_idle(void)
+{
+    static int had;
+    if (vmp.on) { had = 1; return; }
+    if (!had) return;
+    had = 0;
+    for (int i = 0; i < nvmodes; i++) vm_free_gpu(&vmodes[i]);
+    if (vmp.clip_v) { struct video *c = vmp.clip_v; vmp.clip_v = NULL; video_stop(c); }
+}
+
+/* ---- the mode's code (API 3) ----------------------------------------------------------------------------------- */
+/* 1 won, 0 lost, -1 not played to an end (yet, or ended from outside) - the last play of the mode whose callback runs */
+JMAPI int jm_video_outcome(void)
+{
+    pm_t *m = jm("jm_video_outcome");
+    return m && vm_last.m == m ? vm_last.outcome : -1;
+}
+JMAPI long long jm_video_score(void)       /* the video mode's own score of that play */
+{
+    pm_t *m = jm("jm_video_score");
+    return m && vm_last.m == m ? vm_last.score : 0;
+}
+JMAPI long long jm_video_paid(void)        /* the pinball points it paid (score x score_scale, at least its floor) */
+{
+    pm_t *m = jm("jm_video_paid");
+    return m && vm_last.m == m ? vm_last.paid : 0;
+}
+JMAPI int jm_video_playing(void)           /* 1 while its play is on the screen */
+{
+    pm_t *m = jm("jm_video_playing");
+    return m && vm_playing(m);
+}

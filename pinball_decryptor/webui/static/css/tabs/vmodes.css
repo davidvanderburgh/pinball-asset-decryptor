@@ -417,3 +417,14 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-curve .lab { fill: var(--ink-3); font: 400 9px var(--sans); }
 .vme-curve .lab.end { text-anchor: end; }
 @media (prefers-reduced-motion: reduce) { .vme-kind-card { transition: none; } }
+
+/* PAD-1674: the editor on a JJP title: its game, the cabinet's buttons, the screens it is fitted to */
+.vm-place { gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); font-size: 13px; }
+.vm-place-tag { font-family: var(--cond); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 600;
+  color: var(--ink-3); }
+.vm-place-game { font-weight: 600; color: var(--ink); }
+.vm-place-sep { width: 1px; height: 16px; background: var(--line-2); }
+.vm-place-k { color: var(--ink-3); }
+.vm-place-v kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--panel-2); font: 12px/1.4 var(--mono, monospace); color: var(--ink-2); }

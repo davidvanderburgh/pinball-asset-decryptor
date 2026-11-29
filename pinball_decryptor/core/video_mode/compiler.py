@@ -16,6 +16,7 @@ The pack's layout is the engine's vm_load; the codes below mirror vm_engine.h's 
 """
 import math
 import os
+import re
 import struct
 
 from . import document
@@ -65,6 +66,26 @@ FIXED_STRINGS = ["CLEAR!", "FAILED", "TRY AGAIN", "< STEER >", "ACTION  FIRE", "
                  "UP", "DOWN", "FIRE", "THRUST", "MOVE",
                  # the steer, strike, jump and fly kinds' own words (PAD-1662)
                  "OVERHEAT!", "STRIKE", "JUMP", "LANDED!", "CRASHED!", "PHASE", "WAVE"]
+#: PAD-1674: the button words a cabinet calls its own (a JJP title whose third button is Start, not Action): the
+#: prompts' fixed strings say START where they say ACTION, and the button's glyph S where it says A
+START_BUTTON_WORDS = {"ACTION": "START", "A": "S"}
+
+
+def fixed_strings(words=None):
+    """The fixed strings, in the engine's VM_S_* order, with ``words`` swapped in: a key that is a whole fixed string
+    replaces it ("A", the third button's glyph), a longer one each whole word it is in ("ACTION" in "MASH ACTION!")."""
+    out = []
+    for s in FIXED_STRINGS:
+        if words and s in words:
+            s = words[s]
+        elif words:
+            for k, v in words.items():
+                if len(k) > 1:
+                    s = re.sub(r"\b%s\b" % re.escape(k), v, s)
+        out.append(s)
+    return out
+
+
 PLAYED_KINDS = {"chase", "thrust", "boss", "mash", "alternate", "custom",
                 "tug", "rhythm", "sequence", "dodge", "shield",
                 "aim", "defend", "catch", "runner", "lander", "route"}
@@ -211,12 +232,13 @@ def placeholder_font(size, index):
             "glyphs": glyphs}
 
 
-def compile_doc(doc, mode_dir=None, sizes=None, fonts=None):
+def compile_doc(doc, mode_dir=None, sizes=None, fonts=None, words=None):
     """Compile a document (already migrated to the current format).
 
     sizes: {picture id: (w, h)} of each picture file, when known; otherwise read from the
     PNG in mode_dir, else a placeholder size (noted). fonts: {font id: metrics} from the
-    font packer (PAD-1658); otherwise monospace placeholder metrics."""
+    font packer (PAD-1658); otherwise monospace placeholder metrics. words: the cabinet's own button words
+    (:data:`START_BUTTON_WORDS` on a JJP title whose third button is Start; PAD-1674), in the prompts' fixed strings."""
     try:
         doc = document.migrate(doc)
     except document.VideoModeError as e:
@@ -224,26 +246,26 @@ def compile_doc(doc, mode_dir=None, sizes=None, fonts=None):
     probs = document.check(doc)
     if probs:
         return Compiled(problems=probs)
-    return _Compiler(doc, mode_dir, sizes or {}, fonts or {}).run()
+    return _Compiler(doc, mode_dir, sizes or {}, fonts or {}, words).run()
 
 
-def compile_file(path, sizes=None, fonts=None):
+def compile_file(path, sizes=None, fonts=None, words=None):
     try:
         doc = document.load(path)
     except document.VideoModeError as e:
         return Compiled(problems=e.problems)
-    return compile_doc(doc, os.path.dirname(os.path.abspath(path)), sizes, fonts)
+    return compile_doc(doc, os.path.dirname(os.path.abspath(path)), sizes, fonts, words)
 
 
 class _Compiler:
-    def __init__(self, doc, mode_dir, sizes, fonts):
+    def __init__(self, doc, mode_dir, sizes, fonts, words=None):
         self.doc = doc
         self.mode_dir = mode_dir
         self.sizes = sizes
         self.fonts_in = fonts
         self.problems = []
         self.notes = []
-        self.strings = list(FIXED_STRINGS)
+        self.strings = fixed_strings(words)
         self.movers = []
         self.path = []
 

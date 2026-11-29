@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 2        /* 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for 1 still loads */
+#define JM_API 3        /* 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for 1 or 2 still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -86,6 +86,12 @@ int jm_ball_save(int seconds);
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */
 int jm_all_played(void);                /* how many of this mode's start_all modes the player up has played toward its next start */
+/* -- a video mode (API 3, PAD-1674): a mode with `video_mode = <slug>` plays it when it starts and ends when it is
+ *    won or lost, end() saying "won" or "lost".  These read its last play, in end() or after it. */
+int jm_video_outcome(void);             /* 1 won, 0 lost, -1 not played to its end (yet, or ended from outside: a tilt...) */
+long long jm_video_score(void);         /* the video mode's own score of that play */
+long long jm_video_paid(void);          /* the pinball points it paid: its score x score_scale, at least its floor */
+int jm_video_playing(void);             /* 1 while its play is on the screen */
 void jm_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* sw is the game's name for a switch: jm_is(sw, "switch_target_tv") */
 static inline int jm_is(const char *a, const char *b)

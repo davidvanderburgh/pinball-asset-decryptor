@@ -248,5 +248,6 @@ def test_spike3_offers_auto_transcribe_and_music_naming():
     m._era = "spike3"
     caps = m.capabilities
     assert caps.transcribe and caps.music_id
-    assert [p.name for p in m.prerequisites] == ["faster-whisper"]
+    assert [p.name for p in m.prerequisites] == ["faster-whisper",
+                                                "Music fingerprinting"]
     assert "Spike 3" in m.extract_input_help()

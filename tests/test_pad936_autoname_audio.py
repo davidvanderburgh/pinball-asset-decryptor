@@ -93,11 +93,11 @@ def test_transcribe_one_patches_before_decoding(fw_audio):
 def test_url_safe_fingerprint_is_accepted(monkeypatch, tmp_path):
     import pinball_decryptor.core.musicid as M
     fp = "AQAAz0mUaEkSRZEGAAAA-_8vKSh0SNmh_IJ-Z4"
-    monkeypatch.setattr(M, "find_ffmpeg", lambda: "ffmpeg")
     monkeypatch.setattr(M, "probe_duration", lambda p: 40.2)
     monkeypatch.setattr(M.subprocess, "run", lambda *a, **k: types.SimpleNamespace(
         returncode=0, stdout=(fp + "\n").encode(), stderr=b""))
-    assert M.fingerprint_file(str(tmp_path / "idx0123.wav")) == (fp, 40)
+    assert M.fingerprint_file(str(tmp_path / "idx0123.wav"),
+                              backend=("ffmpeg", "ffmpeg")) == (fp, 40)
 
 
 def test_console_garbage_is_still_refused():
@@ -121,5 +121,5 @@ def test_real_ffmpeg_fingerprint_of_a_music_length_clip(tmp_path):
                     "-f", "lavfi", "-i", "sine=f=440:d=40,aeval=val(0)*sin(t*3)",
                     "-f", "lavfi", "-i", "anoisesrc=d=40:a=0.2",
                     "-filter_complex", "amix=inputs=2", str(wav)], check=True)
-    fp, dur = M.fingerprint_file(str(wav))
+    fp, dur = M.fingerprint_file(str(wav), backend=("ffmpeg", ffmpeg))
     assert dur == 40 and len(fp) > 200

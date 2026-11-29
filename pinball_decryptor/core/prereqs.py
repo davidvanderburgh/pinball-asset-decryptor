@@ -103,6 +103,7 @@ def check_prerequisite(prereq: Prerequisite) -> PrerequisiteResult:
           (e.g. ``"python:faster_whisper"``).  Works regardless of
           whether the app runs from source or a PyInstaller bundle --
           the import always resolves against the running interpreter.
+        * ``"music-fingerprint"`` -- check for a usable Chromaprint backend.
         * any other string -- shell command; exit-zero means OK.
           Runs on the host shell when ``where == "host"`` or inside
           WSL when ``where == "wsl"``.
@@ -119,6 +120,12 @@ def check_prerequisite(prereq: Prerequisite) -> PrerequisiteResult:
             ok, msg = _probe_python_import(module)
             if ok and module in CPP_RUNTIME_PROBES and not cpp_runtime_found():
                 ok, msg, hint_override = False, CPP_RUNTIME_MISSING, CPP_RUNTIME_HINT
+        elif prereq.probe == "music-fingerprint":
+            from .musicid import find_fingerprint_backend
+            backend = find_fingerprint_backend()
+            ok = backend is not None
+            msg = (f"{backend[0]} provides Chromaprint" if ok
+                   else "No Chromaprint fingerprinting tool found.")
         elif prereq.where == "host":
             ok, msg = _probe_host(prereq.probe)
         elif prereq.where == "wsl":

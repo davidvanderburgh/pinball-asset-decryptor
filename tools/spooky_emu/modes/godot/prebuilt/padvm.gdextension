@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "padvm_gd_init"
+compatibility_minimum = 4.1
+
+[libraries]
+linux.x86_64 = "padvm_gd.so"

@@ -484,7 +484,7 @@ function PlaceBar({ s }) {
   if (!pl) return null;
   const sizes = (pl.screens || []).map((x) => x.w + "×" + x.h).join(" · ");
   return html`<div class="vm-place row" role="note">
-    <span class="vm-place-tag">Jersey Jack</span>
+    <span class="vm-place-tag">${pl.maker || "Jersey Jack"}</span>
     <span class="vm-place-game">${pl.game}</span>
     <span class="vm-place-sep" aria-hidden="true"></span>
     <span class="vm-place-k">Buttons</span>
@@ -508,7 +508,7 @@ function Pack({ s }) {
   return html`<${Card} title="Pack for the machine" sub="Trim the empty edges, pack into atlases, premultiply, and see what it costs" cls="vm-pack">
     <div class="row" style="gap:8px;flex-wrap:wrap">
       <${Seg} value=${s.machine} disabled=${s.packing || !!s.place} onChange=${(v) => call("vmodes.set_machine", v)}
-        options=${(s.machines || []).filter((m) => !s.place || m.key === "jjp").map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />
+        options=${(s.machines || []).filter((m) => !s.place || m.key === (s.place.kind === "spooky" ? "spooky" : "jjp")).map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />
       <span class="sp"></span>
       <${Button} icon="search" disabled=${s.packing || !(s.pictures || []).length} busy=${s.packing} title=${T.check}
         onClick=${() => call("vmodes.pack", false)}>Check the cost<//>

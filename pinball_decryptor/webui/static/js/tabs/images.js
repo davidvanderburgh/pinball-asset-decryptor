@@ -56,7 +56,7 @@ const RES_TIPS = {
 const PIXEL_TIP = "Paint this picture pixel by pixel and save it as its replacement. For small pictures (up to 256 × 256), such as Sonic's ring display frames.";
 const REP_TIP = "Click to choose a replacement for this image (double-click the row does the same), or drop an image file on the row.";
 // PAD-312: the chosen-files color profile, baked into this picture as it is staged
-const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (tick Unlock extracted images to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
+const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (open the Images padlock under Advanced to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
 // PAD-368: the profile a file has, for its tooltips (null where the Color column is not offered);
 // PAD-369: a {profile} line, drawn in the one color every tooltip gives it (core/ui.js)
 const profileLine = (r, cs) => (r.cl ? { profile: "None" } : r.c == null ? null
@@ -66,7 +66,7 @@ const colorTip = (r, cs) => (r.cl
   ? { head: "Color: the game's own picture", lines: [
       profileLine(r, cs),
       "Stern made it for the machine's screen, so the individual files profile is not offered on it.",
-      "Choose a replacement to correct a picture of your own, or tick Unlock extracted images."] }
+      "Choose a replacement to correct a picture of your own, or open the Images padlock (Advanced)."] }
   : { head: r.c ? "Color profile attached to this file" : "No color profile attached to this file", lines: [
       profileLine(r, cs),
       ["Click", r.c ? "detach the color profile" : "attach the color profile"],
@@ -211,7 +211,7 @@ function CmpColor({ t, row, cs }) {
   if (!row || (row.c == null && !row.cl)) return null;
   if (row.cl) return html`<div class="row icm-color">
     <span class="img-color locked" ...${tip(colorTip(row, cs))}><${Icon} name="lock" /></span>
-    <span class="small ellip muted">The game's own picture, locked: tick Unlock extracted images to give it a color profile.</span>
+    <span class="small ellip muted">The game's own picture, locked: open the Images padlock (Advanced) to give it a color profile.</span>
   </div>`;
   const stock = row.cg && !row.cb;
   const line = profileLine(row, cs);

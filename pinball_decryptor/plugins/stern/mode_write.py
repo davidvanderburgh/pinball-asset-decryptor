@@ -3833,6 +3833,14 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
     from . import video_mode_build as VMB
     if not code:
         return result
+    # PAD-1672: a video mode goes on a card only where it can play: refused with the title's reason, as a code mode that
+    # would not load is (the Modes tab shows the same sentence on the video mode's row)
+    videos = [slug for slug, _spec in code if VMB.is_video(project, slug)]
+    if videos and not prof.can("video"):
+        raise ModeWriteError("video mode%s %s cannot go on this card: %s Leave %s out of the project (or move %s to "
+                             "another) to write the rest." % (
+                                 "s" if len(videos) > 1 else "", ", ".join(videos), prof.why_not("video"),
+                                 "them" if len(videos) > 1 else "it", "them" if len(videos) > 1 else "it"))
     padmode = os.path.join(tree, "padmode")
     os.makedirs(padmode, exist_ok=True)
     for slug, spec in code:

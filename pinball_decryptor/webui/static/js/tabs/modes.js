@@ -240,7 +240,8 @@ function ListRow({ r, i, selIdx, isSel }) {
       <span class="ellip">${r.name}</span>
       ${r.blocks ? html`<span class="r pill bk-pill" title="Made of blocks">Blocks</span>`
         : r.kind === "code" ? html`<span class="r pill" title="Written in C">C</span>`
-        : r.kind === "video" ? html`<span class="r pill vm-pill" title="A video mode: opens on the Video modes tab">${r.chip ? r.chip : "Video"}</span>`
+        : r.kind === "video" ? (r.warn ? html`<span class="r chip warn sm">${r.chip}</span>`
+          : html`<span class="r pill vm-pill">Video</span>`)
         : r.kind === "game" ? (r.chip ? html`<span class="r chip acc sm">${r.chip}</span>` : null)
         : r.chip === "ready" ? html`<span class="r chip ok sm">ready</span>`
         : r.chip ? html`<span class="r chip warn sm">${r.chip}</span>` : null}

@@ -106,6 +106,28 @@ def test_a_broken_video_mode_is_reported_by_write(tmp_path):
         MW.code_mode_list(str(proj))
 
 
+def test_write_refuses_a_video_mode_where_it_cannot_play(tmp_path):
+    """PAD-1672: Write and Try it (code_plan) refuse a video mode for a build that cannot play one, with the title's
+    reason; every newest Spike 2 build can, an older one without the screen game's sites and Spike 3 cannot."""
+    proj = _project(tmp_path)
+    code = MW.code_mode_list(str(proj))
+    old = MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.15.port"))
+    assert not old.can("video") and "Godzilla Pro 1.15" in old.why_not("video")
+    with pytest.raises(MW.ModeWriteError, match=r"video mode night_harbour cannot go on this card: The app has not "
+                                                r"found how Godzilla Pro 1\.15 keeps the ball"):
+        MW.code_plan(str(proj), object(), code, str(tmp_path / "tree"), old)
+    assert MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.16.port")).can("video")
+    s3 = MP.profile_from_port(str(SDK / "ports" / "spike3" / "fallout_le-0.82.port"))
+    assert s3.why_not("video") == "Video modes do not play on Spike 3 games yet."
+    newest = {}
+    for port in sorted((SDK / "ports").glob("*.port")):
+        game, ver = port.stem.rsplit("-", 1)
+        if game not in newest or tuple(map(int, ver.split("."))) > tuple(map(int, newest[game][0].split("."))):
+            newest[game] = (ver, port)
+    assert len(newest) >= 53
+    assert [g for g, (_v, port) in newest.items() if not MP.profile_from_port(str(port)).can("video")] == []
+
+
 def test_card_bundle_carries_the_source_not_the_build(tmp_path):
     proj = _project(tmp_path)
     z = tmp_path / "pad_modes.zip"
@@ -165,8 +187,8 @@ def desk(tmp_path_factory):
     return {"exe": str(exe), "pack": str(pack), "vmrun": vmrun, "dump": dump, "tmp": tmp}
 
 
-def _run(desk, *args, **env_more):
-    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), **env_more)
+def _run(desk, *args, env=None):
+    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), **(env or {}))
     return subprocess.run([desk["exe"], "new_game", "secs", "1"] + [str(a) for a in args], capture_output=True,
                           text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
 
@@ -202,15 +224,15 @@ def test_desk_live_play_reads_the_buttons_and_ends_by_itself(desk):
     assert "GFX COVER 0" in log.split("END steps=")[1]
 
 
-def test_desk_start_is_action_on_a_title_without_one(desk):
-    """PAD-1673: Star Wars ELG, The Beatles, Jurassic Park and Iron Maiden have no Action button (buttons.cfg names
-    none): a video mode plays Action on Start there, and says so as it begins."""
-    log = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "tap", "left", 100, "secs", 120,
-               HARNESS_NO_ACTION="1")
-    assert "Action on Start: this game has no Action button" in log
-    assert re.search(r"step \d+ buttons --A", log) and re.search(r"step \d+ buttons L--", log)
-    log = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "secs", 20)
-    assert "Action on Start" not in log and not re.search(r"step \d+ buttons --A", log)
+def test_desk_start_plays_action_on_a_cabinet_without_one(desk):
+    """PAD-1672: The Beatles, Iron Maiden, Jurassic Park The Pin and Star Wars ELG have no Action button: Start plays its
+    part in a video mode (a screen game hides Start from the game too)."""
+    log = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "tap", "action", 150, "secs", 2,
+               env={"HARNESS_NO_ACTION": "1"})
+    assert "this cabinet has no Action button: Start plays its part" in log
+    assert re.search(r"step \d+ buttons --A", log)
+    with_action = _run(desk, "trigger", "night_harbour.start", "secs", 3, "tap", "start", 150, "secs", 2)
+    assert "Start plays its part" not in with_action and not re.search(r"step \d+ buttons --A", with_action)
 
 
 @pytest.mark.parametrize("how, why", [("tilt", "the game took its wait back"), ("ball_end", "the ball ended"),

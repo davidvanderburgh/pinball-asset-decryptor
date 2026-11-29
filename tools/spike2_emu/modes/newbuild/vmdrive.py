@@ -7,7 +7,7 @@
   vmdrive.py play <buttons.cfg> <secs>  a live play of the video mode: Action held and tapped, the flippers tapped and
                                         held, both flippers together (the double flip that skips a skippable clip),
                                         for <secs> game seconds; prints every press
-  vmdrive.py tilt <buttons.cfg>         the tilt pendulum three times, 4.5 game seconds apart (ends a ball for sure)
+  vmdrive.py tilt <buttons.cfg>         the tilt pendulum three times (600 ms each), 4.5 game seconds apart (ends a ball)
   vmdrive.py slam <buttons.cfg>         the slam tilt once (the game ends)
   vmdrive.py door <buttons.cfg> <name>  a coin door button (select, back, plus, minus), 150 ms
   vmdrive.py playon <buttons.cfg> <secs>  the pinball game played on: a flipper tap every 1.5 s, the ball launched from
@@ -77,7 +77,7 @@ def press(m, sw, ms, said=None):
 def play(m, k, secs):
     """The live play: every button the video mode reads, as levels and as taps."""
     t0 = time.time()
-    L, R, A = k["left"], k["right"], k["action"]
+    L, R, A = k["left"], k["right"], k.get("action", k.get("start"))   # PAD-1672: no Action button, Start
     while time.time() - t0 < secs / max(padsw.speed(m), 0.01):
         press(m, A, 1200, "action held")
         padsw.game_sleep(m, 0.3)
@@ -134,8 +134,8 @@ def main():
         for n, i in sorted(switch_names().items(), key=lambda kv: kv[1]):
             print(i, n)
         return 0
-    if what == "ids":
-        print(" ".join("%s=%d" % kv for kv in sorted(k.items())))
+    if what == "ids":     # switches=<n>: how many switch names the run's table has (0 until it is written)
+        print(" ".join("%s=%d" % kv for kv in sorted(k.items())), "switches=%d" % len(switch_names()))
         return 0
     m = padsw.open_block()
     if m is None:
@@ -144,10 +144,11 @@ def main():
         play(m, k, float(sys.argv[3]))
     elif what == "tilt":
         for i in range(3):
-            press(m, k["tilt"], 150, "tilt pendulum %d" % (i + 1))
+            # 600 game ms: at 4x a 150 ms touch is under 40 ms of the wall, and a starved rig's game can miss it
+            press(m, k["tilt"], 600, "tilt pendulum %d" % (i + 1))
             padsw.game_sleep(m, 4.5)
     elif what == "slam":
-        press(m, k["slam"], 200, "slam tilt")
+        press(m, k["slam"], 600, "slam tilt")
     elif what == "door":
         press(m, k[sys.argv[3]], 150, "coin door " + sys.argv[3])
     elif what == "playon":

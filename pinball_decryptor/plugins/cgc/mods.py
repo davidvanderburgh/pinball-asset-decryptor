@@ -14,7 +14,8 @@ Two halves, both run by the CGC Write:
   machine has: a newer symbol is a link error naming it, not a boot loop.
   ``pad_mods/<path>/<name>.c`` becomes ``<path>/<name>.so`` in the game
   folder; a folder ``pad_mods/<path>/<name>.so/`` of several ``.c`` files
-  becomes one library.  The sources never ship.
+  becomes one library (``.c`` files in an ``include/`` folder inside it are
+  only #included by them, PAD-1676).  The sources never ship.
 
 * **Check.**  Every program or library the build would write (compiled here
   or dropped in by hand) is read before anything is written: it must be
@@ -113,7 +114,11 @@ def mod_sources(assets_dir):
         for i, part in enumerate(parts):
             if part.lower().endswith(".so"):
                 lib_folder = "/".join(parts[:i + 1])
+                if "include" in parts[i + 1:]:
+                    lib_folder = False      # C a library's own files #include (PAD-1676): not built on its own
                 break
+        if lib_folder is False:
+            continue
         for fn in sorted(filenames):
             if fn.startswith(".") or not fn.lower().endswith(".c"):
                 continue

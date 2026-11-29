@@ -444,7 +444,7 @@ class Ed {
     const [x0, y0] = P(0, 0), [x1, y1] = P(W, H);
     g.save();
     if (this.info.machine === "dots") {
-      const top = ((this.doc.stage.dots || {}).band_top != null ? this.doc.stage.dots.band_top : 214);
+      const top = dotsBand(this.doc, this.phase());      // PAD-1676: the phase's own band, else the stage's
       const [, a] = P(0, top), [, b] = P(0, top + 340);
       g.fillStyle = "#000"; g.globalAlpha = 0.62;
       g.fillRect(x0, y0, x1 - x0, a - y0); g.fillRect(x0, b, x1 - x0, y1 - b);
@@ -1226,6 +1226,14 @@ class Ed {
 }
 
 // ---- number fields that scrub on drag ------------------------------------------------------------------------
+// PAD-1676: the top of the 4:1 band of the stage a dot-matrix panel shows: the phase's own (dots_band_top), else the
+// stage's (stage.dots.band_top), else the middle (core/video_mode/dots.py BAND_TOP_DEFAULT)
+export function dotsBand(doc, ph) {
+  if (ph && ph.dots_band_top != null) return ph.dots_band_top;
+  const d = (doc.stage || {}).dots || {};
+  return d.band_top != null ? d.band_top : 214;
+}
+
 export function Scrub({ label, value, unit, step = 1, min = -1e9, max = 1e9, digits = 2, onLive, onCommit, title, mixed, disabled }) {
   const [text, setText] = useState(null);
   const shown = mixed ? "" : value == null ? "" : String(r2(Number(value) * 10 ** (digits - 2)) / 10 ** (digits - 2));
@@ -1304,6 +1312,13 @@ function Inspector({ ed, pics, cat }) {
             onCommit=${(v) => ed.edit("Change the length", (d, p) => { if (v > 0) p.length_s = v; else delete p.length_s; })} />
           <div class="vme-kind"><span class="chip sm">${cat && cat.kinds[ph.kind] ? cat.kinds[ph.kind].label : ph.kind}</span></div>
         </div>
+        <div class="vme-two">
+          <${Scrub} label="Dots band" unit="px" value=${dotsBand(doc, ph)} step=${2} min=${0} max=${428}
+            title="Dot-matrix screens (Chicago Gaming's remakes) show a 4:1 band of the stage, 1360 x 340 from here. This phase's own; Glass shows it on the stage"
+            onCommit=${(v) => ed.edit("Move the phase's dots band", (d, p) => { p.dots_band_top = Math.round(v); })} />
+          ${ph.dots_band_top != null ? html`<${Button} size="sm" kind="ghost" title="Use the stage's band in this phase"
+            onClick=${() => ed.edit("Use the stage's dots band", (d, p) => { delete p.dots_band_top; })}>Stage's<//>` : html`<span></span>`}
+        </div>
       <//>
       ${cat ? html`<${KindPage} ed=${ed} cat=${cat} ui=${UI} /><${CurvePage} ed=${ed} cat=${cat} ui=${UI} /><${EndsPage} ed=${ed} cat=${cat} ui=${UI} />
         <${RulesPage} ed=${ed} cat=${cat} ui=${UI} /><${NumbersPage} ed=${ed} ui=${UI} />` : null}
@@ -1318,6 +1333,11 @@ function Inspector({ ed, pics, cat }) {
           <${Scrub} label="H" value=${st.safe.h} min=${1} max=${768} onCommit=${(v) => ed.edit("Change the safe area", (d) => { d.stage.safe.h = v; })} />
         </div>` : html`<${Button} size="sm" icon="plus" title="Mark the part of the stage every machine's glass shows"
             onClick=${() => ed.edit("Add a safe area", (d) => { d.stage.safe = { x: 40, y: 24, w: 1280, h: 720 }; })}>Safe area<//>`}
+        <div class="vme-two">
+          <${Scrub} label="Dots band" unit="px" value=${dotsBand(doc, null)} step=${2} min=${0} max=${428}
+            title="Dot-matrix screens show a 4:1 band of the stage, 1360 x 340 from here (a phase may move its own)"
+            onCommit=${(v) => ed.edit("Move the dots band", (d) => { d.stage.dots = Object.assign({}, d.stage.dots, { band_top: Math.round(v) }); })} />
+        </div>
       <//>
       <div class="vme-hint">${pls.length ? "Click a thing on the stage or in Layers to change it. Tab picks the next one." : "Drag a thing or a picture from Assets onto the stage, or press Ctrl K and type its name."}</div>
     </div>`;

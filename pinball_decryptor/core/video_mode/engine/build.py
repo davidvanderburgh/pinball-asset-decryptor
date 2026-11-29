@@ -24,7 +24,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = ["vm_engine.c"]
 SOURCES = ["vm_engine.h", "vm_engine.c", "vm_kinds2.c", "vm_rules.c", "vm_tables.h", "vm_bot.h", "vm_bot.c", "vm_wasm.c",
-           "vm_pays.h"]   # PAD-1668
+           "vm_pays.h",   # PAD-1668
+           "vm_dots.h", "vm_dots.c", "vm_dots_tables.h"]   # PAD-1676
 WASM = os.path.join(HERE, "vm_engine.wasm")
 CFLAGS = ["-std=gnu17", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror=implicit-function-declaration"]
 # the libc a mode may not call (tools/spike2_emu/modes/sdk/build_mode.sh): the engine must call none
@@ -82,7 +83,7 @@ def build_native(outdir, cc=None, extra=()):
         raise RuntimeError("no C compiler (cc, gcc, clang or zig) on this machine")
     os.makedirs(outdir, exist_ok=True)
     exe = os.path.join(outdir, "vmrun.exe" if os.name == "nt" else "vmrun")
-    run(cc + CFLAGS + list(extra) + ["-o", exe] + [os.path.join(HERE, n) for n in ("vm_engine.c", "vm_bot.c", "vm_cli.c")])
+    run(cc + CFLAGS + list(extra) + ["-o", exe] + [os.path.join(HERE, n) for n in ("vm_engine.c", "vm_bot.c", "vm_dots.c", "vm_cli.c")])
     return exe
 
 
@@ -97,7 +98,7 @@ def build_wasm(out=WASM):
             raise RuntimeError("WebAssembly needs zig (pip install ziglang) or clang with the wasm32 target")
         cmd = [c, "--target=wasm32", "-O2", "-nostdlib", "-fno-builtin", "-Wl,--no-entry",
                "-Wl,-z,stack-size=1048576", "-Wl,--initial-memory=8388608"]
-    run(cmd + CFLAGS + ["-o", out] + [os.path.join(HERE, n) for n in ("vm_engine.c", "vm_bot.c", "vm_wasm.c")])
+    run(cmd + CFLAGS + ["-o", out] + [os.path.join(HERE, n) for n in ("vm_engine.c", "vm_bot.c", "vm_dots.c", "vm_wasm.c")])
     with open(out + ".sha", "w", newline="\n") as f:
         f.write(source_hash() + "\n")
     return out

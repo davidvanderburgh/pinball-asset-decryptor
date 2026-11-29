@@ -102,6 +102,7 @@ encryption. The app opens all three; you get the game's asset tree.
 ### Code mods on Write
 
 - **pad_mods folder:** C files in the project's `pad_mods` folder are built for the machine on Write (`pad_mods/lib/hook.c` becomes `lib/hook.so`). They are linked against the libraries on the card being written, and the sources never ship. Building needs `arm-linux-gnueabihf-gcc`.
+- **Video modes (Medieval Madness):** a video mode made in the Video modes tab goes on the card with Write and plays on the remake's dot-matrix display as coloured dots, in place of the game's own video mode: when the game lights it (spell F-I-R-E) and the ball lands in the left popper, the game pauses, the video mode plays on the flipper buttons and the launch button, and its score is added to the player's. The player's Dots view shows exactly what the panel will show.
 - **Checked before writing:** every program or library going onto the card must be 32-bit ARM hard-float and need nothing newer than the machine's glibc 2.13. One that fails stops the Write before anything changes, since a bad preloaded library boot-loops the machine.
 
 ### Options on the Extract and Replace tabs

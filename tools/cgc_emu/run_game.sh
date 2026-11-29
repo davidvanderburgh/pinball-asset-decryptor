@@ -22,6 +22,8 @@
 # the operator; run_game.sh presses ENTER, then ESCAPE until attract, as an
 # operator would, until a run of this slot and title has reached attract
 # once ($CGC_NV/.attract).
+# CGC_PRELOAD=<lib.so>[:...] goes in front of the shim, as the machine's launch.sh
+# preloads a card's own mods (PAD-1676: a video mode; ramdump.so).
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/cgcpath.sh"
@@ -92,7 +94,7 @@ echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 cd $G || exit 1
 exec runuser -u $CGC_USER -- env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
-    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_SHIM ./$PROG
+    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_SHIM ./$PROG
 EOF
 setsid -f unshare -m --propagation private bash "$CGC_RIG/ns.sh" \
     < /dev/null > "$CGC_RIG/game.out" 2>&1

@@ -35,7 +35,7 @@ MACHINES = {
     "jjp": {"label": "Jersey Jack", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
             "backend": "jjp"},
     "spooky": {"label": "Spooky", "memory": 96 * MB, "atlas": 4096, "card": 256 * MB, "texel_bytes": 4,
-               "backend": "spooky"},
+               "backend": "spooky", "card_atlas": "raw"},   # PAD-1675: <slug>.a<N>.rgba, read as they are
     "dots": {"label": "Dot-matrix screens (CGC, Spike 1)", "memory": 4 * MB, "atlas": 512, "card": 16 * MB,
              "texel_bytes": 4, "backend": "dots", "art_scale": 0.125},
 }

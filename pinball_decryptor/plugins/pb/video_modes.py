@@ -139,7 +139,8 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
         add(pad, mode=0o755, is_dir=True)
         with open(runtime, "rb") as f:
             add(pad + RUNTIME, f.read(), 0o755)
-        add(pad + "pinprog.size", b"%d\n" % os.path.getsize(pinprog))
+        size = pinprog if isinstance(pinprog, int) else os.path.getsize(pinprog)   # its size, or the program
+        add(pad + "pinprog.size", b"%d\n" % size)
         add(pad + "vm/", mode=0o777, is_dir=True)
         for n in names:
             with open(os.path.join(vm_dir, n), "rb") as f:

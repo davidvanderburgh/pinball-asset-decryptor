@@ -970,8 +970,12 @@ def build_fun(a):
                                                                             "*.replay", "*.inputs", "*.holds", "*.go"))
             if not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
                 raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
-            if not os.path.isfile(os.path.join(pad, "padvm_fast.so")):
-                raise Refused("--video-mode needs padvm_fast.so in the selector dir (tools/padvm)")
+            if not os.path.isfile(os.path.join(pad, "padvm_fast.so")):            # the app's menu dir: ours
+                rt = os.path.join(HERE, "..", "padvm", "padvm_fast.so")
+                if not os.path.isfile(rt):
+                    raise Refused("--video-mode needs padvm_fast.so (tools/padvm) in the selector dir")
+                shutil.copy2(rt, os.path.join(pad, "padvm_fast.so"))
+                os.chmod(os.path.join(pad, "padvm_fast.so"), 0o755)
             say("video mode: %s in padselect/vm, preloaded into the game" % ", ".join(
                 n[:-6] for n in os.listdir(vm) if n.endswith(".vmcfg")))
         conf = conf_from_args(a, [p[1] for p in programs], media,

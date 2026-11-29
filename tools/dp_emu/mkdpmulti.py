@@ -383,8 +383,11 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
                        not n.endswith((".start", ".replay", ".inputs", ".holds", ".go")))
         if not any(n.endswith(".vmcfg") for n in names):
             raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
-        if not os.path.isfile(os.path.join(a.selector_dir, "padvm_py.so")):
-            raise Refused("--video-mode needs padvm_py.so in the selector dir (tools/padvm)")
+        if not os.path.isfile(os.path.join(a.selector_dir, "padvm_py.so")):   # the app's menu dir: ours
+            rt = os.path.join(HERE, "..", "padvm", "padvm_py.so")
+            if not os.path.isfile(rt):
+                raise Refused("--video-mode needs padvm_py.so (tools/padvm) in the selector dir")
+            _write_file(zout, pad + "padvm_py.so", rt, 0o755)
         zout.writestr(_info(pad + "vm/", 0o777, is_dir=True), b"")
         for n in names:
             _write_file(zout, pad + "vm/" + n, os.path.join(a.video_mode, n), 0o666)

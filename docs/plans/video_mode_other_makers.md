@@ -319,3 +319,11 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
   hash=01442fa9ef7e2654 outcome=1 score=33000` (the native win), paid 500000 into the player's score, the game
   running on.
 - **Spike 1.** The card takes the grown game program (`plugins/stern/spike1_video_modes.write_card`, above).
+
+**In the app.** The video mode editor's Pack card has *Make the machine's files…* for Barrels of Fun, Pinball
+Brothers, Dutch Pinball and American Pinball (`core/video_mode/deliver.py`): the user brings the game's own file (its
+update or game-code package), which also says the title; the mode is packed (refused over budget, as Pack for the
+card is) and written under the mode's `build/<machine>/`: a `pbpad_<slug>.upd` for a USB stick, an AP package with
+the mode in it, or the folder the Multi-boot tab's new *Video mode* row (Barrels of Fun and The Big Lebowski) puts in
+the multi-boot update (`--video-mode`). The builders take the runtime from `tools/padvm` when the menu folder has
+none. Shots: `before/after_vmodes_make_files.png`, `before/after_multiboot_bof_video_mode.png`.

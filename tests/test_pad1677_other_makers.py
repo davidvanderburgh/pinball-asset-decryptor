@@ -422,3 +422,88 @@ def test_ap_package_carries_a_video_mode(tmp_path):
     (vm / "padvm_proc.py").unlink()
     with pytest.raises(ValueError):
         AV.write_pkg(str(vm), str(pkg), str(out))
+
+
+def _demo_mode(tmp_path):
+    import vm_demo_art
+    from pinball_decryptor.core.video_mode import document as D
+    md = tmp_path / "night_harbour"
+    md.mkdir()
+    vm_demo_art.make_mode(str(md))
+    return str(md), D.load(str(md / "video_mode.json"))
+
+
+def test_make_the_machines_files_for_each_maker(tmp_path):
+    """core/video_mode/deliver.make: from the game's own file, the machine's files under build/<machine>/."""
+    import io
+    import tarfile
+    import zipfile
+    from pinball_decryptor.core.video_mode import deliver as DL
+    from pinball_decryptor.plugins.ap.crypto import encrypt_aes_pkg
+    md, doc = _demo_mode(tmp_path)
+    # Pinball Brothers: the update carries the game program; ours gates on its size
+    upd = tmp_path / "pbap412.upd"
+    with tarfile.open(upd, "w:gz") as tf:
+        for name, data in (("game/alien/pinprog", b"p" * 777), ("game/alien/vidprog", b"v")):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    r = DL.make("pb", md, doc, "night_harbour", str(upd))
+    assert r["path"].endswith("pbpad_night_harbour.upd") and "USB stick" in r["msg"]
+    with tarfile.open(r["path"], "r:gz") as tf:
+        assert tf.extractfile("game/alien/pad/pinprog.size").read() == b"777\n"
+        assert "game/alien/pad/vm/night_harbour.vmcfg" in tf.getnames()
+    # American Pinball: the package back with the mode in it
+    z = tmp_path / "h.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("houdini.py", "import os\nif __name__ == '__main__':\n    main()\n")
+    pkg = tmp_path / "houdini-gamecode_21.10.25.pkg"
+    encrypt_aes_pkg(str(z), str(pkg))
+    r = DL.make("ap", md, doc, "night_harbour", str(pkg))
+    assert os.path.basename(r["path"]) == "houdini-gamecode_21.10.25pad.pkg" and os.path.isfile(r["path"])
+    # Barrels of Fun and The Big Lebowski: the folder the Multi-boot tab's Video mode takes
+    for machine, name in (("bof", "lab.fun"), ("dp", "TBL-v1.15.zip")):
+        src = tmp_path / name
+        src.write_bytes(b"x")
+        r = DL.make(machine, md, doc, "night_harbour", str(src))
+        assert os.path.isfile(os.path.join(r["path"], "night_harbour.vmcfg")) and "Multi-boot" in r["msg"]
+    assert os.path.basename(DL.make("bof", md, doc, "night_harbour", str(tmp_path / "lab.fun"))["path"]) == \
+        "vm_labyrinth"
+    # what it cannot say is said
+    for machine, name in (("pb", "pbpp_predator_game_1_0.upd"), ("ap", "houdini.zip"), ("dp", "x.zip"),
+                          ("bof", "mystery.fun"), ("spike2", "x.img")):
+        src = tmp_path / name
+        src.write_bytes(b"x")
+        with pytest.raises(DL.Refused):
+            DL.make(machine, md, doc, "night_harbour", str(src))
+    bare = tmp_path / "pbq0210G.upd"
+    with tarfile.open(bare, "w:gz") as tf:
+        ti = tarfile.TarInfo("etc/x")
+        ti.size = 0
+        tf.addfile(ti, io.BytesIO(b""))
+    with pytest.raises(DL.Refused, match="no game program"):
+        DL.make("pb", md, doc, "night_harbour", str(bare))
+
+
+def test_multiboot_update_carries_the_chosen_video_mode(tmp_path):
+    """The Multi-boot tab's Video mode row: --video-mode on a Barrels of Fun / Big Lebowski build, a bad folder or
+    another maker refused on the form."""
+    from pinball_decryptor.webui import multiboot_core as mt
+    from pinball_decryptor.webui.multiboot_backend import BOF, DP, STERN
+    from pinball_decryptor.webui.multiboot_core import ImageRow, MultibootForm, wsl
+    assert BOF.video_mode and DP.video_mode and not STERN.video_mode
+    vm = tmp_path / "vm_labyrinth"
+    vm.mkdir()
+    (vm / "nh.vmcfg").write_text("t")
+    rows = [ImageRow(path="D:/b/lab.fun", title="LABYRINTH", subtitle="Stock"),
+            ImageRow(path="D:/c/lab.fun", title="MOD", subtitle="Mod")]
+    form = MultibootForm(images=rows, out="D:/m/lab.fun", platform="bof", timeout=10, default=0, volume=50,
+                         heading="SELECT GAME CODE", video_mode=str(vm))
+    args = mt._bof_build_args(form)
+    assert args[args.index("--video-mode") + 1] == wsl(str(vm))
+    form.video_mode = ""
+    assert "--video-mode" not in mt._bof_build_args(form)
+    form.video_mode = str(tmp_path)
+    assert any("holds no video mode" in e for e in mt.validate_form(form, sources=False))
+    form.video_mode, form.platform = str(vm), "stern"
+    assert any("rides only" in e for e in mt.validate_form(form, sources=False))

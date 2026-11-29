@@ -30,6 +30,9 @@ const T = {
     + "tiled and moving at its own speed (minus is to the left); layers at different speeds give depth.",
   check: "Trim, pack and premultiply every picture as the machine would load it, and say what it costs. Nothing is "
     + "written.",
+  files: "From the game's own file you bring (its update or game-code package), make what this machine takes: a "
+    + "Pinball Brothers update for a USB stick, an American Pinball package, or the folder the Multi-boot tab puts "
+    + "in a Barrels of Fun or Big Lebowski update. Written into the mode's build folder.",
   write: "Pack and write the atlases the machine loads into the mode's build folder. Refused, naming the sprites "
     + "to shrink, when the mode is over a budget.",
   memory: "Every packed atlas as the machine holds it in memory: 4 bytes a texel (RGBA, premultiplied).",
@@ -489,7 +492,10 @@ function Pack({ s }) {
         onClick=${() => call("vmodes.pack", false)}>Check the cost<//>
       <${Button} kind="primary" icon="save" disabled=${s.packing || !(s.pictures || []).length || s.running} title=${T.write}
         onClick=${() => call("vmodes.pack", true)}>Pack for the card<//>
+      ${((s.machines || []).find((m) => m.key === s.machine) || {}).files ? html`<${Button} icon="folder" disabled=${s.packing || !(s.pictures || []).length || s.running} title=${T.files}
+        onClick=${() => call("vmodes.make_files")}>Make the machine's files…<//>` : null}
     </div>
+    ${!r && s.written ? html`<div class=${cx("small", /^Not /.test(s.written) ? "err" : "muted")}>${s.written}</div>` : null}
     ${!r ? html`<div class="small muted vm-none">Check the cost to see what the pictures take on ${((s.machines || []).find((m) => m.key === s.machine) || {}).label || "the machine"}.</div>`
       : html`<div class="vm-report">
       ${r.budget ? html`<div class="vm-meters">
@@ -504,7 +510,7 @@ function Pack({ s }) {
       </div>` : null}
       ${(r.problems || []).length ? html`<${Note} kind="err"><div class="stack" style="gap:4px">${r.problems.map((p) => html`<div>${p}</div>`)}</div><//>`
         : html`<${Note} kind="ok">Fits on ${r.label}.<//>`}
-      ${s.written ? html`<div class=${cx("small", r.ok ? "ok" : "err")}>${s.written}</div>` : null}
+      ${s.written ? html`<div class=${cx("small", r.ok && !/^Not /.test(s.written) ? "ok" : "err")}>${s.written}</div>` : null}
       ${(r.sprites || []).length ? html`<table class="vm-cost">
         <thead><tr><th>Sprite</th><th class="n">Frames</th><th class="n">Kept</th><th class="n">Memory</th><th class="n">Card</th><th class="n">Share</th></tr></thead>
         <tbody>${r.sprites.map((sp) => html`<tr class=${cx(sp.font && "muted")}>

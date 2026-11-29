@@ -309,14 +309,17 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 
 2. **American Pinball, the rest.** Hot Wheels and Galactic Tank Force's picture: a native screen part inside
    `apiav` (Pinball Brothers' vidprog part, on the shared levels the Python rules write); Tank's Python 3.14.
-3. **Spike 1, the rest.** Five of the six other titles grow (`spike1_video_modes.variant` reads each program: KISS LE
-   and Ghostbusters LE as Game of Thrones; Whoa Nellie, can crusher and Primus are the older framework - a 32-bit
+3. **Spike 1, the rest.** All six other titles grow (`spike1_video_modes.variant` reads each program: KISS LE and
+   Ghostbusters LE as Game of Thrones; Whoa Nellie, can crusher and Primus are the older framework - a 32-bit
    `sys_score_add_player_up_score(unsigned long)` and no `auto_plunger_event_handler`, their ball simply waits in
-   the lane; Ghostbusters LE's program ends past 0x500000, so the blob goes on the next megabyte, `s1grow.base_for`).
-   KISS LE in the rig: the win replay's five held DMD frames match the native dots exactly (0 dots differ), END at
-   the native hash. Left: starting a real game on each (the ball keeper has no curated map for a fresh work
-   folder: KISS LE's hold-start run began no game), the pay proven on each, and WWE LE, whose display is a
-   framebuffer (`lcd_display_begin_frame` / `end_frame`) with no 4-plane packer to hook.
+   the lane; WWE LE has no 4-plane packer (inlined into `sys_display_show_buffers_pdi`), so the runtime hooks that
+   and packs the dots into `g_display_packed` itself, in the layout `s1dmd.py` decodes; Ghostbusters LE's program
+   ends past 0x500000, so the blob goes on the next megabyte, `s1grow.base_for`). The rig names a title from
+   `$S1_WORK/game -> cache/<TITLE>-<version>/game` (its curated switch map and trough), and KISS LE counts one coin
+   in four in the rig, so the proof sends more (`S1_COINS`). **KISS LE proven in a real game**: both flipper
+   buttons held as the ball came started it, the auto-plunger kept back and handed back, END at the native hash,
+   all five held DMD frames equal to the native dots (0 dots differ), "paid 500000 into the game's score". Left:
+   the same run on the other five (Whoa Nellie draws slowly: the mode steps on its frames, so its run is long).
 
 ## Delivery: the update carries the mode (done)
 

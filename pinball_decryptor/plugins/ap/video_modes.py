@@ -61,3 +61,112 @@ def build(folder, doc, out_dir, slug, title="", log=None):
         r["files"].append(os.path.basename(src))
     r["files"].sort()
     return r
+
+
+#: the launchers the machine's xinitrc runs (tools/ap_emu/prepare.py's list: Hot Wheels' own one first)
+LAUNCHERS = ("houdini.py", "hotWheels/launcher.py", "launcher.py", "oktoberfest/oktoberfest.py")
+MARK = "# PAD video mode (PAD-1677)"
+MARK_END = "# end of the PAD video mode loader"
+_SKIP = ("padvm.log", ".start", ".replay", ".inputs", ".holds", ".go")
+
+#: put at the top of the launcher. The game runs on the machine's own Python (no preload is needed): once the game's
+#: own import of procgame.game has finished, padvm_proc.py (in pad/vm beside the launcher) runs once in it and puts
+#: the mode on procgame's tick and the HD display's flip. No folder = the game as it shipped.
+LOADER = MARK + '''
+def _pad_video_mode():
+    import os, sys
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad", "vm")
+    p = os.path.join(d, "padvm_proc.py")
+    if not os.path.isfile(p):
+        return
+    os.environ["PADVM_DIR"] = d
+    try:
+        import builtins as b
+    except ImportError:
+        import __builtin__ as b
+    imp0, depth = b.__import__, [0]
+    def imp(*a, **k):
+        depth[0] += 1
+        try:
+            m = imp0(*a, **k)
+        finally:
+            depth[0] -= 1
+        g = sys.modules.get("procgame.game")
+        if depth[0] == 0 and g is not None and hasattr(g, "GameController") and b.__import__ is imp:
+            b.__import__ = imp0
+            try:
+                exec(compile(open(p).read(), p, "exec"), {"__name__": "padvm_proc", "__file__": p})
+            except Exception:
+                import traceback
+                traceback.print_exc()
+        return m
+    b.__import__ = imp
+_pad_video_mode()
+''' + MARK_END + "\n"
+
+
+def add_loader(src):
+    """The launcher's source with the loader at its top (after a shebang, coding line, docstring and any
+    ``from __future__`` lines, which must stay first); a loader already there is replaced."""
+    lines = src.splitlines(True)
+    if MARK + "\n" in lines and MARK_END + "\n" in lines:
+        i, j = lines.index(MARK + "\n"), lines.index(MARK_END + "\n")
+        lines[i:j + 1] = []
+    import ast
+    at = 0
+    try:
+        body = ast.parse("".join(lines)).body
+    except SyntaxError:
+        body = []
+    for k, node in enumerate(body):
+        doc = k == 0 and isinstance(node, ast.Expr) and isinstance(getattr(node, "value", None), ast.Constant) \
+            and isinstance(node.value.value, str)
+        if doc or (isinstance(node, ast.ImportFrom) and node.module == "__future__"):
+            at = getattr(node, "end_lineno", node.lineno)
+        else:
+            break
+    if at == 0:
+        while at < len(lines) and (lines[at].startswith("#!") or "coding" in lines[at][:40] and lines[at].startswith("#")):
+            at += 1
+    return "".join(lines[:at]) + LOADER + "".join(lines[at:])
+
+
+def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
+    """Write ``out_pkg``: the title's own game-code ``src_pkg`` (AES around a zip of /game/<dir>) with the video mode
+    the app built in ``vm_dir`` in ``pad/vm`` beside the launcher and the loader (:data:`LOADER`) at the launcher's
+    top, encrypted the same way, for the machine's own game-code update. Returns the launcher's path in the zip."""
+    import tempfile
+    import zipfile
+    from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
+    names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP) and n != "padvm.shared")
+    if not any(n.endswith(".vmcfg") for n in names) or "padvm_proc.py" not in names:
+        raise ValueError("%s is not a video mode the app built for American Pinball (a .vmcfg and padvm_proc.py)"
+                         % vm_dir)
+    tmp = tempfile.mkdtemp(prefix="pad_appkg_")
+    try:
+        plain, out_zip = os.path.join(tmp, "in.zip"), os.path.join(tmp, "out.zip")
+        decrypt_aes_pkg(src_pkg, plain)
+        with zipfile.ZipFile(plain) as zin:
+            have = set(zin.namelist())
+            launcher = next((l for l in LAUNCHERS if l in have), None)
+            if not launcher:
+                raise ValueError("%s has none of %s: not a game-code package PAD knows" % (src_pkg, ", ".join(LAUNCHERS)))
+            pad = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + "pad/vm/"
+            with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
+                for info in zin.infolist():
+                    if info.filename.startswith(pad):
+                        continue                                   # an older mode of ours
+                    if info.filename == launcher:
+                        src = zin.read(info).decode("utf-8")
+                        zout.writestr(info, add_loader(src).encode("utf-8"))
+                        continue
+                    with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
+                        shutil.copyfileobj(s, d, 1 << 20)
+                for n in names:
+                    zout.write(os.path.join(vm_dir, n), pad + n)
+        encrypt_aes_pkg(out_zip, out_pkg)
+        if log:
+            log("%s: %s with its loader, %d files in %s" % (os.path.basename(out_pkg), launcher, len(names), pad))
+        return launcher
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

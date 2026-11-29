@@ -387,3 +387,38 @@ def test_pb_update_carries_a_video_mode(tmp_path):
     (vm / "nh.vmcfg").unlink()
     with pytest.raises(ValueError):
         PV.write_update(str(vm), "queen", str(prog), str(out), runtime=str(rt))
+
+
+def test_ap_package_carries_a_video_mode(tmp_path):
+    """plugins/ap/video_modes.write_pkg: the title's own package back with pad/vm beside its launcher and the loader
+    at the launcher's top (after a docstring and from __future__), encrypted the same way; a second write replaces."""
+    import zipfile
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    from pinball_decryptor.plugins.ap.crypto import decrypt_aes_pkg, encrypt_aes_pkg
+    src = '"""Legends launcher."""\nfrom __future__ import print_function\nimport os\n\nif __name__ == "__main__":\n    run()\n'
+    z = tmp_path / "in.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("launcher.py", src)
+        zf.writestr("assets/a.png", b"png")
+        zf.writestr("pad/vm/old.vmcfg", "old")
+    pkg = tmp_path / "lov-gamecode_1.pkg"
+    encrypt_aes_pkg(str(z), str(pkg))
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    for n, d in (("nh.vmcfg", "t"), ("nh.vmpack", "p"), ("padvm_proc.py", "x = 1\n"), ("nh.replay", "r")):
+        (vm / n).write_text(d)
+    out = tmp_path / "out.pkg"
+    assert AV.write_pkg(str(vm), str(pkg), str(out)) == "launcher.py"
+    plain = tmp_path / "out.zip"
+    decrypt_aes_pkg(str(out), str(plain))
+    with zipfile.ZipFile(plain) as zf:
+        names = set(zf.namelist())
+        text = zf.read("launcher.py").decode()
+    assert names == {"launcher.py", "assets/a.png", "pad/vm/nh.vmcfg", "pad/vm/nh.vmpack", "pad/vm/padvm_proc.py"}
+    lines = text.splitlines()
+    assert lines[:3] == ['"""Legends launcher."""', "from __future__ import print_function", AV.MARK]
+    compile(text, "launcher.py", "exec")
+    assert AV.add_loader(text) == text and text.count(AV.MARK) == 1
+    (vm / "padvm_proc.py").unlink()
+    with pytest.raises(ValueError):
+        AV.write_pkg(str(vm), str(pkg), str(out))

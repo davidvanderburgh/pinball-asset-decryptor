@@ -284,9 +284,6 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
    their switches wire already; each needs its game program grown and booted once (the hooked functions are the
    framework's, so the same names are expected).
-4. **American Pinball on the machine** (Barrels of Fun, The Big Lebowski and Pinball Brothers are done, below):
-   its `.pkg` carries the runtime the same way; Spike 1's card already takes the grown program
-   (`spike1_video_modes.write_card`).
 
 ## Delivery: the update carries the mode (done)
 
@@ -311,3 +308,14 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
   as it shipped. `tools/padvm/proof_pb_update.sh` in the machine's own OS (the Alien image with 4.1.1, as an overlay):
   its own updater installs it, pinprog starts the init script's way with the door preloaded and reaches attract with
   the play's shared file mapped; a changed pinprog starts with no preload: OK.
+- **American Pinball.** `plugins/ap/video_modes.write_pkg(vm, <the title's own game-code .pkg>, out)`: the package
+  back (AES-CBC around the zip of `/game/<dir>`, the same key) with the mode in `pad/vm` beside the launcher and a
+  short loader at the launcher's top (after its docstring and any `from __future__`; replaced, never doubled, on a
+  second write). The game runs on the machine's own Python, so no preload: once the game's own import of
+  `procgame.game` has finished, the loader runs `pad/vm/padvm_proc.py` once, which puts the mode on procgame's tick and
+  the HD display's flip; no folder = the game as it shipped. Proven (`tools/padvm/proof_ap.sh` with
+  `PROOF_DELIVERED=1`): Houdini's own package written back with Night Harbour, booted in the rig with no
+  `PADVM_DIR` and no preload: "ready in the game", the play started by both flipper buttons, `END steps=3141
+  hash=01442fa9ef7e2654 outcome=1 score=33000` (the native win), paid 500000 into the player's score, the game
+  running on.
+- **Spike 1.** The card takes the grown game program (`plugins/stern/spike1_video_modes.write_card`, above).

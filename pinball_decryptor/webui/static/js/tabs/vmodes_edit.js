@@ -2058,7 +2058,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
     const kd = (ev) => {
       const e = edRef.current;
       if (tour) return;     // the tour has the keys
-      if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); } return; }
+      if (keys) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); setKeys(false); if (view.current) view.current.focus(); } return; }
       if (picker) return;   // the picker has the keys
       if (e && (ev.ctrlKey || ev.metaKey) && (ev.key === "b" || ev.key === "B")) { ev.preventDefault(); setStory((v) => !v); return; }
       if (!e || pal || story || menuOpen()) return;  // the storyboard keeps its own keys while it is open; an open menu has them too
@@ -2235,8 +2235,8 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
               <${Button} icon="blocks" disabled=${!cat} title="Add a ready-made phase (a chase, a boss, a rhythm game and more) that plays at once (Ctrl P)" onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>
             Drag a thing or a picture from Assets onto the stage, or add a ready-made phase that opens playable.<//></div>` : null}
         ${dropOn === "stage" ? html`<div class="vme-dropzone"><div><${Icon} name="download" cls="xl" /><b>Drop to put it on the stage</b><span>Each picture becomes a thing right here</span></div></div>` : null}
-        ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span>${ed.packErr || "This phase cannot be drawn yet."}</span></div>` : null}
-        ${err ? html`<div class="vme-stage-note"><${Icon} name="error" /><span>${err}</span></div>` : null}
+        ${ed && !ed.packOk ? html`<div class="vme-stage-note"><${Icon} name="warn" /><span><b>The stage cannot draw this mode yet.</b><br />${ed.packErr || "This phase cannot be drawn yet."}<br />Everything else still works: put right what is named here (Layers and the storyboard take things and phases away) and the stage comes back.</span></div>` : null}
+        ${err ? html`<div class="vme-stage-note"><${Icon} name="error" /><span><b>The editor could not open this mode.</b><br />${err}<br />Press Done, then Read again on the mode's page; if it still will not open, send this with Report a problem.</span></div>` : null}
       </div>
     </div>
     <div class=${cx("vme-dock right", !docks.rightOpen && "shut")}>
@@ -2279,7 +2279,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         onClose=${() => { setStory(false); setTimeout(() => view.current && view.current.focus(), 0); }} /></div>` : null}
     ${pal && ed ? html`<${Palette} ed=${ed} ctx=${ctx} start=${pal.start} onClose=${() => { setPal(null); if (view.current) view.current.focus(); }} />` : null}
     ${hist && ed ? html`<${HistoryPanel} ed=${ed} onClose=${() => { setHist(false); if (view.current) view.current.focus(); }} />` : null}
-    ${keys ? html`<${KeySheet} onClose=${() => setKeys(false)} onTour=${() => { setKeys(false); setTour(true); }} />` : null}
+    ${keys ? html`<${KeySheet} onClose=${() => { setKeys(false); if (view.current) view.current.focus(); }} onTour=${() => { setKeys(false); setTour(true); }} />` : null}
     ${tour && ed ? html`<${EditorTour} root=${root.current} starter=${s.starter} onClose=${() => { setTour(false); if (view.current) view.current.focus(); }} />` : null}
     ${picker && cat && ed ? html`<${KindPicker} cat=${cat} onPick=${(k) => ed.addKind(k)}
         onClose=${() => { setPicker(false); if (view.current) view.current.focus(); }} />` : null}

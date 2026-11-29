@@ -152,7 +152,7 @@ def main():
         with sync_playwright() as p:
             b = p.chromium.launch(channel="msedge", args=["--mute-audio"])
             ctxb = b.new_context(viewport={"width": 1600, "height": 1000})
-            ctxb.add_init_script("try { localStorage.setItem('vme.tour', '1'); } catch (e) {}")
+            ctxb.add_init_script("try { localStorage.setItem('pad.vmode.tour_seen', '1'); } catch (e) {}")
             st = {"pg": None, "url": url, "proc": proc}
 
             def page():
@@ -303,6 +303,7 @@ def main():
 
                 def say(what, ok):
                     steps.append([what, bool(ok)])
+                    print("   ", "ok  " if ok else "FAIL", what, flush=True)
 
                 kb.press("F6")                                           # the stage has the keys
                 say("F6 reaches the stage", ev("document.activeElement === document.querySelector('.vme-stage')"))
@@ -351,6 +352,9 @@ def main():
                 r["sheet_missing"] = [k for k in want if k not in sheet]
                 say("the sheet lists every key the editor takes", not r["sheet_missing"])
                 kb.press("Escape")
+                time.sleep(0.2)
+                say("closing the sheet gives the keys back to the stage", ev("document.activeElement === document.querySelector('.vme-stage')"))
+                kb.press("Tab")
                 kb.press("F6")                                           # the inspector
                 say("F6 goes on to the inspector", ev("!!document.activeElement.closest('.vme-dock.right')"))
                 kb.press("F6")                                           # the layers
@@ -374,11 +378,16 @@ def main():
                 kb.press("Enter")
                 settle()
                 say("a typed number is the thing's place", doc()["phases"][0]["place"][i]["x"] == 333)
-                kb.press("F6")
-                kb.press("F6")
-                say("F6 reaches the timeline", ev("!!document.activeElement.closest('.vme-tl')"))
-                kb.press("F6")
-                say("and comes round to the stage", ev("document.activeElement === document.querySelector('.vme-stage')"))
+                focus_stage()
+                seen = []
+                for _ in range(4):
+                    kb.press("F6")
+                    seen.append(ev("(() => { const a = document.activeElement; return a.closest('.vme-dock.right') ? 'inspector' : a.closest('.vme-dock.left') ? 'layers' : a.closest('.vme-tl') ? 'timeline' : a.classList.contains('vme-stage') ? 'stage' : 'elsewhere'; })()"))
+                r["f6_round"] = seen
+                say("F6 goes round every panel: inspector, layers, timeline, stage", seen == ["inspector", "layers", "timeline", "stage"])
+                kb.press("Shift+F6")
+                say("Shift F6 goes back the other way", ev("!!document.activeElement.closest('.vme-tl')"))
+                focus_stage()
                 kb.press("Control+h")
                 time.sleep(0.5)
                 say("Ctrl H opens History", ev("!!document.querySelector('.vmh')"))

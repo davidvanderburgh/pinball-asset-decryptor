@@ -117,7 +117,7 @@ def main():
             b = p.chromium.launch(channel="msedge", args=["--mute-audio"])
             pg = b.new_page(viewport={"width": w, "height": h}, device_scale_factor=scale)
             pg.on("pageerror", lambda e: (errors.append(str(e)), print("PAGE ERROR:", e)))
-            pg.add_init_script("try { localStorage.setItem('vme.tour', '1'); localStorage.setItem('pad.vm.tour', '1'); } catch (e) {}")
+            pg.add_init_script("try { localStorage.setItem('pad.vmode.tour_seen', '1'); } catch (e) {}")
             pg.goto(url)
             pg.wait_for_function("window.__padReady === true", timeout=90000)
             webui_shot.api(url, "ui.select_tab", "vmodes")

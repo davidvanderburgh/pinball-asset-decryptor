@@ -1440,6 +1440,16 @@ class VideoModesTab(VmMachineMixin, TabService):
             out.update(parts)
         else:
             out["pack"] = None
+            if with_doc:
+                # PAD-1671: a mode that does not compile (a file bigger than a machine holds) still opens: the page
+                # gets the engine and the stage's size, draws no still, and says what is wrong in plain words. It
+                # used to get none of them and die on the first thing it read.
+                from ...core.video_mode import compiler as C
+                eng = os.path.join(os.path.dirname(C.__file__), "engine")
+                stage = doc.get("stage") or {}
+                out.update(engine_js=os.path.join(eng, "vm_engine.js"), engine_wasm=os.path.join(eng, "vm_engine.wasm"),
+                           stage=[int(stage.get("width", 1360)), int(stage.get("height", 768))], pictures=[], fonts=[],
+                           place0=[], phases=[], track_keys=[])
         if with_doc:
             out["doc"] = doc
         return out

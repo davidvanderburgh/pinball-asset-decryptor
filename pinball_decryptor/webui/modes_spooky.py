@@ -108,7 +108,12 @@ class SpookyModesMixin:
                 st["modes"] = modes
                 st["open"] = self._spk_file
                 st["form"] = dict(SM.read_mode(self._spk_label, self._spk_file)) if self._spk_file else {}
-                st["kind"] = "form"
+                # PAD-1675: a video mode's row has its own page; New video mode only where the runtime plays one
+                st["kind"] = "video" if st["form"].get("video_mode") else "form"
+                from ..plugins.spooky import video_modes as SV
+                st["video_ok"], st["video_why"] = SV.can_play(self._spk_label)
+                st["video_place"] = SV.place(self._spk_label)
+                st["video"] = self._spk_video_state() if st["kind"] == "video" else None
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
                 st["folder"] = SM.title_dir(self._spk_label)
                 st["names"] = {k: SM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps", "coil_pulse",
@@ -121,6 +126,58 @@ class SpookyModesMixin:
                 st["points_round"] = port.get("points_round") or 0
                 st["game_name"] = port.get("title") or ""
         self.set(spk=st)
+
+    # ------------------------------------------------------------------ video modes (PAD-1675)
+    @rpc
+    def spk_new_video_mode(self, name="My video mode", kind=None):
+        """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
+        modes editor."""
+        from ..plugins.spooky import video_modes as SV
+        label = self._spk_need()
+        slug, fn = SV.new_video_mode(label, (name or "").strip() or "My video mode", kind or None)
+        self._spk_file = fn
+        self.spk_refresh()
+        self._spk_open_editor(label, slug)
+        return fn
+
+    @rpc
+    def spk_open_video(self):
+        """The open mode's video mode, in the Video modes editor."""
+        label = self._spk_need()
+        slug = SM.read_mode(label, self._spk_file).get("video_mode", "") if self._spk_file else ""
+        if not slug:
+            raise ValueError("This mode plays no video mode")
+        return self._spk_open_editor(label, slug)
+
+    def _spk_open_editor(self, label, slug):
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return False
+        vm.use_spooky(label)
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    def _spk_video_state(self):
+        """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
+        import json
+        from ..plugins.spooky import video_modes as SV
+        label = self._spk_label
+        slug = SM.read_mode(label, self._spk_file).get("video_mode", "")
+        out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": SV.place(label), "broken": ""}
+        try:
+            from ..core.video_mode import document as D
+            doc = D.load(SV.doc_path(label, slug))
+            out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
+        except Exception as e:                              # noqa: BLE001 - said on the page
+            out["broken"] = str(e)[:300]
+        try:
+            with open(os.path.join(SV.doc_dir(label, slug), SV.STAMP_DIR, "build.json"), encoding="utf-8") as f:
+                out["built"] = json.load(f)
+        except (OSError, ValueError):
+            pass
+        return out
 
     def _spk_fields(self):
         out = {}

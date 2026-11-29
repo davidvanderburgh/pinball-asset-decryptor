@@ -1,0 +1,201 @@
+/* padgate.c - the ball held while a video mode plays (PAD-1675), included by padunity.c.
+ *
+ * A Spooky Unity game drives its coils by messages to its I/O board over a serial port (Mono's SerialPort, which
+ * writes through MonoPosixHelper's write_serial and so libc's write). While a video mode plays, the ball rests in
+ * the holder that started it (a VUK or a scoop) and nothing on the playfield may fire: the gate drops every message
+ * that fires a coil (the game's eject of that holder, its ball search, its rumble) and keeps the last one per coil.
+ * The board's own flipper rules are not messages: the runtime turns the flippers off through the game's own call.
+ * When the play ends the gate opens and the runtime kicks the ball out: pad_gate_kick() sends the kept message of the
+ * coil the game asked most for in the hold's first seconds (the holder's eject retries), unless the game ejected it itself.
+ *
+ *   Warden  (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead): 0x3E <op> <args>, the arg count per op (WARDEN_ARGS,
+ *           the rig's spkwarden.py ARGS). Fires: pulses 132 133 148 149 166, holds 129 186 187, 191 (pulse then hold
+ *           for a time), 131 set_pwm with a power; the coil is the first arg.
+ *   Pinotaur (Halloween, Ultraman): 0x3C <op> <len> <args>, len = 0x81 + 2 x args. Fires: 23 pulse, 18 patter on (its
+ *           second arg not 0); the coil is the first arg.
+ *
+ * Exported for PadModes.cs: pad_gate(on), pad_gate_dropped(), pad_gate_coils(coils, counts, cap), pad_gate_holder(),
+ * pad_gate_kick(coil).
+ */
+#include <errno.h>
+#include <sys/types.h>
+
+#define GATE_COILS 256
+#define GATE_MSG   16
+
+static ssize_t (*real_write)(int, const void *, size_t);
+static int (*real_write_serial)(int, unsigned char *, int, int, int);
+static volatile int gate_on;
+static int gate_fd = -1;                       /* the board's fd, the last one a coil message went to */
+static int gate_board;                          /* 1 Warden, 2 Pinotaur: the first message the gate read says */
+static long gate_dropped;
+static int gate_count[GATE_COILS];
+static int gate_early[GATE_COILS];              /* asked in the first GATE_EARLY_MS of the hold: the holder's eject */
+static struct timespec gate_t0;
+#define GATE_EARLY_MS 5000
+static unsigned char gate_last[GATE_COILS][GATE_MSG];
+static int gate_last_n[GATE_COILS];
+static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static const signed char WARDEN_ARGS[256] = {
+    [128] = 2, [129] = 1, [130] = 1, [131] = 2, [132] = 2, [133] = 1, [136] = 1, [137] = 0, [138] = 0,
+    [139] = 0, [140] = 0, [142] = 0, [143] = 5, [144] = 4, [145] = 0, [146] = 3, [147] = 0, [148] = 2,
+    [149] = 3, [150] = 0, [151] = 0, [152] = 1, [153] = 2, [154] = 2, [155] = 1, [156] = 1, [157] = 3,
+    [159] = 2, [160] = 3, [161] = 2, [163] = 2, [164] = 2, [165] = 2, [166] = 3, [167] = 3, [168] = 1,
+    [169] = 1, [170] = 1, [171] = 4, [172] = 1, [173] = 4, [174] = 1, [175] = 3, [176] = 2, [177] = 3,
+    [178] = 2, [179] = 2, [180] = 3, [181] = 2, [182] = 4, [183] = 4, [184] = 3, [185] = 3, [186] = 1,
+    [187] = 1, [188] = 1, [189] = 2, [190] = 1, [191] = 3, [192] = 3, [193] = 3, [194] = 4, [195] = 4,
+    [196] = 3, [197] = 3, [198] = 5, [199] = 5, [200] = 1, [201] = 0, [205] = 1, [206] = 1, [207] = 1,
+    [208] = 4, [209] = 4, [210] = 4, [211] = 0, [212] = 0, [213] = 0, [214] = 0, [215] = 0, [216] = 0,
+    [217] = 0, [218] = 5, [219] = 5, [224] = 6,
+};
+static int warden_known(unsigned op)
+{
+    return op >= 128 && (WARDEN_ARGS[op] > 0 || op == 137 || op == 138 || op == 139 || op == 140 || op == 142 ||
+                         op == 145 || op == 147 || op == 150 || op == 151 || op == 201 || (op >= 211 && op <= 217));
+}
+static int warden_fires(const unsigned char *m)
+{
+    unsigned op = m[1];
+    return op == 132 || op == 133 || op == 148 || op == 149 || op == 166 || op == 129 || op == 186 || op == 187 ||
+           op == 191 || (op == 131 && m[3] != 0);
+}
+
+/* the gate over one write: what goes on to the board is written to out (at most n bytes); returns its length */
+static size_t gate_filter(const unsigned char *b, size_t n, unsigned char *out)
+{
+    size_t i = 0, k = 0;
+    while (i < n) {
+        size_t len = 0;
+        int fires = 0;
+        if (b[i] == 0x3E && i + 1 < n && warden_known(b[i + 1])) {
+            len = 2 + (size_t)WARDEN_ARGS[b[i + 1]];
+            if (i + len <= n) { fires = warden_fires(b + i); if (!gate_board) gate_board = 1; }
+            else len = 0;
+        } else if (b[i] == 0x3C && i + 2 < n && b[i + 2] >= 0x81 && (b[i + 2] & 1)) {
+            len = 3 + (size_t)((b[i + 2] - 0x81) / 2);
+            if (i + len <= n) {
+                if (!gate_board) gate_board = 2;
+                fires = b[i + 1] == 23 || (b[i + 1] == 18 && len > 4 && b[i + 4] != 0);
+            } else len = 0;
+        }
+        if (len && fires) {
+            unsigned coil = gate_board == 2 ? b[i + 3] : b[i + 2];
+            pthread_mutex_lock(&gate_mu);
+            gate_dropped++;
+            if (coil < GATE_COILS) {
+                struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+                long ms = (now.tv_sec - gate_t0.tv_sec) * 1000L + (now.tv_nsec - gate_t0.tv_nsec) / 1000000L;
+                if (ms < GATE_EARLY_MS) gate_early[coil]++;
+                gate_count[coil]++;
+                size_t c = len < GATE_MSG ? len : GATE_MSG;
+                memcpy(gate_last[coil], b + i, c); gate_last_n[coil] = (int)c;
+            }
+            pthread_mutex_unlock(&gate_mu);
+            i += len;
+            continue;
+        }
+        if (!len) len = 1;
+        memcpy(out + k, b + i, len); k += len; i += len;
+    }
+    return k;
+}
+
+static ssize_t gate_write(int fd, const void *buf, size_t n, int via_serial)
+{
+    unsigned char tmp[4096];
+    if (n > sizeof tmp || fd <= 2) return -2;           /* not ours to look at */
+    size_t k = gate_filter((const unsigned char *)buf, n, tmp);
+    if (k == n) return -2;                              /* nothing dropped: the bytes go as they came */
+    gate_fd = fd;
+    if (k) {
+        ssize_t w = via_serial ? real_write_serial(fd, tmp, 0, (int)k, 1000) : real_write(fd, tmp, k);
+        if (w < 0) return w;
+    }
+    return (ssize_t)n;                                  /* the game is told all of it went */
+}
+
+__attribute__((visibility("default"))) ssize_t write(int fd, const void *buf, size_t n)
+{
+    if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    if (gate_on) {
+        ssize_t r = gate_write(fd, buf, n, 0);
+        if (r != -2) return r;
+    }
+    return real_write(fd, buf, n);
+}
+
+/* Mono's SerialPort on a dllmap title calls this through our library (the real one beside the game is NEEDED) */
+__attribute__((visibility("default"))) int write_serial(int fd, unsigned char *buf, int off, int count, int timeout)
+{
+    if (!real_write_serial) real_write_serial = (int (*)(int, unsigned char *, int, int, int))dlsym(RTLD_NEXT, "write_serial");
+    if (!real_write_serial) { errno = ENOSYS; return -1; }
+    if (gate_on && count > 0) {
+        if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+        ssize_t r = gate_write(fd, buf + off, (size_t)count, 1);
+        if (r != -2) return (int)r;
+    }
+    return real_write_serial(fd, buf, off, count, timeout);
+}
+
+__attribute__((visibility("default"))) void pad_gate(int on)
+{
+    if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    pthread_mutex_lock(&gate_mu);
+    if (on && !gate_on) {
+        gate_dropped = 0; memset(gate_count, 0, sizeof gate_count); memset(gate_early, 0, sizeof gate_early);
+        memset(gate_last_n, 0, sizeof gate_last_n); clock_gettime(CLOCK_MONOTONIC, &gate_t0);
+    }
+    gate_on = on ? 1 : 0;
+    pthread_mutex_unlock(&gate_mu);
+    plog("coil gate %s%s", on ? "ON: the game's coil messages are held back" : "off",
+         on ? "" : gate_dropped ? "" : " (it held back none)");
+}
+
+__attribute__((visibility("default"))) long pad_gate_dropped(void) { return gate_dropped; }
+__attribute__((visibility("default"))) int pad_gate_board(void) { return gate_board; }
+
+/* the coils the game asked to fire while the gate was on, the most asked first */
+__attribute__((visibility("default"))) int pad_gate_coils(int *coils, int *counts, int cap)
+{
+    int n = 0;
+    pthread_mutex_lock(&gate_mu);
+    for (int c = 0; c < GATE_COILS; c++) {
+        if (!gate_count[c]) continue;
+        int at = n < cap ? n : cap - 1;
+        if (n >= cap && gate_count[c] <= counts[cap - 1]) continue;
+        while (at > 0 && counts[at - 1] < gate_count[c]) { if (at < cap) { coils[at] = coils[at - 1]; counts[at] = counts[at - 1]; } at--; }
+        coils[at] = c; counts[at] = gate_count[c];
+        if (n < cap) n++;
+    }
+    pthread_mutex_unlock(&gate_mu);
+    return n;
+}
+
+/* the coil to kick the ball out with: the one asked most in the hold's first seconds (a holder retries its eject
+ * then; a flasher or the ball search comes later), else the one asked most; -1 none */
+__attribute__((visibility("default"))) int pad_gate_holder(void)
+{
+    int best = -1;
+    pthread_mutex_lock(&gate_mu);
+    for (int c = 0; c < GATE_COILS; c++) if (gate_early[c] && (best < 0 || gate_early[c] > gate_early[best])) best = c;
+    if (best < 0) for (int c = 0; c < GATE_COILS; c++) if (gate_count[c] && (best < 0 || gate_count[c] > gate_count[best])) best = c;
+    pthread_mutex_unlock(&gate_mu);
+    return best;
+}
+
+/* the kept message of `coil` sent to the board now (the gate off): 1 when it went */
+__attribute__((visibility("default"))) int pad_gate_kick(int coil)
+{
+    unsigned char m[GATE_MSG];
+    int n;
+    if (coil < 0 || coil >= GATE_COILS || gate_fd < 0 || !real_write) return 0;
+    pthread_mutex_lock(&gate_mu);
+    n = gate_last_n[coil];
+    memcpy(m, gate_last[coil], (size_t)n);
+    pthread_mutex_unlock(&gate_mu);
+    if (n <= 0) return 0;
+    ssize_t w = real_write(gate_fd, m, (size_t)n);
+    plog("kick: coil %d's kept message (%d bytes) sent: %s", coil, n, w == n ? "went" : "FAILED");
+    return w == n;
+}

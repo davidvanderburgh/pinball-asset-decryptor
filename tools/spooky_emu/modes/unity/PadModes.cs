@@ -127,6 +127,7 @@ public class CMode {
     // a mode's own files (PAD-1424)
     public bool MusicOn;
     public List<GameObject> Media = new List<GameObject>();
+    public VideoFiles Video;                 // PAD-1675: video_mode = <slug> (PadVideo.cs)
     // Spike 2's rules (PAD-1508; tools/jjp_emu/MODES.md "Spike 2's rules")
     public List<KeyValuePair<List<int>, long>> ShotPoints = new List<KeyValuePair<List<int>, long>>();
     public bool Rising, NeedsBall;
@@ -213,6 +214,10 @@ public class PadRuntime {
             m.Challenge = m.Get("start_hold", "no").ToLowerInvariant() == "yes";
             LampsCoilsBalls(m);
             Spike2Rules(m);
+            if (m.Get("video_mode", "").Length > 0) {            // PAD-1675: a video mode (PadVideo.cs)
+                Loader.Log(PadVideo.Prepare(this, m));
+                m.Cooldown = Math.Max(m.Cooldown, 5);              // the ball is still on its start switch when it ends
+            }
             All.Add(m);
             if (m.StartOn.Count + m.StartAfter.Count + m.Combo.Count > 0 || m.StartScore > 0)
                 Loader.Log("mode " + m.File + " start rules: on " + string.Join(" ", m.StartOn.ToArray()) +
@@ -574,6 +579,7 @@ public class PadRuntime {
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
+        if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         float now = Time.unscaledTime;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
         foreach (var m in All) {
@@ -612,8 +618,12 @@ public class PadRuntime {
         if (m.BallSave > 0) Save(m, m.BallSave, 1);
         if (m.MbBalls > 0 && m.MbOn.Count == 0) Multiball(m);
         shown = m;
+        if (m.Video != null) PadVideo.Begin(this, m);            // PAD-1675
         Draw();
     }
+
+    // PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
+    public void EndVideo(CMode m, string word) { Stop(m, word); }
 
     // What a hit of sw pays while m runs: the first shot_points line holding it, else points when
     // it is one of the shots; false when it does not score (PAD-1508).
@@ -647,6 +657,7 @@ public class PadRuntime {
 
     void Stop(CMode m, string why) {
         if (!m.Running) return;
+        if (PadVideo.Playing(m)) PadVideo.Finish(this, why ?? "the mode ended", true);   // PAD-1675: from outside
         m.Running = false;
         m.EndedAt = Time.unscaledTime;           // cooldown (PAD-1508)
         foreach (var x in All)                   // a mode inside this one ends with it (PAD-1508)
@@ -669,6 +680,7 @@ public class PadRuntime {
 
     public void Frame() {
         float now = Time.unscaledTime;
+        try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
         // multiplier in its own ball-started event, after the ball number this saw change
         if (ballLive && now - ballAt > 2f) Port.Measure(this);
@@ -858,7 +870,7 @@ public static class Files {
     }
 
     // the clip, loaded once (UnityWebRequestMultimedia, polled each frame), then *then* with it
-    static void Clip(PadRuntime r, string name, Action<AudioClip> then) {
+    public static void Clip(PadRuntime r, string name, Action<AudioClip> then) {
         AudioClip c;
         if (clips.TryGetValue(name, out c)) { then(c); return; }
         List<Action<AudioClip>> w;

@@ -362,7 +362,7 @@ PORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 #: with :meth:`TitleProfile.why_not`, and :func:`runtime_cfg` leaves its lines out.
 PARTS = ("countdown", "lights", "screen", "clip", "own_sound", "stack", "events", "multiball", "ball_save",
          "magnet", "scoop", "coils", "shield", "building", "shaker", "shows", "wizard", "roster", "challenge",
-         "place", "done", "with")
+         "place", "done", "with", "video")
 
 #: PAD-420: the parts that are a piece of the machine. A machine without one has no section for it on the tab.
 HARDWARE_PARTS = ("magnet", "scoop", "coils", "shield", "building", "shaker")
@@ -2107,6 +2107,33 @@ NO_GAME_WIZARDS = {
 }
 
 
+#: PAD-1672: newest builds the video mode sweep found cannot play one for a reason of the title's own (beyond the
+#: sites :func:`_video_cannot` reads), keyed "<game>-<version>": the sentence the Modes tab and Write give.
+VIDEO_CANNOT = {}
+
+#: PAD-1656: what a screen game needs of a Spike 2 port to keep the pinball game waiting while a video mode plays: the
+#: flipper, Action and Start buttons hidden from the game (the switch drain, read on its own level), the flippers off,
+#: the auto plunger's launches held (the device kinds' fire handlers) and the game's own add a player answered no. A
+#: port without one of them would let the game play on under the mode.
+VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", "device_fire_1")
+
+
+def _video_cannot(key, label, port, arch="arm"):
+    """PAD-1672: ``[("video", why)]`` when a video mode cannot play on this build, else ``[]``."""
+    if arch == "a64":
+        return [("video", "Video modes do not play on Spike 3 games yet.")]
+    if key in VIDEO_CANNOT:
+        return [("video", VIDEO_CANNOT[key] % dict(label=label))]
+    sites, values, data = port["site"], port["value"], port["data"]
+    hides = ("switch_edge" in sites and "switch_desc_via" in values
+             and not int(str(values.get("switch_level_before", 0)).split()[0] or 0))
+    if not hides or not all(n in sites for n in VIDEO_SITES) or not data.get("plunger_device"):
+        return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
+                          "while a video mode plays (each title's newest version has it: update the machine's game "
+                          "to play one)." % label)]
+    return []
+
+
 def _wizards_cannot(key, label, port=None):
     """The ``cannot`` entry for the game's own mini-wizards on build ``key``, or () when a mode can hand one over."""
     game = key.rsplit("-", 1)[0]
@@ -3292,6 +3319,7 @@ def profile_from_port(path):
     cannot += list(_shaker_cannot(key, label, port))         # PAD-414
     cannot += list(_shows_cannot(label, port))               # PAD-418
     cannot += list(_wizards_cannot(key, label, port))        # PAD-436
+    cannot += _video_cannot(key, label, port, arch)          # PAD-1672
     events = tuple(name for name, _kind, needs in port["event"] if needs in sites)
     if not events:
         no("events", "The app does not know any of %(label)s's events yet (a ball starting, a "
@@ -3791,7 +3819,8 @@ try:
         + _roster_cannot(_key_115, _label_115, _port_115)
         + _challenge_cannot(_key_115, _label_115, _port_115)
         + _shows_cannot(_label_115, _port_115)
-        + _shaker_cannot(_key_115, _label_115, _port_115),
+        + _shaker_cannot(_key_115, _label_115, _port_115)
+        + tuple(_video_cannot(_key_115, _label_115, _port_115)),               # PAD-1672
         shakes=_shakes(_port_115), shake_max_ms=_shake_max_ms(_port_115))
 except OSError:
     pass

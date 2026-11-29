@@ -8,10 +8,10 @@ export const TEST_TIP = "Put it on the test card (the Test card tab): a small ca
 
 // A Table column: ns is the tab's (its set_test rpc), tags the ticked rows' keys (the
 // tab's test_tags), keyOf(row) a row's key or null for a row with no tick.
-export function testCol({ ns, tags, keyOf, full }) {
+export function testCol({ ns, tags, keyOf, full, width = 44 }) {
   const on = new Set(tags || []);
   return {
-    key: "test", label: "Test", width: "minmax(44px,44px)", cls: "tc-cell", title: TEST_TIP,
+    key: "test", label: "Test", width: `minmax(${width}px,${width}px)`, cls: "tc-cell", title: TEST_TIP,
     render: (r) => {
       const k = keyOf(r);
       if (k == null) return "";

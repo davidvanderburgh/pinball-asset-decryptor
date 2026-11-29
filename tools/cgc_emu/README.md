@@ -164,6 +164,15 @@ bash tools/cgc_emu/bootcheck.sh <build>      # VERDICT: attract, coins booked, a
 `CGC_FRESH=1` on `run_game.sh` starts the slot's settings over.  Never
 `pkill qemu-arm`: other rigs run it; every stop here goes by `CGC_MARK`.
 
+## Video modes (PAD-1676)
+
+`CGC_PRELOAD=<lib.so>[:...] run_game.sh` preloads libraries in front of the shim, as a card's `launch.sh` preloads its
+`pad_video_modes.so` (built by the CGC Write from a project's video mode). `ramdump.c` is a probe for finding a title's
+RAM: built against the card's glibc like the shim and preloaded beside the game, a file `/tmp/pad_ramdump.req` in the
+rig's private /tmp makes it write the 6809's memory to `/tmp/pad_ram.bin` (a line `w ADDR HEX...` in the request writes
+first). `scripts/proof_pad1676_rig.py` is the video mode's proof on Medieval Madness; `docs/plans/pad1676_cgc_video_modes.md`
+has the addresses and the results.
+
 ## Not done yet
 
 * The colour: the shots show CGC's green DMD dots; whether the card's

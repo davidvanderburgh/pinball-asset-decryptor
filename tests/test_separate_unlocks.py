@@ -45,8 +45,11 @@ def test_without_a_text_box_the_images_box_still_takes_the_lines():
 def test_one_box_on_scenes_images_and_video():
     with open(os.path.join(STATIC, "core", "unlock_box.js"), encoding="utf-8") as f:
         box = f.read()
-    for label in ("Unlock extracted images", "Unlock extracted videos", "Unlock extracted text"):
-        assert label in box
+    # Simon (2026-11-29): the ticks are padlocks named Images / Videos / Text ("Remove the word unlock")
+    for kind, label in (("images", "Images"), ("videos", "Videos"), ("text", "Text")):
+        assert 'tick("%s", "%s"' % (kind, label) in box
+    assert "<${IconCheck}" in box and 'on="unlock" off="lock"' in box
+    assert "Unlock extracted" not in box.replace("aria=${`Unlock extracted", "")
     for tab in ("text_scenes.js", "images.js", "video.js"):
         with open(os.path.join(STATIC, "tabs", tab), encoding="utf-8") as f:
             src = f.read()

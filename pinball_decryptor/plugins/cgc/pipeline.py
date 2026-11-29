@@ -48,6 +48,7 @@ from .formats import (detect_game, find_data_partition, find_game_partition,
                       is_img_file, read_mbr_partitions)
 from .games import GAME_DB
 from . import mods as M
+from . import video_modes as VM
 from ...core import pad_temp
 
 
@@ -819,6 +820,13 @@ class WritePipeline(BasePipeline):
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
 
+        # PAD-1676: the project's video mode, built into pad_mods/ (and its
+        # preload line into launch.sh) before anything is compared.
+        try:
+            VM.refresh(self.assets_dir, log=self._log)
+        except VM.CGCVideoModeError as e:
+            raise PipelineError("Write", f"{e} Nothing was written; the "
+                                f"original image is unchanged.")
         changed, missing = _diff_assets(self.assets_dir, baseline,
                                         log=self._log)
         # PAD-877: C under pad_mods/ is built for the machine in phase 3,
@@ -1973,9 +1981,10 @@ def _diff_assets(assets_dir, baseline, log=None):
     # odds: it is where Write puts its own output, so a second build would post
     # a multi-GB installer image into the game partition.
     # ``pad_mods/`` holds C the Write compiles for the machine (PAD-877): its
-    # sources never ship, the libraries built from them do.
+    # sources never ship, the libraries built from them do.  ``modes/`` holds
+    # the project's video modes (PAD-1676): built into pad_mods/, never shipped.
     _skip_top = (set(_DERIVED_SUBDIRS) | {ORIG_DIR} | set(NON_ASSET_DIRS)
-                 | {M.MODS_DIR})
+                 | {M.MODS_DIR, VM.MODES_DIR})
     # Directories the inner ext4 is known to have -- every directory the
     # baseline lists a file in, plus the assets root.  A new file anywhere
     # else ships too (a mod's own ``custom_modes/mod.c`` or ``lib/custom.so``,

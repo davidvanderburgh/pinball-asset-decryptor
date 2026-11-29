@@ -8141,7 +8141,7 @@ card, `/dump` under Try it); `pad_modes.zip` carries the source and leaves `mach
 **A play** (`vm_runtime.h`): Start mode now (`/dump/<slug>.start`) in a game; `pm_begin`, then `pm_screen_game(1)` (the
 ball held where it waits, the flippers dead, the four buttons the mode's, the ball search waiting); the picture set
 loads (the engine waits for it, at most 3 s); the game's music fades. Each tick the engine steps 60 times a second of
-the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step);
+the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step; a cabinet with no Action button, whose buttons.cfg names none, plays Action with Start, which a screen game hides from the game too: PAD-1672);
 its sound cues go out through `vm_sound.h`; a clip card plays the mode's clip full screen (`pa_clip_full`) with nothing
 of ours over it and tells the engine when it ended (a clip with no file stands as the engine's card 2 s, as in the
 app); the newest list is drawn at the game's next frame, the game's display covered while the list says so. The end,
@@ -8154,6 +8154,8 @@ For the emulator only (never on a machine): `/dump/<slug>.replay` (`seed S level
 `/dump/<slug>.inputs` (the app player's recording, one byte a step) instead of the cabinet's; `/dump/<slug>.holds`
 names steps the engine stops at (its list stays on the glass) until `/dump/<slug>.go` appears. That is how a frame on
 the machine is compared with the app's at the same step (`scripts/proof_pad1660_rig.py`).
+
+Where it can play (PAD-1672): every Spike 2 title's newest version, proven in the emulator (`docs/plans/pad1672_video_modes_every_spike2_title.md`, `modes/newbuild/vmjob.sh`). The title profile's part `video` (`mode_project._video_cannot`) is off on Spike 3 and on a port without the screen game's sites (`VIDEO_SITES`, the buttons read on their own level, `data plunger_device`): the Modes tab marks the video mode's row "not on this game" with the reason, the change scan says Write stops at it, and Write and Try it refuse it (`code_plan`).
 
 What it pays into the pinball game and how a game starts it are PAD-1668's; Try it from the video mode editor is
 PAD-1669's.

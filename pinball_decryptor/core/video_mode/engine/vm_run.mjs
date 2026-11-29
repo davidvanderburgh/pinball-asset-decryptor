@@ -15,7 +15,10 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--quiet") opt.quiet = true;
   else if (a === "--endless") opt.endless = true;
   else if (a === "--time") opt.time = true;
-  else if (["--inputs", "--record", "--seed", "--level", "--max", "--dump", "--clip", "--card", "--seek", "--at", "--audio-offset", "--pays", "--mult", "--length"].includes(a)) opt[a.slice(2).replace("-", "_")] = argv[++i];
+  else if (a === "--band-phase") (opt.band_phase = opt.band_phase || []).push(argv[++i].split(":").map(Number));
+  else if (a === "--mono") opt.mono = true;
+  else if (["--inputs", "--record", "--seed", "--level", "--max", "--dump", "--clip", "--card", "--seek", "--at", "--audio-offset",
+            "--pays", "--mult", "--length", "--dots", "--dots-at", "--band"].includes(a)) opt[a.slice(2).replace(/-/g, "_")] = argv[++i];
   else pos.push(a);
 }
 const vm = await VideoModeEngine.create(readFileSync(pos[0]));
@@ -49,6 +52,13 @@ vm.botInit(Number(opt.clip));
 const inputs = opt.inputs ? readFileSync(opt.inputs) : new Uint8Array(0);
 const rec = [];
 let out = [];
+// PAD-1676: the dots renderer, as vmrun's --dots: "DOTS n fnv" once n steps have run
+const dotsAt = new Set(String(opt.dots_at || "").split(",").filter(Boolean).map(Number));
+if (opt.dots) {
+  vm.dotsLoad(new Uint8Array(readFileSync(opt.dots)));
+  vm.dotsPanel(Number(opt.band ?? 214), opt.mono ? 1 : 0, 0xFF8C1A, opt.band_phase || []);
+}
+const fnv = (b) => { let h = 2166136261; for (const v of b) { h ^= v; h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, "0"); };
 let step = 0, running = true;
 const max = Number(opt.max), dump = Number(opt.dump);
 while (running && step < max) {
@@ -64,6 +74,7 @@ while (running && step < max) {
     out.push(`D ${step} ` + Array.from(w, (v) => (v >>> 0).toString(16)).join(" "));
   }
   step++;
+  if (opt.dots && dotsAt.has(step)) out.push(`DOTS ${step} ${fnv(vm.dots())}`);
   if (out.length > 4096) { process.stdout.write(out.join("\n") + "\n"); out = []; }
 }
 if (opt.record) writeFileSync(opt.record, Uint8Array.from(rec));

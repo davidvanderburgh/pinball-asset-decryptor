@@ -36,6 +36,34 @@ public class Hook : Mode {
 }
 
 public static class Glue {
+
+    // ---- PAD-1675: what a video mode needs from the game (PadVideo.cs) ----
+    static Warden.Flipper_States flipWas = Warden.Flipper_States.ENABLED;
+    // the flippers off through the game's own call (its board's rules cleared); true when they went off
+    public static bool FlippersOff() { flipWas = Warden.flipper_state; Warden.disable_flippers(); return true; }
+    // back as they were: the game's own enable (all, or the lower pair)
+    public static void FlippersOn() {
+        if (flipWas == Warden.Flipper_States.ENABLED) Warden.enable_flippers();
+        else if (flipWas == Warden.Flipper_States.LOWER) Warden.enable_only_lower_flippers();
+    }
+    // PAD-1675: every coil of the game by name (a play's kick when the game asked for none)
+    public static List<string> CoilNames() { CoilNum(""); return coilNums.Keys.ToList(); }
+    public static void FlippersKeepOff() { if (Warden.flipper_state != Warden.Flipper_States.DISABLED) Warden.disable_flippers(); }
+    // a switch's level as the game keeps it (Switches.active, set by the board's switch messages)
+    public static bool SwitchHeld(int n) { var a = global::Switches.active; return a != null && n >= 0 && n < a.Count && a[n]; }
+    // the game's ball search held off (Base_mode's own disable_ball_search, mode 9), and given back as it was
+    static System.Reflection.FieldInfo searchField;
+    static bool searchMine, searchWas;
+    public static void SearchPause(bool on) {
+        try {
+            var b = Modes.modes.Values.FirstOrDefault(x => x != null && x.GetType().Name == "Base_mode");
+            if (b == null) return;
+            if (searchField == null) searchField = b.GetType().GetField("disable_ball_search", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (searchField == null) return;
+            if (on) { if (!searchMine) { searchWas = (bool)searchField.GetValue(b); searchMine = true; } searchField.SetValue(b, true); }
+            else if (searchMine) { searchField.SetValue(b, searchWas); searchMine = false; }
+        } catch (Exception) { }
+    }
     public const string Framework = "scooby";
     static Hook hook;
     static List<Sw> sw;

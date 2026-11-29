@@ -56,6 +56,8 @@ var last_running = null
 var extra_seen := -1
 var rules_at := 0.0
 var trace_lamps := false   # PAD-1508 proof runs: what a lamp_pattern puts, in the log
+var video = null           # PAD-1675: the video mode playing (pad_video.gd), if one is
+var PadVideo = null
 # the priority of our LED commands: above the game's shows and modes (5 .. ~400), below its system
 # modes (9500+) and the service menu (9750)
 const LED_PRI := 1000
@@ -140,6 +142,17 @@ func load_modes() -> void:
 		_start_rules(fn, m, cfg)
 		_spike2_rules(fn, m, cfg)
 		_lamps_coils_balls(fn, m, cfg)
+		if cfg.get("video_mode", "") != "":     # PAD-1675: a video mode (pad_video.gd)
+			if PadVideo == null:
+				PadVideo = load(here.path_join("pad_video.gd"))
+			m["vmode"] = PadVideo.read_files(dir, cfg["video_mode"])
+			m["cooldown"] = maxi(int(m.get("cooldown", 0)), 5)
+			var vv: Dictionary = m["vmode"]
+			if vv["err"] != "":
+				plog("%s: FAIL - video mode %s: %s" % [fn, vv["slug"], vv["err"]])
+			else:
+				plog("%s: video mode %s (%s): %d picture sheet(s), %d sound(s), %d clip(s); buttons %s" % [fn, vv["slug"],
+					vv["title"], vv["pics"], vv["sounds"].size(), vv["clips"].size(), " ".join(PackedStringArray(vv["buttons"]))])
 		all.append(m)
 		plog("mode %s \"%s\": start %s x%d, shots %s, %d points, %s, complete %d (+%d)" % [fn, m["name"],
 			names(m["start"]), m["start_count"], names(m["shots"]), m["points"],
@@ -610,7 +623,7 @@ func playing() -> bool:
 
 
 func _on_switch(sw) -> void:
-	if all.is_empty() or not playing():
+	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if not valid_seen and _is_playfield(Switches.items[sw].name):
@@ -1002,7 +1015,18 @@ func _start(m: Dictionary) -> void:
 	if m["mb_balls"] > 0 and m["mb_on"].is_empty():
 		_multiball(m)
 	shown = m
+	if m.has("vmode") and m["vmode"]["err"] == "" and video == null:     # PAD-1675
+		var p = PadVideo.new()
+		if p.begin(self, m):
+			video = p
+		else:
+			p.free()
 	draw()
+
+
+# PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
+func end_video(m: Dictionary, word: String) -> void:
+	_stop(m, word)
 
 
 # What a hit of sw pays while m runs: the first shot_points line holding it, else points when it is
@@ -1040,6 +1064,10 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 func _stop(m: Dictionary, why: String) -> void:
 	if not m["running"]:
 		return
+	if video != null and video.m == m:      # PAD-1675: from outside, or its own end
+		var p = video
+		video = null
+		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
 	m["ended_at"] = Time.get_ticks_msec() / 1000.0     # cooldown (PAD-1508)
 	for x in all:     # a mode inside this one ends with it (PAD-1508)

@@ -234,6 +234,8 @@ def test_buttons_cfg_names_the_four_buttons_first():
     ids = {"left": 60, "right": 59, "action": 34, "start": 36}
     assert CB.input_lines(ids) == ["input left 60", "input right 59", "input action 34", "input start 36"]
     assert CB.input_lines({"left": 68, "right": 67, "start": 36}) == ["input left 68", "input right 67", "input start 36"]
+    # PAD-1660: the coin door's Service Select last (a video mode ends when the service menu is asked for)
+    assert CB.input_lines(dict(ids, service=25))[-1] == "input service 25"
     text = CB.cfg_text([("Action button", 1 << 63)], ids)
     assert text.splitlines()[1:6] == ["input left 60", "input right 59", "input action 34", "input start 36",
                                       "button 0x8000000000000000 press 34 Action button"]

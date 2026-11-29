@@ -153,8 +153,9 @@ def code_modes(project):
         names = sorted(os.listdir(root))
     except OSError:
         return []
+    from . import video_mode_build as VMB
     return [slug for slug in names
-            if os.path.isfile(os.path.join(root, slug, slug + ".c"))
+            if (os.path.isfile(os.path.join(root, slug, slug + ".c")) or VMB.is_video(project, slug))
             and not os.path.isfile(os.path.join(root, slug, MP.MODE_FILE))]
 
 
@@ -2421,7 +2422,7 @@ class _EndSoundOnly:
 
 def _has_code_modes(project):
     from . import code_modes as CM
-    return bool(CM.code_slugs(project))
+    return bool(CM.code_slugs(project)) or bool(code_modes(project))   # PAD-1660: a video mode not built yet
 
 
 def describe_code(code, result=None, prof=None, project=None):
@@ -2463,7 +2464,7 @@ def pending_lines(project, modes=None):
         except ModeWriteError:
             code = []
         return (["%s: not put on the card. %s" % (spec.name, refused) for _s, spec in modes]
-                + ["%s (code mode): not put on the card. %s" % (c.name, refused)
+                + ["%s (%s): not put on the card. %s" % (c.name, _code_kind(c), refused)
                    for _s, c in code])
     chosen = choose_end_sound(project, modes, sound_gate())
     own = choose_own_sounds(project, modes, sound_gate(), end_sound=chosen)
@@ -2478,7 +2479,7 @@ def pending_lines(project, modes=None):
         cprof = prof or (_title_profile(modes[0][1]) if modes else None) or _code_title(code)
         if cprof is None:
             from . import code_modes as CM
-            return lines + ["%s (code mode): not put on the card. %s" % (c.name, CM.NO_TITLE)
+            return lines + ["%s (%s): not put on the card. %s" % (c.name, CM.kind_word(c), CM.NO_TITLE)
                             for _s, c in code]
         req, beds = own_sounds_taken(own)
         if chosen and chosen.get("request"):
@@ -2487,6 +2488,11 @@ def pending_lines(project, modes=None):
         lines += describe_code(code, _EndSoundOnly(chosen, list(own) + carried), prof=cprof, project=project)
     lines += stock_lines(project, carried=True, prof=prof)
     return lines
+
+
+def _code_kind(spec):
+    from . import code_modes as CM
+    return CM.kind_word(spec)
 
 
 def _code_title(code):
@@ -3450,10 +3456,12 @@ def code_mode_list(project):
     naming a code mode whose assets.json does not load (never dropped quietly)."""
     from . import block_modes as BM
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not project:
         return []
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
+        VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
         return CM.list_code(project)
     except CM.CodeModeError as e:
         raise ModeWriteError(str(e)) from None
@@ -3790,6 +3798,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
     ``<slug>.assets`` per code mode naming its screen, its clip and the own sounds the engine
     carried (``result.own_sounds``). Code modes' screens and clips are already in ``result.build``."""
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     if not code:
         return result
     padmode = os.path.join(tree, "padmode")
@@ -3802,6 +3811,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
+        result.asset_files.extend(VMB.set_files(project, slug))     # PAD-1660: a video mode's pictures beside it
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

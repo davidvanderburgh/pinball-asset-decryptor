@@ -141,8 +141,10 @@ BUNDLE_FILE = ("pad_modes.zip", 0o100644)
 #: everything an install can leave behind, for remove() and inspect(). Every slot is
 #: listed, so a removal takes a leftover mode1.cfg too and the rmdir cannot fail on it.
 ALL_FILES = CARD_FILES + (PORT_FILE,) + EXTRA_CFGS + EXTRA_FILES + (BUNDLE_FILE,)
-#: a code mode's own assets file: <slug>.assets, the slug a card project folder name
+#: a code mode's own assets file: <slug>.assets, the slug a card project folder name; and (PAD-1660) a video mode's
+#: picture set beside it, <slug>.padgfx (pm_gfx_load reads it from beside mode.so)
 ASSET_SUFFIX = ".assets"
+ASSET_SUFFIXES = (".assets", ".padgfx")
 ASSET_MODE = 0o100644
 
 
@@ -151,7 +153,8 @@ LEFT_OFF = ""
 
 
 def asset_name_ok(name):
-    stem = name[:-len(ASSET_SUFFIX)] if name.endswith(ASSET_SUFFIX) else ""
+    suf = next((x for x in ASSET_SUFFIXES if name.endswith(x)), "")
+    stem = name[:-len(suf)] if suf else ""
     return bool(stem) and all(c.isalnum() or c == "_" for c in stem) and stem == stem.lower()
 
 
@@ -263,7 +266,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         raise mk.Refused("slot files without a mode.cfg - nothing has been written")
     for a in assets:
         if not asset_name_ok(os.path.basename(a)):
-            raise mk.Refused("%s is not a code mode's <slug>.assets - nothing has been written"
+            raise mk.Refused("%s is not a code mode's <slug>.assets or <slug>.padgfx - nothing has been written"
                              % os.path.basename(a))
     given = [so_path] + ([cfg_path] if cfg_path else []) + ([port_path] if port_path else [])
     if bundle and not os.path.isfile(bundle):
@@ -332,7 +335,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         # the directory holds exactly what was asked for, so a stale port cannot
         # outlive the object it was measured for.
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIX)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         cmds.append("rm " + mk.dq(mon_path))
         cmds += ["write %s %s" % (mk.dq(p), mk.dq(MODE_DIR + "/" + n)) for (p, n, _m) in staged]
@@ -377,7 +380,7 @@ def remove(card, workdir=None):
     stage = tempfile.mkdtemp(prefix="mode_remove.", dir=workdir)
     try:
         cmds = ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIX)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         if present or mk.debugfs_exists(ref, MODE_DIR):
             cmds.append("rmdir " + mk.dq(MODE_DIR))
@@ -406,7 +409,7 @@ def remove(card, workdir=None):
     if modehook.has_hook(back):
         raise mk.Refused("%s still carries the mode hook after the removal" % mon_path)
     mk.write_p2_sidecar(card)
-    return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIX) or scene_name_ok(n))
+    return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIXES) or scene_name_ok(n))
 
 
 def main(argv=None):

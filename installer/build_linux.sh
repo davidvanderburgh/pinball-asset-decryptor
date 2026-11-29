@@ -274,6 +274,7 @@ pyinstaller \
     `# Python, so nothing there is traced at all (PAD-192).` \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \

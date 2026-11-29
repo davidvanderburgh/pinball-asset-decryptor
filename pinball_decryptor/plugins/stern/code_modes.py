@@ -423,9 +423,18 @@ def runtime_text(slug, spec, prof, own_sounds=(), screen=False, clip=False):
     return "\n".join(lines) + "\n"
 
 
+def kind_word(spec):
+    """"video mode" for a video mode built into its code mode (PAD-1660, :mod:`.video_mode_build`), else "code mode"."""
+    return "video mode" if (getattr(spec, "extra", None) or {}).get("video_mode") else "code mode"
+
+
 def describe(slug, spec, carried=None, prof=None):
     """The Write log's and change scan's words for one code mode."""
-    parts = ["its code (%s.c), built into the card's mode.so" % slug]
+    if kind_word(spec) == "video mode":
+        parts = ["its game on the screen (video_mode.json), built into the card's mode.so with the video mode engine",
+                 "its pictures (%s.padgfx)" % slug]
+    else:
+        parts = ["its code (%s.c), built into the card's mode.so" % slug]
     can_screen = prof is None or prof.can("screen")
     can_clip = prof is None or prof.can("clip")
     if spec.screen and can_screen:
@@ -463,7 +472,7 @@ def describe(slug, spec, carried=None, prof=None):
             if miss:
                 parts.append("not its %s call(s) (this card cannot carry them; the log says why)" % ", ".join(miss))
     parts.append("%s%s on the system partition" % (slug, RUNTIME_SUFFIX))
-    return "%s (code mode): %s" % (spec.name, ", ".join(parts))
+    return "%s (%s): %s" % (spec.name, kind_word(spec), ", ".join(parts))
 
 
 def examples_dir():

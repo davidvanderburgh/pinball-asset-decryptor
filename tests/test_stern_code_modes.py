@@ -300,7 +300,7 @@ def test_mode_install_takes_assets_and_no_mode_file():
 def test_the_rig_scripts_carry_the_assets_files():
     rig = os.path.dirname(SDK)
     tryit = open(os.path.join(rig, "tryit.sh"), encoding="utf-8").read()
-    assert 'for f in "$S"/*.assets; do' in tryit and '"$DUMP"/*.assets' in tryit
+    assert 'for f in "$S"/*.assets "$S"/*.padgfx; do' in tryit and '"$DUMP"/*.assets' in tryit   # PAD-1660: + pictures
     card = open(os.path.join(rig, "cardmodes.sh"), encoding="utf-8").read()
     assert card.count('"$1"/*.assets') == 2 and card.count('"$DUMP"/*.assets') == 2
 

@@ -8106,6 +8106,46 @@ and how many carried the list, quads a frame, the runtime's part of a frame in m
 the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
 `docs/plans/video_mode_spike2_drawing.md`.
 
+## A video mode on the machine (PAD-1660)
+
+A video mode (the Video modes tab, `<project>/modes/<slug>/video_mode.json`) goes on the card as a code mode of its
+own: Write, Try it, Start mode now, the card's `pad_modes.zip` and Copy to carry it with nothing of their own. Before a
+build lists the code modes, `plugins/stern/video_mode_build.py` writes beside the document, where anything changed:
+
+| File | What it is |
+|---|---|
+| `<slug>.c` | GENERATED: `VM_FOLDER`, `VM_TITLE`, then the data, the engine, its sound and `vm_runtime.h` |
+| `assets.json` | GENERATED: its sounds (the machine's files, PAD-1667) and its clips, cue `v<n>` for the engine's clip n |
+| `machine/vm_data.h` | the compiled pack, seed 1 (the app's player's), the machine name of each sound and clip |
+| `machine/vm_*.c`, `*.h` | the engine's own sources, the same C the app's player is built from |
+| `machine/<slug>.padgfx` | its pictures and font sheets, each named `a<atlas>` as the engine names them |
+| `machine/*.wav` | its sounds, 48 kHz, each bed baked to keep its loop |
+
+It is compiled as the app's player compiles it (the fonts as baked, the same pictures, seed 1), so the machine's draw
+lists are the player's for the same buttons. One video mode of a project carries the engine's code; the others include
+only its header (one copy in mode.so). The picture set goes beside mode.so (`/usr/local/padmode/<slug>.padgfx` on a
+card, `/dump` under Try it); `pad_modes.zip` carries the source and leaves `machine/` out (the build makes it again).
+
+**A play** (`vm_runtime.h`): Start mode now (`/dump/<slug>.start`) in a game; `pm_begin`, then `pm_screen_game(1)` (the
+ball held where it waits, the flippers dead, the four buttons the mode's, the ball search waiting); the picture set
+loads (the engine waits for it, at most 3 s); the game's music fades. Each tick the engine steps 60 times a second of
+the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step);
+its sound cues go out through `vm_sound.h`; a clip card plays the mode's clip full screen (`pa_clip_full`) with nothing
+of ours over it and tells the engine when it ended (a clip with no file stands as the engine's card 2 s, as in the
+app); the newest list is drawn at the game's next frame, the game's display covered while the list says so. The end,
+won or lost after its clip, and every end from outside (a tilt or slam, the ball's end, the game's end, the screen
+game's cap or the game taking it back) do the same: its music fades, the list comes off, the cover goes, the set is
+freed, `pm_screen_game(0)` gives the ball, the flippers and the buttons back, `pm_end`. The log's last line is the
+native runner's: `vm <slug>: END steps=N hash=H outcome=O score=S (why)`.
+
+For the emulator only (never on a machine): `/dump/<slug>.replay` (`seed S level L offset O`) plays the buttons of
+`/dump/<slug>.inputs` (the app player's recording, one byte a step) instead of the cabinet's; `/dump/<slug>.holds`
+names steps the engine stops at (its list stays on the glass) until `/dump/<slug>.go` appears. That is how a frame on
+the machine is compared with the app's at the same step (`scripts/proof_pad1660_rig.py`).
+
+What it pays into the pinball game and how a game starts it are PAD-1668's; Try it from the video mode editor is
+PAD-1669's.
+
 ## A video mode's own step (PAD-1665)
 
 A video mode is made without code: game kinds, and for the rest rule cards (when this happens, then do that;

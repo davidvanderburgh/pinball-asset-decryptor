@@ -19816,6 +19816,7 @@ static const char *const IN_NAMES[PM_BTN_N] = { "left", "right", "action", "star
 static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right flipper button", "Action button",
                                                 "Start button" };
 static unsigned in_id[PM_BTN_N];
+static unsigned svc_id;                      /* PAD-1660: the coin door's Service Select (buttons.cfg `input service`) */
 static int in_from_cfg;                      /* the ids came from `input` lines */
 static unsigned in_press_seen[PM_BTN_N], in_release_seen[PM_BTN_N], in_alt_seen;
 static volatile unsigned in_alt_n, in_last_flip;
@@ -19823,6 +19824,10 @@ static struct pm_input in_now;
 static struct pm__input_hist in_hist;
 
 const struct pm_input *pm_input(void) { return &in_now; }
+/* PAD-1660: presses of the coin door's Service Select in a game (the drain's edge counts, as the buttons'): on Spike 2
+ * it opens the service menu over a game that goes on, so a mode that covers the screen ends when this moves. */
+unsigned pm_service_presses(void) { return svc_id ? btn_press_n[svc_id] : 0u; }
+int pm_service_known(void) { return svc_id != 0; }
 void pm_input_reset(void)
 {
     pm__input_reset(&in_now, &in_hist);
@@ -20054,6 +20059,7 @@ static int in_line(const char *s)
     s = word(s + 6, nm, sizeof nm);
     id = (unsigned)number(&s, &ok);
     if (!ok || !id || id >= N_SWITCH_IDS) return 0;
+    if (str_eq(nm, "service")) { svc_id = id; return 1; }   /* PAD-1660 */
     for (k = 0; k < PM_BTN_N; k++)
         if (str_eq(nm, IN_NAMES[k])) {
             in_id[k] = id;
@@ -20422,16 +20428,18 @@ static void buttons_arm(void)
         }
     in_ids_by_name();                                /* PAD-1656: a button with no `input` line */
     for (j = 0, n_in = 0; j < PM_BTN_N; j++) n_in += in_id[j] != 0;
-    if (!n_btn && !n_in) return;
+    if (!n_btn && !n_in && !svc_id) return;
     if (!e || !e->ok || !edge_arm(&why) || !edge_hook(e)) {
         say("button shots off: the buttons cannot be read (%s)", !e ? "the port has no switch_edge"
             : !e->ok ? "switch_edge does not match this build" : why ? why : "switch_edge could not be hooked");
         n_btn = 0;
         n_in = 0;
+        svc_id = 0;
         for (j = 0; j < PM_BTN_N; j++) in_id[j] = 0;
         return;
     }
     for (j = 0; j < PM_BTN_N; j++) btn_watch_id(in_id[j]);   /* PAD-1656 */
+    btn_watch_id(svc_id);                                     /* PAD-1660: the service menu asked for in a game */
     for (j = 0; j < n_btn; j++) {
         btn_watch_id(btn[j].id);
         if (btn[j].kind == BTN_COMBO) btn_watch_id(btn[j].id2);
@@ -20451,8 +20459,8 @@ static void buttons_arm(void)
     if (n_btn)
         say("button shots: %d from buttons.cfg on %d switch(es) (%d named), from the switch drain's edges (switch_edge "
             "0x%08" PMA ")", n_btn, n_btn_ids, added, e->addr);
-    say("input: left flipper %u, right flipper %u, Action %u, Start %u (0 = none) - %s; pm_input reads them every tick",
-        in_id[PM_BTN_LEFT], in_id[PM_BTN_RIGHT], in_id[PM_BTN_ACTION], in_id[PM_BTN_START],
+    say("input: left flipper %u, right flipper %u, Action %u, Start %u, Service Select %u (0 = none) - %s; pm_input "
+        "reads them every tick", in_id[PM_BTN_LEFT], in_id[PM_BTN_RIGHT], in_id[PM_BTN_ACTION], in_id[PM_BTN_START], svc_id,
         in_from_cfg ? "buttons.cfg's input lines" : "by the button shots' names");
 }
 

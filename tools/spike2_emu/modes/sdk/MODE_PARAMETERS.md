@@ -289,7 +289,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 244 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 246 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -395,6 +395,8 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_input_reset()` | PAD-1656: `pm_input()`'s presses, alternations and last-second counts back to 0 (`pm_screen_game(1)` does it too) | `screen_game_test_mode.c` | PAD-1656, emulator (all 53 newest Spike 2 builds: `newbuild/sgjob.sh`) |
 | `pm_screen_game(on)` | PAD-1656: 1 puts the game in screen game state for the running mode: the four buttons hidden from the game (no added player, no launch), the flippers off, a ball in the scoop or the shooter lane held (and one the game serves there meanwhile: the auto plunger's fire held, `site device_fire_<n>`), the ball search put off, the other modes of yours paused. 0 leaves it, everything given back; it is left by itself at the mode's end, the game's end, a tilt or 5 minutes. Returns the `PM_SG_` bits that took (or were given back) | video modes; `screen_game_test_mode.c` | PAD-1656, emulator (all 53 newest Spike 2 builds: `newbuild/sgjob.sh`) |
 | `pm_screen_game_on()` | PAD-1656: 1 while a mode of yours has the game in screen game state | `screen_game_test_mode.c` | PAD-1656, emulator (all 53 newest Spike 2 builds: `newbuild/sgjob.sh`) |
+| `pm_service_presses()` | PAD-1660: presses of the coin door's Service Select in a game (the switch drain's edges); on Spike 2 it opens the service menu over a game that goes on, so a mode that covers the screen ends when this moves (a video mode does). The switch is buttons.cfg's `input service <id>` (the card's own SERVICE SELECT) | `vm_runtime.h` | PAD-1660, emulator (Godzilla LE 1.16, Uncanny X-Men Pro 0.98) and desk harness |
+| `pm_service_known()` | PAD-1660: 1 when the build named the Service Select switch (else `pm_service_presses()` never moves) | `vm_runtime.h` | PAD-1660, desk harness |
 | `pm_ball_in_shooter_lane()` | PAD-1656: 1 while a ball waits in the shooter lane (the game's launch flag, or the lane switch as the switch drain has it), 0 when none does, -1 where the port knows neither | `screen_game_test_mode.c` | PAD-1656, emulator (all 53 newest Spike 2 builds: `newbuild/sgjob.sh`) |
 | `pm__input_fold(in, hist, presses, releases, level, known, alts, now, press_ms, release_ms)` | PAD-1656: the one step `pm_input()` is filled by (pad_mode.h, behind `PM_INPUT_FOLD`), shared by the runtime, the desk harness and the tests; not for a mode to call | the runtime, `desk_harness.c` | PAD-1656, desk harness tests |
 | `pm__input_reset(in, hist)` | PAD-1656: the fold's own reset behind `pm_input_reset()`; not for a mode to call | the runtime, `desk_harness.c` | PAD-1656, desk harness tests |

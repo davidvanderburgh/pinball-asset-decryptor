@@ -98,3 +98,18 @@ shows the pinball side of a play exactly as the machine pays it.
 5. The VIDEO MODES operator setting.
 6. Extra ball on the machine.
 7. Emulator proof: Godzilla LE 1.16 and X-Men Pro 0.98, scripted game.
+
+## Left for the next run (2026-11-28)
+
+1. The extra-ball helper is adding a generated `site extra_ball_award` (the game's own award: count +1, the player's
+   tally, event 0x49) to every port (`portchallenge.py`, `challenge_lines.py`, the ports, `tests/test_pad1668_extra_ball_count.py`,
+   scratch in `C:\tmp\PAD-1668\eb`). When it is done: run its tests and the port tests, commit; make `pm_extra_ball`
+   call `fn("extra_ball_award")` (as `multiball_serve` is called, with the arguments the helper found) and fall back to
+   the count byte.
+2. Rebuild `tools/spike2_emu/modes/sdk/prebuilt/mode.so` / `mode64.so` (`build_prebuilt.sh`): they lack
+   `pm_video_modes` and `pm_extra_ball`.
+3. The emulator proof: `python scripts/proof_pad1668_rig.py C:\tmp\PAD-1668\rig_gz --slot N --card godzilla`, then
+   `--card xmen` (rig slot via `riglock.sh take --any PAD-1668`; all slots were busy with PAD-1672's sweep for 40 min).
+   Want: END = native for both runs, "paid" = vmrun's PAYS, the blocks mode asks 3 then 2 balls, 2 then 1 drains to
+   end the multiball, "extra ball: given"; on X-Men the drain while it plays is served back.
+4. `python scripts/testpick.py --since main`, the WSL desk suites (`/c/tmp/PAD-1668/wsltest.sh`), then ready.

@@ -133,3 +133,9 @@ steps and hash. The app's player replays each to its native hash; the films and 
 
 The generator, its model and every picture it made live in `C:\Users\david\Documents\development\imagegen` (moved
 from the ticket's scratch at David's ask; its README says how to run it). `gz_vm_art2.py` reads `picks\` there.
+
+**The catcher had no head** (David, 2026-11-29): the 8-bit back view was generated with arms raised but no head. Made
+again asking for the head turned in profile (seed 21), fitted to its frame whole; Block City proved again on the
+emulator (rig 1, hidden, muted): won in 4387 steps, d1ad7b6c47fc7985, the native's (the draw list is the same: only
+the pixels changed). The films and both cuts were made again. David's project copy of gz_block_city was left as it
+was (built in the app since it was loaded); the share file carries the fixed one.

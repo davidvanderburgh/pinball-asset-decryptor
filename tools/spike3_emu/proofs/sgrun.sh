@@ -33,13 +33,22 @@ P="python3 $REPO/tools/spike3_emu/s3press.py"
 (
   sleep 20   # s3proof's --fresh empties the slot first
   for i in $(seq 1 700); do grep -aq "\[play\] game after" /var/tmp/pad-s3proof/s$SLOT/play_$TAG.out 2>/dev/null && break; sleep 1; done
-  echo "[sgrun] game started after ${i}s"; sleep 6
+  # SG_TRIGGER=sg.arm: the screen game on the first step a ball sits in the shooter lane; sg.save: below
+  echo "[sgrun] game started after ${i}s"; [ "${SG_TRIGGER:-sg.on}" = sg.on ] && sleep 6
   put() { local p; for p in $(pgrep -f "/games/"); do
             [ "$(readlink /proc/$p/root)" = "$SD/root" ] && { : > /tmp/pad1673_t.$SLOT; nsenter -t "$p" -m -- cp /tmp/pad1673_t.$SLOT "$SD/root/connectivity/dump/$1" 2>/dev/null && return; }
           done; echo "[sgrun] no game process for $1"; }
   mark() { echo "[sgrun] $1 at $(date +%T.%N | cut -c1-12)"; }
   sw() { $P sw "$SLOT" "$1" "${2:-150}" > /dev/null 2>&1; sleep "${3:-0.6}"; }
-  mark "sg.on"; put sg.on
+  # PRE=release: both flippers pressed and let go first (a button the rig left closed); PRE=hold: the right flipper
+  # held across the screen game's start and let go 2 s in (a player holding it as a video mode begins)
+  [ "${PRE:-}" = release ] && { sw "$LF" 100 0.3; sw "$RF" 100 0.3; }
+  if [ "${PRE:-}" = hold ]; then mark "right flipper held"; $P sw "$SLOT" "$RF" 4000 > /dev/null 2>&1 & sleep 1.5; fi
+  mark "sg.on"; put "${SG_TRIGGER:-sg.on}"
+  [ "${PRE:-}" = hold ] && wait
+  # SG_TRIGGER=sg.save (a title whose auto plunger launches its first ball at once: Fallout LE 0.82): the screen game
+  # begins with the ball in play; it is drained inside its ball save, and the ball the game serves back must stay
+  if [ "${SG_TRIGGER:-}" = sg.save ]; then sleep 2; mark "save drain"; echo "[sgrun] $($P drain "$SLOT" 2>&1 | tail -1)"; sleep 12; fi
   for i in $(seq 1 30); do grep -aq "SG ON\|screen game: .*refused" "$D/mode.log" && break; sleep 1; done
   sleep 2
   ST="START BUTTON"; [ "${CONTROL:-0}" = 1 ] && ST="$RF"     # the control run presses no Start in it

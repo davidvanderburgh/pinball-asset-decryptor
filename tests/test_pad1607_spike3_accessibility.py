@@ -311,20 +311,20 @@ def test_the_runtime_ends_an_accessibility_only_ball_on_the_bus():
 
 
 def test_the_flipper_hold_only_where_the_runtime_sees_the_edges(tmp_path):
-    """Pokemon LE 0.87 and Pro 0.87 ports have no switch_edge: the card says the scores at each ball's end only,
-    access.cfg naming no flipper buttons and the Write's line not promising the hold. (PAD-1673 gave Pokemon LE 0.82 and
-    both Star Wars 2025 ports the drain's edge point, their buttons proven read on the rig.)"""
+    """Pokemon LE 0.87's port has no switch_edge: the card says the scores at each ball's end only, access.cfg naming
+    no flipper buttons and the Write's line not promising the hold. (PAD-1673 gave Pokemon LE 0.82, Pokemon Pro 0.87
+    and both Star Wars 2025 ports the drain's edge point, their buttons proven read on the rig.)"""
     from pinball_decryptor.plugins.stern import mode_write as MW
     profs = _spike3_profiles()
     no_hold = sorted(k for k, p in profs.items() if not AC.flipper_hold_ok(p))
-    assert no_hold == ["pokemon_le_0_87_spike3", "pokemon_pro_0_87_spike3"]
+    assert no_hold == ["pokemon_le_0_87_spike3"]
     assert AC.flipper_hold_ok(MP.profiles()["godzilla_le_1_16"])
 
     class Plan:
         lines = []
         access_file = ""
     res = Plan()
-    res.profile, res.lines = profs["pokemon_pro_0_87_spike3"], []
+    res.profile, res.lines = profs["pokemon_le_0_87_spike3"], []
     MW.access_into(res, b"", str(tmp_path), {"spoken": True, "spoken_setting": 0x10}, only=True)
     text = open(res.access_file, encoding="utf-8").read()
     assert "spoken\t0x10\t0,0" in text

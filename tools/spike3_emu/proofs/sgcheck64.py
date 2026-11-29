@@ -56,10 +56,11 @@ def main():
             + ((("A", 6),) if "action" in ids else ()):
         p = sum(int(x[1]) for x in rows if x[0] == b and x[3] == "1")
         r = sum(int(x[2]) for x in rows if x[0] == b and x[3] == "1")
-        check("%s presses in it, once each" % b, p == want and r == want, "%d presses, %d releases of %d" % (p, r, want))
+        rw = want + (1 if b == "R" and "right flipper held" in drv else 0)   # PRE=hold: its release is the game's
+        check("%s presses in it, once each" % b, p == want and r == rw, "%d presses, %d releases of %d" % (p, r, want))
     alts = [int(a) for a in re.findall(r"\bin \d+ [LR] .* alt (\d+)\+\d+ aps\d+ sg1", log)]
     check("alternations", bool(alts) and max(alts) - min(alts) >= 24, "%d" % (max(alts) - min(alts) if alts else 0))
-    hidden = set(re.findall(r"switch (\d+): the game does not see it", log))
+    hidden = set(re.findall(r"switch (\d+): (?:the game does not see it|held when it came to be wanted)", log))
     back = set(re.findall(r"switch (\d+): the game sees it again", log))
     mine = {ids[k] for k in ("left", "right", "start", "action") if k in ids}
     if control:
@@ -82,7 +83,8 @@ def main():
         check("the flipper rules cleared at sg.on", len(cleared) >= 2, "coils %s" % sorted(cleared))
         check("no flipper fired in it", not fired_in, "%d fired" % len(fired_in))
         check("the rules armed again at sg.off", cleared <= armed, "coils %s" % sorted(armed))
-        check("the flippers fire after", cleared <= fired_after, "coils %s" % sorted(fired_after))
+        # the left and right flippers the run presses after (a third, an upper flipper on its own button, is not)
+        check("the flippers fire after", len(fired_after & cleared) >= 2, "coils %s" % sorted(fired_after))
     else:
         check("the driver's marks", False, "no sg.on / sg.off mark")
     launched = [l for l in br.splitlines() if "[ball] plunged" in l or "launched by the game" in l]

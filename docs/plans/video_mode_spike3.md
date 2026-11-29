@@ -168,7 +168,9 @@ same on all (each imports the same presentation calls).
 | Star Wars 2025 LE 0.96, Pro 0.84 | the drain's edge point lines (0x593414, 0x2b94d4) and the screen game's | yes: `sgrun.sh` 16/16 each (Action is its LOCKDOWN BUTTON, 26) |
 | Walking Dead Remastered LE 0.92 | the screen game's lines | yes: 16/16 |
 | Pokemon LE 0.82 | the edge point's lines (0x59e444) and the screen game's | yes: 16/16 |
-| Fallout LE 0.82, Pokemon Pro 0.87, Transformers LE 0.96 | more than a port file: the lines are found (and kept in a patch), the buttons are hidden and the ball held, but **the flipper rules stay armed** (the rig: none cleared at sg.on, 27 to 28 flipper fires in the screen game). Their framework's flag sync (Fallout 0x8f96a0) walks a second list and skips the boards while an entry is pending (0x8f85b0), so the all-flippers off never reaches them. Transformers also stops handing its flipper and Start edges to the edge point once the right flipper (which reads held with nothing pressing it) is taken | not yet |
+| Pokemon Pro 0.87 | the edge point's lines (0x708144) and the screen game's | yes: 16/16 |
+| Fallout LE 0.82 | the screen game's lines | yes: 15/15; and begun with the ball in play (its auto plunger launches the first ball at once: `SG_TRIGGER=sg.save`), the ball served back after a drain inside its save stayed in the shooter lane all 47 s of it (the auto plunger fires 8 s after a ball arrives otherwise), 15/15 |
+| Transformers LE 0.96 | the lines are found (and parked); its flippers drop and its ball is held, but **in this emulator none of its flipper or Start presses reaches the game's switch drain** (the board's rules see them; its right flipper button reads held from the game's start, as if its sense were inverted): the buttons cannot be proven here | not yet |
 | Pokemon LE 0.87 | its card is not in the library | cannot be read here |
 
 Where a port gains the edge point for its buttons (Pokemon LE 0.82, both Star Wars 2025), `value switch_edge_shots 0`
@@ -200,7 +202,22 @@ sharper art drawn at 2x (`proof_pad1673_rig.py stage --sharp`): both recordings 
 frames 0.59 to 1.64 of 255 from the app's, and the pictures on GL 8,905 KB against 7,753 KB, exactly the boat's
 1,536 KB sheet for its 384 KB one.
 
+**A button held as the screen game begins** (`PRE=hold`: ELG's right flipper held across sg.on, let go 2 s in): taken
+mid-press, its release is the screen game's, every other button counted once, 15/15. Transformers' right flipper button
+reads closed even at rest on the rig (`PRE=release` does not change it), and after it is taken none of its left
+flipper or Start presses reaches the switch drain: a Transformers emulation question, open.
+
+## The emulator's rule clear (Fallout, Pokemon Pro, Transformers)
+
+Those three frameworks drop a flipper's rule with a SHORT frame, `41 <coil> <checksum>` (Fallout's wire at its
+flippers off: `41 05 ef`, `41 00 f4`, `41 07 ed` to node 8; the helper is 0x9f5aa0 there, 0x97a34c on Pokemon Pro,
+0x77170c on Transformers; the other builds clear with a whole rule frame of power 0). The emulated node board
+(`s3rules.py`) read only the whole frame, so their flippers stayed armed on the rig though the game had dropped them
+(the probe: the flippers' flags went armed + pending to 0, the clear sent). It now takes the short frame as the clear;
+`tests/test_spike3_coil_rules.py` sends Fallout's own bytes. A real board was never in doubt: the game's frame is
+its own.
+
 ## Still to do
 
-1. Fallout LE 0.82, Pokemon Pro 0.87 and Transformers LE 0.96: the flipper rule sync of their framework (and
-   Transformers' flipper and Start edges), then their parked lines.
+1. Transformers LE 0.96: why its flipper and Start presses do not reach the game's switch drain on the rig (its right
+   flipper button reads closed at rest); then its parked lines (`s3port.py screen-game` writes them).

@@ -15,7 +15,8 @@ and the byte count it sums to 0 mod 256 like every node frame:
 
   [0]      0x41
   [1]      coil index
-  [2]      pulse power (n/255); 0 = rule cleared, the coil is dead
+  [2]      pulse power (n/255); 0 = rule cleared, the coil is dead (PAD-1673: the newer frameworks also send
+           the short `41 <coil> <checksum>`, read off Fallout LE 0.82's wire, for the same clear)
   [3..4]   pulse time, u16 board ticks (100 a second - the tick rate the
            node claims, s3nodes.HWID; the 14-byte cmd 40 uses the same)
   [5]      hold power (0 = pulse only)
@@ -145,7 +146,10 @@ class Rules:
         if not self.on or not data:
             return
         if data[0] == 0x41:
-            r = parse(data)
+            # PAD-1673: `41 <coil> <checksum>` is the short clear of the newer frameworks (Fallout LE 0.82, Pokemon
+            # Pro 0.87, Transformers LE 0.96 drop a flipper's rule so: `41 05 ef` to node 8 at their flippers off): the
+            # coil's rule cleared, as a frame of power 0
+            r = {"coil": data[1], "pwr": 0} if 2 <= len(data) <= 3 else parse(data)
             if r is None:
                 return
             key = (node, r["coil"])

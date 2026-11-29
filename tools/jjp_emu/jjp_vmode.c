@@ -110,7 +110,7 @@ static pthread_mutex_t vm_mu = PTHREAD_MUTEX_INITIALIZER;   /* the engine's list
 static pm_vm_list vm_front;                                   /* the render thread's copy */
 static uint32_t vm_drawn_step = 0xffffffffu;
 
-static int (*vm_flip_l)(void), (*vm_flip_r)(void);
+static int (*vm_flip_l)(void), (*vm_flip_r)(void), (*vm_act_held)(void);
 static void (*vm_flippers_active)(int);
 static void (*vm_search_pause)(void);
 static void (*vm_bh_hold)(void *), (*vm_bh_release)(void *);
@@ -365,14 +365,6 @@ static void vm_install(void)
     void *vt = sym("_ZTV10BallHolder");
     vm_bh_vt = vt ? (uintptr_t)vt + 16 : 0;
     walk_dynsym(cb_holders);
-    char hl[600] = ""; size_t o = 0;
-    for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
-        o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", i ? ", " : "", vm_holders[i].name,
-                              *vm_holders[i].sw ? vm_holders[i].sw : "no switch found", *vm_holders[i].coil ? vm_holders[i].coil : "no coil found");
-    lg("video modes: %d; buttons %s, flippers off %s, ball search pause %s, ball places %d (%d kick gate(s))%s%s; drawing %s",
-       nvmodes, vm_flip_l && vm_flip_r ? "jjpe_is_left/right_flipper_pressed" : "MISSING (no flipper buttons)",
-       vm_flippers_active ? "jjpe_flippers_active" : "MISSING", vm_search_pause ? "yes" : "MISSING", vm_nholders, vm_nkvts,
-       vm_nholders ? ": " : "", hl, vm_draw_region && vm_clone ? "ok" : "MISSING");
     for (int i = 0; i < npm; i++) {
         vmode_t *v = vm_of(&pms[i]);
         if (!v) continue;
@@ -382,7 +374,19 @@ static void vm_install(void)
             snprintf(v->action, sizeof v->action, "%s", a);
         }
         if (vmp.act_si < 0) vmp.act_si = sw_index(v->action);      /* wrapped below with the shots: the play takes it */
+        if (!vm_act_held)                                           /* its level, as the game reads it */
+            vm_act_held = (int (*)(void))sym(!strcmp(v->action, "dswitch_start") ? "_Z28jjpe_is_start_button_pressedv"
+                                                                                 : "_Z29jjpe_is_action_button_pressedv");
     }
+    char hl[600] = ""; size_t o = 0;
+    for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
+        o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", i ? ", " : "", vm_holders[i].name,
+                              *vm_holders[i].sw ? vm_holders[i].sw : "no switch found", *vm_holders[i].coil ? vm_holders[i].coil : "no coil found");
+    lg("video modes: %d; buttons %s, third button's level %s, flippers off %s, ball search pause %s, ball places %d (%d kick gate(s))%s%s; drawing %s",
+       nvmodes, vm_flip_l && vm_flip_r ? "jjpe_is_left/right_flipper_pressed" : "MISSING (no flipper buttons)",
+       vm_act_held ? "read by the game" : "from its presses (taps)",
+       vm_flippers_active ? "jjpe_flippers_active" : "MISSING", vm_search_pause ? "yes" : "MISSING", vm_nholders, vm_nkvts,
+       vm_nholders ? ": " : "", hl, vm_draw_region && vm_clone ? "ok" : "MISSING");
     if (!hook_add("HookTilt_", (void *)vm_tilt_hook, "pad_video_mode_tilt"))
         lg("video modes: no HookTilt_ list on this game: a tilt ends a play only at the ball's end");
 }
@@ -614,6 +618,7 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     vm_say_end(why);
     vmp.on = 0;
+    m->ended_at = now_ms() | 1;           /* its cooldown from now: the frame hook that marks a mode's end may be late */
     vmp.clip_kill = 1;
     vm_last.outcome = vmp.finished ? vmp.outcome : -1;
     vm_last.score = vme.score; vm_last.paid = vmp.paid;
@@ -669,9 +674,13 @@ static int vm_swallow(int si, unsigned a)
     vmp.act_pressed = 1; vmp.act_at = now_ms();
     return 1;
 }
-/* its level: the switch dispatches on its close; held = closed in the last debounce window (40 ms of the game's
- * scan), or the replay's */
-static int vm_act_level(void) { return vmp.act_calls && now_ms() - vmp.act_at < 40; }
+/* its level: the game's own read of the button (jjpe_is_start_button_pressed / jjpe_is_action_button_pressed), else
+ * from its dispatch, which comes on its close only: held for the 40 ms after it (a press reads as a tap) */
+static int vm_act_level(void)
+{
+    if (vm_act_held) return vm_act_held() & 0xff;
+    return vmp.act_calls && now_ms() - vmp.act_at < 40;
+}
 
 static uint32_t vm_buttons(int first)
 {

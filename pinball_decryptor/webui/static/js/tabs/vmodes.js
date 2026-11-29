@@ -571,7 +571,9 @@ export default function VideoModesTab() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [playing, editing]);
-  const head = html`<${PageHead} title="Video modes" sub=${s.intro}>
+  // PAD-1674: on a JJP cabinet whose third button is Start, the intro names it so
+  const intro = s.place && s.place.button === "START" ? (s.intro || "").replace(/Action/g, "Start") : s.intro;
+  const head = html`<${PageHead} title="Video modes" sub=${intro}>
     ${canPlay ? html`<${Button} kind="primary" icon="edit" disabled=${s.running}
       title="Lay out its phases on the stage: drag things on, move, scale and turn them, with layers and an inspector"
       onClick=${() => setEditing(true)}>Edit<//>` : null}

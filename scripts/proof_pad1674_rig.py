@@ -97,6 +97,10 @@ def pairs(out, size):
         A = Image.open(a).convert("RGB").resize((680, 384), Image.LANCZOS)
         B = stage_of(B0).resize((680, 384), Image.LANCZOS)
         d = ImageStat.Stat(ImageChops.difference(A, B)).mean
+        # the rig's display leaves its right 1% black for the game's own frames too (not the video mode's drawing):
+        # the same distance without that edge
+        cut = (0, 0, int(680 * 0.985), 384)
+        d2 = ImageStat.Stat(ImageChops.difference(A.crop(cut), B.crop(cut))).mean
         W = Image.new("RGB", (680 * 2 + 12, 384 + 28), (20, 22, 26))
         W.paste(A, (0, 28))
         W.paste(B, (692, 28))
@@ -105,7 +109,8 @@ def pairs(out, size):
         dr.text((700, 7), "Wonka 03.03 in the emulator, %s display, step %d" % (size, int(step)), fill=(230, 230, 230))
         p = os.path.join(out, "pair_%s_%s_%05d.png" % (size, run, int(step)))
         W.save(p)
-        res["%s_%s" % (run, step)] = {"display": "%dx%d" % B0.size, "mean_difference": round(sum(d) / 3.0, 2)}
+        res["%s_%s" % (run, step)] = {"display": "%dx%d" % B0.size, "mean_difference": round(sum(d) / 3.0, 2),
+                                      "without_the_rigs_black_edge": round(sum(d2) / 3.0, 2)}
     with open(os.path.join(out, "pairs_%s.json" % size), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)
     print(json.dumps(res, indent=1))

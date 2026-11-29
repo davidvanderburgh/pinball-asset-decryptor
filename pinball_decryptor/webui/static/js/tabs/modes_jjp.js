@@ -420,7 +420,7 @@ const PAGES = {
   blocks: [["blocks", "Blocks", "Its rules as snapped blocks"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"],
            ["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]],
   cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"]],
-  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title, where its ball is held"]],
+  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
 };
 
 // PAD-1674: a video mode's page: what it is, how it plays on this cabinet, the way to its editor
@@ -439,7 +439,8 @@ function JjpVideo({ j }) {
     <div class="jjpm-vm-facts">
       <div><span class="jjpm-lbl">Buttons</span><span>Left flipper, right flipper and ${pl.button === "START"
         ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
-      <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost</span></div>
+      <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
+        ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
       <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centred</span></div>
       <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with Build or the stick`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>

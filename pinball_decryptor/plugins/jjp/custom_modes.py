@@ -78,7 +78,8 @@ FORM_GROUPS = (
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
 #: (the New mode window, PAD-1384) and shown as how the mode is made
-NOT_ON_FORM = ("code", "penalty", "inside")   # PAD-1508: JJP cannot take points away, and runs ours one at a time
+NOT_ON_FORM = ("code", "penalty", "inside",   # PAD-1508: JJP cannot take points away, and runs ours one at a time
+               "video_mode", "video_hold")   # PAD-1674: the app writes them (New video mode); its page says where
 #: the runtime's defaults (MODES.md "Mode keys"): what an empty key means
 DEFAULTS = {
     "start_count": "1", "points": "1000000", "seconds": "20", "complete": "0", "complete_points": "0",
@@ -129,6 +130,7 @@ LABELS = {
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",
     "start_once": "Starts at most once a", "code": "Its own code",
+    "video_mode": "Its video mode", "video_hold": "Hold its ball in",
     # PAD-1508
     "shot_points": "Points per shot (one a line: switches points)", "points_ladder": "Each shot pays",
     "end_shots": "Shots that end it", "penalty": "Shots that take points (one a line: switches points)",

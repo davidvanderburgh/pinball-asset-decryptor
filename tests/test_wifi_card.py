@@ -25,7 +25,7 @@ STERN_KO = b'\x7fELF stern driver\x00version=v5.3.1_27678.20180430\x00vermagic='
 
 
 def build(tmp_path, hook=HOOK, supplicant=b'\x7fELF drivers: nl80211 wext', extra=None, module=STERN_KO,
-          links=None):
+          links=None, size=24 << 20):
     mk =shutil.which('mke2fs') or TOOLS + '/mke2fs'
     if not os.path.exists(mk):
         pytest.skip('real filesystem tools required')
@@ -49,7 +49,7 @@ def build(tmp_path, hook=HOOK, supplicant=b'\x7fELF drivers: nl80211 wext', extr
         (tree / rel).symlink_to(target)
     fs = tmp_path / 'root.img'
     with fs.open('wb') as f:
-        f.truncate(24 << 20)
+        f.truncate(size)
     subprocess.run([mk, '-q', '-t', 'ext3', '-F', '-d', str(tree), str(fs)], check=True)
     image = tmp_path / 'card.raw'
     mbr = bytearray(512); mbr[510:] = b'\x55\xaa'

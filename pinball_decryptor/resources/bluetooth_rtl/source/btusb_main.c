@@ -156,6 +156,9 @@ static const struct usb_device_id blacklist_table[] = {
 	{ USB_DEVICE(0x2357, 0x0604), .driver_info = BTUSB_REALTEK },
 	{ USB_DEVICE(0x0b05, 0x190e), .driver_info = BTUSB_REALTEK },
 	{ USB_DEVICE(0x2550, 0x8761), .driver_info = BTUSB_REALTEK },
+	/* PAD-1689: Realtek 8851BU (Wi-Fi 6 + Bluetooth) under its maker's ID: TP-Link Archer TX10UB Nano
+	 * (Linux 6.16's btusb).  Sticks under Realtek's own ID are taken by the 0x0bda entry above. */
+	{ USB_DEVICE(0x3625, 0x010b), .driver_info = BTUSB_REALTEK },
 	/* CSR BlueCore devices */
 	{ USB_DEVICE(0x0a12, 0x0001), .driver_info = BTUSB_CSR },
 
@@ -1752,5 +1755,5 @@ MODULE_PARM_DESC(reset, "Send HCI reset command on initialization");
 
 MODULE_AUTHOR("Marcel Holtmann <marcel@holtmann.org>");
 MODULE_DESCRIPTION("Generic Bluetooth USB driver ver " VERSION);
-MODULE_VERSION(VERSION "-pad1685");
+MODULE_VERSION(VERSION "-pad1689");
 MODULE_LICENSE("GPL");

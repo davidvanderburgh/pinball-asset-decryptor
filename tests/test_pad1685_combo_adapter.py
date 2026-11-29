@@ -33,18 +33,20 @@ def test_the_bundle_is_whole_and_each_file_is_the_one_committed():
         assert digest is None or hashlib.sha256(data).hexdigest() == digest, name
         assert files[p][1] == mode and (digest is not None or b'\r' not in files[p][0]), p
     # the two drivers are for the card's kernel and say what they take
-    for ko in (RTL.MODULE, RTL.WIFI_MODULE):
+    for ko in (RTL.MODULE, RTL.WIFI_MODULE, RTL.WIFI6_MODULE):
         assert KERNEL in files[ko][0], ko
     bt = files[RTL.MODULE][0]
     assert b'alias=usb:v*p*d*dc*dsc*dp*icE0isc01ip01in*' in bt          # a composite stick's Bluetooth interface
-    assert b'btrtl_setup_realtek' in bt and b'rtl_bt/rtl8822b_fw.bin' in bt and b'rtl_bt/rtl8761bu_fw.bin' in bt
+    # (PAD-1689: v6.6's loader keeps the names without .bin and adds it when loading)
+    assert b'btrtl_setup_realtek' in bt and b'rtl_bt/rtl8822b_fw' in bt and b'rtl_bt/rtl8761bu_fw' in bt
     assert b'alias=usb:v0BDApC820' in files[RTL.WIFI_MODULE][0]          # TP-Link Archer T2UB Nano
     sw = files[RTL.SWITCH][0]
     assert sw[:4] == b'\x7fELF' and sw[18] == 40 and files[RTL.SWITCH][1] == 0o755   # 32-bit ARM, runnable
     # every chip whose firmware is bundled has its file pair, and the licence travels with them
     names = {p.rsplit('/', 1)[1] for p in files if p.startswith(RTL.FW_DIR + '/')}
     assert names == {'rtl8822b_fw.bin', 'rtl8822b_config.bin', 'rtl8821c_fw.bin', 'rtl8821c_config.bin',
-                     'rtl8761bu_fw.bin', 'rtl8761bu_config.bin', 'LICENCE.rtlwifi_firmware.txt'}
+                     'rtl8761bu_fw.bin', 'rtl8761bu_config.bin', 'rtl8851bu_fw.bin', 'rtl8851bu_config.bin',
+                     'rtl8822cu_fw.bin', 'rtl8822cu_config.bin', 'LICENCE.rtlwifi_firmware.txt'}   # PAD-1689 added 2
     assert files[RTL.FW_DIR + '/rtl8822b_fw.bin'][0][:8] == b'Realtech'
 
 

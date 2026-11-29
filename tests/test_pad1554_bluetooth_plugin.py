@@ -266,10 +266,12 @@ def test_project_choice_roundtrip_and_digest(tmp_path, store, plugin):
 
 
 # ------------------------------------------------------------------ the card (real filesystem tools)
-def _card(tmp_path, script=STOCK, extra=None):
+def _card(tmp_path, script=STOCK, extra=None, size=40 << 20):
     files = {'etc/init.d/game_monitor': script.encode()}
     files.update(extra or {})
-    return build(tmp_path, extra=files)
+    # 40 MB: room for the plugin and PAD's Realtek adapter files (PAD-1689's Wi-Fi 6 driver is 6 MB; a real
+    # Spike 2 system partition has about 170 MB free)
+    return build(tmp_path, extra=files, size=size)
 
 
 def _installed(plugin, mark=None, tag='v0.3.0'):
@@ -764,7 +766,7 @@ def test_a_spike2_cards_game_program_is_read_through_its_link(tmp_path):
     mk = shutil.which('mke2fs') or TOOLS + '/mke2fs'
     if not _os.path.exists(mk):
         pytest.skip('real filesystem tools required')
-    image = _card(tmp_path)
+    image = _card(tmp_path, size=24 << 20)          # the games partition is laid at 26 MB below
     game = b'\x7fELF game ' * 5000
     tree = tmp_path / 'games'
     (tree / 'godzilla_pro').mkdir(parents=True)

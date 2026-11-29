@@ -69,6 +69,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | Send scores to Insider Connected | No. Players can log in, but a card with modes sends no scores, and the game awards no Insider achievements. |
 | Write modes from a Mac, or straight to an SD card | No. Write an image file on Windows or Linux. |
 | Make modes for Spike 1, Spike 3 or another maker | No. Spike 2 only. |
+| Play a video mode on a game of a maker with no mode runtime of its own | Barrels of Fun (Labyrinth, Dune, Winchester): yes. Started by holding both flipper buttons with the ball in the shooter lane, which holds the ball; the flippers are off while it plays; its score is its own (a BoF game has no door to the game's score). Played in a game in the emulator. Pinball Brothers, Dutch Pinball's The Big Lebowski, American Pinball and Spike 1: not yet. Alice's Adventures in Wonderland: no, nothing the app writes reaches its program. Multimorphic: no. (docs/plans/video_mode_other_makers.md) |
 
 ## Examples
 

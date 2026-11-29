@@ -3,8 +3,9 @@ made for PAD (scripts/make_video_mode_starters.py), copied into a project by the
 
 - the catalog: three starters, each whole (every file its document names is there, an intro, a win and a loss clip,
   nothing a build generates), small, and together covering what the reference shows;
-- each is played to a win by the engine's bot: the recorded winning run (tests/data/video_mode/starters) replays to
-  the same hash on the native engine and on the WebAssembly one the app plays;
+- each is played to a win by the engine's bot: the recorded winning run (tests/data/video_mode/starters), on the pack
+  the machine and the app's player both play, replays to the same hash on the native engine, the WebAssembly one the
+  app plays and the Spike 2's ARM build;
 - each builds for the machine, its pays included;
 - copied into a project it is that mode (its id, its title) and knows which files are still the starter's
   placeholders; with every picture swapped (as Bring art in does) it still checks, and its bot run gives the same
@@ -53,6 +54,31 @@ def gold():
 def inputs_of(sid):
     with open(os.path.join(DATA, sid + "_bot.inputs"), "rb") as f:
         return f.read()
+
+
+_MPACKS = {}
+
+
+def machine_pack(sid, md=None):
+    """The pack the machine and the app's player both play (video_mode_build.compile_for_machine: fonts baked, the
+    pictures as the machine packs them), of starter ``sid`` copied into a scratch mode folder (or of ``md``)."""
+    from pinball_decryptor.plugins.stern import video_mode_build as VMB
+    if md is None and sid in _MPACKS:
+        return _MPACKS[sid]
+    tmp = None
+    if md is None:
+        tmp = tempfile.mkdtemp(prefix="pad1670_")
+        md = os.path.join(tmp, "modes", sid)
+        ST.copy_into(sid, md, sid, "")
+    try:
+        comp, _ = VMB.compile_for_machine(md, D.load(os.path.join(md, "video_mode.json")))
+        assert comp.ok, comp.problems
+        if tmp:
+            _MPACKS[sid] = comp.pack
+        return comp.pack
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def events(out):
@@ -111,14 +137,14 @@ def test_the_bot_wins_it(sid):
 @pytest.mark.parametrize("sid", IDS)
 def test_golden_win_native(sid):
     g = gold()[sid]
-    end = eng.end_of(eng.run(eng.native(), eng.pack_of(doc_path(sid)), "--inputs", inputs_of(sid), "--max", MAX).stdout)
+    end = eng.end_of(eng.run(eng.native(), machine_pack(sid), "--inputs", inputs_of(sid), "--max", MAX).stdout)
     assert (end["outcome"], end["hash"], int(end["steps"])) == (WON, g["hash"], g["steps"])
 
 
 @pytest.mark.parametrize("sid", IDS)
 def test_golden_win_wasm(sid):
     g = gold()[sid]
-    end = eng.end_of(eng.run(eng.wasm(), eng.pack_of(doc_path(sid)), "--inputs", inputs_of(sid), "--max", MAX).stdout)
+    end = eng.end_of(eng.run(eng.wasm(), machine_pack(sid), "--inputs", inputs_of(sid), "--max", MAX).stdout)
     assert (end["outcome"], end["hash"], int(end["steps"])) == (WON, g["hash"], g["steps"])
 
 
@@ -128,7 +154,7 @@ def test_golden_wins_on_the_machines_arm_build():
     if not tt._wsl_arm():
         pytest.skip("needs the Spike 2 cross compiler and qemu-arm-static (WSL Ubuntu here)")
     for sid in IDS:
-        assert _arm_hash(eng.pack_of(doc_path(sid)), inputs_of(sid)) == gold()[sid]["hash"], sid
+        assert _arm_hash(machine_pack(sid), inputs_of(sid)) == gold()[sid]["hash"], sid
 
 
 @pytest.mark.parametrize("sid", IDS)
@@ -201,7 +227,7 @@ def _arm_hash(pack, inputs):
         e, t = tt._wsl_path(eng.ENGINE), tt._wsl_path(td)
         script = ("set -e; O=$(mktemp -d); F='-std=gnu17 -O2 -marm -mfloat-abi=hard -fno-stack-protector'; "
                   "arm-linux-gnueabihf-gcc $F -c %(e)s/vm_engine.c -o $O/e.o; "
-                  "arm-linux-gnueabihf-gcc -std=gnu17 -O2 -static -I%(e)s %(e)s/vm_cli.c %(e)s/vm_bot.c $O/e.o -o $O/vmrun; "
+                  "arm-linux-gnueabihf-gcc -std=gnu17 -O2 -static -I%(e)s %(e)s/vm_cli.c %(e)s/vm_bot.c %(e)s/vm_dots.c $O/e.o -o $O/vmrun; "
                   "qemu-arm-static $O/vmrun %(t)s/s.pack --inputs %(t)s/s.inputs --max %(m)d --quiet | tail -1; rm -rf $O"
                   % {"e": e, "t": t, "m": MAX})
         r = subprocess.run(sh + [script], capture_output=True, text=True, timeout=600)
@@ -217,8 +243,8 @@ def test_art_swapped_it_still_passes_the_match_check(sid, tmp_path):
     assert D.check(doc) == []
     D.save(os.path.join(md, "video_mode.json"), doc)
     assert ST.placeholders(md, D.load(os.path.join(md, "video_mode.json")))["pictures"] == []
-    pack = eng.pack_of(os.path.join(md, "video_mode.json"))
-    assert pack != eng.pack_of(doc_path(sid))                       # the art did change what is drawn
+    pack = machine_pack(sid, md)
+    assert pack != machine_pack(sid)                                # the art did change what is drawn
     rec = str(tmp_path / "bot.inputs")
     nat = eng.end_of(eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout)
     with open(rec, "rb") as f:
@@ -318,7 +344,7 @@ def regenerate():
     os.makedirs(DATA, exist_ok=True)
     out = {}
     for sid in IDS:
-        pack = eng.pack_of(doc_path(sid))
+        pack = machine_pack(sid)
         rec = os.path.join(DATA, sid + "_bot.inputs")
         r = eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout
         end = eng.end_of(r)

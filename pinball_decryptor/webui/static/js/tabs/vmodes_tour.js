@@ -1,7 +1,9 @@
 // The video mode editor's first-run tour (PAD-1670). The first time anyone opens the editor it walks the places that
 // matter, one at a time: a spotlight on the place and a card beside it saying what it is for. Skippable at any step
 // (Skip, Esc), never shown by itself again (marked seen in the app's storage the moment it first shows, so closing the
-// app mid-tour counts), and there again any time from the editor's top bar (the map button).
+// app mid-tour counts), and there again any time: Take the tour on the shortcuts sheet (?) or in the command
+// palette (Ctrl K). A place that is off the screen (the top bar runs past a narrow window) gets the card in the
+// middle instead of a spotlight on nothing.
 //
 // Keys: Right or Enter the next step, Left the one before, Esc skip.
 
@@ -37,7 +39,7 @@ export function tourSteps(starter) {
       say: "The whole mode as a flow: the intro clip, each phase, where a win and a loss go, the clips at the end. Ctrl B opens it; the phase picker beside it puts a phase on the stage." },
     { at: ".vme-tl", head: "The timeline",
       say: "What moves and when: keyframes, spawn waves, markers and sounds over the phase's time. Drag the ruler to scrub." },
-    { at: ".vme-top .btn.primary", head: "Play it",
+    { at: ".vme-top .btn.primary:not(.vme-story-btn)", head: "Play it",
       say: "F5 plays the phase right here with the machine's own engine: the flippers on Left and Right Shift, Action on Space. What you play is what the machine plays." },
   ];
 }
@@ -56,7 +58,10 @@ export function EditorTour({ root, starter, onClose }) {
       const el = step.at && root && root.querySelector(step.at);
       if (!el) { setBox(null); return; }
       const r = el.getBoundingClientRect();
-      setBox(r.width && r.height ? { l: r.left, t: r.top, w: r.width, h: r.height } : null);
+      // only what is on the screen: a place cut off by the window's edge is lit as far as it shows
+      const l = Math.max(0, r.left), t = Math.max(0, r.top);
+      const w = Math.min(window.innerWidth, r.right) - l, h = Math.min(window.innerHeight, r.bottom) - t;
+      setBox(w >= 12 && h >= 12 ? { l, t, w, h } : null);
     };
     place();
     window.addEventListener("resize", place);

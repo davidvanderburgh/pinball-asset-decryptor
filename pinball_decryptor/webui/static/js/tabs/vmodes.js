@@ -172,7 +172,7 @@ function StarterNote({ s, pics, onShow }) {
         <div class="small muted wrap">It plays as it is, but everything in it is placeholder made for PAD. Still to swap: ${what.join(", ")} (of ${st.of}). Bring your own in for each: anything that uses it, uses yours.</div>
       </div>
       <${Button} size="sm" kind="ghost" onClick=${onShow}>Show the pictures<//>
-      <${Button} size="sm" kind="ghost" icon="close" title="Hide this note (it stays hidden for this mode; Undo brings it back)"
+      <${Button} size="sm" kind="ghost" icon="x" title="Hide this note (it stays hidden for this mode; Undo brings it back)"
         onClick=${() => call("vmodes.starter_note", true)} />
     </div>
     <div class="vm-ph-list">

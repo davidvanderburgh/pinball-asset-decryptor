@@ -1,6 +1,6 @@
 """PAD-1670 proof shots: the video mode starters, the editor's first-run tour, and the guide page's pictures.
 
-    python scripts/shot_pad1670.py <repo> <out dir> <prefix> [--guide <dir>]
+    python scripts/shot_pad1670.py <repo> <out dir> <prefix> [--guide <dir>] [--play-only]
 
 Serves <repo> on a scratch Godzilla project that already has a blocks mode, and shoots (1500 x 1000, Edge):
 
@@ -78,6 +78,10 @@ def main():
     BM.new_blocks_mode(project, "KAIJU RAMPS", example="ramps")
     proc, url = S._serve(repo, scratch, project)
     try:
+        if "--play-only" in sys.argv:
+            _play_shots(url, repo, out_dir, prefix, guide)
+            return
+
         def run(page):
             time.sleep(4)
             _hide_log(page)
@@ -156,11 +160,12 @@ def _play_shots(url, repo, out_dir, prefix, guide):
             _wait(url, "vmodes", lambda s, slug=slug: s.get("slug") == slug and s.get("pictures"), "starter " + sid)
             time.sleep(1.5)
             _hide_log(pg)
-            pg.keyboard.press("F5")
-            pg.wait_for_function("window.__vmPlayer && window.__vmPlayer.ready", timeout=30000)
+            pg.click(".vm-page .pagehead button:has-text('Play')")
+            pg.wait_for_function("window.__vmPlayer && window.__vmPlayer.ready", timeout=60000)
             g = gold[sid]
             with open(os.path.join(data, sid + "_bot.inputs"), "rb") as f:
-                rec = {"seed": 1, "level": 0, "card": None, "data": base64.b64encode(f.read()).decode("ascii")}
+                rec = {"seed": 1, "level": 0, "card": None, "data": base64.b64encode(f.read()).decode("ascii"),
+                       "hash": g["hash"], "steps": g["steps"]}
             pg.evaluate("rec => window.__vmPlayer.replay(rec)", rec)
             at = int(g["shot_step"])
             pg.wait_for_function("n => window.__vmPlayer.run.e.stepNo() >= n", arg=at - 30, timeout=180000)

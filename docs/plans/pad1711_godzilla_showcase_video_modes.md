@@ -95,3 +95,8 @@ small prompt words (and the tug's captions overlapping); title clips in the star
   prompt words are 26 px (15 px in Titan Clash, for the tug's captions).
 - **The clips** are drawn in each look (`gz_vm_art.pixel_clip`): bars close in, the title's letters drop and land
   with a jolt, the line under is typed out, blinds wipe it away; look B opens on a tape loader's stripes.
+
+Proved again after it (2026-11-29, rig 1, hidden, muted, Godzilla LE 1.16): Tokyo Twilight won in 2985 steps
+(b21b2e548f3aec8b), Titan Clash 2453 (95966fb8c73b571c), Block City 4393 (d55136c11bb3c32f), Bay Run 3557
+(51d921040d6ef75c), each the native engine's steps and hash; the app's player replays each to its native hash, and
+the films and the 49 s cut were made again from those plays.

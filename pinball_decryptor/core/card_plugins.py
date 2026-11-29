@@ -46,6 +46,9 @@ RECORD = 'installed.json'
 SOURCE = 'source.json'                  # the few text files kept from the release's source tree
 MAX_SOURCE = 48 << 20
 _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+#: a file in a release archive: a plain name, or one folder deep (PAD-1691: v0.5.0's ``adapters/rtl8761bu-init.sh``,
+#: which his launcher runs from that path); every part a plain name, so never ``.``, ``..`` or an absolute path
+MEMBER = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$')
 
 
 class PluginError(ValueError):
@@ -239,7 +242,7 @@ def parse_sums(text):
         if not line.strip():
             continue
         m = re.match(r'^([0-9a-f]{64}) [ *](\S+)$', line.strip())
-        if not m or not _NAME.match(m.group(2)):
+        if not m or not MEMBER.match(m.group(2)):
             raise PluginError('The release checksum list has a line this app does not read.')
         out[m.group(2)] = m.group(1)
     return out
@@ -252,9 +255,11 @@ def sha256(data):
 def unpack(plugin, arch, data):
     """``{member name: (bytes, mode)}`` of the release archive *data* for *arch*, or PluginError.
 
-    The archive must be what the author's packaging makes: a gzip tar of plain files at its top level (no folders,
-    links or devices), holding a ``SHA256SUMS`` that names every other member with its hash, and every file this
-    plugin needs.  Mode is 0o755 for a member the archive marks executable, 0o644 for the rest."""
+    The archive must be what the author's packaging makes: a gzip tar of plain files at its top level or one
+    folder down (PAD-1691; no links or devices, and a folder's own entry, when the tar has one, is passed over),
+    holding a ``SHA256SUMS`` that names every other member with its hash, and every file this plugin needs.  Mode
+    is 0o755 for a member the archive marks executable, 0o644 for the rest.  Member names keep their folder
+    (``adapters/rtl8761bu-init.sh``)."""
     members = {}
     try:
         raw = gzip.GzipFile(fileobj=io.BytesIO(data)).read(MAX_ARCHIVE * 4 + 1)
@@ -262,14 +267,20 @@ def unpack(plugin, arch, data):
             raise PluginError('The %s archive unpacks to more than a plugin can be.' % plugin.name)
         with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as tar:
             for info in tar:
-                if not info.isreg() or not _NAME.match(info.name) or info.size > MAX_MEMBER or info.name in members:
-                    raise PluginError('The %s archive holds %r, which is not a plain file at its top level.'
+                name = info.name[2:] if info.name.startswith('./') else info.name
+                if info.isdir() and _NAME.match(name.rstrip('/')):
+                    continue
+                if not info.isreg() or not MEMBER.match(name) or info.size > MAX_MEMBER or name in members:
+                    raise PluginError('The %s archive holds %r, which is not a plain file this app can place.'
                                       % (plugin.name, info.name[:80]))
-                members[info.name] = (tar.extractfile(info).read(), 0o755 if info.mode & 0o100 else 0o644)
+                members[name] = (tar.extractfile(info).read(), 0o755 if info.mode & 0o100 else 0o644)
     except PluginError:
         raise
     except (OSError, EOFError, tarfile.TarError, ValueError):
         raise PluginError('The %s archive is not a readable .tar.gz.' % plugin.name) from None
+    clash = sorted(n for n in members if '/' not in n and any(m.startswith(n + '/') for m in members))
+    if clash:                                               # a file and a folder of one name cannot both be placed
+        raise PluginError('The %s archive holds %r as a file and as a folder.' % (plugin.name, clash[0]))
     if SUMS not in members:
         raise PluginError('The %s archive has no SHA256SUMS of its own.' % plugin.name)
     sums = parse_sums(members[SUMS][0])

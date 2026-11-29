@@ -227,7 +227,13 @@ machines (section 1b).
 A single press after a charge ("UNLEASH", "THROW IT") is a `timing` phase with a wide
 window; title cards are part of every phase (its `title` and `objective`).
 
-## 3 The document: video_mode.json, format 4
+## 3 The document: video_mode.json, format 6
+
+Format 6 (PAD-1665) plays the rule cards: a card's `when` gained `dir` and its then-steps `on`, `at`, `x`, `y`,
+`spread`, `count`, `colour`, `animation` and the `move` step; a card can be turned `off`; values gained the `timer` type
+and a custom phase its `health`. A format 5 file migrates unchanged but for its number (its cards keep their shape;
+they were kept unplayed and now play). The cards are written up in full in `docs/plans/video_mode_rules.md`.
+
 
 Format 4 (PAD-1666) added the HUD's looks and text styles, `multiplier` and `popup` parts, `particles`, a
 thing's `trail`, the style's new switches and amounts, `combo`, and a font's `outline`; a format 3 file
@@ -339,8 +345,9 @@ after a second), `colour` and `colour_end`, `blend`, `glow` (1 to 3 nested boxes
 
 ### `values`
 
-Meters and counters the phases, HUD and rules read and change: `id`, `type` (`meter` or
-`counter`), `start`, `min`, `max`, `drain_per_s` (a meter that empties by itself).
+Meters, counters and timers the phases, HUD and rules read and change: `id`, `type` (`meter`, `counter` or
+`timer`), `start`, `min`, `max`, `drain_per_s` (a meter that empties by itself). A timer (format 6) counts down by itself
+in seconds from its `start`, is reset each phase like a meter, stops at 0 and runs again when a card sets it.
 
 ### `things`
 
@@ -380,8 +387,10 @@ world), `orbit` (`radius`). `easing` is one of `linear`, `in`, `out`, `in_out`,
 
 Rule events: `touch`, `value_crosses`, `timer_ends`, `pressed`, `held`, `mashed`,
 `released`, `leaves_screen`, `phase_starts`. Rule actions: `add_health`, `score`,
-`spawn`, `remove`, `animate`, `sound`, `shake`, `flash`, `change_value`, `set_value`,
-`go_to`, `win`, `lose`. PAD-1665 may reshape the cards; that is a format bump.
+`spawn`, `remove`, `move`, `animate`, `sound`, `shake`, `flash`, `change_value`, `set_value`,
+`go_to`, `win`, `lose`. A card's `when` names its `event` and what it needs (`a` and `b`, `button`, `value`, `dir`);
+each then-step its `do` and what that needs (`target`, `value`, `on`, `at`, `x`, `y`, `spread`, `count`, `colour`,
+`animation`); `off` keeps a card unplayed. In full: `docs/plans/video_mode_rules.md` (PAD-1665).
 
 ### The settings of each kind
 
@@ -438,7 +447,8 @@ Buttons are `left`, `right` and `action` everywhere.
   `weight`, `result` `prize` / `double` / `bust`, `amount`), `bank_start`, `cash_out`
   (the button that banks and ends it, or `none`), `rounds`. With `layout` `fixed` the
   draws are the same every play, which tournament settings need.
-- `custom`: no settings; things and rules only.
+- `custom`: `health` (lives: 0 takes the player thing's health, or none); the rest is things and rule cards
+  (PAD-1665).
 
 ### `tracks` and `sound_track` (format 3, PAD-1664)
 

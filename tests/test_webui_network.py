@@ -302,7 +302,10 @@ def test_wifi_card_compares_each_step_from_stock_to_5ghz():
     assert 'not timed' in wifi_card.COMPARE_NOTE
     js = (Path(wifi_card.__file__).parents[1] / 'webui/static/js/tabs/network.js').read_text(encoding='utf-8')
     kinds = wifi_card.ADAPTERS
-    assert [r[1] for r in kinds] == ['2.4 GHz only', '2.4 GHz only', '2.4 GHz and 5 GHz']     # only the AC1200 has 5 GHz
+    # Stern's three, then the Wi-Fi + Bluetooth sticks PAD adds drivers for (PAD-1685 RTL8821CU, PAD-1689 RTL8851BU)
+    assert [r[1] for r in kinds[:3]] == ['2.4 GHz only', '2.4 GHz only', '2.4 GHz and 5 GHz']  # of Stern's, the AC1200
+    assert [r[0].split(':')[1].split()[1] for r in kinds[3:]] == ['RTL8821CU', 'RTL8851BU']
+    assert all(r[1] == '2.4 GHz and 5 GHz' and 'Bluetooth headphones plugin' in r[0] for r in kinds[3:])
     assert all(len(r) == len(wifi_card.ADAPTER_HEAD) for r in kinds) and 'no 5 GHz radio' in kinds[0][3]
     assert 'n.wifi_adapters' in js
     assert 'What each option gets you' in js and 'n.wifi_compare' in js and 'net-wifi-yours' in js

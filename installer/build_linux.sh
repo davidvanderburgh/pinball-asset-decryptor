@@ -61,6 +61,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/ssh:pinball_decryptor/resources/ssh" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/pieces:pinball_decryptor/resources/pieces" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/wifi:pinball_decryptor/resources/wifi" \
+    --add-data "$ROOT_DIR/pinball_decryptor/resources/bluetooth_rtl:pinball_decryptor/resources/bluetooth_rtl" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/remote:pinball_decryptor/resources/remote" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/Dockerfile:pinball_decryptor/plugins/spooky" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/Dockerfile:pinball_decryptor/plugins/jjp" \
@@ -273,6 +274,7 @@ pyinstaller \
     `# Python, so nothing there is traced at all (PAD-192).` \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \

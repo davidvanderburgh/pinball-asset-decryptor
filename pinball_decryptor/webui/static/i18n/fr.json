@@ -11084,7 +11084,7 @@
 "{} change since it was built: {}.": "{} modification depuis la génération : {}.",
 "{} change(s) for the next Write": "{} modification(s) pour la prochaine écriture",
 "{} change(s) staged for the next Write.": "{} modification(s) préparée(s) pour la prochaine écriture.",
-"{} change(s) staged — baked into the next card you Build.": "{} modification(s) préparée(s) : intégrée(s) à la prochaine carte que vous générez.",
+"{} change(s) staged: every card you Build gets them, until you clear them.": "{} modification(s) préparée(s) : chaque carte que vous générez les reçoit, jusqu’à ce que vous les effaciez.",
 "{} change(s) were staged for {}, not this card, and are not written.": "{} modification(s) étaient préparées pour {}, pas pour cette carte, et ne sont pas écrites.",
 "{} changed": "{} modifié",
 "{} changed by earlier builds": "{} modifiés par des générations antérieures",

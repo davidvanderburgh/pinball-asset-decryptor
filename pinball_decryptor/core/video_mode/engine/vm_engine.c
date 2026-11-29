@@ -16,6 +16,11 @@ static void play_kinds2(struct vm_engine *e);
 static void draw_kinds2(struct vm_engine *e);
 static void bk_prompts(struct vm_engine *e, int32_t cx, int32_t y);
 static int bk_kind(int32_t k);
+static void rules_begin(struct vm_engine *e);                 /* vm_rules.c (PAD-1665) */
+static int rules(struct vm_engine *e);
+static int check_rules(const vm_doc *d);
+static void gone(struct vm_engine *e, const vm_thing *t);
+static int left_view(const struct vm_engine *e, const vm_thing *t, int32_t ox, int32_t oy);
 
 #define ONE      65536
 #define NONE     ((int32_t)0x80000000)
@@ -198,7 +203,7 @@ static int check_doc(const vm_doc *d)
     }
     for (i = 0; i < d->nframe; i++) if (d->frame[i] < 0 || d->frame[i] > 4095) return 1;
     for (i = 0; i < d->nvalue; i++)
-        if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, 0, 1)
+        if (d->value[i].max < d->value[i].min || !RANGE(d->value[i].type, VM_VAL_METER, VM_VAL_TIMER)
             || !RANGE(d->value[i].start, d->value[i].min, d->value[i].max)) return 1;   /* a meter starts inside its range */
     for (i = 0; i < d->nkind; i++) {
         const vm_kind *k = &d->kind[i];
@@ -346,6 +351,9 @@ static int check_doc(const vm_doc *d)
             if (!OPT(s[0], d->nkind) || !RANGE(s[1], 0, 64) || !RANGE(s[2], 0, SPD) || !RANGE(s[3], 0, 100) || !RANGE(s[6], 0, 1)
                 || !RANGE(s[7], DEG(1), FAR) || !RANGE(s[8], -FAR, FAR) || !RANGE(s[9], 0, FAR) || !RANGE(s[10], 0, FAR)) return 1;
             break;
+        case VM_K_CUSTOM:
+            if (!RANGE(s[0], 0, 99)) return 1;   /* PAD-1665: its health (0: the player thing's, else none) */
+            break;
         default: break;
         }
         if (check_kinds2(d, d->phase[i].kind, s)) return 1;
@@ -394,7 +402,7 @@ int vm_load(vm_engine *e, const uint8_t *pack, uint32_t len)
     d->nkind = table(&r, d->kind, VM_MAX_KINDS, 17);
     d->nmover = table(&r, d->mover, VM_MAX_MOVERS, 10);
     d->npath = table(&r, d->path, VM_MAX_PATHPTS, 3);
-    d->nphase = table(&r, d->phase, VM_MAX_PHASES, 27);
+    d->nphase = table(&r, d->phase, VM_MAX_PHASES, 29);
     d->nlayer = table(&r, d->layer, VM_MAX_LAYERS, 5);
     d->nplace = table(&r, d->place, VM_MAX_PLACES, 7);
     d->nspawn = table(&r, d->spawn, VM_MAX_SPAWNS, 9);
@@ -411,9 +419,11 @@ int vm_load(vm_engine *e, const uint8_t *pack, uint32_t len)
     d->ntsnd = table(&r, d->tsnd, VM_MAX_TSOUNDS, 2);
     d->nnote = table(&r, d->note, VM_MAX_NOTES, 3);
     d->nemit = table(&r, d->emit, VM_MAX_EMITTERS, 16);         /* PAD-1666 */
+    d->nrule = table(&r, d->rule, VM_MAX_RULES, 8);             /* PAD-1665 */
+    d->nact = table(&r, d->act, VM_MAX_ACTS, 8);
     if (!r.err && (uint32_t)word(&r) != 0x21444e45u) r.err = VM_ERR_SHORT;   /* "END!" */
     if (!r.err && r.at != len) r.err = VM_ERR_SHORT;
-    if (!r.err && check_doc(d)) r.err = VM_ERR_INDEX;
+    if (!r.err && (check_doc(d) || check_rules(d))) r.err = VM_ERR_INDEX;
     e->err = r.err;
     e->err_at = (int32_t)(r.at / 4);
     e->loaded = !r.err;
@@ -495,6 +505,7 @@ static int32_t spawn(vm_engine *e, int32_t kind, int32_t x, int32_t y, int32_t m
     t->mover = mover >= 0 ? mover : k->mover;
     t->heading = t->mover >= 0 ? e->doc.mover[t->mover].dir : 0;
     t->target = -1; t->lane = 0;
+    t->anim = -1; t->anim_t = 0; t->touch_a = t->touch_b = 0;
     if (t->mover >= 0) {
         const vm_mover *m = &e->doc.mover[t->mover];
         if (m->type == VM_MV_PATH) {
@@ -726,6 +737,7 @@ static int32_t settings_health(const vm_engine *e)
     const vm_phase *p = &e->doc.phase[e->phase];
     if (p->kind == VM_K_CHASE) return S(e)[11];
     if (p->kind == VM_K_THRUST) return S(e)[9];
+    if (p->kind == VM_K_CUSTOM) return S(e)[0];
     return 0;
 }
 static int32_t weak_open(const vm_engine *e, int32_t i)
@@ -873,6 +885,7 @@ static void phase_begin(vm_engine *e)
         e->health_max = n > 0 ? n : (e->doc.kind[e->th[e->player].kind].health > 0 ? e->doc.kind[e->th[e->player].kind].health : 3);
         e->th[e->player].mover = -1;
     }
+    else if (p->kind == VM_K_CUSTOM) e->health_max = s[0];   /* PAD-1665: lives without a player thing */
     if (p->kind == VM_K_DEFEND) e->health_max = s[6] + 1;   /* the pips are how many more may get through */
     e->health = e->health_max;
     e->blink_steps = p->kind == VM_K_CHASE ? s[12] : p->kind == VM_K_THRUST ? s[12] : p->kind == VM_K_ROUTE ? 20 : 60;
@@ -917,6 +930,7 @@ static void phase_begin(vm_engine *e)
         e->veh_x0 = e->player >= 0 ? e->th[e->player].x : DEG(e->doc.stage_w / 2);
     }
     bk_begin(e);
+    rules_begin(e);
     for (i = 0; i < p->ntrack; i++) {
         const vm_track *tr = &e->doc.track[p->track0 + i];
         int32_t k = e->place_th[tr->place];
@@ -1416,6 +1430,8 @@ static void play_kind(vm_engine *e)
     case VM_K_TUG: case VM_K_RHYTHM: case VM_K_SEQUENCE: case VM_K_DODGE: case VM_K_SHIELD:
         play_kinds2(e);
         break;
+    case VM_K_CUSTOM:   /* PAD-1665: nothing of its own; its cards (a held button moving a thing) and its things play it */
+        break;
     default:
         steer_x(e, FREE_STEER);
         break;
@@ -1459,11 +1475,12 @@ static int escapes_count(const vm_engine *e, const vm_thing *t)
 static void particles_tick(vm_engine *e);
 static void move_things(vm_engine *e)
 {
-    int32_t i, ws = world_speed(e), scroll = 0;
+    int32_t i, ws = world_speed(e), scroll = 0, ox, oy;
     const vm_phase *p = &e->doc.phase[e->phase];
     if (p->kind == VM_K_CHASE) scroll = S(e)[10];
     else if (p->kind == VM_K_THRUST) scroll = S(e)[8];
     else if (p->kind == VM_K_RUNNER) scroll = S(e)[7];
+    e->left_n = 0;
     for (i = 0; i < VM_MAX_THINGS; i++) {
         vm_thing *t = &e->th[i];
         const vm_mover *m;
@@ -1473,6 +1490,7 @@ static void move_things(vm_engine *e)
         if (t->squash > 0) t->squash--;
         trail(e, t);
         if (t->mover < 0 && (t->role != VM_ROLE_NONE || (t->vx == 0 && t->vy == 0))) continue;
+        ox = t->x; oy = t->y;
         if (t->mover < 0) {   /* moved by its kind (defend, catch): velocity, at the world's speed */
             t->x += vm_fxmul(t->vx, ws); t->y += vm_fxmul(t->vy, ws);
             m = 0;
@@ -1491,7 +1509,7 @@ static void move_things(vm_engine *e)
             if (L <= 0 || m->speed <= 0) break;
             raw = ((int64_t)t->age * m->speed * ONE) / L;
             if (raw >= ONE) {
-                if (!m->loop) { t->alive = 0; if (escapes_count(e, t)) e->misses++; break; }
+                if (!m->loop) { t->alive = 0; gone(e, t); if (escapes_count(e, t)) e->misses++; break; }
                 raw %= ONE;
             }
             u = (int32_t)raw;
@@ -1522,9 +1540,10 @@ static void move_things(vm_engine *e)
         default: break;
         }
         if (t->alive && t->role == VM_ROLE_NONE && !t->keyed
-            && (t->x < -MARGIN || t->x > DEG(e->doc.stage_w) + MARGIN || t->y < -MARGIN || t->y > DEG(e->doc.stage_h) + MARGIN)) {
+            && (left_view(e, t, ox, oy) || t->x < -MARGIN || t->x > DEG(e->doc.stage_w) + MARGIN || t->y < -MARGIN || t->y > DEG(e->doc.stage_h) + MARGIN)) {
             if (escapes_count(e, t)) e->misses++;
             t->alive = 0;
+            gone(e, t);
         }
     }
     particles_tick(e);
@@ -1961,6 +1980,7 @@ static void hud_tick(vm_engine *e, int snap)
     }
 }
 #include "vm_kinds2.c"     /* PAD-1663: the button kinds; after the drawing helpers they use */
+#include "vm_rules.c"      /* PAD-1665: rule cards */
 
 /* the editor's boxes of a part: everything it drew from entry n0 on (quads unturned) */
 static void hud_bounds(vm_engine *e, int32_t part, uint32_t n0)
@@ -2386,9 +2406,10 @@ static void build_list(vm_engine *e)
             int32_t arc = vm_sin((int32_t)(((int64_t)(S(e)[16] - e->jump_t) * DEG(180)) / S(e)[16]));
             sc = vm_fxmul(sc, ONE + vm_fxmul(arc, ONE * 3 / 10)); ty -= vm_fxmul(arc, DEG(36));
         }
-        if (k->anim >= 0) {
-            const vm_anim *a = &d->anim[k->anim];
-            int32_t no = (int32_t)(((int64_t)t->age * a->fps) / ((int64_t)d->sps * ONE));
+        if (t->anim >= 0 || k->anim >= 0) {   /* a card's animation (PAD-1665) from when it was put on, or the kind's */
+            const vm_anim *a = &d->anim[t->anim >= 0 ? t->anim : k->anim];
+            int32_t age = t->anim >= 0 ? t->age - t->anim_t : t->age;
+            int32_t no = (int32_t)(((int64_t)age * a->fps) / ((int64_t)d->sps * ONE));
             no = a->loop ? no % a->count : (no < a->count ? no : a->count - 1);
             f = d->frame[a->first + no];
         }
@@ -2599,6 +2620,7 @@ static void advance(vm_engine *e, uint32_t input)
         timed_sounds(e);
         move_things(e);
         tracks(e);
+        if (rules(e)) break;   /* PAD-1665: the phase's cards, before things collide; a card went to another phase */
         collide(e);
         for (i = 0; i < e->doc.nvalue; i++) {   /* meters drain by themselves, but not one a kind drives */
             const vm_value *v = &e->doc.value[i];

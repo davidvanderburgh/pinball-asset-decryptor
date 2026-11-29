@@ -1054,3 +1054,14 @@ value wizard_slot_enable 42   # its base class's enable: sets the player's byte 
 
 # ---- PAD-1555: held coils on the November 2026 builds ----
 value coil_rec_size        0x70   # PAD-1555: the coil record grew in the November 2026 builds (its coil_count code: x * 7 * 16)
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x002a5f78 0xe92d4010 0xe3024f8c
+site  launch_hold_1       0x002aa3bc 0xe92d4030 0xe3024f8c
+site  launch_hold_2       0x002aadd0 0xe92d4070 0xe3024f8c
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x005df090) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x002a5a24 0xe0803100 0xe3072874
+site  device_fire_1       0x002a75fc 0xe0803100 0xe3072874
+site  device_fire_2       0x002a55d4 0xe0803100 0xe3072874
+site  device_fire_3       0x002a7154 0xe0803100 0xe3072874
+data  plunger_device      0x03c92fa0

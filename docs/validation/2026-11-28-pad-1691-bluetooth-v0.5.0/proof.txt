@@ -1,0 +1,32 @@
+release on this PC: v0.5.0 (tested with the app: True)
+VERDICT the machine starts as the card without the plugin, mounted read-only: PASS  (4484 files and folders, root ro)
+VERDICT before: its game_monitor starts the game directly: PASS  (STANDIN started as: /games/standin  | STANDIN LD_PRELOAD=)
+VERDICT Check it on the machine, before: PASS  (This machine's card has no Bluetooth headphones on it. Put it on the machine now with the button here: there is no card to write.)
+VERDICT the machine is told apart by its own answers: PASS  (platform stern-spike2, script /etc/init.d/game_monitor, 182.6 MB free)
+VERDICT Put it on the machine now: PASS  (result done, release v0.5.0, 31.6 s)
+VERDICT the restart was asked for, once: PASS
+VERDICT the machine's real game program is one the release knows: PASS  (This machine's game is one spike-pinball-bluetooth v0.5.0 knows: Godzilla Pro – v1.16.0.)
+VERDICT the launcher's switched-off mark is gone: PASS
+VERDICT the machine's card now equals one the card-write path made, file for file (bytes, mode, owner): PASS  (4520 entries compared; differ: none)
+    changed: /etc/init.d/game_monitor
+VERDICT only the plugin folder, the wrapper, PAD's Realtek adapter files and game_monitor changed: PASS
+VERDICT the release folder holds adapters/ as a root-owned folder with its script, executable: PASS  (0o100755)
+VERDICT every script radio-start.sh runs is on the machine where it looks: PASS  (/usr/local/spikebt/btusb-init.sh, /usr/local/spikebt/adapters/rtl8761bu-init.sh)
+VERDICT the machine's own shell runs the adapter script from there (no RTL8761BU here: it steps aside): PASS  (rc=0)
+VERDICT and btusb-init.sh, which on this PC's kernel declines as v0.4.4's own check did: PASS  (Unsupported kernel; Bluetooth unchanged | rc=1)
+VERDICT the author's own SHA256SUMS checks out on the machine: PASS  (11 files OK)
+VERDICT nothing left on its way: PASS
+VERDICT once the old game_monitor has ended the card is read-only again: PASS
+VERDICT after the restart game_monitor runs the launcher with the game: PASS  (+ /usr/local/spikebt/run-live.sh /games/standin -> STANDIN started as: /games/standin  | STANDIN LD_PRELOAD=)
+VERDICT Check it on the machine, after: PASS  (spike-pinball-bluetooth v0.5.0 is on the machine and switched on; its helper is not running, which is normal on a game version it does not know or with no Bluetooth adapter.)
+VERDICT Put it on again changes nothing and does not restart: PASS  (The machine already has spike-pinball-bluetooth v0.5.0; nothing was changed. A Spike 2 machine needs a USB Bluetooth adapter plugged in. This machine's game is one spike-pinball-bluetooth v0.5.0 knows: Godzilla Pro – v1.16.0.)
+VERDICT Take it off the machine puts the card back exactly as it was: PASS  (differ from the card before: none)
+VERDICT after that restart game_monitor starts the game directly again: PASS
+VERDICT a linked game_monitor is followed to its file: PASS  (/spk/packages/spike-1.16.0/etc/init.d/game_monitor)
+VERDICT on such a card the link stays and its file gets the block: PASS
+VERDICT and its game_monitor runs the launcher: PASS
+VERDICT with the plugin not on this PC it is refused and the machine untouched: PASS
+ALL 26 CHECKS PASSED
+proof.py exit: 0
+VERDICT the card's system partition is a clean filesystem afterwards: PASS  (/var/tmp/pad1691/p2.img: 4543/86016 files (1.1% non-contiguous), 169296/344064 blocks)
+VERDICT the app's card inspector reads the machine's card as carrying the plugin: PASS  (spike-pinball-bluetooth v0.5.0, started with the game)

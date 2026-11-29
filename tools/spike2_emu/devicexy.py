@@ -566,9 +566,15 @@ def records(d, cstr):
     # An unplaced lamp (_one, PAD-517) on the title's own layout picture would
     # be a marker at 0, 0 on the artwork: D&D's LEFT/RIGHT GI on its Rope
     # drawing. The layout is the placed records' vote, so these cannot move it.
+    # ★ KEPT, WITH NO PICTURE (PAD-1687). They were dropped, and they are the
+    # playfield GI: Jaws names BOTTOM GI (X6), TOP GI (X8), BOTTOM ARCH GI
+    # (X3) and TOP GI-RED/GRN/BLU (X8) this way, on node 8 and 9, so its
+    # led_io.txt listed no playfield GI at all and the VPX map was written as
+    # if the machine had none. BLANK_IMAGE says what is true of them - a lamp
+    # on no drawing, as BACKBOX GI is - so nothing places them at 0, 0.
     lay = layout_image(out)
-    return [_moved(r) for r in out
-            if not (_unplaced(r) and r["image"] == lay)]
+    return [_moved(dict(r, image=BLANK_IMAGE) if _unplaced(r) and r["image"] == lay else r)
+            for r in out]
 
 
 #: ★ PLACES STERN GOT WRONG ON ITS OWN DRAWING (PAD-703, 2026-10-24), as
@@ -723,7 +729,7 @@ def counts(keep):
 #: refuses a table recording another revision, or none, which re-derives it
 #: once through the same path a new build takes. BUMP THIS whenever a change to
 #: devicexy or swelf would alter a cached table for an unchanged binary.
-READER_REV = 5                  # 3: unplaced records (PAD-517); 4: curly-quote names, MOVED (PAD-703); 5: backpanel image (PAD-705)
+READER_REV = 6                  # 3: unplaced records (PAD-517); 4: curly-quote names, MOVED (PAD-703); 5: backpanel image (PAD-705); 6: layout-picture GI kept (PAD-1687)
 READER_TAG = "# reader: "
 
 

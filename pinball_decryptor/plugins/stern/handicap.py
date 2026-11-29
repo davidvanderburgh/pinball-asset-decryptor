@@ -309,6 +309,11 @@ def cfg_text(game_elf, title_key="", setting=0, only=False, port=None, custom=No
 def start_button(game_elf):
     """The switch id of the Start button in the game program *game_elf* (bytes), or None. Round 3: Start held with
     the left flipper ends the game (DoomWalrus666), and that left flipper must not walk an open pick."""
+    return named_switch(game_elf, "START BUTTON")
+
+
+def named_switch(game_elf, name):
+    """The id of the switch called *name* (upper case, spaces as one) in the game program *game_elf*, or None."""
     from . import portgen as G
     from . import portswitch as PS
     from .adjustments import is_wide
@@ -319,7 +324,7 @@ def start_button(game_elf):
             sws = PS.switches(G.Elf(bytes(game_elf)))
         except (G.PortgenError, ValueError, struct.error, IndexError):
             return None
-    return next((int(sw["id"]) for sw in sws if " ".join(str(sw["name"]).upper().split()) == "START BUTTON"), None)
+    return next((int(sw["id"]) for sw in sws if " ".join(str(sw["name"]).upper().split()) == name), None)
 
 
 def _words(name):

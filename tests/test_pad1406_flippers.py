@@ -56,6 +56,7 @@ static const struct pm_mode game = { "UNCANNY GAME" }, other = { "OTHER" };
 static const struct pm_mode *current = &game;
 static struct { const struct pm_mode *owner; int tilted; } og = { &game, 0 };
 static struct { int state; } dto;
+static int sg_fl;                                            /* PAD-1656: no screen game here */
 static unsigned long now = 1000;
 static int in_game = 1, tilted, has_sites = 1;
 static void say(const char *f, ...) { va_list ap; va_start(ap, f); vprintf(f, ap); va_end(ap); putchar('\n'); }

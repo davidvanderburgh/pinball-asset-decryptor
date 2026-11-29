@@ -1260,3 +1260,14 @@ site show_stop_number     0x003abc04 0xe92d4070 0xe30d6158   # (n): every show n
 value show_count          361
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            210 214 215 216 217 249 311 319
+
+# PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
+site  launch_hold_0       0x0036f040 0xe92d4010 0xe30744e4
+site  launch_hold_1       0x003733e8 0xe92d4030 0xe30744e4
+site  launch_hold_2       0x00373dfc 0xe92d4070 0xe30744e4
+# PAD-1656: the device kinds' fire handlers (every eject ends in one: a launch, a serve, the game's own launch of a ball left in the lane, table 0x006615f8) and the auto plunger's device number: its fire held while a screen game keeps the ball
+site  device_fire_0       0x0036ea98 0xe0803100 0xe30b23fc
+site  device_fire_1       0x003706c4 0xe0803100 0xe30b23fc
+site  device_fire_2       0x0036e648 0xe0803100 0xe30b23fc
+site  device_fire_3       0x0037021c 0xe0803100 0xe30b23fc
+data  plunger_device      0x007d74f8

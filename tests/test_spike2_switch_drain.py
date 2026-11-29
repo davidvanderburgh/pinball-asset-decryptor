@@ -55,6 +55,7 @@ static volatile unsigned switch_fired[N_SWITCH_IDS];
 static void lit_hold_check(unsigned id) { (void)id; }    /* PAD-503's, not under test here */
 static volatile int att_live;                            /* PAD-641's, not under test here */
 static volatile int gms_live;                            /* PAD-945's, not under test here */
+static volatile int sg_hide;                             /* PAD-1656's screen game, not under test here */
 @EDGE@
 static void btn_edge(unsigned id, unsigned level, unsigned polarity) {}   /* PAD-1403's, not under test here */
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) {}

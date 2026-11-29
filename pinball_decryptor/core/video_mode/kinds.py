@@ -485,6 +485,24 @@ try:
 except ImportError:
     pass
 
+# PAD-1665: the kind that starts empty. Its play is its things and its rule cards (rules.py); the C SDK's step hook
+# (vm_set_step_hook) is there for a maker who wants code of their own. Last in the picker, in a group of its own.
+def starter_custom(st):
+    return st.done({
+        "id": "custom", "kind": "custom", "title": "Your game", "objective": "Made with rule cards", "length_s": 0,
+        "settings": {"health": 3},
+        "win": [{"when": "survive_s", "value": 30}], "lose": [{"when": "health_gone"}]})
+
+
+GROUP_OWN = "Your own"
+KINDS["custom"] = {
+    "label": "Custom", "group": GROUP_OWN,
+    "blurb": "Starts empty: put things on the stage and give them rule cards (when this happens, then do that).",
+    "buttons": {"left": "", "right": "", "action": ""}, "curve": False,
+    "starter": starter_custom,
+    "settings": [S("health", "Lives", "int", 3, "Health the HUD shows and cards add to or take; 0: none.", min=0, max=99)]}
+GROUPS.append(GROUP_OWN)
+
 # what every kind's page shows beside its own settings: the difficulty curve and how it ends
 CURVE_CHOICES = CH(("linear", "Steady"), ("in", "Gentle, then steep"), ("out", "Steep, then gentle"), ("in_out", "Gentle at both ends"))
 ENDS = CH(("time_up", "The clock runs out"), ("survive_s", "Survive a time"), ("score", "Score"), ("kills", "Kills"),

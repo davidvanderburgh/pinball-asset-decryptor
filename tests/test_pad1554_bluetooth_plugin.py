@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from pinball_decryptor.core import bluetooth_card as BT, card_extras, card_plugins as P, remote_buttons as B
+from pinball_decryptor.core import bluetooth_rtl as RTL
 from pinball_decryptor.core.card_extras import ExtrasError
 from pinball_decryptor.core.card_plugins import PluginError
 from tests.test_wifi_card import build, node, sha
@@ -104,7 +105,7 @@ def test_the_plugin_names_its_author_project_and_the_release_it_was_tested_with(
     p = BT.PLUGIN
     assert P.PLUGINS['bluetooth'] is p and p.project == 'https://gitlab.com/mattlqx/spike-pinball-bluetooth'
     # PAD-1647: the newest release proven with the app is the tested one; every one proven stays pinned
-    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.4.4'
+    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.5.0'
     assert p.tested == max(p.pinned, key=P.tag_key) and 'v0.3.0' in p.pinned
     for pin in p.pinned.values():
         assert set(pin) == {ARMV7, ARM64} and all(len(h) == 64 for h in pin.values())
@@ -114,7 +115,13 @@ def test_the_plugin_names_its_author_project_and_the_release_it_was_tested_with(
     with pytest.raises(PluginError):
         P.asset_url(p, '../../x', ARMV7)
     # none of the author's code is in this repository: the app only knows where to get it
-    assert not [f for f in (ROOT / 'pinball_decryptor').rglob('*') if f.name in ('spikebt', 'btusb.ko', 'run-live.sh')]
+    # (PAD-1685: PAD's own btusb.ko, built from the kernel tree with Realtek set-up, is not his: his has the hash
+    # his radio-start.sh checks)
+    own = ROOT / 'pinball_decryptor' / 'resources' / 'bluetooth_rtl'
+    assert not [f for f in (ROOT / 'pinball_decryptor').rglob('*') if f.name in ('spikebt', 'btusb.ko', 'run-live.sh')
+                and own not in f.parents]
+    assert hashlib.sha256((own / 'btusb.ko').read_bytes()).hexdigest() != \
+        '64d046423873f46e87693bcd326e03823985d2e0393a6aa0d2eeeebe912506dc'
 
 
 def test_install_keeps_the_release_outside_the_app_and_refuses_a_wrong_file(store, plugin):
@@ -200,7 +207,7 @@ def test_an_archive_must_be_plain_files_that_match_their_own_checksums():
     link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
     path = tarfile.TarInfo('../up')
     for extra in ([link], [path]):
-        with pytest.raises(PluginError, match='not a plain file at its top level'):
+        with pytest.raises(PluginError, match='not a plain file this app can place'):
             P.unpack(p, 'arm64', archive(good, extra=extra))
     with pytest.raises(PluginError, match='not a readable .tar.gz'):
         P.unpack(p, 'arm64', b'not an archive')
@@ -259,10 +266,12 @@ def test_project_choice_roundtrip_and_digest(tmp_path, store, plugin):
 
 
 # ------------------------------------------------------------------ the card (real filesystem tools)
-def _card(tmp_path, script=STOCK, extra=None):
+def _card(tmp_path, script=STOCK, extra=None, size=40 << 20):
     files = {'etc/init.d/game_monitor': script.encode()}
     files.update(extra or {})
-    return build(tmp_path, extra=files)
+    # 40 MB: room for the plugin and PAD's Realtek adapter files (PAD-1689's Wi-Fi 6 driver is 6 MB; a real
+    # Spike 2 system partition has about 170 MB free)
+    return build(tmp_path, extra=files, size=size)
 
 
 def _installed(plugin, mark=None, tag='v0.3.0'):
@@ -296,9 +305,13 @@ def test_on_puts_the_release_on_the_card_unchanged_and_off_takes_it_all_back(tmp
     wrapper, mon = node(out, BT.WRAPPER), node(out, BT.MONITOR)
     assert wrapper['data'].decode() == BT.WRAPPER_TEXT and wrapper['mode'] & 0o7777 == 0o755
     assert mon['data'].decode() == B.monitor_text(STOCK, False, bluetooth=True) and mon['mode'] & 0o7777 == 0o755
+    for p, (data, mode) in RTL.files().items():                     # PAD-1685: PAD's Realtek adapter files
+        got = node(out, p)
+        assert got['data'] == data and got['mode'] & 0o7777 == mode and got['uid'] == 0, p
     assert BT.apply_to_build(str(image), str(out), {'enabled': True}) == text          # already there: no rewrite
     assert BT.apply_to_build(str(image), str(out), {'enabled': False}) == BT.note(False)
     assert node(out, BT.DIR) is None and node(out, BT.WRAPPER) is None
+    assert all(node(out, p) is None for p in RTL.FILES) and all(node(out, d) is None for d in RTL.OWN_DIRS)
     assert node(out, BT.MONITOR)['data'].decode() == STOCK and not BT.inspect_image(str(out))['enabled']
 
 
@@ -753,7 +766,7 @@ def test_a_spike2_cards_game_program_is_read_through_its_link(tmp_path):
     mk = shutil.which('mke2fs') or TOOLS + '/mke2fs'
     if not _os.path.exists(mk):
         pytest.skip('real filesystem tools required')
-    image = _card(tmp_path)
+    image = _card(tmp_path, size=24 << 20)          # the games partition is laid at 26 MB below
     game = b'\x7fELF game ' * 5000
     tree = tmp_path / 'games'
     (tree / 'godzilla_pro').mkdir(parents=True)
@@ -992,13 +1005,21 @@ class Live:
             if real in self.files:
                 out.append('monitor ' + real)
             out += ['have ' + p for p in (B.MENU_SO, B.SO, B.MODE_SO, BT.WRAPPER, BT.S40, BT.S40_KEPT)
-                    if p in self.files]
+                    + tuple(sorted(RTL.FILES)) if p in self.files]
+            for d in RTL.OWN_DIRS:                          # PAD-1685: PAD's Realtek folders and how full
+                n = sum(p.startswith(d + '/') for p in self.files)
+                if n:
+                    out.append('rtldir %s %d' % (d, n))
             if any(x.startswith('mkdir -p') and BT.S40_KEPT_DIR in x for x in self.ran) and not getattr(
                     self, 'kept_gone', False):
                 out.append('keptdir %d' % sum(p.startswith(BT.S40_KEPT_DIR + '/') for p in self.files))
             inside = sorted(p for p in self.files if p.startswith(BT.DIR + '/'))
             if inside or getattr(self, 'empty_dir', False):
-                out += ['dir'] + ['file ' + p.rsplit('/', 1)[1] for p in inside]
+                out.append('dir')
+                rel = [p[len(BT.DIR) + 1:] for p in inside]
+                for sub in sorted({r.split('/')[0] for r in rel if '/' in r}):   # PAD-1691: one folder down
+                    out.append('sub ' + sub)
+                out += ['file ' + r for r in rel]
             out.append('free /dev/root 500000 300000 %d 60%% /' % self.free_kb)
             return 0, '\n'.join(out) + '\n'
         if script.startswith('p='):                         # network_apply._real: where a path's links lead
@@ -1074,6 +1095,10 @@ def test_the_plugin_goes_straight_onto_a_running_machine_and_comes_off_again(sto
     # a launcher that had switched itself off is switched back on, and the progress was said
     assert BT.DISABLED not in m.files and any('file 3 of' in s for s in said) and said[-1] == 'Restarting the machine'
     assert 'is restarting' in BT.machine_said(res, True) and 'USB Bluetooth adapter' in BT.machine_said(res, True)
+    # PAD-1685: a Spike 2 machine gets PAD's Realtek adapter files too, with their modes, before the script
+    for p, (data, mode) in RTL.files().items():
+        assert m.files[p] == [data, mode], p
+    assert put.index(RTL.START) < put.index("mv -f '%s%s'" % (BT.MONITOR, BT.NEW))
     # again: nothing to do, nothing written, no restart
     before = len(m.ran)
     res = BT.to_machine(m, True)
@@ -1087,7 +1112,10 @@ def test_the_plugin_goes_straight_onto_a_running_machine_and_comes_off_again(sto
     assert m.files[BT.MONITOR] == [STOCK.encode(), 0o755] and '/dump/spikebt/prefs' in m.files
     assert not [p for p in m.files if p.startswith(BT.DIR + '/')] and BT.WRAPPER not in m.files
     off = [s for s in m.ran if 'PAD_PUT' in s][-1]
-    assert off.index("mv -f '%s%s'" % (BT.MONITOR, BT.NEW)) < off.index('rm -f') and off.count('rmdir') == 1
+    # (PAD-1685: PAD's Realtek adapter files and its own two folders go too)
+    assert off.index("mv -f '%s%s'" % (BT.MONITOR, BT.NEW)) < off.index('rm -f') and off.count('rmdir') == 3
+    assert not [p for p in RTL.FILES if p in m.files]
+    assert all("rmdir '%s'" % d in off or 'rmdir %s' % d in off for d in RTL.OWN_DIRS)
     assert 'off the machine and it is restarting' in BT.machine_said(res, False)
     res = BT.to_machine(m, False)
     assert res['result'] == 'already' and m.rebooted == 2 and 'nothing was changed' in BT.machine_said(res, False)

@@ -5198,6 +5198,17 @@ class App:
                     (stock or {}).get("status") or "")
         except Exception:
             pass
+        # Simon (DragonRR), 2026-11-28: "we need to cover all cards" - a hash of the whole
+        # card file, so the Select card tab's "Existing extraction" box can tell this
+        # card from another of the same name and size, for every maker (core/card_hash.py).
+        try:
+            from .core import card_hash
+            from .core.extract_source import amend_extract_source
+            digest = card_hash.card_sha256(in_path)
+            if digest:
+                amend_extract_source(out_path, card_sha256=digest)
+        except Exception:
+            pass
 
     def _port_sub_runner(self):
         """``(log_cb, progress_cb, extract, run_sub)`` for a port worker:
@@ -6521,11 +6532,14 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
+                self._defaults_baked = False
                 self._apply_active_preset_to_build()
                 # Then the folder's staged settings (Defaults tab "Apply at
                 # Next Build") — applied second so an explicit staging wins
                 # over the standing preset on any overlapping setting.
                 self._apply_staged_settings_to_build()
+                if self._defaults_baked:
+                    self._note_defaults_on_machine()
                 fails = self._staging_failures
                 if fails:
                     # The build succeeded but some assigned replacements
@@ -8684,11 +8698,28 @@ class App:
                     self.window.append_log(
                         "Applied Default Settings preset \"%s\" (%d setting(s)) "
                         "to the built image." % (active, n), "success")
+                    self._defaults_baked = True
         except Exception as e:
             self.window.append_log(
                 "Couldn't apply the Default Settings preset \"%s\" to the "
                 "build (%s) — you can still set defaults on the Defaults tab."
                 % (active, e), "warning")
+
+    def _note_defaults_on_machine(self):
+        """PAD-1690: say what the settings just baked in do on a machine.  They
+        are the card's defaults: a fresh card or a factory reset starts with
+        all of them, but a machine that already has settings takes a new
+        default only for a setting it still has at the old one, and keeps any
+        changed on it (emulator-proven, plugins/stern/machine_settings.py).
+        A reporter read the build's "Applied" as the machine's settings."""
+        from .plugins.stern.machine_settings import RESET_PATH
+        self.window.append_log(
+            "These are the card's default settings. A fresh card starts with "
+            "them; a machine that already has settings takes each new default "
+            "only for a setting it still has at the old one, and keeps any "
+            "setting changed on the machine (a Send to the machine names "
+            "those). %s on the machine puts every setting to this card's "
+            "defaults (audits and high scores stay)." % RESET_PATH, "info")
 
     def _apply_staged_settings_to_build(self):
         """After a successful Stern build, bake the assets folder's staged
@@ -8818,6 +8849,7 @@ class App:
                         self.window.append_log(
                             "Applied %d staged default setting(s) to the built "
                             "image (Defaults tab)." % n, "success")
+                        self._defaults_baked = True
                     if menu_last_id is not None:
                         self.window.append_log(
                             "The machine's Adjustments menu will now show %d "

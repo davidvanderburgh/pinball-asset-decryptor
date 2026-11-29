@@ -16,7 +16,11 @@
     "   the first (in PuPInit), so LoadCoreFiles (called at line 143, before the load-time block) is",
     "   redefined to set PuPlayer = New PadNoPuP first.",
     "Unmapped: flipper EOS (46, 61), trough jam (68), 10 PT (85, no object), R2-D2 head optos",
-    "(95-97, no mech). Coils with no table mech: L/R control gates, up post-loop, double post."
+    "(95-97, no mech). Coils with no table mech: L/R control gates, up post-loop, double post.",
+    "GI (PAD-1687): the device table names the playfield GI with no place on its drawing - LEFT RED/WHITE/BLUE",
+    "GI 8/0-2, RIGHT RED/WHITE/BLUE GI 9/0-2 - and the reader used to drop those, so the table's GI followed its",
+    "own rules. 37 GI bulbs follow the machine now: GILeft the left string, GIRight the right (the rest by side),",
+    "on and off only (the table's own colours stay). Its GI on/off/blink subs are quieted; its colour subs are not."
   ],
   "title": "star_wars_pro",
   "model": "Pro",
@@ -437,7 +441,7 @@
     "Kicker1.Kick 90,10",
     "AutoPlungeTimer.enabled = true"
   ],
-  "extra_vbs": "'---- PAD: this table's object is SW2017, not Table1, so VPX never fires the\n'     bridge's Table1_* events; the table's own SW2017_* subs are renamed _orig\n'     (quiet_subs) and these stand in for the empty stubs (VBScript keeps the\n'     LAST definition of a Sub, and these come last).\nSub SW2017_Init()\n\tSW2017_Init_orig\n\tTable1_Init\n\tB2SOn = False\n\tB2SOnALT = False\n\tPadTroughSync\nEnd Sub\nSub SW2017_Exit()\n\tTable1_Exit\n\tSW2017_Exit_orig\nEnd Sub\nSub SW2017_Paused()\n\tTable1_Paused\nEnd Sub\nSub SW2017_UnPaused()\n\tTable1_UnPaused\nEnd Sub\nFunction PadMachineKey(k)\n\tSelect Case k\n\t\tCase StartGameKey, AddCreditKey, AddCreditKey2, LockBarKey, LeftFlipperKey, RightFlipperKey\n\t\t\tPadMachineKey = True\n\t\tCase Else\n\t\t\tPadMachineKey = False\n\tEnd Select\nEnd Function\nSub SW2017_KeyDown(ByVal keycode)\n\tTable1_KeyDown keycode\n\tIf Not PadMachineKey(keycode) Then\n\t\tSW2017_KeyDown_orig keycode\n\tEnd If\nEnd Sub\nSub SW2017_KeyUp(ByVal keycode)\n\tTable1_KeyUp keycode\n\tIf Not PadMachineKey(keycode) Then\n\t\tSW2017_KeyUp_orig keycode\n\tEnd If\nEnd Sub\n\n'---- PAD: PinUP Player made optional BEFORE the table's own load-time\n'     CreateObject (outside any Sub, under On Error Resume Next): without PuP\n'     it leaves PuPlayer as it was, so it must already be the stand-in, or the\n'     table's \"HasPuP = False\" (a Const) dies of Illegal assignment\nSub LoadCoreFiles\n\tLoadCoreFiles_orig\n\tSet PuPlayer = New PadNoPuP\nEnd Sub\n\n'---- PAD: the table's PHYSICAL trough stays (its six balls live in kicker1 and\n'     swTrough2..6, which roll them on by UpdateTrough); each kicker is its\n'     Trough switch, the drain kicks into the trough as the table always did,\n'     and the TROUGH coil kicks kicker1 into the shooter lane. bsTrough is\n'     inert (0 balls, nothing calls it).\nSub Drain_Hit\n\tvpmTimer.AddTimer 500, \"Drain.kick 57, 20'\"\n\tRandomSoundDrain Drain\nEnd Sub\nSub PadTroughSync\n\tController.Switch(1067) = (kicker1.BallCntOver > 0)\n\tController.Switch(1066) = (swTrough2.BallCntOver > 0)\n\tController.Switch(1065) = (swTrough3.BallCntOver > 0)\n\tController.Switch(1064) = (swTrough4.BallCntOver > 0)\n\tController.Switch(1063) = (swTrough5.BallCntOver > 0)\n\tController.Switch(1062) = (swTrough6.BallCntOver > 0)\nEnd Sub\nSub PadTroughOut(e)\n\tIf e Then\n\t\tIf kicker1.BallCntOver > 0 Then\n\t\t\tkicker1.Kick 90, 10\n\t\t\tRandomSoundBallRelease kicker1\n\t\tEnd If\n\tEnd If\nEnd Sub\nSub PadAutoPlunge(e)\n\tIf e Then\n\t\tAutoPlungeBall\n\tEnd If\nEnd Sub\nSub PadResetDrops(e)\n\tIf e Then\n\t\tDT1.IsDropped = 0\n\t\tDT2.IsDropped = 0\n\t\tDT3.IsDropped = 0\n\t\tDT4.IsDropped = 0\n\t\tDT5.IsDropped = 0\n\tEnd If\nEnd Sub\nSub PadLockPost(e)\n\tIf e Then\n\t\tleftrampmagnet.Enabled = True\n\tElse\n\t\tleftrampmagnet.Kick 180, 2\n\t\tleftrampmagnet.Enabled = False\n\tEnd If\nEnd Sub\nSub PadTieShake(e)\n\tbTieFighterShakeOngoing = e\nEnd Sub\n",
+  "extra_vbs": "'---- PAD: this table's object is SW2017, not Table1, so VPX never fires the\n'     bridge's Table1_* events; the table's own SW2017_* subs are renamed _orig\n'     (quiet_subs) and these stand in for the empty stubs (VBScript keeps the\n'     LAST definition of a Sub, and these come last).\nSub SW2017_Init()\n\tSW2017_Init_orig\n\tTable1_Init\n\tB2SOn = False\n\tB2SOnALT = False\n\tPadTroughSync\nEnd Sub\nSub SW2017_Exit()\n\tTable1_Exit\n\tSW2017_Exit_orig\nEnd Sub\nSub SW2017_Paused()\n\tTable1_Paused\nEnd Sub\nSub SW2017_UnPaused()\n\tTable1_UnPaused\nEnd Sub\nFunction PadMachineKey(k)\n\tSelect Case k\n\t\tCase StartGameKey, AddCreditKey, AddCreditKey2, LockBarKey, LeftFlipperKey, RightFlipperKey\n\t\t\tPadMachineKey = True\n\t\tCase Else\n\t\t\tPadMachineKey = False\n\tEnd Select\nEnd Function\nSub SW2017_KeyDown(ByVal keycode)\n\tTable1_KeyDown keycode\n\tIf Not PadMachineKey(keycode) Then\n\t\tSW2017_KeyDown_orig keycode\n\tEnd If\nEnd Sub\nSub SW2017_KeyUp(ByVal keycode)\n\tTable1_KeyUp keycode\n\tIf Not PadMachineKey(keycode) Then\n\t\tSW2017_KeyUp_orig keycode\n\tEnd If\nEnd Sub\n\n'---- PAD: PinUP Player made optional BEFORE the table's own load-time\n'     CreateObject (outside any Sub, under On Error Resume Next): without PuP\n'     it leaves PuPlayer as it was, so it must already be the stand-in, or the\n'     table's \"HasPuP = False\" (a Const) dies of Illegal assignment\nSub LoadCoreFiles\n\tLoadCoreFiles_orig\n\tSet PuPlayer = New PadNoPuP\nEnd Sub\n\n'---- PAD: the table's PHYSICAL trough stays (its six balls live in kicker1 and\n'     swTrough2..6, which roll them on by UpdateTrough); each kicker is its\n'     Trough switch, the drain kicks into the trough as the table always did,\n'     and the TROUGH coil kicks kicker1 into the shooter lane. bsTrough is\n'     inert (0 balls, nothing calls it).\nSub Drain_Hit\n\tvpmTimer.AddTimer 500, \"Drain.kick 57, 20'\"\n\tRandomSoundDrain Drain\nEnd Sub\nSub PadTroughSync\n\tController.Switch(1067) = (kicker1.BallCntOver > 0)\n\tController.Switch(1066) = (swTrough2.BallCntOver > 0)\n\tController.Switch(1065) = (swTrough3.BallCntOver > 0)\n\tController.Switch(1064) = (swTrough4.BallCntOver > 0)\n\tController.Switch(1063) = (swTrough5.BallCntOver > 0)\n\tController.Switch(1062) = (swTrough6.BallCntOver > 0)\nEnd Sub\nSub PadTroughOut(e)\n\tIf e Then\n\t\tIf kicker1.BallCntOver > 0 Then\n\t\t\tkicker1.Kick 90, 10\n\t\t\tRandomSoundBallRelease kicker1\n\t\tEnd If\n\tEnd If\nEnd Sub\nSub PadAutoPlunge(e)\n\tIf e Then\n\t\tAutoPlungeBall\n\tEnd If\nEnd Sub\nSub PadResetDrops(e)\n\tIf e Then\n\t\tDT1.IsDropped = 0\n\t\tDT2.IsDropped = 0\n\t\tDT3.IsDropped = 0\n\t\tDT4.IsDropped = 0\n\t\tDT5.IsDropped = 0\n\tEnd If\nEnd Sub\nSub PadLockPost(e)\n\tIf e Then\n\t\tleftrampmagnet.Enabled = True\n\tElse\n\t\tleftrampmagnet.Kick 180, 2\n\t\tleftrampmagnet.Enabled = False\n\tEnd If\nEnd Sub\nSub PadTieShake(e)\n\tbTieFighterShakeOngoing = e\nEnd Sub\n' PAD-1687: the GI is the machine's (lamps)\n",
   "retrofit_timers": {
     "PinMAMETimer": {
       "clone": "PulseTimer",
@@ -1304,7 +1308,44 @@
         ]
       ],
       "name": "RIGHT EJECT (GUESS)"
-    }
+    },
+    "GI033": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI002": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI003": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI001": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI004": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI025": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI032": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI031": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GIRightSlingBase": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GILeftSlingBase": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI020": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI029": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI005": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI015": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI013": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI006": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI007": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI008": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI014": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI016": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI030": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI019": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI023": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI028": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI018": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI024": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI022": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI017": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI021": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI026": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GITopLane003": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: GUESS by side; lit when any is)"},
+    "GITopLane002": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: GUESS by side; lit when any is)"},
+    "GITopLane1": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: GUESS by side; lit when any is)"},
+    "GI012": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI009": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"},
+    "GI011": {"leds": [[9, 0], [9, 1], [9, 2]], "name": "RIGHT RED/WHITE/BLUE GI (PAD-1687: the table's GIRight; lit when any is)"},
+    "GI010": {"leds": [[8, 0], [8, 1], [8, 2]], "name": "LEFT RED/WHITE/BLUE GI (PAD-1687: the table's GILeft; lit when any is)"}
   },
   "retrofit_lights": {
     "_": "inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io place through the fit, vpxlamps.py suggest)",
@@ -1475,7 +1516,14 @@
     "LoadCoreFiles",
     "SetupAttractMode",
     "LightXMultShots",
-    "ForceShowModeShots"
+    "ForceShowModeShots",
+    "GIOn",
+    "GIOff",
+    "SetGILightsToBlink",
+    "SetGILightsToOff",
+    "FlashGILightsVidMode",
+    "EndFlashGILightsVidMode",
+    "FlashGILightsTemp"
   ],
   "orig_hits": false,
   "orig_keep": [
@@ -1489,6 +1537,7 @@
     "swTrough6"
   ],
   "repatch": [
-    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"}
+    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
+    {"absent": "' PAD-1687: the GI is the machine's (lamps)", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
   ]
 }

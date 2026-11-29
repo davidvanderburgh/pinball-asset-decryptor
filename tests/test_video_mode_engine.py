@@ -244,7 +244,7 @@ def test_compiler_notes_what_does_not_play_yet():
     assert any("'accuracy' is judged when a rhythm, sequence, dodge or shield run is over, or when a phase that shoots or strikes" in n
                and n.endswith("so it never ends a custom phase") for n in res.notes)
     assert any("'busted' never ends the phase" in n for n in res.notes)
-    assert any("rule cards are kept but not played yet (PAD-1665)" in n for n in res.notes)
+    assert not any("rule cards" in n for n in res.notes)    # PAD-1665: they play now
 
 
 def test_lanes_are_rows_across_the_sea():

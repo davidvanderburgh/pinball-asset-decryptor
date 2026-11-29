@@ -20,15 +20,18 @@ import struct
 
 from . import document
 from . import feel
+from . import rules as RULES
 from . import sound as SND
 
 ONE = 65536
 SPS = 60
 NONE = -0x80000000
 PACK_MAGIC = 0x31504D56
-PACK_VERSION = 5   # 2 (PAD-1667): a phase's music fade, a cue's fade; 3 (PAD-1663): the notes table, after
+VALUE_MAX = 32767   # a value's largest size: the engine holds them as 16.16
+PACK_VERSION = 6   # 2 (PAD-1667): a phase's music fade, a cue's fade; 3 (PAD-1663): the notes table, after
                    # PAD-1664's timeline tables; 4 (PAD-1666): the HUD's looks and text styles, fonts' outline and
-                   # gradient glyphs, particles (after the notes), the feel; 5 (PAD-1662): a phase's ramp curve and bomb
+                   # gradient glyphs, particles (after the notes), the feel; 5 (PAD-1662): a phase's ramp curve and bomb;
+                   # 6 (PAD-1665): rule cards (two tables after the particles), a phase's cards, timers
 END_MAGIC = 0x21444E45
 FONT_ATLAS_BASE = 1000      # placeholder glyph atlases sit after the pictures' (PAD-1658 packs both)
 GLYPHS = 95
@@ -79,7 +82,7 @@ LIMITS = {
     "phases": 32, "layers": 128, "places": 1024, "spawns": 256, "conditions": 256,
     "weak_points": 64, "attacks": 64, "cards": 96, "hud": 64, "cues": 64, "particles": 20, "sounds": 64,
     "clips": 32, "tracks": 256, "keys": 4096, "curves": 128, "timed_sounds": 256,
-    "notes": 2048, "run": 48,
+    "notes": 2048, "run": 48, "rules": RULES.MAX_RULES, "acts": RULES.MAX_ACTS,
 }
 CURVE_PTS = 33
 TRACK_PROPS = ["motion", "scale", "turn", "alpha", "tint"]
@@ -93,6 +96,7 @@ LIMIT_WORDS = {
     "clips": "clips", "tracks": "timeline tracks", "keys": "keyframes", "curves": "easing curves of their own",
     "timed_sounds": "sounds on the timeline",
     "notes": "rhythm notes and button runs", "run": "buttons in one run",
+    "rules": "rule cards", "acts": "then-steps on rule cards",
 }
 
 
@@ -286,14 +290,17 @@ class _Compiler:
         self.build_emitters()
         kinds = self.build_kinds()
         self.chart = []
+        self.rpack = RULES.Packer(self)
         phases, layers, places, spawns, conds, settings, weak, atk = self.build_phases()
+        for path, what in RULES.loops(d):     # the budget check: cards that spawn without end (PAD-1665)
+            self.problem(path, what)
         cards = self.build_cards()
         hud, callout_font, title_font = self.build_hud(fonts)
         cues = self.build_cues()
         self.check_limits(fonts, pics, anims, frames, values, kinds, phases, layers, places, spawns,
                           conds, weak, atk, cards, hud, cues)
         for k, n in (("tracks", len(self.tracks)), ("keys", len(self.keys)), ("curves", len(self.curves)),
-                     ("timed_sounds", len(self.tsnds))):
+                     ("timed_sounds", len(self.tsnds)), ("rules", len(self.rpack.rules)), ("acts", len(self.rpack.acts))):
             if n > LIMITS[k]:
                 self.problems.append("the document has %d %s; the engine holds up to %d" % (n, LIMIT_WORDS[k], LIMITS[k]))
         if self.problems:
@@ -325,7 +332,7 @@ class _Compiler:
                 p.put(*g)
         for t in (pics, anims, frames, values, kinds, self.movers, self.path, phases, layers, places,
                   spawns, conds, settings, weak, atk, cards, hud, cues, self.tracks, self.keys, self.curves, self.tsnds,
-                  self.chart, self.emitters):
+                  self.chart, self.emitters, self.rpack.rules, self.rpack.acts):
             p.table(t)
         p.put(END_MAGIC)
         p.w[2] = len(p.w)
@@ -398,11 +405,17 @@ class _Compiler:
 
     def build_values(self):
         out = []
-        for v in self.values:
-            lo, hi = v.get("min", 0), v.get("max", 100 if v.get("type", "meter") == "meter" else 999999)
+        types = {"meter": 0, "counter": 1, "timer": 2}   # a timer (PAD-1665): seconds that count down by themselves
+        for n, v in enumerate(self.values):
+            t = v.get("type", "meter")
+            # values are 16.16 in the engine, so 32,767 is the most one holds (a counter's own default once overflowed)
+            lo, hi = v.get("min", 0), v.get("max", {"meter": 100, "timer": 3600}.get(t, VALUE_MAX))
+            for key, x in (("min", lo), ("max", hi), ("start", v.get("start", lo))):
+                if not -VALUE_MAX <= x <= VALUE_MAX:
+                    self.problem(["values", n, key], "is %s; the engine holds numbers from -%s to %s" % (x, "{:,}".format(VALUE_MAX), "{:,}".format(VALUE_MAX)))
+            lo, hi = max(-VALUE_MAX, min(VALUE_MAX, lo)), max(-VALUE_MAX, min(VALUE_MAX, hi))
             start = min(max(v.get("start", lo), lo), hi)
-            out.append([0 if v.get("type", "meter") == "meter" else 1, fx(start), fx(lo), fx(hi),
-                        per_step(v.get("drain_per_s", 0))])
+            out.append([types.get(t, 0), fx(start), fx(lo), fx(hi), per_step(v.get("drain_per_s", 0)) if t != "timer" else 0])
         return out
 
     def mover(self, m, where):
@@ -597,8 +610,6 @@ class _Compiler:
             if kind not in PLAYED_KINDS:
                 self.note(where, "a %s phase plays its things, spawns and conditions only for now; "
                                  "its own play comes with the game kinds (PAD-1662, PAD-1663)" % kind)
-            if ph.get("rules"):
-                self.note(where + ["rules"], "rule cards are kept but not played yet (PAD-1665)")
             bomb = ph.get("bomb") or {}
             if bomb and bomb.get("button") in self.kind_buttons(kind, s):
                 self.note(where + ["bomb", "button"], "the %s button also plays the %s, so a press does both"
@@ -773,6 +784,8 @@ class _Compiler:
                     self.problem(where + ["settings"], "a boss hit with shots needs a thing on the player_shot team to fire")
                 if rec[4] == 0:
                     self.note(where + ["settings"], "a boss without weak points cannot be brought down")
+            elif kind == "custom":   # PAD-1665: its lives; 0 takes the player thing's health, else it has none
+                rec[0] = max(0, min(99, int(s.get("health", 0) or 0)))
             elif kind in ("mash", "alternate"):
                 m = self.value_ix.get(s.get("meter"), -1)
                 if m < 0:
@@ -833,7 +846,8 @@ class _Compiler:
                           + self.build_tracks(ph, where, kind)
                           + [CURVES.index(ramp.get("curve", "linear")),
                              BUTTONS.index(bomb["button"]) if bomb.get("button") in BUTTONS else -1,
-                             int(bomb.get("uses", 1)) if bomb else 0])
+                             int(bomb.get("uses", 1)) if bomb else 0]
+                          + self.rpack.phase(ph, where + ["rules"]))
         return phases, layers, places, spawns, conds, settings, weak, atk
 
     # ---- the button kinds (PAD-1663): their settings words are vm_kinds2.c's ----

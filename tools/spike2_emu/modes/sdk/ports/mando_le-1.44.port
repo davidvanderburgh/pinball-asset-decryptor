@@ -491,6 +491,7 @@ value challenge_on_flag   16
 site  challenge_balls     0x001e26f4 0xe92d4030 0xe1a05000
 site  challenge_balls_2   0x0020b154 0xe92d4038 0xe1a04000
 site  challenge_extra_ball 0x002d27f0 0xe30a3600 0xe340306b
+site  extra_ball_award   0x002d2b30 0xe92d4070 0xe1a06000
 # the start menu (CHOOSE YOUR MODE OF PLAY), applied live as an entry is shown: challenges of the modes' own - no kind of the game's makes a challenge game, so ours play as Standard (0) and the runtime hands the ball to the mode
 site  challenge_menu      0x00103900 0xe1a08000 0xe0823103
 site  challenge_menu_pick 0x00103908 0xe55390c8 0xe3590000

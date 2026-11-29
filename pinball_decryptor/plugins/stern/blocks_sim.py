@@ -7,6 +7,11 @@ patterns the sheet PLAYS them: this module runs a program's hats and blocks the 
 resets, timers in ms, the clock, a light at a shot, the shots it lights), and the sheet's player makes shots and
 watches what happens - the hit that starts the mode, the stage it moves to, the shots it lights, the clock it sets.
 
+PAD-1668: a Play video mode block plays the video mode as the machine does - over the mode, whose clock stands still
+meanwhile - for its length (its phases' clocks, from its document when the sheet knows it; ``videos``), and ends it
+with every phase won (the best case, which is what a rules sheet describes); its When it is over hat runs then and its
+result values read that play.
+
 Only what the rules depend on is modelled: no screens, sounds, lights shows or mechanisms (their blocks do nothing
 here). One player, one ball at a time unless a Multiball block serves more. Everything is integer arithmetic, as the
 C's is (a division by 0 is 0).
@@ -23,8 +28,11 @@ STEP_LIMIT = 20000
 class Sim:
     """One game of one blocks program. ``stock``: one of the game's own modes runs (the "stock" condition)."""
 
-    def __init__(self, program):
+    def __init__(self, program, videos=None):
         self.p = program
+        self.videos = dict(videos or {})   # PAD-1668: {name: {"phases": n, "seconds": s}} of the project's video modes
+        self.video_due = {}                # name -> the ms its play is over
+        self.video_res = {}                # name -> its last play's results (BM.VIDEO_RESULTS)
         self.scripts = [s for s in program.get("scripts") or [] if isinstance(s, dict)]
         self.var_reset = {}
         for v in program.get("vars") or []:
@@ -63,7 +71,7 @@ class Sim:
         """The game as it stands, to try a shot on (the program itself is shared, never copied)."""
         out = Sim.__new__(Sim)
         out.__dict__.update(self.__dict__)
-        for key in ("vars", "hits", "mode_hits", "timers", "lit_shots", "hud", "_every"):
+        for key in ("vars", "hits", "mode_hits", "timers", "lit_shots", "hud", "_every", "video_due", "video_res"):
             setattr(out, key, dict(getattr(self, key)))
         out.events = list(self.events)
         out.combo_at = dict(self.combo_at)
@@ -177,6 +185,8 @@ class Sim:
             due = []
             for name, at in self.timers.items():
                 due.append((at, 0, name))
+            for name, at in self.video_due.items():      # PAD-1668
+                due.append((at, 3, name))
             if self.running:
                 for i, at in self._every.items():
                     due.append((at, 1, i))
@@ -194,6 +204,16 @@ class Sim:
                     h = s.get("hat") or {}
                     if h.get("kind") == "timer_done" and h.get("timer") == what:
                         self.run(s.get("do"))
+            elif kind == 3:                                # PAD-1668: the video mode is over
+                del self.video_due[what]
+                n = int((self.videos.get(what) or {}).get("phases") or 2)
+                self.video_res[what] = {"played": 1, "won": 1, "phases_won": n, "phases_lost": 0,
+                                        "won_mask": (1 << n) - 1}
+                self.events.append(("video_done", what, n))
+                for sc in self.scripts:
+                    h = sc.get("hat") or {}
+                    if h.get("kind") == "video_done" and h.get("video") == what:
+                        self.run(sc.get("do"))
             elif kind == 1:
                 h = self.scripts[what].get("hat") or {}
                 self._every[what] = at + max(1, int(_num(h.get("seconds"), 1) * 1000))
@@ -324,10 +344,19 @@ class Sim:
                 self.events.append(("ball_save", b.get("seconds")))
             elif op == "multiball":
                 try:
-                    self.balls = max(self.balls, int(b.get("balls") or 1))
+                    nb = self.val(b.get("balls")) if isinstance(b.get("balls"), dict) else int(b.get("balls") or 1)
+                    self.balls = max(self.balls, max(2, min(6, nb)))   # PAD-1668: a worked-out count, as the C keeps it
                 except (TypeError, ValueError):
                     pass
                 self.events.append(("multiball", self.balls))
+            elif op == "video_play":                       # PAD-1668: the video mode plays over the mode
+                name = b.get("video")
+                if name and name not in self.video_due:
+                    secs = int((self.videos.get(name) or {}).get("seconds") or 60)
+                    self.video_due[name] = self.now + secs * 1000
+                    if self.running and self.has_clock:
+                        self.clock += secs * 1000          # the mode stands still under it
+                    self.events.append(("video", name, secs))
             elif op == "timer_start":
                 ms = max(0, self.val(b.get("ms")))
                 self.timers[b.get("timer")] = self.now + max(1, ms)
@@ -368,6 +397,11 @@ class Sim:
             return self.clock // 1000 if self.running and self.has_clock else 0
         if k == "balls":
             return self.balls
+        if k == "video_result":                 # PAD-1668: the last play of that video mode (0s before one)
+            r = self.video_res.get(e.get("video")) or {}
+            if e.get("what") == "phase_won":
+                return (int(r.get("won_mask", 0)) >> max(0, int(_num(e.get("phase"), 1)) - 1)) & 1
+            return int(r.get(e.get("what"), 0))
         if k == "player":
             return 1
         if k == "women_mult":                   # PAD-889: the game's Bond Women multiplier (1: none runs)

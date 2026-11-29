@@ -791,6 +791,11 @@ value switch_polarity_at    28
 #   the drain's edges are not this port's shots (they keep their own route): only the flipper buttons' sounds in attract use it
 value switch_edge_shots     0
 
+# ---- the game's Challenge list (PAD-615, portchallenge.py): each challenge's own start on the ball's start event ----
+# PAD-1668: no challenge list on this build - only the framework's take-an-extra-ball test (its movw/movt: the count byte)
+site  challenge_extra_ball 0x003be7ac 0xe30c3c7c 0xe340308d
+site  extra_ball_award   0x003beae0 0xe92d4070 0xe1a06000
+
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x00478ac8 0xe92d4ff0 0xe24dd0bc
 

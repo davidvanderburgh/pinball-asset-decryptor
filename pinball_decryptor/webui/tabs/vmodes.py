@@ -916,6 +916,15 @@ class VideoModesTab(TabService):
             out.append(row)
         return out
 
+    @staticmethod
+    def _play_pays(doc):
+        """PAD-1668: what the play pays into the pinball game, as the machine works it out (engine/vm_pays.h): its
+        table, the saved values it sets, and its rules in words for the panel's tip."""
+        from pinball_decryptor.core.video_mode import pays as vm_pays
+        p = vm_pays.compile_pays(doc)
+        return {"words": p.words, "names": p.names, "lines": vm_pays.describe(doc),
+                "multiplier_in": bool((doc.get("pays") or {}).get("multiplier_in"))}
+
     @rpc
     def play_open(self):
         """Compile the mode for the player. Returns what it needs to play, or {"problems": [...]}: the pack (base64),
@@ -1012,6 +1021,7 @@ class VideoModesTab(TabService):
             "machine": {"key": machine, "label": m["label"], "things": m.get("things", 0), "quads": m.get("quads", 0),
                         "draw_calls": m.get("draw_calls", 0), "memory": m["memory"]},
             "recordings": self._recordings(),
+            "pays": self._play_pays(doc),
         }
 
     @rpc

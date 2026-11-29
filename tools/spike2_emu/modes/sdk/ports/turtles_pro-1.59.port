@@ -569,6 +569,7 @@ data  game_flag_count     0x0050fb70
 value challenge_on_flag   18
 site  challenge_balls     0x00286d20 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x00406ce8 0xe3073554 0xe340306c
+site  extra_ball_award   0x0040701c 0xe92d4070 0xe1a06000
 site  challenge_menu      0x000a8f40 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x000aa26c 0xe513213c 0xe513314c
 value challenge_menu_pick_back 332

@@ -582,6 +582,7 @@ value show_secs_7         2
 value challenge_on_flag   18
 site  challenge_balls     0x00345428 0xe92d4030 0xe1a05000
 site  challenge_extra_ball 0x003254e8 0xe3003114 0xe3403060
+site  extra_ball_award   0x0032581c 0xe92d4010 0xe1a04000
 site  challenge_menu      0x00042afc 0xe1a07000 0xe3170080
 site  challenge_menu_pick 0x00042cb8 0xe2433001 0xe3530005
 value challenge_menu_list_at   268

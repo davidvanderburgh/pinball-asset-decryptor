@@ -11,7 +11,7 @@ You make one on the **Video modes** tab and play it right there on this PC. What
 machine plays: the same game code runs in both.
 
 Which machines can play one is in [What a mode can and can't do](../../tools/spike2_emu/modes/sdk/MODE_LIMITS.md#video-modes):
-the newest version of every Stern Spike 2 title, most Jersey Jack and Spooky titles, and Medieval Madness.
+the newest version of every Stern Spike 2 title, most Spike 3 titles, most Jersey Jack and Spooky titles, and Medieval Madness.
 
 ## Start from a starter
 
@@ -79,7 +79,7 @@ pinball game and what it costs on the machine.
 
 ## On the machine
 
-On a Stern Spike 2 game a video mode goes on the card like any of your modes: **Try it** plays it in the emulator,
+On a Stern Spike 2 or Spike 3 game a video mode goes on the card like any of your modes: **Try it** plays it in the emulator,
 **Write** puts it on the card. Another of your modes starts it (in Blocks: **Play video mode**) and hears how it went;
 the operator can set it Off, Short, Normal or Long with **VIDEO MODES** in the game's service menu. On Jersey Jack and
 Spooky games it is made from that game's Modes page.

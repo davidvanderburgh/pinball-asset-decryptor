@@ -79,9 +79,14 @@ the flip, a second smaller screen and a flip with no context left alone, everyth
 
 ## Still to do (the next stages of this ticket)
 
-1. The screen game state on Spike 3 (PAD-1656's `pm_screen_game`, refused on 64-bit today): the buttons hidden from
-   the game (Spike 3's flipper buttons have no handler bits: the game polls their level), the flippers off (no
-   `flippers_off` site in the Spike 3 ports yet), the ball held, the ball search put off.
+1. The screen game state on Spike 3 (PAD-1656's `pm_screen_game`, refused on 64-bit today: "not on Spike 3 yet").
+   What Star Wars ELG's Spike 3 port has for it: `ball_launch` (0x31b9b0) and its flags 12 / 13, `coop_add_player`,
+   the switch drain's edge point (PAD-1322) for reading the buttons. What it lacks, all present on the Spike 2 port of
+   the same build: `flippers_off` / `flippers_on` / `flipper_query_call` (PAD-1406), `launch_hold_0..2` and
+   `device_fire_0..2` with `plunger_device` (PAD-1656), `ball_search_delay` / `ball_search_time`. And a hider: Spike
+   2's (PAD-1051) rewrites its 32-bit descriptor table; on Spike 3 a hidden switch has to be kept from the drain at the
+   edge point (its descriptor's handler bits at +0x2e), and the flipper buttons, whose descriptors carry no handler
+   bits (flags 0, PAD-1322), reach the game some other way that has to be found first.
 2. The video mode build for a Spike 3 card: `video_mode_build` compiled for a64 in `spike3_modes.plan`, the picture set
    under `/games/pad/padmode`, Try it's staging.
 3. Sharper art for the higher-resolution screen; the editor's Spike 3 target and budgets measured here.

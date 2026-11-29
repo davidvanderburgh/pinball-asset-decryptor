@@ -203,7 +203,6 @@ class VmMachineMixin:
             rec["bytes"] = base64.b64decode(rec.get("data") or "")
             if not rec["bytes"]:
                 return False
-        self._save()
         self._mjob += 1
         job = self._mjob
         self._mbusy = True
@@ -260,11 +259,19 @@ class VmMachineMixin:
         return live
 
     def _built_since(self, live):
-        """The document changed since the run up was built (its staged card folder's time): built again."""
+        """The video mode changed since the run up was built: its build stamp (written when Try it built it) is not
+        what the mode is now, or the stamp is newer than the run's staged card. Then Try it builds it again."""
+        from ..plugins.stern import video_mode_build as VMB
+        folder, slug = self._mode_dir(), self._code_slug()
+        stamp = os.path.join(folder, VMB.GEN_DIR, VMB.STAMP)
         try:
-            return os.path.getmtime(self._doc_path()) > os.path.getmtime(live.get("stage") or "") + 1
-        except (OSError, TypeError):
-            return False
+            with open(stamp, encoding="utf-8") as f:
+                old = json.load(f).get("digest")
+            if os.path.getmtime(stamp) > os.path.getmtime(live.get("stage") or "") + 5:
+                return True
+        except (OSError, ValueError, TypeError):
+            return True
+        return old not in (VMB.digest(folder, slug, True), VMB.digest(folder, slug, False))
 
     def _machine_run(self, job, modes, kind, rec, steps):
         slug = self._code_slug()

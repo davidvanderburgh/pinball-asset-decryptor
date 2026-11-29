@@ -5,7 +5,9 @@ pinball_decryptor/plugins/stern/portchallenge.py, which says what it reads).
 
     challenge_lines.py <game ELF> [--port <port>]   prints the lines (only those the port lacks, with --port)
 
-Exit 1 when the build names no challenge or a named one has no handler (the reason goes to stderr)."""
+PAD-1668: a build with no challenge list still gets the framework's extra-ball lines (`site challenge_extra_ball`,
+`site extra_ball_award`), with the reason there is nothing else on stderr. Exit 1 only when nothing at all is found
+(the reason goes to stderr)."""
 import argparse
 import os
 import sys

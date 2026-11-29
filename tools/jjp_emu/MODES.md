@@ -19,6 +19,7 @@ No game code is patched. How and why it works: `docs/plans/jjp_custom_modes.md`.
 | Make, check and build them in the app | the **Modes** tab on a JJP game (`webui/modes_jjp.py`, PAD-1350) |
 | A mode's own rules in C++ (or blocks that write it) | `code = <name>`, `modes/sdk/jjp_mode.h`, `build_code.sh` (PAD-1384, below) |
 | A wizard mode (every one of the game's modes played) and a game type picked in attract | `start_all`, `progress`, `game_type` (PAD-1512, below) |
+| A video mode: a small video game on the screen while the ball is held | `video_mode = <slug>`, made in the app's Video modes editor (`jjp_vmode.c`, PAD-1674, below) |
 
 ## In the app (PAD-1350)
 
@@ -537,6 +538,102 @@ screen showed only the game's mode. The other seven titles are matched
 statically: the same exports, the same 264-byte `SoundEffect`, the same FFmpeg 4.4
 and Allegro libraries, and the runtime loads with every import bound on each
 cached root (glibc 2.34).
+
+## Video modes (PAD-1674)
+
+A video mode is a small video game on the screen, played with the flipper buttons and the cabinet's third button while
+the ball is held: the Stern video mode maker's (epic PAD-1654, `docs/plans/video_mode_maker.md`), the same document
+(`video_mode.json`) and the same engine (`pinball_decryptor/core/video_mode/engine`, linked into `jjpmodes.so` by
+`buildmods.sh`), so the game the app's player plays is the one the machine plays, step for step.
+
+**In the app.** The Modes tab on a JJP game: **New mode** > **Video mode** makes the document in the title's mode
+folder (`<slug>/video_mode.json`, with its art, sounds and clips) and the mode that plays it (`<n>_<slug>.mode`), and
+opens it on the **Video modes** tab, which is the Stern tab's editor on this title: its place bar names the game, the
+cabinet's buttons and the screens the stage is fitted to. The mode's row in the Modes tab has a **Video mode** page
+(open it in the editor) and the form as its **Settings** (what starts it, its title, where its ball is held). Every
+check (the tab's, Try it's, Build's and the stick's) builds the document for the machine first where it changed
+(`plugins/jjp/video_modes.py`):
+
+    <slug>.vmpack            the compiled pack (the app's player's compile for this title)
+    <slug>.vmcfg             its picture, sound and clip files by the engine's numbers, the seed, the third button, the pay
+    <slug>.a<N>.png          each picture and font sheet (straight alpha; Allegro premultiplies as it loads)
+    <slug>.s<N>.wav          each sound a cue plays (48 kHz; a bed baked to keep its loop), <slug>.quiet.wav
+    <slug>.v<N>.<ext>        each clip, and <slug>.v<N>.wav its own sound when it has one
+
+and an ISO and a stick carry those (never the document).
+
+```
+# 3_night_harbour.mode
+name = Night Harbour
+title = NIGHT HARBOUR
+video_mode = night_harbour     # <slug>.vmpack and .vmcfg beside it
+start = switch_vuk_tv          # a ball into the TV VUK starts it, and is held there while it plays
+game_modes = hold
+seconds = 300
+code = nh_outcome              # optional: its code reads how the play went (jm_video_*)
+# video_hold = vuk_tv          # the ball device to hold, by its global; none: no hold
+```
+
+**A play.** The mode starts as any mode does (any start rule; one of ours at a time; at least 5 s after its last
+play, so the ball leaving the device it was held in never starts it again). Then, on the game's proc thread:
+
+* **The ball is held** where it went in: the game's ball device whose switch started it (found at boot: every global
+  of the game's whose class has a `kick(int)` - `MultiballDevice` and what derives from it: the VUKs, scoops, locks,
+  the trough, the shooter lane - or is a `BallHolder`). A device's kick goes through a gate the runtime puts in its
+  class's vtable slot (as the hold gate changes a slot; no game code is patched): while a play holds that device,
+  every kick the game asks for is kept, and the last is made when the play ends, so the ball leaves as the game meant
+  it to, only later. A `BallHolder` is held through its own `hold()` / `release()`.
+* **The flippers go dead** (`jjpe_flippers_active(false)`, what a tilt does) and come back when it is won or lost; the
+  ball search is paused every 2 s; the mode's clock is held; the game's music hands over to the video mode's beds.
+* **The buttons**: the flipper buttons as the game reads them (`jjpe_is_left/right_flipper_pressed`, levels even with
+  the flippers off), and the cabinet's third button - `dswitch_action_button`, or on the titles with only a plunger
+  (Wonka, Toy Story 4, Dialed In, The Wizard of Oz) `dswitch_start` - whose dispatch the play takes (the game does not
+  see it: no launch, no player added). Its level is the game's own read where the title has one
+  (`jjpe_is_start_button_pressed`); else the switch is made to report its releases as well as its presses while the play
+  is on (bit 0 of its dispatch flags, the Switch's +0x20, set on the flipper buttons and the VUKs, clear on Start and
+  Action; restored when the play ends), so a held button reads as held. The prompts say START on those titles
+  (the app's compile swaps the engine's fixed words: `MASH START!`, `HOLD START`, an S on the button's disc).
+* **The engine** steps 60 times a second of wall time in the mode's own run proc (~125 a second; at most 4 steps a
+  tick), its sound cues through the game's sound engine (our files as `SoundEffect`s of the game's: a call on the
+  mode's channel, a bed as the game's music through our rule at the head of its music list), a clip played full screen
+  through the game's FFmpeg (its end is the engine's clip-ended bit) with its own sound beside it (the build takes a
+  clip's sound track out as `<slug>.v<N>.wav`; a skipped clip's sound stops with it).
+* **The drawing**, in the `al_flip_display` hook on the render thread: the newest list, the 1360x768 stage fitted to the
+  display at one scale and centred (a 1920x1080 screen: x1.4062, 4 px bars left and right; 1680x1050: x1.2353, 51 px
+  top and bottom), filled with the stage's colour when it covers the game; each quad an
+  `al_draw_tinted_scaled_rotated_bitmap_region` with the engine's premultiplied tint, normal blending `ONE,
+  INVERSE_ALPHA` and add `ONE, ONE`, consecutive quads of one picture held as one batch; the game's blender and
+  transform put back. The pictures are read into memory at boot on a thread of ours and go to the GPU when a play
+  begins (two a frame; it waits for them 3 s at most) and leave it when it ends.
+* **The end.** Won or lost: what it pays (`score_scale` x the engine's score, at least its `floor`; `start_score` paid
+  at the start) is scored through the game's own scoring, the mode ends with why `won` or `lost` (its code's `end()`),
+  the flippers come back, the kept kick is made. From outside - a tilt (the game's `HookTilt_`), the ball's end, the
+  game's end - the same clean-up, the flippers left to the game. The log's line for it is the native runner's own:
+  `vm <slug>: END steps=N hash=H outcome=O score=S (why)`.
+
+**Its code** (API 3, `jjp_mode.h`): `jm_video_outcome()` (1 won, 0 lost, -1 not played to its end),
+`jm_video_score()`, `jm_video_paid()`, `jm_video_playing()`, from the mode's callbacks:
+
+```cpp
+#include "jjp_mode.h"
+static void end(const char *why)
+{
+    if (jm_video_outcome() == 1) jm_log("won %lld", jm_video_score());
+}
+JM_REGISTER({ .api = JM_API, .end = end });
+```
+
+**On the rig** (the proof only; nothing of it on a machine): files in `$JJP_MODS_VM_DIR` (default `/tmp/padmodes/vm` in
+the jail) - `<slug>.start` (Start mode now: raises its start), `<slug>.stop`, `<slug>.replay` + `.inputs` (the app's
+recording: one byte a step) and `.holds` (steps to stop at for a frame grab, until `<slug>.go`), `swprobe` (every
+change of the third button's Switch object while a play is on, logged), and in the mode folder `swdump` (a few of the
+game's Switch objects, whole, at boot) and `edgeprobe` (the releases reported even where the game reads the level, each
+press and release logged beside the game's own read). `jjpdrive.py` steps `ballin` / `ballout` (a
+ball resting in a VUK: its switch closed and the idle drain paused), `copy`, `touch`, `mark` / `waitnew`.
+
+Proven on Wonka 03.03 in the emulator (hidden, muted), at 1360x768, 1920x1080 and 1680x1050: the plan's worked example
+played to a win and a loss from the app's recordings, step for step the app's and the native engine's; every title's
+verdict and the measurements are in `docs/plans/pad1674_video_modes_on_jjp.md`.
 
 ## The game's own modes, changed: `.stock` files (PAD-1351)
 

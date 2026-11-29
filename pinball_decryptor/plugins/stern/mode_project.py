@@ -362,7 +362,7 @@ PORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 #: with :meth:`TitleProfile.why_not`, and :func:`runtime_cfg` leaves its lines out.
 PARTS = ("countdown", "lights", "screen", "clip", "own_sound", "stack", "events", "multiball", "ball_save",
          "magnet", "scoop", "coils", "shield", "building", "shaker", "shows", "wizard", "roster", "challenge",
-         "place", "done", "with")
+         "place", "done", "with", "video")
 
 #: PAD-420: the parts that are a piece of the machine. A machine without one has no section for it on the tab.
 HARDWARE_PARTS = ("magnet", "scoop", "coils", "shield", "building", "shaker")
@@ -2107,6 +2107,33 @@ NO_GAME_WIZARDS = {
 }
 
 
+#: PAD-1672: newest builds the video mode sweep found cannot play one for a reason of the title's own (beyond the
+#: sites :func:`_video_cannot` reads), keyed "<game>-<version>": the sentence the Modes tab and Write give.
+VIDEO_CANNOT = {}
+
+#: PAD-1656: what a screen game needs of a Spike 2 port to keep the pinball game waiting while a video mode plays: the
+#: flipper, Action and Start buttons hidden from the game (the switch drain, read on its own level), the flippers off,
+#: the auto plunger's launches held (the device kinds' fire handlers) and the game's own add a player answered no. A
+#: port without one of them would let the game play on under the mode.
+VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", "device_fire_1")
+
+
+def _video_cannot(key, label, port, arch="arm"):
+    """PAD-1672: ``[("video", why)]`` when a video mode cannot play on this build, else ``[]``."""
+    if arch == "a64":
+        return [("video", "Video modes do not play on Spike 3 games yet.")]
+    if key in VIDEO_CANNOT:
+        return [("video", VIDEO_CANNOT[key] % dict(label=label))]
+    sites, values, data = port["site"], port["value"], port["data"]
+    hides = ("switch_edge" in sites and "switch_desc_via" in values
+             and not int(str(values.get("switch_level_before", 0)).split()[0] or 0))
+    if not hides or not all(n in sites for n in VIDEO_SITES) or not data.get("plunger_device"):
+        return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
+                          "while a video mode plays (each title's newest version has it: update the machine's game "
+                          "to play one)." % label)]
+    return []
+
+
 def _wizards_cannot(key, label, port=None):
     """The ``cannot`` entry for the game's own mini-wizards on build ``key``, or () when a mode can hand one over."""
     game = key.rsplit("-", 1)[0]
@@ -3292,6 +3319,7 @@ def profile_from_port(path):
     cannot += list(_shaker_cannot(key, label, port))         # PAD-414
     cannot += list(_shows_cannot(label, port))               # PAD-418
     cannot += list(_wizards_cannot(key, label, port))        # PAD-436
+    cannot += _video_cannot(key, label, port, arch)          # PAD-1672
     events = tuple(name for name, _kind, needs in port["event"] if needs in sites)
     if not events:
         no("events", "The app does not know any of %(label)s's events yet (a ball starting, a "
@@ -3791,7 +3819,8 @@ try:
         + _roster_cannot(_key_115, _label_115, _port_115)
         + _challenge_cannot(_key_115, _label_115, _port_115)
         + _shows_cannot(_label_115, _port_115)
-        + _shaker_cannot(_key_115, _label_115, _port_115),
+        + _shaker_cannot(_key_115, _label_115, _port_115)
+        + tuple(_video_cannot(_key_115, _label_115, _port_115)),               # PAD-1672
         shakes=_shakes(_port_115), shake_max_ms=_shake_max_ms(_port_115))
 except OSError:
     pass
@@ -5288,13 +5317,16 @@ def copy_modes(src, dest, slugs=None, replace=False):
     if p is None:
         raise ModeProjectError(NO_PORT_HELP % card.label())
     from . import code_modes as CM
+    from . import video_mode_build as VMB
     found, broken = list_modes(src)
     specs, why_broken = dict(found), dict(broken)
     codes = CM.code_slugs(src)
-    want = list(slugs) if slugs is not None else [s for s, _ in found] + codes
+    # PAD-1670: a video mode not built yet (video_mode.json, no C made from it) travels as its folder too
+    videos = [s for s in VMB.video_slugs(src) if s not in codes]
+    want = list(slugs) if slugs is not None else [s for s, _ in found] + codes + videos
     report = CopyReport(src=src, dest=dest, label=p.label)
     there = list_modes(dest)[0]
-    taken = {s for s, _ in there} | set(CM.code_slugs(dest))
+    taken = {s for s, _ in there} | set(CM.code_slugs(dest)) | set(VMB.video_slugs(dest))
     room = MAX_MODES - len(there)
     there_specs = dict(there)
     for slug in want:
@@ -5352,6 +5384,22 @@ def copy_modes(src, dest, slugs=None, replace=False):
             taken.add(new_slug)
             report.modes.append(CopiedMode(slug, name, COPY_CODE, new_slug,
                                            "a build says if %s lacks a shot it names" % p.label))
+        elif slug in videos:
+            # PAD-1670: a video mode is the same game on any card that runs modes: its folder as it is (its
+            # pictures, sounds and clips with it), not the build's generated files, which the next build makes
+            name = video_title(mode_folder(src, slug)) or slug
+            if _replaces(replace, slug) and os.path.isdir(mode_folder(dest, slug)):
+                new_slug = slug
+                shutil.rmtree(mode_folder(dest, slug))
+            else:
+                new_slug = _free_slug(dest, slug, taken)
+            top = os.path.normcase(os.path.normpath(mode_folder(src, slug)))
+            shutil.copytree(mode_folder(src, slug), mode_folder(dest, new_slug),
+                            ignore=lambda d, names: [VMB.GEN_DIR] if (
+                                os.path.normcase(os.path.normpath(d)) == top and VMB.GEN_DIR in names) else [])
+            taken.add(new_slug)
+            report.modes.append(CopiedMode(slug, name, COPY_CARRIED, new_slug,
+                                           "a video mode: it plays the same on any card that runs modes"))
         elif slug in why_broken:
             report.modes.append(CopiedMode(slug, slug, COPY_SKIPPED,
                                            words="its mode file does not load: %s" % why_broken[slug]))
@@ -5359,6 +5407,16 @@ def copy_modes(src, dest, slugs=None, replace=False):
             report.modes.append(CopiedMode(slug, slug, COPY_SKIPPED,
                                            words="no mode called %s in %s" % (slug, src)))
     return report
+
+
+def video_title(folder):
+    """PAD-1670: a video mode's title, from its ``video_mode.json`` ("" when it has none or does not read)."""
+    try:
+        with open(os.path.join(folder, "video_mode.json"), encoding="utf-8") as f:
+            t = json.load(f).get("title")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return t.strip() if isinstance(t, str) else ""
 
 
 def _replaces(replace, slug):
@@ -5583,8 +5641,10 @@ def share_conflicts(zip_path, project):
             return [], []
         specs = dict(list_modes(project)[0])
         codes = set(CM.code_slugs(project))
+        from . import video_mode_build as VMB
+        videos = set(VMB.video_slugs(project))         # PAD-1670: a video mode not built yet
         for slug in data.get("modes") or ():
-            if not isinstance(slug, str) or (slug not in specs and slug not in codes):
+            if not isinstance(slug, str) or (slug not in specs and slug not in codes and slug not in videos):
                 continue
             top = "%s/%s/" % (MODES_DIRNAME, slug)
             theirs = {i.filename[len(top):]: i for i in z.infolist()
@@ -5602,6 +5662,8 @@ def share_conflicts(zip_path, project):
                 continue
             if slug in specs:
                 here = specs[slug].name
+            elif slug in videos or VMB.is_video(project, slug):
+                here = video_title(folder) or slug
             else:
                 try:
                     here = CM.load(project, slug).name
@@ -5610,7 +5672,10 @@ def share_conflicts(zip_path, project):
             try:
                 there = json.loads(z.read(top + MODE_FILE).decode("utf-8")).get("name") or here
             except (KeyError, ValueError, AttributeError):
-                there = here
+                try:
+                    there = json.loads(z.read(top + "video_mode.json").decode("utf-8")).get("title") or here
+                except (KeyError, ValueError, AttributeError):
+                    there = here
             changed = max((os.path.getmtime(p) for p in mine.values()), default=0)
             saved = max((i.date_time for i in theirs.values()), default=None)
             conflicts.append({

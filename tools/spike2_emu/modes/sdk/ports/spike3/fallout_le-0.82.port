@@ -700,3 +700,15 @@ site  attract_sleep       0x007f55c0 0xf002fa81 0x91358021
 #   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame
 site  attract_show        0x007b6320 0xa9be53f3 0xaa0003f4
 site  player_advance      0x007b62f0 0xaa0003e1 0xb4000080
+# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this program by the shape Star Wars ELG 1.10's was matched by (s3port.py screen_game_a64)
+site flippers_off        0x008f8a20 0xa9bd53f3 0xa9015bf5
+site flippers_on         0x008f8b00 0xa9bd53f3 0xa9015bf5
+site flipper_query_call  0x008f8bd0 0x97fab9b0 0x360000c0
+site launch_hold_0       0x0092fe00 0xa9bf7bf3 0x9002f113
+site launch_hold_1       0x00935940 0xa9bd53f3 0xd002f0d3
+site launch_hold_2       0x009365a0 0xa9bf7bf3 0xb002f0d3
+site device_fire_0       0x00930860 0xd10243ff 0x52800023
+site device_fire_1       0x00930470 0xd10203ff 0xa90463f7
+site device_fire_2       0x009300b0 0xd10203ff 0xa90463f7
+site device_fire_3       0x00930c90 0xa9ba53f3 0xa90263f7
+data plunger_device      0x0674ff92

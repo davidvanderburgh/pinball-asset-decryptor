@@ -227,7 +227,7 @@ machines (section 1b).
 A single press after a charge ("UNLEASH", "THROW IT") is a `timing` phase with a wide
 window; title cards are part of every phase (its `title` and `objective`).
 
-## 3 The document: video_mode.json, format 6
+## 3 The document: video_mode.json, format 7
 
 Format 6 (PAD-1665) plays the rule cards: a card's `when` gained `dir` and its then-steps `on`, `at`, `x`, `y`,
 `spread`, `count`, `colour`, `animation` and the `move` step; a card can be turned `off`; values gained the `timer` type
@@ -323,6 +323,10 @@ frame, the point that sits at a thing's x, y); a default `hitbox`; and `animatio
 with `id`, `frames` (indexes into the sheet), `fps` and `loop`.
 A `hitbox` has a `shape` (`box` with `x`, `y`, `w`, `h`, or `circle` with `x`, `y`, `r`),
 relative to the anchor.
+A picture may also have `sharp` (format 7, PAD-1673): the same sheet drawn larger, 1 to 4 times its size with the
+same layout, for a screen that shows the stage larger than 1360x768 (Spike 3's 1920x1080 at 1.40625). Only that
+machine's picture set carries it; the engine, the app's player and every size in the document stay the plain
+sheet's, so what plays is the same.
 
 `sounds`: `id`, `file`, `role` (`music`, `effect` or `callout`), `volume` (0..1), `loop`,
 `loop_start_s` (where a looping music bed loops back to). Music only (format 2): `fade_s`
@@ -372,6 +376,7 @@ world), `orbit` (`radius`). `easing` is one of `linear`, `in`, `out`, `in_out`,
 | `kind` | One of the game kinds of section 2 |
 | `title`, `objective` | The title card: "Chase" / "Reach the warship" |
 | `length_s` | How long it runs; 0 or absent: until a win or lose condition |
+| `dots_band_top` | Dot-matrix screens (PAD-1676): this phase's own band of the stage (1360x340 from here); absent: the stage's `stage.dots.band_top` |
 | `music` | A sound whose role is music |
 | `background` | Layers: `picture`, `speed` (scroll, pixels a second), `y`, `tile`, `alpha` |
 | `settings` | The kind's own settings (below); the schema checks them against the kind |
@@ -589,8 +594,8 @@ flow:   c_intro (clip "intro")
 
 The engine (PAD-1657) never draws. Each step it fills a **draw list**; a thin backend per
 place draws it: WebGL in the app (PAD-1659), the game's GL frame on Spike 2 (PAD-1655)
-and Spike 3 (PAD-1673), the Allegro draw hook on JJP (PAD-1674), each Spooky runtime's
-own (PAD-1675), a dots renderer on CGC and Spike 1 dot-matrix titles (PAD-1676/1677).
+and Spike 3 (PAD-1673), the Allegro draw hook on JJP (PAD-1674), on Spooky one software backend in a
+native library every runtime that can loads (PAD-1675, `pad1675_video_modes_on_spooky.md`), a dots renderer on CGC and Spike 1 dot-matrix titles (PAD-1676/1677).
 
 ### Determinism
 
@@ -691,12 +696,17 @@ scale `s = min(W / 1360, H / 768)`, centred: a stage point `(x, y)` lands at
 `clear`. Never stretched.
 
 - Spike 2 is 1360x768: `s = 1`, no bars.
-- A 1920x1080 screen: `s = 1.4118`. The packer may offer sharper art at the screen's
-  scale (PAD-1673); the stage stays the same.
+- A 1920x1080 screen (Spike 3): `s = 1080 / 768 = 1.40625` (16:9 is a hair wider than the stage's 1360:768,
+  so the stage is 1912.5 x 1080 with 3.75 px bars left and right; PAD-1674 found the earlier `1.4118` here was
+  the width's ratio, which would cut 8 px off the stage's top and bottom). The runtime draws the whole stage at
+  that scale with linear filtering (PAD-1673); sharper art for it is in `video_mode_spike3.md`.
+- A 1680x1050 screen (16:10, a JJP cabinet's second choice): `s = 1.2353`, 51 px bars top and bottom.
 - A screen the game turns (portrait glass): the backend rotates the whole stage; the
   document does not change.
 - Titles whose screen differs (PAD-1672, 1674) get their own `W`, `H` in that ticket's
-  verdict table.
+  verdict table. On JJP the screen is the cabinet's monitor, not the title's: the game takes the best
+  the monitor offers of 1920x1080, 1680x1050, 1366x768 and 1360x768 (the image's `setdisplayconf`),
+  and the runtime reads the display's size each frame (`pad1674_video_modes_on_jjp.md`).
 
 **Dot-matrix screens** (128x32: CGC remakes, Spike 1 dot-matrix titles, PAD-1676/1677).
 They show a 4:1 band of the stage: 1360x340 from `stage.dots.band_top` (default 214,
@@ -706,6 +716,86 @@ shades of the dot colour on a mono panel, the remake's palette on a colour one).
 are not shrunk: the dots renderer draws them with a dot font at dot size, laid out on
 the same anchor. The editor shows the band and a "dots" preview (PAD-1676) so a maker
 can keep the action inside it.
+
+As built (PAD-1676): `engine/vm_dots.c` is the dots renderer, one C file the dot-matrix machines' runtimes and the
+app's WebAssembly both carry, so the app's dots preview and the machine's panel are the same dots by construction (the
+proof compares them dot for dot). It samples the band 2 x 2 a dot (a sample every 5.3125 stage px), inverts each quad
+exactly as the WebGL backend places it, blends premultiplied (normal and add), averages a dot's samples in linear
+light and quantises: 16 levels a channel on a colour panel (the "dots" style: coloured dots; CGC's LCD shows any
+colour), or 16 shades of one dot colour on a mono one. Pictures are sampled from 1/8 copies made once in
+`core/video_mode/dots.py` (the same bytes for the app and the card; Night Harbour's are 83 KB). Words: the engine keeps
+each run of words it lays out (`vm_wordrun`, beside the draw list, never hashed, so no hash changed), and the renderer
+draws them in PAD's 3 x 5 dot font (tools/pinheck_emu/tinyfont.py) at a whole number of dots a font pixel, centred on
+the run's anchor, its outline as the font grown by half a dot. Two rules the band needs, found on the worked example:
+**the HUD is pinned** (words on the stage but outside the band are moved to the panel's nearest edge, a run that would
+cover one pinned there before it moving a line in, as a dot-matrix game keeps its score in view; words off the stage
+stay off), and **a phase may move the band** (`phases[].dots_band_top`; the stage's `stage.dots.band_top` otherwise):
+Night Harbour's chase plays at the stage's foot (428, the player's boat), its boss near the top (200), so no one band
+showed both. The editor has the two fields ("Dots band", in the phase and stage groups) and its Glass overlay shows
+the phase's band; the player has a Stage / Dots switch that adds the 128 x 32 panel under the stage, drawn by the
+WebAssembly renderer, with the band outlined on the stage.
+
+### Chicago Gaming's remakes (PAD-1676)
+
+CGC has no mode SDK; what it has is PAD-877's code mods (`pad_mods/` C, built against the card's own glibc 2.13 by the
+Write). The remakes' program (`emumm`: CGC's WPC-95 emulator running the Williams ROM, CGC's LCD, menus and sound on
+top; one thread; it keeps its symbols) gives a video mode everything it needs at two places it already calls, with
+nothing new asked of the machine:
+
+- **The freeze is CGC's own.** The main loop asks `sam_dmd_need_override()` ("is my menu or an error screen up?") and,
+  while it says yes, stops stepping the 6809 and draws CGC's overlay: the Williams game stands still where it is, the
+  ball held, flippers and rules dead, the board exchange (`io`) and sound going on. The runtime rewrites that function
+  (by name) to also say yes while a video mode plays. On the rig, no coil fired while a play ran.
+- **The drawing is at the frame flip.** The LCD gets each frame through libdrm's `drmModeSetCrtc`; the runtime
+  (preloaded) wraps it and, before the frame goes out, steps the engine by wall time (60 a second, at most 4 a frame),
+  draws the dots and paints them over the DMD's place on that frame (Medieval Madness: 128 x 32 dots of 10 px from
+  y 150 of the 1280 x 768 LCD, round dots on black). It follows the frame buffers from libdrm's own calls (`open`,
+  MAP_DUMB, `mmap`, `drmModeAddFB`).
+- **The buttons** are the program's own switch state: the left and right flipper buttons (bank 1 bits 3 and 1) and the
+  launch button (switch 11) as Action, read as levels; the frozen ROM sees none of it.
+- **Start**: in a game (the ROM's players count, RAM 0x170D, is 1-4), the game's own video mode lit (Medieval Madness's
+  rules light it after F-I-R-E is spelt as often as its LANE VIDEO setting asks, 8 by default: RAM 0x02CB bit 3) and the
+  ball settled in the LEFT POPPER: the game's flag is cleared (its own video mode never plays as well) and ours starts.
+  Medieval Madness collects its video mode at a shot the rig does not model as a hole, so the LEFT POPPER is the hold
+  this runtime uses; the game's own lit rule is what earns it.
+- **Pays**: through PAD-1668's `vm_pays.h`, the app player's own calculator (the document's `pays` compiled by
+  `pays.py` into the library), its points into the player up's score in the ROM's own BCD (RAM 0x16A0, 5 bytes a
+  player; player up 0x1166). The add-a-balls, extra balls and jackpots it counts are logged, not given yet (item 3
+  below). Then the freeze lifts and the game kicks the ball out of the popper by its own rules.
+- **Ends from outside**: CGC's menu or an error screen coming up, or the game no longer in play, end the play with no
+  award.
+- **On the card**: the Write builds `pad_video_modes.so` beside the program (one video mode a card, the first by name)
+  and puts one preload line in `launch.sh`, before the line that starts the program (and takes it out when the project
+  has no video mode); `modes/` never ships. Titles are a table (`plugins/cgc/video_modes.py` TITLES): what was read
+  off each title on the rig. Only Medieval Madness is mapped; the others are refused by name.
+
+The proof (rig, hidden, muted; `scripts/proof_pad1676_rig.py`, results in `pad1676_cgc_video_modes.md`): Night Harbour
+in dots style inside Medieval Madness 3.0, the win and the loss replayed from the app's recordings, ended on the desk's
+own END lines (steps, hash, outcome, score), their dots on the LCD the desk's dot for dot at every chosen step, and the
+app's WebAssembly dots the native's at every one of them.
+
+**What a full mode maker on CGC would take beyond this:**
+
+1. **Every remake mapped.** Attack From Mars, Monster Bash and Cactus Canyon each need their table row read off the
+   rig: scores, players, player up, their own video-mode flag (where they have one) and the hole that holds the ball,
+   the DMD's place on the LCD. Cactus Canyon runs CGC's own engine (`pin`, no 6809): its freeze, switches and scores
+   are other names (`z5_*`), and Pulp Fiction (SDL/GLES, no DMD) would need a backend of its own.
+2. **The game's own collect shot.** Starting exactly where the game would collect its video mode needs that shot per
+   title (on Medieval Madness it is not one of the three holes the rig models), so the ball is held where the game
+   itself would hold it.
+3. **The other awards.** `add_a_ball`, `extra_ball`, `light_jackpot`, `multiplier` and `saved_value` reach into each
+   ROM's own rules (its extra-ball count, its jackpot flags): an address and a way to set each, per title, proven.
+4. **Sound.** The remakes play CGC's own sound engine (DCS replacement, `audio_play_sound`); a mode's music and calls
+   need its sounds packed as CGC's and played through that engine while the 6809 is frozen (CGC's menu plays its own
+   sounds the same way), with ducking of whatever the frozen game left playing.
+5. **Clips.** No clip plays on a dots panel today (a clip card stands 2 s, as in the app with no file); dot-matrix clips
+   would be the 1/8 frames of the clip run through the same renderer, or a WPC-style animation in the card's art.
+6. **Several video modes a card**, each with its own start (the game's lit rule, a hole, a combo), and the operator's
+   on/off and length setting in CGC's own menu (`sam_menu_adj*`).
+7. **The real machine.** The rig answers libdrm and the boards; on a BeagleBone the frame flip, the switch state while
+   frozen (`io` keeps running under CGC's menu, so it should) and the cost of drawing 4096 dots in software (about
+   1280 x 320 pixels a frame) on the Cortex-A8 must be measured, and the engine step against the 2 ms budget.
+8. **Spike 1 dot-matrix titles** (PAD-1677) take the same renderer; only their runtime is new.
 
 ### The engine (PAD-1657)
 
@@ -1072,7 +1162,10 @@ plus the font tables the file will carry (0.04%). PAD-1655's frame costs are her
 the game's GL thread, the list build on the tick, pictures sent a frame, sets at once); "things
 alive" and "engine step" are the engine's own (PAD-1657 on the desk, PAD-1660 on Spike 2), and what the emulator cannot see
 is the real GPU's fill (PAD-575): 1500 quads draw about 6.8 screens of pixels a frame, so the
-runtime's budget line ("frames went to the glass") is the meter on a real machine. **The other
+runtime's budget line ("frames went to the glass") is the meter on a real machine. **Spike 3 is measured** (PAD-1673 in the emulator, `video_mode_spike3.md`): the same runtime and set
+file in `mode64.so`, drawn at the game's own page flip; the worked example held 7,753 KB on GL, the runtime read
+a largest picture side of 4096, and our part of a frame was 0.07 to 0.09 ms. Its GPU (the CM4's V3D) keeps
+pictures in system memory, not a carve-out, so 128 MB stays a share of what the game leaves. **JJP is measured where it says so** (PAD-1674, on Wonka 03.03 in the emulator: `pad1674_video_modes_on_jjp.md`). **The other
 columns are placeholders** until each
 platform ticket measures its own and replaces its column; PAD-1658's cost report and PAD-1669's
 budget meter read this table through `budgets.py`, and `tests/test_video_mode_pack.py` keeps the
@@ -1080,18 +1173,18 @@ two in step (memory, largest atlas, card space, texel format, how the card holds
 
 | Budget | Spike 2 | Spike 3 | JJP | Spooky | Dots (CGC, Spike 1) | Placeholder until |
 |---|---|---|---|---|---|---|
-| Pictures in memory (packed atlases, after premultiply) | 48 MB | 128 MB | 96 MB | 96 MB | 4 MB | Spike 2 measured (12 MB run, 48 MB kept); PAD-1673 / 1674 / 1675 / 1676 |
+| Pictures in memory (packed atlases, after premultiply) | 48 MB | 128 MB | 96 MB | 96 MB | 4 MB | Spike 2 measured (12 MB run, 48 MB kept); Spike 3 measured (PAD-1673: 7.6 MB run, 128 MB kept, its GPU's pictures in system memory); PAD-1674 / 1675 / 1676 |
 | Texel format in memory | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | RGBA8, 4 bytes | Spike 2 measured; same |
-| Atlases on the card | raw (`.padgfx`, mapped in) | compressed | compressed | compressed | compressed | Spike 2 measured; same |
-| Largest atlas | 2048 x 2048 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 512 x 512 | Spike 2 measured (the emulator's GL takes 4096); same |
+| Atlases on the card | raw (`.padgfx`, mapped in) | raw (`.padgfx`, mapped in) | compressed (a PNG a picture, Allegro premultiplies as it loads) | raw (premultiplied `<slug>.a<N>.rgba`: libpadvm reads them as they are) | compressed | Spike 2 measured; Spike 3 measured (the same set file and loader, mode64.so); same |
+| Largest atlas | 2048 x 2048 | 4096 x 4096 | 4096 x 4096 | 4096 x 4096 | 512 x 512 | Spike 2 measured (the emulator's GL takes 4096); Spike 3 measured (the runtime read 4096 off its GL, and the CM4's V3D 4.2 takes 4096); same |
 | Things alive at once | 300 | 500 | 400 | 400 | 100 | desk measured (PAD-1657: 306 alive, ~33 us a step on x86); then each platform |
 | Quads drawn a frame (things + glyphs + particles) | 1500 | 3000 | 2000 | 2000 | 400 | Spike 2 measured (1500 at 30 a second); same |
 | Draw calls a frame (one per atlas and blend run) | 16 | 32 | 24 | 24 | n/a | Spike 2 measured (4 to 6 for packed art, 512 still held); same |
-| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | to measure | to measure | to measure | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); PAD-1673 / 1674 / 1675 / 1676 |
-| Draw list build on the tick | 0.75 ms | to measure | to measure | to measure | to measure | Spike 2 measured (0.12 to 0.15 ms at 300 quads, 0.55 to 0.75 at 1500); same |
-| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | to measure | to measure | to measure | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); same |
-| Picture sets loaded at once | 8, up to 96 MB a set | to measure | to measure | to measure | to measure | Spike 2: the runtime's own limits (PAD-1655); same |
-| Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform |
+| Drawing's part of a frame (the game's GL thread, average) | 0.3 ms | 0.3 ms | 0.2 to 0.7 ms measured | none on the game's thread but a texture upload: libpadvm draws on a thread of its own, 12.6 to 15.1 ms a frame measured (software, PAD-1675) | to measure | Spike 2 measured (0.1 ms at 300 quads, 0.1 to 0.3 at 1500); Spike 3 measured (0.07 ms at 338 quads, 0.08 to 0.09 at 150 to 170, 6.4 ms worst); PAD-1673 / 1674 / 1675 / 1676; PAD-1674 measured on Wonka (Mesa's software GL: a real GPU is faster) |
+| Draw list build on the tick | 0.75 ms | 0.75 ms | in the engine step | to measure | to measure | Spike 2 measured (0.12 to 0.15 ms at 300 quads, 0.55 to 0.75 at 1500); Spike 3 measured (0.10 ms at 338 quads, 0.03 at 150 to 250); same; PAD-1674: the list is built by the step itself (no tick of its own) |
+| Pictures sent to the GPU a frame (a set loads over several) | 6 MB | 6 MB | 2 pictures a frame (a 7.6 MB set in 0.25 to 0.5 s) | one frame a frame (the stage at its own size, 4 MB), the GPU scales it | to measure | Spike 2 measured (a 12 MB set took 2 frames, the worst 22 ms); Spike 3: the same runtime's limit; same; PAD-1674 measured on Wonka |
+| Picture sets loaded at once | 8, up to 96 MB a set | 8, up to 96 MB a set | 1 on the GPU (one play at a time), every video mode's in memory | to measure | to measure | Spike 2: the runtime's own limits (PAD-1655); Spike 3: the runtime's own limits, as Spike 2's; same; PAD-1674: the runtime's own |
+| Engine step on the machine's CPU | 2 ms | 1 ms | 2 ms | 2 ms | 2 ms | PAD-1660 on Spike 2 (desk: ~300 us on emulated ARM); then each platform; PAD-1674 on JJP: 0.03 to 0.05 ms measured on Wonka (x86 in the emulator) |
 | Card space for one video mode (pictures, sounds, clips) | 128 MB | 256 MB | 256 MB | 256 MB | 16 MB | PAD-1658 / each platform |
 | Sounds | 16 calls, its own music and 6 more beds (the mode sound route; not raised) | as Spike 2 | per runtime | per runtime | per runtime | PAD-1667 |
 
@@ -1241,16 +1334,16 @@ Status is kept current here as tickets land.
 | 1 | PAD-1657 | The engine: one C core, native and WebAssembly; the compiler from this format | PAD-1654 | released (v1.646.0) |
 | 1 | PAD-1658 | Pictures: sprite sheets, animations, backgrounds, atlases, the cost report | PAD-1654 | released (v1.643.0; Spike 2 card cost checked by PAD-1679, v1.644.0) |
 | 2 | PAD-1659 | In the app: play it at 60 fps with keyboard or gamepad | PAD-1657, 1658 | released (v1.647.0) |
-| 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | queued |
+| 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | released (v1.660.0) |
 | 3 | PAD-1661 | Editor: the stage, the layers and the inspector | PAD-1659 | released (v1.648.0) |
 | 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | on its branch |
 | 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | queued |
 | 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | queued |
-| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | queued |
+| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | done, waiting to ship (`pad1672_video_modes_every_spike2_title.md`) |
 | 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
-| 3 | PAD-1674 | JJP | PAD-1660 | queued |
-| 3 | PAD-1675 | Spooky | PAD-1660 | queued |
-| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | queued |
+| 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
+| 3 | PAD-1675 | Spooky | PAD-1660 | done on its branch: every Unity title, Rick and Morty (P-ROC) and Looney Tunes (Godot) play, proven; pinHeck and Alice Cooper cannot (`pad1675_video_modes_on_spooky.md`) |
+| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done, waiting to ship (the dots renderer, the app's Dots view, Medieval Madness) |
 | 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | queued |
 | 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
 | 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |

@@ -7938,6 +7938,18 @@ store is cleared) and each change is kept; a game's start, a ball's end and the 
 variable may be saved too (key `shared:<name>`: every mode naming it keeps the same value); a mode's own is
 `<slug>:<name>`. New Game Plus is a Set block putting the chapter back to 0.
 
+## The operator's VIDEO MODES (PAD-1668)
+
+A card that carries a video mode (a `modes/<slug>/video_mode.json` of the Video modes tab) gets **VIDEO MODES** in the
+game's own service menu (`menu_settings.VIDEO_MODES`, beside CO-OP PLAY and HANDICAP; help line "Video modes: 0 = Off,
+1 = Short, 2 = Normal, 3 = Long"), Normal to start with. A mode reads it with
+
+    int pm_video_modes(void);   /* 0 Off, 1 Short, 2 Normal, 3 Long; 2 when the card has no such setting */
+
+read from the row each call, so an operator's change counts at once. The Write puts `videomodes.cfg` beside the
+runtime (`video_modes_setting.cfg_text`: `setting <the row's value: an address, or MSET_BASE + 4k on the shared
+rows>`); without it (no video mode, no spare row left) or with a value that is not mapped, the answer is 2.
+
 Proof (emulator, X-Men LE and Pro 0.98; `docs/plans/pad1402_saved_progress.md`): a 2-player game and a 1-player game
 counted each player's balls and everyone's total on from the store, power cycles kept them, and a factory reset (the
 title's NVRAM wiped) put the row back at Clear: the runtime cleared the store and the next game counted from 1. A
@@ -8106,6 +8118,81 @@ and how many carried the list, quads a frame, the runtime's part of a frame in m
 the tick, the pictures on the GPU and the process's memory. The numbers measured in the emulator are in
 `docs/plans/video_mode_spike2_drawing.md`.
 
+## Video modes for C authors: where to start (PAD-1670)
+
+A video mode needs no C: the Video modes tab makes one from game kinds and rule cards, and New mode > Video mode starts
+one from a whole game. This section is for a C author who wants to read how one works, drive one from a mode of their
+own, or add code of their own to one.
+
+**Start from a starter.** Three whole games ship with the app, each a `video_mode.json` with its art, sounds and clips
+(placeholders made for PAD), in `pinball_decryptor/core/video_mode/starter_games/<id>/`:
+
+| Starter | Its phases (game kinds) |
+|---|---|
+| `night-harbour` | a chase (steer between lanes, fire, dodge, pick up), a boss (hit its weak points with Action as the sight passes), alternate the flippers to get away |
+| `star-hopper` | a thrust flight (hold Action to climb, right flipper fires), a boss (the mothership's engines), a tug (hold the flipper shown and mash Action; alternate to shake off a grab) |
+| `rooftop-showdown` | rhythm (press on the beat), a sequence from memory, fast dodges, a shield held |
+
+Each runs intro clip, phases, then a won or a lost clip. The document's format is `video_mode.schema.json` beside the
+engine; each key is described in `docs/plans/video_mode_maker.md` section 3.
+
+**The engine** is one C file set, `pinball_decryptor/core/video_mode/engine/` (`vm_engine.h` says how to use it): the
+same C runs in mode.so on the machine, in the app's player (WebAssembly) and in the tests. The compiler
+(`core/video_mode/compiler.py`) turns a document into a pack; then:
+
+```c
+static vm_engine e;                 /* about 0.6 MB: keep it static */
+vm_load(&e, pack, pack_len);
+vm_start(&e, 1, 0);                 /* the play's seed (the app plays seed 1), the level */
+while (vm_step(&e, buttons)) {      /* once every 1/60 s; buttons: VM_IN_LEFT | VM_IN_RIGHT | VM_IN_ACTION held,
+                                       VM_IN_CLIP_DONE when the clip the engine asked for has ended */
+    /* e.list is this step's draw list; e.events[] and e.cues[] what happened and what to play */
+}
+```
+
+The engine never draws and never reads a clock: the same pack, seed and buttons give the same draw list, step for
+step, on every machine.
+
+**Try one without a machine.** `python -m pinball_decryptor.core.video_mode.harness <video_mode.json> --bot` plays it
+with the engine's test player and prints what happened (phases won and lost, clips, the end); `--inputs <file>` plays a
+recording (one byte of `VM_IN_*` bits a step, as the app's player saves), `--record <file>` writes one, `--engine wasm`
+runs the app's own build (needs Node).
+
+**The match check.** A run's last line is `END steps=N hash=H outcome=O score=S`: H is a hash of every step's draw
+list. The same document, seed and buttons give the same H natively, in the app's player and on the Spike 2's ARM build
+of mode.so; that is how "what you play in the app is what the machine plays" is checked, with your art in or the
+starter's (`tests/test_video_mode_starters.py` swaps every picture of each starter and checks all three). On the
+machine the runtime logs the same line (`vm <slug>: END ...`), so a recording replayed there must end on the same H
+(below, "A video mode on the machine").
+
+**Play one from your own mode.** A video mode is a code mode of its own in mode.so. Your mode asks for it and hears how
+it went through one shared struct (`vm_link.h`, the same a blocks mode's Play video mode step uses):
+
+```c
+#include "vm_link.h"
+PAD_VM_LINK(night_harbour);         /* pad_vm_night_harbour: the video mode's folder, anything not a letter, digit or _ made _ */
+static unsigned asked;
+static void play_it(void)
+{
+    if (!pad_vm_night_harbour.present) { pm_log("no video mode on this card"); return; }
+    pad_vm_night_harbour.ask_mult = 1;                  /* a multiplier earned before it, 1 none */
+    asked = ++pad_vm_night_harbour.ask;                 /* it starts over your mode, which stands still under it */
+}
+static void on_tick(void)
+{
+    if (asked && pad_vm_night_harbour.answered == asked) {
+        asked = 0;
+        if (pad_vm_night_harbour.won) pm_log("won %d phases", pad_vm_night_harbour.phases_won);
+        /* also: played, points, score, kills, pickups, add_a_balls, extra_balls, jackpots, multiplier */
+    }
+}
+```
+
+**Code of your own inside one.** A custom phase calls a step function of yours every play step: "A video mode's own
+step" below. It runs only where your C is (the machine), not in the app's player.
+
+**Its sizes and where it plays.** MODE_LIMITS.md, "Video modes": every platform and what it takes.
+
 ## A video mode on the machine (PAD-1660)
 
 A video mode (the Video modes tab, `<project>/modes/<slug>/video_mode.json`) goes on the card as a code mode of its
@@ -8129,7 +8216,7 @@ card, `/dump` under Try it); `pad_modes.zip` carries the source and leaves `mach
 **A play** (`vm_runtime.h`): Start mode now (`/dump/<slug>.start`) in a game; `pm_begin`, then `pm_screen_game(1)` (the
 ball held where it waits, the flippers dead, the four buttons the mode's, the ball search waiting); the picture set
 loads (the engine waits for it, at most 3 s); the game's music fades. Each tick the engine steps 60 times a second of
-the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step);
+the game's clock, its buttons the flipper buttons and Action as held (a tap inside a step reads held for that step; a cabinet with no Action button, whose buttons.cfg names none, plays Action with Start, which a screen game hides from the game too: PAD-1672);
 its sound cues go out through `vm_sound.h`; a clip card plays the mode's clip full screen (`pa_clip_full`) with nothing
 of ours over it and tells the engine when it ended (a clip with no file stands as the engine's card 2 s, as in the
 app); the newest list is drawn at the game's next frame, the game's display covered while the list says so. The end,
@@ -8142,6 +8229,8 @@ For the emulator only (never on a machine): `/dump/<slug>.replay` (`seed S level
 `/dump/<slug>.inputs` (the app player's recording, one byte a step) instead of the cabinet's; `/dump/<slug>.holds`
 names steps the engine stops at (its list stays on the glass) until `/dump/<slug>.go` appears. That is how a frame on
 the machine is compared with the app's at the same step (`scripts/proof_pad1660_rig.py`).
+
+Where it can play (PAD-1672): every Spike 2 title's newest version, proven in the emulator (`docs/plans/pad1672_video_modes_every_spike2_title.md`, `modes/newbuild/vmjob.sh`). The title profile's part `video` (`mode_project._video_cannot`) is off on Spike 3 and on a port without the screen game's sites (`VIDEO_SITES`, the buttons read on their own level, `data plunger_device`): the Modes tab marks the video mode's row "not on this game" with the reason, the change scan says Write stops at it, and Write and Try it refuse it (`code_plan`).
 
 What it pays into the pinball game and how a game starts it are PAD-1668's; Try it from the video mode editor is
 PAD-1669's.

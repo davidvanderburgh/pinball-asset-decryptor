@@ -70,10 +70,11 @@ for k in $(seq 1 8); do
     for m in $(seq 1 16); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
     echo "[play] menu after $m step(s): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"; $P sw "$SLOT" "START BUTTON"; sleep 8
   fi
-  grep -q "in_game 0 -> 1\|\[probe\] in game" $L && break
+  grep -q "in_game 0 -> 1\|\[probe\] in game${GAME_SEEN:+\|$GAME_SEEN}" $L && break   # GAME_SEEN: a mode's own line (PAD-1673)
 done
 echo "[play] game after $k start press(es)"; sleep 3
-for k in $(seq 1 6); do out=$(plunge); echo "[play] plunge $k: $out"; echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+# PLUNGE=0 (PAD-1673): the first ball is left in the shooter lane (a screen game holds it there)
+[ "${PLUNGE:-1}" = 1 ] && for k in $(seq 1 6); do out=$(plunge); echo "[play] plunge $k: $out"; echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
 grep -a "turned round" $B | tail -1 | sed 's/^/[play] /'
 
 case ${PROOF:-game} in

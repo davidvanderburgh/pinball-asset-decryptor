@@ -129,6 +129,19 @@ GAME_SHOW_PORTS = frozenset(p.stem for p in (SDK / "ports").glob("*.port")
                             if _plays_shows(p.read_text(encoding="utf-8")))
 
 
+#: PAD-1672: the Spike 2 ports a video mode cannot play on: older versions, which PAD-1656 did not give the screen
+#: game's sites (the buttons hidden, the flippers off, the auto plunger held, no player added). Every newest build can.
+NO_VIDEO = frozenset("""aerosmith_le-1.15 avengers_infinity_le-1.09 avengers_infinity_le-1.10 avengers_infinity_pro-1.10
+    batman-1.13 deadpool_le-1.14 dungeons_and_dragons_le-1.00 dungeons_and_dragons_le-1.10 dungeons_and_dragons_pro-1.10
+    foo_fighters_le-1.04 foo_fighters_pro-1.04 godzilla_pro-1.15 guardians_le-1.14 iron_maiden_le-1.16 john_wick_le-1.01
+    king_kong_le-0.97 king_kong_le-1.00 king_kong_pro-0.97 mando_le-1.44 metallica_spike-1.03 metallica_spike-1.04
+    rush_le-1.18 star_wars_le-1.30 stranger_things_le-1.12 sword_of_rage_le-1.18 turtles_pro-1.58""".split())
+
+
+def _video(name):
+    return {"video"} if name in NO_VIDEO else set()
+
+
 def _mb(name):
     """Item 167: a multiball of the mode's own is a part every port names the call for, greyed
     until the build is emulator-proven (MULTIBALL_PROVEN); the PORTS table says nothing of it."""
@@ -175,7 +188,7 @@ def test_a_profile_per_port(name):
     assert port_shots == shots and len({n for n, _m in p.shots}) == len(p.shots)
     assert p.shot_mask_bits == bits and p.proven is proven
     cannot = (set(cannot) - {"multiball", "ball_save", "magnet", "scoop", "coils", "shield", "shaker", "shows",
-                             "wizard", "building", "roster", "challenge", "place", "done"}) | _mb(name)         | (set() if name in MP.PLACE_PROVEN else {"place"})          | (set() if name in MP.DONE_PROVEN else {"done"}) | (set() if name in MP.WITH_PROVEN else {"with"})            # PAD-710: a game mode's place where proven; PAD-747: the game's modes completed
+                             "wizard", "building", "roster", "challenge", "place", "done"}) | _mb(name)         | (set() if name in MP.PLACE_PROVEN else {"place"})          | (set() if name in MP.DONE_PROVEN else {"done"}) | (set() if name in MP.WITH_PROVEN else {"with"}) | _video(name)            # PAD-710: a game mode's place where proven; PAD-747: the game's modes completed
     assert {part for part in MP.PARTS if not p.can(part)} == cannot
     for part in MP.PARTS:
         assert bool(p.why_not(part)) == (part in cannot)
@@ -370,7 +383,8 @@ def test_godzilla_pro_1_15_is_unchanged_and_is_what_its_port_says():
     # PAD-710: a game mode's place is offered where proven in the emulator; PAD-714 proved Pro 1.15's (Hedorah)
     assert all(g.can(part) for part in MP.PARTS if part not in _mb("godzilla_pro-1.15")
                and not (part == "done" and "godzilla_pro-1.15" not in MP.DONE_PROVEN)   # PAD-747: where proven
-               and not (part == "with" and "godzilla_pro-1.15" not in MP.WITH_PROVEN))  # PAD-1537: where proven
+               and not (part == "with" and "godzilla_pro-1.15" not in MP.WITH_PROVEN)   # PAD-1537: where proven
+               and part != "video")                                    # PAD-1672: 1.15 has no screen game sites
     assert not any(g.can(part) for part in _mb("godzilla_pro-1.15"))   # item 167: greyed until proven
     derived = MP.profile_from_port(MP.port_path(g))
     assert derived.why_not("multiball") == g.why_not("multiball")

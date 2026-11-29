@@ -632,6 +632,8 @@ class ModePlan:
     records_file: str = ""
     #: PAD-1402: ``saved.cfg`` beside the mode files, the modes' saved progress ("" = none)
     saved_file: str = ""
+    #: PAD-1668: ``videomodes.cfg`` beside the mode files, the service menu's VIDEO MODES row ("" = none)
+    videomodes_file: str = ""
     #: PAD-1403: ``buttons.cfg`` beside the mode files, the cabinet buttons as shots ("" = none)
     buttons_file: str = ""
     #: PAD-446: the names of the modes on the card ([] for a card of random clips only)
@@ -875,7 +877,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          idle_prof=None, handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
-         scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None):
+         scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
+         video_setting=0):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -940,7 +943,11 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     PAD-1589: *access* (``{"cvd": preset, "cvd_setting": row, "spoken": bool, "spoken_setting": row}``) puts
     ``access.cfg`` beside the mode files (colour-blind insert colours, spoken scores: :mod:`.accessibility`); with
     nothing else it is a plan of its own, for *access_prof*, and the file says the card has no modes (they change no
-    score, so the card stays on Insider Connected)."""
+    score, so the card stays on Insider Connected).
+
+    PAD-1668: *video_setting* is the live value of the service menu's VIDEO MODES row the engine added (0: none, the
+    video modes play as made); with a video mode among the code modes it puts ``videomodes.cfg`` beside the mode
+    files."""
     from . import mode_assets
     log = log or (lambda *a, **k: None)
     modes = card_modes(project, project_modes(project)) if modes_on else []
@@ -1097,7 +1104,9 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         result.lines += describe_code(code, result, prof=prof, project=project)
     stock_plan(project, result, tree)
     result.mode_names = [spec.name for _s, spec in modes] + [c.name for _s, c in code]
-    if getattr(prof, "button_shots", ()):              # PAD-1403: the cabinet buttons as shots
+    # PAD-1403: the cabinet buttons as shots; PAD-1673: on Spike 3 (no button shots there) the buttons as levels alone,
+    # for a code mode's pm_input and a video mode's screen game
+    if getattr(prof, "button_shots", ()) or (arch == "a64" and code):
         buttons_into(result, game_elf, scratch, prof, modes, code)
     if variants:
         variants_into(project, result, stock_bank, tree, only=False, log=log, progress=progress,
@@ -1130,6 +1139,10 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         records_into(result, game_elf, scratch, records)
     if saved:                                        # PAD-1402
         saved_into(result, game_elf, scratch, saved_setting)
+    if video_setting and code:                       # PAD-1668: VIDEO MODES, when a video mode is on the card
+        from . import video_modes_setting as VMS
+        if VMS.wanted(project, code):
+            video_modes_into(result, scratch, video_setting)
     return result
 
 
@@ -1201,6 +1214,20 @@ def saved_into(result, game_elf, scratch, setting=0):
     if not users:
         result.lines.append("saved progress: this game program's Insider logins were not found - each player's "
                             "progress is their player number's")
+    return result
+
+
+# ---- PAD-1668: VIDEO MODES ------------------------------------------------------------------------------------------
+def video_modes_into(result, scratch, setting):
+    """``videomodes.cfg`` for *result*'s card: where the service menu's VIDEO MODES row keeps its value *setting* (an
+    address, or the runtime's word on the shared MORE SETTINGS rows), for ``pm_video_modes()``."""
+    from . import video_modes_setting as VMS
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, VMS.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(VMS.cfg_text(setting))
+    result.videomodes_file = path
+    result.lines.append("video modes: %s" % VMS.HOW)
     return result
 
 
@@ -2800,6 +2827,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, SP.CFG_NAME)
             shutil.copyfile(result.saved_file, dst)
             extras.append(dst)
+        if getattr(result, "videomodes_file", ""):     # PAD-1668: videomodes.cfg, the VIDEO MODES row
+            from . import video_modes_setting as VMS
+            dst = os.path.join(out_dir, VMS.CFG_NAME)
+            shutil.copyfile(result.videomodes_file, dst)
+            extras.append(dst)
         if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
             from . import cabinet_buttons as CB
             dst = os.path.join(out_dir, CB.CFG_NAME)
@@ -3801,6 +3833,14 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
     from . import video_mode_build as VMB
     if not code:
         return result
+    # PAD-1672: a video mode goes on a card only where it can play: refused with the title's reason, as a code mode that
+    # would not load is (the Modes tab shows the same sentence on the video mode's row)
+    videos = [slug for slug, _spec in code if VMB.is_video(project, slug)]
+    if videos and not prof.can("video"):
+        raise ModeWriteError("video mode%s %s cannot go on this card: %s Leave %s out of the project (or move %s to "
+                             "another) to write the rest." % (
+                                 "s" if len(videos) > 1 else "", ", ".join(videos), prof.why_not("video"),
+                                 "them" if len(videos) > 1 else "it", "them" if len(videos) > 1 else "it"))
     padmode = os.path.join(tree, "padmode")
     os.makedirs(padmode, exist_ok=True)
     for slug, spec in code:
@@ -3811,7 +3851,7 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         result.asset_files.append((slug + CM.RUNTIME_SUFFIX, path))
-        result.asset_files.extend(VMB.set_files(project, slug))     # PAD-1660: a video mode's pictures beside it
+        result.asset_files.extend(VMB.set_files(project, slug, arch))   # PAD-1660: its pictures; PAD-1673: sharper
     result.code = list(code)
     result.object = compile_code_object([CM.source_path(project, s) for s, _c in code],
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,

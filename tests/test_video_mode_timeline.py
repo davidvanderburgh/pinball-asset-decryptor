@@ -399,7 +399,7 @@ def test_the_spike2_arm_build_plays_the_keyframe_goldens_the_same():
         t = _wsl_path(td)
         script = ("set -e; O=$(mktemp -d); F='-std=gnu17 -O2 -marm -mfloat-abi=hard -fno-stack-protector'; "
                   "arm-linux-gnueabihf-gcc $F -c %(e)s/vm_engine.c -o $O/e.o; "
-                  "arm-linux-gnueabihf-gcc -std=gnu17 -O2 -static -I%(e)s %(e)s/vm_cli.c %(e)s/vm_bot.c $O/e.o -o $O/vmrun; "
+                  "arm-linux-gnueabihf-gcc -std=gnu17 -O2 -static -I%(e)s %(e)s/vm_cli.c %(e)s/vm_bot.c %(e)s/vm_dots.c $O/e.o -o $O/vmrun; "
                   "qemu-arm-static $O/vmrun %(t)s/kf.pack --inputs %(t)s/kf.inputs --seed %(s)d --level %(l)d --max %(m)d --quiet | tail -1; "
                   "qemu-arm-static $O/vmrun %(t)s/kf.pack --max 6000 --quiet | tail -1; "
                   "qemu-arm-static $O/vmrun %(t)s/kf.pack --seek 0 --at 0,61,600,1199; rm -rf $O"

@@ -225,6 +225,8 @@ def _mode_names(MP, project, slugs):
     out = []
     for slug in slugs:
         name = getattr(specs.get(slug), "name", "") or ""
+        if not name:          # PAD-1670: a video mode is named by its document's title
+            name = MP.video_title(MP.mode_folder(project, slug))
         if not name:
             try:
                 name = CM.load(project, slug).name

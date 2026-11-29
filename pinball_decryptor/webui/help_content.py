@@ -1103,7 +1103,7 @@ HELP_CONTENT = {
             "- **Compare** puts up to 4 selected pictures side by side beside the "
             "**Colors** bar. Click one: the bar changes its colors while you see the "
             "others.\n"
-            "- Tick **Unlock extracted images** under Advanced to give the game's own "
+            "- Open the **Images** padlock under Advanced to give the game's own "
             "pictures a palette too. Detaching one, or locking again, puts the "
             "original back.\n"
             "- To keep a copy on your PC, right-click a row (or several) and pick "
@@ -1462,8 +1462,8 @@ HELP_CONTENT = {
          "A line of text in the Scenes layers has a palette too, and its own "
          "profile like a file.\n\n"
          "- A line you add has its own palette. The game's lines show a blue lock "
-         "until **Unlock extracted images and text** (Advanced, beside Preview "
-         "colors) is ticked.\n"
+         "until the **Text** padlock (Advanced, beside Preview "
+         "colors) is opened.\n"
          "- Most fonts have white letters the scene colors, so the profile goes into "
          "the color the line is drawn in.\n"
          "- A font whose letters have colors of their own (Godzilla's orange title "
@@ -3872,8 +3872,8 @@ def modes_games_rows(ports=None):
                                 ("shows", "light shows"), ("wizard", "mini-wizards"), ("roster", "battle slot"),
                                 ("challenge", "challenges"), ("place", "game mode places"),
                                 ("done", "starts on game modes completed"),
-                                ("with", "intros and outros for game modes"))
-                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747
+                                ("with", "intros and outros for game modes"), ("video", "video modes"))
+                 if p.can(k)]                     # PAD-381: what a mode may hold; PAD-392; PAD-615; PAD-710; PAD-747; PAD-1672
         if p.stack_note and p.can("stack"):
             also.append("waits for multiballs only")
         if not p.can("stack"):
@@ -3925,6 +3925,8 @@ def _modes_which_games():
                      "in its own color. **Real LEDs** previews that (give each insert its color "
                      "under Insert colors; white = not set); **All RGB** paints every insert in the "
                      "show's colors.\n"
+                     "- **Video modes:** a video mode (the Video modes tab) plays here, inside a game, on the "
+                     "flipper buttons and Action (Start where the cabinet has no Action button).\n"
                      "- **Never waits:** a mode can't be set to wait for the game's modes.\n\n"
                      "> **Not listed?** Pick the card anyway: the app works out its hooks. "
                      "Press Check this game (about two minutes) before trusting them. "

@@ -84,6 +84,26 @@
 /* PAD-349: Preview colors and, right of it, the advanced unlock in its own red box */
 .scenes-lookbar { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }
 .scenes-lookbar .look-row { flex: 1 1 300px; min-width: 0; }
+/* Simon, 2026-11-28: "Generally the screen should be as large as possible - those boxes should try
+   to stay on one line".  Each box keeps to one line, slimmer: a profile's name gives way first
+   (cut with "...", the whole name on hover), then a tick's words; the two boxes go one above the
+   other only when even that does not fit */
+.scenes-lookbar .look-row, .scenes-lookbar .unlock-box { flex-wrap: nowrap; padding: 4px 10px; gap: 4px 12px;
+  min-width: 0; }
+/* PR #57 review: each switch's box shrank as a whole, so its label was cut with its name (at a
+   1600 px window "Whole screen overl...", and that item's "none set" slid under the next eye).
+   The items are flattened into the row instead: the labels never shrink, the three names share
+   the cut down to 24 px each, and the boxes stack while the names would be squeezed (basis 700 =
+   the row with its names whole, about) */
+.scenes-lookbar .look-row { flex: 1 1 700px; max-width: max-content; }
+.scenes-lookbar .unlock-box { flex: 0 1 auto; }
+.scenes-lookbar .look-head { white-space: nowrap; flex: none; }
+.scenes-lookbar .look-item { display: contents; }
+.scenes-lookbar .look-item.unset > * { opacity: .55; }
+.scenes-lookbar .look-name { flex: 0 1 auto; min-width: 24px; max-width: 160px; margin-left: -6px; }
+.scenes-lookbar .chk { flex: none; }
+.scenes-lookbar .chk > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.scenes-lookbar .unlock-box > span { min-width: 0; flex: 0 1 auto; display: inline-flex; }
 .scenes-unlock { display: flex; align-items: center; gap: 6px 12px; padding: 8px 12px; border-radius: 8px;
   border: 1px solid var(--err); background: var(--err-soft); flex: 0 0 auto; }
 .tree-actions { gap: 2px; flex-wrap: wrap; }
@@ -387,9 +407,11 @@ html.bp-1180 .scenes-card { flex: 0 0 auto; height: 980px; }
 .sc-views { display: flex; align-items: stretch; gap: 6px; }
 .sc-views > .seg { flex: 1 1 auto; min-width: 0; }
 .sc-views > .sc-views-open { order: 2; flex: none; }
-.insp-top.insp-top-full { flex: 1 1 auto; max-height: none; }
-.scenes-inspector > .scenes-top.shut { flex: 0 0 auto; min-height: 0; }
-.scenes-top.shut > .scenes-contents { flex: 0 0 auto; min-height: 0; height: var(--layers-shut-h, 84px); }
+/* PAD-1694: the selection takes only the height it needs (scrolling when it needs more than is left), and the
+   list takes the rest: never less than its first two lines, never a blank gap above it when little is picked */
+.insp-top.insp-top-full { flex: 0 1 auto; max-height: none; min-height: 0; }
+.scenes-inspector > .scenes-top.shut { flex: 1 1 0; min-height: auto; }
+.scenes-top.shut > .scenes-contents { flex: 1 0 auto; min-height: 0; height: var(--layers-shut-h, 84px); }
 .tree-game.off { padding: 2px 8px; }
 .tree-game.off .tg-head { min-height: 22px; }
 /* Simon (2026-11-20): Filled in / Painted by the game boxes of their own, shaped as the panels round them */

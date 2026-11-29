@@ -170,6 +170,12 @@ pyinstaller \
     `# the video mode player (PAD-1659): the engine built for the browser, loaded by the page` \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.wasm:pinball_decryptor/core/video_mode/engine" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.js:pinball_decryptor/core/video_mode/engine" \
+    `# the starter video modes (PAD-1670): whole games to start from, copied into a project by New mode` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/starter_games:pinball_decryptor/core/video_mode/starter_games" \
+    `# the engine's C, which the machine builds compile (PAD-1660 Spike 2; PAD-1676 CGC, with the dots renderer)` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.c:pinball_decryptor/core/video_mode/engine" \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.h:pinball_decryptor/core/video_mode/engine" \
+    --add-data "$ROOT_DIR/pinball_decryptor/plugins/cgc/vm_cgc_runtime.h:pinball_decryptor/plugins/cgc" \
     `# Spike 3 LUKS2 verifier/decryptor: stern/spike3.py loads it by path at run` \
     `# time (_luks_otp(), four parents up from the plugin then` \
     `# stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
@@ -307,6 +313,10 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
+    --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
+    --hidden-import "pinball_decryptor.core.video_mode.dots" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \
@@ -321,6 +331,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mode_project" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_records" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
+    --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_flip" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_runtime" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_sounds" \

@@ -808,6 +808,11 @@ text block_rule_name_16    Trap
 site block_rule_17         0x001f619c 0xe59012b0 0xe351001e  # ctreasure::v[43]
 text block_rule_name_17    Treasure
 
+# ---- the game's Challenge list (PAD-615, portchallenge.py): each challenge's own start on the ball's start event ----
+# PAD-1668: no challenge list on this build - only the framework's take-an-extra-ball test (its movw/movt: the count byte)
+site  challenge_extra_ball 0x003723b0 0xe30132d4 0xe3403084
+site  extra_ball_award   0x003726e4 0xe92d4070 0xe1a06000
+
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x003ec018 0xe92d4ff0 0xe24dd0bc
 

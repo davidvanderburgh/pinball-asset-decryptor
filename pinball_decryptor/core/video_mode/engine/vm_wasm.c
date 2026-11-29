@@ -4,6 +4,8 @@
  * compiler emits by itself are here. */
 #include "vm_engine.h"
 #include "vm_bot.h"
+#include "vm_pays.h"
+#include "vm_dots.h"
 
 #define EXPORT(name) __attribute__((export_name(#name)))
 
@@ -22,14 +24,48 @@ static vm_engine E;
 static vm_bot B;
 static uint8_t pack[PACK_MAX];
 static int32_t words[VM_MAX_ENTRIES * 12 + 16];
+/* PAD-1668: the pays (below) */
+#define PAYS_MAX (VM_PAYS_HEAD + VM_PAYS_MAX * VM_PAY_WORDS)
+static int32_t pays_words[PAYS_MAX], pays_out[24], pays_mult = 1, pays_len_orig[VM_MAX_PHASES], pays_len_pct = 100;
+static vm_pay_table PT;
+static vm_pays PY;
 
 EXPORT(vmw_pack_buf) uint8_t *vmw_pack_buf(void) { return pack; }
 EXPORT(vmw_pack_max) int32_t vmw_pack_max(void) { return PACK_MAX; }
 static int32_t snap_n, snap_phase, seek_at;   /* PAD-1664's seek, below */
-EXPORT(vmw_load) int32_t vmw_load(int32_t len) { snap_n = 0; snap_phase = -1; seek_at = -1; return len < 0 || len > PACK_MAX ? VM_ERR_SHORT : vm_load(&E, pack, (uint32_t)len); }
+EXPORT(vmw_load) int32_t vmw_load(int32_t len) { pays_len_pct = 100; snap_n = 0; snap_phase = -1; seek_at = -1; return len < 0 || len > PACK_MAX ? VM_ERR_SHORT : vm_load(&E, pack, (uint32_t)len); }
 EXPORT(vmw_err_at) int32_t vmw_err_at(void) { return E.err_at; }
-EXPORT(vmw_start) void vmw_start(uint32_t seed, int32_t level) { vm_start(&E, seed, level); }
-EXPORT(vmw_step) int32_t vmw_step(uint32_t input) { return vm_step(&E, input); }
+/* PAD-1668: what the play pays into the pinball game (vm_pays.h, the machine's own calculator): the host copies the
+ * pays table into vmw_pays_buf and loads it; every start begins it, every step adds its events */
+EXPORT(vmw_pays_buf) int32_t *vmw_pays_buf(void) { return pays_words; }
+EXPORT(vmw_pays_max) int32_t vmw_pays_max(void) { return PAYS_MAX; }
+EXPORT(vmw_pays_load) int32_t vmw_pays_load(int32_t n) { return n < 0 || n > PAYS_MAX ? 0 : vm_pays_load(&PT, pays_words, (uint32_t)n); }
+EXPORT(vmw_pays_mult) void vmw_pays_mult(int32_t m) { pays_mult = m < 1 ? 1 : m; }
+static void pays_begin(int32_t level)
+{
+    if (!PT.ok) vm_pays_load(&PT, 0, 0);
+    vm_pays_begin(&PY, &PT, pays_mult, level, E.doc.sps);
+}
+/* the operator's length, as the machine scales it: every phase's clock pct of the document's, from the next start */
+EXPORT(vmw_length_pct) void vmw_length_pct(int32_t pct)
+{
+    if (pays_len_pct == 100) vm_pays_keep_lengths(&E, pays_len_orig);
+    pays_len_pct = pct < 1 ? 1 : pct;
+    vm_pays_lengths(&E, pays_len_orig, pays_len_pct);
+}
+EXPORT(vmw_pays_out) int32_t *vmw_pays_out(void)
+{
+    int32_t *o = pays_out;
+    o[0] = (int32_t)(uint32_t)(uint64_t)PY.points; o[1] = (int32_t)((uint64_t)PY.points >> 32);
+    o[2] = PY.add_a_balls; o[3] = PY.extra_balls; o[4] = PY.jackpots; o[5] = PY.multiplier; o[6] = (int32_t)PY.saved_set;
+    o[7] = PY.outcome; o[8] = PY.finished; o[9] = PY.flawless; o[10] = PY.video_score; o[11] = PY.kills;
+    o[12] = PY.pickups; o[13] = PY.best_combo; o[14] = PY.phases_won; o[15] = PY.phases_lost;
+    o[16] = (int32_t)PY.won_mask; o[17] = (int32_t)PY.lost_mask; o[18] = PY.mult; o[19] = PY.level;
+    return o;
+}
+EXPORT(vmw_pays_saved) int32_t vmw_pays_saved(int32_t i) { return i >= 0 && i < VM_PAYS_NAMES ? (int32_t)PY.saved[i] : 0; }
+EXPORT(vmw_start) void vmw_start(uint32_t seed, int32_t level) { vm_start(&E, seed, level); pays_begin(level); }
+EXPORT(vmw_step) int32_t vmw_step(uint32_t input) { int32_t r = vm_step(&E, input); vm_pays_step(&PY, &PT, &E); return r; }
 EXPORT(vmw_words) int32_t vmw_words(void) { return (int32_t)vm_list_words(&E, words, sizeof(words) / sizeof(words[0])); }
 EXPORT(vmw_words_buf) int32_t *vmw_words_buf(void) { return words; }
 EXPORT(vmw_events) vm_event *vmw_events(void) { return E.events; }
@@ -51,6 +87,7 @@ EXPORT(vmw_start_at) int32_t vmw_start_at(uint32_t seed, int32_t level, int32_t 
     E.doc.start_card = card;
     vm_start(&E, seed, level);
     E.doc.start_card = keep;
+    pays_begin(level);
     return 1;
 }
 EXPORT(vmw_card) int32_t vmw_card(void) { return E.card; }
@@ -247,4 +284,38 @@ EXPORT(vmw_key_insert) int32_t vmw_key_insert(int32_t t, int32_t pos, int32_t at
     tr->nkey++;
     for (i = 0; i < E.doc.ntrack; i++) if (i != t && E.doc.track[i].key0 >= at_i) E.doc.track[i].key0++;
     return 1;
+}
+
+/* ---- PAD-1676: the dots preview, the same renderer as the dot-matrix machines' ----------------------------------
+ * The host copies each picture's 1/8 copy (core/video_mode/dots.py, premultiplied RGBA) into vmw_dots_mem at an
+ * offset of its choosing and names it with vmw_dots_pic; vmw_dots draws the current list into 128 x 32 RGB dots. */
+#define DOTS_MEM (4 * 1024 * 1024)            /* the dots budget's pictures in memory (budgets.py) */
+static uint8_t dots_mem[DOTS_MEM];
+static vm_dots_pic dots_pics[VMD_MAX_PICS];
+static uint8_t dots_out[VMD_W * VMD_H * 3];
+EXPORT(vmw_dots_mem) uint8_t *vmw_dots_mem(void) { return dots_mem; }
+EXPORT(vmw_dots_mem_max) int32_t vmw_dots_mem_max(void) { return DOTS_MEM; }
+EXPORT(vmw_dots_clear) void vmw_dots_clear(void) { memset(dots_pics, 0, sizeof dots_pics); }
+EXPORT(vmw_dots_pic) int32_t vmw_dots_pic(int32_t atlas, int32_t off, int32_t w, int32_t h)
+{
+    if (atlas < 0 || atlas >= VMD_MAX_PICS || off < 0 || w <= 0 || h <= 0 || (int64_t)off + (int64_t)w * h * 4 > DOTS_MEM)
+        return 0;
+    dots_pics[atlas].px = dots_mem + off; dots_pics[atlas].w = w; dots_pics[atlas].h = h;
+    return 1;
+}
+static vm_dots_cfg dots_cfg;
+/* the panel: the stage's band, colour or mono; then each phase's own band (vmw_dots_phase_band, -1 none) */
+EXPORT(vmw_dots_panel) void vmw_dots_panel(int32_t band_top, int32_t panel, uint32_t mono_rgb)
+{
+    vm_dots_cfg_init(&dots_cfg, band_top, panel, mono_rgb);
+}
+EXPORT(vmw_dots_phase_band) void vmw_dots_phase_band(int32_t phase, int32_t top)
+{
+    if (phase >= 0 && phase < VM_MAX_PHASES) dots_cfg.band_phase[phase] = (int16_t)top;
+}
+EXPORT(vmw_dots_band) int32_t vmw_dots_band(void) { return vm_dots_band(&E, &dots_cfg); }
+EXPORT(vmw_dots) uint8_t *vmw_dots(void)
+{
+    vm_dots_render(&E, dots_pics, VMD_MAX_PICS, &dots_cfg, dots_out);
+    return dots_out;
 }

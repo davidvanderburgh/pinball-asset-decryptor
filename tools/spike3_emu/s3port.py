@@ -3169,7 +3169,239 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
     return "\n".join(head + body) + "\n", M, core_missing, missing
 
 
+
+# ---- PAD-1673: the screen game's sites on Spike 3 (PAD-1656's, read off each 64-bit program) -----------------------
+#: the names screen_game_lines writes (the runtime's flipper, launch and fire holds)
+SG_SITES = ("flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1", "launch_hold_2",
+            "launch_hold_3", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3")
+
+
+def _branch_to(va, w):
+    """b / bl from va -> its target, else None"""
+    return va + 4 * sext(w & 0x3FFFFFF, 26) if (w & 0x7C000000) == 0x14000000 else None
+
+
+def _fn_start(t, va):
+    """The function va is in: the call graph's start before it, or a later one where alignment padding (`nop`) or a
+    `ret` ends the code before a prologue - `stp .., [sp, #-n]!`, `sub sp`, or the stack guard's `adrp ; ldr ; sub sp`
+    (a function reached only through a table or a tail call is not a start the graph knows)."""
+    f = func_of(t, va) or t.tva
+    W, k = t.words, (va - t.tva) // 4
+    while k > (f - t.tva) // 4:
+        if W[k - 1] in (0xD503201F, 0xD65F03C0) and ((W[k] & 0xFFC003E0) == 0xA98003E0
+                                                    or (W[k] & 0xFF0003FF) == 0xD10003FF
+                                                    or ((W[k] & 0x9F000000) == 0x90000000 and k + 2 < len(W)
+                                                        and (W[k + 2] & 0xFF0003FF) == 0xD10003FF)):
+            return t.tva + 4 * k
+        k -= 1
+    return f
+
+
+def _frame(W, i):
+    """The stack frame the function at word i opens with (bytes): its `stp .., [sp, #-n]!` or `sub sp, sp, #n`, the
+    stack guard's `adrp ; ldr` before it (0 when neither)"""
+    for w in W[i:i + 3]:
+        if (w & 0xFFC003E0) == 0xA98003E0:
+            return -sext((w >> 15) & 0x7F, 7) * 8
+        if (w & 0xFF0003FF) == 0xD10003FF:
+            return (w >> 10) & 0xFFF
+    return 0
+
+
+def _fn_words(t, start):
+    """(index of start, index of the next function's start) in t.words: the call graph's next start, or alignment
+    padding before a prologue (_fn_start's rule) when that comes first"""
+    i = (start - t.tva) // 4
+    k = bisect.bisect_right(t.starts, start)
+    end = (t.starts[k] if k < len(t.starts) else t.tva + 4 * len(t.words) - 4) - t.tva
+    for j in range(i + 1, end // 4):
+        if t.words[j - 1] == 0xD503201F and _fn_start(t, t.tva + 4 * j) == t.tva + 4 * j:
+            return i, j
+    return i, end // 4
+
+
+def screen_game_a64(t, ball_launch, hook_dispatch):
+    """PAD-1673: the framework routines the screen game holds, on a Spike 3 program (scan()ed), each by the shape
+    Star Wars ELG 1.10's was matched by against its Spike 2 build (docs/plans/video_mode_spike3.md):
+      flippers_off   the all-flippers loop that clears bit 1 and sets bit 2 of each flipper's +6 flags
+                     (`and wN, wN, #0xfffffffd ; orr wN, wN, #4 ; strh wN, [x, #6]`)
+      flippers_on    the all-flippers loop that sets 6 where bit 1 is clear (`tbnz w, #1 ; orr w, w, #6 ;
+                     strh [x, #6]` inside a loop): the one with a backward branch
+      flipper_query_call  the flipper policy's `mov w0, #0x40` then `bl hook_dispatch` (the function tests 0x216)
+      launch_hold_n  every function but ball_launch that calls the eject ball_launch calls (with `mov w2, #8`)
+                     and reads flag 12 or 13 (`mov w0, #12 / #13`), with a small frame (64 bytes at most: the
+                     serve state machine, which also does, is the fire handlers' to hold)
+      plunger_device the halfword those load into w0 last before the eject (`ldrh w0, [xN, #imm]`, xN an adrp + add)
+      device_fire_n  the fire handlers of the framework's device kinds table (32-byte entries {a, b, fire, c}: kinds 1,
+                     2 and 6 share b and fire, kind 3 is empty): kinds 0, 1, 4 and 5's
+    -> {name: va} (plunger_device under "data:plunger_device"); a name not found is left out."""
+    W, base, out = t.words, t.tva, {}
+
+    def at(k):
+        return base + 4 * k
+
+    def m(w, mask, val):
+        return (w & mask) == val
+    # flippers off / on
+    offs, ons = set(), set()
+    for k in range(2, len(W) - 3):
+        w = W[k]
+        if m(w, 0xFFFFFC00, 0x121E7800) and m(W[k + 1], 0xFFFFFC00, 0x321E0000) \
+                and m(W[k + 2], 0xFFFFFC00, 0x79000C00):
+            offs.add(_fn_start(t, at(k)))
+        if m(w, 0xFFFFFC00, 0x321F0400) and m(W[k + 1], 0xFFFFFC00, 0x79000C00) \
+                and any(m(W[k - j], 0xFFF80000, 0x37080000) for j in (1, 2)):
+            ons.add(_fn_start(t, at(k)))
+
+    def loops(f):                                            # the all-flippers one: one flipper's has no loop
+        i, e = _fn_words(t, f)
+        return any(m(W[j], 0xFF00001F, 0x54000003) and sext((W[j] >> 5) & 0x7FFFF, 19) < 0 for j in range(i, e))
+    offs = sorted(f for f in offs if loops(f))
+    if len(offs) == 1:
+        out["flippers_off"] = offs[0]
+        cand = sorted(f for f in ons if loops(f) and f > offs[0])
+        if cand:
+            out["flippers_on"] = cand[0]
+    # the flipper policy's query
+    hits = []
+    for k in range(len(W) - 4):
+        if W[k] == 0x52800800:                                   # mov w0, #0x40
+            for j in range(1, 4):
+                if _bl(at(k + j), W[k + j]) == hook_dispatch:
+                    i, e = _fn_words(t, _fn_start(t, at(k)))
+                    if any(m(W[x], 0xFFFFFFE0, 0x528042C0) for x in range(i, e)):   # mov wN, #0x216
+                        hits.append(at(k + j))
+                    break
+    if len(set(hits)) == 1:
+        out["flipper_query_call"] = hits[0]
+    # the eject, the launch routines, the plunger's device
+    eject = None
+    if ball_launch:
+        i, e = _fn_words(t, ball_launch)
+        for k in range(i, e):
+            tg = _branch_to(at(k), W[k])
+            if tg and any(W[k - j] == 0x52800102 for j in range(1, 7)):   # mov w2, #8
+                eject = tg
+                break
+    if eject:
+        holds, dev = [], set()
+        for k in range(len(W)):
+            if _branch_to(at(k), W[k]) != eject:
+                continue
+            f = _fn_start(t, at(k))
+            if f == ball_launch:
+                continue
+            i, e = _fn_words(t, f)
+            if not any(W[x] in (0x52800180, 0x528001A0) for x in range(i, e)):   # mov w0, #12 / #13
+                continue
+            if _frame(W, i) > 64:            # the serve state machine (a big frame) is the fire handlers' to hold
+                continue
+            if f not in holds:
+                holds.append(f)
+            regs, last = {}, None
+            for x in range(i, k):
+                p = _adrp(at(x), W[x])
+                a = _add_imm(W[x])
+                if p:
+                    regs[p[0]] = p[1]
+                elif a and a[1] in regs:
+                    regs[a[0]] = regs[a[1]] + a[2]
+                elif m(W[x], 0xFFC0001F, 0x79400000):                 # ldrh w0, [xN, #imm]
+                    n = (W[x] >> 5) & 31
+                    last = regs[n] + ((W[x] >> 10) & 0xFFF) * 2 if n in regs else None
+            if last is not None:
+                dev.add(last)
+        for n, f in enumerate(sorted(holds)[:4]):
+            out["launch_hold_%d" % n] = f
+        if len(dev) == 1:
+            out["data:plunger_device"] = dev.pop()
+    # the device kinds' fire handlers
+    tables = []
+    for s in sorted(t.ptr):
+        e = [[t.ptr.get(s + 32 * kk + 8 * j) for j in range(4)] for kk in range(8)]
+        if not (e[0][2] and e[1][2] and e[4][2] and e[5][2]) or any(e[3]):
+            continue
+        if not (e[1][1] == e[2][1] == e[6][1] and e[1][2] == e[2][2] == e[6][2]):
+            continue
+        fires = [e[0][2], e[1][2], e[4][2], e[5][2]]
+        if len(set(fires)) == 4 and all(t.in_text(x) for x in fires):
+            tables.append(fires)
+    if len(tables) == 1:
+        for n, f in enumerate(tables[0]):
+            out["device_fire_%d" % n] = f
+    return out
+
+
+def screen_game_lines(t, have):
+    """The port lines the screen game needs that a port's lines *have* (its `site` / `data` / `value` names) lack:
+    the drain's edge point (PAD-1322, switch_edge_point) and screen_game_a64's sites. -> (lines, names missing)."""
+    names = {}
+    for l in have:
+        p = l.split()
+        if len(p) >= 3 and p[0] in ("site", "data", "value"):
+            names[p[1]] = int(p[2], 0) if p[0] != "value" else p[2]
+    lines, missing = [], []
+    if "switch_edge" not in names:
+        e = switch_edge_point(t)
+        if e:
+            lines += ["#   switch_edge: the 64-bit drain's per-edge point - every switch edge passes it after its level "
+                      "is written, before its handler bits are read (PAD-1322)",
+                      "site %-19s 0x%08x 0x%08x 0x%08x" % ("switch_edge", e["site"], t.u32(e["site"]), t.u32(e["site"] + 4))]
+            lines += ["value %-25s %s    # read off the drain's own code (PAD-1322)"
+                      % (n, e["reg"] if n == "switch_record_reg" else "0x%x" % e[n[len("switch_"):]])
+                      for n in EDGE_VALUES if n not in names]
+            if e["mode_mask"] and "mode_mask" not in names:
+                lines.append("data %-22s 0x%08x   # the drain's own (PAD-1322)" % ("mode_mask", e["mode_mask"]))
+            if any(n.startswith("switch_hit") for n in names) and "switch_edge_shots" not in names:
+                lines.append("value switch_edge_shots        0    # the edge point is for the buttons; the shots stay "
+                             "the switch_hit sites'")
+        else:
+            missing.append("switch_edge")
+    found = screen_game_a64(t, names.get("ball_launch"), names.get("hook_dispatch"))
+    want = [n for n in SG_SITES if n not in names]
+    if want or "plunger_device" not in names:
+        lines.append("# PAD-1673: the screen game (PAD-1656) on Spike 3, each read off this program by the shape Star Wars "
+                     "ELG 1.10's was matched by (s3port.py screen_game_a64)")
+    for n in want:
+        if n in found:
+            lines.append("site %-19s 0x%08x 0x%08x 0x%08x" % (n, found[n], t.u32(found[n]), t.u32(found[n] + 4)))
+        elif n != "launch_hold_3":
+            missing.append(n)
+    if "plunger_device" not in names:
+        if "data:plunger_device" in found:
+            lines.append("data %-19s 0x%08x" % ("plunger_device", found["data:plunger_device"]))
+        else:
+            missing.append("plunger_device")
+    return lines, missing
+
+
+def screen_game_main(argv):
+    """s3port.py screen-game <Spike 3 game ELF> <its port> [--write]: the screen game's lines the port lacks (printed;
+    --write appends them to the port)."""
+    ap = argparse.ArgumentParser(prog="s3port.py screen-game")
+    ap.add_argument("elf")
+    ap.add_argument("port")
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args(argv)
+    t = Elf(a.elf)
+    scan(t)
+    with open(a.port, encoding="utf-8") as f:
+        text = f.read()
+    lines, missing = screen_game_lines(t, text.splitlines())
+    for l in lines:
+        print(l)
+    if missing:
+        print("# NOT FOUND: %s" % ", ".join(missing))
+    if a.write and lines:
+        with open(a.port, "a", encoding="utf-8", newline="\n") as f:
+            f.write(("" if text.endswith("\n") else "\n") + "\n".join(lines) + "\n")
+    return 1 if missing else 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "screen-game":           # PAD-1673
+        return screen_game_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("ref_elf")
     ap.add_argument("ref_port")

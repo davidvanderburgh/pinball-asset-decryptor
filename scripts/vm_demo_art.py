@@ -62,17 +62,19 @@ def skyline():
     return img
 
 
-def boat_frames():
+def boat_frames(k=1):
+    """The boat's 4 frames, 192x128; ``k`` draws the same shapes k times larger (PAD-1673: its sharper art)."""
     out = []
     for f in range(4):
-        img = Image.new("RGBA", (192, 128), (0, 0, 0, 0))
+        img = Image.new("RGBA", (192 * k, 128 * k), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.polygon([(20, 70), (176, 70), (150, 100), (40, 100)], fill=(214, 222, 230, 255))
-        d.rectangle([70, 44, 130, 70], fill=(70, 90, 120, 255))
-        d.rectangle([84, 30, 100, 44], fill=(232, 163, 61, 255))
+        d.polygon([(20 * k, 70 * k), (176 * k, 70 * k), (150 * k, 100 * k), (40 * k, 100 * k)], fill=(214, 222, 230, 255))
+        d.rectangle([70 * k, 44 * k, 130 * k, 70 * k], fill=(70, 90, 120, 255))
+        d.rectangle([84 * k, 30 * k, 100 * k, 44 * k], fill=(232, 163, 61, 255))
         for i in range(5):
             r = 6 + ((f + i) % 4) * 3
-            d.ellipse([20 - i * 4 - r, 96 - r // 2, 20 - i * 4 + r, 96 + r // 2], fill=(220, 240, 255, 140))
+            d.ellipse([(20 - i * 4 - r) * k, (96 - r // 2) * k, (20 - i * 4 + r) * k, (96 + r // 2) * k],
+                      fill=(220, 240, 255, 140))
         out.append(img)
     return out
 

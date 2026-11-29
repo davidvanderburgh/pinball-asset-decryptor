@@ -560,8 +560,10 @@ class WebWindow:
             "Modes": self.modes_preview_on(mfr),
             # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2)
             "Attract": g("modes"),
-            # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow
-            "Video Modes": bool(g("modes")) and self.modes_preview_on(mfr),
+            # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
+            # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
+            # PAD-1675 Spooky (its runtimes load the engine as a native library)
+            "Video Modes": bool(g("modes") or g("jjp_modes") or g("spooky_modes")) and self.modes_preview_on(mfr),
             # PAD-1204: the play options ride it too, and keep Insider Connected
             "Play Options": g("modes"),
             # PR #38 review: the score feed and remote access, both for a machine on the owner's network.

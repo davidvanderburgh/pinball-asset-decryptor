@@ -90,6 +90,9 @@ IMAGE_SET = "image_set"
 #: PAD-1402: SAVED PROGRESS (:mod:`.saved_progress`): 1 Keep, 2 Clear - Clear the default, so a factory reset clears the
 #: modes' saved progress with the game's settings; the mode runtime clears it and puts the row back to Keep
 SAVED_PROGRESS = "saved_progress"
+#: PAD-1668: VIDEO MODES (:mod:`.video_modes_setting`): 0 Off, 1 Short, 2 Normal, 3 Long (from zero), Normal to start
+#: with - on a card only when it carries a video mode; the modes read it with pm_video_modes()
+VIDEO_MODES = "video_modes"
 #: PAD-1589: color-blind insert colors (:mod:`.accessibility`): 0 Off, 1 red-green, 2 blue-yellow (from zero)
 COLOUR_BLIND = "colour_blind"
 #: PAD-1589: spoken scores: Off/On (stored 0, 1), Off to start with
@@ -120,6 +123,7 @@ SETTINGS = {
     HANDICAP: (None, "HANDICAP", "Handicap", 16),
     IMAGE_SET: (None, "IMAGE SET", "Image Set", 16),
     SAVED_PROGRESS: (None, "SAVED PROGRESS", "Saved Progress", 16),
+    VIDEO_MODES: (None, "VIDEO MODES", "Video Modes", 16),              # PAD-1668: Off / Short / Normal / Long
     COLOUR_BLIND: (None, "COLOR BLIND", "Color Blind", 16),
     SPOKEN_SCORES: (None, "SPOKEN SCORES", "Spoken Scores", 16),
     BOOT_FLIP: (None, "BOOT MENU VIA FLIPPER", "Boot Menu Via Flipper", 16),   # Simon 2026-11-27: "Via"

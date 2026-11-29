@@ -2,8 +2,9 @@
 // editor.  Python: webui/tabs/scenes.py (ns "scenes": which project shows) and
 // webui/text_scenes.py (ns "text_scenes": the scenes themselves, ScenesPage).
 
-import { html, useState, PageHead, Empty, Spinner, Select, Note, Button, call } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Empty, Spinner, Select, Note, Button, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { SetPicker } from "../core/image_sets.js";
 import { ScenesPage, ScenesActions } from "./text_scenes.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { FontBar, fontBarOpenAtStart, rememberFontBarOpen } from "./scene_fonts.js";
@@ -11,16 +12,18 @@ import { FontBar, fontBarOpenAtStart, rememberFontBarOpen } from "./scene_fonts.
 const INTRO = "Each scene of the card, drawn the way the machine draws it. Click a picture or a line of text to move, resize, recolour, hide or re-layer it, or add your own; Write puts it on the card. Preview colors change only the preview: the card is not changed.";
 
 // Simon (themes, 2026-11-18): "We need a drop down in scenes to show the scene as it will appear in theme N" - a preview:
-// the theme's pictures and colours (scene_variants.theme_pictures) drawn over theme 1's; what the editor changes is
-// still theme 1's, so the strip says so
+// the theme's pictures and colours (scene_variants.theme_pictures) drawn over theme 1's.
+// Simon (2026-11-29): "I don't see why the user can't managed themes here as he can in images ... make the
+// functionality the same as images" - the Images tab's own picker (Theme 1..N, Manage themes…), one theme picked for
+// both tabs (image_sets.py LISTENERS); what the editor moves or resizes is still theme 1's layout, so the strip says so
 function ThemeView({ s }) {
   const sets = useNs("imgsets");
-  const names = sets.names || [];
-  if (!sets.on || !sets.enabled || names.length < 2) return null;
-  const options = names.map((n, i) => ({ value: String(i + 1), label: `Show theme ${i + 1}: ${n}` }));
-  return html`<${Select} sm value=${String(s.preview_theme || 1)} options=${options}
-    title="Draw the scenes as each theme will show them on the machine (its pictures and color profiles). The Colors bar then changes that theme's colors; layout changes are theme 1's."
-    onChange=${(v) => call("text_scenes.set_preview_theme", Number(v))} />`;
+  const cur = sets.current || 1;
+  // the scenes follow the theme picked (a tab opened after a pick on the Images tab)
+  useEffect(() => {
+    if (s.alive && sets.on && sets.enabled && (s.preview_theme || 1) !== cur) call("text_scenes.set_preview_theme", cur);
+  }, [s.alive, sets.on, sets.enabled, cur]);
+  return html`<${SetPicker} cls="scenes-theme-pick" />`;
 }
 
 function ThemeStrip({ s }) {
@@ -29,7 +32,7 @@ function ThemeStrip({ s }) {
   if (!sets.on || !sets.enabled || t < 2) return null;
   const name = (sets.names || [])[t - 1] || "";
   return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
-      onClick=${() => call("text_scenes.set_preview_theme", 1)}>Show theme 1<//>`}>
+      onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
     <b>Showing theme ${t}: ${name}</b> - its pictures and color profiles, as the machine will show them. Color
     changes in the Colors bar go to this theme; moving, resizing or hiding layers changes theme 1.<//></div>`;
 }

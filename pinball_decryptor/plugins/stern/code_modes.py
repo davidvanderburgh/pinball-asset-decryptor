@@ -430,6 +430,8 @@ def kind_word(spec):
 
 def describe(slug, spec, carried=None, prof=None):
     """The Write log's and change scan's words for one code mode."""
+    if kind_word(spec) == "video mode" and prof is not None and hasattr(prof, "can") and not prof.can("video"):
+        return "%s (video mode): refused on this card, Write stops at it: %s" % (spec.name, prof.why_not("video"))  # PAD-1672
     if kind_word(spec) == "video mode":
         parts = ["its game on the screen (video_mode.json), built into the card's mode.so with the video mode engine",
                  "its pictures (%s.padgfx)" % slug]

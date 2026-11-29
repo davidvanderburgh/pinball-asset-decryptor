@@ -45,7 +45,47 @@
 #ifndef VM_RUNTIME_H
 #define VM_RUNTIME_H
 
+/* PAD-1668: how it starts and what it pays.
+ *   asked      another mode of ours asks for it (vm_link.h: a blocks mode's "Play video mode" step): it begins as a
+ *              LAYER over that mode (PM_LAYER_PAUSE_BELOW, so the asker stands still under it), the multiplier the
+ *              asker passes in scaling what it pays; at its end the results go back through the link.
+ *   pays       vm_pays.h, the app player's own calculator, from every step's events: the points are given to the
+ *              player as they are earned (pm_score_add; the floor topped up at the end), each saved value it sets is
+ *              written (pm_saved_put, "shared:<name>": a blocks mode's shared saved variable of that name), extra
+ *              balls are given (pm_extra_ball); add-a-balls and jackpots are the asker's to use - played on its own
+ *              (Start mode now), its add-a-balls start a multiball of one ball more each as it ends.
+ *   meanwhile  a ball save of its own, kept up while it plays, so a ball that drains by accident is served back and
+ *              does not end it (the game's ball end would end the screen game: PAD-1656). A tilt still ends it.
+ *   operator   the service menu's VIDEO MODES (pm_video_modes: Off, Short, Normal, Long): Off and it is not played
+ *              (an ask is answered "not played") when the mode allows it (operator.can_turn_off); Short and Long scale
+ *              every phase's clock to the mode's own operator.length_pct_min / _max.
+ *   levels     played again it starts a level higher (levels.carry: per player or for the whole game; levels.max_level),
+ *              faster and paying more. */
 #include "pad_mode.h"
+#include "vm_link.h"
+
+#ifndef VM_IDENT
+#define VM_IDENT vm_unnamed
+#endif
+#ifndef VM_NPAYS
+#define VM_NPAYS 0
+#define VM_NPAY_NAMES 0
+static const int32_t VM_PAYS[1] = { 0 };
+static const char *const VM_PAY_NAMES[1] = { "" };
+#endif
+#ifndef VM_OP_CAN_OFF
+#define VM_OP_CAN_OFF 1
+#define VM_OP_LEN_MIN 100
+#define VM_OP_LEN_MAX 100
+#endif
+#ifndef VM_LV_CARRY
+#define VM_LV_CARRY 0
+#define VM_LV_MAX 1
+#endif
+#define VMR_CAT2(a, b) a##b
+#define VMR_CAT(a, b) VMR_CAT2(a, b)
+#define VMR_LINK VMR_CAT(pad_vm_, VM_IDENT)
+__attribute__((weak)) struct pad_vm_link VMR_LINK;
 
 #ifndef VM_FOLDER
 #error "define VM_FOLDER (the mode's folder name) before including vm_runtime.h"
@@ -78,6 +118,22 @@ static unsigned long vmr_nrec, vmr_hold[VMR_HOLDS_MAX];
 static int vmr_replay, vmr_nhold, vmr_held;
 static uint32_t vmr_last_in;
 static unsigned vmr_svc0;
+/* PAD-1672: the button that plays Action's part. A cabinet with no Action button (The Beatles, Iron Maiden, Jurassic
+ * Park The Pin, Star Wars ELG: buttons.cfg names none, so pm_input's Action is never known) plays it with Start, which
+ * a screen game hides from the game too (and the game's add a player is held while it lasts, PAD-1656). */
+static int vmr_act = PM_BTN_ACTION;
+/* PAD-1668: what it pays, the ask it answers, its levels, the ball save */
+#define VMR_LAYER_PRIO 240       /* over any mode of ours that asked for it */
+#define VMR_SAVE_EVERY_MS 10000ul
+#define VMR_SAVE_S 20
+static vm_pay_table vmr_pt;
+static vm_pays vmr_py;
+static long long vmr_paid;
+static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
+static unsigned vmr_ask_no;
+static unsigned long vmr_save_t;
+static int32_t vmr_len0[VM_MAX_PHASES];
+static int vmr_plays[5], vmr_plays_all, vmr_was_in_game;
 static unsigned vmr_nchg;
 
 static float vmr_fx(int32_t v) { return (float)v / 65536.0f; }
@@ -151,15 +207,69 @@ static void vmr_draw(int blank)
 }
 
 /* Every way a play ends comes here: nothing of it stays behind. */
+/* PAD-1668: the points earned since the last tick go to the player */
+static void vmr_pay_points(void)
+{
+    if (vmr_py.points > vmr_paid) {
+        unsigned p = pm_player();
+        if (p >= 1 && p <= 4) pm_score_add(p, (uint64_t)(vmr_py.points - vmr_paid));
+        vmr_paid = vmr_py.points;
+    }
+}
+
+/* PAD-1668: the asker hears how it went (played: 1 to its end, 0 not played, -1 cut short) */
+static void vmr_answer(int played)
+{
+    struct pad_vm_link *k = &VMR_LINK;
+    k->played = played;
+    k->won = vmr_py.outcome == 1;
+    k->phases_won = vmr_py.phases_won; k->phases_lost = vmr_py.phases_lost;
+    k->score = vmr_py.video_score; k->kills = vmr_py.kills; k->pickups = vmr_py.pickups;
+    k->best_combo = vmr_py.best_combo;
+    k->add_a_balls = vmr_py.add_a_balls; k->extra_balls = vmr_py.extra_balls; k->jackpots = vmr_py.jackpots;
+    k->multiplier = vmr_py.multiplier; k->points = vmr_py.points;
+    k->won_mask = vmr_py.won_mask; k->lost_mask = vmr_py.lost_mask;
+    if (vmr_asked) {
+        k->answered = vmr_ask_no;
+        pm_log("vm %s: answered the mode that asked: %s, %d phase(s) won, %d lost, %lld points, %d add-a-ball(s), "
+               "%d extra ball(s), %d jackpot(s)", VM_FOLDER, played > 0 ? (k->won ? "won" : "lost")
+               : played < 0 ? "cut short" : "not played", k->phases_won, k->phases_lost, (long long)k->points, k->add_a_balls,
+               k->extra_balls, k->jackpots);
+    }
+}
+
+/* PAD-1668: what it pays at its end: the floor (vm_pays_step topped it up on FINISHED), saved values, extra balls */
+static void vmr_pay_end(void)
+{
+    unsigned p = pm_player();
+    int i;
+    vmr_pay_points();
+    for (i = 0; i < VM_NPAY_NAMES && i < VM_PAYS_NAMES; i++)
+        if ((vmr_py.saved_set >> i) & 1u)
+            pm_log("vm %s: saved value %s = %lld for player %u: %s", VM_FOLDER, VM_PAY_NAMES[i], (long long)vmr_py.saved[i],
+                   p, pm_saved_put(VM_PAY_NAMES[i], p, vmr_py.saved[i]) ? "kept" : "not kept (no saved progress on this card)");
+    for (i = 0; i < vmr_py.extra_balls && i < 9; i++)
+        if (!pm_extra_ball()) { pm_log("vm %s: an extra ball earned, but this game would not give it", VM_FOLDER); break; }
+    pm_log("vm %s: paid %lld points (x%d in, level %d), %d add-a-ball(s), %d extra ball(s), %d jackpot(s), %d phase(s) won, "
+           "%d lost", VM_FOLDER, (long long)vmr_py.points, vmr_py.mult, vmr_py.level, vmr_py.add_a_balls, vmr_py.extra_balls,
+           vmr_py.jackpots, vmr_py.phases_won, vmr_py.phases_lost);
+}
+
 static void vmr_finish(const char *why)
 {
     unsigned back;
+    int played, standalone_mb = 0;
     if (!vmr_on) return;
     vmr_on = 0;
     vmr_say_end(why);
     /* PAD-1669: what the play cost, for the editor's budget meter (the minute lines miss a play under a minute) */
     pm_log("vm %s: the play: %lu steps, %lu dropped by stalls, the largest draw list %lu entries", VM_FOLDER,
            vmr_steps, vmr_behind, vmr_max_n_all);
+    played = vmr_py.finished ? 1 : -1;
+    if (played > 0) vmr_pay_end();
+    else vmr_pay_points();               /* cut short: what it earned so far stays given; no floor */
+    if (!vmr_asked && played > 0 && vmr_py.add_a_balls > 0) standalone_mb = 1 + vmr_py.add_a_balls;
+    vm_pays_lengths(&vmr_e, vmr_len0, 100);
     vm_sound_end(&vmr_snd);
     if (vmr_clip_ours && pm_clip_playing()) pm_clip_stop();
     vmr_clip = -1; vmr_clip_ours = 0;
@@ -170,6 +280,11 @@ static void vmr_finish(const char *why)
     if (pm_running()) pm_end();
     pm_log("vm %s: ended - %s; the game has its ball, flippers and buttons back (bits 0x%x given back) after %lu ms",
            VM_FOLDER, why, back, pm_ms() - vmr_began);
+    vmr_answer(played);
+    vmr_asked = 0;
+    if (standalone_mb)                   /* played on its own: its add-a-balls are a multiball of its own */
+        pm_log("vm %s: played on its own - a multiball of %d balls for its add-a-balls: %s", VM_FOLDER, standalone_mb,
+               pm_multiball_start((unsigned)standalone_mb, 10) ? "served" : "refused");
 }
 
 static void vmr_read_replay(void)
@@ -218,17 +333,47 @@ static long vmr_word_after(const char *line, const char *key, long fallback)
     return fallback;
 }
 
-static void vmr_begin(const char *why)
+/* PAD-1668: the operator's VIDEO MODES: -1 off (when the mode may be turned off), else the phases' length in % */
+static int vmr_operator_pct(void)
+{
+    int v = pm_video_modes();            /* 0 Off, 1 Short, 2 Normal, 3 Long */
+    if (v == 0) return VM_OP_CAN_OFF ? -1 : 100;
+    if (v == 1) return VM_OP_LEN_MIN;
+    if (v == 3) return VM_OP_LEN_MAX;
+    return 100;
+}
+
+/* PAD-1668: the level this play starts at (levels.carry: none, per player, for the whole game), and one more play */
+static int vmr_next_level(void)
+{
+    unsigned p = pm_player();
+    int n = VM_LV_CARRY == 1 ? (p <= 4 ? vmr_plays[p] : 0) : VM_LV_CARRY == 2 ? vmr_plays_all : 0;
+    if (p <= 4) vmr_plays[p]++;
+    vmr_plays_all++;
+    return n < VM_LV_MAX - 1 ? n : VM_LV_MAX - 1;
+}
+
+/* 1 = begun. mult: the multiplier passed in (1 none). asked: another mode of ours asked (it runs over it, a layer) */
+static int vmr_begin(const char *why, int mult, int asked)
 {
     char line[96];
     long seed = VM_SEED, level = 0, offset = -1;
-    int i, missing = 0;
+    int i, missing = 0, layer;
     char name[8];
-    if (vmr_on) return;
-    if (!vmr_pack_ok) { pm_log("vm %s: not started (%s): its pack did not load at boot", VM_FOLDER, why); return; }
-    if (!pm_in_game()) { pm_log("vm %s: not started (%s): only in a game", VM_FOLDER, why); return; }
-    if (!pm_begin()) { pm_log("vm %s: not started (%s): another mode of ours is running", VM_FOLDER, why); return; }
+    if (vmr_on) return 0;
+    if (!vmr_pack_ok) { pm_log("vm %s: not started (%s): its pack did not load at boot", VM_FOLDER, why); return 0; }
+    if (!pm_in_game()) { pm_log("vm %s: not started (%s): only in a game", VM_FOLDER, why); return 0; }
+    vmr_len_pct = vmr_operator_pct();
+    if (vmr_len_pct < 0) { pm_log("vm %s: not started (%s): the operator's VIDEO MODES is Off", VM_FOLDER, why); return 0; }
+    layer = pm_other_running() || pm_layers() > 0;
+    if (layer ? !pm_begin_layer(VMR_LAYER_PRIO, PM_LAYER_PAUSE_BELOW) : !pm_begin()) {
+        pm_log("vm %s: not started (%s): another mode of ours is running", VM_FOLDER, why);
+        return 0;
+    }
+    vmr_layer = layer;
+    vmr_asked = asked;
     pm_running_name(VM_TITLE);
+    level = vmr_next_level();
     vmr_read_replay();
     if (vmr_replay) {
         long n = pm_read_file("/dump/" VM_FOLDER ".replay", line, sizeof line - 1);
@@ -239,6 +384,9 @@ static void vmr_begin(const char *why)
             offset = vmr_word_after(line, "offset", -1);
         }
     }
+    vmr_act = pm_input()->b[PM_BTN_ACTION].known || !pm_input()->b[PM_BTN_START].known ? PM_BTN_ACTION : PM_BTN_START;
+    if (vmr_act == PM_BTN_START)
+        pm_log("vm %s: this cabinet has no Action button: Start plays its part", VM_FOLDER);
     vmr_svc0 = pm_service_presses();
     vmr_sg_bits = (int)pm_screen_game(1);
     if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
@@ -265,7 +413,11 @@ static void vmr_begin(const char *why)
     pm_gfx_stage((unsigned)vmr_e.doc.stage_w, (unsigned)vmr_e.doc.stage_h);
     if (offset >= 0) vm_set_audio_offset(&vmr_e, (int32_t)offset);
     else vm_sound_calibrate(&vmr_e);
+    vm_pays_lengths(&vmr_e, vmr_len0, vmr_len_pct);
     vm_start(&vmr_e, (uint32_t)seed, (int32_t)level);
+    vm_pays_begin(&vmr_py, &vmr_pt, mult, (int32_t)level, vmr_e.doc.sps);
+    vmr_paid = 0;
+    vmr_save_t = 0; vmr_save_said = 0;
     vm_sound_start(&vmr_snd);
     vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0;
     vmr_steps = 0; vmr_behind = 0; vmr_max_n_all = 0;
@@ -278,6 +430,11 @@ static void vmr_begin(const char *why)
            vmr_sg_bits,
            vmr_replay ? "buttons from the replay" : "the cabinet's buttons");
     if (vmr_replay) pm_log("vm %s: replay of %lu steps, %d hold(s)", VM_FOLDER, vmr_nrec, vmr_nhold);
+    pm_log("vm %s: %s; pays %s (x%d in), the phases' clocks at %d%%", VM_FOLDER,
+           layer ? "runs as a layer over the mode of ours running (it stands still under it)" : "runs as the mode of ours",
+           VM_NPAYS ? "as its document says" : "its score", vmr_py.mult, vmr_len_pct);
+    vmr_pay_points();                    /* its start_score */
+    return 1;
 }
 
 /* The cabinet's buttons for one step (the first step of a tick also counts a tap that came and went inside it). */
@@ -287,7 +444,7 @@ static uint32_t vmr_buttons(int first)
     uint32_t v = 0;
     if (in->b[PM_BTN_LEFT].down || (first && in->b[PM_BTN_LEFT].pressed)) v |= VM_IN_LEFT;
     if (in->b[PM_BTN_RIGHT].down || (first && in->b[PM_BTN_RIGHT].pressed)) v |= VM_IN_RIGHT;
-    if (in->b[PM_BTN_ACTION].down || (first && in->b[PM_BTN_ACTION].pressed)) v |= VM_IN_ACTION;
+    if (in->b[vmr_act].down || (first && in->b[vmr_act].pressed)) v |= VM_IN_ACTION;
     return v;
 }
 
@@ -376,8 +533,23 @@ static void vmr_tick(void)
     pa_tick(&vmr_own);
     if (now - vmr_last_check >= 250) {
         vmr_last_check = now;
-        if (!vmr_on && pm_trigger(VM_FOLDER ".start")) vmr_begin("Start mode now");
+        if (!vmr_on && pm_trigger(VM_FOLDER ".start")) vmr_begin("Start mode now", 1, 0);
         if (vmr_on && pm_trigger(VM_FOLDER ".stop")) { vmr_finish("stopped by its stop file"); return; }
+    }
+    {                                     /* PAD-1668: a new game: no plays yet for the levels */
+        int g = pm_in_game();
+        if (g && !vmr_was_in_game) { int p; for (p = 0; p < 5; p++) vmr_plays[p] = 0; vmr_plays_all = 0; }
+        vmr_was_in_game = g;
+    }
+    if (!vmr_on && VMR_LINK.ask != VMR_LINK.answered && VMR_LINK.ask != vmr_ask_no) {   /* PAD-1668: a mode asks */
+        vmr_ask_no = VMR_LINK.ask;
+        pm_log("vm %s: asked for by a mode of ours (x%d in)", VM_FOLDER, (int)VMR_LINK.ask_mult);
+        if (!vmr_begin("asked for by a mode", VMR_LINK.ask_mult, 1)) {
+            vm_pays_begin(&vmr_py, &vmr_pt, 1, 0, vmr_e.doc.sps);   /* nothing played: every number 0 */
+            vmr_asked = 1;
+            vmr_answer(0);
+            vmr_asked = 0;
+        }
     }
     if (!vmr_on) return;
     /* ended from outside: the game's end (and the service menu, which ends it), the ball's end, a tilt or slam, the
@@ -412,9 +584,16 @@ static void vmr_tick(void)
             vmr_last_in = in & 7u;
         }
         more = vm_step(&vmr_e, in);
+        vm_pays_step(&vmr_py, &vmr_pt, &vmr_e);     /* PAD-1668: what this step earned */
         vmr_steps++; vmr_stat_steps++;
         vm_sound_cues(&vmr_snd, &vmr_e, vmr_e.step_no - 1);
         vmr_events();
+    }
+    vmr_pay_points();
+    if (!vmr_save_t || now - vmr_save_t >= VMR_SAVE_EVERY_MS) {   /* PAD-1668: a drain by accident is served back */
+        int ok = pm_ball_save(VMR_SAVE_S);
+        vmr_save_t = now ? now : 1;
+        if (!ok && !vmr_save_said++) pm_log("vm %s: no ball save on this game: a ball that drains ends it", VM_FOLDER);
     }
     if (vmr_steps + VMR_STEPS_PER_TICK < due && !vmr_held) {     /* far behind (a stall): the clock is not owed */
         vmr_behind += due - vmr_steps;
@@ -435,6 +614,16 @@ static void vmr_init(void)
     int err = vm_load(&vmr_e, VM_PACK, (uint32_t)sizeof VM_PACK);
     vmr_pack_ok = !err;
     pa_load(&vmr_own);
+    if (!vm_pays_load(&vmr_pt, VM_PAYS, VM_NPAYS)) {              /* PAD-1668 */
+        pm_log("vm %s: its pays table did not read: it pays its score alone", VM_FOLDER);
+        vm_pays_load(&vmr_pt, 0, 0);
+    }
+    if (!err) {
+        vm_pays_keep_lengths(&vmr_e, vmr_len0);
+        VMR_LINK.present = 1;
+        VMR_LINK.answered = VMR_LINK.ask;   /* an ask from before this boot is not owed */
+        vmr_ask_no = VMR_LINK.ask;
+    }
     if (err) pm_log("vm %s: the engine refused its pack (%d at word %d): it will not start", VM_FOLDER, err, (int)vmr_e.err_at);
     else pm_log("vm %s: ready on %s %s - %s, %u bytes of pack, %d sound(s), %d clip(s)", VM_FOLDER, pm_game(), pm_version(),
                 VM_TITLE, (unsigned)sizeof VM_PACK, VM_NSOUNDS, VM_NCLIPS);

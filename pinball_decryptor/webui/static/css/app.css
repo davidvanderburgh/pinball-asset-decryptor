@@ -189,6 +189,15 @@ label.lbl, .lbl { font-family: var(--cond); font-size: 12.5px; color: var(--ink-
 .chk.wrap-ok input { margin-top: 3px; }
 .chk input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; flex: 0 0 16px; cursor: pointer; }
 .chk.disabled { opacity: .5; cursor: default; }
+/* IconCheck (Simon, 2026-11-29): a padlock or an eye in the tick's box, as bold as the tick */
+.icheck { position: relative; gap: 6px; }
+.icheck input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.icheck-box { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  flex: 0 0 20px; border-radius: 4px; border: 1.5px solid var(--ink-2); color: var(--ink-2); background: var(--bg); }
+.icheck-box svg.i { width: 15px; height: 15px; stroke-width: 2.6; }
+.icheck.is-on .icheck-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.icheck input:focus-visible + .icheck-box { outline: 2px solid var(--accent); outline-offset: 1px; }
+.icheck:not(.disabled):hover .icheck-box { border-color: var(--accent); }
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; flex: 0 0 auto; }
 .seg button { white-space: nowrap; padding: 6px 12px; font-family: var(--cond); font-size: 13.5px; color: var(--ink-2); border: 0; border-right: 1px solid var(--line-2); background: transparent; cursor: pointer; }
 .seg button:last-child { border-right: 0; }
@@ -577,3 +586,9 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .cp-presets { display: grid; gap: 6px; }
 .cp-presets > .btn { width: 100%; min-width: 0; justify-content: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-presets > :not(.btn) { grid-column: 1 / -1; justify-self: start; }
+/* a search box's clear X (Simon, 2026-11-29: the scene search) */
+.field-clear { display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; padding: 2px;
+  margin-right: -4px; border-radius: 4px; color: var(--ink-3); cursor: pointer; flex: 0 0 auto; }
+.field-clear:hover:not(:disabled) { color: var(--ink); background: var(--panel-2); }
+.field-clear:disabled { opacity: .35; cursor: default; }
+.field-clear svg.i { width: 14px; height: 14px; stroke-width: 2.4; }

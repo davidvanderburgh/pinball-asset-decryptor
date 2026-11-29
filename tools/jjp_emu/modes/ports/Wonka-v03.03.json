@@ -4184,5 +4184,42 @@
    "pulse": true,
    "hold": false
   }
- ]
+ ],
+ "video": {
+  "buttons": true,
+  "flippers_off": true,
+  "ball_search_pause": true,
+  "tilt_hook": true,
+  "kick_classes": [
+   "VUKEjectTV",
+   "Autoplunger",
+   "LockupElevator",
+   "MultiballDevice",
+   "LockupGobstopper",
+   "VUKEjectElevator",
+   "Trough",
+   "TroughJam"
+  ],
+  "ball_holder": true,
+  "hold": true,
+  "third_button": "dswitch_start",
+  "third_button_level": "_Z28jjpe_is_start_button_pressedv",
+  "third_button_names": [
+   "_Z28jjpe_is_start_button_pressedv",
+   "_Z29start_button_count_held_ticksb",
+   "_Z42start_button_left_flipper_count_held_ticksb"
+  ],
+  "allegro": {
+   "al_clone_bitmap": true,
+   "al_load_bitmap": true,
+   "al_hold_bitmap_drawing": true,
+   "al_draw_tinted_scaled_rotated_bitmap_region": true,
+   "al_draw_filled_rectangle": true,
+   "al_set_blender": true,
+   "al_use_transform": true,
+   "al_get_display_width": true
+  },
+  "missing": [],
+  "can_play": true
+ }
 }

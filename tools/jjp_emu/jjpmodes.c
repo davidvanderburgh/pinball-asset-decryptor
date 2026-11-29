@@ -288,6 +288,7 @@ typedef struct {
     long prog_until;                      /* ms clock the board shows to */
     const void *prog_lit_by;              /* the running game mode that lit a pane: the board shows at its end */
     char gtype[48];                       /* game_type: its line on the attract menu */
+    int vm_idx;                           /* PAD-1674: video_mode = <slug> -> vmodes[vm_idx - 1] (0: none) */
 } pm_t;
 
 static pm_t pms[MAX_MODES];
@@ -298,6 +299,13 @@ static void gs_parse(const char *k, const char *v);
 static int gs_nfiles;
 static const char *gs_file_of(const void *b);
 static int load_code(pm_t *m);
+/* PAD-1674: video modes (jjp_vmode.c, included below) */
+static int vm_playing(const pm_t *m);
+static void vmj_key(pm_t *m, const char *k, const char *v), vm_begin(pm_t *m), vm_tick(pm_t *m), vm_install(void);
+static int vm_load_files(pm_t *m), vm_swallow(int si, unsigned a), vm_wants_music(void);
+static void vm_make_sounds(void), vm_watch(void);
+static int vm_last_sw = -1; static long vm_last_sw_at;
+static int vmp_on_any(void);
 
 typedef struct { char name[96]; void *obj; void *orig; } wsw_t;
 static wsw_t wsw[MAX_SW];
@@ -785,6 +793,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "screen_move")) gs_parse(k, v);       /* PAD-1515: the game's own screen */
     else if (!strcmp(k, "screen_hide")) gs_parse(k, v);
     else if (!strcmp(k, "code")) snprintf(m->code, sizeof m->code, "%s", v);
+    else if (!strcmp(k, "video_mode") || !strcmp(k, "video_hold")) vmj_key(m, k, v);   /* PAD-1674 */
     else if (!strcmp(k, "ingame_state")) { ingame_state = (int)num(v); ingame_explicit = 1; }
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
     else if (!strcmp(k, "background_modes")) {
@@ -957,6 +966,7 @@ static void load_modes(void)
         }
         if (m->nalso && !m->nstart) { lg("%s: start_also adds to start, and there is no start line: ignored", m->file); m->nalso = 0; }
         if (*m->code && !load_code(m)) { lg("%s: mode skipped (its code)", m->file); continue; }
+        if (m->vm_idx && !vm_load_files(m)) { lg("%s: mode skipped (its video mode)", m->file); m->vm_idx = 0; continue; }
         if (!m->nstart && !m->start_on && !m->after[1] && m->start_score <= 0 && m->ncombo < 2 && !(m->cm && m->cm->idle)
             && !m->inplace[1] && !m->nall && !*m->gtype && !(m->cm && m->cm->api >= 2 && m->cm->game_mode)) {
             lg("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all, game_type or its code); mode skipped", m->file);
@@ -1753,6 +1763,7 @@ static void install_music_node(void)
 {
     int need = 0;
     for (int i = 0; i < npm; i++) need |= *pms[i].music_file != 0;
+    need |= vm_wants_music();          /* PAD-1674: a video mode's beds are the game's music while it plays */
     if (!need) return;
     void **list = sym("_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE");
     update_music_fn = (void (*)(void))sym("_Z12update_musicv");
@@ -1998,6 +2009,7 @@ static void *media_loader(void *arg)
         want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0);
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
+    want |= vm_wants_music();
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -2027,6 +2039,7 @@ static void *media_loader(void *arg)
         for (int k = 0; k < m->nat; k++)
             if (m->at[k].own) m->at[k].se = make_own_sound(m, m->at[k].name, m->sound_kind, m->sound_like);
     }
+    vm_make_sounds();                     /* PAD-1674 */
     return NULL;
 }
 
@@ -2554,6 +2567,7 @@ static void mode_tick(pm_t *m)
                 lg("\"%s\": %d s left - sound_at %s", m->name, m->secs, m->at[k].name);
                 play(m->at[k].se);
             }
+    vm_tick(m);                           /* PAD-1674: a video mode's play steps here */
     code_tick(m);
     if (m->music && update_music_fn) {    /* our music on while the mode has the floor, the game's otherwise */
         int idx = (int)(m - pms);
@@ -2584,7 +2598,7 @@ static void pad_end(void *self)
     if (m && m->music && music_claimed == (int)(m - pms) + 1) music_reconsider("mode ended");
 }
 /* a multiball with no clock, or one whose balls came on its switch, runs to one ball left */
-static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served); }
+static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served) || vm_playing(m); }
 static int pad_is_timer_paused(void *self)
 {
     pm_t *m = pm_of(self);
@@ -2758,6 +2772,7 @@ static void start_mode(pm_t *m, int idx)
     coil_fire(m, m->coil_start, m->coil_start_ms, "start");
     if (m->hold_on == 1) coil_hold(m, "start");
     if (*m->vid_file && !m->vid) m->vid = video_start(m);
+    if (m->vm_idx) vm_begin(m);           /* PAD-1674: its video mode plays now */
     if (m->music) music_reconsider("mode started");
     code_started(m);
 }
@@ -3377,6 +3392,7 @@ static void starts_tick(const char *via, int force)
     pthread_mutex_lock(&mu);
     ticking = 1;
     if (!tick_via) { tick_via = via; lg("start rules: ticking on the game's proc thread (first via %s)", via); }
+    vm_watch();                   /* PAD-1674: Start mode now, and a video mode's ends from outside */
     int ig = in_game();
     track_tick(ig);              /* the game's modes and multiballs that started or ended (start_all, game_mode) */
     /* a game mode that ended */
@@ -3527,6 +3543,7 @@ static void install_rules(void)
             || (m->cm && m->cm->idle) || m->start_max || m->cooldown_s || m->nalso || *m->needs || m->inplace[1])
             rules_on = 1;
         if (m->nall || *m->gtype || (m->cm && m->cm->api >= 2)) rules_on = 1;     /* PAD-1512 */
+        if (m->vm_idx) rules_on = 1;           /* PAD-1674: Start mode now and a play's ends are watched there */
         if (!m->after[1]) continue;
         int any = strstr(m->after, " any ") != NULL, hit = 0;
         for (int i = 0; i < ngm; i++) {
@@ -4025,6 +4042,8 @@ JMAPI int jm_all_played(void)
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
+    vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
+    if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     test_hook(si);
     stock_on_switch(si);
     pthread_mutex_lock(&mu);
@@ -4140,7 +4159,7 @@ static void on_switch(int si)
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
@@ -5211,6 +5230,8 @@ static void gs_frame(void)
     gs_rec = 1;
 }
 
+#include "jjp_vmode.c"                    /* PAD-1674: video modes */
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -5220,12 +5241,14 @@ void al_flip_display(void)
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
         if (!our_lb && npm) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
+        vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
         stock_frame();
         menu_frame();
         int drew = 0;
         for (int i = 0; i < npm && !drew; i++)
-            if (running(&pms[i]) && !pms[i].paused) { draw_screen(&pms[i]); drew = 1; }
+            if (running(&pms[i]) && !pms[i].paused) { if (pms[i].vm_idx) vm_frame(&pms[i]); else draw_screen(&pms[i]); drew = 1; }
+        vm_frame_idle();
         if (gt_open) draw_menu();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
             long t = now_ms();
@@ -5336,6 +5359,7 @@ static void *installer(void *arg)
     track_init();
     install_rules();
     test_init();
+    vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
     int hooked = 0;
     for (int i = 0; i < nwsw; i++) {
         void **slot = (void **)((char *)wsw[i].obj + 0x10);

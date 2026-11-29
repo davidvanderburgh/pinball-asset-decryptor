@@ -373,10 +373,10 @@ def test_cost_matches_what_is_written(tmp_path):
     (tmp_path / "modes" / "test-mode" / "sound").mkdir()
     (tmp_path / "modes" / "test-mode" / "sound" / "zap.wav").write_bytes(b"\0" * 5000)
     doc["assets"]["sounds"] = [{"id": "zap", "file": "sound/zap.wav", "role": "effect"}]
-    # a machine whose card holds the atlases compressed: the card bytes are the files written
-    pk = P.for_card(md, doc, "spike3")
+    # a machine whose card holds the atlases compressed (JJP's, until measured): the card bytes are the files written
+    pk = P.for_card(md, doc, "jjp")
     r = pk.report
-    out = os.path.join(md, "build", "spike3")
+    out = os.path.join(md, "build", "jjp")
     files = sorted(n for n in os.listdir(out) if n.endswith(".pmat"))
     assert r["memory"] == sum(w * h * 4 for w, h in pk.atlases)
     assert r["card_pictures"] == sum(os.path.getsize(os.path.join(out, n)) for n in files)
@@ -428,7 +428,21 @@ def test_spike2_card_is_the_set_file_and_matches_what_was_measured(tmp_path):
     # and so does each sprite's share: its own texels, never the atlas's empty space
     for sp in r["sprites"]:
         assert sp["card"] - sp["memory"] == (0 if not sp["font"] else 40 + 16 * sp["frames"]), sp
-    assert not P.pack(md, doc, "spike3").report["budget"]["measured"]
+    assert not P.pack(md, doc, "jjp").report["budget"]["measured"]
+
+
+def test_spike3_is_measured_and_holds_the_set_file_raw(tmp_path):
+    """PAD-1673: Spike 3 runs the same runtime and set file as Spike 2 (mode64.so): its card holds each atlas raw, so
+    card space is the set file's size and memory w x h x 4; its screen is 1920 x 1080, the stage drawn at 1.40625."""
+    md, doc = _mode(tmp_path)
+    A.save_sprite(md, doc, "s", A.Sprite(_frames(8, (100, 80))))
+    pk = P.pack(md, doc, "spike3")
+    r = pk.report
+    assert r["budget"]["measured"] is True and r["budget"]["screen"] == [1920, 1080]
+    assert r["budget"]["atlas"] == 4096 and r["budget"]["memory"] == 128 * B.MB
+    assert r["memory"] == sum(w * h * 4 for w, h in pk.atlases)
+    assert r["card_pictures"] == _padgfx_size(pk)
+    assert B.stage_scale("spike3") == 1.40625 and B.stage_scale("spike2") == 1.0 and B.stage_scale("jjp") is None
 
 
 def test_over_budget_names_the_sprite_and_writes_nothing(tmp_path, monkeypatch):

@@ -164,7 +164,9 @@ class ImageSetsService(TabService):
         return self._do(SV.set_themes_on, bool(on))
 
     #: the services told when the set picked changes (each has ``on_image_set(n)``)
-    LISTENERS = ("images",)
+    # Simon (2026-11-29): "I don't see why the user can't managed themes [in Scenes] as he can in images" - Scenes has
+    # the same picker now, and one theme is picked for both tabs
+    LISTENERS = ("images", "text_scenes")
 
     def _use(self, n, **more):
         """Pick set *n* and tell the tabs that show it; told once per real change."""

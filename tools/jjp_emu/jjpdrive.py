@@ -5,6 +5,10 @@ a scripted list of steps.  Run as root in WSL beside a hidden JJP run (PAD_HIDDE
 A game needs credits (Wonka is not on free play) and the game in attract first: wait for
 "game state 2 -> 4", give it a while, then coin up and press Start, holding each press 0.3 s.
 Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |  plunge  |  drain  |  note <text>
+  |  touch <file>  |  copy <from> <to> (PAD-1674: a video mode's replay and hold files)
+  |  ballin <switch>  |  ballout <switch> (PAD-1674: a ball resting in a VUK or scoop: its switch closed, no idle drain)
+  |  mark  |  waitnew <regex> [timeout s] (PAD-1674: as wait, matching only what is logged after the last mark,
+     else after the step began)
   |  hold <switch>[,<switch>...] <s> (PAD-1512: held together, e.g. both flipper buttons)
   |  shot <png> (the game's screen, grab.sh)
 `wait` reads the runtime log (/var/tmp/jjp_run/jjpe/temp/jjpmodes.log by default)."""
@@ -72,6 +76,7 @@ def log_text():
 
 
 rc = 0
+mark = None
 for raw in open(sys.argv[1]):
     line = raw.strip()
     if not line or line.startswith("#"):
@@ -92,6 +97,30 @@ for raw in open(sys.argv[1]):
             shm.set_switch(k[0], k[1], False)
         pump(0.5)
         out("held %s for %s s" % (names, secs))
+    elif op == "mark":                 # PAD-1674: the next waitnew looks from here (arm it before the action)
+        mark = len(log_text())
+        out("mark")
+    elif op in ("ballin", "ballout"):  # PAD-1674: a ball resting in a holder (a VUK, a scoop) keeps its switch closed
+        k = by_name(arg)               # and is not lost: the feeder's idle drain waits while it sits there
+        shm.set_switch(k[0], k[1], op == "ballin")
+        if op == "ballin":
+            feeder._saved_drain_s = feeder.auto_drain_s
+            feeder.auto_drain_s = 0
+        else:
+            feeder.auto_drain_s = getattr(feeder, "_saved_drain_s", feeder.auto_drain_s)
+            feeder._touched = None     # the ball just came out: the idle clock starts again
+        pump(0.5)
+        out("%s %s" % ("ball in" if op == "ballin" else "ball out of", arg))
+    elif op == "touch":                # PAD-1674: a file the runtime waits on (a video mode's <slug>.go, .start, .stop)
+        open(arg, "a").close()
+        pump(0.2)
+        out("touched " + arg)
+    elif op == "copy":                 # PAD-1674: copy <from> <to> (a video mode's replay files, put in place mid-run)
+        import shutil
+        src, dst = arg.split(None, 1)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        out("copied %s -> %s" % (src, dst))
     elif op == "shot":                 # PAD-1512: the game's screen now (grab.sh)
         import subprocess
         r = subprocess.run(["bash", os.path.join(os.path.dirname(os.path.abspath(__file__)), "grab.sh"), arg],
@@ -129,14 +158,15 @@ for raw in open(sys.argv[1]):
         out("drain: %s" % feeder.drain()); pump(0.5)
     elif op == "note":
         out("== " + arg)
-    elif op == "wait":
+    elif op in ("wait", "waitnew"):    # waitnew (PAD-1674): only a line written after this step began
         parts = arg.rsplit(None, 1)
         pat, tmo = (parts[0], float(parts[1])) if len(parts) == 2 and re.match(r"^\d+(\.\d+)?$", parts[1]) else (arg, 60.0)
-        start_len = 0
+        start_len = (mark if mark is not None else len(log_text())) if op == "waitnew" else 0
+        mark = None
         end = time.monotonic() + tmo
-        while time.monotonic() < end and not re.search(pat, log_text()):
+        while time.monotonic() < end and not re.search(pat, log_text()[start_len:]):
             pump(0.25)
-        ok = bool(re.search(pat, log_text()))
+        ok = bool(re.search(pat, log_text()[start_len:]))
         out("wait %r: %s" % (pat, "ok" if ok else "TIMED OUT"))
         if not ok:
             rc = 1

@@ -531,6 +531,46 @@ int pm_multiball_add(unsigned n, unsigned save_s)
     return 1;
 }
 int pm_balls_in_play(void) { return balls_in_play; }
+/* PAD-1668: an extra ball given (counted, said); the operator's VIDEO MODES (HARNESS_VIDEO_MODES, 2 Normal unless
+ * said); the card's saved progress, kept in memory for the run (one value a key and player) */
+static int extra_balls_given;
+int pm_extra_ball(void)
+{
+    printf("%6lu EXTRA BALL (%d given)\n", now_ms, ++extra_balls_given);
+    return 1;
+}
+int pm_video_modes(void)
+{
+    const char *e = getenv("HARNESS_VIDEO_MODES");
+    return e && *e >= '0' && *e <= '3' ? *e - '0' : 2;
+}
+#define DESK_SAVED_MAX 32
+static struct { char key[48]; unsigned p; long long v; } desk_saved[DESK_SAVED_MAX];
+static int desk_nsaved;
+long long pm_saved_get(const char *key, unsigned player, long long dflt)
+{
+    int i;
+    for (i = 0; i < desk_nsaved; i++)
+        if (desk_saved[i].p == player && !strcmp(desk_saved[i].key, key)) return desk_saved[i].v;
+    return dflt;
+}
+int pm_saved_put(const char *key, unsigned player, long long value)
+{
+    int i;
+    if (!key || strlen(key) > 47) return 0;
+    for (i = 0; i < desk_nsaved; i++)
+        if (desk_saved[i].p == player && !strcmp(desk_saved[i].key, key)) break;
+    if (i == desk_nsaved) {
+        if (desk_nsaved >= DESK_SAVED_MAX) return 0;
+        snprintf(desk_saved[i].key, sizeof desk_saved[i].key, "%s", key);
+        desk_saved[i].p = player;
+        desk_nsaved++;
+    }
+    if (desk_saved[i].v != value) printf("%6lu SAVED %s player %u = %lld\n", now_ms, key, player, value);
+    desk_saved[i].v = value;
+    return 1;
+}
+unsigned pm_saved_stamp(unsigned player) { (void)player; return 1; }
 int pm_ball_save(unsigned seconds)
 {
     printf("%6lu BALL SAVE %u s\n", now_ms, seconds);
@@ -1022,7 +1062,7 @@ int pm_status_bar(const char *words, unsigned rgb, int percent)
 }
 /* ---- PAD-1656: the buttons right now (pm_input) and screen game state (pm_screen_game) ------------------------
  * The same pm__input_fold the runtime runs, fed from the press / release commands: the edges since the last tick and
- * the level now, all four buttons known; alternations counted at each flipper press, in command order. */
+ * the level now, all four buttons known (Action not with HARNESS_NO_ACTION=1); alternations counted at each flipper press, in command order. */
 static const char *const IN_NAMES[PM_BTN_N] = { "left", "right", "action", "start" };
 static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right flipper button", "Action button",
                                                 "Start button" };
@@ -1035,8 +1075,10 @@ void pm_input_reset(void) { pm__input_reset(&in_now, &in_hist); in_last_flip = -
 
 static void in_tick(void)
 {
-    static const int known[PM_BTN_N] = { 1, 1, 1, 1 };
+    /* PAD-1672: HARNESS_NO_ACTION=1 is a cabinet with no Action button (The Beatles': buttons.cfg names none) */
+    static int known[PM_BTN_N] = { 1, 1, 1, 1 };
     int lv[PM_BTN_N], k, moved = 0;
+    { const char *e = getenv("HARNESS_NO_ACTION"); known[PM_BTN_ACTION] = !(e && e[0] == '1'); }
     for (k = 0; k < PM_BTN_N; k++) lv[k] = in_game && in_level[k];
     pm__input_fold(&in_now, &in_hist, in_dp, in_dr, lv, known, in_alts, now_ms, 0, 0);
     for (k = 0; k < PM_BTN_N; k++) {

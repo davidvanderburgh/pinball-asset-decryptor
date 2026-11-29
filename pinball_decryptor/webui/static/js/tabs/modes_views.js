@@ -76,6 +76,7 @@ export function hatWords(h = {}, ch = {}) {
     case "event": return `When ${eventLabel(h.event, ch)}${when}`;
     case "timer_done": return `When timer ${h.timer} runs out`;
     case "menu_pick": return `When the player picks from ${h.menu || "a menu"}`;
+    case "video_done": return `When the video mode ${h.video || "?"} is over`;   // PAD-1668
     case "combo": return `When ${comboWords(h)}${when}`;      // PAD-708
     case "battle": return h.more   // PAD-707: a new monster on the screen, in that battle's place
       ? `When the player picks it on the battle selection screen, a new monster in ${h.name || `battle ${h.slot}`}'s place`
@@ -108,7 +109,7 @@ export const FAMILY = { start_mode: "mode", light_mode: "mode", unlight_mode: "m
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", fade: "show", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
   shake: "mech", shake_game: "mech", spare_drive: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
-  menu_open: "show", menu_close: "show" };
+  menu_open: "show", menu_close: "show", video_play: "mode" };
 const COLOR_NAMES = { "#ffd000": "yellow", "#00a0ff": "blue", "#ff0000": "red", "#00c040": "green", "#ffffff": "white",
   "#ff7800": "orange", "#a040ff": "purple", "#00ff00": "green" };
 const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", chase: "chasing",
@@ -136,6 +137,7 @@ export function valWords(e) {
     case "women_mult": return "the Bond Women multiplier";                // PAD-889
     case "timer_left": return `ms left on ${e.timer || "?"}`;
     case "menu_pick": return `the item picked from ${e.menu || "?"}`;
+    case "video_result": return `${(e.what || "phases_won").replace(/_/g, " ")}${e.what === "phase_won" ? " " + (e.phase || 1) : ""} of the video mode ${e.video || "?"}`;   // PAD-1668
     case "combo_chain": return "combos in a row";                         // PAD-708
     case "combo_steps": return `shots made of ${e.combo || "?"}`;
     case "op": return `(${valWords(e.a)} ${SYM[e.op] || e.op} ${valWords(e.b)})`;
@@ -174,7 +176,7 @@ export function stmtWords(b, ch = {}) {
     case "add_time": return `Add ${valWords(b.seconds)} seconds`;
     case "set_time": return b.at_least ? `Keep at least ${valWords(b.seconds)} seconds on the clock`   // PAD-658
       : `Set the clock to ${valWords(b.seconds)} seconds`;
-    case "multiball": return `Multiball of ${b.balls} balls, ball save ${b.save || 0} s`;
+    case "multiball": return `Multiball of ${b.balls && typeof b.balls === "object" ? valWords(b.balls) : b.balls} balls, ball save ${b.save || 0} s`;
     case "ball_save": return `Ball save for ${b.seconds} s`;
     case "drain_to_one": return "Take the extra balls away: the flippers off until they drain, one ball back to the plunger";
     case "toy": return `Move the ${b.what || "toy"} ${b.action || ""}`.trim();   // PAD-1406
@@ -198,6 +200,7 @@ export function stmtWords(b, ch = {}) {
     case "set_hits": return `Set the hits of ${b.shot || "?"} to ${valWords(b.value)}`;
     case "timer_start": return `Start timer ${b.timer || "?"} at ${msWords(b.ms)}`;
     case "menu_open": return `Open the menu ${b.menu || "?"}`;
+    case "video_play": return `Play the video mode ${b.video || "?"}${b.multiplier && !(b.multiplier.k === "num" && Number(b.multiplier.v) === 1) ? " with a multiplier of " + valWords(b.multiplier) : ""}`;   // PAD-1668
     case "menu_close": return `Close the menu ${b.menu || "?"}`;
     case "timer_stop": return `Stop timer ${b.timer || "?"}`;
     case "callout": {
@@ -264,6 +267,7 @@ export function storyOf(prog) {
     else if (h.kind === "ball_end") out.drain.push(si);
     else if (h.kind === "challenge" || h.kind === "battle") out.waiting.push(si);   // PAD-615, PAD-706: the pick comes before the mode starts
     else if (h.kind === "menu_pick") out.any.push(si);   // PAD-1404: a menu's pick, running or not
+    else if (h.kind === "video_done") out.running.push(si);   // PAD-1668: a video mode it played is over
     else out.running.push(si);                       // every, seconds left, a timer: they work while it runs
   });
   return out;
@@ -335,7 +339,7 @@ export const LANES = [["clock", "Mode and clock"], ["lights", "Lights"], ["shows
 const LANE_OF = { start_mode: "clock", end_mode: "clock", add_time: "clock", set_time: "clock", timer_start: "clock",
   timer_stop: "clock", multiball: "clock", ball_save: "clock", drain_to_one: "clock", game_wizard: "clock", light_mode: "lights", unlight_mode: "lights",
   light_shot: "lights", lights_off: "lights", gi: "lights", show: "shows", game_show: "shows", callout: "sound", sound: "sound",
-  words: "screen", clip: "screen", hud_text: "screen", hud_counter: "screen", hud_gauge: "screen", fade: "screen", hud_award: "screen", hud_progress: "screen", roster_progress: "screen", menu_open: "screen", menu_close: "screen",
+  words: "screen", clip: "screen", hud_text: "screen", hud_counter: "screen", hud_gauge: "screen", fade: "screen", hud_award: "screen", hud_progress: "screen", roster_progress: "screen", menu_open: "screen", menu_close: "screen", video_play: "screen",
   score: "score", set: "score", change: "score", set_hits: "score", online_add: "score" };
 export const laneOf = (op) => LANE_OF[op] || "other";
 const TRACK_PX = 640;           // about how wide the Timeline's track is drawn, to keep its clips apart
@@ -398,14 +402,17 @@ export function sharedUses(prog) {
     const h = sc.hat || {};
     if (h.kind === "timer_done" && h.timer) use(thing("timer", h.timer), si, "starts");
     if (h.kind === "menu_pick" && h.menu) use(thing("menu", h.menu), si, "starts");
+    if (h.kind === "video_done" && h.video) use(thing("video mode", h.video), si, "starts");   // PAD-1668
     eachPart(sc.do, (o) => {
       if ((o.op === "set" || o.op === "change") && o.var) use(thing("var", o.var), si, "sets");
       else if ((o.op === "timer_start" || o.op === "timer_stop") && o.timer) use(thing("timer", o.timer), si, "sets");
       else if ((o.op === "menu_open" || o.op === "menu_close") && o.menu) use(thing("menu", o.menu), si, "sets");
+      else if (o.op === "video_play" && o.video) use(thing("video mode", o.video), si, "sets");   // PAD-1668
       else if (o.op === "set_hits" && o.shot) use(thing("hits", o.shot), si, "sets");
       if (o.k === "var" && o.name) use(thing("var", o.name), si, "reads");
       else if (o.k === "timer_left" && o.timer) use(thing("timer", o.timer), si, "reads");
       else if (o.k === "menu_pick" && o.menu) use(thing("menu", o.menu), si, "reads");
+      else if (o.k === "video_result" && o.video) use(thing("video mode", o.video), si, "reads");   // PAD-1668
       else if (o.k === "hits" && o.shot) use(thing("hits", o.shot), si, "reads");
     });
   });

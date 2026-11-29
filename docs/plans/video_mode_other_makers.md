@@ -284,7 +284,22 @@ column in "Budgets", its key in `budgets.MACHINES` and its words in MODE_LIMITS.
 3. **Spike 1, the rest.** The other curated titles (KISS LE, WWE LE, Whoa Nellie, Ghostbusters LE, can crusher, Primus):
    their switches wire already; each needs its game program grown and booted once (the hooked functions are the
    framework's, so the same names are expected).
-4. **Barrels of Fun and The Big Lebowski on the machine.** The multi-boot update (`mkbofmulti.py`) carries
-   `padvm_fast.so` and a title's built folder, adds it to the hook's `LD_PRELOAD` and passes
-   `--rendering-method gl_compatibility` to the game; The Big Lebowski's multi-boot `start`
-   (`padselect_dp.sh`) puts `padvm_py.so` in `LD_PRELOAD` with the folder beside it.
+4. **Pinball Brothers, American Pinball and Spike 1 on the machine** (Barrels of Fun and The Big Lebowski are done,
+   below): Pinball Brothers' `.upd` and American Pinball's `.pkg` carry the runtime the same way; Spike 1's card
+   already takes the grown program (`spike1_video_modes.write_card`).
+
+## Delivery: the update carries the mode (done)
+
+- **Barrels of Fun.** `mkbofmulti.py build --video-mode <the app's built folder>` puts it in `padselect/vm` beside
+  `padvm_fast.so` (refused without a `.vmcfg` or the runtime). The profile hook exports `PADVM_DIR`,
+  `PADVM_ONLY=GDCraze` and puts `padvm_fast.so` first in `LD_PRELOAD`, and writes Godot's own
+  `/home/pinball/craze/override.cfg` (first line `; PAD video mode (PAD-1677)`, `rendering_method="gl_compatibility"`:
+  proven to skip Vulkan and start on OpenGL); the guard takes our override away on any update that goes ahead.
+  `tools/bof_emu/machine_sim.sh` on Labyrinth: every check passes, with its H checks (installed, preloaded first,
+  only in the game, the override) and F (the override went with a normal update).
+- **The Big Lebowski.** `mkdpmulti.py build --video-mode <folder>` puts it in `pad/vm` (kept on a menu rewrite);
+  the launcher `padselect_dp.sh` preloads `padvm_py.so` with `PADVM_DIR` before `exec ./start`.
+  `tools/dp_emu/machine_sim.sh` (stock 1.15 + a 1.15 build, through the machine's own USB update, Version Select,
+  run.sh and the menu): PASS, and the runtime is up in the built image's two processes ("ready in the rules'
+  process", "ready in the screen's process", the mode above the game's, the ball held in the shooter lane). The
+  sim's stock 1.15 fallback stops with "Cannot open self" with or without the preload (the sim's, not ours).

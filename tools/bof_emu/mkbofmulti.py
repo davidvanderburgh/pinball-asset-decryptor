@@ -98,6 +98,17 @@ HOOK_BLOCK = [
     "  # PAD-1309: EXIT held 3 s (Hold BACK, back_hold=) on the coin door restarts the machine into the menu.",
     '  [ -f %s/padmenu.so ] && export LD_PRELOAD="%s/padmenu.so${LD_PRELOAD:+:$LD_PRELOAD}"'
     % (PADSELECT_DIR, PADSELECT_DIR),
+    # PAD-1677: a video mode (padselect/vm, the app's build; tools/padvm/padvm_fast.so) plays in the game. The game
+    # draws it through OpenGL, so Godot's own override.cfg beside the program asks for its GL renderer while one is
+    # installed (ours: its first line says so), and goes when none is.
+    '  if [ -f %s/padvm_fast.so ] && [ -d %s/vm ]; then' % (PADSELECT_DIR, PADSELECT_DIR),
+    '    export PADVM_DIR=%s/vm PADVM_ONLY=GDCraze LD_PRELOAD="%s/padvm_fast.so${LD_PRELOAD:+:$LD_PRELOAD}"'
+    % (PADSELECT_DIR, PADSELECT_DIR),
+    "    printf '; PAD video mode (PAD-1677)\\n[rendering]\\nrenderer/rendering_method=\\\"gl_compatibility\\\"\\n' "
+    "> /home/pinball/craze/override.cfg",
+    "  elif grep -qs 'PAD video mode (PAD-1677)' /home/pinball/craze/override.cfg; then",
+    "    rm -f /home/pinball/craze/override.cfg",
+    "  fi",
     "fi",
 ]
 HOOK_MARK = "PAD multi-boot (PAD-342)"
@@ -165,6 +176,8 @@ SELECTOR_FILES = collections.OrderedDict([      # name in --selector-dir -> (mod
     # PAD-1309: preloaded into the game by the hook block - EXIT held 3 s (Hold BACK, back_hold=) restarts into the
     # menu.  Not required: a selector dir built before it still makes an update without it.
     ("padmenu.so", (0o755, False)),
+    # PAD-1677: the video mode runtime, preloaded into the game by the hook block when --video-mode put a folder in
+    ("padvm_fast.so", (0o755, False)),
 ])
 VOLUME_DEFAULT = 50
 HOST_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -560,6 +573,9 @@ GUARD_BLOCK = [
     "        exit 0",
     "    fi",
     "fi",
+    "# PAD-1677: a video mode's override.cfg (Godot's GL renderer) goes with any update that goes ahead; a PAD update",
+    "# that carries a video mode writes it again at power-up",
+    "grep -qs 'PAD video mode (PAD-1677)' /home/pinball/craze/override.cfg && rm -f /home/pinball/craze/override.cfg",
     GUARD_END,
 ]
 
@@ -948,6 +964,16 @@ def build_fun(a):
             if os.path.isfile(src):
                 shutil.copyfile(src, os.path.join(pad, name))
                 os.chmod(os.path.join(pad, name), mode)
+        if getattr(a, "video_mode", None):                 # PAD-1677: the app's built video mode -> padselect/vm
+            vm = os.path.join(pad, "vm")
+            shutil.copytree(a.video_mode, vm, ignore=shutil.ignore_patterns("padvm.log", "padvm.shared", "*.start",
+                                                                            "*.replay", "*.inputs", "*.holds", "*.go"))
+            if not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
+                raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
+            if not os.path.isfile(os.path.join(pad, "padvm_fast.so")):
+                raise Refused("--video-mode needs padvm_fast.so in the selector dir (tools/padvm)")
+            say("video mode: %s in padselect/vm, preloaded into the game" % ", ".join(
+                n[:-6] for n in os.listdir(vm) if n.endswith(".vmcfg")))
         conf = conf_from_args(a, [p[1] for p in programs], media,
                               [os.path.splitext(os.path.basename(u.fun))[0] for u in us])
         with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
@@ -1706,6 +1732,9 @@ def _add_conf_flags(s):
     s.add_argument("--theme", help="the menu's colours: one of codeselect/themes.json's names, or custom")
     s.add_argument("--color", action="append", metavar="ROLE=RRGGBB", help="one colour on top of the theme")
     s.add_argument("--conf", help="use this images.conf verbatim instead of generating one")
+    s.add_argument("--video-mode", dest="video_mode", metavar="DIR",
+                   help="a video mode the app built for the title (plugins/bof/video_modes.py): it plays in the game "
+                        "(PAD-1677; padvm_fast.so must be in the selector dir)")
     s.add_argument("--learn", action="store_true",
                    help="images.conf learn=1: the hook runs the menu with --learn (every switch change in its log)")
 

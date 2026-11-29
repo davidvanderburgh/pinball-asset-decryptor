@@ -326,3 +326,29 @@ def test_spike1_runtime_hooks_by_their_cxx_names():
     for hook in S1.HOOKS:
         theirs, ours = hook.split("=")
         assert theirs in src and ("void %s(" % ours) in src, hook
+
+
+def test_bof_update_carries_a_video_mode():
+    """mkbofmulti --video-mode: the profile hook preloads padvm_fast.so first, into the game only, writes Godot's GL
+    override while a mode is installed, and every update that goes ahead takes our override away."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mkbofmulti_t", os.path.join(REPO, "tools", "bof_emu", "mkbofmulti.py"))
+    mk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mk)
+    hook = "\n".join(mk.HOOK_BLOCK)
+    assert "PADVM_ONLY=GDCraze" in hook and 'LD_PRELOAD="%s/padvm_fast.so' % mk.PADSELECT_DIR in hook
+    assert 'gl_compatibility' in hook and "PAD video mode (PAD-1677)" in hook
+    assert any("PAD video mode (PAD-1677)" in l and "rm -f" in l for l in mk.GUARD_BLOCK)
+    assert "padvm_fast.so" in dict(mk.SELECTOR_FILES) and not dict(mk.SELECTOR_FILES)["padvm_fast.so"][1]
+    src = open(os.path.join(REPO, "tools", "bof_emu", "mkbofmulti.py"), encoding="utf-8").read()
+    assert "holds no .vmcfg" in src and "--video-mode" in src
+
+
+def test_dp_update_carries_a_video_mode():
+    """mkdpmulti --video-mode puts the mode in pad/vm and keeps it on a menu rewrite; the launcher preloads the door."""
+    src = open(os.path.join(REPO, "tools", "dp_emu", "mkdpmulti.py"), encoding="utf-8").read()
+    assert '("padvm_py.so", (0o755, False))' in src and 'pad + "vm/"' in src and "(b" in src and "|vm)/" in src
+    assert "holds no .vmcfg" in src
+    sh = open(os.path.join(REPO, "tools", "spike2_emu", "codeselect", "padselect_dp.sh"), encoding="utf-8").read()
+    i = sh.index('[ -f "$P/padvm_py.so" ] && [ -d "$P/vm" ]')
+    assert 'LD_PRELOAD="$P/padvm_py.so' in sh[i:i + 300] and sh.index("exec ./start", i) > i

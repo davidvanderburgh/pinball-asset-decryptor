@@ -51,7 +51,7 @@ ap_game_alive() {
 # it does not show which rig it is).
 ap_slot_pids() {
     local p
-    for p in $(pgrep -f 'aprun\.py |apiav '); do
+    for p in $(pgrep -f 'aprun\.py |apiav(.pad)? '); do
         tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qx "AP_LOG=$AP_RIG/rig.log" && echo "$p"
     done
 }

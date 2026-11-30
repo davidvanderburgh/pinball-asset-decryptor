@@ -79,7 +79,7 @@ def tab_shot(args):
                 if "pb" in [m["key"] for m in ws.state(url)["shell"]["mfrs"]]:
                     break
                 time.sleep(0.5)
-            ws.api(url, "ui.getting_started_close")   # first-run overlay hides the tab
+            ws.api(url, "shellx.getting_started_close")   # first-run overlay hides the tab
             ws.api(url, "ui.pick_manufacturer", "pb")
             time.sleep(2)
             ws.api(url, "ui.select_tab", "emulate_pb")

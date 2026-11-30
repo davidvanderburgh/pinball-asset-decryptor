@@ -3869,9 +3869,9 @@ def test_the_foo_fighters_pro_map_is_the_le_map_on_the_pros_numbers():
     gone = {v["name"] for k, v in le["solenoids"].items() if k not in pro["solenoids"]}
     assert gone == {"OUTLANE UP POST", "OVERLORD MAGNET", "OVERLORD HIT", "UP PF DIVERTER"}
     assert all(pro["solenoids"][k] == v for k, v in le["solenoids"].items() if k in pro["solenoids"])
-    # the same lamps; the Pro's GI also mixes in its GI-RED strings (PAD-1714)
-    assert {k: v["leds"][:1] if v.get("rgb") == "WR" else v["leds"] for k, v in pro["lamps"].items() if k != "_"} == \
-        {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}
+    # the same lamps, GI-RED strings included: the LE 1.05 binary has them on the same LEDs (PAD-1718)
+    assert {k: (v["leds"], v.get("rgb")) for k, v in pro["lamps"].items() if k != "_"} == \
+        {k: (v["leds"], v.get("rgb")) for k, v in le["lamps"].items() if k != "_"}
 
 
 

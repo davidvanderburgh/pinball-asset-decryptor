@@ -77,7 +77,7 @@
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1063) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
     {"old": "Sub dt1_Hit : vpmTimer.PulseSw 1087 : End Sub", "why": "the game never sees its left drop targets stay down and the target behind them does not count, so the drop bank's perk cannot be maxed out", "since": "PAD-1212: the drops stay down for the game, the MOD target counts, the table's own playfield sounds play"},
-    {"absent": "PadLampHome.Exists(o.Name)", "why": "its GI bulbs stay white when the game turns its GI red or blue", "since": "PAD-1714: the GI bulbs take the colour of the machine's red, white and blue GI strings"}
+    {"absent": "PadLampHome.Exists(o.Name)", "why": "its GI bulbs stay white or go dark when the game lights its red or blue GI", "since": "PAD-1714: the GI bulbs take the colour of the machine's red, white and blue GI strings"}
   ],
   "switch_fakes": {
     "_": "PAD-968: the Overlord fork is a latched post the table has no switch for. FORK RELEASE pops it up (it catches the ball: with capture lit the game arms both coils on the OVERLORD OPTO), FORK DOWN pulls it back onto its latch (the ball goes). The controller follows it, answers OVERLORD FORK UP and hands the table its state as solenoid 60 (up = the posts up, the ball held)",

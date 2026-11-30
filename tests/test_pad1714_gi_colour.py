@@ -142,3 +142,63 @@ def test_a_tinted_bulb_gets_its_own_colours_back_when_the_gi_is_white_again(tmp_
     r = subprocess.run(["cscript", "//nologo", str(tmp_path / "t.vbs")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and not r.stderr, r.stdout + r.stderr
     assert r.stdout.split() == ["255", "7", "1", "0", str(0xE0FCFF), str(0x8FC5FF), "1", "0"], r.stdout
+
+
+# ---- the real case: Rush LE 1.19's own show #258, recorded on the emulator ----
+
+def _show258_rows():
+    import re as _re
+    p = os.path.join(os.path.dirname(__file__), "data", "pad1714_rush_show258_gi.txt")
+    rows = []
+    for line in open(p, encoding="utf-8"):
+        if line.strip() and not line.startswith("#"):
+            rows.append({k: int(v) for k, v in _re.findall(r"(\S+)=(\d+)", line)})
+    return rows
+
+
+def _replay(map_path, rows):
+    import padcontroller as pc
+    vm = pc.VpxMap(None)
+    vm.load(map_path)
+    b = pc.Bridge.__new__(pc.Bridge)
+    b.map, b.lamp_state, b.lamp_pending = vm, {}, set()
+    names = {"BOT-RED": (8, 0), "BOT-WHT": (8, 1), "BOT-BLU": (8, 2),
+             "TOP-RED": (9, 0), "TOP-WHT": (9, 1), "TOP-BLU": (9, 2)}
+    out = []
+    for lv in rows:
+        data = bytearray(20 + 16 * 96)
+        for nm, (n, ix) in names.items():
+            data[20 + n * 96 + ix] = lv[nm]
+        b._poll_lamps(bytes(data))
+        out.append((b.lamp_state.get(1901, 0), b.lamp_state.get(1801, 0)))
+    return out
+
+
+def test_rush_show258_gi_takes_the_strings_colours(tmp_path):
+    rows = _show258_rows()
+    assert len(rows) >= 15
+    path = os.path.join(VPX, "rush_le.shadow.json")
+    new = _replay(path, rows)
+    # the map before PAD-1714: each GI bulb on the white string alone
+    m = json.load(open(path, encoding="utf-8"))
+    for v in m["lamps"].values():
+        if isinstance(v, dict) and v.get("rgb") == "WRB":
+            v["leds"] = v["leds"][:1]
+            del v["rgb"]
+    old_path = tmp_path / "rush_le.before.json"
+    old_path.write_text(json.dumps(m), encoding="utf-8")
+    old = _replay(str(old_path), rows)
+    seen = set()
+    for lv, (ot, ob), (nt, nb) in zip(rows, old, new):
+        for (r, w, bl), o, n in (((lv["TOP-RED"], lv["TOP-WHT"], lv["TOP-BLU"]), ot, nt),
+                                 ((lv["BOT-RED"], lv["BOT-WHT"], lv["BOT-BLU"]), ob, nb)):
+            if not (r or w or bl):
+                assert o == 0 and n == 0
+            elif w and not (r or bl) or (r and w and bl):
+                assert n == 1                       # the table's own white
+            else:
+                assert n > 1                        # a colour now
+                if not w:
+                    assert o == 0                   # was dark before the fix
+                    seen.add(n)
+    assert 0x0000FF in seen and 0xFF0000 in seen    # red and blue spells of the show

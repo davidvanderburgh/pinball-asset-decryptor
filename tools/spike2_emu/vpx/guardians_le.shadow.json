@@ -256,6 +256,6 @@
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1060) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "tmrHadronLightFlash.Enabled = False GiOn PadGiLit = True End Sub", "why": "four small bulbs by the right ramp blink all game, whatever the game is doing", "since": "PAD-1099: the table's rules bulbs rest; the LE's slings follow the machine"},
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
-    {"absent": "PadLampHome.Exists(o.Name)", "why": "its GI bulbs stay white when the game turns its GI red or blue", "since": "PAD-1714: the GI bulbs take the colour of the machine's red, white and blue GI strings"}
+    {"absent": "PadLampHome.Exists(o.Name)", "why": "its GI bulbs stay white or go dark when the game lights its red or blue GI", "since": "PAD-1714: the GI bulbs take the colour of the machine's red, white and blue GI strings"}
   ]
 }

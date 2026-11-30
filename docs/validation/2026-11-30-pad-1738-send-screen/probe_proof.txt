@@ -1,0 +1,23 @@
+== wifi, found by this login's address
+dev=wlan0
+wifi=1
+RSSI=-58
+LINKSPEED=433
+NOISE=9999
+FREQUENCY=5180
+freq=5180
+  asked: wpa_cli -p /var/run/wpa_supplicant -i wlan0 signal_poll
+  asked: wpa_cli -p /var/run/wpa_supplicant -i wlan0 status
+== wired, found by this login's address
+dev=eth0
+wired=100
+== wifi, no SSH_CONNECTION: the default route's
+dev=wlan0
+wifi=1
+RSSI=-58
+LINKSPEED=433
+NOISE=9999
+FREQUENCY=5180
+freq=5180
+  asked: wpa_cli -p /var/run/wpa_supplicant -i wlan0 signal_poll
+  asked: wpa_cli -p /var/run/wpa_supplicant -i wlan0 status

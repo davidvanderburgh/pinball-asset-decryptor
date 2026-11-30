@@ -4812,8 +4812,7 @@ def version_refusal(text):
 #: What the 'Build anyway?' question says the difference costs: the tool's
 #: VERSION_COST, cut to what a person deciding needs.
 VERSION_ANYWAY = (
-    "The images on this card are not the same game code version.\n\n"
-    "%s\n\n"
+    "The build stopped: %s\n\n"
     "A card like this boots and plays every image, but swapping between "
     "them costs something:\n"
     "- a setting only one of the builds has goes back to its default when "
@@ -11799,7 +11798,7 @@ class MultibootPanel:
         what the tool found, what the difference costs, and the choice."""
         return messagebox.askyesno(
             "Build anyway?",
-            VERSION_ANYWAY % (why or "The build refused them."))
+            VERSION_ANYWAY % (why or "the images are not the same game code version."))
 
     def testcard_default_path(self):
         """Beside the card image the tab builds, else beside the first image."""

@@ -74,6 +74,8 @@ class _Fake:
 
 def _user(monkeypatch, tmp_path):
     monkeypatch.setattr(rigdata.sys, "platform", "win32")
+    # virtdisk refusing (PAD-1725): these tests drive the diskpart fallback through the fake
+    monkeypatch.setattr(rigdata, "_virtdisk_create", lambda *a: (_ for _ in ()).throw(OSError("no virtdisk")))
     monkeypatch.setenv("PAD_CARDS_DISK", str(tmp_path / "pad-cards.vhdx"))      # no store: a user
     path = str(tmp_path / "pad-cardcache.vhdx")
     monkeypatch.setenv("PAD_CACHE_DISK", path)

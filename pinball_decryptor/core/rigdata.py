@@ -23,7 +23,9 @@ has to learn about this.
 MEASURED, NOT ASSUMED, on Windows 11 Home with no Hyper-V module:
 
   * `diskpart` creates the VHDX UNELEVATED and exits 0 (New-VHD is a Hyper-V
-    cmdlet and is simply absent there);
+    cmdlet and is simply absent there); virtdisk.dll's CreateVirtualDisk does
+    too, with 1 MB blocks rather than diskpart's 32 MB, and is what the app
+    uses since PAD-1725 (core/vhdx_file);
   * `wsl --mount --vhd` attaches it UNELEVATED - "The operation completed
     successfully";
   * inside the distro it is an ordinary block device: mkfs, mount, write, all
@@ -327,13 +329,34 @@ def _text(raw) -> str:
 
 
 def create(runner=None) -> None:
-    """Make the VHDX with diskpart, which needs no administrator and no
-    Hyper-V - the two things a Windows Home machine does not have."""
+    """Make the VHDX with virtdisk.dll (diskpart if that fails), which need no
+    administrator and no Hyper-V - the two things a Windows Home machine does
+    not have."""
     _create_vhdx(disk_path(), MAX_MB, runner or _run)
+
+
+def _virtdisk_create(path, max_mb) -> None:
+    from . import vhdx_file
+    vhdx_file.create(path, max_mb)
 
 
 def _create_vhdx(path, max_mb, run) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    # PAD-1725: made with 1 MB blocks straight away (WSL's own), so a compact
+    # can hand back what the disk frees.  diskpart below gives 32 MB blocks and
+    # the copy into 1 MB ones needs 10 GB free on the drive: it stays only as
+    # the fallback for a Windows whose virtdisk.dll refuses.
+    try:
+        _virtdisk_create(path, max_mb)
+        if os.path.isfile(path):
+            return
+    except Exception:                                   # noqa: BLE001
+        pass
+    if os.path.isfile(path):
+        try:
+            os.remove(path)             # a half-made file: diskpart refuses one
+        except OSError:
+            pass
     script = os.path.join(os.path.dirname(path), "create.dpt")
     with open(script, "w", encoding="ascii") as f:
         f.write('create vdisk file="%s" maximum=%d type=expandable\nexit\n'

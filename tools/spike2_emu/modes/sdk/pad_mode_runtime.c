@@ -17666,6 +17666,8 @@ static unsigned coop_action;                /* below (PAD-1449) */
 static unsigned frame_eat_id;               /* Action / Start the folder took: hidden from the game till released */
 static const char *frame_folder_name = "";   /* the folder shown */
 static int frame_hinted;                    /* the hint line is the folder's */
+static int frame_moving;                    /* PAD-1715: this frame's press moves the cursor onto our entry (1) or off
+                                             * it (-1): the frame the game draws next shows that already */
 static int challenge_frame_hint_folder(void);
 static void sty_menu_hint(int chooser);     /* PAD-1449 round 4, below: the menu's hint line */
 
@@ -17865,7 +17867,7 @@ static void challenge_menu_frame(pm_reg *r)
     static unsigned ours_at;                 /* the list position of our entry */
     static int said_n, room_said;
     int own[N_OWN_CHALLENGE], fold[N_OWN_CHALLENGE], items[N_OWN_CHALLENGE], top[N_OWN_CHALLENGE];
-    int n = 0, m, mt, k, j, on, prev_sub = frame_sub, prev_folder = frame_folder, copy, item;
+    int n = 0, m, mt, k, j, on, prev_sub = frame_sub, prev_folder = frame_folder, copy, item, leaving = 0, arriving = 1;
     const char *name;
     unsigned cursor, eat, at;
     if (creg > FULL_REG_LAST || breg > FULL_REG_LAST || !challenge_frame_list(r, &list, &count, &copy)) return;
@@ -17936,6 +17938,7 @@ static void challenge_menu_frame(pm_reg *r)
             }
             if (eat == 1) r[breg] &= ~lbit;
             if (eat == 2) r[breg] &= ~rbit;
+            leaving = !eat && (lp || rp);                    /* PAD-1715: the press moves the cursor off, below */
         }
     }
     if (on) {
@@ -17944,7 +17947,12 @@ static void challenge_menu_frame(pm_reg *r)
         name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;
         frame_shows_folder = item < 0 ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
         frame_folder_name = item < 0 ? own_challenge[own[-1 - item]].folder : "";
-        if (msg > 0) pm_message_set((unsigned)msg, name);
+        /* PAD-1715: this frame's press moves the cursor off our entry after this point and the game draws the frame
+         * then: its own words go back NOW, or the entry it lands on (the game's own challenge shares the message)
+         * flashes the mode's name for a frame */
+        frame_moving = leaving ? -1 : 0;
+        if (msg > 0 && leaving) pm_message_restore((unsigned)msg);
+        else if (msg > 0) pm_message_set((unsigned)msg, name);
         if (cmsg > 0 && !frame_caption_msg) {
             const char *w = message_text((unsigned)pm_port_value("challenge_menu_caption", 0));
             if (w && pm_message_set((unsigned)cmsg, w)) frame_caption_msg = (unsigned)cmsg;
@@ -17983,6 +17991,15 @@ static void challenge_menu_frame(pm_reg *r)
             frame_sub = challenge_frame_arrive(mt, 1);
         else if (!moved && (r[breg] & lbit) && (cursor == ours_at + 1 || (cursor == 0 && ours_at + 1 == cnt)))
             frame_sub = challenge_frame_arrive(mt, 0);
+        else
+            arriving = 0;
+        /* PAD-1715: the frame the cursor arrives on our entry is drawn after this point: its mode's name goes up NOW,
+         * or that frame shows the game's own words (King of the Monsters) a moment before the mode's */
+        frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;
+        if (frame_moving) frame_shows_folder = top[frame_sub] < 0 ? -1 - top[frame_sub] : -1;   /* its hint line too */
+        if (frame_moving && msg > 0)
+            pm_message_set((unsigned)msg, top[frame_sub] < 0 ? own_challenge[own[-1 - top[frame_sub]]].folder
+                                                             : own_challenge[own[top[frame_sub]]].name);
     }
     frame_on = on;
     if (challenge_frame_hint_folder() != frame_hinted) {     /* PAD-1715: the hint line says what Action does */
@@ -18000,7 +18017,8 @@ static const char *challenge_frame_hint_words(void)
 /* the entry shows a folder now: the menu's hint says Action opens it (sty_menu_hint) */
 static int challenge_frame_hint_folder(void)
 {
-    return frame_on && frame_shows_folder >= 0 && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul;
+    return (frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0 && frame_ms &&
+           pm_ms() - (frame_ms & ~1ul) <= 1000ul;
 }
 
 /* PAD-1715: a game start the frame menu did not make (its frame gone for over 3 s: it timed out to attract, or a

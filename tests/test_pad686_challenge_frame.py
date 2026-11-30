@@ -80,6 +80,25 @@ int main(void)
     assert out[28:] == ["one 0 0", "none 0 0", "stale 0 0"]
 
 
+def test_the_name_changes_on_the_frame_the_cursor_moves():
+    """PAD-1715 (David: the text "flickers on the first frame... like it's trying to load what it previously used to
+    say"): the hook runs before the game applies the frame's press and draws it. Arriving, the mode's name goes up
+    in that same frame (not the next, which showed King of the Monsters for a frame); leaving, the game's own words
+    go back in that frame (the entry landed on shares the message and showed the mode's name for a frame)."""
+    frame = _lift(_rt(), "static void challenge_menu_frame(")
+    on = frame[frame.index("    if (on) {"):frame.index("    } else {", frame.index("    if (on) {"))]
+    assert "leaving = !eat && (lp || rp);" in frame
+    assert "if (msg > 0 && leaving) pm_message_restore((unsigned)msg);" in on
+    assert on.index("pm_message_restore((unsigned)msg)") < on.index("pm_message_set((unsigned)msg, name)")
+    off = frame[frame.index("frame_sub = challenge_frame_arrive(mt, 1);"):]
+    assert "arriving = 0;" in off
+    assert re.search(r"if \(frame_moving && msg > 0\)\s*pm_message_set\(\(unsigned\)msg, top\[frame_sub\] < 0", off)
+    # the hint line under it (USE FLIPPERS TO CHANGE / ACTION TO OPEN on a folder) follows in the same frame
+    assert "frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;" in off and "frame_moving = leaving ? -1 : 0;" in on
+    hint = _lift(_rt(), "static int challenge_frame_hint_folder(")
+    assert "(frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0" in hint
+
+
 def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     frame = _lift(_rt(), "static void challenge_menu_frame(")
     # PAD-1504: counted through cnt, the game's count slot written back less one where it holds the last index

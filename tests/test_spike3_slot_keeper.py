@@ -84,6 +84,8 @@ mkslot 42; age 42                       # a helper left behind names the slot
 bash -c 'exec -a "$0" sleep 60' "$B/slot42/audio/padrelay" & sleep 0.5
 mkslot 43; age 43                       # the starting run's own slot
 echo x > "$B/old.out"; touch -d '3 days ago' "$B/old.out"; echo y > "$B/new.out"
+mkdir -p "$B/x_old.shots" "$B/x_new.shots"; echo s > "$B/x_old.shots/1.png"; echo s > "$B/x_new.shots/1.png"
+find "$B/x_old.shots" -exec touch -d '3 days ago' {} +
 bash "$K" reap --except 43
 for n in 33 33.load 251 90.load; do [ -e "$B/slot$n" ] && echo "STAYED $n"; done
 for n in 40 41 42 43; do [ -e "$B/slot$n/games.up/title/image.bin" ] || echo "REAPED $n"; done
@@ -91,6 +93,9 @@ for n in 40 41 42 43; do [ -e "$B/slot$n/games.up/title/image.bin" ] || echo "RE
 [ -e "$B/slot3/data.up/nvram/settings" ] || echo "LOST 3"
 [ -e "$B/old.out" ] && echo "OLD FILE"
 [ -e "$B/new.out" ] || echo "NEW FILE GONE"
+[ -e "$B/x_old.shots" ] && echo "OLD FILE dir"
+[ -e "$B/x_new.shots" ] || echo "NEW FILE GONE dir"
+[ -e "$B/.lock" ] || echo "NEW FILE GONE locks"
 echo done
 ''')
     for bad in ("STAYED", "REAPED", "SCRATCH", "LOST", "OLD FILE", "NEW FILE GONE"):

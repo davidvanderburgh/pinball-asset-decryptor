@@ -104,8 +104,18 @@ s3slot_reap() {
         fi
         exec 7>&-
     done
-    # loose files the proof scripts left at the top (run outputs, raw dumps), after a day
+    # loose files the proof scripts left at the top (run outputs, raw dumps), after a day,
+    # and their folders (frame sets, table dumps) once nothing in one changed for two days
     find "$BASE" -maxdepth 1 -type f ! -name reap.log -mtime +0 -delete 2>/dev/null
+    for d in "$BASE"/*/; do
+        d=${d%/}
+        [ -d "$d" ] || continue                            # no folders: the pattern itself
+        case "${d##*/}" in slot[0-9]*|.lock) continue ;; esac
+        [ -n "$(find "$d" -mmin -2880 -print -quit 2>/dev/null)" ] && continue
+        mb=$(s3slot_mb "$d"); rm -rf --one-file-system "${d:?}"
+        echo "[s3slot] ${d##*/}: a proof's leftover folder, untouched for 2 days, removed (${mb} MB)"
+        freed=$((freed + mb))
+    done
     # the reaper's own log, kept short
     [ -f "$BASE/reap.log" ] && [ "$(wc -l < "$BASE/reap.log")" -gt 2000 ] && \
         { tail -500 "$BASE/reap.log" > "$BASE/reap.log.new" && mv "$BASE/reap.log.new" "$BASE/reap.log"; }

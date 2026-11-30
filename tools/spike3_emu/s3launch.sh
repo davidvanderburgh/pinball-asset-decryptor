@@ -151,7 +151,8 @@ case "${1:-}" in
         rm -f "$SD/dump/padled"
         # PAD-1705: a run killed from outside never reached its own end: clear its scratch here
         # (game state kept) once nothing is left on the slot
-        if ! pgrep -f "s3run.sh .* --slot $SLOT( |\$)" >/dev/null; then
+        if ! pgrep -f "s3run.sh .* --slot $SLOT( |\$)" >/dev/null \
+                && flock -n /var/tmp/pad-s3/.lock/slot$SLOT true 2>/dev/null; then
             bash "$S/s3slot.sh" trim "$SLOT"
         fi
         # and its pill on the rig board (PAD-1341), at once rather than at

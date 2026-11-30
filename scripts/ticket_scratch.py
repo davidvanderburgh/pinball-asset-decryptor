@@ -5,14 +5,18 @@ filling up either."  A ticket's sessions leave scratch in four places -
 C:\\tmp, %TEMP%, and /tmp + /var/tmp in each WSL distro (Ubuntu and
 PAD-Runtime) - and every GB inside a distro grows its .vhdx on C: for good.
 
-pad-triage's own sweep (padtriage/scratch.py) removes a done ticket's
+pad-triage's own sweep (padtriage/scratch.py) removed a done ticket's
 scratch after a day, but it only knew ``PAD-<n>`` on C:\\tmp and
 ``pad<n>`` / ``PAD-<n>`` followed by the end or one of ``-_.`` in WSL and
 %TEMP%, so ``pad1072`` / ``pad680`` / ``pad-1657`` on C:\\tmp and
 ``pad1585bofsim`` / ``pad1660rig-x`` in WSL were never removed (the
-2026-11-29 audit: 13.5 GB, 1.4 GB, 11 GB...).  This script knows every form
-a ticket's number takes in a name, so it is both the one-time sweep of what
-is there now and the check that scratch is named for its ticket:
+2026-11-29 audit: 13.5 GB, 1.4 GB, 11 GB...).  Since PAD-1720 that sweep
+uses this script's rule (its own copy of ticket_of: keep the two alike) for
+folders and files everywhere, and removes a CLOSED / REJECTED / SPAM
+ticket's scratch an hour after it closes (RELEASED / AWAITING_USER: a day).
+This script knows every form a ticket's number takes in a name, so it is
+both a sweep of what is there now and the check that scratch is named for
+its ticket:
 
     python scripts/ticket_scratch.py              list (nothing is removed)
     python scripts/ticket_scratch.py --apply      remove the done tickets' scratch

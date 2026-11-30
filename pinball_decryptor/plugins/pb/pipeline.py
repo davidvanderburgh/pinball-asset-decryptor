@@ -4,11 +4,20 @@ PB `.upd` files are plain gzip+tar archives — no encryption.
 """
 
 import os
+import shutil
 import tarfile
+import tempfile
 
 from ...core import clonezilla
-from ...core.checksums import (CHECKSUMS_FILE, generate_checksums,
-                               md5_file, note_extract_files, read_checksums)
+from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
+                               generate_checksums, md5_file,
+                               note_extract_files, read_checksums)
+from ...core.staged_originals import ORIG_DIR
+from ...core.text_manifest import RELDIR as TEXT_DIR
+from . import text as pb_text
+
+#: project folders that are the app's own, never game files to ship
+_NOT_GAME_DIRS = frozenset(NON_ASSET_DIRS | {ORIG_DIR, TEXT_DIR})
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
@@ -83,6 +92,7 @@ class ExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        pb_text.extract_text(self.output_dir, self._log)
 
         self._set_phase(3)
         self._log("Done.", "success")
@@ -151,6 +161,7 @@ class IsoExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        pb_text.extract_text(self.output_dir, self._log)
 
         self._set_phase(3)
         self._log("Done.", "success")
@@ -209,6 +220,7 @@ class WritePipeline(BasePipeline):
                 continue
             if md5_file(abs_path) != orig_md5:
                 changed[rel] = abs_path
+        changed = self._with_text(changed)
 
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")
@@ -244,6 +256,26 @@ class WritePipeline(BasePipeline):
                f"Copy to a FAT32 USB drive and insert it into the machine "
                f"to install.")
         self._done(True, msg)
+
+    def run(self):
+        try:
+            return super().run()
+        finally:
+            tmp = getattr(self, "_text_tmp", None)
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def _with_text(self, changed):
+        """PAD-1732: *changed* plus each game program with edited Text-tab
+        lines, patched into a scratch copy (the project keeps the original
+        program, so its checksum and the next edit start from it)."""
+        if not pb_text.text_edits(self.assets_dir):
+            return changed
+        self._log("Applying text edits...", "info")
+        self._text_tmp = tempfile.mkdtemp(prefix="pad_pbtext_")
+        patched = pb_text.patched_programs(
+            self.assets_dir, self._text_tmp, self._log)
+        return dict(changed, **patched)
 
     def _changed_files(self):
         """``{rel: abs path}`` of every extracted file that differs from its
@@ -286,11 +318,11 @@ class WritePipeline(BasePipeline):
 
         self._set_phase(1)
         self._log("Scanning for modified files...", "info")
-        changed = self._changed_files()
+        changed = self._with_text(self._changed_files())
         if not changed:
             raise PipelineError("Scan",
                 "No modified files found: nothing to put in the update.\n\n"
-                "Replace some audio, images or other files first.")
+                "Replace some audio, images, text or other files first.")
         self._log(f"  {len(changed)} modified file(s):", "info")
         for rel in sorted(changed)[:25]:
             self._log(f"    {rel}", "info")
@@ -423,7 +455,11 @@ class WritePipeline(BasePipeline):
 
     def _find_extra_files(self, original_paths):
         extras = []
-        for dirpath, _, filenames in os.walk(self.assets_dir):
+        for dirpath, dirnames, filenames in os.walk(self.assets_dir):
+            if os.path.samefile(dirpath, self.assets_dir):
+                # the Text tab's manifest and the app's own folders
+                dirnames[:] = [d for d in dirnames
+                               if d not in _NOT_GAME_DIRS]
             for fn in filenames:
                 if fn.startswith("."):
                     continue
@@ -501,6 +537,10 @@ def apply_delta(assets_folder, delta_upd_path,
     # card content the pristine-base baseline does not list: the Replace
     # tabs must keep listing a folder only the delta brings (PAD-1193)
     note_extract_files(assets_folder, wrote)
+    # a delta with new programs brings new lines: re-read them (typed
+    # replacements of lines still there are kept)
+    if any(w.rsplit("/", 1)[-1] in pb_text.PROGRAMS for w in wrote):
+        pb_text.extract_text(assets_folder, log_cb)
     if log_cb:
         log_cb(f"Delta applied: {added} new file(s), "
                f"{overwritten} overwritten.", "success")

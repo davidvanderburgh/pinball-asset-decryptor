@@ -39,8 +39,7 @@ from .base import TabService, rpc
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
 EMPTY_SCANNING = "Scanning for on-screen text…"
 EMPTY_NONE = ("No editable on-screen text found in this folder.\n"
-              "Run Extract on a Spike 2 card first — it writes "
-              "text/strings.tsv.")
+              "Run Extract first — it writes text/strings.tsv.")
 EMPTY_CANCELLED = "Scan canceled — click Scan to try again."
 
 #: Sortable columns: Tk's _text_sort_cfg ids, and whether each starts
@@ -255,7 +254,14 @@ class TextTab(TabService):
             self.set(empty=EMPTY_NO_FOLDER)
             return
 
+        mfr = self.mfr
+
         def _work():
+            try:
+                if mfr is not None:
+                    mfr.ensure_text_manifest(assets_path)
+            except Exception:                        # noqa: BLE001
+                pass
             try:
                 loaded, err = text_manifest.load(assets_path), None
             except Exception as e:                   # noqa: BLE001
@@ -265,7 +271,7 @@ class TextTab(TabService):
             # and one read before PAD-470 no modes: re-read them once from
             # the card it came from (best effort; the rows already show the
             # optimistic default).
-            if err is None and any(
+            if err is None and getattr(mfr, "text_can_grow", True) and any(
                     not (r.get("path") or "").lower().endswith(".radium")
                     for r in loaded):
                 try:

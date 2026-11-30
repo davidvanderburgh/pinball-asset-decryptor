@@ -13,7 +13,6 @@ present.  Extracted game_real/image.bin are cached in the temp dir between runs.
 """
 import os
 import struct
-import tempfile
 
 import pytest
 
@@ -515,20 +514,8 @@ def _have(title):
 
 def _extract_inputs_cached(title):
     """Extract (and cache in the temp dir) the card's game_real + image.bin."""
-    from pinball_decryptor.plugins.stern import engine as E
-    work = os.path.join(tempfile.gettempdir(), "pad_stern_tail_" + title)
-    gr = os.path.join(work, "game_real")
-    img = os.path.join(work, "image.bin")
-    if os.path.exists(gr) and os.path.exists(img) and os.path.getsize(img) > 0:
-        return gr, img
-    os.makedirs(work, exist_ok=True)
-    parts = E._linux_partitions(_card_path(title))
-    disk_f = open(_card_path(title), "rb")
-    try:
-        E._extract_inputs(disk_f, parts, work, lambda *a, **k: None)
-    finally:
-        disk_f.close()
-    return gr, img
+    from tests.card_cache import stern_inputs
+    return stern_inputs("pad_stern_tail_" + title, _card_path(title))
 
 
 def _shortest(rows, chan, minlen=600):

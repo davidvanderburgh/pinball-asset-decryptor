@@ -6,7 +6,6 @@ own (the voice's 1-based band picks it), Extract writes them one after another, 
 back into them or gives one new sound to all of them."""
 import os
 import struct
-import tempfile
 
 import numpy as np
 import pytest
@@ -220,12 +219,8 @@ def test_led_zeppelin_pro_variants_decode_as_audio_and_re_encode_bit_exact(_no_f
     card = _card(LZ_PRO)
     if card is None:
         pytest.skip("card image %s not present" % LZ_PRO)
-    work = os.path.join(tempfile.gettempdir(), "pad637_lzpro122")
-    gr, img = os.path.join(work, "game_real"), os.path.join(work, "image.bin")
-    if not (os.path.exists(gr) and os.path.exists(img)):
-        os.makedirs(work, exist_ok=True)
-        with open(card, "rb") as f:
-            E._extract_inputs(f, E._linux_partitions(card), work, lambda *a, **k: None)
+    from tests.card_cache import stern_inputs
+    gr, img = stern_inputs("pad637_lzpro122", card)
     emu = EMU.Spike2Emu(gr, img)
     try:
         emu.boot()

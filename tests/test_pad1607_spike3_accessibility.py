@@ -83,7 +83,9 @@ def test_the_spoken_carriers_of_the_census():
         assert MSo.profile_carriers(key) is None, key
         assert AC.carrier_calls(profs[key]) == calls
     missing = sorted(k for k, p in profs.items() if not AC.carrier_calls(p))
-    assert missing == ["pokemon_le_0_87_spike3"]        # its card is not on the census PC
+    assert missing == []                                # PAD-1727: Pokemon LE 0.87's census, its card back in the store
+    # PAD-1727: its census heard 468 and 466 (s3carriers.py pick), as Pro 0.87's: the same five carriers
+    assert AC.SPEAK_CARRIERS_A64["pokemon_le_0_87_spike3"] == AC.SPEAK_CARRIERS_A64["pokemon_pro_0_87_spike3"]
     assert AC.carrier_calls(MP.profiles()["godzilla_le_1_16"]) == ()
 
 
@@ -253,6 +255,8 @@ def test_access_wanted_follows_the_project_and_the_title(monkeypatch):
     assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True},
                                                        profs["star_wars_elg_1_10_spike3"])
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["pokemon_le_0_87_spike3"])
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True}     # PAD-1727
+    monkeypatch.delitem(AC.SPEAK_CARRIERS_A64, "pokemon_le_0_87_spike3")       # a build with no carriers yet
     assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False}
     monkeypatch.setattr(AC, "load_cvd", lambda p: "")
     assert S3M.access_wanted("p", real_card=False) is None

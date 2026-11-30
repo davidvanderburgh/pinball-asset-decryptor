@@ -90,7 +90,7 @@ ports:
   66 light ids exactly. The picture is the one giving the most inserts: Walking Dead draws them on
   `TestMenu/picnic_pf` (its "playfield" holds only cabinet lights), Fallout on none. Every Spike 3 port now has its
   block: Fallout 180 (41 RGB; it also holds its toy flashers and a few one-color GI lights, which the colors leave
-  alone), Pokemon LE 0.82 / Pro 0.87 90 (identical sets; carried to LE 0.87, whose card is not on this PC), Star Wars
+  alone), Pokemon LE 0.82 / Pro 0.87 90 (identical sets; carried to LE 0.87), Star Wars
   2025 LE 95 / Pro 93, Transformers 89, Walking Dead 96. Shot ties are not read (mask 0): the mode features that
   light inserts stay behind `LAMPS_PROVEN`.
 - **The Write** (`spike3_modes.access_wanted` / `spoken_words`, `spike3_menu.access_rows`, `spike3_write`): COLOR
@@ -117,8 +117,8 @@ Proof (emulator, Spike 3 rig slot 167, hidden and muted; sets built by the app's
 
 Star Wars ELG's carriers came from its Spike 2 build's census; no other Spike 3 build has a Spike 2 sibling. Each
 build's carriers (`accessibility.SPEAK_CARRIERS_A64`, kept apart from `mode_sounds.TITLES_A64` so the modes' own
-sounds stay off those builds until proven) were picked in two steps (`C:/tmp/PAD-1607` `cands.py`, `census.sh`,
-`pick.py`):
+sounds stay off those builds until proven) were picked in two steps (`tools/spike3_emu/proofs/s3carriers.py` `cands`,
+`s3soundcensus.sh`, `s3carriers.py pick`; PAD-1727 rebuilt them in the repo from PAD-1607's scratch scripts):
 
 1. Off the card: requests of ONE sound id whose recording is mono, 1.5-2.6 s and named by no other request. On ELG
    that gives 8, among them all five of its census carriers (135 202 201 74 238).
@@ -130,7 +130,19 @@ sounds stay off those builds until proven) were picked in two steps (`C:/tmp/PAD
    does not. A carrier the game does play at another moment still plays its own sound (the words swap its record only
    while one of them is said).
 
-Pokemon LE 0.87 has none: its card is not on this PC (its spoken scores stay refused, with the reason).
+Pokemon LE 0.87 (PAD-1727, its card back in the shared Spike 3 store): the census (`s3soundcensus.sh`, `PROOF=sweep`:
+attract, then six balls with every port switch pressed) heard 102 requests, of the candidates 468 and 466, as Pro 0.87's;
+its candidates are Pro's request for request, so its carriers are Pro's (469 495 633 524 581).
+
+Its proof found a port fault the spoken scores alone reach: the runtime's carrier priority write
+(`pm_sound_priority`) lands in `data sound_requests`, and s3port took the first writable address the sound worker
+loads after the request count. On Pokemon LE 0.87 that is a zeroed variable (the game died 1.6 s into boot), on Pro
+0.87 another table (memory corrupted quietly). s3port now takes the table the engine's registry names (`{table,
+count, 32}`, as `spike3_requests.request_table` reads it); both 0.87 ports are corrected (LE 0x32d3fb0, Pro 0x32c3180),
+the seven other Spike 3 builds read unchanged. Rig (PAD-Runtime, hidden, muted; the app's own staged set,
+`scripts/proof_pad1727_rig.py`): a 4-player game to game over said every ball's end ("player one four million five
+hundred thirty five thousand three hundred thirty", ~4.5 s), and the left flipper held in attract said all four,
+every word a lookup of request 469 taking its record.
 
 The flipper hold in attract needs the runtime to see the switch edges: Pokemon and both Star Wars 2025 ports have no
 `site switch_edge` (PAD-1326), so there `access.cfg` names no flipper buttons and the app says the scores come at

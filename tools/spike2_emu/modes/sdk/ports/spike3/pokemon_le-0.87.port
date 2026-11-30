@@ -98,7 +98,7 @@ data resource_manager       0x0339b788   # 11 of 11 lined-up instructions
 data typeinfo_resource      0x0315d4d0   # 20 of 20 lined-up instructions
 data typeinfo_scene_player  0x03177b08   # 16 of 16 lined-up instructions
 data sound_channels         0x0333d9f0   # read off the engine's own code
-data sound_requests         0x031ff808   # read off the engine's own code
+data sound_requests         0x032d3fb0   # read off the engine's own code (PAD-1727: the registry's table, was 0x031ff808)
 data sound_request_count    0x02652040   # read off the engine's own code
 data lamp_layers            0x0334d138   # read off the engine's own code
 data light_count            0x033bb380   # read off the engine's own code

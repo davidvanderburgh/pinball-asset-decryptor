@@ -2812,8 +2812,7 @@ HELP_CONTENT = {
          "|---|---|\n"
          "| Predator | Yes |\n"
          "| Alien | Yes |\n"
-         "| ABBA | Yes, but the screens stay dark: its updates carry no pictures or "
-         "videos |\n"
+         "| ABBA | Yes, but videos its updates lack play as a dark stand-in |\n"
          "| Queen | Yes |"),
         ("Getting started", [
             "Pick the `.upd` update for the version you want. Pinball Brothers ships a "

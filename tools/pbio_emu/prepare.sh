@@ -184,6 +184,29 @@ for f in $(strings -n 6 "$VID" 2>/dev/null | sed -n 's|^fonts/\([A-Za-z0-9_.-]*\
 done
 if [ -d "$FILL" ]; then LAYERS+=("$B/fontfill"); fi
 
+# Media (PAD-1735).  The same holds for the rest of the factory media:
+# ABBA's full 1.41 lacks every attract video and the glyph maps of its
+# sprite fonts, so its LCD stays black.  pbiomedia.py fills what vidprog
+# names and no layer has: videos with one stand-in clip (a dark screen
+# saying so), glyph maps written from the update's own glyph images.
+# Listed in <build>/media.
+CLIP=$PBIO_CACHE/standin.mp4
+if [ ! -s "$CLIP" ] && command -v ffmpeg >/dev/null; then
+    FONT=$(ls /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf 2>/dev/null | head -1)
+    DRAW=null
+    [ -n "$FONT" ] && DRAW="drawtext=fontfile=$FONT:text='stand-in video (not in this update)':fontcolor=0x6a6a80:fontsize=28:x=(w-tw)/2:y=h-80"
+    for vf in "$DRAW" null; do
+        ffmpeg -loglevel error -y -f lavfi -i "color=c=0x0c0c14:s=1920x1080:r=30:d=4" \
+            -vf "$vf" -c:v libx264 -profile:v main -pix_fmt yuv420p -preset veryfast \
+            "$CLIP.partial.mp4" && mv "$CLIP.partial.mp4" "$CLIP" && break
+    done
+    rm -f "$CLIP.partial.mp4"
+fi
+rm -rf "$B/mediafill" "$B/media"
+python3 "$PBIO_TOOLS/pbiomedia.py" fill "$DIR" "$B/mediafill" "$CLIP" "${LAYERS[@]}" "$OS" |
+    tee "$B/media" | sed 's/^/media /'
+if [ -d "$B/mediafill" ]; then LAYERS+=("$B/mediafill"); fi
+
 printf '%s\n' "${LAYERS[@]}" "$OS" > "$B/layers"
 echo "$TITLE" > "$B/title"
 echo "title=$TITLE"

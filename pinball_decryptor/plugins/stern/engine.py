@@ -23103,7 +23103,7 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
         tiled = os.path.join(work_dir, "music_%d_loop.wav" % host)
         try:
             reps, loop = _MS.loop_wav(_lp(wav), _lp(tiled), _MS.bed_min_frames(s.get("seconds"), clen),
-                                      edge_ms=_MS.BED_EDGE_MS)
+                                      edge_ms=_MS.BED_EDGE_MS, floor_frames=max(clen, hlen))
         except _MS.ModeSoundError as e:
             log("Modes: %s is not put on this card: %s." % (what, e), "warning")
             return None
@@ -23217,7 +23217,7 @@ def _mode_own_sounds_grow(gr_path, img_path, params, sites, audio_edits, grows,
             try:
                 reps, loop = _MS.loop_wav(_lp(wav), _lp(tiled),
                                           _MS.bed_min_frames(s.get("seconds"), length),
-                                          edge_ms=_MS.BED_EDGE_MS)
+                                          edge_ms=_MS.BED_EDGE_MS, floor_frames=length)
             except _MS.ModeSoundError as e:
                 log("Modes: %s is not put on this card: %s." % (what, e), "warning")
                 continue

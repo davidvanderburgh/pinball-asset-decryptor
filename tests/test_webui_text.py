@@ -1025,3 +1025,29 @@ def test_reveal_text_string_finds_a_line_by_its_new_words(tmp_path):
         # the stock words still win in the same scene
         assert w.run(svc.reveal_text_string, "EBIRAH", "/g/aaaaaaaaaaaaaaaaaaaa")
         assert svc._current == _row_index(w, "EBIRAH", "aaaa")
+
+
+def test_pb_edits_and_reverts_a_line_in_both_programs(tmp_path):
+    """PAD-1734: for Pinball Brothers the two programs' copies of a line are
+    one name (the menu item and its icon): Apply and Revert take both, with
+    no "apply to every scene" box to tick."""
+    from pinball_decryptor.core import text_manifest
+    rows = [{"path": "/game/queen/pinprog", "original": "TESTS",
+             "replacement": "", "budget": 5, "fixed": True},
+            {"path": "/game/queen/vidprog", "original": "TESTS",
+             "replacement": "", "budget": 5, "fixed": True},
+            {"path": "/game/queen/pinprog", "original": "TILT",
+             "replacement": "", "budget": 4, "fixed": True}]
+    folder = _manifest(tmp_path / "proj", rows)
+    with web_app(tmp_path, mfr="pb") as w:
+        _open(w, folder)
+        assert not w.state("text")["scenes"]
+        w.call("text.select", _row_index(w, "TESTS", "pinprog"))
+        assert w.call("text.apply", "PROBE") is True
+        saved = {(r["path"], r["original"]): r["replacement"]
+                 for r in text_manifest.load(folder)}
+        assert saved[("/game/queen/pinprog", "TESTS")] == "PROBE"
+        assert saved[("/game/queen/vidprog", "TESTS")] == "PROBE"
+        assert saved[("/game/queen/pinprog", "TILT")] == ""
+        w.call("text.revert")
+        assert not any(r["replacement"] for r in text_manifest.load(folder))

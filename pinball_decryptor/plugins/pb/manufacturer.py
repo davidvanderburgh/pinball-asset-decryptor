@@ -36,6 +36,9 @@ class PBManufacturer(Manufacturer):
         emulate_pb=True,
     )
     text_can_grow = False
+    # PAD-1734: a line both programs hold (ADJUSTMENTS, TESTS, the champion
+    # titles) is the name they pass each other: edited together
+    text_rows_linked = True
     input_spec = InputSpec(
         label="PB game files",
         extensions=(".upd", ".iso"),

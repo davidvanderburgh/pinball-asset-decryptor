@@ -529,6 +529,13 @@ class Manufacturer(ABC):
     # (PAD-1732).
     text_can_grow = True
 
+    # Whether a Text-tab edit always goes to every row with the same words
+    # (and Revert puts them all back), not only with "apply to every scene"
+    # ticked.  Pinball Brothers (PAD-1734): pinprog names a service-menu item
+    # and vidprog finds its icon by the same words in its own copy, so an
+    # edit of one copy alone loses the icon.
+    text_rows_linked = False
+
     # Inserted before the extension of the built file's default name (which
     # otherwise mirrors the original's), so a build is obviously not the
     # stock file (a tester 5: "led_zeppelin…-modified.raw").  Only safe for

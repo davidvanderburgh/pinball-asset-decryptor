@@ -382,25 +382,47 @@ def ensure_manifest(assets_dir, log=None):
     return extract_text(assets_dir, log) > 0
 
 
-def text_edits(assets_dir):
-    """``{manifest path: {original: replacement}}`` of the edited lines."""
+def text_edits(assets_dir, linked=None):
+    """``{manifest path: {original: replacement}}`` of the edited lines.
+
+    A line both programs hold is the name they pass each other (pinprog
+    names a service-menu item, vidprog finds its icon by the same words,
+    PAD-1734): a copy left unedited takes the other program's edit, so a
+    project edited before the Text tab linked them still builds right.
+    Each such fill-in is appended to *linked* as ``(path, original)``."""
     from ...core import text_manifest
     try:
-        changed = text_manifest.changed(assets_dir)
+        rows = [r for r in text_manifest.load(assets_dir)
+                if r["path"].rsplit("/", 1)[-1] in PROGRAMS]
     except (OSError, ValueError):
         return {}
-    return {p: dict(pairs) for p, pairs in changed.items()
-            if p.rsplit("/", 1)[-1] in PROGRAMS}
+    out, by_text = {}, {}
+    for r in rows:
+        rep = r["replacement"]
+        if rep and rep != r["original"]:
+            out.setdefault(r["path"], {})[r["original"]] = rep
+            by_text.setdefault(r["original"], rep)
+    for r in rows:
+        rep = by_text.get(r["original"])
+        if rep is not None and not r["replacement"]:
+            out.setdefault(r["path"], {})[r["original"]] = rep
+            if linked is not None:
+                linked.append((r["path"], r["original"]))
+    return out
 
 
 def patched_programs(assets_dir, work_dir, log=None):
     """Write each program with edited lines, patched, into *work_dir*.
     Returns ``{rel path in the game: patched file}``."""
     log = log or (lambda *a, **k: None)
-    edits = text_edits(assets_dir)
+    linked = []
+    edits = text_edits(assets_dir, linked)
     out = {}
     if not edits:
         return out
+    for path, orig in linked:
+        log('  Text: "%s" changed in %s too (both programs use that name)'
+            % (orig, path.lstrip("/")), "info")
     progs = find_programs(assets_dir)
     for path, pairs in sorted(edits.items()):
         src = progs.get(path)

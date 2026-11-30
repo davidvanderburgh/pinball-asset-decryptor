@@ -168,6 +168,7 @@ class TextTab(TabService):
         # PAD-869: the scene actions only where there is a Scenes tab (not a
         # DMD game's, whose every line is the game program's)
         caps = getattr(mfr, "capabilities", None)
+        self._rows_linked = bool(getattr(mfr, "text_rows_linked", False))
         self.set(scanning=False, empty=EMPTY_NO_FOLDER,
                  scenes=bool(getattr(caps, "scenes", False)
                              and not getattr(caps, "dmd_shades", False)))
@@ -683,8 +684,11 @@ class TextTab(TabService):
     def _apply_all(self, r):
         """Does an edit of row *r* go to every row with its original? Never
         for one mode's own text (PAD-470): that row is that mode's alone, and
-        the other modes' rows follow the line's main row by being left blank."""
-        return bool(self.text_apply_all_var.get()) and not R.row_part(r)
+        the other modes' rows follow the line's main row by being left blank.
+        Always for a manufacturer whose same-words rows are one name the
+        programs pass each other (``text_rows_linked``, PAD-1734)."""
+        return ((bool(self.text_apply_all_var.get()) or getattr(self, "_rows_linked", False))
+                and not R.row_part(r))
 
     def _set_replacements(self, changes):
         """The one way an edit lands: set each ``(row, effective)``, save the

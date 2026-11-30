@@ -1863,12 +1863,25 @@ def _show_reeled(port):
     return tuple(sorted(parse_numbers(port["text"]["show_reeled"].split("#")[0])))
 
 
+#: PAD-1719: the framework's light shows that stop the game when one of ours starts them by its number, on every
+#: Spike 2 title - the show reel (2026-11-30) played each alone on every title's newest build and the game stopped
+#: after its "on" every time (James Bond LE 1.06 first, PAD-1475), but for Jurassic Park LE/Pro 1.16's 12 (their
+#: ports' ``text show_plays``). Older builds and the ports the app derives on the user's machine share the
+#: framework's numbering, so they are refused there too, with no line in the port.
+FRAMEWORK_SHOW_HANGS = (12, 19)
+
+
 def _show_hangs(port):
-    """PAD-1475 reopened: the show numbers that stop the game when one of ours starts them (``text show_hangs``,
-    the show reel's finding: James Bond LE 1.06's 12, Batman's 293); () where the port lists none."""
-    if not port or "show_hangs" not in port.get("text", {}):
+    """PAD-1475 reopened: the show numbers that stop the game when one of ours starts them: the framework's
+    (:data:`FRAMEWORK_SHOW_HANGS`, PAD-1719) but the ones the port's ``text show_plays`` says its build plays, and the
+    port's own ``text show_hangs`` (the show reel's finding: Batman's 293, Guardians LE 1.15's 229); () where there
+    is no port."""
+    if not port:
         return ()
-    return tuple(sorted(parse_numbers(port["text"]["show_hangs"].split("#")[0])))
+    text = port.get("text", {})
+    own = parse_numbers(text.get("show_hangs", "").split("#")[0])
+    plays = parse_numbers(text.get("show_plays", "").split("#")[0])
+    return tuple(sorted(own | (set(FRAMEWORK_SHOW_HANGS) - plays)))
 
 
 def parse_numbers(text):

@@ -28,6 +28,15 @@ FAILS=0
 pass() { echo "PASS $*"; }
 fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 rm -rf "$W"; mkdir -p "$W"
+# PAD-1704: the installed game, the package builds and the unpacks are the proof's own
+# scratch (GBs a run); left in $W they stayed until the slot's next proof. On the way out
+# they go, the shots and logs stay. MSIM_KEEP=1 keeps it all.
+msim_tidy() {
+    [ "${MSIM_KEEP:-0}" = 1 ] && return
+    bash "$T/killgame.sh" >/dev/null 2>&1
+    rm -rf --one-file-system "$W/game" "$W/mod" "$W/multi" "$W/cache" "$W/sel" "$W/extracted" "$W/xinit"
+}
+trap msim_tidy EXIT
 
 echo "== prepare the stock build (the rig's settings for the title)"
 BUILD=$(python3 "$T/prepare.py" "$UPD" | sed -n 's/^build=//p')

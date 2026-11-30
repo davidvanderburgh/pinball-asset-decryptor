@@ -77,6 +77,27 @@ RIG_LEFTOVER_SECS = 7 * 24 * 3600
 #: stage, and a game unpacked for an emulator 4-8 GB.  15 GB keeps a normal
 #: extract safe without clearing every game off a small disk.
 FLOOR_BYTES = 15 * 1024 ** 3
+#: PAD-1704: the most the unpacked emulator games of one Linux may hold
+#: together.  Age and room alone let them grow without end while every game
+#: was played this month and the virtual disk still had room - 74 GB of
+#: them in PAD-Runtime on 2026-11-29, every GB of it on C: for good (a
+#: distro's disk file never shrinks by itself).  Over the cap the least
+#: recently played go first, as for room; a running game and one used in
+#: the last hour never do.  ``PAD_EMU_CACHE_CAP_GB`` sets another cap
+#: (0 = none).
+CACHE_CAP_BYTES = 40 * 1024 ** 3
+
+
+def cache_cap():
+    """The cap on the emulator games' total, in bytes; None for none."""
+    raw = os.environ.get("PAD_EMU_CACHE_CAP_GB", "").strip()
+    if not raw:
+        return CACHE_CAP_BYTES
+    try:
+        gb = float(raw)
+    except ValueError:
+        return CACHE_CAP_BYTES
+    return int(gb * 1024 ** 3) if gb > 0 else None
 #: The automatic run comes round this often while the app is open; a run
 #: that is not due (see :func:`due`) returns at once.
 CHECK_EVERY_SECS = 30 * 60
@@ -323,12 +344,14 @@ def _partial(path):
     return path.endswith((".partial", ".part"))
 
 
-def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES):
+def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None):
     """What to remove from WSL, in order: ``[{path, size, why, what,
     extra}]``.  Pure: the whole decision, testable without a WSL.
 
     *room* is the room the app's Linux really has (:func:`room_left`), None
-    when unknown - then nothing is removed for room, only for age."""
+    when unknown - then nothing is removed for room, only for age.  *cap*
+    is the most the emulator games may hold together (:func:`cache_cap`),
+    None for no cap."""
     held, live = scan["held"], scan["live"]
     out = []
 
@@ -390,13 +413,23 @@ def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES):
         elif idle >= RECENT_SECS:
             games.append((e, what))
 
+    games.sort(key=lambda g: g[0]["last"])
     if room is not None:
         room += sum(x["size"] for x in out)
-        for e, what in sorted(games, key=lambda g: g[0]["last"]):
-            if room >= floor:
-                break
+        while games and room < floor:
+            e, what = games.pop(0)
             take(e, "room", what)
             room += e["size"]
+    if cap is not None:
+        # every game still on the disk counts toward the cap, the running
+        # and the recently played too; only those can never go
+        gone = {x["path"] for x in out}
+        total = sum(e["size"] for e in scan["cache"]
+                    if e["path"] not in gone and not _partial(e["path"]))
+        while games and total > cap:
+            e, what = games.pop(0)
+            take(e, "cap", what)
+            total -= e["size"]
     return out
 
 
@@ -592,7 +625,9 @@ def plan_cards(rows, now):
 _WHY = {"leftover": "left behind by a run that ended without cleaning up",
         "unused": "not used for 30 days",
         "dead": "its image changed, so it can never be used again",
-        "room": "the oldest-played, to keep room free"}
+        "room": "the oldest-played, to keep room free",
+        "cap": "the oldest-played, to keep the emulator games under their "
+               "size cap"}
 
 
 def tidy(force=False, cards=None, now=None, dry_run=False, wsl=None):
@@ -641,7 +676,8 @@ def _tidy(force, cards, now, dry_run, wsl):
 
     plan = []
     if scan is not None:
-        plan += [dict(p, where="wsl") for p in plan_wsl(scan, now, room)]
+        plan += [dict(p, where="wsl")
+                 for p in plan_wsl(scan, now, room, cap=cache_cap())]
     try:
         plan += [dict(p, where="host")
                  for p in plan_host(host_temp.scan(include_empty=True), now)]

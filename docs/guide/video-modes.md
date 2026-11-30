@@ -50,7 +50,9 @@ Pictures still a placeholder are marked **placeholder** in the Pictures grid.
 
 Press **Edit**. The first time you open the editor, a short tour shows where everything is: the stage, the art, the
 layers, the inspector, the storyboard, the timeline and Play. Skip it at any step with **Skip the tour** or Esc; it is
-not shown again by itself. To see it again, press **?** (the shortcuts) and **Take the tour**, or Ctrl K and type
+not shown again by itself.
+
+To see it again, press **?** (the shortcuts) and **Take the tour**, or Ctrl K and type
 "tour".
 
 ![The editor's first-run tour on a mode made from Night Harbour](../screenshots/video-modes-tour.png)

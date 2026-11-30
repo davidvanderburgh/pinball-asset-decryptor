@@ -21,8 +21,9 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
+import sys
 
+from ...core import pad_temp
 from ...core.video_mode import match as M
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +130,9 @@ def build_desk(mode_dir, work, sdk=SDK):
     from . import video_mode_build as VMB
     from ...core.video_mode import document as D
     cc = _cc()
-    if not cc or os.name == "nt":
+    # Linux only: the harness walks the modes by the ELF linker's __start_pm_modes / __stop_pm_modes, which macOS's
+    # Mach-O has no equivalent of by that name (PM_REGISTER's section is refused there outright)
+    if not cc or not sys.platform.startswith("linux"):
         raise MatchError("the desk harness builds with a Linux C compiler")
     slug = os.path.basename(os.path.normpath(mode_dir))
     proj = os.path.join(work, "proj")
@@ -230,7 +233,7 @@ def main(argv=None):
     ap.add_argument("--steps")
     ap.add_argument("--idle", action="store_true", help="nothing pressed instead of the engine's bot")
     a = ap.parse_args(argv)
-    work = tempfile.mkdtemp(prefix="vmmatch-")
+    work = pad_temp.mkdtemp(prefix="vmmatch-")
     desk = build_desk(a.mode, work)
     rec = os.path.join(work, "run.inputs")
     end, ev = record(desk["pack"], rec, bot=not a.idle)

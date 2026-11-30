@@ -4166,7 +4166,9 @@ def test_a_table_patched_before_a_fix_says_so_and_where_it_came_from(tmp_path, m
     out = tables / "The Beatles_007 (PAD).vpx"
     out.write_bytes(b"x")
     script = tables / "The Beatles_007 (PAD).script.vbs"
-    script.write_text("Sub Table1_Init\n     \t\t  bsTrough.Balls = 6\nEnd Sub\n", encoding="utf-8")
+    # (PAD-1716's back-wall Sub is there: only the old trough line is flagged)
+    back = "Sub PadBackWall(n, v)\nEnd Sub\n"
+    script.write_text("Sub Table1_Init\n     \t\t  bsTrough.Balls = 6\nEnd Sub\n" + back, encoding="utf-8")
     (tables / "Rush LE 2.0.2 (PAD).vpx").write_bytes(b"x")
     got = {t["output"]: t for t in vs.known_tables(str(tables))}
     assert got[out.name]["repatch"] == ["it serves two balls at Start"]
@@ -4174,7 +4176,7 @@ def test_a_table_patched_before_a_fix_says_so_and_where_it_came_from(tmp_path, m
     assert got["Rush LE 2.0.2 (PAD).vpx"]["repatch"] == []
     assert got["JP's Foo Fighters (PAD).vpx"]["repatch"] == [], "not patched"
     # patched again: four balls, and the download recorded
-    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\n", encoding="utf-8")
+    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\n" + back, encoding="utf-8")
     src = tmp_path / "The Beatles_007.vpx"
     src.write_bytes(b"x")
     pv.remember_patch(str(out), str(src), "beatles")

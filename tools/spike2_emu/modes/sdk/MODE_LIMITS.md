@@ -59,7 +59,7 @@ your own.
 | Stern Spike 1 (dot-matrix) | Not yet. |
 | Jersey Jack | Yes, on Guns N' Roses (and LE), The Wizard of Oz, Willy Wonka, The Godfather, Dialed In, Elton John, The Hobbit, Pirates of the Caribbean and Toy Story 4, from the JJP Modes page: the ball held at a VUK, scoop or saucer while it plays. Proven in the emulator on Willy Wonka; the others are read from their game programs. Not on Harry Potter, Avatar or Sonic. |
 | Spooky | Yes, on Scooby-Doo, Beetlejuice, Evil Dead, The Texas Chainsaw Massacre, Halloween, Ultraman, Rick and Morty and Looney Tunes, from the Spooky Modes page, each proven in the emulator. Not on Alice Cooper's Nightmare Castle (its screen is a separate program) or the pinHeck titles (Jetsons, Domino's, Rob Zombie: a dot-matrix display of their own). |
-| Chicago Gaming remakes | Medieval Madness: yes, as coloured dots on its dot-matrix display, in place of the game's own video mode (lit by spelling F-I-R-E, started in the left popper). Attack From Mars, Monster Bash and Cactus Canyon: not yet. |
+| Chicago Gaming remakes | Medieval Madness: yes, as colored dots on its dot-matrix display, in place of the game's own video mode (lit by spelling F-I-R-E, started in the left popper). Attack From Mars, Monster Bash and Cactus Canyon: not yet. |
 | American Pinball, Barrels of Fun, Dutch Pinball, Multimorphic, Pinball Brothers | Not yet. |
 
 ### The machine

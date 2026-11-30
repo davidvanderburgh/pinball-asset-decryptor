@@ -142,7 +142,8 @@ def test_the_app_and_machine_rules_draw_the_contract_the_same():
 
 # ---- the desk: Spike 2's runtime compiled here, its drawing compared frame for frame -----------------------------
 def _desk_ok():
-    if os.name == "nt" or not any(shutil.which(c) for c in ("gcc", "cc", "clang")):
+    # ELF's __start_pm_modes / __stop_pm_modes: neither Windows nor macOS (build_desk refuses both)
+    if not sys.platform.startswith("linux") or not any(shutil.which(c) for c in ("gcc", "cc", "clang")):
         pytest.skip("the desk harness builds with a Linux C compiler")
     from pinball_decryptor.core.video_mode import harness as Hs
     if not Hs.native_runner():

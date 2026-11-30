@@ -51,6 +51,8 @@ ARCH_NAMES = {
     "libglib2.0-dev": "glib2",
     "libfuse3-dev": "fuse3",
     "xz-utils": "xz",
+    # Auto-name music's fpcalc: Arch packages it as chromaprint
+    "libchromaprint-tools": "chromaprint",
 }
 
 #: apt name -> the AUR package that carries it.  The AUR is not a repository,

@@ -278,6 +278,17 @@ def test_extents_that_miss_a_block_are_refused(tmp_path):
     assert data[9 * 4096:10 * 4096] == b"x" * (10000 - 8192) + b"\0" * (3 * 4096 - 10000)
 
 
+def test_every_native_files_extents_come_from_one_debugfs_session():
+    """PAD-1736: with every file past 64 KB native there are hundreds of them; their
+    extents are listed by ONE debugfs session, not one per file."""
+    jobs = [("g/bank/f%d.bin" % i, "/src/f%d" % i) for i in range(40)]
+    script = ext4_grow._pinned_script(OFF, jobs, "/card.raw", EPOCH, native=range(40))
+    assert 'debugfs -R "ex' not in script
+    assert script.count('debugfs -f "$LOG.exq"') == 1
+    assert all('ex "/g/bank/f%d.bin"' % i in script for i in range(40))
+    assert ext4_grow.NATIVE_MIN <= 64 << 10
+
+
 def test_only_big_files_on_windows_go_native(tmp_path, monkeypatch):
     img = tmp_path / "card.raw"
     img.write_bytes(b"\0")

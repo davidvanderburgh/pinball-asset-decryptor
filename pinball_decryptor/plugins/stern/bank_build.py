@@ -374,7 +374,81 @@ def _bank_worker(task):
 def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
                  level_refs=None, progress=None, cancel=None, body_cache=None):
     """``[(rows, revalidate), ...]``: :func:`encode_and_verify` for every
-    :class:`BankJob` of *jobs*, in order.
+    :class:`BankJob` of *jobs*, in order, each bank an earlier build encoded and
+    verified from the very same inputs taken as it was (PAD-1736,
+    :class:`.engine._ChainResultCache`) and only the rest encoded
+    (:func:`_encode_banks_run`)."""
+    from . import engine as E
+    cache = E._chain_result_cache(body_cache, "banks") if jobs else None
+    if cache is None:
+        return _encode_banks_run(gr_path, img_path, jobs, params, np, log, loops, gains,
+                                 level_refs, progress, cancel, body_cache)
+    loops = set(loops or ())
+    keys = [bank_key(cache, gr_path, img_path, j, params, loops, gains, level_refs)
+            for j in jobs]
+    out = [None] * len(jobs)
+    for i, (j, k) in enumerate(zip(jobs, keys)):
+        got = cache.get(k, file_to=j.path) if k is not None else None
+        if got is not None:
+            out[i] = got
+    kept = [i for i, r in enumerate(out) if r is not None]
+    todo = [i for i, r in enumerate(out) if r is None]
+    if kept:
+        log("Sound bank(s) %s: encoded and verified by an earlier build from the same sounds "
+            "the same way, and used as they are (%d of %d; no firmware run for them)." % (
+                ", ".join(SB.bank_name(jobs[i].cat) for i in kept), len(kept), len(jobs)),
+            "info")
+    if todo:
+        # a kept bank's derive settled the firmware's map-revalidation stub: the rest
+        # are handed it, so they all go to the workers at once
+        rev = out[kept[0]][1] if kept else None
+        got = _encode_banks_run(gr_path, img_path, [jobs[i] for i in todo], params, np, log,
+                                loops, gains, level_refs, progress, cancel, body_cache,
+                                revalidate=rev)
+        for i, r in zip(todo, got):
+            out[i] = r
+            if keys[i] is not None:
+                cache.put(keys[i], r, file_from=jobs[i].path)
+    cache.prune()
+    return out
+
+
+def bank_key(cache, gr_path, img_path, job, params, loops, gains, level_refs):
+    """The :class:`.engine._ChainResultCache` key of encoding *job*: everything
+    its chain walk and encodes read besides the card and encoder (the staged
+    bank's bytes and the staged ``image.bin``'s, the stock rows the codec
+    entries come from, each sound's file, loop, gain and level reference); None
+    when a file of it cannot be read."""
+    try:
+        img = getattr(cache, "_img_md5", None)
+        if img is None or img[0] != img_path:
+            img = cache._img_md5 = (img_path, cache.file_md5(img_path))
+        stock = getattr(cache, "_stock", None)
+        if stock is None or stock[0] is not params:
+            rows = sorted(repr(sorted(p.items())) for p in params if not p.get("grown"))
+            stock = cache._stock = (params, cache.key(*rows))
+        sounds = []
+        for idx in sorted(job.wavs):
+            wav = job.wavs[idx]
+            ref = (level_refs or {}).get(idx)
+            from .engine import _wav_ref
+            # a level reference naming a song's own WAV is that file's bytes
+            ref = ("wav", cache.file_md5(_wav_ref(ref))) if _wav_ref(ref) else repr(ref)
+            sounds.append((idx, cache.file_md5(wav), idx in loops, (gains or {}).get(idx),
+                           ref))
+        return cache.key("bank", job.cat, cache.file_md5(job.path), img[1], stock[1],
+                         repr(SB.records(job.places)), sounds)
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def _encode_banks_run(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
+                      level_refs=None, progress=None, cancel=None, body_cache=None,
+                      revalidate=None):
+    """``[(rows, revalidate), ...]``: :func:`encode_and_verify` for every
+    :class:`BankJob` of *jobs*, in order.  *revalidate*: the firmware's
+    map-revalidation stub when already settled (PAD-1736: by a bank kept from an
+    earlier build).
 
     The first bank is encoded here: its derive settles the firmware's
     map-revalidation stub, which every later bank's derive is then handed.
@@ -398,7 +472,8 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
     if not jobs:
         return out
     w = bank_workers(n, first_too=True)
-    rev = known_revalidate(gr_path, img_path) if w > 1 else None
+    rev = revalidate if revalidate is not None else (
+        known_revalidate(gr_path, img_path) if w > 1 else None)
     def again(got, first=0):
         # PAD-777: a bank whose worker ran out of memory is encoded here, alone
         for i, r in enumerate(got):

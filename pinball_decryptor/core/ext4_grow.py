@@ -287,6 +287,23 @@ def _makes_dir(card_rel):
     return None
 
 
+def _losetup(args):
+    """The script line that sets ``$LOOP`` to a loop device over *args*
+    (``losetup``'s offset/size/file words), in direct-I/O mode (PAD-1736).
+
+    The card image is a file on a Windows drive, which WSL reaches through its
+    file share: a plain loop device writes it back a page at a time, and the
+    copies of a Godzilla build with 22 modes (image.bin, 45 sound banks, the
+    modes' files) took 3 minutes of a 7-minute rebuild.  Direct I/O hands
+    the share the copies' own large writes: 1.5 GB into a loop-mounted ext4
+    image on C: took 60 s plain and 19 s direct, measured twice each.  A
+    ``losetup`` without the option (busybox, util-linux before 2.29) gets the
+    plain loop it always had; a file system that cannot take direct I/O gets
+    one from the kernel, which falls back by itself."""
+    return ('LOOP=$(losetup --find --show --direct-io=on %s 2>/dev/null '
+            '|| losetup --find --show %s)' % (args, args))
+
+
 def _bash_script(loop_off, jobs_exec, image_exec, luks=None,
                  part_size=None):
     """Compose the mount → free-space check → cp → sync → unmount script.
@@ -318,7 +335,7 @@ def _bash_script(loop_off, jobs_exec, image_exec, luks=None,
         '[ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null || true; '
         'rmdir "$MP" 2>/dev/null || true; }',
         "trap cleanup EXIT",
-        'LOOP=$(losetup --find --show -o "$OFF" "$IMG")',
+        _losetup('-o "$OFF" "$IMG"'),
         'mount "$LOOP" "$MP"',
     ]
     return "\n".join(lines + _job_lines(jobs_exec))
@@ -378,8 +395,7 @@ def _bash_script_luks(loop_off, jobs_exec, image_exec, luks, part_size,
         'DMPY=$(mktemp /dev/shm/pad_dm_XXXXXX)',
         "cat > \"$DMPY\" <<'%s'\n%s\n%s" % (_DMPY_EOF, helper.rstrip("\n"),
                                              _DMPY_EOF),
-        'LOOP=$(losetup --find --show -o "$OFF" --sizelimit %d "$IMG")'
-        % int(part_size),
+        _losetup('-o "$OFF" --sizelimit %d "$IMG"' % int(part_size)),
         'KF=$(mktemp /dev/shm/pad_vk_XXXXXX)',
         'chmod 600 "$KF"',
         "printf '%%b' '%s' > \"$KF\"" % esc,
@@ -812,7 +828,7 @@ export E2FSPROGS_FAKE_TIME=@EPOCH@ E2FSCK_TIME=@EPOCH@
 DEV=@DEV@
 command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
 LOG=$(mktemp /var/tmp/pad_pinned_XXXXXX)
-trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.x"' EXIT
+trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.x" "$LOG.exq" "$LOG.exo"' EXIT
 # one debugfs -f session's "stat" answers -> "<path>\t<size> <mode> <uid> <gid>"
 # per path that is there (each command is echoed as "debugfs: stat "<path>"")
 stparse() {
@@ -885,14 +901,25 @@ if [ "$nb" -gt 0 ]; then printf 'fallocate "%s" 0 %s\n' @TGT@ $((nb - 1)) >> "$L
 printf 'set_inode_field "%s" size %s\n' @TGT@ "$size" >> "$LOG.cmd"
 '''
 
-# ...and its extents, read back once every job is in: each is said to the
-# caller (PAD_GROW_EXT <job> <logical> <length> <physical>, in blocks) and
-# marked written (fallocate leaves them unwritten, which read as zeros)
+# ...and its extents, read back once every job is in: ONE debugfs session
+# lists every native file's extents (a session per file cost ~70 ms each over
+# /mnt/c, and with every file past NATIVE_MIN native there are hundreds), then
+# each file's part of that listing is said to the caller (PAD_GROW_EXT <job>
+# <logical> <length> <physical>, in blocks) and marked written (fallocate
+# leaves them unwritten, which read as zeros)
+_PINNED_EXQ = r'''cat > "$LOG.exq" <<'PAD_EX_EOF'
+@EXQ@
+PAD_EX_EOF
+debugfs -f "$LOG.exq" "$DEV" > "$LOG.exo" 2>/dev/null
+'''
+
 _PINNED_EXTENTS = r'''t=@TGT@
-debugfs -R "ex \"$t\"" "$DEV" 2>/dev/null | awk '
+PAD_EXT_CMD="debugfs: ex \"$t\"" awk '
+    /^debugfs: / { on = ($0 == ENVIRON["PAD_EXT_CMD"]); next }
+    !on { next }
     { gsub(/\/ +/, "/"); gsub(/ - +/, "-") }
     $1 ~ /^[0-9]+\/[0-9]+$/ { split($1, a, "/"); if (a[1] != a[2]) next
-        split($3, l, "-"); split($4, p, "-"); print l[1], $5, p[1] }' > "$LOG.x"
+        split($3, l, "-"); split($4, p, "-"); print l[1], $5, p[1] }' "$LOG.exo" > "$LOG.x"
 printf 'extent_open "%s"\n' "$t" >> "$LOG.ecmd"
 while read -r L N P; do
     echo "PAD_GROW_EXT @I@ $L $N $P"
@@ -991,6 +1018,9 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=()):
                    .replace("@REL@", q(rel))
                    .replace("@NEWMODE@", "%o" % PINNED_NEW_MODE))
     out.append(_PINNED_WRITE.replace("@STATS@", _stat_lines(targets)))
+    if native:
+        out.append(_PINNED_EXQ.replace("@EXQ@", "\n".join(
+            'ex "/%s"' % jobs_exec[i][0] for i in sorted(native))))
     for i in sorted(native):
         out.append(_PINNED_EXTENTS.replace("@TGT@", q("/" + jobs_exec[i][0]))
                    .replace("@I@", str(i)))
@@ -1108,8 +1138,12 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
 # its extents name, as fast as the drive takes them.
 # --------------------------------------------------------------------------
 
-#: a file at least this big has its bytes written by :func:`_write_native`
-NATIVE_MIN = 32 << 20
+#: a file at least this big has its bytes written by :func:`_write_native`.
+#: PAD-1736: 64 KB, not 32 MB - debugfs writes ~22 MB/s over /mnt/c, so the
+#: 546 files under 32 MB of a 45-bank Godzilla card (3.8 GB) took 174 s of
+#: its copy; natively they take seconds.  Below this, the few bytes left go
+#: with the debugfs session already open.
+NATIVE_MIN = 64 << 10
 
 
 def _native_jobs(image_path, jobs):

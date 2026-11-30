@@ -1,0 +1,4 @@
+16:33:59 rig 1  pass 35s 6 screens
+16:33:59 rig 1  given back (the queue is empty)
+16:34:00 ALL DONE: 1/1 pass in 0m37s on 1 rig(s) (one after another: 0m36s)
+results: /tmp/pad1738_shots/results.tsv

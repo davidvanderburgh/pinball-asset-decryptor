@@ -707,6 +707,198 @@ if [ -n "$new" ]; then echo "PAD_SEND_RESTARTED $new"; else echo "PAD_SEND_NOT_B
 SCREEN_DIR = "/run/pad-send-screen"
 #: seconds without a word from PAD before the machine gives up on it
 SCREEN_LOST = 45
+
+#: PAD-1738 (David: "i want the screen on the pinball machine while it's updating to show more than just percentage.
+#: ETA, speed, connection type (5GHz , 2.4GHz) etc. so we have confidence it is moving well"): the link the Send
+#: runs over, asked of the CURRENT connection only - never a scan (wpa_cli status / signal_poll read what
+#: wpa_supplicant already holds; iw link and iwconfig the driver's association).  The interface is the one holding
+#: this login's address (dropbear's SSH_CONNECTION), else the default route's.
+LINK_PROBE = r"""
+me=$(echo $SSH_CONNECTION | cut -d' ' -f3); dev=""
+for d in /sys/class/net/*; do
+  n=${d##*/}; [ "$n" = lo ] && continue
+  [ -n "$me" ] && ip addr show dev "$n" 2>/dev/null | grep -q "inet $me/" && { dev=$n; break; }
+done
+[ -n "$dev" ] || dev=$(awk '$2 == "00000000" {print $1; exit}' /proc/net/route 2>/dev/null)
+[ -n "$dev" ] || exit 0
+echo "dev=$dev"
+if [ -d /sys/class/net/$dev/wireless ] || [ -d /sys/class/net/$dev/phy80211 ]; then
+  echo "wifi=1"
+  for c in /var/run/wpa_supplicant /var/run/padnet_wpa; do
+    [ -S $c/$dev ] || continue
+    wpa_cli -p $c -i $dev signal_poll 2>/dev/null
+    wpa_cli -p $c -i $dev status 2>/dev/null | grep '^freq='
+    break
+  done
+  iw dev $dev link 2>/dev/null | grep -E 'freq|signal'
+  iwconfig $dev 2>/dev/null | grep -oE '(Frequency[:=][0-9.]+ GHz|Signal level[:=]-?[0-9]+)'
+  awk -v d="$dev:" '$1 == d {print "level=" $4}' /proc/net/wireless 2>/dev/null
+else
+  echo "wired=$(cat /sys/class/net/$dev/speed 2>/dev/null)"
+fi
+"""
+
+
+def parse_link(text):
+    """What :data:`LINK_PROBE` printed, as ``{"kind": "wifi"|"wired"|"", "mhz": int, "dbm": int|None,
+    "mbit": int}`` (0 / None where it was not said)."""
+    got = {"kind": "", "mhz": 0, "dbm": None, "mbit": 0}
+    for ln in (text or "").splitlines():
+        ln = ln.strip()
+        if ln == "wifi=1":
+            got["kind"] = "wifi"
+        elif ln.startswith("wired="):
+            got["kind"] = "wired"
+            v = ln[6:].strip()
+            got["mbit"] = int(v) if v.isdigit() and 0 < int(v) < 1000000 else 0
+        m = re.match(r"(?:FREQUENCY=|freq=|freq:\s*)(\d+)", ln)
+        if m and not got["mhz"]:
+            got["mhz"] = int(m.group(1))
+        m = re.match(r"Frequency[:=]([0-9.]+) GHz", ln)
+        if m and not got["mhz"]:
+            got["mhz"] = int(float(m.group(1)) * 1000)
+        m = re.match(r"(?:RSSI=|signal:\s*|Signal level[:=]|level=)(-?\d+)", ln)
+        if m and got["dbm"] is None:
+            v = int(m.group(1))
+            if -110 < v < 0:                    # a real reading (a driver's 0 or 255 is "not known")
+                got["dbm"] = v
+    return got
+
+
+def link_words(link, page):
+    """The link, in twelve characters or less: page 0 says what kind (WIFI 5GHZ, WIFI 2.4GHZ, WIRED), page 1 how
+    good it is (SIGNAL 72%, WIRED 100M)."""
+    link = link or {}
+    if link.get("kind") == "wired":
+        return "WIRED %dM" % link["mbit"] if page and link.get("mbit") else "WIRED"
+    if link.get("kind") != "wifi":
+        return "LINK OK"
+    if page and link.get("dbm") is not None:
+        return "SIGNAL %d%%" % max(0, min(100, 2 * (link["dbm"] + 100)))
+    mhz = link.get("mhz") or 0
+    band = "6GHZ" if mhz >= 5925 else "5GHZ" if mhz >= 4900 else "2.4GHZ" if 2400 <= mhz < 2500 else ""
+    return ("WIFI " + band).strip()
+
+
+def _short_size(n, total):
+    """``4.2 OF 23.0 GB``: the unit is the total's."""
+    for unit, size in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
+        if total >= size or unit == "KB":
+            a, b = n / float(size), total / float(size)
+            f = "%.1f" if b < 100 else "%d"
+            return ("%s OF %s %s" % (f, f, unit)) % (a, b)
+
+
+def _short_rate(bps):
+    if bps >= 1 << 20:
+        v = bps / float(1 << 20)
+        return ("%.1f MB/S" if v < 100 else "%d MB/S") % v
+    return "%d KB/S" % (bps / 1024.0)
+
+
+def _short_time(s):
+    s = int(s + 0.5)
+    if s < 60:
+        return "%d SEC" % s
+    if s < 3600:
+        return "%d MIN" % ((s + 30) // 60)
+    h, m = divmod((s + 30) // 60, 60)
+    return "%dH %02dM" % (h, m) if h < 100 else "99H+"
+
+
+class SendPace:
+    """PAD-1738: how fast the Send's bytes go and when it will be done, from the counts it reports.  The speed is
+    over the last :attr:`WINDOW` seconds up to NOW (a Send that stops moving shows its speed falling, not the last
+    good one); the time left is the rest at the speed of the last :attr:`LONG` seconds (steadier)."""
+    WINDOW = 20.0
+    LONG = 120.0
+    #: seconds of counts before a speed is said
+    FIRST = 5.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.key = None
+        self.points = []
+
+    def add(self, done, total, kind):
+        now = self.clock()
+        if self.key != (kind, total) or (self.points and done < self.points[-1][1]):
+            self.key, self.points = (kind, total), []
+        if self.points and now - self.points[-1][0] < 0.5:
+            self.points[-1] = (self.points[-1][0], done)
+            return
+        self.points.append((now, done))
+        while len(self.points) > 2 and now - self.points[1][0] > self.LONG:
+            self.points.pop(0)
+
+    def _rate(self, span):
+        if len(self.points) < 2:
+            return None
+        now = self.clock()
+        if now - self.points[0][0] < self.FIRST:
+            return None
+        start = self.points[0]
+        for p in self.points:
+            if now - p[0] <= span:
+                break
+            start = p
+        return max(0.0, (self.points[-1][1] - start[1]) / max(now - start[0], 0.001))
+
+    def speed(self):
+        return self._rate(self.WINDOW)
+
+    def left(self):
+        """Seconds still to go, or None while there is no telling."""
+        rate = self._rate(self.LONG)
+        if not rate or self.key is None:
+            return None
+        return max(0, self.key[1] - self.points[-1][1]) / rate
+
+    def eta_words(self):
+        """``ETA 52 MIN`` (``MEASURING SPEED`` for the first seconds, ``WAITING`` after two minutes of nothing)."""
+        if self.speed() is None:
+            return "MEASURING SPEED"
+        left = self.left()
+        return "WAITING" if left is None else "ETA " + _short_time(left)
+
+    def speed_words(self):
+        """``3.9 MB/S``."""
+        bps = self.speed()
+        return "MEASURING SPEED" if bps is None else _short_rate(bps)
+
+
+#: the mark that moves every redraw while PAD is there (PAD-1427)
+SCREEN_MARKS = ("*   ", " *  ", "  * ", "   *")
+
+
+def send_screen(st, now=None):
+    """The machine's screen during a Send (PAD-1427; PAD-1738 added the time left, amount, speed and link): two
+    pages of four lines, one fact a line, each page shown for two redraws (five seconds), the mark moving on every
+    redraw::
+
+        PAD IS UPDATING        KEEP POWER ON
+         RECEIVING 18%         4.2 OF 23.0 GB
+         ETA 1H 21M              4.0 MB/S
+         WIFI 5GHZ *            SIGNAL 96% *
+
+    While the files are checked (the comparison counts per partition: a fast one reaches 99% and a slow one then
+    says nothing for minutes) there is no percentage, amount or time left, only how long the Send has run."""
+    tick = st.get("tick", 0)
+    page = (tick // 2) % 2
+    status = {"STARTING": "GETTING READY", "CHECKING": "CHECKING FILES"}.get(
+        st["what"], "%s %d%%" % (st["what"], st["pct"]))
+    pace = st.get("pace")
+    if st["what"] in ("RECEIVING", "UPDATING") and st.get("total") and pace is not None:
+        if page == 0:
+            third = pace.eta_words()
+        else:
+            status, third = _short_size(st.get("done", 0), st["total"]), pace.speed_words()
+    elif "t0" in st:
+        third = "%s SO FAR" % _short_time((time.monotonic() if now is None else now) - st["t0"])
+    else:
+        third = ""
+    fourth = link_words(st.get("link"), page)[:11] + " " + SCREEN_MARKS[tick % 4]
+    return screen_text("PAD IS UPDATING" if page == 0 else "KEEP POWER ON", status, third, fourth)
 SCREEN_FNS = PIDS_FN + r"""
 W=@W@
 pad_tools() {
@@ -1943,26 +2135,33 @@ class SshMachine(Machine):
         for name, text in (("fns", SCREEN_FNS), ("watch", watch)):
             with self.sftp.open(SCREEN_DIR + "/" + name, "wb") as f:
                 f.write(self._fns(text).encode("utf-8"))
-        self._screen = {"pct": 0, "what": "STARTING", "tick": 0, "last": 0.0}
+        self._screen = {"pct": 0, "what": "STARTING", "tick": 0, "last": 0.0, "done": 0, "total": 0,
+                        "pace": SendPace(), "t0": time.monotonic(), "link": self._read_link()}
         self.sh(self._fns(PAUSE_SCRIPT).replace("@TEXT@", _q(self._screen_line())), check=False, timeout=60)
         self._paused = True
         self._beat_stop = threading.Event()
         self._beat = threading.Thread(target=self._heartbeat, daemon=True, name="pad-send-screen")
         self._beat.start()
 
+    def _read_link(self):
+        """PAD-1738: the link this Send runs over (:data:`LINK_PROBE`; the current connection, never a scan)."""
+        try:
+            _rc, out = self.sh(LINK_PROBE, check=False, timeout=20)
+        except Exception:
+            return {}
+        return parse_link(out)
+
     def _screen_line(self):
-        st = self._screen
-        marks = ("*   ", " *  ", "  * ", "   *")
-        # the comparison counts per partition (a fast one reaches 99% and a slow one then says nothing for
-        # minutes): no percentage while checking or starting, the moving mark says it is alive
-        status = {"STARTING": "GETTING READY", "CHECKING": "CHECKING FILES"}.get(
-            st["what"], "%s %d%%" % (st["what"], st["pct"]))
-        return screen_text("PAD IS UPDATING", status, "LINK OK " + marks[st["tick"] % 4], "KEEP POWER ON")
+        return send_screen(self._screen)
 
     def _heartbeat(self):
         """Every few seconds: tell the machine PAD is still there, and redraw its screen (the moving mark)."""
         while not self._beat_stop.wait(2.5):
             self._screen["tick"] += 1
+            if self._screen["tick"] % 12 == 0:
+                # PAD-1738: every half minute the link again (the machine can move between 2.4 and 5 GHz)
+                with contextlib.suppress(Exception):
+                    self._screen["link"] = self._read_link()
             with contextlib.suppress(Exception):
                 self.sh(self._fns(". @W@/fns\ndate +%s > $W/alive\n[ -f $W/done ] || pad_say ")
                         + _q(self._screen_line()), check=False, timeout=20)
@@ -1981,6 +2180,9 @@ class SshMachine(Machine):
         self._screen["pct"] = max(0, min(100, int(done * 100 / total))) if total else 0
         self._screen["what"] = {"Uploading": "RECEIVING", "Updating": "UPDATING", "Comparing": "CHECKING",
                                 "Finishing": "FINISHING"}.get((what or "").split(" ")[0], "WORKING")
+        self._screen["done"], self._screen["total"] = done, total
+        if "pace" in self._screen:
+            self._screen["pace"].add(done, total, self._screen["what"])
 
     def screen_changing(self):
         if getattr(self, "_paused", False):

@@ -306,3 +306,23 @@ def test_a_machine_volume_conf_renders_back_like_for_like(mk):
     assert conf["volume"] == "machine" and conf["machine_volume"]["default"] == 18
     again = mk.render_images_conf_text(conf)
     assert "volume=machine" in again and mk.parse_images_conf(again) == conf
+
+
+def test_an_update_drops_the_old_images_bypass_digest_of_every_file_it_replaced(mk):
+    """PAD-1715: a mode build's new image came bypassed (its game and .sidx already agree), so
+    the bypass wrote nothing - the old image's refreshed .sidx digest stayed in the record and
+    verify failed the card's (correct) new .sidx against it."""
+    from types import SimpleNamespace as NS
+    g, s = "t/game", "spk/index/t.sidx"
+    old = NS(bypass={"game_path": g, "sidx_path": s, "game": "d" * 64, "sidx": "e" * 64},
+             tree=NS(files={g: ("old game",), s: ("old sidx",)}))
+    new = NS(files={g: ("new game",), s: ("new sidx",)})
+    assert mk.carry_bypass_record(old, new, g, s, {}) == {"game_path": g, "sidx_path": s}
+    # only the .sidx replaced: the game's patched digest still holds
+    same_game = NS(files={g: ("old game",), s: ("new sidx",)})
+    assert mk.carry_bypass_record(old, same_game, g, s, {}) == {"game_path": g, "sidx_path": s, "game": "d" * 64}
+    # what the bypass wrote is what the card holds, replaced or not
+    assert mk.carry_bypass_record(old, new, g, s, {s: "f" * 64}) == {"game_path": g, "sidx_path": s, "sidx": "f" * 64}
+    # an unchanged tree keeps both; a first bypass records what it wrote
+    assert mk.carry_bypass_record(old, old.tree, g, s, {}) == old.bypass
+    assert mk.carry_bypass_record(None, new, g, s, {g: "a" * 64}) == {"game_path": g, "sidx_path": s, "game": "a" * 64}

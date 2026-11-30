@@ -54,14 +54,15 @@
     "superjt_hit": {"pulse": 44, "name": "SUPER JACKPOT TARGET"},
     "sw25_Hit": {"hold": 83, "name": "SKILL SHOT ROLLOVER (the star under the upper right flipper)"},
     "pupballstart_hit": {"hold": 59, "name": "SHOOTER LANE (where the ball rests on the plunger)"},
-    "flash2_hit": {"pulse": 70, "keep": true, "name": "LEFT ORBIT OPTO"},
-    "flash4_hit": {"pulse": 72, "keep": true, "name": "RIGHT ORBIT OPTO"}
+    "flash2_hit": {"pulse": 70, "keep": false, "name": "LEFT ORBIT OPTO"},
+    "flash4_hit": {"pulse": 72, "keep": false, "name": "RIGHT ORBIT OPTO"}
   },
   "repatch": [
     {"old": "bsTrough.Balls = 6", "why": "it serves two balls at Start", "since": "PAD-933: the trough holds the four balls the game counts"},
     {"old": ".InitMagnet PadRecordMagnet, 30", "why": "the record's magnet catches the ball and drops it down the middle", "since": "PAD-950: the record's magnet pulls without grabbing"},
     {"old": "' the record turns on its motor's two LED channels (MOTOR A0 / A1 DRIVER)", "why": "the record spins up too slowly to throw the ball its magnet caught", "since": "PAD-965: the record spins up as the game runs it"},
-    {"old": "'---- PAD: every insert on its Spike 2 LED (1000 + node * 100 + index)", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
+    {"old": "'---- PAD: every insert on its Spike 2 LED (1000 + node * 100 + index)", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"},
+    {"absent": "Sub PadBackWall(n, v)", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"}
   ],
   "switch_holds": {
     "_": "switches held while a ball sits somewhere (cvpmBallStack serves them)",
@@ -82,7 +83,8 @@
       "LoopMania1_Hit", "LoopMania2_Hit", "predrain_hit", "AddSavedBall", "superjball_hit",
       "releaser_hit", "bsactive_hit", "pupballstart1_hit", "ResetDropTargets", "LiftDTLBank",
       "magnettime_timer", "spinflash_timer", "DisplayTimer_Timer", "quotes_timer",
-      "gamechange_timer", "addtllightsoff"
+      "gamechange_timer", "addtllightsoff",
+      "ModeActiveTimer_Timer", "flash1_hit", "flash3_hit", "flash5_hit"
     ]
   },
 
@@ -267,7 +269,8 @@
     "RecordMotorA0":  {"leds": [[8, 4]],  "call": "PadRecordMotor", "arg": 0, "name": "MOTOR A0 DRIVER (the record's motor)",
                        "spin_up": 100,
                        "why": "the game runs the record (node cmd 50 on outputs 4/5, PAD-965) 15 ms before each MAGNET-RECORD burst and stops it 5.2 s later; core.vbs's default SpinUp 10 takes 6 s to full speed, so the ball the magnet let go of left a record that had hardly turned and dropped down the middle; at 100 it is at full speed in 0.6 s, as the burst ends"},
-    "RecordMotorA1":  {"leds": [[8, 5]],  "call": "PadRecordMotor", "arg": 1, "name": "MOTOR A1 DRIVER (the record's motor)"}
+    "RecordMotorA1":  {"leds": [[8, 5]],  "call": "PadRecordMotor", "arg": 1, "name": "MOTOR A1 DRIVER (the record's motor)"},
+    "BackPanelGI":    {"leds": [[9, 2]], "call": "PadBackWall", "arg": 0, "name": "BACK PANEL GI (the back wall's light strips)", "show": ["Strip1", "Strip3", "Strip5", "Strip7", "Strip9", "f4", "f5"]}
   },
   "retrofit_lights": {
     "_": "inserts the table had no light for, cloned from `clone` at `at` (table units)",

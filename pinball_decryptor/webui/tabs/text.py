@@ -385,7 +385,7 @@ class TextTab(TabService):
         return self._scene_names.get(R.scene_key(path), "")
 
     def _row_view(self, r):
-        out = {"o": r["original"], "n": r["replacement"] or "",
+        out = {"o": r["original"], "n": R.shown_replacement(r["replacement"]),
                "mx": R.row_max_label(r), "sc": R.scene_label(r["path"]),
                "nm": self._scene_name(r["path"]), "ed": R.is_edited(r),
                "sf": R.row_is_scene(r)}
@@ -640,7 +640,8 @@ class TextTab(TabService):
         if r is None:
             return False
         orig = r["original"]
-        new = self.text_new_var.get()
+        # PAD-1731: an emptied box blanks the line (Revert puts it back)
+        new = R.blank_or(self.text_new_var.get(), orig)
         if new != orig and self._locked(r):
             compat.messagebox.showinfo("The game writes this line",
                                        game_filled.locked_note(orig, self._text_rows, self._note_dir()))
@@ -712,7 +713,8 @@ class TextTab(TabService):
                 ('text  "%s"  reverted to original%s%s' % (orig, was, copies)))
             if eff:
                 self.log('Replace Text: "%s" → "%s"%s'
-                         % (R.ellipsize(orig), R.ellipsize(eff),
+                         % (R.ellipsize(orig),
+                            R.ellipsize(R.shown_replacement(eff)),
                             " (%d copies)" % g["n"] if g["n"] > 1 else ""),
                          "info")
         if events:

@@ -2,7 +2,8 @@
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               Prerequisite)
-from .formats import detect_game, detect_iso_game, is_iso_file, is_upd_file
+from .formats import (detect_game, detect_iso_game, is_iso_file, is_upd_file,
+                      update_name_for)
 from .games import GAME_DB
 from .pipeline import (ExtractPipeline, IsoExtractPipeline, WritePipeline,
                        apply_delta)
@@ -72,6 +73,13 @@ class PBManufacturer(Manufacturer):
         return WritePipeline(
             original_path, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb)
+
+    def write_name_for(self, original_path, name):
+        # PAD-1731: a Clonezilla .iso can't be rebuilt, so its extract builds
+        # a .upd game update carrying the changed files
+        if not (original_path or "").lower().endswith(".iso"):
+            return name
+        return update_name_for(name, detect_iso_game(original_path))
 
     def apply_delta(self, assets_dir, delta_path,
                     log_cb=None, progress_cb=None):

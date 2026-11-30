@@ -312,6 +312,39 @@ def test_apply_revert_and_apply_to_every_scene(tmp_path):
         assert w.state("text")["edited"] == 0
 
 
+def test_an_emptied_box_blanks_the_line(tmp_path):
+    """PAD-1731: Apply with the New text box emptied blanks the line (it used
+    to revert it, so "FLAME" could only be hidden behind a typed ".")."""
+    from pinball_decryptor.core import text_manifest
+    folder = _manifest(tmp_path / "proj", _rows())
+    with web_app(tmp_path, mfr="stern") as w:
+        _open(w, folder)
+        i = _row_index(w, "EBIRAH", "aaaa")
+        w.call("text.select", i)
+        assert w.call("text.apply", "") is True
+        saved = {(r["path"], r["original"]): r["replacement"]
+                 for r in text_manifest.load(folder)}
+        assert saved[("/g/aaaaaaaaaaaaaaaaaaaa/scene.radium", "EBIRAH")] == " "
+        assert text_manifest.changed(folder)
+        st = w.state("text")
+        assert st["sel_edited"] and st["rows"][i]["n"] == "(blank)"
+        log = [ln["text"] for ln in w.window._log["stern"]]
+        assert 'Replace Text: "EBIRAH" → "(blank)"' in log
+        w.call("text.revert")
+        assert not text_manifest.changed(folder)
+
+
+def test_rules_blank_or():
+    from pinball_decryptor.webui import text_rules as R
+    assert R.blank_or("", "FLAME") == " "
+    assert R.blank_or("   ", "FLAME") == " "
+    assert R.blank_or("FIRE", "FLAME") == "FIRE"
+    assert R.blank_or("", "") == ""
+    assert R.shown_replacement(" ") == "(blank)"
+    assert R.shown_replacement("") == ""
+    assert R.shown_replacement("X") == "X"
+
+
 def test_too_long_is_refused_with_the_tk_message(tmp_path):
     from pinball_decryptor.core import text_manifest
     folder = _manifest(tmp_path / "proj", _rows())

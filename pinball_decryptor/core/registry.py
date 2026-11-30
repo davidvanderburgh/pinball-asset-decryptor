@@ -571,6 +571,14 @@ class Manufacturer(ABC):
     def write_output_ext(self):
         return ""
 
+    # PAD-1731: the build's file name when Write's source is *original_path*.
+    # A plugin whose build differs by source renames it here (Pinball Brothers:
+    # a Clonezilla restore .iso builds a .upd game update named the way the
+    # machine's updater looks for it).  The Write tab's default name, its
+    # "Will build:" target and the Save-As picker all pass through it.
+    def write_name_for(self, original_path, name):
+        return name
+
     # Updating a build in place.  A plugin that keeps a record of what a build
     # put on the card (Stern Spike 2: engine.write_image's build record) can
     # patch the file already at the output with only what changed since it

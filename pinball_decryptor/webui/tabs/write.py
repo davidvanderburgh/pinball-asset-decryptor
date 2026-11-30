@@ -1186,7 +1186,7 @@ class WriteTab(TabService):
             stem, ext = os.path.splitext(name)
             name = f"{stem}{suffix}{ext}"
         if mfr is not None:
-            name = mfr.force_write_ext(name)
+            name = mfr.write_name_for(upd, mfr.force_write_ext(name))
         # a Stern Spike 2 build for a bigger SD card is named for that card
         # ("...Release.16G.sdcard-modified.raw"), not the original's
         grown = self._card_build()[0]
@@ -1204,7 +1204,8 @@ class WriteTab(TabService):
             return ""
         mfr = self.mfr
         if mfr is not None:
-            name = mfr.force_write_ext(name)
+            name = mfr.write_name_for(self.write_upd_var.get().strip(),
+                                      mfr.force_write_ext(name))
         spec_ext = ""
         if mfr is not None and mfr.input_spec.extensions:
             spec_ext = mfr.input_spec.extensions[0].lower()
@@ -1296,7 +1297,8 @@ class WriteTab(TabService):
         path = os.path.normpath(path)
         folder_part, name_part = os.path.split(path)
         if mfr is not None:
-            name_part = mfr.force_write_ext(name_part)
+            name_part = mfr.write_name_for(self.write_upd_var.get().strip(),
+                                           mfr.force_write_ext(name_part))
         self.write_output_var.set(folder_part)
         self.write_filename_var.set(name_part)
         self._write_output_auto = ""

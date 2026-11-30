@@ -12,7 +12,8 @@ from ...core.checksums import (CHECKSUMS_FILE, generate_checksums,
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
-from .formats import detect_game, detect_iso_game
+from .formats import (detect_assets_game, detect_game, detect_iso_game,
+                      update_name_for)
 from .games import GAME_DB
 
 
@@ -178,6 +179,8 @@ class WritePipeline(BasePipeline):
     def _run(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
+        if self.original_upd.lower().endswith(".iso"):
+            return self._run_from_iso()
         game_key = detect_game(self.original_upd)
         if game_key is None:
             raise PipelineError("Detect",
@@ -241,6 +244,113 @@ class WritePipeline(BasePipeline):
                f"Copy to a FAT32 USB drive and insert it into the machine "
                f"to install.")
         self._done(True, msg)
+
+    def _changed_files(self):
+        """``{rel: abs path}`` of every extracted file that differs from its
+        extract-time checksum."""
+        baseline = read_checksums(self.assets_dir)
+        if not baseline:
+            raise PipelineError("Scan",
+                f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
+                f"Run the Extract tab first to create them.")
+        changed = {}
+        for rel, orig_md5 in baseline.items():
+            abs_path = os.path.join(self.assets_dir, rel)
+            if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
+                changed[rel] = abs_path
+        return changed
+
+    def _run_from_iso(self):
+        """PAD-1731: Write from a Clonezilla restore .iso extract (Queen,
+        Alien).  A restore image can't be rebuilt, but the machine's GAME
+        UPDATE installs any ``pb*.upd`` on a USB drive by unpacking it over
+        the game (the factory's own delta updates, Queen's pbq0210G.upd, are
+        just that: a gzip tar of the changed ``./game/queen/...`` files).  So
+        the build is a delta ``.upd`` carrying the changed files alone."""
+        game_key = (detect_assets_game(self.assets_dir)
+                    or detect_iso_game(self.original_upd))
+        if game_key is None:
+            raise PipelineError("Detect",
+                f"Cannot identify the game of {self.assets_dir}: it holds "
+                f"none of the game folders a Pinball Brothers restore image "
+                f"has ({', '.join(i['internal_dir'] for i in GAME_DB.values())}).")
+        info = GAME_DB[game_key]
+        self._log(f"Game: {info['display']} (from a Clonezilla restore "
+                  f"image)", "success")
+        if not os.path.isdir(self.assets_dir):
+            raise PipelineError("Detect",
+                f"Assets folder not found: {self.assets_dir}")
+        folder, name = os.path.split(self.output_upd)
+        self.output_upd = os.path.join(folder, update_name_for(name, game_key))
+        self._check_cancel()
+
+        self._set_phase(1)
+        self._log("Scanning for modified files...", "info")
+        changed = self._changed_files()
+        if not changed:
+            raise PipelineError("Scan",
+                "No modified files found: nothing to put in the update.\n\n"
+                "Replace some audio, images or other files first.")
+        self._log(f"  {len(changed)} modified file(s):", "info")
+        for rel in sorted(changed)[:25]:
+            self._log(f"    {rel}", "info")
+        if len(changed) > 25:
+            self._log(f"    ... and {len(changed) - 25} more", "info")
+        self._check_cancel()
+
+        self._set_phase(2)
+        self._log("A restore image can't be rebuilt; building a game update "
+                  "(.upd) with the changed files instead.", "info")
+        self._log(f"Building {os.path.basename(self.output_upd)}...", "info")
+        try:
+            os.makedirs(os.path.dirname(self.output_upd) or ".", exist_ok=True)
+            self._pack_delta(changed)
+        except (tarfile.TarError, OSError) as e:
+            raise PipelineError("Repack", f"Building the update failed: {e}")
+        self._check_cancel()
+
+        self._set_phase(3)
+        size = os.path.getsize(self.output_upd)
+        self._log(f"  Output size: {format_size(size)}", "info")
+        self._log("Done.", "success")
+        self._done(True,
+            f"{info['display']} update file built successfully.\n\n"
+            f"Output: {self.output_upd}\n"
+            f"Modified files: {len(changed)}\n\n"
+            f"It carries only your changed files; the machine keeps the rest "
+            f"of its game. Copy it to a FAT32 USB drive and install it with "
+            f"GAME UPDATE in the service menu.")
+
+    def _pack_delta(self, changed):
+        """Write ``self.output_upd``: a gzip tar laid out like the factory
+        updates (``./``, ``./game/``, ``./game/<title>/...``; root-owned,
+        directories 0755) holding the *changed* files."""
+        dirs = set()
+        for rel in changed:
+            parts = rel.replace("\\", "/").split("/")[:-1]
+            for n in range(1, len(parts) + 1):
+                dirs.add("/".join(parts[:n]))
+        tmp = self.output_upd + ".part"
+        with tarfile.open(tmp, "w:gz", format=tarfile.GNU_FORMAT) as dst:
+            root = tarfile.TarInfo("./")
+            root.type, root.mode = tarfile.DIRTYPE, 0o755
+            dst.addfile(root)
+            for d in sorted(dirs):
+                m = tarfile.TarInfo("./" + d + "/")
+                m.type, m.mode = tarfile.DIRTYPE, 0o755
+                m.mtime = int(os.path.getmtime(os.path.join(self.assets_dir, d)))
+                dst.addfile(m)
+            items = sorted(changed.items())
+            for i, (rel, abs_path) in enumerate(items):
+                self._check_cancel()
+                m = tarfile.TarInfo("./" + rel.replace("\\", "/"))
+                m.size = os.path.getsize(abs_path)
+                m.mtime = int(os.path.getmtime(abs_path))
+                m.mode = self._guess_mode(abs_path, rel)
+                with open(abs_path, "rb") as f:
+                    dst.addfile(m, f)
+                self._progress(i + 1, len(items), rel)
+        os.replace(tmp, self.output_upd)
 
     def _repack(self, changed):
         with tarfile.open(self.original_upd, "r:gz") as src:
@@ -334,7 +444,8 @@ class WritePipeline(BasePipeline):
         if basename in {"pinprog", "vidprog"} or basename.endswith(".sh"):
             return 0o755
         try:
-            if os.access(abs_path, os.X_OK):
+            # Windows answers X_OK for every file: no exec bit to read there
+            if os.name != "nt" and os.access(abs_path, os.X_OK):
                 return 0o755
         except OSError:
             pass

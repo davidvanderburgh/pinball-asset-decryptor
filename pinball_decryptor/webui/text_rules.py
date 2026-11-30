@@ -244,6 +244,27 @@ def is_edited(r):
     return bool(r.get("replacement")) and r["replacement"] != r["original"]
 
 
+#: PAD-1731: a line the user emptied.  A blank replacement in the manifest
+#: means "unchanged", so an emptied New text box is stored as one space: the
+#: game draws nothing for it, and every writer (in place, grown, padded scene
+#: text) already handles a one-space edit.
+BLANK = " "
+BLANK_LABEL = "(blank)"
+
+
+def blank_or(new, original):
+    """The replacement to store for New text *new*: an emptied box (nothing
+    but spaces) on a line that has words blanks the line (:data:`BLANK`)."""
+    if not (new or "").strip() and (original or "").strip():
+        return BLANK
+    return new
+
+
+def shown_replacement(s):
+    """*s* as the list and the log show it: a blanked line reads ``(blank)``."""
+    return BLANK_LABEL if s and not s.strip() else (s or "")
+
+
 def row_part(r):
     """The mode class of a row that is one mode's own text for a line several
     of the game's modes show (PAD-470: its path ends ``#<mode class>``), else

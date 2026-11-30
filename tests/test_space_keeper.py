@@ -437,3 +437,74 @@ def test_wsl_disk_lists_names_with_a_plus_and_the_multiboot_cache():
     assert wsl_disk.is_jjp_image("/var/tmp/jjp_Wonka-v03.03")
     assert not wsl_disk.is_jjp_image("/var/tmp/jjp_run")
     assert not wsl_disk.is_jjp_image("/var/tmp/jjp_raw_x.img")
+
+
+# PAD-1704: the emulator games of one Linux are capped in total --------------
+
+def _games():
+    return scan(cache=[
+        ("pad_ap", "/var/tmp/pad_ap/cache/a", 10 * GB, 3 * DAY),
+        ("pad_spooky", "/var/tmp/pad_spooky/cache/b", 10 * GB, 9 * DAY),
+        ("pad_dp", "/var/tmp/pad_dp/cache/c", 10 * GB, 1 * DAY),
+        ("pad_pb", "/var/tmp/pad_pb/cache/now", 15 * GB, 600),
+        ("pad_bof", "/var/tmp/pad_bof/cache/run", 10 * GB, 5 * DAY)],
+        live=["pad_bof"])
+
+
+def test_over_the_cap_the_least_recently_played_go_until_under_it():
+    # 55 GB of games, all played this month, plenty of room: the cap of 30
+    # takes the oldest-played that may go, b then a then c (25 GB left); the
+    # running one and the one played minutes ago count but stay
+    plan = sk.plan_wsl(_games(), NOW, room=500 * GB, cap=30 * GB)
+    assert {p["why"] for p in plan} == {"cap"}
+    assert paths(plan) == ["/var/tmp/pad_spooky/cache/b",
+                           "/var/tmp/pad_ap/cache/a", "/var/tmp/pad_dp/cache/c"]
+
+
+def test_the_cap_never_takes_a_running_or_just_played_game():
+    plan = sk.plan_wsl(_games(), NOW, room=500 * GB, cap=1 * GB)
+    assert "/var/tmp/pad_pb/cache/now" not in paths(plan)
+    assert "/var/tmp/pad_bof/cache/run" not in paths(plan)
+
+
+def test_under_the_cap_or_without_one_nothing_goes_for_it():
+    assert sk.plan_wsl(_games(), NOW, room=500 * GB, cap=60 * GB) == []
+    assert sk.plan_wsl(_games(), NOW, room=500 * GB, cap=None) == []
+
+
+def test_the_cap_counts_what_age_and_room_already_took():
+    s = scan(cache=[("pad_ap", "/var/tmp/pad_ap/cache/old", 30 * GB, 40 * DAY),
+                    ("pad_ap", "/var/tmp/pad_ap/cache/b", 10 * GB, 2 * DAY),
+                    ("pad_ap", "/var/tmp/pad_ap/cache/c", 10 * GB, 1 * DAY)])
+    plan = sk.plan_wsl(s, NOW, room=500 * GB, cap=25 * GB)
+    assert paths(plan) == ["/var/tmp/pad_ap/cache/old"]
+    assert plan[0]["why"] == "unused"
+
+
+def test_the_cap_is_forty_gb_unless_the_environment_says(monkeypatch):
+    monkeypatch.delenv("PAD_EMU_CACHE_CAP_GB", raising=False)
+    assert sk.cache_cap() == 40 * GB
+    monkeypatch.setenv("PAD_EMU_CACHE_CAP_GB", "12.5")
+    assert sk.cache_cap() == int(12.5 * GB)
+    monkeypatch.setenv("PAD_EMU_CACHE_CAP_GB", "0")
+    assert sk.cache_cap() is None
+    monkeypatch.setenv("PAD_EMU_CACHE_CAP_GB", "lots")
+    assert sk.cache_cap() == 40 * GB
+
+
+def test_a_full_run_applies_the_cap(monkeypatch):
+    seen = {}
+
+    def fake_plan(scan_, now, room=None, floor=sk.FLOOR_BYTES, cap=None):
+        seen["cap"] = cap
+        return []
+
+    monkeypatch.setenv("PAD_EMU_CACHE_CAP_GB", "7")
+    monkeypatch.setattr(sk, "plan_wsl", fake_plan)
+    monkeypatch.setattr(sk.wsl_disk, "_wsl_script", lambda *a, **k: "")
+    monkeypatch.setattr(sk, "_wsl_room", lambda scan_: 500 * GB)
+    monkeypatch.setattr(sk.host_temp, "scan", lambda **k: [])
+    monkeypatch.setattr(sk, "_save_state", lambda st: None)
+    monkeypatch.setattr(sk, "load_state", lambda: {})
+    sk.tidy(force=True, now=NOW, dry_run=True, wsl=True)
+    assert seen["cap"] == 7 * GB

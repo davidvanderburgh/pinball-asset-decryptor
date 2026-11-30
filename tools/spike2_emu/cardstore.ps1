@@ -13,7 +13,8 @@ distro sees it at /mnt/wsl/cards, where cardmount.sh keeps its card cache (PAD-6
     powershell -ExecutionPolicy Bypass -File cardstore.ps1 dedupe [-DryRun]       (PAD-1453: share identical blocks; `fill` runs it after)
 
 The file is %LOCALAPPDATA%\pinball_decryptor\data\pad-cards.vhdx, beside the app's work disk (pad-data.vhdx,
-core/rigdata.py) and made the same way: diskpart makes an expandable VHDX and `wsl --mount --vhd` attaches it, both
+core/rigdata.py) and made the same way: virtdisk.dll makes an expandable VHDX with 1 MB blocks (NewVhdx, PAD-1725;
+diskpart's 32 MB blocks could not give freed space back) and `wsl --mount --vhd` attaches it, both
 UNELEVATED (measured by rigdata.py on Windows 11 Home - no administrator, no Hyper-V module); the distro formats it
 ext4 after a bare attach, then it comes back by name. The app attaches it at every rig start (rigdata.ensure_cards),
 and the logon task "PAD card store" attaches it after a reboot for sessions that run the rig without the app.
@@ -100,6 +101,49 @@ function Mounted($d) { return ((WslRoot $d "mountpoint -q $MountPoint && echo ye
 function RigDir() { return (Wsl @('-d', $Distro, '--', 'wslpath', '-u', ($PSScriptRoot -replace '\\', '/'))) }
 $AsUser = 'export HOME=$(getent passwd 1000 | cut -d: -f6);'
 $Intake = '/mnt/d/Pinball/images/Stern/spike2'          # where downloads land; precache.sh takes them into the library
+# --- NewVhdx (PAD-1725; tests/test_pad1725_cardstore_blocks.py runs this block on its own) ---
+# An empty expandable VHDX with 1 MB blocks, through Windows' own virtdisk.dll: no Administrator, no Hyper-V, and
+# what core/vhdx_file.create does for the app. diskpart's `create vdisk` gives 32 MB blocks, and a compact hands back
+# only whole blocks with nothing left in them: a store of reflinked cards frees space in scattered extents, so 77 GB
+# of David's store could never come back (PAD-1708). CreateVirtualDisk returns when the file is there.
+function NewVhdx([string] $file, [long] $maxMB) {
+    if (-not ('PadVirtDisk' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PadVirtDisk {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StorageType { public uint DeviceId; public Guid VendorId; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct ParamsV2 {
+        public uint Version; public uint Pad;      // the native union after Version is 8-aligned (a ULONGLONG inside)
+        public Guid UniqueId; public ulong MaximumSize; public uint BlockSizeInBytes;
+        public uint SectorSizeInBytes; public uint PhysicalSectorSizeInBytes;
+        public IntPtr ParentPath; public IntPtr SourcePath; public uint OpenFlags;
+        public StorageType ParentVirtualStorageType; public StorageType SourceVirtualStorageType; public Guid ResiliencyGuid;
+    }
+    [DllImport("virtdisk.dll", CharSet = CharSet.Unicode)]
+    static extern uint CreateVirtualDisk(ref StorageType type, string path, uint access, IntPtr sd, uint flags,
+        uint providerFlags, ref ParamsV2 p, IntPtr overlapped, out IntPtr handle);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    public static uint Create(string path, ulong maxBytes, uint block) {
+        Guid ms = new Guid("EC984AEC-A0F9-47E9-901F-71415A66345B");
+        StorageType t = new StorageType(); t.DeviceId = 3; t.VendorId = ms;      // VHDX, Microsoft
+        ParamsV2 p = new ParamsV2();
+        p.Version = 2; p.UniqueId = Guid.NewGuid(); p.MaximumSize = maxBytes; p.BlockSizeInBytes = block;
+        IntPtr h;
+        uint rc = CreateVirtualDisk(ref t, path, 0, IntPtr.Zero, 0, 0, ref p, IntPtr.Zero, out h);
+        if (rc == 0) CloseHandle(h);
+        return rc;
+    }
+}
+'@
+    }
+    $rc = [PadVirtDisk]::Create($file, [uint64]$maxMB * 1MB, 1MB)
+    if ($rc -ne 0) { throw "could not make the virtual disk $file (Windows error $rc)" }
+    if (-not (Test-Path $file)) { throw "virtdisk did not make $file" }
+}
+# --- end NewVhdx ---
 function FsType($vhdx) {
     $f = "$vhdx.fstype"
     if (Test-Path $f) { $t = (Get-Content $f -Raw).Trim(); if ($t -in @('ext4', 'xfs')) { return $t } }
@@ -203,7 +247,7 @@ switch ($Cmd) {
         if (((WslRoot $Distro "stat -f -c %T $MountPoint") -join '') -match 'xfs') { Say "the store is XFS already"; exit 0 }
         $rig = RigDir
         if (-not ((WslRoot $Distro "mountpoint -q $NewMount && echo yes") -join '' -match 'yes')) {
-            # a file with no .fstype was never formatted (a run that stopped between diskpart and mkfs): make it again
+            # a file with no .fstype was never formatted (a run that stopped between NewVhdx and mkfs): make it again
             if ((Test-Path $NewPath) -and -not (Test-Path "$NewPath.fstype")) { Remove-Item $NewPath }
             if (-not (Test-Path $NewPath)) {
                 # room: the unique data (44% of what David's store held, measured 2026-11-19) and a margin; the
@@ -213,14 +257,7 @@ switch ($Cmd) {
                 $free = [math]::Floor((Get-PSDrive ((Split-Path $NewPath -Qualifier).TrimEnd(':'))).Free / 1GB)
                 if ($free -lt $want) { throw "the new store may need up to $want GB and $(Split-Path $NewPath -Qualifier) has $free GB free" }
                 Say "creating $NewPath ($SizeGB GB maximum, grows as used)"
-                $s = Join-Path $env:TEMP 'cardstore_diskpart.txt'
-                "create vdisk file=`"$NewPath`" maximum=$($SizeGB * 1024) type=expandable" | Set-Content $s -Encoding ascii
-                $out = diskpart /s $s 2>&1
-                if ($LASTEXITCODE -ne 0) { throw "diskpart: $($out -join ' | ')" }
-                # diskpart can return (exit 0, no output) before the file is there: on 2026-11-19 the attach right
-                # after it answered ERROR_FILE_NOT_FOUND. Wait for it.
-                for ($i = 0; $i -lt 30 -and -not (Test-Path $NewPath); $i++) { Start-Sleep 1 }
-                if (-not (Test-Path $NewPath)) { throw "diskpart did not make $NewPath ($($out -join ' | '))" }
+                NewVhdx $NewPath ($SizeGB * 1024)
                 WslRoot $Distro "bash '$rig/storexfs.sh' tools" | ForEach-Object { Say "  $_" }
                 $before = @((WslRoot $Distro "lsblk -dno NAME") | Where-Object { $_ })
                 $o = Wsl @('--mount', $NewPath, '--vhd', '--bare')
@@ -290,10 +327,7 @@ switch ($Cmd) {
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
         $before = @((WslRoot $Distro "lsblk -dno NAME") | Where-Object { $_ })
         Say "creating $Path ($SizeGB GB maximum, grows as used)"
-        $s = Join-Path $env:TEMP 'cardstore_diskpart.txt'
-        "create vdisk file=`"$Path`" maximum=$($SizeGB * 1024) type=expandable" | Set-Content $s -Encoding ascii
-        $out = diskpart /s $s 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "diskpart: $($out -join ' | ')" }
+        NewVhdx $Path ($SizeGB * 1024)
         Say "attaching it bare and formatting it ext4 (label $Name) in $Distro"
         $o = Wsl @('--mount', $Path, '--vhd', '--bare')
         if ($LASTEXITCODE -ne 0) { throw "wsl --mount --bare failed: $o" }

@@ -25,6 +25,7 @@ sys.path.insert(0, REPO)
 import pad1677_runs as RUNS  # noqa: E402
 import proof_pad1660_rig as P60  # noqa: E402
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 
 SLUG = RUNS.SLUG
 #: where the stage is in a machine's window shot, per maker and title: the main display's box in the window, then
@@ -81,7 +82,7 @@ def stage_crop(path, box, win=None):
 
 
 def app_server(rundir):
-    scratch = tempfile.mkdtemp(prefix="pad1677app-")
+    scratch = rig_scratch.make("pad1677app-")
     project = os.path.join(scratch, "VM Extract")
     os.makedirs(os.path.join(project, "modes"))
     shutil.copytree(os.path.join(rundir, "src", "proj", "modes", SLUG), os.path.join(project, "modes", SLUG),

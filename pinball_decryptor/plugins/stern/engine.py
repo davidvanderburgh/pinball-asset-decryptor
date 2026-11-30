@@ -634,8 +634,14 @@ class keep_card_extracts:
         return False
 
 
+#: Where the kept card copies go when not the temp dir's ``spike2_card_cache`` (PAD-1706: a proof run that moves
+#: the app's TEMP into its own scratch shares the host's one cache, keyed by the card's hash, instead of a copy each).
+CARD_CACHE_DIR_ENV = "PAD_CARD_CACHE_DIR"
+
+
 def card_cache_dir():
-    return os.path.join(tempfile.gettempdir(), "spike2_card_cache")
+    return (os.environ.get(CARD_CACHE_DIR_ENV)
+            or os.path.join(tempfile.gettempdir(), "spike2_card_cache"))
 
 
 def _card_extract_key(disk_f, fw_node, img_node):
@@ -710,7 +716,8 @@ def _extract_inputs_kept(disk_f, partitions, work_dir, log, read_progress=None):
     out = _extract_inputs(disk_f, partitions, work_dir, log, read_progress)
     try:
         import shutil
-        free = shutil.disk_usage(tempfile.gettempdir()).free
+        os.makedirs(card_cache_dir(), exist_ok=True)
+        free = shutil.disk_usage(card_cache_dir()).free
         if free > 3 * (img_node["size"] + fw_node["size"]):
             tmp = kept + ".tmp%d" % os.getpid()
             shutil.rmtree(tmp, ignore_errors=True)

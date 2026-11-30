@@ -33,6 +33,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 
 LAUNCHER = r'''
 import sys
@@ -203,7 +204,7 @@ def main():
         f.write(RIG_HELPER % {"slot": SLOT, "rig": win_to_wsl(os.path.join(REPO, "tools", "spike2_emu"))})
     from pinball_decryptor.plugins.stern import block_modes as BM
     from pinball_decryptor.plugins.stern import mode_project as MP
-    scratch = tempfile.mkdtemp(prefix="pad1030rig-")
+    scratch = rig_scratch.make("pad1030rig-")
     project = os.path.join(scratch, "Bond LE 1.06 Extract")
     os.makedirs(project)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:

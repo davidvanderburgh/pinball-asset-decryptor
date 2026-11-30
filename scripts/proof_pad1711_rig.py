@@ -25,6 +25,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import proof_pad1660_rig as P  # noqa: E402
 import proof_pad1670_rig as P70  # noqa: E402
 import pad1711_capture as CAP  # noqa: E402
@@ -57,7 +58,7 @@ def main():
     base = sys.argv[sys.argv.index("--scratch") + 1] if "--scratch" in sys.argv else None
     if base:
         os.makedirs(base, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix="pad1711rig-", dir=base)
+    scratch = rig_scratch.make("pad1711rig-", base)
     CAP.CARD = card
     project, names = CAP.project_with(modes_dir, scratch, only)
     result = {"card": label, "modes": {}}

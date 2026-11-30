@@ -26,6 +26,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 from proof_pad1674_rig import LAUNCHER, stage_of  # noqa: E402
 
 UPDATE = r"D:\Pinball\images\Spooky\v2025.12.01.09.scooby"
@@ -37,7 +38,7 @@ def app(out):
     rundir = os.path.join(os.path.dirname(out), "runs")
     with open(os.path.join(rundir, "runs.json"), encoding="utf-8") as f:
         runs = json.load(f)["runs"]
-    scratch = tempfile.mkdtemp(prefix="pad1675app-")
+    scratch = rig_scratch.make("pad1675app-")
     modes = os.path.join(scratch, "spooky_modes")
     shutil.copytree(os.path.join(rundir, "spooky_modes"), modes)
     launcher = os.path.join(scratch, "launch1675.py")

@@ -1051,6 +1051,7 @@ static const struct pm_mode *volatile sg_owner;
 static volatile int sg_hide;                 /* its buttons are hidden from the game (PM_SG_BUTTONS) */
 static volatile int sg_fl;                   /* its flippers are off (PM_SG_FLIPPERS) */
 static int sg_own_launch;                    /* launch_tick calls the game's launch itself (the buttons section) */
+static void end_launch_tick(void);           /* PAD-1715: a ball left in the lane as a challenge ends it */
 static unsigned sg_leave(const char *why);   /* gives all of it back */
 /* where m runs: -1 not running, 0 the base, above that a layer (its priority, then the later begun over) */
 static long layer_rank(const struct pm_mode *m)
@@ -12605,6 +12606,7 @@ static void on_tick(pm_reg *r)
     reel_tick();                              /* PAD-1476: the show reel's measurement (its file only) */
     wizards_tick();                           /* PAD-436: a mini-wizard's refused start, kept lit */
     launch_tick();                            /* PAD-643: a mode's challenge ball launched for the player */
+    end_launch_tick();                        /* PAD-1715: a ball left in the lane as a challenge ends it */
     chg_pages_tick();                         /* PAD-663: a champion page cut short gives its entry back */
     ait_tick();                               /* PAD-782: the owner's attract items */
     if (chg_end_owed && pm_ms() - chg_end_owed_ms > 1000) chg_end_ball_now("the tick");   /* PAD-663: no bus call came */
@@ -15530,6 +15532,7 @@ static void ball_over_note(void)
     close(fd);
 }
 
+static void end_launch_arm(void);
 static void chg_end_ball_now(const char *from)
 {
     pm_addr f = fn("challenge_end_ball");
@@ -15538,6 +15541,7 @@ static void chg_end_ball_now(const char *from)
     say("challenge: the ball ended from %s, %lu ms after the mode", from, pm_ms() - chg_end_owed_ms);
     ((int (*)(int, int))(unsigned long)f)(1, 1);
     ball_over_note();
+    end_launch_arm();                /* PAD-1715: a ball still waiting in the lane goes out to drain now */
 }
 
 int pm_challenge_slots(void)
@@ -18323,6 +18327,49 @@ static void launch_tick(void)
     lch.calls++;
     lch.last = now;
     sg_own_launch = 1;                       /* PAD-1656: ours, past a menu's hold on the game's launch */
+    ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
+}
+
+/* PAD-1715: THE BALL LEFT IN THE LANE WHEN A CHALLENGE ENDS IT. A video mode played as a challenge keeps its ball
+ * waiting in the shooter lane (the screen game sets ball_launch_wait_flag, the player's to launch), and it still waits
+ * there as the mode's end ends the ball: the game then held its bonus until its own player-control time ran out and
+ * it fired the plunger by itself - 11 s after Block City ended, on the emulator. As the ball ends, the runtime clears
+ * that flag and calls the game's launch (the handler Action calls) until no ball waits, as a player would; with the
+ * flippers off the ball drains and the bonus follows in seconds. Nothing waits (a mode played on the playfield): nothing
+ * is done. */
+#define END_LAUNCH_FOR_MS 5000u
+static int sg_ball_waits(void);
+static struct { int armed, calls; unsigned long began, last; } endl;
+
+static void end_launch_arm(void)
+{
+    endl.armed = pm_ball_launch_known();
+    endl.began = pm_ms();
+    endl.calls = 0;
+}
+
+static void end_launch_tick(void)
+{
+    unsigned long now = pm_ms();
+    long w = pm_port_value("ball_launch_wait_flag", 0);
+    if (!endl.armed) return;
+    if (!sg_ball_waits()) {
+        if (endl.calls) say("challenge ball: the ball left in the lane went out to drain (%d call(s), %lu ms after "
+                            "the ball ended)", endl.calls, endl.last - endl.began);
+        endl.armed = 0;
+        return;
+    }
+    if (now - endl.began > END_LAUNCH_FOR_MS) {
+        say("challenge ball: the ball left in the lane did not go out after %d call(s) - the game launches it", endl.calls);
+        endl.armed = 0;
+        return;
+    }
+    if (endl.calls && now - endl.last < 500) return;
+    if (w > 0) game_flag_clear((unsigned)w);
+    endl.calls++;
+    endl.last = now;
+    sg_own_launch = 1;
     ((int (*)(void))(unsigned long)fn("ball_launch"))();
     sg_own_launch = 0;
 }

@@ -137,3 +137,21 @@ def test_the_app_offers_a_challenge_of_its_own_on_godzilla_le():
     assert getattr(p, "challenge_menu", 0) == MP.CHALLENGE_FRAME_ROOM
     from pinball_decryptor.plugins.stern import block_modes as BM
     assert BM.CHALLENGE_NEW in BM.card_checks(p)["challenges"]
+
+
+def test_a_ball_left_in_the_lane_goes_out_as_the_challenge_ends_it():
+    """PAD-1715 (David: Block City "when it was over it just freezes... it should be immediate after it's over"): a
+    video mode's challenge ball still waits in the shooter lane, the player's to launch, as the mode's end ends the
+    ball; the game held its bonus until its own player-control time fired the plunger (11 s on the emulator). As the
+    ball ends, the runtime clears that flag and calls the game's launch until no ball waits, 5 s at most."""
+    src = _rt()
+    end = _lift(src, "static void chg_end_ball_now(")
+    assert end.index("(1, 1);") < end.index("end_launch_arm();")
+    arm = _lift(src, "static void end_launch_arm(")
+    assert "endl.armed = pm_ball_launch_known();" in arm
+    tick = _lift(src, "static void end_launch_tick(")
+    assert "if (!sg_ball_waits())" in tick and "END_LAUNCH_FOR_MS" in tick
+    assert tick.index("game_flag_clear((unsigned)w)") < tick.index('fn("ball_launch")')
+    assert "sg_own_launch = 1;" in tick                     # past a screen game's hold on the game's launch
+    assert re.search(r"#define END_LAUNCH_FOR_MS 5000u", src)
+    assert "    end_launch_tick();" in src

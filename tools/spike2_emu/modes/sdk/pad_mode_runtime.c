@@ -15511,6 +15511,25 @@ static void chg_mode_ended(int ran)
  * crashed (null read at 0x6dd2c) as a mode's challenge ended. The game's own challenge endings call it from a process,
  * as a handler of a bus call; so is ours now, at the start of the next bus call (a game in play makes several a
  * second), and from the tick as before only when none comes within a second. */
+/* PAD-1715: THE BALL THE GAME LAUNCHES AFTER IT IS OVER. A video mode played as a challenge keeps its ball in the
+ * shooter lane, so as the mode's end ends the ball the game plunges that ball to drain it - with its flippers off, a
+ * real one is home in seconds. The emulator's ball feeder (ballfeed.py) has no playfield: it keeps a launched ball in
+ * play while somebody was at the controls in the last minute, which held the game's bonus ~50 s after David's Block
+ * City. So on the rig only (its switch block named) the ball's end leaves /dump/pad_ball_over, and the feeder rolls
+ * the next ball the game launches without a new serve home. */
+static void ball_over_note(void)
+{
+    static unsigned n;
+    char buf[16];
+    int fd, len;
+    if (!getenv("PAD_SW_SHM")) return;
+    fd = open("/dump/pad_ball_over", O_WRONLY | O_CREAT, 0666);      /* the count only grows */
+    if (fd < 0) return;
+    len = pm_snprintf(buf, sizeof buf, "%u\n", ++n);
+    if (len > 0 && write(fd, buf, (unsigned long)len) < 0) len = 0;
+    close(fd);
+}
+
 static void chg_end_ball_now(const char *from)
 {
     pm_addr f = fn("challenge_end_ball");
@@ -15518,6 +15537,7 @@ static void chg_end_ball_now(const char *from)
     if (!f || !pm_in_game()) return;
     say("challenge: the ball ended from %s, %lu ms after the mode", from, pm_ms() - chg_end_owed_ms);
     ((int (*)(int, int))(unsigned long)f)(1, 1);
+    ball_over_note();
 }
 
 int pm_challenge_slots(void)

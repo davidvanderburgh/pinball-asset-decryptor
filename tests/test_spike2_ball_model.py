@@ -556,6 +556,7 @@ def _feeder(ballfeed, tr, lane=62):
     f.hands = 0
     f.last_claim = None
     f.human_at = None
+    f.over_at, f.over_stamp = None, ()
     f.holding = False
     f.van = f.van_lower = f.van_upper = None
     f.van_attract = 0
@@ -719,6 +720,73 @@ def test_a_ball_launched_after_the_players_last_click_is_not_taken_back(
     f._way_home(m, 2.0 + ballfeed.HOME_S + 1.0, f._claim(m))
     assert len(f.pending) == 1                     # still the player's ball
     assert m[padsw.OFF_SCR_HELD + 66] == 0         # and it was NOT drained
+
+
+def _ball_over_then_launch(ballfeed, padsw, f, m, tmp_path, monkeypatch):
+    """PAD-1715: the player clicks (1.0), the mode runtime ends the ball and
+    leaves its marker (seen at 1.5), the game plunges the ball that waited in
+    the shooter lane (2.0)."""
+    monkeypatch.setattr(ballfeed, "OVER_PATH", str(tmp_path / "pad_ball_over"))
+    clicked = _player_then_a_launch(ballfeed, padsw, f, m)
+    (tmp_path / "pad_ball_over").write_text("1\n")
+    f._way_home(m, 1.5, f._claim(m))
+    assert f.over_at == 1.5
+    return clicked
+
+
+def test_the_ball_the_game_launches_after_it_ended_the_ball_rolls_home(
+        tmp_path, monkeypatch, tr):
+    """PAD-1715, David's Block City: the video mode kept its ball in the
+    shooter lane, the mode's end ended the ball and the game plunged that ball
+    to drain it. He had pressed buttons in the mode, so the window above held
+    the ball in play ~50 s on a blank screen before the bonus; on the machine
+    the flippers are off and it is home in seconds."""
+    ballfeed, padsw = _sw(tmp_path, monkeypatch)
+    f = _feeder(ballfeed, tr)
+    m = _block(padsw, 71, 70, 69, 68, 67, 66)
+    _ball_over_then_launch(ballfeed, padsw, f, m, tmp_path, monkeypatch)
+    f._way_home(m, 2.0 + ballfeed.DEAD_HOME_S / 2, f._claim(m))
+    assert len(f.pending) == 1                     # still rolling
+    f._way_home(m, 2.0 + ballfeed.DEAD_HOME_S + 0.1, f._claim(m))
+    assert f.pending == []
+    assert m[padsw.OFF_SCR_HELD + 66] == 1         # home, well inside HUMAN_S
+
+
+def test_a_new_serve_after_the_ball_ended_is_the_players_again(
+        tmp_path, monkeypatch, tr):
+    """The next player's turn of a challenge: the trough serves a new ball
+    after the marker, and that one is theirs to play."""
+    ballfeed, padsw = _sw(tmp_path, monkeypatch)
+    f = _feeder(ballfeed, tr)
+    m = _block(padsw, 71, 70, 69, 68, 67, 66)
+    _ball_over_then_launch(ballfeed, padsw, f, m, tmp_path, monkeypatch)
+    f.last_feed = 1.8                              # a serve before that launch
+    f._way_home(m, 2.0 + ballfeed.HOME_S + 1.0, f._claim(m))
+    assert len(f.pending) == 1
+    assert m[padsw.OFF_SCR_HELD + 66] == 0
+
+
+def test_a_marker_left_by_an_earlier_run_is_not_a_ball_ending_now(
+        tmp_path, monkeypatch, tr):
+    ballfeed, padsw = _sw(tmp_path, monkeypatch)
+    monkeypatch.setattr(ballfeed, "OVER_PATH", str(tmp_path / "pad_ball_over"))
+    (tmp_path / "pad_ball_over").write_text("7\n")
+    f = _feeder(ballfeed, tr)
+    m = _block(padsw, 71, 70, 69, 68, 67, 66)
+    _player_then_a_launch(ballfeed, padsw, f, m)
+    assert f.over_at is None
+    f._way_home(m, 2.0 + ballfeed.HOME_S + 1.0, f._claim(m))
+    assert len(f.pending) == 1
+
+
+def test_dead_launch_window():
+    import ballfeed
+    assert ballfeed.dead_launch(10.0, 9.5, 0.0)
+    assert ballfeed.dead_launch(9.0, 9.5, 0.0)             # the 1 s slack
+    assert not ballfeed.dead_launch(8.0, 9.5, 0.0)         # launched before the end
+    assert not ballfeed.dead_launch(10.0, 9.5, 9.8)        # a serve since
+    assert not ballfeed.dead_launch(10.0, None, 0.0)
+    assert not ballfeed.dead_launch(9.5 + ballfeed.DEAD_WINDOW_S, 9.5, 0.0)
 
 
 def test_a_room_that_really_did_empty_still_gets_its_ball_back(

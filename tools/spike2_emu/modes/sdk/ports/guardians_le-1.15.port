@@ -635,6 +635,10 @@ site show_stop_number     0x003e1afc 0xe92d4070 0xe3016788   # (n): every show n
 value show_count          235
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            56 94 98 102 103 107 110 124 125 128 129 130 131 136 140 143 144 145 148 150 153 154 155 156 161 162 166 167 171 172 173 176 180 181 182 220
+# PAD-1719: a show of this title's own that stops the game when one of ours starts it by number (the show reel,
+# Guardians LE 1.15, 2026-11-30: nothing more in the log after its "on"); the framework's 12 and 19 are
+# refused on every title with no line here (mode_project.FRAMEWORK_SHOW_HANGS)
+text show_hangs          229
 
 # PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
 site  launch_hold_0       0x002f8f4c 0xe92d4010 0xe3014eb8

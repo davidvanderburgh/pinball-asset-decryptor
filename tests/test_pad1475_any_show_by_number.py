@@ -93,7 +93,7 @@ def test_by_its_number_knows_every_numbers_name_and_what_the_reel_saw():
     LABELS2 = dict(LABELS, cmode_gigan="Super Spinners")                    # a name ending in s
     tab2 = SimpleNamespace(_how=_clips(SH1, LABELS2), _title=tab._title)
     assert MT.ModesTab._show_pick(tab2)["names"]["300"] == "Super Spinners' show"
-    assert pick["seen"] == {"210": "lit", "211": "dark"}
+    assert pick["seen"] == {"210": "lit", "211": "dark", "12": "hangs", "19": "hangs"}   # PAD-1719: the framework's
     # no card read yet: the numbers still, nothing known of them; a build that cannot play one by its number: {}
     assert MT.ModesTab._show_pick(SimpleNamespace(_how=None, _title=lambda: LE)) == {
         "max": LE.show_numbers - 1, "names": {}, "seen": {}}
@@ -161,7 +161,7 @@ def test_a_show_that_stops_the_game_is_never_offered_nor_played():
     from pinball_decryptor.plugins.stern import block_modes as BM
     bond = MP.profile_from_port(os.path.join(SDK, "ports", "james_bond_le-1.06.port"))
     assert bond.show_hangs == (12, 19)
-    assert MP.profile_from_port(os.path.join(SDK, "ports", "batman-1.14.port")).show_hangs == (293,)
+    assert MP.profile_from_port(os.path.join(SDK, "ports", "batman-1.14.port")).show_hangs == (12, 19, 293)   # PAD-1719
     assert MP.show_checked(bond, 12) == "hangs"
     assert not MP.game_show_ok(bond, "#12") and MP.game_show_ok(bond, "#13")
     # the block's check and the Lights page's both refuse it

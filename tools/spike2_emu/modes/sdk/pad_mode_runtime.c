@@ -9625,11 +9625,14 @@ int pm_game_show(int n)
  * show goes on until stopped). *who*: for the log. */
 /* PAD-1475 (reopened): whether the port lists *num* in `text show_hangs` - a show the game stops at once when it is
  * started by its number (the show reel: nothing more in the log after its "on"; James Bond LE 1.06's 12, Batman's
- * 293), so none of ours ever plays it, whatever asks: a mode, a block, the co-op intro. */
+ * 293), so none of ours ever plays it, whatever asks: a mode, a block, the co-op intro.
+ * PAD-1719: 12 and 19 are the framework's and stop every Spike 2 title (the show reel, 2026-11-30: every title's
+ * newest build), so they are refused with no line in the port (mode_project.FRAMEWORK_SHOW_HANGS). */
 static int show_hangs(int num)
 {
     const char *p = pm_port_text("show_hangs");
     long v;
+    if (num == 12 || num == 19) return 1;
     if (!p) return 0;
     while (*p) {
         while (*p == ' ') p++;

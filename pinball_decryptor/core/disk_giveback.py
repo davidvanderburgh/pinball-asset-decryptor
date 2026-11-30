@@ -29,7 +29,10 @@ Either way only when NOTHING RUNS - the rules proven in
 * any ``wsl.exe`` still open on Windows (every emulator the app starts, a
   Linux terminal, VS Code), the app opened again,
 * a distro running besides the app's own (Docker Desktop, the user's Ubuntu:
-  ``wsl --shutdown`` would stop them),
+  ``wsl --shutdown`` would stop them) - PAD-1724: then the app's own
+  attached disks are still given back, each let go alone with
+  ``wsl --unmount`` once every running Linux has been looked inside; only
+  the app's Linux disk itself waits (WSL holds it until WSL stops),
 * inside Linux: a ticket-tagged or rig process, an emulator with a game
   running, a card mount, anything open under ``/mnt/wsl`` or the emulators'
   folders;
@@ -509,7 +512,8 @@ def _gb(n):
 def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
         compact=None, busy_host=None, distros=None, wsl_script=None,
         trim=None, app_busy=None, own_calls=None, sleep=time.sleep,
-        attach_fn=None, rebuild=None):
+        attach_fn=None, rebuild=None, detach=None, other_script=None,
+        locked=None):
     """One give-back.  Returns its record: ``{"at", "freed", "disks"}`` when it
     compacted, else ``{"skipped": why}`` / ``{"busy": [why...]}`` /
     ``{"would": [names]}`` (dry run).
@@ -517,7 +521,15 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
     *app_busy* (``callable() -> [why...]``) means the OPEN APP runs it
     (PAD-1600): its own wsl.exe calls do not count as busy at first, and
     with WSL paused they get :data:`OWN_WSL_WAIT_S` to end before the last
-    look.  The other keyword hooks are for tests."""
+    look.  The other keyword hooks are for tests.
+
+    PAD-1724: another Linux running (David's Ubuntu, nearly always) used to
+    stop it outright, since ``wsl --shutdown`` would stop that Linux too.
+    Now the app's own attached disks (the work disk, the card store, the
+    card cache) are given back one at a time instead, each let go with
+    ``wsl --unmount`` (*detach*) and every running Linux looked inside
+    first (*other_script*); only the app's own Linux disk, which WSL holds
+    until it stops, waits for a moment when nothing else runs."""
     now = time.time() if now is None else now
     in_app = app_busy is not None
     release = release or wsl_disk._shutdown_until_free
@@ -529,6 +541,9 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
     distros = distros or running_distros
     wsl_script = wsl_script or (
         lambda s: wsl_disk._wsl_script(s, timeout=600))
+    other_script = other_script or (
+        lambda n, s: wsl_disk._wsl_script_in(n, s, timeout=600))
+    locked = locked or wsl_disk._file_locked
 
     dl = disks() if disk_list is None else disk_list
     if not force and not due(now, disk_list=dl):
@@ -543,14 +558,30 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
 
     why = list(app_busy()) if in_app else []
     why += list(busy_host())
+    others = []
     try:
         app = runtime_distro()
         others = [n for n in distros() if n.casefold() != (app or "").casefold()]
-        if others:
-            why.append("%s %s running" % (", ".join(others),
-                                          "is" if len(others) == 1 else "are"))
     except Exception as e:                              # noqa: BLE001
         why.append("WSL did not say what is running (%s)" % e)
+    if others and not why:
+        # PAD-1724: WSL stays up for them; only disks that can be let go
+        # alone - the app's attached ones, a file nothing holds
+        running = "%s %s running" % (", ".join(others),
+                                     "is" if len(others) == 1 else "are")
+        waits = [d for d in big if not d.get("kind")]
+        big = [d for d in big if d.get("kind")]
+        up = {n.casefold() for n in others}
+        free = [d for d in owed if d["old"].casefold() not in up
+                and not locked(d["vhdx"])]
+        waits += [d for d in owed if d not in free]
+        owed = free
+        if not big and not owed:
+            why.append(running)
+        else:
+            _say("%s: the app's own disks are given back one at a time%s"
+                 % (running, "; %s waits until no other Linux runs"
+                    % ", ".join(d["name"] for d in waits) if waits else ""))
     if why:
         _say("not now - " + " | ".join(why))
         return {"busy": why}
@@ -560,6 +591,14 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
             [d["mount"] for d in big])))
     except Exception as e:                              # noqa: BLE001
         used, busy = {}, ["Linux could not be checked (%s)" % e]
+    for n in others:
+        # the shared disks show in every Linux: a game there holds them too
+        try:
+            _, b = parse_scan(other_script(n, scan_script(
+                [d["mount"] for d in big])))
+        except Exception as e:                          # noqa: BLE001
+            b = ["could not be checked (%s)" % e]
+        busy += ["%s: %s" % (n, x) for x in b]
     if busy:
         _say("not now - " + " | ".join(busy))
         return {"busy": busy}
@@ -591,7 +630,9 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
         mounts = [d["mount"] for d in todo if d.get("mount")]
 
         def trim():
-            _say(" ".join((wsl_disk._wsl_bash(
+            # PAD-1724: a script, never _wsl_bash: wsl.exe's own shell
+            # expanded "$m" to nothing there and no disk was trimmed
+            _say(" ".join((wsl_disk._wsl_script(
                 trim_script(mounts), timeout=1800) or "").split()))
 
     try:
@@ -599,6 +640,8 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
     except Exception as e:                              # noqa: BLE001
         _say("fstrim failed (%s) - compacting what it can" % e)
 
+    if others:
+        release = detach or wsl_disk._unmount_until_free
     done = []
     with wsl_disk.wsl_paused():
         # the last look before WSL goes down, with nothing new from this

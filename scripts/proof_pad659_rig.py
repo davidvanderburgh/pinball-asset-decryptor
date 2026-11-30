@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 
 LAUNCHER = r'''
 import sys
@@ -75,7 +76,7 @@ def main():
     with open(RIGSH_WIN, "w", encoding="utf-8", newline="\n") as f:
         f.write(RIG_HELPER % {"slot": SLOT,
                               "rig": win_to_wsl(os.path.join(REPO, "tools", "spike2_emu"))})
-    scratch = tempfile.mkdtemp(prefix="pad659rig-")
+    scratch = rig_scratch.make("pad659rig-")
     launcher = os.path.join(scratch, "launch659.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % REPO)

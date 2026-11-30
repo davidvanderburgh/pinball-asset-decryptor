@@ -27,6 +27,58 @@ import urllib.request
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+_SERVERS = []
+_JOB = []
+
+
+def _die_with_me(proc):
+    """PAD-1706: on Windows the server (and the rig launcher it starts) ends with this process even when this
+    process is killed outright, so a killed run leaves nothing holding its scratch folder open."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
+        if not _JOB:
+            job = k32.CreateJobObjectW(None, None)
+            if not job:
+                return
+
+            class _Basic(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                            ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                            ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+            class _Ext(ctypes.Structure):
+                _fields_ = [("basic", _Basic), ("io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+
+            info = _Ext()
+            info.basic.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            _JOB.append(job)                        # never closed: the job ends when this process does
+        h = k32.OpenProcess(0x0100 | 0x0001, False, proc.pid)      # SET_QUOTA | TERMINATE
+        if h:
+            k32.AssignProcessToJobObject(_JOB[0], h)
+            k32.CloseHandle(h)
+    except Exception:                               # noqa: BLE001 - a nicety; the scratch sweep is the backstop
+        pass
+
+
+def stop_all():
+    """Stop every server this process started (rig_scratch calls it before removing a scratch folder)."""
+    while _SERVERS:
+        proc = _SERVERS.pop()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(15)
+            except Exception:                       # noqa: BLE001
+                proc.kill()
+
+
 def start_server(settings_src, scratch, extra_env=None, app_cmd=None):
     cfg = os.path.join(scratch, "cfg")
     os.makedirs(os.path.join(cfg, "pinball_decryptor"), exist_ok=True)
@@ -56,11 +108,17 @@ def start_server(settings_src, scratch, extra_env=None, app_cmd=None):
     # never write back into the real projects the settings copy names
     env["PAD_UI_CAPTURE"] = "1"
     env.update(extra_env or {})
+    # PAD-1706: a run that moves the app's TEMP into its scratch (the rig proofs) still shares the host's ONE card
+    # cache, keyed by the card's hash, instead of a 1.5-1.8 GB copy of the same card per run
+    if "TEMP" in (extra_env or {}) and "PAD_CARD_CACHE_DIR" not in (extra_env or {}):
+        env["PAD_CARD_CACHE_DIR"] = os.path.join(tempfile.gettempdir(), "spike2_card_cache")
     cmd = (list(app_cmd) + ["--serve"]) if app_cmd else         [sys.executable, "-m", "pinball_decryptor.webui.host", "--serve"]
     proc = subprocess.Popen(
         cmd,
         cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace")
+    _SERVERS.append(proc)
+    _die_with_me(proc)
     url = None
     deadline = time.time() + 90
     lines = []

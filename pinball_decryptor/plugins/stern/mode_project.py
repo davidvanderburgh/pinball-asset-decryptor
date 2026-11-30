@@ -2122,7 +2122,12 @@ NO_GAME_WIZARDS = {
 
 #: PAD-1672: newest builds the video mode sweep found cannot play one for a reason of the title's own (beyond the
 #: sites :func:`_video_cannot` reads), keyed "<game>-<version>": the sentence the Modes tab and Write give.
-VIDEO_CANNOT = {}
+VIDEO_CANNOT = {
+    # PAD-1728: its screen game's lines are found (and parked), but in the emulator none of its flipper or Start presses
+    # reach the game's switch drain, so a video mode holding its buttons cannot be proven (video_mode_spike3.md)
+    "transformers_mtmte_le-0.96/spike3": "A video mode cannot play on %(label)s yet: the app has not been able to "
+                                         "test how a video mode keeps its flipper and Start buttons from the game.",
+}
 
 #: PAD-1656: what a screen game needs of a Spike 2 port to keep the pinball game waiting while a video mode plays: the
 #: flipper, Action and Start buttons hidden from the game (the switch drain, read on its own level), the flippers off,
@@ -2131,10 +2136,33 @@ VIDEO_CANNOT = {}
 VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", "device_fire_1")
 
 
+#: PAD-1728: the Spike 3 builds whose screen game the rig proved (docs/plans/video_mode_spike3.md, "Verdict per Spike 3
+#: build": sgrun.sh / sgbatch.sh, hidden and muted, every press once, the hider's takes and give-backs, the flipper
+#: rules cleared and armed again, the ball kept in the lane, and the control: a Start after it adds player 2), keyed
+#: as :func:`table_key` keys a Spike 3 build. The drawing route (drmModePageFlip) is the same on every build, the
+#: whole video mode was played through on Star Wars ELG 1.10 (stage 4). Transformers LE 0.96 is not here: none of its
+#: flipper or Start presses reach its switch drain in the emulator, so its buttons cannot be proven.
+VIDEO_PROVEN_SPIKE3 = frozenset((
+    "star_wars_elg-1.10/spike3",                 # PAD-1673 stages 2 and 4: 15/15, the control, Night Harbour played
+    "star_wars_2025_le-0.96/spike3",             # PAD-1673: 16/16 (Action is its LOCKDOWN BUTTON)
+    "star_wars_2025_pro-0.84/spike3",            # PAD-1673: 16/16
+    "walking_dead_remastered_le-0.92/spike3",    # PAD-1673: 16/16
+    "pokemon_le-0.82/spike3",                    # PAD-1673: 16/16
+    "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
+    "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
+    "pokemon_le-0.87/spike3",                    # PAD-1722: 16/16, the control 16/16, a flipper held across it 16/16
+))
+
+#: PAD-1728: what a screen game needs of a Spike 3 port: VIDEO_SITES but the add a player wrap, which Spike 2 keeps
+#: for Godzilla LE's second way in (PAD-1656); on Spike 3 the edge point's hider keeps Start from the game, and the
+#: rig's control runs proved a Start in it adds no one on builds without the wrap (Pokemon, Star Wars 2025).
+VIDEO_SITES_SPIKE3 = tuple(n for n in VIDEO_SITES if n != "coop_add_player")
+
+
 def _video_cannot(key, label, port, arch="arm"):
     """PAD-1672: ``[("video", why)]`` when a video mode cannot play on this build, else ``[]``."""
     if arch == "a64":
-        return [("video", "Video modes do not play on Spike 3 games yet.")]
+        return _video_cannot_spike3(key, label, port)
     if key in VIDEO_CANNOT:
         return [("video", VIDEO_CANNOT[key] % dict(label=label))]
     sites, values, data = port["site"], port["value"], port["data"]
@@ -2144,6 +2172,23 @@ def _video_cannot(key, label, port, arch="arm"):
         return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
                           "while a video mode plays (each title's newest version has it: update the machine's game "
                           "to play one)." % label)]
+    return []
+
+
+def _video_cannot_spike3(key, label, port):
+    """PAD-1728: :func:`_video_cannot` for a Spike 3 build: the screen game's sites (the 64-bit hider at the drain's edge
+    point, as pad_mode_runtime.c pm_screen_game reads it: no level-before test there) and a rig proof of the build."""
+    if key in VIDEO_CANNOT:
+        return [("video", VIDEO_CANNOT[key] % dict(label=label))]
+    sites, values, data = port["site"], port["value"], port["data"]
+    hides = "switch_edge" in sites and "switch_desc_via" in values
+    if not hides or not all(n in sites for n in VIDEO_SITES_SPIKE3) or not data.get("plunger_device"):
+        return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
+                          "while a video mode plays, so one cannot play on it yet." % label)]
+    if key not in VIDEO_PROVEN_SPIKE3:
+        return [("video", "The app has found how %s keeps the ball, the flippers and the buttons from the game but "
+                          "has not yet seen it hold them for a video mode in the emulator, so one cannot play on it "
+                          "yet." % label)]
     return []
 
 

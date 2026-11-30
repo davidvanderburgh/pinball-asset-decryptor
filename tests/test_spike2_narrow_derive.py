@@ -14,7 +14,6 @@ when the card images are not on this machine.
 """
 import os
 import struct
-import tempfile
 
 import pytest
 
@@ -291,19 +290,11 @@ def _card_path(title):
 def _inputs(title):
     """The card's game_real + image.bin, extracted once into the temp dir (the
     same cache tests/test_spike2_masterdir.py and test_stern_audio_tail.py use)."""
-    from pinball_decryptor.plugins.stern import engine as E
+    from tests.card_cache import stern_inputs
     card = _card_path(title)
     if card is None:
         pytest.skip("card image %s is not on this machine" % CARDS[title])
-    work = os.path.join(tempfile.gettempdir(), "pad_stern_tail_" + title)
-    gr = os.path.join(work, "game_real")
-    img = os.path.join(work, "image.bin")
-    if not (os.path.exists(gr) and os.path.exists(img) and os.path.getsize(img) > 0):
-        os.makedirs(work, exist_ok=True)
-        parts = E._linux_partitions(card)
-        with open(card, "rb") as disk_f:
-            E._extract_inputs(disk_f, parts, work, lambda *a, **k: None)
-    return gr, img
+    return stern_inputs("pad_stern_tail_" + title, card)
 
 
 @pytest.fixture(autouse=True)

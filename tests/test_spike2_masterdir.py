@@ -15,7 +15,6 @@ appended record passes the firmware's own checksum gate.
 """
 import os
 import struct
-import tempfile
 
 import pytest
 
@@ -487,17 +486,8 @@ def _extract_inputs_cached(title):
 
     Shares the cache directory with tests/test_stern_audio_tail.py, so a run of
     either populates the other."""
-    from pinball_decryptor.plugins.stern import engine as E
-    work = os.path.join(tempfile.gettempdir(), "pad_stern_tail_" + title)
-    gr = os.path.join(work, "game_real")
-    img = os.path.join(work, "image.bin")
-    if os.path.exists(gr) and os.path.exists(img) and os.path.getsize(img) > 0:
-        return gr, img
-    os.makedirs(work, exist_ok=True)
-    parts = E._linux_partitions(_card_path(title))
-    with open(_card_path(title), "rb") as disk_f:
-        E._extract_inputs(disk_f, parts, work, lambda *a, **k: None)
-    return gr, img
+    from tests.card_cache import stern_inputs
+    return stern_inputs("pad_stern_tail_" + title, _card_path(title))
 
 
 @pytest.fixture(autouse=True)

@@ -3192,10 +3192,10 @@ def test_modes_tab_says_a_spike3_cards_build_has_no_modes_yet(tmp_path):
     says so in the same words as for any build with none, rather than letting Try it find out.
     """
     from pinball_decryptor.plugins.stern import mode_project as MP
-    from tests.test_spike3 import _build_spike3_disk
+    from tests.test_spike3 import write_spike3_disk
 
     s3 = tmp_path / "walking_dead_le-0_92_0.Release.64G.sdcard-secure.raw"
-    s3.write_bytes(_build_spike3_disk().getvalue())
+    write_spike3_disk(s3)
 
     project = tmp_path / "proj"
     with web_app(tmp_path, mfr="stern") as w:
@@ -3212,10 +3212,10 @@ def test_modes_tab_takes_a_spike3_card_whose_build_has_a_port_as_any_card(tmp_pa
     """PAD-1272: with a port for its build the Spike 3 card is no special case: the verdict is
     the one any card gets next to the project's (here: another game build)."""
     from pinball_decryptor.plugins.stern import mode_project as MP
-    from tests.test_spike3 import _build_spike3_disk
+    from tests.test_spike3 import write_spike3_disk
 
     s3 = tmp_path / "walking_dead_le-0_92_0.Release.64G.sdcard-secure.raw"
-    s3.write_bytes(_build_spike3_disk().getvalue())
+    write_spike3_disk(s3)
     asked = []
     monkeypatch.setattr(MP, "profile_for_card", lambda g, v, ports_dir=None, arch="arm":
                         asked.append((g, arch)) or MP.GODZILLA_PRO_1_15)

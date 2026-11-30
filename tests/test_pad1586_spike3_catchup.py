@@ -10,7 +10,7 @@ import pytest
 
 from pinball_decryptor.plugins.stern import explorer, spike3
 from pinball_decryptor.plugins.stern import manufacturer as sm
-from tests.test_spike3 import _build_spike3_disk
+from tests.test_spike3 import write_spike3_disk
 from tests.webui_harness import web_app
 
 
@@ -24,7 +24,7 @@ def test_spike3_caps_offer_the_mod_pack_transfer_and_explorer():
 @pytest.fixture
 def s3_disk(tmp_path):
     p = tmp_path / "fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw"
-    p.write_bytes(_build_spike3_disk().getvalue())
+    write_spike3_disk(p)
     return str(p)
 
 

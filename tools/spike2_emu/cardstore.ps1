@@ -111,7 +111,8 @@ function AttachAs($vhdx, $as) {
     $first = FsType $vhdx
     $errs = @()
     foreach ($t in @($first) + @(@('ext4', 'xfs') | Where-Object { $_ -ne $first })) {
-        $o = Wsl @('--mount', $vhdx, '--vhd', '--name', $as, '--type', $t)
+        # discard (PAD-1708): a deleted card's blocks are let go in the VHDX at once, as in core/rigdata
+        $o = Wsl @('--mount', $vhdx, '--vhd', '--name', $as, '--type', $t, '--options', 'discard')
         if ($LASTEXITCODE -eq 0) { return }
         $errs += "${t}: $o"
         Wsl @('--unmount', $vhdx) | Out-Null

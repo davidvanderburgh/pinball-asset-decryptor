@@ -107,6 +107,33 @@ def _mb():
     return compat.messagebox
 
 
+def _low_drives():
+    """Drives holding the app's disks that are running out (PAD-1708)."""
+    if sys.platform != "win32":
+        return []
+    try:
+        from ..core import disk_giveback
+        return disk_giveback.low_drives()
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def _low_sentence(drive, free, mark="⚠ "):
+    return (mark + "%s has only %s free. The app's virtual disks are there, and "
+            "its Linux stops working if the drive fills up." % (drive,
+                                                                _fmt(free)))
+
+
+_DISK_LABELS = {"data": "Emulator work disk", "cards": "Spike 2 card store",
+                "cache": "Spike 2 card cache"}
+
+
+def _disk_label(r):
+    if r.get("kind") == "distro":
+        return "The app's Linux (%s)" % r["name"]
+    return _DISK_LABELS.get(r.get("kind"), r["name"])
+
+
 class DiskMixin:
     """Mixed into the ``shellx`` service."""
 
@@ -114,6 +141,7 @@ class DiskMixin:
         self._disk = None               # the open window's working state
         self._disk_scan_id = 0
         self.disk_badge_suffix = ""
+        self._low_warned = set()        # drives warned about this session
         self.set(disk=None)
 
     # ------------------------------------------------------------------
@@ -255,13 +283,29 @@ class DiskMixin:
                         total += e["size"]
             except Exception:                           # noqa: BLE001
                 pass
-            self.ctx.loop.post(self.apply_disk_badge, count, total)
+            self.ctx.loop.post(self.apply_disk_badge, count, total,
+                               _low_drives())
 
         threading.Thread(target=_worker, name="pad-shellx-diskbadge",
                          daemon=True).start()
 
-    def apply_disk_badge(self, count, total):
+    def apply_disk_badge(self, count, total, low=None):
         self.disk_badge_suffix = ("⚠ %s" % _fmt(total)) if count > 0 else ""
+        if low:
+            # PAD-1708: a drive running out under the app's disks comes
+            # first, said once a session per drive
+            drive, free = low[0]
+            self.disk_badge_suffix = "⚠ %s %s free" % (drive, _fmt(free))
+            for drive, free in low:
+                if drive not in self._low_warned:
+                    self._low_warned.add(drive)
+                    try:
+                        self.toast(_low_sentence(drive, free, mark="") +
+                                   " Settings "
+                                   "> Manage disk space shows what the app "
+                                   "can give back.", "warning")
+                    except Exception:                   # noqa: BLE001
+                        pass
         self.set(disk_badge=self.disk_badge_suffix)
         self.publish_settings_items()
 
@@ -366,6 +410,7 @@ class DiskMixin:
                     data["wsl_usage"] = wsl_disk.usage()
                     data["wsl_entries"] = wsl_disk.scan_staging()
                     data["vhdx"] = wsl_disk.vhdx_info()
+                    data["disks"] = wsl_disk.disks_info()
                     from ..core import wsl_place
                     data["place"] = wsl_place.items()
                 except Exception as e:                  # noqa: BLE001
@@ -377,6 +422,7 @@ class DiskMixin:
                 except Exception:                       # noqa: BLE001
                     log.exception("scanning the emulators' WSL folders")
                     data["rig_entries"] = []
+            data["low"] = _low_drives()
             helpers = _emu_helpers() if allowed else None
             if helpers:
                 data["emu_entries"], data["emu_usage"] = helpers[0]()
@@ -468,6 +514,12 @@ class DiskMixin:
 
     def _reclaim_text(self):
         d = self._disk
+        low = "".join(_low_sentence(drive, free) + "\n"
+                      for drive, free in d.get("low") or [])
+        return low + self._reclaim_body()
+
+    def _reclaim_body(self):
+        d = self._disk
         if not d["wsl_ok"]:
             return ("WSL isn't available, so there's no virtual disk to "
                     "reclaim. (Windows temp cleanup above still applies.)")
@@ -475,6 +527,25 @@ class DiskMixin:
         if not v.get("path"):
             return ("Couldn't locate the WSL virtual disk, so reclaiming "
                     "isn't available — staging cleanup above still works.")
+        rows = d.get("disks") or []
+        if rows:
+            # PAD-1708: every disk of the app's, not only its Linux
+            lines = []
+            for r in rows:
+                line = "%s: %s on %s" % (_disk_label(r), _fmt(r["size"]),
+                                         r["drive"] or "Windows")
+                if r.get("used") is not None:
+                    line += ", %s in use" % _fmt(r["used"])
+                    if r.get("back"):
+                        line += ", about %s could come back" % _fmt(r["back"])
+                lines.append(line)
+            return ("The app's virtual disks on Windows:\n%s\nReclaim "
+                    "compacts them all; it shuts WSL down and takes a few "
+                    "minutes (longer the first time for a disk an older version "
+                    "made), no Administrator needed. The app also "
+                    "does it by itself, when you close it or leave the PC "
+                    "alone (see Automatic clean-up above)."
+                    % "\n".join(lines))
         extra = ""
         if v.get("reclaimable"):
             extra = "  About %s could be returned to Windows." % _fmt(
@@ -507,6 +578,8 @@ class DiskMixin:
         d["live"] = {(e["location"], e["path"]) for e in entries
                      if e.get("live")}
         d["vhdx"] = data.get("vhdx")
+        d["disks"] = data.get("disks") or []
+        d["low"] = data.get("low") or []
         d["place"] = data.get("place") or []
         staging = [e for e in entries if e["location"] in (LOC_WSL, LOC_HOST)]
         rigs = [e for e in entries if e["location"] == LOC_RIG]

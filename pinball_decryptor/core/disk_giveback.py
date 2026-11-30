@@ -114,11 +114,12 @@ def disks():
         from . import rigdata
         out += [
             {"name": "rigs' data disk", "vhdx": rigdata.disk_path(),
-             "mount": rigdata.MOUNT},
+             "mount": rigdata.MOUNT, "kind": "data"},
             {"name": "card store", "vhdx": rigdata.cards_disk_path(),
-             "mount": rigdata.CARDS_MOUNT},
+             "mount": rigdata.CARDS_MOUNT, "kind": "cards"},
             {"name": "card cache", "vhdx": rigdata.cache_disk_path(),
-             "mount": "/mnt/wsl/" + rigdata.CACHE_DISK_MOUNT_NAME},
+             "mount": "/mnt/wsl/" + rigdata.CACHE_DISK_MOUNT_NAME,
+             "kind": "cache"},
         ]
     except Exception:                                   # noqa: BLE001
         pass
@@ -162,6 +163,116 @@ def due(now=None, st=None, disk_list=None):
     if not owed and now - checked < space_keeper.GIVEBACK_EVERY_SECS:
         return False
     return any(d["size"] >= _slack_bytes(d["size"]) for d in dl)
+
+
+# ---------------------------------------------------------------------------
+# The app's own disks: mounted, trimmed, rebuilt with small blocks (PAD-1708)
+# ---------------------------------------------------------------------------
+
+def attach(d):
+    """Mount one of the app's own disks (``kind``) that is not mounted, so
+    its free space can be measured and trimmed: the work disk, not mounted
+    at a give-back, gave back nothing on 2026-11-29."""
+    from . import rigdata
+    distro = runtime_distro()
+    kind = d.get("kind")
+    if kind == "data":
+        rigdata.attach(distro)
+    elif kind == "cards":
+        rigdata.attach_cards(distro)
+    elif kind == "cache":
+        rigdata.attach_cache_disk()
+
+
+def trim_script(mounts):
+    """fstrim each mount by name, so the free blocks of every disk - not
+    only the distro's own - are let go in its file before the compact."""
+    q = " ".join("'%s'" % m.replace("'", "") for m in mounts if m)
+    return ('for m in %s; do mountpoint -q "$m" && '
+            '{ /usr/sbin/fstrim -v "$m" 2>&1 || fstrim -v "$m" 2>&1; }; '
+            'done; true' % (q or "/"))
+
+
+def mount_missing(big, used, wsl_script, attach_fn=None, say=None):
+    """Attach the app's disks in *big* the scan found unmounted; returns
+    their mounts' used bytes measured afresh (merged into *used*)."""
+    say = say or _say
+    attach_fn = attach_fn or attach
+    got = []
+    for d in big:
+        if d.get("kind") and d.get("mount") and used.get(d["mount"]) is None:
+            try:
+                attach_fn(d)
+                got.append(d["mount"])
+                say("%s: mounted to measure and trim it" % d["name"])
+            except Exception as e:                      # noqa: BLE001
+                say("%s: could not be mounted (%s)" % (d["name"], e))
+    if got:
+        try:
+            more, _ = parse_scan(wsl_script(scan_script(got)))
+            used.update(more)
+        except Exception as e:                          # noqa: BLE001
+            say("measuring the mounted disks failed (%s)" % e)
+    return used
+
+
+def rebuild_small_blocks(d, release, wsl_script, attach_fn=None,
+                         rebuild=None, say=None):
+    """One of the app's disks made with 32 MB blocks (diskpart's) is copied
+    into 1 MB blocks first (core/vhdx_file), then mounted and trimmed once
+    more: the copy carries the stale bytes of half-used big blocks, which
+    only a trim at the new block size lets go.  WSL is held down by the
+    caller; this thread may still start it.  Returns ``(before, after)`` or
+    None when nothing was rebuilt."""
+    from . import vhdx_file
+    say = say or _say
+    if not d.get("kind") or not vhdx_file.needs_rebuild(d["vhdx"]):
+        return None
+    release(d["vhdx"])
+    try:
+        r = (rebuild or vhdx_file.rebuild)(d["vhdx"], progress=say)
+    except Exception as e:                              # noqa: BLE001
+        say("%s: not rebuilt (%s) - compacting as it is" % (d["name"], e))
+        return None
+    if r is None:
+        say("%s: no room on the drive to rebuild it with 1 MB blocks"
+            % d["name"])
+        return None
+    say("%s: rebuilt with 1 MB blocks, %s -> %s"
+        % (d["name"], _gb(r[0]), _gb(r[1])))
+    try:
+        (attach_fn or attach)(d)
+        say("%s: %s" % (d["name"], " ".join(
+            (wsl_script(trim_script([d["mount"]])) or "").split())))
+    except Exception as e:                              # noqa: BLE001
+        say("%s: trim after the rebuild failed (%s)" % (d["name"], e))
+    return r
+
+
+#: PAD-1708: below this much free on a drive that holds one of the app's
+#: disks, the app warns (C: reached 3 GB free with no word from anything; a
+#: WSL disk that cannot grow wedges its Linux).
+LOW_FREE_BYTES = 20 * 1000 ** 3
+
+
+def low_drives(disk_list=None, free=None):
+    """``[(drive, free_bytes)]``: each Windows drive holding one of the
+    app's disks with less than :data:`LOW_FREE_BYTES` free.  Files only."""
+    import shutil
+    free = free or (lambda p: shutil.disk_usage(p).free)
+    out, seen = [], set()
+    for d in (disks() if disk_list is None else disk_list):
+        drive = os.path.splitdrive(d["vhdx"])[0].upper() or d["vhdx"]
+        if drive in seen:
+            continue
+        seen.add(drive)
+        try:
+            f = free(os.path.dirname(d["vhdx"]))
+        except OSError:
+            continue
+        if f < LOW_FREE_BYTES:
+            out.append((drive, f))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +508,8 @@ def _gb(n):
 
 def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
         compact=None, busy_host=None, distros=None, wsl_script=None,
-        trim=None, app_busy=None, own_calls=None, sleep=time.sleep):
+        trim=None, app_busy=None, own_calls=None, sleep=time.sleep,
+        attach_fn=None, rebuild=None):
     """One give-back.  Returns its record: ``{"at", "freed", "disks"}`` when it
     compacted, else ``{"skipped": why}`` / ``{"busy": [why...]}`` /
     ``{"would": [names]}`` (dry run).
@@ -417,8 +529,6 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
     distros = distros or running_distros
     wsl_script = wsl_script or (
         lambda s: wsl_disk._wsl_script(s, timeout=600))
-    trim = trim or (lambda: wsl_disk._wsl_bash(
-        "/usr/sbin/fstrim -av 2>&1 || fstrim -av 2>&1 || true", timeout=1800))
 
     dl = disks() if disk_list is None else disk_list
     if not force and not due(now, disk_list=dl):
@@ -453,6 +563,7 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
     if busy:
         _say("not now - " + " | ".join(busy))
         return {"busy": busy}
+    used = mount_missing(big, used, wsl_script, attach_fn)
 
     todo = []
     for d in big:
@@ -476,6 +587,12 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
         return {"skipped": "nothing to give back"}
     if dry_run:
         return {"would": [d["name"] for d in todo]}
+    if trim is None:
+        mounts = [d["mount"] for d in todo if d.get("mount")]
+
+        def trim():
+            _say(" ".join((wsl_disk._wsl_bash(
+                trim_script(mounts), timeout=1800) or "").split()))
 
     try:
         trim()
@@ -492,19 +609,25 @@ def run(force=False, dry_run=False, now=None, disk_list=None, release=None,
             return {"busy": why}
         for d in todo:
             before = d["size"]
-            err = None
-            for attempt in (1, 2, 3, 4):
-                try:
-                    release(d["vhdx"])
-                    compact(d["vhdx"])
-                    err = None
-                    break
-                except Exception as e:                  # noqa: BLE001
-                    err = e
-                    if getattr(e, "errno", None) != 32:
-                        break
-                    _say("%s: WSL took the disk back (try %d) - again"
-                         % (d["name"], attempt))
+
+            def _compact_it():
+                for attempt in (1, 2, 3, 4):
+                    try:
+                        release(d["vhdx"])
+                        compact(d["vhdx"])
+                        return None
+                    except Exception as e:              # noqa: BLE001
+                        if getattr(e, "errno", None) != 32:
+                            return e
+                        _say("%s: WSL took the disk back (try %d) - again"
+                             % (d["name"], attempt))
+                return e
+            # compacted first as it is, so the drive has the most room for
+            # a rebuild into small blocks; then trimmed and compacted again
+            err = _compact_it()
+            if err is None and rebuild_small_blocks(
+                    d, release, wsl_script, attach_fn, rebuild):
+                err = _compact_it()
             try:
                 after = _file_size(d["vhdx"])
             except OSError:

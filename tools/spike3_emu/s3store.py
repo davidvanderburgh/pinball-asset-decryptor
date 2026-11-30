@@ -819,6 +819,14 @@ def cmd_build(a):
 
 def cmd_path(a):
     img = os.path.abspath(win_to_wsl(a.card))
+    if os.path.isdir(img):
+        # PAD-1722: a stored card's own folder (<store>/cards/<id>), for a card whose .raw has left the library
+        # (Pokemon LE 0.87): it is its own tree when it is complete and current.
+        if built(os.path.dirname(os.path.dirname(img)), os.path.basename(img)):
+            print(img)
+            return 0
+        print("s3store: %s is not a complete stored card" % img, file=sys.stderr)
+        return 1
     cid = card_id(img)
     if built(a.store, cid):
         print(card_dir(a.store, cid))

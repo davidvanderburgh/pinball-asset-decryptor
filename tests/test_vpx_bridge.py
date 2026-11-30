@@ -2718,6 +2718,7 @@ def test_batmans_mech_follow_says_when_the_tributes_own_call_fails(tmp_path):
             "Dim PadNoteLast, PadGateA, PadGateB, PadTTWant, PadCraneWant, PadDiscLast",
             "PadTTWant = 0 : PadCraneWant = -1 : PadDiscLast = 0",
             "Sub PadApplyGate : End Sub",
+            "Sub PadBatcaveBulbs : End Sub",
             "Sub TurnTable_Goto(p)",
             "  If p = CurMechPos Then Exit Sub",
             "  Turns = Turns + 1",
@@ -2750,6 +2751,70 @@ def test_batmans_mech_follow_says_when_the_tributes_own_call_fails(tmp_path):
     vsu = pytest.importorskip("vpxsetup")
     why = "when its crane or turntable does not follow the game, the log does not say why"
     (tmp_path / "B (PAD).script.vbs").write_text("Sub PadMechTimer_Timer\nEnd Sub\n", encoding="utf-8")
+    assert why in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
+    (tmp_path / "B (PAD).script.vbs").write_text(m["extra_vbs"], encoding="utf-8")
+    assert why not in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the map's VBScript under cscript")
+def test_batmans_batcave_bulbs_show_only_at_the_batcave(tmp_path):
+    # PAD-1713: the BAT COMPUTER and CRIME ANALYZER bulbs (l7-l12) are drawn
+    # where the turntable's Batcave face is when it faces the player, and the
+    # tribute rotates the turntable around them. PadBulb showed them on the
+    # machine's first blink of their LEDs (attract blinks them at any face),
+    # so they floated over the TV and the Bat Phone until a turn hid them.
+    # Now they show only once the turn has reached the Batcave (InPos), and
+    # PadMechTimer hides them as it leaves and shows them back on arrival.
+    m = json.load(open(os.path.join(VPX, "batman.shadow.json"), encoding="utf-8"))
+    ev = m["extra_vbs"].split("\n")
+
+    def sub(name, kind="Sub"):
+        i = next(k for k, ln in enumerate(ev) if ln.startswith("%s %s" % (kind, name)))
+        return "\n".join(ev[i:ev.index("End %s" % kind, i) + 1])
+    assert "\tPadBatcaveBulbs\n" in sub("PadMechTimer_Timer")
+    nms = ["80", "7", "8", "9", "10", "11", "12"]
+    objs = ["%s%s" % (p, n) for n in nms for p in ("pFiliment", "l", "pFBase")]
+    vbs = tmp_path / "t.vbs"
+    vbs.write_text("\n".join([
+        "Class Bulb : Public Visible : End Class",
+        "Class LZ : Public st(12)",
+        "  Public Property Let state(i, v) : st(i) = v : End Property",
+        "End Class",
+        "Const kTT_TV = -8 : Const kTT_Phone = 49 : Const kTT_Batcave = 174",
+        "Dim InPos, Lampz, " + ", ".join(objs),
+        "Set Lampz = New LZ",
+    ] + ["Set %s = New Bulb : %s.Visible = False" % (o, o) for o in objs] + [
+        sub("PadBulb"), sub("PadShowBulb"), sub("PadAtBatcave", "Function"), sub("PadBatcaveBulbs"),
+        "Dim Log",
+        "Sub S(t)",
+        "  Dim o, v : v = \"\"",
+        "  For Each o In Array(%s)" % ", ".join('"%s"' % o for o in objs),
+        "    Execute \"v = v & Abs(\" & o & \".Visible)\"",
+        "  Next",
+        "  Log = Log & t & \":\" & v & \" \"",
+        "End Sub",
+        "Dim i",
+        "InPos = kTT_TV : PadBulb 1, 1 : For i = 7 To 12 : PadBulb i, 1 : Next : S \"blink@tv\"",
+        "PadBatcaveBulbs : S \"tick@tv\"",
+        "InPos = kTT_Phone : For i = 7 To 12 : PadBulb i, 0 : Next : PadBatcaveBulbs : S \"phone\"",
+        "InPos = 120.5 : PadBatcaveBulbs : S \"turning\"",
+        "InPos = kTT_Batcave : PadBatcaveBulbs : S \"batcave\"",
+        "pFiliment7.Visible = False : l7.Visible = False : pFBase7.Visible = False   ' the tribute's own EnableBatCompPulse False",
+        "PadBatcaveBulbs : S \"rehidden\"",
+        "PadBulb 10, 1 : S \"blink@batcave\"",
+        "InPos = 160 : PadBatcaveBulbs : S \"leaving\"",
+        "WScript.Echo Log"]), encoding="latin-1")
+    import subprocess
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    cat, none, every = "111", "0" * 18, "1" * 18
+    assert r.stdout.split() == ["blink@tv:" + cat + none, "tick@tv:" + cat + none, "phone:" + cat + none,
+                                "turning:" + cat + none, "batcave:" + cat + every, "rehidden:" + cat + every,
+                                "blink@batcave:" + cat + every, "leaving:" + cat + none], r.stdout + r.stderr
+    # a table patched before this is asked to patch again; one patched now is not
+    vsu = pytest.importorskip("vpxsetup")
+    why = "the Bat Computer and Crime Analyzer bulbs show through the TV and the Bat Phone when the turntable faces those"
+    (tmp_path / "B (PAD).script.vbs").write_text("Sub PadBulb(i, v)\nEnd Sub\n", encoding="utf-8")
     assert why in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
     (tmp_path / "B (PAD).script.vbs").write_text(m["extra_vbs"], encoding="utf-8")
     assert why not in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])

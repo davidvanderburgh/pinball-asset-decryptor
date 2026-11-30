@@ -671,7 +671,7 @@ def test_events_come_from_the_port_as_the_runtime_arms_them(tmp_path):
     no_bus = "\n".join(line for line in text.splitlines() if not line.startswith("site hook_dispatch"))
     (tmp_path / "godzilla_le-1.16.port").write_text(no_bus, encoding="utf-8")
     assert MP.profile_from_port(str(tmp_path / "godzilla_le-1.16.port")).events == (
-        "skill_shot", "multiball_start", "multiball_end")
+        "skill_shot", "multiball_start", "multiball_end", "mystery_award")   # PAD-1715: a site event (audit_add)
 
 
 def test_a_premium_build_of_a_pro_titled_mode_that_starts_on_an_event(tmp_path):

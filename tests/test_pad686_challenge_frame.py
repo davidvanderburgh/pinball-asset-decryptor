@@ -87,9 +87,9 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     assert "at >= cap" in frame                                     # never past the game's room
     # PAD-1572: at the slot frame_append_at gives (after the last entry, or a Bluetooth row's place in its copy)
     assert "at = frame_append_at(list, cnt, copy)" in frame and "frame_own(list, ours_at)" in frame
-    assert "pm_message_set((unsigned)msg, own_challenge[own[frame_sub]].name)" in frame
+    assert "pm_message_set((unsigned)msg, name)" in frame          # the mode or (PAD-1715) the folder shown
     assert "pm_message_restore((unsigned)msg)" in frame             # off the entry: the game's own name again
-    assert "own_pending = own[frame_sub]" in frame and "own_pending = -1" in frame
+    assert "own_pending = item < 0 ? -1 : own[item];" in frame and "own_pending = -1" in frame
     # on the entry the King of the Monsters challenge's own flag is cleared (set, the game starts its battle with the
     # game and the picked mode is refused); back onto the game's own entry it is set again
     assert "game_flag_clear((unsigned)flag)" in frame and "game_flag_set((unsigned)flag)" in frame

@@ -17636,7 +17636,18 @@ static int challenge_frame_shut(const int *top, int m, int open)
 static int frame_folder = -1;               /* PAD-1715: the open folder (its first mode's position), -1 none */
 static int frame_shows_folder = -1;         /* the folder the entry shows as a step now, -1 a mode */
 static unsigned long frame_ms;              /* the menu's frame last seen */
-static unsigned (*lb_start_game)(unsigned, unsigned, unsigned, unsigned, unsigned);   /* PAD-1316, below */
+static int frame_resay;                     /* PAD-1715: a folder just opened - say the mode the entry shows */
+static int frame_pick;                      /* PAD-1715: own_pending is the frame menu's pick */
+/* PAD-1715: Action opens a folder - the game begins the entry's game on Action through its game start, which is held
+ * back for it (as the style step's Action, PAD-1449); a Start's game start cannot be: Godzilla's menu then leaves for
+ * attract (emulator), and its Start never reaches the menu's own button poll. Folders only where the Action button is
+ * known (coop.cfg `action`) */
+static unsigned coop_action;                /* below (PAD-1449) */
+static unsigned frame_eat_id;               /* Action / Start the folder took: hidden from the game till released */
+static const char *frame_folder_name = "";   /* the folder shown */
+static int frame_hinted;                    /* the hint line is the folder's */
+static int challenge_frame_hint_folder(void);
+static void sty_menu_hint(int chooser);     /* PAD-1449 round 4, below: the menu's hint line */
 
 /* PAD-1369: the press a `moved` frame site saw, from where the cursor was and is (`n` entries, both ways wrapping):
  * the Spike 3 index menus are hooked after the frame's press moved the cursor, so there are no buttons to read */
@@ -17853,7 +17864,7 @@ static void challenge_menu_frame(pm_reg *r)
      * none): elsewhere each mode is a step of its own as before */
     for (k = 0; k < n; k++) {
         fold[k] = -1;
-        if (moved || !lb_start_game || !own_challenge[own[k]].folder[0]) continue;
+        if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;
         for (j = 0; j <= k && fold[k] < 0; j++)
             if (str_eq(own_challenge[own[j]].folder, own_challenge[own[k]].folder)) fold[k] = j;
     }
@@ -17911,17 +17922,20 @@ static void challenge_menu_frame(pm_reg *r)
         if (frame_sub < 0 || frame_sub >= m) frame_sub = 0;
         item = items[frame_sub];
         name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;
-        frame_shows_folder = item < 0 ? -1 - item : -1;   /* PAD-1715: Start on it opens it */
+        frame_shows_folder = item < 0 ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
+        frame_folder_name = item < 0 ? own_challenge[own[-1 - item]].folder : "";
         if (msg > 0) pm_message_set((unsigned)msg, name);
         if (cmsg > 0 && !frame_caption_msg) {
             const char *w = message_text((unsigned)pm_port_value("challenge_menu_caption", 0));
             if (w && pm_message_set((unsigned)cmsg, w)) frame_caption_msg = (unsigned)cmsg;
         }
-        if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder)
+        if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder || frame_resay)
             say("challenge menu: MODE CHALLENGE shows %s%s (%d of %d%s%s)", name,
-                item < 0 ? ", a folder - Start opens it" : "", frame_sub + 1, m, frame_folder >= 0 ? " in " : "",
+                item < 0 ? ", a folder - Action opens it" : "", frame_sub + 1, m, frame_folder >= 0 ? " in " : "",
                 frame_folder >= 0 ? own_challenge[own[frame_folder]].folder : "");
+        frame_resay = 0;
         own_pending = item < 0 ? -1 : own[item];
+        frame_pick = own_pending >= 0;
         /* the menu applied the entry LIVE as the cursor came (the game-play mode's index, then its flags), and the
          * game's start applies that index's flags again: left on King of the Monsters, the game starts its battle with
          * the game, before any ball's start, and the picked mode is refused ("a battle is running"). So the pick is
@@ -17935,6 +17949,7 @@ static void challenge_menu_frame(pm_reg *r)
             if (frame_caption_msg) pm_message_restore(frame_caption_msg);
             frame_caption_msg = 0;
             own_pending = -1;
+            frame_pick = 0;
             if (frame_folder >= 0) say("challenge menu: the cursor left MODE CHALLENGE - its folder shut");
             if (cursor < cnt && list[cursor] == entry) {     /* onto the game's own entry: its pick again */
                 if (gpm) *gpm = entry;
@@ -17950,21 +17965,37 @@ static void challenge_menu_frame(pm_reg *r)
             frame_sub = challenge_frame_arrive(mt, 0);
     }
     frame_on = on;
+    if (challenge_frame_hint_folder() != frame_hinted) {     /* PAD-1715: the hint line says what Action does */
+        frame_hinted = !frame_hinted;
+        sty_menu_hint(0);
+    }
 }
 
-/* PAD-1715: from the game start (coop_start_game_wrap): Start - or Action - on the MODE CHALLENGE entry while it
- * shows a folder opens the folder, and no game begins (the game's callers go back to their menu loop whatever it
- * answers, as for the style step's Action): the flippers step through its modes, Start begins one */
-static int challenge_frame_folder_held(void)
+/* the hint line under the menu on a folder (tests lift it verbatim) */
+static const char *challenge_frame_hint_words(void)
 {
-    if (!frame_on || frame_shows_folder < 0 || !frame_ms || pm_ms() - (frame_ms & ~1ul) > 1000ul || pm_in_game())
-        return 0;
-    frame_folder = frame_shows_folder;
+    return "USE FLIPPERS TO CHANGE / ACTION TO OPEN";
+}
+
+/* the entry shows a folder now: the menu's hint says Action opens it (sty_menu_hint) */
+static int challenge_frame_hint_folder(void)
+{
+    return frame_on && frame_shows_folder >= 0 && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul;
+}
+
+/* PAD-1715: a game start the frame menu did not make (its frame gone for over 3 s: it timed out to attract, or a
+ * folder's Start once left it) plays no pick the entry left behind - a plain Start in attract is a plain game */
+static void challenge_frame_stale(void)
+{
+    if (!frame_pick || !frame_ms || pm_ms() - (frame_ms & ~1ul) <= 3000ul) return;
+    if (own_pending >= 0)
+        say("challenge menu: %s was left on MODE CHALLENGE but this game was not begun from the menu - not played",
+            own_challenge[own_pending].name);
+    own_pending = -1;
+    frame_pick = 0;
+    frame_on = 0;
+    frame_folder = -1;
     frame_shows_folder = -1;
-    frame_sub = 0;
-    say("challenge menu: Start on a folder of MODE CHALLENGE - opened, no game begins: the flippers step through its "
-        "modes, Start begins one");
-    return 1;
 }
 
 /* PAD-619: challenge n's pick in this game - 1 / 0, -1 unknown: its flag, or the game-play mode's index */
@@ -22990,6 +23021,32 @@ static void sty_home_tick(void)
     }
 }
 
+/* PAD-1715: a switch edge from the drain (coop_edge, before the style step's): Action on the MODE CHALLENGE entry while
+ * it shows a folder opens the folder (the flippers step through its modes, Start begins the one shown); a Start there
+ * begins nothing. Either press is the folder's: coop_hides keeps it from the game until released, so the game's menu
+ * never sees it and stays up (Godzilla LE 1.16's menu leaves on either, a game start held back or not). 1 = taken */
+static int challenge_frame_edge(unsigned id, int press)
+{
+    if (!press) {
+        if (id && id == frame_eat_id) frame_eat_id = 0;
+        return 0;
+    }
+    if (!id || (id != coop_action && id != ci.start_sw) || !challenge_frame_hint_folder()) return 0;
+    frame_eat_id = id;
+    if (id != coop_action) {
+        say("challenge menu: Start on the folder %s of MODE CHALLENGE - kept from the game, nothing begins (Action "
+            "opens it)", frame_folder_name);
+        return 1;
+    }
+    frame_folder = frame_shows_folder;
+    frame_shows_folder = -1;
+    frame_sub = 0;
+    frame_resay = 1;
+    say("challenge menu: Action on a folder of MODE CHALLENGE - opened, kept from the game: the flippers step through "
+        "its modes, Start begins one");
+    return 1;
+}
+
 static void sty_menu_edge(unsigned id, int press)
 {
     if (!press || !id || !sty_menu_live()) return;
@@ -23087,6 +23144,10 @@ static void sty_menu_hint(int chooser)
 {
     if (sty_hint_idx == -2) sty_hint_idx = sty_hint_find();
     if (sty_hint_idx < 0) return;
+    if (!chooser && challenge_frame_hint_folder()) {         /* PAD-1715: a folder of MODE CHALLENGE shown */
+        if (message_borrow(STY_HINT_ID, (unsigned)sty_hint_idx, challenge_frame_hint_words())) sty_hint_on = 1;
+        return;
+    }
     if (!chooser) {
         if (sty_hint_on) pm_message_restore(STY_HINT_ID);
         sty_hint_on = 0;
@@ -23367,6 +23428,7 @@ static int sty_menu_owns_action(void);   /* PAD-1449 round 4, above */
 static int coop_hides(unsigned id)
 {
     int w;
+    if (id && id == frame_eat_id) return 1;     /* PAD-1715: a folder of MODE CHALLENGE took it */
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
@@ -23492,6 +23554,7 @@ static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
         }
         return;
     }
+    if (challenge_frame_edge(id, (level & 1u) == closed)) return;   /* PAD-1715: a folder of MODE CHALLENGE took it */
     coop_go_edge(id, (level & 1u) == closed);                 /* PAD-1449 round 9: a Start out of a game */
     sty_menu_edge(id, (level & 1u) == closed);                /* PAD-1449 round 4: Action and Start on the menu */
     if (sty.open && sty.ready && coop_teammates()) {          /* PAD-1449: the style chooser has them */
@@ -26857,7 +26920,7 @@ static unsigned coop_lobby_due(unsigned armed, unsigned size, unsigned done, int
 static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
 {
     unsigned ret;
-    if (challenge_frame_folder_held()) return 0;              /* PAD-1715: Start on a folder opens it */
+    challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
     lb.a[0] = r0; lb.a[1] = r1; lb.a[2] = r2; lb.a[3] = r3;

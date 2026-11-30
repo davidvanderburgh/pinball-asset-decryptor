@@ -277,7 +277,8 @@ MYSTERY_EVENT = "mystery_award"
 #: (item 147, event_probe.c and the runtime's own log).
 GODZILLA_PRO_1_15 = replace(GODZILLA_PRO_1_15, events=(
     "ball_start", "game_start", "ball_end", "bonus_start", "bonus_end", "tilt_warning",
-    "tilt", "game_over", "skill_shot", "multiball_start", "multiball_end"))
+    "tilt", "game_over", "skill_shot", "multiball_start", "multiball_end",
+    MYSTERY_EVENT))                          # PAD-1715: the right scoop's mystery award (its audit, emulator)
 
 #: PAD-1403: the cabinet buttons' shots, as its port gives them (profile_from_port)
 GODZILLA_PRO_1_15 = replace(GODZILLA_PRO_1_15, **dict(zip(("shots", "button_shots"), _CB.with_button_shots(

@@ -86,20 +86,40 @@ int main(void)
     assert out[8] == "flat 18"
 
 
-def test_the_frame_walks_the_folder_and_start_on_it_opens_it():
+def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     src = _rt()
     frame = _lift(src, "static void challenge_menu_frame(")
-    # folders only where Start on one can be held back: the game's start wrapped, not a `moved` (Spike 3) menu
-    assert "if (moved || !lb_start_game || !own_challenge[own[k]].folder[0]) continue;" in frame
+    # folders only where the Action button is known, not a `moved` (Spike 3) menu
+    assert "if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;" in frame
     assert "frame_sub = challenge_frame_step(m, frame_sub, lp, rp, &eat);" in frame
     assert "frame_sub = challenge_frame_shut(top, mt, frame_folder);" in frame      # past either end: out to it
     assert "name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;" in frame
     assert "own_pending = item < 0 ? -1 : own[item];" in frame                  # a folder picks no mode
     assert "frame_folder = -1;                                   /* PAD-1715: off the entry" in frame
-    held = _lift(src, "static int challenge_frame_folder_held(")
-    assert "frame_folder = frame_shows_folder;" in held and "pm_in_game()" in held
+    assert "|| frame_resay)" in frame                                           # the first mode of a new-opened folder said
+    assert "sty_menu_hint(0);" in frame                                         # the hint line follows the folder
+    # Action (or Start) pressed on a folder is the folder's at the switch drain, before the style step's edge: kept
+    # from the game until released (coop_hides), so Godzilla's menu never sees it and stays up - holding back the game
+    # start it began left the menu for attract either way (emulator)
+    edge = _lift(src, "static int challenge_frame_edge(")
+    assert "if (id && id == frame_eat_id) frame_eat_id = 0;" in edge and "frame_eat_id = id;" in edge
+    assert edge.index("frame_eat_id = id;") < edge.index("if (id != coop_action) {") < edge.index(
+        "frame_folder = frame_shows_folder;") < edge.index("frame_resay = 1;")
+    assert "!challenge_frame_hint_folder()) return 0;" in edge
+    coop = _lift(src, "static void coop_edge(")
+    assert coop.index("if (challenge_frame_edge(id, (level & 1u) == closed)) return;") < coop.index(
+        "coop_go_edge(") < coop.index("sty_menu_edge(")
+    hides = _lift(src, "static int coop_hides(unsigned id)")
+    assert hides.index("if (id && id == frame_eat_id) return 1;") < hides.index("sty_menu_owns_action()")
     wrap = _lift(src, "static unsigned coop_start_game_wrap(")
-    assert wrap.index("challenge_frame_folder_held()") < wrap.index("sty_menu_held()") < wrap.index("lb_start_game(")
+    assert "challenge_frame_folder_held" not in src
+    assert wrap.index("challenge_frame_stale();") < wrap.index("sty_menu_held()") < wrap.index("lb_start_game(")
+    assert "challenge_menu_frame_poll" not in src and "DBG1715" not in src
+    stale = _lift(src, "static void challenge_frame_stale(")
+    assert "pm_ms() - (frame_ms & ~1ul) <= 3000ul" in stale and "own_pending = -1;" in stale
+    hint = _lift(src, "static void sty_menu_hint(int chooser)")
+    assert "if (!chooser && challenge_frame_hint_folder()) {" in hint
+    assert _lift(src, "static const char *challenge_frame_hint_words(").count("USE FLIPPERS TO CHANGE / ACTION TO OPEN") == 1
     api = _lift(src, "int pm_challenge_folder(")
     assert "own_challenge[k].by != current" in api                              # the adder only
     with open(os.path.join(SDK, "pad_mode.h"), encoding="utf-8") as f:

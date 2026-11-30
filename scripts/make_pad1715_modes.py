@@ -11,7 +11,7 @@ Writes into <project folder>/modes:
                       gz_titan_clash, gz_block_city, gz_bay_run, made by scripts/make_godzilla_video_modes.py),
                       copied as it is (one already there is left alone)
   vm_<video>/         a blocks mode named after the video mode: a challenge of its own on the game's start menu, in
-                      the menu folder --folder (MODE CHALLENGE shows the folder as one step; Start opens it, the
+                      the menu folder --folder (MODE CHALLENGE shows the folder as one step; Action opens it, the
                       flippers step through its video modes, Start begins one). Picked, its one-ball challenge game
                       starts it as the ball starts: it plays the video mode, the ball waiting in the shooter lane
                       (launched by the player), and ends when the video mode is over - the ball then plays on.

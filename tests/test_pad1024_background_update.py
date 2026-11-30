@@ -146,7 +146,8 @@ def staged(tmp_path, monkeypatch):
     rec = {"downloads": [], "launched": [], "closed": 0, "gate": gate,
            "dir": dl, "checks": [], "feed": None, "publishing": None}
 
-    def _download(url, dest, expected_sha256=None, progress_cb=None,
+    def _download(url, dest, expected_sha256=None, expected_size=None,
+                  progress_cb=None,
                   cancel_cb=None, opener=None):
         rec["downloads"].append(str(dest))
         if progress_cb:

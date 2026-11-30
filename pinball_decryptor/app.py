@@ -7051,6 +7051,7 @@ class App:
                     download_installer(
                         installer["url"], dest,
                         expected_sha256=installer.get("sha256"),
+                        expected_size=installer.get("size"),
                         progress_cb=_progress, cancel_cb=bg["cancel"].is_set)
             except InterruptedError:
                 return                     # replaced, or switched off
@@ -7598,6 +7599,7 @@ class App:
                 download_installer(
                     installer["url"], dest,
                     expected_sha256=installer.get("sha256"),
+                    expected_size=installer.get("size"),
                     progress_cb=_progress, cancel_cb=cancel.is_set)
             except InterruptedError:
                 self.root.after(0, dialog.close)  # user cancelled — quiet

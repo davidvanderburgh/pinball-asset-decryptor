@@ -920,3 +920,28 @@ def test_a_send_refused_before_any_change_gives_the_game_back(monkeypatch):
     with pytest.raises(R.SendError):
         R.send_image("deadpool_le-1_17_0.raw", m)
     assert ("stopped", False) in m.events and ("changing",) not in m.events and not m.rebooted
+
+
+def test_a_send_that_cannot_fit_the_game_partition_refuses_before_touching_anything():
+    """PAD-1715: a shared-store card over an old-layout one ran out of room 6 GB into 21 GB, after the new
+    menu had already gone onto the system partition."""
+    from types import SimpleNamespace as NS
+    put = lambda p, n: NS(kind="put", path=p, size=n)
+    gone = lambda p: NS(kind="delete", path=p, size=0)
+    # a shared store: every file sent counts whole, its deletes free nothing until the end
+    assert R.games_room([put("/games/.blobs/a", 100), put("/games/.blobs/b", 50), gone("/games/x")],
+                        {"/games/.blobs/b": 40, "/games/x": 999}, True) == (150 + R.SPARE, 0)
+    # a plain partition: net growth, and its deletes run first
+    assert R.games_room([put("/games/a", 100), put("/games/b", 30), gone("/games/x")],
+                        {"/games/b": 60, "/games/x": 20}, False) == (70 + R.SPARE, 20)
+
+    class M:
+        touched = []
+
+        def free(self, mount):
+            return R.SPARE + 10
+
+    walks = {R.GAMES: {"/games/x": ("file", 5)}}
+    with pytest.raises(R.SendError, match="nothing was changed"):
+        R._check_games_room(M(), {R.ROOT: [put("/etc/a", 1)], R.GAMES: [put("/games/new", 100)]}, walks, {})
+    R._check_games_room(M(), {R.GAMES: [put("/games/x", 5)]}, walks, {})          # no growth: fits

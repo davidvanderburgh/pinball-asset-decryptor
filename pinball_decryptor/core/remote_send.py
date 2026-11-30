@@ -2796,6 +2796,38 @@ def _check_root_room(machine, root_puts, existing):
                         "the card instead." % (_human(need), _human(free)))
 
 
+def games_room(ops, existing, shared):
+    """-> (needed, freed): the room a game partition's *ops* take, and what its deletes give back first.
+    *existing*: ``{path: size}`` of the files the machine has there.  On a plain game partition the deletes run
+    first and a file the machine has changes in place, so only the net growth counts.  A
+    shared store (PAD-1543) frees nothing until its last step relinks the games' names, and every file sent
+    there is a new name beside the old, so each counts whole and its deletes give nothing back (PAD-1715: a
+    multi-boot card of the new layout over the old one ran out of room 6 GB into 21 GB)."""
+    puts = [op for op in ops if op.kind == "put"]
+    if shared:
+        return sum(op.size for op in puts) + SPARE, 0
+    # what the partition holds once it is done: a file rewritten in place gives back what it shrinks by (the
+    # pieces job builds a new file out of an old one's room), so only the net growth is sure to be wanted
+    need = max(0, sum(op.size - existing.get(op.path, 0) for op in puts))
+    freed = sum(existing.get(op.path, 0) for op in ops if op.kind == "delete")
+    return need + SPARE, freed
+
+
+def _check_games_room(machine, all_ops, walks, shared):
+    """Every game partition's room, checked before anything on the machine is touched (PAD-1715: a Send that
+    found out halfway had already put the new menu over the old games)."""
+    for mount, ops in all_ops.items():
+        if mount == ROOT or not any(op.kind == "put" for op in ops):
+            continue
+        existing = {p: v[1] for p, v in (walks.get(mount) or {}).items() if v and v[0] == "file"}
+        need, freed = games_room(ops, existing, mount in shared)
+        free = machine.free(mount)
+        if free + freed < need:
+            raise SendError("There isn't room on the machine's game partition for this card (%s needed, %s "
+                            "free): nothing was changed. Write the card instead."
+                            % (_human(need), _human(free + freed)))
+
+
 def open_target(image, log=None):
     """The :class:`Target` for any card image: a PAD build, or a card of Stern's or anyone's (a new code version,
     a custom code card, a multi-boot card).  Its quick :class:`Plan` rides along when it is a finished PAD build
@@ -3204,6 +3236,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         root_puts = [op for op in all_ops.get(ROOT, ()) if op.kind == "put"]
         _check_root_room(machine, root_puts, {op.path: walks[ROOT][op.path][1] for op in root_puts
                                               if (walks[ROOT].get(op.path) or ("",))[0] == "file"})
+        _check_games_room(machine, all_ops, walks, shared)
         # the game was held before the comparison: an update, not an edit.  The machine restarts on a new system
         # or game partition or boot files; other changes (a multi-boot card's spare images) restart only its game
         reboot = bool(all_ops.get(ROOT) or all_ops.get(GAMES) or raws)

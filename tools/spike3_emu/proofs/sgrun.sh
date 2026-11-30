@@ -16,7 +16,7 @@
 # The bridge logs the node boards' flipper rules as the game arms, clears and fires them, and the ball model's moves.
 # The verdict is sgcheck64.py's (beside this script).
 set -u
-SLOT=${SLOT:-86}; TAG=${TAG:-a}
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}; TAG=${TAG:-a}   # PAD-1705: the lowest free slot, reused
 REPO=${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}   # REPO= when run from a copy (an edit mid-run breaks bash)
 HERE=$REPO/tools/spike3_emu/proofs
 SG=${SG:?a mode64.so built from screen_game_test_mode.c}

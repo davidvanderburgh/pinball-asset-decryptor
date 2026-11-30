@@ -14,7 +14,7 @@
 # flippers are pressed (they must flip again: the bridge's [rule] lines). The runtime's log is <out>/mode_vm.log, the
 # bridge's <out>/bridge_vm.log.
 set -u
-SLOT=${SLOT:-89}
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}   # PAD-1705: the lowest free slot, reused
 OUT=${OUT:?the proof folder (stage first)}
 SLUG=${SLUG:-night_harbour}
 REPO=${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}

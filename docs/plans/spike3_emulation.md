@@ -75,6 +75,27 @@ the card's own first boot again; private mount + pid namespace; chroot; the
 game exec'd through binfmt's qemu-aarch64 (flags `POF`, so nothing from the
 host goes into the chroot).
 
+**Slots are kept small and reused (PAD-1705).** Nothing used to remove a slot,
+and proof runs took a new number each time: 111 dead slots held 74 GB and
+filled Ubuntu's disk. `tools/spike3_emu/s3slot.sh` keeps them now:
+- a run's end (s3run.sh; `s3launch.sh --stop` for one killed from outside)
+  trims its slot: the `/games` patch (a 1-2 GB image.bin copy), frames, GL
+  ring, video feed and save-state unpack go (~490 MB -> 9 MB on Star Wars
+  ELG); the game's state (`data.up`, `root.up`, `connectivity.up`) and the
+  logs stay. `PAD_S3_KEEP_SLOT=1` keeps it all.
+- every run's start reaps in the background (`/var/tmp/pad-s3/reap.log`):
+  a slot with no live run, quiet for `PAD_S3_REAP_GRACE` minutes (10), is
+  trimmed if it is an app rig slot (1-5) or removed whole otherwise; proof
+  leftovers at the top of `/var/tmp/pad-s3` go after a day (files) or two
+  (folders).
+- live = `/var/tmp/pad-s3/.lock/slot<N>` held (by a keeper living exactly as
+  long as s3run.sh; no helper inherits it) or a process naming the slot or
+  running in its root. After a `kill -9`, a helper can name the slot for a
+  minute or more; the start after that reaps it.
+- `--slot auto` / `SLOT=$(bash s3slot.sh free)`: the lowest free slot from 6
+  up, so numbers are reused (the proofs/ scripts default to it).
+  `s3slot.sh status` lists them.
+
 First boot, no shims at all, **all six cards the same way** (2026-11-09): the
 aarch64 `game` loads every one of its 31 libraries, starts its threads, finds
 no netbridge (`cpuspi: device open failed`, openocd cannot open its SWD

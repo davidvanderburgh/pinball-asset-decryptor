@@ -105,11 +105,14 @@ echo done
 
 def test_free_reuses_the_lowest_slot_instead_of_climbing():
     out = _run(r'''
-a=$(bash "$K" free); b=$(bash "$K" free)     # 6, then 7: 6 is reserved for its caller
-mkslot 6; age 6                              # 6's run has ended and gone quiet
-c=$(bash "$K" free)                          # 6 again, not 8
-mkdir -p "$B/.lock"; flock -x "$B/.lock/slot6" sleep 60 & sleep 0.5
-age 6; age 7; d=$(bash "$K" free)            # 6 is live again: 7
+# ad-hoc slots from 9001 here: a real run on this machine (slot 7, say) is live by its
+# command line whatever the base, and must not shift the numbers
+export PAD_S3_APP_SLOTS=9000
+a=$(bash "$K" free); b=$(bash "$K" free)     # 9001, then 9002: 9001 is reserved for its caller
+mkslot 9001; age 9001                        # its run has ended and gone quiet
+c=$(bash "$K" free)                          # 9001 again, not 9003
+mkdir -p "$B/.lock"; flock -x "$B/.lock/slot9001" sleep 60 & sleep 0.5
+age 9001; age 9002; d=$(bash "$K" free)      # 9001 is live again: 9002
 echo "free $a $b $c $d"
 ''')
-    assert "free 6 7 6 7" in out, out
+    assert "free 9001 9002 9001 9002" in out, out

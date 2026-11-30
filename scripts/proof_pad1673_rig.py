@@ -112,8 +112,9 @@ def app(out):
     """The app's player on the same recordings (PAD-1660's app_frames), served headless on a scratch copy."""
     import proof_pad1660_rig as P60
     import webui_shot
+    import rig_scratch
     rundir, runs = runs_of(out)
-    scratch = tempfile.mkdtemp(prefix="pad1673app-")
+    scratch = rig_scratch.make("pad1673app-")
     project = os.path.join(scratch, "%s Extract" % LABEL)
     shutil.copytree(os.path.join(out, "%s Extract" % LABEL), project)
     launcher = os.path.join(scratch, "launch1673.py")

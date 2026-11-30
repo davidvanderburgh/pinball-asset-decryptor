@@ -452,7 +452,7 @@ function TopBar({ shell }) {
     <span class="sx-gear">
       <${IconBtn} icon="gear" label="Settings" onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
       ${dots.update ? html`<span class="sx-dot upd" title="An update is available"></span>` : null}
-      ${dots.warn ? html`<span class="sx-dot warn" title="Leftover staging found: Settings, Manage disk space"></span>` : null}
+      ${dots.warn ? html`<span class="sx-dot warn" title="Disk space needs a look: Settings, Manage disk space"></span>` : null}
     </span>
   </header>`;
 }

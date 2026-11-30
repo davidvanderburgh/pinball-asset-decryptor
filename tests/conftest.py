@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from tests import _worker_budget
+from tests import _temp_hygiene, _worker_budget
 
 # PAD-1606: the DCS tools download on first use on Windows; no test may
 # reach the network for them by accident.  Tests of the fetch delenv this.
@@ -58,6 +58,28 @@ def pytest_configure(config):
 def pytest_unconfigure(config):
     if not hasattr(config, "workerinput"):
         _worker_budget.release()
+
+
+# ---------------------------------------------------------------------------
+# PAD-1707: runs leave nothing big behind (tests/_temp_hygiene.py says why)
+# ---------------------------------------------------------------------------
+
+def pytest_sessionstart(session):
+    gone = _temp_hygiene.sweep_dead_runs(session.config)
+    if gone:
+        print("removed %d test run folder(s) of sessions that are gone: %s"
+              % (len(gone), ", ".join(gone)))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    _temp_hygiene.note_failed(item, outcome.get_result())
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session):
+    _temp_hygiene.trim(session.config)
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +176,25 @@ def _private_temp_dir(tmp_path_factory):
                 os.environ[k] = v
         if short:
             shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _shared_run_dir(tmp_path_factory, request):
+    """PAD-1707: one folder the whole run's workers share (tests/card_cache.py:
+    a card's extracted sound image once per run, not once per worker).  The
+    run's controller removes it at the end, passed or failed."""
+    from tests import card_cache
+    d = _temp_hygiene.run_root(tmp_path_factory, request.config) / "shared"
+    d.mkdir(exist_ok=True)
+    was = os.environ.get(card_cache.ENV)
+    os.environ[card_cache.ENV] = str(d)
+    try:
+        yield str(d)
+    finally:
+        if was is None:
+            os.environ.pop(card_cache.ENV, None)
+        else:
+            os.environ[card_cache.ENV] = was
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -24,6 +24,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import proof_pad1660_rig as P  # noqa: E402
 
 STARTERS = ["night-harbour", "star-hopper", "rooftop-showdown"]
@@ -135,7 +136,7 @@ def main():
     base = sys.argv[sys.argv.index("--scratch") + 1] if "--scratch" in sys.argv else None   # a drive with room for
     if base:                                                                                # the card's build
         os.makedirs(base, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix="pad1670rig-", dir=base)
+    scratch = rig_scratch.make("pad1670rig-", base)
     project = os.path.join(scratch, "%s Extract" % label)
     os.makedirs(os.path.join(project, "modes"))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:

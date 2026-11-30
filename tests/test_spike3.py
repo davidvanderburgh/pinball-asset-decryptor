@@ -81,6 +81,24 @@ def _build_spike3_disk():
     return io.BytesIO(bytes(buf))
 
 
+def write_spike3_disk(path):
+    """Write :func:`_build_spike3_disk` to *path* as a SPARSE file: it is
+    0.7 GB, almost all of it zeroes, and written plainly it took 0.7 GB of
+    the test temp folder per test that wrote one (PAD-1707)."""
+    from pinball_decryptor.core.rawdevice import sparse_truncate
+    data = _build_spike3_disk().getbuffer()
+    step = 1 << 16
+    zero = bytes(step)
+    with open(str(path), "r+b" if os.path.exists(str(path)) else "w+b") as f:
+        sparse_truncate(f, len(data))
+        for off in range(0, len(data), step):
+            chunk = data[off:off + step]
+            if chunk != zero[:len(chunk)]:
+                f.seek(off)
+                f.write(chunk)
+    return str(path)
+
+
 def test_parse_partitions_primaries_and_logicals():
     f = _build_spike3_disk()
     parts = spike3.parse_partitions(f)

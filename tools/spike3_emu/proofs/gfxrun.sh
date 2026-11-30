@@ -9,7 +9,7 @@
 # upper layer from outside is not seen by the game). The newest frame of each phase lands in $OUT as over.png /
 # cover.png / after.png, the runtime's log as mode_full.log.
 set -u
-SLOT=${SLOT:-86}; TAG=${TAG:-a}
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}; TAG=${TAG:-a}   # PAD-1705: the lowest free slot, reused
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 GT=${GT:?the folder with mode64.so and gfx_test.padgfx}
 OUT=${OUT:-/var/tmp/pad-gfxrun}/out_$TAG; rm -rf "$OUT"; mkdir -p "$OUT"

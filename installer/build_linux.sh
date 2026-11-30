@@ -201,6 +201,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_emulate" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_images" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_text" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_video_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \
     --hidden-import "pinball_decryptor.plugins.stern.run_leave_out" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \

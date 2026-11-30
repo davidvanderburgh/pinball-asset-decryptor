@@ -25,6 +25,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import proof_pad1667_rig as P  # noqa: E402  (its rig helper, launcher, card and C byte tables)
 
 SLUG = "vmcatch"
@@ -151,7 +152,7 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     with open(P.RIGSH_WIN, "w", encoding="utf-8", newline="\n") as f:
         f.write(P.RIG_HELPER.replace("PAD-1030-check", "PAD-1665") % {"slot": slot, "rig": P.win_to_wsl(os.path.join(REPO, "tools", "spike2_emu"))})
-    scratch = tempfile.mkdtemp(prefix="pad1665rig-")
+    scratch = rig_scratch.make("pad1665rig-")
     project = os.path.join(scratch, "Bond LE 1.06 Extract")
     os.makedirs(project)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:

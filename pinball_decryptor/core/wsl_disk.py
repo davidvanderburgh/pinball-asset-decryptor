@@ -181,6 +181,24 @@ def _wsl_script(script, timeout=120):
     return _wsl_bash("echo %s | base64 -d | bash" % b64, timeout=timeout)
 
 
+def _wsl_script_in(distro, script, timeout=120):
+    """Run *script* as root in another distro, *distro* (PAD-1724: the
+    give-back looks inside every running Linux before it lets one of the
+    app's shared disks go).  Run by ``sh``, not bash: Docker Desktop's
+    Linux has no bash.  Raises :class:`WslDiskError` when it fails."""
+    b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    proc = subprocess.run(
+        ["wsl.exe", "-d", distro, "-u", "root", "-e", "sh", "-c",
+         "echo %s | base64 -d | sh" % b64],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, creationflags=_CREATE_FLAGS,
+    )
+    if proc.returncode != 0:
+        out = (proc.stderr or "") + (proc.stdout or "")
+        raise WslDiskError(out.strip() or f"wsl exited {proc.returncode}")
+    return proc.stdout
+
+
 def available():
     """``(ok, message)`` -- whether WSL is installed and a distro responds."""
     if not is_supported():
@@ -1016,6 +1034,33 @@ def _shutdown_until_free(vhdx, progress=None, sleep=time.sleep,
         sleep(1)
 
 
+#: how long one disk gets to come free after its ``wsl --unmount``
+UNMOUNT_WAIT_S = 30
+
+
+def _unmount_until_free(vhdx, sleep=time.sleep, clock=time.monotonic,
+                        unmount=None, locked=None):
+    """Let go of ONE disk the app attached with ``wsl --mount --vhd`` and
+    wait until its file is free, leaving WSL and every distro running
+    (PAD-1724: David's Ubuntu is nearly always up, and a ``wsl --shutdown``
+    would stop it).  A file nothing holds is left as it is.  Proven on WSL
+    2.6.1: the file is free 0.1 s after the unmount, Ubuntu still running;
+    a distro's own disk, by contrast, stays held after ``wsl --terminate``
+    until WSL itself stops.  Raises :class:`WslDiskError` when it stays
+    held."""
+    locked = locked or _file_locked
+    if not locked(vhdx):
+        return
+    (unmount or (lambda p: subprocess.run(
+        ["wsl.exe", "--unmount", p], capture_output=True, timeout=120,
+        creationflags=_CREATE_FLAGS)))(vhdx)
+    start = clock()
+    while locked(vhdx):
+        if clock() - start >= UNMOUNT_WAIT_S:
+            raise WslDiskError("WSL kept the disk after it was unmounted")
+        sleep(1)
+
+
 def _app_disks():
     """The app's own disks beside its Linux (core/disk_giveback.disks: the
     work disk, the card store, the card cache), those that exist."""
@@ -1041,7 +1086,9 @@ def _trim(progress=None):
     except Exception:                                   # noqa: BLE001
         pass
     try:
-        _wsl_bash(disk_giveback.trim_script(
+        # PAD-1724: as a script - through _wsl_bash wsl.exe's own shell
+        # expanded the loop's "$m" to nothing, and nothing was trimmed
+        _wsl_script(disk_giveback.trim_script(
             ["/"] + [d["mount"] for d in disks]), timeout=1800)
     except Exception:                                   # noqa: BLE001
         pass

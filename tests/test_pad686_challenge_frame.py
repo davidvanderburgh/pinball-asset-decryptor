@@ -155,3 +155,28 @@ def test_a_ball_left_in_the_lane_goes_out_as_the_challenge_ends_it():
     assert "sg_own_launch = 1;" in tick                     # past a screen game's hold on the game's launch
     assert re.search(r"#define END_LAUNCH_FOR_MS 5000u", src)
     assert "    end_launch_tick();" in src
+
+
+def test_the_hint_line_holds_while_mode_challenge_steps():
+    """PAD-1715 (David's recording: stepping MODE CHALLENGE, "the secondary line is flickering"): the start menu's
+    other hook (the style step's hint) runs first and reckoned each press moved the cursor to the game's entry beside
+    ours, putting the chooser's hint up for a frame. A press that is a step of ours keeps the cursor where it is."""
+    src = _rt()
+    keeps = _lift(src, "static int challenge_frame_keeps(")
+    assert "cursor != frame_ours_g" in keeps and "challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat)" in keeps
+    assert "return eat != 0 || frame_folder >= 0;" in keeps
+    team = _lift(src, "static void team_menu_frame(")
+    assert "challenge_frame_keeps((unsigned)r[creg]" in team
+    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor(r[creg]")
+    menu = _lift(src, "static void challenge_menu_frame(")
+    assert "frame_ours_g = ours_at;" in menu and "frame_m_g = m;" in menu
+
+
+def test_the_game_entry_never_keeps_a_mode_name():
+    """PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): the name made ready for an arrival
+    that did not happen stayed on the message the game's own challenge entry shares. Off our entry with no arrival
+    this frame, the game's own words go back."""
+    menu = _lift(_rt(), "static void challenge_menu_frame(")
+    arrive = menu.index("if (frame_moving && msg > 0)")
+    back = menu.index("else if (msg > 0) pm_message_restore((unsigned)msg);", arrive)
+    assert back > arrive

@@ -17672,6 +17672,8 @@ static const char *frame_folder_name = "";   /* the folder shown */
 static int frame_hinted;                    /* the hint line is the folder's */
 static int frame_moving;                    /* PAD-1715: this frame's press moves the cursor onto our entry (1) or off
                                              * it (-1): the frame the game draws next shows that already */
+static unsigned frame_ours_g = ~0u;         /* PAD-1715: our entry's list position, the steps it shows (the last frame) */
+static int frame_m_g;
 static int challenge_frame_hint_folder(void);
 static void sty_menu_hint(int chooser);     /* PAD-1449 round 4, below: the menu's hint line */
 
@@ -18004,8 +18006,15 @@ static void challenge_menu_frame(pm_reg *r)
         if (frame_moving && msg > 0)
             pm_message_set((unsigned)msg, top[frame_sub] < 0 ? own_challenge[own[-1 - top[frame_sub]]].folder
                                                              : own_challenge[own[top[frame_sub]]].name);
+        /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
+         * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
+         * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
+         * arrival this frame, the game's own words go back (a no-op when they are there already) */
+        else if (msg > 0) pm_message_restore((unsigned)msg);
     }
     frame_on = on;
+    frame_ours_g = ours_at;                               /* PAD-1715: challenge_frame_keeps */
+    frame_m_g = m;
     if (challenge_frame_hint_folder() != frame_hinted) {     /* PAD-1715: the hint line says what Action does */
         frame_hinted = !frame_hinted;
         sty_menu_hint(0);
@@ -18023,6 +18032,19 @@ static int challenge_frame_hint_folder(void)
 {
     return (frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0 && frame_ms &&
            pm_ms() - (frame_ms & ~1ul) <= 1000ul;
+}
+
+/* PAD-1715 (David's recording: stepping MODE CHALLENGE, the hint line flashed the game's "USE FLIPPERS TO CHANGE /
+ * ACTION TO CHOOSE" for one frame on each press): the start menu's other hook (team_menu_frame, the style step's hint)
+ * runs at the same place first and reckoned the press moved the cursor on to the game's entry beside ours. A press
+ * that is a step of ours (challenge_frame_step eats it, or it shuts the open folder) leaves the cursor where it is:
+ * 1 = keep the cursor. From the last frame's state - the step itself is made in challenge_menu_frame */
+static int challenge_frame_keeps(unsigned cursor, int lp, int rp)
+{
+    unsigned eat = 0;
+    if (!(lp || rp) || !frame_on || cursor != frame_ours_g || frame_m_g <= 0 || sty_menu_up()) return 0;
+    (void)challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat);
+    return eat != 0 || frame_folder >= 0;
 }
 
 /* PAD-1715: a game start the frame menu did not make (its frame gone for over 3 s: it timed out to attract, or a
@@ -30452,7 +30474,9 @@ static void team_menu_frame(pm_reg *r)
     sty_overlay_read();                                 /* PAD-1449 round 7: the game's Insider overlay */
     sty_menu_walk(&r[breg], 4u, 2u);                    /* PAD-1449 round 2: the style step has the flippers */
     /* as Prolonged Competition's: the press read just now moves the cursor after this point */
-    c = comp_frame_cursor(r[creg], *count + last, r[breg] & 4u, r[breg] & 2u);
+    /* PAD-1715: a step of MODE CHALLENGE's does not move the cursor (challenge_frame_keeps) */
+    c = challenge_frame_keeps((unsigned)r[creg], (r[breg] & 4u) != 0, (r[breg] & 2u) != 0) ? (unsigned)r[creg]
+        : comp_frame_cursor(r[creg], *count + last, r[breg] & 4u, r[breg] & 2u);
     tm.pending = c >= team_frame_at && c < team_frame_at + team_frame_n;
     if (tm.pending) {
         unsigned cap_msg = (unsigned)pm_port_value("comp_menu_end_caption_msg", 0), entry;

@@ -6,9 +6,8 @@ PB `.upd` files are plain gzip+tar archives — no encryption.
 import os
 import shutil
 import tarfile
-import tempfile
 
-from ...core import clonezilla
+from ...core import clonezilla, pad_temp
 from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                generate_checksums, md5_file,
                                note_extract_files, read_checksums)
@@ -272,7 +271,7 @@ class WritePipeline(BasePipeline):
         if not pb_text.text_edits(self.assets_dir):
             return changed
         self._log("Applying text edits...", "info")
-        self._text_tmp = tempfile.mkdtemp(prefix="pad_pbtext_")
+        self._text_tmp = pad_temp.mkdtemp(prefix="pad_pbtext_")
         patched = pb_text.patched_programs(
             self.assets_dir, self._text_tmp, self._log)
         return dict(changed, **patched)

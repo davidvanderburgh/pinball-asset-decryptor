@@ -109,6 +109,7 @@ NAMES = (
     _n("pad_cgc_libs_", "Chicago Gaming Company", "game library staging"),
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_aaiw_", "Dutch Pinball", "Alice in Wonderland staging"),
+    _n("pad_pbtext_", "Pinball Brothers", "game programs patched with Text-tab edits"),
     _n("spooky_", "Spooky Pinball", "build scratch"),
     _n("pad_spkmulti", "Spooky Pinball", "Multi-boot update index",
        exact=True, kept=True),

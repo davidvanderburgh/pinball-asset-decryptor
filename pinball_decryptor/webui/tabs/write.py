@@ -692,7 +692,8 @@ class WriteTab(TabService):
             send_tip=SEND_TIP,
             editable_hint=(EDITABLE_HINT if mfr.key == "bof" and g("write")
                            else ""),
-            text_grow_cap=bool(g("replace_text") and g("write")),
+            text_grow_cap=bool(g("replace_text") and g("write")
+                               and getattr(mfr, "text_can_grow", True)),
             version_cap=bool(g("write_version_date") and g("write")),
             delta_cap=g("apply_delta"),
             delta_text=DELTA_TEXT,

@@ -523,6 +523,12 @@ class Manufacturer(ABC):
     # field reads "Card image:" instead of the jargony ".img:".
     extract_input_label = None
 
+    # Whether a Text-tab line may be longer than the original (Stern grows a
+    # game program or scene, PAD-375).  False hides the Write tab's "grow for
+    # longer text" option: Pinball Brothers edits its programs in place
+    # (PAD-1732).
+    text_can_grow = True
+
     # Inserted before the extension of the built file's default name (which
     # otherwise mirrors the original's), so a build is obviously not the
     # stock file (a tester 5: "led_zeppelin…-modified.raw").  Only safe for
@@ -808,6 +814,12 @@ class Manufacturer(ABC):
                             log_cb, phase_cb, progress_cb, done_cb):
         raise NotImplementedError(
             f"{self.display} does not implement a Write pipeline.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        """Write ``text/strings.tsv`` for a project extracted before this
+        maker's Extract wrote one (the Text tab calls it on a worker thread
+        before loading).  Default: nothing to do."""
+        return False
 
     def apply_delta(self, assets_dir, delta_path,
                     log_cb=None, progress_cb=None):

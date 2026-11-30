@@ -27,11 +27,15 @@ class PBManufacturer(Manufacturer):
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.
         replace_video=True,
+        # PAD-1732: the lines on screen are C strings inside vidprog/pinprog
+        # (plugins/pb/text.py); edited in place, so never longer
+        replace_text=True,
         # Predator (PAD-271): its two programs run in the app's Linux on an
         # emulated FAST Neuron (tools/pb_emu); Alien, ABBA and Queen on PB's
         # own emulated I/O board (tools/pbio_emu, PAD-315, PAD-326).
         emulate_pb=True,
     )
+    text_can_grow = False
     input_spec = InputSpec(
         label="PB game files",
         extensions=(".upd", ".iso"),
@@ -85,6 +89,11 @@ class PBManufacturer(Manufacturer):
                     log_cb=None, progress_cb=None):
         return apply_delta(assets_dir, delta_path,
                            log_cb=log_cb, progress_cb=progress_cb)
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        # PAD-1732: projects extracted before the Text tab came to PB
+        from .text import ensure_manifest
+        return ensure_manifest(assets_dir, log_cb)
 
     def extract_input_help(self):
         return ("Extract a Pinball Brothers `.upd` update file, or a "

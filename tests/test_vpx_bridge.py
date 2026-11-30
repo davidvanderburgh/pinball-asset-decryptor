@@ -4123,7 +4123,8 @@ def test_the_beatles_patcher_no_longer_writes_the_line_its_repatch_names():
     m = json.load(open(os.path.join(VPX, "beatles.vpxmap.json"), encoding="utf-8"))
     src = open(os.path.join(VPX, "patch_beatles.py"), encoding="utf-8").read()
     for mark in m["repatch"]:
-        assert mark["old"] not in src and mark["why"]
+        assert ("old" not in mark or mark["old"] not in src) and mark["why"]
+        assert "old" in mark or mark["absent"] in src     # PAD-1716: `absent` is a line it does write
     assert m["switch_holds"]["balls"] != 6
 
 
@@ -4143,10 +4144,11 @@ def test_the_beatles_record_magnet_pulls_without_grabbing(tmp_path):
     old = tmp_path / "The Beatles_007 (PAD).script.vbs"
     old.write_text("With mRecordMagnet\n\t.InitMagnet PadRecordMagnet, 30\n\t.GrabCenter = True\nEnd With\n",
                    encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == [
+    marks = [k for k in m["repatch"] if "PAD-1716" not in k["since"]]
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == [
         "the record's magnet catches the ball and drops it down the middle"]
     old.write_text(out, encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == []
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == []
 
 
 def test_the_beatles_record_spins_up_while_its_magnet_holds_the_ball(tmp_path):
@@ -4164,10 +4166,11 @@ def test_the_beatles_record_spins_up_while_its_magnet_holds_the_ball(tmp_path):
     old = tmp_path / "The Beatles_007 (PAD).script.vbs"
     old.write_text("' the record turns on its motor's two LED channels (MOTOR A0 / A1 DRIVER)\n"
                    "Sub PadRecordMotor(n, v)\n", encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == [
+    marks = [k for k in m["repatch"] if "PAD-1716" not in k["since"]]
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == [
         "the record spins up too slowly to throw the ball its magnet caught"]
     old.write_text(out, encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == []
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == []
 
 
 # ------------------------------------------------ the table generator -----
@@ -7792,7 +7795,8 @@ def test_beatles_patcher_rewrites_a_miniature(btmap):
     # the tribute's rules are emptied: no extra scoring through the star, no balls of its own
     assert "PulseSw 1083" not in out and "createball" not in out.lower()
     assert "Sub MysteryTarget_Hit\n\tvpmTimer.PulseSw 1043" in out and "MysteryActive" not in out
-    assert "Sub flash2_hit\n\tvpmTimer.PulseSw 1070" in out and "strip3.visible = 1" in out   # its own flash kept
+    # PAD-1716: the back wall's strip is the machine's BACK PANEL GI now, not the orbit's own flash
+    assert "Sub flash2_hit\n\tvpmTimer.PulseSw 1070" in out and "strip3.visible = 1" not in out
     assert "Controller.Switch(1083) = 1" in out and "Sub sw25_UnHit : Controller.Switch(1083) = 0" in out
     assert "Sub pupballstart_UnHit : Controller.Switch(1059) = 0 : End Sub" in out
     lamps = out.split("Sub UpdateLamps")[1].split("End Sub")[0]

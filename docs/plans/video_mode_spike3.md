@@ -234,6 +234,15 @@ flippers off: `41 05 ef`, `41 00 f4`, `41 07 ed` to node 8; the helper is 0x9f5a
 `tests/test_spike3_coil_rules.py` sends Fallout's own bytes. A real board was never in doubt: the game's frame is
 its own.
 
+## Offered in the app (PAD-1728)
+
+The Modes tab, Write and Try it offer a video mode on exactly the builds above marked proven (`mode_project.py`
+`VIDEO_PROVEN_SPIKE3`); before, every Spike 3 card refused one ("Video modes do not play on Spike 3 games yet",
+PAD-1672). A Spike 3 port needs the screen game's sites (`VIDEO_SITES_SPIKE3`: the edge point's hider, flippers off /
+on, a fire handler, the plunger device; not Spike 2's add a player wrap, which Pokemon and Star Wars 2025 lack and whose
+control runs showed Start adds no one) and its rig proof. Transformers LE 0.96 says why it cannot (`VIDEO_CANNOT`); a
+new Spike 3 build with the sites but no proof says the app has not yet seen it hold the game in the emulator.
+
 ## Still to do
 
 Nothing for Spike 3 but Transformers LE 0.96 (above).

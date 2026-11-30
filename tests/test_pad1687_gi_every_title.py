@@ -28,8 +28,8 @@ GI = {
     "beatles.vpxmap.json": ({(8, 0), (8, 1), (9, 0), (9, 1)}, os.path.join(OD, "beatles", "The Beatles_007.vpx")),
     "iron_maiden_le.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1)},
                                    r"C:\tmp\vpx_new\Iron Maiden (Original 2022) VPW 1.0.12.vpx\Iron Maiden (Original 2022) VPW 1.0.12.vpx"),
-    "james_bond_le.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1)}, r"C:\tmp\vpx_new\bond Vpx4.3\table+bs\bond.vpx"),
-    "james_bond_pro.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1)}, r"C:\tmp\vpx_new\bond Vpx4.3\table+bs\bond.vpx"),
+    "james_bond_le.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1), (9, 2)}, r"C:\tmp\vpx_new\bond Vpx4.3\table+bs\bond.vpx"),
+    "james_bond_pro.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1), (9, 2)}, r"C:\tmp\vpx_new\bond Vpx4.3\table+bs\bond.vpx"),
     "john_wick_le.shadow.json": ({(8, 0), (8, 1), (8, 2), (9, 0), (9, 1), (9, 2)}, os.path.join(OD, "John_Wick_Legend.vpx")),
     "john_wick_pro.shadow.json": ({(8, 0), (8, 1), (8, 2), (9, 0), (9, 1), (9, 2)}, os.path.join(OD, "John_Wick_Legend.vpx")),
     "jurassic_park_le.shadow.json": ({(8, 0), (8, 1), (9, 0), (9, 1)}, os.path.join(OD, "Jurassic Park Pro Le.vpx")),
@@ -117,6 +117,7 @@ def test_the_gi_look_follows_the_machine_gi_as_a_whole(tmp_path, f, sub, n):
         "Sub GiOn_orig : Log = Log & \"on \" : End Sub",
         "Sub GiOff_orig : Log = Log & \"off \" : End Sub",
         "Sub PadReassertLamps : Log = Log & \"re \" : End Sub",
+        "Sub PadMaidenBackLook : End Sub",     # PAD-1716: the back wall after GiOn/GiOff
         body,
         "%s 0, 1" % sub,                       # first word: on
         "%s 1, 1" % sub,                       # another string on: nothing

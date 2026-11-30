@@ -101,10 +101,11 @@
     "HellHouse.kick",
     "Lock.kick"
   ],
-  "extra_vbs": "Sub PadLilDrop(e) : If e Then Target009.IsDropped = 1 : Target010.IsDropped = 1 : Target011.IsDropped = 1 : Controller.Switch(1046) = True : Controller.Switch(1047) = True : Controller.Switch(1048) = True : PlaySoundAt \"fx_droptarget\", Target010 : End If : End Sub\nSub PadLilReset(e) : If e Then Target009.IsDropped = 0 : Target010.IsDropped = 0 : Target011.IsDropped = 0 : Controller.Switch(1046) = False : Controller.Switch(1047) = False : Controller.Switch(1048) = False : PlaySoundAt \"fx_resetdrop\", Target010 : End If : End Sub\nSub PadGate(e) : Gate3.Open = CBool(e) : End Sub\n",
+  "extra_vbs": "Sub PadLilDrop(e) : If e Then Target009.IsDropped = 1 : Target010.IsDropped = 1 : Target011.IsDropped = 1 : Controller.Switch(1046) = True : Controller.Switch(1047) = True : Controller.Switch(1048) = True : PlaySoundAt \"fx_droptarget\", Target010 : End If : End Sub\nSub PadLilReset(e) : If e Then Target009.IsDropped = 0 : Target010.IsDropped = 0 : Target011.IsDropped = 0 : Controller.Switch(1046) = False : Controller.Switch(1047) = False : Controller.Switch(1048) = False : PlaySoundAt \"fx_resetdrop\", Target010 : End If : End Sub\nSub PadGate(e) : Gate3.Open = CBool(e) : End Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The back\n' wall's lights are the machine's: its six GI glows (Fi001-Fi006) the BACKPANEL\n' GI string, and the battle flashers over them the machine's BACKPANEL FLASH\n' for each battle, left to right T-Rex, Juggernaut, Mystique, Sabretooth and\n' Megalodon (the table's own battles light them in that order). Till the\n' machine first lights its BACKPANEL GI the glows keep the table's look.\nDim PadDpBackLit, PadDpBackSeen\nPadDpBackLit = False : PadDpBackSeen = False\nSub PadDpBackGi(n, v)\n\tPadDpBackLit = (v <> 0)\n\tIf PadDpBackLit Then PadDpBackSeen = True\n\tPadDpBackLook\nEnd Sub\nSub PadDpBackLook\n\tIf Not PadDpBackSeen Then Exit Sub\n\tOn Error Resume Next\n\tFi001.Visible = PadDpBackLit : Fi002.Visible = PadDpBackLit : Fi003.Visible = PadDpBackLit\n\tFi004.Visible = PadDpBackLit : Fi005.Visible = PadDpBackLit : Fi006.Visible = PadDpBackLit\nEnd Sub\n' the table's GiOn/GiOff (on its own ball count) set the glows too: put them back\nSub PadDpBackTimer_Timer : PadDpBackLook : End Sub\nSub PadBackFlash(n, v)\n\tOn Error Resume Next\n\tSelect Case n\n\t\tCase 1 : Flasher002.Visible = (v <> 0)\n\t\tCase 2 : Flasher003.Visible = (v <> 0)\n\t\tCase 3 : Flasher004.Visible = (v <> 0)\n\t\tCase 4 : Flasher005.Visible = (v <> 0)\n\t\tCase 5 : Flasher006.Visible = (v <> 0)\n\tEnd Select\nEnd Sub\n",
   "retrofit_timers": {
     "PinMAMETimer": {"clone": "PulseTimer", "interval_ms": 1},
-    "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100}
+    "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100},
+    "PadDpBackTimer": {"clone": "PulseTimer", "interval_ms": 100}
   },
   "lamps": {
     "_": "table light -> Spike 2 LEDs [node, index] (several = an RGB insert: lit when any is); matched by place on the Pro's drawing and by the script's use (UpdateLights, the team-up and arrow groups); GUESS = place or use alone, or a GI region",
@@ -264,6 +265,14 @@
     "gi071": {"leds": [[8, 0]], "name": "BOTTOM GI (GUESS)"},
     "gi072": {"leds": [[8, 0]], "name": "BOTTOM GI (GUESS)"}
   },
+  "lamp_calls": {
+    "PadBackGi": {"leds": [[9, 2]], "call": "PadDpBackGi", "arg": 0, "name": "BACKPANEL GI (the back wall's glows)", "show": ["Fi001", "Fi002", "Fi003", "Fi004", "Fi005", "Fi006"]},
+    "PadBackFlash1": {"leds": [[9, 3]], "call": "PadBackFlash", "arg": 1, "name": "T. REX BACKPANEL FLASH", "show": ["Flasher002"]},
+    "PadBackFlash2": {"leds": [[9, 4]], "call": "PadBackFlash", "arg": 2, "name": "JUGGERNAUT BACKPANEL FLASH", "show": ["Flasher003"]},
+    "PadBackFlash3": {"leds": [[9, 5]], "call": "PadBackFlash", "arg": 3, "name": "MYSTIQUE BACKPANEL FLASH", "show": ["Flasher004"]},
+    "PadBackFlash4": {"leds": [[9, 6]], "call": "PadBackFlash", "arg": 4, "name": "SABRETOOTH BACKPANEL FLASH", "show": ["Flasher005"]},
+    "PadBackFlash5": {"leds": [[9, 7]], "call": "PadBackFlash", "arg": 5, "name": "MEGALODON BACKPANEL FLASH", "show": ["Flasher006"]}
+  },
   "retrofit_lights": {
     "_": "inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io place through the fit, vpxlamps.py suggest)",
     "lights": {
@@ -298,6 +307,7 @@
   "repatch": [
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1064) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1064) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
-    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"}
+    {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
+    {"absent": "Sub PadBackFlash(n, v)", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"}
   ]
 }

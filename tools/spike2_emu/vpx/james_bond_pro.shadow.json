@@ -323,7 +323,7 @@
     "BallRelease.Kick",
     "PlungerIM.AutoFire"
   ],
-  "extra_vbs": "B2SOff = True   ' PAD: the bridge owns Controller; DOF calls must not reach it\nSub PadLFlip(e)\n\tbFlippersEnabled = True\n\tSolLFlipper e\nEnd Sub\nSub PadRFlip(e)\n\tbFlippersEnabled = True\n\tSolRFlipper e\nEnd Sub\nSub PadScoopOut(e)   ' the RIGHT VUK: the ball sank into scoop, it comes back out of scoop1\n\tIf e Then\n\t\tController.Switch(1093) = False\n\t\tIf scoop.BallCntOver > 0 Then\n\t\t\tscoop.DestroyBall\n\t\t\tscoop1.CreateSizedBallWithMass BallSize / 2, BallMass\n\t\t\tscoop1.Kick 270, 3\n\t\t\tPlaySoundAt \"fx_popper\", scoop\n\t\tEnd If\n\tEnd If\nEnd Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then PlaySoundAt \"fx_GiOn\", li036 Else PlaySoundAt \"fx_GiOff\", li036   ' JP's relay click\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n",
+  "extra_vbs": "' PAD-1716: the back wall's weapon copies light from the machine's BACKPANEL FLASH LEDs\nB2SOff = True   ' PAD: the bridge owns Controller; DOF calls must not reach it\nSub PadLFlip(e)\n\tbFlippersEnabled = True\n\tSolLFlipper e\nEnd Sub\nSub PadRFlip(e)\n\tbFlippersEnabled = True\n\tSolRFlipper e\nEnd Sub\nSub PadScoopOut(e)   ' the RIGHT VUK: the ball sank into scoop, it comes back out of scoop1\n\tIf e Then\n\t\tController.Switch(1093) = False\n\t\tIf scoop.BallCntOver > 0 Then\n\t\t\tscoop.DestroyBall\n\t\t\tscoop1.CreateSizedBallWithMass BallSize / 2, BallMass\n\t\t\tscoop1.Kick 270, 3\n\t\t\tPlaySoundAt \"fx_popper\", scoop\n\t\tEnd If\n\tEnd If\nEnd Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then PlaySoundAt \"fx_GiOn\", li036 Else PlaySoundAt \"fx_GiOff\", li036   ' JP's relay click\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n",
   "retrofit_timers": {
     "PinMAMETimer": {
       "clone": "PulseTimer",
@@ -753,8 +753,8 @@
     "li041a": {
       "leds": [
         [
-          8,
-          35
+          9,
+          46
         ]
       ],
       "name": "SHARK (the backwall copy of li041)"
@@ -762,8 +762,8 @@
     "li042a": {
       "leds": [
         [
-          8,
-          34
+          9,
+          47
         ]
       ],
       "name": "ODDJOB HAT (the backwall copy of li042)"
@@ -771,8 +771,8 @@
     "li043a": {
       "leds": [
         [
-          8,
-          33
+          9,
+          48
         ]
       ],
       "name": "KNIFE SHOE (the backwall copy of li043)"
@@ -780,8 +780,8 @@
     "li044a": {
       "leds": [
         [
-          8,
-          39
+          9,
+          49
         ]
       ],
       "name": "TARANTULA (the backwall copy of li044)"
@@ -789,8 +789,8 @@
     "li045a": {
       "leds": [
         [
-          8,
-          37
+          9,
+          50
         ]
       ],
       "name": "BATH-O-SUB (the backwall copy of li045)"
@@ -798,8 +798,8 @@
     "li046a": {
       "leds": [
         [
-          8,
-          36
+          9,
+          51
         ]
       ],
       "name": "BIRD ONE (the backwall copy of li046)"
@@ -807,8 +807,8 @@
     "li047a": {
       "leds": [
         [
-          8,
-          38
+          9,
+          52
         ]
       ],
       "name": "GUN BARREL (the backwall copy of li047)"
@@ -1230,10 +1230,10 @@
     "gi020": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
     "gi044": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
     "gi043": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
-    "gi022": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi022": {"leds": [[9, 2]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
     "gi041": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
-    "gi030": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
-    "gi031": {"leds": [[9, 1]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"}
+    "gi030": {"leds": [[9, 2]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"},
+    "gi031": {"leds": [[9, 2]], "name": "UPPER GI (PAD-1687: GUESS by region, above y 500)"}
   },
   "lamp_calls": {
     "PadGiChange": {"leds": [[8, 0]], "call": "PadGiChange", "arg": 118, "name": "the GI's DOF event, on the machine's first GI string", "show": ["gi001"]}
@@ -1465,6 +1465,7 @@
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1065) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1065) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
-    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
+    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"},
+    {"absent": "' PAD-1716: the back wall's weapon copies light from the machine's BACKPANEL FLASH LEDs", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"}
   ]
 }

@@ -95,7 +95,7 @@
     "PlungerIM.AutoFire",
     "kicker001.createball"
   ],
-  "extra_vbs": "'---- PAD (PAD-887): the machine's posts\nSub PadReturnPost(e) : lockpost.IsDropped = Not e : End Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n",
+  "extra_vbs": "'---- PAD (PAD-887): the machine's posts\nSub PadReturnPost(e) : lockpost.IsDropped = Not e : End Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The five\n' lights along the back wall are the machine's BACKPANEL FLASH 1-4, left to\n' right (the right-most two both FLASH 4). The table has them blinking from\n' load; put out, they then light as the machine lights them.\nSub PadJpBackOff\n\tOn Error Resume Next\n\tLbackwall2.State = 0 : Lbackwall3.State = 0 : Lbackwall.State = 0\n\tLbackwall1.State = 0 : Lbackwall001.State = 0\nEnd Sub\n",
   "retrofit_timers": {"PinMAMETimer": {"clone": "PulseTimer", "interval_ms": 1}, "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100}},
   "lamps": {
     "_": "table light -> Spike 2 LEDs [node, index] (an RGB insert's three: rgb); by PLACE through the fit, then vpxlamps suggest",
@@ -224,7 +224,12 @@
     "gi17": {"leds": [[9, 1]], "name": "TOP GI-LEFT (PAD-1687: GUESS by region)"},
     "gi014": {"leds": [[9, 1]], "name": "TOP GI-LEFT (PAD-1687: GUESS by region)"},
     "gi16": {"leds": [[9, 1]], "name": "TOP GI-LEFT (PAD-1687: GUESS by region)"},
-    "gi12": {"leds": [[9, 0]], "name": "TOP GI-RIGHT (PAD-1687: GUESS by region)"}
+    "gi12": {"leds": [[9, 0]], "name": "TOP GI-RIGHT (PAD-1687: GUESS by region)"},
+    "Lbackwall2": {"leds": [[9, 33]], "name": "BACKPANEL FLASH 1 (L) (the back wall, left)"},
+    "Lbackwall3": {"leds": [[9, 34]], "name": "BACKPANEL FLASH 2 (the back wall)"},
+    "Lbackwall": {"leds": [[9, 35]], "name": "BACKPANEL FLASH 3 (the back wall)"},
+    "Lbackwall1": {"leds": [[9, 36]], "name": "BACKPANEL FLASH 4 (R) (the back wall)"},
+    "Lbackwall001": {"leds": [[9, 36]], "name": "BACKPANEL FLASH 4 (R) (the back wall, right-most)"}
   },
   "lamp_calls": {
     "PadGiChange": {"leds": [[8, 0]], "call": "PadGiChange", "arg": 118, "name": "the GI's DOF event, on the machine's first GI string", "show": ["gi1"]}
@@ -279,6 +284,7 @@
     "Lock2",
     "Lock3"
   ],
+  "after_init": ["PadJpBackOff"],
   "quiet_subs": [
     "StartLightSeq",
     "StartRainbow",
@@ -299,6 +305,7 @@
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1061) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
     {"old": "If KeyCode = PlungerKey Then Controller.Switch(1034) = True", "why": "the plunger key pressed the Action Button: only the auto plunger launched, and the manual plunger never pulled", "since": "PAD-1128: the plunger key pulls the table's plunger, the Action Button is the lockbar key"},
-    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"}
+    {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"},
+    {"absent": "Sub PadJpBackOff", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"}
   ]
 }

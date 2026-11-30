@@ -95,7 +95,7 @@ def test_a_user_gets_an_xfs_cache_disk_made_formatted_and_attached(monkeypatch, 
     assert ["wsl.exe", "--mount", "--vhd", path, "--bare"] in calls
     assert calls.index(["wsl.exe", "--unmount", path]) > calls.index(mkfs + ["/dev/sdc"])
     # then attached by name, as XFS, so every distro sees /mnt/wsl/padcache
-    assert calls[-1] == ["wsl.exe", "--mount", "--vhd", path, "--name", "padcache", "--type", "xfs"]
+    assert calls[-1] == ["wsl.exe", "--mount", "--vhd", path, "--name", "padcache", "--type", "xfs", "--options", "discard"]
     # a second Start: made already and mounted, nothing but the question
     n = len(run.calls)
     assert rigdata.ensure_cache_disk("PAD-Runtime", mkfs, runner=run) == "/mnt/wsl/padcache"

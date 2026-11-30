@@ -43,6 +43,13 @@ from typing import Optional
 MOUNT_NAME = "paddata"
 MOUNT = "/mnt/wsl/" + MOUNT_NAME
 
+#: PAD-1708: every disk of the app's is mounted with ``discard``, as WSL
+#: mounts its own distro disks: a file deleted inside frees its blocks in
+#: the disk file at once, so a compact can hand them to Windows even when
+#: no fstrim reached the disk (the work disk, unmounted at a give-back,
+#: gave back nothing on 2026-11-29).
+MOUNT_OPTIONS = ["--options", "discard"]
+
 #: EXPANDABLE, but the size is NOT free, and the number below is measured
 #: rather than chosen for comfort.  `diskpart` creates a 4 MB file whatever
 #: maximum it is given - but mkfs.ext4 then writes metadata into every one of
@@ -151,7 +158,7 @@ def attach_cards(distro: str, runner=None) -> None:
     tried = []
     for fs in [first] + [t for t in CARDS_FSTYPES if t != first]:
         out = run(["wsl.exe", "--mount", "--vhd", cards_disk_path(),
-                   "--name", CARDS_MOUNT_NAME, "--type", fs])
+                   "--name", CARDS_MOUNT_NAME, "--type", fs] + MOUNT_OPTIONS)
         if out.returncode == 0:
             return
         tried.append("%s: %s" % (fs, _text(out.stdout).strip()
@@ -237,7 +244,8 @@ def cache_disk_attached(distro: str, runner=None) -> bool:
 def attach_cache_disk(runner=None) -> None:
     run = runner or _run
     out = run(["wsl.exe", "--mount", "--vhd", cache_disk_path(),
-               "--name", CACHE_DISK_MOUNT_NAME, "--type", "xfs"])
+               "--name", CACHE_DISK_MOUNT_NAME, "--type", "xfs"]
+              + MOUNT_OPTIONS)
     if out.returncode != 0:
         # a failed mount leaves the disk attached: let it go
         run(["wsl.exe", "--unmount", cache_disk_path()])
@@ -344,6 +352,16 @@ def _create_vhdx(path, max_mb, run) -> None:
             "could not create the emulator's data disk at %s (%s). Nothing "
             "else was changed." % (path, _text(out.stdout).strip()
                                    or "diskpart exit %s" % out.returncode))
+    # PAD-1708: diskpart gives 32 MB blocks, and a compact hands back only
+    # whole blocks with nothing left in them - on the card store that left
+    # 77.5 GB in the file for good.  Made empty, the copy into 1 MB blocks
+    # (WSL's own) has nothing to copy.
+    try:
+        from . import vhdx_file
+        if vhdx_file.needs_rebuild(path):
+            vhdx_file.rebuild(path)
+    except Exception:                                   # noqa: BLE001
+        pass                    # a 32 MB-block disk still works
 
 
 #: Ask whether MOUNT is a real mount rather than an ordinary directory.
@@ -458,7 +476,7 @@ def attach(distro: str, runner=None) -> None:
     """Attach by NAME, so the same path exists in every distro."""
     run = runner or _run
     out = run(["wsl.exe", "--mount", "--vhd", disk_path(),
-               "--name", MOUNT_NAME])
+               "--name", MOUNT_NAME] + MOUNT_OPTIONS)
     if out.returncode != 0:
         raise RuntimeError(
             "could not attach the emulator's data disk: %s"

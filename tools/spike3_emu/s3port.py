@@ -754,7 +754,13 @@ def sound_engine(t, placed):
         lo, hi = t.u32(cnt), t.u32(cnt + 4)
         if lo is None or hi != 0 or not 1 <= lo < 0x10000:
             continue
-        table = next((a for a in got[k + 1:] if a != cnt and writable(a)), None)
+        # PAD-1727: the table is the one the engine's registry names ({table, count, 32}, as spike3_requests reads it);
+        # Pokemon LE and Pro 0.87 load a zeroed variable (LE) or another table (Pro) between the count and the table,
+        # which the first writable one after the count took, and the spoken scores' priority write landed there (LE:
+        # the game died at boot). A program with no such registry keeps the first writable one, as before.
+        named = {v for s, v in t.ptr.items() if t.u32(s + 8) == lo and t.u32(s + 16) == 32}
+        cands = [a for a in got[k + 1:] if a != cnt and writable(a)]
+        table = next((a for a in cands if a in named), cands[0] if cands and not named & set(got) else None)
         if table is not None and t.u32(table + 32 * (lo - 1) + 28) is not None:
             out["data"]["sound_request_count"], out["data"]["sound_requests"] = cnt, table
         break

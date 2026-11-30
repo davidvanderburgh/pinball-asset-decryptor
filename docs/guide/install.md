@@ -73,12 +73,15 @@ machine can actually do.
 
 - **GPU-accelerated Auto-name call-outs** uses a compatible NVIDIA GPU
   automatically when the Windows driver and CUDA 12 libraries are available.
-  The [CUDA 12 Toolkit](https://developer.nvidia.com/cuda-toolkit-archive)
+  The run log reports `NVIDIA CUDA` when active, and PAD falls back to its CPU
+  engine if CUDA is unavailable or fails.
+
+- **CUDA libraries for Auto-name:** the
+  [CUDA 12 Toolkit](https://developer.nvidia.com/cuda-toolkit-archive)
   supplies cuBLAS. If your CTranslate2 build requires cuDNN, install the
   [cuDNN 9 runtime for CUDA 12](https://docs.nvidia.com/cudnn/installation/backend/windows/)
   and add its `bin` directory to Windows `PATH`. Restart PAD after installing
-  the libraries. The run log reports `NVIDIA CUDA` when active. PAD falls back
-  to its CPU engine if CUDA is unavailable or fails.
+  the libraries.
 
 - **`make: command not found`** on a multi-boot build: `make` builds the
   boot menu. Install Prerequisites installs it, or `apt install make` in
@@ -157,6 +160,7 @@ GPU when the driver and CUDA 12 libraries are available. Install cuBLAS for
 CUDA 12 and, if your CTranslate2 build needs it, cuDNN 9 for CUDA 12. If you
 install the libraries outside the system loader’s search path, set
 `LD_LIBRARY_PATH` before launching PAD, including when running the AppImage.
+
 The run log reports `NVIDIA CUDA` when active. PAD falls back to CPU if CUDA
 is unavailable or fails. See [faster-whisper’s GPU requirements](https://github.com/SYSTRAN/faster-whisper#gpu).
 

@@ -508,7 +508,8 @@ def test_detach_lets_go_of_the_window(pf):
 def test_a_lost_focus_lets_go_of_every_key(pf):
     """The page sends a blur when the window loses focus; a flipper held while
     alt-tabbing away must not stay up for good."""
-    assert 'addEventListener("blur", () => api("blur"));' in _page_js()
+    # (the page also forgets its own held keys there before it tells the server)
+    assert re.search(r'addEventListener\("blur", \(\) => \{[^\n]*api\("blur"\); \}\);', _page_js())
     ki = _keys(pf, [])
     ki.key("Left", True)
     ki.key("Right", True)

@@ -357,7 +357,9 @@ def test_the_game_loads_nothing_from_the_rigs_own_folder():
             assert not re.search(r"\$\{?(BOF_TOOLS|BOF_SHIM|HERE)\b", m.group(1)), line
     assert 'cp "$BOF_SHIM" "$BOF_RIG/bofhwshim.so"' in src
     # PAD-1309: the boot menu's hold-EXIT library goes first when the card has one - also from the slot's folder
-    assert 'LD_PRELOAD="$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
+    # a video mode's runtime goes ahead of both, from the slot's folder too
+    assert 'LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so"' in src
+    assert 'VM_PRE="$BOF_RIG/padvm_fast.so:"' in src
     assert 'MENU_PRE="$BOF_RIG/padmenu.so:"' in src
 
 

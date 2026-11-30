@@ -34,6 +34,15 @@ CHANGED = {
 #: 0.82 kept the count and a copy of the last index; 0.87 keeps the last index alone
 GONE = {"comp_menu_frame_last_at", "challenge_menu_frame_last_at"}
 ADDED = {"comp_menu_frame_count_last": 1, "challenge_menu_frame_count_last": 1}
+#: PAD-1673's screen game (s3port.py screen_game_lines: SG_SITES, the drain's edge point and EDGE_VALUES), added to
+#: 0.82 after this port was carried and proven on 0.82's rig alone: it reaches a build when that build is proven
+SCREEN_GAME = {
+    "site": {"flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1", "launch_hold_2",
+             "launch_hold_3", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3", "switch_edge"},
+    "data": {"plunger_device"},
+    "value": {"switch_record_reg", "switch_id_at", "switch_level_at", "switch_desc_via", "switch_flags_at",
+              "switch_polarity_at", "switch_edge_shots"},
+}
 
 
 def _port(name):
@@ -43,10 +52,12 @@ def _port(name):
 def test_every_line_of_the_proven_port_is_carried():
     old, new = _port(OLD), _port(NEW)
     for kind in ("site", "data", "scene", "switch"):
-        assert set(old[kind]) == set(new[kind]), kind
-    assert set(old["value"]) - GONE == set(new["value"]) - set(ADDED)
+        later = SCREEN_GAME.get(kind, set())
+        assert set(old[kind]) - later == set(new[kind]) - later, kind
+    later = SCREEN_GAME["value"]
+    assert set(old["value"]) - GONE - later == set(new["value"]) - set(ADDED) - later
     for k, v in old["value"].items():
-        if k not in GONE:
+        if k not in GONE and k not in later:
             assert new["value"][k] == CHANGED.get(k, v), k
     for k, v in ADDED.items():
         assert new["value"][k] == v

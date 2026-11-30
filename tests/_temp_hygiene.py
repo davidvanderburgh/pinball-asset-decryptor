@@ -110,7 +110,8 @@ def pid_alive(pid):
             k32.CloseHandle(ctypes.c_void_p(h))
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
+        # OverflowError: past pid_t (a 32-bit int on Linux), so no process
         return False
     except OSError:
         return True

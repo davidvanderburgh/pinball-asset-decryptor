@@ -261,16 +261,17 @@ LOW_FREE_BYTES = 20 * 1000 ** 3
 def low_drives(disk_list=None, free=None):
     """``[(drive, free_bytes)]``: each Windows drive holding one of the
     app's disks with less than :data:`LOW_FREE_BYTES` free.  Files only."""
+    import ntpath       # Windows paths, whatever the host (tests run on Linux)
     import shutil
     free = free or (lambda p: shutil.disk_usage(p).free)
     out, seen = [], set()
     for d in (disks() if disk_list is None else disk_list):
-        drive = os.path.splitdrive(d["vhdx"])[0].upper() or d["vhdx"]
+        drive = ntpath.splitdrive(d["vhdx"])[0].upper() or d["vhdx"]
         if drive in seen:
             continue
         seen.add(drive)
         try:
-            f = free(os.path.dirname(d["vhdx"]))
+            f = free(ntpath.dirname(d["vhdx"]))
         except OSError:
             continue
         if f < LOW_FREE_BYTES:

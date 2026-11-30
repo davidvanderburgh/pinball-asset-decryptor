@@ -42,6 +42,7 @@ rule broken), and the emulators' shared caches (/var/tmp/pad_ap, pad_spooky,
 """
 import argparse
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -108,7 +109,7 @@ def windows_roots():
     t = os.environ.get("TEMP") or os.environ.get("TMP")
     if t:
         out.append(t)
-    return [r for r in out if os.path.splitdrive(r)[0].upper() == "C:"]
+    return [r for r in out if ntpath.splitdrive(r)[0].upper() == "C:"]
 
 
 def scan_windows():

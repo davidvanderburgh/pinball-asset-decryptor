@@ -310,8 +310,8 @@ def lamp_value(levels, group, rgb):
     vals = [levels.get(g, 0) for g in group]
     if max(vals) < padcontroller.LAMP_ON:
         return 0
-    if rgb and len(group) == 3:
-        return padcontroller.rgb_value(*padcontroller.rgb_levels(vals, rgb))
+    if rgb and (len(group) == 3 or padcontroller.rgb_mix(rgb, len(group))):
+        return padcontroller.rgb_lamp_value(vals, rgb)
     return 1
 
 

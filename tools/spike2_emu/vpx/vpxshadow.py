@@ -1477,10 +1477,11 @@ def gen(m, had, quiet=None, dof=None):
                 "'     The dictionaries are made in PadLampsInit, not by top-level",
                 "'     code here: Iron Maiden's script stops running its top level",
                 "'     before this tail, and a Set up here never happened",
-                "Dim PadLamps, PadLampState, PadTick, PadDark, PadCalls",
+                "Dim PadLamps, PadLampState, PadTick, PadDark, PadCalls, PadLampHome",
                 "Sub PadLampsInit",
                 "\tSet PadLamps = CreateObject(\"Scripting.Dictionary\")",
                 "\tSet PadLampState = CreateObject(\"Scripting.Dictionary\")",
+                "\tSet PadLampHome = CreateObject(\"Scripting.Dictionary\")",
                 "\tPadTick = 0"]
         for num, names in sorted(lamp_groups(m).items()):
             out.append("\tPadLamps.Add \"%d\", Array(%s)" % (num, ", ".join(names)))
@@ -1521,10 +1522,15 @@ def gen(m, had, quiet=None, dof=None):
                 # Its own On Error keeps one light's failure to that light.
                 "\tOn Error Resume Next",
                 "\tIf v > 1 Then",
+                # PAD-1714: a GI bulb the machine tints (Rush's red, white and
+                # blue strings) keeps its own colours to go back to when the
+                # game's GI is plain white again (the bridge sends 1 then)
+                "\t\tIf Not PadLampHome.Exists(o.Name) Then PadLampHome.Add o.Name, Array(CLng(o.Color), CLng(o.ColorFull))",
                 "\t\tIf CLng(o.ColorFull) <> v Then o.ColorFull = v : o.Color = PadDim(v)",
                 "\t\tIf o.State <> 1 Then o.State = 1",
-                "\tElseIf o.State <> v Then",
-                "\t\to.State = v",
+                "\tElse",
+                "\t\tIf v = 1 And PadLampHome.Exists(o.Name) Then o.Color = PadLampHome(o.Name)(0) : o.ColorFull = PadLampHome(o.Name)(1) : PadLampHome.Remove o.Name",
+                "\t\tIf o.State <> v Then o.State = v",
                 "\tEnd If",
                 "End Sub",
                 "Function PadDim(v)   ' the light's Color beside ColorFull, as the table's SetLightColor makes it"]

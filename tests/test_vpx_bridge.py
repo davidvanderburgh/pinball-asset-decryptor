@@ -3804,7 +3804,9 @@ def test_the_foo_fighters_pro_map_is_the_le_map_on_the_pros_numbers():
     gone = {v["name"] for k, v in le["solenoids"].items() if k not in pro["solenoids"]}
     assert gone == {"OUTLANE UP POST", "OVERLORD MAGNET", "OVERLORD HIT", "UP PF DIVERTER"}
     assert all(pro["solenoids"][k] == v for k, v in le["solenoids"].items() if k in pro["solenoids"])
-    assert {k: v["leds"] for k, v in pro["lamps"].items() if k != "_"} ==         {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}
+    # the same lamps; the Pro's GI also mixes in its GI-RED strings (PAD-1714)
+    assert {k: v["leds"][:1] if v.get("rgb") == "WR" else v["leds"] for k, v in pro["lamps"].items() if k != "_"} == \
+        {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}
 
 
 
@@ -4406,7 +4408,8 @@ def test_shadow_maps_are_consistent(title):
         if name == "_":
             continue
         assert all(0 <= n <= 15 and 0 <= i < 200 for n, i in v["leds"]), name
-        assert len(v["leds"]) in (1, 3), "%s: one LED or an RGB triple" % name
+        assert len(v["leds"]) in (1, 3) or __import__("padcontroller").rgb_mix(v.get("rgb"), len(v["leds"])), \
+            "%s: one LED, an RGB triple or a GI's coloured strings (PAD-1714)" % name
     had = {k: False for k in ("Table1_Init", "Table1_KeyDown", "Table1_KeyUp", "Table1_Exit")}
     out = vs.gen(m, had)
     assert "None" not in out and "Sub Table1_Init\n" in out
@@ -4469,6 +4472,7 @@ def test_a_foo_fighters_copy_patched_before_the_fork_fix_asks_for_a_new_patch(tm
     marks = []
     for t in ("foo_fighters_pro", "foo_fighters_le"):
         marks += json.load(open(os.path.join(VPX, t + ".shadow.json"), encoding="utf-8"))["repatch"]
+    marks = [r for r in marks if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     name = "JP's Foo Fighters (PAD).vpx"
     (tmp_path / (name[:-4] + ".script.vbs")).write_text(
         "Sub PadForkDown(e) : If e Then OverPost1.IsDropped = 0 : End If : End Sub\n", encoding="utf-8")
@@ -4534,6 +4538,7 @@ def test_item_fields_sets_the_tables_own_objects_fields():
 def test_a_foo_fighters_copy_patched_before_the_kick_target_fix_asks_for_a_new_patch(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "foo_fighters_pro.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [r for r in m["repatch"] if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     name = "JP's Foo Fighters (PAD).vpx"
     script = (tmp_path / (name[:-4] + ".script.vbs"))
     script.write_text("Sub LightningTarget_Slingshot\n    If Tilted Then Exit Sub\n", encoding="utf-8")
@@ -6383,6 +6388,8 @@ def _vbs_with_vpx_lights(code, calls):
 
         def _dynamic_(self, name, lcid, wFlags, args):
             k = name.lower()
+            if k == "name":
+                return "light%d" % id(self)
             if k in ("color", "colorfull") and not self.colour:
                 raise policy.COMException(scode=-2147352573)          # DISP_E_MEMBERNOTFOUND
             if wFlags & 4:                                            # property put
@@ -6429,7 +6436,9 @@ def test_shadow_rgb_insert_lights_with_colours_as_vpx_hands_them_over():
     code = "\n".join(re.search(r"(?ms)^%s .*?^End %s\s*$" % (kw, kw.split()[0]), out[out.index(start):]).group(0)
                      for start, kw in (("Sub PadLampSet(", "Sub"), ("Function PadDim(", "Function")))
     # the stand-in is VPX's: the old line fails on it as it did in Visual Pinball
+    code = "Dim PadLampHome : Set PadLampHome = CreateObject(\"Scripting.Dictionary\")\n" + code
     old = code.replace("If CLng(o.ColorFull) <> v Then", "If o.ColorFull <> v Then").replace("\tOn Error Resume Next\n", "")
+    old = "\n".join(x for x in old.split("\n") if "PadLampHome.Exists" not in x)
     log, _ = _vbs_with_vpx_lights(old, 'O.Log VarType(L1.ColorFull)\nPadLampSet L1, 65535\nO.Log Err.Number')
     assert log == ["19", "458"]
     # a lit yellow arrow takes the game's colour and lights; a light that
@@ -6441,6 +6450,9 @@ def test_shadow_rgb_insert_lights_with_colours_as_vpx_hands_them_over():
     assert p["L1"] == {"colorfull": 65535, "color": 18 * 256 + 18, "state": 1}
     assert p["L2"]["colorfull"] == 16711680 and p["L2"]["color"] == 18 * 65536 and p["L2"]["state"] == 0
     assert p["LX"]["state"] == 1                                       # lit, in its own colour
+    # PAD-1714: a GI bulb tinted red, then plain on again, has its own colours back
+    log, p = _vbs_with_vpx_lights(code, "PadLampSet L1, 255 : PadLampSet L1, 1 : O.Log Err.Number")
+    assert log == ["0"] and p["L1"] == {"colorfull": 0xFFFFFF, "color": 0xFFFFFF, "state": 1}
 
 
 def test_colour_maps_ask_a_table_patched_before_the_colour_fix_to_patch_again(tmp_path):
@@ -6546,7 +6558,9 @@ def test_every_shadow_maps_lamps_are_consistent():
                 assert first.setdefault(leds[0], (leds, bool(v.get("rgb")))) == (leds, bool(v.get("rgb"))), \
                     "%s: %s starts on another insert's LED" % (path, name)
                 # a Spooky LED is red, green and blue in one (PAD-952)
-                assert not v.get("rgb") or len(leds) == 3 or (len(leds) == 1 and m.get("platform") == "spooky"), \
+                # or a GI's coloured strings, one letter each (PAD-1714: "WRB")
+                assert not v.get("rgb") or len(leds) == 3 or (len(leds) == 1 and m.get("platform") == "spooky") \
+                    or __import__("padcontroller").rgb_mix(v["rgb"], len(leds)), \
                     "%s: %s rgb needs R, G, B" % (path, name)
                 assert not (v.get("rgb") and path.endswith(".vpxmap.json")), "a ROM table's lamps are 0/1"
                 if sect == "retrofit_lights" and path.endswith(".shadow.json"):
@@ -8499,6 +8513,7 @@ def test_gotg_scoring_with_no_player_of_its_own_stays_quiet(tmp_path):
 def test_gotg_patched_before_the_fix_is_asked_to_patch_again(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "guardians_le.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [r for r in m["repatch"] if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     name = m["output"]
     script = tmp_path / (name[:-4] + ".script.vbs")
     script.write_text("Sub AddScore(points)\n\tdim multiplierVal\n\tResetBallSearch\n", encoding="utf-8")
@@ -8560,6 +8575,7 @@ def test_gotg_gi_is_the_whole_string_and_its_look_follows_it(f):
 def test_gotg_patched_before_the_dark_playfield_fix_is_asked_to_patch_again(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "guardians_le.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [r for r in m["repatch"] if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     mark = [k for k in m["repatch"] if "PAD-1093" in k["since"]]
     assert len(mark) == 1
     name = m["output"]

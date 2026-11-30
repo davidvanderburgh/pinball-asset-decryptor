@@ -174,7 +174,7 @@ def test_a_show_that_stops_the_game_is_never_offered_nor_played():
     sh = SH.ShowReading(names={})
     assert "stops the game" in MH.HowItWorksMixin._how_show(sh, 12, 1, "hangs", "Bust Out")["tip"]["lines"][1]
     src = open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
-    assert 'pm_port_text("show_hangs")' in src and "if (show_hangs(num))" in src
+    assert 'port_text_lists("show_hangs", num)' in src and "if (show_hangs(num))" in src
 
 
 def test_a_show_over_a_busy_playfield_is_not_called_dark(tmp_path):

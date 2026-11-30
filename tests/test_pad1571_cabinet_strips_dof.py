@@ -216,7 +216,7 @@ def test_settings_keep_the_strips():
     kit = padcabinet.update({}, dof_strips=200, strip_parts=4)
     assert padcabinet.settings(kit)["dof_strips"] == 200
     assert padcabinet.settings(kit)["strip_parts"] == 4
-    assert padcabinet.settings(padcabinet.update(kit, strip_parts=20))["strip_parts"] == 8
+    assert padcabinet.settings(padcabinet.update(kit, strip_parts=30))["strip_parts"] == padcabinet.STRIP_PARTS_MAX
     assert padcabinet.settings(padcabinet.update(kit, strip_parts=0))["strip_parts"] == 1
     assert padcabinet.settings(padcabinet.update(kit, dof_strips=-5))["dof_strips"] == 0
     assert padcabinet.SUGGESTED_DOF["strips"] == 200

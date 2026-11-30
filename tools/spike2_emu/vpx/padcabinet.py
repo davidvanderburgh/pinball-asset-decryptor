@@ -56,8 +56,10 @@ SUGGESTED_DOF = {"start": 190, "lockdown": 191, "shaker": 192, "strips": 200}
 STRIP_COLOURS = (("red", "#FF0000"), ("orange", "#FF8000"), ("yellow", "#FFFF00"),
                  ("green", "#00FF00"), ("cyan", "#00FFFF"), ("blue", "#0000FF"),
                  ("purple", "#FF00FF"), ("white", "#FFFFFF"))
-#: how many parts a side may be cut into, bottom to top
-STRIP_PARTS_MAX = 8
+#: how many parts a side may be cut into, bottom to top: 24 (PAD-1730), as the
+#: Expression Lighting blades' 48 pixels a side light in pairs (Mike St P:
+#: "Spike 2 Expression sends 24 individually controlled lights")
+STRIP_PARTS_MAX = 24
 
 RES_KEYS = ("pf_w", "pf_h", "bg_w", "bg_h", "bg_screen", "bg_x", "bg_y",
             "dmd_w", "dmd_h", "dmd_x", "dmd_y", "dmd_flip")
@@ -77,7 +79,7 @@ def settings(kit):
                 while the game drives it (PAD-1460), 0 = not sent
     dof_strips  the first DOF E event of the cabinet's light strips
                 (PAD-1571), 0 = not sent; strip_numbers numbers the rest
-    strip_parts how many parts each side's strip is cut into, 1..8
+    strip_parts how many parts each side's strip is cut into, 1..24
     gi_bulbs   {title: [bulb name, ...]} that follow BACKBOX GI
     """
     c = kit.get("cabinet") if isinstance(kit.get("cabinet"), dict) else {}
@@ -233,9 +235,13 @@ def strip_colour(rgb):
 
 
 def _parts(n, parts):
-    """[(start, end)] of a side of *n* pixels cut into *parts*, bottom first."""
-    parts = max(1, min(parts, n or 1))
-    return [(n * k // parts, n * (k + 1) // parts) for k in range(parts)]
+    """[(start, end)] of a side of *n* pixels cut into *parts*, bottom first.
+    More parts than pixels (24 on a 23-light speaker ring, PAD-1730): a part
+    shares its pixel with the next, so no part of the strip stays dark."""
+    parts = max(1, parts)
+    if n <= 0:
+        return [(0, 0)] * parts
+    return [(min(n * k // parts, n - 1), max(n * k // parts + 1, n * (k + 1) // parts)) for k in range(parts)]
 
 
 def strip_numbers(base, parts):

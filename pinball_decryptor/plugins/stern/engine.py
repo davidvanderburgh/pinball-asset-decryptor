@@ -19769,6 +19769,127 @@ def _chain_body_cache(assets_dir, gr_path, stock_ident, log):
         return None
 
 
+class _ChainResultCache:
+    """A WHOLE chain encode's verified result, under
+    ``<assets>/.write_cache/<sub>`` (PAD-1736).
+
+    :class:`_ChainBodyCache` replays one record's encode, but the chain is
+    still walked every build: two firmware emulators booted and run down the
+    whole chain for each sound bank of the modes' own, and a third derive to
+    verify it.  On the Godzilla Heisei card with 22 code modes that was 31
+    banks of one song each and 22 of the build's 27 minutes, every press,
+    with nothing in them changed.  A chain's walk is a function of nothing but
+    the bytes it walks (the staged bank, the staged ``image.bin``), the card
+    and encoder (:func:`_audio_cache_base_key`) and the sounds going in (each
+    file's bytes, its loop, gain and level reference), so when all of those are
+    what made the kept result, the result is used as it is: for a bank, the
+    finished file the last build verified (its md5 checked again on the way
+    out of the cache), for ``image.bin`` its bodies and derived table.  The
+    master-directory integrity check and the final decode check still run on
+    the finished card.  ``PAD_STERN_AUDIO_CACHE=0`` turns it off with the
+    other audio caches.  A build keeps the entries it used and drops the rest
+    (:meth:`prune`)."""
+
+    _MAGIC = b"PADCR1\n"
+    _REV = 1
+
+    def __init__(self, root, base_key, sub):
+        self.dir = os.path.join(root, sub)
+        os.makedirs(_lp(self.dir), exist_ok=True)
+        self.base_key = base_key
+        self.used = set()
+        self.hits = 0
+
+    file_md5 = staticmethod(_ChainBodyCache._file_md5)
+
+    def key(self, *parts):
+        """The key of a chain encode made of *parts* (reprs of everything it
+        is a function of besides the card and encoder)."""
+        h = hashlib.md5()
+        h.update(self.base_key.encode())
+        h.update(b"result%d derive%d " % (self._REV, _DERIVE_REV))
+        for p in parts:
+            h.update(repr(p).encode())
+            h.update(b"\0")
+        return h.hexdigest()
+
+    def get(self, key, file_to=None):
+        """The value kept under *key*, or ``None``.  *file_to*: the kept file
+        is copied there, and the entry is a miss unless the copy's md5 is the
+        one kept with it."""
+        path = os.path.join(self.dir, key + ".pkl")
+        try:
+            with open(_lp(path), "rb") as f:
+                if f.read(len(self._MAGIC)) != self._MAGIC:
+                    return None
+                ent = pickle.load(f)
+            if file_to is not None:
+                kept = os.path.join(self.dir, key + ".file")
+                tmp = file_to + ".cache.tmp"
+                h = hashlib.md5()
+                with open(_lp(kept), "rb") as src, open(_lp(tmp), "wb") as dst:
+                    for chunk in iter(lambda: src.read(8 << 20), b""):
+                        h.update(chunk)
+                        dst.write(chunk)
+                if h.hexdigest() != ent.get("file_md5"):
+                    os.remove(_lp(tmp))
+                    return None
+                os.replace(_lp(tmp), _lp(file_to))
+        except Exception:                               # noqa: BLE001
+            return None
+        self.used.add(key)
+        self.hits += 1
+        return ent.get("value")
+
+    def put(self, key, value, file_from=None):
+        """Keep *value* (and a copy of the file *file_from*) under *key*."""
+        path = os.path.join(self.dir, key + ".pkl")
+        try:
+            ent = {"value": value}
+            if file_from is not None:
+                kept = os.path.join(self.dir, key + ".file")
+                h = hashlib.md5()
+                with open(_lp(file_from), "rb") as src, open(_lp(kept + ".tmp"), "wb") as dst:
+                    for chunk in iter(lambda: src.read(8 << 20), b""):
+                        h.update(chunk)
+                        dst.write(chunk)
+                os.replace(_lp(kept + ".tmp"), _lp(kept))
+                ent["file_md5"] = h.hexdigest()
+            with open(_lp(path + ".tmp"), "wb") as f:
+                f.write(self._MAGIC)
+                pickle.dump(ent, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(_lp(path + ".tmp"), _lp(path))
+            self.used.add(key)
+        except Exception:                               # noqa: BLE001
+            pass
+
+    def prune(self):
+        """Drop every kept result this build did not use."""
+        try:
+            names = os.listdir(_lp(self.dir))
+        except OSError:
+            return
+        for name in names:
+            stem = name.split(".", 1)[0]
+            if stem not in self.used:
+                try:
+                    os.remove(_lp(os.path.join(self.dir, name)))
+                except OSError:
+                    pass
+
+
+def _chain_result_cache(body_cache, sub):
+    """A :class:`_ChainResultCache` beside *body_cache* (the build's
+    :class:`_ChainBodyCache`, whose card and encoder key it shares), or
+    ``None`` when there is none or it can't be made."""
+    if body_cache is None or not getattr(body_cache, "dir", None):
+        return None
+    try:
+        return _ChainResultCache(os.path.dirname(body_cache.dir), body_cache.base_key, sub)
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
 class _LazyRefs(dict):
     """``{idx: the stock row whose decode is idx's loudness reference}``, each
     decoded by ``render(idx, row)`` the first time an encode asks for it
@@ -22310,6 +22431,28 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
         want[int(p["shadows"])] = (idx, wav)
     if not want:
         return {}, params
+    # PAD-1736: the whole walk, kept from an earlier build of the same staged
+    # image.bin, table and sounds
+    rcache = _chain_result_cache(body_cache, "image")
+    rkey = None
+    if rcache is not None:
+        try:
+            def _ref(r):
+                return ("wav", rcache.file_md5(_wav_ref(r))) if _wav_ref(r) else repr(r)
+            rkey = rcache.key(
+                "image", rcache.file_md5(staged),
+                rcache.key(*sorted(repr(sorted(p.items())) for p in params)),
+                [(idx, rcache.file_md5(wav), idx in loops, gains.get(idx),
+                  _ref(level_refs.get(idx))) for idx, wav in sorted(edits.items())])
+        except Exception:                               # noqa: BLE001
+            rkey = None
+        kept = rcache.get(rkey) if rkey is not None else None
+        if kept is not None:
+            rcache.prune()
+            log("%d appended sound(s) along the firmware's chain: encoded and verified by "
+                "an earlier build from the same files on the same image.bin, and used as "
+                "they are (no firmware run for them)." % len(want), "info")
+            return kept
     stock_rows = [p for p in params if not p.get("grown")]
     # *progress* is this stage's own 0..100 (the build maps it, see _span):
     # the chain walk to the appended records is nearly all of it, the encode
@@ -22437,6 +22580,9 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
     if state.get("kept"):
         log("%d of them are the encodes an earlier build made of the same files on the "
             "same chain, kept." % state["kept"], "info")
+    if rkey is not None:
+        rcache.put(rkey, (patches, out))
+        rcache.prune()
     return patches, out
 
 

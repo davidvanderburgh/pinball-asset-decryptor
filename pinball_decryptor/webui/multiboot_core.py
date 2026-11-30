@@ -1043,6 +1043,9 @@ class MultibootForm:
     video_mode: str = ""           # PAD-1677: a video mode folder for the game (BOF / Big Lebowski: --video-mode)
     selector_dir: str = DEFAULT_SELECTOR_DIR
     force: bool = False
+    #: PAD-1721: build although the images are not the same game code - set
+    #: only by the 'Build anyway?' question a refused build asks, never kept.
+    allow_version_mismatch: bool = False
     #: The menu's colours: a built-in theme's name, or ``custom`` with every
     #: role in ``colors`` (``{role: rrggbb}``; empty for a built-in).
     theme: str = DEFAULT_THEME
@@ -3082,6 +3085,8 @@ def _jjp_build_args(form):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
+    if form.allow_version_mismatch:
+        args.append(VERSION_OVERRIDE)
     if form.force:
         args.append("--force")
     return args
@@ -3183,6 +3188,8 @@ def build_args(form):
     args.append("--bypass-validation")
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
+    if form.allow_version_mismatch:
+        args.append(VERSION_OVERRIDE)
     if form.force:
         args.append("--force")
     return args
@@ -4787,6 +4794,33 @@ def parse_inspect(text):
 #: ...and ``[selector] error:`` is ensureselect.sh's, the step that gets the
 #: menu program built before any of this runs (:func:`install_selector_line`).
 _REFUSAL_PREFIXES = ("[card] error:", SELECTOR_ERROR, "refused:")
+
+#: The flag the Spike 2 and JJP builders take to build a card whose images
+#: are not the same game code; their refusal names it, which is how the tab
+#: knows a refused build can be asked again (PAD-1721).
+VERSION_OVERRIDE = "--allow-version-mismatch"
+
+
+def version_refusal(text):
+    """True when a failed build's output is the same-version gate refusing
+    the card (it names :data:`VERSION_OVERRIDE`), so the tab can offer to
+    build it anyway rather than stop at the sentence (PAD-1721: a stock
+    King Kong 1.01 beside a mod on 1.00 had no way forward in the app)."""
+    return VERSION_OVERRIDE in (text or "")
+
+
+#: What the 'Build anyway?' question says the difference costs: the tool's
+#: VERSION_COST, cut to what a person deciding needs.
+VERSION_ANYWAY = (
+    "The images on this card are not the same game code version.\n\n"
+    "%s\n\n"
+    "A card like this boots and plays every image, but swapping between "
+    "them costs something:\n"
+    "- a setting only one of the builds has goes back to its default when "
+    "you boot the other one, and a setting renamed between them resets;\n"
+    "- if the builds carry different node board firmware, the machine can "
+    "reflash its node boards on every swap.\n\n"
+    "The same version on every image costs nothing. Build this card anyway?")
 
 
 #: How a write blocker reads (PAD-776), here and in mkmulticard's own
@@ -11670,8 +11704,9 @@ class MultibootPanel:
         if changed:
             self._refresh_tree(select=self._selected())
 
-    def _build_card(self, after=None):
+    def _build_card(self, after=None, allow_mismatch=False):
         form = self.form()
+        form.allow_version_mismatch = allow_mismatch
         # A LOADED CARD IS NOT AN OUTPUT.  After a load the path box holds
         # the card that was read - it IS that card's identity, which is how
         # Apply and the preview name the same file - and a build into it
@@ -11693,7 +11728,9 @@ class MultibootPanel:
             self._error("\n".join(errs))
             return
         if os.path.exists(form.out):
-            if not self._confirm_overwrite(form.out):
+            # the ASKED-AGAIN build after a version refusal: the person
+            # already said yes to this path (or the refused run left it)
+            if not allow_mismatch and not self._confirm_overwrite(form.out):
                 return
             form.force = True
         self._plan_info = None
@@ -11744,8 +11781,25 @@ class MultibootPanel:
                 self._error("%s failed (exit %d) - %s"
                             % (failed or "the build", rc,
                                why or "see the tool output."))
+                # THE SAME-VERSION GATE IS A QUESTION, NOT A WALL (PAD-1721).
+                # The tool refuses so the cost is read first; the app has
+                # just shown it, so it asks - and a yes builds the very same
+                # card with the override, as the tool itself suggests.
+                if (not allow_mismatch
+                        and version_refusal(texts.get(failed, ""))
+                        and self._confirm_version_mismatch(why)):
+                    self._write("building anyway: the images are not the "
+                                "same game code version")
+                    self._build_card(after=after, allow_mismatch=True)
         self._run_kind = "build"
         return self._run_commands(cmds, on_step=self._plan_step, on_done=done)
+
+    def _confirm_version_mismatch(self, why):
+        """'Build anyway?' after the same-version gate refused the card:
+        what the tool found, what the difference costs, and the choice."""
+        return messagebox.askyesno(
+            "Build anyway?",
+            VERSION_ANYWAY % (why or "The build refused them."))
 
     def testcard_default_path(self):
         """Beside the card image the tab builds, else beside the first image."""

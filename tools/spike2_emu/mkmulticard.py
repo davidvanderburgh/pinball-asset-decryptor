@@ -83,7 +83,8 @@ each image, never guessed from a file name, from up to three places that are cro
         version as a uint16 - high byte major, low byte minor.  MAJOR.MINOR only: turtles_le
         1.58.1 and turtles_pro 1.58.0 both hold 0x013a.  The CROSS-CHECK: located on 46 of the
         46 cards in David's library, agreeing with the .sidx name on 45 (dungeons_and_dragons_le
-        1.00.0's record says 0.01 - a real disagreement, reported, never silently resolved).
+        1.00.0's record says 0.01, as king_kong_le 1.00.0's does - Stern's placeholder on a first
+        release, reported, and the package name used: an ELF only wins when it is NEWER).
   hex   the title directory's node board firmware ('*-1_33_0.hex' on TMNT 1.59, '*-1_19_0.hex'
         on 1.58).  A DIFFERENT number from the game code version, so it is reported on its own
         line and never used as one - but it is the one difference that needs a service call:
@@ -7997,7 +7998,8 @@ def pick_version(sidx_ver, head_ver, ident):
     major.minor wins (PAD-697): a stock card updated on the machine (1.08 -> 1.16) kept its
     old '-1_08_0.sidx' name while every game file became 1.16, and the gate refused to pair
     it with another 1.16.  The third component comes from the .sidx (header first) when that
-    agrees with the ELF, else it is 0 - the ELF does not carry one."""
+    agrees with the ELF, else it is 0 - the ELF does not carry one.  A record OLDER than the
+    package name is not a card that moved on (PAD-1721): the package name stands."""
     notes = []
     elf_ver = ident["version"] if ident else None
     elf_pair = (ident["raw"] >> 8, ident["raw"] & 0xFF) if ident else None
@@ -8006,6 +8008,18 @@ def pick_version(sidx_ver, head_ver, ident):
     # compare the NUMBERS, not the text: the ELF holds major.minor as two bytes and the package
     # name spells them however Stern spelled them ('1_00_0' would never prefix-match '0.01')
     pkg = [v for v in (head_ver, sidx_ver) if v]
+    pairs = [p for p in (_version_pair(v) for v in pkg) if p]
+    if elf_pair and pairs and elf_pair < min(pairs):
+        # ...but only a NEWER record says the card moved on.  An update on the machine never
+        # leaves the game older than its package name, and Stern's own first releases carry a
+        # placeholder record: dungeons_and_dragons_le 1.00.0 and king_kong_le 1.00.0 both say
+        # 0.01 (PAD-1721: a Kong 1.00 mod read as '0.01.0' and was refused beside 1.01.0 as a
+        # version that does not exist).  The package names the build there.
+        version = pkg[0]
+        notes.append("the game ELF's own build record says %s, older than the package name %s "
+                     "(Stern's first releases carry a placeholder record); %s is used"
+                     % (elf_ver, version, version))
+        return version, "spk index", notes
     if elf_pair and pkg and all(_version_pair(v) != elf_pair for v in pkg):
         version = "%d.%02d.0" % elf_pair
         notes.append("the package name says %s but the game ELF's own build record says %s; "

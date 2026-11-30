@@ -3869,9 +3869,9 @@ def test_the_foo_fighters_pro_map_is_the_le_map_on_the_pros_numbers():
     gone = {v["name"] for k, v in le["solenoids"].items() if k not in pro["solenoids"]}
     assert gone == {"OUTLANE UP POST", "OVERLORD MAGNET", "OVERLORD HIT", "UP PF DIVERTER"}
     assert all(pro["solenoids"][k] == v for k, v in le["solenoids"].items() if k in pro["solenoids"])
-    # the same lamps; the Pro's GI also mixes in its GI-RED strings (PAD-1714)
-    assert {k: v["leds"][:1] if v.get("rgb") == "WR" else v["leds"] for k, v in pro["lamps"].items() if k != "_"} == \
-        {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}
+    # the same lamps, GI-RED strings included: the LE 1.05 binary has them on the same LEDs (PAD-1718)
+    assert {k: (v["leds"], v.get("rgb")) for k, v in pro["lamps"].items() if k != "_"} == \
+        {k: (v["leds"], v.get("rgb")) for k, v in le["lamps"].items() if k != "_"}
 
 
 
@@ -4169,12 +4169,14 @@ def test_a_table_patched_before_a_fix_says_so_and_where_it_came_from(tmp_path, m
     script.write_text("Sub Table1_Init\n     \t\t  bsTrough.Balls = 6\nEnd Sub\n", encoding="utf-8")
     (tables / "Rush LE 2.0.2 (PAD).vpx").write_bytes(b"x")
     got = {t["output"]: t for t in vs.known_tables(str(tables))}
-    assert got[out.name]["repatch"] == ["it serves two balls at Start"]
+    # an "absent" mark (PAD-1716's back wall) also flags a script this old
+    assert got[out.name]["repatch"] == ["it serves two balls at Start",
+                                        "the lights on the back wall never follow the machine"]
     assert got[out.name]["source"] == ""                 # patched before the record
     assert got["Rush LE 2.0.2 (PAD).vpx"]["repatch"] == []
     assert got["JP's Foo Fighters (PAD).vpx"]["repatch"] == [], "not patched"
     # patched again: four balls, and the download recorded
-    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\n", encoding="utf-8")
+    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\nSub PadBackWall(n, v)\nEnd Sub\n", encoding="utf-8")
     src = tmp_path / "The Beatles_007.vpx"
     src.write_bytes(b"x")
     pv.remember_patch(str(out), str(src), "beatles")

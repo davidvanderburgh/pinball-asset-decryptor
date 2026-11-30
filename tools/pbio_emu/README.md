@@ -12,7 +12,7 @@ in their environment, never by name.
 | title | files | status (2026-09-30) |
 |---|---|---|
 | Alien | `clonezilla-live-alien40.iso` (4.0, the whole machine); `pbap412.upd` over it (4.1.2) | attract, played (PAD-272) |
-| ABBA | `pbap141.upd` + `pbap145.upd` (1.45), over Alien's ISO | attract, played - but a **black screen**: its factory media are not on D: (below) |
+| ABBA | `pbap141.upd` + `pbap145.upd` (1.45), over Alien's ISO | attract, played, scores and text on screen; the videos its updates lack are a dark stand-in (below) |
 | Queen | `clonezilla-live-queen20d.iso` (2.0D, the whole machine, 10 GB); `pbq0210G.upd` over it (2.1G) | attract, played (PAD-326), both versions |
 
 "Played" = coins, Start, the ball served by the game's own trough coil to
@@ -142,17 +142,25 @@ credit.  Presses closer than ~1 s apart are debounced away by the game.
 
 ## What is open
 
-* **ABBA needs its factory media.**  `pbap141.upd` is called full but
-  carries only what changed since the factory image: no attract videos
-  (`media/Animations/amode`), no fonts, no sprite sheets (`*.sprites`),
-  54 MB of audio.  So pinprog boots to attract, takes coins and Start,
-  serves, launches and scores (proven from its log and the board), while
-  vidprog - a different, newer build than Alien's - runs on a black
-  screen ("video open error ... GStreamer not inited" for every missing
-  video).  It needs an ABBA restore ISO (or the first full install), which
-  is not on D:.  Five of its six fonts come from Alien's image under the
-  same names; `BoringSansBold.ttf` exists nowhere here and is a DejaVu Sans
-  Bold stand-in - without a font vidprog aborts.
+* **ABBA's factory media are not on D:.**  `pbap141.upd` is called full
+  but carries only what changed since the factory image: 288 of the 486
+  media files its vidprog names are missing - every attract video
+  (`media/Animations/amode`), most mode videos, and the glyph maps of its
+  two sprite fonts (`Score_Sprite/abba_main.sprites`,
+  `boring40/boring40.sprites`).  Without them vidprog ran on a black
+  screen: it starts GStreamer inside the first video that opens ("can't
+  play video, GStreamer not inited") and can't draw a score without a
+  glyph map.  Since PAD-1735 `prepare.sh` fills them in a `mediafill`
+  layer (`pbiomedia.py`, report in `<build>/media`): each missing video is
+  `standin.mp4`, 4 s of a dark screen made once with ffmpeg, and each
+  glyph map is written from its glyph picture, the glyphs found by shape
+  (12 = score digits `0-9,.`, 41 = `A-Z 0-9 ,./\:`).  So attract shows
+  REPLAY AT and the high scores, a game shows its score, ball and song
+  select, and the songs' own videos play - but attract has no real video
+  until an ABBA restore ISO turns up.  Missing pictures stay missing
+  (vidprog goes on without them).  Five of its six fonts come from
+  Alien's image under the same names; `BoringSansBold.ttf` exists nowhere
+  here and is a DejaVu Sans Bold stand-in - without a font vidprog aborts.
 * **Queen (PAD-326)** runs from its restore ISO,
   `clonezilla-live-queen20d.iso` (10 GB, PB's public Google Drive): its
   root partition is a raw `dd` image of 22 GB, restored sparse (9.5 GB on

@@ -183,6 +183,7 @@ def test_a_project_from_before_gets_its_manifest(manufacturers_by_key,
                                                  tmp_path):
     pb = manufacturers_by_key["pb"]
     assert pb.capabilities.replace_text and not pb.text_can_grow
+    assert pb.text_rows_linked and not manufacturers_by_key["stern"].text_rows_linked
     _upd, project = _project(tmp_path)
     os.remove(text_manifest.manifest_path(str(project)))
     assert pb.ensure_text_manifest(str(project)) is True
@@ -190,3 +191,40 @@ def test_a_project_from_before_gets_its_manifest(manufacturers_by_key,
     # other makers: nothing to build
     assert manufacturers_by_key["stern"].ensure_text_manifest(
         str(project)) is False
+
+
+def test_a_line_both_programs_hold_is_edited_in_both(manufacturers_by_key,
+                                                     tmp_path):
+    """PAD-1734: pinprog names a service-menu item and vidprog finds its icon
+    by its own copy of the words; an edit of one copy alone (a project edited
+    before the Text tab linked them) still lands in both."""
+    pb = manufacturers_by_key["pb"]
+    prog = make_program()
+    upd = synthetic.make_pb_upd(tmp_path / "pbq0210G.upd", game_key="queen",
+                                extra_files={"vidprog": prog, "pinprog": prog})
+    project = tmp_path / "Queen"
+    project.mkdir()
+    from pinball_decryptor.plugins.pb.pipeline import ExtractPipeline
+    r = run_pipeline_sync(ExtractPipeline(str(upd), str(project),
+                                          _quiet, _quiet, _quiet, _quiet))
+    assert r.success, r.summary
+    rows = text_manifest.load(str(project))
+    assert {r["path"] for r in rows if r["original"] == "TESTING"} == {
+        "/game/queen/pinprog", "/game/queen/vidprog"}
+    for row in rows:
+        if row["original"] == "TESTING" and row["path"].endswith("pinprog"):
+            row["replacement"] = "PROBING"
+    text_manifest.save(str(project), rows)
+
+    out = tmp_path / "out.upd"
+    r = run_pipeline_sync(pb.make_write_pipeline(
+        str(upd), str(project), str(out), _quiet, _quiet, _quiet, _quiet))
+    assert r.success, r.summary
+    with tarfile.open(out, "r:gz") as tar:
+        names = tar.getnames()
+        for name in ("pinprog", "vidprog"):
+            data = tar.extractfile(
+                [n for n in names if n.endswith("queen/" + name)][0]).read()
+            assert b"\0PROBING\0" in data and b"TESTING" not in data, name
+    assert any('"TESTING" changed in game/queen/vidprog too' in m
+               for _lvl, m in r.log_lines)

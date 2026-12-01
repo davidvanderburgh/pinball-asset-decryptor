@@ -70,7 +70,7 @@ def _header_info(path):
     return _HEADERS[key]
 
 
-def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None):
+def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None, cut=False):
     """PAD-1005: :func:`...plugins.stern.memory_budget.estimate` for an Audio tab's project:
     *slots* ``[(rel, path, info)]``, *modes* ``{rel: {m: path}}``, *mturns* ``{rel: {m: [path,
     ...]}}``, *turns* ``{rel: [path, ...]}``, *assign* ``{rel: path}`` the replacements that keep
@@ -79,7 +79,8 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     at the slot's own channels, a file in turn cut to its slot's (or its mode file's) length, a
     longer replacement whole with the game's own recording out of ``image.bin``; a jukebox song
     stays in ``image.bin``; a game's own sound banks' sounds (``music_catNN_*``) count as those
-    banks (PAD-1005: Deadpool, Metallica, D&D)."""
+    banks (PAD-1005: Deadpool, Metallica, D&D). *cut* (PAD-1741, "Cut to the original's
+    length"): a music mode's file counts no longer than its slot's sound."""
     from ...core import audio as _audio
     from ...core import card_paths
     from ...core import staged_originals
@@ -129,6 +130,8 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
         for m, f in sorted(by.items()):
             if f not in own:                                # (one file in two modes: one record)
                 own[f] = dur(f)
+                if cut and secs.get(rel):
+                    own[f] = min(own[f], secs[rel])
                 held += put(rel, os.path.basename(f), _MB.pcm_bytes(own[f], ch))
             d = own[f]
             for t in (mturns.get(rel) or {}).get(m) or ():
@@ -425,6 +428,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         super().__init__(window)
         # Tk variables (same names and defaults as MainWindow's)
         self.audio_trim_var = self.var("trim", "bool", False)
+        # PAD-1741: where every replacement plays at its own length (Stern
+        # Spike 2 / 3), cut a longer one to the original's length instead
+        self.audio_cut_var = self.var("cut", "bool", False)
         self.audio_search_var = self.var("search", "str", "")
         self.audio_type_var = self.var("type", "str", "All types")
         self.audio_change_filter_var = self.var("show", "str", "All")
@@ -1024,6 +1030,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         saved_loops, saved_keep = {}, {}
         saved_levels = saved_keep_whole = None
         persisted_trim = bool(self.audio_trim_var.get())
+        persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
             staged = self._load_staged_changes(scan_dir)
             self._assign = staged_changes.live_assignments(
@@ -1034,6 +1041,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             saved_levels = staged.get("audio_levels") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
             persisted_trim = bool(staged.get("audio_trim", False))
+            persisted_cut = bool(staged.get("audio_cut", False))
             self._restore_change_filter(staged)
             self.audio_group_dups_var.set(False)
             self._load_modes(staged)
@@ -1087,6 +1095,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
+        self.audio_cut_var.set(persisted_cut)
+        self.set(cut_visible=self._audio_grow_active())
         self._changed = set()
         self._foreign = set()
         if self._dup_scan_dir and self._dup_scan_dir != scan_dir:
@@ -1460,6 +1470,15 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         else:
             data.pop("sound_modes", None)
         data["audio_trim"] = bool(self.audio_trim_var.get())
+        # PAD-1741: only a ticked box is written, so a project that never
+        # used it keeps its staged changes as they were
+        hist.append(history_log.diff_scalar(
+            "audio  option \"Cut to the original's length\"",
+            bool(data.get("audio_cut")), bool(self.audio_cut_var.get())))
+        if self.audio_cut_var.get():
+            data["audio_cut"] = True
+        else:
+            data.pop("audio_cut", None)
         data["audio_change_filter"] = self.audio_change_filter_var.get()
         if self.audio_hide_unused_var.get():
             data["audio_hide_unused"] = True
@@ -1813,15 +1832,17 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         modes = {rel: dict(v) for rel, v in self._modes.items() if v}
         mturns = {rel: {m: list(f) for m, f in by.items()} for rel, by in self._mode_turns.items()}
         turns = {rel: list(v) for rel, v in self._turns.items() if v}
-        assign = {rel: p for rel, p in self._assign.items()
-                  if isinstance(p, str) and p.strip() and (not trim or rel in keep)}
+        cut = bool(self.audio_cut_var.get())
+        assign = {} if cut else {
+            rel: p for rel, p in self._assign.items()
+            if isinstance(p, str) and p.strip() and (not trim or rel in keep)}
         juke = [str(g.get("audio") or "") for g in self._juke]
         uses = dict(self._uses) if isinstance(self._uses, dict) else None
 
         def _work():
             try:
                 got = _memory_estimate(project, slots, modes, mturns, turns, assign, juke,
-                                       uses=uses)
+                                       uses=uses, cut=cut)
             except Exception:                           # noqa: BLE001 - the chip is left off
                 got = None
             self._post(self._memory_show, gen, got)
@@ -1883,6 +1904,20 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.audio_type_var.set(value)
         self._remember_pref("audio_type", value)
         self._refresh_list()
+        return True
+
+    @rpc
+    def set_cut(self, on):
+        """PAD-1741: "Cut to the original's length": a replacement longer than
+        the sound it replaces (and a music mode's file) is cut to that sound's
+        length on Write instead of growing the sound bank."""
+        if not self._audio_grow_active():
+            return False
+        self.audio_cut_var.set(bool(on))
+        self._save_staged_changes()
+        if self._current_rel and self._assign.get(self._current_rel):
+            self._load_rep_pane(self._current_rel)
+        self._memory_soon()
         return True
 
     @rpc
@@ -2308,11 +2343,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def _compute_preview_limit(self, rel, rep_dur):
         if rel is None:
             return None
-        if not self.audio_trim_var.get():
-            return None
-        if self._keep.get(rel):
-            return None
         if self._audio_grow_active():
+            # PAD-1741: only "Cut to the original's length" cuts it here
+            if not self.audio_cut_var.get():
+                return None
+        elif not self.audio_trim_var.get() or self._keep.get(rel):
             return None
         slot = self._by_rel.get(rel)
         slot_dur = slot.duration if slot else 0.0
@@ -2321,7 +2356,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         return None
 
     def _preview_grow_from(self, rel, rep_dur):
-        if rel is None or not self._audio_grow_active():
+        if rel is None or not self._audio_grow_active()                 or self.audio_cut_var.get():
             return None
         slot = self._by_rel.get(rel)
         slot_dur = slot.duration if slot else 0.0

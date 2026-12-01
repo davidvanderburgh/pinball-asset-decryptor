@@ -4718,6 +4718,58 @@ def _grown_source_gate(params):
 _TRIM_WARN_SAMPLES = 44100
 
 
+#: PAD-1741: why a build cuts a longer replacement when the user asked it to
+_CUT_WHY = "the Audio tab's \"Cut to the original's length\" is ticked"
+
+
+def _cut_to_original(assets_dir):
+    """PAD-1741: does the project ask for every longer replacement (and every music mode's
+    file) to be cut to the length of the sound it replaces?  The Audio tab's "Cut to the
+    original's length" box, ``"audio_cut"`` in ``.staged_changes.json`` (read the way
+    :func:`_grow_priority_idxs` reads ``grow_keep_whole``, so a headless build agrees with
+    the app).  False for a project that never ticked it: such a build is unchanged."""
+    if not assets_dir:
+        return False
+    try:
+        from ...core import staged_changes as _sc
+        return bool((_sc.load(assets_dir) or {}).get("audio_cut"))
+    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
+        return False
+
+
+def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
+    """PAD-1741: *grows* (:func:`_classify_audio_edits`, idx -> ``(room, wanted)``) under
+    "Cut to the original's length": the ones left to grow.  A replacement of a song the game
+    plays in parts, which plays in place of the whole song (PAD-1542, *song_rooms* ``{idx:
+    the whole song's samples}``), keeps up to the whole song's length, cut there into *work*
+    when it runs past it (*audio_edits* then names the cut copy); every other one is cut to
+    its own sound's length, as on a build that can't grow the bank, and the log names them."""
+    from . import sound_modes as _SMo
+    kept, cut = {}, {}
+    for idx, (room, want) in sorted(grows.items()):
+        whole = int((song_rooms or {}).get(idx) or 0)
+        if whole <= room:
+            cut[idx] = (room, want)
+            continue
+        if want > whole:
+            try:
+                audio_edits[idx] = _SMo.cut(_asset_path(assets_dir, audio_edits[idx]), whole,
+                                            out_dir=work)
+            except (OSError, EOFError) as e:
+                log("idx %d: the replacement could not be cut to its song's length (%s), so it "
+                    "is cut to its own sound's." % (idx, e), "warning")
+                cut[idx] = (room, want)
+                continue
+            log("idx %d: the replacement (%.2f s) is cut to the whole song's %.2f s, which it "
+                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, _CUT_WHY),
+                "info")
+            want = whole
+        kept[idx] = (room, want)
+    if cut:
+        log(_trimmed_notice(cut, _CUT_WHY)[0], "info")
+    return kept
+
+
 def _trimmed_notice(grows, why):
     """``(message, level)`` for the replacements in *grows* (idx -> ``(room,
     wanted)`` in samples, from :func:`_classify_audio_edits`) that this write
@@ -4902,14 +4954,17 @@ def _whole_song_writes(img_path, params, sites, wide, plans, mask):
     return writes, why
 
 
-def _whole_songs(gr_path, img_path, params, sites, audio_edits, log):
+def _whole_songs(gr_path, img_path, params, sites, audio_edits, log, rooms=None):
     """PAD-1542: ``{file offset: bytes}`` written into *img_path* (the build's working copy of
     ``image.bin``) so a replaced song's music plays in place of the whole song: every sound id
     the game plays it by in parts (:func:`_whole_song_plans`) plays the replaced record alone,
     so the game's own opening, ending and other pieces of that song drop out, whatever their
     length.  The caller patches the card's ``image.bin`` with the same bytes and reads the
     play tables again.  ``{}`` (the file untouched) when there is nothing to do, the card's
-    descriptors cannot be read, or the rewritten ones do not read back as planned."""
+    descriptors cannot be read, or the rewritten ones do not read back as planned.
+
+    *rooms* (PAD-1741), when given, gets ``{idx: samples}``: the whole song's length (each
+    piece's, once) that each replaced record now plays in place of."""
     byidx = {q["idx"]: q for q in params}
     if not sites or not any(
             int((byidx.get(i) or {}).get("length", 0) or 0) >= _SONG_PART_SECONDS * 44100
@@ -4983,6 +5038,10 @@ def _whole_songs(gr_path, img_path, params, sites, audio_edits, log):
                "" if len(sids) > 1 else "s", "s" if len(gone) > 1 else "",
                ", ".join(str(j) for j in sorted(gone)),
                sum(int(byidx[j].get("length", 0) or 0) for j in gone) / 44100.0), "info")
+        if rooms is not None:
+            from .spike2.emulator import emitted_length
+            rooms[r] = sum(emitted_length(int(byidx[j].get("length", 0) or 0))
+                           for j in {r} | gone)
     return writes
 
 
@@ -9300,6 +9359,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grows = {}
                     grow_places = None
                     _greads = None      # the staged bank's consumed map, once derived
+                    _cut = _cut_to_original(assets_dir)     # PAD-1741
+                    _song_rooms = {}    # PAD-1741: a replaced song's whole length
                     # PAD-1542: a replaced song's music plays in place of the
                     # whole song: the game's own other pieces of it drop out of
                     # its descriptors (image.bin's working copy, and the card's
@@ -9312,11 +9373,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             gr_path, img_path, params,
                             _card_descriptor_sites(gr_path, img_path, log,
                                                    card_key=_sites_key),
-                            audio_edits, log)
+                            audio_edits, log, rooms=_song_rooms)
                         if _song_writes:
                             _sites_key = None
                     _fits, _grows = _classify_audio_edits(
                         {p["idx"]: p for p in params}, audio_edits, assets_dir)
+                    if _cut and _grows:
+                        # PAD-1741: "Cut to the original's length"
+                        _grows = _cut_audio_edits(_grows, _song_rooms, audio_edits,
+                                                  assets_dir, work, log)
                     # PAD-800: a shorter replacement ends at its own length
                     # on the terms a longer one keeps its whole length
                     _shorts = _shorter_audio_edits(
@@ -9432,6 +9497,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # terms a replacement does
                         _sm_long, _sm_why = _audio_grow_gate(dest_is_device,
                                                              gr_path)
+                        if _cut:
+                            # PAD-1741: a mode's file is cut to its sound's (or
+                            # its song's) length, as the replacements are
+                            _sm_long, _sm_why = False, _CUT_WHY
                         if sound_modes.attract:
                             # PAD-641: the flipper buttons' sounds in attract
                             # ride a carrier the game never plays: its slot

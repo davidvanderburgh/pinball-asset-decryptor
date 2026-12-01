@@ -172,7 +172,9 @@ HELP_CONTENT = {
                          "which clips you leveled."}]},
             "- **Apply to all shown** puts the same offset on every row the list "
             "shows: set Type to Music first to move only the songs (Stern mixes its "
-            "music quietly, under the callouts).\n"
+            "music quietly, under the callouts). Where the listed sounds have music "
+            "mode files, it asks which to set: their own replacements, one music "
+            "mode's files, or every music mode's files.\n"
             "- Boosts are soft-limited, never clipped. The build log says which "
             "setting built the card.",
         ]),

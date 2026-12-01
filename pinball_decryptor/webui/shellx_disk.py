@@ -53,7 +53,7 @@ LOC_HINT = {
 #: the three meters at the top of the window
 BAR_LABEL = {
     LOC_WSL: "The app's Linux (WSL)",
-    LOC_HOST: "Windows temp drive",
+    LOC_HOST: "Windows drive",
     LOC_EMU: "Spike 2 card disk",
 }
 
@@ -516,14 +516,14 @@ class DiskMixin:
         h = u[LOC_HOST]
         if h:
             bars.append(self._bar(
-                LOC_HOST, "Windows temp drive (%s)" % h["drive"],
-                "Windows temp drive (%s): %s used of %s  "
+                LOC_HOST, "Windows drive (%s)" % h["drive"],
+                "Windows drive (%s): %s used of %s  "
                 "(%s free, %d%%)"
                 % (h["drive"], _fmt(h["used"]), _fmt(h["total"]),
                    _fmt(h["free"]), h["pct"]), h))
         else:
             bars.append(self._bar(LOC_HOST, BAR_LABEL[LOC_HOST],
-                                  "Windows temp drive: unknown",
+                                  "Windows drive: unknown",
                                   amount="Unknown"))
         e = u[LOC_EMU]
         if e:
@@ -548,7 +548,14 @@ class DiskMixin:
                 bars[0]["good"] = True
             else:
                 bars[0]["extra"] = "%s on Windows" % _fmt(v["size"])
-        for bar, loc, text in ((bars[1], LOC_HOST, "%s of leftovers to clean"),
+        if h:
+            # the whole drive, not a space of the app's: "1564 GiB of 1846
+            # GiB" under "Windows temp drive" read as a 2 TB temp area
+            # (David).  What matters there is what is free.
+            bars[1]["amount"] = "%s free of %s" % (_fmt(h["free"]),
+                                                  _fmt(h["total"]))
+        for bar, loc, text in ((bars[1], LOC_HOST,
+                                "%s of app leftovers"),
                                (bars[2], LOC_EMU, "%s of cached cards")):
             size = sum(e["size"] for e in d.get("entries") or ()
                        if e["location"] == loc)

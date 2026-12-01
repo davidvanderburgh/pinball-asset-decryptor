@@ -447,7 +447,7 @@ function DiskTree({ rows, sel, setSel, busy, head = "Location / manufacturer / i
 // relationships".  Under each tile is what is in that place and what can be done about it.
 const DISK_TABS = [
   { value: "wsl", label: "The app's Linux (WSL)" },
-  { value: "clean", label: "Windows temp drive" },
+  { value: "clean", label: "Windows drive" },
   { value: "cards", label: "Spike 2 card disk" }];
 
 function DiskSpaceDialog({ close }) {

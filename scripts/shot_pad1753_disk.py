@@ -379,7 +379,7 @@ def main():
                 left = [w for w in ("Clean up", "WSL disks", "Tick what to remove", "Everything",
                                     "What it removes", "Clean selected", "full", "Unpacked games")
                         if w in text]
-                check("the window reads in German", not left and "Bereinigen" in text, repr(left))
+                check("the window reads in German", not left and "Windows-Laufwerk" in text and "Überreste der App" in text, repr(left))
                 shot_to(page, os.path.join(scratch, "german.png"))
                 page.locator("#sx-disk-tab-wsl").click()
                 time.sleep(0.5)

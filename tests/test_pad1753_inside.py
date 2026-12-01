@@ -273,7 +273,10 @@ def test_each_tile_says_what_can_be_had_back_in_its_place(tmp_path):
         linux, windows, cards = d["bars"]
         assert linux["extra"] == "10.00 GiB can go back to Windows"
         assert linux["good"]
-        assert windows["extra"] == "1.00 GiB of leftovers to clean"
+        # the whole C: drive, not a space of the app's: free space leads
+        assert windows["label"] == "Windows drive (C:)"
+        assert windows["amount"] == "1.00 GiB free of 10.00 GiB"
+        assert windows["extra"] == "1.00 GiB of app leftovers"
         assert not cards["extra"]
         # nothing to give back: the tile says what the Linux takes instead
         d = _scan(w, inside=_data(), wsl_entries=[], rig_entries=[],

@@ -67,7 +67,7 @@ def test_the_meters_come_in_parts(tmp_path, monkeypatch):
         assert (wsl["label"], wsl["amount"], wsl["free"], wsl["full"]) == (
             "The app's Linux (WSL)", "120.00 GiB of 196.00 GiB",
             "67.00 GiB free", "61% full")
-        assert host["label"] == "Windows temp drive (C:)" and host["pct"] == 97
+        assert host["label"] == "Windows drive (C:)" and host["pct"] == 97
         assert host["full"] == "97% full"
         # nothing to measure: the tile says so where the amount goes
         assert (emu["label"], emu["amount"], emu["pct"], emu["free"]) == (
@@ -167,7 +167,7 @@ def test_the_clean_up_rules_are_points_not_a_paragraph(tmp_path):
         d = w.state("shellx")["disk"]
         assert d["auto_points"] == list(shellx_disk.AUTO_POINTS)
         assert [b["label"] for b in d["bars"]] == [
-            "The app's Linux (WSL)", "Windows temp drive", "Spike 2 card disk"]
+            "The app's Linux (WSL)", "Windows drive", "Spike 2 card disk"]
 
 
 def test_the_page_never_squeezes_the_list():

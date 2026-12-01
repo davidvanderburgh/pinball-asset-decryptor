@@ -104,9 +104,10 @@ def _load(path):
     return np.frombuffer(raw, "<i2").astype(np.float32) / 32768.0
 
 
-def mix(md, run, path):
+def mix(md, run, path, music_on=True):
     """The sound of the play: each music bed from its cue to the next (looped, faded), ducked under the sounds that
-    ask for it, every effect at its cue's step. A plain mix of what the app's player would play."""
+    ask for it, every effect at its cue's step. A plain mix of what the app's player would play.
+    music_on=False leaves every bed out: the effects alone, for a cut that lays one tune of its own under them."""
     steps = int(run["end"]["steps"])
     n = int(steps / 60.0 * RATE) + RATE
     music, fx, duck = np.zeros(n, np.float32), np.zeros(n, np.float32), np.ones(n, np.float32)
@@ -114,6 +115,8 @@ def mix(md, run, path):
     buf = {i: _load(os.path.join(md, *s["file"].split("/"))) for i, s in enumerate(snd)}
     beds = [(s, i, fade) for s, i, op, _d, fade in run["cues"] if op == 1] + \
            [(s, -1, fade) for s, i, op, _d, fade in run["cues"] if op == 2]
+    if not music_on:
+        beds = []
     beds.sort()
     beds.append((steps, -1, 30))
     for (s0, i, fade), (s1, _i, fade1) in zip(beds, beds[1:]):
@@ -136,7 +139,7 @@ def mix(md, run, path):
         music[a:b] += seg * float(sd.get("volume", 1.0))
     until = {}
     for s, i, op, dk, _fade in run["cues"]:
-        if op in (1, 2):
+        if op in (1, 2) or (not music_on and snd[i].get("role") == "music"):
             continue
         sd, x = snd[i], buf[i]
         now = s / 60.0

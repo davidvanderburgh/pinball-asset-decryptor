@@ -26,12 +26,19 @@ BEAT = 60.0 / 150                                      # the bed is the 150 bpm 
 
 def short(films, modes_dir):
     """godzilla_video_modes_10s.mp4: eight hard cuts of three beats over one tune (Tokyo Twilight's fast one, from the
-    mode's own folder), each cut's own sounds under it, the last held a beat longer and faded out. Ten seconds."""
+    mode's own folder), each cut's own sound effects under it, the last held a beat longer and faded out. Ten seconds.
+
+    A cut's sound is its effects ALONE, mixed again from the run's cues with the beds left out: the film's own track
+    carries that mode's music, and laying it under the tune played two songs at once (PAD-1743)."""
     ins, parts = [], []
     used = sorted({m for m, _ in SHORT})
     for m in used:
         ins += ["-i", os.path.join(films, m + ".mp4")]
-    bed = len(used)
+    for m in used:
+        with open(os.path.join(films, m + ".run.json"), encoding="utf-8") as f:
+            run = json.load(f)
+        ins += ["-i", CAP.mix(os.path.join(modes_dir, m), run, os.path.join(films, m + ".fx.wav"), music_on=False)]
+    bed = 2 * len(used)
     # the tune is shorter than the cut: looped (an input that ends early left the mix waiting on it for ever)
     ins += ["-stream_loop", "-1", "-i", os.path.join(modes_dir, "gz_tokyo_twilight", "sound", "push.ogg")]
     total = 0.0
@@ -46,13 +53,13 @@ def short(films, modes_dir):
         tail = ",fade=t=out:st=%.3f:d=0.35" % (ln - 0.35) if n == len(SHORT) - 1 else ""
         parts.append("[%d:v]trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS%s[v%d];"
                      "[%d:a]atrim=start=%.3f:duration=%.3f,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.04,afade=t=out:st=%.3f:d=0.04[a%d]"
-                     % (i, t0, ln, tail, n, i, t0, ln, ln - 0.04, n))
+                     % (i, t0, ln, tail, n, len(used) + i, t0, ln, ln - 0.04, n))
         total += ln
     k = len(SHORT)
     graph = (";".join(parts) + ";" + "".join("[v%d][a%d]" % (j, j) for j in range(k)) + "concat=n=%d:v=1:a=1[v][fx];" % k
              + "[%d:a]atrim=start=%.3f:duration=%.3f,asetpts=PTS-STARTPTS,volume=0.8,afade=t=out:st=%.3f:d=0.5[bed];"
              % (bed, 0.0, total, total - 0.5)
-             + "[fx]volume=0.55[fxq];[bed][fxq]amix=inputs=2:duration=first:normalize=0[a]")
+             + "[fx]volume=0.7[fxq];[bed][fxq]amix=inputs=2:duration=first:normalize=0[a]")
     out = os.path.join(films, "godzilla_video_modes_10s.mp4")
     subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y"] + ins + ["-filter_complex", graph, "-map", "[v]", "-map", "[a]",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",

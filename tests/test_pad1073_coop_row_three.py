@@ -103,6 +103,7 @@ static unsigned sty_own_of_index(unsigned i, unsigned s, const unsigned *c, unsi
 static unsigned sty_challenge_indices(unsigned *ch) { (void)ch; return 0; }
 static void sty_menu_own(unsigned own) { tm.own = own; }
 static void sty_menu_walk(pm_reg *b, unsigned l, unsigned r) { (void)b; (void)l; (void)r; }   /* PAD-1449 round 2 */
+static int challenge_frame_keeps(unsigned c, int l, int r) { (void)c; (void)l; (void)r; return 0; }   /* PAD-1715 */
 static void sty_menu_frame(unsigned c, int t, int o, unsigned m, unsigned i) { (void)c; (void)t; (void)o; (void)m; (void)i; }   /* round 4 */
 static void sty_overlay_read(void) {}                  /* round 7: the game's Insider overlay */
 static void sty_alt_off_tidy(void) {}                  /* Simon: ALTERNATIVE MODES Off's tidy-up */

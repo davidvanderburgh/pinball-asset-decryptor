@@ -164,8 +164,8 @@ def test_round4_the_menu_asks_on_action_and_the_game_start_never_waits():
     assert "sty_menu_edge(id, (level & 1u) == closed);" in R._lift(
         src, "static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)\n{")
     frame = R._lift(src, "static void team_menu_frame(pm_reg *r)\n{")
-    assert frame.index("sty_menu_walk(&r[breg], 4u, 2u);") < frame.index("c = comp_frame_cursor(") \
-        < frame.index("sty_menu_frame(c, ")
+    assert frame.index("sty_menu_walk(&r[breg], 4u, 2u);") < frame.index("c = challenge_frame_keeps(") \
+        < frame.index(": comp_frame_cursor(") < frame.index("sty_menu_frame(c, ")   # PAD-1715: a challenge step keeps it
     walk = R._lift(src, "static void sty_menu_walk(pm_reg *buttons, unsigned lbit, unsigned rbit)")
     assert "STY_MENU_GONE_MS) {" in walk and 'sty_menu_reset("the menu is up again");' in walk \
         and "smn.go_ms = 0;" in walk                                   # a menu back after a gap starts over

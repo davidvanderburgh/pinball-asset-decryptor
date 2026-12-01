@@ -112,9 +112,8 @@ HOW = ("hold both flipper buttons in attract for the start menu: CO-OP PLAY (eac
        "flipper button and press Start to add a teammate; a plain Start is the game's own game as always")
 #: PAD-1443: what the card reports, for the tab (daveyvandy: "if you select it then you don't send anything to insider
 #: connect")
-INSIDER_HOW = ("A game played as one of these stays off Insider Connected (its scores, high scores and achievements "
-               "stay on the machine); a Standard game reports as it always has, and so do STANDARD and a challenge "
-               "played NORMAL or CHARACTERS.")
+INSIDER_HOW = ("Co-op and team games, and any game played ENHANCED, stay off Insider Connected: their scores, high "
+               "scores and achievements stay on the machine. Every other game reports to it as usual.")
 #: PAD-1042: how a team game is played, for the tab and the log
 TEAMS_HOW = ("pick TEAM PLAY 2 VS 2 on the start menu (both flipper buttons in attract) and one Start adds all "
              "four players: players 1 and 3 against players 2 and 4, each team with its own score and progress, the "

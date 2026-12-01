@@ -13255,19 +13255,18 @@ class _CoopMenu(_MusicModeMenu):
                      "team games." % self.setting.where, "info")
             return
         if self.row[1]:                                 # the row picks the style (the Modes tab's "Style picked")
-            self.log("Co-op play: CO-OP PLAY is in the operator menu (%s): Off, Normal, Characters or Enhanced, %s to "
-                     "start with. Off, the game is the stock game; otherwise the start menu (both flipper buttons in "
+            self.log("Co-op play: CO-OP PLAY is in the operator menu (%s): Off, Normal, Characters or Enhanced, %s by "
+                     "default. Off: no co-op or team games. Any other value: the start menu (both flipper buttons in "
                      "attract) offers the co-op and team games, and %s." % (
                          self.setting.where, self.row[1][self.row[2] - 1],
-                         "every one of them plays the style this row says, with no style step on the start menu"
-                         if "every" in self.row[3] else "the start menu's style step starts on this row's style"),
+                         "every one of them plays the style the row is set to; the start menu does not ask"
+                         if "every" in self.row[3] else "the start menu's style question starts on the row's style"),
                      "info")
             return
-        self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On to start with. On, the start menu (both "
-                 "flipper buttons in attract) offers the co-op and team games as it does on a card with no such row, "
-                 "and a game played as one of them stays off Insider Connected. Off, the game is the stock game: "
-                 "no co-op or team games, and it reports to Insider Connected as it always has (with no modes on "
-                 "the card)." % self.setting.where, "info")
+        self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On by default. On: the start menu (both "
+                 "flipper buttons in attract) offers the co-op and team games, and those games stay off Insider "
+                 "Connected. Off: no co-op or team games, and the game reports to Insider Connected as usual (on a "
+                 "card without modes)." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:

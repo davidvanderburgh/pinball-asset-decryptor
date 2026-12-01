@@ -105,8 +105,7 @@ def test_the_modes_tab_tick_saves_the_choice_and_says_how_teammates_join(tmp_pat
     assert state["coop_note"].startswith("On the card: Hold both flipper buttons in attract for the start menu")
     assert "NORMAL, CHARACTERS" in state["coop_note"] and "ENHANCED (each character" in state["coop_note"]   # PAD-1449
     assert "or hold the right flipper button and press Start to add a teammate" in state["coop_note"]
-    assert state["coop_note"].endswith("a Standard game reports as it always has, and so do STANDARD and a challenge "
-                                       "played NORMAL or CHARACTERS.")   # PAD-1449
+    assert state["coop_note"].endswith("Every other game reports to it as usual.")   # PAD-1449, PAD-1764: plain
     assert "coop_menu" not in state
     monkeypatch.setattr(CP, "title_refusal", lambda prof: "Venom LE 1.07 has co-op play of its own.")
     svc._publish_coop(str(tmp_path))

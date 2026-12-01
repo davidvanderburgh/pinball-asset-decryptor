@@ -17028,7 +17028,7 @@ static struct {
     int has_entry, loop, live, anchor, only;
     unsigned long last;
     volatile unsigned long beat;
-    volatile int active, idx;
+    volatile int active, idx, hide;
 } acode = { .loop = 1, .anchor = -1 };
 
 /* the set's clip after (dir 1) or before (dir -1) item i, round the end; -1: the set has none it can play */
@@ -19828,7 +19828,7 @@ static void on_switch_edge(pm_reg *r)
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1051: a press the game is not to see, or sees again */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -19935,7 +19935,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1673: Spike 2's hider at the 64-bit edge point */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -23465,6 +23465,8 @@ static int coop_hides(unsigned id)
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
+    if (acode.hide && id && (id == acode.sw[0] || id == acode.sw[1] || id == acode.sw[2]))
+        return 1;                                /* PAD-1746: the set's flippers and Action are its own */
     if (sg_hide && sg_hides(id)) return 1;       /* PAD-1656: a game on the screen has the buttons */
     /* PAD-1114: from the intro to the end of the language window the flippers and Action are ours: a skip is not a
      * language flip (nor the game's skip of its film), and the ball waits in the lane for the language and the pick */
@@ -31839,10 +31841,16 @@ static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned pol
     unsigned long now;
     int j;
     if (id != acode.sw[0] && id != acode.sw[1] && (!acode.sw[2] || id != acode.sw[2])) return;
+    closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    /* while the set plays its buttons are its own: the game does not see them (Godzilla's right flipper put its
+     * bridge clip on the set's surface, its Action opened the mode-of-play select). The press that finished the code
+     * is still the game's (it ends the page up now, so the set comes up at once), and the first press after the set
+     * is the game's again; the hider (edge_hide_edge, coop_hides) runs after this, on the same edge */
+    if (acode.active) acode.hide = 1;
+    else if ((level & 1u) == closed) acode.hide = 0;
     if (!(mask & acode.attract_bit) || (mask & acode.end_bits) || pm_in_game() || chg_scores_running) return;
     now = pm_ms();
     if (att.menu_ms && (long)(now - att.menu_ms) < ATT_MENU_MS) return;   /* the buttons step the game's start menu */
-    closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
     if ((level & 1u) != closed) return;                 /* a release */
     k = id == acode.sw[0] ? 0u : id == acode.sw[1] ? 1u : 2u;
     if (acode.active) {

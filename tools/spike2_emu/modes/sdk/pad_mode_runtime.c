@@ -30919,26 +30919,35 @@ static int insider_arm(void)
         insider_achq = -1;
         return 0;
     }
-    say("insider: score reports stay on this machine (the game session, high scores and game "
-        "events; agent_header 0x%08" PMA ", agent_begin 0x%08" PMA "), and the game gets no achievements to "
-        "award (the achievement query, message type %d, loaded at 0x%08" PMA ", is held back); the login "
-        "and the rest of Insider Connected are untouched", fn("agent_header"), fn("agent_begin"),
-        insider_achq, insider_achq_at);
     {   /* round 2: a card of co-op and nothing else holds back only while CO-OP PLAY says On */
         pm_addr at = coop_setting_wanted();           /* the card carries no modes ("only") */
-        if (at && !attract_holds() && maps_has(at, 4, MAP_R)) {
+        int row = at && !attract_holds() && maps_has(at, 4, MAP_R);
+        int per_game = !row && !at && coop_cfg_only && !attract_holds();
+        /* PAD-1750: a set alone holds nothing back, so the boot line must not say score reports stay here */
+        int none = !row && !per_game && !at && !coop_wanted() && !rec_wanted() && attract_wanted() && !attract_holds();
+        if (none)
+            say("insider: the gate is hooked but holds nothing back (agent_header 0x%08" PMA ", agent_begin 0x%08"
+                PMA ", the achievement query is message type %d at 0x%08" PMA "): a card of an attract flipper code's "
+                "set and no modes - score reports, achievements and the rest of Insider Connected are the game's own",
+                fn("agent_header"), fn("agent_begin"), insider_achq, insider_achq_at);
+        else
+            say("insider: score reports stay on this machine (the game session, high scores and game "
+                "events; agent_header 0x%08" PMA ", agent_begin 0x%08" PMA "), and the game gets no achievements to "
+                "award (the achievement query, message type %d, loaded at 0x%08" PMA ", is held back); the login "
+                "and the rest of Insider Connected are untouched", fn("agent_header"), fn("agent_begin"),
+                insider_achq, insider_achq_at);
+        if (row) {
             insider_while = at;
             say("insider: a card of co-op and nothing else - all of that only while the service menu's CO-OP PLAY "
                 "says On (value at 0x%08" PMA ", now %s); Off, Insider Connected is the game's own",
                 at, insider_holding(at != 0, *(volatile const unsigned *)(unsigned long)at) ? "On" : "Off");
-        } else if (!at && coop_cfg_only && !attract_holds()) {   /* PAD-1443: no row - per game */
+        } else if (per_game) {                        /* PAD-1443: no row - per game */
             insider_per_game = 1;
             say("insider: a card of co-op and nothing else - all of that only for a game played as one of ours "
                 "(co-op, team or ENHANCED, picked on the start menu or joined); a Standard game is the game's own on "
                 "Insider Connected");
-        } else if (!at && !coop_wanted() && !rec_wanted() && attract_wanted() && !attract_holds()) {
+        } else if (none) {
             insider_per_game = 1;                     /* PAD-1746: no game is ever one of ours - none is held back */
-            say("insider: a card of an attract flipper code's set and no modes - Insider Connected is the game's own");
         }
     }
     return 1;

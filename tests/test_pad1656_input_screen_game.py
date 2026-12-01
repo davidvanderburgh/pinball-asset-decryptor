@@ -277,7 +277,7 @@ def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game()
     edge = _lift(rt, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
     assert "in_press_edge(id);" in edge
     assert rt.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2          # both drain hooks
-    assert "|| btn_hide_n || sg_hide)" in rt                                      # the hider runs for it
+    assert "|| btn_hide_n || sg_hide || acode.hide)" in rt                                      # the hider runs for it
     assert "if (sg_hide && sg_hides(id)) return 1;" in _lift(rt, "static int coop_hides(unsigned id)\n{")
     assert "if (sg_owner && current != sg_owner) return 1;" in _lift(rt, "int pm_paused(void)\n{")
     assert 'sg_leave("the mode ended")' in _lift(rt, "void pm_end(void)\n{")

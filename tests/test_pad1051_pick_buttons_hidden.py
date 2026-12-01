@@ -161,6 +161,7 @@ def test_the_pick_hides_its_buttons_only_while_its_ball_waits_and_a_launch_takes
     main = C.MAIN[:C.MAIN.index("@DECL@")] + ("static int coop_live;\nstatic int btn_hide_n;\n"
                                               "static int btn_hides(unsigned id) { return 0; }\n"
                                               "static int sg_hide;\nstatic int sg_hides(unsigned id) { return 0; }\n"
+                                              "static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746 */\n"
                                               "static int sty_menu_owns_action(void) { return 0; }   /* PAD-1449 */\n@DECL@") \
         + C.MAIN[C.MAIN.index("@DECL@") + 6:]
     main = main[:main.index("int main(void)")] + LANE_MAIN

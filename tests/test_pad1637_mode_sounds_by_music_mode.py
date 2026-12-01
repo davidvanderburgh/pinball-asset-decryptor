@@ -115,7 +115,7 @@ def test_the_card_gets_its_music_mode_setting(tmp_path):
     assert 'sound_modes.own_mm = any(_MW_split_key(u.get("key"))[1] > 1 for u in mode_own_used or ())' in src
     assert "if sound_mode_used or (sound_modes is not None and sound_modes.own_mm):" in src
     cfg = inspect.getsource(E._sound_modes_cfg)
-    assert 'bool(getattr(modes, "own_mm", False))' in cfg and "and not intro and not speak and not coop_mm:" in cfg
+    assert 'bool(getattr(modes, "own_mm", False))' in cfg and "and not intro and not speak and not aclips and not coop_mm:" in cfg
 
 
 # ---- the runtime ------------------------------------------------------------------------------------------------------

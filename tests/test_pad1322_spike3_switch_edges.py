@@ -67,7 +67,7 @@ def test_hook_callee_hands_the_logger_x19_to_x28_and_loads_them_back():
 # ---- the runtime ------------------------------------------------------------------------------------------------
 def test_every_drain_feature_hooks_through_edge_hook():
     c = _src()
-    assert c.count("edge_hook(e)") == 8                     # PAD-1326: co-op's button and the handicaps' flippers; PAD-1403: the button shots; PAD-1607: the spoken scores' flipper hold
+    assert c.count("edge_hook(e)") == 9                     # PAD-1326: co-op's button and the handicaps' flippers; PAD-1403: the button shots; PAD-1607: the spoken scores' flipper hold; PAD-1746: the attract flipper code
     assert c.count("hook(e->addr, on_switch_edge)") == 1           # edge_hook's Spike 2 branch
     hook = _lift(c, "static int edge_hook(")
     assert "hook_callee(e->addr, on_switch_edge64)" in hook and "#if PM_A64" in hook
@@ -109,6 +109,8 @@ static struct {                                  /* the runtime's own: the switc
 } edge;
 static int coop_hides(unsigned id) { return 0; } /* no hider wants a switch here */
 static volatile int btn_hide_n, sg_hide;
+static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract flipper code, not under test here */
+static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) {}
 struct site { char name[40]; pm_addr addr; unsigned w0, w1; int ok; };
 static struct site *site(const char *n) { (void)n; return 0; }   /* Spike 2's drain: not on this path */
 #include <sys/mman.h>

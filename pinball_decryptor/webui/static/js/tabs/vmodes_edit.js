@@ -2236,7 +2236,7 @@ export function VideoModeEditor({ s, onClose, onPlay }) {
         }} onContextMenu=${stageMenu}>
         <canvas class="vme-gl" ref=${canvas}></canvas>
         <canvas class="vme-over" ref=${over}></canvas>
-        ${empty ? html`<div class="vme-empty"><${Empty} icon="image" title="Drop pictures here, or pick a game kind"
+        ${empty ? html`<div class="vme-empty" onPointerDown=${(e) => e.stopPropagation()}><${Empty} icon="image" title="Drop pictures here, or pick a game kind"
             action=${html`<div class="row" style="gap:8px;justify-content:center">
               <${Button} kind="primary" icon="plus" title="Pick one of the mode's things by name; it lands in the middle of the stage" onClick=${() => setPal({ start: "add " })}>Add a thing<//>
               <${Button} icon="blocks" disabled=${!cat} title="Add a ready-made phase (a chase, a boss, a rhythm game and more) that plays at once (Ctrl P)" onClick=${() => setPicker(true)}>Pick a game kind<//></div>`}>

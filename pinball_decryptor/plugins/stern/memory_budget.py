@@ -41,7 +41,7 @@ def pcm_bytes(seconds, channels):
     return int(round(max(0.0, float(seconds or 0.0)) * RATE)) * max(1, int(channels or 1)) * 2
 
 
-def estimate(stock, banked=(), credit=0, grow=0, vendor=()):
+def estimate(stock, banked=(), credit=0, grow=0, vendor=(), names=None):
     """The memory the game will hold at most: *stock* ``image.bin``'s bytes as shipped, *banked*
     ``[(name, bytes)]`` the sounds that go into the app's sound banks, *credit* the bytes of the
     game's own recordings those replace (they come out of ``image.bin``), *grow* what ``image.bin``
@@ -51,29 +51,91 @@ def estimate(stock, banked=(), credit=0, grow=0, vendor=()):
     them together), ``game`` (the game's own biggest bank, 0 for none), ``game_n`` (how many it
     ships), ``total`` (``image + live + game``), ``cap`` (:data:`.spike2.soundbank.MAPPED_MAX`),
     ``left`` (``cap - total``, below 0 when over), ``longest`` (``(name, bytes)`` of the biggest
-    sound in one of the app's banks, or None)."""
+    sound in one of the app's banks, or None).
+
+    PAD-1744: *names* is how many sound banks ``image.bin``'s header can name for this card
+    (:func:`bank_names`; None when the card cannot be read). The memory was not the only limit:
+    an owner kept inside it twice and Write still refused "need 37 sound banks, image.bin can
+    name only 35 more". Over *names*, the banks are made bigger, 1 MB at a time up to each
+    channel's share of the room, as the build does (``engine._plan_sound_banks``, PAD-1089), and
+    ``names`` / ``bank_n`` say how many it names and how many the sounds still need."""
     image = max(0, int(stock) - int(credit) + int(grow))
     game, room, chans = SB.room_beside(vendor)
     units = sorted(((str(n), int(b)) for n, b in banked if int(b) > 0), key=lambda u: -u[1])
     limit = min(SB.BANK_SLICE, max(0, room - image) // chans)
-    banks, shared = [], []
-    for _n, b in units:
-        if b > limit:
-            banks.append(b)
-            continue
-        for i, used in enumerate(shared):          # the biggest first, into the first with room
-            if used + b <= limit:
-                shared[i] += b
-                break
-        else:
-            shared.append(b)
-    banks = sorted(banks + shared, reverse=True)
+
+    def _pack(at):
+        alone, shared = [], []
+        for _n, b in units:
+            if b > at:
+                alone.append(b)
+                continue
+            for i, used in enumerate(shared):      # the biggest first, into the first with room
+                if used + b <= at:
+                    shared[i] += b
+                    break
+            else:
+                shared.append(b)
+        return sorted(alone + shared, reverse=True)
+    banks = _pack(limit)
+    if names is not None and len(banks) > names:
+        share = min(SB.MAX_BANK_BYTES, max(0, room - image) // chans)
+        at = limit
+        while at < share and len(banks) > names:
+            at = min(share, at + 1_000_000)
+            banks = _pack(at)
     live = sum(banks[:chans])
     total = image + live + game
     return {"image": image, "banks": banks, "chans": chans, "live": live, "game": game,
             "game_n": len([b for b in vendor or () if int(b) > 0]), "total": total,
             "cap": SB.MAPPED_MAX, "left": SB.MAPPED_MAX - total,
-            "longest": units[0] if units else None}
+            "longest": units[0] if units else None,
+            "names": None if names is None else int(names), "bank_n": len(banks)}
+
+
+def bank_names(card_image):
+    """PAD-1744: how many sound banks ``image.bin``'s header can name for a build made from
+    *card_image* (a card file): the ids it has room for (:func:`.spike2.soundbank.
+    category_slots`: 35 on most Spike 2 builds, 34 on Bond, D&D and Rush, 275 on the newest
+    framework's) plus the ones an earlier Write of this app named, which a Write with music modes
+    takes again (PAD-1235). None when the card cannot be read. Kept per file, size and time."""
+    import os
+    try:
+        st = os.stat(card_image)
+    except (OSError, TypeError, ValueError):
+        return None
+    key = (os.path.abspath(card_image), st.st_size, st.st_mtime_ns)
+    if key in _NAMES:
+        return _NAMES[key]
+    got = None
+    try:
+        from . import engine
+        parts = engine._linux_partitions(card_image)
+        with open(engine._lp(card_image), "rb") as f:
+            reader, _fw, img = engine._locate(f, parts)
+            if img is not None:
+                _c, ids, room = SB.category_slots(reader.read_range(img, 0, 0x200))
+                named = {int(i) for i in ids}
+                ours = 0
+                for path, _i, node in reader.iter_regular_files(min_size=1):
+                    base = path.rsplit("/", 1)[-1]
+                    if not (base.startswith("image-sc") and base.endswith(".bin")):
+                        continue
+                    cat = SB.category_of(base)
+                    if cat is None or int(cat) not in named:
+                        continue
+                    if SB.is_pad_bank_at(lambda off, k, _n=node: reader.read_range(_n, off, k),
+                                         int(node["size"])):
+                        ours += 1
+                got = room + ours
+    except Exception:                                   # noqa: BLE001 - the meter leaves it out
+        got = None
+    _NAMES[key] = got
+    return got
+
+
+#: bank_names' answers by (card, size, mtime)
+_NAMES = {}
 
 
 def minutes(nbytes, channels=2):
@@ -111,6 +173,18 @@ def words(est):
     kind = "err" if total > cap else "warn" if total >= 0.9 * cap else ""
     text = "Machine memory: about %s of %s MB" % (_mb(total), _mb(cap))
     over = max(0, total - cap)
+    # PAD-1744: the banks image.bin can name, the other limit a Write refuses at
+    names = est.get("names")
+    bank_n = int(est.get("bank_n", len(est["banks"])))
+    too_many = names is not None and bank_n > names
+    full = names is not None and bool(bank_n) and bank_n == names
+    # an upper bound: the Write also shares a bank between files the game plays in parts
+    # (PAD-791), which takes descriptors off the card, so over the names is amber, never red
+    if too_many:
+        kind = kind or "warn"
+        text = "Sound banks may not fit: %d of %d" % (bank_n, names)
+    elif full and not kind:
+        kind = "warn"
     parts = [{"v": est["image"], "label": "Main sound file", "kind": "img"},
              {"v": est["live"], "label": "This card's sound banks", "kind": "ours"}]
     if est["game"]:
@@ -129,6 +203,9 @@ def words(est):
                                                                        "" if n == 1 else "s"))
          if n else "none"],
     ]
+    if names is not None:
+        lines.append(["Sound banks", "%d of the %d this card can name%s" % (
+            bank_n, names, " (up to %d too many)" % (bank_n - names) if too_many else "")])
     if est["game"]:
         lines.append(["The game's own banks", "%s MB: the biggest of its %d" % (
             _mb(est["game"]), est["game_n"])])
@@ -142,6 +219,17 @@ def words(est):
             lines.append({"li": "%s: no sound request plays it, so its %d song%s stay in the "
                                 "main sound file and are never heard." % (
                                     name, k, "" if k == 1 else "s")})
+    if too_many:
+        lines += [{"sec": "Sound banks may not fit"},
+                  {"li": "The sounds look like they need %d sound banks and this card's main "
+                         "sound file can name only %d." % (bank_n, names)},
+                  {"li": "Write can share a bank between songs the game plays in parts, so "
+                         "it may still fit; if not, Write refuses the card."},
+                  {"li": "To be sure, use fewer files at random or in turn, or shorter ones."}]
+    elif full:
+        lines += [{"sec": "Sound banks"},
+                  {"li": "Every sound bank this card can name is in use: another long song "
+                         "may need one more, and then Write refuses the card."}]
     lines.append({"sec": "Over the limit" if over else "Room left"})
     if over:
         lines += [{"li": "About %s MB too much, about %.1f minutes of stereo." % (
@@ -161,6 +249,9 @@ def words(est):
     if est["game"]:
         lines.append({"li": "This game ships sound banks of its own: its biggest takes one of "
                             "those places."})
+    lines.append({"li": "Each sound bank needs a name in the main sound file, which has room "
+                        "for only so many: a long song takes a bank of its own, shorter sounds "
+                        "share one."})
     lines += [{"li": "This is the machine's memory, not the card's space: removing videos "
                      "does not change it."},
               {"li": "An estimate from this project: Write checks the real numbers."}]

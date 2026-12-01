@@ -156,7 +156,17 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     for f in juke:
         if f and os.path.isfile(f):
             grow += _MB.pcm_bytes(dur(f), 2)
-    est = _MB.estimate(stock, banked, credit=credit, grow=grow, vendor=list(vendor.values()))
+    # PAD-1744: the banks image.bin can name on the project's card, the other limit Write has
+    names = None
+    try:
+        from ...plugins.stern import mode_project as _MP
+        card = _MP.project_card(project)
+        if card is not None and card.image and os.path.isfile(card.image):
+            names = _MB.bank_names(card.image)
+    except Exception:                                       # noqa: BLE001 - left out
+        names = None
+    est = _MB.estimate(stock, banked, credit=credit, grow=grow, vendor=list(vendor.values()),
+                       names=names)
     est["unplayed"] = [(os.path.basename(rel), n) for rel, n in sorted(unplayed.items())]
     return est
 #: PAD-638: music mode m's own file k in turn is pseudo mode _MODE_TURN_BASE + m * 20 + k

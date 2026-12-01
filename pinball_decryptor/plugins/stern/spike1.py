@@ -821,8 +821,8 @@ _MATCH_GAIN_DB_MAX = 12.0      # user offset clamp (build-wide + per-clip)
 
 
 def _match_loudness_enabled():
-    """`PAD_STERN_MATCH_LOUDNESS=0` (Advanced audio options) turns the RMS
-    match off — same lever as the Spike 2 build."""
+    """`PAD_STERN_MATCH_LOUDNESS=0` (Advanced audio options) turns the
+    loudness match off — same lever as the Spike 2 build."""
     return os.environ.get("PAD_STERN_MATCH_LOUDNESS") != "0"
 
 
@@ -835,9 +835,18 @@ def _build_gain_db():
     return max(min(ov, _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
 
 
-def _match_level(rep, orig, extra_db=0.0, match=True):
-    """Gain *rep* to *orig*'s RMS (+ *extra_db*), soft-limiting the peaks
-    instead of hard-clipping or backing the whole gain off.
+def _match_level(rep, orig, extra_db=0.0, match=True, rate=_BASE_RATE):
+    """Gain *rep* (float, frames x channels) to *orig*'s loudness (+
+    *extra_db*), soft-limiting the peaks instead of hard-clipping or backing
+    the whole gain off.
+
+    Loudness is the ear's (BS.1770, the Spike 2 engine's ``_loudness``), not
+    plain RMS: RMS counts bass at full weight and so left full-range music
+    several dB quieter than the stock song it replaced (PAD-1772).  When the
+    limiter has to fold peaks down it also takes loudness off, so the result
+    is measured and driven up again until it lands on target (bounded, as in
+    the Spike 2 engine).  A sound too quiet for the meter's gate falls back to
+    the plain RMS match.
 
     ``match=False`` (the Advanced-options "loudness match off" lever) applies
     only the dB offset.  A near-silent original is no reference — the
@@ -845,25 +854,37 @@ def _match_level(rep, orig, extra_db=0.0, match=True):
     amplified into its noise floor (mirrors the Spike 2 engine).
     """
     import numpy as np
+    from .engine import _drive_to_loudness, _loudness
     limit = 32767.0
-    gain = 1.0
-    if match:
-        r_rms = float(np.sqrt(np.mean(np.square(rep)))) if len(rep) else 0.0
-        o_peak = float(np.max(np.abs(orig))) if len(orig) else 0.0
-        o_rms = float(np.sqrt(np.mean(np.square(orig)))) if len(orig) else 0.0
-        if r_rms > 1.0 and o_rms > 0.0 \
-                and o_peak >= _MATCH_MIN_ORIG_PEAK * limit:
-            gain = min(o_rms / r_rms, _MATCH_MAX_GAIN)
-    gain *= 10.0 ** (extra_db / 20.0)
-    out = rep * gain
     knee = 0.89 * limit
-    mag = np.abs(out)
-    over = mag > knee
-    if over.any():
-        soft = knee + (limit - knee) * np.tanh((mag[over] - knee)
-                                               / (limit - knee))
-        out[over] = np.sign(out[over]) * soft
-    return np.clip(out, -limit, limit)
+    off = 10.0 ** (extra_db / 20.0)
+    rep = np.asarray(rep, np.float64)
+
+    def drive(gain):
+        out = rep * gain
+        mag = np.abs(out)
+        over = mag > knee
+        if over.any():
+            soft = knee + (limit - knee) * np.tanh((mag[over] - knee)
+                                                   / (limit - knee))
+            out[over] = np.sign(out[over]) * soft
+        return np.clip(out, -limit, limit)
+
+    if match and len(rep) and len(orig):
+        orig = np.asarray(orig, np.float64)
+        o_peak = float(np.max(np.abs(orig)))
+        r_peak = float(np.max(np.abs(rep)))
+        if o_peak >= _MATCH_MIN_ORIG_PEAK * limit and r_peak > 1.0:
+            lo = _loudness(orig, limit, np, fs=float(rate))
+            la = _loudness(rep, limit, np, fs=float(rate))
+            if lo is not None and la is not None:
+                return _drive_to_loudness(rep, drive, lo + extra_db, la, off,
+                                          r_peak, knee, limit, np)
+            r_rms = float(np.sqrt(np.mean(np.square(rep))))
+            o_rms = float(np.sqrt(np.mean(np.square(orig))))
+            if r_rms > 1.0 and o_rms > 0.0:
+                return drive(min(o_rms / r_rms, _MATCH_MAX_GAIN) * off)
+    return drive(off)
 
 
 def _select_changed_wavs(assets_dir, log):
@@ -1086,7 +1107,8 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
                         "own level" % name)
                 total_db = max(min(build_db + gains.get((idx, track), 0.0),
                                    _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
-                rep = _match_level(rep, orig, total_db, match=match_on)
+                rep = _match_level(rep, orig, total_db, match=match_on,
+                                   rate=rate)
             except Spike1Cancelled:
                 raise
             except Exception as e:

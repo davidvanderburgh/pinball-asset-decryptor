@@ -162,7 +162,7 @@ def torpedo_bay(out):
     # a miss runs on to the far shore: the first three hit the lighthouse, the rest go out at the horizon
     rules.append({"when": {"event": "touch", "a": "torpedo", "b": "horizon"},
                   "then": [{"do": "spawn", "target": "fizzle", "at": "a"}, {"do": "remove", "on": "a"},
-                           {"do": "change_value", "target": "misses", "value": 1}]})
+                           {"do": "change_value", "target": "misses", "value": 1}, {"do": "sound", "target": "miss"}]})
     for k in (1, 2, 3):
         rules.append({"when": {"event": "value_crosses", "a": "misses", "dir": "up", "value": k - 0.5},
                       "then": [{"do": "animate", "on": "all", "target": "lighthouse", "animation": "lh%d" % k},
@@ -205,7 +205,8 @@ def torpedo_bay(out):
          "shadow": LINE + "a0", "gradient": "#ff7a1a"}]
     a["sounds"] = sounds(out, {"surf": (MS.song(150, 10, [(55, False), (60, False), (57, True), (62, False)], 45, intro_bars=1), 150, True)},
                          {"zap": ("laser", 0.6, "effect"), "boom": ("boom", 1.0, "effect"), "bonus": ("go", 1.0, "effect"),
-                          "horn": ("pickup", 0.9, "effect"), "roar": (roar(), 1.0, "callout")})
+                          "horn": ("pickup", 0.9, "effect"), "miss": ("miss", 0.9, "effect"),
+                          "roar": (roar(), 1.0, "callout")})
     doc["cues"] = [{"on": "phase_start", "sound": "roar", "duck_music": True}]
     flow1(doc, "bay")
     doc["pays"] = {"multiplier_in": True, "start_score": 250000, "floor": 500000, "score_scale": 1000,

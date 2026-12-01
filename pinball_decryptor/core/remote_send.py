@@ -3334,6 +3334,26 @@ def sync_ops(tree, mine, prefix, protected, own_mounts, hashes_on_machine, log=N
     return ops
 
 
+#: PAD-1715: where codeselect mounts a multi-boot card's game partition when it boots one of its other images (one
+#: image's folder bound over /games); select.sh's MULTI, then MULTI_FALLBACK on a read-only system partition
+MULTI_MOUNTS = ("/mnt/multi", "/var/volatile/multi")
+
+
+def games_partition_at(mounts):
+    """PAD-1715: where the machine has its WHOLE game partition: /games, or, when the boot menu booted one of a
+    multi-boot card's other images (that image's folder bound over /games), where the menu mounted the partition.
+    A Send compares the image's game partition with the whole of it: compared with /games it found every other
+    image and the shared store missing (21.4 GB to send over a card that had all of it but 27 files)."""
+    dev = None
+    for d, mp in mounts:
+        if mp == GAMES:
+            dev = d                         # the last mount at /games is the one in use
+    for mp in MULTI_MOUNTS:
+        if dev is not None and (dev, mp) in mounts:
+            return mp
+    return GAMES
+
+
 def sync(target, machine, log=None, progress=None, cancel=None):
     """The full Send: make every file of the machine's card the image's (apart from its own settings, scores and
     logs), then reboot it.  Returns a summary line."""
@@ -3350,6 +3370,12 @@ def sync(target, machine, log=None, progress=None, cancel=None):
     for need in (ROOT, GAMES):
         if need not in on:
             raise SendError("The machine has nothing mounted at %s; it isn't running a Spike card PAD knows." % need)
+    trees = dict(target.trees)
+    games_at = games_partition_at(mounts)
+    if games_at != GAMES:
+        log("The machine runs one of the card's other games (its folder over %s): the whole game partition, at %s, "
+            "is compared." % (GAMES, games_at), "info")
+        trees[games_at] = _Tree(trees.pop(GAMES).reader, games_at)
     busy = [num for num in target.parts.values() if any(dev.endswith("p%d" % num) for dev, _mp in mounts)]
     if busy:
         raise SendError("The machine is using its partition %d; switch it to the main game and send again." % busy[0])
@@ -3373,7 +3399,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         for mount, num in sorted(target.parts.items()):
             machine.mount_part(num, mount)
             mounted.append(mount)
-        for mount, tree in target.trees.items():
+        for mount, tree in trees.items():
             check()
             protected = _protected(target.platform, tree) if mount == ROOT else set()
             skip = [m for m in on if m != mount and (m.startswith(mount.rstrip("/") + "/") or mount == ROOT)]
@@ -3421,7 +3447,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 continue
             mine_puts = [op for op in ops if op.kind == "put"]
             has = {op.path for op in mine_puts if (walks[mount].get(op.path) or ("",))[0] == "file"}
-            job = pieces_prepare(machine, target.trees[mount], mount, mine_puts, has, progress, log)
+            job = pieces_prepare(machine, trees[mount], mount, mine_puts, has, progress, log)
             if job is not None:
                 jobs[mount] = job
         puts = [op for ops in all_ops.values() for op in ops if op.kind == "put"]
@@ -3441,7 +3467,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         _check_games_room(machine, all_ops, walks, shared)
         # the game was held before the comparison: an update, not an edit.  The machine restarts on a new system
         # or game partition or boot files; other changes (a multi-boot card's spare images) restart only its game
-        reboot = bool(all_ops.get(ROOT) or all_ops.get(GAMES) or raws)
+        reboot = bool(all_ops.get(ROOT) or all_ops.get(games_at) or raws)
         if reboot:
             machine.stop_game()                 # held already: the game's loop stays frozen until the reboot
         machine.screen_changing()
@@ -3451,7 +3477,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             rw.append(mount)
         sent = 0
         for mount, ops in all_ops.items():
-            tree = target.trees[mount]
+            tree = trees[mount]
             dels = [(op.path, getattr(op, "cur", None) == ("dir",))
                     for op in sorted((o for o in ops if o.kind == "delete"), key=lambda o: -o.path.count("/"))]
             # game files go first (their room is wanted); system files last, so every command the Send still runs

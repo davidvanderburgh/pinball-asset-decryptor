@@ -180,16 +180,21 @@ def scan_audio_slots(assets_dir: str, roots=None, exts=None,
 
 
 def stage_replacement(slot: AudioSlot, replacement_path: str,
-                      trim_to_length: bool = False):
+                      trim_to_length: bool = False, eq=None):
     """Stage a single replacement over *slot*.
 
     The replacement is converted into the slot's native container/format
     (transcoding from mp3/flac/etc. via ffmpeg when needed), then written
     atomically over ``slot.abs_path``.
 
+    *eq*, when given, is the sound's EQ settings (PAD-1774,
+    :mod:`core.audio_eq`): the replacement goes through its filter chain on
+    the way in, whatever its container.
+
     Returns ``(ok, detail)`` — on success *detail* is a short string of the
     conversions applied (may be empty); on failure it's an error message.
     """
+    from . import audio_eq
     if not os.path.isfile(replacement_path):
         return False, "replacement file not found"
 
@@ -203,8 +208,16 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
     tmp = slot.abs_path + ".stage" + slot.ext
     actions: List[str] = []
 
+    chain = audio_eq.filter_chain(eq)
     try:
-        if rep_ext == slot.ext:
+        if chain:
+            # EQ: the replacement goes through ffmpeg whatever its container
+            if not find_ffmpeg():
+                return False, "need ffmpeg to apply the EQ"
+            if not transcode_to(replacement_path, tmp, slot.info, af=chain):
+                return False, "ffmpeg failed applying the EQ"
+            actions.append("EQ: " + audio_eq.describe(eq))
+        elif rep_ext == slot.ext:
             # Same container — copy, then let process_modified_audio align
             # channels / sample-rate / bit-depth (and length if asked).
             shutil.copy2(replacement_path, tmp)
@@ -281,7 +294,8 @@ def _staging_code():
         try:
             from . import audio
             h = hashlib.sha1()
-            for path in (__file__, audio.__file__):
+            from . import audio_eq
+            for path in (__file__, audio.__file__, audio_eq.__file__):
                 with open(path, "rb") as f:
                     h.update(f.read())
             _staging_print.append("code-" + h.hexdigest()[:16])
@@ -291,10 +305,10 @@ def _staging_code():
     return _staging_print[0]
 
 
-def _audio_recipe(slot, rep, orig, trim):
+def _audio_recipe(slot, rep, orig, trim, eq=None):
     """Everything that decides what staging *rep* into *slot* makes: the
     source's path, size and modification time, the stock sound it is
-    matched to (its ``.orig/`` snapshot), the trim, and the code that
+    matched to (its ``.orig/`` snapshot), the trim, the EQ, and the code that
     converts (:func:`_staging_code`; a release that changes it converts once
     more, in case it converts differently)."""
     import hashlib
@@ -306,7 +320,8 @@ def _audio_recipe(slot, rep, orig, trim):
         return None
     blob = json.dumps([_staging_code(), os.path.normcase(os.path.abspath(rep)),
                        st.st_size, st.st_mtime_ns, ost.st_size,
-                       ost.st_mtime_ns, slot.ext, bool(trim)])
+                       ost.st_mtime_ns, slot.ext, bool(trim)]
+                      + ([sorted(eq.items())] if eq else []))
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
 
@@ -326,7 +341,7 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
                        assignments: Dict[str, str],
                        trim_to_length: bool = False,
                        log_cb=None, progress_cb=None, assets_dir=None,
-                       keep_full_rels=None):
+                       keep_full_rels=None, eq_by_rel=None):
     """Stage every assignment in *assignments* (rel_path -> replacement path).
 
     *slots_by_rel* maps the same rel_path keys to their AudioSlot.  Returns
@@ -337,6 +352,9 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
     *keep_full_rels*, when given, is a set of rel_paths exempted from
     *trim_to_length* — those slots are always staged at their replacement's full
     length (the per-slot "keep full length" override; see the JJP plugin).
+
+    *eq_by_rel*, when given, maps rel_paths to their EQ settings (PAD-1774;
+    the project file's ``"audio_eq"``).
 
     *assets_dir*, when given, enables the pristine-original snapshot: the first
     time each slot is overwritten its baseline-matching bytes are backed up under
@@ -352,6 +370,9 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
     staged = 0
     failures: List = []
     keep_full = frozenset(keep_full_rels or ())
+    from . import audio_eq
+    eqs = {rel: audio_eq.compact(v) for rel, v in (eq_by_rel or {}).items()}
+    eqs = {rel: v for rel, v in eqs.items() if v}
     baseline = read_baseline_any(assets_dir) if assets_dir else {}
     cache = audio_cache(assets_dir)
     kept = 0
@@ -368,7 +389,9 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
         slot_trim = trim_to_length and rel not in keep_full
         orig = (staged_originals.snapshot_path(assets_dir, rel)
                 if assets_dir else None)
-        recipe = _audio_recipe(slot, rep, orig, slot_trim) if orig else None
+        eq = eqs.get(rel)
+        recipe = (_audio_recipe(slot, rep, orig, slot_trim, eq)
+                  if orig else None)
         with lock:
             fresh = cache.fresh(slot, recipe)
         if fresh:
@@ -376,7 +399,7 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
                           f"kept)", "success"))
             return True, True, "", lines
         ok, detail = stage_replacement(_pristine_slot(slot, orig), rep,
-                                       trim_to_length=slot_trim)
+                                       trim_to_length=slot_trim, eq=eq)
         with lock:
             if ok:
                 cache.record(slot, recipe)

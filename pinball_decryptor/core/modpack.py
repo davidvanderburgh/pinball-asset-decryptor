@@ -52,7 +52,9 @@ _EXTRA_MAPS = ("settings", "high_scores", "image_group_tags",
                # Per-clip loudness: an encode instruction attached to the WAVs
                # the pack carries, so a pack built without it would come out
                # at a different balance than the author's own card.
-               "audio_levels")
+               "audio_levels",
+               # PAD-1774: per-clip EQ, the same kind of encode instruction
+               "audio_eq")
 _EXTRA_SCALARS = ("menu_expose_through",
                   # PAD-755: a Home Edition's coin door ("fitted")
                   "coin_door",

@@ -479,6 +479,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._loop = {}             # rel -> bool (BOF)
         self._keep = {}             # rel -> bool (JJP)
         self._level = {}            # rel -> int dB (Stern)
+        self._eq = {}               # rel -> EQ settings (PAD-1774)
+        self._eq_job = None
+        self._eq_busy = False
         self._uses = None           # rel -> [(request, name)] (PAD-635)
         self._variants = {}         # rel -> variants its file holds (PAD-637)
         self._parts = {}            # rel -> its song's pieces (PAD-1542)
@@ -665,6 +668,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._loop = {}
         self._keep = {}
         self._level = {}
+        self._eq = {}
         self._uses = None
         self._rep_mode = None
         self._scan_dir = ""
@@ -800,6 +804,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._loop = {}
             self._keep = {}
             self._level = {}
+            self._eq = {}
             self._keep_whole = []
             self._modes = {}
 
@@ -1038,7 +1043,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._slots = slots
         self._by_rel = {s.rel_path: s for s in slots}
         saved_loops, saved_keep = {}, {}
-        saved_levels = saved_keep_whole = None
+        saved_levels = saved_keep_whole = saved_eq = None
         persisted_trim = bool(self.audio_trim_var.get())
         persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
@@ -1049,6 +1054,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             saved_loops = staged.get("audio_loop") or {}
             saved_keep = staged.get("audio_keep") or {}
             saved_levels = staged.get("audio_levels") or {}
+            saved_eq = staged.get("audio_eq") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
             persisted_trim = bool(staged.get("audio_trim", False))
             persisted_cut = bool(staged.get("audio_cut", False))
@@ -1092,6 +1098,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 continue
             if db:
                 self._level[rel] = max(min(db, 12), -12)
+        from ...core import audio_eq
+        eqs = self._eq if saved_eq is None else saved_eq
+        self._eq = {}
+        for rel, v in (eqs or {}).items():
+            c = audio_eq.compact(v) if isinstance(v, dict) else {}
+            if c and rel in self._by_rel:
+                self._eq[rel] = c
         if self._modes_legacy:
             # PAD-494: before mode files had a loudness of their own, a slot's
             # offset reached them too; they start where those builds put them
@@ -1472,6 +1485,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         data["audio_keep"] = dict(self._keep)
         data["audio_levels"] = {rel: int(db) for rel, db
                                 in self._level.items() if db}
+        data["audio_eq"] = {rel: dict(v) for rel, v in self._eq.items()
+                            if v and rel in self._by_rel}
         data["grow_keep_whole"] = [r for r in self._keep_whole
                                    if r in self._by_rel]
         modes = self._modes_json()
@@ -1574,7 +1589,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     def _level_disp(self, rel):
         db = self._level.get(rel) or 0
-        return "%+d dB" % db if db else ""
+        out = "%+d dB" % db if db else ""
+        if self._eq.get(rel):
+            out = (out + " · EQ") if out else "EQ"
+        return out
 
     def _fmt_cells(self, s):
         """The Format cell, and its tip when the file is several variants of one
@@ -2125,13 +2143,21 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.set(panes=dict(self._panes))
 
     def _pane_load(self, side, path, dur=0.0, limit_fn=None, autoplay=False,
-                   label=None, gain_db=0.0, base=None, rel=None):
+                   label=None, gain_db=0.0, base=None, rel=None, eq=None):
         """Load *path* into pane *side*: the page's player gets the file at
         once; its length (ffprobe), the trim / grow marks and the strip
         picture come from a worker and land when ready.  *rel* names the
         row whose own sound this is (PAD-1074: that row's play button turns
         into a stop button while it plays); a mode's file, a jukebox song or
-        a picked file leaves it None."""
+        a picked file leaves it None.
+
+        *eq* (PAD-1774), when it changes the sound, makes the pane play and
+        draw an EQ'd copy of *path*, made by the same filter chain the build
+        uses; the copy lands when it is ready."""
+        from ...core import audio_eq
+        if eq and audio_eq.is_active(eq):
+            return self._pane_load_eq(side, path, dur, limit_fn, autoplay,
+                                      label, gain_db, base, rel, eq)
         self._pane_ids[side] += 1
         lid = self._pane_ids[side]
         pane = self._panes[side]
@@ -2162,6 +2188,53 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
         threading.Thread(target=_work, daemon=True,
                          name="pad-audio-pane").start()
+
+    def _pane_load_eq(self, side, path, dur, limit_fn, autoplay, label,
+                      gain_db, base, rel, eq):
+        """:meth:`_pane_load` for a sound with an EQ: the pane says it is
+        applying the EQ, a worker makes the EQ'd copy, then the pane loads
+        that copy under the sound's own name."""
+        from ...core import audio_eq
+        self._pane_ids[side] += 1
+        lid = self._pane_ids[side]
+        v = self._panes[side]["v"] + 1
+        pane = self._blank_pane(base or self._panes[side]["base"],
+                                "Applying the EQ...")
+        pane["v"] = v
+        self._panes[side] = pane
+        self._pane_publish(side)
+        desc = audio_eq.describe(eq)
+
+        def _work():
+            from .. import audio_media
+            try:
+                copy = audio_media.eq_copy(path, eq)
+            except Exception:                           # noqa: BLE001
+                copy = None
+            self._post(self._pane_eq_ready, side, lid, path, copy, dur,
+                       limit_fn, autoplay, label, gain_db, base, rel, desc)
+
+        threading.Thread(target=_work, daemon=True,
+                         name="pad-audio-eq").start()
+
+    def _pane_eq_ready(self, side, lid, path, copy, dur, limit_fn, autoplay,
+                       label, gain_db, base, rel, desc):
+        if self._pane_ids[side] != lid:
+            return
+        if not copy:
+            # no ffmpeg, or it could not apply it: play the file as it is
+            self._pane_load(side, path, dur, limit_fn, autoplay, label,
+                            gain_db, base, rel)
+            self.log("Replace Audio: could not apply the EQ to the preview "
+                     "of %s, so it plays without it." % os.path.basename(path),
+                     "warning")
+            return
+        self._pane_load(side, copy, dur, limit_fn, autoplay,
+                        label or os.path.basename(path), gain_db, base, rel)
+        pane = dict(self._panes[side])
+        pane["eq"] = desc
+        self._panes[side] = pane
+        self._pane_publish(side)
 
     def _render_strip(self, side, lid, path, gain):
         from .. import audio_media
@@ -2283,7 +2356,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                     self._compute_preview_limit(r, d),
                     self._preview_grow_from(r, d)),
                 autoplay=autoplay, gain_db=self._level.get(rel, 0),
-                base="Replacement", rel=rel)
+                base="Replacement", rel=rel, eq=self._eq.get(rel))
             return
         if rel and staged_originals.snapshot_path(self._scan_dir, rel):
             slot = self._by_rel.get(rel)
@@ -2606,6 +2679,247 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                               else ("Sound %d's loudness:" % (m - _TURN_BASE)) if m and m > _TURN_BASE
                               else ("Mode %d's loudness:" % m) if m else ""),
                  level_all=not m, level_modes=self._level_modes())
+        self._eq_sync(rel)
+
+    # ------------------------------------------------------------------
+    # EQ (PAD-1774)
+
+    def _eq_target(self, rel):
+        """Whether the EQ window can work on *rel*: it has a replacement
+        file of its own and the pane is not playing one of its music
+        modes' files."""
+        if rel is None or rel not in self._by_rel or self._pane_mode(rel):
+            return False
+        return self._has_rep_file(rel)
+
+    def _has_rep_file(self, rel):
+        rpath = self._assign.get(rel)
+        return bool(rpath and os.path.isfile(rpath))
+
+    def _eq_sync(self, rel=None):
+        from ...core import audio_eq
+        rel = self._selected_rel() if rel is None else rel
+        ok = self._eq_target(rel)
+        self.set(eq_enabled=ok,
+                 eq_desc=audio_eq.describe(self._eq.get(rel)) if ok else "",
+                 eq_why="" if ok else (
+                     "Pick a sound first." if rel is None else
+                     "EQ works on a sound's own replacement, not on a music "
+                     "mode's file." if self._pane_mode(rel)
+                     else "Give this sound a replacement file first."))
+
+    def _stock_path(self, rel):
+        """The sound *rel* shipped with: the slot's file, or its ``.orig/``
+        snapshot once a build has written over it; None when neither is
+        there."""
+        from ...core import staged_originals
+        slot = self._by_rel.get(rel)
+        if slot is None:
+            return None
+        if self._changed_on_disk(rel):
+            return staged_originals.snapshot_path(self._scan_dir, rel)
+        return slot.abs_path if os.path.isfile(slot.abs_path) else None
+
+    def _eq_state(self, rel):
+        from ...core import audio_eq
+        return {"rel": rel,
+                "name": os.path.basename(rel),
+                "eq": audio_eq.normalize(self._eq.get(rel)),
+                "desc": audio_eq.describe(self._eq.get(rel)),
+                "defaults": dict(audio_eq.DEFAULTS),
+                "presets": [{"name": n, "eq": audio_eq.normalize(v)}
+                            for n, v in audio_eq.PRESETS],
+                "can_match": bool(self._stock_path(rel)),
+                "shown": sum(1 for r in self._visible_rels
+                             if self._has_rep_file(r)),
+                "busy": self._eq_busy}
+
+    @rpc
+    def eq_open(self, rel):
+        """The EQ window's data for *rel*, or None when it has no
+        replacement of its own."""
+        if not self._eq_target(rel):
+            return None
+        return self._eq_state(rel)
+
+    def _eq_put(self, rel, eq):
+        from ...core import audio_eq
+        c = audio_eq.compact(eq)
+        if c:
+            self._eq[rel] = c
+        else:
+            self._eq.pop(rel, None)
+        i = self._row_index.get(rel)
+        if i is not None:
+            self.patch_item("rows", i, lvl=self._level_disp(rel))
+
+    @rpc
+    def eq_set(self, rel, eq):
+        """The EQ window changed *rel*'s settings: keep them, and redo the
+        Replacement preview once they settle."""
+        if not self._eq_target(rel):
+            return None
+        self._eq_put(rel, eq)
+        self._save_staged_changes()
+        self._eq_sync(rel)
+        self._eq_preview_soon(rel)
+        return self._eq_state(rel)
+
+    def _eq_preview_soon(self, rel, play=False):
+        self._cancel(self._eq_job)
+
+        def _go():
+            self._eq_job = None
+            if self._current_rel == rel:
+                self._load_rep_pane(rel, autoplay=play)
+        self._eq_job = self._after(10 if play else 500, _go)
+
+    @rpc
+    def eq_play(self, rel):
+        """Play *rel*'s replacement with its EQ in the Replacement pane."""
+        if not self._eq_target(rel):
+            return False
+        self._eq_preview_soon(rel, play=True)
+        return True
+
+    @rpc
+    def eq_match(self, rel):
+        """Measure *rel*'s stock sound and its replacement and set the EQ
+        that brings the replacement close to the stock sound (a worker; the
+        window hears back through the ``eq_done`` event)."""
+        if not self._eq_target(rel) or self._eq_busy:
+            return False
+        stock = self._stock_path(rel)
+        rep = self._assign.get(rel)
+        if not stock:
+            return False
+        self._eq_busy = True
+        self.set(eq_busy=True)
+
+        def _work():
+            from ...core import audio_eq
+            try:
+                eq, why = audio_eq.match_stock(stock, rep)
+            except Exception as e:                      # noqa: BLE001
+                eq, why = None, str(e)
+            self._post(self._eq_matched, rel, eq, why)
+
+        threading.Thread(target=_work, daemon=True,
+                         name="pad-audio-eq-match").start()
+        return True
+
+    def _eq_matched(self, rel, eq, why):
+        from ...core import audio_eq
+        self._eq_busy = False
+        self.set(eq_busy=False)
+        if eq is None:
+            self.log("Replace Audio: could not match %s to its stock sound: "
+                     "%s." % (rel, why), "error")
+            self._publish("eq_done", rel=rel, error=why or "it failed")
+            return
+        self._eq_put(rel, eq)
+        self._save_staged_changes()
+        self._eq_sync()
+        self.log("Replace Audio: %s matched to its stock sound: %s." % (
+            rel, audio_eq.describe(eq) or "no change needed"), "info")
+        self._publish("eq_done", rel=rel, state=self._eq_state(rel))
+        self._eq_preview_soon(rel)
+
+    @rpc
+    def eq_apply_all(self, eq):
+        """The window's settings on every listed sound that has a
+        replacement (search, Type and Show filters included)."""
+        from ...core import audio_eq
+        rels = [r for r in self._visible_rels if self._has_rep_file(r)]
+        if not rels:
+            compat.messagebox.showinfo(
+                "EQ", "No sound listed has a replacement to apply it to.")
+            return False
+        on = audio_eq.is_active(eq)
+        if not compat.messagebox.askyesno(
+                "EQ",
+                ("Put this EQ on all %d listed sound(s) that have a "
+                 "replacement?\n\n%s" % (len(rels), audio_eq.describe(eq)))
+                if on else
+                ("Take the EQ off all %d listed sound(s) that have a "
+                 "replacement?" % len(rels))):
+            return False
+        for rel in rels:
+            self._eq_put(rel, eq)
+        self._save_staged_changes()
+        self._refresh_list()
+        self._eq_sync()
+        if self._current_rel in rels:
+            self._eq_preview_soon(self._current_rel)
+        self.log("Replace Audio: EQ %s on %d sound(s)." % (
+            "set" if on else "taken off", len(rels)), "info")
+        return True
+
+    @rpc
+    def eq_match_all(self):
+        """Match every listed sound that has a replacement to its own stock
+        sound (a worker; one log line each)."""
+        if self._eq_busy:
+            return False
+        rels = [r for r in self._visible_rels if self._has_rep_file(r)]
+        jobs = [(r, self._stock_path(r), self._assign.get(r)) for r in rels]
+        jobs = [j for j in jobs if j[1]]
+        if not jobs:
+            compat.messagebox.showinfo(
+                "EQ", "No sound listed has both a replacement and its stock "
+                "sound to match it to.")
+            return False
+        if not compat.messagebox.askyesno(
+                "EQ",
+                "Match each of the %d listed sound(s) that have a replacement "
+                "to its own stock sound?\n\nThis replaces their EQ "
+                "settings." % len(jobs)):
+            return False
+        self._eq_busy = True
+        self.set(eq_busy=True)
+        self.log("Replace Audio: matching %d sound(s) to their stock sounds..."
+                 % len(jobs), "info")
+
+        def _work():
+            from ...core import audio_eq
+            done = []
+            for rel, stock, rep in jobs:
+                try:
+                    eq, why = audio_eq.match_stock(stock, rep)
+                except Exception as e:                  # noqa: BLE001
+                    eq, why = None, str(e)
+                done.append((rel, eq, why))
+            self._post(self._eq_matched_all, done)
+
+        threading.Thread(target=_work, daemon=True,
+                         name="pad-audio-eq-match-all").start()
+        return True
+
+    def _eq_matched_all(self, done):
+        from ...core import audio_eq
+        self._eq_busy = False
+        self.set(eq_busy=False)
+        good = 0
+        for rel, eq, why in done:
+            if eq is None:
+                self.log("  could not match %s: %s" % (rel, why), "error")
+                continue
+            self._eq_put(rel, eq)
+            good += 1
+            self.log("  %s: %s" % (rel, audio_eq.describe(eq)
+                                   or "no change needed"), "info")
+        self._save_staged_changes()
+        self._refresh_list()
+        self._eq_sync()
+        self.log("Replace Audio: matched %d of %d sound(s) to their stock "
+                 "sounds." % (good, len(done)),
+                 "success" if good == len(done) else "warning")
+        cur = self._current_rel
+        self._publish("eq_done", rel=cur,
+                      state=self._eq_state(cur) if self._eq_target(cur)
+                      else None)
+        if cur and any(r == cur for r, _e, _w in done):
+            self._eq_preview_soon(cur)
 
     def _level_modes(self, rels=None):
         """PAD-1740: the music modes "Apply to all shown" can set: each mode one of the listed

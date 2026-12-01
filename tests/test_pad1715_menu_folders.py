@@ -209,6 +209,7 @@ def test_the_script_writes_the_video_challenges_and_the_mystery(tmp_path):
         hat = prog["scripts"][0]["hat"]
         assert hat["challenge"] == BM.CHALLENGE_NEW and hat["folder"] == "VIDEO MODES" and hat["launch"] == "player"
         assert BM.uses_videos(prog) == [slug]
+        assert (d / (d.name + ".c")).is_file() and (d / "assets.json").is_file()   # a mode to the build, not just blocks
         assert BM.problems(prog, events=events) == []
     prog = json.loads((project / "modes" / "vm_mystery" / "blocks.json").read_text(encoding="utf-8"))
     assert prog["scripts"][0]["hat"] == {"kind": "event", "event": "mystery_award", "when": "idle"}

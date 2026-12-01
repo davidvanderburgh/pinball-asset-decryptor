@@ -95,9 +95,11 @@ def mystery_program(slugs):
 
 
 def _write(folder, program):
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "blocks.json"), "w", encoding="utf-8") as f:
-        json.dump(program, f, indent=1)
+    """Save it as the Modes tab does: blocks.json, the C it makes and its assets.json. A folder with blocks.json alone
+    is not a mode to the build (PAD-1715: the two challenges added later were left off the card)."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pinball_decryptor.plugins.stern import block_modes as BM
+    BM.save(os.path.dirname(os.path.dirname(folder)), os.path.basename(folder), program)
 
 
 def make(project, videos=DEFAULT_VIDEOS, folder=FOLDER):

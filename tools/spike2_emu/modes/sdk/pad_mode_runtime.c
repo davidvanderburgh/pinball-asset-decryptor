@@ -1977,6 +1977,10 @@ static int cpk_lookup(pm_reg *r);         /* PAD-1123: a co-op character's sound
 static int spk_lookup(pm_reg *r);         /* PAD-1589: a spoken score's word */
 static volatile int spk_live;
 static void spk_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
+static int acl_lookup(pm_reg *r);         /* PAD-1747: an attract item's sound */
+static volatile int acl_live;
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
+static void acl_sound_arm(void);
 static volatile int cpk_live;
 static int ccer_lookup(pm_reg *r);        /* PAD-1317: the co-op awards ceremony's music */
 static volatile int ccer_live;
@@ -2001,6 +2005,7 @@ static void on_sound_lookup(pm_reg *r)
     if (ci_live && r[1] && ci_lookup(r)) return;     /* PAD-1114: the co-op intro's sound */
     if (cpk_live && r[1] && cpk_lookup(r)) return;   /* PAD-1123: a co-op character's sound once picked */
     if (spk_live && r[1] && spk_lookup(r)) return;   /* PAD-1589: a spoken score's word */
+    if (acl_live && r[1] && acl_lookup(r)) return;   /* PAD-1747: an attract item's sound */
     if (juke_live && r[1] && juke_lookup(r)) return;   /* PAD-685: a song mode's song, the jukebox's */
 #if PM_A64
     if (msw_live && r[1] && msw_lookup(r)) return;     /* PAD-1324: the music mode's record, Spike 3 */
@@ -16997,9 +17002,66 @@ static void rec_arm(void)
 #define AIT_ANCHORS  16
 #define AIT_BEAT_MS  600                   /* the page process slept no frame for this long: it is gone */
 static const char *const AIT_FILES[] = { "/usr/local/padmode/attract.cfg", "/dump/attract.cfg" };
-struct ait_item { unsigned entry, ms; unsigned char after, anchor, code; char clip[64]; };
+struct ait_item { unsigned entry, ms; unsigned char after, anchor, code, snd; char clip[64]; };
 static struct ait_item ait_items[AIT_ITEMS];
 static unsigned ait_n, ait_anchors, ait_bad, ait_said;
+
+/* ---- PAD-1747: the attract items' sounds ---------------------------------------------------------------------------
+ * An item (the round's or a flipper code set's) may carry a sound of the owner's: its clip's own track, or a sound
+ * file (music under a photo or a text card). The build puts each on ONE carrier, a request the game never plays, as
+ * the spoken scores' words are (attract_items.sound_wavs, engine _aclip_carrier):
+ *   sounds.cfg   aclip <id> <request> <the carrier's key> <the sound's key> <ms>
+ *   attract.cfg  item <entry> after|before <clip> <ms> <id>   /   code_item <clip> <ms> <id>
+ * When the tick puts an item up its sound starts (the carrier's record lookup takes the sound's record while it
+ * plays), and it is stopped when the item ends - its time, a flipper or Action press, a game's start, the set's end -
+ * or when its own length is out (the silence after it would hold the carrier's bus). The attract flipper sounds
+ * (PAD-641) stay quiet while it plays. */
+#define ACL_IDS 128
+static struct {
+    unsigned request;
+    unsigned char key[8], host[ACL_IDS][8];
+    unsigned ms[ACL_IDS];
+    unsigned char have[ACL_IDS / 8];
+    int bad, n;
+    volatile int cur;                          /* the sound id playing, 0: none */
+    volatile unsigned long swap_until, until;
+    volatile int looked;
+    unsigned said, quiet_said;
+} acl;
+
+/* the tick: item i (its number from 1 in the log) is up - its sound, if it has one, starts */
+static void acl_start(const struct ait_item *it, int i)
+{
+    unsigned long now = pm_ms(), ms;
+    int k = it->snd;
+    if (!k) return;
+    if (!acl_live || k >= ACL_IDS || !(acl.have[k >> 3] >> (k & 7) & 1)) {
+        if (acl.said++ < 40)
+            say("attract sounds: item %d (\"%s\") names sound %d, which the card does not carry - it plays silent",
+                i, it->clip, k);
+        return;
+    }
+    if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
+    ms = acl.ms[k] < it->ms ? acl.ms[k] : it->ms;
+    acl.looked = 0;
+    acl.swap_until = now + acl.ms[k] + 1000ul;
+    acl.until = now + ms;
+    acl.cur = k;
+    pm_sound(acl.request);
+    if (acl.said++ < 400)
+        say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u", i, it->clip, k, acl.ms[k],
+            acl.request);
+}
+
+static void acl_stop(const char *why)
+{
+    int k = acl.cur;
+    if (!k) return;
+    acl.cur = 0;
+    acl.swap_until = 0;
+    if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
+    if (acl.said++ < 400) say("attract sounds: sound %d stopped - %s", k, why);
+}
 
 /* ---- PAD-1746 (DoomWalrus666): a flipper code in attract plays the owner's own set --------------------------------
  * "enter a flipper code and then see behind the scenes videos ... until action button is pressed". The set's clips are
@@ -17024,12 +17086,13 @@ static unsigned ait_n, ait_anchors, ait_bad, ait_said;
 #define ACODE_ITEM_MS  1200000             /* a clip of the set plays at most 20 minutes */
 static struct {
     unsigned char seq[ACODE_MAX], hist[ACODE_MAX];
-    unsigned n, got, sw[3], entry, items, attract_bit, end_bits, presses, steps;
+    unsigned n, got, sw[3], entry, items, attract_bit, end_bits, presses, steps, plays, rounds, tests;
+    int game_said;
     int has_entry, loop, live, anchor, only;
     unsigned long last;
     volatile unsigned long beat;
     volatile int active, idx, hide;
-} acode = { .loop = 1, .anchor = -1 };
+} acode = { .loop = 1, .anchor = -1, .game_said = -1 };
 
 /* the set's clip after (dir 1) or before (dir -1) item i, round the end; -1: the set has none it can play */
 static int acode_next(int i, int dir)
@@ -17170,6 +17233,13 @@ static void ait_line(char *s)
         it->ms = (unsigned)number(&p, &ok);
         if (!ok || !it->ms || !k) { ait_bad++; return; }
         if (it->ms > ACODE_ITEM_MS) it->ms = ACODE_ITEM_MS;
+        it->snd = 0;
+        if (n >= 4) {                                  /* PAD-1747: its sound */
+            unsigned sd;
+            p = f[3];
+            sd = (unsigned)number(&p, &ok);
+            it->snd = ok && sd < ACL_IDS ? (unsigned char)sd : 0;
+        }
         it->code = 1;
         it->after = 1;
         it->entry = 0;                                 /* the code line's, at the arm */
@@ -17190,6 +17260,13 @@ static void ait_line(char *s)
     it->ms = (unsigned)number(&p, &ok);
     if (!ok || !it->ms || !k) { ait_bad++; return; }
     if (it->ms > 120000) it->ms = 120000;
+    it->snd = 0;
+    if (n >= 6) {                                      /* PAD-1747: its sound */
+        unsigned sd;
+        p = f[5];
+        sd = (unsigned)number(&p, &ok);
+        it->snd = ok && sd < ACL_IDS ? (unsigned char)sd : 0;
+    }
     ait_n++;
 }
 
@@ -17245,12 +17322,15 @@ static void acode_run(void)
 {
     while (acode.active && !pm_in_game() && !chg_scores_running) {
         int i = acode.idx, nx;
+        if (acode.plays++ < 40)                            /* PAD-1748: the set's clips in turn, as the proof reads them */
+            say("attract code: the set's clip \"%s\" plays", ait_items[i].clip);
         ait_play((unsigned)i);
         if (!acode.active || pm_in_game()) break;
         if (acode.idx != i) continue;                      /* a flipper button stepped it */
         nx = acode_next(i, 1);
         if (nx < 0) { acode_end("the set has no clip to play"); break; }
         if (nx <= i && (!acode.loop || !acode.sw[2])) { acode_end("its last clip played"); break; }
+        if (nx <= i && acode.rounds++ < 8) say("attract code: the set's last clip played - round again from the first");
         acode.idx = nx;
     }
 }
@@ -17336,6 +17416,11 @@ static pm_reg ait_test_run(unsigned a, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a
     if ((int)a == acode.anchor && !acode.active) {  /* PAD-1746: the set's anchor holds nothing else - the game's say */
         for (i = 0; i < ait_n; i++)
             if (ait_items[i].anchor == a && !ait_items[i].code) return 1;
+        if (acode.game_said != ait_game_says[a] && acode.tests++ < 16) {   /* PAD-1748: each change of the game's say */
+            acode.game_said = ait_game_says[a];
+            say("attract code: the set's page (the game's screen %u) - the game's own test says %s, and so does ours",
+                acode.entry + 1, ait_game_says[a] ? "yes" : "no");
+        }
         return ait_game_says[a];
     }
     return 1;
@@ -17368,7 +17453,9 @@ static void ait_tick(void)
     if (!ait_n) return;
     if (acode.active && (pm_in_game() || now - acode.beat > ACODE_LOST_MS))   /* PAD-1746 */
         acode_end(pm_in_game() ? "a game began" : "its page never came up");
+    if (acl.cur && (long)(now - acl.until) >= 0) acl_stop("its length is out");   /* PAD-1747 */
     if (ait_on >= 0 && (want != ait_on || now - ait_beat > AIT_BEAT_MS || pm_in_game())) {
+        acl_stop(pm_in_game() ? "a game began" : "its item ended");                     /* PAD-1747 */
         if (!ait_video) pm_clip_stop();         /* the element's clip is the game's to stop, as its own pages' are */
         clip2_attract = 0;
         if (ait_said < 400) {
@@ -17391,6 +17478,7 @@ static void ait_tick(void)
                 ait_items[want].ms, ait_items[want].after ? "after" : "before", ait_items[want].entry,
                 ok ? "" : " - the clip could not be played");
         }
+        if (ok) acl_start(&ait_items[want], want + 1);                                   /* PAD-1747 */
     }
 }
 
@@ -31767,6 +31855,11 @@ static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polar
                 "sound", id, mask & 0xffffu);
         return;
     }
+    if (acl.cur) {                                      /* PAD-1747: an attract item's sound plays */
+        if (acl.quiet_said++ < 4)
+            say("attract flipper sounds: switch %u while an attract item's sound plays - no sound", id);
+        return;
+    }
     if (chg_scores_running) {                           /* PAD-641 round 2: a high score's initials are being entered */
         if (att.hs_skips++ < 4)
             say("attract flipper sounds: switch %u while the game takes a high score's initials - no sound", id);
@@ -32955,6 +33048,10 @@ static void sndm_line(char *s)
         spk_sound_line(f[1], f[2], f[3], f[4], f[5]);
         return;
     }
+    if (n >= 6 && str_eq(f[0], "aclip")) {    /* PAD-1747: an attract item's sound */
+        acl_sound_line(f[1], f[2], f[3], f[4], f[5]);
+        return;
+    }
     if (n >= 6 && str_eq(f[0], "cpick")) {    /* PAD-1123: a co-op character's sound once picked */
         cpk_sound_line(f[1], f[2], f[3], f[4], f[5], n >= 7 ? f[6] : 0);   /* PAD-1637: [mode] */
         return;
@@ -33329,6 +33426,7 @@ static void sndm_arm(void)
     cpk_sound_arm();                          /* PAD-1123: nor the co-op characters' sounds once picked */
     ccer_sound_arm();                         /* PAD-1317: nor the co-op awards ceremony's music */
     cselm_sound_arm();                        /* PAD-1611: nor the co-op character select's music */
+    acl_sound_arm();                          /* PAD-1747: nor the attract items' sounds */
     if (n_cmm || cmm_dropped) {               /* PAD-1637 */
         int i, own = 0;
         for (i = 0; i < n_cmm; i++) own += cmm[i].mode > 1;
@@ -35549,6 +35647,59 @@ static void spk_sound_line(const char *ks, const char *rs, const char *cks, cons
     spk.ms[k] = ms;
     spk.have |= 1ull << k;
 }
+
+/* PAD-1747: the attract items' sounds (their struct and tick calls sit with the attract items) */
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss)
+{
+    const char *p = ks;
+    int ok, ok2, ok3;
+    unsigned k = (unsigned)number(&p, &ok), r, ms;
+    p = rs;
+    r = (unsigned)number(&p, &ok2);
+    p = mss;
+    ms = (unsigned)number(&p, &ok3);
+    if (!ok || !ok2 || !ok3 || !r || !ms || !k || k >= ACL_IDS || (acl.request && acl.request != r)
+        || !key_hex(cks, acl.key) || !key_hex(hs, acl.host[k])) { acl.bad++; return; }
+    acl.request = r;
+    acl.ms[k] = ms;
+    if (!(acl.have[k >> 3] >> (k & 7) & 1)) acl.n++;
+    acl.have[k >> 3] |= (unsigned char)(1u << (k & 7));
+}
+
+/* the record lookup (any thread): the carrier's own record takes the sound of the item up */
+static int acl_lookup(pm_reg *r)
+{
+    const unsigned char *k = LOOKUP_KEY(r);
+    int w = acl.cur;
+    if (w <= 0 || w >= ACL_IDS || (long)(acl.swap_until - pm_ms()) <= 0 || !key_is(k, acl.key)) return 0;
+    LOOKUP_TAKE(r, acl.host[w]);
+    if (!acl.looked) {
+        acl.looked = 1;
+        say("attract sounds: request %u looked up its record, took sound %d's", acl.request, w);
+    }
+    return 1;
+}
+
+static void acl_sound_arm(void)
+{
+    if (acl.bad) say("attract sounds: %d aclip line(s) of sounds.cfg not read", acl.bad);
+    if (!acl.request) return;
+    if (!fn("sound_play") || !fn("sound_lookup")) {
+        say("attract sounds: the items play silent - the port has no sound_play or sound_lookup for this build");
+        acl.request = 0;
+        return;
+    }
+    if (!lookup_hooked && !(lookup_hooked = hook(fn("sound_lookup"), on_sound_lookup))) {
+        say("attract sounds: the items play silent - sound_lookup 0x%08" PMA " cannot be hooked", fn("sound_lookup"));
+        acl.request = 0;
+        return;
+    }
+    if (pm_sound_priority(acl.request, 3, 0) < 0)
+        say("attract sounds: the carrier's priority stays its own - the port has no request table");
+    acl_live = 1;
+    say("attract sounds: %d attract item sound(s) ride request %u", acl.n, acl.request);
+}
+
 
 /* the record lookup (any thread): the carrier's own record takes the word playing */
 static int spk_lookup(pm_reg *r)

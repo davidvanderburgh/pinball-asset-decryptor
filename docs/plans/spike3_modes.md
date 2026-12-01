@@ -1145,6 +1145,14 @@ slot 160) found all 37 switch lines reach the modes, **every id 3 below its devi
 generic key and "Transformers Mtmte LE"; it is `transformers_mtmte_le`, "Transformers LE", now (mode_project's
 `_TITLE_NAMES` too).
 
+PAD-1749 found why: the three jumper records sit first in the device table with flag half-word 0x0005, and the game
+numbers no switch record with 0x0004 set and 0x0040 clear (jumpers, reflex switches, a motor's stopped virtual; the
+QR scanners' 0x0045 are numbered). `portswitch.switches_a64` skips them now, so everything that reads ids off the
+table (the attract flipper code, co-op Action, handicap Start, flipper sounds) gets 53/52, Action 26, Start 29, not
+56/55/29/32. Rig (2026-11-30, hidden, MUTED): with 56/55 the attract code heard no press; with 53/52 it entered,
+stepped, ended on Action and gave way to a game. Pokemon, Fallout and SW2025 Pro have such records only after their
+buttons, so their flipper/Action/Start ids are unchanged.
+
 Proof (2026-11-16, Spike 3 rig slots 160-163, hidden, MUTED, prebuilt/mode64.so): CLOCK TEST (Megatron target left x3,
 25 s) started on the third hit, scored 6 shots on Right orbit, Center loop and Left orbit through score_add
 (+21,000,000) and ended on its clock; ball save (the drain inside it served back, 3 shots on that ball, the next drain

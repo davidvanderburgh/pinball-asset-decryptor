@@ -16,6 +16,12 @@ The project records them (``attract_items`` in ``.staged_changes.json``)::
               "items": [{"kind": "clip" | "photo" | "text", "file": .., "text": .., "seconds": ..}, ...],
               "loop": true}}     # the set plays round again until the Action button (false: back after its last)
 
+PAD-1747: an item may carry SOUND (``"sound"`` on any item, the round's or the set's): ``"own"`` (a clip's own sound
+track) or the path of a sound file of the owner's (any item: music under a photo or a text card). The Write takes it out
+as a WAV (:func:`sound_wavs`) for the sound build, which puts it on a carrier of its own as the spoken scores' words are
+(engine ``_aclip_carrier``, sounds.cfg ``aclip``); the item's line in attract.cfg names its sound by number (its
+:func:`sound_id`) and the runtime plays it from the moment the item goes up and stops it when it ends.
+
 and a Write (or a run in the emulator) makes every item a clip of the title's video bank - a photo or a text card a still clip of
 its time at the screen's size, a video converted as a slot's replacement is, the project's colour profile applied,
 never cut to a slot's length - added under ``PadAttract<k>``, and writes ``attract.cfg`` beside the mode runtime.
@@ -64,6 +70,12 @@ TEXT_LINES = 4
 PHOTO_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff")
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg")
 CACHE_DIR = os.path.join(".write_cache", "attract_items")
+#: PAD-1747: an item's sound - its clip's own (``SOUND_OWN``) or a sound file's path; the files it may be
+SOUND_OWN = "own"
+SOUND_EXTS = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".wma", ".opus") + VIDEO_EXTS
+#: the sound ids attract.cfg and sounds.cfg name: the round's item i is 1 + i, the set's item j SOUND_SET + 1 + j
+SOUND_SET = 64
+SOUND_IDS = SOUND_SET + CODE_ITEMS
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 NO_TITLE = ("The app cannot tell which game this project is for, so it cannot add to its attract screens. Extract "
@@ -102,6 +114,7 @@ class Item:
     file: str = ""
     text: str = ""
     seconds: int = 0
+    sound: str = ""                 # PAD-1747: "" silent, SOUND_OWN (a clip's own), or a sound file's path
 
     def as_dict(self):
         d = {"kind": self.kind, "entry": self.entry, "where": self.where, "seconds": self.seconds}
@@ -109,7 +122,23 @@ class Item:
             d["text"] = self.text
         else:
             d["file"] = self.file
+        if self.sound:
+            d["sound"] = self.sound
         return d
+
+    def sound_source(self):
+        """PAD-1747: the file whose sound plays with the item (the clip itself for its own), or ``""``."""
+        if self.sound == SOUND_OWN:
+            return self.file if self.kind == "clip" else ""
+        return self.sound
+
+    def sound_label(self):
+        """PAD-1747: the item's sound, as the page and the log say it."""
+        if not self.sound:
+            return "silent"
+        if self.sound == SOUND_OWN:
+            return "its own sound"
+        return os.path.basename(self.sound.replace("\\", "/"))     # a record from another OS too
 
     def label(self):
         if self.kind == "text":
@@ -195,7 +224,100 @@ def _clean_item(d, most=MAX_SECONDS):
         it.file = str(d.get("file") or "").strip()
         if not it.file:
             return None
+    it.sound = clean_sound(d.get("sound"), kind)
     return it
+
+
+def clean_sound(v, kind):
+    """PAD-1747: an item's sound as kept: ``"own"`` for a clip, a sound file's path, else ``""`` (silent)."""
+    v = str(v or "").strip()
+    if v == SOUND_OWN:
+        return v if kind == "clip" else ""
+    return v if v and os.path.splitext(v)[1].lower() in SOUND_EXTS else ""
+
+
+def sound_id(rec, it):
+    """PAD-1747: the number attract.cfg and sounds.cfg name *it*'s sound by (0: it is not one of *rec*'s)."""
+    for k, x in enumerate(rec.items):
+        if x is it:
+            return 1 + k
+    for k, x in enumerate(rec.code_items):
+        if x is it:
+            return SOUND_SET + 1 + k
+    return 0
+
+
+def sound_items(rec):
+    """PAD-1747: ``[(sound id, item)]`` the items of *rec* that carry a sound whose file is on this PC."""
+    out = []
+    for it in list(rec.items) + list(rec.code_items):
+        src = it.sound_source()
+        if src and os.path.isfile(src):
+            out.append((sound_id(rec, it), it))
+    return out
+
+
+def sound_wavs(project, log=None, ffmpeg=None):
+    """PAD-1747: ``[(sound id, WAV)]`` the sounds of the project's attract items, each taken out of its file (a clip's
+    own track, or a sound file) as a 44.1 kHz WAV no longer than the item stays up, in the project's write cache (named
+    for the file as it is: the sound build reads the set several times). An item whose file has no sound is left out
+    (said once); ``[]`` when none carries one or ffmpeg is not here."""
+    from . import coop_play as _CP
+    import hashlib
+    log = log or (lambda *a, **k: None)
+    rec = load(project)
+    if rec.empty():
+        return []
+    want = sound_items(rec)
+    for it in list(rec.items) + list(rec.code_items):
+        src = it.sound_source()
+        if src and not os.path.isfile(src):
+            log("Attract sounds: the sound of %s is left out: %s is not on this PC any more"
+                % (it.label(), os.path.basename(src)), "warning")
+    if not want:
+        return []
+    ff = ffmpeg or _ffmpeg_or_none()
+    if not ff:
+        log("Attract sounds: %d item(s)' sound left out of this build: ffmpeg was not found." % len(want), "warning")
+        return []
+    folder = os.path.join(project, CACHE_DIR, "sounds")
+    os.makedirs(folder, exist_ok=True)
+    out, keep = [], set()
+    for sid, it in want:
+        src = it.sound_source()
+        most = CODE_SECONDS if sid > SOUND_SET else MAX_SECONDS
+        secs = max(1, min(most, it.seconds or most))
+        st = os.stat(src)
+        name = "sound_%s.wav" % hashlib.md5(("%s|%d|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns,
+                                                              secs)).encode()).hexdigest()[:12]
+        wav = os.path.join(folder, name)
+        keep.add(name)
+        if not (os.path.isfile(wav) and os.path.getsize(wav) > 44):
+            try:
+                got = _CP.intro_audio(src, wav + ".part.wav", ff, max_seconds=secs)
+            except (OSError, _CP.CoopError) as e:
+                log("Attract sounds: the sound of %s is left out: %s" % (it.label(), str(e).rstrip(".")), "warning")
+                continue
+            if not got:
+                log("Attract sounds: %s has no sound, so %s plays silent."
+                    % (os.path.basename(src), it.label()), "info")
+                continue
+            os.replace(got, wav)
+        out.append((sid, wav))
+    for f in os.listdir(folder):                          # the sounds of files no item names any more
+        if f.startswith("sound_") and f not in keep:
+            try:
+                os.remove(os.path.join(folder, f))
+            except OSError:
+                pass
+    return out
+
+
+def _ffmpeg_or_none():
+    try:
+        return _ffmpeg()
+    except AttractError:
+        return None
 
 
 def clean_text(t):
@@ -906,7 +1028,7 @@ class AttractBuild:
 
 
 def cfg_text(entries, champions=True, hidden=(), code=None, only=False):
-    """``attract.cfg``: ``entries`` = ``[(entry, where, clip name, ms), ...]`` in play order; ``hidden``: the game's
+    """``attract.cfg``: ``entries`` = ``[(entry, where, clip name, ms[, sound id]), ...]`` in play order; ``hidden``: the game's
     own screens (entries) taken off (PAD-1407). PAD-1746: ``code`` = ``(entry, "LLRR", (left, right, action), [(clip
     name, ms), ...], loop)``, the flipper code and its set; ``only``: the card carries no modes."""
     out = ["# PAD-782: the owner's attract items (pad_mode_runtime.c attract items)"]
@@ -915,14 +1037,15 @@ def cfg_text(entries, champions=True, hidden=(), code=None, only=False):
     if not champions:
         out.append("champions off")
     out += ["hide %d" % e for e in sorted(set(hidden))]
-    out += ["item %d %s %s %d" % (e, w, n, ms) for e, w, n, ms in entries]
+    # PAD-1747: an item's sound id as a 6th field (a set clip's as a 4th); none: silent
+    out += ["item %d %s %s %d" % tuple(e[:4]) + (" %d" % e[4] if len(e) > 4 and e[4] else "") for e in entries]
     if code:
         entry, keys, (left, right, action), clips, loop = code
         out.append("code %d %s" % (entry, keys))
         out.append("code_keys %d %d %d" % (left, right, action or 0))
         if not loop:
             out.append("code_loop off")
-        out += ["code_item %s %d" % (n, ms) for n, ms in clips]
+        out += ["code_item %s %d" % tuple(c[:2]) + (" %d" % c[2] if len(c) > 2 and c[2] else "") for c in clips]
     return "\n".join(out) + "\n"
 
 
@@ -1059,13 +1182,16 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(made, dst)
             new.append((card, dst))
+            sid = sound_id(rec, it) if it.sound_source() else 0          # PAD-1747
+            heard = ", with %s" % it.sound_label() if sid else ""
             if in_set:
-                code_clips.append((name, ms))
-                lines.append("flipper code set: clip %d (%s, %.1f s)" % (len(code_clips), it.label(), ms / 1000.0))
+                code_clips.append((name, ms, sid))
+                lines.append("flipper code set: clip %d (%s, %.1f s%s)" % (len(code_clips), it.label(), ms / 1000.0,
+                                                                           heard))
                 continue
-            entries.append((it.entry, it.where, name, ms))
-            lines.append("attract item %d (%s, %.1f s) %s the game's screen %d"
-                         % (k, it.label(), ms / 1000.0, it.where, it.entry + 1))
+            entries.append((it.entry, it.where, name, ms, sid))
+            lines.append("attract item %d (%s, %.1f s%s) %s the game's screen %d"
+                         % (k, it.label(), ms / 1000.0, heard, it.where, it.entry + 1))
         if progress is not None:
             progress(len(plays), len(plays), "")
     if code_clips:

@@ -183,9 +183,10 @@ def test_the_runtime_moves_the_manager_by_the_load_address():
 
 # ---- co-op play on Spike 3 -----------------------------------------------------------------------------------------
 
-#: the flipper buttons' switch ids (left, right) in each program's own device table
+#: the flipper buttons' switch ids (left, right) in each program's own device table.  Transformers' three jumpers
+#: come before its playfield switches and the game numbers none of them (PAD-1749): 53/52, as the rig hears them
 FLIPPERS = {"fallout_le": [24, 25], "pokemon_le": [23, 24], "star_wars_2025_le": [45, 46],
-            "star_wars_2025_pro": [45, 46], "star_wars_elg": [50, 49], "transformers_mtmte_le": [56, 55],
+            "star_wars_2025_pro": [45, 46], "star_wars_elg": [50, 49], "transformers_mtmte_le": [53, 52],
             "walking_dead_remastered_le": [23, 24]}
 
 

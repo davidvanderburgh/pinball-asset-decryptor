@@ -759,6 +759,9 @@ site show_stop_number     0x0040977c 0xe92d4070 0xe30860d8   # (n): every show n
 value show_count          204
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            131 136 138 139 140
+# PAD-1719: the framework's show 12, refused on every other title (it stops the game), plays here: the show reel
+# played it alone on this build and the game went on (2026-11-30); its 19 stops the game as everywhere else
+text show_plays          12
 
 # PAD-1656: the framework's other routines that fire the auto plunger for a waiting ball (Action, the flippers): held while a screen game lasts or a menu hides the buttons
 site  launch_hold_0       0x0020d59c 0xe92d4010 0xe30d4a9c

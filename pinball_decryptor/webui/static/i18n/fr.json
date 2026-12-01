@@ -794,7 +794,7 @@
 "A ⚠ by **Format** means the clip in the slot RIGHT NOW can't be decoded (ProRes, HEVC, {}-bit), usually one put on as-is before the app checked. Select the row: a callout under the preview says so.": "Un ⚠ à côté de **Format** signifie que le clip dans l'emplacement EN CE MOMENT ne peut pas être décodé (ProRes, HEVC, {} bits), généralement un clip mis tel quel avant que l'application vérifie. Sélectionnez la ligne : une annonce sous l'aperçu le dit.",
 "A/V rig": "banc A/V",
 "AAIW extraction needs either {}-Zip (fast, recommended) or WSL{}.": "L'extraction d'AAIW nécessite {}-Zip (rapide, recommandé) ou WSL{}.",
-"ABBA plays, but its screens stay dark: its update files carry the program and the sound, not the pictures and videos the factory installed. Play it from the playfield window.": "ABBA fonctionne, mais ses écrans restent sombres : ses fichiers de mise à jour contiennent le programme et le son, pas les images et vidéos installées en usine. Jouez-y depuis la fenêtre du plateau.",
+"ABBA's update files carry the program, the sound and only some of the pictures and videos the factory installed: the videos they lack play as a dark stand-in, with the game's scores and text over it.": "Les fichiers de mise à jour d'ABBA contiennent le programme, le son et une partie seulement des images et vidéos installées en usine : les vidéos manquantes sont remplacées par un fond sombre provisoire, avec les scores et les textes du jeu par-dessus.",
 "ADMINISTRATOR PRIVILEGES REQUIRED": "PRIVILÈGES ADMINISTRATEUR REQUIS",
 "AES key must be {}, {} or {} bytes": "La clé AES doit faire {}, {} ou {} octets",
 "AES-encrypted (key unknown)": "Chiffré en AES (clé inconnue)",
@@ -8676,7 +8676,7 @@
 "builds the hardware shim the game runs against": "génère le shim matériel contre lequel le jeu s'exécute",
 "builds the renderer that draws the game's picture on this PC": "génère le moteur de rendu qui dessine l'image du jeu sur ce PC",
 "builds {} from source (a few minutes)": "génère {} depuis les sources (quelques minutes)",
-"but the screens stay dark: its updates carry no pictures or videos": "mais les écrans restent noirs : ses mises à jour ne contiennent ni images ni vidéos",
+"but videos its updates lack play as a dark stand-in": "mais les vidéos absentes de ses mises à jour sont remplacées par un fond sombre provisoire",
 "by": "par",
 "by itself, ● marks it": "à lui seul, ● le marque",
 "bytes": "octets",
@@ -13063,5 +13063,9 @@
 "When on, the preview shows how the machine's screen changes what it is given; off, it shows what is sent to the screen. Nothing written to the card changes either way.": "Activé, l'aperçu montre comment l'écran de la machine modifie ce qu'il reçoit ; désactivé, il montre ce qui est envoyé à l'écran. Ce qui est écrit sur la carte ne change dans aucun cas.",
 "When on, the preview shows the whole screen overlay: one correction the game draws over everything on the screen, your files included. The card still gets the overlay, whether the preview is on or off.": "Activé, l'aperçu montre la superposition plein écran : une correction que le jeu dessine par-dessus tout ce qui est à l'écran, vos fichiers compris. La carte reçoit la superposition quand même, que l'aperçu soit activé ou non.",
 "{}: add lines in Scenes, or open the Text padlock (Advanced, beside Preview colors).": "{} : ajoutez des lignes dans Scènes, ou ouvrez le cadenas Texte (Avancé, à côté de Couleurs d'aperçu).",
-"a mystery award is given": "une récompense mystère est donnée"
+"a mystery award is given": "une récompense mystère est donnée",
+"Cut to the original's length": "Couper à la durée de l'original",
+"Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.": "À l'écriture, coupe chaque remplacement plus long que le son qu'il remplace à la durée de ce son, au lieu de le jouer en entier.",
+"Music mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.": "Les fichiers des modes musique sont coupés de la même façon à la durée de leur son, tout comme les fichiers à tour de rôle ou au hasard. Une chanson que le jeu joue en plusieurs parties est coupée à la durée de la chanson entière.",
+"A shorter replacement still ends at its own length.": "Un remplacement plus court s'arrête toujours à sa propre durée."
 }

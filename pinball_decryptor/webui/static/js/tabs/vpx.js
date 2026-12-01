@@ -175,7 +175,7 @@ function CabinetRow({ c, disabled }) {
         "Each part of each side gets " + nColours + " E numbers in a row, one per color (" + (c.strip_colours || []).join(", ") + "): the one nearest the game's color is lit at its brightness, the rest are off.",
         "DOF lines… gives the text to paste into your DOF config's strip columns for the table."] })}
     <${Select} sm value=${String(c.strip_parts || 1)} disabled=${disabled || !c.dof_strips}
-      options=${[1, 2, 3, 4, 6, 8].map((n) => ({ value: String(n), label: n === 1 ? "whole side" : n + " parts a side" }))}
+      options=${[1, 2, 3, 4, 6, 8, 12, 16, 24].map((n) => ({ value: String(n), label: n === 1 ? "whole side" : n + " parts a side" }))}
       title=${{ head: "How finely each strip follows the game", lines: ["Whole side: each side's strip shows one color. More parts: each side is cut into that many pieces, bottom to top, so a light running up or down the blades runs up or down your strips too.",
         "More parts use more E numbers: " + nColours + " per part per side."] }}
       onChange=${(v) => call("vpx.set_cabinet", { strip_parts: parseInt(v, 10) || 1 })} />

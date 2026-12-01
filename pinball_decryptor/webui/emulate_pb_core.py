@@ -16,8 +16,9 @@ emulated board), a different board: ``tools/pbio_emu/README.md``.  The file a
 person picks says which rig runs it (``kind_of``); the rest of the tab is the
 same.  Queen's updates are deltas over its restore image
 (clonezilla-live-queen20d.iso), which carries its media; the rig stacks
-them.  ABBA runs with its screens dark: its updates carry the program and
-the sound, not the factory image's pictures and videos (``TITLE_NOTES``).
+them.  ABBA's updates carry only part of the factory image's media; the
+rig stands in for the videos and glyph maps they lack
+(``tools/pbio_emu/pbiomedia.py``, PAD-1735, ``TITLE_NOTES``).
 
 A PB update is a FULL .upd and then DELTAS over it; a person picks the
 version they want and the rig finds the rest of the chain beside it
@@ -66,9 +67,10 @@ TITLE_NOTES = {
     "Queen": ("Queen has no Launch button: both flippers launch the ball, "
               "and start the song picked on the song select each ball "
               "begins with."),
-    "ABBA": ("ABBA plays, but its screens stay dark: its update files carry "
-             "the program and the sound, not the pictures and videos the "
-             "factory installed. Play it from the playfield window."),
+    "ABBA": ("ABBA's update files carry the program, the sound and only "
+             "some of the pictures and videos the factory installed: the "
+             "videos they lack play as a dark stand-in, with the game's "
+             "scores and text over it."),
 }
 
 #: watch.sh's step headers -> the footer ladder (copy = first chip).

@@ -1870,12 +1870,25 @@ def _show_reeled(port):
     return tuple(sorted(parse_numbers(port["text"]["show_reeled"].split("#")[0])))
 
 
+#: PAD-1719: the framework's light shows that stop the game when one of ours starts them by its number, on every
+#: Spike 2 title - the show reel (2026-11-30) played each alone on every title's newest build and the game stopped
+#: after its "on" every time (James Bond LE 1.06 first, PAD-1475), but for Jurassic Park LE/Pro 1.16's 12 (their
+#: ports' ``text show_plays``). Older builds and the ports the app derives on the user's machine share the
+#: framework's numbering, so they are refused there too, with no line in the port.
+FRAMEWORK_SHOW_HANGS = (12, 19)
+
+
 def _show_hangs(port):
-    """PAD-1475 reopened: the show numbers that stop the game when one of ours starts them (``text show_hangs``,
-    the show reel's finding: James Bond LE 1.06's 12, Batman's 293); () where the port lists none."""
-    if not port or "show_hangs" not in port.get("text", {}):
+    """PAD-1475 reopened: the show numbers that stop the game when one of ours starts them: the framework's
+    (:data:`FRAMEWORK_SHOW_HANGS`, PAD-1719) but the ones the port's ``text show_plays`` says its build plays, and the
+    port's own ``text show_hangs`` (the show reel's finding: Batman's 293, Guardians LE 1.15's 229); () where there
+    is no port."""
+    if not port:
         return ()
-    return tuple(sorted(parse_numbers(port["text"]["show_hangs"].split("#")[0])))
+    text = port.get("text", {})
+    own = parse_numbers(text.get("show_hangs", "").split("#")[0])
+    plays = parse_numbers(text.get("show_plays", "").split("#")[0])
+    return tuple(sorted(own | (set(FRAMEWORK_SHOW_HANGS) - plays)))
 
 
 def parse_numbers(text):
@@ -2116,7 +2129,12 @@ NO_GAME_WIZARDS = {
 
 #: PAD-1672: newest builds the video mode sweep found cannot play one for a reason of the title's own (beyond the
 #: sites :func:`_video_cannot` reads), keyed "<game>-<version>": the sentence the Modes tab and Write give.
-VIDEO_CANNOT = {}
+VIDEO_CANNOT = {
+    # PAD-1728: its screen game's lines are found (and parked), but in the emulator none of its flipper or Start presses
+    # reach the game's switch drain, so a video mode holding its buttons cannot be proven (video_mode_spike3.md)
+    "transformers_mtmte_le-0.96/spike3": "A video mode cannot play on %(label)s yet: the app has not been able to "
+                                         "test how a video mode keeps its flipper and Start buttons from the game.",
+}
 
 #: PAD-1656: what a screen game needs of a Spike 2 port to keep the pinball game waiting while a video mode plays: the
 #: flipper, Action and Start buttons hidden from the game (the switch drain, read on its own level), the flippers off,
@@ -2125,10 +2143,33 @@ VIDEO_CANNOT = {}
 VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", "device_fire_1")
 
 
+#: PAD-1728: the Spike 3 builds whose screen game the rig proved (docs/plans/video_mode_spike3.md, "Verdict per Spike 3
+#: build": sgrun.sh / sgbatch.sh, hidden and muted, every press once, the hider's takes and give-backs, the flipper
+#: rules cleared and armed again, the ball kept in the lane, and the control: a Start after it adds player 2), keyed
+#: as :func:`table_key` keys a Spike 3 build. The drawing route (drmModePageFlip) is the same on every build, the
+#: whole video mode was played through on Star Wars ELG 1.10 (stage 4). Transformers LE 0.96 is not here: none of its
+#: flipper or Start presses reach its switch drain in the emulator, so its buttons cannot be proven.
+VIDEO_PROVEN_SPIKE3 = frozenset((
+    "star_wars_elg-1.10/spike3",                 # PAD-1673 stages 2 and 4: 15/15, the control, Night Harbour played
+    "star_wars_2025_le-0.96/spike3",             # PAD-1673: 16/16 (Action is its LOCKDOWN BUTTON)
+    "star_wars_2025_pro-0.84/spike3",            # PAD-1673: 16/16
+    "walking_dead_remastered_le-0.92/spike3",    # PAD-1673: 16/16
+    "pokemon_le-0.82/spike3",                    # PAD-1673: 16/16
+    "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
+    "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
+    "pokemon_le-0.87/spike3",                    # PAD-1722: 16/16, the control 16/16, a flipper held across it 16/16
+))
+
+#: PAD-1728: what a screen game needs of a Spike 3 port: VIDEO_SITES but the add a player wrap, which Spike 2 keeps
+#: for Godzilla LE's second way in (PAD-1656); on Spike 3 the edge point's hider keeps Start from the game, and the
+#: rig's control runs proved a Start in it adds no one on builds without the wrap (Pokemon, Star Wars 2025).
+VIDEO_SITES_SPIKE3 = tuple(n for n in VIDEO_SITES if n != "coop_add_player")
+
+
 def _video_cannot(key, label, port, arch="arm"):
     """PAD-1672: ``[("video", why)]`` when a video mode cannot play on this build, else ``[]``."""
     if arch == "a64":
-        return [("video", "Video modes do not play on Spike 3 games yet.")]
+        return _video_cannot_spike3(key, label, port)
     if key in VIDEO_CANNOT:
         return [("video", VIDEO_CANNOT[key] % dict(label=label))]
     sites, values, data = port["site"], port["value"], port["data"]
@@ -2138,6 +2179,23 @@ def _video_cannot(key, label, port, arch="arm"):
         return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
                           "while a video mode plays (each title's newest version has it: update the machine's game "
                           "to play one)." % label)]
+    return []
+
+
+def _video_cannot_spike3(key, label, port):
+    """PAD-1728: :func:`_video_cannot` for a Spike 3 build: the screen game's sites (the 64-bit hider at the drain's edge
+    point, as pad_mode_runtime.c pm_screen_game reads it: no level-before test there) and a rig proof of the build."""
+    if key in VIDEO_CANNOT:
+        return [("video", VIDEO_CANNOT[key] % dict(label=label))]
+    sites, values, data = port["site"], port["value"], port["data"]
+    hides = "switch_edge" in sites and "switch_desc_via" in values
+    if not hides or not all(n in sites for n in VIDEO_SITES_SPIKE3) or not data.get("plunger_device"):
+        return [("video", "The app has not found how %s keeps the ball, the flippers and the buttons from the game "
+                          "while a video mode plays, so one cannot play on it yet." % label)]
+    if key not in VIDEO_PROVEN_SPIKE3:
+        return [("video", "The app has found how %s keeps the ball, the flippers and the buttons from the game but "
+                          "has not yet seen it hold them for a video mode in the emulator, so one cannot play on it "
+                          "yet." % label)]
     return []
 
 

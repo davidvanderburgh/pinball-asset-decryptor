@@ -26,6 +26,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 
 LAUNCHER = r'''
 import sys
@@ -48,7 +49,7 @@ def app(out, masher=False):
     else:
         with open(os.path.join(rundir, "runs.json"), encoding="utf-8") as f:
             runs = json.load(f)["runs"]
-    scratch = tempfile.mkdtemp(prefix="pad1674app-")
+    scratch = rig_scratch.make("pad1674app-")
     modes = os.path.join(scratch, "jjp_modes")
     shutil.copytree(os.path.join(rundir, "jjp_modes"), modes)
     launcher = os.path.join(scratch, "launch1674.py")

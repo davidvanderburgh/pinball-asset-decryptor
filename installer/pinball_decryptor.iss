@@ -222,6 +222,12 @@ Source: "{#ProjectDir}\tools\pb_emu\*"; DestDir: "{app}\tools\pb_emu"; \
 Source: "{#ProjectDir}\tools\pbio_emu\*"; DestDir: "{app}\tools\pbio_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.upd,*.iso"
+; The video-mode player (tools/padvm, PAD-1677): runs the custom video modes
+; of Spike 1, AP, BoF, DP, PB and Spooky games.  It carries BUILT files - padvm_fast.so,
+; padvm_pbio.so, padvm_py.so - so .so must never join the excludes.
+Source: "{#ProjectDir}\tools\padvm\*"; DestDir: "{app}\tools\padvm"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png"
 ; The rig board helper every rig above sources from its parent folder
 ; (PAD-296): each run posts itself where the triage dashboard can see it.
 Source: "{#ProjectDir}\tools\rigboard.sh"; DestDir: "{app}\tools"; Flags: ignoreversion

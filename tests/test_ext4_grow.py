@@ -19,6 +19,8 @@ def test_bash_script_has_the_critical_steps_and_is_quoted():
         364904448, jobs, "/mnt/c/img with space.raw")
     # Loop device at the partition offset, mounted, cleaned up via a trap.
     assert "losetup --find --show -o \"$OFF\"" in script
+    # PAD-1736: direct I/O first, the plain loop when this losetup lacks it
+    assert "losetup --find --show --direct-io=on -o \"$OFF\"" in script
     assert "OFF=364904448" in script
     assert "trap cleanup EXIT" in script
     assert 'mount "$LOOP" "$MP"' in script

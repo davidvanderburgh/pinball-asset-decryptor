@@ -13,7 +13,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
-SLOT=${SLOT:-88}; TAG=${TAG:-run}; OUT=${OUT:-/var/tmp/pad-s3proof}
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}; TAG=${TAG:-run}; OUT=${OUT:-/var/tmp/pad-s3proof}   # PAD-1705: the lowest free slot, reused
 if [ -n "${TITLE:-}" ]; then
     [ -f "$HERE/titles/$TITLE.env" ] || { echo "s3proof: no titles/$TITLE.env" >&2; exit 2; }
     set -a; . "$HERE/titles/$TITLE.env"; set +a        # exported: play.sh reads the switch names

@@ -2718,6 +2718,7 @@ def test_batmans_mech_follow_says_when_the_tributes_own_call_fails(tmp_path):
             "Dim PadNoteLast, PadGateA, PadGateB, PadTTWant, PadCraneWant, PadDiscLast",
             "PadTTWant = 0 : PadCraneWant = -1 : PadDiscLast = 0",
             "Sub PadApplyGate : End Sub",
+            "Sub PadBatcaveBulbs : End Sub",
             "Sub TurnTable_Goto(p)",
             "  If p = CurMechPos Then Exit Sub",
             "  Turns = Turns + 1",
@@ -2750,6 +2751,70 @@ def test_batmans_mech_follow_says_when_the_tributes_own_call_fails(tmp_path):
     vsu = pytest.importorskip("vpxsetup")
     why = "when its crane or turntable does not follow the game, the log does not say why"
     (tmp_path / "B (PAD).script.vbs").write_text("Sub PadMechTimer_Timer\nEnd Sub\n", encoding="utf-8")
+    assert why in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
+    (tmp_path / "B (PAD).script.vbs").write_text(m["extra_vbs"], encoding="utf-8")
+    assert why not in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the map's VBScript under cscript")
+def test_batmans_batcave_bulbs_show_only_at_the_batcave(tmp_path):
+    # PAD-1713: the BAT COMPUTER and CRIME ANALYZER bulbs (l7-l12) are drawn
+    # where the turntable's Batcave face is when it faces the player, and the
+    # tribute rotates the turntable around them. PadBulb showed them on the
+    # machine's first blink of their LEDs (attract blinks them at any face),
+    # so they floated over the TV and the Bat Phone until a turn hid them.
+    # Now they show only once the turn has reached the Batcave (InPos), and
+    # PadMechTimer hides them as it leaves and shows them back on arrival.
+    m = json.load(open(os.path.join(VPX, "batman.shadow.json"), encoding="utf-8"))
+    ev = m["extra_vbs"].split("\n")
+
+    def sub(name, kind="Sub"):
+        i = next(k for k, ln in enumerate(ev) if ln.startswith("%s %s" % (kind, name)))
+        return "\n".join(ev[i:ev.index("End %s" % kind, i) + 1])
+    assert "\tPadBatcaveBulbs\n" in sub("PadMechTimer_Timer")
+    nms = ["80", "7", "8", "9", "10", "11", "12"]
+    objs = ["%s%s" % (p, n) for n in nms for p in ("pFiliment", "l", "pFBase")]
+    vbs = tmp_path / "t.vbs"
+    vbs.write_text("\n".join([
+        "Class Bulb : Public Visible : End Class",
+        "Class LZ : Public st(12)",
+        "  Public Property Let state(i, v) : st(i) = v : End Property",
+        "End Class",
+        "Const kTT_TV = -8 : Const kTT_Phone = 49 : Const kTT_Batcave = 174",
+        "Dim InPos, Lampz, " + ", ".join(objs),
+        "Set Lampz = New LZ",
+    ] + ["Set %s = New Bulb : %s.Visible = False" % (o, o) for o in objs] + [
+        sub("PadBulb"), sub("PadShowBulb"), sub("PadAtBatcave", "Function"), sub("PadBatcaveBulbs"),
+        "Dim Log",
+        "Sub S(t)",
+        "  Dim o, v : v = \"\"",
+        "  For Each o In Array(%s)" % ", ".join('"%s"' % o for o in objs),
+        "    Execute \"v = v & Abs(\" & o & \".Visible)\"",
+        "  Next",
+        "  Log = Log & t & \":\" & v & \" \"",
+        "End Sub",
+        "Dim i",
+        "InPos = kTT_TV : PadBulb 1, 1 : For i = 7 To 12 : PadBulb i, 1 : Next : S \"blink@tv\"",
+        "PadBatcaveBulbs : S \"tick@tv\"",
+        "InPos = kTT_Phone : For i = 7 To 12 : PadBulb i, 0 : Next : PadBatcaveBulbs : S \"phone\"",
+        "InPos = 120.5 : PadBatcaveBulbs : S \"turning\"",
+        "InPos = kTT_Batcave : PadBatcaveBulbs : S \"batcave\"",
+        "pFiliment7.Visible = False : l7.Visible = False : pFBase7.Visible = False   ' the tribute's own EnableBatCompPulse False",
+        "PadBatcaveBulbs : S \"rehidden\"",
+        "PadBulb 10, 1 : S \"blink@batcave\"",
+        "InPos = 160 : PadBatcaveBulbs : S \"leaving\"",
+        "WScript.Echo Log"]), encoding="latin-1")
+    import subprocess
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    cat, none, every = "111", "0" * 18, "1" * 18
+    assert r.stdout.split() == ["blink@tv:" + cat + none, "tick@tv:" + cat + none, "phone:" + cat + none,
+                                "turning:" + cat + none, "batcave:" + cat + every, "rehidden:" + cat + every,
+                                "blink@batcave:" + cat + every, "leaving:" + cat + none], r.stdout + r.stderr
+    # a table patched before this is asked to patch again; one patched now is not
+    vsu = pytest.importorskip("vpxsetup")
+    why = "the Bat Computer and Crime Analyzer bulbs show through the TV and the Bat Phone when the turntable faces those"
+    (tmp_path / "B (PAD).script.vbs").write_text("Sub PadBulb(i, v)\nEnd Sub\n", encoding="utf-8")
     assert why in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
     (tmp_path / "B (PAD).script.vbs").write_text(m["extra_vbs"], encoding="utf-8")
     assert why not in vsu.missed_fixes(str(tmp_path), "B (PAD).vpx", m["repatch"])
@@ -3804,7 +3869,9 @@ def test_the_foo_fighters_pro_map_is_the_le_map_on_the_pros_numbers():
     gone = {v["name"] for k, v in le["solenoids"].items() if k not in pro["solenoids"]}
     assert gone == {"OUTLANE UP POST", "OVERLORD MAGNET", "OVERLORD HIT", "UP PF DIVERTER"}
     assert all(pro["solenoids"][k] == v for k, v in le["solenoids"].items() if k in pro["solenoids"])
-    assert {k: v["leds"] for k, v in pro["lamps"].items() if k != "_"} ==         {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}
+    # the same lamps, GI-RED strings included: the LE 1.05 binary has them on the same LEDs (PAD-1718)
+    assert {k: (v["leds"], v.get("rgb")) for k, v in pro["lamps"].items() if k != "_"} == \
+        {k: (v["leds"], v.get("rgb")) for k, v in le["lamps"].items() if k != "_"}
 
 
 
@@ -4099,7 +4166,9 @@ def test_a_table_patched_before_a_fix_says_so_and_where_it_came_from(tmp_path, m
     out = tables / "The Beatles_007 (PAD).vpx"
     out.write_bytes(b"x")
     script = tables / "The Beatles_007 (PAD).script.vbs"
-    script.write_text("Sub Table1_Init\n     \t\t  bsTrough.Balls = 6\nEnd Sub\n", encoding="utf-8")
+    # (PAD-1716's back-wall Sub is there: only the old trough line is flagged)
+    back = "Sub PadBackWall(n, v)\nEnd Sub\n"
+    script.write_text("Sub Table1_Init\n     \t\t  bsTrough.Balls = 6\nEnd Sub\n" + back, encoding="utf-8")
     (tables / "Rush LE 2.0.2 (PAD).vpx").write_bytes(b"x")
     got = {t["output"]: t for t in vs.known_tables(str(tables))}
     assert got[out.name]["repatch"] == ["it serves two balls at Start"]
@@ -4107,7 +4176,7 @@ def test_a_table_patched_before_a_fix_says_so_and_where_it_came_from(tmp_path, m
     assert got["Rush LE 2.0.2 (PAD).vpx"]["repatch"] == []
     assert got["JP's Foo Fighters (PAD).vpx"]["repatch"] == [], "not patched"
     # patched again: four balls, and the download recorded
-    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\n", encoding="utf-8")
+    script.write_text("Sub Table1_Init\n\tbsTrough.Balls = 4\nEnd Sub\n" + back, encoding="utf-8")
     src = tmp_path / "The Beatles_007.vpx"
     src.write_bytes(b"x")
     pv.remember_patch(str(out), str(src), "beatles")
@@ -4123,7 +4192,8 @@ def test_the_beatles_patcher_no_longer_writes_the_line_its_repatch_names():
     m = json.load(open(os.path.join(VPX, "beatles.vpxmap.json"), encoding="utf-8"))
     src = open(os.path.join(VPX, "patch_beatles.py"), encoding="utf-8").read()
     for mark in m["repatch"]:
-        assert mark["old"] not in src and mark["why"]
+        assert ("old" not in mark or mark["old"] not in src) and mark["why"]
+        assert "old" in mark or mark["absent"] in src     # PAD-1716: `absent` is a line it does write
     assert m["switch_holds"]["balls"] != 6
 
 
@@ -4143,10 +4213,11 @@ def test_the_beatles_record_magnet_pulls_without_grabbing(tmp_path):
     old = tmp_path / "The Beatles_007 (PAD).script.vbs"
     old.write_text("With mRecordMagnet\n\t.InitMagnet PadRecordMagnet, 30\n\t.GrabCenter = True\nEnd With\n",
                    encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == [
+    marks = [k for k in m["repatch"] if "PAD-1716" not in k["since"]]
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == [
         "the record's magnet catches the ball and drops it down the middle"]
     old.write_text(out, encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == []
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == []
 
 
 def test_the_beatles_record_spins_up_while_its_magnet_holds_the_ball(tmp_path):
@@ -4164,10 +4235,11 @@ def test_the_beatles_record_spins_up_while_its_magnet_holds_the_ball(tmp_path):
     old = tmp_path / "The Beatles_007 (PAD).script.vbs"
     old.write_text("' the record turns on its motor's two LED channels (MOTOR A0 / A1 DRIVER)\n"
                    "Sub PadRecordMotor(n, v)\n", encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == [
+    marks = [k for k in m["repatch"] if "PAD-1716" not in k["since"]]
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == [
         "the record spins up too slowly to throw the ball its magnet caught"]
     old.write_text(out, encoding="utf-8")
-    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", m["repatch"]) == []
+    assert vs.missed_fixes(str(tmp_path), "The Beatles_007 (PAD).vpx", marks) == []
 
 
 # ------------------------------------------------ the table generator -----
@@ -4406,7 +4478,8 @@ def test_shadow_maps_are_consistent(title):
         if name == "_":
             continue
         assert all(0 <= n <= 15 and 0 <= i < 200 for n, i in v["leds"]), name
-        assert len(v["leds"]) in (1, 3), "%s: one LED or an RGB triple" % name
+        assert len(v["leds"]) in (1, 3) or __import__("padcontroller").rgb_mix(v.get("rgb"), len(v["leds"])), \
+            "%s: one LED, an RGB triple or a GI's coloured strings (PAD-1714)" % name
     had = {k: False for k in ("Table1_Init", "Table1_KeyDown", "Table1_KeyUp", "Table1_Exit")}
     out = vs.gen(m, had)
     assert "None" not in out and "Sub Table1_Init\n" in out
@@ -4469,6 +4542,7 @@ def test_a_foo_fighters_copy_patched_before_the_fork_fix_asks_for_a_new_patch(tm
     marks = []
     for t in ("foo_fighters_pro", "foo_fighters_le"):
         marks += json.load(open(os.path.join(VPX, t + ".shadow.json"), encoding="utf-8"))["repatch"]
+    marks = [r for r in marks if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     name = "JP's Foo Fighters (PAD).vpx"
     (tmp_path / (name[:-4] + ".script.vbs")).write_text(
         "Sub PadForkDown(e) : If e Then OverPost1.IsDropped = 0 : End If : End Sub\n", encoding="utf-8")
@@ -4534,6 +4608,7 @@ def test_item_fields_sets_the_tables_own_objects_fields():
 def test_a_foo_fighters_copy_patched_before_the_kick_target_fix_asks_for_a_new_patch(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "foo_fighters_pro.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [r for r in m["repatch"] if "PAD-1714" not in r["since"]]   # its own: test_pad1714_gi_colour
     name = "JP's Foo Fighters (PAD).vpx"
     script = (tmp_path / (name[:-4] + ".script.vbs"))
     script.write_text("Sub LightningTarget_Slingshot\n    If Tilted Then Exit Sub\n", encoding="utf-8")
@@ -6383,6 +6458,8 @@ def _vbs_with_vpx_lights(code, calls):
 
         def _dynamic_(self, name, lcid, wFlags, args):
             k = name.lower()
+            if k == "name":
+                return "light%d" % id(self)
             if k in ("color", "colorfull") and not self.colour:
                 raise policy.COMException(scode=-2147352573)          # DISP_E_MEMBERNOTFOUND
             if wFlags & 4:                                            # property put
@@ -6429,7 +6506,9 @@ def test_shadow_rgb_insert_lights_with_colours_as_vpx_hands_them_over():
     code = "\n".join(re.search(r"(?ms)^%s .*?^End %s\s*$" % (kw, kw.split()[0]), out[out.index(start):]).group(0)
                      for start, kw in (("Sub PadLampSet(", "Sub"), ("Function PadDim(", "Function")))
     # the stand-in is VPX's: the old line fails on it as it did in Visual Pinball
+    code = "Dim PadLampHome : Set PadLampHome = CreateObject(\"Scripting.Dictionary\")\n" + code
     old = code.replace("If CLng(o.ColorFull) <> v Then", "If o.ColorFull <> v Then").replace("\tOn Error Resume Next\n", "")
+    old = "\n".join(x for x in old.split("\n") if "PadLampHome.Exists" not in x)
     log, _ = _vbs_with_vpx_lights(old, 'O.Log VarType(L1.ColorFull)\nPadLampSet L1, 65535\nO.Log Err.Number')
     assert log == ["19", "458"]
     # a lit yellow arrow takes the game's colour and lights; a light that
@@ -6441,6 +6520,9 @@ def test_shadow_rgb_insert_lights_with_colours_as_vpx_hands_them_over():
     assert p["L1"] == {"colorfull": 65535, "color": 18 * 256 + 18, "state": 1}
     assert p["L2"]["colorfull"] == 16711680 and p["L2"]["color"] == 18 * 65536 and p["L2"]["state"] == 0
     assert p["LX"]["state"] == 1                                       # lit, in its own colour
+    # PAD-1714: a GI bulb tinted red, then plain on again, has its own colours back
+    log, p = _vbs_with_vpx_lights(code, "PadLampSet L1, 255 : PadLampSet L1, 1 : O.Log Err.Number")
+    assert log == ["0"] and p["L1"] == {"colorfull": 0xFFFFFF, "color": 0xFFFFFF, "state": 1}
 
 
 def test_colour_maps_ask_a_table_patched_before_the_colour_fix_to_patch_again(tmp_path):
@@ -6546,7 +6628,9 @@ def test_every_shadow_maps_lamps_are_consistent():
                 assert first.setdefault(leds[0], (leds, bool(v.get("rgb")))) == (leds, bool(v.get("rgb"))), \
                     "%s: %s starts on another insert's LED" % (path, name)
                 # a Spooky LED is red, green and blue in one (PAD-952)
-                assert not v.get("rgb") or len(leds) == 3 or (len(leds) == 1 and m.get("platform") == "spooky"), \
+                # or a GI's coloured strings, one letter each (PAD-1714: "WRB")
+                assert not v.get("rgb") or len(leds) == 3 or (len(leds) == 1 and m.get("platform") == "spooky") \
+                    or __import__("padcontroller").rgb_mix(v["rgb"], len(leds)), \
                     "%s: %s rgb needs R, G, B" % (path, name)
                 assert not (v.get("rgb") and path.endswith(".vpxmap.json")), "a ROM table's lamps are 0/1"
                 if sect == "retrofit_lights" and path.endswith(".shadow.json"):
@@ -7792,7 +7876,8 @@ def test_beatles_patcher_rewrites_a_miniature(btmap):
     # the tribute's rules are emptied: no extra scoring through the star, no balls of its own
     assert "PulseSw 1083" not in out and "createball" not in out.lower()
     assert "Sub MysteryTarget_Hit\n\tvpmTimer.PulseSw 1043" in out and "MysteryActive" not in out
-    assert "Sub flash2_hit\n\tvpmTimer.PulseSw 1070" in out and "strip3.visible = 1" in out   # its own flash kept
+    # PAD-1716: the back wall's strip is the machine's BACK PANEL GI now, not the orbit's own flash
+    assert "Sub flash2_hit\n\tvpmTimer.PulseSw 1070" in out and "strip3.visible = 1" not in out
     assert "Controller.Switch(1083) = 1" in out and "Sub sw25_UnHit : Controller.Switch(1083) = 0" in out
     assert "Sub pupballstart_UnHit : Controller.Switch(1059) = 0 : End Sub" in out
     lamps = out.split("Sub UpdateLamps")[1].split("End Sub")[0]
@@ -8499,6 +8584,7 @@ def test_gotg_scoring_with_no_player_of_its_own_stays_quiet(tmp_path):
 def test_gotg_patched_before_the_fix_is_asked_to_patch_again(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "guardians_le.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [k for k in m["repatch"] if "PAD-1716" not in k["since"] and "PAD-1714" not in k["since"]]   # their own tests
     name = m["output"]
     script = tmp_path / (name[:-4] + ".script.vbs")
     script.write_text("Sub AddScore(points)\n\tdim multiplierVal\n\tResetBallSearch\n", encoding="utf-8")
@@ -8509,6 +8595,7 @@ def test_gotg_patched_before_the_fix_is_asked_to_patch_again(tmp_path):
     # the row gathers both GotG maps' marks; the reason shows once
     script.write_text("Sub AddScore(points)\n\tdim multiplierVal\n", encoding="utf-8")
     pro = json.load(open(os.path.join(VPX, "guardians.shadow.json"), encoding="utf-8"))
+    pro["repatch"] = [k for k in pro["repatch"] if "PAD-1716" not in k["since"]]
     assert vs.missed_fixes(str(tmp_path), name, m["repatch"] + pro["repatch"]) == [m["repatch"][0]["why"]]
 
 
@@ -8542,9 +8629,9 @@ def test_gotg_gi_is_the_whole_string_and_its_look_follows_it(f):
     bottom, top = GOTG_GI[f]
     gi = {k: v["leds"] for k, v in m["lamps"].items() if k.startswith("gi")}
     assert len(gi) == 26 and all(v in (bottom, top) for v in gi.values()), gi
-    calls = {v["arg"]: v for k, v in m["lamp_calls"].items() if k != "_"}
+    calls = {v["arg"]: v for k, v in m["lamp_calls"].items() if k != "_" and v["call"] == "PadGotgGi"}
+    assert sorted(calls) == [0, 1]
     assert calls[0]["leds"] == bottom and calls[1]["leds"] == top
-    assert all(v["call"] == "PadGotgGi" for v in calls.values())
     assert m["after_init"] == ["PadGotgLookOff"]
     for sub in ("Sub PadGotgLookOff", "Sub PadGotgGi(n, v)", "Sub PadGotgGiLook(lit)"):
         assert sub in m["extra_vbs"]
@@ -8560,6 +8647,7 @@ def test_gotg_gi_is_the_whole_string_and_its_look_follows_it(f):
 def test_gotg_patched_before_the_dark_playfield_fix_is_asked_to_patch_again(tmp_path):
     vs = pytest.importorskip("vpxsetup")
     m = json.load(open(os.path.join(VPX, "guardians_le.shadow.json"), encoding="utf-8"))
+    m["repatch"] = [k for k in m["repatch"] if "PAD-1716" not in k["since"] and "PAD-1714" not in k["since"]]   # their own tests
     mark = [k for k in m["repatch"] if "PAD-1093" in k["since"]]
     assert len(mark) == 1
     name = m["output"]
@@ -8611,6 +8699,133 @@ def test_gotg_look_undoes_the_boot_and_follows_the_machines_gi(tmp_path, f):
         "boot off True True", "after_init on False False", "before on False False",
         "lit on False False", "half on False False", "tilt off False False",
         "back on False False"], r.stdout
+
+
+# ---- PAD-1716: GotG's scoop sign, red domes and back wall follow the machine
+#
+# The machine lights BILLBOARD 1-4 (the sign over the Star-Lord scoop) all
+# through attract and in play, its ramp flashers (LEDs, not coils) and its
+# BACKPANEL GI; the maps wired none of them, so the table's sign stayed out,
+# its domes rested and the back wall kept the playfield GI's look. The LEDs
+# are each card's (guardians_le 1.15.0's led list; the Pro's from its own).
+
+GOTG_LOOKS = {
+    "guardians_le.shadow.json": {"sign": [[9, 11], [9, 12], [9, 13], [9, 14]], "back": [11, 0],
+                                 "domes": [[9, 3], [8, 3], [9, 4], [8, 4]]},
+    "guardians.shadow.json": {"sign": [[8, 33], [8, 34], [8, 35], [8, 36]], "back": [9, 0],
+                              "domes": [[9, 3], [8, 3], [9, 4], [8, 4]]}}
+
+
+@pytest.mark.parametrize("f", sorted(GOTG_LOOKS))
+def test_gotg_sign_domes_and_back_wall_are_the_machines_leds(f):
+    m = json.load(open(os.path.join(VPX, f), encoding="utf-8"))
+    want = GOTG_LOOKS[f]
+    calls = [v for k, v in m["lamp_calls"].items() if k != "_"]
+    by = lambda c: sorted((v["arg"], v["leds"]) for v in calls if v["call"] == c)   # noqa: E731
+    assert by("PadGotgSign") == [(i + 1, [led]) for i, led in enumerate(want["sign"])]
+    assert by("PadGotgDome") == [(i + 1, [led]) for i, led in enumerate(want["domes"])]
+    assert by("PadGotgBack") == [(0, [want["back"]])]
+    # these LEDs drive nothing else (the GI's, the inserts')
+    ours = {tuple(led) for led in want["sign"] + want["domes"] + [want["back"]]}
+    others = [tuple(led) for v in calls if v["call"] not in ("PadGotgSign", "PadGotgDome", "PadGotgBack")
+              for led in v["leds"]] + [tuple(led) for k, v in m["lamps"].items() if k != "_" for led in v["leds"]]
+    assert not ours & set(others)
+    for sub in ("Sub PadGotgSign(n, v)", "Sub PadGotgDome(n, v)", "Sub PadGotgBack(n, v)"):
+        assert sub in m["extra_vbs"]
+    assert "has no\n' flashers for the domes" not in m["extra_vbs"]
+    vs = pytest.importorskip("vpxshadow")
+    out, _ = vs.patch(MINI_TRIBUTE, json.loads(json.dumps(dict(MINI_SHADOW, lamps=m["lamps"],
+                                                                lamp_calls=m["lamp_calls"]))))
+    for call, leds, arg in [("PadGotgSign", want["sign"][3], 4), ("PadGotgDome", want["domes"][0], 1),
+                            ("PadGotgBack", want["back"], 0)]:
+        n = 1000 + leds[0] * 100 + leds[1]
+        assert 'PadCalls.Add "%d", Array(Array(GetRef("%s"), %d))' % (n, call, arg) in out
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the map's VBScript under cscript")
+@pytest.mark.parametrize("f", sorted(GOTG_LOOKS))
+def test_gotg_sign_domes_and_back_wall_follow_the_leds_as_vbscript(tmp_path, f):
+    """The map's subs, run as VBScript over stand-ins of the table's sign
+    layers, dome 1 (its own fade timer, as the table's) and back wall."""
+    m = json.load(open(os.path.join(VPX, f), encoding="utf-8"))
+    ours = m["extra_vbs"][m["extra_vbs"].index("' The table's own init ends in its EndOfGame"):]
+    lines = [
+        "Class T : Public Enabled, Visible, TimerEnabled, Image : End Class",
+        "Dim tmrHadronLightFlash : Set tmrHadronLightFlash = New T",
+        "Dim bFlash1Enabled, bFlash2Enabled, bFlash3Enabled, bFlash4Enabled, bFlash4FastEnabled",
+        "Dim Look, PadLampState, i, Shown",
+        "Dim ContainerFlasher1, ContainerFlasher2, ContainerFlasher3, ContainerFlasher4, ContainerFlasher5, ContainerFlasher6",
+        "Set ContainerFlasher1 = New T : Set ContainerFlasher2 = New T : Set ContainerFlasher3 = New T",
+        "Set ContainerFlasher4 = New T : Set ContainerFlasher5 = New T : Set ContainerFlasher6 = New T",
+        "Dim Flasherflash1, FlashLevel1 : Set Flasherflash1 = New T : Flasherflash1.TimerEnabled = False",
+        "Dim BackWall : Set BackWall = New T : BackWall.Image = \"as built\"",
+        # the table's own dome timer, its shape: first tick lights it, each tick fades
+        "Sub Flasherflash1_Timer",
+        "\tIf Flasherflash1.TimerEnabled = False Then Flasherflash1.TimerEnabled = True : Flasherflash1.Visible = 1",
+        "\tShown = FlashLevel1",
+        "\tFlashLevel1 = FlashLevel1 * 0.9 - 0.01",
+        "\tIf FlashLevel1 < 0 Then Flasherflash1.TimerEnabled = False : Flasherflash1.Visible = 0",
+        "End Sub",
+        "Sub Tick : If Flasherflash1.TimerEnabled Then Flasherflash1_Timer",
+        "End Sub",
+        "Sub GiOn : Look = \"on\" : BackWall.Image = \"GOTG Backwall ON\" : End Sub",
+        "Sub GiOff : Look = \"off\" : BackWall.Image = \"GOTG Backwall OFF\" : End Sub",
+        "Sub PadReassertLamps : End Sub",
+        ours,
+        "Sub Sign(tag)",
+        "\tWScript.Echo tag & \" \" & CInt(ContainerFlasher1.Visible And ContainerFlasher2.Visible) & "
+        "CInt(ContainerFlasher3.Visible And ContainerFlasher4.Visible) & "
+        "CInt(ContainerFlasher5.Visible And ContainerFlasher6.Visible)",
+        "End Sub",
+        "Sub Dome(tag) : WScript.Echo tag & \" \" & Flasherflash1.Visible & \" \" & Shown : End Sub",
+        "Sub Back(tag) : WScript.Echo tag & \" \" & BackWall.Image : End Sub",
+        "ContainerFlasher1.Visible = False : ContainerFlasher2.Visible = False : ContainerFlasher3.Visible = False",
+        "ContainerFlasher4.Visible = False : ContainerFlasher5.Visible = False : ContainerFlasher6.Visible = False",
+        "PadGotgLookOff",
+        "PadGotgSign 1, 1 : Sign \"s1\"",
+        "PadGotgSign 2, 1 : PadGotgSign 1, 0 : Sign \"s2\"",
+        "PadGotgSign 3, 1 : Sign \"s3\"",
+        "PadGotgSign 4, 1 : PadGotgSign 3, 0 : Sign \"s4\"",
+        "PadGotgSign 4, 0 : PadGotgSign 2, 0 : Sign \"dark\"",
+        "Dome \"rest\"",
+        "PadGotgDome 1, 1 : Tick : Tick : Dome \"held\"",
+        "PadGotgDome 1, 0 : Tick : Dome \"fading\"",
+        "For i = 1 To 40 : Tick : Next : Dome \"faded\"",
+        "Back \"booted\"",
+        "PadGotgBack 0, 0 : Back \"unseen\"",
+        "PadGotgBack 0, 1 : PadGotgGi 0, 1 : PadGotgGi 0, 0 : PadGotgGi 1, 0 : Back \"gi out\"",
+        "PadGotgBack 0, 0 : Back \"out\"",
+        "PadGotgGi 0, 1 : Back \"gi on\""]
+    vbs = tmp_path / "gotg_sign.vbs"
+    vbs.write_text("\n".join(lines) + "\n", encoding="latin-1")
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout.splitlines()
+    assert out[:5] == ["s1 -100", "s2 0-10", "s3 0-1-1", "s4 0-1-1", "dark 000"], r.stdout
+    assert out[5] == "rest  ", r.stdout                       # never lit: the table's
+    assert out[6] == "held 1 1", r.stdout                     # full while lit, no fade
+    assert out[7].startswith("fading 1 0.89"), r.stdout       # the table's own fade
+    assert out[8].startswith("faded 0 "), r.stdout
+    # the GI's look till the machine first lights the back panel; then its own
+    assert out[9:] == ["booted GOTG Backwall ON", "unseen GOTG Backwall ON", "gi out GOTG Backwall ON",
+                       "out GOTG Backwall OFF", "gi on GOTG Backwall OFF"], r.stdout
+
+
+def test_gotg_patched_before_the_sign_and_back_wall_is_asked_to_patch_again(tmp_path):
+    vs = pytest.importorskip("vpxsetup")
+    for f in sorted(GOTG_LOOKS):
+        m = json.load(open(os.path.join(VPX, f), encoding="utf-8"))
+        mark = [k for k in m["repatch"] if "PAD-1716" in k["since"]]
+        assert len(mark) == 1
+        name = m["output"]
+        script = tmp_path / (name[:-4] + ".script.vbs")
+        script.write_text("Sub PadGotgGi(n, v)\nEnd Sub\n", encoding="utf-8")
+        assert mark[0]["why"] in vs.missed_fixes(str(tmp_path), name, m["repatch"])
+        out, _ = pytest.importorskip("vpxshadow").patch(MINI_TRIBUTE, json.loads(json.dumps(
+            dict(MINI_SHADOW, extra_vbs=m["extra_vbs"]))))
+        script.write_text(out, encoding="utf-8")
+        assert mark[0]["why"] not in vs.missed_fixes(str(tmp_path), name, m["repatch"])
 
 
 # ---- PAD-1099: the plunger lane's own subs obey orig_hits ------------------

@@ -14,7 +14,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
 if [ -n "${TITLE:-}" ]; then set -a; . "$HERE/titles/$TITLE.env"; set +a; fi
-SLOT=${SLOT:-88}; OUT=${OUT:-/var/tmp/pad-s3proof}
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}; OUT=${OUT:-/var/tmp/pad-s3proof}   # PAD-1705: the lowest free slot, reused
 CARD=/mnt/d/Pinball/images/Stern/spike3/${CARD:-star_wars_elg-1_10_0_spike3.Release.64G.sdcard-secure.raw}
 PORT=${PORT:-$REPO/tools/spike2_emu/modes/sdk/ports/spike3/${PORTNAME:-star_wars_elg-1.10.port}}
 W=/var/tmp/pad-s3proof/s$SLOT; mkdir -p "$W/files" "$OUT"; rm -f "$W"/files/*

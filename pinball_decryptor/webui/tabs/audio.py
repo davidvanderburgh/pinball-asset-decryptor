@@ -70,7 +70,7 @@ def _header_info(path):
     return _HEADERS[key]
 
 
-def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None):
+def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None, cut=False):
     """PAD-1005: :func:`...plugins.stern.memory_budget.estimate` for an Audio tab's project:
     *slots* ``[(rel, path, info)]``, *modes* ``{rel: {m: path}}``, *mturns* ``{rel: {m: [path,
     ...]}}``, *turns* ``{rel: [path, ...]}``, *assign* ``{rel: path}`` the replacements that keep
@@ -79,7 +79,8 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     at the slot's own channels, a file in turn cut to its slot's (or its mode file's) length, a
     longer replacement whole with the game's own recording out of ``image.bin``; a jukebox song
     stays in ``image.bin``; a game's own sound banks' sounds (``music_catNN_*``) count as those
-    banks (PAD-1005: Deadpool, Metallica, D&D)."""
+    banks (PAD-1005: Deadpool, Metallica, D&D). *cut* (PAD-1741, "Cut to the original's
+    length"): a music mode's file counts no longer than its slot's sound."""
     from ...core import audio as _audio
     from ...core import card_paths
     from ...core import staged_originals
@@ -129,6 +130,8 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
         for m, f in sorted(by.items()):
             if f not in own:                                # (one file in two modes: one record)
                 own[f] = dur(f)
+                if cut and secs.get(rel):
+                    own[f] = min(own[f], secs[rel])
                 held += put(rel, os.path.basename(f), _MB.pcm_bytes(own[f], ch))
             d = own[f]
             for t in (mturns.get(rel) or {}).get(m) or ():
@@ -425,6 +428,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         super().__init__(window)
         # Tk variables (same names and defaults as MainWindow's)
         self.audio_trim_var = self.var("trim", "bool", False)
+        # PAD-1741: where every replacement plays at its own length (Stern
+        # Spike 2 / 3), cut a longer one to the original's length instead
+        self.audio_cut_var = self.var("cut", "bool", False)
         self.audio_search_var = self.var("search", "str", "")
         self.audio_type_var = self.var("type", "str", "All types")
         self.audio_change_filter_var = self.var("show", "str", "All")
@@ -551,7 +557,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                  ffmpeg_missing=False, ffmpeg_text=_FFMPEG_WARN,
                  col=None, level_cap=False, dups_cap=False, adv_cap=False,
                  trim_visible=True, trim_tip="", type_useful=False,
-                 level="0", level_enabled=False, level_label="", level_all=True,
+                 level="0", level_enabled=False, level_label="", level_all=True, level_modes=[],
                  can_clear=False,
                  running=False, profile_busy=False, adv_marker=False,
                  prefix="", sort={"key": "#0", "desc": False},
@@ -1024,6 +1030,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         saved_loops, saved_keep = {}, {}
         saved_levels = saved_keep_whole = None
         persisted_trim = bool(self.audio_trim_var.get())
+        persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
             staged = self._load_staged_changes(scan_dir)
             self._assign = staged_changes.live_assignments(
@@ -1034,6 +1041,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             saved_levels = staged.get("audio_levels") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
             persisted_trim = bool(staged.get("audio_trim", False))
+            persisted_cut = bool(staged.get("audio_cut", False))
             self._restore_change_filter(staged)
             self.audio_group_dups_var.set(False)
             self._load_modes(staged)
@@ -1087,6 +1095,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
+        self.audio_cut_var.set(persisted_cut)
+        self.set(cut_visible=self._audio_grow_active())
         self._changed = set()
         self._foreign = set()
         if self._dup_scan_dir and self._dup_scan_dir != scan_dir:
@@ -1460,6 +1470,15 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         else:
             data.pop("sound_modes", None)
         data["audio_trim"] = bool(self.audio_trim_var.get())
+        # PAD-1741: only a ticked box is written, so a project that never
+        # used it keeps its staged changes as they were
+        hist.append(history_log.diff_scalar(
+            "audio  option \"Cut to the original's length\"",
+            bool(data.get("audio_cut")), bool(self.audio_cut_var.get())))
+        if self.audio_cut_var.get():
+            data["audio_cut"] = True
+        else:
+            data.pop("audio_cut", None)
         data["audio_change_filter"] = self.audio_change_filter_var.get()
         if self.audio_hide_unused_var.get():
             data["audio_hide_unused"] = True
@@ -1813,15 +1832,17 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         modes = {rel: dict(v) for rel, v in self._modes.items() if v}
         mturns = {rel: {m: list(f) for m, f in by.items()} for rel, by in self._mode_turns.items()}
         turns = {rel: list(v) for rel, v in self._turns.items() if v}
-        assign = {rel: p for rel, p in self._assign.items()
-                  if isinstance(p, str) and p.strip() and (not trim or rel in keep)}
+        cut = bool(self.audio_cut_var.get())
+        assign = {} if cut else {
+            rel: p for rel, p in self._assign.items()
+            if isinstance(p, str) and p.strip() and (not trim or rel in keep)}
         juke = [str(g.get("audio") or "") for g in self._juke]
         uses = dict(self._uses) if isinstance(self._uses, dict) else None
 
         def _work():
             try:
                 got = _memory_estimate(project, slots, modes, mturns, turns, assign, juke,
-                                       uses=uses)
+                                       uses=uses, cut=cut)
             except Exception:                           # noqa: BLE001 - the chip is left off
                 got = None
             self._post(self._memory_show, gen, got)
@@ -1883,6 +1904,20 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.audio_type_var.set(value)
         self._remember_pref("audio_type", value)
         self._refresh_list()
+        return True
+
+    @rpc
+    def set_cut(self, on):
+        """PAD-1741: "Cut to the original's length": a replacement longer than
+        the sound it replaces (and a music mode's file) is cut to that sound's
+        length on Write instead of growing the sound bank."""
+        if not self._audio_grow_active():
+            return False
+        self.audio_cut_var.set(bool(on))
+        self._save_staged_changes()
+        if self._current_rel and self._assign.get(self._current_rel):
+            self._load_rep_pane(self._current_rel)
+        self._memory_soon()
         return True
 
     @rpc
@@ -2308,11 +2343,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def _compute_preview_limit(self, rel, rep_dur):
         if rel is None:
             return None
-        if not self.audio_trim_var.get():
-            return None
-        if self._keep.get(rel):
-            return None
         if self._audio_grow_active():
+            # PAD-1741: only "Cut to the original's length" cuts it here
+            if not self.audio_cut_var.get():
+                return None
+        elif not self.audio_trim_var.get() or self._keep.get(rel):
             return None
         slot = self._by_rel.get(rel)
         slot_dur = slot.duration if slot else 0.0
@@ -2321,7 +2356,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         return None
 
     def _preview_grow_from(self, rel, rep_dur):
-        if rel is None or not self._audio_grow_active():
+        if rel is None or not self._audio_grow_active()                 or self.audio_cut_var.get():
             return None
         slot = self._by_rel.get(rel)
         slot_dur = slot.duration if slot else 0.0
@@ -2560,7 +2595,42 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                               if m and m > _MODE_TURN_BASE
                               else ("Sound %d's loudness:" % (m - _TURN_BASE)) if m and m > _TURN_BASE
                               else ("Mode %d's loudness:" % m) if m else ""),
-                 level_all=not m)
+                 level_all=not m, level_modes=self._level_modes())
+
+    def _level_modes(self, rels=None):
+        """PAD-1740: the music modes "Apply to all shown" can set: each mode one of the listed
+        sounds (*rels*, default the list's) has a file for, with how many files that is
+        (its files in turn included)."""
+        out = {}
+        for rel in (self._visible_rels if rels is None else rels):
+            for m in (self._modes.get(rel) or {}):
+                out[m] = out.get(m, 0) + 1 + len((self._mode_turns.get(rel) or {}).get(m) or [])
+        return [{"m": m, "label": self._mode_label(m), "files": n} for m, n in sorted(out.items())]
+
+    def _put_mode_files_level(self, rel, m, db):
+        """PAD-1740: music mode *m*'s file for *rel* and its files in turn at *db*, quietly (the
+        caller refreshes and saves once). Returns how many files that was."""
+        if m not in (self._modes.get(rel) or {}):
+            return 0
+        lv = self._mode_levels.setdefault(rel, {})
+        if db:
+            lv[m] = db
+        else:
+            lv.pop(m, None)
+        if not lv:
+            self._mode_levels.pop(rel, None)
+        files = (self._mode_turns.get(rel) or {}).get(m) or []
+        tl = self._mode_turn_levels.setdefault(rel, {}).setdefault(m, {})
+        for k in range(2, len(files) + 2):
+            if db:
+                tl[k] = db
+            else:
+                tl.pop(k, None)
+        if not tl:
+            self._mode_turn_levels[rel].pop(m, None)
+        if not self._mode_turn_levels[rel]:
+            self._mode_turn_levels.pop(rel, None)
+        return 1 + len(files)
 
     @rpc
     def set_level(self, rel, value):
@@ -2596,9 +2666,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._level_job = self._after(350, _go)
 
     @rpc
-    def level_apply_all(self, value):
+    def level_apply_all(self, value, scope="own"):
         """Apply to all shown: the box's value on every row the list is
-        showing (search, Type and Show filters included)."""
+        showing (search, Type and Show filters included). PAD-1740: *scope*
+        "own" sets those sounds' own offsets; "mode:N" music mode N's files
+        for them, and "modes" every music mode's (files in turn included)."""
         db = self._level_value(value)
         if db is None:
             return False
@@ -2608,6 +2680,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 "Replacement loudness",
                 "No sounds are listed to apply that to.")
             return False
+        if scope and scope != "own":
+            return self._level_apply_modes(db, rels, scope)
         if not compat.messagebox.askyesno(
                 "Replacement loudness",
                 ("Clear the loudness offset on all %d sound(s) currently "
@@ -2625,6 +2699,51 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._refresh_list()
         if self._current_rel in rels:
             self._level_preview_soon(self._current_rel)
+        self._save_staged_changes()
+        return True
+
+    def _level_apply_modes(self, db, rels, scope):
+        """PAD-1740: *db* on music mode N's files ("mode:N") or every music mode's ("modes") for
+        the listed sounds *rels*, each mode's files in turn included."""
+        if scope == "modes":
+            modes = None
+        else:
+            kind, _c, arg = str(scope).partition(":")
+            try:
+                modes = {int(arg)} if kind == "mode" else ()
+            except ValueError:
+                modes = ()
+            if not modes:
+                return False
+        have = [e for e in self._level_modes(rels) if modes is None or e["m"] in modes]
+        if not have:
+            compat.messagebox.showinfo(
+                "Music modes' loudness",
+                "None of the sounds listed has a file for %s." % (
+                    "a music mode" if modes is None else self._mode_said(min(modes))))
+            return False
+        n = sum(e["files"] for e in have)
+        sounds = sum(1 for rel in rels
+                     if any(e["m"] in (self._modes.get(rel) or {}) for e in have))
+        what = ("every music mode" if modes is None else self._mode_said(have[0]["m"]))
+        if not compat.messagebox.askyesno(
+                "Music modes' loudness",
+                ("Clear the loudness offset on %s's %d file(s) for the %d sound(s) "
+                 "currently listed?" % (what, n, sounds)) if not db else
+                ("Set the loudness offset to %+d dB on %s's %d file(s) for the %d "
+                 "sound(s) currently listed?\n\nThis affects only what the list is "
+                 "showing right now (search, Type and Show filters included). The "
+                 "sounds' own replacements keep their loudness." % (db, what, n, sounds))):
+            return False
+        for rel in rels:
+            for e in have:
+                self._put_mode_files_level(rel, e["m"], db)
+        self.log("Replace Audio: %s's %d file(s) for %d listed sound(s) play at %s." % (
+            what[0].upper() + what[1:], n, sounds, self._db_words(db)), "info")
+        self._refresh_list()
+        cur = self._current_rel
+        if cur in rels and self._pane_mode(cur):
+            self._level_preview_soon(cur)
         self._save_staged_changes()
         return True
 

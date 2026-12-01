@@ -634,8 +634,14 @@ class keep_card_extracts:
         return False
 
 
+#: Where the kept card copies go when not the temp dir's ``spike2_card_cache`` (PAD-1706: a proof run that moves
+#: the app's TEMP into its own scratch shares the host's one cache, keyed by the card's hash, instead of a copy each).
+CARD_CACHE_DIR_ENV = "PAD_CARD_CACHE_DIR"
+
+
 def card_cache_dir():
-    return os.path.join(tempfile.gettempdir(), "spike2_card_cache")
+    return (os.environ.get(CARD_CACHE_DIR_ENV)
+            or os.path.join(tempfile.gettempdir(), "spike2_card_cache"))
 
 
 def _card_extract_key(disk_f, fw_node, img_node):
@@ -710,7 +716,8 @@ def _extract_inputs_kept(disk_f, partitions, work_dir, log, read_progress=None):
     out = _extract_inputs(disk_f, partitions, work_dir, log, read_progress)
     try:
         import shutil
-        free = shutil.disk_usage(tempfile.gettempdir()).free
+        os.makedirs(card_cache_dir(), exist_ok=True)
+        free = shutil.disk_usage(card_cache_dir()).free
         if free > 3 * (img_node["size"] + fw_node["size"]):
             tmp = kept + ".tmp%d" % os.getpid()
             shutil.rmtree(tmp, ignore_errors=True)
@@ -4711,6 +4718,58 @@ def _grown_source_gate(params):
 _TRIM_WARN_SAMPLES = 44100
 
 
+#: PAD-1741: why a build cuts a longer replacement when the user asked it to
+_CUT_WHY = "the Audio tab's \"Cut to the original's length\" is ticked"
+
+
+def _cut_to_original(assets_dir):
+    """PAD-1741: does the project ask for every longer replacement (and every music mode's
+    file) to be cut to the length of the sound it replaces?  The Audio tab's "Cut to the
+    original's length" box, ``"audio_cut"`` in ``.staged_changes.json`` (read the way
+    :func:`_grow_priority_idxs` reads ``grow_keep_whole``, so a headless build agrees with
+    the app).  False for a project that never ticked it: such a build is unchanged."""
+    if not assets_dir:
+        return False
+    try:
+        from ...core import staged_changes as _sc
+        return bool((_sc.load(assets_dir) or {}).get("audio_cut"))
+    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
+        return False
+
+
+def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
+    """PAD-1741: *grows* (:func:`_classify_audio_edits`, idx -> ``(room, wanted)``) under
+    "Cut to the original's length": the ones left to grow.  A replacement of a song the game
+    plays in parts, which plays in place of the whole song (PAD-1542, *song_rooms* ``{idx:
+    the whole song's samples}``), keeps up to the whole song's length, cut there into *work*
+    when it runs past it (*audio_edits* then names the cut copy); every other one is cut to
+    its own sound's length, as on a build that can't grow the bank, and the log names them."""
+    from . import sound_modes as _SMo
+    kept, cut = {}, {}
+    for idx, (room, want) in sorted(grows.items()):
+        whole = int((song_rooms or {}).get(idx) or 0)
+        if whole <= room:
+            cut[idx] = (room, want)
+            continue
+        if want > whole:
+            try:
+                audio_edits[idx] = _SMo.cut(_asset_path(assets_dir, audio_edits[idx]), whole,
+                                            out_dir=work)
+            except (OSError, EOFError) as e:
+                log("idx %d: the replacement could not be cut to its song's length (%s), so it "
+                    "is cut to its own sound's." % (idx, e), "warning")
+                cut[idx] = (room, want)
+                continue
+            log("idx %d: the replacement (%.2f s) is cut to the whole song's %.2f s, which it "
+                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, _CUT_WHY),
+                "info")
+            want = whole
+        kept[idx] = (room, want)
+    if cut:
+        log(_trimmed_notice(cut, _CUT_WHY)[0], "info")
+    return kept
+
+
 def _trimmed_notice(grows, why):
     """``(message, level)`` for the replacements in *grows* (idx -> ``(room,
     wanted)`` in samples, from :func:`_classify_audio_edits`) that this write
@@ -4895,14 +4954,17 @@ def _whole_song_writes(img_path, params, sites, wide, plans, mask):
     return writes, why
 
 
-def _whole_songs(gr_path, img_path, params, sites, audio_edits, log):
+def _whole_songs(gr_path, img_path, params, sites, audio_edits, log, rooms=None):
     """PAD-1542: ``{file offset: bytes}`` written into *img_path* (the build's working copy of
     ``image.bin``) so a replaced song's music plays in place of the whole song: every sound id
     the game plays it by in parts (:func:`_whole_song_plans`) plays the replaced record alone,
     so the game's own opening, ending and other pieces of that song drop out, whatever their
     length.  The caller patches the card's ``image.bin`` with the same bytes and reads the
     play tables again.  ``{}`` (the file untouched) when there is nothing to do, the card's
-    descriptors cannot be read, or the rewritten ones do not read back as planned."""
+    descriptors cannot be read, or the rewritten ones do not read back as planned.
+
+    *rooms* (PAD-1741), when given, gets ``{idx: samples}``: the whole song's length (each
+    piece's, once) that each replaced record now plays in place of."""
     byidx = {q["idx"]: q for q in params}
     if not sites or not any(
             int((byidx.get(i) or {}).get("length", 0) or 0) >= _SONG_PART_SECONDS * 44100
@@ -4976,6 +5038,10 @@ def _whole_songs(gr_path, img_path, params, sites, audio_edits, log):
                "" if len(sids) > 1 else "s", "s" if len(gone) > 1 else "",
                ", ".join(str(j) for j in sorted(gone)),
                sum(int(byidx[j].get("length", 0) or 0) for j in gone) / 44100.0), "info")
+        if rooms is not None:
+            from .spike2.emulator import emitted_length
+            rooms[r] = sum(emitted_length(int(byidx[j].get("length", 0) or 0))
+                           for j in {r} | gone)
     return writes
 
 
@@ -9307,6 +9373,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grows = {}
                     grow_places = None
                     _greads = None      # the staged bank's consumed map, once derived
+                    _cut = _cut_to_original(assets_dir)     # PAD-1741
+                    _song_rooms = {}    # PAD-1741: a replaced song's whole length
                     # PAD-1542: a replaced song's music plays in place of the
                     # whole song: the game's own other pieces of it drop out of
                     # its descriptors (image.bin's working copy, and the card's
@@ -9319,11 +9387,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             gr_path, img_path, params,
                             _card_descriptor_sites(gr_path, img_path, log,
                                                    card_key=_sites_key),
-                            audio_edits, log)
+                            audio_edits, log, rooms=_song_rooms)
                         if _song_writes:
                             _sites_key = None
                     _fits, _grows = _classify_audio_edits(
                         {p["idx"]: p for p in params}, audio_edits, assets_dir)
+                    if _cut and _grows:
+                        # PAD-1741: "Cut to the original's length"
+                        _grows = _cut_audio_edits(_grows, _song_rooms, audio_edits,
+                                                  assets_dir, work, log)
                     # PAD-800: a shorter replacement ends at its own length
                     # on the terms a longer one keeps its whole length
                     _shorts = _shorter_audio_edits(
@@ -9439,6 +9511,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # terms a replacement does
                         _sm_long, _sm_why = _audio_grow_gate(dest_is_device,
                                                              gr_path)
+                        if _cut:
+                            # PAD-1741: a mode's file is cut to its sound's (or
+                            # its song's) length, as the replacements are
+                            _sm_long, _sm_why = False, _CUT_WHY
                         if sound_modes.attract:
                             # PAD-641: the flipper buttons' sounds in attract
                             # ride a carrier the game never plays: its slot
@@ -19776,6 +19852,127 @@ def _chain_body_cache(assets_dir, gr_path, stock_ident, log):
         return None
 
 
+class _ChainResultCache:
+    """A WHOLE chain encode's verified result, under
+    ``<assets>/.write_cache/<sub>`` (PAD-1736).
+
+    :class:`_ChainBodyCache` replays one record's encode, but the chain is
+    still walked every build: two firmware emulators booted and run down the
+    whole chain for each sound bank of the modes' own, and a third derive to
+    verify it.  On the Godzilla Heisei card with 22 code modes that was 31
+    banks of one song each and 22 of the build's 27 minutes, every press,
+    with nothing in them changed.  A chain's walk is a function of nothing but
+    the bytes it walks (the staged bank, the staged ``image.bin``), the card
+    and encoder (:func:`_audio_cache_base_key`) and the sounds going in (each
+    file's bytes, its loop, gain and level reference), so when all of those are
+    what made the kept result, the result is used as it is: for a bank, the
+    finished file the last build verified (its md5 checked again on the way
+    out of the cache), for ``image.bin`` its bodies and derived table.  The
+    master-directory integrity check and the final decode check still run on
+    the finished card.  ``PAD_STERN_AUDIO_CACHE=0`` turns it off with the
+    other audio caches.  A build keeps the entries it used and drops the rest
+    (:meth:`prune`)."""
+
+    _MAGIC = b"PADCR1\n"
+    _REV = 1
+
+    def __init__(self, root, base_key, sub):
+        self.dir = os.path.join(root, sub)
+        os.makedirs(_lp(self.dir), exist_ok=True)
+        self.base_key = base_key
+        self.used = set()
+        self.hits = 0
+
+    file_md5 = staticmethod(_ChainBodyCache._file_md5)
+
+    def key(self, *parts):
+        """The key of a chain encode made of *parts* (reprs of everything it
+        is a function of besides the card and encoder)."""
+        h = hashlib.md5()
+        h.update(self.base_key.encode())
+        h.update(b"result%d derive%d " % (self._REV, _DERIVE_REV))
+        for p in parts:
+            h.update(repr(p).encode())
+            h.update(b"\0")
+        return h.hexdigest()
+
+    def get(self, key, file_to=None):
+        """The value kept under *key*, or ``None``.  *file_to*: the kept file
+        is copied there, and the entry is a miss unless the copy's md5 is the
+        one kept with it."""
+        path = os.path.join(self.dir, key + ".pkl")
+        try:
+            with open(_lp(path), "rb") as f:
+                if f.read(len(self._MAGIC)) != self._MAGIC:
+                    return None
+                ent = pickle.load(f)
+            if file_to is not None:
+                kept = os.path.join(self.dir, key + ".file")
+                tmp = file_to + ".cache.tmp"
+                h = hashlib.md5()
+                with open(_lp(kept), "rb") as src, open(_lp(tmp), "wb") as dst:
+                    for chunk in iter(lambda: src.read(8 << 20), b""):
+                        h.update(chunk)
+                        dst.write(chunk)
+                if h.hexdigest() != ent.get("file_md5"):
+                    os.remove(_lp(tmp))
+                    return None
+                os.replace(_lp(tmp), _lp(file_to))
+        except Exception:                               # noqa: BLE001
+            return None
+        self.used.add(key)
+        self.hits += 1
+        return ent.get("value")
+
+    def put(self, key, value, file_from=None):
+        """Keep *value* (and a copy of the file *file_from*) under *key*."""
+        path = os.path.join(self.dir, key + ".pkl")
+        try:
+            ent = {"value": value}
+            if file_from is not None:
+                kept = os.path.join(self.dir, key + ".file")
+                h = hashlib.md5()
+                with open(_lp(file_from), "rb") as src, open(_lp(kept + ".tmp"), "wb") as dst:
+                    for chunk in iter(lambda: src.read(8 << 20), b""):
+                        h.update(chunk)
+                        dst.write(chunk)
+                os.replace(_lp(kept + ".tmp"), _lp(kept))
+                ent["file_md5"] = h.hexdigest()
+            with open(_lp(path + ".tmp"), "wb") as f:
+                f.write(self._MAGIC)
+                pickle.dump(ent, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(_lp(path + ".tmp"), _lp(path))
+            self.used.add(key)
+        except Exception:                               # noqa: BLE001
+            pass
+
+    def prune(self):
+        """Drop every kept result this build did not use."""
+        try:
+            names = os.listdir(_lp(self.dir))
+        except OSError:
+            return
+        for name in names:
+            stem = name.split(".", 1)[0]
+            if stem not in self.used:
+                try:
+                    os.remove(_lp(os.path.join(self.dir, name)))
+                except OSError:
+                    pass
+
+
+def _chain_result_cache(body_cache, sub):
+    """A :class:`_ChainResultCache` beside *body_cache* (the build's
+    :class:`_ChainBodyCache`, whose card and encoder key it shares), or
+    ``None`` when there is none or it can't be made."""
+    if body_cache is None or not getattr(body_cache, "dir", None):
+        return None
+    try:
+        return _ChainResultCache(os.path.dirname(body_cache.dir), body_cache.base_key, sub)
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
 class _LazyRefs(dict):
     """``{idx: the stock row whose decode is idx's loudness reference}``, each
     decoded by ``render(idx, row)`` the first time an encode asks for it
@@ -22317,6 +22514,28 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
         want[int(p["shadows"])] = (idx, wav)
     if not want:
         return {}, params
+    # PAD-1736: the whole walk, kept from an earlier build of the same staged
+    # image.bin, table and sounds
+    rcache = _chain_result_cache(body_cache, "image")
+    rkey = None
+    if rcache is not None:
+        try:
+            def _ref(r):
+                return ("wav", rcache.file_md5(_wav_ref(r))) if _wav_ref(r) else repr(r)
+            rkey = rcache.key(
+                "image", rcache.file_md5(staged),
+                rcache.key(*sorted(repr(sorted(p.items())) for p in params)),
+                [(idx, rcache.file_md5(wav), idx in loops, gains.get(idx),
+                  _ref(level_refs.get(idx))) for idx, wav in sorted(edits.items())])
+        except Exception:                               # noqa: BLE001
+            rkey = None
+        kept = rcache.get(rkey) if rkey is not None else None
+        if kept is not None:
+            rcache.prune()
+            log("%d appended sound(s) along the firmware's chain: encoded and verified by "
+                "an earlier build from the same files on the same image.bin, and used as "
+                "they are (no firmware run for them)." % len(want), "info")
+            return kept
     stock_rows = [p for p in params if not p.get("grown")]
     # *progress* is this stage's own 0..100 (the build maps it, see _span):
     # the chain walk to the appended records is nearly all of it, the encode
@@ -22444,6 +22663,9 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
     if state.get("kept"):
         log("%d of them are the encodes an earlier build made of the same files on the "
             "same chain, kept." % state["kept"], "info")
+    if rkey is not None:
+        rcache.put(rkey, (patches, out))
+        rcache.prune()
     return patches, out
 
 

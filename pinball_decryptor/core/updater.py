@@ -21,6 +21,7 @@ Linux
 """
 
 import hashlib
+import http.client
 import json
 import os
 import subprocess
@@ -337,7 +338,8 @@ def _newest_ready_release(releases, current, below):
 
 
 def download_installer(url, dest_path, *, expected_sha256=None,
-                       progress_cb=None, cancel_cb=None, opener=None):
+                       expected_size=None, progress_cb=None, cancel_cb=None,
+                       opener=None):
     """Stream the installer to ``dest_path``; return the total bytes read.
 
     ``progress_cb(bytes_done)`` fires per chunk; ``cancel_cb()`` truthy
@@ -350,27 +352,73 @@ def download_installer(url, dest_path, *, expected_sha256=None,
     be cut off by the app closing, which kills its thread with no exception
     to clean up after, and a file under the final name is what
     :func:`staged_update_ok` would otherwise be asked to vouch for next run.
+
+    PAD-1733: a connection that drops part way RESUMES with a range request
+    from the byte it stopped at.  http.client answers a connection closed
+    before its Content-Length with an empty read, not an error, so a cut-off
+    download used to look finished and fail only the hash check ("installer
+    download failed integrity check") - every time, for a user whose line
+    drops a 165 MB download now and then.  ``expected_size`` (the size the
+    release publishes) or else the answer's Content-Length says how much is
+    due; an attempt that gets some bytes and then stops (an empty read, a
+    reset, a timeout) is resumed, up to :data:`DOWNLOAD_TRIES` requests in
+    all.  An attempt that gets nothing raises as before.
     """
     do_open = opener or net.urlopen
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "Pinball-Asset-Decryptor-UpdateCheck"})
     digest = hashlib.sha256()
     done = 0
+    total = int(expected_size or 0) or None
     part = str(dest_path) + PART_SUFFIX
     try:
-        with do_open(req, timeout=DOWNLOAD_TIMEOUT) as resp, \
-                open(part, "wb") as out:
-            while True:
-                if cancel_cb and cancel_cb():
-                    raise InterruptedError("download canceled")
-                chunk = resp.read(_CHUNK)
-                if not chunk:
+        with open(part, "wb") as out:
+            for attempt in range(1, DOWNLOAD_TRIES + 1):
+                headers = {"User-Agent": "Pinball-Asset-Decryptor-UpdateCheck"}
+                if done:
+                    headers["Range"] = "bytes=%d-" % done
+                req = urllib.request.Request(url, headers=headers)
+                got = 0
+                try:
+                    with do_open(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+                        status = getattr(resp, "status", None)
+                        if done and status != 206:
+                            # the server ignored the range: this answer is
+                            # the whole file from byte 0, so start over
+                            out.seek(0)
+                            out.truncate()
+                            digest = hashlib.sha256()
+                            done = 0
+                        if total is None and not done:
+                            total = _content_length(resp)
+                        while True:
+                            if cancel_cb and cancel_cb():
+                                raise InterruptedError("download canceled")
+                            chunk = resp.read(_CHUNK)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            digest.update(chunk)
+                            done += len(chunk)
+                            got += len(chunk)
+                            if progress_cb:
+                                progress_cb(done)
+                except InterruptedError:
+                    raise
+                except (OSError, http.client.HTTPException):
+                    # a reset or timeout mid-stream: resume what came in;
+                    # one that brought nothing is a real failure
+                    if not got:
+                        raise
+                if total is None or done >= total:
                     break
-                out.write(chunk)
-                digest.update(chunk)
-                done += len(chunk)
-                if progress_cb:
-                    progress_cb(done)
+                if not got:
+                    break                  # nothing came: stop asking
+            if total is not None and done < total:
+                raise EOFError(
+                    "the download ended early (%d of %d bytes, %d tries) - "
+                    "the connection keeps dropping" % (done, total, attempt))
+            if total is not None and done > total:
+                raise ValueError("the download is bigger than published "
+                                 "(%d of %d bytes)" % (done, total))
         if expected_sha256 and digest.hexdigest() != expected_sha256:
             raise ValueError(
                 "installer download failed integrity check "
@@ -384,6 +432,23 @@ def download_installer(url, dest_path, *, expected_sha256=None,
             pass
         raise
     return done
+
+
+def _content_length(resp):
+    """The answer's Content-Length as an int, or None."""
+    try:
+        value = resp.headers.get("Content-Length")
+    except AttributeError:
+        return None
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
+
+
+#: requests one installer download may take, resuming after each drop
+#: (PAD-1733)
+DOWNLOAD_TRIES = 20
 
 
 #: what :func:`download_installer` writes to until the file is whole

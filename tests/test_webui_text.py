@@ -127,7 +127,7 @@ def test_rules_scene_menu_and_filters():
 
 
 # ------------------------------------------------------ per manufacturer
-def test_the_tab_is_shown_only_for_stern_spike2_and_spike1(tmp_path):
+def test_the_tab_is_shown_only_for_stern_spike2_spike1_and_pb(tmp_path):
     with web_app(tmp_path) as w:
         keys = {m.key for m in w.window.manufacturers}
         for mfr in MFRS:
@@ -137,7 +137,8 @@ def test_the_tab_is_shown_only_for_stern_spike2_and_spike1(tmp_path):
             w.drain()
             tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
             st = w.state("text")
-            assert tabs["text"]["visible"] == (mfr == "stern"), mfr
+            # PAD-1732: Pinball Brothers' lines live in its game programs
+            assert tabs["text"]["visible"] == (mfr in ("stern", "pb")), mfr
             # a manufacturer switch leaves nothing of the last one behind
             assert st["rows"] == [] and st["view"] == []
             assert st["sel"] is None and not st["can_edit"]
@@ -310,6 +311,39 @@ def test_apply_revert_and_apply_to_every_scene(tmp_path):
         assert not text_manifest.changed(folder)
         assert w.window.text_new_var.get() == "EBIRAH"
         assert w.state("text")["edited"] == 0
+
+
+def test_an_emptied_box_blanks_the_line(tmp_path):
+    """PAD-1731: Apply with the New text box emptied blanks the line (it used
+    to revert it, so "FLAME" could only be hidden behind a typed ".")."""
+    from pinball_decryptor.core import text_manifest
+    folder = _manifest(tmp_path / "proj", _rows())
+    with web_app(tmp_path, mfr="stern") as w:
+        _open(w, folder)
+        i = _row_index(w, "EBIRAH", "aaaa")
+        w.call("text.select", i)
+        assert w.call("text.apply", "") is True
+        saved = {(r["path"], r["original"]): r["replacement"]
+                 for r in text_manifest.load(folder)}
+        assert saved[("/g/aaaaaaaaaaaaaaaaaaaa/scene.radium", "EBIRAH")] == " "
+        assert text_manifest.changed(folder)
+        st = w.state("text")
+        assert st["sel_edited"] and st["rows"][i]["n"] == "(blank)"
+        log = [ln["text"] for ln in w.window._log["stern"]]
+        assert 'Replace Text: "EBIRAH" → "(blank)"' in log
+        w.call("text.revert")
+        assert not text_manifest.changed(folder)
+
+
+def test_rules_blank_or():
+    from pinball_decryptor.webui import text_rules as R
+    assert R.blank_or("", "FLAME") == " "
+    assert R.blank_or("   ", "FLAME") == " "
+    assert R.blank_or("FIRE", "FLAME") == "FIRE"
+    assert R.blank_or("", "") == ""
+    assert R.shown_replacement(" ") == "(blank)"
+    assert R.shown_replacement("") == ""
+    assert R.shown_replacement("X") == "X"
 
 
 def test_too_long_is_refused_with_the_tk_message(tmp_path):
@@ -991,3 +1025,29 @@ def test_reveal_text_string_finds_a_line_by_its_new_words(tmp_path):
         # the stock words still win in the same scene
         assert w.run(svc.reveal_text_string, "EBIRAH", "/g/aaaaaaaaaaaaaaaaaaaa")
         assert svc._current == _row_index(w, "EBIRAH", "aaaa")
+
+
+def test_pb_edits_and_reverts_a_line_in_both_programs(tmp_path):
+    """PAD-1734: for Pinball Brothers the two programs' copies of a line are
+    one name (the menu item and its icon): Apply and Revert take both, with
+    no "apply to every scene" box to tick."""
+    from pinball_decryptor.core import text_manifest
+    rows = [{"path": "/game/queen/pinprog", "original": "TESTS",
+             "replacement": "", "budget": 5, "fixed": True},
+            {"path": "/game/queen/vidprog", "original": "TESTS",
+             "replacement": "", "budget": 5, "fixed": True},
+            {"path": "/game/queen/pinprog", "original": "TILT",
+             "replacement": "", "budget": 4, "fixed": True}]
+    folder = _manifest(tmp_path / "proj", rows)
+    with web_app(tmp_path, mfr="pb") as w:
+        _open(w, folder)
+        assert not w.state("text")["scenes"]
+        w.call("text.select", _row_index(w, "TESTS", "pinprog"))
+        assert w.call("text.apply", "PROBE") is True
+        saved = {(r["path"], r["original"]): r["replacement"]
+                 for r in text_manifest.load(folder)}
+        assert saved[("/game/queen/pinprog", "TESTS")] == "PROBE"
+        assert saved[("/game/queen/vidprog", "TESTS")] == "PROBE"
+        assert saved[("/game/queen/pinprog", "TILT")] == ""
+        w.call("text.revert")
+        assert not any(r["replacement"] for r in text_manifest.load(folder))

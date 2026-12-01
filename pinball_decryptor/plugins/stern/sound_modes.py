@@ -1384,11 +1384,14 @@ def convert(project, rel, mode, src, log=None):
     return out
 
 
-def cut(wav, frames):
+def cut(wav, frames, out_dir=None):
     """*wav* (a converted PCM WAV) cut to its first *frames* card samples (44.1 kHz), as a copy
-    beside it, kept while it is there. Returns the copy's path."""
+    beside it (or in *out_dir*: PAD-1741, a project's own sound never gets a copy beside it),
+    kept while it is there. Returns the copy's path."""
     import wave
-    out = "%s.cut%d.wav" % (os.path.splitext(wav)[0], int(frames))
+    out = "%s.cut%d.wav" % (os.path.splitext(wav if out_dir is None else
+                                             os.path.join(out_dir, os.path.basename(wav)))[0],
+                            int(frames))
     if os.path.isfile(out) and os.path.getsize(out) > 44:
         return out
     with wave.open(wav, "rb") as r:

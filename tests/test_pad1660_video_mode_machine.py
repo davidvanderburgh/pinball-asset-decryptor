@@ -108,7 +108,8 @@ def test_a_broken_video_mode_is_reported_by_write(tmp_path):
 
 def test_write_refuses_a_video_mode_where_it_cannot_play(tmp_path):
     """PAD-1672: Write and Try it (code_plan) refuse a video mode for a build that cannot play one, with the title's
-    reason; every newest Spike 2 build can, an older one without the screen game's sites and Spike 3 cannot."""
+    reason; every newest Spike 2 build can, an older one without the screen game's sites cannot, and on Spike 3 every
+    rig-proven build can (PAD-1728) and Transformers cannot."""
     proj = _project(tmp_path)
     code = MW.code_mode_list(str(proj))
     old = MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.15.port"))
@@ -117,8 +118,9 @@ def test_write_refuses_a_video_mode_where_it_cannot_play(tmp_path):
                                                 r"found how Godzilla Pro 1\.15 keeps the ball"):
         MW.code_plan(str(proj), object(), code, str(tmp_path / "tree"), old)
     assert MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.16.port")).can("video")
-    s3 = MP.profile_from_port(str(SDK / "ports" / "spike3" / "fallout_le-0.82.port"))
-    assert s3.why_not("video") == "Video modes do not play on Spike 3 games yet."
+    s3 = MP.profile_from_port(str(SDK / "ports" / "spike3" / "transformers_mtmte_le-0.96.port"))   # PAD-1728
+    assert "Transformers LE 0.96 (Spike 3)" in s3.why_not("video")
+    assert MP.profile_from_port(str(SDK / "ports" / "spike3" / "fallout_le-0.82.port")).can("video")
     newest = {}
     for port in sorted((SDK / "ports").glob("*.port")):
         game, ver = port.stem.rsplit("-", 1)

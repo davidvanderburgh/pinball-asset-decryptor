@@ -85,6 +85,8 @@ _EDGE64 = r"""
 #define pm_reg unsigned long
 #undef PMA
 #define PMA "lx"
+#undef PM_A64
+#define PM_A64 1
 #define N_SWITCH_IDS 256
 #define SYS_GETTID 186
 #define MAP_R 1
@@ -101,7 +103,15 @@ static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polar
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}
 static long edge_log_left;
-static struct { unsigned mode_mask; } edge;
+static struct {                                  /* the runtime's own: the switch hider (PAD-1051) reads it too */
+    unsigned records, count, mode_mask, drain, drain_end;
+    long size, level_at, level_via, level_before, desc_via, flags_at, polarity_at;
+} edge;
+static int coop_hides(unsigned id) { return 0; } /* no hider wants a switch here */
+static volatile int btn_hide_n, sg_hide;
+struct site { char name[40]; pm_addr addr; unsigned w0, w1; int ok; };
+static struct site *site(const char *n) { (void)n; return 0; }   /* Spike 2's drain: not on this path */
+#include <sys/mman.h>
 static unsigned short mask_word;
 static long pm_port_value(const char *n, long f)
 {
@@ -166,7 +176,8 @@ int main(void)
 
 def test_a_spike3_edge_is_a_hit_on_the_edge_the_game_acts_on(tmp_path):
     src = _src()
-    block = _between(src, "static struct { pm_addr mask; long reg", "#endif\n\n/* the drain's hook, once")
+    # from the edge point's own #if to its #endif: the switch hider (PAD-1051) sits inside it since Spike 3 got it
+    block = _between(src, "#if PM_A64\n/* PAD-1322's edge point on Spike 3", "\n/* the drain's hook, once")
     code = _EDGE64.replace("@HIT@", _lift(src, "static int edge_is_hit(")).replace("@EDGE@", block)
     out = _host_run(tmp_path, code, flags=("-Wno-unused-function", "-Wno-unused-variable",
                                            "-Wno-unused-parameter")).splitlines()

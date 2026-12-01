@@ -181,6 +181,24 @@ def _wsl_script(script, timeout=120):
     return _wsl_bash("echo %s | base64 -d | bash" % b64, timeout=timeout)
 
 
+def _wsl_script_in(distro, script, timeout=120):
+    """Run *script* as root in another distro, *distro* (PAD-1724: the
+    give-back looks inside every running Linux before it lets one of the
+    app's shared disks go).  Run by ``sh``, not bash: Docker Desktop's
+    Linux has no bash.  Raises :class:`WslDiskError` when it fails."""
+    b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    proc = subprocess.run(
+        ["wsl.exe", "-d", distro, "-u", "root", "-e", "sh", "-c",
+         "echo %s | base64 -d | sh" % b64],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, creationflags=_CREATE_FLAGS,
+    )
+    if proc.returncode != 0:
+        out = (proc.stderr or "") + (proc.stdout or "")
+        raise WslDiskError(out.strip() or f"wsl exited {proc.returncode}")
+    return proc.stdout
+
+
 def available():
     """``(ok, message)`` -- whether WSL is installed and a distro responds."""
     if not is_supported():
@@ -853,6 +871,49 @@ def vhdx_info():
     return info
 
 
+_DF = r"""
+for m in @MOUNTS@; do
+  mountpoint -q "$m" && printf 'DF %s %s
+' "$m" "$(df -k --output=used "$m" | tail -1 | tr -d ' ')"
+done
+echo SCAN_DONE
+"""
+
+
+def disks_info():
+    """Every disk of the app's, for the disk window (PAD-1708):
+    ``[{kind, name, drive, size, used, back}]``.  ``kind`` is ``distro`` for
+    its Linux, else the disk_giveback kind (``data`` / ``cards`` /
+    ``cache``); ``size`` is the file on the Windows drive, ``used`` what the
+    filesystem inside holds (None when it is not mounted) and ``back`` about
+    what a reclaim hands to Windows."""
+    from . import disk_giveback
+    own = [d for d in disk_giveback.disks() if not d.get("old")]
+    used = {}
+    mounts = [d["mount"] for d in own if d.get("kind")]
+    if mounts:
+        try:
+            used, _ = disk_giveback.parse_scan(_wsl_script(
+                _DF.replace("@MOUNTS@", " ".join(
+                    "'%s'" % m.replace("'", "") for m in mounts))))
+        except Exception:                               # noqa: BLE001
+            used = {}
+    out = []
+    for d in own:
+        if d.get("distro"):
+            try:
+                u = usage()["used"]
+            except Exception:                           # noqa: BLE001
+                u = None
+        else:
+            u = used.get(d.get("mount"))
+        out.append({"kind": d.get("kind") or "distro", "name": d["name"],
+                    "drive": os.path.splitdrive(d["vhdx"])[0].upper(),
+                    "size": d["size"], "used": u,
+                    "back": None if u is None else max(0, d["size"] - u)})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Holding WSL down while its disk file is worked on (PAD-739)
 # ---------------------------------------------------------------------------
@@ -973,30 +1034,64 @@ def _shutdown_until_free(vhdx, progress=None, sleep=time.sleep,
         sleep(1)
 
 
-def _trim():
-    """Hand the blocks deleted inside the distro back to its disk file before
-    it is compacted (a distro mounted without `discard` keeps them mapped and
-    a compact then returns nothing).  Best effort: WSL down, no fstrim, or a
-    root denied all leave the compact to do what it can."""
+#: how long one disk gets to come free after its ``wsl --unmount``
+UNMOUNT_WAIT_S = 30
+
+
+def _unmount_until_free(vhdx, sleep=time.sleep, clock=time.monotonic,
+                        unmount=None, locked=None):
+    """Let go of ONE disk the app attached with ``wsl --mount --vhd`` and
+    wait until its file is free, leaving WSL and every distro running
+    (PAD-1724: David's Ubuntu is nearly always up, and a ``wsl --shutdown``
+    would stop it).  A file nothing holds is left as it is.  Proven on WSL
+    2.6.1: the file is free 0.1 s after the unmount, Ubuntu still running;
+    a distro's own disk, by contrast, stays held after ``wsl --terminate``
+    until WSL itself stops.  Raises :class:`WslDiskError` when it stays
+    held."""
+    locked = locked or _file_locked
+    if not locked(vhdx):
+        return
+    (unmount or (lambda p: subprocess.run(
+        ["wsl.exe", "--unmount", p], capture_output=True, timeout=120,
+        creationflags=_CREATE_FLAGS)))(vhdx)
+    start = clock()
+    while locked(vhdx):
+        if clock() - start >= UNMOUNT_WAIT_S:
+            raise WslDiskError("WSL kept the disk after it was unmounted")
+        sleep(1)
+
+
+def _app_disks():
+    """The app's own disks beside its Linux (core/disk_giveback.disks: the
+    work disk, the card store, the card cache), those that exist."""
+    from . import disk_giveback
+    return [d for d in disk_giveback.disks() if d.get("kind")]
+
+
+def _trim(progress=None):
+    """Hand the blocks deleted inside the distro and the app's own disks
+    back to their files before they are compacted (a filesystem mounted
+    without `discard` keeps them mapped and a compact then returns nothing).
+    A disk of the app's that is not mounted is mounted first: unmounted, it
+    was never trimmed (PAD-1708: the work disk gave back nothing).  Best
+    effort: WSL down, no fstrim, or a root denied all leave the compact to
+    do what it can."""
+    from . import disk_giveback
+    disks = _app_disks()
     try:
-        # ...and the card cache's own disk (PAD-1459): an evicted card's
-        # blocks go back to its file the same way
-        _wsl_bash("fstrim -v / 2>&1 || true; mountpoint -q /mnt/wsl/padcache "
-                  "&& fstrim -v /mnt/wsl/padcache 2>&1 || true", timeout=600)
+        mounts = [d["mount"] for d in disks]
+        used, _ = disk_giveback.parse_scan(
+            _wsl_script(disk_giveback.scan_script(mounts), timeout=600))
+        disk_giveback.mount_missing(disks, used, _wsl_script, say=progress)
     except Exception:                                   # noqa: BLE001
         pass
-
-
-def _cache_disk():
-    """The user's card cache disk (PAD-1459), when there is one: Reclaim
-    compacts it with the distro's, so the Card cache window's "Reclaim
-    space to Windows" is true of it too."""
     try:
-        from . import rigdata
-        p = rigdata.cache_disk_path()
+        # PAD-1724: as a script - through _wsl_bash wsl.exe's own shell
+        # expanded the loop's "$m" to nothing, and nothing was trimmed
+        _wsl_script(disk_giveback.trim_script(
+            ["/"] + [d["mount"] for d in disks]), timeout=1800)
     except Exception:                                   # noqa: BLE001
-        return None
-    return p if os.path.isfile(p) else None
+        pass
 
 
 def reclaim(progress=None):
@@ -1024,7 +1119,10 @@ def reclaim(progress=None):
             "Could not locate the WSL virtual disk (ext4.vhdx). Your distro "
             "may be stored somewhere non-standard; reclaiming isn't available.")
 
-    disks = [vhdx] + [p for p in [_cache_disk()] if p]
+    # PAD-1708: every disk of the app's, not only its Linux and the card
+    # cache - the card store and the work disk held 110 GB of slack
+    own = [{"name": name, "vhdx": vhdx}] + _app_disks()
+    disks = [d["vhdx"] for d in own]
     try:
         before = sum(os.path.getsize(p) for p in disks)
     except OSError as e:
@@ -1033,9 +1131,16 @@ def reclaim(progress=None):
     if progress:
         progress("Trimming the Linux filesystem…")
     _trim()
+    from . import disk_giveback
     with wsl_paused():
-        for p in disks:
-            _compact(p, progress)
+        for d in own:
+            _compact(d["vhdx"], progress)
+            # one made with 32 MB blocks: rebuilt with 1 MB ones, trimmed
+            # and compacted again (core/vhdx_file)
+            if disk_giveback.rebuild_small_blocks(
+                    d, lambda p: _shutdown_until_free(p, progress),
+                    _wsl_script, say=progress):
+                _compact(d["vhdx"], progress)
     try:
         after = sum(os.path.getsize(p) for p in disks)
     except OSError:

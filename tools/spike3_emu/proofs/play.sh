@@ -6,6 +6,8 @@
 #   coil      trigger the mode, shoot through its holds
 #   mode      trigger the mode, score its shots, keep the ball up until its clock ends it (PAD-1288..1290)
 #   census    press every switch in CENSUS_NAMES once, print the id each reached the modes with (s3census.sh)
+#   sweep     (PAD-1727) SWEEP_BALLS balls: every switch in SWEEP_NAMES (one name a line) pressed, then a drain and the
+#             next ball plunged - the sound census of s3soundcensus.sh (the sound log hears what the game plays)
 #   clock     the same as `mode`'s wait-out-the-clock play (PAD-1290, PAD-1291: 54 shots for 54 presses with allshots.cfg),
 #             reachable by its own name: `coil|mode)` above is the case bash runs for PROOF=mode
 #   stackmb   start the game's own multiball, trigger a `stack no` mode inside it, drain until it starts
@@ -127,6 +129,15 @@ census)
     m=$(grep "\[probe\] shot" $L | tail -n +$((b+1)) | head -1 | awk '{print $NF}')
     [ -n "$m" ] && echo "[census] $(python3 -c 'import sys; print(int(sys.argv[1].replace("_", ""), 16).bit_length() - 1 + 64 * int(sys.argv[2]))' "$m" "${CENSUS_HALF:-0}") $n"       || echo "[census] - $n"
   done < "$CENSUS_NAMES" ;;
+sweep)
+  for b in $(seq 1 "${SWEEP_BALLS:-6}"); do
+    sleep 3; n=0
+    while IFS= read -r s; do [ -n "$s" ] && { $P sw "$SLOT" "$s" < /dev/null > /dev/null 2>&1; n=$((n+1)); sleep 1.2; }; done < "$SWEEP_NAMES"
+    echo "[play] ball $b: $n switches pressed at $(date +%T); drain: $(drain)"; sleep 14
+    for k in $(seq 1 4); do out=$(plunge); echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+    echo "[play] ball $((b+1)) plunged: $out"
+  done
+  sleep 10 ;;
 stackmb)
   sleep 4
   if [ -n "${GAME_MB_SWS:-}" ]; then sws "$GAME_MB_SWS" 2; else for k in $(seq 1 "${GAME_MB_TIMES:-3}"); do sws "$GAME_MB_SW" 2; done; fi

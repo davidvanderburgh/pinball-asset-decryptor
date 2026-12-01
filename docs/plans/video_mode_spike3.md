@@ -171,9 +171,9 @@ same on all (each imports the same presentation calls).
 | Pokemon Pro 0.87 | the edge point's lines (0x708144) and the screen game's | yes: 16/16 |
 | Fallout LE 0.82 | the screen game's lines | yes: 15/15; and begun with the ball in play (its auto plunger launches the first ball at once: `SG_TRIGGER=sg.save`), the ball served back after a drain inside its save stayed in the shooter lane all 47 s of it (the auto plunger fires 8 s after a ball arrives otherwise), 15/15 |
 | Transformers LE 0.96 | the lines are found (and parked); its flippers drop and its ball is held, but **in this emulator none of its flipper or Start presses reaches the game's switch drain** (the board's rules see them; its right flipper button reads held from the game's start, as if its sense were inverted): the buttons cannot be proven here | not yet |
-| Pokemon LE 0.87 | its card is not in the library | cannot be read here |
+| Pokemon LE 0.87 | the edge point's lines (0x6f63e4) and the screen game's (PAD-1722) | yes: 16/16, the control 16/16 and a flipper held across the start 16/16 |
 
-Where a port gains the edge point for its buttons (Pokemon LE 0.82, both Star Wars 2025), `value switch_edge_shots 0`
+Where a port gains the edge point for its buttons (Pokemon LE 0.82 and 0.87, both Star Wars 2025), `value switch_edge_shots 0`
 keeps its shots on the switch_hit sites the rig proved (the runtime's PAD-645 switch; the buttons hook the edge point
 on their own). The edge point also makes their flipper buttons readable for the accessibility flipper hold (PAD-1607),
 the same path. Co-op's lines stay commented there (not proven).
@@ -207,6 +207,23 @@ mid-press, its release is the screen game's, every other button counted once, 15
 reads closed even at rest on the rig (`PRE=release` does not change it), and after it is taken none of its left
 flipper or Start presses reaches the switch drain: a Transformers emulation question, open.
 
+## Pokemon LE 0.87 (PAD-1722)
+
+Its card left the library (`D:\Pinball\images\Stern\spike3` holds Pokemon LE 0.82 and Pro 0.87 only), but the stock
+card PAD-1504 extracted was still in Ubuntu's old Spike 3 store (`/var/lib/pad-s3/store/cards/pokemon_le-0_87_0_spike3-aa6f54dd38`,
+program sha1 4ea25811..., the port's). It is copied into the shared store under the same id, and `s3store.py path`
+takes a stored card's folder as well as a `.raw` (a card whose image has gone has no fingerprint to look up), so
+`CARD=/mnt/wsl/cards/spike3/cards/pokemon_le-0_87_0_spike3-aa6f54dd38` boots it through s3proof / sgrun.
+
+`s3port.py screen-game` read the whole set off 0.87's own program: the drain's edge point at 0x6f63e4 (the same
+record offsets as 0.82's), flippers_off / on 0x6583c0 / 0x6584a0, the policy query 0x658570, launch holds 0-2 and the
+four fire handlers (0x80d...-0x814...), plunger_device 0x338e232. The buttons read off the program are 0.82's: flippers
+23 / 24, Action 77 (ACTION BUTTON), Start 78, service 101. `sgbatch.sh` on slots 6-8 (PAD-Runtime, hidden, muted):
+16/16 (every press once, the hider took 23 24 77 78 and gave the flippers back, flipper rules 0 and 5 cleared at
+sg.on and armed at sg.off, no flipper fired in it, the ball in the lane until the rig's plunge, the next ball player
+1's), the control 16/16 (a Start after sg.off adds player 2), `PRE=hold` 16/16. With the edge point its flipper
+buttons are readable for the accessibility flipper hold too; its spoken scores still wait on its own carriers.
+
 ## The emulator's rule clear (Fallout, Pokemon Pro, Transformers)
 
 Those three frameworks drop a flipper's rule with a SHORT frame, `41 <coil> <checksum>` (Fallout's wire at its
@@ -217,6 +234,15 @@ flippers off: `41 05 ef`, `41 00 f4`, `41 07 ed` to node 8; the helper is 0x9f5a
 `tests/test_spike3_coil_rules.py` sends Fallout's own bytes. A real board was never in doubt: the game's frame is
 its own.
 
+## Offered in the app (PAD-1728)
+
+The Modes tab, Write and Try it offer a video mode on exactly the builds above marked proven (`mode_project.py`
+`VIDEO_PROVEN_SPIKE3`); before, every Spike 3 card refused one ("Video modes do not play on Spike 3 games yet",
+PAD-1672). A Spike 3 port needs the screen game's sites (`VIDEO_SITES_SPIKE3`: the edge point's hider, flippers off /
+on, a fire handler, the plunger device; not Spike 2's add a player wrap, which Pokemon and Star Wars 2025 lack and whose
+control runs showed Start adds no one) and its rig proof. Transformers LE 0.96 says why it cannot (`VIDEO_CANNOT`); a
+new Spike 3 build with the sites but no proof says the app has not yet seen it hold the game in the emulator.
+
 ## Still to do
 
-Nothing for Spike 3 but Transformers LE 0.96 (above). Pokemon LE 0.87's card is not in the library.
+Nothing for Spike 3 but Transformers LE 0.96 (above).

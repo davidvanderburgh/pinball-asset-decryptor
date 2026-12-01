@@ -39,8 +39,7 @@ from .base import TabService, rpc
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
 EMPTY_SCANNING = "Scanning for on-screen text…"
 EMPTY_NONE = ("No editable on-screen text found in this folder.\n"
-              "Run Extract on a Spike 2 card first — it writes "
-              "text/strings.tsv.")
+              "Run Extract first — it writes text/strings.tsv.")
 EMPTY_CANCELLED = "Scan canceled — click Scan to try again."
 
 #: Sortable columns: Tk's _text_sort_cfg ids, and whether each starts
@@ -169,6 +168,7 @@ class TextTab(TabService):
         # PAD-869: the scene actions only where there is a Scenes tab (not a
         # DMD game's, whose every line is the game program's)
         caps = getattr(mfr, "capabilities", None)
+        self._rows_linked = bool(getattr(mfr, "text_rows_linked", False))
         self.set(scanning=False, empty=EMPTY_NO_FOLDER,
                  scenes=bool(getattr(caps, "scenes", False)
                              and not getattr(caps, "dmd_shades", False)))
@@ -255,7 +255,14 @@ class TextTab(TabService):
             self.set(empty=EMPTY_NO_FOLDER)
             return
 
+        mfr = self.mfr
+
         def _work():
+            try:
+                if mfr is not None:
+                    mfr.ensure_text_manifest(assets_path)
+            except Exception:                        # noqa: BLE001
+                pass
             try:
                 loaded, err = text_manifest.load(assets_path), None
             except Exception as e:                   # noqa: BLE001
@@ -265,7 +272,7 @@ class TextTab(TabService):
             # and one read before PAD-470 no modes: re-read them once from
             # the card it came from (best effort; the rows already show the
             # optimistic default).
-            if err is None and any(
+            if err is None and getattr(mfr, "text_can_grow", True) and any(
                     not (r.get("path") or "").lower().endswith(".radium")
                     for r in loaded):
                 try:
@@ -385,7 +392,7 @@ class TextTab(TabService):
         return self._scene_names.get(R.scene_key(path), "")
 
     def _row_view(self, r):
-        out = {"o": r["original"], "n": r["replacement"] or "",
+        out = {"o": r["original"], "n": R.shown_replacement(r["replacement"]),
                "mx": R.row_max_label(r), "sc": R.scene_label(r["path"]),
                "nm": self._scene_name(r["path"]), "ed": R.is_edited(r),
                "sf": R.row_is_scene(r)}
@@ -640,7 +647,8 @@ class TextTab(TabService):
         if r is None:
             return False
         orig = r["original"]
-        new = self.text_new_var.get()
+        # PAD-1731: an emptied box blanks the line (Revert puts it back)
+        new = R.blank_or(self.text_new_var.get(), orig)
         if new != orig and self._locked(r):
             compat.messagebox.showinfo("The game writes this line",
                                        game_filled.locked_note(orig, self._text_rows, self._note_dir()))
@@ -676,8 +684,11 @@ class TextTab(TabService):
     def _apply_all(self, r):
         """Does an edit of row *r* go to every row with its original? Never
         for one mode's own text (PAD-470): that row is that mode's alone, and
-        the other modes' rows follow the line's main row by being left blank."""
-        return bool(self.text_apply_all_var.get()) and not R.row_part(r)
+        the other modes' rows follow the line's main row by being left blank.
+        Always for a manufacturer whose same-words rows are one name the
+        programs pass each other (``text_rows_linked``, PAD-1734)."""
+        return ((bool(self.text_apply_all_var.get()) or getattr(self, "_rows_linked", False))
+                and not R.row_part(r))
 
     def _set_replacements(self, changes):
         """The one way an edit lands: set each ``(row, effective)``, save the
@@ -712,7 +723,8 @@ class TextTab(TabService):
                 ('text  "%s"  reverted to original%s%s' % (orig, was, copies)))
             if eff:
                 self.log('Replace Text: "%s" → "%s"%s'
-                         % (R.ellipsize(orig), R.ellipsize(eff),
+                         % (R.ellipsize(orig),
+                            R.ellipsize(R.shown_replacement(eff)),
                             " (%d copies)" % g["n"] if g["n"] > 1 else ""),
                          "info")
         if events:

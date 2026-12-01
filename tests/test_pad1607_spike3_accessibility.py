@@ -83,7 +83,9 @@ def test_the_spoken_carriers_of_the_census():
         assert MSo.profile_carriers(key) is None, key
         assert AC.carrier_calls(profs[key]) == calls
     missing = sorted(k for k, p in profs.items() if not AC.carrier_calls(p))
-    assert missing == ["pokemon_le_0_87_spike3"]        # its card is not on the census PC
+    assert missing == []                                # PAD-1727: Pokemon LE 0.87's census, its card back in the store
+    # PAD-1727: its census heard 468 and 466 (s3carriers.py pick), as Pro 0.87's: the same five carriers
+    assert AC.SPEAK_CARRIERS_A64["pokemon_le_0_87_spike3"] == AC.SPEAK_CARRIERS_A64["pokemon_pro_0_87_spike3"]
     assert AC.carrier_calls(MP.profiles()["godzilla_le_1_16"]) == ()
 
 
@@ -253,6 +255,8 @@ def test_access_wanted_follows_the_project_and_the_title(monkeypatch):
     assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True},
                                                        profs["star_wars_elg_1_10_spike3"])
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["pokemon_le_0_87_spike3"])
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True}     # PAD-1727
+    monkeypatch.delitem(AC.SPEAK_CARRIERS_A64, "pokemon_le_0_87_spike3")       # a build with no carriers yet
     assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False}
     monkeypatch.setattr(AC, "load_cvd", lambda p: "")
     assert S3M.access_wanted("p", real_card=False) is None
@@ -310,15 +314,24 @@ def test_the_runtime_ends_an_accessibility_only_ball_on_the_bus():
     assert 'pm_port_value("ball_end_event", -1)' in arm and "acc_bus_end = 1;" in arm and "events_arm();" in arm
 
 
-def test_the_flipper_hold_only_where_the_runtime_sees_the_edges(tmp_path):
-    """Pokemon LE 0.87's port has no switch_edge: the card says the scores at each ball's end only, access.cfg naming
-    no flipper buttons and the Write's line not promising the hold. (PAD-1673 gave Pokemon LE 0.82, Pokemon Pro 0.87
-    and both Star Wars 2025 ports the drain's edge point, their buttons proven read on the rig.)"""
+def test_the_flipper_hold_only_where_the_runtime_sees_the_edges(tmp_path, monkeypatch):
+    """A port with no switch_edge: the card says the scores at each ball's end only, access.cfg naming no flipper
+    buttons and the Write's line not promising the hold. Every Spike 3 port has the drain's edge point now (PAD-1673:
+    Pokemon LE 0.82, Pokemon Pro 0.87 and both Star Wars 2025; PAD-1722: Pokemon LE 0.87, its buttons proven read on
+    the rig), so the refusal is checked on a port made to lack it."""
     from pinball_decryptor.plugins.stern import mode_write as MW
     profs = _spike3_profiles()
     no_hold = sorted(k for k, p in profs.items() if not AC.flipper_hold_ok(p))
-    assert no_hold == ["pokemon_le_0_87_spike3"]
+    assert no_hold == []
     assert AC.flipper_hold_ok(MP.profiles()["godzilla_le_1_16"])
+    real = MP.read_port
+
+    def no_edge(path):
+        port = dict(real(path))
+        port["site"] = {k: v for k, v in port["site"].items() if k != "switch_edge"}
+        return port
+    monkeypatch.setattr(MP, "read_port", no_edge)
+    assert not AC.flipper_hold_ok(profs["pokemon_le_0_87_spike3"])
 
     class Plan:
         lines = []

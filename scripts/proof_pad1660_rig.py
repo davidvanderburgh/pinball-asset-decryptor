@@ -35,6 +35,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import pad1660_runs as RUNS  # noqa: E402
 from proof_pad1030_rig import LAUNCHER, win_to_wsl  # noqa: E402
 
@@ -294,7 +295,7 @@ def main():
         runs = json.load(f)
     result = {"card": label, "runs": {k: {"native": v["end"], "steps_chosen": v["steps_chosen"]} for k, v in runs.items()}}
     rig = Rig(slot, out)
-    scratch = tempfile.mkdtemp(prefix="pad1660rig-")
+    scratch = rig_scratch.make("pad1660rig-")
     project = os.path.join(scratch, "%s Extract" % label)
     os.makedirs(os.path.join(project, "modes"))
     shutil.copytree(os.path.join(rundir, "proj", "modes", SLUG), os.path.join(project, "modes", SLUG),

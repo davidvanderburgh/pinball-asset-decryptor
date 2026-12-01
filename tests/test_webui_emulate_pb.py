@@ -406,12 +406,12 @@ def test_the_poll_follows_the_picked_file_until_a_game_runs(rig, tmp_path):
         assert svc._poll_kind() == "pb"
 
 
-def test_a_running_abba_says_its_screens_are_dark(rig, tmp_path):
+def test_a_running_abba_says_its_videos_are_stand_ins(rig, tmp_path):
     with web_app(tmp_path, mfr="pb") as w:
         _svc(w)._apply(dict(PBIO_RUNNING))
         s = w.state(NS)
         assert s["game"] == "ABBA" and s["state_label"] == "Running"
-        assert "screens stay dark" in s["title_note"]
+        assert "dark stand-in" in s["title_note"]
         v = {c["label"]: c["value"] for c in s["cells"]}
         assert v["Balls"] == "trough 6 · lane 0 · in play 0"
         # no libraries to set up for this rig

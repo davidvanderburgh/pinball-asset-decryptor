@@ -26,6 +26,7 @@
 # game_monitor reads it.
 set -u
 S=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ORIGARGS=("$@")
 CARD=""; RESTORE=""; SLOT=1; SECS=60; STRACE=0; FRESH=0; BRIDGE=0; BUS=0; WINDOW=0; PROG=/games/game; ARGS=()
 H=${PAD_S3_HOME:-/var/lib/pad-s3}       # the rig's own files (it runs as root)
 B=${PAD_S3_BUILD:-$H/build}
@@ -45,7 +46,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$CARD" ] || { echo "usage: s3run.sh CARD.raw [--slot N] [--secs S] [--strace] [--fresh] [--bridge] [--bus] [--window]" >&2; exit 2; }
+[ -n "$CARD" ] || { echo "usage: s3run.sh CARD.raw [--slot N|auto] [--secs S] [--strace] [--fresh] [--bridge] [--bus] [--window]" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "[s3run] needs root (overlay mounts): wsl -u root -e bash s3run.sh ..." >&2; exit 2; }
 
 # THE HOST MODULES, LOADED HERE. Both are built from the same 6.6.87.2 tree as
@@ -122,10 +123,38 @@ case "$GL" in
     /*|"")    GPROG=$GT/game ;;
     *)        GPROG=$GT/$GL ;;
 esac
+# PAD-1705: --slot auto = the lowest free ad-hoc slot (s3slot.sh free), so proof runs reuse
+# slot numbers instead of climbing to 251
+# (and re-run with the number, so the run's command line names its slot like any other's:
+# s3launch.sh --stop N and the reaper find it by that)
+if [ "$SLOT" = auto ]; then
+    SLOT=$(bash "$S/s3slot.sh" free)
+    ARGV=(); prev=""
+    for a in "${ORIGARGS[@]}"; do
+        [ "$prev" = --slot ] && [ "$a" = auto ] && a=$SLOT
+        ARGV+=("$a"); prev=$a
+    done
+    exec bash "$0" "${ARGV[@]}"
+fi
+case "$SLOT" in ""|*[!0-9]*) echo "[s3run] --slot wants a number or auto, not '$SLOT'" >&2; exit 2 ;; esac
 SD=/var/tmp/pad-s3/slot$SLOT
 LOG=$SD/run.log
-[ "$FRESH" = 1 ] && rm -rf "$SD"
-mkdir -p "$SD"
+# PAD-1705: THE SLOT'S LOCK, held for this script's life. The reaper (s3slot.sh) clears only a
+# slot whose lock is free; it holds the lock while it clears one, so wait it out. The lock is
+# handed to a keeper that lives exactly as long as this script (killed outright too) and
+# dropped here, so no helper inherits it: a python helper that outlived a kill -9 by minutes
+# kept a dead slot "live" while it held an inherited copy. (Helpers that name the slot still
+# count as live: s3slot.sh looks for them by name.)
+mkdir -p /var/tmp/pad-s3/.lock
+exec 8>"/var/tmp/pad-s3/.lock/slot$SLOT"
+flock -w 20 -x 8 || echo "[s3run] slot $SLOT: its lock is held by another run; going on" >&2
+( while [ -d "/proc/$$" ]; do sleep 2; done ) < /dev/null > /dev/null 2>&1 &
+exec 8>&-
+[ "$FRESH" = 1 ] && rm -rf --one-file-system "$SD" "$SD.load"
+mkdir -p "$SD" && touch "$SD"
+# ...and clear what earlier runs left (a run killed outright, or one that crashed), in the
+# background: nice, without this run's lock, its log in /var/tmp/pad-s3/reap.log
+( nice -n 10 bash "$S/s3slot.sh" reap --except "$SLOT" >> /var/tmp/pad-s3/reap.log 2>&1 & )
 echo "[s3run] card tree $TREE, slot $SLOT ($SD)"
 # PAD-1296: TRY IT'S OWN SOUNDS. A mode's own sounds are records appended to the card's image.bin
 # (plugins/stern/spike3_modes.py); Try it hands them over as a patch in its mode files,
@@ -888,4 +917,11 @@ if [ -n "$HOSTPID" ]; then
     grep -a -E "ops:|UNKNOWN|FAILED|PRESENTTEX|error" "$SD/padglhost.log" | tail -6 | sed 's/^/[s3run]   host: /'
 fi
 echo "[s3run] stdout: $(wc -l < "$SD/game.out") lines, stderr: $(wc -l < "$SD/game.err") lines ($SD)"
+# PAD-1705: the run is over - its scratch goes (the /games patch, frames, GL ring, video
+# feed: GBs); the game's state and the logs stay. PAD_S3_KEEP_SLOT=1 keeps it all.
+if [ "${PAD_S3_KEEP_SLOT:-0}" != 1 ]; then
+    before=$(du -sm "$SD" "$SD.load" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+    bash "$S/s3slot.sh" trim "$SLOT"
+    echo "[s3run] slot $SLOT cleared: $before MB -> $(du -sm "$SD" 2>/dev/null | cut -f1) MB (game state and logs kept)"
+fi
 exit $RC

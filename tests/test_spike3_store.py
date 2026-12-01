@@ -273,3 +273,18 @@ def test_the_total_is_the_bytes_the_copy_reads_not_the_blocks_in_use(tmp_path):
     (src / "d").mkdir()
     (src / "d" / "b").write_bytes(b"123")
     assert s3store.file_bytes(str(src)) == 8
+
+
+def test_path_takes_a_stored_cards_own_folder(tmp_path, capsys, monkeypatch):
+    """PAD-1722: a card whose .raw has left the library (Pokemon LE 0.87) boots from its folder in the store: `path`
+    prints a complete, current folder back, and refuses one that is partial or of an older tree."""
+    monkeypatch.setattr(s3store, "win_to_wsl", lambda p: p)       # a WSL tool: this tmp path stays as it is
+    card = tmp_path / "cards" / "pokemon_le-0_87_0_spike3-aa6f54dd38"
+    card.mkdir(parents=True)
+    mf = card / "manifest.json"
+    a = type("A", (), {"card": str(card)})
+    mf.write_text(json.dumps({"tree_rev": s3store.TREE_REV, "partial_roles": False}))
+    assert s3store.cmd_path(a) == 0 and capsys.readouterr().out.strip() == os.path.abspath(str(card))
+    for doc in ({"tree_rev": s3store.TREE_REV, "partial_roles": True}, {"tree_rev": s3store.TREE_REV - 1}):
+        mf.write_text(json.dumps(doc))
+        assert s3store.cmd_path(a) == 1 and "not a complete stored card" in capsys.readouterr().err

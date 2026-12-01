@@ -149,6 +149,12 @@ case "${1:-}" in
         pkill -9 -f "$SD/|s3press.py (auto|watch)guide $SLOT( |$)|s3keys.py $SLOT( |\$)" 2>/dev/null
         [ "${left:-0}" -gt 0 ] && echo "s3launch: cleared $left leftover helper(s) in slot $SLOT"
         rm -f "$SD/dump/padled"
+        # PAD-1705: a run killed from outside never reached its own end: clear its scratch here
+        # (game state kept) once nothing is left on the slot
+        if ! pgrep -f "s3run.sh .* --slot $SLOT( |\$)" >/dev/null \
+                && flock -n /var/tmp/pad-s3/.lock/slot$SLOT true 2>/dev/null; then
+            bash "$S/s3slot.sh" trim "$SLOT"
+        fi
         # and its pill on the rig board (PAD-1341), at once rather than at
         # the beater's next look
         [ -f "$S/../rigboard.sh" ] && { . "$S/../rigboard.sh"; rigboard_clear spike3 "$SLOT"; }

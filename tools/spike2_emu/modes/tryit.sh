@@ -321,7 +321,9 @@ case "$cmd" in
     modelog)
         from=${2:-0}
         case "$from" in ""|*[!0-9]*) from=0 ;; esac
-        size=$(stat -c %s "$DUMP/mode.log" 2>/dev/null || echo 0)
+        # wc, not GNU stat -c: the same answer on macOS's BSD tools
+        size=$( [ -f "$DUMP/mode.log" ] && wc -c < "$DUMP/mode.log" | tr -d ' ' )
+        size=${size:-0}
         echo "@@modelog $size"
         [ "$size" -gt "$from" ] && head -c "$size" "$DUMP/mode.log" 2>/dev/null | tail -c +$(( from + 1 ))
         ;;

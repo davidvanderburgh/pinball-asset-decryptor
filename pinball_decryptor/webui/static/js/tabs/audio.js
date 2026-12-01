@@ -34,11 +34,13 @@ const T = {
   adv: "Fine-tune how replacements are encoded: experimental head/tail block handling and the anti-pop codec seed — plus machine-render preview WAVs on Build.\n\nThese are levers for chasing clicks heard on the real machine. Defaults match the standard behavior.\n\nA * on the button means at least one option is currently OFF its default (they persist between sessions) — open the dialog to see which, or to set everything back.",
   profile: "Characterize every sound in the scanned extract folder — lead-in, fade-out, peak/RMS level, DC offset, spectral brightness — and flag replacements that deviate from the game's own callout style. Writes audio_profile.csv into the extract folder.",
   loop: "Loop this replacement in-game.\n\nThese music stems normally play once — there's no built-in loop — so a replacement that's shorter than the original goes silent partway through its mode. Ticking Loop bakes a forward-loop flag into the rebuilt audio (the same loop_mode flag Godot's importer would set), so the engine repeats your clip to fill the mode; the game stops or fades it on the next song change.\n\nDefaults ON for tracks with \"LOOP\" in the name (the mode music). Leave it OFF for one-shot sound effects and callouts.",
+  cut: "Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.\n\nMusic mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.\n\nA shorter replacement still ends at its own length.",
   keep: "Keep this replacement's full length.\n\nBy default every track is trimmed (or padded) to its original slot length on Write. Tick Full to skip that for this one slot, so a longer replacement plays at its full length.\n\nThe file validates and boots at any length (the game's checksums are re-forged regardless of size). Whether it actually plays to the end is up to the game: best for a cue nothing plays over — e.g. the end-of-game track before attract — since the show may still cut it short. Test on the machine.",
   level: "How loud THIS replacement lands, in dB.\n\nEvery replacement is normally gained to the loudness of the sound it replaces, so it sits with its neighbours instead of jumping out — and that ignores the level you mixed your own file at, so exporting the same track louder changes nothing. This is the way to overrule it for one clip.\n\nIt stacks on the build-wide \"Replacement loudness\" offset in Advanced Audio Options: that one moves every replacement together, this one moves this clip relative to the rest. 0 dB = whatever the rest of the build does.\n\nHandy for music, which Stern mixes as a bed under the callouts. Boosts are soft-limited, never hard-clipped, and the build log lists every clip you leveled by hand.\n\nA music mode's sound has a loudness of its own: play it from the row's Music modes menu and this box becomes \"Mode N's loudness\", for that file only. A sound's own offset never reaches its mode files, and on a sound with no replacement it leaves the stock sound as it is.\n\nThe Replacement preview redraws and plays at this offset, so you can see and hear it. What the preview can't show is the automatic match to the stock sound's own level: that happens inside the encoder, against audio only the machine's own decoder can produce.",
   prev: "Play the row above in the list, as the sort, search and filters show it.",
   next: "Play the row below in the list, as the sort, search and filters show it.\n\nUnder Replacement, a row with a replacement plays the replacement; one without plays its original.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
+  levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
   levelAll: "Give every row the list is currently showing this same offset — the search box, the Type filter and Show: Changed/Unchanged all narrow what \"shown\" means.\n\nSo: set Type to Music, type this box to +4, and every song sits 4 dB above stock while the callouts stay where they are.\n\nSetting it back to 0 the same way clears them.",
 };
 const TYPES = ["All types", "Music", "Sound FX", "Callouts", "Other"];
@@ -324,6 +326,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
 
 function Loudness({ s, selRel }) {
   const [val, setVal] = useState(s.level ?? "0");
+  const modes = s.level_modes || [];
   const focused = useRef(false);
   const timer = useRef(0);
   useEffect(() => { if (!focused.current) setVal(s.level ?? "0"); }, [s.level, selRel]);
@@ -340,9 +343,18 @@ function Loudness({ s, selRel }) {
         onInput=${(e) => { setVal(e.target.value); send(e.target.value, selRel); }} />
       <span class="muted">dB</span>
     </span>
-    <${Button} size="sm" kind="ghost" disabled=${!s.level_enabled || s.level_all === false}
-      title=${s.level_all === false ? T.levelAllMode : T.levelAll}
-      onClick=${() => call("audio.level_apply_all", val)}>Apply to all shown<//>
+    <${Button} size="sm" kind="ghost" disabled=${!s.level_enabled || (s.level_all === false && !modes.length)}
+      title=${modes.length ? T.levelAllModes : s.level_all === false ? T.levelAllMode : T.levelAll}
+      onClick=${(e) => modes.length ? openMenu(e.currentTarget, [
+        { label: "The listed sounds' own replacements", icon: "audio", disabled: s.level_all === false,
+          title: s.level_all === false ? T.levelAllMode : T.levelAll,
+          onClick: () => call("audio.level_apply_all", val, "own") },
+        { sep: true },
+        ...modes.map((x) => ({ label: `${x.label}'s files (${x.files})`, icon: "music",
+          onClick: () => call("audio.level_apply_all", val, `mode:${x.m}`) })),
+        modes.length > 1 ? { label: `Every music mode's files (${modes.reduce((a, x) => a + x.files, 0)})`, icon: "music",
+          onClick: () => call("audio.level_apply_all", val, "modes") } : null,
+      ], { align: "right" }) : call("audio.level_apply_all", val)}>Apply to all shown<//>
   </span>`;
 }
 
@@ -1020,6 +1032,8 @@ export default function AudioTab() {
         <span class="sp"></span>
         ${s.trim_visible ? html`<${Check} cls="small" checked=${s.trim} label="Trim / pad replacements to the original slot length" title=${s.trim_tip}
           onChange=${(v) => call("audio.set_trim", v)} />` : null}
+        ${s.cut_visible ? html`<${Check} cls="small" checked=${!!s.cut} label="Cut to the original's length" title=${T.cut}
+          onChange=${(v) => call("audio.set_cut", v)} />` : null}
         <${Check} cls="small" ns="audio" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
         <${Check} cls="small" checked=${s.play_subst} label="Play replacements" title=${T.subst}
           onChange=${(v) => call("audio.set_play_subst", v)} />

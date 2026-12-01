@@ -169,14 +169,14 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
     """Write ``out_pkg``: the title's own game-code ``src_pkg`` (AES around a zip of /game/<dir>) with the video mode
     the app built in ``vm_dir`` in ``pad/vm`` beside the launcher and the loader (:data:`LOADER`) at the launcher's
     top, encrypted the same way, for the machine's own game-code update. Returns the launcher's path in the zip."""
-    import tempfile
     import zipfile
+    from ...core import pad_temp
     from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
     names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP) and n != "padvm.shared")
     if not any(n.endswith(".vmcfg") for n in names) or "padvm_proc.py" not in names:
         raise ValueError("%s is not a video mode the app built for American Pinball (a .vmcfg and padvm_proc.py)"
                          % vm_dir)
-    tmp = tempfile.mkdtemp(prefix="pad_appkg_")
+    tmp = pad_temp.mkdtemp(prefix="pad_appkg_")
     try:
         plain, out_zip = os.path.join(tmp, "in.zip"), os.path.join(tmp, "out.zip")
         decrypt_aes_pkg(src_pkg, plain)

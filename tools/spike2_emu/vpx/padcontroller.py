@@ -567,7 +567,10 @@ class VpxMap:
                 self.lamp_groups[lamp_number(*leds[0])] = leds
                 # an insert's R, G and B LEDs; or ONE LED that is all three
                 # (a Spooky or BoF board's, PAD-952 / PAD-1305: its colour is in the slot)
-                if v.get("rgb") and (len(leds) == 3 or (len(leds) == 1 and self.platform in ("spooky", "bof"))):
+                # or a GI's coloured strings, mixed (PAD-1714: Rush's RED, WHITE
+                # and BLUE GI, "WRB"; see rgb_mix)
+                if v.get("rgb") and (len(leds) == 3 or (len(leds) == 1 and self.platform in ("spooky", "bof"))
+                                     or rgb_mix(v["rgb"], len(leds))):
                     self.rgb_groups.add(lamp_number(*leds[0]))
                     if isinstance(v["rgb"], str):
                         self.rgb_order[lamp_number(*leds[0])] = v["rgb"]
@@ -665,11 +668,42 @@ def rgb_channels(names):
     return order if sorted(order) == ["B", "G", "R"] else None
 
 
+def rgb_mix(order, n):
+    """True when a light's `rgb` is a GI colour mix (PAD-1714): one letter per
+    LED, each the colour of that string - R, G, B, or W for a white one that
+    lights all three - and not just R, G and B in some order. Rush LE's GI is
+    a RED, a WHITE and a BLUE string top and bottom: its bulbs on "WRB" go
+    white, red, blue, pink or purple with the game's GI instead of following
+    the white string alone (and going dark whenever the game lit only red)."""
+    return (isinstance(order, str) and len(order) == n >= 2 and set(order.upper()) <= set("RGBW")
+            and sorted(order.upper()) != ["B", "G", "R"])
+
+
+def rgb_lamp_value(levels, order):
+    """What the bridge reports for a lit rgb light (rgb_value), but 1 - plain
+    on - for a GI colour mix that comes out white (PAD-1714): the game's usual
+    GI, every string lit, keeps the table's own warm white bulbs, and a
+    patched table puts their colours back after a red or blue spell."""
+    if rgb_mix(order, len(levels)):
+        lit = {c for c, lv in zip(order.upper(), levels) if lv >= LAMP_ON}
+        if lit == set(order.upper()) or lit == {"W"}:
+            return 1     # all its strings, or the white one alone: white
+    return rgb_value(*rgb_levels(levels, order))
+
+
 def rgb_levels(levels, order):
     """An rgb light's three levels as R, G, B: its map's `rgb` is True (the
-    LEDs listed R, G, B) or the order they are listed in ("BGR"). The LEDs
-    themselves keep their order, so the light keeps its number (its first
-    LED's) and a table patched before stays wired."""
+    LEDs listed R, G, B) or the order they are listed in ("BGR"), or a GI's
+    colour strings mixed (rgb_mix: "WRB", a white string adds to all three).
+    The LEDs themselves keep their order, so the light keeps its number (its
+    first LED's) and a table patched before stays wired."""
+    if rgb_mix(order, len(levels)):
+        rgb = [0, 0, 0]
+        for c, lv in zip(order.upper(), levels):
+            for i, ch in enumerate("RGB"):
+                if c in (ch, "W"):
+                    rgb[i] += lv     # rgb_value scales the brightest to 255: red + white is pink
+        return rgb
     if isinstance(order, str) and sorted(order.upper()) == ["B", "G", "R"]:
         order = order.upper()
         return [levels[order.index(c)] for c in "RGB"]
@@ -3713,8 +3747,8 @@ class Bridge:
                 if max(levels) < LAMP_ON:
                     self._lamp_set(n, 0)
                 elif n in self.map.rgb_groups:
-                    self._lamp_set(n, rgb_value(*(rgb_levels(levels, getattr(self.map, "rgb_order", {}).get(n)) if len(leds) == 3
-                                                  else rm.lamp_rgb(lamps, *leds[0]))))
+                    self._lamp_set(n, rgb_lamp_value(levels, getattr(self.map, "rgb_order", {}).get(n)) if len(leds) > 1
+                                  else rgb_value(*rm.lamp_rgb(lamps, *leds[0])))
                 else:
                     self._lamp_set(n, 1)
             for node in range(rm.MAX_NODES if self.map.led_lamps else 0):
@@ -3792,7 +3826,7 @@ class Bridge:
             if max(levels) < LAMP_ON:
                 self._lamp_set(n, 0)
             elif n in self.map.rgb_groups:
-                self._lamp_set(n, rgb_value(*rgb_levels(levels, getattr(self.map, "rgb_order", {}).get(n))))
+                self._lamp_set(n, rgb_lamp_value(levels, getattr(self.map, "rgb_order", {}).get(n)))
             else:
                 self._lamp_set(n, 1)
         for node in range(16 if self.map.led_lamps else 0):

@@ -8,7 +8,7 @@
 # Writes $OUT/<game>.switch_ids (`<id> <NAME>` per switch that reached the modes) for `s3port.py ... --switch-ids`.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-SLOT=${SLOT:-190}; OUT=${OUT:-/var/tmp/pad-s3census}; mkdir -p "$OUT"
+SLOT=${SLOT:-$(bash "${REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}/tools/spike3_emu/s3slot.sh" free)}; OUT=${OUT:-/var/tmp/pad-s3census}; mkdir -p "$OUT"   # PAD-1705: the lowest free slot, reused
 W=/var/tmp/pad-s3census/s$SLOT; mkdir -p "$W"
 bash "$HERE/build_probe.sh" "$W/shotprobe64.so" "$HERE/shot_probe_mode.c" > "$W/build.out" 2>&1 || { tail -5 "$W/build.out"; exit 1; }
 grep '^switch ' "$DRAFT" | awk '{$1 = $2 = $3 = ""; sub(/^ +/, ""); print toupper($0)}' > "$W/names.txt"

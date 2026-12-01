@@ -326,8 +326,8 @@ _WHITESTAR_PREREQS = (
 _MUSIC_FINGERPRINT_PREREQ = Prerequisite(
     name="Music fingerprinting", where="host", probe="music-fingerprint",
     reason="Identify songs with Auto-name music (optional).",
-    install_hint=("Install fpcalc (brew install chromaprint on macOS, "
-                  "apt-get install libchromaprint-tools on Debian/Ubuntu) "
+    install_hint=("Install fpcalc (macOS: brew install chromaprint; "
+                  "Debian/Ubuntu: apt-get install libchromaprint-tools) "
                   "or an FFmpeg build with the Chromaprint muxer (on "
                   "Windows, the full build: winget install Gyan.FFmpeg, "
                   "not Essentials)."),

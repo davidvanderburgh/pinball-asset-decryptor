@@ -172,7 +172,9 @@ HELP_CONTENT = {
                          "which clips you leveled."}]},
             "- **Apply to all shown** puts the same offset on every row the list "
             "shows: set Type to Music first to move only the songs (Stern mixes its "
-            "music quietly, under the callouts).\n"
+            "music quietly, under the callouts). Where the listed sounds have music "
+            "mode files, it asks which to set: their own replacements, one music "
+            "mode's files, or every music mode's files.\n"
             "- Boosts are soft-limited, never clipped. The build log says which "
             "setting built the card.",
         ]),
@@ -451,8 +453,8 @@ HELP_CONTENT = {
          "again: every replaced sound is redone from your files."),
         ("Longer and shorter replacements (always on)",
          "On Spike 2, each replacement plays at its own length, longer or shorter "
-         "than the sound it replaces. There is nothing to switch on. Confirmed on a "
-         "real machine (no loop, correct cut-off).\n\n"
+         "than the sound it replaces, unless you tick **Cut to the original's length** "
+         "(below). Confirmed on a real machine (no loop, correct cut-off).\n\n"
          "- Your clip is added at the end of the sound bank and the game is "
          "pointed at it; every other sound is untouched. The preview shows the "
          "whole clip with a green line where the original ended.\n"
@@ -462,7 +464,12 @@ HELP_CONTENT = {
          "loops or moves on sooner.\n"
          "- It needs the card built as an image (the Linux filesystem driver). "
          "A Direct-SD write fits each clip to the original's length (longer is "
-         "trimmed, shorter padded with silence).\n\n"
+         "trimmed, shorter padded with silence).\n"
+         "- **Cut to the original's length** (above the list, Spike 2 and Spike 3) cuts "
+         "every longer clip to the length of the sound it replaces instead. Music "
+         "modes' files and files in turn or at random are cut the same way, and a "
+         "song the game plays in parts is cut to the whole song's length. A shorter "
+         "clip still ends at its own length.\n\n"
          "### How much fits\n"
          "1. **The 2 GB bank.** The game can open a sound bank only up to about "
          "2 GB, and each lengthened sound adds its whole length on top (on "
@@ -2812,8 +2819,7 @@ HELP_CONTENT = {
          "|---|---|\n"
          "| Predator | Yes |\n"
          "| Alien | Yes |\n"
-         "| ABBA | Yes, but the screens stay dark: its updates carry no pictures or "
-         "videos |\n"
+         "| ABBA | Yes, but videos its updates lack play as a dark stand-in |\n"
          "| Queen | Yes |"),
         ("Getting started", [
             "Pick the `.upd` update for the version you want. Pinball Brothers ships a "

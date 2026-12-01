@@ -17,7 +17,8 @@ const INTRO = "Edit the words shown on the machine's display — high scores, me
   + "replacement must fit its byte budget (the Max column; a game-program row marked \"96 (grows)\" may take "
   + "longer text — it is placed in a new area of the game program when you build an image). Some names are "
   + "the tail end of a longer line (EBIRAH inside GODZILLA VS EBIRAH) — edit both rows so the line ends with "
-  + "the new name, or use Replace everywhere… to change a word in every row at once. Build the update on the "
+  + "the new name, or use Replace everywhere… to change a word in every row at once. To remove a line, empty "
+  + "the box and Apply: it shows as (blank). Build the update on the "
   + "Write tab when you're done.";
 const TIP_REPLACE = "Find / Replace across the whole list: every row whose ORIGINAL text contains the word gets "
   + "the replacement (EBIRAH → BIOLLANTE reaches the battle title, its tail row and the settings caption in one "

@@ -63,6 +63,17 @@ python3 "$T/mkspkmulti.py" verify --zip "$MULTI" && pass "the update verifies" |
 echo "== install it into the slot's /game"
 NV=$SPK_ROOT/nv$SPK_SLOT/$TITLE
 rm -rf "$NV/game/code" "$NV/game/pad" "$NV/game/backup"
+# PAD-1704: the install is the proof's, not the slot's settings. Left behind it kept the
+# stock game WHOLE (pad/b0 + stock_assets) in nv<slot>/<title> for good - 20 GB in nv1 on
+# 2026-11-29, where the space keeper never looks. On the way out (pass, fail or killed) it
+# goes, with the update builds in $W; the shots and logs stay. MSIM_KEEP=1 keeps it all.
+msim_tidy() {
+    [ "${MSIM_KEEP:-0}" = 1 ] && return
+    bash "$T/stop.sh" >/dev/null 2>&1; bash "$T/killgame.sh" >/dev/null 2>&1
+    rm -rf --one-file-system "$NV/game/code" "$NV/game/pad" "$NV/game/backup" \
+        "$W/mod" "$W/multi" "$W/update" "$W/cache" "$W/sel"
+}
+trap msim_tidy EXIT
 mkdir -p "$W/update" "$NV/game/code/uptest"
 TAR=$(cd "$T" && python3 -c "import sys, mkspkmulti as m; print(m.SpkUpdate(sys.argv[1]).tar_path(sys.argv[2]))" "$MULTI" "$W/cache" | tail -1)
 tar -xf "$TAR" -C "$W/update" || { echo "machine_sim: cannot unpack the update" >&2; exit 1; }

@@ -523,6 +523,19 @@ class Manufacturer(ABC):
     # field reads "Card image:" instead of the jargony ".img:".
     extract_input_label = None
 
+    # Whether a Text-tab line may be longer than the original (Stern grows a
+    # game program or scene, PAD-375).  False hides the Write tab's "grow for
+    # longer text" option: Pinball Brothers edits its programs in place
+    # (PAD-1732).
+    text_can_grow = True
+
+    # Whether a Text-tab edit always goes to every row with the same words
+    # (and Revert puts them all back), not only with "apply to every scene"
+    # ticked.  Pinball Brothers (PAD-1734): pinprog names a service-menu item
+    # and vidprog finds its icon by the same words in its own copy, so an
+    # edit of one copy alone loses the icon.
+    text_rows_linked = False
+
     # Inserted before the extension of the built file's default name (which
     # otherwise mirrors the original's), so a build is obviously not the
     # stock file (a tester 5: "led_zeppelin…-modified.raw").  Only safe for
@@ -570,6 +583,14 @@ class Manufacturer(ABC):
     # (Stern only pins it for Spike 2, not the capture-only Whitestar era).
     def write_output_ext(self):
         return ""
+
+    # PAD-1731: the build's file name when Write's source is *original_path*.
+    # A plugin whose build differs by source renames it here (Pinball Brothers:
+    # a Clonezilla restore .iso builds a .upd game update named the way the
+    # machine's updater looks for it).  The Write tab's default name, its
+    # "Will build:" target and the Save-As picker all pass through it.
+    def write_name_for(self, original_path, name):
+        return name
 
     # Updating a build in place.  A plugin that keeps a record of what a build
     # put on the card (Stern Spike 2: engine.write_image's build record) can
@@ -800,6 +821,12 @@ class Manufacturer(ABC):
                             log_cb, phase_cb, progress_cb, done_cb):
         raise NotImplementedError(
             f"{self.display} does not implement a Write pipeline.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        """Write ``text/strings.tsv`` for a project extracted before this
+        maker's Extract wrote one (the Text tab calls it on a worker thread
+        before loading).  Default: nothing to do."""
+        return False
 
     def apply_delta(self, assets_dir, delta_path,
                     log_cb=None, progress_cb=None):

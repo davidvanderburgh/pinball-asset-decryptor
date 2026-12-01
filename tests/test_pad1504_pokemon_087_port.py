@@ -34,19 +34,44 @@ CHANGED = {
 #: 0.82 kept the count and a copy of the last index; 0.87 keeps the last index alone
 GONE = {"comp_menu_frame_last_at", "challenge_menu_frame_last_at"}
 ADDED = {"comp_menu_frame_count_last": 1, "challenge_menu_frame_count_last": 1}
+#: PAD-1673's screen game (s3port.py screen_game_lines: SG_SITES, the drain's edge point and EDGE_VALUES), added to
+#: 0.82 after this port was carried, and to 0.87 by PAD-1722 (read off 0.87's own program, proven 16/16 on its rig):
+#: each build's at its own addresses, so they are left out of the carried-line comparison
+SCREEN_GAME = {
+    "site": {"flippers_off", "flippers_on", "flipper_query_call", "launch_hold_0", "launch_hold_1", "launch_hold_2",
+             "launch_hold_3", "device_fire_0", "device_fire_1", "device_fire_2", "device_fire_3", "switch_edge"},
+    "data": {"plunger_device"},
+    "value": {"switch_record_reg", "switch_id_at", "switch_level_at", "switch_desc_via", "switch_flags_at",
+              "switch_polarity_at", "switch_edge_shots"},
+}
 
 
 def _port(name):
     return MP.read_port(str(PORTS / (name + ".port")))
 
 
+def test_the_screen_game_lines_are_on_both_builds():
+    """PAD-1722: 0.87 names every screen-game line 0.82 does (the launch routines 0.82 and 0.87 have: 0-2), each value
+    the same, every address its own."""
+    old, new = _port(OLD), _port(NEW)
+    for kind, names in SCREEN_GAME.items():
+        assert set(old[kind]) & names == set(new[kind]) & names, kind
+    for k in SCREEN_GAME["value"]:
+        assert new["value"][k] == old["value"][k], k
+    assert new["value"]["switch_edge_shots"] == 0      # the shots stay on the switch_hit sites the rig proved
+    for k in set(new["site"]) & SCREEN_GAME["site"]:
+        assert new["site"][k] != old["site"][k], k
+
+
 def test_every_line_of_the_proven_port_is_carried():
     old, new = _port(OLD), _port(NEW)
     for kind in ("site", "data", "scene", "switch"):
-        assert set(old[kind]) == set(new[kind]), kind
-    assert set(old["value"]) - GONE == set(new["value"]) - set(ADDED)
+        later = SCREEN_GAME.get(kind, set())
+        assert set(old[kind]) - later == set(new[kind]) - later, kind
+    later = SCREEN_GAME["value"]
+    assert set(old["value"]) - GONE - later == set(new["value"]) - set(ADDED) - later
     for k, v in old["value"].items():
-        if k not in GONE:
+        if k not in GONE and k not in later:
             assert new["value"][k] == CHANGED.get(k, v), k
     for k, v in ADDED.items():
         assert new["value"][k] == v

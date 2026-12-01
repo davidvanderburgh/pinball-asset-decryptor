@@ -29,6 +29,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import vm_demo_art  # noqa: E402
 from proof_pad1030_rig import LAUNCHER  # noqa: E402
 
@@ -141,7 +142,7 @@ def main():
         print("refused: --slot must be a rig slot of 1 to 5 taken for PAD-1669, not %r" % slot)
         return 2
     os.makedirs(out, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix="pad1669rig-")
+    scratch = rig_scratch.make("pad1669rig-")
     project = os.path.join(scratch, "%s Extract" % LABEL)
     os.makedirs(os.path.join(project, "modes"))
     modes = make_project(project, only)

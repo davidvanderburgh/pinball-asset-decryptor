@@ -240,7 +240,9 @@ def test_the_game_loads_nothing_from_the_rigs_own_folder():
         for m in re.finditer(r'LD_(?:PRELOAD|LIBRARY_PATH)="?(\S+)', line):
             assert not re.search(r"\$\{?(PB_TOOLS|PB_SHIM|HERE)\b", m.group(1)), line
     assert 'cp "$PB_SHIM" "$PB_RIG/pbshim.so"' in src
-    assert "LD_PRELOAD=$PB_RIG/pbshim.so" in src
+    # a video mode's runtime goes first, from the slot's folder too
+    assert "LD_PRELOAD=${VM_PRE}$PB_RIG/pbshim.so" in src
+    assert 'VM_PRE="$PB_RIG/padvm_pbio.so:"' in src
 
 
 def test_the_shim_unlocks_memory_so_the_game_has_sound():

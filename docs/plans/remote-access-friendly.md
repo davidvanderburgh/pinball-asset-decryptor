@@ -74,7 +74,8 @@ Now a Send holds the game the way the card itself does for an update: game_monit
 frozen with SIGSTOP and the game ended, and the card's own message screen runs: `boot_display` + `dprint`, which
 Stern's updater uses for "APPLYING UPDATE PLEASE WAIT" (Spike 2 `/usr/local/bin`; Spike 3 `/games/spike3/bin` or
 `/usr/local/spike`, same 4 lines x 16 characters). Every 2.5 s PAD redraws it from a heartbeat thread: "PAD IS
-UPDATING / RECEIVING 42% / LINK OK *  / KEEP POWER ON", the mark moving while the connection is live. At the end:
+UPDATING / RECEIVING 42% / ETA 1H 20M / WIFI 5GHZ *" and, every other five seconds, "KEEP POWER ON / 4.2 OF 23.0 GB
+/ 4.0 MB/S / SIGNAL 84% *" (PAD-1738, below), the mark moving while the connection is live. At the end:
 "UPDATE DONE / RESTARTING GAME" and SIGCONT, so the card's own loop starts the game again (Spike 3's restart mark
 taken off, as before); a full Send ends "UPDATE DONE / RESTARTING / THE MACHINE" and reboots.
 
@@ -119,3 +120,29 @@ change. Once a write has begun, the game stays held until the Send finishes (or 
 PAD). A multi-boot card's spare game partitions are mounted read-only for the comparison and made writable only
 when the Send writes them; a Send that changes only those now holds the game too (it used to write them while the
 game ran).
+
+## How well a Send is moving, on the machine's screen (PAD-1738)
+
+David: "i want the screen on the pinball machine while it's updating to show more than just percentage. ETA, speed,
+connection type (5GHz , 2.4GHz) etc. so we have confidence it is moving well." The screen is still the card's own
+four lines of sixteen characters, so it now has two pages, each shown for two redraws (five seconds):
+
+    PAD IS UPDATING        KEEP POWER ON
+     RECEIVING 18%         4.2 OF 23.0 GB
+      ETA 1H 20M             4.0 MB/S
+     WIFI 5GHZ *           SIGNAL 84%   *
+
+- Speed and time left come from the byte counts the Send already reports (`SendPace`): the speed over the last
+  20 s up to now (a Send that stops moving shows its speed falling, not its last good one), the time left from the
+  last two minutes (steadier); "MEASURING SPEED" for the first five seconds of a phase, "WAITING" when nothing
+  has moved for two minutes. Checking files keeps no percentage (it counts per partition) and says how long the
+  Send has run instead ("4 MIN SO FAR").
+- The link is the machine's CURRENT connection, never a scan (`LINK_PROBE`): the interface holding this login's
+  address (dropbear's SSH_CONNECTION), else the default route's; Wi-Fi if it has `wireless`/`phy80211` in sysfs,
+  then `wpa_cli signal_poll` + `status` (what wpa_supplicant already holds, as Machine care reads it), `iw dev link`
+  and `iwconfig` where those are, and /proc/net/wireless for the signal. 2.4 / 5 / 6 GHz from the frequency; the
+  signal as 2 x (dBm + 100) %; a wired link says WIRED and its speed. Read when the game is held and every 30 s
+  (the 5 GHz option's helper can move the machine between bands). Anything it cannot tell says LINK OK, as before.
+- Proof: the probe run by the Spike 2 card's own busybox under qemu-arm in a private namespace (Wi-Fi found by the
+  login's address and by the default route, wired; only `signal_poll` and `status` asked of wpa_cli); the screens
+  photographed on the Spike 2 rig through the card's own `boot_display` + `dprint` (Godzilla LE 1.16).

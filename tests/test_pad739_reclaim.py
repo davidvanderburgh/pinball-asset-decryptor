@@ -98,6 +98,7 @@ def _reclaim_rig(monkeypatch, tmp_path, diskpart_answers):
     monkeypatch.setattr(admin, "is_admin", lambda: True)
     monkeypatch.setattr(wsl_disk, "_default_distro_vhdx", lambda: ("Ubuntu", str(vhdx)))
     monkeypatch.setattr(wsl_disk, "_trim", lambda: None)
+    monkeypatch.setattr(wsl_disk, "_app_disks", lambda: [])
     monkeypatch.setattr(wsl_disk, "_file_locked", lambda p: False)
     calls, polls = [], []
     answers = iter(diskpart_answers)

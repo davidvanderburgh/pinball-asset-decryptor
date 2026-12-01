@@ -37,6 +37,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import pad1668_project as PROJ  # noqa: E402
 from proof_pad1030_rig import LAUNCHER, win_to_wsl  # noqa: E402
 
@@ -246,7 +247,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     result = {"card": label, "start_shot": shot}
     rig = Rig(slot, out)
-    scratch = tempfile.mkdtemp(prefix="pad1668rig-")
+    scratch = rig_scratch.make("pad1668rig-")
     project = os.path.join(scratch, "%s Extract" % label)
     os.makedirs(os.path.join(project, "modes"))
     PROJ.make(project, shot, media=True)

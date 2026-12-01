@@ -12725,7 +12725,13 @@ static void coil_publish(const unsigned char *p, int n)
 
     if ((n != 14 && !brief) || !(p[0] & 0x80) || p[2] != 0x40) return;
     node = (unsigned)p[0] & 0x3f;
-    if (node != 8 && node != 9) return;
+    /* EVERY NODE THE BLOCK HAS ROOM FOR, not just 8 and 9 (PAD-1739). King
+     * Kong LE drives its three Kong servos - Body, L Arm, R Arm - as plain
+     * cmd 40 frames to node 10 "Kong SPI Board", indices 5-7, the level byte
+     * the servo's position; filtering on 8/9 kept them off the padled block,
+     * so a table never saw Kong move while coil_drive_note() (any node < 16)
+     * was publishing their drive times all along. */
+    if (node >= 16) return;
     idx = p[3];
     if (idx >= 16) return;
 

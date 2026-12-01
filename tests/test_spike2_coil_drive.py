@@ -337,6 +337,7 @@ int main(int argc, char **argv)
         coil_publish(f, n);
     }
     printf("C %%u %%u %%u lvl=%%u\n", shm.coil[9][3], shm.coil[9][0], shm.coil_decoded, shm.lvl[9][3]);
+    printf("K %%u lvl=%%u %%u lvl=%%u\n", shm.coil[10][5], shm.lvl[10][5], shm.coil[10][7], shm.lvl[10][7]);
     return 0;
 }
 """
@@ -362,9 +363,40 @@ def test_the_short_40_counts_as_the_coil_firing(tmp_path):
 
     def counts(*frames):
         out = subprocess.run([str(exe)] + list(frames), capture_output=True, text=True).stdout
-        return out.split()[1:]
+        return out.splitlines()[0].split()[1:]
     assert counts(boot) == ["0", "0", "0", "lvl=255"]                 # seeds, not an event
     assert counts(boot, short, short) == ["2", "0", "2", "lvl=255"]   # each short fire counts
     assert counts(short) == ["1", "0", "1", "lvl=0"]                  # even before any long one
     assert counts(boot, boot) == ["1", "0", "1", "lvl=255"]           # the long form as before
     assert counts(RULE) == ["0", "1", "1", "lvl=0"]                   # jaws_le's (node 9 coil 0)
+
+
+def test_kong_servos_on_node_10_are_published(tmp_path):
+    """PAD-1739: King Kong LE drives its Kong servos (Body, L Arm, R Arm) as
+    ordinary cmd 40 frames to its third pinnode, node 10 "Kong SPI Board",
+    indices 5-7, the level byte the position. coil_publish() took only nodes 8
+    and 9, so they never reached coil[]/lvl[] and a table never saw Kong move.
+    Every node the [16][16] block has room for is published now; a node past
+    it (the address field is 6 bits) still lands nowhere."""
+    if not CC:
+        pytest.skip("no C compiler on this host")
+    decls = "\n".join([_block(r"^struct padled_shm \{.*?^\};")])
+    src = tmp_path / "publish.c"
+    src.write_text(PUBLISH % (decls, _extract("coil_publish")), encoding="utf-8")
+    exe = tmp_path / ("publish.exe" if os.name == "nt" else "publish")
+    r = subprocess.run([CC, "-O1", "-Wall", "-o", str(exe), str(src)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+    def kong(*frames):
+        out = subprocess.run([str(exe)] + list(frames), capture_output=True, text=True).stdout
+        c, k = out.splitlines()[:2]
+        return c.split()[3], k.split()[1:]        # (all coils counted, node 10's)
+
+    def frame(node, idx, pos):                    # a 14-byte cmd 40 frame
+        return "%02x0b40%02x%02x" % (0x80 | node, idx, pos) + "00" * 9
+
+    body, rarm = (lambda pos: frame(10, 5, pos)), (lambda pos: frame(10, 7, pos))
+    assert kong(body(0x80)) == ("0", ["0", "lvl=128", "0", "lvl=0"])                  # boot config seeds
+    assert kong(body(0x80), body(0x20), body(0xE0)) == ("2", ["2", "lvl=224", "0", "lvl=0"])
+    assert kong(rarm(0x10), rarm(0x90)) == ("1", ["0", "lvl=0", "1", "lvl=144"])
+    assert kong(frame(20, 5, 0x80), frame(20, 5, 0x80)) == ("0", ["0", "lvl=0", "0", "lvl=0"])

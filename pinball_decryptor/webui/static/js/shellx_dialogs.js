@@ -378,13 +378,15 @@ const leafIds = (r) => r.leaves.map((m) => "I:" + m[0] + ":" + m[1]);
 // PAD-1753: the leftovers as a list that can be read: location, then manufacturer, then item, each group folding
 // away under its total; a tick box per row (a group's ticks all of its items; an item whose game is running has
 // none), and what each location IS on a line of its own instead of in a paragraph above the list.
-function DiskTree({ rows, sel, setSel, busy }) {
+// The WSL disks tab draws everything inside the app's Linux with it too: there a row can be `saved` (settings,
+// high scores: ticked one by one, never by its group or by Everything) or `kept` (what the Linux needs: no box).
+function DiskTree({ rows, sel, setSel, busy, head = "Location / manufacturer / item" }) {
   const [fold, setFold] = useState({});         // id -> the user's own open / shut
   const live = new Set(rows.filter((r) => r.live).map((r) => r.id));
   const pickable = (r) => leafIds(r).filter((id) => !live.has(id));
   // a long list opens to the manufacturers' totals; a short one, and a group of one or two, shows its items
   const few = rows.length <= 14;
-  const isOpen = (r) => (r.id in fold ? fold[r.id] : r.level === 0 || few || r.leaves.length <= 2);
+  const isOpen = (r) => (r.id in fold ? fold[r.id] : !r.shut && (r.level === 0 || few || r.leaves.length <= 2));
   const byId = new Map(rows.map((r) => [r.id, r]));
   const shown = (r) => {
     for (let p = byId.get(r.parent); p; p = byId.get(p.parent)) if (!isOpen(p)) return false;
@@ -399,23 +401,25 @@ function DiskTree({ rows, sel, setSel, busy }) {
     else ids.forEach((id) => next.add(id));
     setSel(next);
   };
-  const all = { id: "", level: -1, leaves: rows.filter((r) => r.level === 2).map((r) => r.leaves[0]) };
+  const all = { id: "", level: -1,
+    leaves: rows.filter((r) => r.level === 2 && !r.saved && r.leaves.length).map((r) => r.leaves[0]) };
   const box = (r, label) => {
+    if (r.kept || (r.level >= 0 && r.level < 2 && !r.leaves.length)) return html`<span class="sx-nobox"></span>`;
     const ids = pickable(r);
     const n = ids.filter((id) => sel.has(id)).length;
     return html`<input type="checkbox" aria-label=${label} checked=${!!ids.length && n === ids.length}
       disabled=${busy || !ids.length} ref=${(el) => { if (el) el.indeterminate = n > 0 && n < ids.length; }}
       onClick=${(e) => e.stopPropagation()} onChange=${() => tick(r)} />`;
   };
-  return html`<div class="card sx-tree" role="tree" aria-label="Location / manufacturer / item">
+  return html`<div class="card sx-tree" role="tree" aria-label=${head}>
     <div class="sx-tree-hd"><span class="sx-tw"></span>${box(all, "Everything")}
-      <span>Location / manufacturer / item</span><span>Size</span></div>
+      <span>${head}</span><span>Size</span></div>
     ${rows.length ? rows.filter(shown).map((r) => {
       const group = r.level < 2;
       const on = pickable(r).some((id) => sel.has(id));
       return html`<div role="treeitem" aria-level=${r.level + 1} aria-selected=${on}
           aria-expanded=${group ? isOpen(r) : undefined} tabindex="0"
-          class=${cx("sx-tree-row", "lv" + r.level, on && "sel", r.live && "live")}
+          class=${cx("sx-tree-row", "lv" + r.level, on && "sel", r.live && "live", r.kept && "kept")}
           onClick=${() => (group ? flip(r) : tick(r))}
           onKeyDown=${(e) => {
             if (e.target !== e.currentTarget) return;
@@ -426,7 +430,9 @@ function DiskTree({ rows, sel, setSel, busy }) {
           ${box(r, r.name)}
           <span class="sx-tn"><span class="sx-tn-1"><span class="ellip">${r.name}</span>
             ${group ? html`<span class="sx-tc">${r.count}</span>` : null}
-            ${r.live ? html`<span class="chip sm warn" ...${tip("Stop its game on the Emulate tab first.")}>in use</span>` : null}</span>
+            ${r.live ? html`<span class="chip sm warn" ...${tip("Stop its game on the Emulate tab first.")}>in use</span>` : null}
+            ${r.saved ? html`<span class="chip sm warn" ...${tip("Settings, high scores or saves. Deleting this loses them for good.")}>not made again</span>` : null}
+            ${r.kept && r.level === 2 ? html`<span class="chip sm" ...${tip(r.why || "Needed by the app.")}>needed</span>` : null}</span>
             ${r.hint ? html`<span class="sx-th">${r.hint}</span>` : null}</span>
           <span class="mono sx-ts">${r.size}</span></div>`;
     }) : html`<div class="muted small" style="padding:12px 14px">${busy ? "Scanning…" : "Nothing to clean up."}</div>`}
@@ -445,6 +451,7 @@ function DiskSpaceDialog({ close }) {
   const sx = useNs("shellx");
   const d = sx.disk;
   const [sel, setSel] = useState(new Set());
+  const [selIn, setSelIn] = useState(new Set());      // the WSL disks tab's own ticks
   const [tab, setTab] = useState("clean");
   // Left / Right walk the folder tabs, as a tab list does
   const tabKey = (e) => {
@@ -462,6 +469,7 @@ function DiskSpaceDialog({ close }) {
   const [move, setMove] = useState(null);
   useEffect(() => { if (!dup) call("shellx.disk_open"); }, []);
   useEffect(() => { setSel(new Set()); }, [d && d.rows && d.rows.map((r) => r.id).join("|")]);
+  useEffect(() => { setSelIn(new Set()); }, [d && d.inside && d.inside.map((r) => r.id).join("|")]);
   const tryClose = async () => { const ok = await call("shellx.disk_close"); if (ok) close(); };
   const [uid, onClose] = useWin(tryClose);
   if (dup) return null;
@@ -472,6 +480,11 @@ function DiskSpaceDialog({ close }) {
   const picked = rows.filter((r) => r.level === 2 && sel.has(r.id));
   const pickedText = picked.length
     ? `${picked.length} ticked: ${fmtBinary(picked.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
+  const inside = (d && d.inside) || [];
+  const pickedIn = inside.filter((r) => r.level === 2 && selIn.has(r.id));
+  const pickedInText = pickedIn.length
+    ? `${pickedIn.length} ticked: ${fmtBinary(pickedIn.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
+  const job = (note, button) => html`<span class="sx-job" ...${tip(note)}>${button}</span>`;
   const startResize = async () => {
     const spec = await call("shellx.disk_resize_prepare");
     if (spec) setResize(spec);
@@ -543,11 +556,30 @@ function DiskSpaceDialog({ close }) {
       <div class="sx-disks-hd" role="row"><span>The app's virtual disks</span><span>Drive</span>
         <span>Size on Windows</span><span>In use</span><span>Could come back</span></div>
       ${disks.map((r) => html`<div class="sx-disks-row" role="row">
-        <span class="stack" style="gap:1px;min-width:0"><span class="ellip">${r.label}</span>
+        <span class="sx-disks-name"><span class="ellip">${r.label}</span>
           ${r.path ? html`<span class="mono sx-disks-path ellip" ...${tip(r.path)}>${r.path}</span>` : null}</span>
         <span>${r.drive}</span><span class="mono">${r.size}</span><span class="mono">${r.used || "—"}</span>
         <span class=${cx("mono", r.back && "ok-ink")}>${r.back || "—"}</span></div>`)}
     </div>` : html`<span class="small dim wrap sx-pre">${d ? d.reclaim_note : ""}</span>`}
+    ${inside.length ? html`
+    <div class="row wrap sx-jobs">
+      ${job(d.reclaim_short, html`<${Button} onClick=${() => call("shellx.disk_reclaim")} disabled=${!d.can_reclaim}>Reclaim space to Windows…<//>`)}
+      ${job(d.resize_note, html`<${Button} onClick=${startResize} disabled=${!d.can_resize}>Resize WSL disk…<//>`)}
+      ${job(d.move_note, html`<${Button} onClick=${startMove} disabled=${!d.can_move}>Move to another drive…<//>`)}
+      <span class="grow small muted" style="text-align:right">${d.no_admin}</span>
+    </div>
+    <div class="sx-list sx-inside">
+      <${DiskTree} rows=${inside} sel=${selIn} setSel=${setSelIn} busy=${busy} head=${d.inside_head} />
+      <div class="row sx-list-ft">
+        <${Button} onClick=${() => call("shellx.disk_refresh")} disabled=${busy}>Refresh<//>
+        ${pickedInText ? html`<span class="grow sx-picked">${pickedInText}</span>`
+          : html`<span class="grow small dim wrap" ...${tip(d.inside_note)}>${d.inside_sum}</span>`}
+        <${Button} kind=${pickedIn.length ? "primary" : ""} disabled=${busy || !pickedIn.length}
+          onClick=${() => call("shellx.disk_clean", pickedIn.map((r) => r.leaves[0]), "selected")}>Remove ticked<//>
+        ${job(d.shrink_tip, html`<${Button} kind="danger" onClick=${() => call("shellx.disk_shrink")}
+          disabled=${!d.can_shrink}>Shrink to smallest…<//>`)}
+      </div>
+    </div>` : html`
     <div class="card sx-acts">
       ${act("Reclaim space to Windows", disks.length ? d.reclaim_short : "",
         html`<${Button} onClick=${() => call("shellx.disk_reclaim")} disabled=${!(d && d.can_reclaim)}>Reclaim space to Windows…<//>`)}
@@ -557,7 +589,7 @@ function DiskSpaceDialog({ close }) {
         html`<${Button} onClick=${startMove} disabled=${!(d && d.can_move)}>Move to another drive…<//>`,
         d && d.move_where && !disks.some((r) => r.path) ? html`<div class="mono small sx-pre">${d.move_where}</div>` : null)}
     </div>
-    <span class="small muted">${d ? d.no_admin : ""}</span>` : null}
+    <span class="small muted">${d ? d.no_admin : ""}</span>`}` : null}
     ${tab === "cards" ? html`
     <div class="card sx-acts">
       <div class="sx-act"><div class="stack grow" style="gap:8px;min-width:0">

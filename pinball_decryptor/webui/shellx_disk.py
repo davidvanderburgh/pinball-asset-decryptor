@@ -25,6 +25,10 @@ from .shellx_common import fmt_binary as _fmt
 log = logging.getLogger(__name__)
 
 LOC_WSL, LOC_HOST, LOC_EMU, LOC_RIG = "wsl", "host", "emu", "rig"
+#: PAD-1753: on the WSL disks tab, everything inside the app's Linux
+#: (core/wsl_inside): working files the app makes again, and saved data it
+#: does not (settings, high scores, saves)
+LOC_IN, LOC_KEEP = "in", "keep"
 #: Rows in this order, top to bottom.
 LOCS = (LOC_WSL, LOC_RIG, LOC_HOST, LOC_EMU)
 LOC_LABEL = {
@@ -103,6 +107,14 @@ RECLAIM_SHORT = ("Compacts the disks so the room they no longer use goes "
                  "app also does this by itself, when you close it or leave "
                  "the PC alone.")
 NO_ADMIN = "None of these need Administrator."
+#: PAD-1753: David, of a Linux disk with 94 GiB in use of which the window
+#: listed 70: "I don't want any hidden files taking up space."
+INSIDE_HEAD = "What is inside the app's Linux"
+INSIDE_NOTE = ("Everything on the disk, adding up to what is in use. Tick "
+               "what to remove.")
+SHRINK_TIP = ("Removes everything the app can make again, then gives the "
+              "freed room back to Windows. Settings, high scores and saves "
+              "stay.")
 
 
 def _probes_allowed():
@@ -346,6 +358,7 @@ class DiskMixin:
         """The window opened: its first scan."""
         self._disk = {
             "busy": False, "entries": [], "size_by": {}, "live": set(),
+            "inside": [],
             "wsl_ok": False,
             "wsl_msg": "", "usage": {LOC_WSL: None, LOC_HOST: None,
                                      LOC_EMU: None},
@@ -355,6 +368,9 @@ class DiskMixin:
                      "auto_points": list(AUTO_POINTS),
                      "reclaim_short": RECLAIM_SHORT, "no_admin": NO_ADMIN,
                      "disks": [], "low": [],
+                     "inside": [], "inside_head": INSIDE_HEAD,
+                     "inside_note": INSIDE_NOTE, "inside_sum": "",
+                     "shrink_tip": SHRINK_TIP, "can_shrink": False,
                      "auto_summary": space_keeper.summary(),
                      "can_tidy": False,
                      "auto_on": space_keeper.auto_enabled(),
@@ -397,6 +413,7 @@ class DiskMixin:
         kw["can_resize"] = bool(not busy and d["wsl_ok"])
         kw["can_move"] = bool(not busy and d["wsl_ok"] and d["place"])
         kw["can_clean_all"] = bool(not busy and d["entries"])
+        kw["can_shrink"] = bool(reclaim_ok and d.get("inside"))
         kw["can_tidy"] = bool(not busy and not space_keeper.disabled())
         self._disk_view(**kw)
 
@@ -447,6 +464,12 @@ class DiskMixin:
                 except Exception:                       # noqa: BLE001
                     log.exception("scanning the emulators' WSL folders")
                     data["rig_entries"] = []
+                try:
+                    from ..core import wsl_inside
+                    data["inside"] = wsl_inside.scan()
+                except Exception:                       # noqa: BLE001
+                    log.exception("measuring the app's Linux")
+                    data["inside"] = None
             data["low"] = _low_drives()
             helpers = _emu_helpers() if allowed else None
             if helpers:
@@ -594,6 +617,92 @@ class DiskMixin:
                         "leaves": [[loc, e["path"]]]})
         return rows
 
+    def _inside_items(self):
+        for c in self._disk.get("inside") or []:
+            for g in c["groups"]:
+                for i in g["items"]:
+                    yield c, g, i
+
+    def _inside_rows(self):
+        """PAD-1753: everything inside the app's Linux as the same kind of
+        tree as the Clean up tab's: what it is → whose → item.  A row the
+        app can remove carries its meta; saved data is ticked item by item
+        (its groups carry none); what the Linux needs is shown, untickable.
+        """
+        d = self._disk
+        rows = []
+        for c in d.get("inside") or []:
+            saved, kept = c["key"] == "keep", c["key"] == "system"
+            n = sum(len(g["items"]) for g in c["groups"])
+            cid = "C:" + c["key"]
+
+            def metas(items):
+                return [] if saved else [[i["loc"], i["path"]]
+                                         for i in items if i["loc"]]
+            rows.append({
+                "id": cid, "level": 0, "parent": "", "name": c["name"],
+                "hint": c["hint"], "kept": kept, "shut": kept,
+                "count": "%d item%s" % (n, "" if n == 1 else "s"),
+                "size": _fmt(c["size"]),
+                "leaves": metas([i for g in c["groups"]
+                                 for i in g["items"]])})
+            for g in c["groups"]:
+                gid = "G:%s:%s" % (c["key"], g["name"])
+                rows.append({
+                    "id": gid, "level": 1, "parent": cid, "name": g["name"],
+                    "count": "%d" % len(g["items"]), "kept": kept,
+                    # saved data opens item by item, on purpose
+                    "shut": saved and len(g["items"]) > 2,
+                    "size": _fmt(g["size"]), "leaves": metas(g["items"])})
+                for i in g["items"]:
+                    loc = i["loc"]
+                    if loc:
+                        d["size_by"][(loc, i["path"])] = i["size"]
+                    rows.append({
+                        "id": "I:%s:%s" % (loc or "x", i["path"]),
+                        "level": 2, "parent": gid, "name": i["name"],
+                        "live": bool(i["live"]), "bytes": i["size"],
+                        "kept": not loc, "saved": loc == LOC_KEEP,
+                        "why": i.get("why", ""), "size": _fmt(i["size"]),
+                        "leaves": [[loc, i["path"]]] if loc else []})
+        return rows
+
+    def _inside_sum(self):
+        """One line under the list: what can go, and the smallest the disk
+        can be (what the Linux needs, and the saved data)."""
+        can = floor = 0
+        for c, _g, i in self._inside_items():
+            if i["loc"] and i["loc"] != LOC_KEEP and not i["live"]:
+                can += i["size"]
+            else:
+                floor += i["size"]
+        if not can and not floor:
+            return ""
+        return ("%s can be removed. Smallest it can be: about %s."
+                % (_fmt(can), _fmt(floor)))
+
+    def _disk_lists(self):
+        """Both trees and the line under the second (rows first: it starts
+        the sizes the confirm reads)."""
+        return {"rows": self._disk_rows(), "inside": self._inside_rows(),
+                "inside_sum": self._inside_sum()}
+
+    def _inside_drop(self, deleted):
+        """Take the *deleted* (location, path) items out of the inside list
+        without a new scan."""
+        d = self._disk
+        out = []
+        for c in d.get("inside") or []:
+            for g in c["groups"]:
+                g["items"] = [i for i in g["items"]
+                              if (i["loc"], i["path"]) not in deleted]
+                g["size"] = sum(i["size"] for i in g["items"])
+            c["groups"] = [g for g in c["groups"] if g["items"]]
+            c["size"] = sum(g["size"] for g in c["groups"])
+            if c["groups"]:
+                out.append(c)
+        d["inside"] = out
+
     def _reclaim_text(self):
         d = self._disk
         low = "".join(_low_sentence(drive, free) + "\n"
@@ -665,6 +774,13 @@ class DiskMixin:
         d["disks"] = data.get("disks") or []
         d["low"] = data.get("low") or []
         d["place"] = data.get("place") or []
+        d["inside"] = []
+        if d["wsl_ok"] and data.get("inside"):
+            try:
+                from ..core import wsl_inside
+                d["inside"] = wsl_inside.build(data["inside"], known=entries)
+            except Exception:                           # noqa: BLE001
+                log.exception("sorting what is inside the app's Linux")
         staging = [e for e in entries if e["location"] in (LOC_WSL, LOC_HOST)]
         rigs = [e for e in entries if e["location"] == LOC_RIG]
         cached = [e for e in entries if e["location"] == LOC_EMU]
@@ -685,10 +801,11 @@ class DiskMixin:
             parts = [", ".join(parts[:-1]), parts[-1]]
         status = ("Found " + " and ".join(parts) + ".") if parts else \
             "No leftover staging and no cached cards."
-        self._disk_view(bars=self._bar_texts(), rows=self._disk_rows(),
+        self._disk_view(bars=self._bar_texts(),
                         reclaim_note=self._reclaim_text(),
                         move_where=self._move_where(),
-                        disks=self._disk_table(), low=self._low_notes())
+                        disks=self._disk_table(), low=self._low_notes(),
+                        **self._disk_lists())
         self._disk_busy(False, status)
 
     # ------------------------------------------------------------------
@@ -709,9 +826,19 @@ class DiskMixin:
             if (loc, path) not in seen:
                 seen.add((loc, path))
                 uniq.append((loc, path))
+        # the WSL disks tab's own items: only what its last scan offered
+        live = set(d["live"])
+        offered = set()
+        for _c, _g, i in self._inside_items():
+            if i["loc"]:
+                offered.add((i["loc"], i["path"]))
+                if i["live"]:
+                    live.add((i["loc"], i["path"]))
+        uniq = [m for m in uniq if m[0] not in (LOC_IN, LOC_KEEP)
+                or m in offered]
         # an emulator whose game is running keeps its files
-        busy = [m for m in uniq if m in d["live"]]
-        uniq = [m for m in uniq if m not in d["live"]]
+        busy = [m for m in uniq if m in live]
+        uniq = [m for m in uniq if m not in live]
         if not uniq:
             if busy:
                 _mb().showinfo(
@@ -723,6 +850,8 @@ class DiskMixin:
         rig_paths = [p for loc, p in uniq if loc == LOC_RIG]
         host_paths = [p for loc, p in uniq if loc == LOC_HOST]
         emu_labels = [p for loc, p in uniq if loc == LOC_EMU]
+        in_paths = [p for loc, p in uniq if loc == LOC_IN]
+        keep_paths = [p for loc, p in uniq if loc == LOC_KEEP]
         staging_n = len(wsl_paths) + len(host_paths)
         staging_sz = sum(d["size_by"].get((loc, p), 0)
                          for loc, p in uniq if loc in (LOC_WSL, LOC_HOST))
@@ -743,6 +872,18 @@ class DiskMixin:
                          % (len(rig_paths),
                             "" if len(rig_paths) == 1 else "s",
                             _fmt(rig_sz)))
+        if in_paths:
+            lines.append("Working files: %d (%s) — the app makes them again "
+                         "when it needs them."
+                         % (len(in_paths),
+                            _fmt(sum(d["size_by"].get((LOC_IN, p), 0)
+                                     for p in in_paths))))
+        if keep_paths:
+            lines.append("Saved data: %d (%s) — settings, high scores or "
+                         "saves. These are NOT made again."
+                         % (len(keep_paths),
+                            _fmt(sum(d["size_by"].get((LOC_KEEP, p), 0)
+                                     for p in keep_paths))))
         if busy:
             lines.append("Left alone: %d item%s of an emulator whose game is "
                          "running." % (len(busy),
@@ -756,8 +897,11 @@ class DiskMixin:
         if not _mb().askyesno(
                 "Delete staging",
                 "Delete:\n\n  • " + "\n  • ".join(lines)
-                + "\n\nYour extracted assets, built images, saved settings "
-                  "and high scores are not touched."):
+                + ("\n\nThe saved items you ticked are deleted for good. "
+                   "Your extracted assets and built images are not touched."
+                   if keep_paths else
+                   "\n\nYour extracted assets, built images, saved settings "
+                   "and high scores are not touched.")):
             return False
         deleted = set(uniq)
         self._disk_busy(True, "Deleting %s…" % label)
@@ -770,6 +914,9 @@ class DiskMixin:
             try:
                 if wsl_paths or rig_paths:
                     wsl_freed = wsl_disk.delete(wsl_paths + rig_paths)
+                if in_paths or keep_paths:
+                    from ..core import wsl_inside
+                    wsl_freed += wsl_inside.delete(in_paths + keep_paths)
                 if host_paths:
                     host_freed = host_temp.delete(host_paths)
                 if emu_labels and helpers:
@@ -803,6 +950,7 @@ class DiskMixin:
             return
         d["entries"] = [e for e in d["entries"]
                         if (e["location"], e["path"]) not in deleted]
+        self._inside_drop(deleted)
         self._adjust_usage(d["usage"][LOC_WSL], wsl_freed)
         self._adjust_usage(d["usage"][LOC_HOST], host_freed)
         self._adjust_usage(d["usage"][LOC_EMU], emu_freed)
@@ -815,8 +963,9 @@ class DiskMixin:
             d["usage"][LOC_EMU]) else 0)
         if d["vhdx"] and d["vhdx"].get("reclaimable") is not None:
             d["vhdx"]["reclaimable"] += inside
-        self._disk_view(bars=self._bar_texts(), rows=self._disk_rows(),
-                        reclaim_note=self._reclaim_text())
+        self._disk_view(bars=self._bar_texts(),
+                        reclaim_note=self._reclaim_text(),
+                        **self._disk_lists())
         total = wsl_freed + host_freed + emu_freed
         # PAD-1600: a clean that freed more than the slack makes the
         # give-back due now (cards on their own disk count: it is one of the
@@ -868,6 +1017,83 @@ class DiskMixin:
         threading.Thread(target=_worker, name="pad-shellx-reclaim",
                          daemon=True).start()
         return True
+
+    @rpc
+    def disk_shrink(self):
+        """PAD-1753, "reduce the PAD-Runtime back to its lowest size": remove
+        everything in the app's Linux that the app can make again, then
+        compact the disks.  Saved data and anything in use stay."""
+        d = self._disk
+        if d is None or d["busy"]:
+            return False
+        go, live_n, keep_sz, sys_sz = [], 0, 0, 0
+        for c, _g, i in self._inside_items():
+            if not i["loc"]:
+                sys_sz += i["size"]
+            elif i["loc"] == LOC_KEEP:
+                keep_sz += i["size"]
+            elif i["live"]:
+                live_n += 1
+            else:
+                go.append(i)
+        if not go:
+            return self.disk_reclaim()
+        lines = [
+            "Deletes unpacked games, leftovers and working files: %d (%s). "
+            "The app makes them again when it needs them, so a game's next "
+            "Start is slower."
+            % (len(go), _fmt(sum(i["size"] for i in go))),
+            "Keeps your settings, high scores and saves (%s) and what the "
+            "Linux itself needs (%s)." % (_fmt(keep_sz), _fmt(sys_sz))]
+        if live_n:
+            lines.append("Left alone, in use by a running game or job: %d."
+                         % live_n)
+        lines.append("Then shuts WSL down and compacts its disks, which "
+                     "takes a few minutes. Close Docker Desktop and any "
+                     "Linux terminal windows first.")
+        if not _mb().askyesno(
+                "Shrink to smallest",
+                "Shrink the app's Linux to its smallest?\n\n  • "
+                + "\n  • ".join(lines)
+                + "\n\nMake sure no extract or build is running, then "
+                  "continue?"):
+            return False
+        old = [i["path"] for i in go if i["loc"] in (LOC_WSL, LOC_RIG)]
+        new = [i["path"] for i in go if i["loc"] == LOC_IN]
+        self._disk_busy(True, "Deleting…")
+
+        def _worker():
+            from ..core import wsl_disk, wsl_inside
+            freed = reclaimed = 0
+            err = None
+            try:
+                if old:
+                    freed += wsl_disk.delete(old)
+                if new:
+                    freed += wsl_inside.delete(new)
+                self._disk_progress("Reclaiming…")
+                reclaimed = wsl_disk.reclaim(progress=self._disk_progress)
+            except Exception as e:                      # noqa: BLE001
+                err = str(e)
+            self.ctx.loop.post(self._disk_after_shrink, freed, reclaimed, err)
+
+        threading.Thread(target=_worker, name="pad-shellx-shrink",
+                         daemon=True).start()
+        return True
+
+    def _disk_after_shrink(self, freed, reclaimed, err):
+        if self._disk is None:
+            return
+        if err:
+            _mb().showerror("Shrink failed", err)
+        else:
+            _mb().showinfo(
+                "Shrunk",
+                "Removed %s from the app's Linux and returned %s to Windows."
+                % (_fmt(freed), _fmt(reclaimed)))
+        if self._disk is not None:
+            self._disk["busy"] = False
+            self.disk_refresh()
 
     def _disk_progress(self, msg):
         self.ctx.loop.post(lambda: self._disk_view(status=str(msg)))

@@ -169,6 +169,15 @@ ul.sx-more { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-directio
 .sx-tree-row.lv1 .sx-tn-1 { font-weight: 600; }
 .sx-tree-row.lv2 { padding-left: 62px; padding-top: 5px; padding-bottom: 5px; }
 .sx-tree-row.live { cursor: default; }
+/* PAD-1753: the WSL disks tab lists everything inside the app's Linux: a row the Linux needs has no box */
+.sx-nobox { width: 16px; }
+.sx-tree-row.lv2.kept { cursor: default; color: var(--ink-2); }
+.sx-jobs { gap: 10px; align-items: center; flex: none; }
+/* the list is what flexes on this tab: its buttons stay in view, the tree scrolls inside itself */
+.sx-folder > .sx-list.sx-inside { flex: 1 1 0; min-height: 200px; }
+.sx-disks-name { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
+.sx-disks-name > .ellip:first-child { flex: 0 0 auto; max-width: 70%; }
+.sx-job { display: inline-flex; flex: none; }
 .sx-tn { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sx-tn-1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sx-tc { flex: none; font-size: 12px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 0 8px; font-family: var(--cond); font-weight: 500; }
@@ -178,7 +187,7 @@ ul.sx-more { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-directio
 .sx-tw.has::before { content: ""; border: solid var(--ink-2); border-width: 0 2px 2px 0; padding: 3px; transform: rotate(-45deg); transition: transform .12s; }
 .sx-tw.has.open::before { transform: rotate(45deg) translate(-2px, -2px); }
 .sx-disks { padding: 0 0 2px; overflow: hidden; }
-.sx-disks-hd, .sx-disks-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 120px 110px 130px; gap: 12px; align-items: center; padding: 8px 14px; }
+.sx-disks-hd, .sx-disks-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 120px 110px 130px; gap: 12px; align-items: center; padding: 6px 14px; }
 .sx-disks-hd { font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; background: var(--panel-2); border-bottom: 1px solid var(--line-2); }
 .sx-disks-hd span:nth-child(n+3), .sx-disks-row > span:nth-child(n+3) { text-align: right; }
 .sx-disks-row { border-bottom: 1px solid var(--line); font-size: 13.5px; }

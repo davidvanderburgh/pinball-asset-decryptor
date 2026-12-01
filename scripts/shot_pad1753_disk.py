@@ -7,7 +7,10 @@ stood in with David's numbers (C: nearly full, the app's Linux 140 GB) and the l
 44 emulator items, the largest group Pinball Brothers (16).  Nothing runs in WSL.  The page is 1300x820, a
 normal app window: an extra-tall page hides the fault, which is every section of the window being squeezed.
 
-Writes <prefix>disk_space.png (the window as it opens), <prefix>disk_list.png (the list of leftovers, one group
+The WSL disks tab's "what is inside the app's Linux" list is stood in too (the 120 GB in use, sorted the way
+core/wsl_inside sorts David's real disk: unpacked games, leftovers, working files, saved data, the Linux).
+
+Writes <prefix>disk_inside.png (the WSL disks tab), <prefix>disk_space.png (the window as it opens), <prefix>disk_list.png (the list of leftovers, one group
 picked) and <prefix>disk_wsl.png (reclaim / resize / move / card images).
 """
 
@@ -70,6 +73,46 @@ wsl_disk.vhdx_info = lambda: {"distro": "PAD-Runtime", "path": r"C:\x\ext4.vhdx"
 DISKS = [("distro", "PAD-Runtime", 140, 120), ("data", "", 94, 68), ("cards", "", 354, 246)]
 wsl_disk.disks_info = lambda: [{"kind": k, "name": n, "drive": "C:", "size": s * GB, "used": u * GB,
                                 "back": (s - u) * GB} for k, n, s, u in DISKS]
+try:
+    from pinball_decryptor.core import wsl_inside
+except ImportError:                 # a tree from before the list existed
+    wsl_inside = None
+if wsl_inside:
+    SIZES = {}
+
+    def put(path, size):
+        SIZES[path] = SIZES.get(path, 0) + size
+        while path != "/":
+            path = path.rsplit("/", 1)[0] or "/"
+            SIZES[path] = SIZES.get(path, 0) + size
+
+    for name, gb in (("bj", 5.0), ("scooby", 4.3), ("um", 3.5), ("ed", 1.9), ("h78", 1.8)):
+        put("/var/tmp/pad_spooky/nv1/" + name, int(gb * GB))
+    put("/var/tmp/pad_cgc/nv0", 38 * MB)
+    put("/home/pad/padslots/2/override", 2 * GB)
+    put("/home/pad/padslots/2/upper", 182 * MB)
+    put("/home/pad/padslots/1/upper", 51 * MB)
+    put("/home/pad/padslots/2/rigjob.godzilla_le-1_06_0", 429 * MB)
+    put("/home/pad/padslots/2/rigjob.tmnt_le-1_55_0", 391 * MB)
+    put("/home/pad/padslots/3/runs", 96 * MB)
+    put("/home/pad/padslots/2/work", 4096)
+    put("/home/pad/spike2root", 352 * MB)
+    put("/home/pad/emusrc", 210 * MB)
+    put("/var/tmp/spkselect_build", 64 * MB)
+    put("/var/tmp/hasplmd_x86_64", 12 * MB)
+    put("/root/.cache", 310 * MB)
+    put("/tmp/qroot.img", 2 * GB + 300 * MB)
+    for i in range(140):
+        put("/tmp/tmp%%04d.log" %% i, 180 * 1024)
+    put("/usr", 1 * GB + 200 * MB)
+    put("/var/lib", 190 * MB)
+    put("/opt", 120 * MB)
+    put("/etc", 3 * MB)
+    known = sum(e["size"] for e in _rigs()) + sum(e["size"] for e in wsl_disk.scan_staging())
+    put("/tmp/dpsim2", 120 * GB - known - SIZES["/"] - 150 * MB)
+    SIZES["/"] = 120 * GB
+    wsl_inside.own = lambda: True
+    wsl_inside.scan = lambda: {"sizes": dict(SIZES), "busy": ["/tmp/qroot.img"], "own": True}
 from pinball_decryptor.core import disk_giveback
 disk_giveback.low_drives = lambda disk_list=None: []
 from pinball_decryptor.core import wsl_place
@@ -202,10 +245,76 @@ def main():
                 page.evaluate("document.querySelector('.modal .bd').scrollTop = 1e6")
             time.sleep(0.5)
             shot(page, "disk_wsl")
+            shot(page, "disk_inside")
+            inside = bool(page.locator(".sx-inside").count())
+            if inside:
+                tree = page.locator(".sx-inside .sx-tree")
+
+                def remove_btn():
+                    return page.locator(".sx-inside .sx-list-ft button", has_text="Remove ticked")
+                tops = tree.locator(".sx-tree-row.lv0")
+                check("the inside list has its five kinds", tops.count() == 5, "%d" % tops.count())
+                total = page.evaluate(
+                    "(() => { const g = (t) => { const m = /([\\d.]+) (GiB|MiB)/.exec(t);"
+                    " return m ? parseFloat(m[1]) * (m[2] === 'GiB' ? 1 : 1 / 1024) : 0; };"
+                    " return [...document.querySelectorAll('.sx-inside .sx-tree-row.lv0 .sx-ts')]"
+                    ".reduce((n, e) => n + g(e.textContent), 0); })()")
+                check("and they add up to what is in use (120 GiB)", abs(total - 120) < 0.2, "%.2f" % total)
+                h = page.evaluate("document.querySelector('.sx-inside .sx-tree').getBoundingClientRect().height")
+                check("the inside list has real room", h >= 170, "%d px" % h)
+                seen = page.evaluate(
+                    "(() => { const f = document.querySelector('.sx-folder').getBoundingClientRect();"
+                    " return [...document.querySelectorAll('.sx-inside .sx-list-ft button, .sx-jobs button')]"
+                    ".every((b) => b.getBoundingClientRect().bottom <= f.bottom + 1); })()")
+                check("every button of the tab is in view without scrolling", seen)
+                check("nothing ticked: Remove ticked is off", remove_btn().is_disabled())
+                linux = tops.filter(has_text="Linux and the app's tools")
+                check("the Linux itself is listed, with no tick box",
+                      linux.count() == 1 and not linux.locator("input").count())
+                linux.click()
+                time.sleep(0.3)
+                check("and opens to what it holds", tree.locator(".sx-tree-row.kept").count() >= 3)
+                shot_to(page, os.path.join(scratch, "inside_linux.png"))
+                linux.click()
+                saved = tops.filter(has_text="Settings, high scores and saves")
+                check("saved data cannot be ticked as a group", not saved.locator("input").count())
+                tree.locator(".sx-tree-hd input[type=checkbox]").click()
+                time.sleep(0.3)
+                picked = page.locator(".sx-inside .sx-picked").inner_text()
+                check("Everything leaves saved data and what is in use alone", picked.startswith("51 "), picked)
+                tree.locator(".sx-tree-hd input[type=checkbox]").click()
+                grp = tree.locator(".sx-tree-row.lv1", has_text="Spooky").last
+                grp.scroll_into_view_if_needed()
+                grp.click()
+                time.sleep(0.3)
+                one = tree.locator(".sx-tree-row.lv2", has_text="scooby")
+                check("a saved item says it is not made again", "not made again" in one.inner_text())
+                one.locator("input[type=checkbox]").click()
+                time.sleep(0.3)
+                check("and can be ticked by itself", remove_btn().is_enabled())
+                shot_to(page, os.path.join(scratch, "inside_saved.png"))
+                before = page.locator(".modal").count()
+                remove_btn().click()
+                time.sleep(0.8)
+                text = page.locator(".modal").last.inner_text()
+                check("Remove ticked asks, and says saved data is not made again",
+                      page.locator(".modal").count() == before + 1 and "NOT made again" in text)
+                shot_to(page, os.path.join(scratch, "inside_confirm.png"))
+                page.keyboard.press("Escape")
+                time.sleep(0.5)
+                page.locator(".sx-inside button", has_text="Shrink to smallest").click()
+                time.sleep(0.8)
+                text = page.locator(".modal").last.inner_text()
+                check("Shrink to smallest says what goes and what stays",
+                      page.locator(".modal").count() == before + 1 and "working files: 51" in text
+                      and "Keeps your settings" in text, text[:90])
+                shot_to(page, os.path.join(scratch, "inside_shrink.png"))
+                page.keyboard.press("Escape")
+                time.sleep(0.5)
             if new:
                 check("the WSL tab lists the virtual disks", page.locator(".sx-disks-row").count() == 3)
-                check("and its three jobs", page.locator(".sx-act").count() == 3,
-                      "%d" % page.locator(".sx-act").count())
+                jobs = page.locator(".sx-jobs .sx-job" if inside else ".sx-act").count()
+                check("and its three jobs", jobs == 3, "%d" % jobs)
                 box = page.evaluate("(() => { const f = document.querySelector('.sx-folder').getBoundingClientRect(),"
                                     " b = document.querySelector('.modal.sx-disk > .bd').getBoundingClientRect(),"
                                     " t = document.querySelector('.sx-tab.on').getBoundingClientRect();"
@@ -259,8 +368,10 @@ def main():
                 tabs.nth(1).click()
                 time.sleep(0.5)
                 text = page.locator(".modal.sx-disk").inner_text()
-                left = [w for w in ("Size on Windows", "Could come back", "Move the app", "None of these",
-                                    "Compacts the disks", "Set how large") if w in text]
+                left = [w for w in ("Size on Windows", "Could come back", "None of these", "What is inside",
+                                    "Working files", "Shrink to smallest",
+                                    "Remove ticked", "can be removed", "smaller files", "Slot 2",
+                                    "Never made again", "Leftovers of") if w in text]
                 check("and so does its WSL tab", not left, repr(left))
                 shot_to(page, os.path.join(scratch, "german_wsl.png"))
                 print("CHECKS %d/%d" % (sum(checks), len(checks)))

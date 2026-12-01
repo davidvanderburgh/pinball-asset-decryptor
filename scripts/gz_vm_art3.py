@@ -126,8 +126,8 @@ def ft_orb():
     o = A2.cutout(A2.src("f_orb"), "black")
     o = solid(o)
     out = []
-    for k in (1.0, 0.82, 0.66, 0.54):
-        s = _fit(o, w=int(64 * k))
+    for k, fade in ((1.0, 1.0), (0.8, 1.0), (0.6, 0.85), (0.45, 0.6)):
+        s = _faded(_fit(o, w=int(64 * k)), fade)
         f = blank(72, 72)
         f.alpha_composite(s, ((72 - s.width) // 2, (72 - s.height) // 2))
         out.append(f)
@@ -166,6 +166,80 @@ def ft_poster():
     gz = sh.crop(((4 % per) * fw, (4 // per) * fh, (4 % per + 1) * fw, (4 // per + 1) * fh))
     im.alpha_composite(gz, (W // 2 - fw // 2, H - gz.height))
     return im
+
+
+LIGHTHOUSE = (704, 326)              # the bay's lighthouse: its middle and its foot, on the far shore
+LH_BOX = (672, 206, 740, 334)        # the patch of the bay it stands in
+
+
+def _flames(d, cx, y, w, h, seed):
+    rng = np.random.RandomState(seed)
+    for k in range(int(w / 6)):
+        x = cx - w / 2 + k * 6 + rng.randint(-2, 3)
+        hh = h * (0.5 + 0.5 * rng.rand())
+        for c, part in (((255, 90, 20, 255), 1.0), ((255, 180, 40, 255), 0.66), ((255, 245, 160, 255), 0.33)):
+            d.rectangle([x, y - hh * part, x + 5, y], fill=c)
+
+
+def ft_lighthouse():
+    """The lighthouse as the misses hit it: 4 frames of the patch it stands in (as it is; scorched; burning; its top
+    blown off, smoking). Placed over the bay exactly, the first frame is the bay itself."""
+    bay = ft_bay()
+    x0, y0, x1, y1 = LH_BOX
+    whole = bay.crop(LH_BOX)
+    sky = bay.crop((x0 - 76, y0, x1 - 76, y1))            # what is behind it: the same sky and sea a little to the left
+    w, h = whole.size
+    out = [whole]
+    a = np.array(whole).astype(np.float32)
+    tower = np.abs(a[:, :, :3] - np.array(sky)[:, :, :3].astype(np.float32)).sum(axis=2) > 90    # its own pixels
+    tower[:, :12] = False
+    tower[:, w - 12:] = False
+    tower[int(h * 0.92):] = False                       # not the pier
+
+    def scorch(k, below=0):
+        b = a.copy()
+        m = tower.copy()
+        m[:below] = False
+        b[m, :3] *= k
+        return b
+    burnt = scorch(0.62, int(h * 0.35))
+    f1 = Image.fromarray(burnt.astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(f1)
+    for bx, by in ((24, 60), (36, 78), (28, 96)):
+        d.rectangle([bx, by, bx + 7, by + 5], fill=(30, 24, 22, 255))
+    _flames(d, w / 2, int(h * 0.62), 14, 14, 1)
+    out.append(f1)
+    dark = scorch(0.45)
+    f2 = Image.fromarray(dark.astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(f2)
+    _flames(d, w / 2, int(h * 0.3), 26, 26, 2)
+    _flames(d, w / 2 - 6, int(h * 0.7), 18, 16, 3)
+    out.append(f2)
+    cut = int(h * 0.55)                                  # the top half gone: sky behind, a burning stump, smoke
+    st = np.array(sky).copy()
+    st[cut:][tower[cut:]] = dark.astype(np.uint8)[cut:][tower[cut:]]
+    st[int(h * 0.92):] = a.astype(np.uint8)[int(h * 0.92):]
+    f3 = Image.fromarray(st, "RGBA")
+    d = ImageDraw.Draw(f3)
+    _flames(d, w / 2, cut + 8, 30, 18, 4)
+    for k, (sx, sy, r) in enumerate(((34, cut - 14, 9), (28, cut - 34, 11), (38, cut - 56, 13), (30, cut - 80, 12))):
+        g = 70 + 12 * k
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(g, g, g + 6, 200 - 30 * k))
+    out.append(f3)
+    return A2.sheet(out)
+
+
+def ft_fizzle():
+    """A miss going out at the horizon: a little spray, 4 frames of 72 x 72 (the last empty)."""
+    s = solid(A2.cutout(A2.src("f_splash"), "black"))
+    out = []
+    for k, fade in ((0.35, 0.9), (0.6, 0.7), (0.75, 0.35), (0, 0)):
+        f = blank(72, 72)
+        if k:
+            p = _faded(_fit(s, w=int(70 * k)), fade)
+            f.alpha_composite(p, ((72 - p.width) // 2, 60 - p.height))
+        out.append(f)
+    return A2.sheet(out)
 
 
 # ==== Blood Moon ======================================================================================================

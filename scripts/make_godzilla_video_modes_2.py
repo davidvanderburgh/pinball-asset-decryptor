@@ -65,12 +65,18 @@ def base(slug, title, inspired, seed):
 
 # ==== Torpedo Bay (Fish Tales) ========================================================================================
 FAR_Y, MID_Y, NEAR_Y = A3.FT_ROWS              # where each row's boats ride (their keel line)
-LAUNCH = (680, A3.FT_MOUTH_Y)                    # the torpedo leaves the monster's mouth, at the foot of the bay
+LAUNCH = (A3.LIGHTHOUSE[0], A3.FT_MOUTH_Y)       # the torpedo leaves the monster's head, straight below the lighthouse
 TORPEDO_SPEED = 600
 # the rows: (thing, picture, y, speed px/s, heading right?, count, first at, every) - 7 near, 7 middle, 5 far
 ROWS = [("near", NEAR_Y, 440, True, 7, 0.6, 2.7), ("mid", MID_Y, 340, False, 7, 1.5, 2.5),
         ("far", FAR_Y, 240, True, 5, 1.0, 3.0)]
-EB_SPEED = 340
+EB_SPEED = 520
+# the boats speed up through the 20 seconds: a boat launched in each quarter is this much faster (4x in the last)
+TIERS = (1.0, 1.6, 2.5, 4.0)
+
+
+def tier(at_s):
+    return min(len(TIERS) - 1, int(at_s // 5))
 POINTS = {"near": 500, "mid": 1000, "far": 1500}
 
 
@@ -90,7 +96,12 @@ def torpedo_bay(out):
             animations=[{"id": "pop", "frames": [0, 1, 2, 3, 4], "fps": 12, "loop": False}]),
         pic("boom", A3.ft_boom(), out),
         pic("trigger", A3.blank(8, 8), out, hitbox=box(-4, -4, 8, 8)),
-        pic("magazine", A3.blank(8, 8), out, hitbox=box(-60, -120, 120, 240))]
+        pic("magazine", A3.blank(8, 8), out, hitbox=box(-60, -120, 120, 240)),
+        pic("lighthouse", A3.ft_lighthouse(), out, (0, 0), frames=4,
+            animations=[{"id": "lh%d" % k, "frames": [k], "fps": 1, "loop": True} for k in range(4)]),
+        pic("fizzle", A3.ft_fizzle(), out, anchor=(0.5, 0.8), frames=4,
+            animations=[{"id": "pop", "frames": [0, 1, 2, 3], "fps": 10, "loop": False}]),
+        pic("horizon", A3.blank(8, 8), out, hitbox=box(-40, -6, 80, 12))]
     for row, y, _speed, right, _n, _at, _every in ROWS:
         img, hb = A3.ft_boat(row, right)
         a["pictures"].append(pic("boat_" + row, img, out, anchor=(0.5, 0.85), hitbox=hb))
@@ -100,6 +111,7 @@ def torpedo_bay(out):
                      {"id": "hits", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "far", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "eb", "type": "counter", "start": 0, "min": 0, "max": 9},
+                     {"id": "misses", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "last", "type": "timer", "start": 0, "min": 0, "max": 5},
                      {"id": "eb_again", "type": "timer", "start": 0, "min": 0, "max": 9}, dict(GM.REST)]
     doc["things"] = [
@@ -109,15 +121,23 @@ def torpedo_bay(out):
          "mover": {"type": "straight", "speed": 2400, "direction": 270}},
         {"id": "torpedo", "picture": "orb", "animation": "fly", "team": "scenery", "depth": 15, "blend": "add",
          "mover": {"type": "straight", "speed": TORPEDO_SPEED, "direction": 270}, "trail": {"particles": "glow", "every_s": 0.04}},
-        {"id": "splash", "picture": "splash", "animation": "pop", "team": "scenery", "depth": 12}]
+        {"id": "splash", "picture": "splash", "animation": "pop", "team": "scenery", "depth": 12},
+        {"id": "fizzle", "picture": "fizzle", "animation": "pop", "team": "scenery", "depth": 2},
+        {"id": "lighthouse", "picture": "lighthouse", "animation": "lh0", "team": "scenery", "depth": 1},
+        {"id": "horizon", "picture": "horizon", "team": "scenery", "depth": 0}]
     for row, y, speed, right, _n, _at, _every in ROWS:
-        doc["things"].append({"id": "boat_" + row, "picture": "boat_" + row, "team": "scenery", "depth": {"far": 2, "mid": 4, "near": 6}[row],
-                              "mover": {"type": "straight", "speed": speed, "direction": 0 if right else 180}})
+        for k, f in enumerate(TIERS):
+            doc["things"].append({"id": "boat_%s%d" % (row, k), "picture": "boat_" + row, "team": "scenery",
+                                  "depth": {"far": 3, "mid": 4, "near": 6}[row],
+                                  "mover": {"type": "straight", "speed": int(speed * f), "direction": 0 if right else 180}})
     doc["things"].append({"id": "boat_eb", "picture": "boat_eb", "team": "scenery", "depth": 3,
                           "mover": {"type": "straight", "speed": EB_SPEED, "direction": 0}})
     spawns = []
     for row, y, _speed, right, n, at, every in ROWS:
-        spawns.append({"thing": "boat_" + row, "at_s": at, "every_s": every, "count": n, "x": -170 if right else 1530, "y": y})
+        for i in range(n):
+            t = round(at + i * every, 2)
+            spawns.append({"thing": "boat_%s%d" % (row, tier(t)), "at_s": t, "every_s": 1, "count": 1,
+                           "x": -170 if right else 1530, "y": y})
     rules = []
     for btn in ("left", "right", "action"):          # any button fires (the flippers too, as on the machine)
         rules.append({"when": {"event": "pressed", "button": btn},
@@ -132,13 +152,22 @@ def torpedo_bay(out):
     rules.append({"when": {"event": "value_crosses", "a": "torps", "dir": "down", "value": 0.5},
                   "then": [{"do": "remove", "on": "all", "target": "magazine"}, {"do": "set_value", "target": "last", "value": 1.2}]})
     rules.append({"when": {"event": "timer_ends", "a": "last"}, "then": [{"do": "win"}]})
-    for row in ("near", "mid", "far"):
+    for row, k in [(r, k) for r in ("near", "mid", "far") for k in range(len(TIERS))]:
         then = [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
                 {"do": "score", "value": POINTS[row]}, {"do": "change_value", "target": "hits", "value": 1},
                 {"do": "shake", "value": 4 if row == "near" else 3}, {"do": "sound", "target": "boom"}]
         if row == "far":
             then.append({"do": "change_value", "target": "far", "value": 1})
-        rules.append({"when": {"event": "touch", "a": "torpedo", "b": "boat_" + row}, "then": then})
+        rules.append({"when": {"event": "touch", "a": "torpedo", "b": "boat_%s%d" % (row, k)}, "then": then})
+    # a miss runs on to the far shore: the first three hit the lighthouse, the rest go out at the horizon
+    rules.append({"when": {"event": "touch", "a": "torpedo", "b": "horizon"},
+                  "then": [{"do": "spawn", "target": "fizzle", "at": "a"}, {"do": "remove", "on": "a"},
+                           {"do": "change_value", "target": "misses", "value": 1}]})
+    for k in (1, 2, 3):
+        rules.append({"when": {"event": "value_crosses", "a": "misses", "dir": "up", "value": k - 0.5},
+                      "then": [{"do": "animate", "on": "all", "target": "lighthouse", "animation": "lh%d" % k},
+                               {"do": "spawn", "target": "splash", "at": "xy", "x": A3.LIGHTHOUSE[0], "y": A3.LIGHTHOUSE[1] - 30},
+                               {"do": "shake", "value": 3 + 3 * k}, {"do": "sound", "target": "boom"}]})
     # three far-row hits bring the EB tug along the far row; missed, it comes round again
     eb_in = {"do": "spawn", "target": "boat_eb", "at": "xy", "x": -170, "y": FAR_Y}
     rules += [
@@ -157,7 +186,9 @@ def torpedo_bay(out):
          "then": [{"do": "score", "value": 10000}, {"do": "flash", "colour": "#ffffff"}, {"do": "sound", "target": "bonus"}]}]
     doc["phases"] = [{"id": "bay", "kind": "custom", "title": "TORPEDO BAY", "objective": "Any button fires. Lead the boats!",
                       "length_s": 20, "music": "surf", "background": [bg("bay")], "settings": {"health": 0},
-                      "place": [{"thing": "gz", "x": LAUNCH[0], "y": 768}, {"thing": "magazine", "x": LAUNCH[0], "y": LAUNCH[1]}],
+                      "place": [{"thing": "gz", "x": LAUNCH[0], "y": 768}, {"thing": "magazine", "x": LAUNCH[0], "y": LAUNCH[1]},
+                                {"thing": "lighthouse", "x": A3.LH_BOX[0], "y": A3.LH_BOX[1]},
+                                {"thing": "horizon", "x": LAUNCH[0], "y": A3.LIGHTHOUSE[1] - 40}],
                       "spawns": spawns, "rules": rules,
                       "win": [{"when": "survive_s", "value": 20}], "lose": []}]
     hi = "#ffe14d"
@@ -267,8 +298,8 @@ def blood_moon(out):
                                 {"thing": "beam_l", "x": gx - mx, "y": D_GROUND + my}]
                       + [{"thing": z, "x": x, "y": D_GROUND} for z, x in zones],
                       "rules": rules, "win": [{"when": "goal"}], "lose": [{"when": "health_gone"}],
-                      # the pack closes in faster and faster: 2.6 times as fast by the end of the wave
-                      "ramp": {"speed_from": 1, "speed_to": 2.6, "curve": "in"}}]
+                      # the pack closes in faster and faster: 4 times as fast by the end of the wave
+                      "ramp": {"speed_from": 1, "speed_to": 4.0, "curve": "in"}}]
     hi, blood = "#ffd0d0", "#ff3a3a"
     doc["hud"] = [
         {"id": "score", "part": "score", "x": 1332, "y": 14, "align": "right", "count_up": 0.4, "pop": True, **words()},

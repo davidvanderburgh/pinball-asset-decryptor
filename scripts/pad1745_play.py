@@ -15,6 +15,7 @@ from pinball_decryptor.core.video_mode import harness as Hs
 
 LEFT, RIGHT, ACTION, CLIP_DONE = 1, 2, 4, 8
 MAX = 30000
+MISSES = 3          # Torpedo Bay's planned play misses this many on purpose (the lighthouse takes them)
 
 
 def _run(runner, pack, seed, ib):
@@ -88,6 +89,13 @@ def torpedo_bay(runner, pack, doc, seed):
         raise SystemExit("Torpedo Bay plan: no start step lands the first torpedo")
     t0 = hits[len(hits) // 2]
     shots, score = [], 0
+    # three early misses on purpose, so the play shows them running on into the lighthouse
+    st = 30
+    while len(shots) < MISSES and st < 600:
+        if _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0] == score:
+            shots.append(st)
+            st += 50
+        st += 4
     for when, thing, travel in targets:
         want = int(round(when * 60))
         for d in (0, -2, 2, -4, 4, -6, 6, -9, 9, -12, 12, -16, 16):
@@ -103,7 +111,7 @@ def torpedo_bay(runner, pack, doc, seed):
             break
     # the EB tug comes after the third far hit (and any boat the pass above missed): each torpedo left over goes
     # to the first step that scores with it
-    start = min(shots)
+    start = min(shots[MISSES:] or shots)
     while len(shots) < 20:
         for st in range(start, max(shots) + 600, 2):
             if any(abs(st - s) < 3 for s in shots):

@@ -94,3 +94,19 @@ steps, f3ea871a4165ade7, the native's; Torpedo Bay (rig 1): won, 1591 steps, 770
 Re-proved (rig 1, hidden, muted, Godzilla LE 1.16): Blood Moon won, 1671 steps, the native's hash; Torpedo Bay won,
 40,500 (every boat, the tug, both bonuses), 1591 steps, the native's hash. The app's player replays both to the native
 hash; films and the share file made again.
+
+## Second retune (David, 2026-11-30: "at least four times as fast"; misses should not fly off the top)
+
+- Blood Moon's ramp now ends at 4x (was 2.6x).
+- Torpedo Bay: a straight mover does not feel a phase's ramp (the engine scales only what a kind moves itself), so
+  the boats speed up by tier instead: each row's boat is four things, 1x, 1.6x, 2.5x and 4x, and a boat launched in
+  each quarter of the 20 seconds is that quarter's (4x in the last five seconds). The EB tug runs at 520 px/s.
+- A miss runs on to the far shore: the torpedo launches straight below the bay's lighthouse (x 704) and shrinks and
+  fades as it goes; an invisible line at the horizon takes it with a little spray. The first three misses hit the
+  lighthouse: scorched, burning, then its top blown off and smoking (four frames of the patch it stands in), each
+  with a blast and a shake.
+- The planned play misses three times early on purpose, so the film shows the lighthouse go; it hits the other 17
+  (the 15-hit bonus, the EB tug).
+
+Re-proved (rig 2, hidden, muted, Godzilla LE 1.16): Blood Moon won, 1652 steps, the native's hash; Torpedo Bay won,
+28,000, 1372 steps, the native's hash. The app's player replays both to the native hash.

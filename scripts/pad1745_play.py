@@ -18,12 +18,17 @@ MAX = 30000
 MISSES = 3          # Torpedo Bay's planned play misses this many on purpose (the lighthouse takes them)
 
 
+def _seed(seed):
+    """The engine's seed argument: none for None (the run the starters' frozen recordings replay)."""
+    return [] if seed is None else ["--seed", str(seed)]
+
+
 def _run(runner, pack, seed, ib):
     fd, path = tempfile.mkstemp(suffix=".inputs")
     with os.fdopen(fd, "wb") as f:
         f.write(bytes(ib))
     try:
-        txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--inputs", path, "--max", str(MAX)])
+        txt = Hs.run_engine(runner, pack, _seed(seed) + ["--inputs", path, "--max", str(MAX)])
     finally:
         os.remove(path)
     events, _cues, _, end = Hs.parse(txt)
@@ -35,7 +40,7 @@ def _bot_head(runner, pack, seed):
     fd, path = tempfile.mkstemp(suffix=".inputs")
     os.close(fd)
     try:
-        txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--bot", "--record", path, "--max", str(MAX)])
+        txt = Hs.run_engine(runner, pack, _seed(seed) + ["--bot", "--record", path, "--max", str(MAX)])
         rec = open(path, "rb").read()
     finally:
         os.remove(path)
@@ -56,22 +61,28 @@ def _with_end(ib, events, clip_steps):
     return out
 
 
-def torpedo_bay(runner, pack, doc, seed):
-    import make_godzilla_video_modes_2 as M
+def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, spare=0):
+    """Torpedo Bay's planned play; ``launch`` (x, y) and ``speed`` (px/s) of the shot for another mode played the same
+    way (PAD-1757: the Lakeside Gallery starter), else Torpedo Bay's own; ``misses`` early misses on purpose, and
+    ``spare`` shots kept back from the spawned targets for one a rule spawns later (the gallery's prize boat)."""
+    misses = MISSES if misses is None else misses
+    if launch is None or speed is None:
+        import make_godzilla_video_modes_2 as M
+        launch, speed = launch or M.LAUNCH, speed or M.TORPEDO_SPEED
     head, clip_steps = _bot_head(runner, pack, seed)
     boats = {t["id"]: t for t in doc["things"]}
     pics = {p["id"]: p for p in doc["assets"]["pictures"]}
-    launch_y = M.LAUNCH[1]
+    launch_y = launch[1]
     targets = []                                          # (play seconds the torpedo must leave, thing)
     for sp in doc["phases"][0]["spawns"]:
         th = boats[sp["thing"]]
         v = th["mover"]["speed"]
         hb = pics[th["picture"]]["hitbox"]
         aim_y = sp["y"] + hb["y"] + hb["h"] * 0.5
-        travel = (launch_y - 40 - aim_y) / float(M.TORPEDO_SPEED)
+        travel = (launch_y - 40 - aim_y) / float(speed)
         for k in range(sp["count"]):
             ts = sp["at_s"] + k * sp["every_s"]
-            targets.append((ts + abs(M.LAUNCH[0] - sp["x"]) / float(v) - travel, sp["thing"], travel))
+            targets.append((ts + abs(launch[0] - sp["x"]) / float(v) - travel, sp["thing"], travel))
     targets.sort()
 
     def inputs(shots, t0):
@@ -91,7 +102,7 @@ def torpedo_bay(runner, pack, doc, seed):
     shots, score = [], 0
     # three early misses on purpose, so the play shows them running on into the lighthouse
     st = 30
-    while len(shots) < MISSES and st < 600:
+    while len(shots) < misses and st < 600:
         if _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0] == score:
             shots.append(st)
             st += 50
@@ -107,11 +118,11 @@ def torpedo_bay(runner, pack, doc, seed):
                 shots.append(st)
                 score = got
                 break
-        if len(shots) >= 20:
+        if len(shots) >= 20 - spare:
             break
     # the EB tug comes after the third far hit (and any boat the pass above missed): each torpedo left over goes
     # to the first step that scores with it
-    start = min(shots[MISSES:] or shots)
+    start = min(shots[misses:] or shots)
     while len(shots) < 20:
         for st in range(start, max(shots) + 600, 2):
             if any(abs(st - s) < 3 for s in shots):

@@ -30,7 +30,8 @@ import shot_pad232 as S  # noqa: E402
 import webui_shot  # noqa: E402
 
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
-STARTERS = ["night-harbour", "star-hopper", "rooftop-showdown"]
+LOOK = None
+STARTERS = ["night-harbour", "star-hopper", "rooftop-showdown", "lakeside-gallery", "wolf-moon"]
 
 
 def _project(scratch):
@@ -155,7 +156,8 @@ def _play_shots(url, repo, out_dir, prefix, guide):
         pg.wait_for_function("window.__padReady === true", timeout=90000)
         pg.evaluate("localStorage.setItem('pad.vmode.tour_seen', '1')")
         for sid in STARTERS:
-            slug = webui_shot.api(url, "vmodes.new_mode", sid.replace("-", " ").title(), None, sid)
+            # PAD-1757: LOOK, the look of its example art (passed only when set: older code takes four arguments)
+            slug = webui_shot.api(url, "vmodes.new_mode", sid.replace("-", " ").title(), None, sid, *([LOOK] if LOOK else []))
             webui_shot.api(url, "ui.select_tab", "vmodes")
             _wait(url, "vmodes", lambda s, slug=slug: s.get("slug") == slug and s.get("pictures"), "starter " + sid)
             time.sleep(1.5)

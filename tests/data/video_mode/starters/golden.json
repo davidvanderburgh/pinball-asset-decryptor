@@ -16,5 +16,17 @@
   "steps": 5965,
   "score": 26000,
   "shot_step": 3509
+ },
+ "lakeside-gallery": {
+  "hash": "dfdc752cca2bbc5a",
+  "steps": 1482,
+  "score": 30000,
+  "shot_step": 710
+ },
+ "wolf-moon": {
+  "hash": "d924c465febe9528",
+  "steps": 1652,
+  "score": 16000,
+  "shot_step": 795
  }
 }

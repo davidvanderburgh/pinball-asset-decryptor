@@ -141,7 +141,7 @@ def _new_slug(label, title):
     return s
 
 
-def new_video_mode(label, title="My video mode", kind=None, starter=None):
+def new_video_mode(label, title="My video mode", kind=None, starter=None, look=None):
     """A new video mode on the title: its document (a copy of a starter game when ``starter`` is given, PAD-1670; a
     whole mode of one ready-made phase when ``kind`` is, its placeholder art drawn into the folder) and the ``.mode``
     that plays it. Returns ``(slug, mode file)``."""
@@ -155,7 +155,7 @@ def new_video_mode(label, title="My video mode", kind=None, starter=None):
     doc_id = slug.replace("_", "-")         # the document's own id takes hyphens; the machine's file names underscores
     if starter:
         from ...core.video_mode import starters as ST
-        ST.copy_into(str(starter), md, doc_id, title)
+        ST.copy_into(str(starter), md, doc_id, title, look)   # look: its example art (PAD-1757)
     elif kind:
         from ...core.video_mode import kinds as K
         doc, art = K.new_doc(str(kind), doc_id, title)

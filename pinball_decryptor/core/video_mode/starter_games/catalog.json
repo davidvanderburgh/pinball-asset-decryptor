@@ -77,6 +77,34 @@
     }
    ],
    "preview": "rooftop-showdown/preview.png"
+  },
+  {
+   "id": "lakeside-gallery",
+   "title": "Lakeside Gallery",
+   "kind": "A shooting gallery on rule cards",
+   "blurb": "Boats cross the lake in three rows and any button fires one shot straight up, so lead them: 20 shots, the far rows pay more, an accuracy bonus, and a golden prize boat that lights an add-a-ball.",
+   "phases": [
+    {
+     "id": "gallery",
+     "kind": "custom",
+     "title": "Shooting gallery"
+    }
+   ],
+   "preview": "lakeside-gallery/preview.png"
+  },
+  {
+   "id": "wolf-moon",
+   "title": "Wolf Moon",
+   "kind": "Hold both sides",
+   "blurb": "Wolves come from the left and the right: the left flipper shoots left, the right flipper right. Five bolts to spare; let one reach you and it is over.",
+   "phases": [
+    {
+     "id": "night",
+     "kind": "defend",
+     "title": "Hold the road"
+    }
+   ],
+   "preview": "wolf-moon/preview.png"
   }
  ]
 }

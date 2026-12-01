@@ -1,7 +1,7 @@
-"""The starter video modes (PAD-1670): three whole games to start from, with placeholder art, music, sounds and clips
+"""The starter video modes (PAD-1670, PAD-1757): five whole games to start from, with placeholder art, music, sounds and clips
 made for PAD (scripts/make_video_mode_starters.py), copied into a project by the New mode wizard.
 
-- the catalog: three starters, each whole (every file its document names is there, an intro, a win and a loss clip,
+- the catalog: five starters, each whole (every file its document names is there, an intro, a win and a loss clip,
   nothing a build generates), small, and together covering what the reference shows;
 - each is played to a win by the engine's bot: the recorded winning run (tests/data/video_mode/starters), on the pack
   the machine and the app's player both play, replays to the same hash on the native engine, the WebAssembly one the
@@ -34,7 +34,7 @@ from pinball_decryptor.core.video_mode import art as A, compiler, document as D,
 
 DATA = os.path.join(eng.DATA, "starters")
 GOLD = os.path.join(DATA, "golden.json")
-IDS = ["night-harbour", "star-hopper", "rooftop-showdown"]
+IDS = ["night-harbour", "star-hopper", "rooftop-showdown", "lakeside-gallery", "wolf-moon"]
 MAX = 20000
 WON = "1"            # the engine's END line: outcome 1 is won
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
@@ -86,7 +86,7 @@ def events(out):
 
 
 # ---- the catalog ----------------------------------------------------------------------------------------------
-def test_three_starters_each_whole():
+def test_five_starters_each_whole():
     cat = ST.catalog()
     assert [c["id"] for c in cat] == IDS
     for c in cat:
@@ -98,7 +98,8 @@ def test_three_starters_each_whole():
         named = [x["file"] for k in ("pictures", "sounds", "clips") for x in doc["assets"].get(k) or []]
         assert named and all(os.path.isfile(os.path.join(folder, *f.split("/"))) for f in named), named
         assert not os.path.isdir(os.path.join(folder, "machine"))          # nothing a build makes
-        size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(folder) for n in ns)
+        size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(folder) for n in ns
+                   if os.sep + "looks" not in r[len(folder):] + os.sep)
         assert size < 2_500_000, (c["id"], size)
         assert "placeholder" in doc["notes"]
 
@@ -120,8 +121,9 @@ def test_each_has_an_intro_a_win_and_a_loss_clip():
 def test_together_they_cover_what_the_reference_shows():
     kinds = {p["kind"] for sid in IDS for p in D.load(doc_path(sid))["phases"]}
     # steer and shoot, a boss's weak points, alternate to charge; thrust flight, pull away; rhythm, sequences,
-    # fast dodges, a shield held
-    assert {"chase", "boss", "alternate", "thrust", "tug", "rhythm", "sequence", "dodge", "shield"} <= kinds
+    # fast dodges, a shield held; a shooting gallery made of rule cards and both sides held (PAD-1757)
+    assert {"chase", "boss", "alternate", "thrust", "tug", "rhythm", "sequence", "dodge", "shield", "custom",
+            "defend"} <= kinds
 
 
 # ---- played to a win ------------------------------------------------------------------------------------------
@@ -361,20 +363,134 @@ def test_the_tab_makes_one_from_a_starter_and_swaps_its_files(tmp_path):
         assert w.state("vmodes")["starter"] is None
 
 
+# ---- looks of the example art (PAD-1757) -----------------------------------------------------------------------
+def _frame_size(path, frames):
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size, im.width // max(1, int(frames or 1))
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_every_starter_has_a_detailed_look_the_same_shape_as_the_drawn(sid):
+    looks = next(c for c in ST.catalog() if c["id"] == sid)["looks"]
+    assert [x["id"] for x in looks] == ["simple", "detailed"] and all(os.path.isfile(x["preview"]) for x in looks)
+    folder = ST.folder(sid)
+    base = os.path.join(folder, "looks", "detailed")
+    with open(os.path.join(base, "look.json"), encoding="utf-8") as f:
+        m = json.load(f)
+    doc = D.load(doc_path(sid))
+    pics = {p["id"]: p for p in doc["assets"]["pictures"]}
+    assert m["pictures"] and set(m["pictures"]) <= set(pics)
+    for pid, rel in m["pictures"].items():          # the same size and frames: the same hitboxes and runs
+        mine = _frame_size(os.path.join(base, *rel.split("/")), pics[pid].get("frames"))
+        drawn = _frame_size(os.path.join(folder, *pics[pid]["file"].split("/")), pics[pid].get("frames"))
+        assert mine == drawn, (pid, mine, drawn)
+    assert set(m["clips"]) == {c["id"] for c in doc["assets"]["clips"]}
+    assert all(os.path.isfile(os.path.join(base, *r.split("/"))) for r in m["clips"].values())
+    size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(base) for n in ns)
+    assert size < 3_500_000, size
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_golden_win_in_the_detailed_look(sid, tmp_path):
+    md = str(tmp_path / "modes" / sid)
+    doc = ST.copy_into(sid, md, sid, "", "detailed")
+    st = doc["editor"]["starter"]
+    assert st["look"] == "detailed" and set(st["looks"]) == {"simple", "detailed"}
+    assert any(p["file"].startswith("detailed/") for p in doc["assets"]["pictures"])
+    g = gold()[sid]
+    end = eng.end_of(eng.run(eng.native(), machine_pack(sid, md), "--inputs", inputs_of(sid), "--max", MAX).stdout)
+    assert (end["outcome"], end["hash"], int(end["steps"])) == (WON, g["hash"], g["steps"])
+
+
+def test_switching_looks_keeps_the_persons_own_art(tmp_path):
+    from PIL import Image
+    md = str(tmp_path / "modes" / "lake")
+    doc = ST.copy_into("lakeside-gallery", md, "lake", "Lake")
+    held = ST.placeholders(md, doc)
+    of = held["of"]
+    assert held["look"] == "simple" and [x["id"] for x in held["looks"]] == ["simple", "detailed"]
+    assert held["left"] == of                        # the other look's files are not counted twice
+    simple = {p["id"]: p["file"] for p in doc["assets"]["pictures"]}
+    n = ST.switch_look(doc, md, "detailed")
+    m = doc["editor"]["starter"]["looks"]["detailed"]
+    assert n == len(m["pictures"]) + len(m["clips"])
+    assert {p["id"]: p["file"] for p in doc["assets"]["pictures"] if p["id"] in m["pictures"]} == m["pictures"]
+    held = ST.placeholders(md, doc)
+    assert held["look"] == "detailed" and held["of"] == of and held["left"] == of
+    # one swapped for the person's own: back in Simple it stays theirs, the rest go back
+    src = str(tmp_path / "boat.png")
+    Image.new("RGBA", (100, 72), (200, 30, 90, 255)).save(src)
+    A.save_sprite(md, doc, "boat_far", A.import_art("picture", src))
+    own = next(p["file"] for p in doc["assets"]["pictures"] if p["id"] == "boat_far")
+    assert ST.switch_look(doc, md, "simple") == n - 1
+    now = {p["id"]: p["file"] for p in doc["assets"]["pictures"]}
+    assert now["boat_far"] == own and all(now[k] == v for k, v in simple.items() if k != "boat_far")
+    assert ST.placeholders(md, doc)["left"] == of - 1
+    assert ST.switch_look(doc, md, "no-such-look") is None
+    # a mode made before looks: no switch
+    old = ST.copy_into("lakeside-gallery", str(tmp_path / "modes" / "old"), "old", "Old")
+    old["editor"]["starter"].pop("looks")
+    assert ST.switch_look(old, str(tmp_path / "modes" / "old"), "detailed") is None
+
+
+def test_the_tab_switches_the_look_and_undo_takes_it_back(tmp_path):
+    from tests.webui_harness import web_app
+    project = _project(str(tmp_path / "proj"))
+    with web_app(tmp_path, mfr="stern") as w:
+        w.run(lambda: w.window.write_assets_var.set(project))
+        w.drain()
+        assert w.call("vmodes.refresh") is True
+        assert all(len(s["looks"]) == 2 for s in w.state("vmodes")["starters"])
+        slug = w.call("vmodes.new_mode", "Moon", None, "wolf-moon", "detailed")
+        md = os.path.join(project, "modes", slug)
+        files = lambda: {p["id"]: p["file"] for p in D.load(os.path.join(md, "video_mode.json"))["assets"]["pictures"]}
+        assert w.state("vmodes")["starter"]["look"] == "detailed" and files()["night"].startswith("detailed/")
+        assert w.call("vmodes.starter_look", "simple") is True
+        assert w.state("vmodes")["starter"]["look"] == "simple" and files()["night"] == "art/night.png"
+        w.call("vmodes.edit_undo")
+        assert w.state("vmodes")["starter"]["look"] == "detailed" and files()["night"].startswith("detailed/")
+        assert w.call("vmodes.starter_look", "nope") is False
+
+
 # ---- regenerating the frozen runs -----------------------------------------------------------------------------
+def planned(sid, pack):
+    """The winning buttons of a starter the bot plays badly, or None for the bot's own. The bot plays a rule-card
+    phase by pressing Action ten times a second: Lakeside Gallery's 20 shots are gone in two seconds and nothing is
+    hit, so its recording is PAD-1745's planned play (scripts/pad1745_play.py), leading the boats: one miss into the
+    horizon, the accuracy bonus, and a shot kept back for the golden prize boat (PAD-1757)."""
+    if sid != "lakeside-gallery":
+        return None
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import make_video_mode_starters as MS
+    import pad1745_play as PP
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "m.pack")
+        with open(p, "wb") as f:
+            f.write(pack)
+        return PP.torpedo_bay(eng.native(), p, D.load(doc_path(sid)), None, MS.LG_LAUNCH, MS.LG_SHOT_SPEED,
+                              misses=1, spare=1)
+
+
 def regenerate():
     os.makedirs(DATA, exist_ok=True)
     out = {}
     for sid in IDS:
         pack = machine_pack(sid)
         rec = os.path.join(DATA, sid + "_bot.inputs")
-        r = eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout
+        plan = planned(sid, pack)
+        if plan is None:
+            r = eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout
+        else:
+            with open(rec, "wb") as f:
+                f.write(plan)
+            r = eng.run(eng.native(), pack, "--inputs", rec, "--max", MAX).stdout
         end = eng.end_of(r)
         assert end["outcome"] == WON, (sid, end)
         evs = events(r)
         starts = [e[0] for e in evs if e[1] == 3]                   # phase starts
         ends = [e[0] for e in evs if e[1] in (4, 5)]
-        shot = (starts[1] + ends[1]) // 2 if len(starts) > 1 else starts[0] + 600
+        shot = (starts[1] + ends[1]) // 2 if len(starts) > 1 else (starts[0] + ends[0]) // 2
         out[sid] = {"hash": end["hash"], "steps": int(end["steps"]), "score": int(end["score"]),
                     "shot_step": shot}
         print(sid, out[sid])

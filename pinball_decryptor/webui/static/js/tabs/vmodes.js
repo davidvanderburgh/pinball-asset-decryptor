@@ -13,7 +13,7 @@ import { PixelEditor } from "./pixel_edit.js";
 import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
 import { SoundCard } from "./vmodes_sound.js";
-import { StarterCards, useStarters } from "./modes_new.js";
+import { StarterCards, LookSwitch, useStarters, useStarterLook } from "./modes_new.js";
 
 export const css = true;
 
@@ -128,18 +128,20 @@ function NewMode() {
   const [name, setName] = useState("");
   const starters = useStarters();
   const [pick, setPick] = useState(null);
+  const [look, setLook] = useStarterLook(starters);
   if (!open) return html`<${Button} icon="plus" title="Start a new video mode: from a ready-made game you can play at once, or from nothing" onClick=${() => setOpen(true)}>New video mode<//>`;
   const sid = pick === null ? (starters[0] ? starters[0].id : "") : pick;
   const st = starters.find((x) => x.id === sid);
   const title = name.trim() || (st ? st.title : "");
   const close = () => { setOpen(false); setName(""); setPick(null); };
-  const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null); close(); };
+  const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null, look); close(); };
   return html`<${Modal} title="New video mode" icon="play" wide cls="vm-new" onClose=${close}
       footer=${html`<span class="grow"></span><${Button} title="Close without making a mode (Escape)" onClick=${close}>Cancel<//>
         <${Button} kind="primary" icon="play" disabled=${!title} title="Make the mode and open it here, ready to edit and to play" onClick=${go}>Make it<//>`}>
     <div class="stack" style="gap:12px">
       <div class="nmw-sub">Start from this</div>
-      <${StarterCards} list=${starters} pick=${sid} onPick=${setPick} />
+      <${StarterCards} list=${starters} pick=${sid} onPick=${setPick} look=${look} />
+      ${st ? html`<${LookSwitch} list=${starters} look=${look} setLook=${setLook} />` : null}
       <label class="stack" style="gap:4px"><span class="lbl">What is it called?</span>
         <${Field} value=${name} placeholder=${st ? st.title : "Its name"} autoFocus onChange=${setName} maxLength=${40}
           title="What the mode is called: on its title card, in the app and in the game's list. Left blank, it takes the starter's name"
@@ -177,6 +179,13 @@ function StarterNote({ s, pics, onShow }) {
         <b>Make ${st.title} your own: swap its art first</b>
         <div class="small muted wrap">It plays as it is, but everything in it is placeholder made for PAD. Still to swap: ${what.join(", ")} (of ${st.of}). Bring your own in for each: anything that uses it, uses yours.</div>
       </div>
+      ${(st.looks || []).length > 1 ? html`<div class="vm-starter-look row" data-look=${st.look} style="gap:6px;align-items:center;flex:none">
+        <span class="small muted" style="white-space:nowrap">Example art</span>
+        <${Seg} value=${st.look} disabled=${s.running} onChange=${(v) => call("vmodes.starter_look", v)}
+          options=${st.looks.map((l) => ({ value: l.id, label: l.title,
+            title: "Show the example art " + (l.id === "simple" ? "as plain drawn shapes" : "as painted pictures made for PAD")
+              + ": every picture and clip still a placeholder changes; one you swapped stays yours (Undo takes it back)" }))} />
+      </div>` : null}
       <${Button} size="sm" kind="ghost" title="Go down to this mode's pictures, where each placeholder can be swapped for your own art" onClick=${onShow}>Show the pictures<//>
       <${Button} size="sm" kind="ghost" icon="x" title="Hide this note (it stays hidden for this mode; Undo brings it back)"
         onClick=${() => call("vmodes.starter_note", true)} />

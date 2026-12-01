@@ -2033,9 +2033,13 @@ def patch(script, m):
     route_b2s(lines, rep)
     had["PadLoadEM"] = early_b2s(lines, rep)
     own_lamp_reads(lines, rep)
-    had["PadFullColour"] = full_colour_lights(script)
+    # PAD-1767: the map's `full_colour` overrules the guess - John Wick's
+    # SetLightColor dims Color, but its arrows are white art, and a lit
+    # colour came out a pale pink a player could not tell from white
+    had["PadFullColour"] = bool(m.get("full_colour", full_colour_lights(script)))
     if had["PadFullColour"]:
-        rep.append("lit RGB inserts take their colour whole (the script's SetLightColor sets Color = ColorFull)")
+        rep.append("lit RGB inserts take their colour whole (%s)" % (
+            "the map's full_colour" if "full_colour" in m else "the script's SetLightColor sets Color = ColorFull"))
     stub = pup_stub(lines, rep, force=m.get("pup_stub") == "always") if m.get("pup_stub") else ""
     # PAD-1187: on by default for every table. A FlexDMD (or UltraDMD) a PC
     # has installed opens its own DMD window, and on John Wick it sat over

@@ -732,6 +732,11 @@ Four more map fields (PAD-859), all in the generated script:
   has no light for (Bond's rocket ring and right orbit arrow).
 * `dark`: lights the machine has no LED for, held off, so a light the
   shadow game left on cannot stay on.
+* `full_colour`: `true` gives a lit RGB insert its colour over the whole
+  light (Color = ColorFull), `false` a dim Color beside a full ColorFull.
+  Without it the table's own SetLightColor decides (PAD-1101). John Wick's
+  arrows are white art, and the dim Color made every colour a pale pink
+  (PAD-1767).
 * `lamp_calls`: `{name: {"leds", "call", "arg", "show"}}` for an insert the
   table shows with something other than a Light (Batman's Catwoman
   billboards are fader bulbs, its pops are plastic images): `call` is a sub

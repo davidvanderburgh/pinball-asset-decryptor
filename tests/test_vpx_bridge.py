@@ -3944,7 +3944,7 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["preferred"] and not le["preferred"] and pro["model"] == "Pro"
     assert pro["output"] == le["output"] and pro["detect"] == le["detect"]
     # the LE numbers its switches higher past the car's five and the drop target
-    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit"}
+    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit", "Target11"}
     for obj in shared:
         p, e = pro["switches"][obj], le["switches"][obj]
         assert p["name"] == e["name"] and p["event"] == e["event"], obj
@@ -3956,7 +3956,10 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
     assert pro["retrofit_triggers"] == le["retrofit_triggers"]
-    assert set(le["switches"]) - set(pro["switches"]) == {"Target11"}
+    assert set(le["switches"]) == set(pro["switches"])
+    # PAD-1767: the standup in front of the car is a car hit on the Pro too
+    assert pro["switches"]["Target11"]["id"] == le["switches"]["Target11"]["id"] == 77
+    assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")
     # the same three kickers on the machine's coils; the lock is the LE's
     assert sorted(k for k in pro["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
     lock = le["saucers"]["Karche"]
@@ -6437,6 +6440,36 @@ def test_shadow_rgb_insert_colour_follows_the_tables_own_set_light_color():
     out, rep = vs.patch(MINI_TRIBUTE + DIM_COLOUR_SLC, m)
     assert dim in out and "\tPadDim = v\n" not in out
     assert not any("take their colour whole" in r for r in rep)
+    # PAD-1767: the map's full_colour overrules the script, either way
+    m["full_colour"] = True
+    out, rep = vs.patch(MINI_TRIBUTE + DIM_COLOUR_SLC, m)
+    assert "\tPadDim = v\n" in out and dim not in out
+    assert any("the map's full_colour" in r for r in rep)
+    m["full_colour"] = False
+    out, rep = vs.patch(MINI_TRIBUTE + FULL_COLOUR_SLC, m)
+    assert dim in out and "\tPadDim = v\n" not in out
+
+
+def test_john_wick_spinner_car_center_ramp_and_arrows_pad1767():
+    """PAD-1767 (Mike St P): the left spinner counted once a pass where the
+    machine's opto reads every turn; the table's bonus rules moved the car
+    and raised a target in front of it; the center ramp's switch was a gate
+    on the floor under the ramp, which no ramp ball passes (the ramp's own
+    trigger, Tenemy5, is where it turns right); the lit arrows read as a pale
+    pink over their white art, so they take their colour whole."""
+    for m in _john_wick_maps():
+        sw = m["switches"]
+        assert sw["Spinner2"]["event"] == "spin" and sw["Spinner2"]["id"] == 52
+        assert "Gate001" not in sw and sw["Tenemy5"]["name"].startswith("CENTER RAMP EXIT OPTO")
+        assert sw["Tenemy5"]["id"] == (80 if m["model"] == "Pro" else 85)
+        assert "\nTenemy5.Enabled = 1 " in m["extra_vbs"]
+        assert "Tenemy5.Enabled = 0" in m["neuter"], "the table's mission code must not turn it off"
+        assert "UpdateBonusXLights" in m["quiet_subs"]
+        assert m["full_colour"] is True
+        marks = {k.get("absent") or k.get("old") for k in m["repatch"]}
+        car = [k for k in m["repatch"] if "PAD-1767: the car" in k.get("since", "")]
+        assert len(car) == 1 and car[0]["absent"].strip() in m["extra_vbs"]
+        assert {"PadDim = v", "Tenemy5.Enabled = 1", "Sub Spinner2_Spin : PadPassSw 1052"} <= marks
 
 
 def _vbs_with_vpx_lights(code, calls):

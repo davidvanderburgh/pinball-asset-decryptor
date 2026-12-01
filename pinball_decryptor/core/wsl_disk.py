@@ -684,8 +684,26 @@ def _is_rig_path(path):
 # Delete staging (fast, non-disruptive, no admin needed)
 # ---------------------------------------------------------------------------
 
+#: PAD-1755: what a Spooky multi-boot proof (tools/spooky_emu/machine_sim.sh
+#: before PAD-1755) installed into a slot's settings folder
+#: ``pad_spooky/nv<N>/<title>/game``: the launcher's ``pad`` (the stock game
+#: whole, 2-5 GB a title), its ``backup``, and the update and assets in
+#: ``code``.  A plain run binds the game over ``code/uptest`` and
+#: ``code/assets``, so none of it is used; the settings, audits and scores
+#: beside it are never these paths.
+SPK_PROOF_PARTS = ("pad", "backup", "code/uptest", "code/assets")
+_SPK_PROOF_RE = re.compile(
+    r"^/var/tmp/pad_spooky/nv\d+/[A-Za-z0-9_.+\-]+/game/(%s)$"
+    % "|".join(re.escape(x) for x in SPK_PROOF_PARTS))
+
+
+def is_spooky_proof_part(path):
+    """One part of a multi-boot proof install in a Spooky settings folder."""
+    return bool(_SPK_PROOF_RE.match(path)) and ".." not in path.split("/")
+
+
 def _is_safe_staging_path(path):
-    if _is_rig_path(path):
+    if _is_rig_path(path) or is_spooky_proof_part(path):
         return True
     return (any(path.startswith(p) for p in _ALLOWED_PREFIXES)
             and bool(_SAFE_PATH_RE.match(path))
@@ -720,7 +738,8 @@ def delete(paths):
                 "using %s - let it finish first; nothing was deleted."
                 % ", ".join(busy))
     roots = sorted({_RIG_PATH_RE.match(p).group(1) for p in paths
-                    if _is_rig_path(p)})
+                    if _is_rig_path(p)}
+                   | {"pad_spooky" for p in paths if is_spooky_proof_part(p)})
     if roots:
         busy = _wsl_script(_RIG_BUSY % " ".join(roots), timeout=60).split()
         if busy:

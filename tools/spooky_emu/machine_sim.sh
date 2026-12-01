@@ -1,8 +1,9 @@
 #!/bin/bash
 # machine_sim.sh <stock update> [<work dir>] - the Spooky multi-boot proven in the rig, end to
 # end (PAD-980, MULTIBOOT.md): a marked build of the update (spkmarkmod.py) and the stock one
-# made into ONE multi-boot update (mkspkmulti.py), installed into this slot's /game the way
-# the title's own install leaves it, then two power-ups through the title's start command
+# made into ONE multi-boot update (mkspkmulti.py), installed into a /game of its own (<work
+# dir>/game, the slot's settings copied in - PAD-1755) the way the title's own install
+# leaves it, then two power-ups through the title's start command
 # (run_game.sh, SPK_MACHINE=1: /game is one file system, as on the cabinet):
 #
 #   1  the launcher moves pad/ to /game/pad, makes b1, the menu comes up on the screen with
@@ -60,49 +61,57 @@ MULTI=$W/multi/$(basename "$UPD")
 python3 "$T/mkspkmulti.py" verify --zip "$MULTI" && pass "the update verifies" || fail "verify"
 
 # ---- the install, as the title's own leaves it --------------------------------------
-echo "== install it into the slot's /game"
+echo "== install it into the proof's /game ($W/game)"
 NV=$SPK_ROOT/nv$SPK_SLOT/$TITLE
-rm -rf "$NV/game/code" "$NV/game/pad" "$NV/game/backup"
-# PAD-1704: the install is the proof's, not the slot's settings. Left behind it kept the
-# stock game WHOLE (pad/b0 + stock_assets) in nv<slot>/<title> for good - 20 GB in nv1 on
-# 2026-11-29, where the space keeper never looks. On the way out (pass, fail or killed) it
-# goes, with the update builds in $W; the shots and logs stay. MSIM_KEEP=1 keeps it all.
+# PAD-1755: the install is the proof's, in its work folder - never the slot's settings
+# folder, where the launcher's pad/b0 (the stock game whole: 5 GB for Beetlejuice) stayed
+# for good when a run was killed (17.8 GB in nv1).  It starts with the slot's saved
+# settings and scores, as a machine that is updated has them, so the checks that the stock
+# game's own are kept aside have something to keep; what the proof's game writes stays here.
+GD=$W/game
+rm -rf --one-file-system "$GD"
+mkdir -p "$GD"
+[ -d "$NV/game" ] && tar -C "$NV/game" --exclude=./pad --exclude=./backup --exclude=./code/uptest \
+    --exclude=./code/assets -cf - . | tar -C "$GD" -xf -
+export SPK_GAME_DIR=$GD
+# On the way out (pass, fail or killed) the install goes, with the update builds in $W; the
+# shots and logs stay.  MSIM_KEEP=1 keeps it all.  A run killed outright leaves it in $W,
+# which Manage disk space lists as a leftover and the space keeper removes.
 msim_tidy() {
     [ "${MSIM_KEEP:-0}" = 1 ] && return
     bash "$T/stop.sh" >/dev/null 2>&1; bash "$T/killgame.sh" >/dev/null 2>&1
-    rm -rf --one-file-system "$NV/game/code" "$NV/game/pad" "$NV/game/backup" \
-        "$W/mod" "$W/multi" "$W/update" "$W/cache" "$W/sel"
+    rm -rf --one-file-system "$GD" "$W/mod" "$W/multi" "$W/update" "$W/cache" "$W/sel"
 }
 trap msim_tidy EXIT
-mkdir -p "$W/update" "$NV/game/code/uptest"
+mkdir -p "$W/update" "$GD/code/uptest"
 TAR=$(cd "$T" && python3 -c "import sys, mkspkmulti as m; print(m.SpkUpdate(sys.argv[1]).tar_path(sys.argv[2]))" "$MULTI" "$W/cache" | tail -1)
 tar -xf "$TAR" -C "$W/update" || { echo "machine_sim: cannot unpack the update" >&2; exit 1; }
 if [ "$LAYOUT" = flat ]; then
-    cp -a "$W/update/." "$NV/game/code/uptest/"            # .profile: gcp -rf /game/update/* uptest/
+    cp -a "$W/update/." "$GD/code/uptest/"            # .profile: gcp -rf /game/update/* uptest/
 else
-    cp -a "$W/update/uptest/." "$NV/game/code/uptest/"
+    cp -a "$W/update/uptest/." "$GD/code/uptest/"
     case "$TITLE" in
         h78|um)   # the helper moves only what the update carries: the stock assets and config stay
             for d in assets config; do
-                [ -d "$SPK_CACHE/$BUILD/$d" ] && cp -al "$SPK_CACHE/$BUILD/$d" "$NV/game/code/$d"
+                [ -d "$SPK_CACHE/$BUILD/$d" ] && cp -al "$SPK_CACHE/$BUILD/$d" "$GD/code/$d"
             done ;;
         *)        # the profile empties them and copies the update's (it has none)
-            mkdir -p "$NV/game/code/assets" "$NV/game/code/config" ;;
+            mkdir -p "$GD/code/assets" "$GD/code/config" ;;
     esac
 fi
-chmod +x "$NV/game/code/uptest/main.x86_64"
-touch "$NV/game/code/uptest/.update_file"
+chmod +x "$GD/code/uptest/main.x86_64"
+touch "$GD/code/uptest/.update_file"
 rm -rf "$W/update"
-head -3 "$NV/game/code/uptest/main.x86_64" | grep -q "multi-boot launcher" && pass "uptest/main.x86_64 is the launcher" \
+head -3 "$GD/code/uptest/main.x86_64" | grep -q "multi-boot launcher" && pass "uptest/main.x86_64 is the launcher" \
     || fail "uptest/main.x86_64 is not the launcher"
 
 ctl() { python3 -c "
 import socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall((sys.argv[2] + '\n').encode()); s.recv(200)" \
     "$SPK_RIG/ctl.sock" "$1"; }
-sw_of() { sed -n "s/^$1=//p" "$NV/game/pad/spk.conf" | tail -1; }
+sw_of() { sed -n "s/^$1=//p" "$GD/pad/spk.conf" | tail -1; }
 power_up() {    # power_up <n> <press: yes|no>
-    local n=$1 press=$2 log=$NV/game/pad/padselect.log i
+    local n=$1 press=$2 log=$GD/pad/padselect.log i
     echo "== power-up $n"
     rm -f "$W/run$n.out"
     # the last power-up's log would answer for this one before the launcher rotates it
@@ -131,12 +140,12 @@ power_up() {    # power_up <n> <press: yes|no>
 }
 
 # ---- 1 ------------------------------------------------------------------------------
-G=$NV/game
+G=$GD
 STOCK_SCORES=$(cat "$G/highscores.config" 2>/dev/null)
 power_up 1 yes
-L=$NV/game/pad/padselect.log
-[ -d "$NV/game/pad/b1" ] && [ ! -e "$NV/game/code/uptest/pad" ] && grep -q "moved there from the update" "$L" \
-    && pass "1: pad/ moved to /game/pad, b1 made" || fail "1: pad/b1 ($(ls "$NV/game" | tr '\n' ' '))"
+L=$GD/pad/padselect.log
+[ -d "$GD/pad/b1" ] && [ ! -e "$GD/code/uptest/pad" ] && grep -q "moved there from the update" "$L" \
+    && pass "1: pad/ moved to /game/pad, b1 made" || fail "1: pad/b1 ($(ls "$GD" | tr '\n' ' '))"
 grep -q "buttons: .* reader pid" "$L" \
     && pass "1: $(grep -o 'buttons: .*' "$L")" || fail "1: no button reader"
 grep -q "choice '1'" "$L" && pass "1: RIGHT + START on the board picked card 1" || fail "1: the pick ($(grep -o "choice '.*'" "$L"))"
@@ -159,9 +168,9 @@ if [ -n "$EXTRA" ]; then
     [ -f "$G/pad/b1/$dll" ] && ! cmp -s "$G/pad/b0/$dll" "$G/pad/b1/$dll" \
         && pass "1: b1 runs the other game's own code" || fail "1: b1's code is b0's"
 else
-    lk=$(readlink "$NV/game/code/uptest/PAD_MULTIBOOT_MARK")
-    [ "$lk" = /game/pad/live/uptest/PAD_MULTIBOOT_MARK ] && [ "$(readlink "$NV/game/pad/live")" = b1 ] \
-        && [ "$(cat "$NV/game/pad/b1/uptest/PAD_MULTIBOOT_MARK" 2>/dev/null)" = "PAD-980 marked build" ] \
+    lk=$(readlink "$GD/code/uptest/PAD_MULTIBOOT_MARK")
+    [ "$lk" = /game/pad/live/uptest/PAD_MULTIBOOT_MARK ] && [ "$(readlink "$GD/pad/live")" = b1 ] \
+        && [ "$(cat "$GD/pad/b1/uptest/PAD_MULTIBOOT_MARK" 2>/dev/null)" = "PAD-980 marked build" ] \
         && pass "1: uptest shows b1's own file (-> $lk, live = b1)" || fail "1: uptest does not show b1's mark ('$lk')"
 fi
 sleep 5
@@ -170,12 +179,12 @@ bash "$T/stop.sh" >/dev/null 2>&1; bash "$T/killgame.sh" >/dev/null 2>&1
 
 # ---- 2 ------------------------------------------------------------------------------
 power_up 2 no
-L=$NV/game/pad/padselect.log
+L=$GD/pad/padselect.log
 grep -q "making it" "$L" && fail "2: b1 made again" || pass "2: b1 not made again"
 grep -q "starting b1" "$L" && pass "2: the countdown booted the remembered b1" || fail "2: $(grep -o 'starting .*' "$L")"
 spk_attract && pass "2: $TITLE in attract" || fail "2: no attract"
 bash "$T/stop.sh" >/dev/null 2>&1; bash "$T/killgame.sh" >/dev/null 2>&1
-cp "$NV/game/pad/padselect.log" "$W/padselect2.log" 2>/dev/null
+cp "$GD/pad/padselect.log" "$W/padselect2.log" 2>/dev/null
 
 # ---- 3 (two games): LEFT + START, back to the stock game and its own files ---------
 if [ -n "$EXTRA" ]; then

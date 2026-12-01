@@ -4010,6 +4010,14 @@ def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=Non
             ments = [e for e in debugfs_ls(p2_image, MEDIA_DIR) if e[4] not in (".", "..")]
             existing_media = [e[4] for e in ments]
             reclaim += sum(e[5] for e in ments)
+    if mode_sets is not None:
+        # PAD-1715: a list replaces every mode set p2 carries (mode_set_commands removes each file first), so the old
+        # sets' room is free again: counting only the menu's files refused re-injecting the same 120 MB of modes into
+        # a p2 that held them with 70 MB to spare
+        for sub, names in sorted((_existing_mode_sets(p2_image) or {}).items()):
+            d = "%s/%s" % (MODES_DIR, sub)
+            reclaim += sum(e[5] for e in debugfs_ls(p2_image, d)
+                           if e[4] in names and not statmod.S_ISDIR(e[1]))
     staged_bytes = sum(os.path.getsize(s) for (s, _c, _m) in items)
     # PAD-226: the extra images' own mode sets land on this p2 too
     staged_bytes += sum(len(data) for ms in (mode_sets or [])[1:] if carries_modes(ms)

@@ -211,3 +211,11 @@ def test_the_grid_rule_compiled(tmp_path):
                    "100000000100 100100100100 "          # Off / Normal only
                    "111000000111 100111000100 100000111100 111111111111 "   # Standard / Co-op / Teams only / All
                    "301 012230")                         # fallbacks (0: none; the game's own Normal); groups
+
+
+def test_the_write_says_what_the_grid_offers():
+    mask = CP.GRID_STOCK & ~(0b111 << 6) & ~CP.grid_bit("coop", "characters") | CP.grid_bit("challenge", "characters")
+    assert CP.grid_words(mask) == ("Standard Normal, Characters, Enhanced; Co-op Normal, Enhanced; Teams none (not on "
+                                   "the start menu); Challenges Normal, Characters")
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    assert "CP.grid_words(CP.load_grid(project))" in inspect.getsource(MW.coop_into)

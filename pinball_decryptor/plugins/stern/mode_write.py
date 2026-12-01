@@ -2103,6 +2103,9 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         result.lines.append("co-op play: %s" % CP.A64_LEFT_OUT)
         return result
     result.lines.append("co-op play: %s" % CP.HOW)
+    if CP.load_grid(project) != CP.GRID_STOCK:           # Nathan Hestley (2026-12-01): the Co-op & Teams grid
+        result.lines.append("co-op play: the styles each game offers (the Co-op & Teams grid): %s"
+                            % CP.grid_words(CP.load_grid(project)))
     place = CP.load_place(project) if setting and not a64 else "start"
     if place == "alt":                                   # Simon (2026-11-28, with Nathan Hestley)
         result.lines.append("co-op play: switched in the service menu by ALTERNATIVE MODES, 2 by default. 0 Off: no "

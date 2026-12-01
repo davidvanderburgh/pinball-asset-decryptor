@@ -364,6 +364,15 @@ def save_grid(project, group, style, on):
     return was
 
 
+def grid_words(mask):
+    """The Write's words for *mask*: each game and the styles it offers ("not on the start menu" for none)."""
+    out = []
+    for g in GRID_GROUPS:
+        got = [STYLE_LABELS[st] for st in STYLES_DEFAULT if mask & grid_bit(g, st)]
+        out.append("%s %s" % (GRID_GROUP_LABELS[g], ", ".join(got) if got else "none (not on the start menu)"))
+    return "; ".join(out)
+
+
 def grid_line(project):
     """coop.cfg's ``grid`` line ("" for :data:`GRID_STOCK`: the runtime's own default)."""
     mask = load_grid(project)

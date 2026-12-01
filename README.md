@@ -5,6 +5,16 @@ pinball machine's software, then build a card or update the machine will
 take back. One app for 130+ games across eleven manufacturers, on Windows,
 macOS and Linux.
 
+## Download
+
+<!-- download-links: the release bump rewrites every version below with
+     __version__ (tests/test_readme_download_links.py keeps them in step) -->
+### [Download v1.692.0 for Windows](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_Windows.exe)
+
+**macOS:** [Apple Silicon (M1 or newer)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_macOS_AppleSilicon.dmg) · [Intel](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_macOS_Intel.dmg) · **Linux:** [x86_64 AppImage](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_Linux_x86_64.AppImage)
+
+[Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/tag/v1.692.0) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install)
+
 ![The manufacturer picker: one card per manufacturer with its supported games and input formats](docs/screenshots/picker.png)
 
 ## What you can do with it

@@ -122,6 +122,7 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._slug = ""
             self._doc = None
         self.set(place=pl, machine="spooky" if kind == "spooky" else "jjp", report=None, written="")
+        self._publish_machines()
 
     def use_stern(self):
         """Back on the Stern project (the Stern Modes tab's video modes)."""
@@ -129,7 +130,8 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._place = None
             self._slug = ""
             self._doc = None
-            self.set(place=None, machine="spike2", report=None, written="")
+            self.set(place=None, machine=self._home_machine() or "spike2", report=None, written="")
+            self._publish_machines()
 
     def _words(self):
         if not self._place:
@@ -143,6 +145,16 @@ class VideoModesTab(VmMachineMixin, TabService):
 
     def on_running(self, running, mode):
         self.set(running=bool(running))
+
+    def on_manufacturer(self, mfr):
+        """PAD-1761: a new manufacturer or era in the header is a new machine to pack for."""
+        if self._place is None:
+            self._publish_machines()
+            home = self._home_machine()
+            if home and self.get("machine") != home:
+                self.set(machine=home, report=None, written="")
+                if self._doc is not None:
+                    self._paint_sounds()
 
     def on_show(self):
         self._follow_maker()
@@ -219,8 +231,12 @@ class VideoModesTab(VmMachineMixin, TabService):
         from ...core.video_mode import starters as ST    # PAD-1670: the games to start from
         self.set(kinds=[{"key": k, "label": A.KIND_LABELS[k]} for k in A.KINDS],
                  starters=ST.catalog(), bg_kinds=list(A.BACKGROUND_KINDS),
-                 machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
-                           for k in B.ORDER])
+                 )
+        self._publish_machines()
+        if self._place is None:
+            home = self._home_machine()
+            if home and self.get("machine") != home:     # PAD-1761: the machine of the manufacturer we are in
+                self.set(machine=home, report=None, written="")
         mfr = getattr(self.window, "current_mfr", None)
         if self._place is None and mfr is not None and getattr(mfr.capabilities, "jjp_modes", False):
             self._doc = None
@@ -1153,11 +1169,38 @@ class VideoModesTab(VmMachineMixin, TabService):
         self._paint()
         return {"ok": True, "same": False, "msg": "Frame %d of %s saved." % (idx + 1, pid), "path": ""}
 
+    #: PAD-1761: the machine a manufacturer's project is made for (Stern by its Spike generation; the dot-matrix
+    #: machines are one). JJP and Spooky titles come in as a place and name theirs there.
+    _HOME = {"stern": {"spike2": "spike2", "spike3": "spike3", "spike1": "dots", "sam": "dots", "whitestar": "dots"},
+             "cgc": "dots", "bof": "bof", "pb": "pb", "dp": "dp", "ap": "ap"}
+
+    def _home_machine(self):
+        """The one machine the tab works for, off the manufacturer (and era) picked in the header; "" when it can't
+        tell, and then every machine is offered."""
+        mfr = getattr(self.window, "current_mfr", None)
+        home = self._HOME.get(getattr(mfr, "key", "") or "")
+        if isinstance(home, dict):
+            home = home.get(getattr(mfr, "current_era", "") or "spike2", "")
+        return home or ""
+
+    def _publish_machines(self):
+        _, B, _, _ = _mods()
+        self.set(machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+                           for k in self._machine_keys(B)])
+
+    def _machine_keys(self, B):
+        """The machines to offer: a title's own (a place), else the manufacturer's, else all (PAD-1761: no picking
+        Spike 3 or Jersey Jack while on a Stern Spike 2 project)."""
+        if self._place is not None:
+            return tuple(k for k in B.ORDER if k == ("spooky" if self._place.get("kind") == "spooky" else "jjp"))
+        home = self._home_machine()
+        return (home,) if home in B.MACHINES else tuple(B.ORDER)
+
     # -- packing -----------------------------------------------------------------------------------------------
     @rpc
     def set_machine(self, key):
         _, B, _, _ = _mods()
-        if key in B.MACHINES:
+        if key in self._machine_keys(B):
             self.set(machine=key, report=None, written="")
             if self._doc is not None:
                 self._paint_sounds()                   # PAD-1667: the sounds count against this machine's route

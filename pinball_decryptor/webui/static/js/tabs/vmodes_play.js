@@ -9,7 +9,7 @@
 // restart, slow motion, the machine's frame rate (60, or the about 29 a real Spike 2 draws), recording the buttons
 // and replaying them (the replay must end on the recorded draw list hash, the same hash the native build gives),
 // hit boxes, and what a step and a frame cost against the machine's budgets. Sounds play through Web Audio,
-// muted until turned on. Python half: webui/tabs/vmodes.py play_open / play_save / play_recording.
+// on from the start (PAD-1761; Play is the click that lets the page sound). Python half: webui/tabs/vmodes.py play_open / play_save / play_recording.
 
 import { html, useEffect, useRef, useState, Button, Seg, Chip, Check, Note, Icon, Spinner, Modal, tip, call, cx,
          mediaUrl } from "../core/ui.js";
@@ -291,7 +291,7 @@ export async function fontTexture(f) {
   return glyphSheet(f);
 }
 
-// ---- sound: Web Audio, muted until turned on ----------------------------------------------------------------------
+// ---- sound: Web Audio, on unless turned off ------------------------------------------------------------------------
 // PAD-1667: played by the machine's own rules (core/video_mode/sound.py), so what plays here is what the machine plays:
 // ONE music voice - a change fades the bed playing out over the new one's fade, then the new one in over the same; a
 // stop fades it out; from quiet a bed fades in; a looping bed goes back to its loop point. A ducking sound (a callout,
@@ -853,7 +853,7 @@ const T = {
   rec: "Every play keeps the buttons it was given, step by step. Save keeps this one beside the mode (its replays folder) with the run's draw list hash.",
   replay: "Play the buttons of this play (or the recording picked) again from the same start. It must end on the same draw list hash: the engine is the same code as the machine's, so the native build gives that hash too.",
   hits: "Show what collides: each thing's hit box in its team's color (H)",
-  sound: "Sounds play through this computer's speakers. Off until you turn them on.",
+  sound: "Sounds play through this computer's speakers. On when the player opens; press to turn them off.",
   step_cost: "What one engine step costs on this computer, and drawing a frame. The machine's own step budget is in the plan's budgets.",
 };
 
@@ -866,7 +866,7 @@ export function VideoModePlayer({ s, onClose, startCard }) {
   const [err, setErr] = useState("");
   const [ui, setUi] = useState({});
   const [mult, setMult] = useState(1);               // PAD-1668: the multiplier passed in, to try what it pays
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(true);       // PAD-1761: on from the start
   const [calib, setCalib] = useState(readCalib());
   const [calOpen, setCalOpen] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -906,7 +906,11 @@ export function VideoModePlayer({ s, onClose, startCard }) {
         const r = new Run(inf, eng, stage, over.current, clipEl.current, null);
         r.third = third;                               // PAD-1674: the cabinet's third button, by its own name
         run.current = r;
-        if (startCard) { const ci = r.cardIndex(startCard); if (ci >= 0) r.restart(ci); }   // PAD-1661: Play from the editor's phase
+        // PAD-1761: sound on from the start. Play was the click, so the page may sound; the first play restarts so its
+        // offset counts this computer's output latency, as a play started with the sound turned on does
+        r.setSound(true);
+        const ci = startCard ? r.cardIndex(startCard) : -1;
+        r.restart(ci >= 0 ? ci : null);   // PAD-1661: Play from the editor's phase
         const loop = (t) => { r.frame(t); r.raf = requestAnimationFrame(loop); };
         r.raf = requestAnimationFrame(loop);
         window.__vmPlayer = {

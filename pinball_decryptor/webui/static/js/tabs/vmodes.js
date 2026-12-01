@@ -610,8 +610,9 @@ function Pack({ s }) {
   const r = s.report;
   return html`<${Card} title="Pack for the machine" sub="Trim the empty edges, pack into atlases, premultiply, and see what it costs" cls="vm-pack">
     <div class="row" style="gap:8px;flex-wrap:wrap">
-      <${Seg} value=${s.machine} disabled=${s.packing || !!s.place} onChange=${(v) => call("vmodes.set_machine", v)}
-        options=${(s.machines || []).filter((m) => !s.place || m.key === (s.place.kind === "spooky" ? "spooky" : "jjp")).map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />
+      ${(s.machines || []).length > 1 ? html`<${Seg} value=${s.machine} disabled=${s.packing} onChange=${(v) => call("vmodes.set_machine", v)}
+        options=${s.machines.map((m) => ({ value: m.key, label: m.label.replace("Stern ", "").replace(" (CGC, Spike 1)", "") , title: m.label }))} />`
+        : html`<${Chip} title="The machine of the game you are working on">${((s.machines || [])[0] || {}).label || ""}<//>`}
       <span class="sp"></span>
       <${Button} icon="search" disabled=${s.packing || !(s.pictures || []).length} busy=${s.packing} title=${T.check}
         onClick=${() => call("vmodes.pack", false)}>Check the cost<//>

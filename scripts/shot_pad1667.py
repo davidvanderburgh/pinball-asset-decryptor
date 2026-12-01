@@ -107,7 +107,8 @@ def cue_proof(pg, out, md):
         data = f.read()
     pg.click(".vm-page .pagehead button:has-text('Play')")
     pg.wait_for_function("window.__vmPlayer && window.__vmPlayer.ready", timeout=30000)
-    pg.click(".vmp-top button:has-text('Sound off')")
+    if pg.query_selector(".vmp-top button:has-text('Sound off')"):   # on by default since PAD-1761
+        pg.click(".vmp-top button:has-text('Sound off')")
     time.sleep(1.0)
     pg.evaluate("r => window.__vmPlayer.replay(r)", {"data": base64.b64encode(data).decode("ascii"), "seed": spec["seed"],
                                                       "card": -1, "steps": len(data), "hash": spec["hash"]})

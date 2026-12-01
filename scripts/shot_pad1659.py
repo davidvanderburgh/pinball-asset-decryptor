@@ -172,7 +172,8 @@ def main():
                 const gl = c.getContext('webgl2') || c.getContext('webgl'); const x = gl.getExtension('WEBGL_debug_renderer_info');
                 return { webgl2: !!c.getContext('webgl2'), renderer: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) }; }""")}
             # sound on, then from the intro: its clip plays, the phase's music and the fire effect sound
-            pg.click(".vmp-top button:has-text('Sound off')")
+            if pg.query_selector(".vmp-top button:has-text('Sound off')"):   # on by default since PAD-1761
+                pg.click(".vmp-top button:has-text('Sound off')")
             pg.evaluate("window.__vmPlayer.startAt('c_intro')")
             time.sleep(1.0)
             checks["intro_clip"] = pg.evaluate("window.__vmPlayer.clip()")

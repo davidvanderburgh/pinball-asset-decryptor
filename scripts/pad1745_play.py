@@ -61,10 +61,12 @@ def _with_end(ib, events, clip_steps):
     return out
 
 
-def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, spare=0):
+def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, spare=0, best=False):
     """Torpedo Bay's planned play; ``launch`` (x, y) and ``speed`` (px/s) of the shot for another mode played the same
     way (PAD-1757: the Lakeside Gallery starter), else Torpedo Bay's own; ``misses`` early misses on purpose, and
-    ``spare`` shots kept back from the spawned targets for one a rule spawns later (the gallery's prize boat)."""
+    ``spare`` shots kept back from the spawned targets for one a rule spawns later (the gallery's prize boat).
+    ``best``: each spare shot goes where it scores the most, not the first step that scores at all, so it lands on
+    the high-value targets a rule brings in (PAD-1763: the rival monsters) rather than another boat."""
     misses = MISSES if misses is None else misses
     if launch is None or speed is None:
         import make_godzilla_video_modes_2 as M
@@ -121,24 +123,33 @@ def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, s
         if len(shots) >= 20 - spare:
             break
     # the EB tug comes after the third far hit (and any boat the pass above missed): each torpedo left over goes
-    # to the first step that scores with it
+    # to the first step that scores with it (with ``best``, to the step that scores the most)
     start = min(shots[misses:] or shots)
     while len(shots) < 20:
+        pick = None
         for st in range(start, max(shots) + 600, 2):
             if any(abs(st - s) < 3 for s in shots):
                 continue
             got = _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0]
-            if got > score:
-                shots.append(st)
-                score = got
-                start = st
-                break
-        else:
+            if got > (pick[1] if pick else score):
+                pick = (st, got)
+                if not best:
+                    break
+        if pick is None:
             break
+        shots.append(pick[0])
+        score = pick[1]
+        if not best:
+            start = pick[0]
     ib = inputs(sorted(shots), t0)
     _s, events, _end = _run(runner, pack, seed, ib)
     ib = _with_end(ib, events, clip_steps)
     return bytes(ib)
 
 
-PLANS = {"gz_torpedo_bay": torpedo_bay}
+def gz_torpedo_bay(runner, pack, doc, seed):
+    """Torpedo Bay keeps two torpedoes back for its rival monsters, Ebirah and the Battra larva (PAD-1763)."""
+    return torpedo_bay(runner, pack, doc, seed, spare=2, best=True)
+
+
+PLANS = {"gz_torpedo_bay": gz_torpedo_bay}

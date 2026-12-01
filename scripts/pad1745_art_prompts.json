@@ -96,5 +96,19 @@
   "h": 768,
   "seed": 9,
   "prompt": "16-bit pixel art game sprite, rear view from directly behind and slightly above, a giant dark grey-green scaly godzilla-like reptile monster wading in the sea, we see the back of its big reptilian head, its thick muscular neck and broad rough scaly shoulders and upper back, three rows of tall jagged crystal dorsal plates glowing icy blue down its spine, detailed shading, arcade style, crisp clean pixels, plain solid magenta background, cut off at the chest, no water, no text"
+ },
+ {
+  "name": "f_ebirah",
+  "w": 1024,
+  "h": 512,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, side view of Ebirah, a giant red sea monster lobster kaiju swimming on the surface heading right, huge serrated right claw raised, one smaller claw, long antennae, armoured segmented red and orange shell, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text"
+ },
+ {
+  "name": "f_battra_larva",
+  "w": 1024,
+  "h": 512,
+  "seed": 1,
+  "prompt": "16-bit pixel art game sprite, side view of Battra larva, a giant black and dark purple caterpillar kaiju swimming heading right, a long sharp horn on its head, glowing red eyes, glowing red spikes and ridges along its segmented armoured back, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text"
  }
 ]

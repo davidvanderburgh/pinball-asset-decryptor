@@ -57,7 +57,10 @@ def _mirror(img):
 FT_ROWS = (392, 470, 556)            # far, middle, near: each row's keel line on the bay
 FT_GZ_H = 190                        # how much of the monster shows above the water
 FT_MOUTH_Y = H - FT_GZ_H + 26        # where a torpedo leaves (the top of its head)
-_ROW = {"far": ("f_destroyer", 190), "mid": ("f_gunboat", 210), "near": ("f_patrol", 250), "eb": ("f_tug", 150)}
+_ROW = {"far": ("f_destroyer", 190), "mid": ("f_gunboat", 210), "near": ("f_patrol", 250),
+        "ebirah": ("f_ebirah", 230), "battra": ("f_battra_larva", 250)}
+# the rival monsters swim low: this much of each picture (legs, belly) is under the water (PAD-1763)
+_SUNK = {"ebirah": 0.3, "battra": 0.18}
 
 
 def ft_bay():
@@ -93,20 +96,8 @@ def ft_boat(row, right=True):
     """A boat of a row, heading right (or left): (picture, hitbox)."""
     name, w = _ROW[row]
     b = _fit(solid(A2.cutout(A2.src(name))), w=w)
-    if row == "eb":                                   # the tug's flag says EB
-        b = b.copy()
-        al = np.array(b)[:, :, 3]
-        white = (np.array(b)[:, :, :3].min(axis=2) > 225) & (al > 0)
-        ys, xs = np.nonzero(white)
-        if len(xs):
-            x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
-            d = ImageDraw.Draw(b)
-            size = max(10, int(min((y1 - y0) * 0.75, (x1 - x0) * 0.4)))
-            try:
-                f = ImageFont.truetype("arialbd.ttf", size)
-            except OSError:
-                f = ImageFont.load_default()
-            d.text(((x0 + x1) / 2, (y0 + y1) / 2), "EB", fill=(220, 30, 30, 255), font=f, anchor="mm")
+    if row in _SUNK:                                  # a rival monster swims half under, its legs hidden
+        b = b.crop((0, 0, b.width, int(b.height * (1 - _SUNK[row]) / 0.86)))
     wake = blank(b.width + 48, b.height + 6)        # foam at the waterline and a wake trailing behind
     d = ImageDraw.Draw(wake)
     wl = int(b.height * 0.86)
@@ -156,9 +147,9 @@ def ft_boom():
 
 def ft_poster():
     im = ft_bay()
-    for row, x, right in (("far", 380, True), ("mid", 960, False), ("near", 300, True), ("eb", 1080, True)):
+    for row, x, right in (("far", 380, True), ("mid", 960, False), ("near", 300, True), ("ebirah", 1080, True)):
         b, _ = ft_boat(row, right)
-        y = FT_ROWS[{"far": 0, "eb": 0, "mid": 1, "near": 2}[row]]
+        y = FT_ROWS[{"far": 0, "ebirah": 0, "mid": 1, "near": 2}[row]]
         im.alpha_composite(b, (x - b.width // 2, int(y - b.height * 0.85)))
     sh, n, fw = ft_gz_back()
     per = sh.width // fw

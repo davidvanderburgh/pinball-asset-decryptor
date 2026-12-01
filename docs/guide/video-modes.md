@@ -11,7 +11,9 @@ You make one on the **Video modes** tab and play it right there on this PC. What
 machine plays: the same game code runs in both.
 
 Which machines can play one is in [What a mode can and can't do](../../tools/spike2_emu/modes/sdk/MODE_LIMITS.md#video-modes):
-the newest version of every Stern Spike 2 title, most Spike 3 titles, most Jersey Jack and Spooky titles, and Medieval Madness.
+the newest version of every Stern Spike 2 title, every Spike 1 title and most Spike 3 titles, most Jersey Jack and Spooky
+titles, all four Chicago Gaming remakes, American Pinball, Barrels of Fun, Dutch Pinball's The Big Lebowski, and Pinball
+Brothers' Alien, ABBA, Queen and Predator. Not Multimorphic.
 
 ## Start from a starter
 

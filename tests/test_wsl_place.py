@@ -348,6 +348,9 @@ def test_disk_space_window_moves_to_the_picked_drive(tmp_path, monkeypatch):
         assert d["move_where"].startswith(
             "C:  The app's Linux (PAD-Runtime)  (40.00 GiB)")
         spec = w.call("shellx.disk_move_prepare")
+        # PAD-1756: the same lines as parts, the name as words the page translates
+        assert spec["rows"][0] == {"drive": "C:", "label": "The app's Linux (PAD-Runtime)",
+                                   "size": "40.00 GiB"}
         by = {o["letter"]: o for o in spec["drives"]}
         assert not by["C:"]["ok"] and "already" in by["C:"]["why"]
         assert not by["D:"]["ok"] and "10.0 GB free" in by["D:"]["why"]

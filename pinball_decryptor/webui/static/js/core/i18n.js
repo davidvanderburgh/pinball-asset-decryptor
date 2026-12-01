@@ -112,6 +112,16 @@ export function lookup(c, text, depth = 0) {
   if (!s || !c || PATH.test(s)) return null;
   const hit = c.exact.get(s);
   if (hit !== undefined) return hit;
+  // sentences the app put together ("A." + " B."), each one the catalog
+  // knows, before any template on the whole: a template's last hole would
+  // swallow the next sentence ("... freed {} ({} in all)." over "... freed
+  // 4 GiB (31 GiB in all). Gave back 23 GiB to Windows 3 hours ago (48 GiB
+  // in all).", PAD-1756) and leave it English
+  const parts = depth === 0 ? s.split(SENTENCE) : [s];
+  if (parts.length > 1) {
+    const out = parts.map((p) => (/[A-Za-z]/.test(p) ? lookup(c, p, 1) : p));
+    if (out.every((o) => o != null)) return out.join(" ");
+  }
   // the most specific template first, whichever bucket it came from
   const cands = [...(c.buckets.get("p" + s.slice(0, 2)) || []),
     ...(c.buckets.get("s" + s.slice(-2)) || []), ...c.general].sort((a, b) => b.lit - a.lit);
@@ -119,14 +129,7 @@ export function lookup(c, text, depth = 0) {
     const m = e.rx.exec(s);
     if (m && !m.slice(1).some((g) => GRAMMAR.test(g))) return fill(c, e.v, m.slice(1), depth);
   }
-  // sentences the app put together ("A." + " B."): each one the catalog
-  // knows, or none of them
   if (depth === 0) {
-    const parts = s.split(SENTENCE);
-    if (parts.length > 1) {
-      const out = parts.map((p) => (/[A-Za-z]/.test(p) ? lookup(c, p, 1) : p));
-      if (out.every((o) => o != null)) return out.join(" ");
-    }
     // pieces set side by side ("6 games · .pkg"): each its own, the ones the
     // catalog does not know left as they are
     const bits = s.split(" · ");

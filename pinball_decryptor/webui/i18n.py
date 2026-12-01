@@ -110,14 +110,16 @@ class Catalog:
         got = self.exact.get(s)
         if got is not None:
             return got
-        # sentences the catalog knows each of, word for word, before any
-        # template: a template's holes can span the sentence breaks ("{}'s own
+        # sentences the catalog knows each of before any template on the
+        # whole: a template's holes can span the sentence breaks ("{}'s own
         # {} from the {}" over "...the board's own program from the card, but
-        # ..."), and a text made of known sentences is the more exact match
+        # ..."; "... freed {} ({} in all)." swallowing the give-back sentence
+        # after it, PAD-1756), and a text made of known sentences is the more
+        # exact match
         if _depth == 0:
             parts = _SENTENCE.split(s)
             if len(parts) > 1:
-                known = [self.exact.get(normalize(p)) if _LETTER.search(p) else p
+                known = [self.lookup(p, 1) if _LETTER.search(p) else p
                          for p in parts]
                 if all(k is not None for k in known):
                     return " ".join(known)
@@ -128,14 +130,7 @@ class Catalog:
             m = rx.match(s)
             if m and not any(_GRAMMAR.match(g) for g in m.groups()):
                 return self._fill(value, m.groups(), _depth)
-        # sentences the app put together ("A." + " B."): each one the
-        # catalog knows, or none of them
         if _depth == 0:
-            parts = _SENTENCE.split(s)
-            if len(parts) > 1:
-                out = [p if not _LETTER.search(p) else self.lookup(p, 1) for p in parts]
-                if all(o is not None for o in out):
-                    return " ".join(out)
             # pieces set side by side ("6 games · .pkg"): each its own,
             # the ones the catalog does not know left as they are
             bits = s.split(" · ")

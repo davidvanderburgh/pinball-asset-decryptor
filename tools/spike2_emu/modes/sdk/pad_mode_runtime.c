@@ -17086,12 +17086,13 @@ static void acl_stop(const char *why)
 #define ACODE_ITEM_MS  1200000             /* a clip of the set plays at most 20 minutes */
 static struct {
     unsigned char seq[ACODE_MAX], hist[ACODE_MAX];
-    unsigned n, got, sw[3], entry, items, attract_bit, end_bits, presses, steps;
+    unsigned n, got, sw[3], entry, items, attract_bit, end_bits, presses, steps, plays, rounds, tests;
+    int game_said;
     int has_entry, loop, live, anchor, only;
     unsigned long last;
     volatile unsigned long beat;
     volatile int active, idx, hide;
-} acode = { .loop = 1, .anchor = -1 };
+} acode = { .loop = 1, .anchor = -1, .game_said = -1 };
 
 /* the set's clip after (dir 1) or before (dir -1) item i, round the end; -1: the set has none it can play */
 static int acode_next(int i, int dir)
@@ -17321,12 +17322,15 @@ static void acode_run(void)
 {
     while (acode.active && !pm_in_game() && !chg_scores_running) {
         int i = acode.idx, nx;
+        if (acode.plays++ < 40)                            /* PAD-1748: the set's clips in turn, as the proof reads them */
+            say("attract code: the set's clip \"%s\" plays", ait_items[i].clip);
         ait_play((unsigned)i);
         if (!acode.active || pm_in_game()) break;
         if (acode.idx != i) continue;                      /* a flipper button stepped it */
         nx = acode_next(i, 1);
         if (nx < 0) { acode_end("the set has no clip to play"); break; }
         if (nx <= i && (!acode.loop || !acode.sw[2])) { acode_end("its last clip played"); break; }
+        if (nx <= i && acode.rounds++ < 8) say("attract code: the set's last clip played - round again from the first");
         acode.idx = nx;
     }
 }
@@ -17412,6 +17416,11 @@ static pm_reg ait_test_run(unsigned a, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a
     if ((int)a == acode.anchor && !acode.active) {  /* PAD-1746: the set's anchor holds nothing else - the game's say */
         for (i = 0; i < ait_n; i++)
             if (ait_items[i].anchor == a && !ait_items[i].code) return 1;
+        if (acode.game_said != ait_game_says[a] && acode.tests++ < 16) {   /* PAD-1748: each change of the game's say */
+            acode.game_said = ait_game_says[a];
+            say("attract code: the set's page (the game's screen %u) - the game's own test says %s, and so does ours",
+                acode.entry + 1, ait_game_says[a] ? "yes" : "no");
+        }
         return ait_game_says[a];
     }
     return 1;

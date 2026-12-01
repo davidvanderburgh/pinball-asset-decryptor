@@ -113,15 +113,23 @@ def ducks(doc):
 
 
 def used(doc):
-    """(music ids in the order phases first play them, other sound ids in the order cues first name them)."""
+    """(music ids in the order phases first play them, other sound ids in the order cues, then each phase's sound
+    track and rule cards, first name them).  A sound only a rule card plays is used too: Torpedo Bay's shot, hit
+    and miss sounds are all rule cards, and were left off the card - silent on the machine (PAD-1715)."""
     music, other = [], []
-    for ph in doc.get("phases") or []:
-        m = phase_music(ph) if isinstance(ph, dict) else None
+    phases = [ph for ph in doc.get("phases") or [] if isinstance(ph, dict)]
+    for ph in phases:
+        m = phase_music(ph)
         if m and m not in music:
             music.append(m)
-    for c in doc.get("cues") or []:
-        sid = c.get("sound") if isinstance(c, dict) else None
-        if sid and sid not in other and sid not in music:
+    ids = [c.get("sound") for c in doc.get("cues") or [] if isinstance(c, dict)]
+    for ph in phases:
+        ids += [ts.get("sound") for ts in ph.get("sound_track") or [] if isinstance(ts, dict)]
+        for r in ph.get("rules") or []:
+            if isinstance(r, dict) and not r.get("off"):
+                ids += [a.get("target") for a in r.get("then") or [] if isinstance(a, dict) and a.get("do") == "sound"]
+    for sid in ids:
+        if sid and isinstance(sid, str) and sid not in other and sid not in music:
             other.append(sid)
     return music, other
 

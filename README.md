@@ -7,13 +7,13 @@ macOS and Linux.
 
 ## Download
 
-<!-- download-links: the release bump rewrites every version below with
-     __version__ (tests/test_readme_download_links.py keeps them in step) -->
-### [Download v1.692.0 for Windows](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_Windows.exe)
+<!-- download-links: fixed names in the `installers` prerelease, which every
+     release build keeps on its newest file (.github/scripts/mirror_latest_installers.py) -->
+### [Download for Windows](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Windows.exe)
 
-**macOS:** [Apple Silicon (M1 or newer)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_macOS_AppleSilicon.dmg) · [Intel](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_macOS_Intel.dmg) · **Linux:** [x86_64 AppImage](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/v1.692.0/Pinball_Asset_Decryptor_v1.692.0_Linux_x86_64.AppImage)
+**macOS:** [Apple Silicon (M1 or newer)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_AppleSilicon.dmg) · [Intel](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_Intel.dmg) · **Linux:** [x86_64 AppImage](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Linux_x86_64.AppImage)
 
-[Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/tag/v1.692.0) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install)
+[Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/latest) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install)
 
 ![The manufacturer picker: one card per manufacturer with its supported games and input formats](docs/screenshots/picker.png)
 

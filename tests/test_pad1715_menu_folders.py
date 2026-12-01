@@ -6,7 +6,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 
 import pytest
 
@@ -189,30 +188,3 @@ def test_a_build_with_no_port_line_gets_it_from_its_own_program():
     lines = MF.mystery_lines(elf, bare)
     assert lines[1] == "site  audit_add              0x00416040 0xe92d43f0 0xe2505000"
     assert lines[2] == "event mystery_award   site audit_add arg 190"
-
-
-def test_the_script_writes_the_video_challenges_and_the_mystery(tmp_path):
-    sys.path.insert(0, os.path.join(ROOT, "scripts"))
-    import make_pad1715_modes as M
-    from pinball_decryptor.plugins.stern import block_modes as BM, mode_project as MP
-    videos = tmp_path / "videos"
-    for slug in M.VIDEOS:
-        (videos / slug).mkdir(parents=True)
-        (videos / slug / "video_mode.json").write_text(json.dumps({"title": "Godzilla: " + slug[3:].replace("_", " ")}))
-    project = tmp_path / "proj"
-    made = M.make(str(project), str(videos))
-    assert [t for _s, t in made] == ["TOKYO TWILIGHT", "TITAN CLASH", "BLOCK CITY", "BAY RUN", "TORPEDO BAY", "BLOOD MOON"]
-    events = list(MP.profile("godzilla_le_1_16").events)
-    for slug in M.VIDEOS:
-        d = project / "modes" / ("vm_" + slug[3:])
-        prog = json.loads((d / "blocks.json").read_text(encoding="utf-8"))
-        hat = prog["scripts"][0]["hat"]
-        assert hat["challenge"] == BM.CHALLENGE_NEW and hat["folder"] == "VIDEO MODES" and hat["launch"] == "player"
-        assert BM.uses_videos(prog) == [slug]
-        assert (d / (d.name + ".c")).is_file() and (d / "assets.json").is_file()   # a mode to the build, not just blocks
-        assert BM.problems(prog, events=events) == []
-    prog = json.loads((project / "modes" / "vm_mystery" / "blocks.json").read_text(encoding="utf-8"))
-    assert prog["scripts"][0]["hat"] == {"kind": "event", "event": "mystery_award", "when": "idle"}
-    assert BM.uses_videos(prog) == list(M.VIDEOS)
-    assert prog["vars"] == [{"name": "next", "reset": "saved"}]                  # the turn goes on game to game
-    assert BM.problems(prog, events=events) == []

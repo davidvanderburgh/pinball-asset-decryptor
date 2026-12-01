@@ -354,7 +354,9 @@ function MovePrompt({ spec, onDone }) {
   return html`<${Modal} title="Move to another drive" onClose=${onClose} cls=${uid}
     footer=${html`<${Button} onClick=${() => onDone(null)}>Cancel<//><${Button} kind="primary" disabled=${!pick} onClick=${() => onDone(pick)}>Move…<//>`}>
     <div class="muted small">Now:</div>
-    <div class="mono small sx-pre">${spec.where}</div>
+    ${spec.rows ? html`<div class="stack small" style="gap:2px">${spec.rows.map((r) => html`<div class="row" style="gap:8px">
+        <span class="mono">${r.drive}</span><span>${r.label}</span><span class="mono muted">(${r.size})</span></div>`)}</div>`
+      : html`<div class="mono small sx-pre">${spec.where}</div>`}
     <div class="small">Move to:</div>
     <div class="stack" style="gap:2px" role="radiogroup" aria-label="Drive"
       onKeyDown=${(e) => { if (e.key === "Enter" && pick) { e.preventDefault(); onDone(pick); } }}>
@@ -560,7 +562,7 @@ function DiskSpaceDialog({ close }) {
           aria-selected=${tab === t.value} tabindex=${tab === t.value ? 0 : -1}
           class=${cx("sx-tab", "sx-meter", barKind(b.pct), tab === t.value && "on")} onClick=${() => setTab(t.value)}>
           <span class="sx-meter-l ellip">${b.label || t.label}</span>
-          <span class="sx-meter-v">${b.amount || ""}</span>
+          <span class="sx-meter-v">${b.used ? html`<span class="notr">${b.used}</span> <span>of</span> <span class="notr">${b.total}</span>` : b.amount || ""}</span>
           <span class=${cx("sx-bar", barKind(b.pct))}><i style=${`width:${b.pct == null ? 0 : b.pct}%`}></i></span>
           <span class="sx-meter-f"><span class=${cx("sx-meter-x", b.good && "ok-ink")}>${b.extra || b.free || ""}</span>
             <span class="sx-meter-p">${b.full || ""}</span></span></button>`;

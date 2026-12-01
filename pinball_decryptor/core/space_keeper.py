@@ -842,7 +842,10 @@ def _when(t, now):
     if ago < 36 * 3600:
         h = round(ago / 3600)
         return "%d hour%s ago" % (h, "" if h == 1 else "s")
-    return time.strftime("on %d %b %Y", time.localtime(t))
+    # PAD-1756: days, not "on 28 Nov 2026" (an English month the catalogs
+    # could not translate)
+    d = round(ago / 86400)
+    return "%d day%s ago" % (d, "" if d == 1 else "s")
 
 
 __all__ = ["tidy", "plan_wsl", "plan_host", "plan_cards", "parse_scan",

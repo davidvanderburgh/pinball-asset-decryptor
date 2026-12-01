@@ -157,6 +157,11 @@ _DISK_LABELS = {"data": "Emulator work disk", "cards": "Spike 2 card store",
                 "cache": "Spike 2 card cache"}
 
 
+def _cap(s):
+    """A label as a line of its own ("the app's Linux" -> "The app's ...")."""
+    return s[:1].upper() + s[1:]
+
+
 def _disk_label(r):
     if r.get("kind") == "distro":
         return "The app's Linux (%s)" % r["name"]
@@ -488,11 +493,14 @@ class DiskMixin:
         / ``free`` / ``full`` are its parts, as the window's tiles draw
         them."""
         bar = {"key": key, "label": label, "text": text, "pct": None,
-               "amount": amount, "free": "", "full": "",
+               "amount": amount, "used": "", "total": "", "free": "", "full": "",
                "extra": "", "good": False}
         if u:
             bar["pct"] = u["pct"]
             bar["amount"] = "%s of %s" % (_fmt(u["used"]), _fmt(u["total"]))
+            # PAD-1756: the tile draws these as numbers with "of" between;
+            # "{} of {}" is too short a template for the catalogs
+            bar["used"], bar["total"] = _fmt(u["used"]), _fmt(u["total"])
             bar["free"] = "%s free" % _fmt(u["free"])
             bar["full"] = "%d%% full" % u["pct"]
         return bar
@@ -1278,7 +1286,12 @@ class DiskMixin:
                    "\n".join(o["why"] for o in opts)))
             return None
         pick = next((o["letter"] for o in opts if o["ok"]), None)
-        return {"drives": opts, "pick": pick,
+        # PAD-1756: the same lines as parts, so the page shows each disk's
+        # name as words it translates (the drive and size stay as they are)
+        rows = [{"drive": wsl_place.drive_of(i["path"]) or "?",
+                 "label": _cap(i["label"]), "size": _fmt(i["size"])}
+                for i in d["place"]]
+        return {"drives": opts, "pick": pick, "rows": rows,
                 "where": self._move_where(paths=False)}
 
     @rpc
@@ -1298,17 +1311,20 @@ class DiskMixin:
             "\n• %s stays on %s: %s." % (
                 i["label"], wsl_place.drive_of(i["path"]),
                 wsl_place.SLOW_WHY % letter) for i in kept)
+        # PAD-1756: a disk a line (its name, then where it goes), so the
+        # page translates each name; names inside a sentence it cannot
         if not _mb().askyesno(
                 "Move to another drive",
-                "Move %s (%s) to %s?\n\n%s\n\n• WSL will be shut down, and "
+                "Move to %s (%s)?\n\n%s\n\n• WSL will be shut down, and "
                 "the app holds it off until the move is done: close any "
                 "running extract, build or emulator first.\n• Copying %s "
                 "can take a while.\n• Close Docker Desktop and any Linux "
                 "terminal windows first: they start WSL again and keep its "
                 "disk in use.%s\n\nContinue?" % (
-                    " and ".join(i["label"] for i in moving), _fmt(size),
-                    letter, "\n".join("%s  →  %s" % (
-                        i["path"], wsl_place.target_of(i, dest_root))
+                    letter, _fmt(size), "\n".join(
+                        "%s\n    %s  →  %s" % (
+                            _cap(i["label"]), i["path"],
+                            wsl_place.target_of(i, dest_root))
                         for i in moving), _fmt(size), stay)):
             return False
         self._disk_busy(True, "Moving…")
@@ -1337,7 +1353,7 @@ class DiskMixin:
             _mb().showinfo(
                 "Moved",
                 "Moved to %s:\n\n%s\n\nThe app uses them there from now on."
-                % (letter, "\n".join("%s  →  %s" % (lbl, path)
+                % (letter, "\n".join("%s\n    %s" % (_cap(lbl), path)
                                      for lbl, path in done)))
         if self._disk is not None:
             self._disk["busy"] = False

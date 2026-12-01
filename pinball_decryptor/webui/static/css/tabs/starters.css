@@ -2,9 +2,10 @@
    on the Video modes tab. They were in modes.css, which the Video modes tab does not load: opened there before the
    Modes tab had been visited, the cards came up with no styles at all (PAD-1671). modes_new.js, which draws the
    cards, now brings this sheet with it. */
-/* PAD-1670: the Video mode step's "Start from this": the starter games and Empty */
-.nmw-starters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.nmw-starters.compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* PAD-1670: the Video mode step's "Start from this": the starter games and Empty. Three across since PAD-1757: five
+   starters and Empty make two even rows. */
+.nmw-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.nmw-starters.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .nmw-starter { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; text-align: left; cursor: pointer;
   font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-md, 8px);
   transition: border-color .12s, background .12s; }

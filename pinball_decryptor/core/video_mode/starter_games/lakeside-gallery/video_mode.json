@@ -1,0 +1,1690 @@
+{
+  "format": 7,
+  "kind": "pad-video-mode",
+  "id": "lakeside-gallery",
+  "title": "Lakeside Gallery",
+  "stage": {
+    "width": 1360,
+    "height": 768,
+    "steps_per_second": 60,
+    "background": "#05080f",
+    "safe": {
+      "x": 40,
+      "y": 24,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "assets": {
+    "pictures": [
+      {
+        "id": "lake",
+        "file": "art/lake.png",
+        "anchor": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "cannon",
+        "file": "art/cannon.png",
+        "anchor": [
+          0.5,
+          1.0
+        ],
+        "frame_w": 170,
+        "frame_h": 160,
+        "frames": 3,
+        "animations": [
+          {
+            "id": "ready",
+            "frames": [
+              0
+            ],
+            "fps": 1,
+            "loop": true
+          },
+          {
+            "id": "fire",
+            "frames": [
+              1,
+              1,
+              2,
+              2,
+              0
+            ],
+            "fps": 14,
+            "loop": false
+          }
+        ]
+      },
+      {
+        "id": "shot",
+        "file": "art/shot.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "frame_w": 40,
+        "frame_h": 40,
+        "frames": 4,
+        "hitbox": {
+          "shape": "circle",
+          "x": 0,
+          "y": 0,
+          "r": 12
+        },
+        "animations": [
+          {
+            "id": "fly",
+            "frames": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "fps": 7,
+            "loop": false
+          }
+        ]
+      },
+      {
+        "id": "splash",
+        "file": "art/splash.png",
+        "anchor": [
+          0.5,
+          0.8
+        ],
+        "frame_w": 120,
+        "frame_h": 110,
+        "frames": 5,
+        "animations": [
+          {
+            "id": "pop",
+            "frames": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "fps": 12,
+            "loop": false
+          }
+        ]
+      },
+      {
+        "id": "fizzle",
+        "file": "art/fizzle.png",
+        "anchor": [
+          0.5,
+          0.8
+        ],
+        "frame_w": 60,
+        "frame_h": 30,
+        "frames": 4,
+        "animations": [
+          {
+            "id": "pop",
+            "frames": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "fps": 10,
+            "loop": false
+          }
+        ]
+      },
+      {
+        "id": "trigger",
+        "file": "art/trigger.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -4,
+          "y": -4,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "id": "rack",
+        "file": "art/rack.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -60,
+          "y": -120,
+          "w": 120,
+          "h": 240
+        }
+      },
+      {
+        "id": "far_shore",
+        "file": "art/far_shore.png",
+        "anchor": [
+          0.5,
+          0.5
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -40,
+          "y": -6,
+          "w": 80,
+          "h": 12
+        }
+      },
+      {
+        "id": "boat_near",
+        "file": "art/boat_near.png",
+        "anchor": [
+          0.5,
+          0.8923
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -84,
+          "y": -110,
+          "w": 168,
+          "h": 112
+        }
+      },
+      {
+        "id": "boat_mid",
+        "file": "art/boat_mid.png",
+        "anchor": [
+          0.5,
+          0.92
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -64,
+          "y": -128,
+          "w": 128,
+          "h": 130
+        }
+      },
+      {
+        "id": "boat_mid_left",
+        "file": "art/boat_mid_left.png",
+        "anchor": [
+          0.5,
+          0.92
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -64,
+          "y": -128,
+          "w": 128,
+          "h": 130
+        }
+      },
+      {
+        "id": "boat_far",
+        "file": "art/boat_far.png",
+        "anchor": [
+          0.5,
+          0.8611
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -46,
+          "y": -58,
+          "w": 92,
+          "h": 60
+        }
+      },
+      {
+        "id": "boat_prize",
+        "file": "art/boat_prize.png",
+        "anchor": [
+          0.5,
+          0.875
+        ],
+        "hitbox": {
+          "shape": "box",
+          "x": -56,
+          "y": -80,
+          "w": 112,
+          "h": 82
+        }
+      }
+    ],
+    "fonts": [
+      {
+        "id": "hud",
+        "face": "card:default",
+        "size": 28
+      },
+      {
+        "id": "big",
+        "face": "card:default",
+        "size": 64
+      },
+      {
+        "id": "small",
+        "face": "card:default",
+        "size": 22
+      }
+    ],
+    "sounds": [
+      {
+        "id": "gallery_music",
+        "file": "sound/gallery.ogg",
+        "role": "music",
+        "volume": 0.8,
+        "loop": true,
+        "fade_s": 1.0,
+        "tempo_bpm": 150,
+        "beat_offset_s": 0.0,
+        "beats_per_bar": 4
+      },
+      {
+        "id": "pop",
+        "file": "sound/pop.wav",
+        "role": "effect",
+        "volume": 0.7
+      },
+      {
+        "id": "hit",
+        "file": "sound/hit.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "miss",
+        "file": "sound/miss.wav",
+        "role": "effect",
+        "volume": 0.9
+      },
+      {
+        "id": "bonus",
+        "file": "sound/bonus.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "bell",
+        "file": "sound/bell.wav",
+        "role": "effect",
+        "volume": 0.9
+      },
+      {
+        "id": "extra",
+        "file": "sound/extra.wav",
+        "role": "effect",
+        "volume": 1.0
+      },
+      {
+        "id": "go",
+        "file": "sound/go.wav",
+        "role": "callout",
+        "volume": 1.0
+      }
+    ],
+    "clips": [
+      {
+        "id": "intro",
+        "file": "clips/intro.mp4"
+      },
+      {
+        "id": "won_clip",
+        "file": "clips/won.mp4"
+      },
+      {
+        "id": "lost_clip",
+        "file": "clips/lost.mp4",
+        "skippable": true
+      }
+    ]
+  },
+  "things": [
+    {
+      "id": "cannon",
+      "picture": "cannon",
+      "animation": "ready",
+      "team": "scenery",
+      "depth": 20
+    },
+    {
+      "id": "rack",
+      "picture": "rack",
+      "team": "scenery",
+      "depth": 0
+    },
+    {
+      "id": "trigger",
+      "picture": "trigger",
+      "team": "scenery",
+      "depth": 0,
+      "mover": {
+        "type": "straight",
+        "speed": 2400,
+        "direction": 270
+      }
+    },
+    {
+      "id": "shot",
+      "picture": "shot",
+      "animation": "fly",
+      "team": "scenery",
+      "depth": 15,
+      "blend": "add",
+      "mover": {
+        "type": "straight",
+        "speed": 600,
+        "direction": 270
+      },
+      "trail": {
+        "particles": "glow",
+        "every_s": 0.04
+      }
+    },
+    {
+      "id": "splash",
+      "picture": "splash",
+      "animation": "pop",
+      "team": "scenery",
+      "depth": 12
+    },
+    {
+      "id": "fizzle",
+      "picture": "fizzle",
+      "animation": "pop",
+      "team": "scenery",
+      "depth": 2
+    },
+    {
+      "id": "far_shore",
+      "picture": "far_shore",
+      "team": "scenery",
+      "depth": 0
+    },
+    {
+      "id": "near_boat0",
+      "picture": "boat_near",
+      "team": "scenery",
+      "depth": 6,
+      "mover": {
+        "type": "straight",
+        "speed": 440,
+        "direction": 0
+      }
+    },
+    {
+      "id": "near_boat1",
+      "picture": "boat_near",
+      "team": "scenery",
+      "depth": 6,
+      "mover": {
+        "type": "straight",
+        "speed": 704,
+        "direction": 0
+      }
+    },
+    {
+      "id": "near_boat2",
+      "picture": "boat_near",
+      "team": "scenery",
+      "depth": 6,
+      "mover": {
+        "type": "straight",
+        "speed": 1100,
+        "direction": 0
+      }
+    },
+    {
+      "id": "near_boat3",
+      "picture": "boat_near",
+      "team": "scenery",
+      "depth": 6,
+      "mover": {
+        "type": "straight",
+        "speed": 1760,
+        "direction": 0
+      }
+    },
+    {
+      "id": "mid_boat0",
+      "picture": "boat_mid_left",
+      "team": "scenery",
+      "depth": 4,
+      "mover": {
+        "type": "straight",
+        "speed": 340,
+        "direction": 180
+      }
+    },
+    {
+      "id": "mid_boat1",
+      "picture": "boat_mid_left",
+      "team": "scenery",
+      "depth": 4,
+      "mover": {
+        "type": "straight",
+        "speed": 544,
+        "direction": 180
+      }
+    },
+    {
+      "id": "mid_boat2",
+      "picture": "boat_mid_left",
+      "team": "scenery",
+      "depth": 4,
+      "mover": {
+        "type": "straight",
+        "speed": 850,
+        "direction": 180
+      }
+    },
+    {
+      "id": "mid_boat3",
+      "picture": "boat_mid_left",
+      "team": "scenery",
+      "depth": 4,
+      "mover": {
+        "type": "straight",
+        "speed": 1360,
+        "direction": 180
+      }
+    },
+    {
+      "id": "far_boat0",
+      "picture": "boat_far",
+      "team": "scenery",
+      "depth": 3,
+      "mover": {
+        "type": "straight",
+        "speed": 240,
+        "direction": 0
+      }
+    },
+    {
+      "id": "far_boat1",
+      "picture": "boat_far",
+      "team": "scenery",
+      "depth": 3,
+      "mover": {
+        "type": "straight",
+        "speed": 384,
+        "direction": 0
+      }
+    },
+    {
+      "id": "far_boat2",
+      "picture": "boat_far",
+      "team": "scenery",
+      "depth": 3,
+      "mover": {
+        "type": "straight",
+        "speed": 600,
+        "direction": 0
+      }
+    },
+    {
+      "id": "far_boat3",
+      "picture": "boat_far",
+      "team": "scenery",
+      "depth": 3,
+      "mover": {
+        "type": "straight",
+        "speed": 960,
+        "direction": 0
+      }
+    },
+    {
+      "id": "prize_boat",
+      "picture": "boat_prize",
+      "team": "scenery",
+      "depth": 3,
+      "mover": {
+        "type": "straight",
+        "speed": 520,
+        "direction": 0
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "gallery",
+      "kind": "custom",
+      "title": "Shooting gallery",
+      "objective": "Any button fires. Lead the boats!",
+      "length_s": 20,
+      "music": "gallery_music",
+      "background": [
+        {
+          "picture": "lake",
+          "speed": 0,
+          "y": 0
+        }
+      ],
+      "settings": {
+        "health": 0
+      },
+      "place": [
+        {
+          "thing": "cannon",
+          "x": 680,
+          "y": 752
+        },
+        {
+          "thing": "rack",
+          "x": 680,
+          "y": 600
+        },
+        {
+          "thing": "far_shore",
+          "x": 680,
+          "y": 318
+        }
+      ],
+      "spawns": [
+        {
+          "thing": "near_boat0",
+          "at_s": 0.6,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat0",
+          "at_s": 3.3,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat1",
+          "at_s": 6.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat1",
+          "at_s": 8.7,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat2",
+          "at_s": 11.4,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat2",
+          "at_s": 14.1,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "near_boat3",
+          "at_s": 16.8,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 560
+        },
+        {
+          "thing": "mid_boat0",
+          "at_s": 1.5,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat0",
+          "at_s": 4.0,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat1",
+          "at_s": 6.5,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat1",
+          "at_s": 9.0,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat2",
+          "at_s": 11.5,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat2",
+          "at_s": 14.0,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "mid_boat3",
+          "at_s": 16.5,
+          "every_s": 1,
+          "count": 1,
+          "x": 1530,
+          "y": 458
+        },
+        {
+          "thing": "far_boat0",
+          "at_s": 1.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 372
+        },
+        {
+          "thing": "far_boat0",
+          "at_s": 4.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 372
+        },
+        {
+          "thing": "far_boat1",
+          "at_s": 7.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 372
+        },
+        {
+          "thing": "far_boat2",
+          "at_s": 10.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 372
+        },
+        {
+          "thing": "far_boat2",
+          "at_s": 13.0,
+          "every_s": 1,
+          "count": 1,
+          "x": -170,
+          "y": 372
+        }
+      ],
+      "rules": [
+        {
+          "when": {
+            "event": "pressed",
+            "button": "left"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "trigger",
+              "at": "xy",
+              "x": 680,
+              "y": 600
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "pressed",
+            "button": "right"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "trigger",
+              "at": "xy",
+              "x": 680,
+              "y": 600
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "pressed",
+            "button": "action"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "trigger",
+              "at": "xy",
+              "x": 680,
+              "y": 600
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "trigger",
+            "b": "rack"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "shot",
+              "at": "a"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "change_value",
+              "target": "shots",
+              "value": -1
+            },
+            {
+              "do": "animate",
+              "on": "all",
+              "target": "cannon",
+              "animation": "fire"
+            },
+            {
+              "do": "sound",
+              "target": "pop"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "value_crosses",
+            "a": "shots",
+            "dir": "down",
+            "value": 0.5
+          },
+          "then": [
+            {
+              "do": "remove",
+              "on": "all",
+              "target": "rack"
+            },
+            {
+              "do": "set_value",
+              "target": "last",
+              "value": 1.2
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "timer_ends",
+            "a": "last"
+          },
+          "then": [
+            {
+              "do": "win"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "near_boat0"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 4
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "near_boat1"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 4
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "near_boat2"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 4
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "near_boat3"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 4
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "mid_boat0"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1000
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "mid_boat1"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1000
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "mid_boat2"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1000
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "mid_boat3"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1000
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "far_boat0"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            },
+            {
+              "do": "change_value",
+              "target": "far_hits",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "far_boat1"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            },
+            {
+              "do": "change_value",
+              "target": "far_hits",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "far_boat2"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            },
+            {
+              "do": "change_value",
+              "target": "far_hits",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "far_boat3"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 1500
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "shake",
+              "value": 3
+            },
+            {
+              "do": "sound",
+              "target": "hit"
+            },
+            {
+              "do": "change_value",
+              "target": "far_hits",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "far_shore"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "fizzle",
+              "at": "a"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "sound",
+              "target": "miss"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "value_crosses",
+            "a": "far_hits",
+            "dir": "up",
+            "value": 2.5
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "prize_boat",
+              "at": "xy",
+              "x": -170,
+              "y": 372
+            },
+            {
+              "do": "sound",
+              "target": "bell"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "touch",
+            "a": "shot",
+            "b": "prize_boat"
+          },
+          "then": [
+            {
+              "do": "spawn",
+              "target": "splash",
+              "at": "b"
+            },
+            {
+              "do": "remove",
+              "on": "b"
+            },
+            {
+              "do": "remove",
+              "on": "a"
+            },
+            {
+              "do": "score",
+              "value": 2500
+            },
+            {
+              "do": "change_value",
+              "target": "prize",
+              "value": 1
+            },
+            {
+              "do": "change_value",
+              "target": "hits",
+              "value": 1
+            },
+            {
+              "do": "flash",
+              "colour": "#ffe14d"
+            },
+            {
+              "do": "sound",
+              "target": "extra"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "value_crosses",
+            "a": "hits",
+            "dir": "up",
+            "value": 14.5
+          },
+          "then": [
+            {
+              "do": "score",
+              "value": 10000
+            },
+            {
+              "do": "flash",
+              "colour": "#ffffff"
+            },
+            {
+              "do": "sound",
+              "target": "bonus"
+            }
+          ]
+        },
+        {
+          "when": {
+            "event": "value_crosses",
+            "a": "hits",
+            "dir": "up",
+            "value": 19.5
+          },
+          "then": [
+            {
+              "do": "score",
+              "value": 10000
+            },
+            {
+              "do": "flash",
+              "colour": "#ffffff"
+            },
+            {
+              "do": "sound",
+              "target": "bonus"
+            }
+          ]
+        }
+      ],
+      "win": [
+        {
+          "when": "survive_s",
+          "value": 20
+        }
+      ],
+      "lose": []
+    }
+  ],
+  "flow": {
+    "start": "c_intro",
+    "cards": [
+      {
+        "id": "c_intro",
+        "card": "clip",
+        "clip": "intro",
+        "then": "c_gallery"
+      },
+      {
+        "id": "c_gallery",
+        "card": "phase",
+        "phase": "gallery",
+        "won": "c_won",
+        "lost": "c_lost"
+      },
+      {
+        "id": "c_won",
+        "card": "clip",
+        "clip": "won_clip",
+        "then": "e_won"
+      },
+      {
+        "id": "c_lost",
+        "card": "clip",
+        "clip": "lost_clip",
+        "then": "e_lost"
+      },
+      {
+        "id": "e_won",
+        "card": "end",
+        "outcome": "won"
+      },
+      {
+        "id": "e_lost",
+        "card": "end",
+        "outcome": "lost"
+      }
+    ]
+  },
+  "style": {
+    "preset": "comic",
+    "shake": true,
+    "flash": true,
+    "particles": true,
+    "hit_stop": true,
+    "crt": false,
+    "transition": "white_flash"
+  },
+  "hud": [
+    {
+      "id": "score",
+      "part": "score",
+      "x": 1332,
+      "y": 14,
+      "align": "right",
+      "font": "hud",
+      "count_up": 0.4,
+      "pop": true,
+      "colour": "#ffffff",
+      "outline": "#10131c"
+    },
+    {
+      "id": "clock",
+      "part": "timer",
+      "x": 680,
+      "y": 14,
+      "align": "centre",
+      "font": "hud",
+      "danger": "#ff4030",
+      "colour": "#ffffff",
+      "outline": "#10131c"
+    },
+    {
+      "id": "shots_n",
+      "part": "counter",
+      "x": 28,
+      "y": 14,
+      "value": "shots",
+      "text": "SHOTS {n}",
+      "align": "left",
+      "font": "hud",
+      "colour": "#ffe14d",
+      "outline": "#10131c"
+    },
+    {
+      "id": "hits_n",
+      "part": "counter",
+      "x": 28,
+      "y": 52,
+      "value": "hits",
+      "text": "HITS {n}/20",
+      "align": "left",
+      "font": "small",
+      "colour": "#ffffff",
+      "outline": "#10131c"
+    },
+    {
+      "id": "rows",
+      "part": "text",
+      "x": 1332,
+      "y": 52,
+      "text": "NEAR 1X  MIDDLE 2X  FAR 3X",
+      "align": "right",
+      "font": "small",
+      "colour": "#9fe4ff",
+      "outline": "#10131c"
+    },
+    {
+      "id": "plus",
+      "part": "popup",
+      "x": 680,
+      "y": 300,
+      "font": "small",
+      "colour": "#ffe14d",
+      "outline": "#10131c"
+    },
+    {
+      "id": "prompts",
+      "part": "prompts",
+      "x": 0,
+      "y": 728,
+      "w": 1360,
+      "h": 40,
+      "look": "glyphs"
+    },
+    {
+      "id": "callout",
+      "part": "callout",
+      "x": 680,
+      "y": 190,
+      "font": "big",
+      "colour": "#ffe14d",
+      "accent": "#10131c"
+    }
+  ],
+  "notes": "A PAD starter: a shooting gallery on one screen, built on rule cards. Boats cross the lake in three rows; any button fires one shot straight up the lake from the pier, so you lead them. 20 seconds, 20 shots, 20 targets: the farther the row the more it pays, 15 hits pay an accuracy bonus and all 20 pay it again, and after three far-row hits the golden prize boat crosses once, lighting an add-a-ball. It cannot be lost. Every picture, sound and clip is a placeholder made for PAD; swap them for your own.",
+  "values": [
+    {
+      "id": "shots",
+      "type": "counter",
+      "start": 20,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "hits",
+      "type": "counter",
+      "start": 0,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "far_hits",
+      "type": "counter",
+      "start": 0,
+      "min": 0,
+      "max": 99
+    },
+    {
+      "id": "prize",
+      "type": "counter",
+      "start": 0,
+      "min": 0,
+      "max": 9
+    },
+    {
+      "id": "last",
+      "type": "timer",
+      "start": 0,
+      "min": 0,
+      "max": 5
+    }
+  ],
+  "cues": [
+    {
+      "on": "phase_start",
+      "sound": "go",
+      "duck_music": true
+    }
+  ],
+  "entry": {
+    "declinable": true,
+    "decline_score": 2000000,
+    "skip_clips": "double_flip",
+    "from_attract": true
+  },
+  "pays": {
+    "multiplier_in": true,
+    "start_score": 250000,
+    "floor": 500000,
+    "score_scale": 1000,
+    "awards": [
+      {
+        "when": "won",
+        "award": "add_a_ball",
+        "amount": 1,
+        "per": "prize"
+      },
+      {
+        "when": "won",
+        "award": "saved_value",
+        "name": "lakeside_gallery_best",
+        "amount": 1
+      }
+    ]
+  }
+}

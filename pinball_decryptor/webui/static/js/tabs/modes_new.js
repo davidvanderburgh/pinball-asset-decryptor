@@ -4,7 +4,7 @@
 // The second step is that way's own: a name for blocks; a name, an optional brief for an
 // agent and the SDK's guide for C; a blank form or the form example (PAD-691: TARGET RUSH on every game).
 // PAD-1659: a fourth way, Video mode: a short game on the screen while the ball is held, made and played on the
-// Video modes tab (modes.new_video_mode makes it there). PAD-1670: its step offers three starter games to start from
+// Video modes tab (modes.new_video_mode makes it there). PAD-1670: its step offers the starter games (five since PAD-1757) to start from
 // (a boat chase with a boss, a thrust flight, a rhythm and button-sequence fight), whole and playable, with placeholder
 // art, music, sounds and clips made for PAD; or an empty mode.
 // The first-mode page shows the same tiles in place, and a tile there opens the wizard at

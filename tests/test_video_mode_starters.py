@@ -1,7 +1,7 @@
-"""The starter video modes (PAD-1670): three whole games to start from, with placeholder art, music, sounds and clips
+"""The starter video modes (PAD-1670, PAD-1757): five whole games to start from, with placeholder art, music, sounds and clips
 made for PAD (scripts/make_video_mode_starters.py), copied into a project by the New mode wizard.
 
-- the catalog: three starters, each whole (every file its document names is there, an intro, a win and a loss clip,
+- the catalog: five starters, each whole (every file its document names is there, an intro, a win and a loss clip,
   nothing a build generates), small, and together covering what the reference shows;
 - each is played to a win by the engine's bot: the recorded winning run (tests/data/video_mode/starters), on the pack
   the machine and the app's player both play, replays to the same hash on the native engine, the WebAssembly one the
@@ -34,7 +34,7 @@ from pinball_decryptor.core.video_mode import art as A, compiler, document as D,
 
 DATA = os.path.join(eng.DATA, "starters")
 GOLD = os.path.join(DATA, "golden.json")
-IDS = ["night-harbour", "star-hopper", "rooftop-showdown"]
+IDS = ["night-harbour", "star-hopper", "rooftop-showdown", "lakeside-gallery", "wolf-moon"]
 MAX = 20000
 WON = "1"            # the engine's END line: outcome 1 is won
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
@@ -86,7 +86,7 @@ def events(out):
 
 
 # ---- the catalog ----------------------------------------------------------------------------------------------
-def test_three_starters_each_whole():
+def test_five_starters_each_whole():
     cat = ST.catalog()
     assert [c["id"] for c in cat] == IDS
     for c in cat:
@@ -120,8 +120,9 @@ def test_each_has_an_intro_a_win_and_a_loss_clip():
 def test_together_they_cover_what_the_reference_shows():
     kinds = {p["kind"] for sid in IDS for p in D.load(doc_path(sid))["phases"]}
     # steer and shoot, a boss's weak points, alternate to charge; thrust flight, pull away; rhythm, sequences,
-    # fast dodges, a shield held
-    assert {"chase", "boss", "alternate", "thrust", "tug", "rhythm", "sequence", "dodge", "shield"} <= kinds
+    # fast dodges, a shield held; a shooting gallery made of rule cards and both sides held (PAD-1757)
+    assert {"chase", "boss", "alternate", "thrust", "tug", "rhythm", "sequence", "dodge", "shield", "custom",
+            "defend"} <= kinds
 
 
 # ---- played to a win ------------------------------------------------------------------------------------------
@@ -362,19 +363,43 @@ def test_the_tab_makes_one_from_a_starter_and_swaps_its_files(tmp_path):
 
 
 # ---- regenerating the frozen runs -----------------------------------------------------------------------------
+def planned(sid, pack):
+    """The winning buttons of a starter the bot plays badly, or None for the bot's own. The bot plays a rule-card
+    phase by pressing Action ten times a second: Lakeside Gallery's 20 shots are gone in two seconds and nothing is
+    hit, so its recording is PAD-1745's planned play (scripts/pad1745_play.py), leading the boats: one miss into the
+    horizon, the accuracy bonus, and a shot kept back for the golden prize boat (PAD-1757)."""
+    if sid != "lakeside-gallery":
+        return None
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import make_video_mode_starters as MS
+    import pad1745_play as PP
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "m.pack")
+        with open(p, "wb") as f:
+            f.write(pack)
+        return PP.torpedo_bay(eng.native(), p, D.load(doc_path(sid)), None, MS.LG_LAUNCH, MS.LG_SHOT_SPEED,
+                              misses=1, spare=1)
+
+
 def regenerate():
     os.makedirs(DATA, exist_ok=True)
     out = {}
     for sid in IDS:
         pack = machine_pack(sid)
         rec = os.path.join(DATA, sid + "_bot.inputs")
-        r = eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout
+        plan = planned(sid, pack)
+        if plan is None:
+            r = eng.run(eng.native(), pack, "--bot", "--record", rec, "--max", MAX).stdout
+        else:
+            with open(rec, "wb") as f:
+                f.write(plan)
+            r = eng.run(eng.native(), pack, "--inputs", rec, "--max", MAX).stdout
         end = eng.end_of(r)
         assert end["outcome"] == WON, (sid, end)
         evs = events(r)
         starts = [e[0] for e in evs if e[1] == 3]                   # phase starts
         ends = [e[0] for e in evs if e[1] in (4, 5)]
-        shot = (starts[1] + ends[1]) // 2 if len(starts) > 1 else starts[0] + 600
+        shot = (starts[1] + ends[1]) // 2 if len(starts) > 1 else (starts[0] + ends[0]) // 2
         out[sid] = {"hash": end["hash"], "steps": int(end["steps"]), "score": int(end["score"]),
                     "shot_step": shot}
         print(sid, out[sid])

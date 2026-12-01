@@ -30,7 +30,7 @@ import shot_pad232 as S  # noqa: E402
 import webui_shot  # noqa: E402
 
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
-STARTERS = ["night-harbour", "star-hopper", "rooftop-showdown"]
+STARTERS = ["night-harbour", "star-hopper", "rooftop-showdown", "lakeside-gallery", "wolf-moon"]
 
 
 def _project(scratch):

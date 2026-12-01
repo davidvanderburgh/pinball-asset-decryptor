@@ -15,7 +15,7 @@ the newest version of every Stern Spike 2 title, most Spike 3 titles, most Jerse
 
 ## Start from a starter
 
-Open the **Modes** tab, press **New**, and pick **Video mode**. Three starters are ready to start from, each a whole
+Open the **Modes** tab, press **New**, and pick **Video mode**. Five starters are ready to start from, each a whole
 game you can play at once:
 
 | Starter | What it is |
@@ -23,12 +23,14 @@ game you can play at once:
 | **Night Harbour** | A boat chase with a boss: steer between lanes and shoot the drones, hit the warship's weak points as the sight passes, then alternate the flippers to get away. |
 | **Star Hopper** | A thrust flight: hold Action to climb through a rock field while the right flipper fires, knock out the mothership's engines, then pull away from its tractor beam. |
 | **Rooftop Showdown** | A rhythm and button-sequence fight: trade blows on the beat, press a combination back from memory, dodge fast attacks and hold a shield. |
+| **Lakeside Gallery** | A shooting gallery: boats cross the lake in near, middle and far rows, and any button fires one cork straight up, so lead them. Twenty shots; a miss splashes out at the horizon, the far rows pay more, hitting 15 and 20 pays an accuracy bonus, and the golden prize boat that comes after the third far hit lights an add-a-ball. It is built all on rule cards, like Torpedo Bay, so every part of it can be changed. |
+| **Wolf Moon** | Hold both sides: wolves run in from the left and the right, and each flipper shoots a crossbow bolt that way. Twenty-one bolts, and five to spare; a wolf that reaches the hunter ends it. |
 
 Each has an intro clip, a win clip and a loss clip, music and sounds. Or pick **Empty** to start from nothing. Give it a
 name (or keep the starter's) and press **Make it**. The **New video mode** button on the Video modes tab offers the same
 choice.
 
-![The New mode wizard's Video mode step: the three starters and Empty, Night Harbour picked](../screenshots/video-modes-wizard.png)
+![The New mode wizard's Video mode step: the five starters and Empty, Lakeside Gallery picked](../screenshots/video-modes-wizard.png)
 
 ## Swap the art first
 
@@ -78,6 +80,10 @@ pinball game and what it costs on the machine.
 ![Star Hopper playing in the app: the mothership's engines](../screenshots/video-modes-play-star-hopper.png)
 
 ![Rooftop Showdown playing in the app: a combination from memory](../screenshots/video-modes-play-rooftop-showdown.png)
+
+![Lakeside Gallery playing in the app: a cork leading a boat across the lake](../screenshots/video-modes-play-lakeside-gallery.png)
+
+![Wolf Moon playing in the app: a bolt to the right as a wolf closes in](../screenshots/video-modes-play-wolf-moon.png)
 
 ## On the machine
 

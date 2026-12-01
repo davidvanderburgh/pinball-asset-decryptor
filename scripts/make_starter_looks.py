@@ -12,7 +12,7 @@ one: so the starter's things, hitboxes and recorded runs are unchanged), clips/ 
 again on the new backdrop, with the drawn look's titles) and preview.png (the wizard card). Small effects (shots,
 sparks, reticles) stay the drawn ones in both looks.
 
-  * a sprite is cut from its flat magenta backdrop (scripts/gz_vm_art2.cutout) and fitted, keeping its shape, into
+  * a sprite is cut from its flat magenta backdrop and fitted, keeping its shape, into
     the outline of the drawn frame it replaces: what you see is where its hitbox is;
   * an animation's other frames are the same drawing bobbed, stretched, recoiled, shaded or mirrored, as the drawn
     sheet's frames are;
@@ -25,13 +25,12 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
-import gz_vm_art2 as G  # noqa: E402
 import make_video_mode_starters as MS  # noqa: E402
 
 STARTERS = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "starter_games")
@@ -43,6 +42,30 @@ BLURB = "Painted pictures made for PAD"
 # group (a group: frames that share one fit), then moved and stretched
 B = (0, 0, 1, 1, False, 1.0)
 
+
+
+def _hsv(a):
+    r, g, b = [a[:, :, i].astype(np.float32) / 255.0 for i in range(3)]
+    mx, mn = np.maximum(np.maximum(r, g), b), np.minimum(np.minimum(r, g), b)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    m = d > 1e-6
+    rm, gm, bm = m & (mx == r), m & (mx == g) & (mx != r), m & (mx == b) & (mx != r) & (mx != g)
+    h[rm] = ((g - b)[rm] / d[rm]) % 6
+    h[gm] = (b - r)[gm] / d[gm] + 2
+    h[bm] = (r - g)[bm] / d[bm] + 4
+    s = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0)
+    return h * 60.0, s, mx
+
+
+def _from_border(cand):
+    """The part of ``cand`` (bool) joined to the picture's edge."""
+    m = Image.fromarray((cand * 255).astype(np.uint8), "L")
+    w, h = m.size
+    pad = Image.new("L", (w + 2, h + 2), 255)
+    pad.paste(m, (1, 1))
+    ImageDraw.floodfill(pad, (0, 0), 128)
+    return np.array(pad)[1:-1, 1:-1] == 128
 
 def fr(name, dx=0, dy=0, sx=1.0, sy=1.0, flip=False, shade=1.0, group=0, flash=False):
     return {"src": name, "dx": dx, "dy": dy, "sx": sx, "sy": sy, "flip": flip, "shade": shade, "group": group,
@@ -162,7 +185,6 @@ def backdrop(src, kind, w, h, drawn, figures=(), picks=""):
         s = sprite(picks, name)
         s = s.resize((max(1, int(s.width * tall / s.height)), tall), Image.LANCZOS)
         shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        from PIL import ImageDraw
         ImageDraw.Draw(shadow).ellipse((x - s.width * 0.45, y - 9, x + s.width * 0.45, y + 7), fill=(0, 0, 0, 120))
         img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4)))
         img.alpha_composite(s, (int(x - s.width / 2), int(y - s.height)))
@@ -177,13 +199,13 @@ _CUT = {}
 
 def cut(path):
     """The sprite of a generated picture on its flat magenta backdrop, see-through where the backdrop was: the backdrop
-    joined to the edge (gz_vm_art2's test), pockets of the same colour shut inside the drawing (between an arm and a
+    joined to the edge, pockets of the same colour shut inside the drawing (between an arm and a
     gun), and the pink the backdrop leaves on the drawing's edge taken out of its colour."""
     import scipy.ndimage as nd
     a = np.array(Image.open(path).convert("RGB"))
-    h, sat, v = G._hsv(a)
+    h, sat, v = _hsv(a)
     cand = (h > 285) & (h < 350) & (sat > 0.28) & (v > 0.22)
-    bg = G._from_border(cand | ((h > 280) & (h < 350) & (sat > 0.25) & (v > 0.06)))   # and the shadow on it
+    bg = _from_border(cand | ((h > 280) & (h < 350) & (sat > 0.25) & (v > 0.06)))   # and the shadow on it
     key = np.median(a[bg], axis=0) if bg.any() else np.array([255, 0, 255])
     lab, n = nd.label(cand & ~bg)
     if n:
@@ -234,7 +256,6 @@ def _outline(frame):
 
 def _flash(canvas, at_top):
     """A muzzle flash: a soft hot glow over the top of the barrel."""
-    from PIL import ImageDraw
     x, y = at_top
     for r, col, blur in ((30, (255, 200, 90, 230), 8), (13, (255, 255, 220, 255), 3)):
         g = Image.new("RGBA", canvas.size, (0, 0, 0, 0))

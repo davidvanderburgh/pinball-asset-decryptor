@@ -974,7 +974,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                 result = attract_plan(project, game_elf,
                                       attract_prof or variants_prof or sound_modes_prof or picture_prof)
             attract_into(project, result, stock_bank, os.path.join(scratch, "tree"), log=log,
-                         progress=progress, cancel=cancel, read_card=read_card, find_scene=find_scene)
+                         progress=progress, cancel=cancel, read_card=read_card, find_scene=find_scene,
+                         game_elf=game_elf)
         if coop:                                     # PAD-1017: co-op play, alone or with the above
             if result is None:
                 result = coop_plan(project, game_elf, coop_prof or attract_prof or variants_prof
@@ -1113,7 +1114,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                       cancel=cancel, read_card=read_card, scan_card=scan_card)
     if attract:                                      # PAD-782: onto the bank as the modes left it
         attract_into(project, result, stock_bank, tree, log=log, progress=progress, cancel=cancel,
-                     read_card=read_card, find_scene=find_scene)
+                     read_card=read_card, find_scene=find_scene, game_elf=game_elf)
     result.sounds_file = sound_modes or ""
     result.picture_file = picture or ""
     if scenes and scenes[0]:                         # image sets
@@ -2141,13 +2142,19 @@ def attract_plan(project, game_elf, prof):
 
 
 def attract_into(project, result, stock_bank, tree, log=None, progress=None, cancel=None, read_card=None,
-                 find_scene=None):
+                 find_scene=None, game_elf=None):
     """Add the project's attract items to *result*: each a new clip in the bank scene the build has so
     far (the modes' and random clips' own, or the stock one), the bank a rewritten file, ``attract.cfg``
-    for p2."""
+    for p2. PAD-1746: *game_elf* names the flipper and Action buttons for the flipper code's set."""
     from . import attract_items as AI
+    from . import cabinet_buttons as CB
     from . import clip_variants as CV
     prof = result.profile
+    keys = {}
+    if game_elf:
+        keys = CB.switch_ids(game_elf)
+        if (str(getattr(prof, "game_dir", "") or "").lower() in CB.NO_ACTION or CB.program_lacks_action(game_elf)):
+            keys.pop("action", None)
     bank_card = CV.bank_scene(prof)
     bank_src = ""
     for card, src in result.replaced:
@@ -2170,7 +2177,8 @@ def attract_into(project, result, stock_bank, tree, log=None, progress=None, can
         return read_card(sc) if read_card is not None else None
     try:
         ab = AI.build(project, prof, bank, os.path.join(tree, "attract"), log=log, progress=progress,
-                      cancel=cancel, read_card=read_scene, find_scene=find_scene)
+                      cancel=cancel, read_card=read_scene, find_scene=find_scene, keys=keys,
+                      only=result.build is None)
     except AI.AttractError as e:
         raise ModeWriteError("attract items: %s" % e) from None
     if ab is None:
@@ -2189,7 +2197,8 @@ def attract_into(project, result, stock_bank, tree, log=None, progress=None, can
     result.new.extend(ab.new)
     result.attract_file = ab.cfg
     result.lines += ["attract items: %s" % line for line in ab.lines]
-    result.lines.append("attract items: %s" % AI.INSIDER_WORDS.rstrip("."))
+    if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set alone holds nothing back
+        result.lines.append("attract items: %s" % AI.INSIDER_WORDS.rstrip("."))
     return result
 
 

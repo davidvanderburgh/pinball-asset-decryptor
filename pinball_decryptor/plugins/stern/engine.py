@@ -12475,11 +12475,18 @@ def _attract_for_build(assets_dir, dest_is_device, log, ext4_available=None):
             % why.rstrip("."), "warning")
         return None
     n = len(rec.items)
-    log("Attract items: %s%s%s. %s" % (
+    code = rec.code_live()                               # PAD-1746: a flipper code's set
+    if rec.round_empty():
+        log("Attract items: the flipper code %s plays a set of %d item(s) of your own in attract. %s" % (
+            _AI.code_words(rec.code), len(rec.code_items), _AI.CODE_INSIDER_WORDS), "info")
+        return prof
+    log("Attract items: %s%s%s%s. %s" % (
         "%d item(s) of your own go between the game's attract screens" % n if n else
         "the attract mode is changed",
         "; %d of the game's own attract screens are taken off" % len(rec.hidden) if rec.hidden else "",
         "" if rec.champions else "; the modes' challenge champions are not shown in attract",
+        "; the flipper code %s plays a set of %d more" % (_AI.code_words(rec.code), len(rec.code_items))
+        if code else "",
         _AI.INSIDER_WORDS), "info")
     return prof
 

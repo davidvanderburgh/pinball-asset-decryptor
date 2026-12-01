@@ -120,6 +120,8 @@ Pick a new sound for any slot. Almost any file works (mp3, wav, ogg, flac,
 m4a…), and it is fitted to the slot's codec, rate and loudness when you
 build.
 
+- **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
+
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)
 
 ### Finding and naming sounds

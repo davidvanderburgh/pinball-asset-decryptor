@@ -22,13 +22,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
+import rig_scratch  # noqa: E402  (PAD-1706: the scratch is removed when the run ends)
 import webui_shot  # noqa: E402
 from proof_pad1030_rig import LAUNCHER, win_to_wsl  # noqa: E402
 
@@ -309,7 +309,7 @@ def main():
     VMB.refresh(project, log=say)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": ver}, f)
-    scratch = tempfile.mkdtemp(prefix="pad1715rig-")
+    scratch = rig_scratch.make("pad1715rig-")
     real = os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json")
     with open(real, encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])

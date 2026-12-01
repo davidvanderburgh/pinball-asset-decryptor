@@ -60,6 +60,8 @@ def wanted(project, honour_off=True):
         jobs += [E._PictureMenu(k, log) for k in PS.KEYS]
     if CP.menu_asked(project):
         jobs.append(E._CoopMenu(log, project))
+        if jobs[-1].alt:                                # Nathan Hestley (2026-12-01): its three rows follow it
+            jobs += E._alt_row_jobs(project, log)
     if HC.load(project):
         jobs.append(E._HandicapMenu(log))
     from . import accessibility as AC                   # PAD-1589: COLOR BLIND and SPOKEN SCORES (Play options)
@@ -212,7 +214,20 @@ def arrange(project, jobs, log=None):
     jobs = [j for j in jobs if j is not None]
     order = load(project)["order"]
     rank = {k: n for n, k in enumerate(order)}
-    return [j for _n, j in sorted(enumerate(jobs), key=lambda x: (rank.get(x[1].KEY, len(order)), x[0]))]
+    out = [j for _n, j in sorted(enumerate(jobs), key=lambda x: (rank.get(x[1].KEY, len(order)), x[0]))]
+    # Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows always follow it, in their own order
+    subs = [j for j in out if j.KEY in ALT_SUB_KEYS]
+    if subs:
+        out = [j for j in out if j.KEY not in ALT_SUB_KEYS]
+        at = next((n + 1 for n, j in enumerate(out) if j.KEY == "alt_modes"), len(out))
+        subs.sort(key=lambda j: ALT_SUB_KEYS.index(j.KEY))
+        out[at:at] = subs
+    return out
+
+
+#: Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES (menu_settings.ALT_AVAIL / ALT_STYLE /
+#: ALT_PICK), moved with it, never on their own
+ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
 
 
 def _desc(t, i):

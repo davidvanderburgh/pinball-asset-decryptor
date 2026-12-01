@@ -78,3 +78,6 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .sm-others { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .sm-others summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
 .sm-others > * + * { margin-top: 8px; }
+
+/* Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows, hung under it on a guide line */
+.sm-our.sm-our-sub { margin: -4px 0 0 22px; padding-left: 12px; border-left: 1px solid var(--line-2); }

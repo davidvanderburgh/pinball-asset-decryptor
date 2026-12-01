@@ -33,8 +33,9 @@ def test_the_owners_order_comes_first_then_the_engines(tmp_path):
     p = _project(tmp_path, {"coop_play": {"on": True, "row": True}, "handicap": {"on": True},
                             "service_menu": {"order": ["handicap"],
                                              "custom": [{"name": "Old", "values": ["x", "y"]}]}})
-    assert [r[0] for r in SM.wanted(p)] == ["handicap", "coop_play"]   # a round 3 project's own settings are gone;
-    # co-op play's row is back (Simon), after the owner's order
+    assert [r[0] for r in SM.wanted(p)] == ["handicap", "alt_modes", "alt_avail", "alt_style", "alt_pick"]
+    # a round 3 project's own settings are gone; co-op play's row is back (Simon) - ALTERNATIVE MODES and its three
+    # rows (Nathan Hestley, 2026-12-01) - after the owner's order
 
 
 def test_there_are_no_settings_of_ones_own():
@@ -80,10 +81,13 @@ def test_the_tab_orders_and_switches(tmp_path):
         w.call("svcmenu.set_row", "coop_play", True)
         w.drain()
         assert CP.load(p) and CP.menu_asked(p)
+        assert keys[keys.index("coop_play") + 1:keys.index("coop_play") + 4] == list(SM.ALT_SUB_KEYS)   # Nathan:
+        tops = [k for k in keys if k not in SM.ALT_SUB_KEYS]                  # its rows hang under it, moved with it
         w.call("svcmenu.move", "handicap", -1)
         w.drain()
         keys2 = [r["key"] for r in w.state("svcmenu")["settings"]]
-        assert keys2.index("handicap") == keys.index("handicap") - 1 and SM.load(p)["order"] == keys2
+        tops2 = [k for k in keys2 if k not in SM.ALT_SUB_KEYS]
+        assert tops2.index("handicap") == tops.index("handicap") - 1 and SM.load(p)["order"] == tops2
         w.call("svcmenu.set_row", "handicap", False)
         w.drain()
         assert not next(r for r in w.state("svcmenu")["settings"] if r["key"] == "handicap")["on"]

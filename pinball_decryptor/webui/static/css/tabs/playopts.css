@@ -5,3 +5,47 @@
 html.bp-1100 .po-grid { grid-template-columns: 1fr; }
 .po-opt .bd { display: flex; flex-direction: column; gap: 10px; }
 .po-does { margin: 0; color: var(--ink-2); line-height: 1.45; }
+
+/* Simon (2026-12-01): the tab's own pages (Handicap, Co-op & Teams, Online co-op), laid out as in
+   Mockups/play-options-subtabs.html */
+.po-crumbs { display: flex; align-items: center; gap: 6px; font-family: var(--cond); font-size: 13px; color: var(--ink-3); margin-bottom: 2px; }
+.po-crumb { border: 0; background: transparent; padding: 0; color: var(--ink-3); font: inherit; cursor: pointer; }
+.po-crumb:hover { color: var(--ink); }
+.po-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+html.bp-1100 .po-tiles { grid-template-columns: 1fr; }
+.po-tile { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 14px; display: flex;
+  flex-direction: column; gap: 8px; cursor: pointer; text-align: left; color: var(--ink); font: inherit; }
+.po-tile:hover { border-color: var(--accent-line); }
+.po-tile-top { display: flex; align-items: center; gap: 8px; font-family: var(--cond); font-size: 16px; font-weight: 600; }
+.po-tile-top svg { width: 18px; height: 18px; color: var(--accent); }
+.po-tile-top .chip { margin-left: auto; }
+.po-tile p { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.4; }
+.po-sub-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+html.bp-1100 .po-sub-grid { grid-template-columns: 1fr; }
+.po-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.po-page .hint { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; margin: 0; }
+.po-page .greyed { opacity: .5; }
+/* the grid: one row a game, one column a style */
+table.po-gridt { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.po-gridt th { font-family: var(--cond); font-weight: 500; color: var(--ink-3); text-align: center; padding: 6px 4px;
+  border-bottom: 1px solid var(--line); }
+table.po-gridt td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: center; }
+table.po-gridt td.po-g { text-align: left; color: var(--ink); font-family: var(--cond); font-size: 15px; }
+table.po-gridt tr:last-child td { border-bottom: 0; }
+table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
+/* the service menu rows' starting values */
+.po-frm { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.po-frm .lbl { font-size: 13.5px; color: var(--ink-2); }
+.po-fixed { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); }
+.po-kvs { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; }
+.po-kvs .k { color: var(--ink-3); font-family: var(--cond); }
+/* the machine's own service menu, drawn in the machine's look */
+.po-svc { background: #050608; border-radius: 8px; border: 1px solid #000; padding: 12px 12px 10px; font-family: var(--mono);
+  font-size: 12px; color: #d8dbe0; }
+.po-svc-ttl { color: #ff4a3d; font-weight: 500; letter-spacing: .06em; text-align: center; margin-bottom: 8px; }
+.po-svc-r { display: flex; justify-content: space-between; width: 100%; padding: 4px 8px; border: 0; border-radius: 3px;
+  background: transparent; color: #fff; font: inherit; cursor: pointer; text-align: left; }
+.po-svc-r .v { color: #ffcf5a; }
+.po-svc-r.sub { padding-left: 20px; }
+.po-svc-r.sel { background: #24406b; }
+.po-svc-help { margin-top: 8px; padding-top: 7px; border-top: 1px solid #1b1e24; color: #9aa0a8; font-size: 11px; line-height: 1.4; }

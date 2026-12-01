@@ -314,11 +314,11 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
           <${Select} sm value=${s.coop_style || "normal"} options=${s.coop_style_opts} width="100%" title=${s.coop_style_tip}
             onChange=${(v) => call("modes.set_coop_style", v)} />
         </div>` : null}
-        ${s.coop_awards_ok && s.coop_place_opts ? html`<div class="row modes-coop-style small">
-          <span>Style picked</span>
-          <${Select} sm value=${s.coop_place || "start"} options=${s.coop_place_opts} width="100%" title=${s.coop_place_tip}
-            onChange=${(v) => call("modes.set_coop_place", v)} />
-        </div>` : null}
+        ${/* Nathan Hestley (2026-12-01): "Style picked" is gone - the styles each game offers and the service menu's
+            ALTERNATIVE MODES are on Play options > Co-op & Teams */
+          s.coop_awards_ok ? html`<div class="row modes-coop-style small"><${Button} size="sm" kind="ghost" icon="right"
+            onClick=${() => call("playopts.open_sub", "coop")}
+            title="The styles each game offers (Normal, Characters, Enhanced) and the service menu's Alternative Modes">Styles offered, service menu: Play options › Co-op &amp; Teams<//></div>` : null}
       </div>` : null}
       ${s.cap_text ? html`<span class="small muted">${s.cap_text}</span>` : null}
       ${s.recs_shown ? html`<div class="row modes-rec-btn">

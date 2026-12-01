@@ -10398,6 +10398,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import coop_play as _CP_m
         # PAD-1017 round 2: CO-OP PLAY, when the service menu switches co-op
         coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) else None)
+        # Nathan Hestley (2026-12-01): MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION follow ALTERNATIVE MODES
+        alt_menus = (_alt_row_jobs(assets_dir, log) if coop_menu is not None and coop_menu.alt
+                     and not _is_spike3(disk_f) else [])
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
         hand_menu = _HandicapMenu(log) if _hand_on else None
         # PAD-1589: COLOR BLIND (the project's preset to start with) and SPOKEN SCORES (once the words are in sounds.cfg)
@@ -10445,13 +10448,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     edition_menu = _ph
                 else:
                     image_menu = _ph
-        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, hand_menu,
+        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
+                                              hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
         settings_cfg = ""
         coop_setting = 0
+        coop_rows = {}                       # Nathan Hestley (2026-12-01): ALTERNATIVE MODES' rows' value words
         online_setting = 0
         hand_setting = 0
         image_setting = 0
@@ -10482,6 +10487,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _coop_on = False
             elif coop_menu is not None:
                 coop_setting = coop_menu.setting.live
+                coop_rows = {m.KEY: m.setting.live for m in alt_menus if m.ok}
             if online_menu is not None and online_menu.ok:
                 online_setting = online_menu.setting.live           # Simon: ONLINE CO-OP, for scorefeed.cfg
             if image_menu is not None and image_menu.ok:
@@ -10936,6 +10942,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     attract=_attract_on, attract_prof=attract_prof,   # PAD-782
                     coop=_coop_on, coop_prof=coop_prof,               # PAD-1017
                     coop_setting=coop_setting,                         # PAD-1017 round 2
+                    coop_rows=coop_rows,                               # Nathan Hestley: ALTERNATIVE MODES' rows
                     idle=_idle_on, idle_prof=idle_prof,               # PAD-1022
                     handicap=_hand_on, handicap_prof=hand_prof,       # PAD-1033
                     handicap_setting=hand_setting,
@@ -13334,11 +13341,11 @@ class _CoopMenu(_MusicModeMenu):
     def done(self):
         self.ok = True
         if self.alt:
-            self.log("Co-op play: ALTERNATIVE MODES is in the operator menu (%s), 2 to start with. 2 Enhanced, the "
-                     "start menu (both flipper buttons in attract) offers the co-op and team games as it does on a "
-                     "card with no such row, with its own version step; 1 On, the same games played regular only "
-                     "(no version step; TEAMS keeps its team step); 0 Off, the game is the stock game: no co-op or "
-                     "team games." % self.setting.where, "info")
+            self.log("Co-op play: ALTERNATIVE MODES is in the operator menu (%s), 2 to start with. 2 All, the start "
+                     "menu (both flipper buttons in attract) offers the co-op and team games the Co-op & Teams grid "
+                     "ticks, as MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION say; 1 Normal only, the same games "
+                     "played Normal (no version step; TEAMS keeps its team step); 0 Off, the game is the stock game: "
+                     "no co-op or team games." % self.setting.where, "info")
             return
         if self.row[1]:                                 # the row picks the style (the Modes tab's "Style picked")
             self.log("Co-op play: CO-OP PLAY is in the operator menu (%s): Off, Normal, Characters or Enhanced, %s by "
@@ -13360,6 +13367,44 @@ class _CoopMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Co-op play: %s could not be added to the operator menu (%s), so co-op play is left out of "
                  "this card." % ("ALTERNATIVE MODES" if self.alt else "CO-OP PLAY", self.why), "warning")
+
+
+class _AltRowMenu(_MusicModeMenu):
+    """Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES - MODES AVAILABLE, DEFAULT STYLE and STYLE
+    SELECTION (:func:`.coop_play.alt_rows`), read by the runtime at ALTERNATIVE MODES 2 (coop.cfg ``alt_avail`` /
+    ``alt_style`` / ``alt_pick``). Each a row of its own or one of the MORE SETTINGS rows' settings (PAD-1382). Shown as
+    the numbers, the help naming them."""
+
+    _WORDS = {"alt_avail": ("MODES AVAILABLE", "the start menu offers what the grid ticks"),
+              "alt_style": ("DEFAULT STYLE", "a game whose style is not chosen plays the project's default style"),
+              "alt_pick": ("STYLE SELECTION", "the player chooses the style on the start menu")}
+
+    def __init__(self, key, values, help_text, default, log):
+        self.KEY = key
+        self.help_text, self.default = help_text, default
+        super().__init__(values, (), log)
+
+    def wanted(self):
+        return self.KEY, self.count, (), {"default": self.default, "help_text": self.help_text, "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Co-op play: %s is in the operator menu (%s), %d to start with, its help line \"%s\"; read at "
+                 "ALTERNATIVE MODES 2." % (self._WORDS[self.KEY][0], self.setting.where, self.default - 1,
+                                          self.setting.help), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Co-op play: %s could not be added to the operator menu (%s), so at ALTERNATIVE MODES 2 %s."
+                 % (self._WORDS[self.KEY][0], self.why, self._WORDS[self.KEY][1]), "warning")
+
+
+def _alt_row_jobs(project, log):
+    """The three :class:`_AltRowMenu` jobs for *project* (Spike 2, its service menu switching co-op)."""
+    from . import coop_play as _CP
+    return [_AltRowMenu(k, n, h, d, log) for k, n, h, d in _CP.alt_rows(project)]
 
 
 class _OnlineCoopMenu(_MusicModeMenu):

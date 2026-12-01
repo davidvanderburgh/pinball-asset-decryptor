@@ -39,7 +39,7 @@ def test_alternative_modes_is_a_fourth_place(tmp_path):
     p = _project(tmp_path, {"coop_play": {"on": True}})
     CP.save_place(p, "alt")
     assert CP.load_place(p) == "alt" and CP.menu_asked(p)
-    assert CP.menu_row(p) == (3, (), 3, "0 Off. 1 On: co-op and teams, regular. 2 Enhanced: all")
+    assert CP.menu_row(p) == (3, (), 3, "0 Off. 1 Normal only. 2 All, as the next 3 settings say")   # Nathan
     assert (CP.ALT_OFF, CP.ALT_ON, CP.ALT_ENHANCED, CP.ALT_DEFAULT) == (0, 1, 2, 3)   # counted from 1: 3 is 2
     assert len(CP.ALT_HELP) <= 63
     assert CP.place_line(p, _GZ_HEAD) == "styles alt\n"
@@ -50,10 +50,13 @@ def test_alternative_modes_is_a_fourth_place(tmp_path):
     assert MS.SETTINGS["alt_modes"][1:3] == ("ALTERNATIVE MODES", "Alternative Modes")
     assert MS.SETTINGS["coop_play"][1:3] == ("CO-OP PLAY", "Co-op Play")          # the other places' row as it was
     assert "alt_modes" in [r[0] for r in SM.wanted(p)]
-    for place in ("start", "service", "both"):                                    # the others unchanged
+    # Nathan Hestley (2026-12-01): "Style picked" is gone - every place with a row is ALTERNATIVE MODES now
+    for place in ("service", "both"):
         CP.save_place(p, place)
-        assert E._CoopMenu(lambda *a, **k: None, p).wanted()[0] == "coop_play"
-        assert CP.place_line(p, _GZ_HEAD) == ("" if place == "start" else "styles %s\n" % place)
+        assert E._CoopMenu(lambda *a, **k: None, p).wanted()[0] == "alt_modes"
+        assert CP.place_line(p, _GZ_HEAD) == "styles alt\n"
+    CP.save_place(p, "start")
+    assert not CP.menu_asked(p) and CP.place_line(p, _GZ_HEAD) == ""
 
 
 def test_the_card_says_switch_and_styles_alt(tmp_path):

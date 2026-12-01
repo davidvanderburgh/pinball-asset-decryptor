@@ -111,20 +111,25 @@ function Rows({ s, menu }) {
   }
   const refused = (menu && menu.refused) || {};
   const list = s.settings || [];
+  // Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows hang under it, moved with it, ticked with it
+  const tops = list.filter((x) => !x.sub);
   return html`<${Card} title="The app's settings" sub="tick to put on the card" cls="sm-ours">
-    ${list.map((x, i) => {
+    ${list.map((x) => {
       const placed = where[x.key];
       const why = refused[x.key];
-      return html`<div class="sm-our" key=${x.key}>
+      const i = tops.indexOf(x);
+      return html`<div class=${x.sub ? "sm-our sm-our-sub" : "sm-our"} key=${x.key}>
         <div class="sm-our-hd">
           ${/* PAD-1393: every row has its box - ticked when the card gets it, greyed when the project has no such setting yet */
             html`<${Check} checked=${x.on} label=${x.name} disabled=${!x.can}
+                title=${x.sub ? "Comes with Alternative Modes: tick that row to add it" : undefined}
                 onChange=${(v) => call("svcmenu.set_row", x.key, v)} />`}
           <span class="sp"></span>
+          ${x.sub ? null : html`
           <${Button} size="sm" icon="up" disabled=${i === 0} title="Earlier on the page and on More Settings"
             onClick=${() => call("svcmenu.move", x.key, -1)} />
-          <${Button} size="sm" icon="down" disabled=${i === list.length - 1} title="Later on the page and on More Settings"
-            onClick=${() => call("svcmenu.move", x.key, 1)} />
+          <${Button} size="sm" icon="down" disabled=${i === tops.length - 1} title="Later on the page and on More Settings"
+            onClick=${() => call("svcmenu.move", x.key, 1)} />`}
         </div>
         <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why ? `Not on the card: ${why}.` : x.note || x.where}</span>
       </div>`;

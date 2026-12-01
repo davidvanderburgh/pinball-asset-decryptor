@@ -87,11 +87,11 @@ def test_the_prebuilt_runtimes_are_built_from_these_sources():
 def test_the_write_asks_for_the_row_only_when_ticked(tmp_path):
     from pinball_decryptor.plugins.stern import service_menu as SM
     p = _project(tmp_path, {"coop_play": {"on": True}})
-    assert "coop_play" not in [r[0] for r in SM.wanted(p)]           # unticked: PAD-1443's card, no row
+    assert "alt_modes" not in [r[0] for r in SM.wanted(p)]           # unticked: PAD-1443's card, no row
     CP.save(p, True, menu=True)
-    assert "coop_play" in [r[0] for r in SM.wanted(p)]
-    CP.save(p, True, menu=False)
-    assert "coop_play" not in [r[0] for r in SM.wanted(p)]
+    assert "alt_modes" in [r[0] for r in SM.wanted(p)]               # Nathan Hestley (2026-12-01): the tick's row is
+    CP.save(p, True, menu=False)                                     # ALTERNATIVE MODES now
+    assert "alt_modes" not in [r[0] for r in SM.wanted(p)]
 
 
 def test_the_tab_ticks_co_op_on_and_off_again(tmp_path, monkeypatch):
@@ -167,12 +167,12 @@ def test_each_owner_keeps_co_op_always_on_unless_they_tick_the_row(tmp_path):
     from before PAD-1443, asks for no row: those cards keep co-op always on the start menu. Only the tick asks."""
     from pinball_decryptor.plugins.stern import service_menu as SM
     p = _project(tmp_path, {"coop_play": {"on": True, "menu": True}})
-    assert not CP.menu_asked(p) and "coop_play" not in [r[0] for r in SM.wanted(p)]
+    assert not CP.menu_asked(p) and "alt_modes" not in [r[0] for r in SM.wanted(p)]
     CP.save(p, True)                                               # any later save drops the old flag
     side = json.load(open(os.path.join(p, ".staged_changes.json"), encoding="utf-8"))["coop_play"]
     assert "menu" not in side and not side.get(CP.ROW_KEY)
     CP.save(p, True, menu=True)                                    # the Service menu tab's tick
-    assert CP.menu_asked(p) and "coop_play" in [r[0] for r in SM.wanted(p)]
+    assert CP.menu_asked(p) and "alt_modes" in [r[0] for r in SM.wanted(p)]
     # a co-op file carries the tick as it is; an old one's "menu" brings no row
     out = str(tmp_path / "coop.json")
     CP.export_settings(p, out)
@@ -193,27 +193,27 @@ def test_each_owner_keeps_co_op_always_on_unless_they_tick_the_row(tmp_path):
 # Do we have options for either or both?" - the style picked on the start menu, in the service menu, or both -----------
 
 def test_where_the_style_is_picked_is_the_owners(tmp_path):
+    """Nathan Hestley (2026-12-01): "I recommend eliminating the "style picked" drop-down" - v1.635.0's service and
+    both now read as ALTERNATIVE MODES, STYLE SELECTION starting on Default only (service) or Player choice (both);
+    the runtime keeps reading `styles service|both` for the cards written before (the next test)."""
     from pinball_decryptor.plugins.stern import service_menu as SM
     p = _project(tmp_path, {"coop_play": {"on": True}})
     assert CP.load_place(p) == "start" and not CP.menu_asked(p)                  # as every card has it
-    assert CP.menu_row(p) == (CP.MENU_VALUES, (), CP.MENU_DEFAULT, CP.MENU_HELP)  # a ticked row: Off / On
     assert CP.place_line(p, _GZ_HEAD) == ""
     CP.save_style(p, "characters")
-    for place in ("service", "both"):
+    for place, pick in (("service", "default"), ("both", "player")):
         CP.save_place(p, place)
-        assert CP.load_place(p) == place and CP.menu_asked(p)                    # the row goes on the card
-        assert "coop_play" in [r[0] for r in SM.wanted(p)]
-        values, names, default, help_text = CP.menu_row(p)
-        assert (values, names) == (4, ("Off", "Normal", "Characters", "Enhanced"))
-        assert names[default - 1] == "Characters" and len(help_text) <= 63       # starts on the default style
-        assert CP.place_line(p, _GZ_HEAD) == "styles %s\n" % place
+        assert CP.kept_place(p) == place and CP.load_place(p) == "alt" and CP.menu_asked(p)
+        assert "alt_modes" in [r[0] for r in SM.wanted(p)]
+        assert CP.menu_row(p) == (CP.ALT_VALUES, (), CP.ALT_DEFAULT, CP.ALT_HELP)
+        assert CP.alt_defaults(p)["pick"] == pick
+        assert [r[3] for r in CP.alt_rows(p)] == [4, 2, 1 if pick == "default" else 2]   # DEFAULT STYLE: Characters
+        assert CP.place_line(p, _GZ_HEAD) == "styles alt\n"
         assert CP.place_line(p, b"\x7fELF\x02\x01" + bytes(58)) == ""            # Spike 3 keeps its own row
     CP.save(p, True)                                                             # a later save keeps the place
-    assert CP.load_place(p) == "both"
-    E_menu = E._CoopMenu(lambda *a, **k: None, p)
-    key, values, names, opts = E_menu.wanted()
-    assert (key, values, names) == ("coop_play", 4, CP.MENU_STYLE_NAMES) and opts["default"] == 3
-    assert "onoff" not in opts and "from_zero" not in opts                       # a named row: stored 1 to 4
+    assert CP.kept_place(p) == "both"
+    key, values, names, opts = E._CoopMenu(lambda *a, **k: None, p).wanted()
+    assert (key, values, names) == ("alt_modes", 3, ()) and opts["default"] == 3 and opts["from_zero"]
     CP.save_place(p, "start")
     assert not CP.menu_asked(p) and CP.load_place(p) == "start"
 

@@ -39,6 +39,7 @@ static struct { unsigned team; } smn;
 static int sty_on;                                   /* PAD-1449 round 3: the style is asked on the menu */
 static int sty_wanted(void) { return sty_on; }
 static void *lb_start_game;
+static unsigned alt_style_now(void) { return 0u; }   /* Nathan Hestley (2026-12-01): no DEFAULT STYLE row here */
 """
 
 ROW_MAIN = PRELUDE + r"""
@@ -93,6 +94,8 @@ def test_off_classic_enhanced_and_what_the_menu_offers(tmp_path):
 
 
 MENU_PRELUDE = PRELUDE + r"""
+static unsigned team_menu_kinds(unsigned *kinds);   /* Nathan Hestley (2026-12-01): the stock grid leaves every entry */
+static unsigned team_menu_kinds_shown(unsigned *kinds) { return team_menu_kinds(kinds); }
 #define TEAM_KIND 0x300u
 #define TEAM_KIND_LAST 6u
 #define MENU_KIND_AT 0u

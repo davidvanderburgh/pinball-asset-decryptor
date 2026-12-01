@@ -21881,6 +21881,11 @@ static struct {
                                           * 2 CHARACTERS (a pick, no abilities), 3 ENHANCED; 0: none asked */
     unsigned hold;                       /* PAD-1449 round 10: coop.cfg `hold on` (1) / `hold off` (2); 0: as the start
                                           * menu says (coop_hold_starts) */
+    unsigned grid;                       /* Nathan Hestley (2026-12-01): coop.cfg `grid <n>`, the Co-op & Teams tab's
+                                          * ticks, bit group*3 + style-1 (sty_grid_ok); 0: no line, COOP_GRID_STOCK */
+    pm_addr alt_avail, alt_style, alt_pick;   /* ... coop.cfg `alt_avail` / `alt_style` / `alt_pick <address>`: the
+                                          * rows read at ALTERNATIVE MODES 2 - MODES AVAILABLE, DEFAULT STYLE, STYLE
+                                          * SELECTION (0: no such row) */
     unsigned style_default;              /* PAD-1558: coop.cfg `style normal|characters|enhanced` (1-3), the style of a
                                           * co-op or team game no chooser step took one for; 0: no line (NORMAL) */
     unsigned round;                      /* PAD-1042: the round of turns on this ball (1..the larger team) */
@@ -22139,8 +22144,20 @@ static int coop_row_styles(void)
 /* The style a co-op or team game plays when none was chosen on the start menu (1 NORMAL, 2 CHARACTERS, 3 ENHANCED; 0
  * none): the CO-OP PLAY row's where it picks the style (coop.cfg `styles`; David, PR #53 review: "The user should have
  * the option to place the co-op selection style in either place"), else the card's coop.cfg `style` (PAD-1558) */
+/* Nathan Hestley (2026-12-01): DEFAULT STYLE (1-3) where ALTERNATIVE MODES says 2 (coop_alt_value's own test, here
+ * before it); 0 none */
+static unsigned alt_style_now(void)
+{
+    unsigned v;
+    if (!coop.setting || !coop.onoff || !coop.alt || !coop.alt_style) return 0u;
+    if (coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting) != 2u) return 0u;
+    v = *(volatile const unsigned *)(unsigned long)coop.alt_style;
+    return v > 2u ? 3u : v + 1u;
+}
+
 static unsigned coop_card_style(void)
 {
+    if (alt_style_now()) return alt_style_now();             /* Nathan: DEFAULT STYLE */
     if (coop.rowsty && coop.setting) {
         unsigned v = *(volatile const unsigned *)(unsigned long)coop.setting;
         return v >= 2u && v <= 4u ? v - 1u : 1u;
@@ -22169,6 +22186,134 @@ static int coop_regular_only(void)
 static int coop_alt_off(void)
 {
     return coop_alt_value() == 0;
+}
+
+/* ---- Nathan Hestley (2026-12-01): which style each game may be played at ----------------------------------------
+ * "Co-op/Teams grid of checkboxes": the card's author ticks the styles each game offers - STANDARD, CO-OP, TEAMS and
+ * the challenges, each NORMAL / CHARACTERS / ENHANCED (coop.cfg `grid`, bit group*3 + style-1). The game's own
+ * STANDARD and challenges at NORMAL are always there. With ALTERNATIVE MODES 2 the operator narrows it further
+ * (coop.cfg `alt_avail`, `alt_style`, `alt_pick`): MODES AVAILABLE (0 Standard only, 1 Co-op only, 2 Teams only,
+ * 3 All), DEFAULT STYLE (0 Normal, 1 Characters, 2 Enhanced) and STYLE SELECTION (0 Default only, 1 Player choice);
+ * "service menu can only choose from what the grid allows" - a default the grid leaves out falls back to the first
+ * style it allows. Nathan's rule: only "IF service menu item = this then.." checks in front of the chooser - each
+ * use below is a line of its own before (or after) the chooser's own code, which is unchanged. */
+#define COOP_GRID_STOCK 0x3FFu           /* no `grid` line: every style but a challenge's CHARACTERS / ENHANCED (PAD-1449
+                                          * round 5), as every card before the grid played */
+
+/* the grid's group of a chooser kind: 0 STANDARD (and ENHANCED STANDARD), 1 CO-OP, 2 TEAMS, 3 a challenge; 4 none
+ * (tests lift it verbatim) */
+static unsigned sty_group(unsigned kind)
+{
+    if (kind == STY_STANDARD || kind == 2u) return 0u;
+    if (kind == 1u || kind == 6u) return 1u;
+    if (kind == 3u || kind == 4u || kind == 5u || kind == TEAM_TEAMS) return 2u;
+    if (kind == STY_CHALLENGE) return 3u;
+    return 4u;
+}
+
+/* may a game of `group` be played at style `st` (1 NORMAL, 2 CHARACTERS, 3 ENHANCED): the grid's tick (`grid`), and
+ * the ALTERNATIVE MODES row `alt` (-1 none, 0 Off, 1 normal only, 2 all) with, at 2, MODES AVAILABLE `avail`
+ * (0-3). The game's own STANDARD or challenge at NORMAL always (tests lift it verbatim) */
+static int sty_grid_ok(unsigned grid, unsigned group, unsigned st, int alt, unsigned avail)
+{
+    int own = group == 0u || group == 3u;
+    if (group > 3u || st < 1u || st > 3u) return 0;
+    if (own && st == 1u) return 1;
+    if (!((grid >> (group * 3u + st - 1u)) & 1u)) return 0;
+    if (alt == 0) return 0;
+    if (alt == 1) return st == 1u;
+    if (alt == 2 && avail < 3u) return own ? avail == 0u : avail == group;
+    return 1;
+}
+
+/* the style a game of `group` plays when `want` (1-3; 0 NORMAL) is not one the grid allows: the first it allows; 0
+ * none (tests lift it verbatim) */
+static unsigned sty_grid_fallback(unsigned grid, unsigned group, unsigned want, int alt, unsigned avail)
+{
+    unsigned st;
+    if (!want) want = 1u;
+    if (sty_grid_ok(grid, group, want, alt, avail)) return want;
+    for (st = 1u; st <= 3u; st++)
+        if (sty_grid_ok(grid, group, st, alt, avail)) return st;
+    return 0u;
+}
+
+/* a row's live word, `none` with no row */
+static unsigned coop_row_word(pm_addr row, unsigned none)
+{
+    return row ? *(volatile const unsigned *)(unsigned long)row : none;
+}
+
+/* MODES AVAILABLE (0 Standard only, 1 Co-op only, 2 Teams only, 3 All): read at ALTERNATIVE MODES 2 only */
+static unsigned alt_avail_now(void)
+{
+    unsigned v = coop_alt_value() == 2 ? coop_row_word(coop.alt_avail, 3u) : 3u;
+    return v > 3u ? 3u : v;
+}
+
+/* STYLE SELECTION says Default only (at ALTERNATIVE MODES 2) */
+static int alt_default_only(void)
+{
+    return coop_alt_value() == 2 && coop.alt_pick && coop_row_word(coop.alt_pick, 1u) == 0u;
+}
+
+static unsigned coop_grid_now(void)
+{
+    return coop.grid ? coop.grid : COOP_GRID_STOCK;
+}
+
+/* the style a game of `kind` plays given `want` (0: none chosen): `want` where it may be played and STYLE SELECTION
+ * is not Default only, else the default - DEFAULT STYLE's (the card's for co-op and teams; NORMAL for STANDARD and a
+ * challenge) or, where the grid leaves that out, the first it allows. 1 when nothing is allowed (the caller's
+ * entry is not on the menu then) */
+static int sty_grid_style(unsigned kind, unsigned want)
+{
+    unsigned g = sty_group(kind), d, st;
+    int alt = coop_alt_value();
+    if (g > 3u) return want >= 1u && want <= 3u ? (int)want : 1;
+    d = alt_style_now();
+    if (!d) d = g == 0u || g == 3u ? 1u : coop.style_default;
+    if (want && !alt_default_only() && sty_grid_ok(coop_grid_now(), g, want, alt, alt_avail_now())) return (int)want;
+    st = sty_grid_fallback(coop_grid_now(), g, d, alt, alt_avail_now());
+    return st ? (int)st : 1;
+}
+
+/* how many styles a game of `kind` may be played at now (0: its entry is left off the menu; 1: no style step) */
+static unsigned sty_grid_count(unsigned kind)
+{
+    unsigned g = sty_group(kind), st, n = 0;
+    if (g > 3u) return 3u;
+    if (alt_default_only()) return sty_grid_ok(coop_grid_now(), g, (unsigned)sty_grid_style(kind, 0u), coop_alt_value(),
+                                               alt_avail_now()) ? 1u : 0u;
+    for (st = 1u; st <= 3u; st++)
+        if (sty_grid_ok(coop_grid_now(), g, st, coop_alt_value(), alt_avail_now())) n++;
+    return n;
+}
+
+/* the chooser's step is not asked for `kind`: one style or none. TEAMS' own team step still is (its style after) */
+static int sty_grid_closes(unsigned kind)
+{
+    return kind && kind != TEAM_TEAMS && sty_group(kind) <= 3u && sty_grid_count(kind) < 2u;
+}
+
+/* the chooser's cursor `at` (0-2) of game `kind` after a walk of `w`: on the next style the grid allows, the way it
+ * walked (a cursor on an allowed one stays) */
+static int sty_grid_skip(unsigned kind, int at, int w)
+{
+    int k;
+    for (k = 0; k < 3 && sty_grid_style(kind, (unsigned)at + 1u) != at + 1; k++)
+        at = ((at + (w < 0 ? -1 : 1)) % 3 + 3) % 3;
+    return at;
+}
+
+/* the start menu's entries of ours, less those whose game the grid (and MODES AVAILABLE) leaves no style for */
+static unsigned team_menu_kinds(unsigned *kinds);
+static unsigned team_menu_kinds_shown(unsigned *kinds)
+{
+    unsigned n = team_menu_kinds(kinds), i, j = 0;
+    for (i = 0; i < n; i++)
+        if (kinds[i] == 2u || sty_grid_count(kinds[i] == TEAM_TEAMS ? 4u : kinds[i]) > 0u) kinds[j++] = kinds[i];
+    return j;
 }
 
 /* PAD-1065: CO-OP PLAY says Classic: the characters are picked but have no abilities */
@@ -22317,6 +22462,8 @@ static int coop_hold_starts(unsigned hold, int menu)
 /* PAD-1449 round 10: the button held, as a Start's co-op button (0 where it starts no co-op) */
 static int coop_start_button_held(void)
 {
+    if (!sty_grid_count(1u)) return 0;                       /* Nathan: no co-op style ticked or available - the hold
+                                                              * at Start adds no teammate (a plain add, the game's own) */
     return coop_hold_starts(coop.hold, tm.armed) && coop_button_held();
 }
 
@@ -23537,6 +23684,7 @@ static void sty_open(unsigned kind)
 {
     sty.kind = kind;
     sty.at = 0;
+    sty.at = sty_grid_skip(kind, sty.at, 1);                  /* Nathan: the first style the grid allows */
     sty.phase = 0;
     sty.walk = sty.take = 0;
     sty.said_ms = sty.walk_ms = sty.opened_ms = sty.down_ms = pm_ms();
@@ -23636,6 +23784,7 @@ static void sty_tick(void)
     if ((w = sty.walk) != 0) {
         __sync_fetch_and_sub(&sty.walk, w);
         sty.at = ((sty.at + w) % 3 + 3) % 3;
+        sty.at = sty_grid_skip(sty.kind, sty.at, w);          /* Nathan: past a style the grid leaves out */
         sty.phase = 0;
         sty.said_ms = sty.walk_ms = pm_ms();
         say("styles: %s shows %s", sty_label(sty.kind), STY_NAMES[sty.at]);
@@ -23818,6 +23967,7 @@ static unsigned sty_menu_kind(void)
     if (coop_regular_only() && !(tm.pending && (tm.kind == 3u || tm.kind == 4u || tm.kind == 5u ||
                                                 tm.kind == TEAM_TEAMS)))
         return 0u;                                            /* Simon: ALTERNATIVE MODES On - no version step */
+    if (sty_grid_closes(tm.pending ? tm.kind : tm.own)) return 0u;   /* Nathan: one style ticked (or none) - no step */
     if (tm.pending)
         return tm.kind == 1u || tm.kind == 3u || tm.kind == 4u || tm.kind == 5u || tm.kind == TEAM_TEAMS ? tm.kind : 0u;
     return tm.own;
@@ -23920,6 +24070,7 @@ static void sty_menu_walk(pm_reg *buttons, unsigned lbit, unsigned rbit)
         return;
     }
     smn.at = ((smn.at + w) % 3 + 3) % 3;
+    smn.at = sty_grid_skip(smn.kind, smn.at, w);              /* Nathan: past a style the grid leaves out */
     say("styles: the start menu's %s shows %s", sty_label(smn.kind), STY_NAMES[smn.at]);
 }
 
@@ -23939,6 +24090,7 @@ static int sty_default_for(unsigned kind, unsigned dflt)
 static void coop_style_held(void)
 {
     unsigned d = coop_card_style();
+    if (d) d = (unsigned)sty_grid_style(coop.teams ? coop.team_kind : 1u, d);   /* Nathan: a style the grid allows */
     if (coop_regular_only()) {                                /* Simon: ALTERNATIVE MODES On - NORMAL */
         coop.style = 1u;
         coop.plain = 1;
@@ -23967,6 +24119,7 @@ static void sty_menu_go(void)
     if (!smn.taken && !(smn.open && !smn.shaping))            /* PAD-1558: none chosen - the card's default */
         smn.go_style = sty_default_for(kind, coop_card_style());
     if (coop_regular_only()) smn.go_style = 1;               /* Simon: ALTERNATIVE MODES On - NORMAL */
+    smn.go_style = sty_grid_style(kind, (unsigned)smn.go_style);   /* Nathan: a style the grid allows */
     smn.go_kind = kind;
     smn.go_team = team;
     smn.go_ms = pm_ms() | 1ul;
@@ -24235,6 +24388,7 @@ static void sty_menu_frame(unsigned c, int teams, int ours, unsigned std_msg, un
     case 1:
         smn.kind = kind;
         smn.at = smn.taken ? smn.taken - 1 : 0;
+        smn.at = sty_grid_skip(kind, smn.at, 1);              /* Nathan: the first style the grid allows */
         smn.taken = 0;
         smn.open = 1;
         smn.walk_ms = pm_ms();
@@ -24256,6 +24410,16 @@ static void sty_menu_frame(unsigned c, int teams, int ours, unsigned std_msg, un
         tm.kind = smn.team;                                   /* the team game ball 1 fills (team_menu_frame keeps it) */
         smn.shaping = 0;
         smn.at = 0;
+        smn.at = sty_grid_skip(smn.kind, smn.at, 1);          /* Nathan: the first style the grid allows */
+        if (sty_grid_closes(smn.kind)) {                      /* Nathan: one style ticked - taken with the team */
+            smn.taken = sty_grid_style(smn.kind, 0u);
+            smn.taken_kind = smn.kind;
+            smn.open = 0;
+            say("teams: TEAMS %s taken on the start menu - %s (the only style ticked) - Start begins it",
+                sty_label(smn.kind), STY_NAMES[smn.taken - 1]);
+            if (smn.go_ms) sty_menu_go();
+            break;
+        }
         smn.walk_ms = pm_ms();
         say("teams: TEAMS %s taken on the start menu - then its style", sty_label(smn.kind));
         break;
@@ -24334,6 +24498,8 @@ static void sty_begin(unsigned kind)
         say("styles: no version chosen on the start menu (its Action was the game's: the Home Team screen) - %s%s",
             STY_NAMES[sty.preset - 1], sty.preset != 1 ? " (the card's default style)" : "");
     }
+    if (sty.preset || sty_grid_closes(kind))                  /* Nathan: a style the grid allows; one alone, no step */
+        sty.preset = sty_grid_style(kind, (unsigned)sty.preset);
     sty_open(kind);
     if (sty.preset == 1) {                                    /* PAD-1449 round 5: co-op and teams at NORMAL too -
                                                               * "identical to standard game behavior": ball 1 served
@@ -28186,6 +28352,30 @@ static void coop_line(const char *s)
     if (str_starts(s, "coop on")) { coop.on = 1; return; }
     if (str_starts(s, "hold on")) { coop.hold = 1; return; }          /* PAD-1449 round 10: the held button's co-op */
     if (str_starts(s, "hold off")) { coop.hold = 2; return; }
+    if (str_starts(s, "grid ")) {                                         /* Nathan: the Co-op & Teams grid */
+        p = s + 5;
+        coop.grid = (unsigned)number(&p, &ok) & 0xFFFu;
+        if (!ok) coop.grid = 0;
+        return;
+    }
+    if (str_starts(s, "alt_avail ")) {                                    /* ... MODES AVAILABLE's row */
+        p = s + 10;
+        coop.alt_avail = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_avail = 0;
+        return;
+    }
+    if (str_starts(s, "alt_style ")) {                                    /* ... DEFAULT STYLE's */
+        p = s + 10;
+        coop.alt_style = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_style = 0;
+        return;
+    }
+    if (str_starts(s, "alt_pick ")) {                                     /* ... STYLE SELECTION's */
+        p = s + 9;
+        coop.alt_pick = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_pick = 0;
+        return;
+    }
     if (str_starts(s, "style normal")) { coop.style_default = 1; return; }       /* PAD-1558: the default style */
     if (str_starts(s, "style characters")) { coop.style_default = 2; return; }
     if (str_starts(s, "style enhanced")) { coop.style_default = 3; return; }
@@ -31259,8 +31449,9 @@ static unsigned sty_chooser_own(unsigned own)
 
 static void sty_menu_own(unsigned own)
 {
-    unsigned was = tm.own;
+    unsigned was = tm.own, asked = own;
     own = sty_chooser_own(own);
+    if (asked == STY_CHALLENGE && !sty_grid_closes(asked)) own = asked;   /* Nathan: a challenge's styles ticked */
     if (!sty_wanted()) own = 0;
     tm.own = own;
     if (own) tm.seen_ms = pm_ms();
@@ -31277,7 +31468,7 @@ static void team_menu_built(pm_reg *r)
     unsigned char *list = fsp + pm_port_value("challenge_menu_list_at", 0);
     unsigned cap = (unsigned)pm_port_value("challenge_menu_cap", 0), es = (unsigned)pm_port_value("challenge_menu_entry", 12);
     unsigned kat = MENU_KIND_AT, cat = MENU_CAPTION_AT, nat = MENU_NAME_AT;
-    unsigned i, j, k, n0 = *count, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds(kinds);
+    unsigned i, j, k, n0 = *count, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds);
     static int room_said, said;
     if (!nk) return;                                       /* the row says Off: no entry */
     if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es || nat + 4 > es || cat + 2 > es)
@@ -31374,7 +31565,7 @@ static void team_menu_frame(pm_reg *r)
     unsigned breg = (unsigned)pm_port_value("comp_menu_frame_buttons_reg", 13);
     unsigned idx = (unsigned)pm_port_value("comp_menu_end_index", 0);
     unsigned msg = (unsigned)pm_port_value("comp_menu_end_msg", 0);
-    unsigned n = *count + last, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds(kinds), was_kind = tm.kind;
+    unsigned n = *count + last, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds), was_kind = tm.kind;
     static int room_said;
     int was = tm.pending;
     if (!nk && coop_alt_off()) sty_alt_off_tidy();     /* Simon: ALTERNATIVE MODES Off - the game's words back */

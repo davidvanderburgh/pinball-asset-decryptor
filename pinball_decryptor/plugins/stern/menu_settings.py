@@ -82,6 +82,10 @@ COOP_PLAY = "coop_play"
 ALT_MODES = "alt_modes"
 #: Simon (2026-11-27): ONLINE CO-OP (:mod:`.online_coop`), Off / On - Off, the machine's score feed reports carry no
 #: online co-op fields (the scores still go)
+#: Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES, read at its 2 (:func:`.coop_play.alt_rows`)
+ALT_AVAIL = "alt_avail"
+ALT_STYLE = "alt_style"
+ALT_PICK = "alt_pick"
 ONLINE_COOP = "online_coop"
 #: PAD-1033: a handicap for each player (:mod:`.handicap`), switched in the service menu: Off/On (stored 0, 1)
 HANDICAP = "handicap"
@@ -121,6 +125,9 @@ SETTINGS = {
     SATURATION: (None, "SATURATION", "Saturation", 11),
     COOP_PLAY: (None, "CO-OP PLAY", "Co-op Play", 16),
     ALT_MODES: (None, "ALTERNATIVE MODES", "Alternative Modes", 16),   # Simon (2026-11-28): Off / On / Enhanced
+    ALT_AVAIL: (None, "MODES AVAILABLE", "Modes Available", 16),       # Nathan Hestley (2026-12-01): 0-3
+    ALT_STYLE: (None, "DEFAULT STYLE", "Default Style", 16),           # ... 0 Normal, 1 Characters, 2 Enhanced
+    ALT_PICK: (None, "STYLE SELECTION", "Style Selection", 16),        # ... 0 Default only, 1 Player choice
     ONLINE_COOP: (None, "ONLINE CO-OP", "Online Co-op", 16),            # Simon (2026-11-27): Off / On
     HANDICAP: (None, "HANDICAP", "Handicap", 16),
     IMAGE_SET: (None, "IMAGE SET", "Image Set", 16),

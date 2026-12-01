@@ -66,7 +66,14 @@ def bot_run(project, folder, out, seed=None):
     runner = Hs.native_runner() or Hs.wasm_runner()
     inputs = os.path.join(out, folder + ".inputs")
     seed = doc.get("seed", 1) if seed is None else seed      # the app's player plays the document's seed
-    txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--bot", "--record", inputs, "--max", str(MAX)])
+    import pad1745_play                                 # PAD-1745: modes the bot cannot play well have a planned play
+    plan = pad1745_play.PLANS.get(folder)
+    if plan:
+        with open(inputs, "wb") as f:
+            f.write(plan(runner, pack, doc, seed))
+        txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--inputs", inputs, "--max", str(MAX)])
+    else:
+        txt = Hs.run_engine(runner, pack, ["--seed", str(seed), "--bot", "--record", inputs, "--max", str(MAX)])
     events, cues, _, end = Hs.parse(txt)
     run = {"end": end, "events": events, "cues": cues, "seed": seed,
            "sounds": [dict(s) for s in doc["assets"].get("sounds", [])], "phases": [p["id"] for p in doc["phases"]],

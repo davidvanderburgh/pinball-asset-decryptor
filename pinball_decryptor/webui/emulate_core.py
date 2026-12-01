@@ -1766,19 +1766,33 @@ def _linux_root_argv(script, args=(), env=()):
         + ["bash", os.path.join(rig_dir(), script)] + [str(a) for a in args]
 
 
-#: wsl_account()'s cache: [(user, home), probed].  One probe per app run is
-#: plenty - the answer changes when the user reinstalls their distro, not
-#: between clicks.
-#: [(user, home), the distro it was probed in].  False means "never probed";
-#: any other value is the distro name (or "" for the machine's default).
+#: wsl_account()'s cache: [(user, home), the distro it was probed in].  False
+#: means "no settled answer": never probed, or the last probe failed.  Any other
+#: value is the distro name (or "" for the machine's default).  One good probe
+#: per distro is plenty - the answer changes when the user reinstalls their
+#: distro, not between clicks.  A FAILED probe is never settled (PAD-1769): one
+#: made while WSL was wedged kept every Multi-boot update failing with "check
+#: that WSL starts, then try again" until the app restarted, however healthy
+#: WSL was by then.
 _WSL_ACCOUNT = [("", ""), False]
 
-#: wsl_home()'s cache: [value, probed].  Its own, and not just a slice of the
-#: one above, because it answers a NARROWER question (see wsl_home) - and
-#: because pinning it is how the tests hand this module a home without a live
-#: WSL.
-#: [home, the distro it was probed in] - see wsl_account above.
+#: wsl_home()'s cache: [value, the distro it was settled in] - see above.  Its
+#: own, and not just a slice of the one above, because it answers a NARROWER
+#: question (see wsl_home) - and because pinning it is how the tests hand this
+#: module a home without a live WSL.
 _WSL_HOME = [None, False]
+
+#: The distro wsl_home()'s last probe FAILED in (None when it has not), so a
+#: caller on the UI loop can take that failure as the answer instead of
+#: blocking on wsl.exe again (wsl_home(retry=False)).
+_WSL_HOME_FAILED = [None]
+
+
+def _account_settled(user, home):
+    """True when a probe's answer is complete enough to keep.  '' for either
+    is what a wedged or half-started WSL gives, so it is asked again next
+    time; every real account, root's included, has a passwd row and a home."""
+    return bool(user) and bool(home)
 
 
 def wsl_account():
@@ -1811,7 +1825,6 @@ def wsl_account():
     _here = runtime.distro_for("spike2") or ""
     if _WSL_ACCOUNT[1] == _here:
         return _WSL_ACCOUNT[0]
-    _WSL_ACCOUNT[1] = _here
     user = home = ""
     try:
         u = subprocess.run(_wsl_head() + ["whoami"],
@@ -1833,10 +1846,12 @@ def wsl_account():
         except Exception:                               # noqa: BLE001
             home = ""
     _WSL_ACCOUNT[0] = (user, home)
+    # Only a complete answer is kept; a failed one is asked again next call.
+    _WSL_ACCOUNT[1] = _here if _account_settled(user, home) else False
     return _WSL_ACCOUNT[0]
 
 
-def wsl_home():
+def wsl_home(retry=True):
     """The DESKTOP user's home ('/home/david'), or None when there is no such
     user - a distro whose default account is root has none.
 
@@ -1857,14 +1872,25 @@ def wsl_home():
     it) from a worker.  shutdown_sync is the one deliberate exception: app
     quit blocks by design, and it only runs while a run is up - so WSL is
     warm and the probe answers fast even when it is not already cached.
+
+    A failed probe is not kept (PAD-1769): the next call asks WSL again, so
+    "check that WSL starts, then try again" works once WSL does.  A caller
+    on the UI loop passes ``retry=False`` to take a failure from the last
+    probe in this distro as None instead of blocking on wsl.exe again; a
+    worker's next call re-asks.
     """
     _here = runtime.distro_for("spike2") or ""
     if _WSL_HOME[1] == _here:
         return _WSL_HOME[0]
-    _WSL_HOME[1] = _here
+    if not retry and _WSL_HOME_FAILED[0] == _here:
+        return None
     user, home = wsl_account()
-    if user and user != "root" and home:
-        _WSL_HOME[0] = home
+    if not _account_settled(user, home):
+        _WSL_HOME_FAILED[0] = _here
+        return None
+    _WSL_HOME_FAILED[0] = None
+    _WSL_HOME[0] = home if user != "root" else None
+    _WSL_HOME[1] = _here
     return _WSL_HOME[0]
 
 

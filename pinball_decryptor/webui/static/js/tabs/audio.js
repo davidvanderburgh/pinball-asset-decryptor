@@ -39,6 +39,11 @@ const T = {
   prev: "Play the row above in the list, as the sort, search and filters show it.",
   next: "Play the row below in the list, as the sort, search and filters show it.\n\nUnder Replacement, a row with a replacement plays the replacement; one without plays its original.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
+  levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.
+
+The list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.
+
+Setting it back to 0 the same way clears them.",
   levelAll: "Give every row the list is currently showing this same offset — the search box, the Type filter and Show: Changed/Unchanged all narrow what \"shown\" means.\n\nSo: set Type to Music, type this box to +4, and every song sits 4 dB above stock while the callouts stay where they are.\n\nSetting it back to 0 the same way clears them.",
 };
 const TYPES = ["All types", "Music", "Sound FX", "Callouts", "Other"];
@@ -324,6 +329,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
 
 function Loudness({ s, selRel }) {
   const [val, setVal] = useState(s.level ?? "0");
+  const modes = s.level_modes || [];
   const focused = useRef(false);
   const timer = useRef(0);
   useEffect(() => { if (!focused.current) setVal(s.level ?? "0"); }, [s.level, selRel]);
@@ -340,9 +346,18 @@ function Loudness({ s, selRel }) {
         onInput=${(e) => { setVal(e.target.value); send(e.target.value, selRel); }} />
       <span class="muted">dB</span>
     </span>
-    <${Button} size="sm" kind="ghost" disabled=${!s.level_enabled || s.level_all === false}
-      title=${s.level_all === false ? T.levelAllMode : T.levelAll}
-      onClick=${() => call("audio.level_apply_all", val)}>Apply to all shown<//>
+    <${Button} size="sm" kind="ghost" disabled=${!s.level_enabled || (s.level_all === false && !modes.length)}
+      title=${modes.length ? T.levelAllModes : s.level_all === false ? T.levelAllMode : T.levelAll}
+      onClick=${(e) => modes.length ? openMenu(e.currentTarget, [
+        { label: "The listed sounds' own replacements", icon: "audio", disabled: s.level_all === false,
+          title: s.level_all === false ? T.levelAllMode : T.levelAll,
+          onClick: () => call("audio.level_apply_all", val, "own") },
+        { sep: true },
+        ...modes.map((x) => ({ label: `${x.label}'s files (${x.files})`, icon: "music",
+          onClick: () => call("audio.level_apply_all", val, `mode:${x.m}`) })),
+        modes.length > 1 ? { label: `Every music mode's files (${modes.reduce((a, x) => a + x.files, 0)})`, icon: "music",
+          onClick: () => call("audio.level_apply_all", val, "modes") } : null,
+      ], { align: "right" }) : call("audio.level_apply_all", val)}>Apply to all shown<//>
   </span>`;
 }
 

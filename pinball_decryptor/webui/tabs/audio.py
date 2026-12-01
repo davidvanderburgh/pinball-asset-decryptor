@@ -551,7 +551,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                  ffmpeg_missing=False, ffmpeg_text=_FFMPEG_WARN,
                  col=None, level_cap=False, dups_cap=False, adv_cap=False,
                  trim_visible=True, trim_tip="", type_useful=False,
-                 level="0", level_enabled=False, level_label="", level_all=True,
+                 level="0", level_enabled=False, level_label="", level_all=True, level_modes=[],
                  can_clear=False,
                  running=False, profile_busy=False, adv_marker=False,
                  prefix="", sort={"key": "#0", "desc": False},
@@ -2560,7 +2560,42 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                               if m and m > _MODE_TURN_BASE
                               else ("Sound %d's loudness:" % (m - _TURN_BASE)) if m and m > _TURN_BASE
                               else ("Mode %d's loudness:" % m) if m else ""),
-                 level_all=not m)
+                 level_all=not m, level_modes=self._level_modes())
+
+    def _level_modes(self, rels=None):
+        """PAD-1740: the music modes "Apply to all shown" can set: each mode one of the listed
+        sounds (*rels*, default the list's) has a file for, with how many files that is
+        (its files in turn included)."""
+        out = {}
+        for rel in (self._visible_rels if rels is None else rels):
+            for m in (self._modes.get(rel) or {}):
+                out[m] = out.get(m, 0) + 1 + len((self._mode_turns.get(rel) or {}).get(m) or [])
+        return [{"m": m, "label": self._mode_label(m), "files": n} for m, n in sorted(out.items())]
+
+    def _put_mode_files_level(self, rel, m, db):
+        """PAD-1740: music mode *m*'s file for *rel* and its files in turn at *db*, quietly (the
+        caller refreshes and saves once). Returns how many files that was."""
+        if m not in (self._modes.get(rel) or {}):
+            return 0
+        lv = self._mode_levels.setdefault(rel, {})
+        if db:
+            lv[m] = db
+        else:
+            lv.pop(m, None)
+        if not lv:
+            self._mode_levels.pop(rel, None)
+        files = (self._mode_turns.get(rel) or {}).get(m) or []
+        tl = self._mode_turn_levels.setdefault(rel, {}).setdefault(m, {})
+        for k in range(2, len(files) + 2):
+            if db:
+                tl[k] = db
+            else:
+                tl.pop(k, None)
+        if not tl:
+            self._mode_turn_levels[rel].pop(m, None)
+        if not self._mode_turn_levels[rel]:
+            self._mode_turn_levels.pop(rel, None)
+        return 1 + len(files)
 
     @rpc
     def set_level(self, rel, value):
@@ -2596,9 +2631,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._level_job = self._after(350, _go)
 
     @rpc
-    def level_apply_all(self, value):
+    def level_apply_all(self, value, scope="own"):
         """Apply to all shown: the box's value on every row the list is
-        showing (search, Type and Show filters included)."""
+        showing (search, Type and Show filters included). PAD-1740: *scope*
+        "own" sets those sounds' own offsets; "mode:N" music mode N's files
+        for them, and "modes" every music mode's (files in turn included)."""
         db = self._level_value(value)
         if db is None:
             return False
@@ -2608,6 +2645,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 "Replacement loudness",
                 "No sounds are listed to apply that to.")
             return False
+        if scope and scope != "own":
+            return self._level_apply_modes(db, rels, scope)
         if not compat.messagebox.askyesno(
                 "Replacement loudness",
                 ("Clear the loudness offset on all %d sound(s) currently "
@@ -2625,6 +2664,51 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._refresh_list()
         if self._current_rel in rels:
             self._level_preview_soon(self._current_rel)
+        self._save_staged_changes()
+        return True
+
+    def _level_apply_modes(self, db, rels, scope):
+        """PAD-1740: *db* on music mode N's files ("mode:N") or every music mode's ("modes") for
+        the listed sounds *rels*, each mode's files in turn included."""
+        if scope == "modes":
+            modes = None
+        else:
+            kind, _c, arg = str(scope).partition(":")
+            try:
+                modes = {int(arg)} if kind == "mode" else ()
+            except ValueError:
+                modes = ()
+            if not modes:
+                return False
+        have = [e for e in self._level_modes(rels) if modes is None or e["m"] in modes]
+        if not have:
+            compat.messagebox.showinfo(
+                "Music modes' loudness",
+                "None of the sounds listed has a file for %s." % (
+                    "a music mode" if modes is None else self._mode_said(min(modes))))
+            return False
+        n = sum(e["files"] for e in have)
+        sounds = sum(1 for rel in rels
+                     if any(e["m"] in (self._modes.get(rel) or {}) for e in have))
+        what = ("every music mode" if modes is None else self._mode_said(have[0]["m"]))
+        if not compat.messagebox.askyesno(
+                "Music modes' loudness",
+                ("Clear the loudness offset on %s's %d file(s) for the %d sound(s) "
+                 "currently listed?" % (what, n, sounds)) if not db else
+                ("Set the loudness offset to %+d dB on %s's %d file(s) for the %d "
+                 "sound(s) currently listed?\n\nThis affects only what the list is "
+                 "showing right now (search, Type and Show filters included). The "
+                 "sounds' own replacements keep their loudness." % (db, what, n, sounds))):
+            return False
+        for rel in rels:
+            for e in have:
+                self._put_mode_files_level(rel, e["m"], db)
+        self.log("Replace Audio: %s's %d file(s) for %d listed sound(s) play at %s." % (
+            what[0].upper() + what[1:], n, sounds, self._db_words(db)), "info")
+        self._refresh_list()
+        cur = self._current_rel
+        if cur in rels and self._pane_mode(cur):
+            self._level_preview_soon(cur)
         self._save_staged_changes()
         return True
 

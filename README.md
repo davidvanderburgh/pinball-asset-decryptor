@@ -11,7 +11,11 @@ macOS and Linux.
      release build keeps on its newest file (.github/scripts/mirror_latest_installers.py) -->
 ### [Download for Windows](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Windows.exe)
 
-**macOS:** [Apple Silicon (M1 or newer)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_AppleSilicon.dmg) · [Intel](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_Intel.dmg) · **Linux:** [x86_64 AppImage](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Linux_x86_64.AppImage)
+### [Download for macOS (Apple Silicon, M1 or newer)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_AppleSilicon.dmg)
+
+### [Download for macOS (Intel)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_macOS_Intel.dmg)
+
+### [Download for Linux (x86_64 AppImage)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Linux_x86_64.AppImage)
 
 [Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/latest) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install)
 

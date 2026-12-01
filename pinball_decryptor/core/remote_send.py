@@ -66,6 +66,13 @@ _BLOB_NAME = re.compile(r"^[0-9a-f]{64}\.[0-7]{4}\.\d+\.\d+$")
 TMP_TAG = ".pad-send"
 #: room kept free on a partition beyond the files a Send puts on it
 SPARE = 8 << 20
+#: PAD-1773: the same on the system partition.  It is read-only outside a Send, so nothing else writes there while
+#: one runs; the margin only covers the file system's own bookkeeping (each file is also counted in whole blocks,
+#: :func:`_on_disk`), and the 5% the file system keeps back for root stays untouched below it.  8 MB of a 16 MB free
+#: Godzilla card refused a Send whose biggest change was one 15 MB mode file
+ROOT_SPARE = 1 << 20
+#: the file system's block: a file takes whole ones
+FS_BLOCK = 4096
 #: the longest command sent on the command line itself; longer goes as a script file (dropbear's MAX_CMD_LEN 9000)
 SCRIPT_INLINE_MAX = 4000
 
@@ -723,6 +730,13 @@ class Machine:
         """``{path: ("file", sha1)}`` for regular files (the full Send's compare); :meth:`state` by default."""
         return self.state(paths)
 
+    def file_sizes(self, paths):
+        """``{path: size}`` of the files at *paths* the machine has (PAD-1773)."""
+        out = {}
+        for d in sorted({posixpath.dirname(p) for p in paths}):
+            out.update(self.sizes(d))
+        return {p: out[p] for p in paths if p in out}
+
     # PAD-1444: what the hash record (HashCache) needs.  A machine that can't say leaves it off: every compare
     # hashes again, as before
     def file_ids(self, paths):
@@ -1203,13 +1217,19 @@ while [ $i -lt $n ]; do
 done
 """
 
-#: what running programs hold: each one's program, its mapped libraries and its open files (busybox tools only)
+#: what running programs hold: each one's program, its mapped libraries and its open files (busybox tools only).
+#: PAD-1773: then each folder of the system partition bound somewhere else on it (a multi-boot card binds the
+#: running image's modes, /usr/local/codeselect/modes/imgN, over /usr/local/padmode): a program sees a file there
+#: by the name it was bound to, the Send by its own (:func:`held_paths`)
 IN_USE_SCRIPT = r"""
 for d in /proc/[0-9]*; do
   readlink "$d/exe"
   for f in "$d"/fd/*; do readlink "$f"; done
   sed -n 's|^[^/]*\(/.*\)$|\1|p' "$d/maps"
 done 2>/dev/null | sort -u
+awk '$5 == "/" {d = $3} {dev[NR] = $3; src[NR] = $4; at[NR] = $5}
+     END {for (i in dev) if (dev[i] == d && src[i] != "/" && at[i] != "/") print "@BIND " at[i] " " src[i]}' \
+  /proc/self/mountinfo 2>/dev/null
 """
 
 #: PAD-1444: the machine's clock, then type, size, mtime, inode and ctime of each file (metadata only: no file is read)
@@ -1264,6 +1284,24 @@ else
   echo PAD_SEND_RESUMED
 fi
 """
+
+
+def held_paths(out):
+    """The files :data:`IN_USE_SCRIPT`'s *out* says running programs hold, each under every name the system
+    partition gives it: PAD-1773, a file a program opened through a bound folder is held under its own name too."""
+    held, binds = set(), []
+    for ln in out.splitlines():
+        if ln.startswith("@BIND "):
+            parts = ln.split(" ")
+            if len(parts) == 3 and parts[1].startswith("/") and parts[2].startswith("/"):
+                binds.append((parts[1].rstrip("/"), parts[2].rstrip("/")))
+        elif ln.startswith("/"):
+            held.add(ln[:-len(" (deleted)")] if ln.endswith(" (deleted)") else ln)
+    for at, src in binds:
+        for p in list(held):
+            if p.startswith(at + "/"):
+                held.add(src + p[len(at):])
+    return held
 
 
 def _again(fn):
@@ -2136,6 +2174,17 @@ class SshMachine(Machine):
                 out[p] = ("file", digest)
         return out
 
+    def file_sizes(self, paths):
+        out = {}
+        for p in paths:
+            try:
+                a = self.sftp.stat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(a.st_mode or 0):
+                out[p] = a.st_size
+        return out
+
     def file_ids(self, paths):
         paths = list(paths)
         now, out, asked = None, {}, set(paths)
@@ -2287,8 +2336,7 @@ class SshMachine(Machine):
 
     def in_use(self):
         _rc, out = self.sh(IN_USE_SCRIPT, check=False, timeout=120)
-        return {ln[:-len(" (deleted)")] if ln.endswith(" (deleted)") else ln
-                for ln in out.splitlines() if ln.startswith("/")}
+        return held_paths(out)
 
     def stop_game(self):
         """For an update: nothing starts the game again on half the files.  PAD-1427: its loop is held, not
@@ -2719,18 +2767,29 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     # that differ (delta_put): then only growth and new files need room, and the machine restarts at the end.
     # System files always need the room: the session runs on them
     tight = False
+    one_by_one = []                         # PAD-1773: system files changed one at a time, after the others
     for mount in (ROOT, GAMES):
         mine = [op for op in puts if op.mount == mount]
         want = sum(op.size for op in mine)
         if not want:
             continue
         free = machine.free(mount)
+        if mount == ROOT:
+            if free >= sum(_on_disk(op.size) for op in mine) + ROOT_SPARE:
+                continue
+            # never in place there: the remote access session runs on the system files (delta_replace).  Not room
+            # for a copy of each beside it at once: one at a time, each renamed over its file before the next, so
+            # only the biggest needs room beside it (and those running programs hold, whose old copies stay).
+            # Checked again once the game is held, when its files are no longer held
+            existing = machine_sizes(machine, [op.path for op in mine
+                                               if (getattr(op, "cur", None) or ("",))[0] == "file"])
+            need, parts = root_room_parts(machine, mine, existing, held=set())
+            if free < need:
+                raise SendError(root_short_words(need, free, parts))
+            one_by_one = sorted(mine, key=system_order)
+            continue
         if free >= want + SPARE:
             continue
-        if mount == ROOT:
-            # never in place there: the remote access session runs on the system files (delta_replace)
-            raise SendError("There isn't room on the machine's system partition for the %s of files this Send "
-                            "changes there. Write the card instead." % _human(want))
         has = {op.path: getattr(op, "cur", None) for op in mine}
         grow = sum(op.size for op in mine if not (has[op.path] and has[op.path][0] == "file"))
         if free < grow + SPARE:
@@ -2741,6 +2800,9 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     if tight:
         log("Not enough room on the machine for a second copy of the changed files: the game is stopped and they "
             "game files are changed in place, only the parts that differ; the machine restarts at the end.", "info")
+    if one_by_one:
+        log("The machine's system partition has no room to copy every changed file at once, so they are changed "
+            "one at a time, each checked before the next.", "info")
     log("Sending %d change(s) to the machine: %d file(s) (%s), %d link(s), %d removal(s), %d in-place patch(es)."
         % (len(needed), len(puts), _human(sum(op.size for op in puts)),
            sum(op.kind == "link" for op in needed), sum(op.kind == "delete" for op in needed),
@@ -2755,10 +2817,18 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     changed = False
     # PAD-1427: the game is held for the Send (a game being played ends), and the machine's screen says PAD is
     # updating it, how far along, and that the connection is live
-    if restart or tight:
+    if restart or tight or one_by_one:
         machine.pause_game()
     progress = _also_on_screen(machine, progress)
     try:
+        if one_by_one:
+            # the game is held now: what it had open isn't held any more; what still is keeps its old copy
+            existing = machine_sizes(machine, [op.path for op in one_by_one
+                                               if (getattr(op, "cur", None) or ("",))[0] == "file"])
+            need, parts = root_room_parts(machine, one_by_one, existing)
+            free = machine.free(ROOT)
+            if free < need:
+                raise SendError(root_short_words(need, free, parts))
         if tight:
             machine.stop_game()
         for mount in mounts:
@@ -2787,7 +2857,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         for op in puts:
             check()
             cur = getattr(op, "cur", None)
-            if job is not None and op.path in job.paths:
+            if job is not None and op.path in job.paths or op in one_by_one:
                 continue
             if tight and op.mount == GAMES and cur and cur[0] == "file":
                 if not changed:
@@ -2826,6 +2896,14 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                    for op in sorted((o for o in needed if o.kind == "delete"), key=lambda o: -o.path.count("/"))]
         machine.commit([(tmp, op.path) for op, tmp in zip(temp_ops, temps)], links, deletes)
         temps = []
+        for op in one_by_one:
+            check()
+            if not changed:
+                machine.screen_changing()
+                changed = True
+            log("Updating %s (%s)..." % (op.path, _human(op.size)), "info")
+            replace_one(machine, plan.trees[op.mount][0], op, (getattr(op, "cur", None) or ("",))[0] == "file",
+                        cancel, temps)
         for op in needed:
             if op.kind != "patch":
                 continue
@@ -3185,27 +3263,106 @@ def _read_node(tree, node, off, n):
     return bytes(data)
 
 
-def root_room(machine, root_puts, existing):
-    """The room the system partition needs for *root_puts* replaced by copy and rename (:func:`delta_replace`)
-    or uploaded beside: new files whole; each file a running program holds keeps its old copy until the restart,
-    so both stay; any other replaced one frees its old copy at its rename, so only the largest counts once."""
-    held = machine.in_use()
-    new = sum(op.size for op in root_puts if op.path not in existing)
-    pinned = sum(op.size for op in root_puts if op.path in existing and op.path in held)
-    other = max([op.size for op in root_puts if op.path in existing and op.path not in held] or [0])
-    grow = sum(max(0, op.size - existing[op.path]) for op in root_puts
-               if op.path in existing and op.path not in held)
-    return new + pinned + other + grow + SPARE
+def machine_sizes(machine, paths):
+    """``{path: size}`` of the machine's files at *paths*; one it can't say the size of counts as empty, so all
+    of its new copy counts toward the room (PAD-1773)."""
+    try:
+        got = machine.file_sizes(paths) if paths else {}
+    except (SendError, OSError):
+        got = {}
+    return {p: int(got.get(p) or 0) for p in paths}
 
 
-def _check_root_room(machine, root_puts, existing):
+def replace_one(machine, tree, op, has, cancel, temps):
+    """PAD-1773: one system file made the build's, in a copy beside it renamed over it (:func:`delta_replace`
+    when the machine *has* one, else uploaded whole), checked before the rename: the file is always either old or
+    new, and its old copy's room comes back at the rename unless a running program holds it."""
+    if has:
+        return delta_replace(machine, tree, op, cancel)
+    tmp = posixpath.join(posixpath.dirname(op.path), "." + posixpath.basename(op.path) + TMP_TAG)
+    temps.append(tmp)
+    machine.upload(tmp, _ChunkFile(tree, op.node), op.size, op.mode, op.uid, op.gid)
+    machine.set_mtime(tmp, op.node["mtime"])
+    if machine.state([tmp]).get(tmp) != ("file", op.sha1):
+        raise SendError("%s didn't arrive whole on the machine; send again." % op.path)
+    machine.commit([(tmp, op.path)], [], [])
+    temps.remove(tmp)
+    return op.size
+
+
+def _on_disk(n):
+    """PAD-1773: the room a file of *n* bytes takes: whole blocks, and one more for what the file system keeps
+    about it."""
+    return -(-n // FS_BLOCK) * FS_BLOCK + FS_BLOCK
+
+
+def root_room_parts(machine, root_puts, existing, held=None):
+    """-> (needed, parts): the most room the system partition needs at once for *root_puts*, and what takes it
+    (``[(path, bytes, why)]``, biggest first; *why* "new", "held" or "replaced").  Files change one at a time, by
+    copy and rename (:func:`delta_replace`) or uploaded beside: a new file takes its room for good; each file a
+    running program holds keeps its old copy until the restart, so both stay; any other replaced file frees its
+    old copy at its rename, so only the largest counts once, with what each grows by.  Unchanged files count
+    nothing (*root_puts* are only the changed ones)."""
+    held = machine.in_use() if held is None else held
+    parts, grow, other = [], 0, None
+    for op in root_puts:
+        if op.path not in existing:
+            parts.append((op.path, _on_disk(op.size), "new"))
+        elif op.path in held:
+            parts.append((op.path, _on_disk(op.size), "held"))
+        else:
+            grow += max(0, _on_disk(op.size) - _on_disk(existing[op.path]))
+            if other is None or op.size > other.size:
+                other = op
+    if other is not None:
+        parts.append((other.path, _on_disk(other.size), "replaced"))
+    parts.sort(key=lambda t: -t[1])
+    return sum(n for _p, n, _w in parts) + grow + ROOT_SPARE, parts
+
+
+def root_room(machine, root_puts, existing, held=None):
+    """The room :func:`root_room_parts` says the system partition needs."""
+    return root_room_parts(machine, root_puts, existing, held)[0]
+
+
+def root_short_words(need, free, parts):
+    """PAD-1773: the refusal of a Send that doesn't fit the system partition: how much is short, and which files
+    take the room."""
+    whys = {"new": "a new file", "replaced": "the biggest file it replaces",
+            "held": "in use, so its old copy stays until the machine restarts"}
+    named = ["%s (%s, %s)" % (p, _human(n), whys[w]) for p, n, w in parts[:5]]
+    more = len(parts) - len(named)
+    return ("There isn't room on the machine's system partition for this Send: it needs %s free and has %s, "
+            "%s short. Nothing was changed. What needs the room: %s%s. Write the card instead."
+            % (_human(need), _human(free), _human(need - free), "; ".join(named),
+               "; and %d more" % more if more > 0 else ""))
+
+
+def _check_root_room(machine, root_puts, existing, freed=0):
+    """Refuses a Send the system partition can't take, before anything changes.  *freed*: what the Send clears
+    off it first (PAD-1773: the copies an earlier Send left when it was cut off)."""
     if not root_puts:
         return
-    need, free = root_room(machine, root_puts, existing), machine.free(ROOT)
+    need, parts = root_room_parts(machine, root_puts, existing)
+    free = machine.free(ROOT) + freed
     if free < need:
-        raise SendError("There isn't room on the machine's system partition to change its files safely (%s "
-                        "needed, %s free): its running programs keep their old copies until it restarts. Write "
-                        "the card instead." % (_human(need), _human(free)))
+        raise SendError(root_short_words(need, free, parts))
+
+
+def is_send_leftover(path):
+    """PAD-1773: a copy an earlier Send made beside a file (``.<name>.pad-send``) and left when it was cut off."""
+    base = posixpath.basename(path)
+    return base.startswith(".") and base.endswith(TMP_TAG) and len(base) > len(TMP_TAG) + 1
+
+
+def system_order(op):
+    """PAD-1773: the order system files change in: data first (modes, pictures, records), then programs and
+    libraries, so a Send cut off part way leaves the machine's programs as they were, still able to start it and
+    run the next Send, which finishes the job."""
+    base = posixpath.basename(op.path)
+    program = bool((getattr(op, "mode", 0) or 0) & 0o111) or ".so" in base or op.path.startswith(
+        ("/bin/", "/sbin/", "/lib/", "/usr/bin/", "/usr/sbin/", "/usr/lib/", "/etc/", "/boot/"))
+    return (program, op.path)
 
 
 def games_room(ops, existing, shared):
@@ -3701,8 +3858,13 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         # the system partition is what the session runs on: its files change by copy and rename, never in place,
         # so its room is checked before anything is touched
         root_puts = [op for op in all_ops.get(ROOT, ()) if op.kind == "put"]
+        # PAD-1773: copies an earlier Send left beside system files when it was cut off go first, their room
+        # with them (the other system deletes wait to the end: commands the Send runs may need them)
+        leftovers = [op.path for op in all_ops.get(ROOT, ()) if op.kind == "delete" and is_send_leftover(op.path)
+                     and (walks[ROOT].get(op.path) or ("",))[0] == "file"]
         _check_root_room(machine, root_puts, {op.path: walks[ROOT][op.path][1] for op in root_puts
-                                              if (walks[ROOT].get(op.path) or ("",))[0] == "file"})
+                                              if (walks[ROOT].get(op.path) or ("",))[0] == "file"},
+                         freed=sum(walks[ROOT][p][1] for p in leftovers))
         _check_games_room(machine, all_ops, walks, shared)
         # the game was held before the comparison: an update, not an edit.  The machine restarts on a new system
         # or game partition or boot files; other changes (a multi-boot card's spare images) restart only its game
@@ -3723,6 +3885,11 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             # finds the libraries it was built against
             if dels and mount != ROOT:
                 machine.commit([], [], dels)
+            if mount == ROOT and leftovers:
+                log("Clearing %d copy(s) an earlier Send left on the system partition (%s)..."
+                    % (len(leftovers), _human(sum(walks[ROOT][p][1] for p in leftovers))), "info")
+                machine.commit([], [], [(p, False) for p in leftovers])
+                dels = [d for d in dels if d[0] not in leftovers]
             for op in sorted((o for o in ops if o.kind == "mkdir"), key=lambda o: o.path.count("/")):
                 machine.mkdir(op.path, op.mode, op.uid, op.gid)
             job = jobs.get(mount)
@@ -3735,7 +3902,9 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             names = {}                          # PAD-1543: {a shared file: its other names}
             for name, first in shared.get(mount, {}).items():
                 names.setdefault(first, []).append(name)
-            for op in (o for o in ops if o.kind == "put" and (job is None or o.path not in job.paths)):
+            order = system_order if mount == ROOT else (lambda o: 0)
+            for op in sorted((o for o in ops if o.kind == "put" and (job is None or o.path not in job.paths)),
+                             key=order):
                 check()
                 have = walks[mount].get(op.path)
                 if have is not None and have[0] == "file":

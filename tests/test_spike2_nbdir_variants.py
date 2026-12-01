@@ -77,3 +77,25 @@ def test_the_default_is_the_guess_not_a_measurement(nbdir):
     for typ, var in nbdir.VARIANT_PRIOR.items():
         if var == nbdir.VARIANT_DEFAULT:
             assert typ == "pinnode", typ   # the one measured 0x01
+
+
+def test_kong_spi_boards_claim_the_class_with_a_config_block(nbdir):
+    # PAD-1768: King Kong keeps the Kong mech's calibration in a config block
+    # on the Kong SPI boards (node 10, and node 13 for the topper). The game
+    # only reads that block from a class 5 (LPC1313) board, so a pinnode
+    # named "SPI Board" must prefer class 5, or the calibration never comes
+    # back after a restart. Plain pinnodes keep their usual preference.
+    assert nbdir.SETTINGS_BOARD_PREF[0] == 5
+    assert any(k in "Kong SPI Board" for k in nbdir.SETTINGS_BOARD_NAMES)
+    assert any(k in "Topper Kong SPI Board" for k in nbdir.SETTINGS_BOARD_NAMES)
+    assert nbdir.CLASS_PREF["pinnode"][0] != 5
+
+
+def test_a_rule_change_retires_old_derived_tables(nbdir, tmp_path):
+    # a table derived under older rules must not be reused as is: the source
+    # id it is matched by carries the rules it was derived under
+    elf = tmp_path / "game"
+    elf.write_bytes(b"x" * 10)
+    (tmp_path / "hex").mkdir()
+    sid = nbdir.source_id(str(elf), str(tmp_path / "hex"))
+    assert sid.endswith("rules[%s]" % nbdir.RULES)

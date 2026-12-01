@@ -214,6 +214,24 @@ CLASS_PREF = {
 }
 CLASS_PREF_DEFAULT = (5, 1, 4)
 
+# BOARDS THAT KEEP SETTINGS IN THEIR OWN FLASH need the class-5 (LPC1313) chip
+# (PAD-1768). King Kong's Kong SPI boards (node 10 playfield, node 13 topper)
+# hold the mech calibration in a 64-byte config block on the board, read with
+# cmd f2 <offset> and written by reflashing the runtime with the block
+# patched in. The game's identify (0x312a58 on king_kong_le 1.01) marks a
+# board as able to hold one ONLY when its part descriptor is class 5 and its
+# firmware is past 1.21 - so a board claiming the class-1 LPC1112 never gets
+# its calibration read back, and every restart showed all six Kong limits as
+# NOT SET. The card ships pinnode-LPC1313 beside the LPC1112 image, and the
+# pinnode variant 0x01 above was measured on class 5 too. Keyed on the board's
+# English name: these two are the only "SPI" boards on any Spike 2 title.
+SETTINGS_BOARD_NAMES = ("SPI Board",)
+SETTINGS_BOARD_PREF = (5, 1)
+
+#: Bumped when a rule above changes what derive() answers for the SAME files,
+#: so reuse() re-derives tables an older rule wrote (it is part of src=).
+RULES = "r2"
+
 # TOMBSTONE: NODE4_FW_AS_READ = 0x7C6B00 ("124.107.0, the version the node4
 # image reports") lived here until 2026-08-22 and was a MISREAD - that number
 # is the image buffer's bytes at flash 0x1008, which on node4 images is not a
@@ -486,8 +504,9 @@ def derive(elf_path, hexdir, boards=None):
     cat_base, cat = find_catalog(elf, rx, rw)
     full = []
     nodes = find_node_directory(elf, rx, rw, full=full)
+    groups = board_groups(elf, rx, rw, full)
     if boards is not None:
-        boards.update(board_groups(elf, rx, rw, full))
+        boards.update(groups)
     inv = hex_inventory(hexdir)
 
     rows, skipped = [], []
@@ -502,7 +521,11 @@ def derive(elf_path, hexdir, boards=None):
         # choose a class: the measured pair for this type first, then any
         # class with a KNOWN part id whose hex the title ships
         pick = None
-        for cls in CLASS_PREF.get(typ, CLASS_PREF_DEFAULT):
+        pref = CLASS_PREF.get(typ, CLASS_PREF_DEFAULT)
+        name = (groups.get(nid) or (0, ""))[1] or ""
+        if typ == "pinnode" and any(k in name for k in SETTINGS_BOARD_NAMES):
+            pref = SETTINGS_BOARD_PREF
+        for cls in pref:
             if (typ, cls) in inv and cls in PART_BY_CLASS:
                 pick = cls
                 break
@@ -588,6 +611,7 @@ def source_id(elf_path, hexdir):
     parts.append("hex[%d files sha1:%s]"
                  % (len(hexes),
                     hashlib.sha1(",".join(hexes).encode()).hexdigest()[:12]))
+    parts.append("rules[%s]" % RULES)
     return " ".join(parts)
 
 

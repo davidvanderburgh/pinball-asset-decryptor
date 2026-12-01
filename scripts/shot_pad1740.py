@@ -89,7 +89,12 @@ def main():
             api("audio.select", [SONGS[1]])
             time.sleep(2)
             box = page.locator("#aud-db")
-            box.fill("4")
+            try:
+                box.fill("4", timeout=15000)
+            except Exception:
+                shot(page, "debug")
+                print("page errors:", errors, flush=True)
+                raise
             time.sleep(1)
             page.get_by_role("button", name="Apply to all shown").click()
             time.sleep(1.5)

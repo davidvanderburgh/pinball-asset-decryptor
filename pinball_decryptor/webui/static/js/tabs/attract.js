@@ -27,7 +27,23 @@ const T = {
     + "game start) returns to the game's attract.",
   loop: "Off, or on a machine with no Action button: the set ends after its last item.",
   codeSeconds: "How long it stays on the screen, in seconds. A clip at 0 plays to its end (at most 20 minutes).",
+  sound: "What the machine plays while this is on the screen: nothing, a clip's own sound, or a sound file of "
+    + "yours (music under a photo or a text card). It stops when the item ends.",
 };
+
+// PAD-1747: the item's sound: silent, a clip's own, or a sound file
+function SoundButton({ it, running, rpc }) {
+  const pick = (choice) => () => call(rpc, it.i, choice);
+  const menu = (e) => openMenu(e.currentTarget, [
+    { label: "Silent", checked: !it.sound, onClick: pick("off") },
+    ...(it.kind === "clip" ? [{ label: "Its own sound", checked: it.sound === "own", onClick: pick("own") }] : []),
+    { label: it.sound && it.sound !== "own" ? `${it.sound_label} (choose another…)` : "A sound file…",
+      checked: !!it.sound && it.sound !== "own", onClick: pick("file") },
+  ], { align: "right" });
+  return html`<${Button} drop size="sm" kind="ghost" icon="audio" disabled=${running} title=${T.sound}
+    cls=${cx("at-sound", !it.sound && "muted", it.sound_missing && "bad")} onClick=${menu}>${
+      it.sound === "own" ? "Its own sound" : it.sound ? it.sound_label : "Silent"}${it.sound_missing ? " (not on this PC)" : ""}<//>`;
+}
 
 function CodeRow({ it, n, last, running }) {
   return html`<div class=${cx("at-row at-item", it.missing && "bad")}>
@@ -41,6 +57,7 @@ function CodeRow({ it, n, last, running }) {
     <span class="small muted">seconds</span>
     <${Field} sm type="number" width="72px" min=${it.kind === "clip" ? 0 : 1} max=${1200} value=${String(it.seconds)}
       title=${T.codeSeconds} disabled=${running} onCommit=${(v) => call("attract.code_seconds", it.i, v)} />
+    <${SoundButton} it=${it} running=${running} rpc="attract.code_sound" />
     <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${running || n === 0} onClick=${() => call("attract.code_move", it.i, -1)} />
     <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${running || last} onClick=${() => call("attract.code_move", it.i, 1)} />
     <${Button} size="sm" kind="ghost" icon="x" title="Take it off" disabled=${running} onClick=${() => call("attract.code_remove", it.i)} />
@@ -124,6 +141,7 @@ function ItemRow({ it, running, onDragStart, onDrop, dragging }) {
     <span class="small muted">seconds</span>
     <${Field} sm type="number" width="64px" min=${it.kind === "clip" ? 0 : 1} max=${120} value=${String(it.seconds)}
       title=${T.seconds} disabled=${running} onCommit=${(v) => call("attract.set_seconds", it.i, v)} />
+    <${SoundButton} it=${it} running=${running} rpc="attract.set_sound" />
     <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${running} onClick=${() => call("attract.move", it.i, -1)} />
     <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${running} onClick=${() => call("attract.move", it.i, 1)} />
     <${Button} size="sm" kind="ghost" icon="x" title="Take it off" disabled=${running} onClick=${() => call("attract.remove", it.i)} />

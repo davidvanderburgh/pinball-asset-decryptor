@@ -340,6 +340,12 @@ class Modes:
     speak: list = field(default_factory=list)
     speak_rel: str = ""
     speak_plan: dict = field(default_factory=dict)
+    #: PAD-1747: the attract items' sounds, ``[(sound id, WAV)]`` (attract_items.sound_id: the round's items 1..,
+    #: the flipper code set's 65..), on a carrier of their own: its slot and the build's carrier ``{"request", "slot"}``
+    #: (a build sets them; never saved)
+    aclips: list = field(default_factory=list)
+    aclip_rel: str = ""
+    aclip_plan: dict = field(default_factory=dict)
 
     @property
     def coop(self):
@@ -351,7 +357,8 @@ class Modes:
     def any(self):
         """Whether a build has anything of these to carry: a music mode, a sound in turn or a
         sound for the flipper buttons in attract (PAD-945: or a sound on a shot in a game mode)."""
-        return bool(self.count or self.turns or self.attract or self.jukebox or self.shots or self.coop or self.speak)
+        return bool(self.count or self.turns or self.attract or self.jukebox or self.shots or self.coop or self.speak
+                    or self.aclips)
 
     @property
     def count(self):
@@ -402,13 +409,14 @@ class Modes:
                 + ([(self.intro_rel, CEREMONY_MODE, self.ceremony)] if self.intro_rel and self.ceremony else [])
                 + ([(self.intro_rel, SELECT_MODE, self.select)] if self.intro_rel and self.select else [])
                 + ([(self.intro_rel, coop_mode(r, m), f) for r, m, f in self.coop_modes] if self.intro_rel else [])
-                + ([(self.speak_rel, speak_mode(k), f) for k, f in self.speak] if self.speak_rel else []))
+                + ([(self.speak_rel, speak_mode(k), f) for k, f in self.speak] if self.speak_rel else [])
+                + ([(self.aclip_rel, aclip_mode(k), f) for k, f in self.aclips] if self.aclip_rel else []))
 
     def level(self, rel, mode):
         """Mode *mode*'s file's loudness offset in dB for slot *rel* (0: matched to the slot's
         sound), or ``None`` for a project saved before mode files had their own. A file in turn
         has a loudness of its own too (PAD-638: ``turn_levels``), 0 unless one was set."""
-        if is_juke(mode) or is_shot(mode) or is_intro(mode) or is_speak(mode):
+        if is_juke(mode) or is_shot(mode) or is_intro(mode) or is_speak(mode) or is_aclip(mode):
             return 0
         if is_mode_turn(mode):
             m, k = mode_turn_of(mode)
@@ -545,6 +553,34 @@ def _speak_what(mode):
     return "the spoken word \"%s\"" % (WORDS[k] if 0 <= k < len(WORDS) else k)
 
 
+#: PAD-1747: attract item sound k (attract_items.sound_id, 1..ACLIP_MAX - 1) is built under ACLIP_BASE + k: above the
+#: co-op sounds by music mode, below the jukebox (built as a file in turn, matched to the carrier's loudness, never cut)
+ACLIP_BASE = 4500
+ACLIP_MAX = 128
+
+
+def aclip_mode(k):
+    """PAD-1747: the pseudo mode attract item sound *k* is built under."""
+    return ACLIP_BASE + int(k)
+
+
+def is_aclip(mode):
+    """PAD-1747: the sound of one of the attract items."""
+    return ACLIP_BASE < int(mode) < ACLIP_BASE + ACLIP_MAX
+
+
+def aclip_of(mode):
+    """PAD-1747: the attract item sound id a sound built under *mode* is."""
+    return int(mode) - ACLIP_BASE
+
+
+def _aclip_what(mode):
+    k = aclip_of(mode)
+    if k > 64:
+        return "the sound of the flipper code set's item %d" % (k - 64)
+    return "the sound of attract item %d" % k
+
+
 def is_ceremony(mode):
     """PAD-1317: the co-op awards ceremony's music (PAD-1637: in any music mode)."""
     return coop_role(mode) == CEREMONY_MODE
@@ -613,7 +649,7 @@ def turn_of(mode):
     """File k of a slot's sounds in turn, from its pseudo mode (PAD-638: of a music mode's too)."""
     if is_intro(mode):
         return 1
-    if is_speak(mode):
+    if is_speak(mode) or is_aclip(mode):
         return 1
     if is_juke(mode):
         return int(mode) - JUKE_BASE
@@ -631,6 +667,8 @@ def who(mode):
                 else "Co-op intro")
     if is_speak(mode):
         return "Spoken scores"
+    if is_aclip(mode):
+        return "Attract sounds"
     if is_juke(mode):
         return "Jukebox"
     if is_shot(mode):
@@ -647,6 +685,8 @@ def what(rel, mode, name=""):
         return _coop_what(mode)
     if is_speak(mode):
         return _speak_what(mode)
+    if is_aclip(mode):
+        return _aclip_what(mode)
     if is_juke(mode):
         return "song %d" % turn_of(mode)
     if is_shot(mode):
@@ -670,6 +710,8 @@ def tag(rel, mode):
         return _coop_what(mode)
     if is_speak(mode):
         return _speak_what(mode)
+    if is_aclip(mode):
+        return _aclip_what(mode)
     if is_juke(mode):
         return "jukebox song %d" % turn_of(mode)
     if is_shot(mode):
@@ -698,6 +740,8 @@ def when(mode):
                 else "as a co-op or team game's intro plays") + tail
     if is_speak(mode):
         return "when the machine says a score"
+    if is_aclip(mode):
+        return "while its item plays in attract"
     if is_juke(mode):
         return "when the jukebox draws it for a song mode"
     if is_shot(mode):
@@ -1408,7 +1452,7 @@ def cut(wav, frames, out_dir=None):
 
 # ---- the runtime's table ------------------------------------------------------------------------
 def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(), randoms=(),
-             attract=None, jukebox=None, shots=None, intro=None, speak=None):
+             attract=None, jukebox=None, shots=None, intro=None, speak=None, aclips=None):
     """``sounds.cfg``: *live* the setting's value address, *count* the modes (0: no MUSIC MODE,
     the card has sounds in turn only), *sounds* ``[(mode, sound id, descriptor bytes)]`` (a
     *only* when the card carries no modes, *turns* ``[(k, slot key, file k's key)]`` the sounds in
@@ -1509,6 +1553,9 @@ def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(),
     for k, host, ms in (speak or {}).get("words") or ():     # PAD-1589: a spoken score's word
         lines.append("sword\t%d\t%d\t%s\t%s\t%d" % (int(k), int(speak["request"]), bytes(speak["key"]).hex(),
                                                      bytes(host).hex(), int(ms)))
+    for k, host, ms in (aclips or {}).get("sounds") or ():   # PAD-1747: an attract item's sound
+        lines.append("aclip\t%d\t%d\t%s\t%s\t%d" % (int(k), int(aclips["request"]), bytes(aclips["key"]).hex(),
+                                                     bytes(host).hex(), int(ms)))
     lines += list(record)
     return "\n".join(lines) + "\n"
 
@@ -1576,8 +1623,9 @@ def card_record(modes, used):
         if not u.get("lines"):
             continue
         m = int(u["mode"])
-        if is_intro(m) or is_speak(m):              # PAD-1114: it comes from the intro video, kept by co-op's own
-            continue                                # (PAD-1589: the spoken words, made by every Write)
+        if is_intro(m) or is_speak(m) or is_aclip(m):   # PAD-1114: it comes from the intro video, kept by co-op's
+            continue                                # own (PAD-1589: the spoken words, made by every Write; PAD-1747: the
+            #                                         attract items' sounds, kept by the attract record)
         if is_juke(m):
             k = turn_of(m)
             src = modes.jukebox[k - 1] if 0 < k <= len(modes.jukebox) else ""

@@ -14860,6 +14860,290 @@ static void nb_log(const char *dir, const unsigned char *p, int n, unsigned long
     logmsg(line);
 }
 
+/* ---- PAD-1768: A NODE BOARD'S OWN FLASH, AND THE CONFIG BLOCK IN IT ------
+ *
+ * King Kong keeps the Kong mech's calibration ON THE KONG SPI BOARD (node 10,
+ * and node 13 for the topper Kong), not in the game's NVRAM: a 64-byte config
+ * block in the board's runtime flash. The machine only ever kept it there, so
+ * a rig whose boards forget it showed all six Kong limits as NOT SET after
+ * every restart while the limit adjustments themselves survived in NVRAM.
+ * Reverse-engineered on king_kong_le 1.01:
+ *
+ *   READ   f2 <off>       off = 0, 8 .. 56, eight bytes each (0x698b64).
+ *                         Only a board whose identity is class 5 (LPC1313)
+ *                         with firmware past 1.21 is asked (0x312a58), which
+ *                         is why nbdir.py gives the Kong SPI boards class 5.
+ *   WRITE  a REFLASH of the runtime with the block patched in (0x699194,
+ *          "got config block, patched file"): the 64 bytes and a check word
+ *          (0xffdf minus the sum of the 32 halfwords, 0x69d74c) land
+ *          right after a 16-byte marker in the image (flash 0x6e90 in the
+ *          pinnode LPC1313 1.42 runtime). The game reads the current block
+ *          and writes it back as is unless it has a new one: seeded with a
+ *          test pattern, the topper board got that pattern back, byte for
+ *          byte, in the reflash the game makes ~30 s after every boot.
+ *
+ * The bootloader conversation that write is made of, as the game sends it:
+ *   f1            enter boot mode (no reply)
+ *   f8            status + bootloader version: [0] status, [1..3] version
+ *                 big-endian; the game wants version > 31 (0x69948c)
+ *   f6 a b        erase sectors a..b (4 KB each), [0] status
+ *   f4 i <128>    load chunk i (0..7) of the 1 KB RAM buffer (no reply)
+ *   f5 pg n       16-bit byte sum of n*256 bytes: the RAM buffer when pg is
+ *                 0, else flash from pg*256 - compared with the game's own
+ *                 sum of the block (0x69d69c) before and after the write
+ *   f7 pg n       write the buffer to flash at pg*256, [0] status
+ * Every reply here used to be zeros, so the sum never matched and the game
+ * gave up after the first block (node 13 did exactly that at every boot).
+ *
+ * The block is kept in /data/nodecfg-<title>-<node>.bin, beside the per-title
+ * EEPROM, so it survives a restart the way the board's flash does. Only plain
+ * images are modelled; a frame to node|0x40 (an encrypted transfer) is left
+ * alone. PAD_NB_BOOT=0 restores the old all-zero replies. */
+#define NBB_SLOTS  2
+#define NBB_FLASH  0x8000u
+static struct {                 /* a board in the middle of an update */
+    unsigned char used, nid;
+    unsigned long when;
+    unsigned char ram[1024];
+    unsigned char flash[NBB_FLASH];
+} nbb[NBB_SLOTS];
+static struct {                 /* each node's config block            */
+    unsigned char loaded, have;
+    unsigned char cfg[66];
+} nbc[64];
+
+static int nbb_on(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("PAD_NB_BOOT");
+        v = (e && e[0] == '0') ? 0 : 1;
+    }
+    return v;
+}
+
+/* The flash slot of a board being updated. Only a board's own f1 opens one
+ * (the oldest is reused), so the config reads every other board gets, and
+ * the broadcast f1 to node 0, never use one up. */
+static int nbb_slot(unsigned nid, int make)
+{
+    int i, old = 0;
+    for (i = 0; i < NBB_SLOTS; i++)
+        if (nbb[i].used && nbb[i].nid == nid) break;
+    if (i < NBB_SLOTS && !make) return i;
+    if (!make) return -1;
+    if (i == NBB_SLOTS) {
+        for (i = 0; i < NBB_SLOTS; i++) {
+            if (!nbb[i].used) break;
+            if (nbb[i].when < nbb[old].when) old = i;
+        }
+        if (i == NBB_SLOTS) i = old;
+    }
+    {
+        unsigned k;
+        nbb[i].used = 1;
+        nbb[i].nid = (unsigned char)nid;
+        nbb[i].when = pad_ms();
+        for (k = 0; k < NBB_FLASH; k++) nbb[i].flash[k] = 0xff;
+    }
+    return i;
+}
+
+static const char *nbb_path(unsigned nid)
+{
+    static char p[200];
+    const char *g = getenv("PAD_GAME"), *c;
+    for (c = g; c && *c; c++)
+        if (*c == '/') { g = 0; break; }
+    snprintf(p, sizeof p, "/data/nodecfg-%s-%u.bin",
+             (g && *g) ? g : "game", nid);
+    return p;
+}
+
+/* The block's check word, as 0x69d74c computes it over the 64 bytes. */
+static unsigned nbb_check(const unsigned char *b)
+{
+    unsigned s = 0xffdfu, k;
+    for (k = 0; k < 64; k += 2)
+        s = (s - (b[k] | ((unsigned)b[k + 1] << 8))) & 0xffffu;
+    return s;
+}
+
+static int nbb_is_block(const unsigned char *b)
+{
+    return nbb_check(b) == (b[64] | ((unsigned)b[65] << 8));
+}
+
+/* The saved block, once per node per run. A file of the wrong size, or one
+ * whose check word does not match, is not a block and is ignored. */
+static void nbb_load(unsigned nid)
+{
+    int fd;
+    long r;
+    unsigned long got = 0;
+    unsigned char b[66];
+    char m[260];
+    if (nid >= 64 || nbc[nid].loaded) return;
+    nbc[nid].loaded = 1;
+    io_init();
+    fd = real_open(nbb_path(nid), 0, 0);
+    if (fd < 0) return;
+    while (got < 66 && (r = real_read(fd, b + got, 66 - got)) > 0)
+        got += (unsigned long)r;
+    real_close(fd);
+    if (got != 66 || !nbb_is_block(b)) {
+        snprintf(m, sizeof m, "[nbcfg] node %u: %s is not a config block,"
+                 " ignored\n", nid, nbb_path(nid));
+        logmsg(m);
+        return;
+    }
+    for (got = 0; got < 66; got++) nbc[nid].cfg[got] = b[got];
+    nbc[nid].have = 1;
+    snprintf(m, sizeof m, "[nbcfg] node %u: config block loaded from %s\n",
+             nid, nbb_path(nid));
+    logmsg(m);
+}
+
+/* Where the image keeps the block: right after a 16-byte marker, the same
+ * one the game looks for when it patches the block in (it sits among its
+ * Intel-hex loader strings, 0x7a4630 on king_kong_le 1.01). */
+static const unsigned char nbb_mark[16] = {
+    0x91, 0x3e, 0xc1, 0x01, 0x66, 0xcb, 0x4e, 0xa4,
+    0xb1, 0x91, 0x36, 0xfd, 0xd0, 0x48, 0x9c, 0x26
+};
+
+/* After a flash write: once the block after the marker is all written,
+ * take it and keep it. */
+static void nbb_take_cfg(int s, unsigned lo, unsigned hi)
+{
+    unsigned nid = nbb[s].nid, a, k;
+    const unsigned char *b;
+    char m[260];
+    int fd;
+    if (nid >= 64) return;
+    for (a = lo >= 16 ? lo - 16 : 0; a + 16 + 66 <= NBB_FLASH && a < hi; a++) {
+        for (k = 0; k < 16 && nbb[s].flash[a + k] == nbb_mark[k]; k++) ;
+        if (k == 16) break;
+    }
+    if (a >= hi || a + 16 + 66 > NBB_FLASH) return;
+    a += 16;
+    if (a + 66 > hi) return;                /* the next write ends it      */
+    b = nbb[s].flash + a;
+    if (!nbb_is_block(b)) {
+        snprintf(m, sizeof m, "[nbcfg] node %u: flash 0x%04x holds no config"
+                 " block (check word does not match)\n", nid, a);
+        logmsg(m);
+        return;
+    }
+    nbb_load(nid);
+    for (k = 0; k < 66 && nbc[nid].have && nbc[nid].cfg[k] == b[k]; k++) ;
+    if (nbc[nid].have && k == 66) {
+        snprintf(m, sizeof m, "[nbcfg] node %u: config block at flash 0x%04x"
+                 " rewritten unchanged\n", nid, a);
+        logmsg(m);
+        return;
+    }
+    for (k = 0; k < 66; k++) nbc[nid].cfg[k] = b[k];
+    nbc[nid].have = 1;
+    io_init();
+    fd = real_open(nbb_path(nid), 0x241 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+    if (fd >= 0) {
+        real_write(fd, b, 66);
+        real_close(fd);
+    }
+    snprintf(m, sizeof m, "[nbcfg] node %u: config block written at flash"
+             " 0x%04x (%02x %02x %02x %02x ...), saved to %s%s\n", nid, a,
+             b[0], b[1], b[2], b[3], nbb_path(nid),
+             fd >= 0 ? "" : " - SAVE FAILED");
+    logmsg(m);
+}
+
+/* The write side: every frame the game sends, before nb_trace(). */
+static void nbb_note(const unsigned char *p, int n)
+{
+    unsigned nid, ilen, k;
+    int s;
+    if (n < 4 || !(p[0] & 0x80) || (p[0] & 0x40) || !nbb_on()) return;
+    nid = p[0] & 0x3f;
+    ilen = p[1];
+    if (!nid || (unsigned)n < ilen + 2) return;
+    switch (p[2]) {
+    case 0xf1:                              /* boot mode: the update starts */
+        if (nbb_slot(nid, 0) >= 0) return;  /* the game sends it 3 times    */
+        nbb_slot(nid, 1);
+        {
+            char m[120];
+            snprintf(m, sizeof m, "[nbcfg] node %u: boot mode, its flash is"
+                     " being rewritten\n", nid);
+            logmsg(m);
+        }
+        return;
+    case 0xf6:                              /* erase sectors a..b           */
+        if (ilen < 4 || (s = nbb_slot(nid, 0)) < 0) return;
+        for (k = (unsigned)p[3] * 4096u;
+             k < ((unsigned)p[4] + 1u) * 4096u && k < NBB_FLASH; k++)
+            nbb[s].flash[k] = 0xff;
+        return;
+    case 0xf4:                              /* one 128-byte buffer chunk    */
+        if (ilen != 131 || (s = nbb_slot(nid, 0)) < 0) return;
+        for (k = 0; k < 128; k++)
+            nbb[s].ram[(p[3] & 7u) * 128u + k] = p[4 + k];
+        return;
+    case 0xf7:                              /* buffer -> flash              */
+        if (ilen != 4 || (s = nbb_slot(nid, 0)) < 0) return;
+        {
+            unsigned at = (unsigned)p[3] * 256u, len = (unsigned)p[4] * 256u;
+            if (len > 1024u) len = 1024u;
+            if (at + len > NBB_FLASH) return;
+            for (k = 0; k < len; k++) nbb[s].flash[at + k] = nbb[s].ram[k];
+            nbb_take_cfg(s, at, at + len);
+        }
+        return;
+    }
+}
+
+/* The read side: fill this request's reply payload `r` (plen bytes). */
+static void nbb_reply(const unsigned char *q, int qlen, unsigned char *r,
+                      int plen)
+{
+    unsigned nid, k;
+    int s;
+    if (qlen < 3 || !(q[0] & 0x80) || (q[0] & 0x40) || !nbb_on()) return;
+    nid = q[0] & 0x3f;
+    switch (q[2]) {
+    case 0xf8:                              /* status 0, bootloader 1.4.0   */
+        if (plen >= 4 && nbb_slot(nid, 0) >= 0) {
+            r[0] = 0; r[1] = 1; r[2] = 4; r[3] = 0;
+        }
+        return;
+    case 0xf5:                              /* byte sum, buffer or flash    */
+        if (qlen < 5 || plen < 2 || (s = nbb_slot(nid, 0)) < 0) return;
+        {
+            unsigned pg = q[3], len = (unsigned)q[4] * 256u, sum = 0;
+            const unsigned char *b;
+            if (pg == 0) {
+                if (len > 1024u) len = 1024u;
+                b = nbb[s].ram;
+            } else {
+                if (pg * 256u + len > NBB_FLASH) return;
+                b = nbb[s].flash + pg * 256u;
+            }
+            for (k = 0; k < len; k++) sum = (sum + b[k]) & 0xffffu;
+            r[0] = (unsigned char)sum;
+            r[1] = (unsigned char)(sum >> 8);
+        }
+        return;
+    case 0xf2:                              /* config block, 8 bytes        */
+        if (qlen < 4 || plen < 8 || q[3] > 56 || (q[3] & 7) || nid >= 64)
+            return;
+        if (lcd_node() && nid == lcd_node()) return;
+        nbb_load(nid);
+        if (!nbc[nid].have) return;
+        for (k = 0; k < 8; k++) r[k] = nbc[nid].cfg[q[3] + k];
+        return;
+    }
+}
+
 /* PAD_NB_TRACE=1 - a TIMESTAMPED trace of every node bus frame except the three
  * that make up the steady-state poll: 0x11 (the 37.5 Hz switch scan), the bare
  * 0x00 "which node wants servicing", and 0xff (the fault read). Those three are
@@ -15594,6 +15878,7 @@ long shim_read(int fd, void *b, unsigned long n)
              *   PAD_LCD_R=0               all-zero reply (same game effect)
              * Nothing here can revive the villain-TV renderer: those pixels
              * are a SECOND EGL display the binary hard-disables (padlcd.h). */
+            nbb_reply(nb_req, (int)nb_req_len, p, plen);  /* PAD-1768 */
             if (nb_req_len > 3 && nb_req[2] == 0xf2 && nb_req[3] == 0x90 &&
                 lcd_node() && (unsigned)(nb_req[0] & 0x3f) == lcd_node() &&
                 plen >= 12) {
@@ -16019,6 +16304,7 @@ long shim_write(int fd, const void *b, unsigned long n)
         coil_motor_note(nb_req, nb_req_len);    /* PAD-256 */
         stepper_note(nb_req, nb_req_len);       /* PAD-393 */
         lcd_publish(nb_req, nb_req_len);        /* item 83: VILLAIN VISION */
+        nbb_note(nb_req, nb_req_len);           /* PAD-1768: board flash */
         coil_probe(nb_req, nb_req_len);
         nb_trace();
         nb_rx_count_tx();        /* PAD-249: the board counts it */

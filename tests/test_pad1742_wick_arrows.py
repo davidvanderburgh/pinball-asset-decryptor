@@ -58,16 +58,53 @@ def test_the_red_arrows_are_dark_and_nothing_lights_them(f):
 def test_a_table_patched_before_patches_again(tmp_path, f):
     vs = pytest.importorskip("vpxsetup")
     m = load(f)
-    mark = [k for k in m["repatch"] if "PAD-1742" in k["since"]]
-    assert len(mark) == 1
+    marks = [k for k in m["repatch"] if "PAD-1742" in k["since"]]
+    assert len(marks) == 2                     # the left ramp's arrows, then the arch arrow + stand-ins
     name = m["output"]
     script = tmp_path / (name[:-4] + ".script.vbs")
-    assert mark[0]["absent"] in m["extra_vbs"]
-    old = _patched(m).replace(mark[0]["absent"], "")            # a script from before the fix
-    script.write_text(old, encoding="utf-8")
-    assert mark[0]["why"] in vs.missed_fixes(str(tmp_path), name, m["repatch"])
-    script.write_text(_patched(m), encoding="utf-8")
-    assert mark[0]["why"] not in vs.missed_fixes(str(tmp_path), name, m["repatch"])
+    for mark in marks:
+        assert mark["absent"] in m["extra_vbs"]
+        old = _patched(m).replace(mark["absent"], "")            # a script from before the fix
+        script.write_text(old, encoding="utf-8")
+        assert mark["why"] in vs.missed_fixes(str(tmp_path), name, m["repatch"])
+        script.write_text(_patched(m), encoding="utf-8")
+        assert mark["why"] not in vs.missed_fixes(str(tmp_path), name, m["repatch"])
+
+
+# ---- PAD-1742, again: Mike's videos. The arrow he meant is the arch's Flasharche, a
+# flasher whose image is a red arrow, shown by PAD-1716 for BACKPANEL FLASH (9/42) so
+# it blinked in attract; and two stand-in lights the map cloned for BUILDING SPOTLIGHT
+# (9/40) and RIGHT VUK FLASH (8/54), round glows by the right ramp the machine lacks.
+GONE_LEDS = ([9, 42], [9, 40], [8, 54])
+
+
+def _mapped_leds(m):
+    for sect in (m["lamps"], m.get("lamp_calls", {}), m.get("retrofit_lights", {}).get("lights", {})):
+        for k, v in sect.items():
+            if k != "_" and isinstance(v, dict):
+                for led in v["leds"]:
+                    yield k, led
+
+
+@pytest.mark.parametrize("f", MAPS)
+def test_the_arch_arrow_and_the_two_stand_ins_light_from_nothing(f):
+    m = load(f)
+    assert [(k, led) for k, led in _mapped_leds(m) if led in GONE_LEDS] == []
+    lights = m["retrofit_lights"]["lights"]
+    assert "PadBuildingSpotlight" not in lights and "PadRightVukFlash" not in lights
+    assert all("Flasharche" not in v.get("show", []) for k, v in m["lamp_calls"].items() if k != "_")
+    code = "\n".join(ln.split("'")[0] for ln in m["extra_vbs"].split("\n"))
+    assert not re.search(r"Flasharche\.Visible\s*=(?!\s*False)", code, re.I)   # ours only hide it
+    assert not re.search(r"FlashArcheTimer\.Enabled\s*=(?!\s*False)", code, re.I)
+    assert "PadWickBackOff" in m["after_init"] and "checkarche" in m["quiet_subs"]
+
+
+@pytest.mark.parametrize("f", MAPS)
+def test_the_patched_lamp_code_keys_nothing_on_those_leds(f):
+    out = _patched(load(f))
+    for b, n in GONE_LEDS:
+        assert '"%d"' % (1000 + b * 100 + n) not in out, (b, n)
+    assert "PadWickArch" not in out
 
 
 @CSCRIPT

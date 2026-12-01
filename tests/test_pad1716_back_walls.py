@@ -35,7 +35,7 @@ JP = {"lamps": {"Lbackwall2": [[9, 33]], "Lbackwall3": [[9, 34]], "Lbackwall": [
                 "Lbackwall1": [[9, 36]], "Lbackwall001": [[9, 36]]},
       "calls": {}, "after_init": "PadJpBackOff", "mark": "Sub PadJpBackOff"}
 WICK = {"lamps": {"Larche1": [[9, 35]], "Larche2": [[9, 36]], "Larche3": [[9, 37]]},
-        "calls": {("PadWickArch", 0): [[9, 42]]}, "after_init": "PadWickBackOff", "mark": "Sub PadWickBackOff"}
+        "calls": {}, "after_init": "PadWickBackOff", "mark": "Sub PadWickBackOff"}   # PAD-1742: no arch arrow
 # the back wall's weapon copies li041a-li047a, left to right, on BACKPANEL FLASH 1-7, and
 # its top GI on BACKPANEL GI: the back wall's LED first, so each has a lamp number of its own
 BOND_WEAPONS = {"li041a": [8, 35], "li042a": [8, 34], "li043a": [8, 33], "li044a": [8, 39],
@@ -207,7 +207,7 @@ def test_iron_maiden_back_wall_and_bullseye_follow_the_leds_as_vbscript(tmp_path
      "PadJpBackOff", None, None),
     ("jaws_le.shadow.json", ["f10", "f10a"] + ["f10a%d" % i for i in range(1, 6)] + ["f3a"] + ["f3a%d" % i for i in range(1, 6)],
      "PadJawsBackOff", "PadJawsBackFlash", "Famityisland"),
-    ("john_wick_pro.shadow.json", ["Larche1", "Larche2", "Larche3"], "PadWickBackOff", "PadWickArch", "Flasharche")])
+    ("john_wick_pro.shadow.json", ["Larche1", "Larche2", "Larche3"], "PadWickBackOff", None, "Flasharche")])
 def test_back_wall_lights_out_at_load_then_the_machines(tmp_path, f, objs, off, call, shown):
     """The table left them blinking (State 2) or lit from load; out once it is
     loaded, they then light as the machine's LEDs do (lamps, or the call)."""

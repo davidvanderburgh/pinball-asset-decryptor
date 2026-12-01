@@ -201,7 +201,7 @@ def test_the_script_writes_the_video_challenges_and_the_mystery(tmp_path):
         (videos / slug / "video_mode.json").write_text(json.dumps({"title": "Godzilla: " + slug[3:].replace("_", " ")}))
     project = tmp_path / "proj"
     made = M.make(str(project), str(videos))
-    assert [t for _s, t in made] == ["TOKYO TWILIGHT", "TITAN CLASH", "BLOCK CITY", "BAY RUN"]
+    assert [t for _s, t in made] == ["TOKYO TWILIGHT", "TITAN CLASH", "BLOCK CITY", "BAY RUN", "TORPEDO BAY", "BLOOD MOON"]
     events = list(MP.profile("godzilla_le_1_16").events)
     for slug in M.VIDEOS:
         d = project / "modes" / ("vm_" + slug[3:])

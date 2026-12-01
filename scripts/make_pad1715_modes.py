@@ -1,6 +1,6 @@
 """PAD-1715: the Godzilla video modes as challenges of their own and a mystery award, for a project.
 
-    python scripts/make_pad1715_modes.py <project folder> [--videos <folder>] [--folder "VIDEO MODES"]
+    python scripts/make_pad1715_modes.py <project folder> [--videos <folder>[;<folder>...]] [--folder "VIDEO MODES"]
 
 David: "add these all as selectable video mode options ... I should be able to start them from the challenge select
 menu, and also they should be started by a mystery award at the scoop during gameplay", and on the menu: "a drill
@@ -8,8 +8,9 @@ down where you select the video mode first and then select one of the video mode
 
 Writes into <project folder>/modes:
   <video>/            each video mode of --videos (default C:\\tmp\\PAD-1711\\modes: PAD-1711's gz_tokyo_twilight,
-                      gz_titan_clash, gz_block_city, gz_bay_run, made by scripts/make_godzilla_video_modes.py),
-                      copied as it is (one already there is left alone)
+                      gz_titan_clash, gz_block_city, gz_bay_run, made by scripts/make_godzilla_video_modes.py, and
+                      PAD-1745's gz_torpedo_bay and gz_blood_moon, by make_godzilla_video_modes_2.py; several folders
+                      joined by os.pathsep are looked in in turn), copied as it is (one already there is left alone)
   vm_<video>/         a blocks mode named after the video mode: a challenge of its own on the game's start menu, in
                       the menu folder --folder (MODE CHALLENGE shows the folder as one step; Action opens it, the
                       flippers step through its video modes, Start begins one). Picked, its one-ball challenge game
@@ -26,7 +27,9 @@ import re
 import shutil
 import sys
 
-VIDEOS = ("gz_tokyo_twilight", "gz_titan_clash", "gz_block_city", "gz_bay_run")
+#: PAD-1711's four, then PAD-1745's two after Fish Tales and Dracula (David: "put the fish tales and dracula inspired
+#: video modes on the card too")
+VIDEOS = ("gz_tokyo_twilight", "gz_titan_clash", "gz_block_city", "gz_bay_run", "gz_torpedo_bay", "gz_blood_moon")
 FOLDER = "VIDEO MODES"
 MYSTERY = "vm_mystery"
 CHALLENGE_NEW = "A new challenge of its own"      # block_modes.CHALLENGE_NEW
@@ -104,10 +107,12 @@ def make(project, videos=DEFAULT_VIDEOS, folder=FOLDER):
     for slug in VIDEOS:
         dst = os.path.join(modes, slug)
         if not os.path.isdir(dst):
-            src = os.path.join(videos, slug)
-            if not os.path.isfile(os.path.join(src, "video_mode.json")):
-                raise SystemExit("no video mode %s in %s (make them with scripts/make_godzilla_video_modes.py)"
-                                 % (slug, videos))
+            roots = videos.split(os.pathsep) if isinstance(videos, str) else list(videos)
+            src = next((os.path.join(r, slug) for r in roots
+                        if os.path.isfile(os.path.join(r, slug, "video_mode.json"))), None)
+            if src is None:
+                raise SystemExit("no video mode %s in %s (make them with scripts/make_godzilla_video_modes.py and "
+                                 "make_godzilla_video_modes_2.py)" % (slug, videos))
             shutil.copytree(src, dst)
         title = video_title(project, slug)
         _write(os.path.join(modes, "vm_" + slug[3:] if slug.startswith("gz_") else "vm_" + slug),
@@ -125,4 +130,4 @@ if __name__ == "__main__":
     folder = a[a.index("--folder") + 1] if "--folder" in a else FOLDER
     for slug, title in make(os.path.abspath(a[0]), videos, folder):
         print("%-18s challenge %s in %s" % (slug, title, folder))
-    print("vm_mystery         MYSTERY VIDEO on a mystery award, the four in turn")
+    print("vm_mystery         MYSTERY VIDEO on a mystery award, the %d in turn" % len(VIDEOS))

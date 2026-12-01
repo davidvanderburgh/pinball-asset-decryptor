@@ -9544,6 +9544,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                            desc_sites, assets_dir, audio_edits,
                                            sound_modes, sound_modes_prof,
                                            mode_own_used, log)
+                        if sound_modes.aclips:
+                            # PAD-1747: the attract items' sounds ride a
+                            # carrier of their own
+                            _aclip_carrier(gr_path, img_path, params,
+                                           desc_sites, assets_dir, audio_edits,
+                                           sound_modes, sound_modes_prof,
+                                           mode_own_used, log)
                         # PAD-791: the records the game plays in a sequence,
                         # off its descriptors read whole (the play tables stop
                         # at 80 bytes; Iron Maiden's 974 plays idx 919 past
@@ -9603,6 +9610,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                    or _SMo_is_shot(u["mode"])
                                    or _SMo_is_intro(u["mode"])
                                    or _SMo_is_speak(u["mode"])
+                                   or _SMo_is_aclip(u["mode"])
                                    or _SMo_is_juke(u["mode"])]
                         _sm_frags, _sm_sids, _sm_seqs = _sound_modes_for_banks(
                             gr_path, img_path, params, desc_sites,
@@ -10732,6 +10740,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "Music modes" if sound_modes_cfg and (sound_modes.count or sound_modes.turns)
                 else "Jukebox" if sound_modes_cfg and sound_modes.jukebox and not sound_modes.attract
                 else "Attract flipper sounds" if sound_modes_cfg and sound_modes.attract  # PAD-641: theirs alone
+                else "Attract items" if sound_modes_cfg and sound_modes.aclips and not sound_modes.shots  # PAD-1747
                 else "Sounds on shots" if sound_modes_cfg  # PAD-945: theirs alone
                 else "Picture settings" if picture_cfg
                 else "Attract items" if _attract_on
@@ -12185,6 +12194,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
     if not mm_off:                                         # PAD-1637: and their own files in the music modes
         modes.coop_modes = _coop_mode_wavs(assets_dir, log)
     modes.speak = _spoken_wavs(assets_dir, log)         # PAD-1589: and the spoken scores' number words
+    modes.aclips = _attract_sound_wavs(assets_dir, log)  # PAD-1747: and the attract items' sounds
     if not modes.any:
         return None, None
     n = len(modes.files())
@@ -12263,8 +12273,19 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
                 modes.speak = []
                 if not modes.any:
                     return None, None
+        if modes.aclips:
+            # PAD-1747: the attract items' sounds: the record lookup and a carrier, as the spoken words; never on a
+            # title whose attract screens cannot take the items themselves
+            from . import attract_items as _AIs
+            c_why = _AIs.title_refusal(prof) or _SMo.title_refusal(prof, turns=True)
+            if c_why:
+                log("Attract sounds: left out of this build (the items play silent): %s." % c_why.rstrip("."),
+                    "warning")
+                modes.aclips = []
+                if not modes.any:
+                    return None, None
         why = _SMo.title_refusal(prof) if modes.count else ""
-        if why and (modes.attract or modes.shots or modes.coop or modes.speak) and not modes.turns:
+        if why and (modes.attract or modes.shots or modes.coop or modes.speak or modes.aclips) and not modes.turns:
             log("Music modes: %d file(s) for the other music modes are left out of this build: %s."
                 % (len(modes.files()), why.rstrip(".")), "warning")
             modes.slots, modes.names, modes.mode_turns, why = {}, [], {}, ""
@@ -12276,7 +12297,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
             modes.slots, modes.names, modes.mode_turns, why = {}, [], {}, ""
         elif not why and modes.turns:
             why = _SMo.title_refusal(prof, turns=True)
-            if why and (modes.attract or modes.shots or modes.coop or modes.speak):
+            if why and (modes.attract or modes.shots or modes.coop or modes.speak or modes.aclips):
                 log("Sounds in turn: %d file(s) the game would play in turn are left out of this "
                     "build: %s." % (sum(map(len, modes.turns.values())), why.rstrip(".")), "warning")
                 modes.slots, modes.names, modes.turns, why = {}, [], {}, ""
@@ -12296,6 +12317,8 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
                 % why.rstrip("."), "warning")
         elif modes.speak and not modes.count and not modes.turns:
             log("Spoken scores: left out of this build: %s." % why.rstrip("."), "warning")
+        elif modes.aclips and not modes.count and not modes.turns:
+            log("Attract sounds: left out of this build (the items play silent): %s." % why.rstrip("."), "warning")
         elif modes.count:
             log("Music modes: %d file(s) for the other music modes are left out of this build: %s."
                 % (n, why.rstrip(".")), "warning")
@@ -12489,11 +12512,18 @@ def _attract_for_build(assets_dir, dest_is_device, log, ext4_available=None):
             % why.rstrip("."), "warning")
         return None
     n = len(rec.items)
-    log("Attract items: %s%s%s. %s" % (
+    code = rec.code_live()                               # PAD-1746: a flipper code's set
+    if rec.round_empty():
+        log("Attract items: the flipper code %s plays a set of %d item(s) of your own in attract. %s" % (
+            _AI.code_words(rec.code), len(rec.code_items), _AI.CODE_INSIDER_WORDS), "info")
+        return prof
+    log("Attract items: %s%s%s%s. %s" % (
         "%d item(s) of your own go between the game's attract screens" % n if n else
         "the attract mode is changed",
         "; %d of the game's own attract screens are taken off" % len(rec.hidden) if rec.hidden else "",
         "" if rec.champions else "; the modes' challenge champions are not shown in attract",
+        "; the flipper code %s plays a set of %d more" % (_AI.code_words(rec.code), len(rec.code_items))
+        if code else "",
         _AI.INSIDER_WORDS), "info")
     return prof
 
@@ -13940,7 +13970,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                     when), "info")
         if (not longer_ok or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
                                and not _SMo.is_shot(mode) and not _SMo.is_intro(mode)
-                               and not _SMo.is_speak(mode))) and want > room \
+                               and not _SMo.is_speak(mode) and not _SMo.is_aclip(mode))) and want > room \
                 and not _SMo.is_juke(mode):
             # as a replacement is when the bank can't grow (direct-SD, PAD_STERN_AUDIO_GROW=0); a file
             # in turn always (PAD-565: the game plays it for as long as its slot's descriptor says).
@@ -14325,7 +14355,8 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
            else "Attract flipper sounds" if modes.attract
            else "Sounds on shots" if modes.shots
            else "Co-op intro" if modes.coop and not modes.jukebox
-           else "Spoken scores" if modes.speak and not modes.jukebox else "Jukebox")
+           else "Spoken scores" if modes.speak and not modes.jukebox
+           else "Attract sounds" if modes.aclips and not modes.jukebox else "Jukebox")
     live = 0
     banked = [u for u in used if u.get("bank") is not None]
     used = [u for u in used if u.get("bank") is None]
@@ -14344,6 +14375,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     shots = _shot_lines(params, [u for u in used if _SMo.is_shot(u["mode"])], modes, log)
     intro = _intro_lines(params, [u for u in used if _SMo.is_intro(u["mode"])], modes, log)   # PAD-1114
     speak = _speak_lines(params, [u for u in used if _SMo.is_speak(u["mode"])], modes, log)   # PAD-1589
+    aclips = _aclip_lines(params, [u for u in used if _SMo.is_aclip(u["mode"])], modes, log)   # PAD-1747
     # PAD-638: a music mode's own files in turn are turned at that mode file's record (one in
     # image.bin: a mode file in a sound bank is played by a bank sound id, never its key)
     mode_hosts = {(u["rel"], int(u["mode"])): int(u["host"]) for u in used
@@ -14356,6 +14388,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
                                      and not _SMo.is_shot(u["mode"])
                                      and not _SMo.is_intro(u["mode"])
                                      and not _SMo.is_speak(u["mode"])
+                                     and not _SMo.is_aclip(u["mode"])
                                      and not _SMo.is_juke(u["mode"])], log,
                             mode_hosts=mode_hosts)
     jukebox = _jukebox_lines(params, [u for u in used + banked if _SMo.is_juke(u["mode"])],
@@ -14377,21 +14410,23 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     if modes.count and not sounds and not bsids and not coop_mm:
         log("Music modes: none of the files for the other modes can be played on this card, so "
             "MUSIC MODE is not added.", "warning")
-        if not turns and not tsids and not jukebox and not attract and not shots and not intro and not speak:
+        if not turns and not tsids and not jukebox and not attract and not shots and not intro and not speak \
+                and not aclips:
             return ""
         modes.slots, modes.names = {}, []
     if not sounds and not turns and not bsids and not tsids and not attract and not jukebox and not shots \
-            and not intro and not speak and not coop_mm:
+            and not intro and not speak and not aclips and not coop_mm:
         log("%s: none of the files can be played on this card; every sound plays its "
             "own." % ("Sounds in turn" if modes.turns or not (modes.attract or modes.shots)
-                      else "Attract flipper sounds" if modes.attract else "Sounds on shots"), "warning")
+                      else "Attract flipper sounds" if modes.attract
+                      else "Attract sounds" if modes.aclips and not modes.shots else "Sounds on shots"), "warning")
         return ""
     # PAD-638: the slots whose files in turn play at random, by the key their turn lines name
     byidx = {p["idx"]: p for p in params}
     randoms = sorted({bytes(byidx[int(u["slot"])]["findkey"]) for u in used + banked
                       if _SMo.is_turn(u["mode"]) and not _SMo.is_mode_turn(u["mode"])
                       and not _SMo.is_shot(u["mode"]) and not _SMo.is_intro(u["mode"])
-                      and not _SMo.is_speak(u["mode"])
+                      and not _SMo.is_speak(u["mode"]) and not _SMo.is_aclip(u["mode"])
                       and u.get("lines") and u["rel"] in modes.random
                       and (byidx.get(int(u["slot"])) or {}).get("findkey")})
     for u in used:                            # PAD-638: a music mode's own, by its file's record
@@ -14410,7 +14445,7 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write(_SMo.cfg_text(live, modes.count if sounds or bsids or coop_mm else 0, sounds, only,
                               turns=turns, bsids=bsids, tsids=tsids, randoms=randoms, attract=attract,
-                              jukebox=jukebox, shots=shots, intro=intro, speak=speak,
+                              jukebox=jukebox, shots=shots, intro=intro, speak=speak, aclips=aclips,
                               record=_SMo.card_record(modes, used + banked)))
     return path
 
@@ -14768,6 +14803,60 @@ def _speak_lines(params, used, modes, log):
         out["key"] = bytes(sp["findkey"])
         out["words"].append((k, bytes(hp["findkey"]), int(-(-int(u["frames"]) * 1000 // 44100))))
     return out if out["key"] is not None and out["words"] else None
+
+
+def _aclip_carrier(gr_path, img_path, params, sites, assets_dir, audio_edits, modes, prof, mode_own_used, log):
+    """PAD-1747: the carrier the attract items' sounds ride (*modes*.aclips), a request the game never plays
+    (:func:`_free_carrier`), none of the other purposes'. Sets ``modes.aclip_rel`` and ``modes.aclip_plan``
+    ``{"request", "slot"}``; with none, logs why and empties ``modes.aclips`` (the items play silent)."""
+    skip = [plan["slot"] for plan in (modes.attract_plan if modes.attract else None,
+                                      modes.shot_plan if modes.shots else None,
+                                      modes.intro_plan if modes.coop else None,
+                                      modes.speak_plan if modes.speak else None) if plan]
+    request, slot, rel, whose, why = _free_carrier(gr_path, img_path, params, sites, assets_dir,
+                                                   audio_edits, modes, prof, mode_own_used, skip=skip)
+    if request is None:
+        log("Attract sounds: left out of this build (the items play silent): %s." % why, "warning")
+        modes.aclips, modes.aclip_rel, modes.aclip_plan = [], "", {}
+        return None
+    modes.aclip_rel = rel
+    modes.aclip_plan = {"request": request, "slot": slot}
+    log("Attract sounds: %d attract item sound(s) ride request %d (sound idx %d, %s)." % (
+        len(modes.aclips), request, slot, whose), "info")
+    return None
+
+
+def _aclip_lines(params, used, modes, log):
+    """PAD-1747: the ``sounds.cfg`` entries of the attract items' sounds (*used*, their entries off the grow) for
+    :func:`.sound_modes.cfg_text`: ``{"request", "key" (the carrier's own record key), "sounds": [(sound id, its
+    record's key, ms)]}``, or ``None`` when none landed."""
+    from . import sound_modes as _SMo
+    plan = getattr(modes, "aclip_plan", None) or {}
+    if not used or not plan:
+        return None
+    byidx = {p["idx"]: p for p in params}
+    out = {"request": int(plan["request"]), "key": None, "sounds": []}
+    for u in used:
+        sp, hp = byidx.get(int(u["slot"])), byidx.get(int(u["host"]))
+        k = _SMo.aclip_of(u["mode"])
+        if not sp or not hp or not hp.get("grown") or not sp.get("findkey") or not hp.get("findkey"):
+            log("Attract sounds: %s is left out: its record did not come out of the grown bank."
+                % _SMo.what(u["rel"], u["mode"]), "warning")
+            continue
+        u["lines"] = 1
+        out["key"] = bytes(sp["findkey"])
+        out["sounds"].append((k, bytes(hp["findkey"]), int(-(-int(u["frames"]) * 1000 // 44100))))
+    return out if out["key"] is not None and out["sounds"] else None
+
+
+def _attract_sound_wavs(assets_dir, log):
+    """PAD-1747: ``[(sound id, WAV)]`` the attract items' sounds (:func:`.attract_items.sound_wavs`), or ``[]``."""
+    from . import attract_items as _AI
+    try:
+        return _AI.sound_wavs(assets_dir, log)
+    except Exception as e:  # noqa: BLE001 - an unreadable record or a file that will not open: the items play silent
+        log("Attract sounds: left out of this build (the items play silent): %s" % str(e).rstrip("."), "warning")
+        return []
 
 
 def _spoken_wavs(assets_dir, log):
@@ -23707,6 +23796,12 @@ def _SMo_is_speak(mode):
     """PAD-1589: the spoken scores' words stay in image.bin: the runtime swaps their records' keys in."""
     from . import sound_modes as _SMo
     return _SMo.is_speak(mode)
+
+
+def _SMo_is_aclip(mode):
+    """PAD-1747: the attract items' sounds stay in image.bin: the runtime swaps their records' keys in."""
+    from . import sound_modes as _SMo
+    return _SMo.is_aclip(mode)
 
 
 def _SMo_is_intro(mode):

@@ -24,7 +24,18 @@ INTRO = ("Put your own photos, clips and text cards between the game's own attra
          "you like.")
 PHOTO_TYPES = [("Pictures", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff"), ("All files", "*.*")]
 CLIP_TYPES = [("Videos", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpeg"), ("All files", "*.*")]
+#: PAD-1747: the files an item's sound may come from (a clip's track too)
+SOUND_TYPES = [("Sounds", "*.wav *.mp3 *.ogg *.flac *.m4a *.aac *.wma *.opus"),
+               ("Videos (their sound)", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpeg"), ("All files", "*.*")]
 NEW_TEXT = "Your words here"
+
+
+def _sound_of(it):
+    """PAD-1747: an item's sound as the page shows it."""
+    src = it.sound_source()
+    return {"sound": it.sound, "sound_label": it.sound_label(),
+            "sound_missing": bool(src) and it.sound != "own" and not os.path.isfile(src)}
+
 #: PAD-1407: the title card Replace the game's attract puts first when the project has no item of its own yet
 TITLE_TEXT = "YOUR GAME'S NAME\nPRESS START"
 
@@ -45,7 +56,9 @@ class AttractTab(TabService):
         self._read_id = 0
         self.set(project="", available=False, why="", reading=False, pages=[], seq=[], champions=True, hidden=0,
                  replaced=False,
-                 champions_tip="", champions_shown=False, insider="", running=False, intro=INTRO, count=0, max=0)
+                 champions_tip="", champions_shown=False, insider="", insider_kind="warn", running=False, intro=INTRO,
+                 count=0, max=0, code="", code_words="", code_set=[], code_loop=True, code_min=3, code_max=16,
+                 code_items_max=16, code_seconds_max=1200, code_why="")
 
     # -- the project ---------------------------------------------------------------------------------------------
     def _folder(self):
@@ -154,15 +167,28 @@ class AttractTab(TabService):
                 seq.append({"t": "item", "i": k, "kind": it.kind, "label": it.label(), "text": it.text,
                             "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
                             "missing": bool(it.file) and not os.path.isfile(it.file),
-                            "past": it.entry >= len(self._pages)})
+                            "past": it.entry >= len(self._pages), **_sound_of(it)})
         # the modes' challenge champions (PAD-660): a part of the mode maker, so only with its preview on
         from ...core import preview
         shown = bool(preview.enabled("modes"))
         n_off = sum(1 for p in self._pages if p.entry in hidden)
+        code_set = [{"i": k, "kind": it.kind, "label": it.label(), "text": it.text,
+                     "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
+                     "missing": bool(it.file) and not os.path.isfile(it.file), **_sound_of(it)}
+                    for k, it in enumerate(rec.code_items)]
+        code_only = rec.round_empty() and rec.code_live()
         self.set(hidden=n_off, replaced=bool(self._pages) and n_off == sum(
                      1 for p in self._pages if not AI.kept_on_replace(p)) and n_off > 0,
                  pages=len(self._pages), seq=seq, champions=bool(rec.champions), count=len(rec.items),
-                 max=AI.MAX_ITEMS, insider=AI.INSIDER_WORDS, champions_shown=shown,
+                 max=AI.MAX_ITEMS, insider=AI.CODE_INSIDER_WORDS if code_only else AI.INSIDER_WORDS,
+                 insider_kind="info" if code_only else "warn",
+                 code=rec.code, code_words=AI.code_words(rec.code), code_set=code_set, code_loop=bool(rec.code_loop),
+                 code_min=AI.CODE_MIN, code_max=AI.CODE_MAX, code_items_max=AI.CODE_ITEMS,
+                 code_seconds_max=AI.CODE_SECONDS,
+                 code_why=("" if not rec.code_items or len(rec.code) >= AI.CODE_MIN else
+                           "Press at least %d flipper buttons for the code: the set is left out until then."
+                           % AI.CODE_MIN),
+                 champions_shown=shown,
                  champions_tip=("The champion of each mode's challenge game, shown in attract after the game's own "
                                 "champions. Off: only the game's own.") if shown else "")
 
@@ -360,6 +386,171 @@ class AttractTab(TabService):
                               "its high scores)%s" % (len(rec.hidden), added))
         return self._save("the game's own attract replaced: %d of its screens taken off, its %d high score and "
                           "champion screen(s) kept%s" % (len(rec.hidden), kept, added))
+
+    # -- PAD-1746: the flipper code and its set ----------------------------------------------------------------------
+    def _code_ok(self):
+        return self._rec is not None and bool(self._project) and not self.get("running")
+
+    @rpc
+    def code_keys(self, keys):
+        """The flipper code: ``"LLRR"`` (anything but L and R is left out; "" clears it)."""
+        from ...plugins.stern import attract_items as AI
+        if not self._code_ok():
+            return False
+        keys = AI.clean_code(keys)
+        if keys == self._rec.code:
+            return False
+        self._rec.code = keys
+        return self._save("the flipper code is %s" % (AI.code_words(keys) if keys else "cleared"))
+
+    @rpc
+    def code_press(self, side):
+        """One more press on the end of the code: ``L`` or ``R``; ``back`` takes the last one off."""
+        from ...plugins.stern import attract_items as AI
+        if not self._code_ok():
+            return False
+        code = self._rec.code
+        if side == "back":
+            return self.code_keys(code[:-1])
+        if len(code) >= AI.CODE_MAX:
+            return False
+        return self.code_keys(code + ("L" if str(side).upper().startswith("L") else "R"))
+
+    @rpc
+    def code_add(self, kind):
+        """Add to the code's set: ``clip`` (several files), ``photo`` (several) or ``text``."""
+        from ...plugins.stern import attract_items as AI
+        if not self._code_ok():
+            return False
+        rec = self._rec
+        room = AI.CODE_ITEMS - len(rec.code_items)
+        if room <= 0:
+            compat.messagebox.showinfo("Attract", "A flipper code's set holds at most %d items." % AI.CODE_ITEMS)
+            return False
+        if not rec.code:
+            rec.code = AI.CODE_DEFAULT
+        if kind == "text":
+            rec.code_items.append(AI.Item("text", AI.CODE_ENTRY, "after", text=NEW_TEXT,
+                                          seconds=AI.DEFAULT_SECONDS["text"]))
+            return self._save("a text card in the flipper code's set")
+        start = self.window.last_browse_dir("attract")
+        start = start if start and os.path.isdir(start) else ""
+        fd = compat.filedialog
+        if kind not in ("photo", "clip"):
+            return False
+        got = fd.askopenfilenames(title="Choose %s for the flipper code's set" % (
+            "photos" if kind == "photo" else "clips"), initialdir=start,
+            filetypes=PHOTO_TYPES if kind == "photo" else CLIP_TYPES)
+        files = list(got) if isinstance(got, (list, tuple)) else ([got] if got else [])
+        files = [os.path.normpath(f) for f in files if f][:room]
+        if not files:
+            return False
+        self.window.remember_browse_dir("attract", os.path.dirname(files[0]))
+        for f in files:
+            # PAD-1747: a clip in the set plays with its own sound (the owner's music videos), as he can turn off
+            rec.code_items.append(AI.Item(kind, AI.CODE_ENTRY, "after", file=f, seconds=AI.DEFAULT_SECONDS[kind],
+                                          sound=AI.SOUND_OWN if kind == "clip" else ""))
+        return self._save("%d %s in the flipper code's set" % (len(files), "photo(s)" if kind == "photo" else
+                                                                "clip(s)"))
+
+    @rpc
+    def code_move(self, i, delta):
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        j = i + (1 if int(delta) > 0 else -1)
+        if not self._code_ok() or not 0 <= i < len(items) or not 0 <= j < len(items):
+            return False
+        items[i], items[j] = items[j], items[i]
+        return self._save("")
+
+    @rpc
+    def code_remove(self, i):
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        if not self._code_ok() or not 0 <= i < len(items):
+            return False
+        it = items.pop(i)
+        return self._save("%s taken off the flipper code's set" % it.label())
+
+    @rpc
+    def code_seconds(self, i, seconds):
+        from ...plugins.stern import attract_items as AI
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        if not 0 <= i < len(items):
+            return False
+        s = AI.clean_seconds(seconds, items[i].kind, AI.CODE_SECONDS)
+        if s == items[i].seconds:
+            return False
+        items[i].seconds = s
+        return self._save("")
+
+    # -- PAD-1747: an item's sound --------------------------------------------------------------------------------
+    @rpc
+    def set_sound(self, i, choice):
+        """The sound of the round's item *i*: ``off`` (silent), ``own`` (a clip's own) or ``file`` (choose one)."""
+        rec = self._rec
+        i = int(i)
+        if self.get("running") or not rec or not 0 <= i < len(rec.items):
+            return False
+        return self._pick_sound(rec.items[i], choice)
+
+    @rpc
+    def code_sound(self, i, choice):
+        """The sound of the flipper code set's item *i*, as :meth:`set_sound`."""
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        if not self._code_ok() or not 0 <= i < len(items):
+            return False
+        return self._pick_sound(items[i], choice)
+
+    def _pick_sound(self, it, choice):
+        from ...plugins.stern import attract_items as AI
+        if choice == "off":
+            new = ""
+        elif choice == "own":
+            new = AI.SOUND_OWN if it.kind == "clip" else ""
+        elif choice == "file":
+            start = self.window.last_browse_dir("attract")
+            start = start if start and os.path.isdir(start) else ""
+            got = compat.filedialog.askopenfilename(title="Choose a sound to play with %s" % it.label(),
+                                                    initialdir=start, filetypes=SOUND_TYPES)
+            got = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not got:
+                return False
+            new = AI.clean_sound(os.path.normpath(got), it.kind)
+            if not new:
+                compat.messagebox.showinfo("Attract", "%s is not a sound file the machine can play."
+                                           % os.path.basename(got))
+                return False
+            self.window.remember_browse_dir("attract", os.path.dirname(new))
+        else:
+            return False
+        if new == it.sound:
+            return False
+        it.sound = new
+        return self._save("%s plays %s" % (it.label(), it.sound_label()))
+
+    @rpc
+    def code_text(self, i, text):
+        from ...plugins.stern import attract_items as AI
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        if not 0 <= i < len(items) or items[i].kind != "text":
+            return False
+        t = AI.clean_text(text)
+        if not t or t == items[i].text:
+            return False
+        items[i].text = t
+        return self._save("")
+
+    @rpc
+    def code_set_loop(self, on):
+        if not self._code_ok():
+            return False
+        self._rec.code_loop = bool(on)
+        return self._save("the flipper code's set %s" % (
+            "plays round until Action is pressed" if on else "ends after its last item"))
 
     @rpc
     def set_champions(self, on):

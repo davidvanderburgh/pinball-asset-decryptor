@@ -99,6 +99,15 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
         "PINBALL_SKIP_DISCLAIMER")}
     for k in old_env:
         os.environ[k] = "1"
+    # The Emulate tab shows the rig board (core/rigslot.board): every live
+    # session's lock note on THIS PC. A test reads an empty scratch board
+    # instead, so another session's note ("trying modes ...") cannot reach a
+    # test's pages (PAD-1751). A test that set its own board keeps it; the
+    # environment snapshot above takes this back on the way out.
+    if not os.environ.get("PAD_BOARD_WIN"):
+        board = tmp_path / "rigboard"
+        board.mkdir(parents=True, exist_ok=True)
+        os.environ["PAD_BOARD_WIN"] = str(board)
     old_messagebox = app_module.messagebox
     old_filedialog = app_module.filedialog
     # Restart to update's splash is a real window on the desktop (a

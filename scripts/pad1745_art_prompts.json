@@ -1,0 +1,100 @@
+[
+ {
+  "name": "f_bay",
+  "w": 1360,
+  "h": 768,
+  "seed": 3,
+  "prompt": "16-bit pixel art video game background, bright sunny tropical harbour bay seen from low over the water, calm blue sea filling the lower two thirds of the picture in wide bands that get smaller toward the horizon, a lighthouse, green hills and a small colourful fishing town on the far shore, fluffy white clouds in a blue sky, cheerful cartoon arcade style, crisp clean pixels, no boats, no people, no text"
+ },
+ {
+  "name": "f_patrol",
+  "w": 1024,
+  "h": 512,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, side view of a small grey and white navy patrol speedboat heading right, a little cannon on the bow, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text"
+ },
+ {
+  "name": "f_gunboat",
+  "w": 1024,
+  "h": 512,
+  "seed": 2,
+  "prompt": "16-bit pixel art game sprite, side view of a navy gunboat with a grey hull, red stripe and a deck gun turret, heading right, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text"
+ },
+ {
+  "name": "f_destroyer",
+  "w": 1024,
+  "h": 384,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, side view of a long grey navy destroyer warship with two funnels and gun turrets, heading right, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text"
+ },
+ {
+  "name": "f_tug",
+  "w": 1024,
+  "h": 512,
+  "seed": 2,
+  "prompt": "16-bit pixel art game sprite, side view of a cheerful bright yellow tugboat with a big plain white flag on a tall mast, heading right, cartoon arcade style, crisp clean pixels, plain solid magenta background, no water, no text, nothing written on the flag"
+ },
+ {
+  "name": "f_splash",
+  "w": 768,
+  "h": 768,
+  "seed": 2,
+  "prompt": "16-bit pixel art game sprite, a big burst of white and pale blue water splash with spray droplets and a little orange fire in the middle, symmetrical, cartoon arcade style, crisp clean pixels, plain solid black background, no text"
+ },
+ {
+  "name": "f_orb",
+  "w": 768,
+  "h": 768,
+  "seed": 2,
+  "prompt": "16-bit pixel art game sprite, a single round glowing blue and white atomic energy fireball with a short trail of blue sparks below it, crisp clean pixels, plain solid black background, no text"
+ },
+ {
+  "name": "d_castle",
+  "w": 1360,
+  "h": 768,
+  "seed": 2,
+  "prompt": "16-bit pixel art video game background, gothic horror night scene, a dark castle with tall spires on a cliff under a huge blood red full moon, bare twisted black trees, leaning gravestones, low fog rolling across a flat cobbled road that runs across the whole bottom of the picture, deep purple and crimson palette, moody atmospheric arcade style, crisp clean pixels, no characters, no text"
+ },
+ {
+  "name": "d_gz",
+  "w": 1024,
+  "h": 1024,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, full body side view facing right, a giant dark charcoal grey kaiju monster dinosaur standing upright on two legs, long thick tail, tall jagged dorsal plates glowing pale blue, small arms with claws, moody gothic rim lighting, crisp clean pixels, plain solid magenta background, no text"
+ },
+ {
+  "name": "d_gz_roar",
+  "w": 1024,
+  "h": 1024,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, full body side view facing right, a giant dark charcoal grey kaiju monster dinosaur standing upright on two legs roaring with its jaws wide open and a bright blue glow in its mouth, long thick tail, tall jagged dorsal plates blazing bright blue, moody gothic rim lighting, crisp clean pixels, plain solid magenta background, no text"
+ },
+ {
+  "name": "d_wolf",
+  "w": 1024,
+  "h": 768,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, full body side view facing right, a huge hulking mutant wolf beast prowling forward on all four legs, shaggy dark grey and black fur, hunched back, glowing red eyes, mouth closed, gothic horror arcade style, crisp clean pixels, plain solid magenta background, no text"
+ },
+ {
+  "name": "d_wolf_bite",
+  "w": 1024,
+  "h": 768,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, full body side view facing right, a huge hulking mutant wolf beast lunging forward with its jaws wide open showing long white fangs, shaggy dark grey and black fur, glowing red eyes, gothic horror arcade style, crisp clean pixels, plain solid magenta background, no text"
+ },
+ {
+  "name": "d_poof",
+  "w": 768,
+  "h": 768,
+  "seed": 3,
+  "prompt": "16-bit pixel art game sprite, a round burst of dark purple smoke with crimson and blue sparks, symmetrical, gothic arcade style, crisp clean pixels, plain solid black background, no text"
+ },
+ {
+  "name": "f_gz_back",
+  "w": 1024,
+  "h": 768,
+  "seed": 9,
+  "prompt": "16-bit pixel art game sprite, rear view from directly behind and slightly above, a giant dark grey-green scaly godzilla-like reptile monster wading in the sea, we see the back of its big reptilian head, its thick muscular neck and broad rough scaly shoulders and upper back, three rows of tall jagged crystal dorsal plates glowing icy blue down its spine, detailed shading, arcade style, crisp clean pixels, plain solid magenta background, cut off at the chest, no water, no text"
+ }
+]

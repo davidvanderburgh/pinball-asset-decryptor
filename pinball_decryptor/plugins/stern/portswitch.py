@@ -521,8 +521,9 @@ def example_start_shot(mapped):
 # from the one named TROUGH 1. A switch's id is its rank among the table's switches, from 1 - the ids the 64-bit edge
 # source reports (the port drafter's s3port.switch_ids, measured on the rig, PAD-1271).
 
-def _device_records_a64(e):
-    """[(name, group, index, class)] of the 64-bit program *e*'s (screen_time._Elf64) device table, in its order."""
+def _device_records_a64(e, flags=False):
+    """[(name, group, index, class)] of the 64-bit program *e*'s (screen_time._Elf64) device table, in its order;
+    *flags*: each with the record's flag half-word (the top 16 bits of its +0x20 word) as a fifth item (PAD-1749)."""
     def rec(a):
         n = e.ptr.get(a)
         o = e.off(n) if n else None
@@ -539,7 +540,9 @@ def _device_records_a64(e):
         if w is None:
             return None
         g, idx, cls = w & 0xFFFF, (w >> 16) & 0xFFFF, (w >> 32) & 0xFFFF
-        return (name, g, idx, cls) if 1 <= g <= 64 and idx < 512 and cls in (1, 2, 3, 5) else None
+        if not (1 <= g <= 64 and idx < 512 and cls in (1, 2, 3, 5)):
+            return None
+        return (name, g, idx, cls, (w >> 48) & 0xFFFF) if flags else (name, g, idx, cls)
     m = re.search(rb"\0TROUGH 1\0", e.b)
     if not m:
         return []
@@ -561,16 +564,24 @@ def _device_records_a64(e):
 
 def switches_a64(b):
     """:func:`switches` for a Spike 3 program's bytes *b*: [dict(id, name)] in id order (the first record of a name
-    keeps it), [] when the device table cannot be read."""
+    keeps it), [] when the device table cannot be read.
+
+    PAD-1749: a switch record whose flag half-word has 0x0004 without 0x0040 (0x0005: the jumpers, the "reflex"
+    switches of a diverter or post, a motor's "stopped virtual" switch) takes no id - the game numbers the rest. On
+    Transformers LE 0.96 its three jumpers sit before every playfield switch, so each id read 3 high (PAD-1293's
+    census) and its flipper buttons and Action button with them; Pokemon's are after its playfield switches.
+    Measured: every switch of the six Spike 3 censuses (proofs/titles/*.switch_ids) matches but Star Wars 2025's
+    RIGHT TARGET and the switches after it (the game numbers that one last), all past their buttons. The QR
+    scanner's (0x0045) are numbered."""
     from .screen_time import _Elf64
     try:
         e = _Elf64(bytes(b))
-        recs = _device_records_a64(e)
+        recs = _device_records_a64(e, flags=True)
     except (struct.error, ValueError, IndexError):
         return []
     out, n, seen = [], 0, set()
-    for name, _g, _idx, cls in recs:
-        if cls == 1:
+    for name, _g, _idx, cls, flag in recs:
+        if cls == 1 and (flag & 0x44) != 0x04:
             n += 1
             if name.upper() not in seen:
                 seen.add(name.upper())

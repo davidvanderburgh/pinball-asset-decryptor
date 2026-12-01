@@ -30,7 +30,7 @@ import proof_pad1660_rig as P  # noqa: E402
 import proof_pad1670_rig as P70  # noqa: E402
 import pad1711_capture as CAP  # noqa: E402
 
-WHO = "PAD-1711"
+WHO = os.environ.get("PAD_PROOF_WHO", "PAD-1711")   # PAD-1745 runs it for its own modes
 say = P.say
 
 

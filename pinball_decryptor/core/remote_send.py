@@ -54,6 +54,15 @@ HASH_CACHE = "/data/pad/hash_cache.json"
 #: a record written as PAD restarted the machine still holds after that restart when the machine came up within
 #: this many seconds of it: too soon for its card to have been taken out, rewritten on a computer and put back
 HASH_CACHE_REBOOT = 300
+#: PAD-1754 (David: "remote access updates need to be as quick as possible"): a multi-boot card's record of how
+#: it was made, on its system partition (mkmulticard's build.json: when it was written; trees.json: an update
+#: that stopped part way)
+CARD_BUILD = "/usr/local/codeselect/build.json"
+CARD_TREES = "/usr/local/codeselect/trees.json"
+#: a machine whose clock is further than this from the computer's isn't trusted to say a file is older than its card
+CLOCK_SLACK = 86400
+#: a file of a shared store (``.blobs/<sha256>.<mode>.<uid>.<gid>``): named for what is in it
+_BLOB_NAME = re.compile(r"^[0-9a-f]{64}\.[0-7]{4}\.\d+\.\d+$")
 TMP_TAG = ".pad-send"
 #: room kept free on a partition beyond the files a Send puts on it
 SPARE = 8 << 20
@@ -354,6 +363,149 @@ def _mount_of(path):
     return GAMES if path == GAMES or path.startswith(GAMES + "/") else ROOT
 
 
+def is_store_blob(path):
+    """PAD-1754: *path* is a file of a multi-boot card's shared store, named for its content: the sha256 of its
+    bytes, its mode and its owner (``.blobs/<sha256>.<mode>.<uid>.<gid>``; a ``.delta`` there is not)."""
+    d, name = posixpath.split(path)
+    return posixpath.basename(d) == ".blobs" and bool(_BLOB_NAME.match(name))
+
+
+def card_built_from(build, trees):
+    """PAD-1754: :meth:`Machine.card_built` from the card's build.json and trees.json (dicts, or None)."""
+    import calendar
+    if not isinstance(build, dict) or (isinstance(trees, dict) and trees.get("dirty")):
+        return None                         # no record, or an update of the card that stopped part way
+    try:
+        return calendar.timegm(time.strptime(str(build.get("written")), "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def untouched_store_files(machine, paths, built, sizes):
+    """PAD-1754: the files among *paths* (a shared store's, :func:`is_store_blob`) the machine has as its card was
+    made: their bytes are what their names say, so they are never read.  A file is one when the kernel's ctime
+    says nothing has changed it since the card's record was written (*built*, :meth:`Machine.card_built`) and it is
+    the size its image twin is (*sizes*).  ctime moves on any write, rename, chmod or touch on the machine, and
+    nothing can set it back: a store file an older Send changed in place (before PAD-1543) is newer than its card
+    and is compared.  A machine whose clock is far from the computer's, or earlier than its card, can't say."""
+    paths = [p for p in paths if is_store_blob(p)]
+    return {p for p, key in _ids_as_made(machine, paths, built).items() if p in sizes and key[0] == sizes[p]}
+
+
+def _ids_as_made(machine, paths, built):
+    """PAD-1754: ``{path: (size, mtime, inode, ctime)}`` of those of *paths* nothing has changed on the machine since
+    *built*, or {} when it can't say (no record, its clock far from the computer's or earlier than its card)."""
+    if built is None or not paths:
+        return {}
+    try:
+        got = machine.file_ids(paths)
+    except (SendError, OSError, ValueError):
+        return {}
+    if got is None:
+        return {}
+    now, ids = got
+    if now is None or not (built <= now and abs(now - time.time()) <= CLOCK_SLACK):
+        return {}
+    return {p: key for p, key in ids.items() if key[3] <= built}
+
+
+class CardRecord:
+    """PAD-1754: what a multi-boot card's own record says of it: *built*, when it was made (build.json), and
+    *files*, ``{path: (size, mtime, sha256)}`` of its game trees as the Send mounts them (trees.json)."""
+
+    def __init__(self, built, files=None):
+        self.built, self.files = built, files or {}
+
+
+def recorded_files(trees):
+    """PAD-1754: ``{path: (size, mtime, sha256)}`` of a copy-layout multi-boot card's game trees, from its
+    trees.json, where the record says what the card holds: a game file the card's bypass patched, or one
+    written as a delta of another tree's, is left out (its record is its source's).  {} for anything else."""
+    out = {}
+    if not isinstance(trees, dict) or trees.get("layout") != "parts" or trees.get("format") not in (1, 2):
+        return out
+    try:
+        for im in trees.get("images") or ():
+            m = re.match(r"^/dev/mmcblk0p(\d+)$", str(im.get("device")))
+            if not m or int(m.group(1)) == 2:
+                continue
+            num = int(m.group(1))
+            base = GAMES if num == 3 else "%s/p%d" % (TEMP_MOUNT, num)
+            sub = str(im.get("tree") or "").strip("/")
+            if sub:
+                base += "/" + sub
+            bypass = im.get("bypass") or {}
+            skip = set(im.get("deltas") or ()) | {bypass.get("game_path"), bypass.get("sidx_path")}
+            for rel, f in (im.get("files") or {}).items():
+                sha = f.get("sha256") if isinstance(f, dict) else None
+                if rel in skip or ".." in rel.split("/") or not (isinstance(sha, str) and len(sha) == 64):
+                    continue
+                out[posixpath.join(base, rel)] = (int(f["size"]), int(f["mtime"]), sha)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return {}
+    return out
+
+
+def card_record_from(build, trees, build_times):
+    """PAD-1754: the card's :class:`CardRecord` from its build.json and trees.json (dicts, or None), or None.
+    *build_times*: build.json's (mtime, ctime) as the card has them.  mkmulticard writes it with the two the
+    same; a Send that put another card's build.json there gave it the image's mtime and the machine's ctime
+    then, and that card's record would speak of files the Send may not have got to: not trusted."""
+    built = card_built_from(build, trees)
+    if built is None or not build_times or None in build_times:
+        return None
+    mtime, ctime = build_times
+    if abs(ctime - mtime) > 5 or ctime > built + 3600:
+        return None
+    return CardRecord(built, recorded_files(trees))
+
+
+def untouched_files(machine, sizes, record, image_shas=None):
+    """PAD-1754: the files among *sizes* (``{path: the image's size}``) the machine has as its card was made, with
+    what the image has: never read on either side.  Its ctime no newer than the card's record (*record*,
+    :meth:`Machine.card_record`), and the size the image's is, and either a shared store's file (named for its
+    bytes, :func:`untouched_store_files`) or one of a copy-layout card's game trees whose size, mtime and sha256
+    on the card's record are the machine's file's, and the sha256 the image's own record says (*image_shas*,
+    :func:`image_recorded_shas`)."""
+    if record is None:
+        return set()
+    image_shas = image_shas or {}
+    wanted = {p: n for p, n in sizes.items() if is_store_blob(p)}
+    ours = {p: n for p, n in sizes.items() if p in record.files and p in image_shas
+            and record.files[p][2] == image_shas[p] and record.files[p][0] == n}
+    ids = _ids_as_made(machine, list(wanted) + list(ours), record.built)
+    return {p for p, key in ids.items() if key[0] == sizes[p] and (p in wanted or key[1] == record.files[p][1])}
+
+
+def image_recorded_shas(target):
+    """PAD-1754: ``{path: sha256}`` of the image's files its own multi-boot record (trees.json) speaks for: those
+    still as the image was made (ctime no newer than its build.json, size and mtime the record's)."""
+    root = getattr(target, "trees", {}).get(ROOT)
+    try:
+        def js(path):
+            e = root.entries.get(path)
+            if not e or e[0] != "file":
+                return None
+            d = json.loads(root.reader.read_file_bytes(e[1]).decode("utf-8"))
+            return d if isinstance(d, dict) else None
+        b = root.entries.get(CARD_BUILD)
+        if not b or b[0] != "file":
+            return {}
+        rec = card_record_from(js(CARD_BUILD), js(CARD_TREES), (b[1].get("mtime"), b[1].get("ctime")))
+    except (AttributeError, OSError, ValueError, TypeError, KeyError):
+        return {}
+    if rec is None:
+        return {}
+    out = {}
+    for path, (size, mtime, sha) in rec.files.items():
+        mount = max((m for m in target.trees if path.startswith(m.rstrip("/") + "/")), key=len, default=None)
+        e = target.trees[mount].entries.get(path) if mount else None
+        if (e and e[0] == "file" and e[1].get("size") == size and e[1].get("mtime") == mtime
+                and e[1].get("ctime") is not None and e[1]["ctime"] <= rec.built):
+            out[path] = sha
+    return out
+
+
 # --------------------------------------------------------------- opening the images
 def _partitions(path):
     from .ssh_card import _partitions as parts
@@ -580,6 +732,16 @@ class Machine:
     def boot_info(self):
         """``{"boot": boot id, "btime": when it booted, "now": its clock, "mounts": what / and /games are}``."""
         return None
+
+    def card_built(self):
+        """PAD-1754: when the machine's card was made, in seconds (a multi-boot card's build.json says), or None:
+        a card without that record, or one whose last update stopped part way."""
+        return None
+
+    def card_record(self):
+        """PAD-1754: the machine's card's :class:`CardRecord` (:func:`card_record_from`), or None."""
+        built = self.card_built()
+        return None if built is None else CardRecord(built)
 
     def read_hash_cache(self):
         return getattr(self, "_hash_cache", None)
@@ -2022,6 +2184,26 @@ class SshMachine(Machine):
             return None
         return {"boot": boot, "btime": btime, "now": now, "mounts": mounts}
 
+    def _read_json(self, path):
+        try:
+            with self.sftp.open(path, "rb") as f:
+                data = json.loads(f.read().decode("utf-8"))
+            return data if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def card_record(self):
+        build = self._read_json(CARD_BUILD)
+        if build is None:
+            return None
+        got = self.file_ids([CARD_BUILD])
+        ids = got[1].get(CARD_BUILD) if got else None
+        return card_record_from(build, self._read_json(CARD_TREES), ids and (ids[1], ids[3]))
+
+    def card_built(self):
+        rec = self.card_record()
+        return rec.built if rec else None
+
     def read_hash_cache(self):
         try:
             with self.sftp.open(HASH_CACHE, "rb") as f:
@@ -2297,10 +2479,17 @@ class HashCache:
       touch moves it and nothing can set it back, so whatever changes a file through the running machine (a Send,
       an older PAD, Stern's updater, a shell) takes it out of the record.  One changed in the second it was looked
       at isn't recorded (ctime counts whole seconds);
-    * the record is of THIS boot of the machine, or of the boot before when PAD restarted it and it came up within
-      :data:`HASH_CACHE_REBOOT` seconds.  A card dumped, patched on a computer and written back keeps every inode's
-      size, times and number (PAD's own builds patch audio in place like that), so a record that crossed a power
-      cycle could vouch for bytes that are no longer there: it is set aside;
+    * a game partition's file: the record is of THIS boot of the machine, or of the boot before when PAD
+      restarted it and it came up within :data:`HASH_CACHE_REBOOT` seconds.  A card dumped, patched on a computer
+      and written back keeps every inode's size, times and number (PAD's own builds patch audio and scenes in
+      place like that), so a record that crossed a power cycle could vouch for bytes that are no longer there:
+      those are set aside;
+    * PAD-1754 (David: "remote access updates need to be as quick as possible"): what crosses a power cycle is a
+      Spike 2 system partition's files (*keep_root*) and a shared store's (:func:`is_store_blob`).  Nothing
+      writes either in place off the machine: a build copies the original system partition whole and puts its
+      own files there as new ones (debugfs ``rm`` + ``write``: a new ctime, often a new inode), and a store file
+      is named for its bytes (mkmulticard writes a new one under a new name).  Their record holds while the
+      machine is off;
     * / and /games are the same partitions (and folders of them) they were: a multi-boot card's other image isn't
       taken for the one hashed.
 
@@ -2308,8 +2497,9 @@ class HashCache:
     have been written whole as a partition.  Anything wrong with the record (a card without ``stat``, a record
     that doesn't read) just leaves it off: the compare hashes everything, as it always did."""
 
-    def __init__(self, machine, log=None):
+    def __init__(self, machine, log=None, keep_root=False):
         self.machine = machine
+        self.keep_root = keep_root
         self.files = {}
         self.on = self.dirty = False
         self.hits = self.hit_bytes = 0
@@ -2331,21 +2521,41 @@ class HashCache:
                          and 0 <= info["btime"] - int(data.get("written")) <= HASH_CACHE_REBOOT)
         except (TypeError, ValueError):
             restarted = False
-        if data.get("mounts") != info["mounts"] or not (same_boot or restarted):
+        if data.get("mounts") != info["mounts"]:
             self.dirty = True                   # set aside: the next save starts it again
             if log:
-                log("The machine's record of the files it hashed before is from before it was last switched off "
-                    "(or of other partitions); every file is compared again.", "info")
+                log("The machine's record of the files it hashed before is of other partitions; every file is "
+                    "compared again.", "info")
             return
+        powered = not (same_boot or restarted)
+        dropped = 0
         for path, e in (data.get("files") or {}).items():
             if (isinstance(e, list) and len(e) == 5 and all(isinstance(x, int) for x in e[:4])
                     and isinstance(e[4], str)):
+                if powered and not self._lasting(path):
+                    dropped += 1
+                    continue
                 self.files[path] = e
         self.dirty = not same_boot              # taken over by this boot: said so on the next save
+        if powered and log:
+            if self.files:
+                log("The machine has been switched off since its record of the files it hashed before: its game "
+                    "partition's files are compared again, its %s files (%d) only where they changed."
+                    % ("system and shared-store" if self.keep_root else "shared-store", len(self.files)), "info")
+            elif dropped:
+                log("The machine's record of the files it hashed before is from before it was last switched off; "
+                    "every file is compared again.", "info")
 
     @staticmethod
     def _recordable(path):
-        return _mount_of(path) in (ROOT, GAMES) and not path.startswith(TEMP_MOUNT + "/")
+        # PAD-1754: a store's files on the partitions a Send mounts itself too: each is named for its bytes, so a
+        # partition written whole since can't put other bytes under a recorded name
+        return is_store_blob(path) or (_mount_of(path) in (ROOT, GAMES) and not path.startswith(TEMP_MOUNT + "/"))
+
+    def _lasting(self, path):
+        """PAD-1754: a record of *path* that holds across a power cycle (see the class)."""
+        return is_store_blob(path) or (self.keep_root and _mount_of(path) == ROOT
+                                       and not path.startswith(TEMP_MOUNT + "/"))
 
     def _ids(self, paths):
         try:
@@ -2456,7 +2666,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                         "files differ, %s. Write the card instead."
                         % (plan.card_id["name"], len(wrong), ", ".join(sorted(wrong)[:3])))
     check()
-    cache = HashCache(machine, log)
+    cache = HashCache(machine, log, keep_root=plan.platform == "stern-spike2")
     state = cache.hashes([op.path for op in ops if op.kind != "patch"], machine.state)
     cache.said(log)
     needed, odd = [], []
@@ -3262,10 +3472,13 @@ def store_link_ops(tree, mine, followers, put_paths, ids, differ=()):
 
 
 def sync_ops(tree, mine, prefix, protected, own_mounts, hashes_on_machine, log=None, progress=None,
-             followers=()):
+             followers=(), named=None):
     """The ops that make the machine's files under *prefix* (*mine*: its walk) the image's *tree*.  A file the
     same size on both is compared by sha1 (``hashes_on_machine(paths)``), so an unchanged file is never sent.
-    *followers* (PAD-1543, :func:`store_links`): names left to :func:`store_link_ops`, never compared or sent."""
+    *followers* (PAD-1543, :func:`store_links`): names left to :func:`store_link_ops`, never compared or sent.
+    *named* (PAD-1754): ``named({path: size})`` -> the files the machine has with the image's bytes as the
+    multi-boot card's record says (:func:`untouched_files`: a shared store's by name, a copy-layout card's by its
+    trees.json): read on neither side."""
     ops, same_size = [], []
     for path, (kind, node, _sig) in sorted(tree.entries.items()):
         if any(path == m or path.startswith(m + "/") for m in own_mounts if m != prefix):
@@ -3295,6 +3508,14 @@ def sync_ops(tree, mine, prefix, protected, own_mounts, hashes_on_machine, log=N
             same_size.append((path, node, own))
         else:
             ops.append(Op("put", path, node=node, size=node["size"], sha1=None, **own))
+    if same_size and named is not None:
+        ok = named({p: n["size"] for p, n, _o in same_size})
+        if ok:
+            def kept(path, own):
+                m_mode, m_uid, m_gid = mine[path][3:6]
+                return (m_mode == own["mode"] and (m_uid is None or m_uid == own["uid"])
+                        and (m_gid is None or m_gid == own["gid"]))
+            same_size = [t for t in same_size if not (t[0] in ok and kept(t[0], t[2]))]
     if same_size:
         if log:
             log("Comparing %d file(s) the same size on the machine and the image..." % len(same_size), "info")
@@ -3379,7 +3600,21 @@ def sync(target, machine, log=None, progress=None, cancel=None):
     busy = [num for num in target.parts.values() if any(dev.endswith("p%d" % num) for dev, _mp in mounts)]
     if busy:
         raise SendError("The machine is using its partition %d; switch it to the main game and send again." % busy[0])
-    cache = HashCache(machine, log)
+    cache = HashCache(machine, log, keep_root=target.platform == "stern-spike2")
+    # PAD-1754: a multi-boot card's files, as it was made, need no reading: a shared store's names say their bytes,
+    # and a copy-layout card's record (trees.json) says the sha256 of each file of its game trees
+    try:
+        record = machine.card_record()
+    except (SendError, OSError, ValueError):
+        record = None
+    image_shas = image_recorded_shas(target) if record is not None and record.files else {}
+    by_name = [0, 0]
+
+    def named(sizes):
+        ok = untouched_files(machine, sizes, record, image_shas)
+        by_name[0] += len(ok)
+        by_name[1] += sum(sizes[p] for p in ok)
+        return ok
     log("Comparing everything on the machine with %s (the image isn't a build of the card the machine runs, so "
         "this reads every file it may need to change%s)." % (
             os.path.basename(target.path),
@@ -3415,7 +3650,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 ids = None if got is None else {p: v[2] for p, v in got[1].items()}
             ops = sync_ops(tree, mine, mount, protected, skip,
                            lambda paths: cache.hashes(paths, machine.file_sha1s), log, progress,
-                           followers if ids is not None else ())
+                           followers if ids is not None else (), named)
             if followers:
                 differ = {op.path for op in ops if op.kind == "put" and op.path in followers}
                 ops = [op for op in ops if not (op.kind == "put" and op.path in differ)]
@@ -3430,6 +3665,10 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             if machine.raw_sha1(num) != want:
                 raws[num] = want
         cache.said(log)
+        if by_name[0]:
+            log("%d file(s) (%s) of the multi-boot card weren't read: its record says what is in each (a shared "
+                "store's by its name), the image has the same, and none has changed since the card was made."
+                % (by_name[0], _human(by_name[1])), "info")
         cache.save()                            # kept even if the Send stops part way
         n = sum(len(v) for v in all_ops.values())
         if not n and not raws:

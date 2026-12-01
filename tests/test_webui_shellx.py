@@ -908,7 +908,7 @@ def test_freed_cards_say_windows_gets_them_back_by_reclaim(tmp_path, monkeypatch
                 assert status == ("Freed 19.00 GiB inside WSL: it goes back "
                                   "to Windows by itself once nothing is "
                                   "running, or now with Reclaim space to "
-                                  "Windows below.")
+                                  "Windows, under The app's Linux.")
                 assert reclaimable == 21 * gb
             else:
                 assert status == "Freed 19.00 GiB."

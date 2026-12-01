@@ -811,3 +811,26 @@ def test_the_game_window_gets_the_playfield_keys_but_not_the_games_own():
     titles = _import_rig("spktitles").TITLES
     assert set(titles["bj"]["own_keys"]) >= {"Enter", "Space", "ArrowLeft", "ArrowRight"}
 
+
+
+def test_the_multiboot_proof_installs_outside_the_slots_settings():
+    """PAD-1755: machine_sim.sh's install (the launcher keeps the stock game
+    whole in /game/pad/b0) lived in nv<slot>/<title>/game and stayed there -
+    17.8 GB in nv1.  It goes in the proof's work folder; the slot's settings
+    folder is only read, to start the install with its settings."""
+    sim = (RIG / "machine_sim.sh").read_text()
+    assert "GD=$W/game" in sim and "export SPK_GAME_DIR=$GD" in sim
+    nv_uses = [ln for ln in sim.splitlines() if "$NV/game" in ln]
+    assert nv_uses and all('tar -C "$NV/game"' in ln for ln in nv_uses)
+    assert 'rm -rf --one-file-system "$GD"' in sim.split("msim_tidy() {")[1]
+
+
+def test_run_game_binds_the_machine_install_and_clears_old_ones():
+    run = (RIG / "run_game.sh").read_text()
+    assert 'mount --bind "$GD" /game' in run
+    machine = run.split('if [ "${SPK_MACHINE:-0}" = 1 ]; then', 1)[1]
+    head, plain = machine.split("\nelse\n", 1)
+    assert "SPK_GAME_DIR" in head and "exit 2" in head    # never into nv*
+    plain = plain.split("\nfi\n", 1)[0]
+    assert ('rm -rf --one-file-system "$GD/pad" "$GD/backup" '
+            '"$GD/code/uptest" "$GD/code/assets"') in plain

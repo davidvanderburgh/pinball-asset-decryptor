@@ -508,3 +508,59 @@ def test_a_full_run_applies_the_cap(monkeypatch):
     monkeypatch.setattr(sk, "load_state", lambda: {})
     sk.tidy(force=True, now=NOW, dry_run=True, wsl=True)
     assert seen["cap"] == 7 * GB
+
+
+# ------------------------------------- PAD-1755: Spooky proof installs in nv*
+SPK_G = "/var/tmp/pad_spooky/nv1/bj/game"
+
+
+def _proof_scan(age, live=(), held=()):
+    s = scan(live=live, held=held)
+    s["spk_proof"] = [{"path": SPK_G, "size": 5 * GB, "last": NOW - age}]
+    return s
+
+
+def test_parse_scan_reads_a_spooky_proof_install():
+    got = sk.parse_scan("P\t5300000000\t1727700000\t%s/" % SPK_G)
+    assert got["spk_proof"] == [{"size": 5300000000, "last": 1727700000,
+                                 "path": SPK_G}]
+
+
+def test_the_scan_looks_for_spooky_proof_installs_by_their_parts():
+    assert "/var/tmp/pad_spooky/nv[0-9]*/*/game" in sk._SCAN
+    assert "for x in pad backup code/uptest code/assets;" in sk._SCAN
+
+
+def test_a_spooky_proof_install_goes_but_never_the_settings_beside_it():
+    plan = sk.plan_wsl(_proof_scan(2 * 3600), NOW)
+    assert len(plan) == 1 and plan[0]["why"] == "leftover"
+    assert plan[0]["parts"] == [SPK_G + "/pad", SPK_G + "/backup",
+                                SPK_G + "/code/uptest", SPK_G + "/code/assets"]
+    assert "bj settings of rig 1" in plan[0]["what"]
+
+
+@pytest.mark.parametrize("kw", [dict(age=600),
+                                dict(age=DAY, live=["pad_spooky"]),
+                                dict(age=DAY, held=[SPK_G + "/pad/b0"])])
+def test_a_spooky_proof_install_in_use_or_just_written_stays(kw):
+    assert sk.plan_wsl(_proof_scan(**kw), NOW) == []
+
+
+def test_removing_a_spooky_proof_install_deletes_only_its_parts(monkeypatch):
+    got = []
+    monkeypatch.setattr(wsl_disk, "delete", lambda ps: got.append(ps) or 0)
+    plan = sk.plan_wsl(_proof_scan(DAY), NOW)
+    assert sk._remove_wsl(plan) == plan
+    assert got == [sorted(plan[0]["parts"])]
+    assert SPK_G not in got[0]
+
+
+@pytest.mark.parametrize("path,ok", [
+    (SPK_G + "/pad", True), (SPK_G + "/code/assets", True),
+    (SPK_G + "/backup", True), (SPK_G + "/code/uptest", True),
+    (SPK_G, False), (SPK_G + "/code/config", False), (SPK_G + "/audits", False),
+    ("/var/tmp/pad_spooky/nv1/bj", False),
+    ("/var/tmp/pad_spooky/nv1/../x/game/pad", False),
+    ("/var/tmp/pad_ap/nv1/bj/game/pad", False)])
+def test_wsl_disk_deletes_a_spooky_proof_part_and_nothing_else_in_nv(path, ok):
+    assert wsl_disk._is_safe_staging_path(path) is ok

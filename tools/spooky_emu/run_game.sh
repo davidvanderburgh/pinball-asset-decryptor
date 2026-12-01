@@ -16,8 +16,8 @@
 #                app's Volume / Mute, live (spkvol.py)
 #
 # The game sees the machine's /game in a private mount namespace.  /game
-# itself is $NV/game, kept between runs, because that is where the games
-# keep settings, audits and high scores - each in folders of its own
+# itself is $NV/game (SPK_MACHINE=1: $SPK_GAME_DIR), kept between runs,
+# because that is where the games keep settings, audits and high scores - each in folders of its own
 # choosing (code/config, audits, game_settings...).  Bound over it:
 #   /game/code/uptest   the game, hard-linked into $SPK_RIG/game (the game
 #                       writes marker files beside itself, never the cache)
@@ -32,11 +32,15 @@
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 #
 # SPK_MACHINE=1 (machine_sim.sh, the multi-boot proof, PAD-980): the game is
-# INSTALLED in the slot's /game ($NV/game/code/...) the way a machine's own
-# update install leaves it, and nothing is bound over /game/code - one file
-# system, as on the cabinet, so the multi-boot launcher's renames between
-# /game/code and /game/pad are the machine's.  <build> still names the stock
-# build the title's rig settings come from.
+# INSTALLED in /game ($SPK_GAME_DIR/code/...) the way a machine's own update
+# install leaves it, and nothing is bound over /game/code - one file system,
+# as on the cabinet, so the multi-boot launcher's renames between /game/code
+# and /game/pad are the machine's.  <build> still names the stock build the
+# title's rig settings come from.  SPK_GAME_DIR is the proof's own folder,
+# never the slot's settings: the launcher keeps the stock game whole in
+# /game/pad/b0 (5 GB for Beetlejuice), and in the settings folder that stayed
+# for good (PAD-1755: 17.8 GB in nv1).  A plain run clears such an install
+# from its own settings folder.
 set -u
 . "$(dirname "$0")/spkpath.sh"
 ARGS=("$@")             # a start again on the CPU runs this script again
@@ -84,8 +88,27 @@ UPTEST=$G; [ "$LAYOUT" = code ] && UPTEST=$G/uptest
 # machine: per slot and title, outside the rig dir.  SPK_FRESH=1 starts over.
 NV=$SPK_ROOT/nv$SPK_SLOT/$TITLE
 [ "${SPK_FRESH:-0}" = 1 ] && rm -rf "$NV"
-CFG=$NV/game/code/config
-mkdir -p "$CFG" "$NV/game/audits" "$NV/home"
+# /game: the slot's settings folder; a machine run's own install folder
+GD=$NV/game
+if [ "${SPK_MACHINE:-0}" = 1 ]; then
+    GD=${SPK_GAME_DIR:?run_game.sh: SPK_MACHINE=1 needs SPK_GAME_DIR, a folder for the install}
+    gd_real=$(realpath -m "$GD"); nv_root=$(realpath -m "$SPK_ROOT")/nv
+    if [ "${gd_real#"$nv_root"}" != "$gd_real" ]; then
+        echo "run_game.sh: SPK_GAME_DIR $GD is in a slot's settings folder: install into the proof's own folder" >&2
+        exit 2
+    fi
+else
+    # PAD-1755: a multi-boot proof install left in the settings folder (the
+    # launcher's pad/ with the stock game whole, or an update not yet booted).
+    # A plain run binds the game over code/uptest and code/assets, so nothing
+    # of it is ever used here; the settings, audits and scores stay.
+    if [ -d "$GD/pad" ] || [ -e "$GD/code/uptest/main.x86_64" ] || [ -e "$GD/code/uptest/.update_file" ]; then
+        echo "run_game.sh: removing a multi-boot proof install from $GD ($(du -shx "$GD/pad" "$GD/code/uptest" "$GD/code/assets" "$GD/backup" 2>/dev/null | awk '{print $1}' | paste -sd+))"
+        rm -rf --one-file-system "$GD/pad" "$GD/backup" "$GD/code/uptest" "$GD/code/assets"
+    fi
+fi
+CFG=$GD/code/config
+mkdir -p "$CFG" "$GD/audits" "$NV/home"
 # An update's config/ (light and asset lists) is the game's, fresh each time.
 [ -d "$G/config" ] && cp -a "$G/config/." "$CFG/"
 # A machine leaves the factory with its defaults saved (service menu); a
@@ -98,12 +121,13 @@ mkdir -p "$CFG" "$NV/game/audits" "$NV/home"
 # through a board it has not opened yet; the file it leaves (vanity awards
 # "null") kills every later start too, so that one is replaced.
 for s in $(tget seed); do
-    dst=$NV/game/${s%%:*}; src=$G/${s#*:}
+    dst=$GD/${s%%:*}; src=$G/${s#*:}
     { [ ! -s "$dst" ] || grep -qx null "$dst"; } && [ -f "$src" ] && cp "$src" "$dst"
 done
 # Scooby-Doo compares ~/.profile with its own and reboots to install it.
 [ -f "$UPTEST/_profile" ] && cp "$UPTEST/_profile" "$NV/home/.profile"
 chown -R "$SPK_USER": "$NV"
+[ "$GD" = "$NV/game" ] || chown -R "$SPK_USER": "$GD"
 # sync too (PAD-1387): /game here is the rig's scratch copy, and a sync(1) on
 # WSL's shared kernel hangs for good while one superblock never answers (the
 # sync wedge) - Scooby-Doo then never gets past "bash command: sync".
@@ -255,7 +279,7 @@ PADMODES_ENV=""
 
 cat > "$SPK_RIG/ns.sh" <<EOF
 hostname pad-rig-$SPK_SLOT
-mkdir -p /game && mount --bind "$NV/game" /game || exit 1
+mkdir -p /game && mount --bind "$GD" /game || exit 1
 mkdir -p /game/code/uptest /game/code/assets /game/logs /game/tmp /game/media \\
     /game/backup /game/update /game/vosk
 if [ "${SPK_MACHINE:-0}" != 1 ]; then

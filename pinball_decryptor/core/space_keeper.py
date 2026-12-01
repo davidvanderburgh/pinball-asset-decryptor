@@ -33,6 +33,11 @@ have clearly stopped being used:
     ``cardmount.sh --cache-drop`` (which refuses a mounted or copying one);
     one whose image has changed since at once, and an unfinished copy after
     a day (PAD-739, :func:`plan_cards`).
+  * A SPOOKY MULTI-BOOT PROOF'S INSTALL left in a slot's settings folder
+    (PAD-1755: ``pad_spooky/nv<N>/<title>/game/pad`` holds the stock game
+    whole, 17.8 GB in nv1 on David's PC) once untouched for an hour: only
+    the install's own parts (wsl_disk.SPK_PROOF_PARTS), never the settings,
+    audits and scores beside them.
   * And when the room left for the app's Linux falls under
     :data:`FLOOR_BYTES`, emulator games are removed least recently played
     first until it is back over - before an extract runs out halfway.
@@ -202,6 +207,8 @@ def set_auto(on):
 #                                    names or works in (wsl_disk.WORK_BUSY)
 #   R <root> <bytes> <newest> <path> a top-level folder of an emulator's root
 #                                    that may be a leftover (PAD-1597)
+#   P <bytes> <newest> <game dir>    a Spooky multi-boot proof's install in a
+#                                    slot's settings folder (PAD-1755)
 #: The L and H lines alone: what runs and what is held.  PAD-1599 asks the
 #: same of the user's previous Linux (core/old_distro.py).
 SCAN_LIVE = r"""
@@ -274,6 +281,18 @@ for r in /var/tmp/pad_*/; do
     printf 'R\t%s\t%s\t%s\t%s\n' "$n" "$s" "$(newest "$c")" "$c"
   done
 done
+for g in /var/tmp/pad_spooky/nv[0-9]*/*/game; do
+  [ -d "$g/pad" ] || [ -e "$g/code/uptest/main.x86_64" ] ||
+    [ -e "$g/code/uptest/.update_file" ] || continue
+  parts=()
+  for x in @SPKPARTS@; do [ -e "$g/$x" ] && parts+=("$g/$x"); done
+  s=$(du -scxb "${parts[@]}" 2>/dev/null | tail -1 | cut -f1)
+  last=0
+  for x in "${parts[@]}"; do
+    t=$(newest "$x"); [ "${t:-0}" -gt "$last" ] && last=$t
+  done
+  printf 'P\t%s\t%s\t%s\n' "${s:-0}" "$last" "$g"
+done
 for b in /var/tmp/pad_pbio/cache/build-*/; do
   [ -f "$b/layers" ] || continue
   b=${b%/}
@@ -285,15 +304,16 @@ true
     "/var/tmp/%s*" % n for n in wsl_disk.JJP_WORK)) + "} | sed 's/^/W\\t/'\n"
 _SCAN = _SCAN.replace("@MIN@", str(_MIN_LEFTOVER)).replace(
     "@BOFMULTI@", wsl_disk.BOFMULTI_ROOT).replace(
+    "@SPKPARTS@", " ".join(wsl_disk.SPK_PROOF_PARTS)).replace(
     "@NAMES@", " -o ".join("-name '%s'" % n for n in wsl_disk._SCAN_NAMES))
 
 
 def parse_scan(text):
     """The scan's lines -> ``{free, used, live, held, staging, cache, deps,
-    work_busy, rig_left}``."""
+    work_busy, rig_left, spk_proof}``."""
     out = {"free": None, "used": None, "live": set(), "held": set(),
            "staging": [], "cache": [], "deps": {}, "work_busy": set(),
-           "rig_left": []}
+           "rig_left": [], "spk_proof": []}
     for line in (text or "").splitlines():
         bits = line.rstrip("\r").split("\t")
         tag = bits[0]
@@ -315,6 +335,10 @@ def parse_scan(text):
                 out["deps"].setdefault(bits[2], []).append(bits[1])
             elif tag == "W" and len(bits) == 2:
                 out["work_busy"].add(bits[1].rstrip("/"))
+            elif tag == "P" and len(bits) == 4:
+                out["spk_proof"].append({"size": int(bits[1]),
+                                         "last": int(bits[2] or 0),
+                                         "path": bits[3].rstrip("/")})
             elif tag == "R" and len(bits) == 5:
                 out["rig_left"].append({"root": bits[1], "size": int(bits[2]),
                                         "last": int(bits[3] or 0),
@@ -355,9 +379,12 @@ def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None):
     held, live = scan["held"], scan["live"]
     out = []
 
-    def take(e, why, what):
-        out.append({"path": e["path"], "size": e["size"], "why": why,
-                    "what": what, "extra": scan["deps"].get(e["path"], [])})
+    def take(e, why, what, parts=None):
+        item = {"path": e["path"], "size": e["size"], "why": why,
+                "what": what, "extra": scan["deps"].get(e["path"], [])}
+        if parts is not None:
+            item["parts"] = parts
+        out.append(item)
 
     for e in scan["staging"]:
         if not (wsl_disk._is_safe_staging_path(e["path"])
@@ -392,6 +419,19 @@ def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None):
         if e["root"] in wsl_disk.RIG_VARIANTS:
             what += " (%s)" % wsl_disk.RIG_VARIANTS[e["root"]]
         take(e, "leftover", what)
+
+    # PAD-1755: a multi-boot proof's install in a Spooky settings folder -
+    # only its own parts go; the settings, audits and scores stay
+    for e in scan.get("spk_proof", ()):
+        parts = ["%s/%s" % (e["path"], x) for x in wsl_disk.SPK_PROOF_PARTS]
+        if ("pad_spooky" in live or _held(e["path"], held)
+                or now - e["last"] < RECENT_SECS
+                or not all(wsl_disk.is_spooky_proof_part(x) for x in parts)):
+            continue
+        bits = e["path"].split("/")     # /var/tmp/pad_spooky/nv<N>/<title>/game
+        take(e, "leftover", "Spooky Pinball: a multi-boot test install kept "
+             "in the %s settings of rig %s" % (bits[-2], bits[-3][2:] or "0"),
+             parts)
 
     games = []
     for e in scan["cache"]:
@@ -465,6 +505,9 @@ def _remove_wsl(plan):
     def paths_of(root, items):
         paths = []
         for it in items:
+            if "parts" in it:       # only these, never the folder they are in
+                paths += it["parts"]
+                continue
             paths.append(it["path"])
             if root == wsl_disk.BOFMULTI_ROOT:      # its own pictures
                 paths.append(it["path"] + ".media")

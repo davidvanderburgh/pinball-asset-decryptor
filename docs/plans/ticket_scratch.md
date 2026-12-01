@@ -36,6 +36,28 @@ copies. `MSIM_KEEP=1` keeps everything for a look afterwards. The process-level
 2025.10.08: every check passed, and afterwards the slot held only `tmp`,
 `update` and `vosk`, with 1.7 MB of shots and logs in the work folder.
 
+PAD-1755 (2026-12-01): the trap was not enough. PAD-Runtime's nv1 still held
+17.5 GiB from the proofs of 2026-11-03/26, written before the trap and never
+removed, and a run killed outright skips any trap. PAD-1753's disk tree showed
+them as saved data, so removing one also threw away that game's settings. Now:
+
+* the proof installs into its own work folder (`<work dir>/game`, bound as
+  `/game` through `SPK_GAME_DIR`), seeded with a copy of the slot's settings.
+  `run_game.sh` refuses an `SPK_GAME_DIR` inside `nv*`. A killed run leaves
+  the install in its work folder, which the disk window lists as a leftover;
+* a plain run removes a proof install it finds in its own settings folder
+  (`pad`, `backup`, `code/uptest`, `code/assets`; it binds the game over the
+  last two anyway), keeping the settings, audits and scores;
+* the space keeper finds proof installs in every `pad_spooky/nv*/*/game` and
+  removes those same four parts once nothing has touched them for an hour and
+  no Spooky game runs.
+
+Proven on PAD-Runtime: Looney Tunes 2025.10.08 machine_sim PASS on slot 1
+with nothing written into nv1/looney during or after it. A plain boot removed
+a planted 48 MB install and kept its config and audits. The keeper's scan
+found all six old installs (17.5 GiB) and, on a planted one in nv9, removed
+the four parts and left the config, audits and high scores.
+
 ## The rule
 
 Ticket scratch is named for its ticket: `C:\tmp\PAD-<n>\` on Windows, and

@@ -39,7 +39,7 @@ from . import custom_modes as SM
 from ..jjp import video_modes as JV
 
 DOC_FILE = JV.DOC_FILE
-BUILD_VERSION = 2          # 2: clips in the runtime's codec (P-ROC: H.264)
+BUILD_VERSION = 3          # 2: clips in the runtime's codec (P-ROC: H.264); 3 (PAD-1715): rule-card sounds
 STAMP_DIR = "spooky"              # under the document's folder: the build's own (fonts baked, the stamp)
 SEED = JV.SEED
 MACHINE = "spooky"

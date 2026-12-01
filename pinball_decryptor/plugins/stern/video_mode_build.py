@@ -33,7 +33,7 @@ from . import mode_project as MP
 DOC_FILE = "video_mode.json"
 GEN_DIR = "machine"
 STAMP = "build.json"
-BUILD_VERSION = 2     # 2 (PAD-1669): the picture sets written premultiplied
+BUILD_VERSION = 3     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_sound.h", "vm_pays.h")
 SEED = 1                      # the app's player plays with seed 1 (vmodes.play_open)
 SECONDS = 300                 # the screen game's cap (pad_mode.h PM_SG_MAX_MS)

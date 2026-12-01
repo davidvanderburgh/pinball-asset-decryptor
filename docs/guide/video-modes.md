@@ -30,7 +30,7 @@ Each has an intro clip, a win clip and a loss clip, music and sounds. Or pick **
 name (or keep the starter's) and press **Make it**. The **New video mode** button on the Video modes tab offers the same
 choice.
 
-![The New mode wizard's Video mode step: the five starters and Empty, Lakeside Gallery picked](../screenshots/video-modes-wizard.png)
+![The New mode wizard's Video mode step: the five starters and Empty in the Detailed look, Lakeside Gallery picked](../screenshots/video-modes-wizard.png)
 
 ### Example art: Simple or Detailed
 
@@ -54,7 +54,7 @@ Video modes tab says so at the top and lists every picture, sound and clip that 
 What you have swapped drops off the list. Hide the list with its **×** when you are done (Undo brings it back).
 Pictures still a placeholder are marked **placeholder** in the Pictures grid.
 
-![A mode made from Night Harbour: the note to swap its art, with a Swap for each placeholder, and the Pictures grid](../screenshots/video-modes-page.png)
+![A mode made from Night Harbour in the Detailed look: the note to swap its art, with its Example art switch and a Swap for each placeholder, and the Pictures grid](../screenshots/video-modes-page.png)
 
 ## The editor
 

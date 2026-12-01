@@ -80,6 +80,25 @@ int main(void)
     assert out[28:] == ["one 0 0", "none 0 0", "stale 0 0"]
 
 
+def test_the_name_changes_on_the_frame_the_cursor_moves():
+    """PAD-1715 (David: the text "flickers on the first frame... like it's trying to load what it previously used to
+    say"): the hook runs before the game applies the frame's press and draws it. Arriving, the mode's name goes up
+    in that same frame (not the next, which showed King of the Monsters for a frame); leaving, the game's own words
+    go back in that frame (the entry landed on shares the message and showed the mode's name for a frame)."""
+    frame = _lift(_rt(), "static void challenge_menu_frame(")
+    on = frame[frame.index("    if (on) {"):frame.index("    } else {", frame.index("    if (on) {"))]
+    assert "leaving = !eat && (lp || rp);" in frame
+    assert "if (msg > 0 && leaving) pm_message_restore((unsigned)msg);" in on
+    assert on.index("pm_message_restore((unsigned)msg)") < on.index("pm_message_set((unsigned)msg, name)")
+    off = frame[frame.index("frame_sub = challenge_frame_arrive(mt, 1);"):]
+    assert "arriving = 0;" in off
+    assert re.search(r"if \(frame_moving && msg > 0\)\s*pm_message_set\(\(unsigned\)msg, top\[frame_sub\] < 0", off)
+    # the hint line under it (USE FLIPPERS TO CHANGE / ACTION TO OPEN on a folder) follows in the same frame
+    assert "frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;" in off and "frame_moving = leaving ? -1 : 0;" in on
+    hint = _lift(_rt(), "static int challenge_frame_hint_folder(")
+    assert "(frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0" in hint
+
+
 def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     frame = _lift(_rt(), "static void challenge_menu_frame(")
     # PAD-1504: counted through cnt, the game's count slot written back less one where it holds the last index
@@ -87,16 +106,16 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     assert "at >= cap" in frame                                     # never past the game's room
     # PAD-1572: at the slot frame_append_at gives (after the last entry, or a Bluetooth row's place in its copy)
     assert "at = frame_append_at(list, cnt, copy)" in frame and "frame_own(list, ours_at)" in frame
-    assert "pm_message_set((unsigned)msg, own_challenge[own[frame_sub]].name)" in frame
+    assert "pm_message_set((unsigned)msg, name)" in frame          # the mode or (PAD-1715) the folder shown
     assert "pm_message_restore((unsigned)msg)" in frame             # off the entry: the game's own name again
-    assert "own_pending = own[frame_sub]" in frame and "own_pending = -1" in frame
+    assert "own_pending = item < 0 ? -1 : own[item];" in frame and "own_pending = -1" in frame
     # on the entry the King of the Monsters challenge's own flag is cleared (set, the game starts its battle with the
     # game and the picked mode is refused); back onto the game's own entry it is set again
     assert "game_flag_clear((unsigned)flag)" in frame and "game_flag_set((unsigned)flag)" in frame
     # and the game-play pick is Standard's on the entry (the game re-applies the picked index's flags as it starts),
     # the game's own again off it
     assert '*gpm = (unsigned)pm_port_value("challenge_mode_plain", 1)' in frame and "*gpm = entry" in frame
-    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "16"
+    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "32"   # PAD-1715: was 16
 
 
 def test_the_port_names_the_menu_frame():
@@ -118,3 +137,46 @@ def test_the_app_offers_a_challenge_of_its_own_on_godzilla_le():
     assert getattr(p, "challenge_menu", 0) == MP.CHALLENGE_FRAME_ROOM
     from pinball_decryptor.plugins.stern import block_modes as BM
     assert BM.CHALLENGE_NEW in BM.card_checks(p)["challenges"]
+
+
+def test_a_ball_left_in_the_lane_goes_out_as_the_challenge_ends_it():
+    """PAD-1715 (David: Block City "when it was over it just freezes... it should be immediate after it's over"): a
+    video mode's challenge ball still waits in the shooter lane, the player's to launch, as the mode's end ends the
+    ball; the game held its bonus until its own player-control time fired the plunger (11 s on the emulator). As the
+    ball ends, the runtime clears that flag and calls the game's launch until no ball waits, 5 s at most."""
+    src = _rt()
+    end = _lift(src, "static void chg_end_ball_now(")
+    assert end.index("(1, 1);") < end.index("end_launch_arm();")
+    arm = _lift(src, "static void end_launch_arm(")
+    assert "endl.armed = pm_ball_launch_known();" in arm
+    tick = _lift(src, "static void end_launch_tick(")
+    assert "if (!sg_ball_waits())" in tick and "END_LAUNCH_FOR_MS" in tick
+    assert tick.index("game_flag_clear((unsigned)w)") < tick.index('fn("ball_launch")')
+    assert "sg_own_launch = 1;" in tick                     # past a screen game's hold on the game's launch
+    assert re.search(r"#define END_LAUNCH_FOR_MS 5000u", src)
+    assert "    end_launch_tick();" in src
+
+
+def test_the_hint_line_holds_while_mode_challenge_steps():
+    """PAD-1715 (David's recording: stepping MODE CHALLENGE, "the secondary line is flickering"): the start menu's
+    other hook (the style step's hint) runs first and reckoned each press moved the cursor to the game's entry beside
+    ours, putting the chooser's hint up for a frame. A press that is a step of ours keeps the cursor where it is."""
+    src = _rt()
+    keeps = _lift(src, "static int challenge_frame_keeps(")
+    assert "cursor != frame_ours_g" in keeps and "challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat)" in keeps
+    assert "return eat != 0 || frame_folder >= 0;" in keeps
+    team = _lift(src, "static void team_menu_frame(")
+    assert "challenge_frame_keeps((unsigned)r[creg]" in team
+    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor(r[creg]")
+    menu = _lift(src, "static void challenge_menu_frame(")
+    assert "frame_ours_g = ours_at;" in menu and "frame_m_g = m;" in menu
+
+
+def test_the_game_entry_never_keeps_a_mode_name():
+    """PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): the name made ready for an arrival
+    that did not happen stayed on the message the game's own challenge entry shares. Off our entry with no arrival
+    this frame, the game's own words go back."""
+    menu = _lift(_rt(), "static void challenge_menu_frame(")
+    arrive = menu.index("if (frame_moving && msg > 0)")
+    back = menu.index("else if (msg > 0) pm_message_restore((unsigned)msg);", arrive)
+    assert back > arrive

@@ -35,7 +35,7 @@ import wave
 from . import custom_modes as CM
 
 DOC_FILE = "video_mode.json"
-BUILD_VERSION = 1
+BUILD_VERSION = 2          # 2 (PAD-1715): sounds only rule cards play go on the card
 STAMP_DIR = "jjp"                 # under the document's folder: the build's own (fonts baked, the stamp)
 SEED = 1                          # the app's player plays with seed 1
 MACHINE_EXTS = (".vmpack", ".vmcfg")

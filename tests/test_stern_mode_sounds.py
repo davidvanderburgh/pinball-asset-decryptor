@@ -422,6 +422,27 @@ def test_loop_wav_keeps_a_seamless_source_as_it_is(tmp_path):
         MS.loop_wav(_tone_wav(str(tmp_path / "t.wav"), 0.2), str(tmp_path / "x.wav"), 100)
 
 
+def test_a_long_loop_is_stored_once_past_the_record_it_copies(tmp_path, monkeypatch):
+    """PAD-1715: a 149.2 s video mode track tiled twice to pass the 150 s bed minimum was 52 MB
+    of a sound bank; a loop of LONG_LOOP_S or more is repeated only past the record it copies."""
+    import math
+    import wave
+    n = 441 * 100                                   # 1.000 s, seamless
+    with wave.open(str(tmp_path / "s.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 441 * i / 44100)))
+                               for i in range(n)))
+    src, dst = str(tmp_path / "s.wav"), str(tmp_path / "d.wav")
+    monkeypatch.setattr(MS, "LONG_LOOP_S", 1)
+    assert MS.loop_wav(src, dst, 3 * n, floor_frames=n // 2) == (1, n)
+    assert MS.loop_wav(src, dst, 3 * n, floor_frames=n + 1) == (2, n)
+    assert MS.loop_wav(src, dst, 3 * n) == (3, n)                 # no floor given: as before
+    monkeypatch.setattr(MS, "LONG_LOOP_S", 2)                     # a short loop: as before
+    assert MS.loop_wav(src, dst, 3 * n, floor_frames=n // 2) == (3, n)
+
+
 def test_the_runtime_points_a_request_at_one_sid_and_fades():
     """pad_mode.h declares the item 150 follow-up calls and the runtime defines them: a request's
     sid list pointed at a list of ours and put back, a fade stepped from the tick, the channels."""

@@ -204,6 +204,22 @@ def test_machine_plan_of_the_example():
     assert "set when video modes come to it" in SND.machine_plan(example(), "jjp")["words"]
 
 
+def test_a_sound_only_a_rule_card_or_sound_track_plays_goes_on_the_card():
+    # PAD-1715: Torpedo Bay plays its shot, hit and miss sounds from rule cards only, and the card left them off -
+    # silent on the machine while the app's player played them
+    doc = example()
+    doc["cues"] = []
+    ph = doc["phases"][0]
+    ph["rules"] = [{"when": {"event": "pressed", "button": "left"}, "then": [{"do": "sound", "target": "zap"}]},
+                   {"when": {"event": "pressed", "button": "right"}, "then": [{"do": "sound", "target": "boom"}],
+                    "off": True}]
+    ph["sound_track"] = [{"at_s": 1.0, "sound": "chime"}]
+    p = SND.machine_plan(doc)
+    assert sorted(c["name"] for c in p["calls"]) == ["chime", "zap"]
+    names = SND.machine_names(doc, p)
+    assert "zap" in names and "chime" in names and "boom" not in names
+
+
 def test_machine_plan_says_when_a_mode_needs_more_than_the_route_carries():
     doc = example()
     for i in range(14):

@@ -9282,6 +9282,20 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             t0 = time.monotonic()
             gr_path, img_path, reader, fw_node, img_node = _extract_inputs_kept(
                 disk_f, parts, work, log, _read_prog)
+            try:
+                # PAD-1715: a table an earlier Write moved to image.bin's end goes back home
+                # first: this build appends records and rewrites the directory there
+                from .spike2 import soundbank as _SBm
+                _unmoved = _SBm.fragment_table_unmove(_lp(img_path))
+                if _unmoved is not None:
+                    log("image.bin's fragment table, moved to its end by an earlier Write, is "
+                        "back in its place%s." % (
+                            " (its header names sound bank(s) %s again only if this build "
+                            "makes them)" % ", ".join(map(str, _unmoved)) if _unmoved else ""),
+                        "info")
+            except Exception as e:  # noqa: BLE001
+                log("image.bin's moved fragment table could not be put back: %s" % e,
+                    "warning")
             _stage_done(log, "reading the firmware and audio image out of "
                         "the card", t0)
             if cancel():
@@ -23400,7 +23414,7 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
         tiled = os.path.join(work_dir, "music_%d_loop.wav" % host)
         try:
             reps, loop = _MS.loop_wav(_lp(wav), _lp(tiled), _MS.bed_min_frames(s.get("seconds"), clen),
-                                      edge_ms=_MS.BED_EDGE_MS)
+                                      edge_ms=_MS.BED_EDGE_MS, floor_frames=max(clen, hlen))
         except _MS.ModeSoundError as e:
             log("Modes: %s is not put on this card: %s." % (what, e), "warning")
             return None
@@ -23514,7 +23528,7 @@ def _mode_own_sounds_grow(gr_path, img_path, params, sites, audio_edits, grows,
             try:
                 reps, loop = _MS.loop_wav(_lp(wav), _lp(tiled),
                                           _MS.bed_min_frames(s.get("seconds"), length),
-                                          edge_ms=_MS.BED_EDGE_MS)
+                                          edge_ms=_MS.BED_EDGE_MS, floor_frames=length)
             except _MS.ModeSoundError as e:
                 log("Modes: %s is not put on this card: %s." % (what, e), "warning")
                 continue
@@ -24440,10 +24454,13 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     except Exception:  # noqa: BLE001 - the ids then avoid image.bin's list alone
         pass
     _c, ids, _room = SB.category_slots(head)
+    # PAD-1715: and how many with the fragment table moved to image.bin's end
+    _room_moved = SB.moved_table_room(head)
     if retired:
         # (their names and their places in image.bin's list are free for this build's banks)
         on_card = [b for b in on_card if b not in {n for n, _s in retired.values()}]
         _room += sum(1 for i in ids if int(i) in retired)
+        _room_moved += sum(1 for i in ids if int(i) in retired)
         ids = [i for i in ids if int(i) not in retired]
         log("%d sound bank(s) an earlier Write of this app put on this card (%s, %d MB) hold "
             "only the music modes' and the modes' own sounds and sounds this build puts in "
@@ -24636,14 +24653,22 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                 limit = at
                 break
         else:
-            n_best = len(got[2]) + len(got[1]) if limit < share else want_n
-            raise SoundRoomError(
-                "The music modes' files and the longer sounds need %d sound banks on this card, "
-                "and image.bin can name only %d more. Each bank can be at most %d MB here (the "
-                "game holds image.bin, %d MB, and one bank for each of its %d sound channels in "
-                "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
-                "random or in turn, or shorter ones."
-                % (n_best, _room, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
+            if want_n <= _room_moved:
+                # PAD-1715: rather than refuse, image.bin's fragment table moves to its end and
+                # the header's list of banks runs over its old place (soundbank.fragment_table_move)
+                log("%d sounds go into %d sound banks, more than the %d image.bin's header can "
+                    "name beside its fragment table: the table moves to image.bin's end, so the "
+                    "list can name up to %d." % (len(units), want_n, _room, _room_moved), "info")
+            else:
+                n_best = len(got[2]) + len(got[1]) if limit < share else want_n
+                _room = _room_moved
+                raise SoundRoomError(
+                    "The music modes' files and the longer sounds need %d sound banks on this card, "
+                    "and image.bin can name only %d more. Each bank can be at most %d MB here (the "
+                    "game holds image.bin, %d MB, and one bank for each of its %d sound channels in "
+                    "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
+                    "random or in turn, or shorter ones."
+                    % (n_best, _room, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
     cap_alone = _alone_room(mem_img + game_bank, staged)
     def _bank_words(g):
         """The sounds of bank *g* a user can shorten, one line of the refusal (PAD-880)."""
@@ -25437,6 +25462,10 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
         for off, data in sorted(writes.items()):
             f.seek(off)
             f.write(data)
+    if SB.HDR_FRAG_TABLE in writes:
+        log("image.bin's fragment table moved to its end (offset %d), so its header can name "
+            "more sound banks than the words before the table held." % struct.unpack(
+                "<I", writes[SB.HDR_FRAG_TABLE])[0], "info")
     log("image.bin's header now names %d sound bank(s) of this app's own (%s); the game "
         "loads them at boot after image.bin." % (
             len(plan.files), ", ".join(SB.bank_name(c) for c, _p in plan.files)), "info")

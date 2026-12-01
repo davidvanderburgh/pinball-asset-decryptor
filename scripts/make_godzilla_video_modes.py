@@ -275,8 +275,17 @@ def clips(out, scene, titles, accent, look):
     G.pixel_clip(os.path.join(out, "clips", "lost.mp4"), scene, lt, lsub, (255, 110, 90), font, "lost", look)
 
 
-def pays(boss_phase, last_phase, best):
-    return {"multiplier_in": True, "start_score": 250000, "floor": 500000, "score_scale": 10,
+#: what a full clear's play points pay in the game, every mode alike (PAD-1715: one scale of 10 for all four left Bay
+#: Run's 7,750-point clear at 77,500, under the 500,000 floor, so every play of it - and of Block City and Titan Clash
+#: short of flawless - paid exactly the floor whatever the player did; only Tokyo Twilight's kills rose above it)
+CLEAR_PAYS = 2000000
+
+
+def pays(boss_phase, last_phase, best, clear_score):
+    """`clear_score`: the mode's video score for a full clear (the test player's, tests/test_godzilla_video_modes_pay.py):
+    its play points are scaled so that clear pays CLEAR_PAYS, so how far the player gets is what the game is paid."""
+    scale = max(1, round(CLEAR_PAYS / clear_score))
+    return {"multiplier_in": True, "start_score": 250000, "floor": 500000, "score_scale": scale,
             "awards": [{"when": "each_kill", "award": "score", "amount": 5000},
                        {"when": "phase_won", "phase": boss_phase, "award": "add_a_ball", "amount": 1},
                        {"when": "phase_won", "phase": last_phase, "award": "light_jackpot", "amount": 1},
@@ -392,7 +401,7 @@ def tokyo_twilight(out):
     doc["cues"] = [{"on": "fire", "sound": "swipe"}, {"on": "kill", "sound": "boom"}, {"on": "hurt", "sound": "hurt"},
                    {"on": "phase_start", "sound": "roar", "duck_music": True}, {"on": "phase_won", "sound": "win"}]
     flow(doc)
-    doc["pays"] = pays("breath", "topple", "tokyo_twilight_best")
+    doc["pays"] = pays("breath", "topple", "tokyo_twilight_best", 18900)
     clips(out, poster, (("TOKYO TWILIGHT", "THE CITY SENDS EVERYTHING IT HAS."), ("TOKYO FALLS", "NOTHING IS LEFT STANDING."),
                         ("DRIVEN BACK", "THE SEA TAKES YOU HOME.")), (90, 210, 255), "a")
     return finish(out, doc, poster)
@@ -478,7 +487,7 @@ def titan_clash(out):
                    {"on": "prompt_miss", "sound": "miss"}, {"on": "phase_start", "sound": "roar", "duck_music": True},
                    {"on": "phase_won", "sound": "win"}]
     flow(doc, {"titan": 2})
-    doc["pays"] = pays("titan", "beams", "titan_clash_best")
+    doc["pays"] = pays("titan", "beams", "titan_clash_best", 26600)
     clips(out, poster, (("TITAN CLASH", "THEY BUILT A MACHINE TO STOP YOU."), ("SCRAP METAL", "TITAN-X IS A HEAP OF PARTS."),
                         ("OVERPOWERED", "THE MACHINE STANDS OVER YOU.")), (255, 110, 80), "a")
     return finish(out, doc, poster)
@@ -570,7 +579,7 @@ def block_city(out):
                    {"on": "prompt_good", "sound": "thud"}, {"on": "prompt_miss", "sound": "miss"},
                    {"on": "phase_start", "sound": "roar", "duck_music": True}, {"on": "phase_won", "sound": "win"}]
     flow(doc)
-    doc["pays"] = pays("stomp", "echo", "block_city_best")
+    doc["pays"] = pays("stomp", "echo", "block_city_best", 22050)
     clips(out, poster, (("BLOCK CITY", "LOAD \"MONSTER\",8,1   RUN"), ("CITY FLATTENED", "READY."), ("?OUT OF MONSTER ERROR", "READY.")),
           (108, 94, 181), "b")
     return finish(out, doc, poster)
@@ -656,7 +665,7 @@ def bay_run(out):
                    {"on": "prompt_miss", "sound": "miss"}, {"on": "phase_start", "sound": "roar", "duck_music": True},
                    {"on": "phase_won", "sound": "win"}]
     flow(doc)
-    doc["pays"] = pays("brace", "ashore", "bay_run_best")
+    doc["pays"] = pays("brace", "ashore", "bay_run_best", 7750)
     clips(out, poster, (("BAY RUN", "SOMETHING IS CROSSING THE BAY."), ("LANDFALL", "THE CITY IS YOURS."),
                         ("SUNK", "THE BAY CLOSES OVER YOU.")), (112, 164, 178), "b")
     return finish(out, doc, poster)

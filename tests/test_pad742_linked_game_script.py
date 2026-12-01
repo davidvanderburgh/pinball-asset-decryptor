@@ -205,3 +205,21 @@ def test_mode_install_hooks_a_linked_monitor_and_removes_it_again(tmp_path):
     assert mk.debugfs_cat(ref, real) == before
     assert mk.debugfs_readlink(ref, mi.GAME_MONITOR) == "../../usr/local/spike/game_monitor"
     assert mk.debugfs_stat(ref, real)["type"] == "regular"
+
+
+@needs_e2fs
+def test_reinjecting_mode_sets_counts_the_room_the_old_sets_free(mk, tmp_path):
+    """PAD-1715: an update re-injected image 2's modes (a changed mode, same 124 MB) into a p2 that held them with 70 MB
+    to spare, and was refused - 'p2 has 71574 KB free (+ 2777 KB the re-injection frees) and the injection needs
+    127376 KB': the old mode sets it removes first were not counted. Here an 8 MB set on a 16 MB p2 (room for one, not two), injected twice."""
+    from tests.test_spike2_mode_install import STOCK_MONITOR  # noqa: F401  (the rootfs carries the stock monitor)
+    img = _rootfs(tmp_path, mk)
+    big = os.urandom(8 << 20)
+    sets = [{}, {}, {"mode.so": (big, 0o644), "modes.txt": (b"x\n", 0o644)}]
+    conf = mk.render_images_conf(["/dev/mmcblk0p3", "/dev/mmcblk0p3:img1", "/dev/mmcblk0p3:img2"], ["A", "B", "C"])
+    for n in (1, 2):
+        stage = tmp_path / ("stage%d" % n)
+        stage.mkdir()
+        mk.inject_into_p2(img, _selector(tmp_path) if n == 1 else str(tmp_path / "sel"), conf, str(stage),
+                          mode_sets=sets)
+    assert mk.debugfs_cat(img, mk.MODES_DIR + "/img2/mode.so") == big

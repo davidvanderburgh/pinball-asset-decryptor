@@ -1051,6 +1051,7 @@ static const struct pm_mode *volatile sg_owner;
 static volatile int sg_hide;                 /* its buttons are hidden from the game (PM_SG_BUTTONS) */
 static volatile int sg_fl;                   /* its flippers are off (PM_SG_FLIPPERS) */
 static int sg_own_launch;                    /* launch_tick calls the game's launch itself (the buttons section) */
+static void end_launch_tick(void);           /* PAD-1715: a ball left in the lane as a challenge ends it */
 static unsigned sg_leave(const char *why);   /* gives all of it back */
 /* where m runs: -1 not running, 0 the base, above that a layer (its priority, then the later begun over) */
 static long layer_rank(const struct pm_mode *m)
@@ -12620,6 +12621,7 @@ static void on_tick(pm_reg *r)
     reel_tick();                              /* PAD-1476: the show reel's measurement (its file only) */
     wizards_tick();                           /* PAD-436: a mini-wizard's refused start, kept lit */
     launch_tick();                            /* PAD-643: a mode's challenge ball launched for the player */
+    end_launch_tick();                        /* PAD-1715: a ball left in the lane as a challenge ends it */
     chg_pages_tick();                         /* PAD-663: a champion page cut short gives its entry back */
     ait_tick();                               /* PAD-782: the owner's attract items */
     if (chg_end_owed && pm_ms() - chg_end_owed_ms > 1000) chg_end_ball_now("the tick");   /* PAD-663: no bus call came */
@@ -15408,8 +15410,8 @@ static unsigned long challenge_ours_ms;   /* PAD-619: when it was taken */
 static char challenge_title[N_CHALLENGE][40];   /* round 2: the name the start menu shows for a taken one ("" = its own) */
 /* round 2: challenges of a mode's own, added to the game's start menu: slot CHALLENGE_OWN + k */
 #define CHALLENGE_OWN 16
-#define N_OWN_CHALLENGE 16       /* PAD-686: Godzilla's MODE CHALLENGE steps through every mode of a pack (13 and more) */
-static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; } own_challenge[N_OWN_CHALLENGE];
+#define N_OWN_CHALLENGE 32       /* PAD-686: Godzilla's MODE CHALLENGE steps through every mode of a pack (13 and more; PAD-1715: 32, a pack and its video modes) */
+static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; char folder[24]; } own_challenge[N_OWN_CHALLENGE];
 static int challenge_launch[N_CHALLENGE];   /* PAD-643: pm_challenge_launch - 0 its start clip, -1 the player, ms */
 static int sty_menu_up(void);            /* PAD-1449 round 2: the start menu's style step has the flippers */
 static volatile int own_pending = -1;    /* the own challenge picked on the start menu, until its ball starts */
@@ -15526,6 +15528,26 @@ static void chg_mode_ended(int ran)
  * crashed (null read at 0x6dd2c) as a mode's challenge ended. The game's own challenge endings call it from a process,
  * as a handler of a bus call; so is ours now, at the start of the next bus call (a game in play makes several a
  * second), and from the tick as before only when none comes within a second. */
+/* PAD-1715: THE BALL THE GAME LAUNCHES AFTER IT IS OVER. A video mode played as a challenge keeps its ball in the
+ * shooter lane, so as the mode's end ends the ball the game plunges that ball to drain it - with its flippers off, a
+ * real one is home in seconds. The emulator's ball feeder (ballfeed.py) has no playfield: it keeps a launched ball in
+ * play while somebody was at the controls in the last minute, which held the game's bonus ~50 s after David's Block
+ * City. So on the rig only (its switch block named) the ball's end leaves /dump/pad_ball_over, and the feeder rolls
+ * the next ball the game launches without a new serve home. */
+static void ball_over_note(void)
+{
+    static unsigned n;
+    char buf[16];
+    int fd, len;
+    if (!getenv("PAD_SW_SHM")) return;
+    fd = open("/dump/pad_ball_over", O_WRONLY | O_CREAT, 0666);      /* the count only grows */
+    if (fd < 0) return;
+    len = pm_snprintf(buf, sizeof buf, "%u\n", ++n);
+    if (len > 0 && write(fd, buf, (unsigned long)len) < 0) len = 0;
+    close(fd);
+}
+
+static void end_launch_arm(void);
 static void chg_end_ball_now(const char *from)
 {
     pm_addr f = fn("challenge_end_ball");
@@ -15533,6 +15555,8 @@ static void chg_end_ball_now(const char *from)
     if (!f || !pm_in_game()) return;
     say("challenge: the ball ended from %s, %lu ms after the mode", from, pm_ms() - chg_end_owed_ms);
     ((int (*)(int, int))(unsigned long)f)(1, 1);
+    ball_over_note();
+    end_launch_arm();                /* PAD-1715: a ball still waiting in the lane goes out to drain now */
 }
 
 int pm_challenge_slots(void)
@@ -15620,8 +15644,25 @@ int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot))
     own_challenge[free_k].fn = on_pick;
     own_challenge[free_k].by = current;
     str_copy(own_challenge[free_k].name, sizeof own_challenge[free_k].name, name, sizeof name);
+    own_challenge[free_k].folder[0] = 0;
     say("challenge %d (%s): added to the game's start menu", CHALLENGE_OWN + free_k, name);
     return CHALLENGE_OWN + free_k;
+}
+
+/* PAD-1715 (David: "With 32 challenges, the menu becomes way too cumbersome ... a drill down where you select the
+ * video mode first and then select one of the video modes from there"): a challenge of the mode's own in a folder -
+ * one step of the MODE CHALLENGE entry under the folder's name, opened by Start (challenge_menu_frame) */
+int pm_challenge_folder(unsigned slot, const char *words)
+{
+    char w[40];
+    unsigned k = slot - CHALLENGE_OWN;
+    if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current)
+        return 0;
+    w[0] = 0;
+    if (words && *words) challenge_words(w, words);
+    str_copy(own_challenge[k].folder, sizeof own_challenge[k].folder, w, sizeof w);
+    if (w[0]) say("challenge %u (%s): in the start menu's folder %s", slot, own_challenge[k].name, own_challenge[k].folder);
+    return 1;
 }
 
 void pm_challenge_release(unsigned slot)
@@ -15631,7 +15672,7 @@ void pm_challenge_release(unsigned slot)
         if (own_challenge[k].fn && own_challenge[k].by == current) {
             say("challenge %u (%s): taken out of the game's start menu", slot, own_challenge[k].name);
             own_challenge[k].fn = 0; own_challenge[k].by = 0;
-            own_challenge[k].launch = 0;
+            own_challenge[k].launch = 0; own_challenge[k].folder[0] = 0;   /* PAD-1715 */
             if (own_pending == (int)k) own_pending = -1;
         }
         return;
@@ -17867,6 +17908,51 @@ static int challenge_frame_arrive(int n, int from_before)
     return n <= 0 ? 0 : from_before ? 0 : n - 1;
 }
 
+/* PAD-1715: the steps of the entry, from the state alone (tests lift it verbatim): the modes' own by position 0..n-1,
+ * fold[i] the position of the first mode in mode i's folder (-1: in none). At the top (`open` -1) each mode in no
+ * folder is a step, and each folder one step where its first mode stands, given as -1 - that position; inside the
+ * folder whose first mode is at `open`, its modes. Returns how many steps */
+static int challenge_frame_items(int n, const int *fold, int open, int *items)
+{
+    int i, m = 0;
+    for (i = 0; i < n; i++)
+        if (open >= 0) { if (fold[i] == open) items[m++] = i; }
+        else if (fold[i] < 0) items[m++] = i;
+        else if (fold[i] == i) items[m++] = -1 - i;
+    return m;
+}
+
+/* PAD-1715: where a press inside the open folder goes, from the state alone (tests lift it verbatim): `top` the top
+ * steps (m of them), `open` the folder's first mode. A press past either end of the folder (challenge_frame_step ate
+ * none) shuts it: the top step that is the folder, which the entry shows again (0 should it be gone) */
+static int challenge_frame_shut(const int *top, int m, int open)
+{
+    int x;
+    for (x = 0; x < m; x++)
+        if (top[x] == -1 - open) return x;
+    return 0;
+}
+
+static int frame_folder = -1;               /* PAD-1715: the open folder (its first mode's position), -1 none */
+static int frame_shows_folder = -1;         /* the folder the entry shows as a step now, -1 a mode */
+static unsigned long frame_ms;              /* the menu's frame last seen */
+static int frame_resay;                     /* PAD-1715: a folder just opened - say the mode the entry shows */
+static int frame_pick;                      /* PAD-1715: own_pending is the frame menu's pick */
+/* PAD-1715: Action opens a folder - the game begins the entry's game on Action through its game start, which is held
+ * back for it (as the style step's Action, PAD-1449); a Start's game start cannot be: Godzilla's menu then leaves for
+ * attract (emulator), and its Start never reaches the menu's own button poll. Folders only where the Action button is
+ * known (coop.cfg `action`) */
+static unsigned coop_action;                /* below (PAD-1449) */
+static unsigned frame_eat_id;               /* Action / Start the folder took: hidden from the game till released */
+static const char *frame_folder_name = "";   /* the folder shown */
+static int frame_hinted;                    /* the hint line is the folder's */
+static int frame_moving;                    /* PAD-1715: this frame's press moves the cursor onto our entry (1) or off
+                                             * it (-1): the frame the game draws next shows that already */
+static unsigned frame_ours_g = ~0u;         /* PAD-1715: our entry's list position, the steps it shows (the last frame) */
+static int frame_m_g;
+static int challenge_frame_hint_folder(void);
+static void sty_menu_hint(int chooser);     /* PAD-1449 round 4, below: the menu's hint line */
+
 /* PAD-1369: the press a `moved` frame site saw, from where the cursor was and is (`n` entries, both ways wrapping):
  * the Spike 3 index menus are hooked after the frame's press moved the cursor, so there are no buttons to read */
 static void challenge_frame_press(unsigned prev, unsigned cur, unsigned n, int *left, int *right)
@@ -18062,7 +18148,9 @@ static void challenge_menu_frame(pm_reg *r)
         ? (unsigned *)(unsigned long)(data("game_play_modes") + (unsigned)pm_port_value("game_play_mode_at", 8)) : 0;
     static unsigned ours_at;                 /* the list position of our entry */
     static int said_n, room_said;
-    int own[N_OWN_CHALLENGE], n = 0, k, on, prev_sub = frame_sub, copy;
+    int own[N_OWN_CHALLENGE], fold[N_OWN_CHALLENGE], items[N_OWN_CHALLENGE], top[N_OWN_CHALLENGE];
+    int n = 0, m, mt, k, j, on, prev_sub = frame_sub, prev_folder = frame_folder, copy, item, leaving = 0, arriving = 1;
+    const char *name;
     unsigned cursor, eat, at;
     if (creg > FULL_REG_LAST || breg > FULL_REG_LAST || !challenge_frame_list(r, &list, &count, &copy)) return;
     cnt = *count + clast;
@@ -18075,6 +18163,21 @@ static void challenge_menu_frame(pm_reg *r)
     for (k = 0; k < N_OWN_CHALLENGE; k++)
         if (own_challenge[k].fn) own[n++] = k;
     if (!n || cnt > cap) return;
+    frame_ms = pm_ms() | 1ul;
+    /* PAD-1715: the folders - only where Start on one can be held back (the game's start wrapped; a `moved` menu has
+     * none): elsewhere each mode is a step of its own as before */
+    for (k = 0; k < n; k++) {
+        fold[k] = -1;
+        if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;
+        for (j = 0; j <= k && fold[k] < 0; j++)
+            if (str_eq(own_challenge[own[j]].folder, own_challenge[own[k]].folder)) fold[k] = j;
+    }
+    if ((unsigned long)sp != frame_sp || frame_folder >= n || (frame_folder >= 0 && fold[frame_folder] != frame_folder))
+        frame_folder = -1;                                   /* a new menu, or the folder's modes gone: the top */
+    mt = challenge_frame_items(n, fold, -1, top);
+    m = frame_folder >= 0 ? challenge_frame_items(n, fold, frame_folder, items) : mt;
+    if (frame_folder < 0)
+        for (k = 0; k < mt; k++) items[k] = top[k];
     if ((unsigned long)sp != frame_sp || ours_at >= cnt || list[ours_at] != entry) {   /* a new menu: append ours */
         frame_sp = (unsigned long)sp;
         frame_on = 0;
@@ -18092,34 +18195,57 @@ static void challenge_menu_frame(pm_reg *r)
         if (last_at > 0) *(unsigned *)(sp + last_at) = ours_at;     /* the loop's copy of the last index (Pokemon) */
         if (n != said_n)
             say("challenge menu: MODE CHALLENGE appended (entry %u of %u, the game-mode index %u) - its flippers step "
-                "through %d mode(s)", ours_at + 1, cnt, entry, n);
+                "through %d mode(s)%s", ours_at + 1, cnt, entry, n, mt < n ? " (some in folders)" : "");
         said_n = n;
     }
     if (moved) {
         /* PAD-1369: the press already moved the cursor. A press away from our entry while a mode is left to step to
          * puts the cursor back (the entry steps to the next or previous mode instead); arriving, the first mode shows
          * from before it, the last from after it */
-        cursor = challenge_frame_moved(frame_cursor_was, cursor, cnt, ours_at, frame_on, n, &frame_sub);
+        cursor = challenge_frame_moved(frame_cursor_was, cursor, cnt, ours_at, frame_on, m, &frame_sub);
         r[creg] = cursor;
         frame_cursor_was = cursor;
         on = cursor == ours_at;
     } else {
         on = cursor == ours_at;
         if (on && !sty_menu_up()) {                          /* PAD-1449 round 2: the style step has the flippers */
-            frame_sub = challenge_frame_step(n, frame_sub, (r[breg] & lbit) != 0, (r[breg] & rbit) != 0, &eat);
+            int lp = (r[breg] & lbit) != 0, rp = (r[breg] & rbit) != 0;
+            frame_sub = challenge_frame_step(m, frame_sub, lp, rp, &eat);
+            if (!eat && frame_folder >= 0 && (lp || rp)) {   /* PAD-1715: past either end of the folder: out to it */
+                frame_sub = challenge_frame_shut(top, mt, frame_folder);
+                frame_folder = -1;
+                for (k = 0; k < mt; k++) items[k] = top[k];
+                m = mt;
+                eat = lp ? 1u : 2u;
+            }
             if (eat == 1) r[breg] &= ~lbit;
             if (eat == 2) r[breg] &= ~rbit;
+            leaving = !eat && (lp || rp);                    /* PAD-1715: the press moves the cursor off, below */
         }
     }
     if (on) {
-        if (msg > 0) pm_message_set((unsigned)msg, own_challenge[own[frame_sub]].name);
+        if (frame_sub < 0 || frame_sub >= m) frame_sub = 0;
+        item = items[frame_sub];
+        name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;
+        frame_shows_folder = item < 0 ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
+        frame_folder_name = item < 0 ? own_challenge[own[-1 - item]].folder : "";
+        /* PAD-1715: this frame's press moves the cursor off our entry after this point and the game draws the frame
+         * then: its own words go back NOW, or the entry it lands on (the game's own challenge shares the message)
+         * flashes the mode's name for a frame */
+        frame_moving = leaving ? -1 : 0;
+        if (msg > 0 && leaving) pm_message_restore((unsigned)msg);
+        else if (msg > 0) pm_message_set((unsigned)msg, name);
         if (cmsg > 0 && !frame_caption_msg) {
             const char *w = message_text((unsigned)pm_port_value("challenge_menu_caption", 0));
             if (w && pm_message_set((unsigned)cmsg, w)) frame_caption_msg = (unsigned)cmsg;
         }
-        if (!frame_on || frame_sub != prev_sub)
-            say("challenge menu: MODE CHALLENGE shows %s (%d of %d)", own_challenge[own[frame_sub]].name, frame_sub + 1, n);
-        own_pending = own[frame_sub];
+        if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder || frame_resay)
+            say("challenge menu: MODE CHALLENGE shows %s%s (%d of %d%s%s)", name,
+                item < 0 ? ", a folder - Action opens it" : "", frame_sub + 1, m, frame_folder >= 0 ? " in " : "",
+                frame_folder >= 0 ? own_challenge[own[frame_folder]].folder : "");
+        frame_resay = 0;
+        own_pending = item < 0 ? -1 : own[item];
+        frame_pick = own_pending >= 0;
         /* the menu applied the entry LIVE as the cursor came (the game-play mode's index, then its flags), and the
          * game's start applies that index's flags again: left on King of the Monsters, the game starts its battle with
          * the game, before any ball's start, and the picked mode is refused ("a battle is running"). So the pick is
@@ -18133,18 +18259,83 @@ static void challenge_menu_frame(pm_reg *r)
             if (frame_caption_msg) pm_message_restore(frame_caption_msg);
             frame_caption_msg = 0;
             own_pending = -1;
+            frame_pick = 0;
+            if (frame_folder >= 0) say("challenge menu: the cursor left MODE CHALLENGE - its folder shut");
             if (cursor < cnt && list[cursor] == entry) {     /* onto the game's own entry: its pick again */
                 if (gpm) *gpm = entry;
                 if (flag > 0) game_flag_set((unsigned)flag);
             }
         }
+        frame_folder = -1;                                   /* PAD-1715: off the entry, at the top again */
+        frame_shows_folder = -1;
         /* this frame's press moves the cursor after this point: onto ours from before it, or from after it (a wrap) */
         if (!moved && (r[breg] & rbit) && (cursor + 1 == ours_at || (ours_at == 0 && cursor + 1 == cnt)))
-            frame_sub = challenge_frame_arrive(n, 1);
+            frame_sub = challenge_frame_arrive(mt, 1);
         else if (!moved && (r[breg] & lbit) && (cursor == ours_at + 1 || (cursor == 0 && ours_at + 1 == cnt)))
-            frame_sub = challenge_frame_arrive(n, 0);
+            frame_sub = challenge_frame_arrive(mt, 0);
+        else
+            arriving = 0;
+        /* PAD-1715: the frame the cursor arrives on our entry is drawn after this point: its mode's name goes up NOW,
+         * or that frame shows the game's own words (King of the Monsters) a moment before the mode's */
+        frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;
+        if (frame_moving) frame_shows_folder = top[frame_sub] < 0 ? -1 - top[frame_sub] : -1;   /* its hint line too */
+        if (frame_moving && msg > 0)
+            pm_message_set((unsigned)msg, top[frame_sub] < 0 ? own_challenge[own[-1 - top[frame_sub]]].folder
+                                                             : own_challenge[own[top[frame_sub]]].name);
+        /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
+         * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
+         * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
+         * arrival this frame, the game's own words go back (a no-op when they are there already) */
+        else if (msg > 0) pm_message_restore((unsigned)msg);
     }
     frame_on = on;
+    frame_ours_g = ours_at;                               /* PAD-1715: challenge_frame_keeps */
+    frame_m_g = m;
+    if (challenge_frame_hint_folder() != frame_hinted) {     /* PAD-1715: the hint line says what Action does */
+        frame_hinted = !frame_hinted;
+        sty_menu_hint(0);
+    }
+}
+
+/* the hint line under the menu on a folder (tests lift it verbatim) */
+static const char *challenge_frame_hint_words(void)
+{
+    return "USE FLIPPERS TO CHANGE / ACTION TO OPEN";
+}
+
+/* the entry shows a folder now: the menu's hint says Action opens it (sty_menu_hint) */
+static int challenge_frame_hint_folder(void)
+{
+    return (frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0 && frame_ms &&
+           pm_ms() - (frame_ms & ~1ul) <= 1000ul;
+}
+
+/* PAD-1715 (David's recording: stepping MODE CHALLENGE, the hint line flashed the game's "USE FLIPPERS TO CHANGE /
+ * ACTION TO CHOOSE" for one frame on each press): the start menu's other hook (team_menu_frame, the style step's hint)
+ * runs at the same place first and reckoned the press moved the cursor on to the game's entry beside ours. A press
+ * that is a step of ours (challenge_frame_step eats it, or it shuts the open folder) leaves the cursor where it is:
+ * 1 = keep the cursor. From the last frame's state - the step itself is made in challenge_menu_frame */
+static int challenge_frame_keeps(unsigned cursor, int lp, int rp)
+{
+    unsigned eat = 0;
+    if (!(lp || rp) || !frame_on || cursor != frame_ours_g || frame_m_g <= 0 || sty_menu_up()) return 0;
+    (void)challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat);
+    return eat != 0 || frame_folder >= 0;
+}
+
+/* PAD-1715: a game start the frame menu did not make (its frame gone for over 3 s: it timed out to attract, or a
+ * folder's Start once left it) plays no pick the entry left behind - a plain Start in attract is a plain game */
+static void challenge_frame_stale(void)
+{
+    if (!frame_pick || !frame_ms || pm_ms() - (frame_ms & ~1ul) <= 3000ul) return;
+    if (own_pending >= 0)
+        say("challenge menu: %s was left on MODE CHALLENGE but this game was not begun from the menu - not played",
+            own_challenge[own_pending].name);
+    own_pending = -1;
+    frame_pick = 0;
+    frame_on = 0;
+    frame_folder = -1;
+    frame_shows_folder = -1;
 }
 
 /* PAD-619: challenge n's pick in this game - 1 / 0, -1 unknown: its flag, or the game-play mode's index */
@@ -18434,6 +18625,49 @@ static void launch_tick(void)
     lch.calls++;
     lch.last = now;
     sg_own_launch = 1;                       /* PAD-1656: ours, past a menu's hold on the game's launch */
+    ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
+}
+
+/* PAD-1715: THE BALL LEFT IN THE LANE WHEN A CHALLENGE ENDS IT. A video mode played as a challenge keeps its ball
+ * waiting in the shooter lane (the screen game sets ball_launch_wait_flag, the player's to launch), and it still waits
+ * there as the mode's end ends the ball: the game then held its bonus until its own player-control time ran out and
+ * it fired the plunger by itself - 11 s after Block City ended, on the emulator. As the ball ends, the runtime clears
+ * that flag and calls the game's launch (the handler Action calls) until no ball waits, as a player would; with the
+ * flippers off the ball drains and the bonus follows in seconds. Nothing waits (a mode played on the playfield): nothing
+ * is done. */
+#define END_LAUNCH_FOR_MS 5000u
+static int sg_ball_waits(void);
+static struct { int armed, calls; unsigned long began, last; } endl;
+
+static void end_launch_arm(void)
+{
+    endl.armed = pm_ball_launch_known();
+    endl.began = pm_ms();
+    endl.calls = 0;
+}
+
+static void end_launch_tick(void)
+{
+    unsigned long now = pm_ms();
+    long w = pm_port_value("ball_launch_wait_flag", 0);
+    if (!endl.armed) return;
+    if (!sg_ball_waits()) {
+        if (endl.calls) say("challenge ball: the ball left in the lane went out to drain (%d call(s), %lu ms after "
+                            "the ball ended)", endl.calls, endl.last - endl.began);
+        endl.armed = 0;
+        return;
+    }
+    if (now - endl.began > END_LAUNCH_FOR_MS) {
+        say("challenge ball: the ball left in the lane did not go out after %d call(s) - the game launches it", endl.calls);
+        endl.armed = 0;
+        return;
+    }
+    if (endl.calls && now - endl.last < 500) return;
+    if (w > 0) game_flag_clear((unsigned)w);
+    endl.calls++;
+    endl.last = now;
+    sg_own_launch = 1;
     ((int (*)(void))(unsigned long)fn("ball_launch"))();
     sg_own_launch = 0;
 }
@@ -23173,6 +23407,32 @@ static void sty_home_tick(void)
     }
 }
 
+/* PAD-1715: a switch edge from the drain (coop_edge, before the style step's): Action on the MODE CHALLENGE entry while
+ * it shows a folder opens the folder (the flippers step through its modes, Start begins the one shown); a Start there
+ * begins nothing. Either press is the folder's: coop_hides keeps it from the game until released, so the game's menu
+ * never sees it and stays up (Godzilla LE 1.16's menu leaves on either, a game start held back or not). 1 = taken */
+static int challenge_frame_edge(unsigned id, int press)
+{
+    if (!press) {
+        if (id && id == frame_eat_id) frame_eat_id = 0;
+        return 0;
+    }
+    if (!id || (id != coop_action && id != ci.start_sw) || !challenge_frame_hint_folder()) return 0;
+    frame_eat_id = id;
+    if (id != coop_action) {
+        say("challenge menu: Start on the folder %s of MODE CHALLENGE - kept from the game, nothing begins (Action "
+            "opens it)", frame_folder_name);
+        return 1;
+    }
+    frame_folder = frame_shows_folder;
+    frame_shows_folder = -1;
+    frame_sub = 0;
+    frame_resay = 1;
+    say("challenge menu: Action on a folder of MODE CHALLENGE - opened, kept from the game: the flippers step through "
+        "its modes, Start begins one");
+    return 1;
+}
+
 static void sty_menu_edge(unsigned id, int press)
 {
     if (!press || !id || !sty_menu_live()) return;
@@ -23270,6 +23530,10 @@ static void sty_menu_hint(int chooser)
 {
     if (sty_hint_idx == -2) sty_hint_idx = sty_hint_find();
     if (sty_hint_idx < 0) return;
+    if (!chooser && challenge_frame_hint_folder()) {         /* PAD-1715: a folder of MODE CHALLENGE shown */
+        if (message_borrow(STY_HINT_ID, (unsigned)sty_hint_idx, challenge_frame_hint_words())) sty_hint_on = 1;
+        return;
+    }
     if (!chooser) {
         if (sty_hint_on) pm_message_restore(STY_HINT_ID);
         sty_hint_on = 0;
@@ -23550,6 +23814,7 @@ static int sty_menu_owns_action(void);   /* PAD-1449 round 4, above */
 static int coop_hides(unsigned id)
 {
     int w;
+    if (id && id == frame_eat_id) return 1;     /* PAD-1715: a folder of MODE CHALLENGE took it */
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
@@ -23677,6 +23942,7 @@ static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
         }
         return;
     }
+    if (challenge_frame_edge(id, (level & 1u) == closed)) return;   /* PAD-1715: a folder of MODE CHALLENGE took it */
     coop_go_edge(id, (level & 1u) == closed);                 /* PAD-1449 round 9: a Start out of a game */
     sty_menu_edge(id, (level & 1u) == closed);                /* PAD-1449 round 4: Action and Start on the menu */
     if (sty.open && sty.ready && coop_teammates()) {          /* PAD-1449: the style chooser has them */
@@ -27042,6 +27308,7 @@ static unsigned coop_lobby_due(unsigned armed, unsigned size, unsigned done, int
 static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
 {
     unsigned ret;
+    challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
     lb.a[0] = r0; lb.a[1] = r1; lb.a[2] = r2; lb.a[3] = r3;
@@ -30488,7 +30755,9 @@ static void team_menu_frame(pm_reg *r)
     sty_overlay_read();                                 /* PAD-1449 round 7: the game's Insider overlay */
     sty_menu_walk(&r[breg], 4u, 2u);                    /* PAD-1449 round 2: the style step has the flippers */
     /* as Prolonged Competition's: the press read just now moves the cursor after this point */
-    c = comp_frame_cursor(r[creg], *count + last, r[breg] & 4u, r[breg] & 2u);
+    /* PAD-1715: a step of MODE CHALLENGE's does not move the cursor (challenge_frame_keeps) */
+    c = challenge_frame_keeps((unsigned)r[creg], (r[breg] & 4u) != 0, (r[breg] & 2u) != 0) ? (unsigned)r[creg]
+        : comp_frame_cursor(r[creg], *count + last, r[breg] & 4u, r[breg] & 2u);
     tm.pending = c >= team_frame_at && c < team_frame_at + team_frame_n;
     if (tm.pending) {
         unsigned cap_msg = (unsigned)pm_port_value("comp_menu_end_caption_msg", 0), entry;

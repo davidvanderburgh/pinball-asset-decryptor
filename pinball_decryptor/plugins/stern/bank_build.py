@@ -711,7 +711,21 @@ def image_header_writes(img_path, cats, drop=()):
     :func:`.soundbank.header_writes_new_categories`)."""
     with open(_lp(img_path), "rb") as f:
         head = f.read(0x200)
-    return SB.header_writes_new_categories(head, cats, drop=drop)
+        count, ids, room = SB.category_slots(head)
+        dropped = {int(c) for c in drop or ()}
+        room += sum(1 for i in ids if int(i) in dropped)
+        out = {}
+        if len(list(cats)) > room:
+            # PAD-1715: more banks than the words before the fragment table can name: the
+            # table goes to the file's end and the list runs over its old place
+            table = struct.unpack_from("<I", head, SB.HDR_FRAG_TABLE)[0]
+            data = struct.unpack_from("<I", head, SB.HDR_DATA)[0]
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(table)
+            out, head = SB.fragment_table_move(head, size, f.read(max(0, data - table)))
+    out.update(SB.header_writes_new_categories(head, cats, drop=drop))
+    return out
 
 
 def category_ids_free(img_path, bank_names, n):

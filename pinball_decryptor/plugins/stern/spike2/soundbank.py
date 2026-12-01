@@ -17,7 +17,9 @@ What the game needs of a bank, read off Godzilla LE 1.16's program (the plan
   (``load_category_assets``, ``MASTERDIR_DECODE``) and then unmaps the bank;
   a play maps it again.  The ids sit between the header's fixed part and its
   first table (``hdr[0x28]``), which leaves room for 18 more on every card
-  seen.
+  seen (35 on Godzilla Pro 1.16).  PAD-1715: when a card needs more, the
+  fragment table is moved to the file's end (:func:`fragment_table_move`)
+  and the list runs over its old place.
 * The bank's header is 0x68 bytes, the same layout as ``image.bin``'s head:
   ``0x28`` the fragment table's offset, ``0x38`` the file size less 4,
   ``0x40`` the master directory's offset, ``0x48`` where the data after the
@@ -148,19 +150,123 @@ def category_of(name):
 # --------------------------------------------------------------------------
 # image.bin's category list
 # --------------------------------------------------------------------------
+#: PAD-1715: the trailer after a fragment table this app moved to the end of ``image.bin``
+#: (:func:`fragment_table_move`): this magic, the table's home offset, and the file's size
+#: before the move, so a later build can put it back (:func:`fragment_table_unmove`).
+MOVED_TABLE_MAGIC = b"PADF"
+#: Where a moved table starts: the file's end, rounded up to this.
+MOVED_TABLE_ALIGN = 0x10
+
+
+def table_moved(image_header):
+    """Whether ``image.bin``'s fragment table was moved past its data block (PAD-1715): the
+    game finds it by ``hdr[0x28]`` alone, and stock it lies between the header and
+    ``hdr[0x48]``."""
+    h = bytes(image_header)
+    table = struct.unpack_from("<I", h, HDR_FRAG_TABLE)[0]
+    data = struct.unpack_from("<I", h, HDR_DATA)[0]
+    return bool(data) and table > data
+
+
 def category_slots(image_header):
     """``(count, ids, room)`` from ``image.bin``'s header: the categories it
     names, their ids, and how many more ids fit before the header's first
-    table (``hdr[0x28]``) begins."""
+    table (``hdr[0x28]``) begins.  PAD-1715: once that table was moved away
+    (:func:`fragment_table_move`) the list may run over its old place, up to
+    :data:`MAX_CATEGORY` ids."""
     h = bytes(image_header)
     count = struct.unpack_from("<I", h, IMG_CAT_COUNT)[0]
     first_table = struct.unpack_from("<I", h, HDR_FRAG_TABLE)[0]
-    if not 0 <= count <= 64 or first_table < IMG_CAT_IDS + 4 * count:
+    moved = table_moved(h)
+    end = struct.unpack_from("<I", h, HDR_DATA)[0] if moved else first_table
+    if not 0 <= count <= MAX_CATEGORY or end < IMG_CAT_IDS + 4 * count:
         raise SoundBankError("image.bin names %d categories past its header's "
                              "first table at 0x%x" % (count, first_table))
     ids = [struct.unpack_from("<I", h, IMG_CAT_IDS + 4 * i)[0] for i in range(count)]
-    room = (first_table - IMG_CAT_IDS) // 4 - count
+    slots = (end - IMG_CAT_IDS) // 4
+    room = (min(MAX_CATEGORY, slots) if moved else slots) - count
     return count, ids, room
+
+
+def moved_table_room(image_header):
+    """How many more categories ``image.bin``'s list could name with its fragment table
+    moved to the file's end (PAD-1715): the list then runs over the table's old place,
+    to ``hdr[0x48]``, up to :data:`MAX_CATEGORY` ids.  The room it has now when it is
+    moved already or cannot be."""
+    h = bytes(image_header)
+    count, _ids, room = category_slots(h)
+    if table_moved(h):
+        return room
+    table = struct.unpack_from("<I", h, HDR_FRAG_TABLE)[0]
+    data = struct.unpack_from("<I", h, HDR_DATA)[0]
+    if data <= table:
+        return room
+    return max(room, min(MAX_CATEGORY, (data - IMG_CAT_IDS) // 4) - count)
+
+
+def fragment_table_move(image_header, file_size, table_bytes):
+    """``({offset: bytes}, new header)``: the writes that move ``image.bin``'s fragment table
+    (*table_bytes*, all of ``hdr[0x28]..hdr[0x48]``) to the end of the file (*file_size*
+    bytes now), point ``hdr[0x28]`` at it and leave the trailer (:data:`MOVED_TABLE_MAGIC`)
+    a later build puts it back by (PAD-1715).
+
+    Godzilla LE 1.16's program reaches the table only through ``container_ptr(cat, 5)``
+    = base + ``hdr[0x28]`` (the resolver, ``0x43c128``, its one caller), and a slot is
+    whitened by its index (:func:`slot_vf2_offset`), not its offset: the copy resolves every
+    sound id as the table did.  Its old place is then free for the category list."""
+    h = bytearray(image_header)
+    if table_moved(h):
+        return {}, bytes(h)
+    table = struct.unpack_from("<I", h, HDR_FRAG_TABLE)[0]
+    data = struct.unpack_from("<I", h, HDR_DATA)[0]
+    if len(table_bytes) != data - table:
+        raise SoundBankError("image.bin's fragment table is %d bytes, not the %d its header "
+                             "says" % (len(table_bytes), data - table))
+    at = -(-int(file_size) // MOVED_TABLE_ALIGN) * MOVED_TABLE_ALIGN
+    end = at + len(table_bytes) + 12
+    if end > MAX_IMAGE_BYTES:
+        raise SoundBankError("image.bin would pass 2 GiB with its fragment table moved to "
+                             "its end")
+    struct.pack_into("<I", h, HDR_FRAG_TABLE, at)
+    trailer = MOVED_TABLE_MAGIC + struct.pack("<II", table, int(file_size))
+    return ({int(file_size): b"\x00" * (at - int(file_size)) + bytes(table_bytes) + trailer,
+             HDR_FRAG_TABLE: struct.pack("<I", at)}, bytes(h))
+
+
+def fragment_table_unmove(path):
+    """Put a fragment table :func:`fragment_table_move` moved back in its place and cut
+    ``image.bin`` back to its size before the move (a build appends records and rewrites the
+    directory at the file's end, where the moved table is).  Ids the list names past the
+    table's home room are dropped: the build that follows names its banks again.
+    ``None`` when the table was not moved, else the dropped category ids."""
+    with open(path, "r+b") as f:
+        h = bytearray(f.read(0x200))
+        if len(h) < HDR_DATA + 4 or not table_moved(h):
+            return None
+        table = struct.unpack_from("<I", h, HDR_FRAG_TABLE)[0]
+        data = struct.unpack_from("<I", h, HDR_DATA)[0]
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(table)
+        blob = f.read(size - table)
+        if len(blob) < 12 or blob[-12:-8] != MOVED_TABLE_MAGIC:
+            raise SoundBankError("image.bin's fragment table is past its data block and not "
+                                 "where this app moves it")
+        home, before = struct.unpack("<II", blob[-8:])
+        if home >= data or len(blob) - 12 != data - home:
+            raise SoundBankError("image.bin's moved fragment table does not fit its home")
+        count = struct.unpack_from("<I", h, IMG_CAT_COUNT)[0]
+        keep = max(0, min(count, (home - IMG_CAT_IDS) // 4))
+        dropped = [struct.unpack_from("<I", h, IMG_CAT_IDS + 4 * i)[0]
+                   for i in range(keep, count)]
+        f.seek(home)
+        f.write(blob[:-12])
+        f.seek(HDR_FRAG_TABLE)
+        f.write(struct.pack("<I", home))
+        f.seek(IMG_CAT_COUNT)
+        f.write(struct.pack("<I", keep))
+        f.truncate(before)
+    return dropped
 
 
 def next_category_ids(ids, taken=(), n=1):

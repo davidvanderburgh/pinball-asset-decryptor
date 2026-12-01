@@ -504,6 +504,11 @@ LOOP_STEP = 441
 #: so a mode never reaches it. Seconds past the mode's time, and the longest record made that way.
 BED_MARGIN_S = 3
 BED_MAX_S = 150
+#: PAD-1715: a loop at least this long is repeated only as far as the record it copies needs
+#: (:func:`loop_wav`'s *floor_frames*), not past the mode: its own restart comes once in two
+#: minutes or more, as the game's own tunes' do. A 149.2 s video mode track tiled twice to pass
+#: the 150 s above was 52 MB of a sound bank, and the banks the game holds at once overran memory.
+LONG_LOOP_S = 120
 
 
 def bed_min_frames(mode_seconds, stock_length=0):
@@ -551,7 +556,7 @@ def _edge_fades(pcm16, ch, ms):
     return np.clip(np.round(a), -32768, 32767).astype("<i2").tobytes()
 
 
-def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0):
+def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0, floor_frames=None):
     """Write *src* as a SEAMLESS loop, repeated whole until it is at least *min_frames_44k*
     frames at 44.1 kHz (item 150 follow-up: a mode's music bed must loop with no click).
 
@@ -564,7 +569,9 @@ def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0):
       *xfade_ms* crossfaded (equal power) onto the head, so the end flows into the start;
     - repeated whole, so every tile seam and the record's own loop are that same seam;
     - with *edge_ms* (a mode's bed: :data:`BED_EDGE_MS`), the whole record fades in at its head and
-      out at its tail, so the bed never ENTERS with a step; its own loop point becomes a dip.
+      out at its tail, so the bed never ENTERS with a step; its own loop point becomes a dip;
+    - with *floor_frames* (the record it copies, which it must outlast), a loop of
+      :data:`LONG_LOOP_S` or more is repeated only past that floor (PAD-1715).
     Returns ``(repeats, loop_frames)``. Raises :class:`ModeSoundError` for a WAV too short to
     loop (under 0.5 s)."""
     import math
@@ -604,6 +611,8 @@ def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0):
         body[:x] = a[:x] * np.sqrt(w) + a[best_l:best_l + x] * np.sqrt(1.0 - w)
     loop = len(body)
     reps = max(1, int(math.ceil(min_frames_44k / float(loop))))
+    if floor_frames is not None and loop >= LONG_LOOP_S * 44100:
+        reps = max(1, int(math.ceil(int(floor_frames) / float(loop))))
     pcm = np.clip(np.round(body), -32768, 32767).astype("<i2").tobytes()
     whole = pcm * reps
     if edge_ms:
@@ -847,7 +856,8 @@ def build_bank(game_elf, stock_image, out_image, sounds, work_dir, key_mask, log
             floor = int(byidx[idx]["length"]) - BLOCK + 1
             if is_music:
                 looped = os.path.join(work_dir, "music_%d_loop.wav" % idx)
-                reps, loop = loop_wav(wav, looped, bed_min_frames(secs, floor), edge_ms=BED_EDGE_MS)
+                reps, loop = loop_wav(wav, looped, bed_min_frames(secs, floor), edge_ms=BED_EDGE_MS,
+                                      floor_frames=floor)
                 log("%s: %s made a seamless %.3f s loop, repeated %d time(s) to fill the record"
                     % (what, os.path.basename(wav), loop / 44100.0, reps))
                 wav = looped

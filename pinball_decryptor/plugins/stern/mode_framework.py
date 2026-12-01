@@ -829,6 +829,40 @@ def plain_lines(books, add, prog=None):
     return out
 
 
+#: PAD-1715: the audit a mystery award counts, on every Spike 2 build that has one (Godzilla 1.16: id 190)
+MYSTERY_AUDIT = "AUD_MYSTERY_AWARDS"
+
+
+def mystery_lines(elf, port_text):
+    """PAD-1715: the port lines for the game's mystery award as an event a mode can start on - `event mystery_award
+    site audit_add arg <id>`, the id this build's own program gives AUD_MYSTERY_AWARDS (the runtime counts an event
+    each time the audit add is called with it), with the audit add's site where the port has none. [] when the port
+    names the event already, or the program has no audit add or no mystery audit (a title with no mystery); never
+    raises."""
+    if re.search(r"^event\s+mystery_award\s", port_text or "", re.M):
+        return []
+    try:
+        from . import stock_scan_c as SC
+        from .portchallenge import Elf
+        prog = S.Program(elf)
+        ids = {n: i for i, n in SC.audit_ids(prog)[1].items() if n}
+        aid = ids.get(MYSTERY_AUDIT)
+        if aid is None:
+            return []
+        out = ["# PAD-1715: the game's mystery award (its %s audit, counted through the audit add) as an event"
+               % MYSTERY_AUDIT]
+        if not re.search(r"^site\s+audit_add\s", port_text or "", re.M):
+            add = audit_add(Elf(elf))
+            if not add:
+                return []
+            out.append("site  audit_add              0x%08x 0x%08x 0x%08x" % (add, prog.word(add) or 0,
+                                                                            prog.word(add + 4) or 0))
+        out.append("event mystery_award   site audit_add arg %d" % aid)
+        return out
+    except Exception:                                    # noqa: BLE001
+        return []
+
+
 def plain_lines_for(elf, port_text):
     """The plain-C books lines *port_text* lacks (as :func:`lines_for`), one by one - PAD-715: a port with some modes'
     books gets the others' (a derived port with the base's audit add site); never raises. PAD-747: and the game's other

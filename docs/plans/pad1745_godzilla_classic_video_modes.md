@@ -16,7 +16,7 @@ the Pinball Primer pages for both, the Dracula manual. Neither describes exact d
 - **Fish Tales (Williams 1992)**: waterskiers cross the screen in three rows, near, middle and far; the launch
   handle's button (and, unannounced, the flippers) fires a torpedo, which takes time to arrive, so you lead them.
   20 seconds, 20 torpedoes, 20 targets. Near 500K, middle 1M, far 1.5M; 15 to 19 hits 10M, all 20 20M. After a few
-  far-row hits the next far one is an "EB" (extra ball); missed, it can come round again. It ends when the time or the
+  far-row hits the next far one is an "EB" (extra ball); missed, it is gone (PAD-1715: it crosses once). It ends when the time or the
   torpedoes run out, and pays what you hit.
 - **Bram Stoker's Dracula (Williams 1993)**: werewolves come from the left, the right or both, growing as they come
   and baring their teeth at the last. The left flipper shoots left, the right flipper right. Five more bullets than
@@ -28,7 +28,7 @@ the Pinball Primer pages for both, the Dracula manual. Neither describes exact d
 
 | Mode | After | How it plays |
 |---|---|---|
-| Godzilla: Torpedo Bay (`gz_torpedo_bay`) | Fish Tales | A sunny bay; the monster wades at the foot of it, seen from behind. Patrol boats (near), gunboats (middle) and destroyers (far) cross in three rows, alternate rows the other way. Any button fires an atomic torpedo straight up the bay; it runs at 600 px/s, so you lead the boat. 20 s, 20 torpedoes, 19 boats and the EB tug. Near 500, middle 1000, far 1500; 15 hits +10000, 20 hits +10000 more. Three far hits bring a yellow tug flying an EB flag along the far row: hit, it lights an add-a-ball; missed, it comes round again 1.5 s later. Ends when the clock or the rack is empty, never lost. |
+| Godzilla: Torpedo Bay (`gz_torpedo_bay`) | Fish Tales | A sunny bay; the monster wades at the foot of it, seen from behind. Patrol boats (near), gunboats (middle) and destroyers (far) cross in three rows, alternate rows the other way. Any button fires an atomic torpedo straight up the bay; it runs at 600 px/s, so you lead the boat. 20 s, 20 torpedoes, 19 boats and the EB tug. Near 500, middle 1000, far 1500; 15 hits +10000, 20 hits +10000 more. Three far hits bring a yellow tug flying an EB flag along the far row: hit, it lights an add-a-ball with a sound of its own; missed, it is gone (it crosses once, PAD-1715). Every shot, hit and miss has a sound. Ends when the clock or the rack is empty, never lost. |
 | Godzilla: Blood Moon (`gz_blood_moon`) | Dracula | A castle under a blood moon; the monster stands in the middle of the road. Twelve beasts come from either side, a game kind of "defend": the left flipper breathes fire to the left at the nearest one there, the right to the right; the monster turns to face each as it closes in. Seventeen breaths. A beast grows as it crosses three marks (far, middle, near with its fangs bared): 100 for a kill, +400 past the middle mark, +500 more past the near one. One that reaches the monster, or a flipper pressed with no breath left, loses. Won pays 5000 a play growing 100% a level (five levels, each 12% faster), 2000 for every breath left, and an add-a-ball. |
 
 Both are one screen between an intro and a won or lost clip, as the originals were.

@@ -531,3 +531,6 @@ site show_stop_number     0x001c34f0 0xe92d4070 0xe3026a90   # (n): every show n
 value show_count          237
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            45 47 56 75 82 88 89 91 93 94 152 179 216
+# PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
+site  audit_add              0x0035ba40 0xe92d43f0 0xe2505000
+event mystery_award   site audit_add arg 188

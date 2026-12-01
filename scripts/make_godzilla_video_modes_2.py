@@ -11,7 +11,7 @@ sound synthesized, every clip rendered. Nothing is taken from either game: only 
                    time to get there, so you lead the boat. 20 seconds, 20 torpedoes, 20 targets. A boat pays more
                    the farther its row (1x, 2x, 3x); 15 hits pay an accuracy bonus and all 20 pay it twice; after
                    three far-row hits a tug flying the EB flag crosses the far row, and hitting it lights an
-                   add-a-ball (missed, it comes round again). It cannot be lost: it pays what you hit.
+                   add-a-ball, with a sound of its own (it crosses once: missed, it is gone). It cannot be lost: it pays what you hit.
   gz_blood_moon    after Bram Stoker's Dracula's video mode (Williams, 1993). Beasts come at the monster from the left
                    and the right; the left flipper breathes fire to the left, the right flipper to the right, at the
                    nearest one on that side. There are five more breaths than beasts. A beast pays more the closer it
@@ -23,6 +23,8 @@ import copy
 import os
 import shutil
 import sys
+
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -113,7 +115,7 @@ def torpedo_bay(out):
                      {"id": "eb", "type": "counter", "start": 0, "min": 0, "max": 9},
                      {"id": "misses", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "last", "type": "timer", "start": 0, "min": 0, "max": 5},
-                     {"id": "eb_again", "type": "timer", "start": 0, "min": 0, "max": 9}, dict(GM.REST)]
+                     dict(GM.REST)]
     doc["things"] = [
         {"id": "gz", "picture": "gz", "animation": "idle", "team": "scenery", "depth": 20},
         {"id": "magazine", "picture": "magazine", "team": "scenery", "depth": 0},
@@ -162,23 +164,21 @@ def torpedo_bay(out):
     # a miss runs on to the far shore: the first three hit the lighthouse, the rest go out at the horizon
     rules.append({"when": {"event": "touch", "a": "torpedo", "b": "horizon"},
                   "then": [{"do": "spawn", "target": "fizzle", "at": "a"}, {"do": "remove", "on": "a"},
-                           {"do": "change_value", "target": "misses", "value": 1}]})
+                           {"do": "change_value", "target": "misses", "value": 1}, {"do": "sound", "target": "miss"}]})
     for k in (1, 2, 3):
         rules.append({"when": {"event": "value_crosses", "a": "misses", "dir": "up", "value": k - 0.5},
                       "then": [{"do": "animate", "on": "all", "target": "lighthouse", "animation": "lh%d" % k},
                                {"do": "spawn", "target": "splash", "at": "xy", "x": A3.LIGHTHOUSE[0], "y": A3.LIGHTHOUSE[1] - 30},
                                {"do": "shake", "value": 3 + 3 * k}, {"do": "sound", "target": "boom"}]})
-    # three far-row hits bring the EB tug along the far row; missed, it comes round again
+    # three far-row hits bring the EB tug along the far row, once: missed, it is gone (David, PAD-1715)
     eb_in = {"do": "spawn", "target": "boat_eb", "at": "xy", "x": -170, "y": FAR_Y}
     rules += [
         {"when": {"event": "value_crosses", "a": "far", "dir": "up", "value": 2.5}, "then": [eb_in, {"do": "sound", "target": "horn"}]},
-        {"when": {"event": "leaves_screen", "a": "boat_eb"}, "then": [{"do": "set_value", "target": "eb_again", "value": 1.5}]},
-        {"when": {"event": "timer_ends", "a": "eb_again"}, "then": [eb_in, {"do": "sound", "target": "horn"}]},
         {"when": {"event": "touch", "a": "torpedo", "b": "boat_eb"},
          "then": [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
                   {"do": "score", "value": 2500}, {"do": "change_value", "target": "eb", "value": 1},
                   {"do": "change_value", "target": "hits", "value": 1},
-                  {"do": "flash", "colour": "#ffe14d"}, {"do": "sound", "target": "bonus"}]},
+                  {"do": "flash", "colour": "#ffe14d"}, {"do": "sound", "target": "extra"}]},
         # the accuracy bonus: 15 of the 20, and again for all 20
         {"when": {"event": "value_crosses", "a": "hits", "dir": "up", "value": 14.5},
          "then": [{"do": "score", "value": 10000}, {"do": "flash", "colour": "#ffffff"}, {"do": "sound", "target": "bonus"}]},
@@ -205,7 +205,9 @@ def torpedo_bay(out):
          "shadow": LINE + "a0", "gradient": "#ff7a1a"}]
     a["sounds"] = sounds(out, {"surf": (MS.song(150, 10, [(55, False), (60, False), (57, True), (62, False)], 45, intro_bars=1), 150, True)},
                          {"zap": ("laser", 0.6, "effect"), "boom": ("boom", 1.0, "effect"), "bonus": ("go", 1.0, "effect"),
-                          "horn": ("pickup", 0.9, "effect"), "roar": (roar(), 1.0, "callout")})
+                          "horn": ("pickup", 0.9, "effect"), "miss": ("miss", 0.9, "effect"),
+                          "extra": (extra_ball_sound(), 1.0, "effect"),
+                          "roar": (roar(), 1.0, "callout")})
     doc["cues"] = [{"on": "phase_start", "sound": "roar", "duck_music": True}]
     flow1(doc, "bay")
     doc["pays"] = {"multiplier_in": True, "start_score": 250000, "floor": 500000, "score_scale": 1000,
@@ -331,6 +333,21 @@ def blood_moon(out):
 
 
 MODES = [("gz_torpedo_bay", torpedo_bay), ("gz_blood_moon", blood_moon)]
+
+
+def extra_ball_sound():
+    """Hitting the EB tug: the hit's boom under a quick rising fanfare, so the extra ball is heard apart from the
+    boats and the accuracy bonus (PAD-1715)."""
+    n = int(1.5 * MS.RATE)
+    out = np.zeros(n)
+    MS.mix_at(out, 0.6 * MS.sfx("boom"), 0)
+    for i, m in enumerate((67, 72, 76, 79, 84)):
+        ln = int(0.16 * MS.RATE)
+        MS.mix_at(out, 0.26 * MS.osc("square", MS.hz(m), ln) * MS.env(ln, 0.003, 0.1), (0.1 + 0.07 * i) * MS.RATE)
+    ln = int(0.8 * MS.RATE)
+    for m in (84, 88, 91):
+        MS.mix_at(out, 0.16 * MS.osc("square", MS.hz(m), ln) * MS.env(ln, 0.004, 0.5), 0.45 * MS.RATE)
+    return np.clip(out, -1, 1)
 
 
 def main():

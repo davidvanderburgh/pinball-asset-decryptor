@@ -758,6 +758,7 @@ def merge(drafts, refs, tgt, game, version, family):
     framework = (mode_framework.lines_for(b, "\n".join(body))
                  + mode_framework.plain_lines_for(b, "\n".join(body))) if b else []   # plain-C: the modes' books
     framework += mode_framework.challenge_place_lines("\n".join(body + framework))     # challenges that are its modes
+    framework += mode_framework.mystery_lines(b, "\n".join(body + framework)) if b else []   # PAD-1715: the mystery
     if framework:
         body += [""] + framework
     return body, provenance, missing, notes

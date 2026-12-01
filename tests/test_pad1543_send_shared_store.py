@@ -310,3 +310,63 @@ def test_a_work_partition_too_small_for_the_new_image_is_refused():
         R.check_layout(target, MULTI_IMAGE)
     # a machine with the bigger one takes an image that needs less
     R.check_layout(_layout(StoreTarget(OLD, MENU_ROOT), MULTI_IMAGE), {**MULTI_IMAGE, 7: (59209728, 3788800)})
+
+
+# ---------------------------------------------------------------- PAD-1715: a machine booted into another image
+MULTI = "/var/volatile/multi"
+
+
+class BootedIntoImg1(StoreMachine):
+    """The boot menu booted image 1: the whole game partition at /var/volatile/multi, its img1 folder bound over
+    /games (codeselect's select.sh on a read-only system partition) - the Godzilla at the machine on 2026-12-01."""
+
+    def __init__(self, games, **kw):
+        super().__init__(games, **kw)
+        move = lambda p: MULTI + p[len(R.GAMES):] if p.startswith(R.GAMES + "/") else p  # noqa: E731
+        self.fs = {move(p): e for p, e in self.fs.items()}
+        self.ino = {move(p): n for p, n in self.ino.items()}
+        self.bound = {R.GAMES + p[len(MULTI) + len("/img1"):]: e for p, e in self.fs.items()
+                      if p.startswith(MULTI + "/img1/")}
+        self.fs.update(self.bound)          # what /games shows: image 1's folder alone
+
+    def mounts(self):
+        return [("/dev/root", "/"), ("/dev/mmcblk0p3", MULTI), ("/dev/mmcblk0p3", R.GAMES),
+                ("/dev/mmcblk0p7", "/var/volatile/work"), ("/dev/mmcblk0p5", "/data")]
+
+    def view(self, mount):
+        return {R.GAMES + p[len(MULTI):]: e[:2] for p, e in self.fs.items() if p.startswith(MULTI + "/")}
+
+    def remount(self, mount, rw):
+        # one partition under both names: writable at one, writable at the other
+        return super().remount(R.GAMES if mount == MULTI else mount, rw)
+
+    def _w(self, path):
+        return super()._w(R.GAMES + "/" if path.startswith(MULTI + "/") else path)
+
+
+def test_the_whole_game_partition_is_where_the_boot_menu_mounted_it():
+    """/proc/mounts of the Godzilla booted into its Heisei + Modes image, the primary image, and /mnt/multi."""
+    bound = [("/dev/root", "/"), ("/dev/mmcblk0p3", "/var/volatile/multi"), ("/dev/mmcblk0p3", "/games"),
+             ("/dev/mmcblk0p7", "/var/volatile/work"), ("/dev/mmcblk0p7", "/games/godzilla_le/x/scene.radium")]
+    assert R.games_partition_at(bound) == "/var/volatile/multi"
+    assert R.games_partition_at([("/dev/root", "/"), ("/dev/mmcblk0p3", "/games")]) == "/games"
+    assert R.games_partition_at([("/dev/mmcblk0p3", "/mnt/multi"), ("/dev/mmcblk0p3", "/games")]) == "/mnt/multi"
+    # a partition mounted there that isn't the one at /games (left over from another Send) is not it
+    assert R.games_partition_at([("/dev/mmcblk0p7", "/mnt/multi"), ("/dev/mmcblk0p3", "/games")]) == "/games"
+
+
+def test_a_machine_booted_into_another_image_is_compared_whole_and_needs_nothing():
+    """David's Godzilla, booted into Heisei + Modes, was told the card it already ran needed 21.4 GB: the Send
+    compared the whole partition with image 2's folder over /games and found the rest missing."""
+    m = BootedIntoImg1(OLD)
+    assert R.sync(StoreTarget(OLD), m) == "The machine already has this image."
+    assert m.events == []
+
+
+def test_a_new_version_sent_to_a_machine_booted_into_another_image_changes_the_whole_partition(monkeypatch):
+    monkeypatch.setattr(R, "DELTA_BLOCK", 1024)
+    m = BootedIntoImg1(OLD)
+    R.sync(StoreTarget(NEW), m)
+    assert m.view(R.GAMES) == as_fs(NEW)
+    assert m.fs[MULTI + "/img1/godzilla_le/video.mp4"][1] == NEW_VIDEO
+    assert m.fs[MULTI + "/godzilla_le/video.mp4"][1] == SHARED

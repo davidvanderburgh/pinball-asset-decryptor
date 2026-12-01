@@ -259,6 +259,8 @@ EVENT_LABELS = {
     "skill_shot": "the skill shot is made",
     "multiball_start": "a multiball starts",
     "multiball_end": "a multiball ends",
+    # PAD-1715: the game gives a mystery award (its AUD_MYSTERY_AWARDS audit counted, mode_framework.mystery_lines)
+    "mystery_award": "a mystery award is given",
     # PAD-428: James Bond 007 (LE/Pro 1.06): a film's four parts (henchman, villain, Q Branch, gadget) all done
     "film_dr_no": "Dr. No done",
     "film_frwl": "From Russia With Love done",
@@ -268,11 +270,15 @@ EVENT_LABELS = {
     "film_daf": "Diamonds Are Forever done",
 }
 
+#: PAD-1715: the event a mystery award raises (every Spike 2 build with a mystery: its audit counted)
+MYSTERY_EVENT = "mystery_award"
+
 #: Godzilla Pro 1.15's events, each one proven by a marked game in the emulator
 #: (item 147, event_probe.c and the runtime's own log).
 GODZILLA_PRO_1_15 = replace(GODZILLA_PRO_1_15, events=(
     "ball_start", "game_start", "ball_end", "bonus_start", "bonus_end", "tilt_warning",
-    "tilt", "game_over", "skill_shot", "multiball_start", "multiball_end"))
+    "tilt", "game_over", "skill_shot", "multiball_start", "multiball_end",
+    MYSTERY_EVENT))                          # PAD-1715: the right scoop's mystery award (its audit, emulator)
 
 #: PAD-1403: the cabinet buttons' shots, as its port gives them (profile_from_port)
 GODZILLA_PRO_1_15 = replace(GODZILLA_PRO_1_15, **dict(zip(("shots", "button_shots"), _CB.with_button_shots(
@@ -1151,7 +1157,8 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "transformers_mtmte_le-0.96/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 6 of 6, picked; START (challenge pick) as the ball started, launched for the player, a scoring shot awarded, the drain ended the ball with the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
 }
 #: the runtime's room for challenges of the modes' own (N_OWN_CHALLENGE): one MODE CHALLENGE entry holds them all
-CHALLENGE_FRAME_ROOM = 16
+#: (PAD-1715: 32, was 16 - David's 13 Heisei modes and four video modes, each a challenge of its own, are 17)
+CHALLENGE_FRAME_ROOM = 32
 
 
 def _challenge_menu(key, port):

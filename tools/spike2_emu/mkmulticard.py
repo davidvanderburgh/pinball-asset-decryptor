@@ -4010,6 +4010,14 @@ def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=Non
             ments = [e for e in debugfs_ls(p2_image, MEDIA_DIR) if e[4] not in (".", "..")]
             existing_media = [e[4] for e in ments]
             reclaim += sum(e[5] for e in ments)
+    if mode_sets is not None:
+        # PAD-1715: a list replaces every mode set p2 carries (mode_set_commands removes each file first), so the old
+        # sets' room is free again: counting only the menu's files refused re-injecting the same 120 MB of modes into
+        # a p2 that held them with 70 MB to spare
+        for sub, names in sorted((_existing_mode_sets(p2_image) or {}).items()):
+            d = "%s/%s" % (MODES_DIR, sub)
+            reclaim += sum(e[5] for e in debugfs_ls(p2_image, d)
+                           if e[4] in names and not statmod.S_ISDIR(e[1]))
     staged_bytes = sum(os.path.getsize(s) for (s, _c, _m) in items)
     # PAD-226: the extra images' own mode sets land on this p2 too
     staged_bytes += sum(len(data) for ms in (mode_sets or [])[1:] if carries_modes(ms)
@@ -5649,6 +5657,26 @@ def apply_bypass_fs(ops, prefix, deltas=None):
     return state, written, notes, gpath, spath
 
 
+def carry_bypass_record(old_im, tree, gpath, spath, written):
+    """The bypass record an updated tree keeps: the old image's, with the paths of now and the
+    digest of every file the bypass just wrote.  A game or .sidx the update REPLACED from the
+    source and the bypass left alone (the source came bypassed, its pair already agreeing)
+    holds the source's bytes, so the old image's bypass digest for it is dropped - left in,
+    verify holds the card to the replaced file's patched digest and fails it (PAD-1715: the
+    .sidx of a mode build's new image read FAIL against the old image's refreshed one)."""
+    by = dict(old_im.bypass or {}) if old_im is not None else {}
+    by["game_path"] = gpath
+    by["sidx_path"] = spath
+    for rel, sha in written.items():
+        by["game" if rel == gpath else "sidx"] = sha
+    for rel, key in ((gpath, "game"), (spath, "sidx")):
+        if not rel or rel in written or not by.get(key) or not tree.files.get(rel):
+            continue
+        if old_im is not None and old_im.tree.files.get(rel) != tree.files.get(rel):
+            by.pop(key, None)                     # replaced from the source: its digest is the source's
+    return by
+
+
 def adopt_written(ops, prefix, written):
     """After the bypass wrote a patched game / a refreshed .sidx into a store card's tree (a
     new inode each, tmp + rename), link them into the store under their own keys - or replace
@@ -6732,15 +6760,7 @@ def _update_locked(a, ts, card, dry):
                     states[i] = state
                     for line in notes:
                         say("image %d bypass: %s" % (i, line))
-                    by = dict(old_im.bypass or {}) if old_im is not None else {}
-                    by["game_path"] = gpath
-                    by["sidx_path"] = spath
-                    for rel, sha in written.items():
-                        by["game" if rel == gpath else "sidx"] = sha
-                    replaced = old_im is not None and old_im.tree.files.get(gpath) != tree.files.get(gpath)
-                    if gpath not in written and by.get("game") and tree.files.get(gpath) and replaced:
-                        by.pop("game", None)              # replaced from the source: its digest is the source's
-                    bypass_digests[i] = by
+                    bypass_digests[i] = carry_bypass_record(old_im, tree, gpath, spath, written)
                     for rel in written:
                         touched.setdefault(i, []).append(rel)
                     if store:

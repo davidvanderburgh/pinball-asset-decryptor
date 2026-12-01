@@ -145,6 +145,27 @@ HOME_S = _num("PAD_BALL_HOME_MS", 5000) / 1000.0
 #: the window off and restores the PAD-134 behaviour exactly.
 HUMAN_S = _num("PAD_BALL_HUMAN_MS", 60000) / 1000.0
 
+#: ★ PAD-1715: A BALL THE GAME LAUNCHES AFTER IT IS OVER IS NOBODY'S. A video
+#: mode played as a challenge keeps its ball in the shooter lane, and as the
+#: mode's end ends the ball the game plunges that ball to drain it; on a real
+#: machine, flippers off, it is home in a few seconds and the bonus follows.
+#: Here HUMAN_S kept it "in play" - David had pressed buttons in the mode - and
+#: the game sat ~50 s on a blank screen before its bonus. The mode runtime
+#: leaves dump/pad_ball_over as it ends the ball (rig only); a launch at or
+#: after that, with no trough feed since, rolls home DEAD_HOME_S later whoever
+#: is at the controls. A feed since means a new ball (the next player's turn):
+#: that one is theirs again.
+OVER_PATH = os.path.join(os.path.dirname(LED_PATH), "pad_ball_over")
+DEAD_HOME_S = _num("PAD_BALL_DEAD_HOME_MS", 2500) / 1000.0
+DEAD_WINDOW_S = 60.0
+
+
+def dead_launch(t0, over_at, last_feed, window=DEAD_WINDOW_S):
+    """Was a ball launched at `t0` the one the game plunges after ending the
+    ball at `over_at` (all on the feeder's clock)? Pure, for the tests."""
+    return (over_at is not None and over_at - 1.0 <= t0 < over_at + window
+            and not (last_feed is not None and last_feed > over_at))
+
 #: WHO COUNTS AS SOMEBODY PLAYING, on the SCRIPT side of the block - the
 #: source letters padsw.h lists, of the writers that are a person moving a
 #: switch rather than the rig moving one by itself.
@@ -343,6 +364,11 @@ class Feeder:
         #: read its whole history as one click.
         self.last_claim = None
         self.human_at = None
+        #: PAD-1715: when (feeder clock) the game last ended a ball, and the
+        #: marker's stamp as last seen - seeded on the first look, so a marker
+        #: left by an earlier run is not a ball ending now.
+        self.over_at = None
+        self.over_stamp = ()
         #: Whether the way home is currently being held for a person, so the
         #: line saying so is said once per hold rather than every poll.
         self.holding = False
@@ -667,6 +693,13 @@ class Feeder:
         if self.last_claim is not None and claim != self.last_claim:
             self.human_at = now
         self.last_claim = claim
+        self._ball_over(now)
+        if self.pending and dead_launch(self.pending[0][0], self.over_at, self.last_feed):
+            if now - self.pending[0][0] >= DEAD_HOME_S:
+                t0, _ = self.pending.pop(0)
+                self._home(m, now, t0, "the game's ball is over (flippers off) - the ball it launched rolled "
+                                       "home (%.1f s)")
+            return
         if not self.pending or not HOME_S:
             return
         if any(c != claim for _, c in self.pending):
@@ -688,6 +721,24 @@ class Feeder:
             return
         self.holding = False
         t0, _ = self.pending.pop(0)
+        self._home(m, now, t0, "launched ball came home untouched (%.1f s, nobody at the controls)")
+
+    def _ball_over(self, now):
+        """PAD-1715: note the mode runtime's dump/pad_ball_over as it changes."""
+        try:
+            st = os.stat(OVER_PATH).st_mtime_ns
+        except OSError:
+            st = None
+        if self.over_stamp == ():
+            self.over_stamp = st
+            return
+        if st is not None and st != self.over_stamp:
+            self.over_at = now
+            say("the game ended the ball - the next ball it launches without a new serve is nobody's to play")
+        self.over_stamp = st
+
+    def _home(self, m, now, t0, said):
+        """Drain one launched ball (popped by the caller) back to the trough."""
         mrg = m[padsw.OFF_MRG:padsw.OFF_MRG + padsw.MAX_ID]
         lane_made = (self.lane is not None
                      and bool(padsw.merged(m, self.lane)))
@@ -697,11 +748,8 @@ class Feeder:
             self.extra += 1                         # home, behind the trough's last switch
             say("way home: the ball stopped behind the full trough (%d there)" % self.extra)
         elif self.run_plan(m, dplan, "way home:"):
-            say("launched ball came home untouched (%.1f s, nobody at the "
-                "controls)%s"
-                % (now - t0,
-                   ", %d still out" % len(self.pending) if self.pending
-                   else ""))
+            say((said % (now - t0))
+                + (", %d still out" % len(self.pending) if self.pending else ""))
 
 
 def main():

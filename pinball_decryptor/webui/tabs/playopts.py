@@ -22,6 +22,10 @@ INTRO = "Options for how the game itself plays and what it reports. Tick what yo
 #: icon. Co-op & Teams holds Nathan Hestley's grid and ALTERNATIVE MODES; the two co-op pages show only with the
 #: preview switch that shows co-op play (the Modes tab's)
 SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"), ("online", "Online co-op", "online"))
+#: ... and the banner, which says Insider Connected keeps working, says what the co-op pages cost (a game played as one
+#: of them stays off it; PAD-1443) whenever they are shown
+COOP_IC_NOTE = ("Co-op & Teams and Online co-op are the exception: a game played as co-op, a team game or an "
+                "Enhanced one stays off Insider Connected.")
 
 
 class PlayOptionsTab(TabService):
@@ -53,10 +57,14 @@ class PlayOptionsTab(TabService):
                 except Exception:                           # noqa: BLE001 - that option just stays as it was
                     pass
         subs = self._subs(project)
-        sub = self.get("sub") if hasattr(self, "get") else ""
+        try:
+            sub = self.get("sub") or ""
+        except Exception:                                   # noqa: BLE001 - no store yet: the tab itself
+            sub = ""
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
-        self.set(project=project, subs=subs, sub=sub, online=self._online(project))
+        self.set(project=project, subs=subs, sub=sub, online=self._online(project),
+                 coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
     def _coop_shown(self):
         try:

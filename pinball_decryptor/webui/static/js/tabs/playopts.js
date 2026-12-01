@@ -273,7 +273,7 @@ export default function PlayOptionsTab() {
   return html`<div class="page po-page">
     ${head ? html`<div class="pagehead"><div class="grow"><${Crumbs} name=${head[0]} /><h1 class="h1">${head[0]}</h1><p>${head[1]}</p></div></div>`
       : html`<${PageHead} title="Play options" sub=${p.intro} />`}
-    ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}<//></div>` : null}
+    ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}<//></div>` : null}
     ${!p.project ? html`<${Empty} icon="gear" title="No project">${p.none_why}<//>`
       : !any ? html`<${Empty} icon="gear" title="Nothing for this game">None of the play options is offered for this card's game.<//>`
       : sub === "handicap" ? html`<div class="po-grid"><${HandicapCard} s=${s} setLevels=${setLevels} /></div>`

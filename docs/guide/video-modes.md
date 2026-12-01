@@ -36,7 +36,9 @@ choice.
 
 Each starter's example art comes in two looks. **Simple** is plain drawn shapes, so it is easy to see what each picture
 is. **Detailed** is painted pictures made for the app, at the same sizes as the drawn ones: the game plays exactly the
-same, it just looks richer. Pick one with the **Example art** switch under the starters; each starter's picture shows
+same, it just looks richer.
+
+Pick one with the **Example art** switch under the starters; each starter's picture shows
 the look you picked. Change your mind later with the same switch on the Video modes tab. Every picture and clip you
 have not swapped yet changes; anything you have swapped stays yours. Undo takes a switch back.
 

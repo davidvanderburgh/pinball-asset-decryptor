@@ -118,16 +118,83 @@ html.bp-900 .sx-toc { display: none; }
 .sx-bar.ok i { background: var(--ok); }
 .sx-bar.warn i { background: var(--warn); }
 .sx-bar.err i { background: var(--err); }
-.sx-tree { max-height: 260px; min-height: 90px; overflow: auto; padding: 0 0 4px; }
-.sx-tree-hd { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; padding: 7px 14px; font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-weight: 600; background: var(--panel-2); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
-.sx-tree-hd span:last-child { text-align: right; }
-.sx-tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px; width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; padding: 6px 14px; cursor: pointer; border-bottom: 1px solid var(--line); }
-.sx-tree-row span:last-child { text-align: right; color: var(--ink-2); }
+/* Manage disk space (PAD-1753).  The window keeps one height and its body does not shrink its parts: before, a
+   normal-height window squeezed every section and the list fell to a row and a half.  Three tabs instead of one long
+   scroll; the list takes the room that is left. */
+.modal.sx-disk { width: min(920px, 100%); height: min(940px, calc(100vh - 48px)); }
+.modal.sx-disk > .bd { flex: 1 1 auto; }
+.modal.sx-disk > .bd > * { flex: 0 0 auto; }
+.modal.sx-disk .sx-p { color: var(--ink); }
+.sx-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sx-meter { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); min-width: 0; }
+.sx-meter-l { font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; }
+.sx-meter-v { font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.sx-meter-f { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--ink-2); min-height: 17px; }
+.sx-meter.warn .sx-meter-p { color: var(--warn); font-weight: 600; }
+.sx-meter.err .sx-meter-p { color: var(--err); font-weight: 600; }
+.sx-meter.err { border-color: var(--err); }
+/* folder tabs: the open tab and the panel under it are one piece, so it is plain that the tab picks the page */
+.modal.sx-disk > .bd > .sx-book { flex: 1 1 auto; display: flex; flex-direction: column; margin-top: 4px; }
+.sx-disk-tabs { display: flex; align-items: flex-end; gap: 4px; padding: 0 12px; flex: none; position: relative; z-index: 1; }
+.sx-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 20px 9px; margin-bottom: -1px; font: inherit; font-size: 14.5px; font-weight: 600; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line); border-bottom-color: var(--line-2); border-radius: 10px 10px 0 0; cursor: pointer; }
+.sx-tab:hover { color: var(--ink); background: var(--panel-3); }
+.sx-tab.on { color: var(--ink); background: var(--bg-2); border-color: var(--line-2); border-bottom-color: var(--bg-2); padding-top: 11px; box-shadow: inset 0 3px 0 var(--accent); cursor: default; }
+.sx-tab.on svg { color: var(--accent); }
+.sx-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.sx-folder { flex: 1 1 0; display: flex; flex-direction: column; gap: 10px; min-height: 340px; overflow: auto; padding: 12px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 10px; }
+.sx-folder > * { flex: 0 0 auto; }
+.sx-auto { padding: 8px 14px; gap: 2px; }
+ul.sx-more { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+/* (max-height / padding / overflow: the Open-project list is a .sx-list too, capped at 180 px) */
+.sx-folder > .sx-list { flex: 1 1 auto; min-height: 250px; max-height: none; padding: 0; overflow: visible; display: flex; flex-direction: column; gap: 8px; }
+.sx-list-ft { gap: 10px; }
+.sx-list-ft > .btn { flex: none; }
+.sx-picked { font-weight: 600; text-align: right; }
+.sx-tree { flex: 1 1 0; min-height: 0; overflow: auto; padding: 0 0 4px; }
+.sx-tree-hd, .sx-tree-row { display: grid; grid-template-columns: 18px 16px minmax(0, 1fr) 110px; gap: 10px; align-items: center; padding: 7px 14px; }
+.sx-tree-hd { font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; background: var(--panel-2); border-bottom: 1px solid var(--line-2); position: sticky; top: 0; z-index: 1; }
+.sx-tree-hd span:last-child, .sx-ts { text-align: right; }
+.sx-tree input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.sx-tree input[type=checkbox]:disabled { cursor: default; opacity: .45; }
+.sx-tree-row { color: var(--ink); font-size: 13.5px; cursor: pointer; border-bottom: 1px solid var(--line); }
 .sx-tree-row:hover { background: var(--panel-2); }
-.sx-tree-row.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
-.sx-tree-row.lv0 { font-weight: 600; font-family: var(--cond); font-size: 14px; }
-.sx-tree-row.lv1 { padding-left: 32px; }
-.sx-tree-row.lv2 { padding-left: 52px; color: var(--ink-2); }
+.sx-tree-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sx-tree-row.sel { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.sx-tree-row.lv0 { background: var(--bg-2); padding-top: 8px; padding-bottom: 8px; align-items: start; }
+.sx-tree-row.lv0.sel { background: var(--sel); }
+.sx-tree-row.lv0 .sx-tn-1 { font-family: var(--cond); font-weight: 600; font-size: 15px; }
+.sx-tree-row.lv0 .sx-ts { font-weight: 600; font-size: 14px; }
+.sx-tree-row.lv0 > input, .sx-tree-row.lv0 > .sx-tw { margin-top: 2px; }
+.sx-tree-row.lv1 { padding-left: 34px; }
+.sx-tree-row.lv1 .sx-tn-1 { font-weight: 600; }
+.sx-tree-row.lv2 { padding-left: 62px; padding-top: 5px; padding-bottom: 5px; }
+.sx-tree-row.live { cursor: default; }
+.sx-tn { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sx-tn-1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sx-tc { flex: none; font-size: 12px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 0 8px; font-family: var(--cond); font-weight: 500; }
+.sx-th { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
+.sx-ts { font-size: 13px; color: var(--ink); white-space: nowrap; }
+.sx-tw { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
+.sx-tw.has::before { content: ""; border: solid var(--ink-2); border-width: 0 2px 2px 0; padding: 3px; transform: rotate(-45deg); transition: transform .12s; }
+.sx-tw.has.open::before { transform: rotate(45deg) translate(-2px, -2px); }
+.sx-disks { padding: 0 0 2px; overflow: hidden; }
+.sx-disks-hd, .sx-disks-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 120px 110px 130px; gap: 12px; align-items: center; padding: 8px 14px; }
+.sx-disks-hd { font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); font-weight: 600; background: var(--panel-2); border-bottom: 1px solid var(--line-2); }
+.sx-disks-hd span:nth-child(n+3), .sx-disks-row > span:nth-child(n+3) { text-align: right; }
+.sx-disks-row { border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sx-disks-row:last-child { border-bottom: 0; }
+.sx-disks-row .mono { font-size: 13px; }
+.sx-disks-path { font-size: 11.5px !important; color: var(--ink-3); }
+.sx-disks .ok-ink { color: var(--ok); }
+.sx-acts { padding: 0; }
+.sx-act { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.sx-act:last-child { border-bottom: 0; }
+.sx-act > .btn { flex: none; }
+.sx-act-h { font-family: var(--cond); font-weight: 600; font-size: 15px; }
+html.bp-700 .sx-meters { grid-template-columns: minmax(0, 1fr); }
+html.bp-700 .sx-act { flex-direction: column; align-items: stretch; }
+html.bp-700 .sx-disks-hd, html.bp-700 .sx-disks-row { grid-template-columns: minmax(0, 1fr) 40px 90px; }
+html.bp-700 .sx-disks-hd span:nth-child(n+4), html.bp-700 .sx-disks-row > span:nth-child(n+4) { display: none; }
 /* was @media (max-width: 700px) */
 html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 

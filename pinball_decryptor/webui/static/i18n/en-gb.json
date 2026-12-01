@@ -826,5 +826,7 @@
 "– {}: canceled, left as it was": "– {}: cancelled, left as it was",
 "”) everywhere. Its color switch is not changed: off, nothing is baked in.": "”) everywhere. Its colour switch is not changed: off, nothing is baked in.",
 "• Doing so WILL LIKELY VOID YOUR WARRANTY. Manufacturers are under no obligation to honor warranty claims on machines running unsigned, third-party, or user-modified code.": "• Doing so WILL LIKELY VOID YOUR WARRANTY. Manufacturers are under no obligation to honour warranty claims on machines running unsigned, third-party, or user-modified code.",
-"✓ {} ← the game's own clip, its own colors (No change)": "✓ {} ← the game's own clip, its own colours (No change)"
+"✓ {} ← the game's own clip, its own colors (No change)": "✓ {} ← the game's own clip, its own colours (No change)",
+"Left by crashed or canceled runs, or by one still going. Safe to delete.": "Left by crashed or cancelled runs, or by one still going. Safe to delete.",
+"Leftovers from crashed or canceled runs go once nothing has used them for a day.": "Leftovers from crashed or cancelled runs go once nothing has used them for a day."
 }

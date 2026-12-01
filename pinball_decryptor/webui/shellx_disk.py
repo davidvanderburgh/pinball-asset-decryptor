@@ -34,21 +34,29 @@ LOC_LABEL = {
     LOC_EMU: "Spike 2 emulator card cache",
 }
 
-INTRO = ("The tools stage their work in WSL (Chicago Gaming, Dutch Pinball, "
-         "Barrels of Fun, Jersey Jack) and in the Windows temp folder "
-         "(Stern, plus render/ffmpeg scratch); the Emulate tabs keep the "
-         "games they unpacked, their last runs and their own Python in WSL; "
-         "and the Spike 2 emulator keeps whole cards cached on its own disk. "
-         "The app keeps all of it in check by itself (below); this window is "
-         "for seeing where the space went, or for freeing more now.")
-TREE_NOTE = ("Select rows to remove, or use “Clean all”. Finished runs clean "
-             "up after themselves, so the staging rows here are from crashed "
-             "or canceled runs, or from runs still going. The emulators' files "
-             "and cached cards are different: they are meant to be there, and "
-             "deleting one costs time on the next Start (the game is unpacked "
-             "again, the emulator's Python installed again). An emulator whose "
-             "game is running is left alone; saved settings and high scores "
-             "are never listed.")
+#: PAD-1753: what each group of the list is, and what deleting from it costs:
+#: a line under the group's name, instead of one paragraph above the list
+LOC_HINT = {
+    LOC_WSL: "Left by crashed or canceled runs, or by one still going. "
+             "Safe to delete.",
+    LOC_RIG: "Unpacked games and the emulators' own Python. They are meant "
+             "to be there: deleting one makes its next Start slower.",
+    LOC_HOST: "Left by crashed or canceled runs, or by one still going. "
+              "Safe to delete.",
+    LOC_EMU: "Whole cards kept so a game boots fast. They are meant to be "
+             "there: deleting one makes its next boot slower.",
+}
+#: the three meters at the top of the window
+BAR_LABEL = {
+    LOC_WSL: "The app's Linux (WSL)",
+    LOC_HOST: "Windows temp drive",
+    LOC_EMU: "Spike 2 card disk",
+}
+
+INTRO = ("Where the app's space went, and a way to free more now. The app "
+         "keeps all of this in check by itself.")
+TREE_NOTE = ("Tick what to remove. Saved settings and high scores are never "
+             "listed, and a game that is running is left alone.")
 #: PAD-1600: how long the PC must be left alone before the open app gives
 #: space back (core/disk_giveback.QUIET_IDLE_S; kept here so the window's
 #: sentence needs no import of the give-back at load), and how often it looks
@@ -56,36 +64,45 @@ _GIVEBACK_IDLE_S = 10 * 60
 GIVEBACK_POLL_MS = 5 * 60 * 1000
 #: PAD-613: what the automatic clean-up (core/space_keeper.py) does - the
 #: numbers are its own, so the sentence cannot drift from the code.
-AUTO_NOTE = (
+#: PAD-1753: one point a line (the window lists them); AUTO_NOTE is the same
+#: words as one paragraph.
+AUTO_POINTS = (
     "Leftovers from crashed or canceled runs go once nothing has used them "
-    "for a day. An emulator's unpacked game, and a cached Spike 2 card, go "
+    "for a day.",
+    "An emulator's unpacked game, and a cached Spike 2 card, go "
     "after %d days unplayed — and the least recently played go first "
-    "whenever the app's Linux has under %d GB of room left. Nothing in use "
-    "is touched, nor settings, high scores or save states. The space freed "
-    "inside the app's Linux disks goes back to Windows by itself once a disk "
-    "holds %d GB or %d%% of its size more than it uses, whichever is "
-    "larger: looked at daily, and straight after a clean-up that frees more "
-    "than that. It happens when you close the app, or while it stays open "
-    "once the PC has been left alone for %d minutes, and only when nothing "
-    "is running in Linux."
+    "whenever the app's Linux has under %d GB of room left."
     % (space_keeper.UNUSED_SECS // 86400,
-       space_keeper.FLOOR_BYTES // 1024 ** 3,
-       space_keeper.GIVEBACK_SLACK_BYTES // 1024 ** 3,
-       round(space_keeper.GIVEBACK_SLACK_SHARE * 100),
-       _GIVEBACK_IDLE_S // 60))
-RESIZE_NOTE = ("Set how large the WSL virtual disk may grow. Increase it when "
-               "an extract needs more room than WSL has (the biggest titles "
-               "can need 20+ GiB); the disk only uses real space as it fills. "
-               "Shrinking is allowed down to what's already in use. No "
-               "Administrator needed.")
+       space_keeper.FLOOR_BYTES // 1024 ** 3),
+    "Nothing in use is touched, nor settings, high scores or save states.",
+    "The space freed inside the app's Linux disks goes back to Windows by "
+    "itself once a disk holds %d GB or %d%% of its size more than it uses, "
+    "whichever is larger: looked at daily, and straight after a clean-up "
+    "that frees more than that."
+    % (space_keeper.GIVEBACK_SLACK_BYTES // 1024 ** 3,
+       round(space_keeper.GIVEBACK_SLACK_SHARE * 100)),
+    "It happens when you close the app, or while it stays open "
+    "once the PC has been left alone for %d minutes, and only when nothing "
+    "is running in Linux." % (_GIVEBACK_IDLE_S // 60),
+)
+AUTO_NOTE = " ".join(AUTO_POINTS)
+RESIZE_NOTE = ("Set how large the WSL disk may grow. Raise it when an "
+               "extract needs more room (the biggest titles can need 20+ "
+               "GiB); the disk only takes real space as it fills.")
 #: PAD-819: users with a small C: asked whether WSL can use another drive.
-MOVE_NOTE = ("Everything the app keeps in WSL lives in virtual-disk files on "
-             "a Windows drive, normally C:. Move them to a roomier drive; "
-             "WSL is shut down while they move, and the app finds them there "
-             "from then on. No Administrator needed.")
+MOVE_NOTE = ("Move the app's virtual disks off a full drive to a roomier "
+             "one. WSL is shut down while they move, and the app finds them "
+             "there from then on.")
 RECLAIM_NOTE = ("Deleting WSL staging frees space inside WSL but doesn't "
                 "return it to Windows. Compact the virtual disk to hand it "
                 "back.")
+#: PAD-1753: the line beside the Reclaim button once the disks are listed in
+#: the table above it (the long form stays in reclaim_note)
+RECLAIM_SHORT = ("Compacts the disks so the room they no longer use goes "
+                 "back to Windows. WSL is shut down for a few minutes. The "
+                 "app also does this by itself, when you close it or leave "
+                 "the PC alone.")
+NO_ADMIN = "None of these need Administrator."
 
 
 def _probes_allowed():
@@ -335,6 +352,9 @@ class DiskMixin:
             "vhdx": None, "place": [],
             "view": {"intro": INTRO, "tree_note": TREE_NOTE,
                      "auto_note": AUTO_NOTE,
+                     "auto_points": list(AUTO_POINTS),
+                     "reclaim_short": RECLAIM_SHORT, "no_admin": NO_ADMIN,
+                     "disks": [], "low": [],
                      "auto_summary": space_keeper.summary(),
                      "can_tidy": False,
                      "auto_on": space_keeper.auto_enabled(),
@@ -342,13 +362,16 @@ class DiskMixin:
                      "move_note": MOVE_NOTE, "move_where": "",
                      "bars": [
                          {"key": LOC_WSL, "text": "Checking WSL…",
-                          "pct": None},
+                          "label": BAR_LABEL[LOC_WSL],
+                          "amount": "Checking…", "pct": None},
                          {"key": LOC_HOST,
                           "text": "Checking Windows temp drive…",
-                          "pct": None},
+                          "label": BAR_LABEL[LOC_HOST],
+                          "amount": "Checking…", "pct": None},
                          {"key": LOC_EMU,
                           "text": "Checking the Spike 2 emulator cache…",
-                          "pct": None}],
+                          "label": BAR_LABEL[LOC_EMU],
+                          "amount": "Checking…", "pct": None}],
                      "rows": [], "status": "", "busy": False,
                      "can_clean_all": False, "can_reclaim": False,
                      "can_resize": False, "can_move": False,
@@ -386,6 +409,8 @@ class DiskMixin:
         my_id = self._disk_scan_id
         bars = [dict(b) for b in d["view"]["bars"]]
         bars[0]["text"] = "Checking WSL…"
+        bars[0]["amount"] = "Checking…"
+        bars[0]["free"] = bars[0]["full"] = ""
         self._disk_view(bars=bars)
         self._disk_busy(True, "Scanning…")
         allowed = _probes_allowed()
@@ -434,40 +459,91 @@ class DiskMixin:
                          daemon=True).start()
         return True
 
+    @staticmethod
+    def _bar(key, label, text, u=None, amount=""):
+        """One meter: ``text`` is the whole sentence; ``label`` / ``amount``
+        / ``free`` / ``full`` are its parts, as the window's tiles draw
+        them."""
+        bar = {"key": key, "label": label, "text": text, "pct": None,
+               "amount": amount, "free": "", "full": ""}
+        if u:
+            bar["pct"] = u["pct"]
+            bar["amount"] = "%s of %s" % (_fmt(u["used"]), _fmt(u["total"]))
+            bar["free"] = "%s free" % _fmt(u["free"])
+            bar["full"] = "%d%% full" % u["pct"]
+        return bar
+
     def _bar_texts(self):
         d = self._disk
         u = d["usage"]
         bars = []
         w = u[LOC_WSL]
         if d["wsl_ok"] and w:
-            bars.append({"key": LOC_WSL, "pct": w["pct"],
-                         "text": "WSL disk: %s used of %s  (%s free, %d%%)"
-                         % (_fmt(w["used"]), _fmt(w["total"]),
-                            _fmt(w["free"]), w["pct"])})
+            bars.append(self._bar(
+                LOC_WSL, BAR_LABEL[LOC_WSL],
+                "WSL disk: %s used of %s  (%s free, %d%%)"
+                % (_fmt(w["used"]), _fmt(w["total"]),
+                   _fmt(w["free"]), w["pct"]), w))
         else:
-            bars.append({"key": LOC_WSL, "pct": None,
-                         "text": "WSL: not available — %s" % d["wsl_msg"]})
+            bars.append(self._bar(
+                LOC_WSL, BAR_LABEL[LOC_WSL],
+                "WSL: not available — %s" % d["wsl_msg"],
+                amount="Not available — %s" % d["wsl_msg"]))
         h = u[LOC_HOST]
         if h:
-            bars.append({"key": LOC_HOST, "pct": h["pct"],
-                         "text": "Windows temp drive (%s): %s used of %s  "
-                                 "(%s free, %d%%)"
-                         % (h["drive"], _fmt(h["used"]), _fmt(h["total"]),
-                            _fmt(h["free"]), h["pct"])})
+            bars.append(self._bar(
+                LOC_HOST, "Windows temp drive (%s)" % h["drive"],
+                "Windows temp drive (%s): %s used of %s  "
+                "(%s free, %d%%)"
+                % (h["drive"], _fmt(h["used"]), _fmt(h["total"]),
+                   _fmt(h["free"]), h["pct"]), h))
         else:
-            bars.append({"key": LOC_HOST, "pct": None,
-                         "text": "Windows temp drive: unknown"})
+            bars.append(self._bar(LOC_HOST, BAR_LABEL[LOC_HOST],
+                                  "Windows temp drive: unknown",
+                                  amount="Unknown"))
         e = u[LOC_EMU]
         if e:
-            bars.append({"key": LOC_EMU, "pct": e["pct"],
-                         "text": "Spike 2 emulator disk: %s used of %s  "
-                                 "(%s free, %d%%)"
-                         % (_fmt(e["used"]), _fmt(e["total"]),
-                            _fmt(e["free"]), e["pct"])})
+            bars.append(self._bar(
+                LOC_EMU, BAR_LABEL[LOC_EMU],
+                "Spike 2 emulator disk: %s used of %s  "
+                "(%s free, %d%%)"
+                % (_fmt(e["used"]), _fmt(e["total"]),
+                   _fmt(e["free"]), e["pct"]), e))
         else:
-            bars.append({"key": LOC_EMU, "pct": None,
-                         "text": "Spike 2 emulator cache: nothing cached"})
+            bars.append(self._bar(LOC_EMU, BAR_LABEL[LOC_EMU],
+                                  "Spike 2 emulator cache: nothing cached",
+                                  amount="Nothing cached"))
         return bars
+
+    def _disk_table(self):
+        """PAD-1753: the app's virtual disks as a table (which, where, how
+        large, how much of it is used, what Reclaim would give back) and
+        the file each one is, from the two scans that know."""
+        d = self._disk
+        # only where Reclaim itself speaks of them (_reclaim_body)
+        if not d["wsl_ok"] or not (d["vhdx"] or {}).get("path"):
+            return []
+        from ..core import wsl_place
+        place = {i.get("key"): i for i in d.get("place") or []}
+        out = []
+        for r in d.get("disks") or []:
+            kind = r.get("kind")
+            at = place.get("cardcache" if kind == "cache" else kind) or {}
+            drive = r.get("drive") or (
+                wsl_place.drive_of(at["path"]) if at.get("path") else "")
+            out.append({
+                "label": _disk_label(r), "drive": drive or "?",
+                "size": _fmt(r["size"]),
+                "used": _fmt(r["used"]) if r.get("used") is not None else "",
+                "back": _fmt(r["back"]) if r.get("back") else "",
+                "path": at.get("path", "")})
+        return out
+
+    def _low_notes(self):
+        """A warning apiece for a drive of the app's disks that is nearly
+        full (PAD-1708), for the top of the window."""
+        return [_low_sentence(drive, free, mark="")
+                for drive, free in self._disk.get("low") or []]
 
     def _disk_rows(self):
         """The tree, flattened: location → manufacturer → item, with the
@@ -482,7 +558,10 @@ class DiskMixin:
                 continue
             loc_id = "L:" + loc
             rows.append({
-                "id": loc_id, "level": 0,
+                "id": loc_id, "level": 0, "parent": "",
+                "name": LOC_LABEL[loc], "hint": LOC_HINT[loc],
+                "count": "%d item%s" % (
+                    len(loc_items), "" if len(loc_items) == 1 else "s"),
                 "text": "%s  —  %d item%s" % (
                     LOC_LABEL[loc], len(loc_items),
                     "" if len(loc_items) == 1 else "s"),
@@ -497,7 +576,8 @@ class DiskMixin:
                     reverse=True):
                 mid = "M:%s:%s" % (loc, mfr)
                 rows.append({
-                    "id": mid, "level": 1,
+                    "id": mid, "level": 1, "parent": loc_id,
+                    "name": mfr, "count": "%d" % len(items),
                     "text": "%s  (%d)" % (mfr, len(items)),
                     "size": _fmt(sum(e["size"] for e in items)),
                     "leaves": [[loc, e["path"]] for e in items]})
@@ -505,6 +585,8 @@ class DiskMixin:
                                 reverse=True):
                     rows.append({
                         "id": "I:%s:%s" % (loc, e["path"]), "level": 2,
+                        "parent": mid, "name": e["detail"],
+                        "live": bool(e.get("live")), "bytes": e["size"],
                         "text": e["detail"] + (
                             "  —  in use: stop its game first"
                             if e.get("live") else ""),
@@ -522,11 +604,13 @@ class DiskMixin:
         d = self._disk
         if not d["wsl_ok"]:
             return ("WSL isn't available, so there's no virtual disk to "
-                    "reclaim. (Windows temp cleanup above still applies.)")
+                    "reclaim. (Cleaning the Windows temp folder, on the "
+                    "Clean up tab, still applies.)")
         v = d["vhdx"] or {}
         if not v.get("path"):
             return ("Couldn't locate the WSL virtual disk, so reclaiming "
-                    "isn't available — staging cleanup above still works.")
+                    "isn't available — cleaning up staging, on the Clean "
+                    "up tab, still works.")
         rows = d.get("disks") or []
         if rows:
             # PAD-1708: every disk of the app's, not only its Linux
@@ -544,7 +628,7 @@ class DiskMixin:
                     "minutes (longer the first time for a disk an older version "
                     "made), no Administrator needed. The app also "
                     "does it by itself, when you close it or leave the PC "
-                    "alone (see Automatic clean-up above)."
+                    "alone (see the Clean up tab)."
                     % "\n".join(lines))
         extra = ""
         if v.get("reclaimable"):
@@ -553,8 +637,8 @@ class DiskMixin:
         return ("The WSL virtual disk occupies %s on your Windows drive.%s\n"
                 "Compacting shuts WSL down and takes a few minutes; no "
                 "Administrator needed. The app also does it by itself, when "
-                "you close it or leave the PC alone (see Automatic clean-up "
-                "above)." % (_fmt(v.get("size")), extra))
+                "you close it or leave the PC alone (see the Clean up tab)."
+                % (_fmt(v.get("size")), extra))
 
     def _disk_apply_scan(self, my_id, data):
         d = self._disk
@@ -603,7 +687,8 @@ class DiskMixin:
             "No leftover staging and no cached cards."
         self._disk_view(bars=self._bar_texts(), rows=self._disk_rows(),
                         reclaim_note=self._reclaim_text(),
-                        move_where=self._move_where())
+                        move_where=self._move_where(),
+                        disks=self._disk_table(), low=self._low_notes())
         self._disk_busy(False, status)
 
     # ------------------------------------------------------------------

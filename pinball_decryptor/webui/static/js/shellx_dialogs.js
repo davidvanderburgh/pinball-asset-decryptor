@@ -366,11 +366,98 @@ function MovePrompt({ spec, onDone }) {
   <//>`;
 }
 
+// PAD-1753: the same sizes the rows show (shellx_common.fmt_binary), for the total of what is ticked
+function fmtBinary(n) {
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + " GiB";
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + " MiB";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KiB";
+  return n + " B";
+}
+const leafIds = (r) => r.leaves.map((m) => "I:" + m[0] + ":" + m[1]);
+
+// PAD-1753: the leftovers as a list that can be read: location, then manufacturer, then item, each group folding
+// away under its total; a tick box per row (a group's ticks all of its items; an item whose game is running has
+// none), and what each location IS on a line of its own instead of in a paragraph above the list.
+function DiskTree({ rows, sel, setSel, busy }) {
+  const [fold, setFold] = useState({});         // id -> the user's own open / shut
+  const live = new Set(rows.filter((r) => r.live).map((r) => r.id));
+  const pickable = (r) => leafIds(r).filter((id) => !live.has(id));
+  // a long list opens to the manufacturers' totals; a short one, and a group of one or two, shows its items
+  const few = rows.length <= 14;
+  const isOpen = (r) => (r.id in fold ? fold[r.id] : r.level === 0 || few || r.leaves.length <= 2);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const shown = (r) => {
+    for (let p = byId.get(r.parent); p; p = byId.get(p.parent)) if (!isOpen(p)) return false;
+    return true;
+  };
+  const flip = (r) => setFold({ ...fold, [r.id]: !isOpen(r) });
+  const tick = (r) => {
+    const ids = pickable(r);
+    if (!ids.length) return;
+    const next = new Set(sel);
+    if (ids.every((id) => next.has(id))) ids.forEach((id) => next.delete(id));
+    else ids.forEach((id) => next.add(id));
+    setSel(next);
+  };
+  const all = { id: "", level: -1, leaves: rows.filter((r) => r.level === 2).map((r) => r.leaves[0]) };
+  const box = (r, label) => {
+    const ids = pickable(r);
+    const n = ids.filter((id) => sel.has(id)).length;
+    return html`<input type="checkbox" aria-label=${label} checked=${!!ids.length && n === ids.length}
+      disabled=${busy || !ids.length} ref=${(el) => { if (el) el.indeterminate = n > 0 && n < ids.length; }}
+      onClick=${(e) => e.stopPropagation()} onChange=${() => tick(r)} />`;
+  };
+  return html`<div class="card sx-tree" role="tree" aria-label="Location / manufacturer / item">
+    <div class="sx-tree-hd"><span class="sx-tw"></span>${box(all, "Everything")}
+      <span>Location / manufacturer / item</span><span>Size</span></div>
+    ${rows.length ? rows.filter(shown).map((r) => {
+      const group = r.level < 2;
+      const on = pickable(r).some((id) => sel.has(id));
+      return html`<div role="treeitem" aria-level=${r.level + 1} aria-selected=${on}
+          aria-expanded=${group ? isOpen(r) : undefined} tabindex="0"
+          class=${cx("sx-tree-row", "lv" + r.level, on && "sel", r.live && "live")}
+          onClick=${() => (group ? flip(r) : tick(r))}
+          onKeyDown=${(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === " ") { e.preventDefault(); tick(r); }
+            else if (e.key === "Enter" && group) { e.preventDefault(); flip(r); }
+          }}>
+          <span class=${cx("sx-tw", group && "has", group && isOpen(r) && "open")} aria-hidden="true"></span>
+          ${box(r, r.name)}
+          <span class="sx-tn"><span class="sx-tn-1"><span class="ellip">${r.name}</span>
+            ${group ? html`<span class="sx-tc">${r.count}</span>` : null}
+            ${r.live ? html`<span class="chip sm warn" ...${tip("Stop its game on the Emulate tab first.")}>in use</span>` : null}</span>
+            ${r.hint ? html`<span class="sx-th">${r.hint}</span>` : null}</span>
+          <span class="mono sx-ts">${r.size}</span></div>`;
+    }) : html`<div class="muted small" style="padding:12px 14px">${busy ? "Scanning…" : "Nothing to clean up."}</div>`}
+  </div>`;
+}
+
+// The window's three pages, drawn as folder tabs: the open one is joined to the panel that holds its page
+// (PAD-1753, David: a row of pill buttons did not say "everything below changes").
+const DISK_TABS = [
+  { value: "clean", label: "Clean up", icon: "trash" },
+  { value: "wsl", label: "WSL disks", icon: "disk" },
+  { value: "cards", label: "Card images", icon: "sd" }];
+
 function DiskSpaceDialog({ close }) {
   const dup = useSingleton("disk_space", close);
   const sx = useNs("shellx");
   const d = sx.disk;
   const [sel, setSel] = useState(new Set());
+  const [tab, setTab] = useState("clean");
+  // Left / Right walk the folder tabs, as a tab list does
+  const tabKey = (e) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const i = DISK_TABS.findIndex((t) => t.value === tab);
+    const next = DISK_TABS[(i + step + DISK_TABS.length) % DISK_TABS.length].value;
+    setTab(next);
+    const el = e.currentTarget.querySelector("#sx-disk-tab-" + next);
+    if (el) el.focus();
+  };
+  const [how, setHow] = useState(false);
   const [resize, setResize] = useState(null);
   const [move, setMove] = useState(null);
   useEffect(() => { if (!dup) call("shellx.disk_open"); }, []);
@@ -381,16 +468,10 @@ function DiskSpaceDialog({ close }) {
   const rows = (d && d.rows) || [];
   const busy = !d || d.busy;
   const cards = (d && d.cards) || {};
-  const leaves = () => {
-    const out = [];
-    for (const r of rows) if (sel.has(r.id)) out.push(...r.leaves);
-    return out;
-  };
-  const toggle = (id, e) => {
-    const next = new Set(e && (e.ctrlKey || e.metaKey || e.shiftKey) ? sel : []);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    setSel(next);
-  };
+  const disks = (d && d.disks) || [];
+  const picked = rows.filter((r) => r.level === 2 && sel.has(r.id));
+  const pickedText = picked.length
+    ? `${picked.length} ticked: ${fmtBinary(picked.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
   const startResize = async () => {
     const spec = await call("shellx.disk_resize_prepare");
     if (spec) setResize(spec);
@@ -399,18 +480,25 @@ function DiskSpaceDialog({ close }) {
     const spec = await call("shellx.disk_move_prepare");
     if (spec) setMove(spec);
   };
-  return html`<${Modal} title="Manage disk space" icon="disk" wide onClose=${onClose} cls=${uid}
-    footer=${html`<span class="grow small dim ellip" title=${d ? d.status : ""}>${d ? d.status : ""}</span><${Button} onClick=${tryClose}>Close<//>`}>
-    <p class="sx-p muted">${d ? d.intro : ""}</p>
-    <div class="stack" style="gap:8px">
-      ${((d && d.bars) || []).map((b) => html`<div class="sx-usage">
-        <span class="small">${b.text}</span>
+  const act = (head, note, button, extra) => html`<div class="sx-act">
+    <div class="stack grow" style="gap:3px;min-width:0"><span class="sx-act-h">${head}</span>
+      <span class="small dim wrap">${note}</span>${extra}</div>
+    ${button}</div>`;
+  return html`<${Modal} title="Manage disk space" icon="disk" wide onClose=${onClose} cls=${cx(uid, "sx-disk")}
+    footer=${html`<span class="grow small dim ellip" ...${tip(d ? d.status : "")}>${d ? d.status : ""}</span><${Button} onClick=${tryClose}>Close<//>`}>
+    <p class="sx-p">${d ? d.intro : ""}</p>
+    <div class="sx-meters">
+      ${((d && d.bars) || []).map((b) => html`<div class=${cx("sx-meter", barKind(b.pct))} ...${tip(b.text)}>
+        <span class="sx-meter-l ellip">${b.label}</span>
+        <span class="sx-meter-v">${b.amount}</span>
         <div class=${cx("sx-bar", barKind(b.pct))}><i style=${`width:${b.pct == null ? 0 : b.pct}%`}></i></div>
+        <div class="sx-meter-f"><span>${b.free || ""}</span><span class="sx-meter-p">${b.full || ""}</span></div>
       </div>`)}
     </div>
+    ${((d && d.low) || []).map((t) => html`<${Note} kind="warn">${t}<//>`)}
     ${d && d.old ? html`<div class="card sx-old stack" style="gap:6px">
       <span class="h2">${d.old.head}</span>
-      ${d.old.note ? html`<span class="small muted wrap">${d.old.note}</span>` : null}
+      ${d.old.note ? html`<span class="small dim wrap">${d.old.note}</span>` : null}
       ${(d.old.rows || []).map((r) => html`<div class="row sx-old-row" ...${tip({ head: r.text, lines: r.tip.split("\n") })}>
         <span class="grow ellip">${r.text}</span><span class="mono small">${r.size}</span></div>`)}
       <div class="row wrap">
@@ -420,64 +508,73 @@ function DiskSpaceDialog({ close }) {
         ${d.old.status ? html`<span class="small wrap grow">${d.old.status}</span>` : null}
       </div>
     </div>` : null}
-    <div class="stack" style="gap:4px">
-      <span class="h2">Automatic clean-up</span>
-      <${Check} checked=${!d || d.auto_on !== false} disabled=${!d} label="Clean up automatically"
-        onChange=${(v) => call("shellx.disk_set_auto", v)} />
-      <span class="small muted wrap">${d ? d.auto_note : ""}</span>
-      <div class="row wrap"><span class="small grow">${d ? d.auto_summary : ""}</span>
-        <${Button} onClick=${() => call("shellx.disk_tidy_now")} disabled=${!(d && d.can_tidy)}>Clean up now<//></div>
+    <div class="sx-book">
+    <div class="sx-disk-tabs" role="tablist" onKeyDown=${tabKey}>
+      ${DISK_TABS.map((t) => html`<button type="button" role="tab" id=${"sx-disk-tab-" + t.value}
+        aria-selected=${tab === t.value} tabindex=${tab === t.value ? 0 : -1}
+        class=${cx("sx-tab", tab === t.value && "on")} onClick=${() => setTab(t.value)}>
+        <${Icon} name=${t.icon} size=${15} /><span>${t.label}</span></button>`)}
     </div>
-    <hr class="sx-hr" />
-    <div class="stack" style="gap:4px">
-      <span class="h2">Leftover staging, caches and emulator files</span>
-      <span class="small muted">${d ? d.tree_note : ""}</span>
-    </div>
-    <div class="card sx-tree" role="tree" aria-label="Location / manufacturer / item">
-      <div class="sx-tree-hd"><span>Location / manufacturer / item</span><span>Size</span></div>
-      ${rows.length ? rows.map((r) => html`<button type="button" role="treeitem" aria-selected=${sel.has(r.id)}
-          class=${cx("sx-tree-row", "lv" + r.level, sel.has(r.id) && "sel")} onClick=${(e) => toggle(r.id, e)}>
-          <span class="ellip">${r.text}</span><span class="mono small">${r.size}</span></button>`)
-        : html`<div class="muted small" style="padding:12px">${busy ? "Scanning…" : "Nothing to clean up."}</div>`}
-    </div>
-    <div class="row wrap">
-      <${Button} onClick=${() => call("shellx.disk_refresh")} disabled=${busy}>Refresh<//>
-      <${Button} onClick=${() => call("shellx.disk_clean", leaves(), "selected")} disabled=${busy || !sel.size}>Clean selected<//>
-      <${Button} kind="danger" onClick=${() => call("shellx.disk_clean", null, "all")} disabled=${busy || !(d && d.can_clean_all)}>Clean all<//>
-    </div>
-    <hr class="sx-hr" />
-    <div class="stack" style="gap:4px">
-      <span class="h2">Reclaim WSL space to Windows</span>
-      <span class="small muted wrap">${d ? d.reclaim_note : ""}</span>
-      <div><${Button} onClick=${() => call("shellx.disk_reclaim")} disabled=${!(d && d.can_reclaim)}>Reclaim space to Windows…<//></div>
-    </div>
-    <hr class="sx-hr" />
-    <div class="stack" style="gap:4px">
-      <span class="h2">Resize WSL disk</span>
-      <span class="small muted">${d ? d.resize_note : ""}</span>
-      <div><${Button} onClick=${startResize} disabled=${!(d && d.can_resize)}>Resize WSL disk…<//></div>
-    </div>
-    <hr class="sx-hr" />
-    <div class="stack" style="gap:4px">
-      <span class="h2">Move to another drive</span>
-      <span class="small muted wrap">${d ? d.move_note : ""}</span>
-      ${d && d.move_where ? html`<div class="mono small sx-pre">${d.move_where}</div>` : null}
-      <div><${Button} onClick=${startMove} disabled=${!(d && d.can_move)}>Move to another drive…<//></div>
-    </div>
-    <hr class="sx-hr" />
-    <div class="stack" style="gap:4px">
-      <span class="h2">Card images</span>
-      <span class="small muted wrap">${cards.note || ""}</span>
-      <div class="row wrap">
-        <${Button} onClick=${() => call("shellx.cards_compact_folder")} disabled=${busy}>Compact a folder…<//>
-        <${Button} onClick=${() => call("shellx.cards_compact_files")} disabled=${busy}>Compact cards…<//>
-        <${Button} onClick=${() => call("shellx.cards_add")} disabled=${busy}>Add a card compact…<//>
-        <${Button} onClick=${() => call("shellx.cards_expand")} disabled=${busy}>Expand to full size…<//>
+    <div class="sx-folder" role="tabpanel" aria-labelledby=${"sx-disk-tab-" + tab}>
+    ${tab === "clean" ? html`
+    <div class="card sx-auto">
+      <div class="row wrap" style="gap:12px">
+        <${Check} checked=${!d || d.auto_on !== false} disabled=${!d} label="Clean up automatically"
+          onChange=${(v) => call("shellx.disk_set_auto", v)} />
+        <span class="small dim grow wrap">${d ? d.auto_summary : ""}</span>
+        <${Button} kind="ghost" size="sm" onClick=${() => setHow(!how)}>${how ? "Hide the details" : "What it removes, and when"}<//>
+        <${Button} onClick=${() => call("shellx.disk_tidy_now")} disabled=${!(d && d.can_tidy)}>Clean up now<//>
       </div>
-      ${cards.pct != null ? html`<div class="sx-usage"><span class="small">${cards.status}</span>
-        <div class="sx-bar"><i style=${`width:${cards.pct}%`}></i></div></div>`
-        : cards.status ? html`<span class="small wrap">${cards.status}</span>` : null}
+      ${how ? html`<ul class="sx-more">${((d && d.auto_points) || []).map((t) => html`<li>${t}</li>`)}</ul>` : null}
     </div>
+    <div class="sx-list">
+      <${DiskTree} rows=${rows} sel=${sel} setSel=${setSel} busy=${busy} />
+      <div class="row sx-list-ft">
+        <${Button} onClick=${() => call("shellx.disk_refresh")} disabled=${busy}>Refresh<//>
+        ${pickedText ? html`<span class="grow sx-picked">${pickedText}</span>`
+          : html`<span class="grow small dim wrap">${d ? d.tree_note : ""}</span>`}
+        <${Button} kind=${picked.length ? "primary" : ""} disabled=${busy || !picked.length}
+          onClick=${() => call("shellx.disk_clean", picked.map((r) => r.leaves[0]), "selected")}>Clean selected<//>
+        <${Button} kind="danger" onClick=${() => call("shellx.disk_clean", null, "all")} disabled=${busy || !(d && d.can_clean_all)}>Clean all<//>
+      </div>
+    </div>` : null}
+    ${tab === "wsl" ? html`
+    ${disks.length ? html`<div class="card sx-disks" role="table" aria-label="The app's virtual disks">
+      <div class="sx-disks-hd" role="row"><span>The app's virtual disks</span><span>Drive</span>
+        <span>Size on Windows</span><span>In use</span><span>Could come back</span></div>
+      ${disks.map((r) => html`<div class="sx-disks-row" role="row">
+        <span class="stack" style="gap:1px;min-width:0"><span class="ellip">${r.label}</span>
+          ${r.path ? html`<span class="mono sx-disks-path ellip" ...${tip(r.path)}>${r.path}</span>` : null}</span>
+        <span>${r.drive}</span><span class="mono">${r.size}</span><span class="mono">${r.used || "—"}</span>
+        <span class=${cx("mono", r.back && "ok-ink")}>${r.back || "—"}</span></div>`)}
+    </div>` : html`<span class="small dim wrap sx-pre">${d ? d.reclaim_note : ""}</span>`}
+    <div class="card sx-acts">
+      ${act("Reclaim space to Windows", disks.length ? d.reclaim_short : "",
+        html`<${Button} onClick=${() => call("shellx.disk_reclaim")} disabled=${!(d && d.can_reclaim)}>Reclaim space to Windows…<//>`)}
+      ${act("Resize WSL disk", d ? d.resize_note : "",
+        html`<${Button} onClick=${startResize} disabled=${!(d && d.can_resize)}>Resize WSL disk…<//>`)}
+      ${act("Move to another drive", d ? d.move_note : "",
+        html`<${Button} onClick=${startMove} disabled=${!(d && d.can_move)}>Move to another drive…<//>`,
+        d && d.move_where && !disks.some((r) => r.path) ? html`<div class="mono small sx-pre">${d.move_where}</div>` : null)}
+    </div>
+    <span class="small muted">${d ? d.no_admin : ""}</span>` : null}
+    ${tab === "cards" ? html`
+    <div class="card sx-acts">
+      <div class="sx-act"><div class="stack grow" style="gap:8px;min-width:0">
+        <span class="sx-act-h">Card images</span>
+        <span class="small dim wrap">${cards.note || ""}</span>
+        <div class="row wrap">
+          <${Button} onClick=${() => call("shellx.cards_compact_folder")} disabled=${busy}>Compact a folder…<//>
+          <${Button} onClick=${() => call("shellx.cards_compact_files")} disabled=${busy}>Compact cards…<//>
+          <${Button} onClick=${() => call("shellx.cards_add")} disabled=${busy}>Add a card compact…<//>
+          <${Button} onClick=${() => call("shellx.cards_expand")} disabled=${busy}>Expand to full size…<//>
+        </div>
+        ${cards.pct != null ? html`<div class="sx-usage"><span class="small">${cards.status}</span>
+          <div class="sx-bar"><i style=${`width:${cards.pct}%`}></i></div></div>`
+          : cards.status ? html`<span class="small wrap">${cards.status}</span>` : null}
+      </div></div>
+    </div>` : null}
+    </div></div>
     ${move ? html`<${MovePrompt} spec=${move} onDone=${(letter) => { setMove(null); if (letter) call("shellx.disk_move", letter); }} />` : null}
     ${resize ? html`<${ResizePrompt} spec=${resize} onDone=${(gib) => { setResize(null); if (gib) call("shellx.disk_resize", gib); }} />` : null}
   <//>`;

@@ -25,41 +25,41 @@ REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this projec
 
 #: PAD-1640: the Co-op Play row's style-picking form, told only while the Modes tab (where "Style picked" is) is
 #: shown: with the mode maker a preview switched off, no tab names it
-COOP_STYLE_WHERE = (" Where the Modes tab's co-op \"Style picked\" says the service menu (or both), the row is Off, "
-                    "Normal, Characters or Enhanced instead and picks the style. Where it says Alternative Modes, the "
-                    "row is ALTERNATIVE MODES: 0 Off; 1 On, the co-op and team games regular only; 2 Enhanced, "
-                    "everything with the start menu's version step (as with no row).")
+COOP_STYLE_WHERE = (" If the Modes tab's co-op \"Style picked\" is In the service menu or Both, the row reads Off, "
+                    "Normal, Characters or Enhanced instead and sets the co-op style. If it is Alternative Modes, the "
+                    "row is ALTERNATIVE MODES (2 by default). 0 Off: no co-op or team games. 1 On: co-op and team "
+                    "games, Normal style only. 2 Enhanced: co-op and team games, and the start menu asks the style.")
 
 #: each setting of ours, its name, and where it is switched when not here
 SETTINGS = (
     ("music_mode", "Music Mode", "Set on the Audio tab: give a sound more than one music choice."),
-    ("edition", "Edition", "Only for a card that holds several editions of the game (Write tab, Editions...): a "
-                           "card of one edition has none to pick."),
+    ("edition", "Edition", "Only for a card that holds several editions of the game (Write tab, Editions...): the "
+                           "operator picks which edition boots."),
     # Simon (2026-11-27, agreed with daveyvandy): "PAD - Item for coop play in service menu OFF/ON. SERVICE MENU - if
     # set to have the item on will be able to turn coop off/on.. thats it." (PAD-1443 had taken the row away)
-    ("coop_play", "Co-op Play", "Ticking it switches co-op play on too. On the machine the row is Off / On: On, the "
-                                "start menu offers the co-op and team games (as with no row); Off, the stock game, "
-                                "reporting to Insider Connected as it always has."),
-    ("online_coop", "Online Co-op", "Set up on the Network tab (Online co-op). On the machine Off / On: Off, its "
-                                    "score feed reports carry no online co-op counts; the scores still go."),
+    ("coop_play", "Co-op Play", "Ticking it adds co-op play to the card, with an Off / On row in the operator menu (On "
+                                "by default). On: the start menu offers the co-op and team games. Off: no co-op or "
+                                "team games, and scores go to Insider Connected as usual."),
+    ("online_coop", "Online Co-op", "Set up on the Network tab (Online co-op). Off: score reports leave out the "
+                                    "online co-op counts, but the scores are still sent."),
     ("handicap", "Handicap", ""),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
     ("image_set", "Image Set", "Made on the Images tab (Themes, under Advanced): the operator picks which theme "
                                "the screens show."),
     ("brightness", "Picture settings", "Brightness, Contrast and Saturation (Write tab)."),
-    ("saved_progress", "Saved Progress", "On the card when the project keeps progress between games (a variable "
-                                         "saved between games). Clear clears it; so does a factory reset."),
+    ("saved_progress", "Saved Progress", "On the card when the project keeps progress from one game to the next (a "
+                                         "variable saved between games). Clear wipes it, and so does a factory "
+                                         "reset."),
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
-                                   "picks 0 Off, 1 Short, 2 Normal (to start with) or 3 Long."),
+                                   "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
-    ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab): the operator's switch for the right "
-                                       "flipper hold back to the boot menu. The hold is always 5 s; the value is "
-                                       "how many seconds no game must have been running before that hold works, "
-                                       "so it never fires during play (0 Off, 15 to start with and the "
-                                       "recommended minimum, up to 120). It wins over the Multi-boot tab's own "
-                                       "setting."),
+    ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "
+                                       "seconds goes back to the boot menu. The value is how many seconds the "
+                                       "machine must sit with no game running before that works, so it can't fire "
+                                       "during play: 0 turns it off, 15 is the default and the recommended "
+                                       "minimum, 120 the most. It overrides the Multi-boot tab's own setting."),
 )
 
 #: a ticked row with nothing behind it yet goes on the card with placeholder values (PR #40 review: shown after the

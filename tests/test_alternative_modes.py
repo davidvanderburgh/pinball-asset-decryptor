@@ -61,7 +61,7 @@ def test_the_card_says_switch_and_styles_alt(tmp_path):
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = inspect.getsource(MW.coop_into)
     assert "text += CP.place_line(project, game_elf)" in src
-    assert 'if place == "alt":' in src and "ALTERNATIVE MODES: 0 Off, 1 On" in src
+    assert 'if place == "alt":' in src and "by ALTERNATIVE MODES, 2 by default. 0 Off" in src
     assert '+ ("switch\\n" if setting and not wide else "")' in inspect.getsource(CP.cfg_text)
 
 

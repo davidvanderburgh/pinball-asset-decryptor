@@ -28,7 +28,7 @@ the Pinball Primer pages for both, the Dracula manual. Neither describes exact d
 
 | Mode | After | How it plays |
 |---|---|---|
-| Godzilla: Torpedo Bay (`gz_torpedo_bay`) | Fish Tales | A sunny bay; the monster wades at the foot of it, seen from behind. Patrol boats (near), gunboats (middle) and destroyers (far) cross in three rows, alternate rows the other way. Any button fires an atomic torpedo straight up the bay; it runs at 600 px/s, so you lead the boat. 20 s, 20 torpedoes, 19 boats and the EB tug. Near 500, middle 1000, far 1500; 15 hits +10000, 20 hits +10000 more. Three far hits bring a yellow tug flying an EB flag along the far row: hit, it lights an add-a-ball with a sound of its own; missed, it is gone (it crosses once, PAD-1715). Every shot, hit and miss has a sound. Ends when the clock or the rack is empty, never lost. |
+| Godzilla: Torpedo Bay (`gz_torpedo_bay`) | Fish Tales | A sunny bay; the monster wades at the foot of it, seen from behind. Patrol boats (near), gunboats (middle) and destroyers (far) cross in three rows, alternate rows the other way. Any button fires an atomic torpedo straight up the bay; it runs at 600 px/s, so you lead the boat. 20 s, 20 torpedoes, 18 boats and two rival monsters (PAD-1763). Near 500, middle 1000, far 1500; 15 hits +10000, 20 hits +10000 more. Three far hits bring Ebirah, the giant lobster, along the far row: hit, it lights an add-a-ball with a sound of its own; three middle hits bring a Battra larva along the middle row the other way, for 3,000. Each cries as it surfaces and crosses once: missed, it is gone (PAD-1715). Every shot, hit and miss has a sound. Ends when the clock or the rack is empty, never lost. |
 | Godzilla: Blood Moon (`gz_blood_moon`) | Dracula | A castle under a blood moon; the monster stands in the middle of the road. Twelve beasts come from either side, a game kind of "defend": the left flipper breathes fire to the left at the nearest one there, the right to the right; the monster turns to face each as it closes in. Seventeen breaths. A beast grows as it crosses three marks (far, middle, near with its fangs bared): 100 for a kill, +400 past the middle mark, +500 more past the near one. One that reaches the monster, or a flipper pressed with no breath left, loses. Won pays 5000 a play growing 100% a level (five levels, each 12% faster), 2000 for every breath left, and an add-a-ball. |
 
 Both are one screen between an intro and a won or lost clip, as the originals were.
@@ -110,3 +110,13 @@ hash; films and the share file made again.
 
 Re-proved (rig 2, hidden, muted, Godzilla LE 1.16): Blood Moon won, 1652 steps, the native's hash; Torpedo Bay won,
 28,000, 1372 steps, the native's hash. The app's player replays both to the native hash.
+
+## The special targets are rival monsters (PAD-1763)
+
+A player's suggestion David passed on (2026-12-01): "the special high value ships should be rival kaiju, like Ebirah,
+Battra larva". The EB tug is now Ebirah (the giant lobster; EB still means extra ball), swimming the far row after
+three far hits, 2,500 and the add-a-ball. A second special, a Battra larva, takes one middle-row gunboat's place (6
+gunboats, not 7, so there are still 20 targets for 20 torpedoes and the all-20 bonus still means all of them): it
+swims the middle row right to left at 600 px/s after three middle-row hits, for 3,000 and a red flash. Both are new
+generated pictures (`f_ebirah` seed 3, `f_battra_larva` seed 1 in `pad1745_art_prompts.json`), swimming low in the
+water with a wake; each has its own synthesized cry as it surfaces, and the Battra larva its own hit sound.

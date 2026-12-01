@@ -9,9 +9,11 @@ sound synthesized, every clip rendered. Nothing is taken from either game: only 
   gz_torpedo_bay   after Fish Tales' video mode (Williams, 1992). Boats cross the bay in three rows, near, middle and
                    far; any button fires an atomic torpedo straight up the bay from the monster's mouth, and it takes
                    time to get there, so you lead the boat. 20 seconds, 20 torpedoes, 20 targets. A boat pays more
-                   the farther its row (1x, 2x, 3x); 15 hits pay an accuracy bonus and all 20 pay it twice; after
-                   three far-row hits a tug flying the EB flag crosses the far row, and hitting it lights an
-                   add-a-ball, with a sound of its own (it crosses once: missed, it is gone). It cannot be lost: it pays what you hit.
+                   the farther its row (1x, 2x, 3x); 15 hits pay an accuracy bonus and all 20 pay it twice. The
+                   special targets are rival monsters (PAD-1763): after three far-row hits Ebirah, the giant lobster,
+                   swims the far row, and hitting it lights an add-a-ball, with a sound of its own; after three
+                   middle-row hits a Battra larva swims the middle row for big points. Each crosses once: missed, it
+                   is gone. It cannot be lost: it pays what you hit.
   gz_blood_moon    after Bram Stoker's Dracula's video mode (Williams, 1993). Beasts come at the monster from the left
                    and the right; the left flipper breathes fire to the left, the right flipper to the right, at the
                    nearest one on that side. There are five more breaths than beasts. A beast pays more the closer it
@@ -69,10 +71,13 @@ def base(slug, title, inspired, seed):
 FAR_Y, MID_Y, NEAR_Y = A3.FT_ROWS              # where each row's boats ride (their keel line)
 LAUNCH = (A3.LIGHTHOUSE[0], A3.FT_MOUTH_Y)       # the torpedo leaves the monster's head, straight below the lighthouse
 TORPEDO_SPEED = 600
-# the rows: (thing, picture, y, speed px/s, heading right?, count, first at, every) - 7 near, 7 middle, 5 far
-ROWS = [("near", NEAR_Y, 440, True, 7, 0.6, 2.7), ("mid", MID_Y, 340, False, 7, 1.5, 2.5),
+# the rows: (thing, picture, y, speed px/s, heading right?, count, first at, every) - 7 near, 6 middle, 5 far, and the
+# two rival monsters make 20
+ROWS = [("near", NEAR_Y, 440, True, 7, 0.6, 2.7), ("mid", MID_Y, 340, False, 6, 1.5, 2.5),
         ("far", FAR_Y, 240, True, 5, 1.0, 3.0)]
-EB_SPEED = 520
+EB_SPEED = 520                                   # Ebirah, along the far row heading right (the extra ball)
+BATTRA_SPEED = 600                               # the Battra larva, along the middle row heading left
+EBIRAH_POINTS, BATTRA_POINTS = 2500, 3000
 # the boats speed up through the 20 seconds: a boat launched in each quarter is this much faster (4x in the last)
 TIERS = (1.0, 1.6, 2.5, 4.0)
 
@@ -107,12 +112,15 @@ def torpedo_bay(out):
     for row, y, _speed, right, _n, _at, _every in ROWS:
         img, hb = A3.ft_boat(row, right)
         a["pictures"].append(pic("boat_" + row, img, out, anchor=(0.5, 0.85), hitbox=hb))
-    tug, hb = A3.ft_boat("eb", True)
-    a["pictures"].append(pic("boat_eb", tug, out, anchor=(0.5, 0.85), hitbox=hb))
+    for kaiju, right in (("ebirah", True), ("battra", False)):    # the rival monsters (PAD-1763)
+        img, hb = A3.ft_boat(kaiju, right)
+        a["pictures"].append(pic(kaiju, img, out, anchor=(0.5, 0.85), hitbox=hb))
     doc["values"] = [{"id": "torps", "type": "counter", "start": 20, "min": 0, "max": 20},
                      {"id": "hits", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "far", "type": "counter", "start": 0, "min": 0, "max": 99},
-                     {"id": "eb", "type": "counter", "start": 0, "min": 0, "max": 9},
+                     {"id": "mid", "type": "counter", "start": 0, "min": 0, "max": 99},
+                     {"id": "eb", "type": "counter", "start": 0, "min": 0, "max": 1},
+                     {"id": "battra_hit", "type": "counter", "start": 0, "min": 0, "max": 1},
                      {"id": "misses", "type": "counter", "start": 0, "min": 0, "max": 99},
                      {"id": "last", "type": "timer", "start": 0, "min": 0, "max": 5},
                      dict(GM.REST)]
@@ -132,8 +140,10 @@ def torpedo_bay(out):
             doc["things"].append({"id": "boat_%s%d" % (row, k), "picture": "boat_" + row, "team": "scenery",
                                   "depth": {"far": 3, "mid": 4, "near": 6}[row],
                                   "mover": {"type": "straight", "speed": int(speed * f), "direction": 0 if right else 180}})
-    doc["things"].append({"id": "boat_eb", "picture": "boat_eb", "team": "scenery", "depth": 3,
-                          "mover": {"type": "straight", "speed": EB_SPEED, "direction": 0}})
+    doc["things"] += [{"id": "ebirah", "picture": "ebirah", "team": "scenery", "depth": 3,
+                       "mover": {"type": "straight", "speed": EB_SPEED, "direction": 0}},
+                      {"id": "battra", "picture": "battra", "team": "scenery", "depth": 4,
+                       "mover": {"type": "straight", "speed": BATTRA_SPEED, "direction": 180}}]
     spawns = []
     for row, y, _speed, right, n, at, every in ROWS:
         for i in range(n):
@@ -158,8 +168,8 @@ def torpedo_bay(out):
         then = [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
                 {"do": "score", "value": POINTS[row]}, {"do": "change_value", "target": "hits", "value": 1},
                 {"do": "shake", "value": 4 if row == "near" else 3}, {"do": "sound", "target": "boom"}]
-        if row == "far":
-            then.append({"do": "change_value", "target": "far", "value": 1})
+        if row in ("far", "mid"):
+            then.append({"do": "change_value", "target": row, "value": 1})
         rules.append({"when": {"event": "touch", "a": "torpedo", "b": "boat_%s%d" % (row, k)}, "then": then})
     # a miss runs on to the far shore: the first three hit the lighthouse, the rest go out at the horizon
     rules.append({"when": {"event": "touch", "a": "torpedo", "b": "horizon"},
@@ -170,15 +180,28 @@ def torpedo_bay(out):
                       "then": [{"do": "animate", "on": "all", "target": "lighthouse", "animation": "lh%d" % k},
                                {"do": "spawn", "target": "splash", "at": "xy", "x": A3.LIGHTHOUSE[0], "y": A3.LIGHTHOUSE[1] - 30},
                                {"do": "shake", "value": 3 + 3 * k}, {"do": "sound", "target": "boom"}]})
-    # three far-row hits bring the EB tug along the far row, once: missed, it is gone (David, PAD-1715)
-    eb_in = {"do": "spawn", "target": "boat_eb", "at": "xy", "x": -170, "y": FAR_Y}
+    # the special targets are rival monsters (PAD-1763), each crossing once: missed, it is gone (David, PAD-1715).
+    # Three far-row hits bring Ebirah along the far row (the extra ball); three middle-row hits a Battra larva along
+    # the middle row
     rules += [
-        {"when": {"event": "value_crosses", "a": "far", "dir": "up", "value": 2.5}, "then": [eb_in, {"do": "sound", "target": "horn"}]},
-        {"when": {"event": "touch", "a": "torpedo", "b": "boat_eb"},
+        {"when": {"event": "value_crosses", "a": "far", "dir": "up", "value": 2.5},
+         "then": [{"do": "spawn", "target": "ebirah", "at": "xy", "x": -170, "y": FAR_Y}, {"do": "sound", "target": "cry_ebirah"}]},
+        {"when": {"event": "value_crosses", "a": "mid", "dir": "up", "value": 2.5},
+         "then": [{"do": "spawn", "target": "battra", "at": "xy", "x": 1530, "y": MID_Y}, {"do": "sound", "target": "cry_battra"}]},
+        # a hit counts on a counter that tops out at 1 and pays as it crosses, so two torpedoes reaching a monster
+        # on the same step pay it once
+        {"when": {"event": "touch", "a": "torpedo", "b": "ebirah"},
          "then": [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
-                  {"do": "score", "value": 2500}, {"do": "change_value", "target": "eb", "value": 1},
-                  {"do": "change_value", "target": "hits", "value": 1},
-                  {"do": "flash", "colour": "#ffe14d"}, {"do": "sound", "target": "extra"}]},
+                  {"do": "change_value", "target": "eb", "value": 1}]},
+        {"when": {"event": "value_crosses", "a": "eb", "dir": "up", "value": 0.5},
+         "then": [{"do": "score", "value": EBIRAH_POINTS}, {"do": "change_value", "target": "hits", "value": 1},
+                  {"do": "shake", "value": 6}, {"do": "flash", "colour": "#ffe14d"}, {"do": "sound", "target": "extra"}]},
+        {"when": {"event": "touch", "a": "torpedo", "b": "battra"},
+         "then": [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
+                  {"do": "change_value", "target": "battra_hit", "value": 1}]},
+        {"when": {"event": "value_crosses", "a": "battra_hit", "dir": "up", "value": 0.5},
+         "then": [{"do": "score", "value": BATTRA_POINTS}, {"do": "change_value", "target": "hits", "value": 1},
+                  {"do": "shake", "value": 6}, {"do": "flash", "colour": "#ff4030"}, {"do": "sound", "target": "kaiju_down"}]},
         # the accuracy bonus: 15 of the 20, and again for all 20
         {"when": {"event": "value_crosses", "a": "hits", "dir": "up", "value": 14.5},
          "then": [{"do": "score", "value": 10000}, {"do": "flash", "colour": "#ffffff"}, {"do": "sound", "target": "bonus"}]},
@@ -205,7 +228,8 @@ def torpedo_bay(out):
          "shadow": LINE + "a0", "gradient": "#ff7a1a"}]
     a["sounds"] = sounds(out, {"surf": (MS.song(150, 10, [(55, False), (60, False), (57, True), (62, False)], 45, intro_bars=1), 150, True)},
                          {"zap": ("laser", 0.6, "effect"), "boom": ("boom", 1.0, "effect"), "bonus": ("go", 1.0, "effect"),
-                          "horn": ("pickup", 0.9, "effect"), "miss": ("miss", 0.9, "effect"),
+                          "cry_ebirah": (kaiju_cry(900, 0.0), 0.9, "effect"), "cry_battra": (kaiju_cry(520, 0.5), 0.9, "effect"),
+                          "kaiju_down": (kaiju_down(), 1.0, "effect"), "miss": ("miss", 0.9, "effect"),
                           "extra": (extra_ball_sound(), 1.0, "effect"),
                           "roar": (roar(), 1.0, "callout")})
     doc["cues"] = [{"on": "phase_start", "sound": "roar", "duck_music": True}]
@@ -335,8 +359,33 @@ def blood_moon(out):
 MODES = [("gz_torpedo_bay", torpedo_bay), ("gz_blood_moon", blood_moon)]
 
 
+def kaiju_cry(pitch, rasp):
+    """A rival monster surfacing: a shrill rising-then-falling screech (higher than the monster's own roar), with
+    ``rasp`` (0..1) of growl in it, so each one is known by ear (PAD-1763)."""
+    n = int(0.9 * MS.RATE)
+    t = np.arange(n) / MS.RATE
+    f = pitch * (1 + 0.5 * np.sin(np.pi * np.minimum(1.0, t / 0.7))) * np.exp(-t * 0.6)
+    x = 0.55 * MS.osc("saw", f, n) + 0.35 * MS.osc("square", f * 1.26, n)
+    x *= 0.7 + 0.3 * np.sin(2 * np.pi * (19 + 30 * rasp) * t)
+    x += rasp * 0.4 * MS.lowpass(MS.noise(n, 11), 1500)
+    e = np.minimum(1.0, t / 0.04) * np.exp(-np.maximum(0, t - 0.45) / 0.18)
+    return np.tanh(MS.lowpass(x, 3600) * e * 1.5) * 0.7
+
+
+def kaiju_down():
+    """Hitting a rival monster: the hit's boom under its cry falling away."""
+    n = int(1.2 * MS.RATE)
+    out = np.zeros(n)
+    MS.mix_at(out, 0.8 * MS.sfx("boom"), 0)
+    m = int(0.8 * MS.RATE)
+    t = np.arange(m) / MS.RATE
+    f = 700 * np.exp(-t * 2.2) + 90
+    MS.mix_at(out, 0.35 * MS.osc("saw", f, m) * np.exp(-t / 0.35), 0.05 * MS.RATE)
+    return np.clip(out, -1, 1)
+
+
 def extra_ball_sound():
-    """Hitting the EB tug: the hit's boom under a quick rising fanfare, so the extra ball is heard apart from the
+    """Hitting Ebirah (was the EB tug): the hit's boom under a quick rising fanfare, so the extra ball is heard apart from the
     boats and the accuracy bonus (PAD-1715)."""
     n = int(1.5 * MS.RATE)
     out = np.zeros(n)

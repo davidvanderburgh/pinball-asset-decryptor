@@ -249,10 +249,10 @@ def blood_moon(out):
     for side in "lr":
         face = "r" if side == "l" else "l"          # coming from the left, it faces right
         rules += [{"when": {"event": "touch", "a": "wolf", "b": "zf_" + side},
-                   "then": [{"do": "animate", "on": "a", "animation": "far_" + face},       # and the monster turns to it
-                            {"do": "animate", "on": "all", "target": "gz", "animation": "idle_" + side}]},
+                   "then": [{"do": "animate", "on": "a", "animation": "far_" + face}]},
                   {"when": {"event": "touch", "a": "wolf", "b": "zm_" + side},
-                   "then": [{"do": "animate", "on": "a", "animation": "mid_" + face}, {"do": "score", "value": 400}]},
+                   "then": [{"do": "animate", "on": "a", "animation": "mid_" + face}, {"do": "score", "value": 400},
+                            {"do": "animate", "on": "all", "target": "gz", "animation": "idle_" + side}]},   # it turns to the threat
                   {"when": {"event": "touch", "a": "wolf", "b": "zn_" + side},
                    "then": [{"do": "animate", "on": "a", "animation": "near_" + face}, {"do": "score", "value": 500},
                             {"do": "sound", "target": "growl"}]}]

@@ -29,7 +29,7 @@ the Pinball Primer pages for both, the Dracula manual. Neither describes exact d
 | Mode | After | How it plays |
 |---|---|---|
 | Godzilla: Torpedo Bay (`gz_torpedo_bay`) | Fish Tales | A sunny bay; the monster wades at the foot of it, seen from behind. Patrol boats (near), gunboats (middle) and destroyers (far) cross in three rows, alternate rows the other way. Any button fires an atomic torpedo straight up the bay; it runs at 600 px/s, so you lead the boat. 20 s, 20 torpedoes, 19 boats and the EB tug. Near 500, middle 1000, far 1500; 15 hits +10000, 20 hits +10000 more. Three far hits bring a yellow tug flying an EB flag along the far row: hit, it lights an add-a-ball; missed, it comes round again 1.5 s later. Ends when the clock or the rack is empty, never lost. |
-| Godzilla: Blood Moon (`gz_blood_moon`) | Dracula | A castle under a blood moon; the monster stands in the middle of the road. Twelve beasts come from either side, a game kind of "defend": the left flipper breathes fire to the left at the nearest one there, the right to the right; the monster turns to face each as it comes on. Seventeen breaths. A beast grows as it crosses three marks (far, middle, near with its fangs bared): 100 for a kill, +400 past the middle mark, +500 more past the near one. One that reaches the monster, or a flipper pressed with no breath left, loses. Won pays 5000 a play growing 100% a level (five levels, each 12% faster), 2000 for every breath left, and an add-a-ball. |
+| Godzilla: Blood Moon (`gz_blood_moon`) | Dracula | A castle under a blood moon; the monster stands in the middle of the road. Twelve beasts come from either side, a game kind of "defend": the left flipper breathes fire to the left at the nearest one there, the right to the right; the monster turns to face each as it closes in. Seventeen breaths. A beast grows as it crosses three marks (far, middle, near with its fangs bared): 100 for a kill, +400 past the middle mark, +500 more past the near one. One that reaches the monster, or a flipper pressed with no breath left, loses. Won pays 5000 a play growing 100% a level (five levels, each 12% faster), 2000 for every breath left, and an add-a-ball. |
 
 Both are one screen between an intro and a won or lost clip, as the originals were.
 
@@ -42,8 +42,8 @@ Both are one screen between an intro and a won or lost clip, as the originals we
   counts the hit (and the far hits). Counters crossing 14.5 and 19.5 pay the accuracy bonus; far crossing 2.5 brings
   the tug, whose leaving starts the timer that brings it again.
 - **Growing beasts** (the defend kind has one enemy and never flips it): invisible marks on the road on each side.
-  A beast touching the far mark turns to face in (its picture has left and right frames) and turns the monster to
-  it; the middle mark makes it bigger and scores; the near mark bares its fangs, scores and growls. Score for
+  A beast touching the far mark turns to face in (its picture has left and right frames); the middle mark makes it
+  bigger, scores and turns the monster to it (the nearer threat, not the newest); the near mark bares its fangs, scores and growls. Score for
   getting close is scored as it gets close: any beast past a mark must still be killed to win, so it is the same
   reward for a won play.
 - **Breaths**: a counter from 17 with a minimum of -1; each flipper press takes one; under -0.5 (pressed with none
@@ -78,3 +78,6 @@ buttons file like the bot's, played with `vmrun --inputs`. Blood Moon is the def
   native engine's steps and hash.
 - The share file `godzilla_classic_video_modes.zip` (Save to a file's own code) loads into a Godzilla project with
   both modes carried.
+
+Re-proved after the monster's turn moved to the middle mark (2026-11-30, rig 2, hidden, muted): Blood Moon won, 1831
+steps, f3ea871a4165ade7, the native's; Torpedo Bay (rig 1): won, 1591 steps, 77015b06f14e808a, the native's, 38,000.

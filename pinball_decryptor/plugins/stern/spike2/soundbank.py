@@ -445,20 +445,29 @@ def unit_bytes(units, stride=DEFAULT_STRIDE):
 
 def split_units(units, limit=MAX_BANK_BYTES, stride=DEFAULT_STRIDE):
     """PAD-779: :func:`split_banks` for :class:`BankUnit` s: *units* split into banks
-    in order, each as full as *limit* allows, a unit never split; ``[[unit, ...]]``.
-    A unit bigger than *limit* is a bank of its own (the caller checks it fits)."""
-    banks, cur = [], []
-    for u in units:
+    of at most *limit* bytes, a unit never split; ``[[unit, ...]]``.  A unit bigger
+    than *limit* is a bank of its own (the caller checks it fits).
+
+    PAD-1744: first fit, biggest first: each unit goes into the first bank it still fits,
+    so a bank a 30 MB song opens takes the shorter sounds that come later.  Filled in order
+    (a bank closed at the first unit that did not fit) a Godzilla card's music modes came
+    to 37 banks of up to 55 MB, two more than image.bin's header can name, where first fit
+    puts them in 31; the fewer banks there are, the smaller each can stay."""
+    banks, sizes, alone = [], [], []
+    order = sorted(enumerate(units), key=lambda nu: (-unit_bytes([nu[1]], stride), nu[0]))
+    for _n, u in order:
         if unit_bytes([u], stride) > limit:
-            banks.append([u])
+            alone.append([u])
             continue
-        if cur and unit_bytes(cur + [u], stride) > limit:
-            banks.append(cur)
-            cur = []
-        cur.append(u)
-    if cur:
-        banks.append(cur)
-    return banks
+        for k, b in enumerate(banks):
+            if sizes[k] < limit and unit_bytes(b + [u], stride) <= limit:
+                b.append(u)
+                sizes[k] = unit_bytes(b, stride)
+                break
+        else:
+            banks.append([u])
+            sizes.append(unit_bytes([u], stride))
+    return alone + banks
 
 
 def plan_bank(edits, stride=DEFAULT_STRIDE, aliases=(), desc_slot=DESC_SLOT, mapped=0):

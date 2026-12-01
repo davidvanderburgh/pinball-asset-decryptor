@@ -14,6 +14,7 @@ Nothing is built and nothing talks to a machine.
 """
 import json
 import os
+import re
 import site
 import sys
 import tempfile
@@ -100,7 +101,7 @@ def main():
             time.sleep(1.5)
             shot(page, "apply_all")
             if prefix == "after":
-                page.get_by_text("Every music mode's files", exact=False).first.click()
+                page.get_by_text(re.compile(r"^Every music mode's files \(")).first.click()
                 time.sleep(1.5)
                 shot(page, "apply_all_modes")
             print("page errors:", errors, flush=True)

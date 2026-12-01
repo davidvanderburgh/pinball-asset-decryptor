@@ -3624,7 +3624,10 @@ The login, the heartbeat and the message of the day are the agent's own; audits,
 home team, player properties, the free-game code and the descriptor queries go out as before.
 `mode.log` says `insider: score reports stay on this machine ... the achievement query, message
 type 28, loaded at 0x..., is held back ...` at boot and names each endpoint (and the achievement
-query) the first time it is held back.
+query) the first time it is held back. A card of an attract flipper code's set and no modes holds nothing back (PAD-1746), and its
+boot line says so instead: `insider: the gate is hooked but holds nothing back (...): a card of an attract
+flipper code's set and no modes - score reports, achievements and the rest of Insider Connected are the
+game's own` (PAD-1750).
 
 **The gate is required.** A port without both sites arms nothing (`insider: the port has no
 agent_header/agent_begin ... NOTHING IS HOOKED, the game runs stock`), and the app refuses to

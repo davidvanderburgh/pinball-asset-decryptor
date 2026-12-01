@@ -270,8 +270,9 @@ def test_the_runtime_gate_holds_back_only_while_co_op_play_is_on():
     gate = R._lift(src, "static int on_agent_begin(pm_reg *r)")
     assert gate.index("insider_holding_now()") < gate.index("insider_achq >= 0")   # Off: nothing held, the query too
     arm = R._lift(src, "static int insider_arm(void)")
-    assert "if (at && !attract_wanted() && maps_has(at, 4, MAP_R))" in arm   # only a card of co-op alone
-    assert "} else if (!at && coop_cfg_only && !attract_wanted()) {" in arm and "insider_per_game = 1;" in arm   # PAD-1443
+    assert "int row = at && !attract_holds() && maps_has(at, 4, MAP_R);" in arm   # only a card of co-op alone
+    assert "int per_game = !row && !at && coop_cfg_only && !attract_holds();" in arm   # PAD-1443
+    assert "} else if (per_game) {" in arm and "insider_per_game = 1;" in arm
     wanted = R._lift(src, "static pm_addr coop_setting_wanted(void)\n{")   # ... the build says (PAD-1326; PAD-1382)
     assert "return only && v && !sw ? setting_addr(v) : 0;" in wanted      # Simon: an Off / On row - per game
     assert 'if (str_starts(raw + i, "switch")) sw = 1;' in wanted

@@ -80,7 +80,8 @@ def test_split_units_never_splits_a_song_in_parts():
              SB.BankUnit([one(4, 1000)])]
     limit = SB.unit_bytes(units[1:2])
     banks = SB.split_units(units, limit=limit)
-    assert [[e.idx for u in b for e in u.edits] for b in banks] == [[1], [2, 3], [4]]
+    # (PAD-1744: first fit, biggest first: 4 joins 1's bank rather than opening a third)
+    assert [[e.idx for u in b for e in u.edits] for b in banks] == [[2, 3], [1, 4]]
     # singles pack as split_banks packs them
     singles = [one(i, 1000) for i in range(6)]
     lim = SB.bank_bytes([1000] * 2) + 8

@@ -326,6 +326,7 @@ SETTING_LABELS = {
     "audio_levels": "Audio: Level",
     "grow_keep_whole": "Audio: kept whole when the bank grows",
     "audio_trim": "Audio: Trim box",
+    "audio_cut": "Audio: Cut to the original's length",
     "video_asis_slots": "Video: this clip's conversion",
     "video_length_slots": "Video: this clip's length",
     "video_keep_size_slots": "Video: Imported size",

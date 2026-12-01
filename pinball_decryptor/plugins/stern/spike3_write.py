@@ -205,10 +205,15 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
     (:func:`_stage_grown`).  A record's other words - the ids the game
     finds a sound by - are never changed.  An appended record (*adds*) is a
     new one after the last, its body after the old body region: the
-    container goes on whole."""
+    container goes on whole.
+
+    PAD-1741: with the Audio tab's "Cut to the original's length" ticked a longer one is cut
+    to its sound's length instead, and goes over that body in place."""
+    from .engine import _CUT_WHY, _cut_to_original
     np = _np()
     rs = spike3_sound.RECORD_SIZE
     plans = []
+    cut_on, cut = _cut_to_original(assets_dir), []
     for card_path, node, folder, stem in project_sound_dirs(reader):
         edits = _changed_wavs(assets_dir, folder, baseline, stem)
         news = list((adds or {}).get(card_path) or ())
@@ -231,6 +236,10 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
             rec = img.records[idx]
             a = _pcm(edits[idx], rec, np)
             n = max(len(a), 1)
+            if cut_on and n > rec.frames:
+                cut.append("%s %d (%.2f s cut to %.2f s)" % (
+                    folder, idx, n / float(spike3_sound.SAMPLE_RATE), rec.frames / float(spike3_sound.SAMPLE_RATE)))
+                n = rec.frames
             body = _fit_frames(a, n, np).tobytes()
             if n <= rec.frames:
                 plan.inplace.append((rec.offset, body))
@@ -261,6 +270,9 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
             plan.inplace.append((img.md_off, bytes(d)))
             plan.inplace.append((img.md_off + dir_len, bytes(trailer[:4])))
         plans.append(plan)
+    if cut:
+        log("%d replacement(s) run past their original sound's length and are cut to it: %s. "
+            "Cut: %s." % (len(cut), _CUT_WHY, ", ".join(cut)), "info")
     return plans
 
 

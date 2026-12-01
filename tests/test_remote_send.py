@@ -684,7 +684,7 @@ def test_full_send_never_changes_a_running_system_file_in_place(monkeypatch):
 def test_full_send_without_room_for_the_running_files_old_copies_is_refused_before_anything_changes():
     used = sum(len(e[1]) for p, e in FullMachine(root=RUN_ROOT).fs.items()
                if e[0] == "file" and R._mount_of(p) == R.ROOT)
-    m = FullMachine(root=RUN_ROOT, free=used + R.SPARE + 100)      # not the room busybox's old copy keeps
+    m = FullMachine(root=RUN_ROOT, free=used + R.ROOT_SPARE + 100)  # not the room busybox's old copy keeps
     m.held = set(HELD)
     before = dict(m.fs)
     with pytest.raises(R.SendError, match="system partition"):
@@ -698,7 +698,9 @@ def test_room_for_the_system_partition_counts_held_old_copies_and_one_other():
     ops = [R.Op("put", "/bin/busybox", size=1000), R.Op("put", "/lib/a.so", size=300),
            R.Op("put", "/lib/b.so", size=500), R.Op("put", "/lib/new.so", size=70)]
     need = R.root_room(m, ops, {"/bin/busybox": 1000, "/lib/a.so": 300, "/lib/b.so": 400})
-    assert need == 70 + 1000 + 500 + 100 + R.SPARE      # new, held busybox, the largest other, b.so's growth
+    # new, held busybox, the largest other, b.so's growth (PAD-1773: each in whole blocks; a small margin)
+    d = R._on_disk
+    assert need == d(70) + d(1000) + d(500) + (d(500) - d(400)) + R.ROOT_SPARE
 
 
 def test_quick_send_short_of_room_changes_game_files_in_place_but_never_system_files(monkeypatch):

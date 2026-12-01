@@ -11,7 +11,7 @@
 // its second step. Python makes the mode (modes.new / example / new_blocks_mode /
 // new_code_mode / blocks_example); this only asks.
 
-import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, tip, cx, call, mediaUrl } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, Seg, tip, cx, call, mediaUrl } from "../core/ui.js";
 
 // The three ways, in the order they are offered. level: how much it asks of a person (1-3).
 export const KINDS = [
@@ -167,7 +167,7 @@ function BlocksStep({ s, name, setName, onExample }) {
   </div>`;
 }
 
-// The starter games (PAD-1670), fetched once a session: [{id, title, kind, blurb, phases, preview}]
+// The starter games (PAD-1670), fetched once a session: [{id, title, kind, blurb, phases, preview, looks}]
 let STARTERS = null;
 export function useStarters() {
   const [list, setList] = useState(STARTERS || []);
@@ -190,13 +190,44 @@ if (typeof document !== "undefined" && !document.querySelector(`link[href="${STA
   document.head.appendChild(l);
 }
 
-// Start from: a starter game or empty. pick: the starter's id, or "" for empty.
-export function StarterCards({ list, pick, onPick, compact = false }) {
+// PAD-1757: the looks the starters' example art comes in ([{id, title, blurb}]: Simple, the drawn shapes, and
+// Detailed, pictures generated for PAD), and the one picked, kept for the session: Detailed when there is one.
+export function starterLooks(list) {
+  const seen = new Map();
+  for (const st of list || []) for (const l of st.looks || []) if (!seen.has(l.id)) seen.set(l.id, l);
+  return [...seen.values()];
+}
+let LOOK = null;
+export function useStarterLook(list) {
+  const all = starterLooks(list);
+  const [look, setLook] = useState(LOOK);
+  const fallback = all.some((l) => l.id === "detailed") ? "detailed" : (all[0] ? all[0].id : "simple");
+  const v = look && all.some((l) => l.id === look) ? look : fallback;
+  return [v, (x) => { LOOK = x; setLook(x); }];
+}
+const lookOf = (st, look) => ((st.looks || []).find((l) => l.id === look) || {});
+
+// The switch between the looks, under the cards: each card's picture follows it, and the mode is made in that look.
+export function LookSwitch({ list, look, setLook, label = "Example art" }) {
+  const all = starterLooks(list);
+  if (all.length < 2) return null;
+  return html`<div class="nmw-looks row" style="gap:10px;align-items:center">
+    <span class="lbl">${label}</span>
+    <${Seg} value=${look} onChange=${setLook} options=${all.map((l) => ({ value: l.id, label: l.title,
+      title: l.id === "simple" ? "Plain drawn shapes: easy to see what each picture is, and what to swap"
+        : "Painted pictures made for PAD, the same sizes and frames as the drawn ones: the same game, a richer look" }))} />
+    <span class="small muted">Either way it is placeholder art; switch any time on the Video modes tab.</span>
+  </div>`;
+}
+
+// Start from: a starter game or empty. pick: the starter's id, or "" for empty. look: which look's picture each
+// card shows (PAD-1757).
+export function StarterCards({ list, pick, onPick, compact = false, look = "" }) {
   const card = (st) => html`<button type="button" key=${st.id} data-starter=${st.id}
       class=${cx("nmw-starter", pick === st.id && "on", compact && "compact")} aria-pressed=${pick === st.id}
       onClick=${() => onPick(st.id)} ...${tip({ head: st.title + ": " + st.kind, lines: [st.blurb,
         "Its phases: " + (st.phases || []).map((p) => p.title || p.id).join(", ") + ", with an intro, a win and a loss clip."] })}>
-    <span class="nmw-starter-pic">${st.preview ? html`<img src=${mediaUrl(st.preview)} alt="" draggable="false" />` : null}</span>
+    <span class="nmw-starter-pic">${(lookOf(st, look).preview || st.preview) ? html`<img src=${mediaUrl(lookOf(st, look).preview || st.preview)} alt="" draggable="false" />` : null}</span>
     <span class="nmw-starter-words"><b>${st.title}</b><span class="small muted">${st.kind}</span>
       ${compact ? null : html`<span class="nmw-starter-phases">${(st.phases || []).map((p) => html`<span key=${p.id} class="nmw-starter-phase">${p.title || p.id}</span>`)}</span>`}</span>
   </button>`;
@@ -210,11 +241,12 @@ export function StarterCards({ list, pick, onPick, compact = false }) {
   </div>`;
 }
 
-function VideoStep({ name, setName, starters, starter, setStarter }) {
+function VideoStep({ name, setName, starters, starter, setStarter, look, setLook }) {
   const st = starters.find((x) => x.id === starter);
   return html`<div class="nmw-step">
     <div class="nmw-sub">Start from this</div>
-    <${StarterCards} list=${starters} pick=${starter} onPick=${setStarter} />
+    <${StarterCards} list=${starters} pick=${starter} onPick=${setStarter} look=${look} />
+    ${st ? html`<${LookSwitch} list=${starters} look=${look} setLook=${setLook} />` : null}
     <${NameField} id="nmw-video-name" name=${name} setName=${setName} placeholder=${st ? st.title : ""} />
     <div class="nmw-how">
       ${st ? html`
@@ -286,11 +318,12 @@ export function NewModeWizard({ s, start = "", onClose }) {
   const [starter, setStarter] = useState(null);           // null: not picked yet, so the first starter
   const pickedStarter = starter === null ? (starters[0] ? starters[0].id : "") : starter;
   const starterTitle = (starters.find((x) => x.id === pickedStarter) || {}).title || "";
+  const [look, setLook] = useStarterLook(starters);
   const k = KIND[kind];
   const named = !!name.trim() || (kind === "video" && !!starterTitle);
   const make = async (agent) => {
     if (kind === "blocks" && named) { call("modes.new_blocks_mode", name.trim()); onClose(); return; }
-    if (kind === "video" && named) { call("modes.new_video_mode", name.trim() || starterTitle, pickedStarter || null); onClose(); return; }
+    if (kind === "video" && named) { call("modes.new_video_mode", name.trim() || starterTitle, pickedStarter || null, look); onClose(); return; }
     if (kind !== "c" || !named) return;
     const file = await call("modes.new_code_mode", name.trim());
     if (agent && file) {
@@ -326,7 +359,7 @@ export function NewModeWizard({ s, start = "", onClose }) {
         <span class="nmw-pitch">${k.pitch}</span></div>
       ${kind === "blocks" ? html`<${BlocksStep} s=${s} name=${name} setName=${setName}
             onExample=${(n) => { call("modes.blocks_example", n); onClose(); }} />`
-        : kind === "video" ? html`<${VideoStep} name=${name} setName=${setName} starters=${starters} starter=${pickedStarter} setStarter=${setStarter} />`
+        : kind === "video" ? html`<${VideoStep} name=${name} setName=${setName} starters=${starters} starter=${pickedStarter} setStarter=${setStarter} look=${look} setLook=${setLook} />`
         : kind === "c" ? html`<${CStep} s=${s} name=${name} setName=${setName} brief=${brief} setBrief=${setBrief} mpf=${mpf} setMpf=${setMpf} />`
         : html`<${FormStep} s=${s} onBlank=${() => { call("modes.new"); onClose(); }}
             onExample=${(n) => { call("modes.example", n); onClose(); }} />`}`}

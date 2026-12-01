@@ -98,7 +98,8 @@ def test_five_starters_each_whole():
         named = [x["file"] for k in ("pictures", "sounds", "clips") for x in doc["assets"].get(k) or []]
         assert named and all(os.path.isfile(os.path.join(folder, *f.split("/"))) for f in named), named
         assert not os.path.isdir(os.path.join(folder, "machine"))          # nothing a build makes
-        size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(folder) for n in ns)
+        size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(folder) for n in ns
+                   if os.sep + "looks" not in r[len(folder):] + os.sep)
         assert size < 2_500_000, (c["id"], size)
         assert "placeholder" in doc["notes"]
 
@@ -360,6 +361,96 @@ def test_the_tab_makes_one_from_a_starter_and_swaps_its_files(tmp_path):
         # an empty one still: no starter
         assert w.call("vmodes.new_mode", "Blank one") == "blank-one"
         assert w.state("vmodes")["starter"] is None
+
+
+# ---- looks of the example art (PAD-1757) -----------------------------------------------------------------------
+def _frame_size(path, frames):
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size, im.width // max(1, int(frames or 1))
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_every_starter_has_a_detailed_look_the_same_shape_as_the_drawn(sid):
+    looks = next(c for c in ST.catalog() if c["id"] == sid)["looks"]
+    assert [x["id"] for x in looks] == ["simple", "detailed"] and all(os.path.isfile(x["preview"]) for x in looks)
+    folder = ST.folder(sid)
+    base = os.path.join(folder, "looks", "detailed")
+    with open(os.path.join(base, "look.json"), encoding="utf-8") as f:
+        m = json.load(f)
+    doc = D.load(doc_path(sid))
+    pics = {p["id"]: p for p in doc["assets"]["pictures"]}
+    assert m["pictures"] and set(m["pictures"]) <= set(pics)
+    for pid, rel in m["pictures"].items():          # the same size and frames: the same hitboxes and runs
+        mine = _frame_size(os.path.join(base, *rel.split("/")), pics[pid].get("frames"))
+        drawn = _frame_size(os.path.join(folder, *pics[pid]["file"].split("/")), pics[pid].get("frames"))
+        assert mine == drawn, (pid, mine, drawn)
+    assert set(m["clips"]) == {c["id"] for c in doc["assets"]["clips"]}
+    assert all(os.path.isfile(os.path.join(base, *r.split("/"))) for r in m["clips"].values())
+    size = sum(os.path.getsize(os.path.join(r, n)) for r, _, ns in os.walk(base) for n in ns)
+    assert size < 3_500_000, size
+
+
+@pytest.mark.parametrize("sid", IDS)
+def test_golden_win_in_the_detailed_look(sid, tmp_path):
+    md = str(tmp_path / "modes" / sid)
+    doc = ST.copy_into(sid, md, sid, "", "detailed")
+    st = doc["editor"]["starter"]
+    assert st["look"] == "detailed" and set(st["looks"]) == {"simple", "detailed"}
+    assert any(p["file"].startswith("detailed/") for p in doc["assets"]["pictures"])
+    g = gold()[sid]
+    end = eng.end_of(eng.run(eng.native(), machine_pack(sid, md), "--inputs", inputs_of(sid), "--max", MAX).stdout)
+    assert (end["outcome"], end["hash"], int(end["steps"])) == (WON, g["hash"], g["steps"])
+
+
+def test_switching_looks_keeps_the_persons_own_art(tmp_path):
+    from PIL import Image
+    md = str(tmp_path / "modes" / "lake")
+    doc = ST.copy_into("lakeside-gallery", md, "lake", "Lake")
+    held = ST.placeholders(md, doc)
+    of = held["of"]
+    assert held["look"] == "simple" and [x["id"] for x in held["looks"]] == ["simple", "detailed"]
+    assert held["left"] == of                        # the other look's files are not counted twice
+    simple = {p["id"]: p["file"] for p in doc["assets"]["pictures"]}
+    n = ST.switch_look(doc, md, "detailed")
+    m = doc["editor"]["starter"]["looks"]["detailed"]
+    assert n == len(m["pictures"]) + len(m["clips"])
+    assert {p["id"]: p["file"] for p in doc["assets"]["pictures"] if p["id"] in m["pictures"]} == m["pictures"]
+    held = ST.placeholders(md, doc)
+    assert held["look"] == "detailed" and held["of"] == of and held["left"] == of
+    # one swapped for the person's own: back in Simple it stays theirs, the rest go back
+    src = str(tmp_path / "boat.png")
+    Image.new("RGBA", (100, 72), (200, 30, 90, 255)).save(src)
+    A.save_sprite(md, doc, "boat_far", A.import_art("picture", src))
+    own = next(p["file"] for p in doc["assets"]["pictures"] if p["id"] == "boat_far")
+    assert ST.switch_look(doc, md, "simple") == n - 1
+    now = {p["id"]: p["file"] for p in doc["assets"]["pictures"]}
+    assert now["boat_far"] == own and all(now[k] == v for k, v in simple.items() if k != "boat_far")
+    assert ST.placeholders(md, doc)["left"] == of - 1
+    assert ST.switch_look(doc, md, "no-such-look") is None
+    # a mode made before looks: no switch
+    old = ST.copy_into("lakeside-gallery", str(tmp_path / "modes" / "old"), "old", "Old")
+    old["editor"]["starter"].pop("looks")
+    assert ST.switch_look(old, str(tmp_path / "modes" / "old"), "detailed") is None
+
+
+def test_the_tab_switches_the_look_and_undo_takes_it_back(tmp_path):
+    from tests.webui_harness import web_app
+    project = _project(str(tmp_path / "proj"))
+    with web_app(tmp_path, mfr="stern") as w:
+        w.run(lambda: w.window.write_assets_var.set(project))
+        w.drain()
+        assert w.call("vmodes.refresh") is True
+        assert all(len(s["looks"]) == 2 for s in w.state("vmodes")["starters"])
+        slug = w.call("vmodes.new_mode", "Moon", None, "wolf-moon", "detailed")
+        md = os.path.join(project, "modes", slug)
+        files = lambda: {p["id"]: p["file"] for p in D.load(os.path.join(md, "video_mode.json"))["assets"]["pictures"]}
+        assert w.state("vmodes")["starter"]["look"] == "detailed" and files()["night"].startswith("detailed/")
+        assert w.call("vmodes.starter_look", "simple") is True
+        assert w.state("vmodes")["starter"]["look"] == "simple" and files()["night"] == "art/night.png"
+        w.call("vmodes.edit_undo")
+        assert w.state("vmodes")["starter"]["look"] == "detailed" and files()["night"].startswith("detailed/")
+        assert w.call("vmodes.starter_look", "nope") is False
 
 
 # ---- regenerating the frozen runs -----------------------------------------------------------------------------

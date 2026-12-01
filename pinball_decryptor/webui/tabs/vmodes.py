@@ -308,9 +308,10 @@ class VideoModesTab(VmMachineMixin, TabService):
         return ST.catalog()
 
     @rpc
-    def new_mode(self, title, kind=None, starter=None):
+    def new_mode(self, title, kind=None, starter=None, look=None):
         """A new video mode named ``title``: empty, a whole mode of one ready-made ``kind`` phase (PAD-1662), or a copy
-        of one of the starter games (``starter``, PAD-1670: its art, sounds and clips come with it). Returns its slug."""
+        of one of the starter games (``starter``, PAD-1670: its art, sounds and clips come with it; ``look``, PAD-1757:
+        which look of its example art). Returns its slug."""
         _, _, D, _ = _mods()
         # the project as it is now: a mode made before the tab ever loaded it went into the working folder
         if not self._project or self._project != self._folder():
@@ -319,7 +320,7 @@ class VideoModesTab(VmMachineMixin, TabService):
             return ""
         if self._place:                    # PAD-1674/1675: a JJP or Spooky title's video mode, and the .mode that plays it
             _CM, VM = self._place_mods()
-            slug, _fn = VM.new_video_mode(self._place["label"], title, kind, starter=starter)
+            slug, _fn = VM.new_video_mode(self._place["label"], title, kind, starter=starter, look=look)
             self._slug = slug
             self.refresh()
             return slug
@@ -335,7 +336,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         os.makedirs(self._mode_dir(slug), exist_ok=True)
         if starter:   # PAD-1670: a starter game copied in, under this mode's own id and title
             from ...core.video_mode import starters as ST
-            ST.copy_into(str(starter), self._mode_dir(slug), slug, title)
+            ST.copy_into(str(starter), self._mode_dir(slug), slug, title, look)
         elif kind:   # a whole mode of one ready-made phase, its placeholder art drawn into the folder (PAD-1662)
             from ...core.video_mode import kinds as K
             doc, art = K.new_doc(str(kind), slug, title)
@@ -882,6 +883,21 @@ class VideoModesTab(VmMachineMixin, TabService):
         out = self._edit_reply(self._doc, with_doc=True, assets_changed=True)
         out.update(added=added, sounds=got, placed=placed, skipped=skipped)
         return out
+
+    @rpc
+    def starter_look(self, look):
+        """PAD-1757: show a starter-made mode's example art in another look (Simple, the drawn art, or Detailed, the
+        generated): each picture and clip that is still the starter's placeholder takes that look's file; one the
+        person has swapped for their own stays. An edit of the document like any other, so Undo takes it back."""
+        from ...core.video_mode import starters as ST
+        if not self._doc or not self._slug:
+            return False
+        n = ST.switch_look(self._doc, self._mode_dir(self._slug), str(look))
+        if n is None:
+            return False
+        title = next((x["title"] for x in (ST.placeholders(self._mode_dir(self._slug), self._doc) or {}).get("looks") or []
+                      if x["id"] == look), str(look))
+        return self._save("Show the example art as %s" % title)
 
     @rpc
     def starter_note(self, dismiss=True):

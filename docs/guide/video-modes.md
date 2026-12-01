@@ -32,9 +32,17 @@ choice.
 
 ![The New mode wizard's Video mode step: the five starters and Empty, Lakeside Gallery picked](../screenshots/video-modes-wizard.png)
 
+### Example art: Simple or Detailed
+
+Each starter's example art comes in two looks. **Simple** is plain drawn shapes, so it is easy to see what each picture
+is. **Detailed** is painted pictures made for the app, at the same sizes as the drawn ones: the game plays exactly the
+same, it just looks richer. Pick one with the **Example art** switch under the starters; each starter's picture shows
+the look you picked. Change your mind later with the same switch on the Video modes tab. Every picture and clip you
+have not swapped yet changes; anything you have swapped stays yours. Undo takes a switch back.
+
 ## Swap the art first
 
-Everything in a starter is a placeholder made for the app: simple shapes, made-up music and plain title cards. The
+Everything in a starter is a placeholder made for the app: shapes or painted pictures, made-up music and plain title cards. The
 Video modes tab says so at the top and lists every picture, sound and clip that is still a placeholder, each with a
 **Swap** button:
 

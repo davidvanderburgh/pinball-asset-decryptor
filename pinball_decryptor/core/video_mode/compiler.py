@@ -186,16 +186,26 @@ def bake_curve(c):
     return out
 
 
-def png_size(path):
-    """(w, h) from a PNG's header, or None."""
+def picture_size(path):
+    """(w, h) of a picture file, or None. A PNG's from its header; PAD-1757: any other kind the art takes (a JPEG
+    backdrop: art.PICTURE_EXT) from Pillow, which reads only the header for it. A JPEG was measured as no picture
+    at all before, so the pack laid it out at a stand-in size."""
     try:
         with open(path, "rb") as f:
             head = f.read(24)
     except OSError:
         return None
-    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+    if len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", head[16:24])
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return tuple(int(v) for v in im.size)
+    except Exception:                                   # noqa: BLE001 - not a picture: as a missing one
         return None
-    return struct.unpack(">II", head[16:24])
+
+
+png_size = picture_size
 
 
 class _Pack:
@@ -236,7 +246,7 @@ def compile_doc(doc, mode_dir=None, sizes=None, fonts=None, words=None):
     """Compile a document (already migrated to the current format).
 
     sizes: {picture id: (w, h)} of each picture file, when known; otherwise read from the
-    PNG in mode_dir, else a placeholder size (noted). fonts: {font id: metrics} from the
+    picture in mode_dir, else a placeholder size (noted). fonts: {font id: metrics} from the
     font packer (PAD-1658); otherwise monospace placeholder metrics. words: the cabinet's own button words
     (:data:`START_BUTTON_WORDS` on a JJP title whose third button is Start; PAD-1674), in the prompts' fixed strings."""
     try:
@@ -382,7 +392,7 @@ class _Compiler:
             where = ["assets", "pictures", i]
             size = self.sizes.get(pc["id"])
             if size is None and self.mode_dir and pc.get("file"):
-                size = png_size(os.path.join(self.mode_dir, pc["file"]))
+                size = picture_size(os.path.join(self.mode_dir, pc["file"]))
             n = int(pc.get("frames", 1))
             if pc.get("frame_w"):
                 fw, fh = int(pc["frame_w"]), int(pc.get("frame_h", pc["frame_w"]))

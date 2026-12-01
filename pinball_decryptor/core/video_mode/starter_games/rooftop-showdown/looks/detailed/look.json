@@ -1,0 +1,14 @@
+{
+ "title": "Detailed",
+ "blurb": "Painted pictures made for PAD",
+ "made_by": "scripts/make_starter_looks.py (PAD-1757)",
+ "pictures": {
+  "rooftop": "art/rooftop.jpg",
+  "rooftop_hot": "art/rooftop_hot.jpg"
+ },
+ "clips": {
+  "intro": "clips/intro.mp4",
+  "won_clip": "clips/won.mp4",
+  "lost_clip": "clips/lost.mp4"
+ }
+}

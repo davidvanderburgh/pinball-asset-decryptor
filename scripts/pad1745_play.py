@@ -88,10 +88,9 @@ def torpedo_bay(runner, pack, doc, seed):
         raise SystemExit("Torpedo Bay plan: no start step lands the first torpedo")
     t0 = hits[len(hits) // 2]
     shots, score = [], 0
-    far_fired = []
     for when, thing, travel in targets:
         want = int(round(when * 60))
-        for d in (0, -2, 2, -4, 4, -6, 6, -9, 9):
+        for d in (0, -2, 2, -4, 4, -6, 6, -9, 9, -12, 12, -16, 16):
             st = want + d
             if any(abs(st - s) < 3 for s in shots):
                 continue
@@ -99,39 +98,28 @@ def torpedo_bay(runner, pack, doc, seed):
             if got > score:
                 shots.append(st)
                 score = got
-                if thing == "boat_far":
-                    far_fired.append((st, travel))
                 break
-        if len(far_fired) == 3:
-            st3, tr = far_fired[2]
-            eb_spawn = st3 + int(round(tr * 60))
-            want = eb_spawn + int(round((abs(M.LAUNCH[0] + 170) / float(M.EB_SPEED) - travel_far(doc, M)) * 60))
-            for d in range(0, 16):
-                for st in (want + d, want - d):
-                    if any(abs(st - s) < 3 for s in shots):
-                        continue
-                    got = _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0]
-                    if got > score:
-                        shots.append(st)
-                        score = got
-                        break
-                else:
-                    continue
-                break
-            far_fired.append(None)                        # the EB tug is planned once
         if len(shots) >= 20:
+            break
+    # the EB tug comes after the third far hit (and any boat the pass above missed): each torpedo left over goes
+    # to the first step that scores with it
+    start = min(shots)
+    while len(shots) < 20:
+        for st in range(start, max(shots) + 600, 2):
+            if any(abs(st - s) < 3 for s in shots):
+                continue
+            got = _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0]
+            if got > score:
+                shots.append(st)
+                score = got
+                start = st
+                break
+        else:
             break
     ib = inputs(sorted(shots), t0)
     _s, events, _end = _run(runner, pack, seed, ib)
     ib = _with_end(ib, events, clip_steps)
     return bytes(ib)
-
-
-def travel_far(doc, M):
-    pics = {p["id"]: p for p in doc["assets"]["pictures"]}
-    hb = pics["boat_eb"]["hitbox"]
-    aim_y = M.FAR_Y + hb["y"] + hb["h"] * 0.5
-    return (M.LAUNCH[1] - 40 - aim_y) / float(M.TORPEDO_SPEED)
 
 
 PLANS = {"gz_torpedo_bay": torpedo_bay}

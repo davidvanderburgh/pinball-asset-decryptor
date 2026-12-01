@@ -68,9 +68,9 @@ FAR_Y, MID_Y, NEAR_Y = A3.FT_ROWS              # where each row's boats ride (th
 LAUNCH = (680, A3.FT_MOUTH_Y)                    # the torpedo leaves the monster's mouth, at the foot of the bay
 TORPEDO_SPEED = 600
 # the rows: (thing, picture, y, speed px/s, heading right?, count, first at, every) - 7 near, 7 middle, 5 far
-ROWS = [("near", NEAR_Y, 300, True, 7, 0.6, 2.7), ("mid", MID_Y, 230, False, 7, 1.5, 2.4),
-        ("far", FAR_Y, 160, True, 5, 1.0, 3.0)]
-EB_SPEED = 260
+ROWS = [("near", NEAR_Y, 440, True, 7, 0.6, 2.7), ("mid", MID_Y, 340, False, 7, 1.5, 2.5),
+        ("far", FAR_Y, 240, True, 5, 1.0, 3.0)]
+EB_SPEED = 340
 POINTS = {"near": 500, "mid": 1000, "far": 1500}
 
 
@@ -147,8 +147,9 @@ def torpedo_bay(out):
         {"when": {"event": "timer_ends", "a": "eb_again"}, "then": [eb_in, {"do": "sound", "target": "horn"}]},
         {"when": {"event": "touch", "a": "torpedo", "b": "boat_eb"},
          "then": [{"do": "spawn", "target": "splash", "at": "b"}, {"do": "remove", "on": "b"}, {"do": "remove", "on": "a"},
-                  {"do": "change_value", "target": "eb", "value": 1}, {"do": "change_value", "target": "hits", "value": 1},
-                  {"do": "flash", "colour": "#ffe14d"}, {"do": "shake", "value": 8}, {"do": "sound", "target": "bonus"}]},
+                  {"do": "score", "value": 2500}, {"do": "change_value", "target": "eb", "value": 1},
+                  {"do": "change_value", "target": "hits", "value": 1},
+                  {"do": "flash", "colour": "#ffe14d"}, {"do": "sound", "target": "bonus"}]},
         # the accuracy bonus: 15 of the 20, and again for all 20
         {"when": {"event": "value_crosses", "a": "hits", "dir": "up", "value": 14.5},
          "then": [{"do": "score", "value": 10000}, {"do": "flash", "colour": "#ffffff"}, {"do": "sound", "target": "bonus"}]},
@@ -189,14 +190,14 @@ def torpedo_bay(out):
 
 # ==== Blood Moon (Dracula) ============================================================================================
 D_GROUND = A3.DR_GROUND
-BEASTS = 12
+BEASTS = 16
 # the lines a beast crosses on its way in (px from the middle): it turns to face in, grows, bares its fangs
 FAR_X, MID_X, NEAR_X = 610, 470, 320
 
 
 def blood_moon(out):
     doc = base("gz-blood-moon", "Godzilla: Blood Moon", "Bram Stoker's Dracula", 1746)
-    doc["levels"] = {"carry": "player", "max_level": 5, "speed_step_pct": 12, "pay_step_pct": 100}
+    doc["levels"] = {"carry": "player", "max_level": 5, "speed_step_pct": 15, "pay_step_pct": 100}
     a = doc["assets"]
     gz_sheet, gz_frames, gz_w, mouth = A3.dr_gz()
     wolf_sheet, wolf_frames, wolf_w = A3.dr_wolf()
@@ -258,14 +259,16 @@ def blood_moon(out):
                             {"do": "sound", "target": "growl"}]}]
     gx = 680
     doc["phases"] = [{"id": "night", "kind": "defend", "title": "BLOOD MOON", "objective": "Left flipper: breathe left. Right: right.",
-                      "length_s": 0, "music": "night", "background": [bg("castle")],
-                      "settings": {"enemy": "wolf", "from": "sides", "speed": 150, "every_s": 1.9, "count": BEASTS, "reach": 520,
+                      "length_s": 24, "music": "night", "background": [bg("castle")],
+                      "settings": {"enemy": "wolf", "from": "sides", "speed": 170, "every_s": 1.3, "count": BEASTS, "reach": 520,
                                    "let_through": 0},
                       "place": [{"thing": "gz", "x": gx, "y": D_GROUND},
                                 {"thing": "beam_r", "x": gx + mx, "y": D_GROUND + my},
                                 {"thing": "beam_l", "x": gx - mx, "y": D_GROUND + my}]
                       + [{"thing": z, "x": x, "y": D_GROUND} for z, x in zones],
-                      "rules": rules, "win": [{"when": "goal"}], "lose": [{"when": "health_gone"}]}]
+                      "rules": rules, "win": [{"when": "goal"}], "lose": [{"when": "health_gone"}],
+                      # the pack closes in faster and faster: 2.6 times as fast by the end of the wave
+                      "ramp": {"speed_from": 1, "speed_to": 2.6, "curve": "in"}}]
     hi, blood = "#ffd0d0", "#ff3a3a"
     doc["hud"] = [
         {"id": "score", "part": "score", "x": 1332, "y": 14, "align": "right", "count_up": 0.4, "pop": True, **words()},

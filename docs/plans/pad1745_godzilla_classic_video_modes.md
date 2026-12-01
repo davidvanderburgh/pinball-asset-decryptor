@@ -81,3 +81,16 @@ buttons file like the bot's, played with `vmrun --inputs`. Blood Moon is the def
 
 Re-proved after the monster's turn moved to the middle mark (2026-11-30, rig 2, hidden, muted): Blood Moon won, 1831
 steps, f3ea871a4165ade7, the native's; Torpedo Bay (rig 1): won, 1591 steps, 77015b06f14e808a, the native's, 38,000.
+
+## Retuned (David, 2026-11-30: "way too easy"; "the boats need to move a bit faster")
+
+- Blood Moon had no speed ramp at all: the engine ramps only a phase with a length, and it had none. Now 24 s with a
+  ramp from 1x to 2.6x on an ease-in curve (the pack closes in faster and faster), 16 beasts one every 1.3 s (was 12
+  every 1.9 s), 21 breaths, base speed 170 (was 150), each level 15% faster (was 12%).
+- Torpedo Bay's boats about 45% faster: near 440, middle 340, far 240 px/s, the EB tug 340. The tug now scores 2,500
+  itself (it scored nothing, so the planned play could not tell a hit on it from a miss).
+- The planned play searches wider per boat and spends every torpedo left over on the first step that scores.
+
+Re-proved (rig 1, hidden, muted, Godzilla LE 1.16): Blood Moon won, 1671 steps, the native's hash; Torpedo Bay won,
+40,500 (every boat, the tug, both bonuses), 1591 steps, the native's hash. The app's player replays both to the native
+hash; films and the share file made again.

@@ -15013,7 +15013,17 @@ static const unsigned char nbb_mark[16] = {
 };
 
 /* After a flash write: once the block after the marker is all written,
- * take it and keep it. */
+ * take it and keep it.
+ *
+ * What the game flashes here is the block the board ALREADY had, not a new
+ * one (PAD-1771, king_kong_le 1.01, caught live in node 10's struct). The
+ * service menu's "Write Factory Calibration Data" builds the new block (mech
+ * id, 'SKK', the six limits, check word) into the node, and that starts a
+ * reflash. But the reflash routine (0x699194) first reads the board's block
+ * back with f2 and copies it OVER the new one before patching the image
+ * (0x699324). No bus command ever carries the new block. So a menu Write
+ * leaves this file as it was and the limits still read NOT SET. That is the
+ * game's own logic, not a fault here. */
 static void nbb_take_cfg(int s, unsigned lo, unsigned hi)
 {
     unsigned nid = nbb[s].nid, a, k;

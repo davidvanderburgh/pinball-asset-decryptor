@@ -3071,7 +3071,9 @@ class EmulateTab(EmulateLogMixin, TabService):
         if no_rig():
             return False
         if sys.platform == "win32":
-            return bool(rig.wsl_home())
+            # asked on the UI loop: a probe that just failed stands here
+            # rather than blocking on wsl.exe again (PAD-1769)
+            return bool(rig.wsl_home(retry=False))
         # a Linux desktop's Start is root where root needs no password
         # (PAD-871, rig.watch_cmd)
         return sys.platform != "darwin" and rig.linux_root_head() is not None

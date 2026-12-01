@@ -791,6 +791,7 @@ def _account_probe(monkeypatch, whoami, passwd=""):
     """Answer the two wsl.exe probes wsl_account() makes, and nothing else."""
     monkeypatch.setattr(emulate_core, "_WSL_ACCOUNT", [("", ""), False])
     monkeypatch.setattr(emulate_core, "_WSL_HOME", [None, False])
+    monkeypatch.setattr(emulate_core, "_WSL_HOME_FAILED", [None])
     # False = never probed, so the probes below actually run.
 
     def fake_run(argv, **kw):
@@ -833,6 +834,62 @@ def test_the_account_probe_is_empty_when_wsl_says_nothing(monkeypatch):
     _account_probe(monkeypatch, "david\n", "")
     assert emulate_core.wsl_account() == ("david", "")
     assert emulate_core.wsl_home() is None
+
+
+def test_a_failed_account_probe_is_asked_again(monkeypatch):
+    """PAD-1769: a probe made while WSL was wedged must not stick.  The
+    Multi-boot update said "check that WSL starts, then try again", and
+    trying again could never work: the failed ('', '') was cached for the
+    life of the app.  A probe that fails once and then answers gives the
+    answer on the next call - and a good answer is then kept."""
+    monkeypatch.setattr(emulate_core.runtime, "distro_for", lambda kind: None)
+    monkeypatch.setattr(emulate_core, "_WSL_ACCOUNT", [("", ""), False])
+    monkeypatch.setattr(emulate_core, "_WSL_HOME", [None, False])
+    monkeypatch.setattr(emulate_core, "_WSL_HOME_FAILED", [None])
+    state = {"up": False}
+    probes = []
+
+    def fake_run(argv, **kw):
+        probes.append(argv)
+        if not state["up"]:
+            raise subprocess.TimeoutExpired(argv, 30)
+        if "whoami" in argv:
+            return SimpleNamespace(returncode=0, stdout=b"david\n")
+        return SimpleNamespace(
+            returncode=0, stdout=b"david:x:1000:1000::/home/david:/bin/bash\n")
+
+    monkeypatch.setattr(emulate_core.subprocess, "run", fake_run)
+    assert emulate_core.wsl_account() == ("", "")
+    assert emulate_core.wsl_home() is None
+    # the UI loop's question takes that failure as it stands: no wsl.exe
+    n = len(probes)
+    assert emulate_core.wsl_home(retry=False) is None
+    assert len(probes) == n, "retry=False must not block on wsl.exe again"
+
+    state["up"] = True                     # WSL restarted
+    assert emulate_core.wsl_account() == ("david", "/home/david")
+    assert emulate_core.wsl_home() == "/home/david"
+    assert emulate_core.wsl_home(retry=False) == "/home/david"
+    n = len(probes)
+    emulate_core.wsl_account()
+    emulate_core.wsl_home()
+    assert len(probes) == n, "a good answer is kept"
+
+
+def test_a_home_probe_that_failed_halfway_is_asked_again(monkeypatch):
+    """whoami answered but getent did not (WSL still starting): the name
+    alone is no home to hand a root step, so that answer is not kept
+    either."""
+    monkeypatch.setattr(emulate_core.runtime, "distro_for", lambda kind: None)
+    _account_probe(monkeypatch, "david\n", "")
+    assert emulate_core.wsl_account() == ("david", "")
+    assert emulate_core.wsl_home() is None
+    _account_probe(monkeypatch, "david\n",
+                   "david:x:1000:1000::/home/david:/bin/bash\n")
+    # _account_probe resets the caches; put the failed state back by hand
+    # to prove the second answer is read, not a leftover
+    monkeypatch.setattr(emulate_core, "_WSL_ACCOUNT", [("david", ""), False])
+    assert emulate_core.wsl_home() == "/home/david"
 
 
 def test_savestates_off_is_the_ordinary_launch(monkeypatch, tmp_path):

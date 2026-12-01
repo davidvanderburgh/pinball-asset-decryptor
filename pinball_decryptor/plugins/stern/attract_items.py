@@ -11,13 +11,22 @@ The project records them (``attract_items`` in ``.staged_changes.json``)::
                 "seconds": 0..120 (0: a clip's own length), "entry": <the game page's number>,
                 "where": "after" | "before"}, ...],
      "champions": true,          # false: the modes' challenge champions (PAD-660/663) are not shown in attract
-     "hidden": [<entry>, ...]}   # PAD-1407: the game's own screens taken off (a whole new game's own attract)
+     "hidden": [<entry>, ...],   # PAD-1407: the game's own screens taken off (a whole new game's own attract)
+     "code": {"keys": "LLRRLR",  # PAD-1746: a flipper code entered in attract plays a set of the owner's own
+              "items": [{"kind": "clip" | "photo" | "text", "file": .., "text": .., "seconds": ..}, ...],
+              "loop": true}}     # the set plays round again until the Action button (false: back after its last)
 
 and a Write (or a run in the emulator) makes every item a clip of the title's video bank - a photo or a text card a still clip of
 its time at the screen's size, a video converted as a slot's replacement is, the project's colour profile applied,
 never cut to a slot's length - added under ``PadAttract<k>``, and writes ``attract.cfg`` beside the mode runtime.
 The runtime (pad_mode_runtime.c "attract items") plays them between the pages. A card with attract items carries the
 mode runtime's whole gate: like a card of modes, it keeps scores off Insider Connected.
+
+PAD-1746 (DoomWalrus666): a FLIPPER CODE. The set's clips (behind-the-scenes videos, say) never play in the attract
+round; entering the code on the flipper buttons in attract plays them one after another in place of the game's attract
+screens - the right flipper button steps to the next, the left back - until the Action button is pressed (or a game
+starts). The set alone keeps nothing off Insider Connected (a card of no modes says ``only`` and the runtime arms no
+hold for it); the round's items keep their gate.
 """
 from __future__ import annotations
 
@@ -38,6 +47,13 @@ MAX_HIDE = 192
 #: an item's time on the glass, seconds
 MAX_SECONDS = 120
 DEFAULT_SECONDS = {"photo": 5, "text": 5, "clip": 0}
+#: PAD-1746: the flipper code - its presses, and the set it plays
+CODE_MIN = 3
+CODE_MAX = 16
+CODE_ITEMS = 16
+CODE_SECONDS = 1200                  # a clip of the set plays at most 20 minutes (the runtime's ACODE_ITEM_MS)
+CODE_ENTRY = 0                       # the game's attract screen whose page plays the set
+CODE_DEFAULT = "LLRRLLRR"
 KINDS = ("photo", "clip", "text")
 #: the runtime's file, beside mode.so
 CFG_NAME = "attract.cfg"
@@ -68,6 +84,9 @@ NO_GLASS = ("%s shows its attract clips in a way the app cannot put your items t
 #: the gate, said on the page, in the Write log and in the help
 INSIDER_WORDS = ("A card with attract items of your own keeps its scores off Insider Connected: they stay on the "
                  "machine.")
+#: PAD-1746: the flipper code's set, said where the gate is
+CODE_INSIDER_WORDS = ("A flipper code's set keeps nothing off Insider Connected: on a card with no modes and no attract "
+                      "items of the round, scores go to Insider Connected as the game's own do.")
 
 
 class AttractError(ValueError):
@@ -103,30 +122,80 @@ class Record:
     items: list = field(default_factory=list)
     champions: bool = True
     hidden: list = field(default_factory=list)          # PAD-1407: the game's screens (entries) taken off, sorted
+    code: str = ""                                      # PAD-1746: the flipper code, "L"/"R" presses in order
+    code_items: list = field(default_factory=list)      # PAD-1746: the set it plays (Items; entry/where unused)
+    code_loop: bool = True
 
     def as_dict(self):
         d = {"items": [i.as_dict() for i in self.items], "champions": bool(self.champions)}
         if self.hidden:
             d["hidden"] = sorted(set(self.hidden))
+        if self.code or self.code_items:
+            d["code"] = {"keys": self.code, "items": [i.as_dict() for i in self.code_items],
+                         "loop": bool(self.code_loop)}
         return d
 
     def empty(self):
+        return self.round_empty() and not self.code_live()
+
+    def round_empty(self):
+        """PAD-1746: nothing asked of the attract round itself (no item, the champions shown, no screen taken off):
+        what holds Insider Connected back."""
         return not self.items and self.champions and not self.hidden
+
+    def code_live(self):
+        """PAD-1746: a code that can be entered and a set for it to play."""
+        return len(self.code) >= CODE_MIN and bool(self.code_items)
 
 
 def asks(raw):
     """Whether a sidecar's raw ``attract_items`` value asks anything of the attract mode (for the code that carries
     the record without loading it: mod packs, Move Your Mods)."""
-    return isinstance(raw, dict) and bool(raw.get("items") or raw.get("champions") is False or raw.get("hidden"))
+    return isinstance(raw, dict) and bool(raw.get("items") or raw.get("champions") is False or raw.get("hidden")
+                                          or (isinstance(raw.get("code"), dict) and raw["code"].get("items")))
 
 
-def clean_seconds(v, kind):
+def clean_code(keys):
+    """PAD-1746: ``"l, L r"`` -> ``"LLR"``: the presses, left and right, at most :data:`CODE_MAX`; anything else is
+    left out."""
+    out = "".join(c for c in str(keys or "").upper() if c in "LR")
+    return out[:CODE_MAX]
+
+
+def code_words(keys):
+    """``"LLR"`` -> ``"left, left, right"``."""
+    return ", ".join("left" if c == "L" else "right" for c in clean_code(keys))
+
+
+def clean_seconds(v, kind, most=MAX_SECONDS):
     try:
         s = int(round(float(v)))
     except (TypeError, ValueError):
         s = DEFAULT_SECONDS.get(kind, 5)
     lo = 0 if kind == "clip" else 1
-    return max(lo, min(MAX_SECONDS, s))
+    return max(lo, min(most, s))
+
+
+def _clean_item(d, most=MAX_SECONDS):
+    """An :class:`Item` from a sidecar's dict, or None when it has nothing to show."""
+    if not isinstance(d, dict) or d.get("kind") not in KINDS:
+        return None
+    kind = d["kind"]
+    try:
+        entry = int(d.get("entry", 0))
+    except (TypeError, ValueError):
+        return None
+    it = Item(kind=kind, entry=max(0, entry), where="before" if d.get("where") == "before" else "after",
+              seconds=clean_seconds(d.get("seconds", DEFAULT_SECONDS[kind]), kind, most))
+    if kind == "text":
+        it.text = clean_text(d.get("text"))
+        if not it.text:
+            return None
+    else:
+        it.file = str(d.get("file") or "").strip()
+        if not it.file:
+            return None
+    return it
 
 
 def clean_text(t):
@@ -155,26 +224,24 @@ def clean(raw):
             hidden.add(e)
     rec.hidden = sorted(hidden)
     for d in raw.get("items") or ():
-        if not isinstance(d, dict) or d.get("kind") not in KINDS:
+        it = _clean_item(d)
+        if it is None:
             continue
-        kind = d["kind"]
-        try:
-            entry = int(d.get("entry", 0))
-        except (TypeError, ValueError):
-            continue
-        it = Item(kind=kind, entry=max(0, entry), where="before" if d.get("where") == "before" else "after",
-                  seconds=clean_seconds(d.get("seconds", DEFAULT_SECONDS[kind]), kind))
-        if kind == "text":
-            it.text = clean_text(d.get("text"))
-            if not it.text:
-                continue
-        else:
-            it.file = str(d.get("file") or "").strip()
-            if not it.file:
-                continue
         rec.items.append(it)
         if len(rec.items) >= MAX_ITEMS:
             break
+    code = raw.get("code")
+    if isinstance(code, dict):                          # PAD-1746
+        rec.code = clean_code(code.get("keys"))
+        rec.code_loop = code.get("loop", True) is not False
+        for d in code.get("items") or ():
+            it = _clean_item(d, CODE_SECONDS)
+            if it is None:
+                continue
+            it.entry, it.where = CODE_ENTRY, "after"
+            rec.code_items.append(it)
+            if len(rec.code_items) >= CODE_ITEMS:
+                break
     return rec
 
 
@@ -835,16 +902,27 @@ class AttractBuild:
     lines: list
     items: list
     scene: str = ""
+    code_items: list = field(default_factory=list)      # PAD-1746: the flipper code's set, as it went on
 
 
-def cfg_text(entries, champions=True, hidden=()):
+def cfg_text(entries, champions=True, hidden=(), code=None, only=False):
     """``attract.cfg``: ``entries`` = ``[(entry, where, clip name, ms), ...]`` in play order; ``hidden``: the game's
-    own screens (entries) taken off (PAD-1407)."""
+    own screens (entries) taken off (PAD-1407). PAD-1746: ``code`` = ``(entry, "LLRR", (left, right, action), [(clip
+    name, ms), ...], loop)``, the flipper code and its set; ``only``: the card carries no modes."""
     out = ["# PAD-782: the owner's attract items (pad_mode_runtime.c attract items)"]
+    if only:
+        out.append("only")
     if not champions:
         out.append("champions off")
     out += ["hide %d" % e for e in sorted(set(hidden))]
     out += ["item %d %s %s %d" % (e, w, n, ms) for e, w, n, ms in entries]
+    if code:
+        entry, keys, (left, right, action), clips, loop = code
+        out.append("code %d %s" % (entry, keys))
+        out.append("code_keys %d %d %d" % (left, right, action or 0))
+        if not loop:
+            out.append("code_loop off")
+        out += ["code_item %s %d" % (n, ms) for n, ms in clips]
     return "\n".join(out) + "\n"
 
 
@@ -882,10 +960,12 @@ def element_scene(reader, game_dir, clip):
 
 
 def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, rec=None, pages=None,
-          read_card=None, find_scene=None):
+          read_card=None, find_scene=None, keys=None, only=False):
     """Every item made into a clip and added to ``bank`` (the title's bank scene, as the build has it so far), each
     clip copied to its card path under ``out_dir``, ``attract.cfg`` written there. None when the project asks
-    nothing of the attract mode. Raises :class:`AttractError`."""
+    nothing of the attract mode. Raises :class:`AttractError`. PAD-1746: ``keys`` = the game program's
+    ``{"left", "right", "action"}`` switch ids (:func:`cabinet_buttons.switch_ids`) for the flipper code; ``only``:
+    the card carries no modes."""
     from . import clip_variants as CV
     from . import video_bank as VB
     log = log or (lambda *a, **k: None)
@@ -905,6 +985,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
     for i in gone:
         log("Attract items: %s is left out: the file is not on this PC any more" % i.label(), "warning")
     items = [i for i in items if i not in gone]
+    code_items, code = _code_items(rec, keys or {}, count, log), None
     if hidden and len(hidden) >= count and not items:
         raise AttractError("every one of the game's attract screens is taken off and nothing of yours is shown in "
                            "their place; add a title card or a clip of your own, or show one of the game's screens")
@@ -921,18 +1002,19 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
     if scene != CV.bank_scene(prof):
         # PAD-1415: the attract pages' own bank (the port's attract_bank), as the build has it so far
         data = read_card(scene) if read_card is not None else None
-        if not data and items:
+        if not data and (items or code_items):
             raise AttractError("the scene the game's attract clips play from (%s) was not found on the card" % scene)
     clip = port_table(prof).get("video_clip") or ""
-    if clip and items:
+    if clip and (items or code_items):
         # clip v2: the attract pages' own video element plays the items, from its own scene's library
         scene = find_scene(clip) if find_scene is not None else None
         data = read_card(scene) if scene and read_card is not None else None
         if not data:
             raise AttractError("the scene the game's attract clips play from (the one holding %s) was not found on "
                                "the card" % clip)
-    new, entries, lines = [], [], []
-    if items:
+    new, entries, lines, code_clips = [], [], [], []
+    plays = [(it, False) for it in items] + [(it, True) for it in code_items]
+    if plays:
         rel, info = reference_slot(project, prof)
         if rel is None:
             raise AttractError("the project has none of the game's clips to make the attract items like (extract "
@@ -946,11 +1028,11 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
         work = os.path.join(project, CACHE_DIR)
         os.makedirs(work, exist_ok=True)
         assets = scene[:-len("scene.radium")] + "scene.assets/"
-        for k, it in enumerate(items, 1):
+        for k, (it, in_set) in enumerate(plays, 1):
             if cancel is not None and cancel():
                 raise AttractError("cancelled")
             if progress is not None:
-                progress(k - 1, len(items), "Making attract item %d of %d..." % (k, len(items)))
+                progress(k - 1, len(plays), "Making attract item %d of %d..." % (k, len(plays)))
             name = CLIP_NAME % k
             if name in taken:
                 raise AttractError("the card being written already has attract items from an earlier build (its "
@@ -964,7 +1046,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             else:
                 own = clip_seconds(src)
                 ms = int(1000 * (min(own, it.seconds) if it.seconds and own else own or it.seconds or 5))
-                ms = max(500, min(MAX_SECONDS * 1000, ms))
+                ms = max(500, min((CODE_SECONDS if in_set else MAX_SECONDS) * 1000, ms))
             made = _stage(project, rel, info, src, os.path.join(work, "item%d%s" % (
                 k, os.path.splitext(os.path.join(project, *rel.split("/")))[1].lower())), cancel=cancel)
             try:
@@ -977,16 +1059,55 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(made, dst)
             new.append((card, dst))
+            if in_set:
+                code_clips.append((name, ms))
+                lines.append("flipper code set: clip %d (%s, %.1f s)" % (len(code_clips), it.label(), ms / 1000.0))
+                continue
             entries.append((it.entry, it.where, name, ms))
             lines.append("attract item %d (%s, %.1f s) %s the game's screen %d"
                          % (k, it.label(), ms / 1000.0, it.where, it.entry + 1))
         if progress is not None:
-            progress(len(items), len(items), "")
+            progress(len(plays), len(plays), "")
+    if code_clips:
+        action = int(keys.get("action") or 0)
+        code = (CODE_ENTRY, rec.code, (int(keys["left"]), int(keys["right"]), action), code_clips, rec.code_loop)
+        lines.append("flipper code %s (%s) in attract plays the set of %d; %s" % (
+            rec.code, code_words(rec.code), len(code_clips),
+            "the Action button ends it" + (", which plays round until then" if rec.code_loop else "")
+            if action else "the game has no Action button: it ends after its last clip"))
+        lines.append(CODE_INSIDER_WORDS.rstrip(".") if only and rec.round_empty() else
+                     "the attract mode's other changes keep scores off Insider Connected, the set's with them"
+                     if not rec.round_empty() else
+                     "the card's modes keep scores off Insider Connected as they always do; the set adds nothing")
     if not rec.champions:
         lines.append("the modes' challenge champions are not shown in attract")
     if hidden:
         lines.append("%d of the game's %d attract screens taken off (%s)" % (len(hidden), count, hidden_words(hidden)))
     cfg = os.path.join(out_dir, CFG_NAME)
     with open(cfg, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(entries, rec.champions, hidden))
-    return AttractBuild(bank=data, new=new, cfg=cfg, lines=lines, items=items, scene=scene)
+        f.write(cfg_text(entries, rec.champions, hidden, code=code, only=only))
+    return AttractBuild(bank=data, new=new, cfg=cfg, lines=lines, items=items, scene=scene,
+                        code_items=code_items if code else [])
+
+
+def _code_items(rec, keys, count, log):
+    """PAD-1746: the flipper code's set that can go on (its files still here), or [] with a warning why not."""
+    if not rec.code_items:
+        return []
+    if len(rec.code) < CODE_MIN:
+        log("Flipper code: the set is left out: the code needs at least %d flipper button presses" % CODE_MIN,
+            "warning")
+        return []
+    if not keys.get("left") or not keys.get("right"):
+        log("Flipper code: the set is left out: the app cannot tell which switches are this game's flipper buttons",
+            "warning")
+        return []
+    if CODE_ENTRY >= count:
+        return []
+    out = []
+    for i in rec.code_items:
+        if i.kind != "text" and not os.path.isfile(i.file):
+            log("Flipper code: %s is left out: the file is not on this PC any more" % i.label(), "warning")
+            continue
+        out.append(i)
+    return out

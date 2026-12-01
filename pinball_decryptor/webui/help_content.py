@@ -1865,7 +1865,18 @@ HELP_CONTENT = {
          "- Needs an image build, not a direct SD write."),
         ("Insider Connected",
          "A card with attract items of your own keeps its scores off Insider Connected: they stay on the "
-         "machine. The page and the Write log say so."),
+         "machine. The page and the Write log say so. A flipper code's set alone (no other attract items, no "
+         "modes on the card) keeps nothing off: scores go to Insider Connected as the game's own do."),
+        ("Flipper code",
+         "A secret for the attract mode. Set a code of flipper presses (3 to 16, left and right) and a set of "
+         "your own clips, photos and text cards. In attract, with no game being played, press the flipper "
+         "buttons in that order and the machine plays your set instead of the game's attract screens.\n\n"
+         "- The right flipper skips to the next item, the left goes back to the one before.\n"
+         "- **Action** returns to the game's own attract, and so does starting a game.\n"
+         "- **Play the set round until Action is pressed**: off, or on a machine with no Action button, the "
+         "set ends after its last item.\n"
+         "- A clip at 0 seconds plays to its end, up to 20 minutes, so long behind-the-scenes clips fit.\n"
+         "- Up to 16 items. They are made into the game's clip format like your other attract items."),
         ("Which games",
          "Aerosmith, The Beatles, Foo Fighters, Godzilla, Guardians of the Galaxy, James Bond 007, Jaws, "
          "John Wick, Jurassic Park (Home Edition), King Kong, Led Zeppelin, The Mandalorian, Star Wars, "

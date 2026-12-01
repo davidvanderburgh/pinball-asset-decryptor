@@ -16993,13 +16993,83 @@ static void rec_arm(void)
  *   item  <entry> after|before <clip> <ms>    up to AIT_ITEMS, in the order they play
  *   champions off                             the modes' challenge champions (PAD-660/663) are not shown in attract
  * Port lines: data attract_table, value attract_entry_size / attract_page_at / attract_count, site attract_sleep. */
-#define AIT_ITEMS    48
+#define AIT_ITEMS    64                   /* 48 of the round's, the rest a flipper code's set (PAD-1746) */
 #define AIT_ANCHORS  16
 #define AIT_BEAT_MS  600                   /* the page process slept no frame for this long: it is gone */
 static const char *const AIT_FILES[] = { "/usr/local/padmode/attract.cfg", "/dump/attract.cfg" };
-struct ait_item { unsigned entry, ms; unsigned char after, anchor; char clip[64]; };
+struct ait_item { unsigned entry, ms; unsigned char after, anchor, code; char clip[64]; };
 static struct ait_item ait_items[AIT_ITEMS];
 static unsigned ait_n, ait_anchors, ait_bad, ait_said;
+
+/* ---- PAD-1746 (DoomWalrus666): a flipper code in attract plays the owner's own set --------------------------------
+ * "enter a flipper code and then see behind the scenes videos ... until action button is pressed". The set's clips are
+ * attract items of their own (code_item lines, `code` set) that never play in the attract round: they hang on one
+ * entry's page (the code line's), whose page plays them only while the set is on. The flipper buttons' presses in
+ * attract (the switch drain, as PAD-641's sounds) are matched against the code; once it is entered every other entry's
+ * test says no (all of them wrapped, as PAD-1407's hidden screens), so the game's sequencer comes round to that page
+ * as soon as the page up now ends - the press that finished the code ends it on the games measured - and the page
+ * plays the set in turn. While it plays the right flipper button steps on to the next clip and the left back (the
+ * game ends the page at a press: the page comes up again on the clip asked for), the Action button ends the set, as
+ * does a game's start; with `code_loop off` (or no Action button) the set ends after its last clip. The set holds
+ * back nothing from Insider Connected: a card of no modes (`only`) keeps the game's own (insider_arm).
+ * attract.cfg:
+ *   code       <entry> <L|R ...>         the entry whose page plays the set, the buttons in order (L left, R right)
+ *   code_keys  <left> <right> <action>   the buttons' switch ids (action 0: none)
+ *   code_item  <clip> <ms>               a clip of the set, in the order they play
+ *   code_loop  on|off                    after the last clip: the first again (on, the default) or the attract
+ *   only                                 the card carries no modes */
+#define ACODE_MAX      16
+#define ACODE_GAP_MS   3000                /* more than this between two presses starts the code again */
+#define ACODE_LOST_MS  60000               /* entered, and the set's page never came up this long: the code is let go */
+#define ACODE_ITEM_MS  1200000             /* a clip of the set plays at most 20 minutes */
+static struct {
+    unsigned char seq[ACODE_MAX], hist[ACODE_MAX];
+    unsigned n, got, sw[3], entry, items, attract_bit, end_bits, presses, steps;
+    int has_entry, loop, live, anchor, only;
+    unsigned long last;
+    volatile unsigned long beat;
+    volatile int active, idx, hide;
+} acode = { .loop = 1, .anchor = -1 };
+
+/* the set's clip after (dir 1) or before (dir -1) item i, round the end; -1: the set has none it can play */
+static int acode_next(int i, int dir)
+{
+    int k, j = i, n = (int)ait_n;
+    for (k = 0; k < n; k++) {
+        j = ((j + dir) % n + n) % n;
+        if (ait_items[j].code && ait_items[j].anchor != 0xFF) return j;
+    }
+    return -1;
+}
+
+static void acode_end(const char *why)
+{
+    if (!acode.active) return;
+    acode.active = 0;
+    acode.got = 0;
+    say("attract code: the set ends - %s; the game's attract screens come back", why);
+}
+
+/* the code was entered (the switch drain's thread) */
+static void acode_begin(void)
+{
+    int i = acode_next((int)ait_n - 1, 1);
+    acode.got = 0;
+    if (i < 0) return;
+    acode.idx = i;
+    acode.beat = pm_ms();
+    acode.active = 1;
+    say("attract code: the code was entered - the set's %u clip(s) play from \"%s\" on the game's screen %u's page%s",
+        acode.items, ait_items[i].clip, acode.entry + 1, acode.sw[2] ? "; the Action button ends it" : "");
+}
+
+/* a clip of the set is still the one to play (the page process's loops) */
+static int ait_keep(const struct ait_item *it)
+{
+    if (!it->code) return 1;
+    acode.beat = pm_ms();
+    return acode.active && acode.idx == (int)(it - ait_items);
+}
 /* PAD-1407: the game's screens taken off (`hide <entry>`), and the census (below, "the game's own screens taken off") */
 #define AIT_WRAP 192
 static unsigned char ait_hidden[(AIT_WRAP + 7) / 8], ait_seen[(AIT_WRAP + 7) / 8];
@@ -17059,9 +17129,57 @@ static void ait_line(char *s)
         ait_hidden[e >> 3] |= (unsigned char)(1u << (e & 7));
         return;
     }
+    if (n >= 1 && str_eq(f[0], "only")) { acode.only = 1; return; }                    /* PAD-1746 */
+    if (n >= 3 && str_eq(f[0], "code")) {
+        unsigned e;
+        p = f[1];
+        e = (unsigned)number(&p, &ok);
+        if (!ok || e >= AIT_WRAP) { ait_bad++; return; }
+        acode.n = 0;
+        for (k = 2; k < (unsigned)n; k++) {
+            const char *c;
+            for (c = f[k]; *c; c++) {
+                if (*c == ',') continue;
+                if ((*c != 'L' && *c != 'l' && *c != 'R' && *c != 'r') || acode.n >= ACODE_MAX) {
+                    acode.n = 0;
+                    ait_bad++;
+                    return;
+                }
+                acode.seq[acode.n++] = (unsigned char)(*c == 'R' || *c == 'r');
+            }
+        }
+        acode.entry = e;
+        acode.has_entry = acode.n > 0;
+        return;
+    }
+    if (n >= 4 && str_eq(f[0], "code_keys")) {
+        for (k = 0; k < 3; k++) {
+            p = f[k + 1];
+            acode.sw[k] = (unsigned)number(&p, &ok);
+            if (!ok) { acode.sw[0] = acode.sw[1] = acode.sw[2] = 0; ait_bad++; return; }
+        }
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "code_loop")) { acode.loop = !str_eq(f[1], "off"); return; }
+    if (n >= 3 && str_eq(f[0], "code_item")) {
+        if (ait_n >= AIT_ITEMS) { ait_bad++; return; }
+        it = &ait_items[ait_n];
+        for (k = 0; f[1][k] && k + 1 < sizeof it->clip; k++) it->clip[k] = f[1][k];
+        it->clip[k] = 0;
+        p = f[2];
+        it->ms = (unsigned)number(&p, &ok);
+        if (!ok || !it->ms || !k) { ait_bad++; return; }
+        if (it->ms > ACODE_ITEM_MS) it->ms = ACODE_ITEM_MS;
+        it->code = 1;
+        it->after = 1;
+        it->entry = 0;                                 /* the code line's, at the arm */
+        ait_n++;
+        return;
+    }
     if (n < 5 || !str_eq(f[0], "item")) return;
     if (ait_n >= AIT_ITEMS) { ait_bad++; return; }
     it = &ait_items[ait_n];
+    it->code = 0;
     p = f[1];
     it->entry = (unsigned)number(&p, &ok);
     if (!ok) { ait_bad++; return; }
@@ -17084,7 +17202,7 @@ static void ait_play_video(const struct ait_item *it)
     if (!el) return;
     str = std_string(it->clip);
     ((void (*)(void *, void *, int, int))(unsigned long)fn("attract_video_play"))(el, PM_STR(str), 0, 1);
-    while (pm_ms() - ait_began < it->ms && !pm_in_game()
+    while (pm_ms() - ait_began < it->ms && !pm_in_game() && ait_keep(it)
            && ((int (*)(void *))(unsigned long)fn("attract_video_playing"))(el)) {
         ait_beat = pm_ms();
         ((void (*)(void *))(unsigned long)fn("attract_video_update"))(el);
@@ -17105,7 +17223,7 @@ static void ait_play(unsigned i)
     } else {
         unsigned long last = pm_ms();
         long layer = pm_port_value("attract_show_layer", 3);
-        while (pm_ms() - ait_began < it->ms && !pm_in_game()) {
+        while (pm_ms() - ait_began < it->ms && !pm_in_game() && ait_keep(it)) {
             ait_beat = pm_ms();
             if (ait_show && ait_on == (int)i) {           /* the tick has put the clip on the bank's surface */
                 void *pl = scene_player_of(ait_bank);
@@ -17120,6 +17238,21 @@ static void ait_play(unsigned i)
         }
     }
     ait_want = -1;
+}
+
+/* PAD-1746: in the page process of the code's entry: the set, clip by clip, while it is on */
+static void acode_run(void)
+{
+    while (acode.active && !pm_in_game() && !chg_scores_running) {
+        int i = acode.idx, nx;
+        ait_play((unsigned)i);
+        if (!acode.active || pm_in_game()) break;
+        if (acode.idx != i) continue;                      /* a flipper button stepped it */
+        nx = acode_next(i, 1);
+        if (nx < 0) { acode_end("the set has no clip to play"); break; }
+        if (nx <= i && (!acode.loop || !acode.sw[2])) { acode_end("its last clip played"); break; }
+        acode.idx = nx;
+    }
 }
 
 /* ---- PAD-1407: the game's own screens taken off (a whole new game's own attract and title) ---------------------
@@ -17144,6 +17277,7 @@ static pm_reg ait_entry_test(unsigned k, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg
 {
     static unsigned said;
     int yes;
+    if (acode.active) return 0;                    /* PAD-1746: the set's page alone comes up */
     if (ait_bit(ait_hidden, k) && ait_noes < ait_count) yes = 0;
     else yes = ait_entry_game_test[k] ? ait_entry_game_test[k](a0, a1, a2, a3) != 0 : 1;
     if (yes) {
@@ -17179,11 +17313,17 @@ static pm_reg ait_page_run(unsigned a, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a
         if (ait_bit(ait_hidden, ait_anchor_entry[a])) ait_noes = 0;
         else ait_up(ait_anchor_entry[a]);
     }
-    for (i = 0; i < ait_n; i++) if (ait_items[i].anchor == a && !ait_items[i].after) ait_play(i);
+    if (acode.active && (int)a == acode.anchor) {  /* PAD-1746: the code was entered - its set, not the page */
+        acode_run();
+        return 0;
+    }
+    for (i = 0; i < ait_n; i++)
+        if (ait_items[i].anchor == a && !ait_items[i].after && !ait_items[i].code) ait_play(i);
     /* the game's own page, as it was - unless the owner took it off (PAD-1407): then only the items show */
     r = ait_game_says[a] && !ait_bit(ait_hidden, ait_anchor_entry[a]) ? ait_game_page[a](a0, a1, a2, a3) : 0;
     ait_game_says[a] = 1;
-    for (i = 0; i < ait_n; i++) if (ait_items[i].anchor == a && ait_items[i].after) ait_play(i);
+    for (i = 0; i < ait_n; i++)
+        if (ait_items[i].anchor == a && ait_items[i].after && !ait_items[i].code) ait_play(i);
     return r;
 }
 
@@ -17191,7 +17331,13 @@ static pm_reg ait_page_run(unsigned a, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a
  * shows its items: the test is ours too, says yes, and the page runs the game's own only when the game's test did */
 static pm_reg ait_test_run(unsigned a, pm_reg a0, pm_reg a1, pm_reg a2, pm_reg a3)
 {
+    unsigned i;
     ait_game_says[a] = ait_game_test[a](a0, a1, a2, a3) != 0;
+    if ((int)a == acode.anchor && !acode.active) {  /* PAD-1746: the set's anchor holds nothing else - the game's say */
+        for (i = 0; i < ait_n; i++)
+            if (ait_items[i].anchor == a && !ait_items[i].code) return 1;
+        return ait_game_says[a];
+    }
     return 1;
 }
 
@@ -17220,6 +17366,8 @@ static void ait_tick(void)
     int want = ait_want;
     unsigned long now = pm_ms();
     if (!ait_n) return;
+    if (acode.active && (pm_in_game() || now - acode.beat > ACODE_LOST_MS))   /* PAD-1746 */
+        acode_end(pm_in_game() ? "a game began" : "its page never came up");
     if (ait_on >= 0 && (want != ait_on || now - ait_beat > AIT_BEAT_MS || pm_in_game())) {
         if (!ait_video) pm_clip_stop();         /* the element's clip is the game's to stop, as its own pages' are */
         clip2_attract = 0;
@@ -17250,20 +17398,39 @@ static void ait_tick(void)
  * whole gate even when its other files say "only" (a card of random clips, music modes or picture settings and attract
  * items) - an attract item is put in the way a mode's champion is, with the same Insider Connected gate */
 static int str_starts(const char *s, const char *prefix);
-static int attract_wanted(void)
+/* bit 0: attract.cfg asks something; bit 1: something the gate holds Insider Connected back for (an item, the champions
+ * off, a screen taken off); bit 2: it says `only` (PAD-1746: the card carries no modes) */
+static int attract_asks(void)
 {
     static char raw[8192];
+    static int got = -1;
     long n = -1, i;
     unsigned k;
+    if (got >= 0) return got;
+    got = 0;
     for (k = 0; k < sizeof AIT_FILES / sizeof AIT_FILES[0] && n < 0; k++)
         n = pm_read_file(AIT_FILES[k], raw, sizeof raw - 1);
-    if (n <= 0) return 0;
+    if (n <= 0) return got;
     raw[n] = 0;
-    for (i = 0; i < n; i++)
-        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "item ") || str_starts(raw + i, "champions off")
-                                     || str_starts(raw + i, "hide ") || str_starts(raw + i, "census on")))
-            return 1;
-    return 0;
+    for (i = 0; i < n; i++) {
+        if (i && raw[i - 1] != '\n') continue;
+        if (str_starts(raw + i, "item ") || str_starts(raw + i, "champions off")
+            || str_starts(raw + i, "hide ") || str_starts(raw + i, "census on"))
+            got |= 3;
+        if (str_starts(raw + i, "code "))            /* PAD-1746: a flipper code's set - nothing to hold back */
+            got |= 1;
+        if (str_starts(raw + i, "only")) got |= 4;
+    }
+    return got;
+}
+static int attract_wanted(void) { return attract_asks() & 1; }
+
+/* PAD-1746 (DoomWalrus666: "I would NOT want this to restrict Insider Connected"): what attract.cfg asks holds
+ * Insider Connected back - its items do, as PAD-782 chose; a flipper code's set alone on a card of no modes does not */
+static int attract_holds(void)
+{
+    int a = attract_asks();
+    return (a & 2) || ((a & 1) && !(a & 4));
 }
 
 /* PAD-1407: every entry's test made ours (the ones carrying items have theirs already), so a hidden screen says no and
@@ -17271,7 +17438,7 @@ static int attract_wanted(void)
 static void attract_hide_arm(pm_addr table, unsigned size, unsigned at, unsigned count)
 {
     unsigned k, a, kept = 0, off = 0, wrapped = 0;
-    if (!ait_hide_n && !ait_census) return;
+    if (!ait_hide_n && !ait_census && !acode.live) return;
     ait_count = count;
     for (k = AIT_WRAP; k-- > 0; )
         if (ait_bit(ait_hidden, k) && k >= count) {
@@ -17310,10 +17477,14 @@ static void attract_hide_arm(pm_addr table, unsigned size, unsigned at, unsigned
         if (ait_bit(ait_hidden, k)) off++;
     }
     ait_wrapped = 1;
+    if (acode.live) say("attract code: %u of the game's other screens' tests wrapped - they say no while the set plays",
+                        wrapped);
+    if (!ait_hide_n && !ait_census) return;
     say("attract items: %u of the game's %u attract screens taken off%s (%u entries' tests wrapped)", off, count,
         ait_census ? ", each screen said as it first comes up" : "", wrapped);
 }
 
+static void acode_arm(void);                     /* PAD-1746, with the flipper buttons' sounds */
 static void attract_arm(void)
 {
     static char raw[8192];
@@ -17382,6 +17553,12 @@ static void attract_arm(void)
         ait_hide_n = 0;
         return;
     }
+    for (i = 0; i < (long)ait_n; i++) {                /* PAD-1746: the set hangs on the code line's entry */
+        struct ait_item *it = &ait_items[i];
+        if (!it->code) continue;
+        if (acode.has_entry) it->entry = acode.entry;
+        else it->entry = count;                        /* no code line: never shown */
+    }
     for (i = 0; i < (long)ait_n; i++) {
         struct ait_item *it = &ait_items[i];
         unsigned a;
@@ -17416,6 +17593,7 @@ static void attract_arm(void)
         }
         it->anchor = (unsigned char)a;
     }
+    acode_arm();                                       /* PAD-1746 */
     if (ait_n)
         say("attract items: %u item(s) between the game's attract pages (table 0x%08lx, %u entries of %u bytes, %u "
             "page(s) taking items; the process sleep 0x%08lx); played %s", ait_n, (unsigned long)table, count, size,
@@ -19438,6 +19616,7 @@ static long edge_log_left;                   /* value switch_edge_log N: log the
 static int edge_hooked;                      /* switch_edge is hooked (on_switch_edge), once: shots and PAD-641 */
 static int edge_shots;                       /* the drain's edges are the port's switch shots (switches_arm) */
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask);
+static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask);   /* PAD-1746 */
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_live;                        /* PAD-1031: co-op characters watch the flippers and Action */
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
@@ -19645,10 +19824,11 @@ static void on_switch_edge(pm_reg *r)
     mask = edge.mode_mask ? *(const unsigned short *)(unsigned long)edge.mode_mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge.mode_mask != 0, mask);
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
+    if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1051: a press the game is not to see, or sees again */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -19751,10 +19931,11 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     mask = edge64.mask ? *(const unsigned short *)edge64.mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge64.mask != 0, mask);
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
+    if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide)  /* PAD-1673: Spike 2's hider at the 64-bit edge point */
+    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -23284,6 +23465,8 @@ static int coop_hides(unsigned id)
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
+    if (acode.hide && id && (id == acode.sw[0] || id == acode.sw[1] || id == acode.sw[2]))
+        return 1;                                /* PAD-1746: the set's flippers and Action are its own */
     if (sg_hide && sg_hides(id)) return 1;       /* PAD-1656: a game on the screen has the buttons */
     /* PAD-1114: from the intro to the end of the language window the flippers and Action are ours: a skip is not a
      * language flip (nor the game's skip of its film), and the ball waits in the lane for the language and the pick */
@@ -30743,16 +30926,19 @@ static int insider_arm(void)
         insider_achq, insider_achq_at);
     {   /* round 2: a card of co-op and nothing else holds back only while CO-OP PLAY says On */
         pm_addr at = coop_setting_wanted();           /* the card carries no modes ("only") */
-        if (at && !attract_wanted() && maps_has(at, 4, MAP_R)) {
+        if (at && !attract_holds() && maps_has(at, 4, MAP_R)) {
             insider_while = at;
             say("insider: a card of co-op and nothing else - all of that only while the service menu's CO-OP PLAY "
                 "says On (value at 0x%08" PMA ", now %s); Off, Insider Connected is the game's own",
                 at, insider_holding(at != 0, *(volatile const unsigned *)(unsigned long)at) ? "On" : "Off");
-        } else if (!at && coop_cfg_only && !attract_wanted()) {   /* PAD-1443: no row - per game */
+        } else if (!at && coop_cfg_only && !attract_holds()) {   /* PAD-1443: no row - per game */
             insider_per_game = 1;
             say("insider: a card of co-op and nothing else - all of that only for a game played as one of ours "
                 "(co-op, team or ENHANCED, picked on the start menu or joined); a Standard game is the game's own on "
                 "Insider Connected");
+        } else if (!at && !coop_wanted() && !rec_wanted() && attract_wanted() && !attract_holds()) {
+            insider_per_game = 1;                     /* PAD-1746: no game is ever one of ours - none is held back */
+            say("insider: a card of an attract flipper code's set and no modes - Insider Connected is the game's own");
         }
     }
     return 1;
@@ -31634,6 +31820,107 @@ static void att_menu_seen(pm_reg *r)
     att.menu_ms = pm_ms() | 1;
 }
 
+/* the start menu's points hooked, once (the flipper buttons' sounds and PAD-1746's code share them): how many */
+static int att_menu_arm(void)
+{
+    static const char *const menu_sites[] = { "challenge_menu_pick", "challenge_menu", 0 };
+    static int done = -1;
+    int i;
+    if (done >= 0) return done;
+    done = 0;
+    for (i = 0; menu_sites[i]; i++)
+        if (site(menu_sites[i]) && fn(menu_sites[i]) && hook(fn(menu_sites[i]), att_menu_seen)) done++;
+    return done;
+}
+
+/* PAD-1746: every edge of the switch drain - the flipper buttons and the Action button in attract, for the code and,
+ * while the set plays, to step it (right on, left back) or end it (Action) */
+static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask)
+{
+    unsigned closed, k, i;
+    unsigned long now;
+    int j;
+    if (id != acode.sw[0] && id != acode.sw[1] && (!acode.sw[2] || id != acode.sw[2])) return;
+    closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    /* while the set plays its buttons are its own: the game does not see them (Godzilla's right flipper put its
+     * bridge clip on the set's surface, its Action opened the mode-of-play select). The press that finished the code
+     * is still the game's (it ends the page up now, so the set comes up at once), and the first press after the set
+     * is the game's again; the hider (edge_hide_edge, coop_hides) runs after this, on the same edge */
+    if (acode.active) acode.hide = 1;
+    else if ((level & 1u) == closed) acode.hide = 0;
+    if (!(mask & acode.attract_bit) || (mask & acode.end_bits) || pm_in_game() || chg_scores_running) return;
+    now = pm_ms();
+    if (att.menu_ms && (long)(now - att.menu_ms) < ATT_MENU_MS) return;   /* the buttons step the game's start menu */
+    if ((level & 1u) != closed) return;                 /* a release */
+    k = id == acode.sw[0] ? 0u : id == acode.sw[1] ? 1u : 2u;
+    if (acode.active) {
+        if (k == 2u) { acode_end("the Action button was pressed"); return; }
+        j = acode_next(acode.idx, k ? 1 : -1);
+        if (j >= 0 && j != acode.idx) {
+            acode.idx = j;
+            if (acode.steps++ < 40)
+                say("attract code: the %s flipper button - the set's clip \"%s\"", k ? "right" : "left",
+                    ait_items[j].clip);
+        }
+        acode.beat = now;
+        return;
+    }
+    if (k == 2u) { acode.got = 0; return; }
+    if (acode.got && now - acode.last > ACODE_GAP_MS) acode.got = 0;
+    acode.last = now;
+    if (acode.got < acode.n) acode.hist[acode.got++] = (unsigned char)k;
+    else {
+        for (i = 1; i < acode.n; i++) acode.hist[i - 1] = acode.hist[i];
+        acode.hist[acode.n - 1] = (unsigned char)k;
+    }
+    if (acode.presses++ < 24) say("attract code: the %s flipper button (%u in a row)", k ? "right" : "left", acode.got);
+    if (acode.got < acode.n) return;
+    for (i = 0; i < acode.n && acode.hist[i] == acode.seq[i]; i++) ;
+    if (i == acode.n) acode_begin();
+}
+
+/* PAD-1746, from attract_arm once the set's clips have their page: the switch drain's hook */
+static void acode_arm(void)
+{
+    struct site *e = site("switch_edge");
+    const char *why = 0;
+    unsigned i;
+    acode.items = 0;
+    for (i = 0; i < ait_n; i++) {
+        if (!ait_items[i].code || ait_items[i].anchor == 0xFF) continue;
+        acode.items++;
+        acode.anchor = ait_items[i].anchor;
+    }
+    if (!acode.items && !acode.n) return;
+    if (!acode.items || !acode.n) {
+        say("attract code: off - %s", !acode.n ? "attract.cfg has no code line" : "no clip of the set can be played");
+        return;
+    }
+    if (!acode.sw[0] || !acode.sw[1]) { say("attract code: off - attract.cfg names no flipper buttons"); return; }
+    if (!e || !e->ok || !edge_arm(&why) || !edge.mode_mask) {
+        say("attract code: off - %s", !e ? "the port has no switch_edge" : !e->ok
+            ? "switch_edge does not match this build" : why ? why : "the port has no mode_mask");
+        return;
+    }
+    acode.attract_bit = (unsigned)pm_port_value("mode_mask_attract", 0x10);
+    acode.end_bits = (unsigned)pm_port_value("mode_mask_game_end", 0x88);
+    if (!edge_hook(e)) {
+        say("attract code: off - switch_edge 0x%08" PMA " cannot be hooked", e->addr);
+        return;
+    }
+    att_menu_arm();
+    acode.live = 1;
+    {
+        char seq[ACODE_MAX + 1];
+        for (i = 0; i < acode.n; i++) seq[i] = acode.seq[i] ? 'R' : 'L';
+        seq[i] = 0;
+        say("attract code: %s on the flipper buttons %u (left) and %u (right) in attract plays a set of %u clip(s) on "
+            "the game's screen %u's page; %s%s", seq, acode.sw[0], acode.sw[1], acode.items, acode.entry + 1,
+            acode.sw[2] ? "the Action button ends it" : "no Action button: it ends after its last clip",
+            acode.sw[2] && acode.loop ? ", until then it plays round again" : "");
+    }
+}
+
 /* from sndm_arm: the switch drain's hook (shared with the shots from switches) and the record lookup's
  * (shared with the sounds in turn and the modes' own sounds) */
 static int edge_arm(const char **why);
@@ -31674,10 +31961,7 @@ static void att_arm(void)
     }
     att_live = 1;
     {   /* PAD-641 round 2: and not while the game's start menu is up */
-        static const char *const menu_sites[] = { "challenge_menu_pick", "challenge_menu", 0 };
-        int i, hooked = 0;
-        for (i = 0; menu_sites[i]; i++)
-            if (site(menu_sites[i]) && fn(menu_sites[i]) && hook(fn(menu_sites[i]), att_menu_seen)) hooked++;
+        int hooked = att_menu_arm();
         if (hooked) say("attract flipper sounds: not while the game's start menu is up (%d of its points hooked)", hooked);
     }
     /* PAD-641 round 2: and not while a high score's initials are entered (the game's end-of-game high scores) */

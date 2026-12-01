@@ -22,7 +22,61 @@ const T = {
     + "champion screens, and your own title card, photos and clips show in their place.",
   flipper: "Sounds the machine plays when a flipper button is pressed in attract mode. Kept with the project's "
     + "other sounds.",
+  code: "A secret for the attract mode: press the flipper buttons in this order and the machine plays your own set "
+    + "of clips, photos and text cards. The right flipper skips to the next, the left goes back, and Action (or a "
+    + "game start) returns to the game's attract.",
+  loop: "Off, or on a machine with no Action button: the set ends after its last item.",
+  codeSeconds: "How long it stays on the screen, in seconds. A clip at 0 plays to its end (at most 20 minutes).",
 };
+
+function CodeRow({ it, n, last, running }) {
+  return html`<div class=${cx("at-row at-item", it.missing && "bad")}>
+    <span class="muted small">${n + 1}.</span>
+    <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind] || "image"} /></span>
+    ${it.kind === "text"
+      ? html`<textarea class="at-text" rows=${Math.max(1, (it.text || "").split("\n").length)} disabled=${running}
+          onChange=${(e) => call("attract.code_text", it.i, e.target.value)}>${it.text}</textarea>`
+      : html`<span class="at-name">${it.file}${it.missing ? html` <span class="bad small">(not on this PC)</span>` : null}</span>`}
+    <span class="sp"></span>
+    <span class="small muted">seconds</span>
+    <${Field} sm type="number" width="72px" min=${it.kind === "clip" ? 0 : 1} max=${1200} value=${String(it.seconds)}
+      title=${T.codeSeconds} disabled=${running} onCommit=${(v) => call("attract.code_seconds", it.i, v)} />
+    <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${running || n === 0} onClick=${() => call("attract.code_move", it.i, -1)} />
+    <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${running || last} onClick=${() => call("attract.code_move", it.i, 1)} />
+    <${Button} size="sm" kind="ghost" icon="x" title="Take it off" disabled=${running} onClick=${() => call("attract.code_remove", it.i)} />
+  </div>`;
+}
+
+function FlipperCode({ s }) {
+  const set = s.code_set || [];
+  const keys = (s.code || "").split("");
+  const full = set.length >= s.code_items_max;
+  return html`<div class="stack" style="gap:8px">
+    <div class="row">
+      <span class="small muted">Code</span>
+      ${keys.length
+        ? keys.map((k) => html`<${Chip} kind="acc">${k === "L" ? "Left" : "Right"}<//>`)
+        : html`<span class="muted small">No code yet: press Left and Right below.</span>`}
+      <span class="sp"></span>
+      <${Button} size="sm" icon="left" disabled=${s.running || keys.length >= s.code_max}
+        onClick=${() => call("attract.code_press", "L")}>Left<//>
+      <${Button} size="sm" icon="right" disabled=${s.running || keys.length >= s.code_max}
+        onClick=${() => call("attract.code_press", "R")}>Right<//>
+      <${Button} size="sm" kind="ghost" icon="undo" title="Take the last press off" disabled=${s.running || !keys.length}
+        onClick=${() => call("attract.code_press", "back")} />
+    </div>
+    ${s.code_why ? html`<${Note} kind="warn">${s.code_why}<//>` : null}
+    ${set.map((it, n) => html`<${CodeRow} it=${it} n=${n} last=${n === set.length - 1} running=${s.running} />`)}
+    <div class="row">
+      <${Button} size="sm" icon="film" disabled=${s.running || full} onClick=${() => call("attract.code_add", "clip")}>Add clips…<//>
+      <${Button} size="sm" icon="image" disabled=${s.running || full} onClick=${() => call("attract.code_add", "photo")}>Add photos…<//>
+      <${Button} size="sm" icon="edit" disabled=${s.running || full} onClick=${() => call("attract.code_add", "text")}>Add a text card<//>
+      <span class="sp"></span>
+      <${Check} checked=${s.code_loop} disabled=${s.running} title=${T.loop}
+        onChange=${(v) => call("attract.code_set_loop", v)} label="Play the set round until Action is pressed" />
+    </div>
+  </div>`;
+}
 
 const KIND_ICON = { photo: "image", clip: "film", text: "edit" };
 
@@ -130,7 +184,7 @@ export default function AttractTab() {
   }
   return html`<div class="page at-page">
     ${head}
-    <${Note} kind="warn">${s.insider}<//>
+    <${Note} kind=${s.insider_kind || "warn"}>${s.insider}<//>
     <${Card} title="Your own game's attract" sub=${T.replace}>
       <div class="row">
         ${s.replaced
@@ -143,6 +197,9 @@ export default function AttractTab() {
           game's on the Text page.</span>
         <${Button} size="sm" kind="ghost" icon="text" onClick=${() => call("ui.select_tab", "text")}>Go to Text<//>
       </div>
+    <//>
+    <${Card} title="Flipper code" sub=${T.code}>
+      <${FlipperCode} s=${s} />
     <//>
     <${Card} title="Attract, in order" sub="The game's own screens, and yours between them">
       <${Sequence} s=${s} />

@@ -24,7 +24,18 @@ INTRO = ("Put your own photos, clips and text cards between the game's own attra
          "you like.")
 PHOTO_TYPES = [("Pictures", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff"), ("All files", "*.*")]
 CLIP_TYPES = [("Videos", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpeg"), ("All files", "*.*")]
+#: PAD-1747: the files an item's sound may come from (a clip's track too)
+SOUND_TYPES = [("Sounds", "*.wav *.mp3 *.ogg *.flac *.m4a *.aac *.wma *.opus"),
+               ("Videos (their sound)", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpeg"), ("All files", "*.*")]
 NEW_TEXT = "Your words here"
+
+
+def _sound_of(it):
+    """PAD-1747: an item's sound as the page shows it."""
+    src = it.sound_source()
+    return {"sound": it.sound, "sound_label": it.sound_label(),
+            "sound_missing": bool(src) and it.sound != "own" and not os.path.isfile(src)}
+
 #: PAD-1407: the title card Replace the game's attract puts first when the project has no item of its own yet
 TITLE_TEXT = "YOUR GAME'S NAME\nPRESS START"
 
@@ -156,14 +167,15 @@ class AttractTab(TabService):
                 seq.append({"t": "item", "i": k, "kind": it.kind, "label": it.label(), "text": it.text,
                             "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
                             "missing": bool(it.file) and not os.path.isfile(it.file),
-                            "past": it.entry >= len(self._pages)})
+                            "past": it.entry >= len(self._pages), **_sound_of(it)})
         # the modes' challenge champions (PAD-660): a part of the mode maker, so only with its preview on
         from ...core import preview
         shown = bool(preview.enabled("modes"))
         n_off = sum(1 for p in self._pages if p.entry in hidden)
         code_set = [{"i": k, "kind": it.kind, "label": it.label(), "text": it.text,
                      "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
-                     "missing": bool(it.file) and not os.path.isfile(it.file)} for k, it in enumerate(rec.code_items)]
+                     "missing": bool(it.file) and not os.path.isfile(it.file), **_sound_of(it)}
+                    for k, it in enumerate(rec.code_items)]
         code_only = rec.round_empty() and rec.code_live()
         self.set(hidden=n_off, replaced=bool(self._pages) and n_off == sum(
                      1 for p in self._pages if not AI.kept_on_replace(p)) and n_off > 0,
@@ -435,7 +447,9 @@ class AttractTab(TabService):
             return False
         self.window.remember_browse_dir("attract", os.path.dirname(files[0]))
         for f in files:
-            rec.code_items.append(AI.Item(kind, AI.CODE_ENTRY, "after", file=f, seconds=AI.DEFAULT_SECONDS[kind]))
+            # PAD-1747: a clip in the set plays with its own sound (the owner's music videos), as he can turn off
+            rec.code_items.append(AI.Item(kind, AI.CODE_ENTRY, "after", file=f, seconds=AI.DEFAULT_SECONDS[kind],
+                                          sound=AI.SOUND_OWN if kind == "clip" else ""))
         return self._save("%d %s in the flipper code's set" % (len(files), "photo(s)" if kind == "photo" else
                                                                 "clip(s)"))
 
@@ -470,6 +484,52 @@ class AttractTab(TabService):
             return False
         items[i].seconds = s
         return self._save("")
+
+    # -- PAD-1747: an item's sound --------------------------------------------------------------------------------
+    @rpc
+    def set_sound(self, i, choice):
+        """The sound of the round's item *i*: ``off`` (silent), ``own`` (a clip's own) or ``file`` (choose one)."""
+        rec = self._rec
+        i = int(i)
+        if self.get("running") or not rec or not 0 <= i < len(rec.items):
+            return False
+        return self._pick_sound(rec.items[i], choice)
+
+    @rpc
+    def code_sound(self, i, choice):
+        """The sound of the flipper code set's item *i*, as :meth:`set_sound`."""
+        items = self._rec.code_items if self._rec else []
+        i = int(i)
+        if not self._code_ok() or not 0 <= i < len(items):
+            return False
+        return self._pick_sound(items[i], choice)
+
+    def _pick_sound(self, it, choice):
+        from ...plugins.stern import attract_items as AI
+        if choice == "off":
+            new = ""
+        elif choice == "own":
+            new = AI.SOUND_OWN if it.kind == "clip" else ""
+        elif choice == "file":
+            start = self.window.last_browse_dir("attract")
+            start = start if start and os.path.isdir(start) else ""
+            got = compat.filedialog.askopenfilename(title="Choose a sound to play with %s" % it.label(),
+                                                    initialdir=start, filetypes=SOUND_TYPES)
+            got = got[0] if isinstance(got, (list, tuple)) and got else got
+            if not got:
+                return False
+            new = AI.clean_sound(os.path.normpath(got), it.kind)
+            if not new:
+                compat.messagebox.showinfo("Attract", "%s is not a sound file the machine can play."
+                                           % os.path.basename(got))
+                return False
+            self.window.remember_browse_dir("attract", os.path.dirname(new))
+        else:
+            return False
+        if new == it.sound:
+            return False
+        it.sound = new
+        return self._save("%s plays %s" % (it.label(), it.sound_label()))
 
     @rpc
     def code_text(self, i, text):

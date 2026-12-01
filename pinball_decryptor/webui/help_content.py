@@ -1855,6 +1855,9 @@ HELP_CONTENT = {
          "after or before it.\n"
          "- Drag an item, or use its arrows, to move it between the game's screens.\n"
          "- **seconds**: how long it stays up. A clip at 0 plays to its end.\n"
+         "- **Sound**: what plays while it is up. **Silent**, a clip's **own sound**, or **a sound file** "
+         "of yours (music under a photo or a text card). The sound stops when the item ends. The attract "
+         "flipper sounds stay quiet while it plays.\n"
          "- A screen marked **at times** shows only now and then (after a game, or with one of the game's "
          "settings on); your items next to it show every time round.\n"
          "- Photos and clips are made into the game's clip format when the card is built, with your color "
@@ -1876,6 +1879,8 @@ HELP_CONTENT = {
          "- **Play the set round until Action is pressed**: off, or on a machine with no Action button, the "
          "set ends after its last item.\n"
          "- A clip at 0 seconds plays to its end, up to 20 minutes, so long behind-the-scenes clips fit.\n"
+         "- Clips added to the set play with their own sound. Use an item's **Sound** button to make it "
+         "silent or to play a sound file instead.\n"
          "- Up to 16 items. They are made into the game's clip format like your other attract items."),
         ("Which games",
          "Aerosmith, The Beatles, Foo Fighters, Godzilla, Guardians of the Galaxy, James Bond 007, Jaws, "

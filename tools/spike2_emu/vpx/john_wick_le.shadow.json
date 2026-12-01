@@ -24,7 +24,10 @@
     "GI (PAD-1687): the device table names the playfield GI with no place on its drawing - BOTTOM GI (X16) 8/0, TOP LEFT GI (X14) 8/1, TOP RIGHT GI (X9) 8/2, TOP GI-RED/GRN/BLU (X9) 9/0-2 -",
     "and the reader used to drop those, so JP's GIUpdateTimer (ball count) kept every aGiLights bulb on.",
     "Now 42 of them follow the machine's strings by region (taken: lights the map already wires);",
-    "GIUpdateTimer, GiOn and GiOff are quieted and their DOF 118 follows the machine's first string (8/0)."
+    "GIUpdateTimer, GiOn and GiOff are quieted and their DOF 118 follows the machine's first string (8/0).",
+    "PAD-1742 (Mike: \"the red arrow that blinks at rear of the table... is not in the real game\"): Light001 and Light002,",
+    "two red arrows on the left ramp's entrance, are saved blinking and only the table's own (quieted) shows touch them;",
+    "the machine has no insert there (the fit places none), so they are dark."
   ],
   "title": "john_wick_le",
   "model": "LE",
@@ -115,7 +118,7 @@
     "KArche2.CreateBall",
     "KArche3.CreateBall"
   ],
-  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the LE's mechs: the diverter on the center ramp sends the ball to the\n' lock behind the arch (Karche, LOCK 1-3, the post), and the pops' drop target\nSub PadDiverter(e)\n\tIf e Then\n\t\tguideramp.RotZ = -50 : guideramp.Collidable = 0 : guideramp1.Collidable = 1\n\tElse\n\t\tguideramp.RotZ = 0 : guideramp.Collidable = 1 : guideramp1.Collidable = 0\n\tEnd If\nEnd Sub\nSub PadLockPost(e) : lockarche.IsDropped = CBool(e) : PadHeldKarche_Sol e : End Sub\nSub Targetclub_Dropped : Controller.Switch(1081) = True : End Sub\nSub Targetclub_Raised : Controller.Switch(1081) = False : End Sub\nSub PadDropTrip(e) : If e Then Targetclub.IsDropped = 1 : PlaySoundAt \"fx_droptarget\", Targetclub : End If : End Sub\nSub PadDropReset(e) : If e Then Targetclub.IsDropped = 0 : PlaySoundAt \"fx_resetdrop\", Targetclub : End If : End Sub\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\nSub PadWickArch(n, v)\n\tOn Error Resume Next\n\tFlashArcheTimer.Enabled = False\n\tFlasharche.Visible = (v <> 0)\nEnd Sub\n",
+  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the LE's mechs: the diverter on the center ramp sends the ball to the\n' lock behind the arch (Karche, LOCK 1-3, the post), and the pops' drop target\nSub PadDiverter(e)\n\tIf e Then\n\t\tguideramp.RotZ = -50 : guideramp.Collidable = 0 : guideramp1.Collidable = 1\n\tElse\n\t\tguideramp.RotZ = 0 : guideramp.Collidable = 1 : guideramp1.Collidable = 0\n\tEnd If\nEnd Sub\nSub PadLockPost(e) : lockarche.IsDropped = CBool(e) : PadHeldKarche_Sol e : End Sub\nSub Targetclub_Dropped : Controller.Switch(1081) = True : End Sub\nSub Targetclub_Raised : Controller.Switch(1081) = False : End Sub\nSub PadDropTrip(e) : If e Then Targetclub.IsDropped = 1 : PlaySoundAt \"fx_droptarget\", Targetclub : End If : End Sub\nSub PadDropReset(e) : If e Then Targetclub.IsDropped = 0 : PlaySoundAt \"fx_resetdrop\", Targetclub : End If : End Sub\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\nSub PadWickArch(n, v)\n\tOn Error Resume Next\n\tFlashArcheTimer.Enabled = False\n\tFlasharche.Visible = (v <> 0)\nEnd Sub\n",
   "retrofit_triggers": {
     "_": "switches with no table object: a Trigger cloned from `clone`, given `shape` (its drag points), live and drawn as nothing",
     "PadCarHit": {"clone": "Tclub6", "shape": [[478, 474], [557, 449], [571, 492], [492, 517]], "name": "the car's nose (the table's invisible wall Ramp034 in front of the car), 5 to 50 units out"}
@@ -292,6 +295,8 @@
   },
   "dark": [
     "Lclub5",
+    "Light001",
+    "Light002",
     "Light1",
     "Light10",
     "Light16a",
@@ -355,6 +360,7 @@
     {"old": "If o.ColorFull <> v Then o.ColorFull = v", "why": "its colour inserts (the shot arrows and the like) never light", "since": "PAD-1113: a light's colour is read the way Visual Pinball hands it over"},
     {"old": "If KeyCode = PlungerKey Then Controller.Switch(1034) = True", "why": "the plunger key pressed the Action Button: only the auto plunger launched, and the manual plunger never pulled", "since": "PAD-1128: the plunger key pulls the table's plunger, the Action Button is the lockbar key"},
     {"absent": "' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it", "why": "the table's GI bulbs stayed on whatever the game did with its GI", "since": "PAD-1687: the table's GI bulbs follow the machine's GI, so they fade off and on with it"},
-    {"absent": "Sub PadWickBackOff", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"}
+    {"absent": "Sub PadWickBackOff", "why": "the lights on the back wall never follow the machine", "since": "PAD-1716: the back wall's lights follow the machine's back-panel LEDs"},
+    {"absent": "' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights", "why": "the two red arrows at the left ramp's entrance blinked all game, and the machine has no such lights", "since": "PAD-1742: the red arrows the real machine does not have stay dark"}
   ]
 }

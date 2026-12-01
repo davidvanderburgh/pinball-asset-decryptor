@@ -194,19 +194,33 @@ def main():
 
             def clean_btn():
                 return page.locator(".sx-list-ft button", has_text="Clean selected")
+            # the tiles are the tabs (one per place); the window opens on the Linux
+            tiles = bool(page.locator(".sx-tab.sx-meter").count())
+            if tiles:
+                on = page.evaluate("document.querySelector('.sx-tab.on').id")
+                check("the window opens on the app's Linux", on == "sx-disk-tab-wsl", on)
+                check("three tiles, each a tab", page.locator(".sx-tab.sx-meter[role=tab]").count() == 3
+                      and not page.locator(".sx-meters").count())
+                tile = page.locator("#sx-disk-tab-wsl").inner_text()
+                check("the Linux tile says what can go back to Windows", "can go back" in tile, tile.replace("\n", " | "))
+                page.locator("#sx-disk-tab-clean").click()
+                time.sleep(0.5)
+                names = [t.strip() for t in page.locator(".sx-tree-row.lv0").all_inner_texts()]
+                check("the Windows tile's folder holds only Windows leftovers",
+                      len(names) == 1 and "Windows" in names[0], str(names))
             if new:
                 # the fault itself: on a normal-height window the list was 90 px
                 h = page.evaluate("document.querySelector('.sx-tree').getBoundingClientRect().height")
                 check("the list has real room at 820 px tall", h >= 200, "%d px" % h)
                 n = page.locator(".sx-tree-row").count()
-                check("the long list opens folded to its groups", 4 <= n <= 20, "%d rows" % n)
+                check("the long list opens folded to its groups", (1 if tiles else 4) <= n <= 20, "%d rows" % n)
                 fits = page.evaluate("(() => { const b = document.querySelector('.modal.sx-disk > .bd');"
                                      " return b.scrollHeight <= b.clientHeight + 1; })()")
                 check("the window's body does not scroll", fits)
                 check("nothing ticked: Clean selected is off", clean_btn().is_disabled())
             # the list of leftovers, one manufacturer picked
             if tabs.count():
-                tabs.nth(0).click()
+                page.locator("#sx-disk-tab-clean").click()
             page.locator(".sx-tree").scroll_into_view_if_needed()
             row = page.locator(".sx-tree-row.lv1").first
             if page.locator(".sx-tree-row.lv1 input[type=checkbox]").count():
@@ -219,7 +233,7 @@ def main():
                 picked = page.locator(".sx-picked").inner_text()
                 check("the ticked total is shown", "ticked" in picked, picked)
             shot(page, "disk_list")
-            if new:
+            if new and not tiles:
                 # a running emulator's files: shown, marked, not tickable
                 stern = page.locator(".sx-tree-row.lv1", has_text="Stern").first
                 if not page.locator(".sx-tree-row.live").count():
@@ -240,7 +254,7 @@ def main():
                 check("and unticks them again", clean_btn().is_disabled())
             # reclaim / resize / move, and the card images
             if tabs.count():
-                tabs.nth(1).click()
+                page.locator("#sx-disk-tab-wsl").click()
             else:
                 page.evaluate("document.querySelector('.modal .bd').scrollTop = 1e6")
             time.sleep(0.5)
@@ -325,16 +339,18 @@ def main():
                 page.keyboard.press("ArrowRight")
                 time.sleep(0.3)
                 check("Right arrow walks the tabs",
-                      page.locator(".sx-tab.on").inner_text().strip() == "Card images")
+                      page.evaluate("document.querySelector('.sx-tab.on').id") == "sx-disk-tab-clean" if tiles
+                      else page.locator(".sx-tab.on").inner_text().strip() == "Card images")
                 page.keyboard.press("ArrowLeft")
                 time.sleep(0.3)
-                tabs.nth(2).click()
+                page.locator("#sx-disk-tab-cards").click()
                 time.sleep(0.5)
                 check("the card images tab", page.locator(".modal.sx-disk").inner_text().count("card") > 0)
                 shot_to(page, os.path.join(scratch, "cards.png"))
                 # Clean selected still ends at the app's own confirm
-                tabs.nth(0).click()
-                page.locator(".sx-tree-row.lv1 input[type=checkbox]").first.click()
+                page.locator("#sx-disk-tab-clean").click()
+                if clean_btn().is_disabled():
+                    page.locator(".sx-tree-row.lv1 input[type=checkbox]").first.click()
                 before = page.locator(".modal").count()
                 clean_btn().click()
                 time.sleep(0.8)
@@ -365,7 +381,7 @@ def main():
                         if w in text]
                 check("the window reads in German", not left and "Bereinigen" in text, repr(left))
                 shot_to(page, os.path.join(scratch, "german.png"))
-                tabs.nth(1).click()
+                page.locator("#sx-disk-tab-wsl").click()
                 time.sleep(0.5)
                 text = page.locator(".modal.sx-disk").inner_text()
                 left = [w for w in ("Size on Windows", "Could come back", "None of these", "What is inside",

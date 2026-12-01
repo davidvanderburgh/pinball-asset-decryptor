@@ -441,10 +441,14 @@ function DiskTree({ rows, sel, setSel, busy, head = "Location / manufacturer / i
 
 // The window's three pages, drawn as folder tabs: the open one is joined to the panel that holds its page
 // (PAD-1753, David: a row of pill buttons did not say "everything below changes").
+// PAD-1753: the three usage tiles ARE the folder tabs, one per place, in the order the service sends its
+// bars.  They were tiles above three tabs named for jobs (Clean up / WSL disks / Card images), and David could
+// not tell which tile a tab acted on: "I want to free space back to Windows but I don't easily understand the
+// relationships".  Under each tile is what is in that place and what can be done about it.
 const DISK_TABS = [
-  { value: "clean", label: "Clean up", icon: "trash" },
-  { value: "wsl", label: "WSL disks", icon: "disk" },
-  { value: "cards", label: "Card images", icon: "sd" }];
+  { value: "wsl", label: "The app's Linux (WSL)" },
+  { value: "clean", label: "Windows temp drive" },
+  { value: "cards", label: "Spike 2 card disk" }];
 
 function DiskSpaceDialog({ close }) {
   const dup = useSingleton("disk_space", close);
@@ -452,7 +456,7 @@ function DiskSpaceDialog({ close }) {
   const d = sx.disk;
   const [sel, setSel] = useState(new Set());
   const [selIn, setSelIn] = useState(new Set());      // the WSL disks tab's own ticks
-  const [tab, setTab] = useState("clean");
+  const [tab, setTab] = useState("wsl");
   // Left / Right walk the folder tabs, as a tab list does
   const tabKey = (e) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -477,9 +481,35 @@ function DiskSpaceDialog({ close }) {
   const busy = !d || d.busy;
   const cards = (d && d.cards) || {};
   const disks = (d && d.disks) || [];
-  const picked = rows.filter((r) => r.level === 2 && sel.has(r.id));
-  const pickedText = picked.length
-    ? `${picked.length} ticked: ${fmtBinary(picked.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
+  const bars = (d && d.bars) || [];
+  // the leftovers, by the place they are in: a row belongs to the location row above it
+  const place = { wsl: [], clean: [], cards: [] };
+  let at = "clean";
+  for (const r of rows) {
+    if (r.level === 0) {
+      const loc = r.id.slice(2);
+      at = bars[2] && loc === bars[2].key ? "cards" : (bars[0] && loc === bars[0].key) || loc === "rig" ? "wsl" : "clean";
+    }
+    place[at].push(r);
+  }
+  const cleanList = (shown, cls) => {
+    const picked = shown.filter((r) => r.level === 2 && sel.has(r.id));
+    const pickedText = picked.length
+      ? `${picked.length} ticked: ${fmtBinary(picked.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
+    const all = shown.filter((r) => r.level === 0).flatMap((r) => r.leaves);
+    return html`<div class=${cx("sx-list", cls)}>
+      <${DiskTree} rows=${shown} sel=${sel} setSel=${setSel} busy=${busy} />
+      <div class="row sx-list-ft">
+        <${Button} onClick=${() => call("shellx.disk_refresh")} disabled=${busy}>Refresh<//>
+        ${pickedText ? html`<span class="grow sx-picked">${pickedText}</span>`
+          : html`<span class="grow small dim wrap">${d ? d.tree_note : ""}</span>`}
+        <${Button} kind=${picked.length ? "primary" : ""} disabled=${busy || !picked.length}
+          onClick=${() => call("shellx.disk_clean", picked.map((r) => r.leaves[0]), "selected")}>Clean selected<//>
+        <${Button} kind="danger" onClick=${() => call("shellx.disk_clean", all, "all")}
+          disabled=${busy || !all.length || !(d && d.can_clean_all)}>Clean all<//>
+      </div>
+    </div>`;
+  };
   const inside = (d && d.inside) || [];
   const pickedIn = inside.filter((r) => r.level === 2 && selIn.has(r.id));
   const pickedInText = pickedIn.length
@@ -499,14 +529,15 @@ function DiskSpaceDialog({ close }) {
     ${button}</div>`;
   return html`<${Modal} title="Manage disk space" icon="disk" wide onClose=${onClose} cls=${cx(uid, "sx-disk")}
     footer=${html`<span class="grow small dim ellip" ...${tip(d ? d.status : "")}>${d ? d.status : ""}</span><${Button} onClick=${tryClose}>Close<//>`}>
-    <p class="sx-p">${d ? d.intro : ""}</p>
-    <div class="sx-meters">
-      ${((d && d.bars) || []).map((b) => html`<div class=${cx("sx-meter", barKind(b.pct))} ...${tip(b.text)}>
-        <span class="sx-meter-l ellip">${b.label}</span>
-        <span class="sx-meter-v">${b.amount}</span>
-        <div class=${cx("sx-bar", barKind(b.pct))}><i style=${`width:${b.pct == null ? 0 : b.pct}%`}></i></div>
-        <div class="sx-meter-f"><span>${b.free || ""}</span><span class="sx-meter-p">${b.full || ""}</span></div>
-      </div>`)}
+    <div class="card sx-auto">
+      <div class="row wrap" style="gap:12px">
+        <${Check} checked=${!d || d.auto_on !== false} disabled=${!d} label="Clean up automatically"
+          onChange=${(v) => call("shellx.disk_set_auto", v)} />
+        <span class="small dim grow wrap">${d ? d.auto_summary : ""}</span>
+        <${Button} kind="ghost" size="sm" onClick=${() => setHow(!how)}>${how ? "Hide the details" : "What it removes, and when"}<//>
+        <${Button} onClick=${() => call("shellx.disk_tidy_now")} disabled=${!(d && d.can_tidy)}>Clean up now<//>
+      </div>
+      ${how ? html`<ul class="sx-more">${((d && d.auto_points) || []).map((t) => html`<li>${t}</li>`)}</ul>` : null}
     </div>
     ${((d && d.low) || []).map((t) => html`<${Note} kind="warn">${t}<//>`)}
     ${d && d.old ? html`<div class="card sx-old stack" style="gap:6px">
@@ -523,34 +554,20 @@ function DiskSpaceDialog({ close }) {
     </div>` : null}
     <div class="sx-book">
     <div class="sx-disk-tabs" role="tablist" onKeyDown=${tabKey}>
-      ${DISK_TABS.map((t) => html`<button type="button" role="tab" id=${"sx-disk-tab-" + t.value}
-        aria-selected=${tab === t.value} tabindex=${tab === t.value ? 0 : -1}
-        class=${cx("sx-tab", tab === t.value && "on")} onClick=${() => setTab(t.value)}>
-        <${Icon} name=${t.icon} size=${15} /><span>${t.label}</span></button>`)}
+      ${DISK_TABS.map((t, i) => {
+        const b = bars[i] || {};
+        return html`<button type="button" role="tab" id=${"sx-disk-tab-" + t.value}
+          aria-selected=${tab === t.value} tabindex=${tab === t.value ? 0 : -1}
+          class=${cx("sx-tab", "sx-meter", barKind(b.pct), tab === t.value && "on")} onClick=${() => setTab(t.value)}>
+          <span class="sx-meter-l ellip">${b.label || t.label}</span>
+          <span class="sx-meter-v">${b.amount || ""}</span>
+          <span class=${cx("sx-bar", barKind(b.pct))}><i style=${`width:${b.pct == null ? 0 : b.pct}%`}></i></span>
+          <span class="sx-meter-f"><span class=${cx("sx-meter-x", b.good && "ok-ink")}>${b.extra || b.free || ""}</span>
+            <span class="sx-meter-p">${b.full || ""}</span></span></button>`;
+      })}
     </div>
     <div class="sx-folder" role="tabpanel" aria-labelledby=${"sx-disk-tab-" + tab}>
-    ${tab === "clean" ? html`
-    <div class="card sx-auto">
-      <div class="row wrap" style="gap:12px">
-        <${Check} checked=${!d || d.auto_on !== false} disabled=${!d} label="Clean up automatically"
-          onChange=${(v) => call("shellx.disk_set_auto", v)} />
-        <span class="small dim grow wrap">${d ? d.auto_summary : ""}</span>
-        <${Button} kind="ghost" size="sm" onClick=${() => setHow(!how)}>${how ? "Hide the details" : "What it removes, and when"}<//>
-        <${Button} onClick=${() => call("shellx.disk_tidy_now")} disabled=${!(d && d.can_tidy)}>Clean up now<//>
-      </div>
-      ${how ? html`<ul class="sx-more">${((d && d.auto_points) || []).map((t) => html`<li>${t}</li>`)}</ul>` : null}
-    </div>
-    <div class="sx-list">
-      <${DiskTree} rows=${rows} sel=${sel} setSel=${setSel} busy=${busy} />
-      <div class="row sx-list-ft">
-        <${Button} onClick=${() => call("shellx.disk_refresh")} disabled=${busy}>Refresh<//>
-        ${pickedText ? html`<span class="grow sx-picked">${pickedText}</span>`
-          : html`<span class="grow small dim wrap">${d ? d.tree_note : ""}</span>`}
-        <${Button} kind=${picked.length ? "primary" : ""} disabled=${busy || !picked.length}
-          onClick=${() => call("shellx.disk_clean", picked.map((r) => r.leaves[0]), "selected")}>Clean selected<//>
-        <${Button} kind="danger" onClick=${() => call("shellx.disk_clean", null, "all")} disabled=${busy || !(d && d.can_clean_all)}>Clean all<//>
-      </div>
-    </div>` : null}
+    ${tab === "clean" ? cleanList(place.clean) : null}
     ${tab === "wsl" ? html`
     ${disks.length ? html`<div class="card sx-disks" role="table" aria-label="The app's virtual disks">
       <div class="sx-disks-hd" role="row"><span>The app's virtual disks</span><span>Drive</span>
@@ -563,7 +580,8 @@ function DiskSpaceDialog({ close }) {
     </div>` : html`<span class="small dim wrap sx-pre">${d ? d.reclaim_note : ""}</span>`}
     ${inside.length ? html`
     <div class="row wrap sx-jobs">
-      ${job(d.reclaim_short, html`<${Button} onClick=${() => call("shellx.disk_reclaim")} disabled=${!d.can_reclaim}>Reclaim space to Windows…<//>`)}
+      ${job(d.reclaim_short, html`<${Button} kind=${d.can_reclaim && bars[0] && bars[0].good ? "primary" : ""}
+        onClick=${() => call("shellx.disk_reclaim")} disabled=${!d.can_reclaim}>Reclaim space to Windows…<//>`)}
       ${job(d.resize_note, html`<${Button} onClick=${startResize} disabled=${!d.can_resize}>Resize WSL disk…<//>`)}
       ${job(d.move_note, html`<${Button} onClick=${startMove} disabled=${!d.can_move}>Move to another drive…<//>`)}
       <span class="grow small muted" style="text-align:right">${d.no_admin}</span>
@@ -589,8 +607,10 @@ function DiskSpaceDialog({ close }) {
         html`<${Button} onClick=${startMove} disabled=${!(d && d.can_move)}>Move to another drive…<//>`,
         d && d.move_where && !disks.some((r) => r.path) ? html`<div class="mono small sx-pre">${d.move_where}</div>` : null)}
     </div>
-    <span class="small muted">${d ? d.no_admin : ""}</span>`}` : null}
+    <span class="small muted">${d ? d.no_admin : ""}</span>
+    ${place.wsl.length ? cleanList(place.wsl, "sx-short") : null}`}` : null}
     ${tab === "cards" ? html`
+    ${place.cards.length ? cleanList(place.cards, "sx-short") : null}
     <div class="card sx-acts">
       <div class="sx-act"><div class="stack grow" style="gap:8px;min-width:0">
         <span class="sx-act-h">Card images</span>

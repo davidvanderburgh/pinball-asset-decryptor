@@ -13101,8 +13101,8 @@
 "Move to another drive": "Mover a otra unidad",
 "Clean up now": "Limpiar ahora",
 "Clean up automatically": "Limpiar automáticamente",
-"WSL isn't available, so there's no virtual disk to reclaim. (Cleaning the Windows temp folder, on the Clean up tab, still applies.)": "WSL no está disponible, así que no hay disco virtual que recuperar. (La limpieza de la carpeta temporal de Windows, en la pestaña Limpieza, sigue disponible.)",
-"Couldn't locate the WSL virtual disk, so reclaiming isn't available — cleaning up staging, on the Clean up tab, still works.": "No se pudo localizar el disco virtual de WSL, así que la recuperación no está disponible; la limpieza del staging, en la pestaña Limpieza, sigue funcionando.",
+"WSL isn't available, so there's no virtual disk to reclaim. (Cleaning the Windows temp folder still applies.)": "WSL no está disponible, así que no hay disco virtual que recuperar. (La limpieza de la carpeta temporal de Windows sigue disponible.)",
+"Couldn't locate the WSL virtual disk, so reclaiming isn't available — cleaning up staging still works.": "No se pudo localizar el disco virtual de WSL, así que la recuperación no está disponible; la limpieza del staging sigue funcionando.",
 "{} item": "{} elemento",
 "{} items": "{} elementos",
 "It has not run on this PC yet.": "Aún no se ha ejecutado en este PC.",
@@ -13144,7 +13144,6 @@
 "Part of the Linux system.": "Parte del sistema Linux.",
 "Every Spike 2 slot runs on top of these.": "Todas las ranuras de Spike 2 funcionan sobre estos archivos.",
 "The emulator's own working folder.": "La carpeta de trabajo propia del emulador.",
-"Remove cached cards on the Clean up tab.": "Quite las tarjetas en caché en la pestaña Limpiar.",
 "This Linux is your own: the app only removes what it made.": "Este Linux es suyo: la aplicación solo quita lo que ella creó.",
 "Not one thing that can be removed.": "No es algo que se pueda quitar por separado.",
 "Working files: {} ({}) — the app makes them again when it needs them.": "Archivos de trabajo: {} ({}) — la aplicación los vuelve a crear cuando los necesita.",
@@ -13157,5 +13156,11 @@
 "Then shuts WSL down and compacts its disks, which takes a few minutes. Close Docker Desktop and any Linux terminal windows first.": "Después apaga WSL y compacta sus discos, lo que tarda unos minutos. Cierre antes Docker Desktop y cualquier ventana de terminal de Linux.",
 "Shrink failed": "No se pudo reducir",
 "Shrunk": "Reducido",
-"Removed {} from the app's Linux and returned {} to Windows.": "Se quitaron {} del Linux de la aplicación y se devolvieron {} a Windows."
+"Removed {} from the app's Linux and returned {} to Windows.": "Se quitaron {} del Linux de la aplicación y se devolvieron {} a Windows.",
+"{} can go back to Windows": "{} pueden volver a Windows",
+"{} on Windows": "{} en Windows",
+"{} of leftovers to clean": "{} de restos por limpiar",
+"Nothing to clean": "Nada que limpiar",
+"{} of cached cards": "{} de tarjetas en caché",
+"Remove cached cards under Spike 2 card disk.": "Quite las tarjetas en caché en Disco de tarjetas Spike 2."
 }

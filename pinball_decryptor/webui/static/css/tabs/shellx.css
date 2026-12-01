@@ -174,7 +174,16 @@ ul.sx-more { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-directio
 .sx-tree-row.lv2.kept { cursor: default; color: var(--ink-2); }
 .sx-jobs { gap: 10px; align-items: center; flex: none; }
 /* the list is what flexes on this tab: its buttons stay in view, the tree scrolls inside itself */
-.sx-folder > .sx-list.sx-inside { flex: 1 1 0; min-height: 200px; }
+.sx-folder > .sx-list.sx-inside, .sx-folder > .sx-list.sx-short { flex: 1 1 0; min-height: 200px; }
+/* PAD-1753: the usage tiles are the folder tabs - one per place, joined to the folder under them */
+.sx-disk-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; align-items: end; }
+.sx-tab.sx-meter { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 10px 12px 11px; text-align: left; font-size: inherit; font-weight: inherit; border-radius: 10px 10px 0 0; cursor: pointer; min-width: 0; }
+.sx-tab.sx-meter.on { padding-top: 14px; cursor: default; }
+.sx-tab.sx-meter:not(.on) { opacity: .82; }
+.sx-tab.sx-meter:not(.on):hover { opacity: 1; }
+.sx-tab .sx-bar { display: block; }
+.sx-meter-x.ok-ink { font-weight: 600; }
+.sx-book > .sx-folder { border-radius: 0 0 10px 10px; }
 .sx-disks-name { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
 .sx-disks-name > .ellip:first-child { flex: 0 0 auto; max-width: 70%; }
 .sx-job { display: inline-flex; flex: none; }

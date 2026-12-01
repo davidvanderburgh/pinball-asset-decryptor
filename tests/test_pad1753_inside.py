@@ -254,3 +254,32 @@ def test_shrink_to_smallest_removes_what_comes_back_then_compacts(
                     or p.endswith("/override") or p == "/tmp/qroot.img"]
         assert calls[2] == ("reclaim",)
         assert "returned 5.00 GiB to Windows" in box.asked[-1][1]
+
+
+def test_each_tile_says_what_can_be_had_back_in_its_place(tmp_path):
+    """The tiles are the window's tabs, one per place.  David could not tie
+    three tiles to three tabs named for jobs: "I want to free space back to
+    Windows but I don't easily understand the relationships"."""
+    with web_app(tmp_path) as w:
+        d = _scan(w, inside=_data(), wsl_entries=[],
+                  rig_entries=[dict(KNOWN[0])],
+                  host_entries=[dict(KNOWN[1], location="host")],
+                  wsl_usage={"used": 40 * GB, "total": 100 * GB,
+                             "free": 60 * GB, "pct": 40},
+                  host_usage={"used": 9 * GB, "total": 10 * GB, "free": GB,
+                              "pct": 90, "drive": "C:"},
+                  vhdx={"path": r"C:\x.vhdx", "size": 50 * GB,
+                        "reclaimable": 10 * GB})
+        linux, windows, cards = d["bars"]
+        assert linux["extra"] == "10.00 GiB can go back to Windows"
+        assert linux["good"]
+        assert windows["extra"] == "1.00 GiB of leftovers to clean"
+        assert not cards["extra"]
+        # nothing to give back: the tile says what the Linux takes instead
+        d = _scan(w, inside=_data(), wsl_entries=[], rig_entries=[],
+                  wsl_usage={"used": 40 * GB, "total": 100 * GB,
+                             "free": 60 * GB, "pct": 40},
+                  vhdx={"path": r"C:\x.vhdx", "size": 50 * GB,
+                        "reclaimable": 0})
+        assert d["bars"][0]["extra"] == "50.00 GiB on Windows"
+        assert not d["bars"][0]["good"]

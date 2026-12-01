@@ -140,11 +140,11 @@ def test_the_virtual_disks_are_a_table(tmp_path, monkeypatch):
         assert d["reclaim_short"] and d["no_admin"]
         # the long form still says it all (the status line and Tk read it)
         assert "The app's virtual disks on Windows:" in d["reclaim_note"]
-        assert "(see the Clean up tab)" in d["reclaim_note"]
+        assert "(see Clean up automatically, at the top)" in d["reclaim_note"]
     # the disk file not found: Reclaim is not offered, so no table beside it
     with web_app(tmp_path, mfr="stern") as w:
         d = _scan(w, disks=disks, place=place)
-        assert d["disks"] == [] and "on the Clean up tab" in d["reclaim_note"]
+        assert d["disks"] == [] and "cleaning up staging still works" in d["reclaim_note"]
     with web_app(tmp_path, mfr="stern") as w:
         d = _scan(w, wsl_ok=False, wsl_msg="WSL is not installed.",
                   disks=disks, place=place)
@@ -206,7 +206,11 @@ def test_the_page_never_squeezes_the_list():
     assert 'cx(uid, "sx-disk")' in disk
     # one tooltip (tip), never a native title
     assert "title=${" not in disk
-    for label in ("Clean up", "WSL disks", "Card images"):
-        assert 'label: "%s"' % label in disk
+    # the usage tiles are the tabs, one per place: three tiles above three
+    # tabs named for jobs did not say which tile a tab acted on
+    for value in ("wsl", "clean", "cards"):
+        assert 'value: "%s"' % value in disk
+    assert 'cx("sx-tab", "sx-meter"' in disk and 'class="sx-meters"' not in disk
+    assert 'useState("wsl")' in disk
     assert 'role="tablist"' in disk and 'role="tabpanel"' in disk
     assert "<${Seg}" not in disk

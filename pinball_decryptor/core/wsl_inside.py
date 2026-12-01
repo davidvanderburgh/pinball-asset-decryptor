@@ -331,7 +331,7 @@ def build(data, known=()):
             elif name == "cardcache":
                 _group(system, "Spike 2 emulator").append(_item(
                     p, "Cached cards", sizes[p], busy, False,
-                    "Remove cached cards on the Clean up tab."))
+                    "Remove cached cards under Spike 2 card disk."))
             else:
                 _group(system, home).append(_item(
                     p, name, sizes[p], busy, False))

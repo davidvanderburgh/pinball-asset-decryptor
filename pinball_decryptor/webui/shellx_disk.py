@@ -488,7 +488,8 @@ class DiskMixin:
         / ``free`` / ``full`` are its parts, as the window's tiles draw
         them."""
         bar = {"key": key, "label": label, "text": text, "pct": None,
-               "amount": amount, "free": "", "full": ""}
+               "amount": amount, "free": "", "full": "",
+               "extra": "", "good": False}
         if u:
             bar["pct"] = u["pct"]
             bar["amount"] = "%s of %s" % (_fmt(u["used"]), _fmt(u["total"]))
@@ -536,6 +537,25 @@ class DiskMixin:
             bars.append(self._bar(LOC_EMU, BAR_LABEL[LOC_EMU],
                                   "Spike 2 emulator cache: nothing cached",
                                   amount="Nothing cached"))
+        # PAD-1753: each tile is the tab of its place, and says what can be
+        # had back there (David: "I want to free space back to Windows but
+        # I don't easily understand the relationships")
+        v = d.get("vhdx") or {}
+        if d["wsl_ok"] and v.get("size"):
+            back = v.get("reclaimable") or 0
+            if back >= 64 * 2 ** 20:
+                bars[0]["extra"] = "%s can go back to Windows" % _fmt(back)
+                bars[0]["good"] = True
+            else:
+                bars[0]["extra"] = "%s on Windows" % _fmt(v["size"])
+        for bar, loc, text in ((bars[1], LOC_HOST, "%s of leftovers to clean"),
+                               (bars[2], LOC_EMU, "%s of cached cards")):
+            size = sum(e["size"] for e in d.get("entries") or ()
+                       if e["location"] == loc)
+            if size:
+                bar["extra"] = text % _fmt(size)
+            elif loc == LOC_HOST and bar["pct"] is not None:
+                bar["extra"] = "Nothing to clean"
         return bars
 
     def _disk_table(self):
@@ -713,13 +733,13 @@ class DiskMixin:
         d = self._disk
         if not d["wsl_ok"]:
             return ("WSL isn't available, so there's no virtual disk to "
-                    "reclaim. (Cleaning the Windows temp folder, on the "
-                    "Clean up tab, still applies.)")
+                    "reclaim. (Cleaning the Windows temp folder "
+                    "still applies.)")
         v = d["vhdx"] or {}
         if not v.get("path"):
             return ("Couldn't locate the WSL virtual disk, so reclaiming "
-                    "isn't available — cleaning up staging, on the Clean "
-                    "up tab, still works.")
+                    "isn't available — cleaning up staging "
+                    "still works.")
         rows = d.get("disks") or []
         if rows:
             # PAD-1708: every disk of the app's, not only its Linux
@@ -737,7 +757,7 @@ class DiskMixin:
                     "minutes (longer the first time for a disk an older version "
                     "made), no Administrator needed. The app also "
                     "does it by itself, when you close it or leave the PC "
-                    "alone (see the Clean up tab)."
+                    "alone (see Clean up automatically, at the top)."
                     % "\n".join(lines))
         extra = ""
         if v.get("reclaimable"):
@@ -746,7 +766,8 @@ class DiskMixin:
         return ("The WSL virtual disk occupies %s on your Windows drive.%s\n"
                 "Compacting shuts WSL down and takes a few minutes; no "
                 "Administrator needed. The app also does it by itself, when "
-                "you close it or leave the PC alone (see the Clean up tab)."
+                "you close it or leave the PC alone (see Clean up "
+                "automatically, at the top)."
                 % (_fmt(v.get("size")), extra))
 
     def _disk_apply_scan(self, my_id, data):
@@ -977,11 +998,11 @@ class DiskMixin:
         if inside and inside >= total:
             msg = ("Freed %s inside WSL: it goes back to Windows by itself "
                    "once nothing is running, or now with Reclaim space to "
-                   "Windows below." % _fmt(total))
+                   "Windows, under The app's Linux." % _fmt(total))
         elif inside:
             msg = ("Freed %s (%s inside WSL: that goes back to Windows by "
                    "itself once nothing is running, or now with Reclaim "
-                   "space to Windows below)." % (_fmt(total), _fmt(inside)))
+                   "space to Windows, under The app's Linux)." % (_fmt(total), _fmt(inside)))
         else:
             msg = "Freed %s." % _fmt(total)
         self._disk_busy(False, msg)

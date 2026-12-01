@@ -156,3 +156,24 @@ def test_the_card_readers_log_lines_name_no_feature():
     from pinball_decryptor.plugins.stern import title_reader
     for words in title_reader.STEP_WORDS.values():
         assert not WORDS.search(words), words
+
+
+def test_the_app_under_test_reads_no_live_rig_board(tmp_path, monkeypatch):
+    """PAD-1751: the Emulate tab shows every session's rig lock note, and those are this
+    PC's, not the test's: a note saying "modes" turned the sweep red. The harness gives
+    the app an empty scratch board, so no note on the real one reaches a page."""
+    home = tmp_path / "home"
+    (home / ".pad-rig").mkdir(parents=True)
+    (home / ".pad-rig" / "slot-1.lock").write_text(json.dumps(
+        {"who": "PAD-9", "what": "trying custom modes", "taken": time.time()}) + "\n",
+        encoding="utf-8")
+    monkeypatch.delenv("PAD_BOARD_WIN", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("HOME", str(home))
+    from pinball_decryptor.core import rigslot
+    assert any(r["doing"] for r in rigslot.board()), "the fake live board is not read"
+    with web_app(tmp_path / "app", mfr="stern") as w:
+        assert not any(r["doing"] for r in rigslot.board())
+        w.call("ui.select_tab", "emulate")
+        w.drain()
+        assert "trying custom modes" not in json.dumps(w.state("emulate"))

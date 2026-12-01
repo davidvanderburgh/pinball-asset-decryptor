@@ -256,7 +256,7 @@ def _level_gains(assets_dir):
     return pieces, songs
 
 
-def _fit_and_level(rep, orig, frames, db, match_on, name, log):
+def _fit_and_level(rep, orig, frames, db, match_on, name, log, rate=24000):
     """*rep* cut to *frames* (with an edge fade), level-matched to *orig*,
     then padded with silence to *frames*.  The match measures only what
     plays: padding measured with it would read a short replacement as
@@ -267,7 +267,7 @@ def _fit_and_level(rep, orig, frames, db, match_on, name, log):
         log("  note: %s replaces a silent slot - the original gives no level "
             "reference, keeping the replacement's own level" % name)
     db = max(min(db, _s1._MATCH_GAIN_DB_MAX), -_s1._MATCH_GAIN_DB_MAX)
-    rep = _s1._match_level(rep, orig, db, match=match_on)
+    rep = _s1._match_level(rep, orig, db, match=match_on, rate=rate)
     return _s1._fit_frames(rep, frames)
 
 
@@ -305,7 +305,7 @@ def _split_songs(data, bank, edits, pieces_edited, gains, build_db, match_on,
                               dtype=np.float32).reshape(-1, 1)
             rep = _fit_and_level(rep, orig, frames,
                                  build_db + gains.get(sound, 0.0),
-                                 match_on, name, log)
+                                 match_on, name, log, rate=rate)
         except Exception as e:                          # noqa: BLE001
             skipped.append(name)
             log("  ! %s could not be encoded (%s) - skipped, the song keeps "
@@ -390,7 +390,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
                                   dtype=np.float32).reshape(-1, 1)
                 rep = _fit_and_level(rep, orig, s.count,
                                      build_db + gains.get(idx, 0.0),
-                                     match_on, name, log)
+                                     match_on, name, log, rate=s.rate)
             except Exception as e:
                 skipped.append(name)
                 log("  ! %s could not be encoded (%s) - skipped, the slot "

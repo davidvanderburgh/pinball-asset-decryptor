@@ -17990,7 +17990,7 @@ def _loudness_log_phrase():
     off = ("" if not db else
            ", then %+.1f dB" % db)
     if _match_loudness_enabled():
-        return ("matched to the level of each sound being replaced%s (the "
+        return ("matched to the loudness of each sound being replaced%s (the "
                 "level you mixed your file at is not carried over; change "
                 "\"Replacement loudness\" in Advanced Audio Options to sit "
                 "louder or quieter than stock)" % off)
@@ -18010,6 +18010,124 @@ def _active_rms(a, np):
         return 0.0
     act = x[x > 0.02 * pk]
     return float(np.sqrt((act ** 2).mean())) if len(act) else 0.0
+
+
+# ---- perceived loudness (ITU-R BS.1770, the LUFS meter) -------------------
+#
+# PAD-1772 (a tester, Godzilla music, after PAD-90's RMS match): "I am having
+# to add boosts of +4 to +5 for every music audio replacement".  Two reasons
+# the RMS match fell short on music:
+#
+# * Plain RMS is not what ears hear.  It counts bass at full weight, so a
+#   full-range orchestral or modern mix (big low end) reads "as loud" as the
+#   stock bed at an RMS that sounds clearly quieter.  BS.1770 runs the signal
+#   through the K-weighting curve first (a rumble high-pass at ~38 Hz and a
+#   +4 dB shelf above ~1.7 kHz) and gates out the quiet passages, which is the
+#   loudness every broadcast meter and streaming service levels to.
+# * The gain was worked out BEFORE the soft limiter, and the limiter then took
+#   loudness back off every peak it folded down.  A dynamic track, matched to a
+#   compressed stock bed, has its peaks pushed far over the ceiling, so the
+#   loss was largest exactly on music.  The match now measures the result after
+#   limiting and drives again until the loudness lands on target.
+_LUFS_BLOCK_S = 0.400          # gating block (BS.1770-4)
+_LUFS_STEP_S = 0.100           # 75% overlap
+_LUFS_ABS_GATE = -70.0         # LUFS
+_LUFS_REL_GATE = -10.0         # LU below the absolute-gated loudness
+# How far the drive may be raised past the first estimate to make up what the
+# limiter took (dB).  Beyond this the limiter is doing all the work and the
+# track is being flattened, not levelled.
+_MATCH_LIMIT_MAKEUP_DB = 6.0
+_MATCH_TOLERANCE_LU = 0.1
+_K_WEIGHT_IMPULSES = {}
+
+
+def _biquad_ir(b, a, np):
+    """Impulse response of the biquad ``b / a`` (``a[0] == 1``), run until it
+    has decayed below ``1e-10`` of its peak for 64 samples in a row."""
+    out = []
+    x1 = x2 = y1 = y2 = 0.0
+    peak = 0.0
+    quiet = 0
+    for i in range(1 << 16):
+        xi = 1.0 if i == 0 else 0.0
+        yi = b[0] * xi + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2
+        x2, x1, y2, y1 = x1, xi, y1, yi
+        out.append(yi)
+        peak = max(peak, abs(yi))
+        quiet = quiet + 1 if abs(yi) < 1e-10 * peak else 0
+        if i > 8 and quiet >= 64:
+            break
+    return np.asarray(out, np.float64)
+
+
+def _k_weight_ir(fs, np):
+    """Impulse response of BS.1770's K-weighting at sample rate *fs*: the high
+    shelf then the high-pass, each designed from the standard's analog
+    prototype (so 44.1 kHz gets its own exact curve, not the 48 kHz table)."""
+    h = _K_WEIGHT_IMPULSES.get(float(fs))
+    if h is not None:
+        return h
+    import math
+    # libebur128's bilinear form of the standard's prototype: reproduces the
+    # 48 kHz coefficients printed in BS.1770 and gives every other rate its own.
+    K = math.tan(math.pi * 1681.974450955533 / fs)
+    Q = 0.7071752369554196
+    vh = 10.0 ** (3.999843853973347 / 20.0)
+    vb = vh ** 0.4996667741545416
+    a0 = 1.0 + K / Q + K * K
+    h1 = _biquad_ir(((vh + vb * K / Q + K * K) / a0, 2.0 * (K * K - vh) / a0,
+                     (vh - vb * K / Q + K * K) / a0),
+                    (1.0, 2.0 * (K * K - 1.0) / a0, (1.0 - K / Q + K * K) / a0),
+                    np)
+    K = math.tan(math.pi * 38.13547087602444 / fs)
+    Q = 0.5003270373238773
+    a0 = 1.0 + K / Q + K * K
+    h2 = _biquad_ir((1.0, -2.0, 1.0),
+                    (1.0, 2.0 * (K * K - 1.0) / a0, (1.0 - K / Q + K * K) / a0),
+                    np)
+    h = np.convolve(h1, h2)
+    _K_WEIGHT_IMPULSES[float(fs)] = h
+    return h
+
+
+def _loudness(a, rng, np, fs=44100.0):
+    """Integrated loudness of *a* (int samples, mono 1-D or stereo ``(n, 2)``)
+    in LUFS, full scale = *rng*; ``None`` for silence.  BS.1770-4: K-weighted,
+    400 ms blocks at 75% overlap, -70 LUFS absolute gate, -10 LU relative gate.
+    A sound shorter than one block (a short callout) is measured as one block.
+
+    Mono and stereo are only ever compared with their own kind (a replacement
+    against the stock sound in the same slot), so a mono sound is measured as
+    its one channel."""
+    x = np.asarray(a, np.float64) / float(rng)
+    if x.ndim == 1:
+        x = x[:, None]
+    n = x.shape[0]
+    if n == 0 or not np.any(x):
+        return None
+    h = _k_weight_ir(fs, np)
+    sq = np.zeros(n, np.float64)
+    for c in range(x.shape[1]):
+        sq += _causal_convolve(x[:, c], h, np) ** 2
+    blk = int(round(_LUFS_BLOCK_S * fs))
+    step = int(round(_LUFS_STEP_S * fs))
+    if n <= blk:
+        z = np.asarray([sq.mean()])
+    else:
+        cs = np.concatenate(([0.0], np.cumsum(sq)))
+        starts = np.arange(0, n - blk + 1, step)
+        z = (cs[starts + blk] - cs[starts]) / blk
+    with np.errstate(divide="ignore"):
+        lj = -0.691 + 10.0 * np.log10(z)
+    keep = z[lj > _LUFS_ABS_GATE]
+    if not len(keep):
+        return None
+    rel = -0.691 + 10.0 * np.log10(keep.mean()) + _LUFS_REL_GATE
+    with np.errstate(divide="ignore"):
+        keep = keep[-0.691 + 10.0 * np.log10(keep) > rel]
+    if not len(keep):
+        return None
+    return float(-0.691 + 10.0 * np.log10(keep.mean()))
 
 
 def _soft_limit(x, ceiling, np):
@@ -18066,6 +18184,37 @@ def _level_ref_render(emu, byidx, p, ref, np, wav=None):
     return _stock_render(emu, q, np, stereo=p.get("chan") == 2)
 
 
+def _drive_to_loudness(a, drive, target, la, off, pk, ceiling, rng, np):
+    """The leveled replacement whose loudness is *target* LUFS (the stock
+    sound's, plus the user's offset), from *a* at *la* LUFS.  *drive(gain)*
+    scales and soft-limits.
+
+    The first gain is the plain loudness difference (the automatic part
+    bounded by :data:`_MATCH_MAX_GAIN`, the user's *off* on top).  When that
+    leaves the peaks under the ceiling, scaling is exact and that is the
+    answer.  When the limiter had to fold peaks down it also took loudness off,
+    so the result is measured and the drive raised by what is still missing,
+    a few rounds, at most :data:`_MATCH_LIMIT_MAKEUP_DB` past the first gain.
+    The drive is only ever raised, so the result can never come out quieter
+    than the first estimate."""
+    g0 = min(10.0 ** ((target - la) / 20.0) / off, _MATCH_MAX_GAIN) * off
+    y = drive(g0)
+    if pk * g0 <= ceiling:
+        return y
+    gmax = g0 * 10.0 ** (_MATCH_LIMIT_MAKEUP_DB / 20.0)
+    g = g0
+    for _ in range(6):
+        got = _loudness(y, rng, np)
+        if got is None:
+            break
+        short = target - got
+        if short <= _MATCH_TOLERANCE_LU or g >= gmax:
+            break
+        g = min(g * 10.0 ** (short / 20.0), gmax)
+        y = drive(g)
+    return y
+
+
 def _fit_level(a, orig, rng, np, headroom, gain_db=None):
     """Level the replacement *a* (int64, mono 1-D or stereo ``(n, 2)``): match
     the ORIGINAL sound's active RMS when a usable reference decoded, else fall
@@ -18083,26 +18232,39 @@ def _fit_level(a, orig, rng, np, headroom, gain_db=None):
     # Applied AFTER the _MATCH_MAX_GAIN cap, not folded into it: that cap is an
     # anti-noise-floor guard on the automatic part, and an explicit request for
     # +N dB should not be silently swallowed by it.
-    off = 10.0 ** ((_match_gain_db() if gain_db is None else gain_db) / 20.0)
+    off_db = _match_gain_db() if gain_db is None else gain_db
+    off = 10.0 ** (off_db / 20.0)
     if orig is not None and orig.size:
         opk = float(np.abs(orig).max())
-        orms = _active_rms(orig, np)
-        arms = _active_rms(a, np)
-        if opk >= rng * _MATCH_MIN_ORIG_PEAK and orms > 0 and arms > 0:
+        if opk >= rng * _MATCH_MIN_ORIG_PEAK:
             ov = _env_float("PAD_STERN_HEADROOM")
             ceil_frac = ov if (ov is not None and 0.05 <= ov <= 1.0) \
                 else _MATCH_CEILING
             ceiling = rng * ceil_frac
-            gain = min(orms / arms, _MATCH_MAX_GAIN) * off
-            y = a.astype(np.float64) * gain
-            # Limit ONLY when the gain actually pushed peaks past the ceiling.
-            # Running the limiter unconditionally would shave the loudest 30%
-            # of audio that needed nothing, making it quieter than doing
-            # nothing at all — the opposite of matching (measured: -0.3 dB on
-            # material already at stock level).
-            if pk * gain > ceiling:
-                y = _soft_limit(y, ceiling, np)
-            return np.round(y).astype(np.int64)
+
+            def drive(gain):
+                y = a.astype(np.float64) * gain
+                # Limit ONLY when the gain actually pushed peaks past the
+                # ceiling.  Running the limiter unconditionally would shave
+                # the loudest 30% of audio that needed nothing, making it
+                # quieter than doing nothing at all — the opposite of
+                # matching (measured: -0.3 dB on material already at stock).
+                if pk * gain > ceiling:
+                    y = _soft_limit(y, ceiling, np)
+                return y
+
+            lo = _loudness(orig, rng, np)
+            la = _loudness(a, rng, np)
+            if lo is not None and la is not None:
+                return np.round(_drive_to_loudness(
+                    a, drive, lo + off_db, la, off, pk, ceiling, rng,
+                    np)).astype(np.int64)
+            # Too quiet for the loudness meter's gate: the old energy match.
+            orms = _active_rms(orig, np)
+            arms = _active_rms(a, np)
+            if orms > 0 and arms > 0:
+                gain = min(orms / arms, _MATCH_MAX_GAIN) * off
+                return np.round(drive(gain)).astype(np.int64)
     y = _amplitude_fit(a, rng, np, headroom=headroom)
     if off != 1.0 and y.size:
         # Peak-normalizing already parked the peak on the cap, so a boost here

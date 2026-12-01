@@ -319,7 +319,7 @@ def test_loudness_log_phrase_names_the_setting(monkeypatch):
     — a scale-invariant match is otherwise invisible."""
     from pinball_decryptor.plugins.stern import engine
     txt = engine._loudness_log_phrase()
-    assert "matched to the level" in txt and "Replacement loudness" in txt
+    assert "matched to the loudness" in txt and "Replacement loudness" in txt
     monkeypatch.setenv("PAD_STERN_MATCH_GAIN_DB", "6")
     assert "+6.0 dB" in engine._loudness_log_phrase()
     monkeypatch.setenv("PAD_STERN_MATCH_LOUDNESS", "0")

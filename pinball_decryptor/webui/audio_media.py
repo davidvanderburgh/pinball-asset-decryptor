@@ -105,6 +105,33 @@ def playable_copy(path):
                 pass
 
 
+def eq_copy(path, eq):
+    """A 16-bit WAV copy of *path* through *eq*'s filter chain (PAD-1774:
+    :mod:`core.audio_eq`, the chain the build uses), for the Replacement
+    pane to play and draw; ``None`` when ffmpeg is missing or failed."""
+    from ..core import audio_eq
+    if not path or not os.path.isfile(path):
+        return None
+    chain = audio_eq.filter_chain(eq)
+    out = os.path.join(cache_dir(), "eq-%s.wav" % _key(path, chain))
+    if os.path.isfile(out) and os.path.getsize(out) > 44:
+        return out
+    tmp = out + ".%d.tmp.wav" % threading.get_ident()
+    try:
+        if not audio_eq.render_wav(path, tmp, eq):
+            return None
+        os.replace(tmp, out)
+        return out
+    except OSError:
+        return None
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 def cleanup():
     """Remove the session's scratch folder."""
     global _dir

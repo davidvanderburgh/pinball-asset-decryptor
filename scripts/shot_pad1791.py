@@ -90,6 +90,25 @@ def main():
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             time.sleep(3)
+            if "--machines" in sys.argv:
+                # My machines, with this machine's remote access panel open
+                print("machines:", webui_shot.api(url, "shellx.machines_open"), flush=True)
+                time.sleep(3)
+                print("remote:", webui_shot.api(url, "shellx.machines_remote", ADDRESS, True), flush=True)
+                time.sleep(4)
+                page.evaluate("() => { const e = document.querySelector('.mach-remote-col:last-child')"
+                              " || document.querySelector('.mach-remote-col'); if (e) e.scrollIntoView({block: 'center'}); }")
+                time.sleep(1)
+                path = os.path.join(out, "%s_my_machines.png" % prefix)
+                page.screenshot(path=path)
+                print("saved", path, flush=True)
+                if page.locator("button.mach-health-open").count():
+                    page.locator("button.mach-health-open").first.click()
+                    page.wait_for_selector(".mh-wrap", timeout=15000)
+                    print("the button opened:", page.locator(".mh-wrap h2").inner_text(), flush=True)
+                print("page errors:", errors, flush=True)
+                browser.close()
+                return
             print("network:", webui_shot.api(url, "shellx.machines_go_network", ADDRESS), flush=True)
             time.sleep(4)
             # the remote-access cards' column, where Machine screen and (in a build with it) Machine health are

@@ -1051,6 +1051,12 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>
           <${Button} size="sm" icon="undo" disabled=${careOff} title=${MACH.restoreTip} onClick=${() => call("network.restore_settings")}>Restore…<//>
         </div>
+        ${jjp ? null : html`<span class="mach-h">Machine health</span>
+        <div class="row wrap">
+          <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
+            title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
+            onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+        </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
           <${Button} size="sm" disabled=${careOff} title="Restart the game on the machine. A game being played ends." onClick=${() => call("network.restart_game")}>The game<//>

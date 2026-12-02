@@ -267,23 +267,64 @@ BOOT_S = 240    # --boot: Guided Setup is the boot's, if it comes at all
 #: volume, Step 2: connect your game", no menu rows - fingerprinted as GUIDED_TITLE is. A held Start leaves it (play.sh's
 #: START_HOLD_MS); it comes at a fresh slot's boot even with a machine's settings in /data. Measured off two replay
 #: boots' frames, distance 0.0; Guided Setup's title is 0.21 away.
+#:
+#: PAD-1810: every Spike 3 title's newest build booted on an empty slot (its first boot): only star_wars_elg 1.10 shows
+#: GAME SETUP; fallout_le 0.82, pokemon_le 0.82, pokemon_pro 0.87, star_wars_2025_le 0.96 / pro 0.84,
+#: transformers_mtmte_le 0.96 and walking_dead_remastered_le 0.92 show Guided Setup (autoguide's). The title's text is
+#: the game's English only (no translation of it in the program), but a later title may still letter it in its own
+#: font, so the screen is also known by its LAYOUT (:func:`game_setup_layout`), which no text changes.
 GAME_SETUP_TITLE = (53, 34, 16, 42, 10, 8, 48, 34, 41, 2, 23, 54, 38, 21, 38, 48, 35, 0, 55, 36, 19, 3, 0, 0,
                     16, 38, 31, 39, 8, 23, 57, 20, 12, 8, 26, 62, 10, 4, 39, 39, 0, 51, 31, 0, 62, 32, 34, 40)
 GAME_SETUP_TITLE_X = (580, 1343)
 GAME_SETUP_HOLD_MS = 6000
+#: the layout: a thin white line down the middle between its two steps (ELG: columns 959-960, rows 281-1053, all 773
+#: of the rows looked at) and a QR code in the right half (ELG: 367 columns). Across 285 frames of all eight titles'
+#: first boots - boot splash, Guided Setup, settings pages, attract - no other screen had over 175 such line rows.
+GAME_SETUP_LINE_ROWS = 600
+GAME_SETUP_QR_COLS = 150
+
+
+def _game_setup_line(a):
+    """Rows (of 250..1059) where a 1-4 px column near the centre of frame array A is white and the 6 px either side
+    of it are not: the line between GAME SETUP's two steps. A white block there (a settings value) is no line."""
+    w = a[250:1060, 930:990].min(axis=2) > 200
+    best = 0
+    for x in range(8, 52):
+        line = w[:, x - 1:x + 3].any(axis=1)
+        side = w[:, x - 8:x - 2].any(axis=1) | w[:, x + 4:x + 10].any(axis=1)
+        best = max(best, int((line & ~side).sum()))
+    return best
+
+
+def _qr_cols(a):
+    """Columns of frame array A's right half (x 1000..1899, y 400..1059) that cross a QR code: pure white and pure
+    black over 15% of the rows each, flipping between them at least 10 times."""
+    import numpy as np
+    r = a[400:1060, 1000:1900]
+    w = r.min(axis=2) > 200
+    k = r.max(axis=2) < 70
+    flips = np.abs(np.diff(w.astype(np.int8), axis=0)).sum(axis=0)
+    return int(((w.mean(axis=0) > 0.15) & (k.mean(axis=0) > 0.15) & (flips >= 10)).sum())
+
+
+def game_setup_layout(a):
+    """Whether frame array A is laid out as GAME SETUP: the line down the middle and a QR code right of it."""
+    return _game_setup_line(a) >= GAME_SETUP_LINE_ROWS and _qr_cols(a) >= GAME_SETUP_QR_COLS
 
 
 def is_game_setup(f):
-    """Whether frame file F is the first-boot GAME SETUP screen (:data:`GAME_SETUP_TITLE`)."""
+    """Whether frame file F is the first-boot GAME SETUP screen: its title (:data:`GAME_SETUP_TITLE`) or, lettered
+    any other way, its layout (:func:`game_setup_layout`)."""
     import numpy as np
     from PIL import Image
-    t = title_fingerprint(np.asarray(Image.open(f).convert("RGB")).astype(np.int16))
-    if t is None:
-        return False
-    x0, x1, fp = t
-    if abs(x0 - GAME_SETUP_TITLE_X[0]) > GUIDED_TITLE_SLACK or abs(x1 - GAME_SETUP_TITLE_X[1]) > GUIDED_TITLE_SLACK:
-        return False
-    return sum(abs(v - g / 100.0) for v, g in zip(fp, GAME_SETUP_TITLE)) / len(fp) < 0.04
+    a = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
+    t = title_fingerprint(a)
+    if t is not None:
+        x0, x1, fp = t
+        if abs(x0 - GAME_SETUP_TITLE_X[0]) <= GUIDED_TITLE_SLACK and abs(x1 - GAME_SETUP_TITLE_X[1]) <= GUIDED_TITLE_SLACK \
+                and sum(abs(v - g / 100.0) for v, g in zip(fp, GAME_SETUP_TITLE)) / len(fp) < 0.04:
+            return True
+    return game_setup_layout(a)
 
 
 def gamesetup(slot, tries=3):

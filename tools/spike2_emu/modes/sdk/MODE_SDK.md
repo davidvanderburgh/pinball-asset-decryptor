@@ -3863,14 +3863,16 @@ The lines (`machine_care.parse_health` reads them):
 # pad_health 1 start <unix s> <title> <version> cores=<n> memtotal=<kB>
 s <unix s> up=<s> load=<x100> cpu=<0.1 %> game=<0.1 %> free=<kB> avail=<kB> rss=<kB> rss0=<kB> temp=<m°C>
   wr=<kB> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max us>/<n> late=<n>
-  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> coils=<fires>/<by a switch>/<offs>
+  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> coils=<fires>/<fired by rule>/<offs>
   coil=<board>.<coil>:<fires>,... edges=<n> faults=<n>/<resent> rec=<bytes lost>/<records lost>/<capped>/<kB written>
   bus=<kB> disk=<mount>:<free kB>/<kB>,...
 m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
 ```
 
 `calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. Coils are named by
-board and coil number (`9.5` is board 9's coil 5); the app does not look up their names. A frame over 50 ms
+board and coil number (`9.5` is board 9's coil 5); the app does not look up their names. `fired by rule` is the game
+telling a board to fire a coil now with that coil's stored settings. A coil a switch fires (a flipper, a slingshot, a
+pop bumper) fires on its board and never crosses the bus, so no count has it. A frame over 50 ms
 is `slow` and a tick more than 25 ms after the last one is `late`. `-` is a number the machine does not give:
 the emulator has no card disk, temperature or Wi-Fi, and qemu answers the game's own processor time with nothing.
 

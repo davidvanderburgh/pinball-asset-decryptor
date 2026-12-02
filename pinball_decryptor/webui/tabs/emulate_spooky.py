@@ -39,6 +39,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from .base import TabService, rpc
+from ..emulate_replay import SpookyMachineReplayMixin
 
 INTRO = ("Run a Spooky Pinball game on this PC. Supported: %s. The "
          "emulator stands in for the machine's controller board and gives the "
@@ -77,7 +78,7 @@ CELLS = (
 )
 
 
-class EmulateSpookyTab(RigTabMixin, TabService):
+class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
     ns = "emulate_spooky"
     key = "Emulate Spooky"
     label = "Emulate"
@@ -97,6 +98,7 @@ class EmulateSpookyTab(RigTabMixin, TabService):
         self._init_rig_state()
         self._starting = False
         self._cancelling = False
+        self._mr_init()     # PAD-1806: Replay a machine game (emulate_replay.py)
         #: the virtual playfield (spkpf.py), when this app opened one
         self._sw_proc = None
         #: a pinHeck DMD game's window (tools/pinheck_emu/window.py): the

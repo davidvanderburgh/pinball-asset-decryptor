@@ -206,8 +206,108 @@ def games(session: Session) -> list[dict]:
 
 
 def switch_ids(session: Session) -> dict:
-    """{(node, bit): (switch id, flags)} from the runtime's SWMAP records."""
-    return {(e.node, e.a & 0xff): (e.id, e.a >> 8) for e in session.events if e.kind == SWMAP}
+    """{(node, bit): (switch id, polarity)} from the runtime's SWMAP records (PAD-1813): the switch's board and bit on
+    the bus, and its descriptor's polarity word, which says which level is closed."""
+    return {(e.node, e.a & 0xff): (e.id, e.a >> 8 & 0xffff) for e in session.events if e.kind == SWMAP}
+
+
+def game_name(session: Session) -> tuple[str, str]:
+    """(title, version) the runtime named with its switch map (a 'G' text: "godzilla_le 1.16"), or ('', '')."""
+    bits = session.texts.get('G', '').split()
+    return (bits[0], bits[1]) if len(bits) >= 2 else ('', '')
+
+
+def clock_shift(session: Session):
+    """The runtime's clock (mode.log's) less the recorder's, from the marks the runtime stamps with its own (PAD-1813:
+    a MARK's b), or None when none is (an older runtime, or none at all). The median of them: both clocks are the
+    machine's monotonic one, so they differ only by when each started."""
+    shifts = sorted(e.b - e.ms for e in session.events
+                    if e.kind == MARK and e.b and e.node in _RUNTIME_MARKS)
+    return shifts[len(shifts) // 2] if shifts else None
+
+
+#: the marks the runtime makes (the recorder's own crash and hang marks use b for something else)
+_RUNTIME_MARKS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+#: the edges the input trace keeps before a game's start (the runtime's TRACE_LEAD_MS): the Start press and before
+LEAD_MS = 15000
+
+
+def switch_closed(level: int, polarity: int) -> bool:
+    """Whether a switch is closed, by its bit's level on the bus, as the runtime's input trace has it: the polarity
+    word's bit 2 set = active high, clear = active low (proven on the rig: every edge of a game the same)."""
+    return level == (1 if polarity & 4 else 0)
+
+
+def trace_text(session: Session, title: str = '', version: str = '') -> str:
+    """The session's games written as the mode runtime writes its input trace (``machine_replay.games_in`` reads it),
+    from the bus: each switch edge the runtime's SWMAP names becomes ``[sw] <ms> ms +<id>h`` / ``-<id>h`` in mode.log's
+    clock, the switches closed at the start a ``[swstate]`` line, the runtime's marks the start, ball end and game over
+    lines with their scores. *title* / *version* stand in when the record does not name the game. '' when the session
+    cannot be read that way: no switch map or no clock (an older runtime), or no game in it."""
+    swmap = switch_ids(session)
+    shift = clock_shift(session)
+    if not swmap or shift is None:
+        return ''
+    t, v = game_name(session)
+    title, version = t or title or session.title, v or version or '?'
+    count = max(m[0] for m in swmap.values()) + 1
+    levels: dict = {}
+    edges: list = []                     # (recorder ms, id, closed), every mapped switch's edge in the session
+    lines: list = []
+    scores: dict = {}
+    game = None
+    said = None                          # the switches the runtime said were closed, just before a game's start
+
+    def closed_now():
+        if said is not None:             # the runtime's own list (PAD-1813): the CPU board's switches are on no bus
+            return sorted(said)
+        return sorted(sid for key, (sid, pol) in swmap.items()
+                      if key in levels and switch_closed(levels[key], pol))
+
+    def score_text():
+        return ' '.join(str(scores.get(p, 0)) for p in range(1, 5))
+
+    # in time order: the recorder files the runtime's marks when it next takes them, so a bus edge of the same moment
+    # can come before a mark it follows (a stable sort: the switch list the runtime sends with a game's start stays
+    # ahead of that start)
+    for e in sorted(session.events, key=lambda e: e.ms):
+        if e.kind == SWSTATE:
+            bits = e.a | e.b << 32
+            for bit in range(64):
+                levels[(e.node, bit)] = bits >> bit & 1
+        elif e.kind == SWITCH:
+            levels[(e.node, e.id)] = e.a
+            m = swmap.get((e.node, e.id))
+            if m:
+                edge = (e.ms, m[0], switch_closed(e.a, m[1]))
+                edges.append(edge)
+                if game is not None:
+                    lines.append('[sw] %d ms %s%dh' % (e.ms + shift, '+' if edge[2] else '-', edge[1]))
+        elif e.kind == SWID and e.a == 1:
+            said = (said or []) + [e.id]
+        elif e.kind == SCORE:
+            scores[e.node] = e.a | e.b << 32
+        elif e.kind == MARK and e.node == MARK_GAME_START:
+            ms = e.ms + shift
+            game = e.id
+            scores = {}
+            lines.append('[trace] %d ms game %d start at %d - %s %s, switches 1..%d' % (ms, game, e.a, title, version,
+                                                                                     count))
+            lines.append('[swstate] %d ms closed %s' % (ms, ','.join(str(i) for i in closed_now())))
+            said = None
+            lines += ['[sw] %d ms %s%dh' % (t0 + shift, '+' if c else '-', sid)
+                      for t0, sid, c in edges if e.ms - LEAD_MS <= t0 < e.ms]
+        elif e.kind == MARK and e.node == MARK_BALL_END and game is not None:
+            lines.append('[trace] %d ms ball_end %d player %d scores %s' % (e.ms + shift, e.id, _signed(e.a),
+                                                                          score_text()))
+        elif e.kind == MARK and e.node == MARK_GAME_OVER and game is not None:
+            lines.append('[trace] %d ms game %d over scores %s' % (e.ms + shift, game, score_text()))
+            game = None
+    return '\n'.join(lines) + '\n' if lines else ''
+
+
+def _signed(u: int) -> int:
+    return u - (1 << 32) if u >= 1 << 31 else u
 
 
 def cost(session: Session) -> dict:
@@ -299,6 +399,9 @@ def describe(e: Event, names=None) -> str:
         return f'{t} player {e.node} score {e.a | e.b << 32:,}'
     if e.kind == SWID:
         return f'{t} game switch {e.id} {"closed" if e.a else "opened"}'
+    if e.kind == SWMAP:
+        return (f'{t} game switch {e.id} is board {e.node} bit {e.a & 0xff}, '
+                f'closed when {"high" if e.a >> 8 & 4 else "low"}')
     return f'{t} kind {e.kind:#04x} node {e.node} id {e.id} {e.a} {e.b}'
 
 

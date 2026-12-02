@@ -92,13 +92,13 @@ typedef unsigned long ulong;
 #define K_REPLY 0x32        /* as OUT, for what a board answered (not the switch scan); DATA follows */
 #define K_FAULT 0x40        /* node, id=cmd, a=fault, b=detail (got | wanted<<16, or the status byte) */
 #define K_FAULTS 0x41       /* node, id=fault, a=how many more were not written one by one, in the last minute */
-#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b (flight_record.py MARKS) */
+#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b=mode.log's ms (flight_record.py MARKS) */
 #define K_SCORE 0x61        /* node=player, a=low 32 bits, b=high 32 bits */
 #define MARK_CRASH 12        /* K_MARK node: id=signal, a=crash number, b=whose (CR_*): flight_record.py MARKS */
 #define MARK_HANG 13         /* a=seconds stuck, b=hang number */
 #define MARK_HANG_OVER 14    /* a=seconds stuck, b=ms stuck */
-#define K_SWMAP 0x62        /* node=board, id=the game's switch id, a=bit | flags<<8 */
-#define K_SWID 0x63         /* id=the game's switch id, a=1 closed / 0 open (the runtime's own edge) */
+#define K_SWMAP 0x62        /* at a game's start: node=board, id=the game's switch id, a=bit | polarity<<8 */
+#define K_SWID 0x63         /* id=the game's switch id, a=1 closed: at a game's start, every switch then closed */
 #define K_STATS 0x70        /* id=what (STAT_*), a, b */
 /* PAD-1791: the live stream only (never in the file): what a page opened mid-game needs to start from */
 #define K_LIVE 0x72         /* id=1 hello: a=ms the counts run from, b=1 when a game-start mark began them;
@@ -2434,12 +2434,26 @@ static void cr_arm(void)
 }
 
 /* PAD's mode runtime, from its constructor: what only it knows, and the line above for its log */
+#ifdef PADREC_TEST
+static int cr_loaded = 1;   /* no constructor here: as loaded */
+#else
+static int cr_loaded;       /* set by rec_load, the constructor */
+#endif
+
+/* what the crash records are, in the runtime's log: the start line, or off when they could not be armed */
+static void cr_say_state(void)
+{
+    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
+    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+}
+
 __attribute__((visibility("default"))) void pad_rec_crash_feed(const struct pad_rec_feed *f)
 {
     if (!f || f->size < sizeof *f) return;
     cr_feed = f;
-    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
-    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+    /* PAD-1813: the runtime's constructor can run before ours (it is later in the preload): then nothing is armed
+     * yet, and rec_load says the line once it is */
+    if (cr_loaded) cr_say_state();
 }
 
 #ifndef PADREC_TEST
@@ -2454,6 +2468,8 @@ __attribute__((constructor)) static void rec_load(void)
     cr_exe[n] = 0;
     for (k = 0; k < n; k++) if (cr_exe[k] == '/') b = k + 1;
     if (cr_eq(cr_exe + b, "game")) cr_arm();
+    cr_loaded = 1;
+    if (cr_feed) cr_say_state();
 }
 #endif
 

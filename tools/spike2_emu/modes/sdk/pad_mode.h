@@ -699,6 +699,13 @@ int pm_coil_known(const char *name);
 int pm_scoop_hold(unsigned ms);
 void pm_scoop_release(void);
 int pm_scoop_holding(void);
+/* PAD-1801: a mode LIT to start at the scoop, not running yet, has the next ball that settles there held for it:
+ * pm_scoop_lit(1) every tick while it is lit (1 = the scoop is its; 0 = another mode of ours has it lit, no game, or
+ * no PM_CAN_SCOOP), pm_scoop_lit(0) to let it go. pm_scoop_lit_held: 1 = a ball is held there for it now - begin, and
+ * ask for the screen game (PM_SG_WHEN_HELD) on the same tick: the ball stays held while that lasts. A ball held for a
+ * lit mode that does not begin within a second goes out as usual. */
+int pm_scoop_lit(int on);
+int pm_scoop_lit_held(void);
 
 /* ---- the shield platform (PAD-379) ---------------------------------------------------------------
  * Godzilla Premium/LE carries its three shield targets on a platform a motor turns. AWAY: the spinner

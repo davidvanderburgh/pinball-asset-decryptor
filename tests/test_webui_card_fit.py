@@ -24,6 +24,7 @@ from tests.test_webui_card_size import (  # noqa: F401 - autouse fixtures
 from tests.webui_harness import web_app
 
 FIT = cs.FIT_ENV
+SPARE = cs.FIT_SPARE_ENV
 GZ = "godzilla_premium-1_16_0.Release.8G.sdcard.raw"
 ROOM = "while the build runs; then the image is made as small as it can be."
 
@@ -34,6 +35,8 @@ def _no_fit_env(monkeypatch):
     # set it (delenv on a var that isn't there records nothing to undo)
     monkeypatch.setenv(FIT, "")
     monkeypatch.delenv(FIT)
+    monkeypatch.setenv(SPARE, "")
+    monkeypatch.delenv(SPARE)
 
 
 @pytest.fixture()
@@ -79,11 +82,13 @@ def test_env_name_is_fit_env():
 
 def test_the_tip_says_the_spare_it_keeps():
     spare = cs.size_words(cs.FIT_SPARE)
-    assert "with %s of it left free" % spare in write_mod.CARD_FIT_TIP
+    assert "(%s at the least)" % spare in write_mod.CARD_FIT_TIP
     from pinball_decryptor.webui import help_content
     with open(help_content.__file__, encoding="utf-8") as f:
         text = f.read()
-    assert "with %s left" % spare in text
+    assert "least it keeps is %s." % spare in text
+    assert write_mod.CARD_FIT_SPARE_LABELS[""] == (
+        "As little as it can (%s)" % spare)
     assert ("less than %s to take off" % cs.size_words(cs.FIT_MIN_CUT)
             in text)
 
@@ -165,3 +170,71 @@ def test_not_offered_on_macos(tmp_path, monkeypatch, retheme):
         assert w.window.card_fit_enabled() is False
         assert FIT not in os.environ
         assert w.state("write")["card_fit_cap"] is False
+
+
+# ---------------------------------------------------------------------------
+# PAD-1821: how much free room the cut-down image keeps
+# ---------------------------------------------------------------------------
+
+def test_the_free_room_persists_and_mirrors_the_env(tmp_path):
+    from pinball_decryptor.app import App
+    assert App._CARD_FIT_SPARE_ENV == SPARE
+    with web_app(tmp_path, mfr="stern") as w:
+        win = w.window
+        s = w.state("write")
+        assert s["card_fit_spare"] == ""
+        assert [o["value"] for o in s["card_fit_spare_options"]] == list(
+            cs.FIT_SPARE_CHOICES)
+        assert [o["label"] for o in s["card_fit_spare_options"]][1:] == [
+            "1 GB", "2 GB", "3 GB", "4 GB", "6 GB", "8 GB"]
+        assert s["card_fit_spare_label"] == "Free room to keep"
+        w.call("ui.set", "write", "card_fit_spare", "4")
+        assert win.card_fit_spare_choice() == "4"
+        assert os.environ.get(SPARE) == "4"
+        saved = json.loads((tmp_path / "cfg" / "settings.json").read_text(
+            encoding="utf-8"))
+        assert saved.get("card_fit_spare") == "4"
+        assert cs.fit_spare() == 4 * 10 ** 9
+        # a value not offered is the least
+        w.call("ui.set", "write", "card_fit_spare", "7")
+        assert win.card_fit_spare_choice() == ""
+        assert SPARE not in os.environ
+        assert w.app._settings.get("card_fit_spare") == ""
+        # the run logic's own mirror before a build (app._start_write)
+        w.call("ui.set", "write", "card_fit_spare", "3")
+        os.environ.pop(SPARE, None)
+        w.app._apply_card_fit_spare_env(win.card_fit_spare_choice())
+        assert os.environ.get(SPARE) == "3"
+
+
+def test_a_saved_free_room_applies_at_startup(tmp_path):
+    with web_app(tmp_path, mfr="stern",
+                 settings={"card_fit": True, "card_fit_spare": "2"}) as w:
+        assert w.window.card_fit_spare_choice() == "2"
+        assert os.environ.get(SPARE) == "2"
+        assert w.state("write")["card_fit_spare"] == "2"
+
+
+def test_the_note_follows_the_room_and_the_sd_card_size(tmp_path, retheme):
+    card = make_card(tmp_path / GZ, "8G")
+    with web_app(tmp_path, mfr="stern", settings={"card_fit": True}) as w:
+        point_at(w, card)
+        assert wait_for(w, lambda: w.state("write")["card_fit_cap"])
+        assert w.state("write")["card_fit_note"] == (
+            "Made as small as it can be, this card comes out about 5.93 GB, "
+            "plus what the build adds to it.")
+        w.call("ui.set", "write", "card_fit_spare", "1")
+        assert w.state("write")["card_fit_note"] == (
+            "With 1 GB kept free, this card comes out about 6.68 GB, plus "
+            "what the build adds to it.")
+        # 2.17 GB usable at the original's 8 GB size: 4 GB can't be kept
+        w.call("ui.set", "write", "card_fit_spare", "4")
+        assert w.state("write")["card_fit_note"] == (
+            "At this SD card size the games partition has less than 4 GB "
+            "free, so the image keeps its full size of about 7.86 GB. Pick a "
+            "bigger SD card size for more room.")
+        # built for a 32 GB SD card it can, and comes out nowhere near 31 GB
+        w.call("ui.set", "write", "card_size", "32G")
+        assert w.state("write")["card_fit_note"] == (
+            "With 4 GB kept free, this card comes out about 9.72 GB, plus "
+            "what the build adds to it.")

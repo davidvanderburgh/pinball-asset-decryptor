@@ -38,8 +38,12 @@ SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
 LOG_CAP = 8 << 20
 #: log files: taken when they are there, the last :data:`LOG_CAP` bytes of each
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s '
-            '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done' % MODE_LOG)
+#: PAD-1789: the health numbers PAD's mode runtime samples on the machine (MODE_SDK.md "Health numbers")
+HEALTH_NOW = '/run/pad-health.now'
+HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s '
+            '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
+            % (MODE_LOG, ' '.join(HEALTH_RING), HEALTH_NOW))
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
 echo "== when"; date; uptime
@@ -67,6 +71,7 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -f /usr/local/padmode/mode.so ] && echo "pad modes yes"
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
+[ -f /run/pad-health.now ] && sed "s/^/health /" /run/pad-health.now
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
@@ -165,7 +170,7 @@ def _bluetooth_installed():
 def parse_status(text, bluetooth_installed=''):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
-    got, wifi, disks, pad = {}, {}, [], []
+    got, wifi, disks, pad, health = {}, {}, [], [], []
     for line in (text or '').splitlines():
         a = line.split(None, 1)
         if len(a) < 2:
@@ -187,6 +192,8 @@ def parse_status(text, bluetooth_installed=''):
                 disks.append((b[0], int(b[1]) * 1024, int(b[2]) * 1024))
         elif key == 'pad':
             pad.append(rest)
+        elif key == 'health':
+            health.append(rest)
     rows = []
     game = got.get('game', '').split('/')[0]
     if game:
@@ -214,6 +221,7 @@ def parse_status(text, bluetooth_installed=''):
         rows.append(('Network', got['net']))
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
+    rows += health_rows(health)
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",
     # and "see at a glance that my bluetooth plugin is installed"): one line a feature, a list the pages bullet.
     # Remote access is always one of them: the status was read over it.
@@ -248,6 +256,125 @@ def parse_status(text, bluetooth_installed=''):
     return rows
 
 
+def parse_health(lines):
+    """PAD-1789: ``(sample, modes)`` from the health file's lines: the machine's ``s`` line as ``{field: text}``,
+    and one ``{field: text}`` a mode (its ``name`` the rest of its line). ``({}, [])`` when there is none."""
+    sample, modes = {}, []
+    for line in lines:
+        a = line.split()
+        if len(a) < 2 or a[0] not in ('s', 'm'):
+            continue
+        rest = line.split(None, 2)[2] if len(a) > 2 else ''
+        name = ''
+        if a[0] == 'm' and ' name=' in ' ' + rest:
+            rest, name = (' ' + rest).split(' name=', 1)
+        got = {'time': a[1]}
+        for word in rest.split():
+            if '=' in word:
+                k, v = word.split('=', 1)
+                got[k] = v
+        if a[0] == 's':
+            sample = got
+        else:
+            got['name'] = name.strip()
+            modes.append(got)
+    return sample, modes
+
+
+def _num(d, key):
+    v = d.get(key, '')
+    return int(v) if v.lstrip('-').isdigit() else None
+
+
+def _ms(us):
+    return '%.1f ms' % (us / 1000.0)
+
+
+def _count(n, one):
+    return '%d %s%s' % (n, one, '' if n == 1 else 's')
+
+
+def _seconds(seconds):
+    return '%d min %d s' % divmod(seconds, 60) if seconds >= 60 else '%d s' % seconds
+
+
+def health_rows(lines):
+    """PAD-1789: the Network tab's rows for the machine's latest health sample (``[]`` when the card has none)."""
+    sample, modes = parse_health(lines)
+    if not sample:
+        return []
+    rows = []
+    cpu, game, load = _num(sample, 'cpu'), _num(sample, 'game'), _num(sample, 'load')
+    if cpu is not None:
+        said = '%d%% busy' % round(cpu / 10.0)
+        if game is not None:
+            said += ', the game %d%% of it' % round(game / 10.0)
+        if load is not None:
+            said += ', load %.2f' % (load / 100.0)
+        rows.append(('Processor', said))
+    temp = _num(sample, 'temp')
+    if temp is not None:
+        rows.append(('Processor temperature', '%d °C' % round(temp / 1000.0)))
+    avail, rss, rss0 = _num(sample, 'avail'), _num(sample, 'rss'), _num(sample, 'rss0')
+    if avail is not None and avail >= 0:
+        said = '%s free' % _human(avail * 1024)
+        if rss:
+            said += ', the game uses %s' % _human(rss * 1024)
+            if rss0 and rss > rss0:
+                said += ' (%s more than at its first sample)' % _human((rss - rss0) * 1024)
+        rows.append(('Memory', said))
+    frame = sample.get('frame', '-').split('/')
+    if len(frame) == 3 and all(f.isdigit() for f in frame) and int(frame[0]):
+        slow = _num(sample, 'slow') or 0
+        rows.append(('Display', '%d frames a second, the longest %s. %s since the game started.' % (
+            round(1e6 / int(frame[0])), _ms(int(frame[1])),
+            '%s over 50 ms' % _count(slow, 'frame') if slow else 'No frame over 50 ms')))
+    tick = sample.get('tick', '-').split('/')
+    if len(tick) == 3 and all(t.isdigit() for t in tick) and int(tick[2]):
+        late = _num(sample, 'late') or 0
+        rows.append(('Game tick', '%s on average, the longest %s. %s since the game started.' % (
+            _ms(int(tick[0])), _ms(int(tick[1])), _count(late, 'late tick') if late else 'None late')))
+    xrun = _num(sample, 'xrun')
+    if xrun is not None:
+        rows.append(('Sound', '%s since the game started' % (_count(xrun, 'underrun') if xrun else 'No underruns')))
+    wr = _num(sample, 'wr')
+    if wr is not None:
+        rows.append(('Written to the card', '%s since the machine was switched on' % _human(wr * 1024)))
+    drops = _num(sample, 'drops') or 0
+    if sample.get('wifi', '-') != '-' or drops:
+        rows.append(('Wi-Fi drop-outs', '%s since the game started' % (_count(drops, 'drop-out') if drops else 'None')))
+    games = _num(sample, 'games')
+    if games is not None:
+        balls, ballms = _num(sample, 'balls') or 0, _num(sample, 'ballms') or 0
+        said = '%s started' % _count(games, 'game')
+        if balls:
+            said += ', %s played, %s a ball on average' % (_count(balls, 'ball'), _seconds(ballms // 1000))
+        rows.append(('Games since switched on', said))
+    costs = []
+    for m in modes:
+        calls, us, top = _num(m, 'calls') or 0, _num(m, 'us') or 0, _num(m, 'max') or 0
+        over, refused, logs, heap = (_num(m, k) or 0 for k in ('over', 'refused', 'logs', 'heap'))
+        bits = []
+        if calls:
+            bits.append('%s a call on average, the longest %s' % (_ms(us / calls), _ms(top)))
+        if over:
+            bits.append('%s over 2 ms' % _count(over, 'call'))
+        if refused:
+            bits.append('%s refused' % _count(refused, 'start'))
+        if logs:
+            bits.append('%s in 10 s' % _count(logs, 'log line'))
+        if heap > 0:
+            bits.append('keeps %s of memory' % _human(heap))
+        if bits:
+            costs.append('%s: %s' % (m.get('name') or 'mode', ', '.join(bits)))
+    if costs:
+        rows.append(("Each mode's cost", costs))
+    self_us = _num(sample, 'self')
+    if self_us is not None:
+        rows.append(('Taking these numbers', 'costs %.2f%% of the processor' % (self_us / 1e5)))
+    return rows
+
+
 def status(machine):
     return parse_status(_sh(machine, JJP_STATUS if kind(machine) == 'jjp' else STATUS, 40), _bluetooth_installed())
 
@@ -271,6 +398,8 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'var/log/messages  the system log since the machine was switched on\n'
           'var/log/dmesg     the kernel log at start-up\n'
           'dump/mode.log     the log of PAD\'s own modes\n'
+          'dump/pad_health   the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
+          'run/pad-health.now  the latest of those numbers\n'
           'dump/log/...      the connectivity logs\n\n'
           'It names your Wi-Fi network and the machine\'s addresses. It holds no password.\n'
           'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))

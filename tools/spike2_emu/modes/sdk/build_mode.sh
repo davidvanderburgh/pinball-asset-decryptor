@@ -61,15 +61,16 @@ if command -v "$NM" >/dev/null; then
     undefined=$("$NM" -D --undefined-only "$OUT" | awk '{print $NF}' | sed 's/@.*//')
     missing=$(echo "$undefined" | grep -E '^pm_' || true)
     # PAD-1295: the 64-bit runtime allocates the game's C++ strings itself (std_string, PAD-1284),
-    # so on a64 the rule is checked on the modes' own code: each source compiled alone, the
-    # runtime left out. The missing-pm_ check still reads the whole object.
+    # and PAD-1789: the 32-bit one has its own malloc and free (they count each mode's allocations),
+    # so the rule is checked on the modes' own code: each source compiled alone, the runtime left
+    # out. The missing-pm_ check still reads the whole object.
     ruled=$undefined
-    if [ "$ARCH" = a64 ]; then
+    if [ -n "${RUNTIME:-}" ]; then
         objs=$(mktemp -d)
         k=0
         for src in "$@"; do
             k=$((k + 1))
-            "$CC" -std=gnu17 -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables -w                 -I"$SDK" -c -o "$objs/$k.o" "$src"
+            "$CC" -std=gnu17 $ARCHFLAGS -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables -w                 -I"$SDK" -c -o "$objs/$k.o" "$src"
         done
         ruled=$("$NM" --undefined-only "$objs"/*.o | awk 'NF {print $NF}' | grep -v ':$' | sed 's/@.*//' | sort -u)
         rm -rf "$objs"

@@ -148,8 +148,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
 
 - **Spike 1: done (landing 6, below).**
 - **Spooky, Unity titles: done (landing 5, below).**
-- **Spooky, Looney Tunes** (`godot/pad_modes.gd` and `padgd.c`). Switch counts come from `Warden.sw_active`;
-  the crash handler goes in `padgd.c`. Files go to `/game/tmp/`.
+- **Spooky, Looney Tunes: done (landing 11, below).**
 - **Spooky, Rick and Morty and Alice Cooper: done (landing 10, below).**
 - **Spooky, pinHeck DMD games** (`pinheck/padheck.c`, PIC32, 1 ms tick). There is no file system to write to:
   only the UART monitor. Counts could go there as a `[health]` line once a minute. That is useful only with a
@@ -415,3 +414,23 @@ waited past the 60 s file, then sent SIGSEGV to the game.
   and launch.
 - **Crash record:** `SIGSEGV, up 145 s, sent by another program`, with the last 16 switch edges. Then the
   game's own handler (pygame's) aborted it, recorded as its own `SIGABRT`: "the game stopped itself on purpose".
+
+## Spooky Looney Tunes (landing 11)
+
+Looney Tunes' update carries only the game program, with no launch line to preload from. Our native code gets in
+only as the Godot extension `padvm_gd.so`, which until now loaded only for a video mode. Now `pad_modes.gd` loads it
+at start, whether or not a mode is set up, after naming its own log folder as the health folder (`/game/tmp`).
+
+- **The game's own board calls, through us.** As it loads, the extension (`godot/padgdhealth.c`) points the game
+  program's imports of `write`, `read` and `close` (its GOT slots) at counters. They read the Warden messages the
+  way the Unity titles' `padgate.c` does (`ph_spk_out` / `ph_spk_in`), then call what the game would have called.
+- **Crash records** come from the same `ph_init` as every other maker, set up before Godot's own handler runs.
+
+### Proof (Looney Tunes 2025.10.08, hidden and muted)
+
+The rig's other instrument: the rig's Warden board, its coil counts and its switch log. Coined, started,
+plunged, tapped six switches four times each, waited past the 60 s file, then sent SIGSEGV.
+
+- **All 22 coils that fired equal the board** (129 pulses, holds and rule fires), and **all 12 switches equal it**
+  (62 edges), on and off. 0 differences.
+- **Crash record:** `SIGSEGV, up 115 s, sent by another program`, with the last 16 switch edges; the game ended.

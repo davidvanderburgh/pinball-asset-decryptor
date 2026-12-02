@@ -627,11 +627,12 @@ def pad_files(mode_dir, port):
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
     rt = runtime_files(port)
     if engine(port) == "godot":
-        out = [("pad_modes.gd", rt[0], 0o644)]
-        if any(m.get("video_mode") for m in modes):    # PAD-1675: the play and the engine as a GDExtension
-            out += [("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644),
-                    ("padvm_gd.so", os.path.join(GODOT, "prebuilt", "padvm_gd.so"), 0o755),
-                    ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
+        # the engine as a GDExtension: a video mode's (PAD-1675), and always the health counts' (PAD-1796)
+        out = [("pad_modes.gd", rt[0], 0o644),
+               ("padvm_gd.so", os.path.join(GODOT, "prebuilt", "padvm_gd.so"), 0o755),
+               ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
+        if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
+            out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),

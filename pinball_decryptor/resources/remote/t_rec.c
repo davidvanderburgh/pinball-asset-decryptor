@@ -6,6 +6,9 @@
 #include <unistd.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <errno.h>
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -18,6 +21,34 @@ u32 test_recs(const void **p);
 void test_clear(void);
 void test_crash_arm(void);
 void test_beat(void);
+void test_live(u32 ms, int look);
+int test_live_open(void);
+void test_live_block_pipe(void);
+void test_mark(unsigned node, u32 ms);
+
+/* PAD-1791: what the live stream's reader got (records in lv[], nlv of them) */
+static struct rec lv[8192];
+static int nlv;
+static void live_read(int fd)
+{
+    long got;
+    nlv = 0;
+    while (nlv < 8192 && (got = read(fd, &lv[nlv], (8192 - nlv) * 16)) > 0) nlv += (int)(got / 16);
+}
+static int lv_count(unsigned kind, int node, int id)
+{
+    int i, c = 0;
+    for (i = 0; i < nlv; i++)
+        if (lv[i].kind == kind && (node < 0 || lv[i].node == node) && (id < 0 || lv[i].id == id)) c++;
+    return c;
+}
+static const struct rec *lv_find(unsigned kind, int node, int id)
+{
+    int i;
+    for (i = 0; i < nlv; i++)
+        if (lv[i].kind == kind && (node < 0 || lv[i].node == node) && (id < 0 || lv[i].id == id)) return &lv[i];
+    return 0;
+}
 
 static int fails;
 #define CHECK(what, cond) do { if (!(cond)) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); } while (0)
@@ -98,6 +129,8 @@ int main(void)
     u8 f[64], r[64], bits[8] = { 0 };
     u32 n;
     const struct rec *x;
+
+    setvbuf(stdout, 0, _IONBF, 0);                /* every line out before anything can crash */
 
     /* a board identifies itself: it is now known */
     {
@@ -248,6 +281,78 @@ int main(void)
         test_done();
         x = find(0x40, 8, 0xff);
         CHECK("a status saying frames were lost is a fault", x && x->a == 7 && x->b == 0x80000000u);
+    }
+
+    {   /* PAD-1791: the live stream for the Machine health page */
+        int rd, i;
+        const struct rec *y;
+        test_live_block_pipe();
+        unlink(LIVE_PATH);
+        test_live(1000, 1);
+        CHECK("live: with no FIFO nothing opens", !test_live_open());
+        if (mkfifo(LIVE_PATH, 0600) != 0) printf("(mkfifo %s failed)\n", LIVE_PATH);
+        test_live(1000, 1);
+        CHECK("live: a FIFO nobody reads is not opened", !test_live_open());
+        memset(bits, 0, sizeof bits);
+        bits[0] = 0x81;                           /* board 8 answers again, with bits 0 and 7 closed */
+        scan(990, 8, bits, 0, 0);
+        rd = open(LIVE_PATH, O_RDONLY | O_NONBLOCK);
+        test_live(1010, 0);
+        CHECK("live: it is looked for only when asked to look", !test_live_open());
+        test_live(1020, 1);
+        CHECK("live: a FIFO with a reader is opened", test_live_open());
+        live_read(rd);
+        CHECK("live: the hello starts with a session header", nlv > 0 && lv[0].kind == 0x01 && lv[0].a == 0x52444150u);
+        y = lv_find(0x72, 0, 1);
+        CHECK("live: the hello says where the counts run from", y && y->b == 0);
+        y = lv_find(0x42, 8, -1);
+        CHECK("live: board 8 is said to answer", y && (y->a & 1) && (y->a & 4));
+        y = lv_find(0x11, 8, -1);
+        CHECK("live: board 8's switches as they are now (bits 0 and 7 closed)", y && y->a == 0x81u && y->b == 0);
+        y = lv_find(0x12, 8, 7);
+        CHECK("live: switch 8/7's count and its last edge", y && (y->a >> 16) >= 1 && y->b == 990);
+        y = lv_find(0x21, 8, 3);
+        CHECK("live: coil 8/3's fires so far", y && y->a >= 2);
+        bits[2] = 0x10;
+        scan(1030, 8, bits, 0, 0);
+        test_live(1030, 0);
+        live_read(rd);
+        y = lv_find(0x10, 8, 20);
+        CHECK("live: a new switch edge comes through by itself", nlv == 1 && y && y->a == 1 && y->ms == 1030);
+        test_live(1040, 0);
+        live_read(rd);
+        CHECK("live: nothing new, nothing sent", nlv == 0);
+        test_live(1050, 1);
+        live_read(rd);
+        y = lv_find(0x72, 0, 3);
+        CHECK("live: twice a second it says it is still there", nlv == 1 && y && y->ms == 1050);
+        /* the reader falls behind: nothing waits, what did not fit is counted */
+        for (i = 0; i < 6000; i++) { bits[2] ^= 0x01; scan(1100 + (u32)i, 8, bits, 0, 0); }
+        test_live(8000, 0);
+        CHECK("live: a full pipe keeps the stream open", test_live_open());
+        live_read(rd);
+        test_live(8010, 0);
+        live_read(rd);
+        y = lv_find(0x72, 0, 2);
+        CHECK("live: and says how many records were left out", y && y->a > 0);
+        close(rd);
+        bits[2] = 0;
+        scan(8020, 8, bits, 0, 0);
+        test_live(8020, 0);
+        CHECK("live: the reader gone, the stream closes (no signal)", !test_live_open());
+        /* a game start counts anew */
+        test_mark(1, 9000);
+        rd = open(LIVE_PATH, O_RDONLY | O_NONBLOCK);
+        test_live(9010, 1);
+        live_read(rd);
+        y = lv_find(0x72, 0, 1);
+        CHECK("live: after a game start the counts run from it", y && y->a == 9000 && y->b == 1);
+        CHECK("live: and start from nothing", lv_count(0x12, -1, -1) == 0 && lv_count(0x21, -1, -1) == 0);
+        close(rd);
+        unlink(LIVE_PATH);
+        test_live(9020, 1);
+        CHECK("live: a quiet stream finds its reader gone too", !test_live_open());
+        { struct stat sb; CHECK("live: nothing is left in place of the FIFO", stat(LIVE_PATH, &sb) != 0 && errno == ENOENT); }
     }
 
     {   /* PAD-1788's crash records, now the recorder's: a crash, then a start after it with a hang and an exit */

@@ -211,8 +211,8 @@ def _ago(epoch, now):
 
 
 def _crash_rows(counts, newest, last_start, now):
-    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's mode runtime keeps
-    them). Nothing when the card has no records."""
+    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's flight recorder keeps
+    them, PAD-1787). Nothing when the card has no records."""
     def num(k):
         v = counts.get(k, '')
         return int(v) if v.isdigit() else 0

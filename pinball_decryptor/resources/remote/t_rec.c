@@ -2,6 +2,10 @@
  * renamed, so the frames below go straight into the decoder (test_tx / test_rx) and its records are read back. */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -12,6 +16,8 @@ void test_done(void);
 void test_due(u32 ms, int all);
 u32 test_recs(const void **p);
 void test_clear(void);
+void test_crash_arm(void);
+void test_beat(void);
 
 static int fails;
 #define CHECK(what, cond) do { if (!(cond)) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); } while (0)
@@ -49,6 +55,22 @@ static int count(unsigned kind, int node, int id)
         if (r[i].kind == kind && (node < 0 || r[i].node == node) && (id < 0 || r[i].id == id)) c++;
     return c;
 }
+
+/* a file of the crash records (CR_DIR, a scratch folder here), whole */
+static char *slurp(const char *name)
+{
+    static char b[65536];
+    char path[256];
+    FILE *f;
+    size_t n = 0;
+    snprintf(path, sizeof path, "%s/%s", CR_DIR, name);
+    b[0] = 0;
+    if ((f = fopen(path, "r"))) { n = fread(b, 1, sizeof b - 1, f); fclose(f); }
+    b[n] = 0;
+    return b;
+}
+
+static void nap_ms(int ms) { usleep((useconds_t)ms * 1000); }
 
 static const struct rec *find(unsigned kind, int node, int id)
 {
@@ -226,6 +248,40 @@ int main(void)
         test_done();
         x = find(0x40, 8, 0xff);
         CHECK("a status saying frames were lost is a fault", x && x->a == 7 && x->b == 0x80000000u);
+    }
+
+    {   /* PAD-1788's crash records, now the recorder's: a crash, then a start after it with a hang and an exit */
+        int st;
+        pid_t pid;
+        if (system("rm -rf " CR_DIR) != 0) printf("(could not clear %s)\n", CR_DIR);
+        if ((pid = fork()) == 0) {
+            int i;
+            test_crash_arm();
+            for (i = 0; i < 5; i++) { test_beat(); nap_ms(20); }
+            *(volatile int *)0 = 1;               /* the crash */
+            _exit(0);
+        }
+        waitpid(pid, &st, 0);
+        CHECK("the crash goes on to the default action (the game dies of it)", WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);
+        CHECK("a crash record is written", strstr(slurp("crash-00.txt"), "summary: SIGSEGV (a bad memory address)") != 0);
+        CHECK("it says whose code and the calls", strstr(slurp("crash-00.txt"), "\nwhose: ") && strstr(slurp("crash-00.txt"), "\ncalls (return"));
+        CHECK("without the mode library it says so", strstr(slurp("crash-00.txt"), "runtime: none of PAD's modes in this game") != 0);
+        CHECK("the run is marked crashed", strstr(slurp("run"), "state crashed 1") != 0);
+        CHECK("the counts say one start and one crash", strstr(slurp("counts"), "starts 1\ncrashes 1\n") != 0);
+        if ((pid = fork()) == 0) {
+            int i;
+            test_crash_arm();
+            for (i = 0; i < 10; i++) { test_beat(); nap_ms(30); }
+            nap_ms(CR_HANG_MS + 900);              /* the heartbeat stops: a hang */
+            for (i = 0; i < 20; i++) { test_beat(); nap_ms(30); }
+            exit(3);
+        }
+        waitpid(pid, &st, 0);
+        CHECK("the next start says it followed a crash", strstr(slurp("starts.log"), "start 2: restarted after a crash (crash 1)") != 0);
+        CHECK("the hang is marked, from the boards' heartbeat", strstr(slurp("hangs.log"), "== hang 1") && strstr(slurp("hangs.log"), "has not talked to its boards for"));
+        CHECK("and when the game went on", strstr(slurp("hangs.log"), "== the game went on after") != 0);
+        CHECK("the game's exit code is kept", WIFEXITED(st) && WEXITSTATUS(st) == 3 && strstr(slurp("run"), "state exited 3") != 0);
+        CHECK("the counts say two starts and one hang", strstr(slurp("counts"), "starts 2\ncrashes 1\nhangs 1\n") != 0);
     }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

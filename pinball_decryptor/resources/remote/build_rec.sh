@@ -18,11 +18,12 @@ arm-linux-gnueabihf-gcc $FLAGS -fPIC -shared -nostdlib -fvisibility=hidden -Wl,-
 arm-linux-gnueabihf-readelf -d pad-rec.so | grep NEEDED && { echo "it must need no library"; exit 1; } || echo "needs no library"
 UNDEF=$(arm-linux-gnueabihf-nm -D --undefined-only pad-rec.so | awk '{print $2}' | sort | tr '\n' ' ')
 echo "undefined (the game's libraries serve them): $UNDEF"
-EXPECT="clock_gettime dlsym getrusage nanosleep pthread_create readlink rename syscall "
+EXPECT="clock_gettime dlsym getrusage nanosleep pthread_create readlink rename sigaction sigaltstack syscall "
 [ "$UNDEF" = "$EXPECT" ] || { echo "unexpected undefined symbols (want: $EXPECT)"; exit 1; }
 arm-linux-gnueabihf-nm -D --defined-only pad-rec.so | awk '{print $3}' | sort | tr '\n' ' '; echo
 arm-linux-gnueabihf-gcc $FLAGS -static -DPADREC_TEST -Dopen=rec_open -Dopen64=rec_open64 -Dread=rec_read \
-    -Dwrite=rec_write -Dclose=rec_close -o t_rec t_rec.c pad-rec.c -ldl -lpthread
+    -Dwrite=rec_write -Dclose=rec_close -Dexit=rec_exit \
+    -DCR_DIR=\"/tmp/pad-rec-crash-test\" -DCR_HANG_MS=800 -o t_rec t_rec.c pad-rec.c -ldl -lpthread
 if command -v qemu-arm >/dev/null 2>&1; then qemu-arm ./t_rec
 elif command -v qemu-arm-static >/dev/null 2>&1; then qemu-arm-static ./t_rec
 else echo "NO QEMU: the test was not run"; exit 1; fi

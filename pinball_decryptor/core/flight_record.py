@@ -34,7 +34,8 @@ FAULT_WHAT = {1: 'no answer', 2: 'short answer', 3: 'bad checksum', 4: 'error st
               6: 'answered again', 7: 'lost frames (the board said so)'}
 #: K_MARK's node byte: what the mode runtime marked
 MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'tilt', 6: 'slam tilt',
-         7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up'}
+         7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
+         12: 'crash', 13: 'hang', 14: 'hang over'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
 STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED = 1, 2, 3, 4
 TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}

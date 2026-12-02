@@ -473,8 +473,14 @@ def test_runtime_keeps_crash_records_and_rotates_its_log():
     at 4 MB into .1 to .3 instead of stopping at a line cap. crash_test_mode.c is the rig proof's crasher."""
     sdk = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk")
     src = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
-    for want in ('"/dump/pad_crashes"', "cr_arm", "cr_on_signal", "cr_watch", "log_rotate", "restart.why"):
+    for want in ("cr_arm", "pad_rec_crash_feed", "pad_rec_tick", "log_rotate"):
         assert want in src, want
+    # PAD-1787: the records themselves moved to the flight recorder, so a card without modes has them too
+    assert "cr_on_signal" not in src and "cr_watch" not in src
+    rec = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor",
+                            "resources", "remote", "pad-rec.c"), encoding="utf-8").read()
+    for want in ('"/dump/pad_crashes"', "cr_on_signal", "cr_watch", "restart.why", "pad_rec_crash_feed", "MARK_CRASH"):
+        assert want in rec, want
     assert "LOG_ROTATE_BYTES" in src and "log_lines > 40000" not in src
     test_mode = open(os.path.join(sdk, "crash_test_mode.c"), encoding="utf-8").read()
     assert "PM_REGISTER" in test_mode and '"crash_test"' in test_mode

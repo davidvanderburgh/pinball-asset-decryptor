@@ -262,5 +262,5 @@ def test_machine_care_lists_the_games_held(store):
     cut, crash, game = view['rows']
     assert game[0] == time.strftime('%Y-%m-%d %H:%M', time.localtime(T0 + 4)) and game[1] == '3 min 0 s'
     assert game[2] == '2 players' and game[3] == '12,345,670  3,200,000' and game[4] == '' and not game[5]
-    assert crash[4] == 'crashed' and crash[5] and cut[4] == 'the power went off'
+    assert crash[4] == 'crashed' and crash[5] and cut[4] == 'power cut'
     assert view['recording'] is True and view['collected'].startswith('Last collected')

@@ -83,11 +83,11 @@ def _history_view(address):
         if e.get('crash'):
             note.append('crashed')
         if e.get('ending') == 'cut':
-            note.append('the power went off')
+            note.append('power cut')
         if e.get('ending') == 'part':
-            note.append('still being played')
+            note.append('on now')
         if e.get('what') == 'session':
-            note.append('no game played')
+            note.append('no game')
         if e.get('what') == 'unreadable':
             note.append("doesn't read")
         elif e.get('what') == 'game' and not e.get('finished') and e.get('ending') not in ('part', 'cut')                 and not e.get('crash'):

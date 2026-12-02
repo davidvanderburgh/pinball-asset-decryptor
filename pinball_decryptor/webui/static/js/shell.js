@@ -997,6 +997,43 @@ function Light({ on }) {
 // PAD-1632 (David: "I should be able to see the remote access controls here easily (to see the screen, data, etc.
 // like on the remote access screen) without having to make or load a project"): a machine's Remote panel, under
 // its row.  It is the Network tab's own service (the `network` namespace, tabs/network.py) pointed at this
+// PAD-1790: the games the machine recorded by itself, as far as this computer has collected them (network.history_*)
+const MACH_HISTORY_SPANS = [
+  { value: "all", label: "With the whole game history" },
+  { value: "week", label: "With the last week's games" },
+  { value: "day", label: "With the last day's games" },
+  { value: "last", label: "With the last game only" },
+  { value: "none", label: "Without the game history" },
+];
+
+function MachHistory({ n, careOff }) {
+  useEffect(() => { call("network.history_load"); }, [n.address]);
+  const h = n.hist || {};
+  const rows = h.rows || [];
+  const recOff = h.recording === false;
+  return html`<span class="mach-h">Game history</span>
+    <div class="mach-hist">
+    <span class="muted small">The machine records every game it plays, even when this app is closed. This computer
+      copies the new games whenever it finds the machine on your network.</span>
+    ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
+    ${rows.length ? html`<div class="care-hist"><table class="mach-hist-t">
+      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
+      <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
+        <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
+    </table></div>` : null}
+    <div class="row wrap">
+      <${Button} size="sm" icon="download" disabled=${careOff} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} size="sm" disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
+      <${Button} size="sm" disabled=${careOff} onClick=${() => call("network.history_recording", recOff)}
+        title=${recOff ? "The machine starts recording its games again." : "The machine stops recording its games. It still keeps its crash records."}>
+        ${recOff ? "Turn recording on" : "Turn recording off"}<//>
+      <${Button} size="sm" disabled=${careOff} title="Deletes every recorded game, on the machine and on this computer."
+        onClick=${() => call("network.history_wipe")}>Wipe…<//>
+    </div>
+    ${recOff ? html`<span class="small">Recording is off on this machine.</span>` : null}
+    </div>`;
+}
+
 // machine by shellx.machines_remote: its screen (one picture or live), the service buttons, its status (read as the
 // panel opens), its logs, its settings and scores, a restart.
 function MachineRemote({ address, name, mfr, on, buttons }) {
@@ -1044,8 +1081,12 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         <span class="mach-h">Logs</span>
         <div class="row wrap">
           <${Button} size="sm" icon="download" disabled=${careOff} title=${MACH.logsTip} onClick=${() => call("network.grab_logs")}>Save the logs…<//>
+          ${jjp ? null : html`<${Select} sm width=${220} value=${n.hist_span || "all"} options=${MACH_HISTORY_SPANS}
+            title="How much of the game history goes in the zip. The whole history can be tens of MB."
+            onChange=${(v) => call("network.history_span", v)} />`}
           ${jjp ? null : html`<${Button} size="sm" icon="log" disabled=${off} title=${MACH.followTip} onClick=${() => call("network.follow_log", !n.care_following)}>${mine && n.care_following ? "Stop following" : "Follow the mode log"}<//>`}
         </div>
+        ${jjp || !mine ? null : html`<${MachHistory} n=${n} careOff=${careOff} />`}
         <span class="mach-h">Settings and scores</span>
         <div class="row wrap">
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>

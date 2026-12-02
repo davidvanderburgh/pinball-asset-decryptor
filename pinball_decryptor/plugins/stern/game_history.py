@@ -26,9 +26,8 @@ MENU_HELP = "Records each game for the app. Clear deletes all and stops."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "history.cfg"
 #: the Service menu tab's words for the row
-WHERE = ("Adds a Game History row to the operator menu (On by default). On: the machine records every game, and "
-         "this app copies the games when it finds the machine. Off: nothing more is recorded. Clear: every "
-         "recorded game is deleted and recording stops.")
+WHERE = ("On by default. On: the machine records every game, and this app copies the games when it finds the "
+         "machine. Off: nothing more is recorded. Clear: every recorded game is deleted and recording stops.")
 
 
 def cfg_text(live):

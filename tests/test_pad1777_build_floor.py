@@ -114,3 +114,19 @@ def test_a_build_hashes_each_staged_file_once(tmp_path, monkeypatch):
     sidx.digests_file(str(f))
     assert len(reads) == 4
     assert sidx._BUILD_MEMOS == []
+
+
+# -- the card copy's script asks no tool per file ----------------------------------
+
+def test_the_copy_script_looks_up_each_file_without_a_tool_of_its_own():
+    from pinball_decryptor.core import ext4_grow
+    jobs = [("g/a/x%d.asset" % i, "/src/x%d" % i) for i in range(50)]
+    s = ext4_grow._pinned_script(1 << 20, jobs, "/x/card.raw", 1700000000,
+                                 native=range(0, 50, 2), sizes=[1000 + i for i in range(50)])
+    assert "$(fst" not in s and "stat -c%s" not in s and "| cut" not in s
+    assert "new=1049" in s and "want=1049" in s and "size=1048" in s
+    assert s.count("fstload\n") == 2               # the table, read after each stat session
+    # without the sizes it still asks stat, as before
+    s = ext4_grow._pinned_script(1 << 20, jobs[:1], "/x/card.raw", 1700000000)
+    assert "new=$(stat -c%s /src/x0)" in s
+

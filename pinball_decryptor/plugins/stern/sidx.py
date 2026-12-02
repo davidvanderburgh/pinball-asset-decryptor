@@ -125,7 +125,7 @@ class one_build:
     """For the length of one card build, :func:`digests_file` hashes a file
     once: the build hashes every grown and staged file for its own manifest
     edits and again when it writes the new manifest (8 s of an unchanged
-    Godzilla build).  A file is known by its path, size and modification
+    Godzilla build).  A file is known by its identity (or path), size and modification
     time, so one rewritten in between is hashed again."""
 
     def __enter__(self):
@@ -142,7 +142,11 @@ def _stamp(path):
         st = os.stat(path)
     except (OSError, TypeError, ValueError):
         return None
-    return (os.path.normcase(os.path.abspath(os.fspath(path))), st.st_size, st.st_mtime_ns)
+    # the file itself where the system says which it is: the build names one
+    # file both with and without the long-path prefix
+    who = ((st.st_dev, st.st_ino) if st.st_ino else
+           os.path.normcase(os.path.abspath(os.fspath(path))))
+    return (who, st.st_size, st.st_mtime_ns)
 
 
 def digests_file(path, chunk=1 << 20):

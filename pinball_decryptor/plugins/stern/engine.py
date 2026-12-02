@@ -19678,32 +19678,6 @@ _AUDIO_ENCODER_MODULES = (
     "spike2/masterdir.py", "spike2/parallel.py", "spike2/rbtree.py",
     "spike2/soundbank.py", "bank_build.py")
 
-#: PAD-1777: edits to a module of :data:`_AUDIO_ENCODER_MODULES` that change
-#: no encode result (a speed-up that reads the same answer once instead of
-#: many times).  The file is digested as it was before the edit, so nobody's
-#: projects encode every sound again for it: ``{(module, sha1 of the edited
-#: file with LF line ends): (sha1 the file had before with LF line ends, the
-#: same with CRLF)}``.  An entry stops applying by itself the moment the file
-#: is edited again.
-_AUDIO_NEUTRAL_EDITS = {
-    ("bank_build.py", "0ada5871384dea58f998bd57826776cecbe76b9d"):
-        ("ac5f21fb9e8baea9449fe69b680074c109b57177",
-         "4f43d2db38a855d43b560b2594e9acf278460bca"),
-}
-
-
-def _encoder_module_digest(rel, data):
-    """The sha1 :func:`_audio_encoder_fingerprint` takes for the module *rel*
-    whose bytes are *data*: the file's own, or for an edit listed in
-    :data:`_AUDIO_NEUTRAL_EDITS` the one it had before (a Windows checkout
-    has CRLF line ends, a Mac or Linux one LF)."""
-    lf = data.replace(b"\r\n", b"\n")
-    was = _AUDIO_NEUTRAL_EDITS.get((rel, hashlib.sha1(lf).hexdigest()))
-    if was:
-        return bytes.fromhex(was[1] if b"\r\n" in data else was[0])
-    return hashlib.sha1(data).digest()
-
-
 #: The functions of THIS module that make what the audio caches keep; every
 #: function, class and constant of this module they reach is digested with
 #: them (:func:`_code_closure_digest`).
@@ -19817,7 +19791,7 @@ def _audio_encoder_fingerprint():
         here = os.path.dirname(os.path.abspath(__file__))
         for rel in _AUDIO_ENCODER_MODULES:
             with open(os.path.join(here, *rel.split("/")), "rb") as f:
-                h.update(rel.encode() + b"\0" + _encoder_module_digest(rel, f.read()))
+                h.update(rel.encode() + b"\0" + hashlib.sha1(f.read()).digest())
         h.update(_code_closure_digest(sys.modules[__name__],
                                       _AUDIO_ENCODER_ROOTS).encode())
         out = "enc-" + h.hexdigest()

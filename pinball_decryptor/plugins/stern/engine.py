@@ -20180,13 +20180,36 @@ class _ChainBodyCache:
         self.used = set()
         self.hits = 0
 
+    #: PAD-1777: md5s already taken in this run, ``{stamp: hexdigest}``: a
+    #: build asked again for image.bin, the game program and every kept
+    #: bank's wavs, 12 s of reading on Godzilla
+    _MD5S = {}
+    _MD5S_LOCK = threading.Lock()
+
     @staticmethod
     def _file_md5(path):
+        """The md5 of the file at *path*.  A file is read once for each
+        version of it (its identity, size and modified time) in a run; an
+        md5 is only kept when the file didn't change while it was read."""
+        from . import sidx as _sidx
+        stamp = _sidx._stamp(_lp(path))
+        memo = _ChainBodyCache._MD5S
+        if stamp is not None:
+            with _ChainBodyCache._MD5S_LOCK:
+                got = memo.get(stamp)
+            if got is not None:
+                return got
         h = hashlib.md5()
         with open(_lp(path), "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-        return h.hexdigest()
+        got = h.hexdigest()
+        if stamp is not None and _sidx._stamp(_lp(path)) == stamp:
+            with _ChainBodyCache._MD5S_LOCK:
+                if len(memo) >= 20000:
+                    memo.clear()
+                memo[stamp] = got
+        return got
 
     def key(self, where, row, window, wav_path, gain_db=None, loop=False,
             ref=None):

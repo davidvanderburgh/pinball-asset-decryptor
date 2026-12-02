@@ -4,6 +4,7 @@ A Godzilla Heisei project (14 code modes, 159 sets of random clips) built in
 5 minutes with nothing changed.  These pin the parts cut from that floor."""
 
 import json
+import hashlib
 import os
 
 from tests.test_pad599_build_speed import _counting_probe
@@ -222,3 +223,32 @@ def test_the_request_table_is_scanned_once_for_each_program(monkeypatch):
     assert SR.locate_sound_requests(b"", 7) == (None, None)
     assert SR.locate_sound_requests(a, 0) == (None, None)
     assert len(scans) == 3
+
+
+# -- the chain cache reads each file once for each version of it ------------------
+
+def test_the_chain_cache_reads_a_file_once_until_it_changes(tmp_path, monkeypatch):
+    """image.bin, the game program and every kept bank's wavs were hashed
+    again for each bank of a build (12 s on Godzilla); now once, and again
+    only when the file changes."""
+    import builtins
+
+    from pinball_decryptor.plugins.stern import engine
+    f = tmp_path / "a.wav"
+    f.write_bytes(b"one")
+    opened = []
+    real_open = builtins.open
+
+    def counting_open(p, *a, **k):
+        if os.fspath(p).endswith("a.wav"):
+            opened.append(p)
+        return real_open(p, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", counting_open)
+    md5 = engine._ChainBodyCache._file_md5
+    first = md5(str(f))
+    assert md5(str(f)) == first and len(opened) == 1
+    f.write_bytes(b"two!")                      # another size: read again
+    second = md5(str(f))
+    assert second != first and len(opened) == 2
+    assert second == hashlib.md5(b"two!").hexdigest()

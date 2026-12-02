@@ -125,7 +125,8 @@ def test_the_runtime_reads_the_lines_and_hooks_the_drain_and_the_lookup_once():
     # PAD-1322: all four through edge_hook, once (Spike 3's drain hooks with hook_callee there)
     # PAD-1403: the button shots (press, release, hold) hook it too
     # PAD-1746: and the flipper code in attract (it reads the flipper presses off the drain)
-    assert c.count("edge_hook(e)") == 9 and c.count("return edge_hooked = hook(e->addr, on_switch_edge);") == 1
+    # PAD-1786: and the input trace (every switch edge of a game)
+    assert c.count("edge_hook(e)") == 10 and c.count("return edge_hooked = hook(e->addr, on_switch_edge);") == 1
     # only in attract (the mode mask's attract bit, no game), not while the last one still plays
     assert "if (!(mask & att.attract_bit) || pm_in_game()) return;" in c
     assert "if (att.plays && (long)(att.until - now) > 0) return;" in c

@@ -2080,8 +2080,18 @@ class SshMachine(Machine):
     def sync(self):
         self.sh("sync")
 
+    def _restart_why(self, what):
+        """PAD-1788: a line for the card's crash records, left just before a restart: the game's next start reads
+        it and says it was restarted by Send to machine or from PAD, not stopped from outside. Nothing on a
+        card without PAD's mode runtime (no /dump/pad_crashes). Set ``restart_why = "app"`` before a restart
+        from the Network tab; anything else is Send's."""
+        why = getattr(self, "restart_why", None) or "send"
+        self.restart_why = None
+        return ('[ -d /dump/pad_crashes ] && echo "%s%s $(date +%%s)" > /dump/pad_crashes/restart.why 2>/dev/null\n'
+                % (what, why if why in ("send", "app") else "send"))
+
     def restart_game(self):
-        _rc, out = self.sh(RESTART_SCRIPT, timeout=120)
+        _rc, out = self.sh(self._restart_why("") + RESTART_SCRIPT, timeout=120)
         return out.strip().splitlines()[-1] if out.strip() else ""
 
     def read_ledger(self):
@@ -2380,7 +2390,8 @@ class SshMachine(Machine):
 
     def reboot(self):
         self._screen_finish(screen_text("UPDATE DONE", "RESTARTING", "THE MACHINE"))
-        self.sh("sync; (sleep 2; reboot) </dev/null >/dev/null 2>&1 &", check=False, timeout=30)
+        self.sh(self._restart_why("reboot-") + "sync; (sleep 2; reboot) </dev/null >/dev/null 2>&1 &",
+                check=False, timeout=30)
 
     # ---- PAD-1427: the machine's screen while a Send changes it
     def _fns(self, script):
@@ -2457,7 +2468,7 @@ class SshMachine(Machine):
             return self.restart_game()
         self._screen_finish(text or screen_text("UPDATE DONE", "RESTARTING GAME"))
         time.sleep(2)
-        _rc, out = self.sh(self._fns(". @W@/fns\npad_resume"), check=False, timeout=90)
+        _rc, out = self.sh(self._restart_why("") + self._fns(". @W@/fns\npad_resume"), check=False, timeout=90)
         self._paused = False
         return out.strip().splitlines()[-1] if out.strip() else "PAD_SEND_NOT_BACK"
 

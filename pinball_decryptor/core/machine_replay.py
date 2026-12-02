@@ -137,7 +137,8 @@ def read_logs(path):
                     settings = json.loads(text("pad-machine-settings.json"))
                 except ValueError:
                     settings = None
-            mode_log = text(MODE_LOG)
+            # PAD-1788: mode.log rotates at 4 MB into .1 to .3; the port line and older games can be there
+            mode_log = "".join(text(MODE_LOG + part) for part in (".3", ".2", ".1", ""))
             padmode = text(PADMODE)
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None

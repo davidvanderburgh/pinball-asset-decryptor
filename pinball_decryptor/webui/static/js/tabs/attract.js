@@ -6,7 +6,7 @@
 import { html, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Spinner, tip, call, cx,
          openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { FilePlay } from "./audio.js";
+import { FilePlay, FileEq } from "./audio.js";
 
 export const css = true;
 
@@ -175,6 +175,7 @@ function FlipperSounds() {
     ${files.map((f, i) => html`<div class="at-row at-item">
       <span class="at-ic"><${Icon} name="audio" /></span><span class="at-name">${i + 1}. ${f}</span><span class="sp"></span>
       <${FilePlay} path=${(at.paths || [])[i]} title="Play it" />
+      <${FileEq} target=${`@attract:${i + 1}`} on=${(at.eqs || [])[i]} own />
       <${Button} size="sm" kind="ghost" icon="x" title="Take it off" onClick=${() => call("audio.attract_action", `off:${i + 1}`)} />
     </div>`)}
     <div class="row">

@@ -12205,6 +12205,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
     box = _JB.load(assets_dir)                 # PAD-685: the jukebox rides the same road
     if box.any:
         modes.jukebox = [s.audio for s in box.songs]
+        modes.juke_eqs = [dict(s.eq) for s in box.songs]     # PAD-1781: each song's own EQ
     modes.intro = _coop_intro_wav(assets_dir, log)    # PAD-1114: and the co-op intro's sound
     modes.picks = _coop_picked_wavs(assets_dir, log)  # PAD-1123: and the co-op characters' sounds once picked
     modes.ceremony = _coop_ceremony_wav(assets_dir, log)   # PAD-1317: and the co-op awards ceremony's music
@@ -14019,7 +14020,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             log("%s: %s is not put on this card: %s" % (who, what, _SMo.NOT_SOUND), "warning")
             continue
         try:
-            wav = _SMo.convert(assets_dir, rel, mode, src, log)
+            wav = _SMo.convert(assets_dir, rel, mode, src, log, eq=modes.eq(rel, mode))   # PAD-1774
         except (_SMo.SoundModeError, OSError) as e:
             log("%s: %s is not put on this card: %s." % (who, what, e), "warning")
             continue

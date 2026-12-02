@@ -117,6 +117,16 @@ running() {                       # <slot>
     [ "$(PAD_SLOT=$1 bash "$RIG/alive.sh" --total 2>/dev/null || echo 0)" != 0 ]
 }
 
+# Whose run is up in slot N: the label of a run record that is still beating
+# ("" for a run that names nobody - David's own, the app's). Fails when no
+# run record is fresh: leftovers with no record are a cleanup's to clear.
+run_owner() {                     # <slot> -> label; 1 when no live record
+    local f
+    f=$(runf "$1")
+    [ -f "$f" ] && [ $(( $(now) - $(mtime "$f") )) -lt "$RUN_FRESH" ] || return 1
+    clean "$(pad_board_field "$f" label)"
+}
+
 state() {                         # <slot> -> free | running | active | lapsed
     held "$1" || { echo free; return 0; }
     if running "$1"; then echo running
@@ -247,7 +257,7 @@ cmd_take() {
 # renewed. Free or lapsed: it is mine now. Someone else's and in use: refused,
 # because a Stop or a restore there would land on their run.
 cmd_use() {
-    local n=${1:-} who cur what
+    local n=${1:-} who cur what owner whose
     valid_slot "$n"
     who=$(clean "${2:-}")
     [ -n "$who" ] || die "use needs <who>: the item, ticket or branch this is for"
@@ -261,6 +271,20 @@ cmd_use() {
     fi
     board_ready
     sweep
+    # A RUN NOBODY LOCKED IS STILL SOMEBODY'S (PAD-1779). David's own runs
+    # from main, and an installed app's, name nobody, so they hold no lock -
+    # and "no lock" read as "free" here: a ticket's cleanup script that ran
+    # killgame.sh with no PAD_SLOT (rig 0) took the slot and stopped his run,
+    # twice in one evening. The run record says whose run is up; only that
+    # run's own label may take the slot while it beats.
+    if ! held "$n" && owner=$(run_owner "$n"); then
+        if [ "$owner" != "$who" ]; then
+            cmd_show "$n" >&2
+            if [ -n "$owner" ]; then whose="$owner's run"
+            else whose="David's own run (or the app's)"; fi
+            die "slot $n has $whose up, and it is not yours - take one of your own: riglock.sh take --any $who"
+        fi
+    fi
     if take_one "$n" "$who" "$what"; then
         echo "riglock: slot $n is $who's now (it was free)" >&2
         return 0

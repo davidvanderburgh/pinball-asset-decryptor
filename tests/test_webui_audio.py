@@ -518,6 +518,67 @@ def test_type_change_survives_reopening(tmp_path):
         assert rows[bare]["type"] == "Callouts"
 
 
+def test_type_for_a_whole_selection(tmp_path):
+    """PAD-1784: the right-click menu's Type sets every selected sound's
+    Type at once, remembered like the Audio Properties one, and callouts.csv
+    follows."""
+    folder = _project(tmp_path, names=("audio/idx0001 - Jackpot.wav",
+                                       "audio/idx0002.wav",
+                                       "audio/idx0003.wav"))
+    with open(os.path.join(folder, "callouts.csv"), "w",
+              encoding="utf-8") as f:
+        f.write("folder,file,seconds,classification,text\n"
+                "audio,idx0002.wav,0.3,speech,\n"
+                "audio,idx0003.wav,0.3,speech,\n")
+    named, b2, b3 = ("audio/idx0001 - Jackpot.wav", "audio/idx0002.wav",
+                     "audio/idx0003.wav")
+    sel = [named, b2, b3]
+    with web_app(tmp_path, mfr="stern") as w:
+        _open(w, folder)
+        items = w.call("audio.menu", b2, sel)
+        typ = next(i for i in items if i.get("label") == "Type")
+        assert [i["label"] for i in typ["submenu"]] == [
+            "Music", "Sound FX", "Callouts", "Other"]
+        # all three are callouts: that one is ticked
+        assert [i["label"] for i in typ["submenu"] if i["checked"]] == [
+            "Callouts"]
+        # a single row's menu has it too, its own Type ticked
+        one = next(i for i in w.call("audio.menu", b2, [b2])
+                   if i.get("label") == "Type")
+        assert [i["label"] for i in one["submenu"] if i["checked"]] == [
+            "Callouts"]
+        assert w.call("audio.menu_action", "settype_music", b2, sel) is True
+        rows = {r["k"]: r for r in w.state("audio")["rows"]}
+        assert {rows[r]["type"] for r in sel} == {"Music"}
+        typ = next(i for i in w.call("audio.menu", b2, sel)
+                   if i.get("label") == "Type")
+        assert [i["label"] for i in typ["submenu"] if i["checked"]] == [
+            "Music"]
+        # nothing left to change
+        assert w.call("audio.menu_action", "settype_music", b2, sel) is False
+        assert w.call("audio.menu_action", "settype_bogus", b2, sel) is False
+    with open(os.path.join(folder, "callouts.csv"), encoding="utf-8") as f:
+        csv_text = f.read()
+    assert "idx0002.wav,0.3,music" in csv_text
+    assert "idx0003.wav,0.3,music" in csv_text
+    with web_app(tmp_path, mfr="stern") as w:
+        _open(w, folder)
+        rows = {r["k"]: r for r in w.state("audio")["rows"]}
+        assert {rows[r]["type"] for r in sel} == {"Music"}
+        # no file was renamed
+        assert os.path.isfile(os.path.join(folder, "audio", "idx0002.wav"))
+        # a click outside the selection sets only that row
+        assert w.call("audio.menu_action", "settype_sfx", b3,
+                      [named, b2]) is True
+        rows = {r["k"]: r for r in w.state("audio")["rows"]}
+        assert rows[b3]["type"] == "Sound FX"
+        assert rows[b2]["type"] == rows[named]["type"] == "Music"
+        # a mixed selection ticks nothing
+        typ = next(i for i in w.call("audio.menu", b2, sel)
+                   if i.get("label") == "Type")
+        assert not any(i["checked"] for i in typ["submenu"])
+
+
 def test_sequential_play_steps_down_the_list(tmp_path):
     folder = _project(tmp_path)
     with web_app(tmp_path, mfr="ap") as w:

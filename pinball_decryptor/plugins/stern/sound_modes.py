@@ -287,7 +287,13 @@ class Modes:
     mode_turns: dict = field(default_factory=dict)
     mode_random: dict = field(default_factory=dict)
     mode_turn_levels: dict = field(default_factory=dict)
+    #: PAD-1774: a mode file's own EQ (core.audio_eq, compact): {rel: {key: eq}}, keyed as the mod
+    #: routes carry the file (:func:`eq_key`: "2" for mode 2's, "t3" for file 3 in turn, "m2t3" for
+    #: mode 2's own file 3 in turn)
+    eqs: dict = field(default_factory=dict)
     attract: list = field(default_factory=list)    # PAD-641: [file 1, file 2, ...]
+    #: PAD-1781: each of them's own EQ (core.audio_eq, compact): {k: eq}, k its place in the list (1..)
+    attract_eqs: dict = field(default_factory=dict)
     #: PAD-641 round 2: at least this many seconds from one of them to the next (0: any time)
     attract_gap: int = 0
     #: PAD-641: the carrier's slot the attract files are built on (a build sets it; never saved)
@@ -300,10 +306,12 @@ class Modes:
     #: PAD-685: the jukebox's songs' audio files and the slot they are made like (a build sets them
     #: from :mod:`.jukebox`; never saved here)
     jukebox: list = field(default_factory=list)
+    #: PAD-1781: each song's own EQ, in the order of :attr:`jukebox` (a build sets it; never saved here)
+    juke_eqs: list = field(default_factory=list)
     juke_rel: str = ""
     #: PAD-685: the build's jukebox: ``{"box": jukebox.Jukebox, "prof": profile}`` (never saved)
     juke_plan: dict = field(default_factory=dict)
-    #: PAD-945: sounds on shots in the game's modes: ``[{"mode", "mode_name", "switch",
+    #: PAD-945: sounds on shots in the game's modes (PAD-1781: a row's own EQ is its ``"eq"``): ``[{"mode", "mode_name", "switch",
     #: "switch_name", "file"}, ...]``
     shots: list = field(default_factory=list)
     #: PAD-945: the carrier's slot the files are built on, and the build's carrier ``{"request",
@@ -411,6 +419,22 @@ class Modes:
                 + ([(self.intro_rel, coop_mode(r, m), f) for r, m, f in self.coop_modes] if self.intro_rel else [])
                 + ([(self.speak_rel, speak_mode(k), f) for k, f in self.speak] if self.speak_rel else [])
                 + ([(self.aclip_rel, aclip_mode(k), f) for k, f in self.aclips] if self.aclip_rel else []))
+
+    def eq(self, rel, mode):
+        """PAD-1774: mode *mode*'s file's own EQ settings for slot *rel* (``{}``: none). A music mode's
+        file, a file in turn and a music mode's own file in turn can have one; PAD-1781: so can a flipper
+        sound in attract, a sound on a shot and a jukebox song, kept with the file (they have no slot of
+        their own until a build picks their carrier)."""
+        if is_juke(mode):
+            k = int(mode) - JUKE_BASE
+            return dict(self.juke_eqs[k - 1] or {}) if 1 <= k <= len(self.juke_eqs) else {}
+        if is_shot(mode):
+            k = shot_of(mode)
+            return dict(self.shots[k - 1].get("eq") or {}) if 1 <= k <= len(self.shots) else {}
+        if is_attract(mode):
+            return dict(self.attract_eqs.get(attract_of(mode)) or {})
+        k = eq_key(mode)
+        return dict((self.eqs.get(rel) or {}).get(k) or {}) if k else {}
 
     def level(self, rel, mode):
         """Mode *mode*'s file's loudness offset in dB for slot *rel* (0: matched to the slot's
@@ -779,6 +803,70 @@ def _modes_of(files, keep):
     return out
 
 
+def eq_key(mode):
+    """PAD-1774: the key a file's EQ is kept under (the key the mod routes carry it under,
+    core.staged_changes): "2" for music mode 2's file, "t3" for a slot's file 3 in turn, "m2t3" for
+    mode 2's own file 3 in turn; ``""`` for a file that keeps no EQ of its own."""
+    mode = int(mode)
+    if is_mode_turn(mode):
+        m, k = mode_turn_of(mode)
+        return "m%dt%d" % (m, k)
+    if TURN_BASE < mode < ATTRACT_BASE:
+        return "t%d" % (mode - TURN_BASE)
+    if 2 <= mode <= MAX_MODES:
+        return str(mode)
+    return ""
+
+
+def _eq_keys(modes, rel):
+    """The EQ keys slot *rel* has a file for in *modes*."""
+    keys = {str(m) for m in (modes.slots.get(rel) or {})}
+    keys |= {"t%d" % k for k in range(2, len(modes.turns.get(rel) or []) + 2)}
+    keys |= {"m%dt%d" % (m, k) for m, files in (modes.mode_turns.get(rel) or {}).items()
+             for k in range(2, len(files) + 2)}
+    return keys
+
+
+def clean_eqs(modes, raw):
+    """PAD-1774: *raw* (a sidecar's ``eqs``) as kept on *modes*: compact EQs of files it has only."""
+    from ...core import audio_eq
+    out = {}
+    for rel, by in (raw.items() if isinstance(raw, dict) else ()):
+        if not isinstance(by, dict):
+            continue
+        keys = _eq_keys(modes, rel)
+        keep = {str(k): audio_eq.compact(v) for k, v in by.items()
+                if str(k) in keys and isinstance(v, dict) and audio_eq.compact(v)}
+        if keep:
+            out[rel] = keep
+    return out
+
+
+def clean_eq(raw):
+    """PAD-1781: one file's EQ as kept: compact (only what differs from no EQ), ``{}`` for none or junk."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    from ...core import audio_eq
+    try:
+        return audio_eq.compact(raw) or {}
+    except Exception:                                   # noqa: BLE001 - junk: no EQ
+        return {}
+
+
+def clean_attract_eqs(raw, n):
+    """PAD-1781: the flipper sounds' EQs as kept, ``{k: eq}`` for k in 1..*n* (the files there are)."""
+    out = {}
+    for k, v in (raw.items() if isinstance(raw, dict) else ()):
+        try:
+            k = int(k)
+        except (TypeError, ValueError):
+            continue
+        eq = clean_eq(v)
+        if 1 <= k <= n and eq:
+            out[k] = eq
+    return out
+
+
 def clean_level(v):
     """A loudness offset as kept: whole dB within :data:`LEVEL_MAX`, ``None`` for 0 or junk."""
     try:
@@ -880,7 +968,9 @@ def clean(raw):
     if isinstance(attract, (list, tuple)):
         out.attract = [f for f in attract if isinstance(f, str) and f.strip()][:ATTRACT_MAX]
     out.attract_gap = clean_gap(raw.get("attract_gap")) if out.attract else 0
+    out.attract_eqs = clean_attract_eqs(raw.get("attract_eqs"), len(out.attract))   # PAD-1781
     out.shots = clean_shots(raw.get("shots"))
+    out.eqs = clean_eqs(out, raw.get("eqs"))           # PAD-1774
     levels = raw.get("levels")
     if not isinstance(levels, dict):
         out.levels = None
@@ -934,11 +1024,17 @@ def to_json(modes):
         out["attract"] = list(modes.attract)
         if modes.attract_gap:
             out["attract_gap"] = int(modes.attract_gap)
+        aq = clean_attract_eqs(modes.attract_eqs, len(modes.attract))       # PAD-1781
+        if aq:
+            out["attract_eqs"] = {str(k): v for k, v in sorted(aq.items())}
     if modes.shots:
         out["shots"] = [dict(r) for r in modes.shots]
     if modes.levels is not None:
         out["levels"] = {rel: {str(m): int(db) for m, db in sorted(v.items()) if db}
                          for rel, v in sorted(modes.levels.items()) if any(v.values())}
+    eqs = clean_eqs(modes, modes.eqs)                   # PAD-1774
+    if eqs:
+        out["eqs"] = {rel: dict(sorted(v.items())) for rel, v in sorted(eqs.items())}
     return out
 
 
@@ -965,6 +1061,9 @@ def clean_shots(raw):
                "switch": sw, "switch_name": _rec_word(r.get("switch_name")) or "switch %d" % sw, "file": f}
         if lit:
             row["lit"] = lit
+        eq = clean_eq(r.get("eq"))                      # PAD-1781: its own EQ
+        if eq:
+            row["eq"] = eq
         out.append(row)
         if len(out) >= SHOT_MAX:
             break
@@ -1388,10 +1487,16 @@ def _pristine(project, rel):
     return os.path.join(project, *rel.split("/"))
 
 
-def convert(project, rel, mode, src, log=None):
+def convert(project, rel, mode, src, log=None, eq=None):
     """*src* made into slot *rel*'s own format (channels, rate, bit depth; never trimmed), kept in
     the project's write cache and reused while neither changes. Returns the WAV's path. Raises
-    :class:`SoundModeError` with the reason when it cannot be made."""
+    :class:`SoundModeError` with the reason when it cannot be made.
+
+    *eq* (PAD-1774) is the file's own EQ (:meth:`Modes.eq`): the file goes through its filter chain
+    on the way in, as a replacement does. The cache is keyed on it, so one file at two EQs is two
+    conversions (and two records)."""
+    from ...core import audio_eq
+    eq = audio_eq.compact(eq) if eq else {}
     from ...core.audio_slots import AudioSlot, stage_replacement
     from ...core.audio import detect_audio_info
     if not os.path.isfile(src):
@@ -1399,9 +1504,11 @@ def convert(project, rel, mode, src, log=None):
     pristine = _pristine(project, rel)
     st, sp = os.stat(src), os.stat(pristine)
     # not keyed on the mode: one file in several modes of a slot is one conversion (and one record)
-    key = hashlib.md5(json.dumps([os.path.abspath(src), st.st_size, st.st_mtime_ns,
-                                  os.path.abspath(pristine), sp.st_size, sp.st_mtime_ns, rel]
-                                 ).encode()).hexdigest()[:16]
+    ident = [os.path.abspath(src), st.st_size, st.st_mtime_ns,
+             os.path.abspath(pristine), sp.st_size, sp.st_mtime_ns, rel]
+    if eq:
+        ident.append(sorted(eq.items()))
+    key = hashlib.md5(json.dumps(ident).encode()).hexdigest()[:16]
     cache = os.path.join(project, CACHE_DIR)
     out = os.path.join(cache, "%s.wav" % key)
     if os.path.isfile(out) and os.path.getsize(out) > 44:
@@ -1413,7 +1520,7 @@ def convert(project, rel, mode, src, log=None):
     tmp = os.path.join(cache, "%s.part.wav" % key)
     shutil.copyfile(pristine, tmp)
     ok, why = stage_replacement(AudioSlot(rel_path=rel, abs_path=tmp, ext=".wav", info=info, size=0), src,
-                                trim_to_length=False)
+                                trim_to_length=False, eq=eq or None)
     if not ok:
         try:
             os.remove(tmp)

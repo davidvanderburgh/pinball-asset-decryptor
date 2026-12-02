@@ -1524,11 +1524,13 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                            "flagged": m_flagged, "dropped": m_dropped,
                            "names": list((sm or {}).get("names") or []),
                            "levels": dict((sm or {}).get("levels") or {}),
+                           "eqs": dict((sm or {}).get("eqs") or {}),     # PAD-1774
                            "random": list((sm or {}).get("random") or []),
                            "mode_random": dict((sm or {}).get("mode_random") or {}),
                            # PAD-641: the flipper buttons' sounds in attract (no slot: as they are)
                            "attract": list((sm or {}).get("attract") or []),
-                           "attract_gap": (sm or {}).get("attract_gap") or 0},
+                           "attract_gap": (sm or {}).get("attract_gap") or 0,
+                           "attract_eqs": dict((sm or {}).get("attract_eqs") or {})},   # PAD-1781
         "toggles": {k: saved[k] for k in _TOGGLE_KEYS if k in saved},
         "defaults": {k: dict(saved[k]) for k in _MERGE_KEYS
                      if isinstance(saved.get(k), dict) and saved[k]},
@@ -2114,12 +2116,15 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
     if include_flagged:
         entries += [dict(e, tgt_rel=e["src_rel"]) for e in sm.get("flagged") or ()]
     levels = sm.get("levels") or {}
+    eqs = sm.get("eqs") or {}                           # PAD-1774
     rec = {"names": list(sm.get("names") or []), "slots": {}, "levels": {},
-           "random": []}
+           "eqs": {}, "random": []}
     if sm.get("attract"):
         rec["attract"] = list(sm["attract"])
         if sm.get("attract_gap"):
             rec["attract_gap"] = sm["attract_gap"]
+        if sm.get("attract_eqs"):
+            rec["attract_eqs"] = dict(sm["attract_eqs"])       # PAD-1781
     for e in entries:
         rec["slots"][e["tgt_rel"]] = dict(e["repl"])
         if e["src_rel"] in (sm.get("random") or ()):
@@ -2128,6 +2133,8 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
             rec.setdefault("mode_random", {})[e["tgt_rel"]] = list(sm["mode_random"][e["src_rel"]])
         if levels.get(e["src_rel"]):
             rec["levels"][e["tgt_rel"]] = dict(levels[e["src_rel"]])
+        if eqs.get(e["src_rel"]):
+            rec["eqs"][e["tgt_rel"]] = dict(eqs[e["src_rel"]])
         record[_SOUND_MODES_KEY][e["tgt_rel"]] = dict(e["repl"])
     if rec["slots"] or any(rec["names"]) or rec.get("attract"):
         staged_changes.merge_sound_modes(tgt, rec)
@@ -2143,10 +2150,14 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
                     continue              # the user re-pointed it since
                 del here["slots"][rel][m]
                 ((here.get("levels") or {}).get(rel) or {}).pop(m, None)
+                ((here.get("eqs") or {}).get(rel) or {}).pop(m, None)
                 n += 1
         here["slots"] = {r: v for r, v in (here.get("slots") or {}).items() if v}
         here["levels"] = {r: v for r, v in (here.get("levels") or {}).items()
                           if v and r in here["slots"]}
+        if "eqs" in here:
+            here["eqs"] = {r: v for r, v in (here.get("eqs") or {}).items()
+                           if v and r in here["slots"]}
         if not here["slots"] and not any(here.get("names") or []) \
                 and not here.get("turns"):
             tgt.pop(_SOUND_MODES_KEY, None)

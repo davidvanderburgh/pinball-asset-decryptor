@@ -97,7 +97,7 @@ def _wav(path, secs=0.2, ch=2):
 
 def test_a_bank_songs_files_are_keyed_beside_it_in_its_bank(tmp_path, monkeypatch):
     a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     modes = SMo.Modes(names=[], slots={"audio/music_cat41_0001 - Song.wav": {2: a, 3: b}})
     mswaps, news, used = S3MU.records(str(tmp_path), modes, _Img(SC41), bank=41, like=SC02 + SC41)
     stock = struct.pack("<II", 0x20446, 0x826000a4)
@@ -111,7 +111,7 @@ def test_a_bank_songs_files_are_keyed_beside_it_in_its_bank(tmp_path, monkeypatc
 
 def test_a_song_of_another_bank_is_left_out_with_a_sentence(tmp_path, monkeypatch):
     a = _wav(tmp_path / "a.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     said = []
     modes = SMo.Modes(names=[], slots={"audio/music_cat02_0000.wav": {2: a}})
     mswaps, news, _u = S3MU.records(str(tmp_path), modes, _Img(SC41), bank=41, log=lambda m, k="info": said.append(m))
@@ -120,7 +120,7 @@ def test_a_song_of_another_bank_is_left_out_with_a_sentence(tmp_path, monkeypatc
 
 def _plan(tmp_path, monkeypatch, slots, conts):
     a = _wav(tmp_path / "a.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     monkeypatch.setattr(S3MU, "title_refusal", lambda prof, turns=False: "")
     monkeypatch.setattr(S3MU, "menu_program", lambda raw, modes, extra=(): (type("S", (), {"live": 0x10})(), b"prog"))
     imgs = {"game": _Img([_Rec(0x44000220, 0x02002060 ^ (1 << (20 + i))) for i in range(6)]),

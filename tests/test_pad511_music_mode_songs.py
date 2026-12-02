@@ -276,7 +276,7 @@ def _wav(path, seconds, rate=44100, chans=2):
 
 def _grow(tmp_path, monkeypatch, longer_ok, slots=None):
     made = {"a.wav": _wav(tmp_path / "conv_a.wav", 120.0), "b.wav": _wav(tmp_path / "conv_b.wav", 5.0)}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     rows = [_row(2241, 9.6, K2241), _row(799, 38.4, K799), _row(4, 100.0), _row(7, 4.0),
             _row(8, 50.0), _row(9, 3.0)]
     sites = []

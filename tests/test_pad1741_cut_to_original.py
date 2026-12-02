@@ -132,7 +132,7 @@ def test_mode_files_are_cut_with_the_box_s_reason(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {src: _mwav(tmp_path / ("conv_" + src), secs)
             for src, secs in {"a.wav": 2.0, "b.wav": 0.5}.items()}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [_p(2095, 44100 + BLOCK)] + [_p(i, 3 * 44100 + BLOCK) for i in (10, 11, 12)]
     m = SMo.clean({"slots": {BOC: {"2": "a.wav", "3": "b.wav"}}})
     logs = []

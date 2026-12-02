@@ -203,7 +203,7 @@ def test_the_carrier_is_one_the_build_leaves_alone_and_not_the_flipper_sounds(tm
 def test_each_file_goes_on_the_card_whole_past_its_carrier(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {"a.wav": _wav(tmp_path / "conv_a.wav", 0.5), "b.wav": _wav(tmp_path / "conv_b.wav", 3.0)}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [{"idx": 943, "length": 44100 + BLOCK, "chan": 1, "findkey": b"C" * 8},
               {"idx": 10, "length": 44100 + BLOCK, "chan": 1, "findkey": b"D" * 8},
               {"idx": 11, "length": 2 * 44100, "chan": 1, "findkey": b"E" * 8},
@@ -342,7 +342,8 @@ def test_the_audio_tab_adds_plays_and_takes_off_sounds_on_shots(tmp_path, monkey
         assert got["data"]["modes"] == [{"value": "12", "label": "Riot Mode"}, {"value": "16", "label": "Grendel Mode"}]
         rows = w.call("audio.shots_action", "add:16:85")["rows"]
         assert rows == [{"k": 1, "mode": "Grendel Mode", "shot": "R ramp made opto", "sound": "idx0002.wav",
-                         "path": os.path.normpath(os.path.join(proj, "audio", "idx0002.wav")), "gone": False}]
+                         "path": os.path.normpath(os.path.join(proj, "audio", "idx0002.wav")), "gone": False,
+                         "eq": False}]
         saved = _sidecar(proj)["sound_modes"]["shots"]
         assert saved == [{"mode": 16, "mode_name": "Grendel Mode", "switch": 85, "switch_name": "R ramp made opto",
                           "file": os.path.normpath(os.path.join(proj, "audio", "idx0002.wav"))}]

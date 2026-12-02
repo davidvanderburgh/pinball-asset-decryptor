@@ -252,6 +252,9 @@ def save_music_modes(project, path):
     gone = [(r, m, f) for r, m, f in modes.files() if not _member(members, f)]
     # PAD-641: the flipper buttons' sounds in attract, in their order
     attract = [_member(members, f) for f in modes.attract if _member(members, f)]
+    # PAD-1781: and their own EQs, by their place among those saved
+    attract_eqs = {str(i): dict(modes.attract_eqs[k]) for i, k in enumerate(
+        [k for k, f in enumerate(modes.attract, 1) if _member(members, f)], 1) if modes.attract_eqs.get(k)}
     gone += [("", SMo.attract_mode(k), f) for k, f in enumerate(modes.attract, 1)
              if not _member(members, f)]
     # PAD-945: the sounds on the shots of the game's modes, each with its mode and switch
@@ -284,6 +287,8 @@ def save_music_modes(project, path):
         head["attract"] = attract
         if modes.attract_gap:
             head["attract_gap"] = int(modes.attract_gap)
+        if attract_eqs:
+            head["attract_eqs"] = attract_eqs
     if shots:
         head["shots"] = shots
     every = {f for _r, _m, f in modes.files()} | set(modes.attract) | {r["file"] for r in modes.shots}
@@ -435,9 +440,12 @@ def load_music_modes(project, path):
             if how:
                 found.append((rel, to, how))
         # PAD-641: the flipper buttons' sounds in attract, which belong to no sound of the card
-        attract = [_unpack(z, m, folder, cache) for m in (head.get("attract") or [])
-                   if isinstance(head.get("attract"), list) and _member_ok(m) and m in names
-                   ][:SMo.ATTRACT_MAX]
+        got = [(k, m) for k, m in enumerate(head.get("attract") if isinstance(head.get("attract"), list) else [], 1)
+               if _member_ok(m) and m in names][:SMo.ATTRACT_MAX]
+        attract = [_unpack(z, m, folder, cache) for _k, m in got]
+        # PAD-1781: their own EQs, by their place among those loaded
+        aq_in = SMo.clean_attract_eqs(head.get("attract_eqs"), SMo.ATTRACT_MAX)
+        attract_eqs = {str(i): aq_in[k] for i, (k, _m) in enumerate(got, 1) if aq_in.get(k)}
         # PAD-945: the sounds on the shots of the game's modes, on the same game only: a mode and
         # a shot are its program's own ids
         shots = [dict(r, file=_unpack(z, r["file"], folder, cache))
@@ -454,6 +462,8 @@ def load_music_modes(project, path):
         record["attract"] = attract
         if SMo.clean_gap(head.get("attract_gap")):
             record["attract_gap"] = SMo.clean_gap(head.get("attract_gap"))
+        if attract_eqs:
+            record["attract_eqs"] = attract_eqs
     if shots:
         record["shots"] = shots
     return {"record": record, "loaded": len(slots), "files": len(cache), "found": found,
@@ -532,6 +542,7 @@ def put_music(project, record, keep_own=False):
         if now.attract:                     # PAD-641: its own flipper sounds in attract stay
             rec.pop("attract", None)
             rec.pop("attract_gap", None)
+            rec.pop("attract_eqs", None)            # PAD-1781: and their EQs
         if now.shots:                       # PAD-945: and its own sounds on shots
             rec.pop("shots", None)
     data = staged_changes.load(project)
@@ -779,6 +790,11 @@ def _built_project_modes(card):
             if rel in files and ms}
     if mrnd:
         rec["mode_random"] = mrnd
+    eqs = {rel: {k: dict(v) for k, v in by.items() if k in files.get(rel, {})}   # PAD-1774: their EQ
+           for rel, by in modes.eqs.items()}
+    eqs = {rel: by for rel, by in eqs.items() if by}
+    if eqs:
+        rec["eqs"] = eqs
     return rec
 
 

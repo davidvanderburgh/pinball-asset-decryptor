@@ -509,9 +509,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._mode_turns = {}
         self._mode_random = {}
         self._mode_turn_levels = {}
+        # PAD-1774: a mode file's own EQ ({rel: {key: eq}}, key "2" / "t3" / "m2t3": :meth:`_eq_key`)
+        self._mode_eqs = {}
         # PAD-641: the sounds the flipper buttons play in attract ([path, ...]), the same record
         self._attract = []
         self._attract_gap = 0            # PAD-641 round 2: seconds between two of them (0: any time)
+        self._attract_eqs = {}           # PAD-1781: each one's own EQ, {k: eq} (k: 1..)
         # PAD-685: the jukebox's songs ([{"audio", "video", "weight", "pool"}]), its own sidecar key
         self._juke = []
         self._juke_pool = ""             # PAD-1007: the pool the Jukebox window shows (its first: "")
@@ -1075,6 +1078,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                                  if rel in self._turns}
             self._mode_turns = {rel: v for rel, v in self._mode_turns.items()
                                 if rel in self._modes}
+            self._mode_eqs = {rel: v for rel, v in self._mode_eqs.items()
+                              if rel in self._by_rel}
         self._loop = {
             s.rel_path: (bool(saved_loops[s.rel_path])
                          if s.rel_path in saved_loops
@@ -2685,27 +2690,37 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     # EQ (PAD-1774)
 
     def _eq_target(self, rel):
-        """Whether the EQ window can work on *rel*: it has a replacement
-        file of its own and the pane is not playing one of its music
-        modes' files."""
-        if rel is None or rel not in self._by_rel or self._pane_mode(rel):
+        """Whether the EQ window can work on *rel*: the file the Replacement
+        pane holds for it is there, its own replacement or (PAD-1774 round
+        2) one of its music modes' files or files in turn."""
+        if rel is None or rel not in self._by_rel:
             return False
-        return self._has_rep_file(rel)
+        return bool(self._eq_src(rel, self._pane_mode(rel)))
 
     def _has_rep_file(self, rel):
         rpath = self._assign.get(rel)
         return bool(rpath and os.path.isfile(rpath))
+
+    def _eq_src(self, rel, m=None):
+        """The file the EQ of *rel*'s pane mode *m* works on (None or 0:
+        its own replacement), or None when it is not there."""
+        f = self._mode_file(rel, m) if m else self._assign.get(rel)
+        return f if f and os.path.isfile(f) else None
+
+    def _eq_get(self, rel, m=None):
+        return self._mode_eq(rel, m) if m else dict(self._eq.get(rel) or {})
 
     def _eq_sync(self, rel=None):
         from ...core import audio_eq
         rel = self._selected_rel() if rel is None else rel
         ok = self._eq_target(rel)
         self.set(eq_enabled=ok,
-                 eq_desc=audio_eq.describe(self._eq.get(rel)) if ok else "",
+                 eq_desc=audio_eq.describe(self._eq_get(rel, self._pane_mode(rel)))
+                 if ok else "",
                  eq_why="" if ok else (
                      "Pick a sound first." if rel is None else
-                     "EQ works on a sound's own replacement, not on a music "
-                     "mode's file." if self._pane_mode(rel)
+                     "This music mode file is not there any more."
+                     if self._pane_mode(rel)
                      else "Give this sound a replacement file first."))
 
     def _stock_path(self, rel):
@@ -2720,63 +2735,192 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return staged_originals.snapshot_path(self._scan_dir, rel)
         return slot.abs_path if os.path.isfile(slot.abs_path) else None
 
+    def _eq_targets_shown(self):
+        """``[(rel, m, file)]``: each listed sound's own replacement (m 0)
+        and (PAD-1774 round 2) each of its music mode files and files in
+        turn, where the file is there."""
+        out = []
+        for rel in self._visible_rels:
+            if self._has_rep_file(rel):
+                out.append((rel, 0, self._assign[rel]))
+            ms = [m for m in sorted(self._modes.get(rel) or {})]
+            ms += [_TURN_BASE + k for k in range(2, len(self._turns.get(rel) or []) + 2)]
+            ms += [self._mturn(mm, k) for mm, files in sorted((self._mode_turns.get(rel) or {}).items())
+                   for k in range(2, len(files) + 2)]
+            for m in ms:
+                f = self._eq_src(rel, m)
+                if f:
+                    out.append((rel, m, f))
+        return out
+
     def _eq_state(self, rel):
         from ...core import audio_eq
+        m = self._pane_mode(rel)
+        eq = self._eq_get(rel, m)
+        f = self._eq_src(rel, m) if m else None
         return {"rel": rel,
-                "name": os.path.basename(rel),
-                "eq": audio_eq.normalize(self._eq.get(rel)),
-                "desc": audio_eq.describe(self._eq.get(rel)),
+                "name": ("%s (%s)" % (self._mode_label_of(m, f), os.path.basename(rel))
+                         if f else os.path.basename(rel)),
+                "eq": audio_eq.normalize(eq),
+                "desc": audio_eq.describe(eq),
                 "defaults": dict(audio_eq.DEFAULTS),
                 "presets": [{"name": n, "eq": audio_eq.normalize(v)}
                             for n, v in audio_eq.PRESETS],
                 "can_match": bool(self._stock_path(rel)),
-                "shown": sum(1 for r in self._visible_rels
-                             if self._has_rep_file(r)),
+                "shown": len(self._eq_targets_shown()),
                 "busy": self._eq_busy}
 
     @rpc
     def eq_open(self, rel):
-        """The EQ window's data for *rel*, or None when it has no
-        replacement of its own."""
+        """The EQ window's data for what the Replacement pane holds for
+        *rel*, or None when there is no file to work on."""
+        if self._eq_extra(rel):
+            return self._extra_eq_state(rel)
         if not self._eq_target(rel):
             return None
         return self._eq_state(rel)
 
-    def _eq_put(self, rel, eq):
+    def _eq_put(self, rel, eq, m=None):
+        """*eq* on *rel*'s own replacement, or (PAD-1774 round 2) on its
+        pane mode *m*'s file."""
         from ...core import audio_eq
         c = audio_eq.compact(eq)
+        i = self._row_index.get(rel)
+        if m:
+            key = self._eq_key(m)
+            if c:
+                self._mode_eqs.setdefault(rel, {})[key] = c
+            else:
+                self._mode_eq_drop(rel, lambda k: k == key)
+            if i is not None:
+                self.patch_item("rows", i, md_tip=self._modes_words(rel),
+                                tn_tip=self._turns_words(rel))
+            return
         if c:
             self._eq[rel] = c
         else:
             self._eq.pop(rel, None)
-        i = self._row_index.get(rel)
         if i is not None:
             self.patch_item("rows", i, lvl=self._level_disp(rel))
 
     @rpc
     def eq_set(self, rel, eq):
-        """The EQ window changed *rel*'s settings: keep them, and redo the
-        Replacement preview once they settle."""
+        """The EQ window changed the settings of what the pane holds for
+        *rel*: keep them, and redo the Replacement preview once they
+        settle."""
+        if self._eq_extra(rel):
+            return self._extra_eq_set(rel, eq)
         if not self._eq_target(rel):
             return None
-        self._eq_put(rel, eq)
+        self._eq_put(rel, eq, self._pane_mode(rel))
         self._save_staged_changes()
         self._eq_sync(rel)
         self._eq_preview_soon(rel)
         return self._eq_state(rel)
 
-    def _eq_preview_soon(self, rel, play=False):
+    # -- PAD-1781: a flipper sound in attract, a sound on a shot, a jukebox song ------------------
+    # They belong to no sound row (a build picks the slot they ride on), so the EQ window names one
+    # "@attract:k" / "@shot:k" / "@juke:k" and its EQ is kept with the file in the project.
+
+    def _eq_extra(self, rel):
+        """``(kind, k)`` for the EQ window's name of one of these files, else None."""
+        hit = re.match(r"^@(attract|shot|juke):(\d+)$", str(rel or ""))
+        if not hit:
+            return None
+        kind, k = hit.group(1), int(hit.group(2))
+        items = {"attract": self._attract, "shot": self._shots, "juke": self._juke}[kind]
+        return (kind, k) if 1 <= k <= len(items) else None
+
+    def _extra_file(self, kind, k):
+        if kind == "attract":
+            return self._attract[k - 1]
+        return self._shots[k - 1]["file"] if kind == "shot" else self._juke[k - 1]["audio"]
+
+    def _extra_label(self, kind, k):
+        """How the Replacement pane and the EQ window name the file."""
+        name = os.path.basename(self._extra_file(kind, k))
+        if kind == "attract":
+            return "Attract flipper sound %d: %s" % (k, name)
+        if kind == "juke":
+            return "Jukebox song %d: %s" % (k, name)
+        from ...plugins.stern.sound_modes import shot_lit_words
+        r = self._shots[k - 1]
+        lit = shot_lit_words(r.get("lit"))
+        return "%s%s in %s: %s" % (r["switch_name"], " (%s)" % lit if lit else "", r["mode_name"], name)
+
+    def _extra_eq(self, kind, k):
+        if kind == "attract":
+            return dict(self._attract_eqs.get(k) or {})
+        return dict((self._shots if kind == "shot" else self._juke)[k - 1].get("eq") or {})
+
+    def _extra_play(self, kind, k, autoplay=True):
+        """The file into the Replacement pane, with its own EQ."""
+        self._pane_load("rep", self._extra_file(kind, k), autoplay=autoplay,
+                        label=self._extra_label(kind, k), eq=self._extra_eq(kind, k))
+        return True
+
+    def _extra_eq_state(self, rel):
+        from ...core import audio_eq
+        kind, k = self._eq_extra(rel)
+        eq = self._extra_eq(kind, k)
+        return {"rel": rel, "name": self._extra_label(kind, k), "extra": True,
+                "eq": audio_eq.normalize(eq), "desc": audio_eq.describe(eq),
+                "defaults": dict(audio_eq.DEFAULTS),
+                "presets": [{"name": n, "eq": audio_eq.normalize(v)} for n, v in audio_eq.PRESETS],
+                "can_match": False, "shown": 0, "busy": self._eq_busy}
+
+    def _extra_eq_set(self, rel, eq):
+        """The EQ window changed one of these files' settings: keep them with the file, and redo
+        the Replacement preview once they settle when the pane holds that file."""
+        from ...core import audio_eq
+        kind, k = self._eq_extra(rel)
+        c = audio_eq.compact(eq)
+        if kind == "attract":
+            if c:
+                self._attract_eqs[k] = c
+            else:
+                self._attract_eqs.pop(k, None)
+        else:
+            item = (self._shots if kind == "shot" else self._juke)[k - 1]
+            if c:
+                item["eq"] = c
+            else:
+                item.pop("eq", None)
+        if kind == "juke":
+            self._juke_save()
+        else:
+            self._save_staged_changes()
+        if kind == "attract":
+            self.set(attract=self._attract_state())
+        label = self._extra_label(kind, k)
         self._cancel(self._eq_job)
 
         def _go():
             self._eq_job = None
-            if self._current_rel == rel:
+            if self._eq_extra(rel) == (kind, k) and (self._panes.get("rep") or {}).get("name") == label:
+                self._extra_play(kind, k, autoplay=False)
+        self._eq_job = self._after(500, _go)
+        return self._extra_eq_state(rel)
+
+    def _eq_preview_soon(self, rel, play=False):
+        self._cancel(self._eq_job)
+        m = self._pane_mode(rel)
+
+        def _go():
+            self._eq_job = None
+            if self._current_rel != rel:
+                return
+            if m and self._pane_mode(rel) == m:
+                self._mode_pane_load(rel, m, autoplay=play)
+            elif not m:
                 self._load_rep_pane(rel, autoplay=play)
         self._eq_job = self._after(10 if play else 500, _go)
 
     @rpc
     def eq_play(self, rel):
-        """Play *rel*'s replacement with its EQ in the Replacement pane."""
+        """Play what the pane holds for *rel* with its EQ."""
+        if self._eq_extra(rel):
+            return self._extra_play(*self._eq_extra(rel))
         if not self._eq_target(rel):
             return False
         self._eq_preview_soon(rel, play=True)
@@ -2784,14 +2928,15 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     @rpc
     def eq_match(self, rel):
-        """Measure *rel*'s stock sound and its replacement and set the EQ
-        that brings the replacement close to the stock sound (a worker; the
-        window hears back through the ``eq_done`` event)."""
-        if not self._eq_target(rel) or self._eq_busy:
+        """Measure *rel*'s stock sound and the file the pane holds for it,
+        and set the EQ that brings that file close to the stock sound (a
+        worker; the window hears back through the ``eq_done`` event)."""
+        if self._eq_extra(rel) or not self._eq_target(rel) or self._eq_busy:   # PAD-1781: no stock sound
             return False
         stock = self._stock_path(rel)
-        rep = self._assign.get(rel)
-        if not stock:
+        m = self._pane_mode(rel)
+        rep = self._eq_src(rel, m)
+        if not stock or not rep:
             return False
         self._eq_busy = True
         self.set(eq_busy=True)
@@ -2802,68 +2947,77 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 eq, why = audio_eq.match_stock(stock, rep)
             except Exception as e:                      # noqa: BLE001
                 eq, why = None, str(e)
-            self._post(self._eq_matched, rel, eq, why)
+            self._post(self._eq_matched, rel, eq, why, m)
 
         threading.Thread(target=_work, daemon=True,
                          name="pad-audio-eq-match").start()
         return True
 
-    def _eq_matched(self, rel, eq, why):
+    def _eq_what(self, rel, m):
+        """How the log names *rel*'s pane mode *m*'s file."""
+        if not m:
+            return rel
+        f = self._mode_file(rel, m) or ""
+        return "%s (%s)" % (rel, self._mode_label_of(m, f))
+
+    def _eq_matched(self, rel, eq, why, m=None):
         from ...core import audio_eq
         self._eq_busy = False
         self.set(eq_busy=False)
         if eq is None:
             self.log("Replace Audio: could not match %s to its stock sound: "
-                     "%s." % (rel, why), "error")
+                     "%s." % (self._eq_what(rel, m), why), "error")
             self._publish("eq_done", rel=rel, error=why or "it failed")
             return
-        self._eq_put(rel, eq)
+        self._eq_put(rel, eq, m)
         self._save_staged_changes()
         self._eq_sync()
         self.log("Replace Audio: %s matched to its stock sound: %s." % (
-            rel, audio_eq.describe(eq) or "no change needed"), "info")
-        self._publish("eq_done", rel=rel, state=self._eq_state(rel))
-        self._eq_preview_soon(rel)
+            self._eq_what(rel, m), audio_eq.describe(eq) or "no change needed"), "info")
+        self._publish("eq_done", rel=rel, state=self._eq_state(rel)
+                      if self._eq_target(rel) else None)
+        if self._pane_mode(rel) == (m or None):
+            self._eq_preview_soon(rel)
 
     @rpc
     def eq_apply_all(self, eq):
-        """The window's settings on every listed sound that has a
-        replacement (search, Type and Show filters included)."""
+        """The window's settings on every listed sound's replacement and
+        music mode files (search, Type and Show filters included)."""
         from ...core import audio_eq
-        rels = [r for r in self._visible_rels if self._has_rep_file(r)]
-        if not rels:
+        jobs = self._eq_targets_shown()
+        if not jobs:
             compat.messagebox.showinfo(
                 "EQ", "No sound listed has a replacement to apply it to.")
             return False
         on = audio_eq.is_active(eq)
         if not compat.messagebox.askyesno(
                 "EQ",
-                ("Put this EQ on all %d listed sound(s) that have a "
-                 "replacement?\n\n%s" % (len(rels), audio_eq.describe(eq)))
+                ("Put this EQ on all %d replacement file(s) of the listed "
+                 "sounds, music modes and sounds in turn included?\n\n%s"
+                 % (len(jobs), audio_eq.describe(eq)))
                 if on else
-                ("Take the EQ off all %d listed sound(s) that have a "
-                 "replacement?" % len(rels))):
+                ("Take the EQ off all %d replacement file(s) of the listed "
+                 "sounds, music modes and sounds in turn included?" % len(jobs))):
             return False
-        for rel in rels:
-            self._eq_put(rel, eq)
+        for rel, m, _f in jobs:
+            self._eq_put(rel, eq, m)
         self._save_staged_changes()
         self._refresh_list()
         self._eq_sync()
-        if self._current_rel in rels:
+        if self._current_rel in {r for r, _m, _f in jobs}:
             self._eq_preview_soon(self._current_rel)
-        self.log("Replace Audio: EQ %s on %d sound(s)." % (
-            "set" if on else "taken off", len(rels)), "info")
+        self.log("Replace Audio: EQ %s on %d file(s)." % (
+            "set" if on else "taken off", len(jobs)), "info")
         return True
 
     @rpc
     def eq_match_all(self):
-        """Match every listed sound that has a replacement to its own stock
-        sound (a worker; one log line each)."""
+        """Match every listed sound's replacement and music mode files to
+        that sound's own stock sound (a worker; one log line each)."""
         if self._eq_busy:
             return False
-        rels = [r for r in self._visible_rels if self._has_rep_file(r)]
-        jobs = [(r, self._stock_path(r), self._assign.get(r)) for r in rels]
-        jobs = [j for j in jobs if j[1]]
+        jobs = [(r, m, self._stock_path(r), f) for r, m, f in self._eq_targets_shown()]
+        jobs = [j for j in jobs if j[2]]
         if not jobs:
             compat.messagebox.showinfo(
                 "EQ", "No sound listed has both a replacement and its stock "
@@ -2871,24 +3025,24 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         if not compat.messagebox.askyesno(
                 "EQ",
-                "Match each of the %d listed sound(s) that have a replacement "
-                "to its own stock sound?\n\nThis replaces their EQ "
-                "settings." % len(jobs)):
+                "Match each of the %d replacement file(s) of the listed sounds, "
+                "music modes and sounds in turn included, to its sound's stock sound?\n\n"
+                "This replaces their EQ settings." % len(jobs)):
             return False
         self._eq_busy = True
         self.set(eq_busy=True)
-        self.log("Replace Audio: matching %d sound(s) to their stock sounds..."
+        self.log("Replace Audio: matching %d file(s) to their stock sounds..."
                  % len(jobs), "info")
 
         def _work():
             from ...core import audio_eq
             done = []
-            for rel, stock, rep in jobs:
+            for rel, m, stock, rep in jobs:
                 try:
                     eq, why = audio_eq.match_stock(stock, rep)
                 except Exception as e:                  # noqa: BLE001
                     eq, why = None, str(e)
-                done.append((rel, eq, why))
+                done.append((rel, m, eq, why))
             self._post(self._eq_matched_all, done)
 
         threading.Thread(target=_work, daemon=True,
@@ -2900,25 +3054,25 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._eq_busy = False
         self.set(eq_busy=False)
         good = 0
-        for rel, eq, why in done:
+        for rel, m, eq, why in done:
             if eq is None:
-                self.log("  could not match %s: %s" % (rel, why), "error")
+                self.log("  could not match %s: %s" % (self._eq_what(rel, m), why), "error")
                 continue
-            self._eq_put(rel, eq)
+            self._eq_put(rel, eq, m)
             good += 1
-            self.log("  %s: %s" % (rel, audio_eq.describe(eq)
+            self.log("  %s: %s" % (self._eq_what(rel, m), audio_eq.describe(eq)
                                    or "no change needed"), "info")
         self._save_staged_changes()
         self._refresh_list()
         self._eq_sync()
-        self.log("Replace Audio: matched %d of %d sound(s) to their stock "
+        self.log("Replace Audio: matched %d of %d file(s) to their stock "
                  "sounds." % (good, len(done)),
                  "success" if good == len(done) else "warning")
         cur = self._current_rel
         self._publish("eq_done", rel=cur,
                       state=self._eq_state(cur) if self._eq_target(cur)
                       else None)
-        if cur and any(r == cur for r, _e, _w in done):
+        if cur and any(r == cur for r, _m, _e, _w in done):
             self._eq_preview_soon(cur)
 
     def _level_modes(self, rels=None):
@@ -3509,6 +3663,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             else:
                 items.append({"label": "No replacements in this selection",
                               "disabled": True})
+            tm = self._type_menu(sel)
+            if tm:
+                items[2:2] = [tm, {"sep": True}]
             return items
         from ...core import name_memory as _nmem
         items = [{"label": "Play original", "action": "play_orig",
@@ -3521,6 +3678,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         else:
             items.append({"label": "Comment…", "action": "props",
                           "kbd": "F2", "icon": "edit"})
+        tym = self._type_menu([rel])
+        if tym:
+            items.append(tym)
         has_assignment = bool(self._assign.get(rel))
         is_built = rel in self._changed
         if has_assignment:
@@ -3573,6 +3733,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def menu_action(self, action, rel, sel=None):
         if action == "clear_selection":
             return self._clear_selected(list(sel or self._sel))
+        if action.startswith("settype_"):
+            # PAD-1784: the whole selection when the click was inside it
+            sel = [r for r in (sel or []) if r in self._by_rel]
+            rels = sel if rel in sel and len(sel) >= 2 else [rel]
+            return self._set_types(rels, action[len("settype_"):])
         if rel not in self._by_rel:
             return False
         if action.startswith("mode_"):
@@ -3733,17 +3898,31 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                     if 2 <= k <= len(files) + 1 and db:
                         self._mode_turn_levels.setdefault(rel, {}).setdefault(m, {})[k] = \
                             max(min(db, 12), -12)
+        # PAD-1774: each mode file's own EQ
+        from ...core import audio_eq
+        self._mode_eqs = {}
+        eqs = raw.get("eqs")
+        for rel, by in (eqs.items() if isinstance(eqs, dict) else ()):
+            if rel not in self._by_rel or not isinstance(by, dict):
+                continue
+            keep = {str(k): audio_eq.compact(v) for k, v in by.items()
+                    if isinstance(v, dict) and audio_eq.compact(v)}
+            if keep:
+                self._mode_eqs[rel] = keep
         attract = raw.get("attract")
         self._attract = ([f for f in attract if isinstance(f, str) and f.strip()][:_ATTRACT_MAX]
                          if isinstance(attract, (list, tuple)) else [])
         from ...plugins.stern.sound_modes import clean_gap, clean_shots
         self._attract_gap = clean_gap(raw.get("attract_gap")) if self._attract else 0
+        from ...plugins.stern.sound_modes import clean_attract_eqs
+        self._attract_eqs = clean_attract_eqs(raw.get("attract_eqs"), len(self._attract))   # PAD-1781
         self._shots = clean_shots(raw.get("shots"))           # PAD-945
         self._shot_choices = None
         # PAD-685: the jukebox
         from ...plugins.stern import jukebox as _JB
         box = _JB.clean(staged.get(_JB.STAGED_KEY) if isinstance(staged, dict) else None)
-        self._juke = [{"audio": g.audio, "video": g.video, "weight": g.weight, "pool": g.pool} for g in box.songs]
+        self._juke = [dict({"audio": g.audio, "video": g.video, "weight": g.weight, "pool": g.pool},
+                           **({"eq": dict(g.eq)} if g.eq else {})) for g in box.songs]   # PAD-1781: its own EQ
 
     def _modes_json(self):
         names = list(self._mode_names)
@@ -3793,9 +3972,103 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             out["attract"] = list(self._attract)
             if self._attract_gap:
                 out["attract_gap"] = int(self._attract_gap)
+            aq = {str(k): dict(v) for k, v in sorted(self._attract_eqs.items())
+                  if v and 1 <= k <= len(self._attract)}
+            if aq:
+                out["attract_eqs"] = aq                  # PAD-1781
         if self._shots:
             out["shots"] = [dict(r) for r in self._shots]
+        eqs = {}
+        for rel, by in sorted(self._mode_eqs.items()):   # PAD-1774: of files it still has
+            keep = {k: dict(v) for k, v in sorted(by.items())
+                    if v and self._key_file(rel, k)}
+            if keep:
+                eqs[rel] = keep
+        if eqs:
+            out["eqs"] = eqs
         return out
+
+    # -- PAD-1774: a mode file's own EQ ------------------------------------
+    @staticmethod
+    def _eq_key(m):
+        """The key pane mode *m*'s file keeps its EQ under: "2" for music mode 2's file, "t3" for
+        file 3 in turn, "m2t3" for mode 2's own file 3 in turn (as the mod routes carry it)."""
+        if m > _MODE_TURN_BASE:
+            return "m%dt%d" % divmod(m - _MODE_TURN_BASE, 20)
+        if m > _TURN_BASE:
+            return "t%d" % (m - _TURN_BASE)
+        return str(int(m))
+
+    def _key_file(self, rel, key):
+        """The file of slot *rel* an EQ key names, or None."""
+        hit = re.match(r"^m(\d+)t(\d+)$", key)
+        if hit:
+            files = (self._mode_turns.get(rel) or {}).get(int(hit.group(1))) or []
+            k = int(hit.group(2))
+            return files[k - 2] if 2 <= k <= len(files) + 1 else None
+        if key.startswith("t") and key[1:].isdigit():
+            files = self._turns.get(rel) or []
+            k = int(key[1:])
+            return files[k - 2] if 2 <= k <= len(files) + 1 else None
+        if key.isdigit():
+            return (self._modes.get(rel) or {}).get(int(key))
+        return None
+
+    def _mode_file(self, rel, m):
+        """Pane mode *m*'s file for slot *rel*, or None."""
+        return self._key_file(rel, self._eq_key(m))
+
+    def _mode_eq(self, rel, m):
+        return dict((self._mode_eqs.get(rel) or {}).get(self._eq_key(m)) or {})
+
+    def _mode_eq_shift(self, rel, prefix, k):
+        """File *k* of the files in turn keyed *prefix* ("t" or "m2t") is gone: the EQs of
+        the files after it move up one, as their loudness does."""
+        by = self._mode_eqs.get(rel)
+        if not by:
+            return
+        out = {}
+        for key, eq in by.items():
+            if key.startswith(prefix) and key[len(prefix):].isdigit():
+                j = int(key[len(prefix):])
+                if j == k:
+                    continue
+                key = "%s%d" % (prefix, j - 1 if j > k else j)
+            out[key] = eq
+        if out:
+            self._mode_eqs[rel] = out
+        else:
+            self._mode_eqs.pop(rel, None)
+
+    def _mode_eq_drop(self, rel, pred):
+        by = {k: v for k, v in (self._mode_eqs.get(rel) or {}).items() if not pred(k)}
+        if by:
+            self._mode_eqs[rel] = by
+        else:
+            self._mode_eqs.pop(rel, None)
+
+    def _mode_label_of(self, m, f):
+        """The Replacement pane's label for pane mode *m*'s file *f*."""
+        if m > _MODE_TURN_BASE:
+            mm, k = divmod(m - _MODE_TURN_BASE, 20)
+            return "%s, sound %d in turn: %s" % (self._mode_label(mm), k, os.path.basename(f))
+        if m > _TURN_BASE:
+            return "Sound %d in turn: %s" % (m - _TURN_BASE, os.path.basename(f))
+        return "%s: %s" % (self._mode_label(m), os.path.basename(f))
+
+    def _mode_pane_load(self, rel, m, autoplay=True):
+        """Pane mode *m*'s file of slot *rel* into the Replacement pane, at its own loudness and
+        with its own EQ; the loudness box and EQ button are then that file's."""
+        f = self._mode_file(rel, m)
+        if not f:
+            return False
+        if rel != self._current_rel:
+            self._load_track(rel)
+        self._pane_load("rep", f, autoplay=autoplay, gain_db=self._mode_level(rel, m),
+                        label=self._mode_label_of(m, f), eq=self._mode_eq(rel, m))
+        self._rep_mode = (rel, m)
+        self._level_sync()
+        return True
 
     def _mode_level(self, rel, m):
         """Mode *m*'s file's own loudness offset for slot *rel*, in dB (PAD-638: *m* past
@@ -3899,9 +4172,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         own = (os.path.basename(self._assign[rel]) if self._assign.get(rel)
                else "the game's own sound")
         parts = ["%s: %s" % (self._mode_said(1), own)]
-        parts += ["%s: %s%s" % (self._mode_said(m), os.path.basename(f),
-                                (" at %s" % self._db_words(self._mode_level(rel, m))
-                                 if self._mode_level(rel, m) else ""))
+        parts += ["%s: %s%s%s" % (self._mode_said(m), os.path.basename(f),
+                                  (" at %s" % self._db_words(self._mode_level(rel, m))
+                                   if self._mode_level(rel, m) else ""),
+                                  " with EQ" if self._mode_eq(rel, m) else "")
                   for m, f in sorted(md.items())]
         return ("Music modes - the machine's MUSIC MODE setting picks which "
                 "plays: " + "; ".join(parts) + "." + self._modes_unticked())
@@ -4015,14 +4289,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if not f:
             return False
         if kind == "mode_play":
-            if rel != self._current_rel:
-                self._load_track(rel)
-            self._pane_load("rep", f, autoplay=True, gain_db=self._mode_level(rel, m),
-                            label="%s: %s" % (self._mode_label(m), os.path.basename(f)))
-            # the loudness box is this file's own while it is in the pane
-            self._rep_mode = (rel, m)
-            self._level_sync()
-            return True
+            # the loudness box and the EQ (PAD-1774) are this file's own while it is in the pane
+            return self._mode_pane_load(rel, m)
         if kind == "mode_level":
             text = compat.simpledialog.askstring(
                 "Loudness of mode %d's sound" % m,
@@ -4040,6 +4308,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return self._set_mode_level(rel, m, db)
         if kind == "mode_off":
             md.pop(m, None)
+            # PAD-1774: its EQ, and its own files in turn's, go with it
+            self._mode_eq_drop(rel, lambda key, m=m: key == str(m) or key.startswith("m%dt" % m))
             if not md:
                 self._modes.pop(rel, None)
             # PAD-638: its own files in turn go with it
@@ -4080,14 +4350,16 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if tn:
             names = [own] + [os.path.basename(f) + (
                 " at %s" % self._db_words(self._mode_level(rel, _TURN_BASE + k))
-                if self._mode_level(rel, _TURN_BASE + k) else "") for k, f in enumerate(tn, 2)]
+                if self._mode_level(rel, _TURN_BASE + k) else "") + (
+                " with EQ" if self._mode_eq(rel, _TURN_BASE + k) else "") for k, f in enumerate(tn, 2)]
             out.append(self._turn_words(rel in self._random, names))
         # PAD-638: each music mode's own
         for m, files in sorted(mtn.items()):
             mf = os.path.basename((self._modes.get(rel) or {}).get(m, ""))
             names = [mf] + [os.path.basename(f) + (
                 " at %s" % self._db_words(self._mode_level(rel, self._mturn(m, k)))
-                if self._mode_level(rel, self._mturn(m, k)) else "")
+                if self._mode_level(rel, self._mturn(m, k)) else "") + (
+                " with EQ" if self._mode_eq(rel, self._mturn(m, k)) else "")
                 for k, f in enumerate(files, 2)]
             out.append("In %s: %s" % (self._mode_said(m), self._turn_words(
                 m in (self._mode_random.get(rel) or ()), names)[0].lower()
@@ -4300,15 +4572,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         f = files[k - 2]
         if kind == "mturn_play":
-            if rel != self._current_rel:
-                self._load_track(rel)
-            self._pane_load("rep", f, autoplay=True,
-                            gain_db=self._mode_level(rel, self._mturn(m, k)),
-                            label="%s, sound %d in turn: %s" % (self._mode_label(m), k,
-                                                               os.path.basename(f)))
-            self._rep_mode = (rel, self._mturn(m, k))
-            self._level_sync()
-            return True
+            return self._mode_pane_load(rel, self._mturn(m, k))
         if kind == "mturn_level":
             text = compat.simpledialog.askstring(
                 "Loudness of %s sound %d" % (self._mode_said(m), k),
@@ -4326,6 +4590,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return self._set_mode_level(rel, self._mturn(m, k), db)
         if kind == "mturn_off":
             del files[k - 2]
+            self._mode_eq_shift(rel, "m%dt" % m, k)          # PAD-1774
             lv = (self._mode_turn_levels.get(rel) or {}).get(m) or {}
             moved = {(j - 1 if j > k else j): db for j, db in lv.items() if j != k}
             if moved:
@@ -4417,13 +4682,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if kind == "turn_play":
             if rel != self._current_rel:
                 self._load_track(rel)
-            self._pane_load("rep", f, autoplay=True,
-                            gain_db=self._mode_level(rel, _TURN_BASE + k),
-                            label="Sound %d in turn: %s" % (k, os.path.basename(f)))
-            # PAD-638: the loudness box is this file's own while it is in the pane
-            self._rep_mode = (rel, _TURN_BASE + k)
-            self._level_sync()
-            return True
+            # PAD-638: the loudness box is this file's own while it is in the pane (PAD-1774: its EQ too)
+            return self._mode_pane_load(rel, _TURN_BASE + k)
         if kind == "turn_level":
             text = compat.simpledialog.askstring(
                 "Loudness of sound %d" % k,
@@ -4441,6 +4701,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return self._set_mode_level(rel, _TURN_BASE + k, db)
         if kind == "turn_off":
             del tn[k - 2]
+            self._mode_eq_shift(rel, "t", k)                 # PAD-1774
             # PAD-638: the files after it move up one, their loudness with them
             lv = self._turn_levels.get(rel) or {}
             moved = {(j - 1 if j > k else j): db for j, db in lv.items() if j != k}
@@ -4479,6 +4740,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if self._attract_why():
             tip.append(self._attract_why())
         return {"files": names, "paths": list(self._attract), "why": self._attract_why(), "max": _ATTRACT_MAX, "tip": tip,
+                "eqs": [bool(self._attract_eqs.get(k)) for k in range(1, len(self._attract) + 1)],   # PAD-1781
                 "gap": int(self._attract_gap),
                 "gaps": [{"s": g, "label": "Any time" if not g else "At most one every %s" % _gap_words(g)}
                          for g in sorted(set(_ATTRACT_GAPS) | {int(self._attract_gap)})]}
@@ -4530,11 +4792,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         f = self._attract[k - 1]
         if kind == "play":
-            self._pane_load("rep", f, autoplay=True,
-                            label="Attract flipper sound %d: %s" % (k, os.path.basename(f)))
+            self._extra_play("attract", k)
             return True
         if kind == "off":
             del self._attract[k - 1]
+            # PAD-1781: the EQs of the ones after it move up with them
+            self._attract_eqs = {(j - 1 if j > k else j): v for j, v in self._attract_eqs.items() if j != k}
             self.log("Replace Audio: the flipper buttons no longer play %s in attract mode."
                      % os.path.basename(f), "info")
             self._attract_changed()
@@ -4597,7 +4860,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                           "shot": r["switch_name"] + (" (%s)" % shot_lit_words(r.get("lit"))
                                                       if r.get("lit") else ""),
                           "sound": os.path.basename(r["file"]), "path": r["file"],
-                          "gone": not os.path.isfile(r["file"])}
+                          "gone": not os.path.isfile(r["file"]), "eq": bool(r.get("eq"))}
                          for k, r in enumerate(self._shots, 1)],
                 "modes": [{"value": str(i), "label": n} for i, n in modes],
                 "shots": [{"value": str(i), "label": n} for i, n in switches],
@@ -4671,11 +4934,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return self._shots_rows()
         r = self._shots[k - 1]
         if kind == "play":
-            from ...plugins.stern.sound_modes import shot_lit_words
-            lit = shot_lit_words(r.get("lit"))
-            self._pane_load("rep", r["file"], autoplay=True,
-                            label="%s%s in %s: %s" % (r["switch_name"], " (%s)" % lit if lit else "",
-                                                      r["mode_name"], os.path.basename(r["file"])))
+            self._extra_play("shot", k)
         elif kind == "off" and not self._running():
             del self._shots[k - 1]
             self.log("Replace Audio: %s no longer plays %s when %s is hit." % (
@@ -4751,7 +5010,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                            "gone": not os.path.isfile(g["audio"]) or bool(
                                g.get("video") and not os.path.isfile(g["video"])),
                            "weight": int(g.get("weight") or _JB.DEFAULT_WEIGHT),
-                           "weight_word": words.get(int(g.get("weight") or _JB.DEFAULT_WEIGHT), "")}
+                           "weight_word": words.get(int(g.get("weight") or _JB.DEFAULT_WEIGHT), ""),
+                           "eq": bool(g.get("eq"))}                     # PAD-1781
                           for n, (k, g) in enumerate(here, 1)],
                 "pools": pools, "pool": pool, "total": len(self._juke),
                 "weights": [{"w": w, "label": n} for w, n in _JB.WEIGHTS],
@@ -4871,7 +5131,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             g["weight"] = w
             self.log("Replace Audio: jukebox song %d (%s) is %s." % (k, name, dict(_JB.WEIGHTS)[w]), "info")
         elif kind == "play":
-            self._pane_load("rep", g["audio"], autoplay=True, label="Jukebox song %d: %s" % (k, name))
+            self._extra_play("juke", k)
             return self._jukebox_rows()
         elif kind in ("up", "down"):
             # PAD-1007: past the next song of its own pool
@@ -4965,6 +5225,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._juke_changed()
 
     def _juke_changed(self):
+        self._juke_save()
+        self._juke_spent = self._juke_rep is not None    # PAD-1106: the next ▶ draws from the new list
+        self._refresh_list()
+
+    def _juke_save(self):
         from ...plugins.stern import jukebox as _JB
         assets_dir = self._assets()
         if assets_dir and os.path.isdir(assets_dir) and self._scan_dir and \
@@ -4973,8 +5238,6 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             cb = self.window.cb.get("on_folder_state_written")
             if cb is not None:
                 cb(assets_dir)
-        self._juke_spent = self._juke_rep is not None    # PAD-1106: the next ▶ draws from the new list
-        self._refresh_list()
 
     def _add_mode(self):
         """One more music mode (up to the game's most), named as it is added."""
@@ -5289,16 +5552,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 # "Here_")
                 self._callouts_follow({rel: rel}, {rel: words})
                 return rel
-            md5 = name_memory.baseline_md5(self._scan_dir, rel)
-            if md5 is None and rel not in self._changed:
-                md5 = name_memory.file_md5(slot.abs_path)
-            self._cats[rel] = new_cat
-            if md5:
-                # PAD-1061: a sound with no name keeps its Type too
-                if new_label:
-                    name_memory.remember(md5, new_label, category=new_cat)
-                else:
-                    name_memory.remember_category(md5, new_cat)
+            if self._set_slot_type(rel, new_label, new_cat):
                 note = " (remembered)"
             else:
                 note = (" (this session only: the slot is modded and has "
@@ -5346,6 +5600,82 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                  "info")
         self._save_staged_changes()
         return new_rel
+
+    def _set_slot_type(self, rel, label, cat):
+        """Give decode slot *rel* (name *label*, unchanged) the Type *cat*
+        and remember it against its factory hash.  True when remembered,
+        False when it holds for this session only (a modded slot with no
+        baseline).  The caller logs, follows callouts.csv and repaints."""
+        from ...core import name_memory
+        slot = self._by_rel[rel]
+        md5 = name_memory.baseline_md5(self._scan_dir, rel)
+        if md5 is None and rel not in self._changed:
+            md5 = name_memory.file_md5(slot.abs_path)
+        self._cats[rel] = cat
+        if not md5:
+            return False
+        # PAD-1061: a sound with no name keeps its Type too
+        if label:
+            name_memory.remember(md5, label, category=cat)
+        else:
+            name_memory.remember_category(md5, cat)
+        return True
+
+    def _set_types(self, rels, cat):
+        """PAD-1784: the right-click menu's Type for every sound in *rels* at
+        once, the same as picking it in each one's Audio Properties.  Sounds
+        whose name can't change (no Type there either) are left out."""
+        from ...core import name_memory
+        if cat not in dict(_CAT_NAMES):
+            return False
+        done, session_only, skipped, words = [], 0, 0, {}
+        for rel in rels:
+            parts = (name_memory.split_decode_name(os.path.basename(rel))
+                     if rel in self._by_rel else None)
+            if parts is None:
+                skipped += 1
+                continue
+            if (self._cats.get(rel) or "other") == cat:
+                continue
+            if not self._set_slot_type(rel, parts[1], cat):
+                session_only += 1
+            done.append(rel)
+            words[rel] = self._callout_words(rel, parts[1])
+        name = dict(_CAT_NAMES)[cat]
+        if not done:
+            self.log("Replace Audio: the selected sounds are already %s."
+                     % name if not skipped else
+                     "Replace Audio: none of the selected sounds can take a "
+                     "Type.", "info")
+            return False
+        self._callouts_follow({r: r for r in done}, words)
+        note = ""
+        if session_only:
+            note += (" %d of them modded with no baseline, so for this "
+                     "session only." % session_only)
+        if skipped:
+            note += (" %d left out: their name can't change, so they have "
+                     "no Type to set." % skipped)
+        self.log("Replace Audio: %d sound%s set to Type %s.%s"
+                 % (len(done), "" if len(done) == 1 else "s", name, note),
+                 "info")
+        self._refresh_type_filter()
+        self._refresh_list()
+        return True
+
+    def _type_menu(self, rels):
+        """The right-click menu's "Type" submenu for *rels*, or None when
+        none of them can take a Type.  A Type all of them already have is
+        ticked."""
+        from ...core import name_memory
+        ok = [r for r in rels
+              if name_memory.split_decode_name(os.path.basename(r))]
+        if not ok:
+            return None
+        have = {self._cats.get(r) or "other" for r in ok}
+        return {"label": "Type", "icon": "edit", "submenu": [
+            {"label": label, "action": "settype_" + key,
+             "checked": have == {key}} for key, label in _CAT_NAMES]}
 
     def _cat_to_remember(self, rel, label, cat):
         """The Type to remember with *label* for slot *rel*: always with a

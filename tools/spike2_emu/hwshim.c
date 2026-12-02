@@ -5468,6 +5468,37 @@ static int hexval(char c)
     return c - 'A' + 10;
 }
 
+/* PAD-1780: A BOARD'S CHIP ID, THE `fc` REPLY.
+ *
+ * `fc` asks a node board for 16 bytes (0x696fc8 on king_kong_le 1.01:
+ * [node|0x80, 1, fc, 16]), the LPC chip's unique ID. King Kong makes each
+ * Kong board's serial number from it (0x6e134 topper node 13, 0x2bf8f0
+ * playfield node 10): the four LE32 words XORed, bit 31 cleared. It keeps
+ * that serial as a key (adjustment 425 topper, 417 playfield) meaning "this
+ * board's calibration is already copied in". A key of 0, or one that differs
+ * from the board's serial, makes the game copy the board's calibration over
+ * the Kong limit adjustments, store the serial and save (0x71b50, which also
+ * appends to /dump/kong_mech_topper_adjustment.txt; 0x2bf964).
+ *
+ * The rig answered fc with zeros, so the serial was 0, the key stayed 0, and
+ * every boot copied the calibration in again: a limit changed in the service
+ * menu was put back at the next boot, and the topper's log grew by an entry.
+ * A real chip's ID is never zero. Every board now answers with a fixed ID of
+ * its own, so the game stores the key once and the next boot matches it.
+ * The game reads fc for nothing else on this build (the per-node copy at
+ * 0x9508a0 is only ever cleared). PAD_NB_RT's test pattern still wins;
+ * PAD_NB_UID=0 answers zeros again. */
+static void nb_chip_uid(unsigned nid, unsigned char *p)
+{
+    static const unsigned char tag[16] = {
+        'P', 'A', 'D', ' ', 'R', 'I', 'G', ' ',
+        'L', 'P', 'C', ' ', 'U', 'I', 'D', ' '
+    };
+    unsigned k;
+    for (k = 0; k < 16; k++) p[k] = tag[k];
+    p[4] = (unsigned char)(nid & 0x3f);     /* word 1 differs per node */
+}
+
 /* PAD_NB_FILL=<2 hex digits> fills the reply body with a constant instead of
  * zeros. The Tech Alerts screen names each board's state, so changing the body
  * and reading the screen back says which bytes the game actually grades. */
@@ -15779,6 +15810,13 @@ long shim_read(int fd, void *b, unsigned long n)
                 getenv("PAD_NB_RT") && plen > 0) {
                 for (i = 0; i < (unsigned long)plen; i++)
                     p[i] = (unsigned char)(0x41 + i);
+            }
+            /* PAD-1780: fc answers the board's chip ID (nb_chip_uid). */
+            if (nb_req_len > 2 && nb_req[2] == 0xfc && plen >= 16 &&
+                !getenv("PAD_NB_RT")) {
+                const char *e = getenv("PAD_NB_UID");
+                if (!(e && e[0] == '0'))
+                    nb_chip_uid((unsigned)(nb_req[0] & 0x3f), p);
             }
             /* ★ ITEM 67: THE BOARD PART NUMBER IS f9 00 BYTES 8..11, AND ZERO
              * THERE IS WHAT KEPT mando_le's HOLOGRAPHIC TOPPER BLACK.

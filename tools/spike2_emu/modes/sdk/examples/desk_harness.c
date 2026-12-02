@@ -62,6 +62,7 @@
  * "LAMP OFF <name> <mode>" when handed back and "LAMP PRIORITY <p> <mode>"; the display priority as
  * "DISPLAY <p> <mode>" ("DISPLAY 0" given up, "DISPLAY released" when its mode ended without it).
  * A light show's paints (pm_lamp_paint, with HARNESS_PLACES=1) print nothing; "END paints <n>" counts them.
+ * With HARNESS_PAINT_LOG=1 too, each paint that changes an insert prints as "PAINT <name> <rrggbb> <mode>" (PAD-1801).
  * A held mechanism (PAD-395) prints as "HOLD <coil> <ms> <mode>", "HOLD <coil> refused - <why>" and
  * "LET GO <coil> after <ms> ms (<why>)"; the scoop as "SCOOP HOLD <ms> <mode>", "SCOOP ball held <ms> ms"
  * and "SCOOP KICK after <ms> ms (<why>)".
@@ -1456,6 +1457,7 @@ int pm_lamp_paint(int i, unsigned rgb)
     held[i].pattern = PM_LAMP_SOLID;
     held[i].ms = 0;
     paints++;
+    if (getenv("HARNESS_PAINT_LOG")) printf("%6lu PAINT %s %06x %s\n", now_ms, LAMPS[i].name, rgb, mode_name(current));
     return 1;
 }
 int pm_lamp_priority(unsigned p)

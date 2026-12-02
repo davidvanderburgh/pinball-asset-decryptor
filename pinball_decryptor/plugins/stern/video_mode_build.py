@@ -34,7 +34,7 @@ DOC_FILE = "video_mode.json"
 GEN_DIR = "machine"
 STAMP = "build.json"
 BUILD_VERSION = 4     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named;
-#                       4 (PAD-1801): the sets carry the prompt font
+#                       4 (PAD-1801): the waiting cue - the HUD object in assets.json, the banner's font when asked
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_sound.h", "vm_pays.h")
 SEED = 1                      # the app's player plays with seed 1 (vmodes.play_open)
 SECONDS = 300                 # the screen game's cap (pad_mode.h PM_SG_MAX_MS)
@@ -141,6 +141,7 @@ def data_text(pack, sound_names, clip_cues, seed=SEED, pays=None, doc=None):
             + "#define VM_OP_CAN_OFF %d\n#define VM_OP_LEN_MIN %d\n#define VM_OP_LEN_MAX %d\n" % (
                 1 if op.get("can_turn_off", True) else 0, int(round(op.get("length_pct_min", 100))),
                 int(round(op.get("length_pct_max", 100))))
+            + "#define VM_OP_WAIT_BANNER %d\n" % (1 if wait_banner(doc) else 0)
             + "#define VM_LV_CARRY %d\n#define VM_LV_MAX %d\n" % (carry, max(1, int(lv.get("max_level") or 1)))
             + "static const int32_t VM_PAYS[%d] = { %s };\n" % (max(1, len(words)), ", ".join(str(w) for w in words) or "0")
             + _c_names("VM_PAY_NAMES", [shared_key(n) for n in names])
@@ -259,6 +260,19 @@ PROMPT_FACES = (r"C:\Windows\Fonts\arialbd.ttf", r"C:\Windows\Fonts\segoeuib.ttf
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")
 
 
+def wait_banner(doc):
+    """PAD-1801: whether the mode's maker asked for the SHOOT THE SCOOP banner while it waits for the ball (off
+    unless asked: the scoop's lights and the HUD object say it without covering the game)."""
+    return bool(((doc or {}).get("operator") or {}).get("wait_banner", False))
+
+
+def hud_spec(title):
+    """PAD-1801: the mode's HUD object (assets.json "hud", :mod:`.mode_hud`): its title, SHOOT THE SCOOP and its
+    badge, which the runtime shows only while the play waits for the ball. Kept off the progress panel: a video
+    mode has no shots to count towards it."""
+    return {"title": title, "line": "SHOOT THE SCOOP", "timer": {"label": title}, "progress": False}
+
+
 def prompt_font():
     """The prompt's font spec for :func:`gfx_set.write`, or None (then the machine flashes the scoop without words)."""
     from . import gfx_set
@@ -355,7 +369,7 @@ def build(project, slug, force=False, log=None, engine=True):
             raise _error("video mode %s cannot go on a card: its picture \"%s\" is %d x %d, and the machine takes a "
                          "picture up to %d a side. Lay its frames out in rows (a sheet is read left to right, top to "
                          "bottom) or make it smaller." % (slug, names[int(n[1:])], im.size[0], im.size[1], gfx_set.MAX_SIDE))
-    pf = prompt_font()                                     # PAD-1801: first, so it is on the GPU before the art
+    pf = prompt_font() if wait_banner(doc) else None       # PAD-1801: first, so it is on the GPU before the art
     pfs = [pf] if pf else []
     gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, pfs, premultiplied=True, fonts_first=True)
     sharp, scales = sharp_pictures(folder, doc, comp, pics)       # PAD-1673: Spike 3's set, with the sharper art
@@ -390,7 +404,8 @@ def build(project, slug, force=False, log=None, engine=True):
               "music": (GEN_DIR + "/" + fields["music"]) if fields.get("music") else "",
               "beds": {k: GEN_DIR + "/" + v for k, v in (fields.get("beds") or {}).items()},
               "calls": {k: dict(v, wav=GEN_DIR + "/" + v["wav"]) for k, v in (fields.get("calls") or {}).items()},
-              "clips": clip_files, "game_modes": "block", "video_mode": True}
+              "clips": clip_files, "game_modes": "block", "video_mode": True,
+              "hud": hud_spec(_c_text(title).upper())}
     _write(os.path.join(folder, "assets.json"), json.dumps(assets, indent=1) + "\n")
     _write(os.path.join(folder, slug + ".c"), source_text(slug, title, engine, saved=bool(pays.names)))
     _write(stamp_path, json.dumps({"digest": key, "version": BUILD_VERSION, "title": title,

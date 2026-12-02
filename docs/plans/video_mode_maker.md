@@ -302,7 +302,7 @@ A picture and the thing drawn with it may share a name. The mode's own `id` is i
 | `pays` | What it pays into the pinball game |
 | `entry` | How it may be entered: `declinable` (offer a choice, paying `decline_score` instead), `skip_clips` (`none`, `double_flip`, `action`), `from_attract` (also playable on its own from attract mode) |
 | `levels` | A mode played again gets harder and pays more: `carry` (`none`, per `player`, or for the whole `game`), `max_level`, `speed_step_pct`, `pay_step_pct` |
-| `operator` | The owner's setting on the mode's row: `can_turn_off`, and the range `length_pct_min` to `length_pct_max` every phase's length may be scaled by |
+| `operator` | The owner's setting on the mode's row: `can_turn_off`, and the range `length_pct_min` to `length_pct_max` every phase's length may be scaled by. `wait_banner`: a SHOOT THE SCOOP banner across the screen while the mode waits for the ball (off by default; the scoop lights and, on Godzilla, the mode's HUD object show it anyway) |
 | `editor` | The editor's own state |
 
 ### `stage`

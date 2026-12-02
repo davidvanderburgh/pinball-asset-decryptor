@@ -69,6 +69,7 @@ typedef struct vmode {
     char slug[64], title[64];
     uint8_t *pack; long npack;
     unsigned seed;
+    int wait_banner;                     /* PAD-1801: the vmcfg's wait_banner 1: the banner while it waits */
     long long pay_scale, pay_floor, pay_start;
     char action[64];                     /* the third button's switch, as the build named it for this title */
     char hold[64];                       /* video_hold: a BallHolder's global, "none", or "" (the start switch's) */
@@ -88,7 +89,7 @@ static vm_engine vme;
 static struct {
     volatile int on;
     volatile int waiting;                /* PAD-1785: begun, the flippers the player's until a holder has the ball */
-    volatile int prompt_up;              /* PAD-1801: SHOOT THE SCOOP is on the screen while it waits */
+    volatile int prompt_up;              /* PAD-1801: 1 the SHOOT THE SCOOP banner is up, -1 waiting without one */
     pm_t *m; vmode_t *v;
     long began, t0, last_check, last_search, stat_t;
     unsigned long steps, stat_steps, behind, max_n, nchg, draws;
@@ -203,7 +204,7 @@ static int vm_load_files(pm_t *m)
     snprintf(path, sizeof path, "%s/%s.vmcfg", moddir, v->slug);
     FILE *f = fopen(path, "r");
     if (!f) { lg("%s: FAIL - video mode %s: no %s.vmcfg in the mode folder (build it in the app)", m->file, v->slug, v->slug); return 0; }
-    v->seed = 1; v->pay_scale = 1; v->npic = v->nsnd = 0;
+    v->seed = 1; v->pay_scale = 1; v->npic = v->nsnd = 0; v->wait_banner = 0;
     for (int i = 0; i < VM_MAX_SOUNDS; i++) v->snd[i].role = VS_NONE;
     while (fgets(line, sizeof line, f)) {
         char *p = line, *e = line + strlen(line);
@@ -212,6 +213,7 @@ static int vm_load_files(pm_t *m)
         if (!*k || *k == '#') continue;
         if (!strcmp(k, "title")) { while (*p == ' ') p++; snprintf(v->title, sizeof v->title, "%s", p); }
         else if (!strcmp(k, "seed")) v->seed = (unsigned)vm_num(vm_word(&p), NULL);
+        else if (!strcmp(k, "wait_banner")) v->wait_banner = vm_num(vm_word(&p), NULL) != 0;
         else if (!strcmp(k, "action")) snprintf(v->action, sizeof v->action, "%s", vm_word(&p));
         else if (!strcmp(k, "pay")) {
             v->pay_scale = vm_num(vm_word(&p), NULL); v->pay_floor = vm_num(vm_word(&p), NULL);
@@ -642,7 +644,8 @@ static void vm_go(vmode_t *v)
     pm_t *m = vmp.m;
     long waited = now_ms() - vmp.began;
     vmp.waiting = 0;
-    if (vmp.prompt_up) { vmp.prompt_up = 0; lg("vm %s: the prompt comes down - the play starts", v->slug); }
+    if (vmp.prompt_up > 0) lg("vm %s: the banner comes down - the play starts", v->slug);
+    vmp.prompt_up = 0;
     vmp.began = vmp.t0 = vmp.stat_t = vmp.last_check = vmp.last_search = now_ms();
     if (vmp.holder && !vmp.holder_kicker && vm_bh_hold) vm_bh_hold(vmp.holder);   /* a kicker: its kick gate keeps it */
     vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
@@ -678,7 +681,8 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     if (vmp.waiting) {                    /* PAD-1785: nothing of the play began */
         vmp.waiting = 0; vmp.on = 0;
-        if (vmp.prompt_up) { vmp.prompt_up = 0; lg("vm %s: the prompt comes down - it ended unplayed", v->slug); }
+        if (vmp.prompt_up > 0) lg("vm %s: the banner comes down - it ended unplayed", v->slug);
+        vmp.prompt_up = 0;
         m->ended_at = now_ms() | 1;
         vm_last.outcome = -1;
         lg("vm %s: not played - %s while it waited for the ball (the flippers were never off)", v->slug, why);
@@ -1017,6 +1021,10 @@ static void vm_draw_clip(float W, float H)
  * title font when it names one (else Allegro's own). Drawn every frame of the wait; gone with the wait. */
 static void vm_draw_prompt(vmode_t *v, pm_t *m)
 {
+    if (!v->wait_banner) {                      /* the game's screen as it is: the banner only when the mode asks */
+        if (!vmp.prompt_up) { vmp.prompt_up = -1; lg("vm %s: waits for the ball with no banner (the mode did not ask for one)", v->slug); }
+        return;
+    }
     if (!gx_begin()) return;
     float W = gx.W, H = gx.H, y0 = H * 0.60f, bh = H * 0.30f, edge = H * 0.006f;
     long ph = (now_ms() - vmp.began) % 1000;

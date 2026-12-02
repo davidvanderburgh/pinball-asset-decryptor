@@ -882,8 +882,9 @@ def build_huds(p, data, huds, font_scene):
             raise HudError("the HUD scene already has %s" % name)
         groups.append(hud_group(p, ids, slug, spec or {}, fonts, art, textures))
         names[slug] = hud_names(slug)
-    if huds and SW.string(PROGRESS_GROUP) not in data:
-        groups.append(progress_group(p, ids, huds, art, textures))
+    panel = [(slug, spec) for slug, spec in huds if (spec or {}).get("progress", True)]   # PAD-1801: not a video mode
+    if panel and SW.string(PROGRESS_GROUP) not in data:
+        groups.append(progress_group(p, ids, panel, art, textures))
     # No byte search for the ids (a screen's seven are checked that way): two thousand FLAG|id words
     # meet the textures' random bytes. The profile's first_free_id is above every id the file uses,
     # and ours start FONT_BASE_GAP past it, clear of the screens' (7 each) and a graft's.

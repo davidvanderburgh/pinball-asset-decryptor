@@ -1,7 +1,8 @@
 """PAD-1801 emulator proof: while a video mode waits for the ball (PAD-1785) the player is shown where to shoot it - a
-pulsing SHOOT THE SCOOP strip with the mode's title over the game's screen and the scoop's inserts flashing, both gone
-the moment the play starts. On top of PAD-1785's proof (below), each wait must log the prompt ("shows SHOOT THE SCOOP")
-and the play's start must log it taken down; the rig shot of the wait is the picture.
+light pattern of its own on the scoop's inserts and the mode's HUD object (its title, SHOOT THE SCOOP), no banner
+unless the mode asks for one, all of it gone the moment the play starts. On top of PAD-1785's proof (below), each wait
+must log the cue (the pattern on the scoop inserts, the HUD object up, no banner) and the play's start must log it
+ending; the rig shot of the wait is the picture.
 
 PAD-1785's proof: a video mode started with the ball rolling waits for the ball before it takes the flippers -
 Godzilla LE 1.16 on a rig slot of its own, hidden and muted, the project built and booted by Try it.
@@ -76,7 +77,9 @@ def waits(rig, lines, got, replay):
     after = lines[[i for i, x in enumerate(lines) if got["waits"] and got["waits"] in x][-1] + 1:] if got["waits"] else []
     got["took_the_screen_while_rolling"] = [x[-200:] for x in after if re.search(
         r"the other modes of ours paused \(bits|the play starts|END steps", x)]
-    got["prompt"] = [x[-200:] for x in after if re.search(r"vm %s: (shows|no) .*SHOOT THE SCOOP" % VIDEO, x)]
+    got["prompt"] = [x[-200:] for x in after if re.search(
+        r"vm %s: (while it waits for the ball: [1-9]\d* scoop insert\(s\) run its light pattern: .*; its HUD object shows; "
+        r"no banner|its HUD object is up while it waits)" % VIDEO, x)]
     return bool(got["waits"] and "waits for the ball" in got["waits"] and not got["took_the_screen_while_rolling"])
 
 
@@ -121,8 +124,8 @@ def play(rig, run, r, how, out):
         time.sleep(6)
     got["lines"] = [x[-220:] for x in lines if re.search(r"vm %s|scoop|screen game|ball save|VIDEO SCOOP" % VIDEO, x)][-40:]
     want = "held in the scoop" if how == "scoop" else "in the shooter lane"
-    got["prompt_down"] = [x[-200:] for x in lines if re.search(r"vm %s: the prompt comes down" % VIDEO, x)]
-    got["ok"] = bool(got["waited_ok"] and got["prompt"] and got["prompt_down"] and got["held"] == want and got["same_as_native"] and got["heard"]
+    got["prompt_down"] = [x[-200:] for x in lines if re.search(r"vm %s: (the scoop cue ends|its HUD object comes down)" % VIDEO, x)]
+    got["ok"] = bool(got["waited_ok"] and len(got["prompt"]) >= 2 and len(got["prompt_down"]) >= 2 and got["held"] == want and got["same_as_native"] and got["heard"]
                      and "played 1" in got["heard"])
     time.sleep(10)
     for _ in range(3):                               # the ball the multiball left home: the next ball lights the shot

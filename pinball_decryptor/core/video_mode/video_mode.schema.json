@@ -2702,6 +2702,10 @@
         "can_turn_off": {
           "type": "boolean"
         },
+        "wait_banner": {
+          "type": "boolean",
+          "description": "PAD-1801: while the mode waits for the ball on the machine, a SHOOT THE SCOOP banner across the screen. Off unless set."
+        },
         "length_pct_min": {
           "type": "number",
           "maximum": 100,

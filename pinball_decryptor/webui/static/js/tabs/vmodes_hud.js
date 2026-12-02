@@ -364,6 +364,15 @@ export function StylePanel({ ed, ui }) {
           onCommit=${(v) => ed.editDoc("Most multiplier", (d) => { d.combo = Object.assign({}, d.combo || {}, { max: Math.round(v) }); })} />
       </div>
     <//>
+    <${Group} label="On the machine">
+      <${Check} label="Banner while it waits for the ball" checked=${!!(doc.operator || {}).wait_banner}
+        title="Puts SHOOT THE SCOOP across the screen while the mode waits for the ball. Off by default: the scoop's lights already show where to shoot."
+        onChange=${(v) => ed.editDoc((v ? "Turn on" : "Turn off") + " the waiting banner", (d) => {
+          d.operator = Object.assign({}, d.operator || {});
+          if (v) d.operator.wait_banner = true; else delete d.operator.wait_banner;
+          if (!Object.keys(d.operator).length) delete d.operator;
+        })} />
+    <//>
     <${Group} label="Particles" extra=${html`<${Select} title=${"Make a particle of your own, starting from a ready-made one"} sm value="" options=${[{ value: "", label: "New from…" }, ...PRESET_PARTICLES.map((k) => ({ value: k, label: k }))]}
         onChange=${(v) => v && newParticle(v)} />`}>
       <div class="vme-btns">

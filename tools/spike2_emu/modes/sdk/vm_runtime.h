@@ -375,13 +375,30 @@ static void vmr_save_renew(unsigned long now)
     }
 }
 
-/* PAD-1801: while the play waits for the ball the player is shown where to put it: a strip across the game's screen
- * (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the prompt font
- * the build packs first in the set (so it is on the GPU before the art), and the inserts the game names for its scoop
- * flashing. Both come down the moment the play starts or it ends unplayed. A game with no scoop we can hold a ball in
- * shows nothing: there the play starts only when a drained ball is served back to the shooter lane. */
+/* PAD-1801: while the play waits for the ball the player is shown where to put it, the way the other custom modes
+ * show theirs. The inserts the game names for its scoop run a light pattern of their own: a quick chase along them
+ * twice, then two flashes of them all and a beat dark, over and over - nothing the game lights there looks like it.
+ * On a game whose HUD takes a mode's own (Godzilla) the mode's HUD object is up too: its title, SHOOT THE SCOOP and
+ * its badge at the screen's edges. A banner across the screen comes only when the mode's maker asks for it
+ * (operator.wait_banner: VM_OP_WAIT_BANNER; the build then packs the prompt font first in the set, so it is on the
+ * GPU before the art). All of it comes down the moment the play starts or it ends unplayed. A game with no scoop we
+ * can hold a ball in shows none of it. */
+#ifndef VM_OP_WAIT_BANNER
+#define VM_OP_WAIT_BANNER 0
+#endif
 #define VMR_PROMPT_WORDS "SHOOT THE SCOOP"
 #define VMR_PROMPT_RGB PM_RGB(255, 210, 40)
+#define VMR_CUE_CHASE_RGB PM_RGB(0, 190, 255)
+#define VMR_CUE_FLASH_RGB PM_RGB(255, 255, 255)
+#define VMR_CUE_STEP_MS 90ul
+#define VMR_CUE_LAMPS 8
+#define VMR_HUD "PadMode_" VM_FOLDER "_Hud"
+static int vmr_cue_lamp[VMR_CUE_LAMPS], vmr_cue_n;
+static unsigned vmr_cue_said[VMR_CUE_LAMPS];
+static void *vmr_hud;                     /* the mode's HUD object (0 = not found yet, or this card has none) */
+static int vmr_hud_shown = -1;
+static unsigned vmr_hud_tries;
+
 static int vmr_has_scoop(const char *s)   /* "SCOOP" in an insert's name, any case */
 {
     static const char w[] = "SCOOP";
@@ -393,44 +410,50 @@ static int vmr_has_scoop(const char *s)   /* "SCOOP" in an insert's name, any ca
     return 0;
 }
 
+/* scoop insert k's colour t ms into the pattern: the chase (two passes, one insert at a time), then two flashes */
+static unsigned vmr_cue_rgb(int k, unsigned long t)
+{
+    unsigned long chase = VMR_CUE_STEP_MS * (unsigned long)vmr_cue_n * 2ul, f;
+    t %= chase + 700ul;
+    if (t < chase) return (int)((t / VMR_CUE_STEP_MS) % (unsigned long)vmr_cue_n) == k ? VMR_CUE_CHASE_RGB : 0;
+    f = t - chase;
+    return f < 120ul || (f >= 240ul && f < 360ul) ? VMR_CUE_FLASH_RGB : 0;
+}
+
+/* every tick: find the mode's HUD object (built visible: hidden the moment it is found) and show it only while the
+ * play waits for the ball */
+static void vmr_hud_tick(void)
+{
+    int want;
+    if (!vmr_hud) {
+        void *n;
+        if (!pm_can(PM_CAN_SCREENS) || (vmr_hud_tries++ % 30u) != 0) return;
+        vmr_hud = pm_node("hud", VMR_HUD);
+        if (!vmr_hud) return;
+        n = pm_node("hud", VMR_HUD "." VMR_HUD "_Timer2");
+        if (n) pm_show(n, 0);
+        n = pm_text("hud", VMR_HUD "." VMR_HUD "_Timer." VMR_HUD "_Timer_Num");
+        if (n) pm_set_text(n, " ");
+        vmr_hud_shown = -1;
+    }
+    want = vmr_waiting && vmr_prompt_up > 0;
+    if (want == vmr_hud_shown) return;
+    pm_show(vmr_hud, want);
+    if (want || vmr_hud_shown > 0) pm_log("vm %s: its HUD object %s", VM_FOLDER, want ? "is up while it waits" : "comes down");
+    vmr_hud_shown = want;
+}
+
 static float vmr_fit(const char *s, float size, float room)   /* the size that keeps s inside room */
 {
     float w = pm_gfx_text_width(vmr_prompt_font, s, size);
     return w > room && w > 0 ? size * room / w : size;
 }
 
-static void vmr_prompt_show(void)
+static void vmr_banner(unsigned long now)  /* the banner, when the mode asked for it */
 {
-    unsigned long now = pm_ms(), ph;
     float W = (float)vmr_e.doc.stage_w, H = (float)vmr_e.doc.stage_h, y0, bh, a;
-    if (vmr_prompt_up < 0) return;
-    if (!vmr_prompt_up) {
-        int i, n = pm_lamp_count(), k = 0;
-        unsigned o = 0;
-        if (!pm_can(PM_CAN_SCOOP)) {
-            vmr_prompt_up = -1;
-            pm_log("vm %s: no SHOOT THE SCOOP prompt - this game has no scoop to hold the ball in", VM_FOLDER);
-            return;
-        }
-        vmr_prompt_lamps[0] = 0;
-        for (i = 0; i < n; i++) {
-            const char *nm = pm_lamp_at(i, 0);
-            unsigned L = 0;
-            if (!vmr_has_scoop(nm)) continue;
-            while (nm[L]) L++;
-            if (o + L + 2 >= sizeof vmr_prompt_lamps) break;
-            if (o) vmr_prompt_lamps[o++] = ',';
-            while (*nm) vmr_prompt_lamps[o++] = *nm++;
-            vmr_prompt_lamps[o] = 0;
-        }
-        if (o) k = pm_lamp_set(vmr_prompt_lamps, VMR_PROMPT_RGB, PM_LAMP_BLINK, 300);
-        if (!k) vmr_prompt_lamps[0] = 0;
-        vmr_prompt_up = 1;
-        pm_log("vm %s: shows SHOOT THE SCOOP while it waits for the ball (%s; %d scoop insert(s) flash%s%s)", VM_FOLDER,
-               vmr_prompt_font ? "on the screen" : "NO prompt font in the set: no words on the screen", k,
-               k ? ": " : "", vmr_prompt_lamps);
-    }
-    if (!vmr_prompt_font || W < 16 || H < 16 || !pm_gfx_begin()) return;
+    unsigned long ph;
+    if (!VM_OP_WAIT_BANNER || !vmr_prompt_font || W < 16 || H < 16 || !pm_gfx_begin()) return;
     ph = (now - vmr_began) % 1000ul;      /* the words breathe once a second */
     a = 0.4f + 0.6f * (float)(ph < 500ul ? ph : 1000ul - ph) / 500.0f;
     y0 = H * 0.60f; bh = H * 0.30f;
@@ -445,6 +468,48 @@ static void vmr_prompt_show(void)
     pm_gfx_end();
 }
 
+static void vmr_prompt_show(void)
+{
+    unsigned long now = pm_ms();
+    int i;
+    if (vmr_prompt_up < 0) return;
+    if (!vmr_prompt_up) {
+        int n = pm_lamp_count();
+        unsigned o = 0;
+        if (!pm_can(PM_CAN_SCOOP)) {
+            vmr_prompt_up = -1;
+            pm_log("vm %s: no scoop cue - this game has no scoop to hold the ball in", VM_FOLDER);
+            return;
+        }
+        vmr_prompt_lamps[0] = 0;
+        vmr_cue_n = 0;
+        for (i = 0; i < n && vmr_cue_n < VMR_CUE_LAMPS; i++) {
+            const char *nm = pm_lamp_at(i, 0);
+            unsigned L = 0;
+            if (!vmr_has_scoop(nm)) continue;
+            while (nm[L]) L++;
+            if (o + L + 2 >= sizeof vmr_prompt_lamps) break;
+            if (o) vmr_prompt_lamps[o++] = ',';
+            while (*nm) vmr_prompt_lamps[o++] = *nm++;
+            vmr_prompt_lamps[o] = 0;
+            vmr_cue_said[vmr_cue_n] = 0xffffffffu;
+            vmr_cue_lamp[vmr_cue_n++] = i;
+        }
+        vmr_prompt_up = 1;
+        pm_log("vm %s: while it waits for the ball: %d scoop insert(s) run its light pattern%s%s; %s; %s", VM_FOLDER,
+               vmr_cue_n, vmr_cue_n ? ": " : "", vmr_prompt_lamps,
+               vmr_hud ? "its HUD object shows" : "no HUD object on this card",
+               !VM_OP_WAIT_BANNER ? "no banner (the mode did not ask for one)"
+               : vmr_prompt_font ? "the SHOOT THE SCOOP banner is on the screen"
+               : "a banner was asked for, but the set has no prompt font");
+    }
+    for (i = 0; i < vmr_cue_n; i++) {         /* only a change reaches the game */
+        unsigned c = vmr_cue_rgb(i, now - vmr_began);
+        if (c != vmr_cue_said[i]) { pm_lamp_paint(vmr_cue_lamp[i], c); vmr_cue_said[i] = c; }
+    }
+    vmr_banner(now);
+}
+
 static void vmr_prompt_hide(const char *why)
 {
     int was = vmr_prompt_up;
@@ -452,8 +517,10 @@ static void vmr_prompt_hide(const char *why)
     if (was <= 0) return;
     if (vmr_prompt_lamps[0]) pm_lamp_release(vmr_prompt_lamps);
     vmr_prompt_lamps[0] = 0;
-    pm_gfx_clear();
-    pm_log("vm %s: the prompt comes down - %s", VM_FOLDER, why);
+    vmr_cue_n = 0;
+    if (VM_OP_WAIT_BANNER) pm_gfx_clear();
+    vmr_hud_tick();
+    pm_log("vm %s: the scoop cue ends - %s", VM_FOLDER, why);
 }
 
 /* 1 = the play has the screen (or the game would not wait, and it plays on under the mode) */
@@ -664,6 +731,7 @@ static void vmr_tick(void)
     unsigned long now = pm_ms(), due;
     int k, more = 1;
     pa_tick(&vmr_own);
+    vmr_hud_tick();                       /* PAD-1801: the mode's HUD object, up only while it waits */
     if (now - vmr_last_check >= 250) {
         vmr_last_check = now;
         if (!vmr_on && pm_trigger(VM_FOLDER ".start")) vmr_begin("Start mode now", 1, 0);

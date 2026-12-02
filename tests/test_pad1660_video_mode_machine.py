@@ -61,11 +61,13 @@ def test_build_writes_the_code_mode(tmp_path):
     got = gfx_set.read((md / "machine" / (SLUG + ".padgfx")).read_bytes())
     names = [p["name"] for p in got["pictures"]]
     stamp = json.loads((md / "machine" / VMB.STAMP).read_text(encoding="utf-8"))
-    # PAD-1801: the prompt's font first (on the GPU before the art), then the art, then the engine's font sheets
-    assert names[0] == VMB.PROMPT_FONT and [f["name"] for f in got["fonts"]] == [VMB.PROMPT_FONT]
-    assert got["fonts"][0]["picture"] == 0 and {ord(c) for c in "SHOOT THE SCOOP"} <= set(got["fonts"][0]["glyphs"])
-    assert names[1:11] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
-    assert stamp["pictures"] == len(names) - 1
+    # the art, then the engine's font sheets; PAD-1801: no banner asked for, so no prompt font
+    assert names[:10] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
+    assert got["fonts"] == [] and stamp["pictures"] == len(names)
+    assert "#define VM_OP_WAIT_BANNER 0" in data
+    # PAD-1801: its HUD object (title, SHOOT THE SCOOP, its badge), kept off the progress panel
+    assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR"},
+                        "progress": False}
     # a code mode to every route; the set goes beside mode.so; the Modes tab lists it as the video mode it is
     assert SLUG in CM.code_slugs(str(proj))
     from pinball_decryptor.plugins.stern import mode_tryit as MT
@@ -73,6 +75,18 @@ def test_build_writes_the_code_mode(tmp_path):
     assert VMB.set_files(str(proj), SLUG) == [(SLUG + ".padgfx", str(md / "machine" / (SLUG + ".padgfx")))]
     # nothing changed: nothing written; the document changed: built again
     assert VMB.refresh(str(proj)) == []
+    # PAD-1801: the banner asked for: the prompt font goes first in the set (on the GPU before the art)
+    doc_path = md / "video_mode.json"
+    d = json.loads(doc_path.read_text(encoding="utf-8"))
+    d.setdefault("operator", {})["wait_banner"] = True
+    doc_path.write_text(json.dumps(d), encoding="utf-8")
+    assert VMB.refresh(str(proj)) == [SLUG]
+    assert "#define VM_OP_WAIT_BANNER 1" in (md / "machine" / "vm_data.h").read_text(encoding="utf-8")
+    got = gfx_set.read((md / "machine" / (SLUG + ".padgfx")).read_bytes())
+    names = [p["name"] for p in got["pictures"]]
+    assert names[0] == VMB.PROMPT_FONT and [f["name"] for f in got["fonts"]] == [VMB.PROMPT_FONT]
+    assert got["fonts"][0]["picture"] == 0 and {ord(c) for c in "SHOOT THE SCOOP"} <= set(got["fonts"][0]["glyphs"])
+    assert names[1:11] == ["a%d" % i for i in range(10)]
     doc = json.loads((md / "video_mode.json").read_text(encoding="utf-8"))
     doc["title"] = "Night Harbour Two"
     (md / "video_mode.json").write_text(json.dumps(doc), encoding="utf-8")
@@ -189,13 +203,25 @@ def desk(tmp_path_factory):
         pytest.skip("no native engine build here")
     dump = tmp / "dump"
     dump.mkdir()
-    return {"exe": str(exe), "pack": str(pack), "vmrun": vmrun, "dump": dump, "tmp": tmp}
+    # PAD-1801: the same mode with the waiting banner asked for (operator.wait_banner)
+    bmd = tmp / "banner" / SLUG
+    shutil.copytree(str(md / "machine"), str(bmd / "machine"))
+    shutil.copy(str(md / (SLUG + ".c")), str(bmd / (SLUG + ".c")))
+    vd = bmd / "machine" / "vm_data.h"
+    vd.write_text(vd.read_text(encoding="utf-8").replace("#define VM_OP_WAIT_BANNER 0", "#define VM_OP_WAIT_BANNER 1"),
+                  encoding="utf-8")
+    r = subprocess.run([cc, "-std=gnu17", "-O1", "-Wall", "-Wno-unused-parameter", "-I", str(SDK), "-o",
+                        str(tmp / "desk_banner"), str(SDK / "examples" / "desk_harness.c"), str(bmd / (SLUG + ".c"))],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-3000:]
+    return {"exe": str(exe), "banner_exe": str(tmp / "desk_banner"), "pack": str(pack), "vmrun": vmrun, "dump": dump,
+            "tmp": tmp}
 
 
-def _run(desk, *args, env=None):
+def _run(desk, *args, env=None, exe="exe"):
     env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), **(env or {}))
     # PAD-1785: the ball waits in the shooter lane (a play begun with it rolling waits for it: the tests below)
-    return subprocess.run([desk["exe"], "new_game", "secs", "1", "lane", "1"] + [str(a) for a in args], capture_output=True,
+    return subprocess.run([desk[exe], "new_game", "secs", "1", "lane", "1"] + [str(a) for a in args], capture_output=True,
                           text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
 
 
@@ -299,34 +325,64 @@ def test_desk_mid_ball_in_a_multiball_it_waits_for_one_ball_and_saves_none(desk)
     assert "SCREENGAME ON" in tail and "the ball held in the scoop" in tail
 
 
-# ---- PAD-1801: while the play waits for the ball the player is told where to put it: SHOOT THE SCOOP on the screen
-# (over the game's, not covering it) and the scoop's inserts flashing, both gone the moment the play starts ----
+# ---- PAD-1801: while the play waits for the ball the player is told where to put it, as the other custom modes do:
+# the scoop's inserts run a light pattern of their own and (Godzilla) the mode's HUD object is up, all of it gone the
+# moment the play starts. A banner across the screen only when the mode's maker asked for it. ----
 
-def test_desk_while_it_waits_it_shows_shoot_the_scoop_and_flashes_the_scoop(desk):
-    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3)
+PAINTS = {"HARNESS_PLACES": "1", "HARNESS_PAINT_LOG": "1"}
+SCOOPS = ["SCOOP BB-BATTLE", "SCOOP BB-GODZILLA PWR UP", "SCOOP BB-SUMMON ALLY", "SCOOP BB MECHA SPOT"]
+
+
+def test_desk_while_it_waits_the_scoop_runs_its_pattern_and_the_hud_object_is_up(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3, env=PAINTS)
     head, tail = _before(log, ">> scoop")
-    assert re.search(r"vm night_harbour: shows SHOOT THE SCOOP while it waits for the ball \(on the screen; 4 scoop "
-                     r"insert\(s\) flash: SCOOP BB-BATTLE,SCOOP BB-GODZILLA PWR UP,SCOOP BB-SUMMON ALLY,SCOOP BB MECHA SPOT\)",
+    assert re.search(r"vm night_harbour: while it waits for the ball: 4 scoop insert\(s\) run its light pattern: "
+                     + ",".join(SCOOPS) + r"; its HUD object shows; no banner \(the mode did not ask for one\)",
                      head), head[-2500:]
+    paints = re.findall(r"PAINT (.+?) (\w{6}) ", head)
+    assert {n for n, _c in paints} == set(SCOOPS)
+    lit = [n for n, c in paints if c == "00beff"]                     # the chase: one insert at a time, in turn
+    assert lit[:8] == SCOOPS * 2, lit[:8]
+    assert ("SCOOP BB-BATTLE", "ffffff") in paints                    # then two flashes of them all
+    assert "GFXTEXT" not in log and "GFX COVER" not in head            # no banner: the game's screen as it is
+    assert "SHOW PadMode_night_harbour_Hud 1" in head
+    assert "vm night_harbour: its HUD object is up while it waits" in head
+    end = tail.index("vm night_harbour: the scoop cue ends - the play starts")
+    assert end < tail.index("vm night_harbour: the play starts ")
+    assert "SHOW PadMode_night_harbour_Hud 0" in tail[:end]
+    assert "LAMP OFF SCOOP BB-BATTLE" in tail[:end]                   # the game has its inserts back
+    assert "PAINT" not in tail[end:]
+
+
+def test_desk_the_hud_object_is_hidden_until_it_waits(desk):
+    log = _run(desk, "lane", 0, "secs", 2, "trigger", "night_harbour.start", "secs", 2)
+    before = log.split("vm night_harbour: begins", 1)[0]
+    assert "SHOW PadMode_night_harbour_Hud 0" in before and "SHOW PadMode_night_harbour_Hud 1" not in before
+    assert "SHOW PadMode_night_harbour_Hud.PadMode_night_harbour_Hud_Timer2 0" in before
+
+
+def test_desk_the_banner_only_when_the_mode_asks_for_it(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3, exe="banner_exe")
+    head, tail = _before(log, ">> scoop")
+    assert "the SHOOT THE SCOOP banner is on the screen" in head, head[-2500:]
     words = re.findall(r"GFXTEXT font \d+ at [\d.]+,[\d.]+ size [\d.]+ rgb (\w+) alpha ([\d.]+): (.*)", head)
     assert ("ffd228", "SHOOT THE SCOOP") in [(w[0], w[2]) for w in words], words[-4:]
     assert len({w[1] for w in words if w[2] == "SHOOT THE SCOOP"}) > 1    # it pulses
     assert "GFX COVER 1" not in head                                  # the game's screen still shows
-    assert "the prompt comes down" not in head
-    down = tail.index("vm night_harbour: the prompt comes down - the play starts")
-    assert down < tail.index("vm night_harbour: the play starts ")
+    end = tail.index("vm night_harbour: the scoop cue ends - the play starts")
     assert "GFX CLEAR" in tail[:tail.index("vm night_harbour: the play starts ")]
-    assert "SHOOT THE SCOOP" not in tail[down:]
+    assert "SHOOT THE SCOOP" not in tail[end:]
 
 
-def test_desk_the_prompt_comes_down_when_it_ends_unplayed(desk):
-    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2)
-    assert "shows SHOOT THE SCOOP" in log
-    assert "vm night_harbour: the prompt comes down - it ended unplayed" in log
-    assert "GFXTEXT" not in log.split("the prompt comes down", 1)[1]
+def test_desk_the_cue_ends_when_it_ends_unplayed(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2, env=PAINTS)
+    assert "run its light pattern" in log
+    assert "vm night_harbour: the scoop cue ends - it ended unplayed" in log
+    after = log.split("the scoop cue ends", 1)[1]
+    assert "PAINT" not in after and "SHOW PadMode_night_harbour_Hud 1" not in after
 
 
-def test_desk_no_prompt_when_the_ball_is_already_held(desk):
-    log = _run(desk, "trigger", "night_harbour.start", "secs", 2)
+def test_desk_no_cue_when_the_ball_is_already_held(desk):
+    log = _run(desk, "trigger", "night_harbour.start", "secs", 2, env=PAINTS)
     assert "vm night_harbour: the play starts" in log, log[-2000:]
-    assert "SHOOT THE SCOOP" not in log and "the prompt comes down" not in log
+    assert "run its light pattern" not in log and "PAINT" not in log and "SHOW PadMode_night_harbour_Hud 1" not in log

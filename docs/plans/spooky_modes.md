@@ -801,3 +801,8 @@ text panel). The last ticket brings the rest of the keys to every runtime.
 
 Out: Total Nuclear Annihilation (no key), America's Most Haunted (no PIC
 program on its card).
+
+## PAD-1806: replay a machine game
+
+The Godot runtime records each game's switches and puts them on the machine's USB stick (`pad_logs/`); the
+Emulate Spooky tab replays them on a rig. `spooky_replay_pad1806.md`.

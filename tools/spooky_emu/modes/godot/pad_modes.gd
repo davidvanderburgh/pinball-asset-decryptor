@@ -68,6 +68,8 @@ const NOT_PLAYFIELD := ["trough", "shooter", "plunge", "launch", "flipper", "sta
 func plog(msg: String) -> void:
 	var line := "%s %s" % [Time.get_datetime_string_from_system(), msg]
 	print("PADMODES: " + line)
+	if trace_in_game:      # PAD-1806: the game's mode lines go in its trace too, on its clock
+		trace_buf.append("[mode] %d ms %s" % [Time.get_ticks_msec(), msg])
 	var f: FileAccess
 	if FileAccess.file_exists(log_path):
 		f = FileAccess.open(log_path, FileAccess.READ_WRITE)
@@ -102,6 +104,7 @@ func _ready() -> void:
 	Game.tilt_warning.connect(_on_tilt)
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	Game.quick_clip.connect(_on_quick_clip)
+	_trace_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
 		all.size(), Modes.all_modes.size()])
 
@@ -1123,6 +1126,10 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if trace_in_game:
+		_trace_scores_now()      # the game empties its players before game_ended
+		if Time.get_ticks_msec() - trace_flushed_at >= TRACE_FLUSH_MS:
+			_trace_flush()       # a machine switched off mid-ball keeps all but the last 2 s
 	if not voices.is_empty():
 		_watch_voices()
 	if not all.is_empty():
@@ -1349,3 +1356,166 @@ func write_port(scored = null) -> void:
 	f.close()
 	plog("port report written to %s: %d switches, %d lamps, %d sounds (%d voice), %d game modes, %d fonts" % [
 		port_path, sw.size(), lamps.size(), voice.size() + effects.size(), voice.size(), gm.size(), fl.size()])
+
+
+# ------------------------------------------------------------------ the input trace (PAD-1806)
+# Every switch edge of each game (Warden.sw_active / sw_inactive: the board's own numbers, the ones
+# the rig's control socket takes), the switches closed as it starts, each ball's end with the
+# scores, the game's end, and this runtime's own mode lines - all on Time.get_ticks_msec(), in the
+# lines Stern's runtime writes (tools/spike2_emu/modes/sdk/MODE_SDK.md "The input trace"), so the
+# Emulate tab's Replay a machine game plays it on the rig. Written to /game/logs/pad_input_trace at
+# each ball's end, the game's end and every 2 s between; past 2 MB it moves to .1 at the next game's start. At the
+# game's end, with a USB stick in (/game/media, where the game itself copies its error log), the
+# trace, the mode log and the settings as the game found them (copied aside as it starts) go on the
+# stick in pad_logs/. pad/modes/no_input_trace
+# turns it off.
+const TRACE_MAX := 2 * 1024 * 1024
+const TRACE_LEAD_MS := 15000
+const TRACE_FLUSH_MS := 2000
+const SETTINGS_AT_START := "/game/logs/pad_game_settings"
+const TRACE_KEY := "looney"          # the rig's name for the title (spktitles.py)
+const STICK := "/game/media"
+const SETTINGS_DIRS := ["/game/code/config", "/game/audits", "/game/game_settings"]
+var trace_on := false
+var trace_path := "/game/logs/pad_input_trace"
+var trace_lead := []                 # [[ms, line]]: edges outside a game, the last TRACE_LEAD_MS
+var trace_buf := PackedStringArray()
+var trace_in_game := false
+var trace_game := 0
+var trace_balls := 0
+var trace_scores := [0, 0, 0, 0]
+var trace_us := 0                    # what writing it cost, in microseconds
+var trace_flushed_at := 0
+
+
+func _trace_join() -> void:
+	if FileAccess.file_exists(dir.path_join("no_input_trace")):
+		plog("input trace: off (%s/no_input_trace)" % dir)
+		return
+	if OS.has_environment("PAD_INPUT_TRACE"):
+		trace_path = OS.get_environment("PAD_INPUT_TRACE")
+	trace_on = true
+	Warden.sw_active.connect(func(sw): _trace_edge(sw, true))
+	Warden.sw_inactive.connect(func(sw): _trace_edge(sw, false))
+	Game.game_started.connect(_trace_game_start)
+	Game.ball_ending.connect(_trace_ball_end)
+	Game.game_ended.connect(_trace_game_over)
+	plog("input trace: every switch edge of each game to %s" % trace_path)
+
+
+func _trace_edge(sw, on: bool) -> void:
+	var ms := Time.get_ticks_msec()
+	var line := "[sw] %d ms %s%dh" % [ms, "+" if on else "-", int(sw)]
+	if trace_in_game:
+		trace_buf.append(line)
+		if trace_buf.size() >= 6000:
+			_trace_flush()
+		return
+	trace_lead.append([ms, line])
+	while not trace_lead.is_empty() and ms - trace_lead[0][0] > TRACE_LEAD_MS:
+		trace_lead.pop_front()
+
+
+func _trace_scores_now() -> void:
+	if Game.players.is_empty():
+		return
+	var s := [0, 0, 0, 0]
+	for n in range(mini(4, Game.players.size())):
+		s[n] = int(Game.players[n].data.score)
+	trace_scores = s
+
+
+func _trace_game_start() -> void:
+	if trace_in_game:
+		_trace_game_over(true)
+	var t0 := Time.get_ticks_usec()
+	if FileAccess.file_exists(trace_path):
+		var f := FileAccess.open(trace_path, FileAccess.READ)
+		if f and f.get_length() > TRACE_MAX:
+			f.close()
+			DirAccess.rename_absolute(trace_path, trace_path + ".1")
+	trace_us = Time.get_ticks_usec() - t0
+	var ms := Time.get_ticks_msec()
+	trace_game += 1
+	trace_balls = 0
+	trace_scores = [0, 0, 0, 0]
+	trace_in_game = true
+	trace_buf = PackedStringArray()
+	for e in trace_lead:
+		trace_buf.append(e[1])
+	trace_lead.clear()
+	trace_buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..127, spooky godot" % [
+		ms, trace_game, int(Time.get_unix_time_from_system()), TRACE_KEY, str(Game.version)])
+	var closed := []
+	var st = Warden.switch_states
+	for n in (st.keys() if st is Dictionary else range(st.size())):
+		if int(st[n]) == 1:
+			closed.append(str(n))
+	trace_buf.append("[swstate] %d ms closed %s" % [ms, ",".join(closed)])
+	trace_flushed_at = ms
+	# the settings as this game found them, for its replay (the game's end has changed its audits)
+	var sets := ""
+	for d in SETTINGS_DIRS:
+		sets += " '%s'" % d
+	# a Godot game keeps its settings and audits in user:// (Looney Tunes: app_userdata/GDToons/*.cfg)
+	var user_dir := OS.get_user_data_dir()
+	var user_to := SETTINGS_AT_START.path_join("user").path_join(user_dir.get_file())
+	OS.create_process("/bin/sh", ["-c", ("rm -rf '%s'; mkdir -p '%s' || exit 0; " +
+		"for s in%s; do [ -d \"$s\" ] && cp -rf \"$s\" '%s/'; done; " +
+		"mkdir -p '%s' && cp -f '%s'/*.cfg '%s/' 2>/dev/null; true") % [
+		SETTINGS_AT_START, SETTINGS_AT_START, sets, SETTINGS_AT_START, user_to, user_dir, user_to]])
+
+
+func _trace_ball_end() -> void:
+	if not trace_in_game:
+		return
+	_trace_scores_now()
+	trace_balls += 1
+	trace_buf.append("[trace] %d ms ball_end %d player %d scores %d %d %d %d" % [Time.get_ticks_msec(),
+		trace_balls, Game.current_player_index + 1, trace_scores[0], trace_scores[1], trace_scores[2],
+		trace_scores[3]])
+	_trace_flush()
+
+
+func _trace_game_over(cut := false) -> void:
+	if not trace_in_game:
+		return
+	_trace_scores_now()
+	trace_buf.append("[trace] %d ms game %d over%s scores %d %d %d %d" % [Time.get_ticks_msec(), trace_game,
+		" (cut short)" if cut else "", trace_scores[0], trace_scores[1], trace_scores[2], trace_scores[3]])
+	_trace_flush()
+	trace_in_game = false
+	plog("input trace: game %d written, %d ms of writing" % [trace_game, trace_us / 1000])
+	_trace_to_stick()
+
+
+func _trace_flush() -> void:
+	if trace_buf.is_empty():
+		return
+	var t0 := Time.get_ticks_usec()
+	var f: FileAccess
+	if FileAccess.file_exists(trace_path):
+		f = FileAccess.open(trace_path, FileAccess.READ_WRITE)
+		if f:
+			f.seek_end()
+	else:
+		f = FileAccess.open(trace_path, FileAccess.WRITE)
+	if f:
+		f.store_string("\n".join(trace_buf) + "\n")
+		f.close()
+	trace_buf = PackedStringArray()
+	trace_flushed_at = Time.get_ticks_msec()
+	trace_us += Time.get_ticks_usec() - t0
+
+
+func _trace_to_stick() -> void:
+	# in the background (a stick is slow); only when a stick is mounted there, never onto the disk below it
+	var dest := STICK.path_join("pad_logs")
+	var sh := ("grep -q ' %s ' /proc/mounts || exit 0; D='%s'; mkdir -p \"$D\" || exit 0; " +
+		"cp -f '%s' \"$D/\" 2>/dev/null; cp -f '%s.1' \"$D/\" 2>/dev/null; cp -f '%s' \"$D/pad_modes.log\" 2>/dev/null; " +
+		"rm -rf \"$D/settings\"; [ -d '%s' ] && cp -rf '%s' \"$D/settings\"; " +
+		"printf 'title %s\nversion %s\nruntime godot\n' > \"$D/info.txt\"; sync") % [
+		STICK, dest, trace_path, trace_path, log_path, SETTINGS_AT_START, SETTINGS_AT_START, TRACE_KEY,
+		str(Game.version)]
+	var pid := OS.create_process("/bin/sh", ["-c", sh])
+	plog("input trace: to the USB stick (%s), pid %d" % [dest, pid])

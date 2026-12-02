@@ -31,7 +31,20 @@ BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
 SETTINGS_TAR = "nv.tar"
 
-START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches 1\.\.(\d+)")
+#: a game's start. Stern's runtime counts switches from 1; Spooky's (PAD-1806) from 0 and says which runtime wrote it
+START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches (\d+)\.\.(\d+)"
+                   r"(?:, spooky (\w+))?")
+#: a Spooky runtime's own mode line, in the game's trace on its clock (PAD-1806)
+MODE_LINE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
+#: Spooky: what the runtime puts on the USB stick at a game's end, in pad_logs/ (PAD-1806)
+SPOOKY_DIR = "pad_logs"
+SPOOKY_TRACES = ("pad_input_trace.1", "pad_input_trace")
+SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log")
+#: the stick's settings/<name> and where it lives under the game's /game
+SPOOKY_SETTINGS = {"config": "code/config", "audits": "audits", "game_settings": "game_settings",
+                   "user": "@user"}   # @user: a Godot game's user:// files, by its folder name (GDToons/...)
+#: the most settings a replay takes from a stick
+SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
@@ -45,9 +58,10 @@ class ReplayError(Exception):
 
 
 class Game(collections.namedtuple("Game", "index title version started start_ms end_ms scores balls edges "
-                                          "complete lines")):
+                                          "complete lines runtime")):
     """One game of a machine's input trace. *lines*: the trace's own lines of it, the lead before its start
-    included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first)."""
+    included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first);
+    *runtime*: the Spooky runtime that wrote it (unity, godot, proc), '' for Stern."""
 
     @property
     def seconds(self):
@@ -82,7 +96,7 @@ def games_in(text, first_index=0):
                 close(cur["last"], cur["scores"], False)
             ms = int(mm.group(1))
             g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
-                     0, 0, False, [])
+                     0, 0, False, [], mm.group(8) or "")
             cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
                        edges=len(lead))
             lead.clear()
@@ -114,10 +128,84 @@ def games_in(text, first_index=0):
 
 
 Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title")
+#: a Spooky machine's logs (PAD-1806): *settings* is {path under /game: bytes}, from the stick's settings/
+SpookyLogs = collections.namedtuple("SpookyLogs", "path games build padmode settings mode_log machine_title info")
+
+
+def _spooky_files(path):
+    """{name under pad_logs/: bytes} of a Spooky stick's pad_logs (the folder, any file in it, the stick, or a zip
+    of any of those), or None when *path* is none of them."""
+    out, total = {}, 0
+    if os.path.isfile(path) and not zipfile.is_zipfile(path):
+        path = os.path.dirname(path)
+    if os.path.isdir(path):
+        if os.path.isdir(os.path.join(path, SPOOKY_DIR)):
+            path = os.path.join(path, SPOOKY_DIR)
+        if not any(os.path.isfile(os.path.join(path, n)) for n in SPOOKY_TRACES + ("info.txt",)):
+            return None
+        for top, _dirs, files in os.walk(path):
+            for n in files:
+                full = os.path.join(top, n)
+                rel = os.path.relpath(full, path).replace(os.sep, "/")
+                total += os.path.getsize(full)
+                if total > SPOOKY_SETTINGS_MAX:
+                    raise ReplayError("That folder is too big to be the logs PAD puts on a USB stick.")
+                with open(full, "rb") as f:
+                    out[rel] = f.read()
+        return out
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = [n for n in z.namelist() if not n.endswith("/")]
+            base = None
+            for n in names:
+                parts = n.split("/")
+                if parts[-1] in SPOOKY_TRACES + ("info.txt",) and (len(parts) == 1 or parts[-2] == SPOOKY_DIR):
+                    base = "/".join(parts[:-1])
+                    break
+            if base is None:
+                return None
+            pre = base + "/" if base else ""
+            for n in names:
+                if n.startswith(pre) and ".." not in n.split("/"):
+                    total += z.getinfo(n).file_size
+                    if total > SPOOKY_SETTINGS_MAX:
+                        raise ReplayError("That zip is too big to be the logs PAD puts on a USB stick.")
+                    out[n[len(pre):]] = z.read(n)
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return out
+
+
+def _read_spooky(path, files):
+    def text(name):
+        return files[name].decode("utf-8", "replace") if name in files else ""
+    games = []
+    for name in SPOOKY_TRACES:
+        games += games_in(text(name), len(games))
+    info = {}
+    for line in text("info.txt").splitlines():
+        k, _, v = line.partition(" ")
+        if k:
+            info[k] = v.strip()
+    settings = {}
+    for rel, data in files.items():
+        parts = rel.split("/")
+        if len(parts) >= 3 and parts[0] == "settings" and parts[1] in SPOOKY_SETTINGS:
+            settings["/".join([SPOOKY_SETTINGS[parts[1]]] + parts[2:])] = data
+    mode_log = next((text(n) for n in SPOOKY_MODE_LOGS if n in files), "")
+    return SpookyLogs(path, games, None, "", settings or None, mode_log, info.get("title", ""), info)
+
+
+def is_spooky(logs):
+    return isinstance(logs, SpookyLogs)
 
 
 def read_logs(path):
-    """What a Grab logs zip holds for a replay: :class:`Logs`."""
+    """What a Grab logs zip holds for a replay: :class:`Logs`. A Spooky machine's logs (the pad_logs folder PAD's
+    runtime puts on a USB stick, or a zip of it; PAD-1806): :class:`SpookyLogs`."""
+    files = _spooky_files(path)
+    if files is not None:
+        return _read_spooky(path, files)
     try:
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
@@ -140,7 +228,8 @@ def read_logs(path):
             mode_log = text(MODE_LOG)
             padmode = text(PADMODE)
     except (OSError, zipfile.BadZipFile):
-        raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None
+        raise ReplayError("That is not a logs zip (Grab logs on the Network tab makes one) or the pad_logs folder "
+                          "PAD puts on a Spooky machine's USB stick.") from None
     mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
     return Logs(path, games, build if isinstance(build, dict) else None, padmode,
                 settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "")
@@ -150,6 +239,9 @@ def why_no_games(logs):
     """A sentence for a zip without a game to replay ('' when it has one)."""
     if logs.games:
         return ""
+    if is_spooky(logs):
+        return ("These logs have no games in them. PAD's modes put a game on the USB stick when it ends, so leave the "
+                "stick in the machine until the game is over.")
     if "input trace: every switch edge" in logs.mode_log:
         return "The machine records its games, but none was played before these logs were taken."
     if "input trace: off" in logs.mode_log:
@@ -164,9 +256,35 @@ def _norm_version(v):
     return re.sub(r"[^0-9a-z]+", "_", str(v).lower()).strip("_")
 
 
+def spooky_update_candidates(game, also=()):
+    """Spooky updates among *also* that are this game's title and version (PAD-1806): the file's name holds the
+    version's digits, and the title's rig key or one of its names (``2025.10.08.looney``, ``code_H78.pkg``)."""
+    want_v = re.sub(r"[^0-9]+", "", str(game.version))
+    names = {game.title.lower()} | {n.lower() for n in SPOOKY_TITLE_NAMES.get(game.title, ())}
+    out, seen = [], set()
+    for p in also:
+        if not p or p in seen or not os.path.isfile(p):
+            continue
+        seen.add(p)
+        base = os.path.basename(str(p)).lower()
+        flat = re.sub(r"[^0-9a-z]+", "_", base)
+        if any(n in flat for n in names) and (not want_v or want_v in re.sub(r"[^0-9]+", "", base)):
+            out.append(p)
+    return out
+
+
+#: the names a Spooky title's updates go by, beside its rig key (spktitles.py)
+SPOOKY_TITLE_NAMES = {"looney": ("looney", "legends_of_tera", "lt"), "h78": ("h78", "halloween"),
+                      "um": ("um", "ultraman"), "ed": ("ed", "evil_dead"), "tcm": ("tcm", "chainsaw"),
+                      "bj": ("bj", "beetlejuice"), "scooby": ("scooby",), "rm": ("rm", "rick"),
+                      "ac": ("ac", "alice", "acnc")}
+
+
 def card_candidates(logs, game, also=()):
     """Card images that are this game's title and version: the ones PAD wrote on the machine's card (build.json's
-    sources), then *also* (the library's), that exist here."""
+    sources), then *also* (the library's), that exist here. A Spooky game's: its updates (spooky_update_candidates)."""
+    if game.runtime:
+        return spooky_update_candidates(game, also)
     want_t, want_v = game.title.lower(), _norm_version(game.version)
     seen, out = set(), []
     srcs = [r.get("source") for r in (logs.build or {}).get("images") or () if isinstance(r, dict)]
@@ -182,7 +300,14 @@ def card_candidates(logs, game, also=()):
 
 def mode_log_part(mode_log, game, after_ms=AFTER_MS):
     """``[(ms, tag, text)]`` of the mode log in the game's time: the lines of the latest boot whose clock covers
-    the game's start, from the start to *after_ms* past its end."""
+    the game's start, from the start to *after_ms* past its end. A Spooky game's are in its own trace (PAD-1806)."""
+    if game.runtime:
+        out = []
+        for line in game.lines:
+            mm = MODE_LINE.match(line)
+            if mm:
+                out.append((int(mm.group(1)), "pad", mm.group(2)))
+        return out
     boots, cur, last = [], [], -1
     for line in mode_log.splitlines():
         mm = LOGLINE.match(line)
@@ -214,7 +339,11 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
     """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
     run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), switches.log (the game's trace)
     and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
-    *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own."""
+    *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own.
+    A Spooky game (PAD-1806): *card_wsl* is its update; the settings go to nvram/game/<path under /game>, and
+    *modes_dir* is the Try it overlay (spkreplayrun.sh hands it over as SPK_PAD_OVERLAY)."""
+    if game.runtime:
+        return _build_spooky(logs, game, dest, card_wsl, modes_dir)
     title = game.title
     nv = {}
     if logs.settings:
@@ -259,6 +388,45 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
                 names.append(n)
         info["modes"] = names
         info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+    with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f, indent=1)
+    return dest
+
+
+def _build_spooky(logs, game, dest, update_wsl, modes_dir):
+    import shutil
+    os.makedirs(dest, exist_ok=True)
+    nv = dict(logs.settings or {})
+    for rel, data in nv.items():
+        parts = rel.split("/")
+        if ".." in parts or not all(parts):
+            continue
+        where = "game"
+        if parts[0] == "@user":         # into the game's home on the rig (spkreplayrun.sh)
+            where, parts = "user", parts[1:]
+            if not parts:
+                continue
+        p = os.path.join(dest, "nvram", where, *parts)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(game.lines) + "\n")
+    with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines("%8d [%s] %s\n" % e for e in mode_log_part(logs.mode_log, game))
+    info = collections.OrderedDict([
+        ("version", 1), ("game", game.title), ("boot", "machine"), ("maker", "spooky"), ("started", game.started),
+        ("started_text", game.label()), ("update", update_wsl),
+        ("nvram", {"game": _sha1_tree(nv)} if nv else {}),
+        ("machine", collections.OrderedDict([
+            ("path", os.path.abspath(logs.path)), ("game", game.index), ("title", game.title),
+            ("version", game.version), ("runtime", game.runtime), ("start_ms", game.start_ms),
+            ("end_ms", game.end_ms), ("scores", list(game.scores)), ("complete", game.complete),
+            ("settings", bool(nv))])),
+    ])
+    if modes_dir and os.path.isdir(modes_dir):
+        shutil.copytree(modes_dir, os.path.join(dest, "pad"), dirs_exist_ok=True)
+        info["modes"] = sorted(os.listdir(modes_dir))
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return dest

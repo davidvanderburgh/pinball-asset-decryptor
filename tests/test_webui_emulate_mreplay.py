@@ -87,3 +87,66 @@ def test_a_replay_runs_and_is_compared(tmp_path, monkeypatch):
         assert rep["parted"]["machine"] == ["[mymode] shot 3 lit"] and rep["parted"]["replay"] == ["[mymode] shot 4 lit"]
         assert "part 2.0 s into the game" in rep["text"] and "scores match" in rep["text"]
         assert w.call(NS + ".mreplay_speed", 1) is False      # nothing to drive once it is over
+
+
+# ---------------------------------------------------------------- PAD-1806: the Emulate Spooky tab's card
+def test_spooky_card_replays_a_stick_game(tmp_path, monkeypatch):
+    from tests.test_machine_replay import SPK_TRACE, _stick
+    stick = _stick(tmp_path)
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    upd = lib / "2025.10.08.looney"
+    upd.write_bytes(b"x")
+    (lib / "2025.10.08.ed").write_bytes(b"x")
+    ns = "emulate_spooky"
+    with web_app(tmp_path, mfr="spooky") as w:
+        svc = w.window.service(ns)
+        st = lambda: w.state(ns).get("mreplay") or {}               # noqa: E731
+        assert st()["spooky"] is True and st()["speeds"] == []
+        w.run(lambda: svc.spooky_emulate_file_var.set(str(upd)))
+        monkeypatch.setattr("pinball_decryptor.webui.emulate_replay.replay_dir", lambda: str(tmp_path / "replays"))
+        monkeypatch.setattr(svc, "_mr_stage", lambda g, dest: (None, "runtime alone"))
+        cmds = []
+
+        def popen(cmd, **kw):
+            cmds.append(cmd)
+            out = svc._mr_paths["out"]
+            with open(os.path.join(out, "pad_input_trace"), "w") as f:
+                f.write(SPK_TRACE.replace("shot carrot lit", "shot fuse lit"))
+            script = ("print('[replay 1 ms] rig 2 (the title is the machine s)');"
+                      "print('[replay 2 ms] handing the game the record', flush=True); import time; time.sleep(3)")
+            return subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, **{k: v for k, v in kw.items() if k == "stdin"})
+        monkeypatch.setattr(svc, "_popen", popen)
+        w.answers[:] = [str(stick / "info.txt")]
+        w.call(ns + ".mreplay_pick")
+        _wait(w, lambda: st().get("card") == str(upd))
+        assert [g["label"] for g in st()["games"]] and st()["cards"] == [str(upd)]
+        assert w.call(ns + ".mreplay_start") is True
+        cmd = " ".join(str(c) for c in cmds[0])
+        assert "spkreplayrun.sh" in cmd and "--ctl" in cmd and "--state" in cmd
+        _wait(w, lambda: (st()["run"] or {}).get("slot") == 2 and st()["run"]["state"] == "running")
+        assert w.call(ns + ".mreplay_pause") is True and w.call(ns + ".mreplay_stop") is True
+        assert open(svc._mr_paths["ctl"]).read().split("\n")[:2] == ["pause", "stop"]
+        _wait(w, lambda: st()["report"] is not None)
+        rep = st()["report"]
+        assert rep["parted"]["machine"] == ["[pad] shot carrot lit"] and rep["parted"]["replay"] == ["[pad] shot fuse lit"]
+
+
+def test_spooky_update_names_no_card_when_missing(tmp_path):
+    from tests.test_machine_replay import _stick
+    stick = _stick(tmp_path)
+    with web_app(tmp_path, mfr="spooky") as w:
+        w.answers[:] = [str(stick)]
+        w.call("emulate_spooky.mreplay_pick")
+        _wait(w, lambda: (w.state("emulate_spooky").get("mreplay") or {}).get("games"))
+        r = w.state("emulate_spooky")["mreplay"]
+        assert r["cards"] == [] and "update file" in r["why"]
+
+
+def test_spooky_stage_runs_the_runtime_alone(tmp_path):
+    from pinball_decryptor.webui import emulate_replay as ER
+    upd = tmp_path / "2025.10.08.looney"
+    upd.write_bytes(b"x")
+    dest, what = ER.spooky_modes_stage(str(upd), str(tmp_path / "stage"))
+    assert os.path.isfile(os.path.join(dest, "pad_modes.gd")) and "without your modes" in what

@@ -13,6 +13,7 @@ import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../co
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
+import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
 
@@ -47,6 +48,7 @@ export default function EmulateSpooky() {
           <span class="small muted">${s.file_tip}</span>
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
+        ${s.mreplay ? html`<${MachineReplay} s=${s} ns="emulate_spooky" />` : null}
       </div>
       <div class="stack emu-col">
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>

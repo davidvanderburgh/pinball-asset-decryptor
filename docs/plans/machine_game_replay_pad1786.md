@@ -1,7 +1,8 @@
 # Replay a game played on the machine (PAD-1786)
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
-logs brings back. Stern Spike 2 only for now; Spike 3, JJP (blocked under PAD-1355) and Spooky are follow-ups.
+logs brings back. Stern Spike 2 here; Spike 3 and JJP (blocked under PAD-1355) are follow-ups. Spooky: PAD-1806,
+`spooky_replay_pad1806.md`.
 
 ## The pieces
 

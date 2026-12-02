@@ -74,6 +74,14 @@ window's page) drives this board exactly as it drives an AP game:
     reset               every ball back in the trough
     pause <0|1>         freeze / thaw the game (SIGSTOP / SIGCONT)
     leds                {"<n>": "rrggbb", ...} every lit LED
+    replay <0|1>        replay a machine game (PAD-1806): while on, the
+                        switches move only by rsw / rstate below - the
+                        board's own ball moves and every other request
+                        leave them alone
+    rstate <closed> [<known>]   the switches made when the record starts
+                        (a comma list); every other switch opens
+    rsw <n> <0|1>       one switch change from the record
+spkreplay.py feeds a record through these; spkreplayrun.sh runs a whole replay.
 ctl.sh / spkctl.py and sw.py are its clients.
 Everything the board does is logged to <rig>/warden.log.
 """
@@ -244,6 +252,7 @@ class Board:
         self.pulsed_at = {}         # coil -> when it last fired (the bridge)
         self.bridged = False        # a table owns the balls (PAD-952)
         self.table_held = set()     # switches the table holds closed
+        self.replaying = False      # PAD-1806: switches from a record only
         self.outq = queue.Queue()
         self._set_trough()
 
@@ -282,6 +291,8 @@ class Board:
         that switch again, so a click or key tap shorter than that (a
         browser's key press is 0 ms) would be dropped - a real button is
         closed for tens of milliseconds at the least."""
+        if self.replaying and why != "replay":
+            return          # a replay's switches are its record's alone
         wait = 0.0
         with self.lock:
             on = 1 if on else 0
@@ -717,6 +728,25 @@ class Board:
         elif p[0] == "pause":
             self.set_pause(len(p) > 1 and p[1] == "1")
             return json.dumps({"paused": self.paused})
+        elif p[0] == "replay":
+            # PAD-1806: a machine's game played again - every switch comes
+            # from its record (rsw / rstate); the board makes none itself
+            # (trough, shooter lane, flipper strokes, targets) and passes
+            # each one on when it is asked, not held 120 ms.
+            self.replaying = len(p) < 2 or p[1] != "0"
+            self.say("replay", "on" if self.replaying else "off")
+            return json.dumps({"replay": self.replaying})
+        elif p[0] == "rstate":
+            # rstate <closed,closed,...> [<every,switch,the,record,knows>]
+            closed = {int(x) for x in (p[1] if len(p) > 1 else "").split(",") if x.isdigit()}
+            known = {int(x) for x in (p[2] if len(p) > 2 else "").split(",") if x.isdigit()}
+            with self.lock:
+                every = set(self.state) | closed | known
+            for n in sorted(every):
+                self.set_switch(n, n in closed, "replay", True)
+            return json.dumps({"ok": True, "closed": len(closed)})
+        elif p[0] == "rsw" and len(p) >= 3 and p[1].isdigit():
+            self.set_switch(int(p[1]), p[2] not in ("0", "off"), "replay", True)
         elif p[0] in ("sw", "tap", "rip") and len(p) >= 2 and p[1].isdigit():
             n = int(p[1])
             on = len(p) < 3 or p[2] not in ("0", "off")

@@ -13,7 +13,8 @@
 #                   PAD-written update: its launch line, or its override.cfg)
 #   --port          have the runtime write the title's port report (padmodes_port.json)
 #   --no-runtime    a stock update (no runtime to wait for): go on once the game is in attract
-#   --switches      switch numbers to pulse, 2.5 s apart; "drain" drains the ball (sw.py drain)
+#   --switches      switch numbers to pulse, 2.5 s apart; "drain" drains the ball (sw.py drain),
+#                   "plunge" launches the next one, "wait" is a 2.5 s rest
 #   --shots "<n>:<when> ..."  take a picture <when> s after switch <n> was pulsed (once)
 #
 # Out: padunity.log or pad_modes.log, padmodes_port.json (--port), shot.png, shot_<n>.png, run.out.  As root in
@@ -70,7 +71,11 @@ if [ $ok = 1 ]; then
     python3 sw.py coin; sleep 2; python3 sw.py start; sleep 10
     python3 sw.py plunge; sleep 6
     for n in $SWS; do
-        if [ "$n" = drain ]; then python3 sw.py drain; else python3 sw.py "$n" pulse 200; fi
+        case "$n" in
+            drain|plunge) python3 sw.py "$n" ;;
+            wait) ;;
+            *) python3 sw.py "$n" pulse 200 ;;
+        esac
         for sh in $SHOTS; do
             [ "${sh%%:*}" = "$n" ] || continue
             sleep "${sh#*:}"; bash "$T/shot.sh" "$OUT/shot_$n.png" >/dev/null 2>&1

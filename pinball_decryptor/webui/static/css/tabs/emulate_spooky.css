@@ -4,3 +4,11 @@
 @import url("./emulate_ap.css");
 
 .spk-games { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+
+/* Replay a machine game (PAD-1806; the same card as the Stern tab: emulate.css) */
+.emu-mreplay .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mr-sides { align-items: stretch !important; }
+.mr-log { flex: 1 1 0; min-width: 0; }
+.mr-lines { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 6px; }
+.mr-line { white-space: nowrap; }
+.mr-part { background: var(--warn-bg, rgba(255,170,0,.22)); }

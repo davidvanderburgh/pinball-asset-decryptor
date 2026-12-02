@@ -2,7 +2,8 @@
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
 logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_replay_pad1804.md`), Jersey
-Jack with PAD-1805 (below). Spooky is a follow-up.
+Jack with PAD-1805 (below). Spooky: PAD-1806,
+`spooky_replay_pad1806.md`.
 
 ## The pieces
 
@@ -79,3 +80,8 @@ logs packs it, and replayed through the card to its game over: 25,760 against th
 ball-in-play state (Wonka keeps the flag from the first ball to the last); attract is the state the game's attract
 hook names, never the 25 s boot state; the feeder waits 30 s in attract (Wonka takes no coins sooner) and up to
 4 min for the game over (match and high scores come first).
+
+PAD-1816: a title with no mode files logged no game events (the installer stopped at "no modes to run"), so its
+replay compared only the scores. With no modes the runtime now only watches: `watch_only` resolves the state, ball
+and balls-in-play getters and finds the game's modes, and `per_frame` runs on each frame with no modes of ours, so
+both sides log the same game-event lines. Logs from an older runtime say "only the scores are compared".

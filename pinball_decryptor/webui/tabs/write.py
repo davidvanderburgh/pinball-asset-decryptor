@@ -101,16 +101,18 @@ CARD_SIZE_LABELS = {"16S": "Smaller 16 GB card"}
 #: (plugins/stern/card_size.py fit_image).  "268 MB" is card_size.FIT_SPARE.
 CARD_FIT_LABEL = "Make the image as small as it can be"
 CARD_FIT_TIP = (
-    "Once everything is on the card, its games partition is cut down to "
-    "what it holds, with 268 MB of it left free, the two small partitions "
-    "that hold the machine's settings and logs move up behind it, and the "
-    "image file ends there. It is smaller to keep, share and flash, and it "
-    "still fits the SD card size above: the SD card size is the room the "
-    "build has while it runs. Building it takes a few minutes more, because "
-    "the files at the end of the games partition are moved further in, and "
-    "each build is made whole from the original. The machine only writes to "
-    "that partition to install a code update, so a card made this small may "
-    "not have the room for one.")
+    "Cuts the finished image down to what is on it, plus the free room you "
+    "pick below (268 MB at the least). The file is smaller to keep, share "
+    "and flash. The SD card size above is the most it can come out at. "
+    "The build takes a few minutes more.")
+#: PAD-1821: the free room the cut-down image keeps (card_size
+#: FIT_SPARE_CHOICES, in GB)
+CARD_FIT_SPARE_LABEL = "Free room to keep"
+CARD_FIT_SPARE_TIP = (
+    "How much free room the games partition keeps after the cut. The "
+    "machine needs free room there to install a code update, so keep 3 or "
+    "4 GB on a card you will update later. More room makes a bigger file.")
+CARD_FIT_SPARE_LABELS = {"": "As little as it can (268 MB)"}
 #: PAD-495: EDITION in the operator menu, and the multi-boot card that boots by it
 #: (plugins/stern/editions.py)
 EDITIONS_LABEL = "Editions"
@@ -318,27 +320,41 @@ def _probe_card_size(path):
         return None
     room = _probe_room(path, layout, own, why)
     return {"own": own, "size": size, "why": why, "room": room,
-            "fit": _probe_fit(path, own),
+            "fit": _probe_fit(path, own, why),
             "laid_out": layout.laid_out if layout is not None else None}
 
 
-def _probe_fit(path, own):
-    """PAD-467: ``{"size": bytes, "why": sentence}`` for "Make the image as
-    small as it can be": about how big the original at *path* comes out made
-    as small as it can be before a build adds to it (card_size.fit_estimate),
-    and why it can't be ("" when it can); ``None`` when the original isn't
-    laid out the way Stern lays a card out.  OFF the UI loop."""
+def _fit_spare_options():
+    """The Write tab's free room choices (card_size.FIT_SPARE_CHOICES)."""
+    from ...plugins.stern.card_size import FIT_SPARE_CHOICES
+    return [{"value": c, "label": CARD_FIT_SPARE_LABELS.get(c, "%s GB" % c)}
+            for c in FIT_SPARE_CHOICES]
+
+
+def _probe_fit(path, own, sizes=None):
+    """PAD-467: ``{"size": bytes, "why": sentence, "sizes": {...}}`` for
+    "Make the image as small as it can be": about how big the original at
+    *path* comes out made as small as it can be before a build adds to it
+    (card_size.fit_estimate), and why it can't be ("" when it can); ``None``
+    when the original isn't laid out the way Stern lays a card out.
+    PAD-1821: ``sizes`` is card_size.fit_estimates for every free room the
+    Write tab offers, at the original's own size (``None``) and at each SD
+    card size of *sizes* (the probe's ``why``) a build can be made at.  OFF
+    the UI loop."""
     if not own:
         return None
     from ...plugins.stern import card_size as cs
     why = cs.fit_refusal(path)
-    size = None
+    size = est = None
     if not why:
+        targets = sorted({v[0] for v in (sizes or {}).values() if v[0]})
+        spares = [cs.fit_spare_bytes(c) for c in cs.FIT_SPARE_CHOICES]
         try:
-            size = cs.fit_estimate(path)
+            est = cs.fit_estimates(path, spares, targets)
+            size = est[None][cs.FIT_SPARE][0]
         except Exception:  # noqa: BLE001 - not a filesystem this reads
             log.debug("card size probe: no fit estimate", exc_info=True)
-    return {"size": size, "why": why}
+    return {"size": size, "why": why, "sizes": est}
 
 
 def _probe_room(path, layout, own, why):
@@ -477,6 +493,7 @@ class WriteTab(TabService):
         "write_version_override", "write_version_validation_error",
         "_target_write_path", "text_grow_enabled", "card_size_choice",
         "card_size_problem", "write_card_fit_var", "card_fit_enabled",
+        "write_card_fit_spare_var", "card_fit_spare_choice",
         "set_flash_running",
         "begin_revert_view", "_remember_flashed_image", "_image_was_flashed",
         "_open_flash_dialog", "_has_pending_write_changes",
@@ -503,6 +520,10 @@ class WriteTab(TabService):
         self.write_card_fit_var = self.var(
             "card_fit", "bool",
             bool(cb.get("initial_card_fit")) and card_size_supported())
+        from ...plugins.stern.card_size import norm_fit_spare
+        self.write_card_fit_spare_var = self.var(
+            "card_fit_spare", "str",
+            norm_fit_spare(cb.get("initial_card_fit_spare")))
         self.write_version_auto_var = self.var("version_auto", "bool", True)
         self.write_version_date_var = self.var("version_date")
 
@@ -566,6 +587,8 @@ class WriteTab(TabService):
             "write", lambda *_a: self._on_card_size_change())
         self.write_card_fit_var.trace_add(
             "write", lambda *_a: self._on_card_fit_toggle())
+        self.write_card_fit_spare_var.trace_add(
+            "write", lambda *_a: self._on_card_fit_spare_change())
         self.write_version_auto_var.trace_add(
             "write", lambda *_a: self._on_version_auto_toggle())
         self.write_version_date_var.trace_add(
@@ -587,6 +610,9 @@ class WriteTab(TabService):
                  card_size_tip=CARD_SIZE_TIP, card_fit_cap=False,
                  card_fit_note="", card_fit_note_kind="",
                  card_fit_label=CARD_FIT_LABEL, card_fit_tip=CARD_FIT_TIP,
+                 card_fit_spare_label=CARD_FIT_SPARE_LABEL,
+                 card_fit_spare_tip=CARD_FIT_SPARE_TIP,
+                 card_fit_spare_options=_fit_spare_options(),
                  editions_cap=False, editions_text="", editions_note="",
                  editions_note_kind="", editions_label=EDITIONS_LABEL,
                  editions_tip=EDITIONS_TIP, picture_cap=False, picture_on=False,
@@ -1445,6 +1471,29 @@ class WriteTab(TabService):
         except Exception:                               # noqa: BLE001
             return False
 
+    def card_fit_spare_choice(self):
+        """PAD-1821: the free room the next build made as small as it can
+        be keeps ("" the least, else GB: what PAD_STERN_CARD_FIT_SPARE
+        mirrors)."""
+        from ...plugins.stern.card_size import norm_fit_spare
+        try:
+            return norm_fit_spare(self.write_card_fit_spare_var.get())
+        except Exception:                               # noqa: BLE001
+            return ""
+
+    def _on_card_fit_spare_change(self):
+        choice = self.card_fit_spare_choice()
+        if self.write_card_fit_spare_var.get() != choice:
+            self.write_card_fit_spare_var.set(choice)   # traces back here
+            return
+        fn = self.window.cb.get("on_card_fit_spare_change")
+        if fn is not None:
+            try:
+                fn(choice)
+            except Exception:                           # noqa: BLE001
+                log.exception("card fit spare change")
+        self._publish_card_size()
+
     def _card_fits(self, probe):
         """Whether the next build of the original *probe* read is made as
         small as it can be: ticked, and an original it can be done to."""
@@ -1771,11 +1820,36 @@ class WriteTab(TabService):
                 note, kind = ("This card's image keeps its size: %s."
                               % fit["why"]), "err"
         elif fit.get("size"):
-            note = ("Made as small as it can be, this card comes out about "
-                    "%s, plus what the build adds to it."
-                    % size_words(fit["size"]))
+            note = self._fit_size_note(probe, fit)
         self.set(card_fit_cap=True, card_fit_note=note,
                  card_fit_note_kind=kind)
+
+    def _fit_size_note(self, probe, fit):
+        """About how big the image comes out cut down, at the SD card size
+        picked and with the free room picked (PAD-1821)."""
+        from ...plugins.stern.card_size import (
+            FIT_SPARE, fit_spare_bytes, size_words, spare_words)
+        spare = fit_spare_bytes(self.card_fit_spare_choice())
+        choice = self.card_size_choice()
+        target = (((probe or {}).get("why") or {}).get(
+            choice, (None,))[0] if choice else None)
+        sizes = fit.get("sizes") or {}
+        row = sizes.get(target) or sizes.get(None) or {}
+        size, cut = row.get(spare, (fit["size"] if spare == FIT_SPARE
+                                    else None, True))
+        if size is None:
+            return ""
+        if spare == FIT_SPARE:
+            return ("Made as small as it can be, this card comes out about "
+                    "%s, plus what the build adds to it." % size_words(size))
+        if not cut:
+            return ("At this SD card size the games partition has less than "
+                    "%s free, so the image keeps its full size of about %s. "
+                    "Pick a bigger SD card size for more room."
+                    % (spare_words(spare), size_words(size)))
+        return ("With %s kept free, this card comes out about %s, plus what "
+                "the build adds to it." % (spare_words(spare),
+                                           size_words(size)))
 
     # ------------------------------------------------------------------
     # PAD-495: Editions

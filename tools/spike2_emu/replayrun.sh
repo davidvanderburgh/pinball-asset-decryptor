@@ -61,7 +61,13 @@ if [ -n "$WANT" ]; then out=$(bash "$RIG/riglock.sh" take --slot "$WANT" "$WHO" 
 else out=$(bash "$RIG/riglock.sh" take --any "$WHO" "replay $NAME" 2>&1); fi
 SLOT=$(printf '%s\n' "$out" | grep -o 'slot=[0-9]*' | head -1 | cut -d= -f2)
 if [ -z "$SLOT" ] || [ "$SLOT" = 0 ]; then echo "$out"; echo "replayrun: no rig of its own (slot '$SLOT')" >&2; exit 1; fi
-release() { bash "$RIG/riglock.sh" release "$SLOT" "$WHO" > /dev/null 2>&1; }
+# THE LEASE IS KEPT WHILE THIS LIVES. A lock counts as in use for PAD_LOCK_IDLE after its last use, and until the
+# game is up nothing else uses it: a first boot that copies a big card to the cache outlasted it, and another
+# job took the slot from under the replay (PAD-1803). One `use` a minute until this script is gone.
+( while kill -0 $$ 2> /dev/null; do sleep 60; kill -0 $$ 2> /dev/null || break
+      bash "$RIG/riglock.sh" use "$SLOT" "$WHO" "replay $NAME" > /dev/null 2>&1; done ) < /dev/null > /dev/null 2>&1 &
+KEEPER=$!
+release() { kill "$KEEPER" 2> /dev/null; bash "$RIG/riglock.sh" release "$SLOT" "$WHO" > /dev/null 2>&1; }
 unset PAD_ROOT PAD_TABLES PAD_LOGDIR PAD_CARDS PAD_PATHS_SLOT
 export PAD_SLOT=$SLOT PAD_LABEL=$WHO
 bash "$RIG/slot.sh" up "$SLOT" > "$OUT/slot.txt" 2>&1 || { cat "$OUT/slot.txt"; release; exit 1; }
@@ -94,43 +100,68 @@ fi
 # clock origin the last guest published - so "a clock is there" read as "the game is up" the moment this started,
 # and the whole record went in at once against a game still booting (the first replay here: 143 changes in 5 s).
 # The guest is stopped (killgame above); the new one publishes its own origin on its first switch scan.
+# So does the last run's SPEED REQUEST: a sweep that ran this slot at x4 left 4000 there, the shim took it up at the
+# new guest's first clock read, and the whole replay ran at x4 (PAD-1803). A replay is real time unless asked.
 [ -f "$ROOT/dump/padsw" ] && PAD_SW_FILE=$ROOT/dump/padsw python3 -c '
 import struct, sys; sys.path.insert(0, sys.argv[1]); import padsw
 m = padsw.open_block()
 if m is not None:
-    struct.pack_into("<I", m, padsw.OFF_GUEST_T0, 0); m.flush()' "$RIG" > /dev/null 2>&1
+    struct.pack_into("<I", m, padsw.OFF_GUEST_T0, 0)
+    struct.pack_into("<I", m, padsw.OFF_SPEED_REQ, 1000); m.flush()' "$RIG" > /dev/null 2>&1
+# what watch.sh says when the run is over before it began (PAD-1803 hit every one of them)
+DEAD='^\[watch\] REFUSING\|the game exited\|the game never started\|the renderer died'
+dead() { grep -aq "$DEAD" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }; }
 setsid bash "$RIG/watch.sh" 120 > "$OUT/watch.out" 2>&1 < /dev/null & disown
 for i in $(seq 1 600); do
     [ -f "$ROOT/dump/padsw" ] && PAD_SW_FILE=$ROOT/dump/padsw python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import padsw
-m = padsw.open_block(); sys.exit(0 if m is not None and padsw.guest_ms(m) is not None else 1)' "$RIG" > /dev/null 2>&1 && break
-    grep -aq "^\[watch\] REFUSING\|the game exited" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }
+m = padsw.open_block(); sys.exit(0 if m is not None and padsw.guest_ms(m) is not None else 1)' "$RIG" > /dev/null 2>&1 && { UP=1; break; }
+    dead
     sleep 0.2
 done
+[ -n "${UP:-}" ] || { ts "the game did not come up in 120 s - not feeding the record"; tail -20 "$OUT/watch.out"; release; exit 1; }
 if [ -n "$MACHINE" ]; then
     ts "the game is up; waiting for attract, where the machine's record starts"
-    for i in $(seq 1 300); do
-        bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && break
-        grep -aq "the game exited" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }
-        sleep 1
-    done
     # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
     # in them but in the NVRAM chip (the rig's data/nvram-<title>.bin). Since PAD-1808 the runtime on the machine
     # keeps a copy of the chip (/dump/pad_nvram), Grab logs takes it and the recording boots with it: no Guided
     # Setup. A zip from a card before that has no chip, so the replay's first boot opens Guided Setup - and
-    # status.sh says attract under it; the machine's switches fed into that menu would walk it instead of playing
-    # (PAD-1786's second replay). Then leave it by Save & Exit, as every rig job does: the rows keep the values the
-    # machine's settings gave them.
+    # status.sh reads that menu as attract on one boot and techalerts on another (PAD-1803). The machine's switches
+    # fed into it walked the menu instead of playing (PAD-1786's second replay), and a wait for attract under
+    # techalerts never ends. So the menu is left by its picture, by Save & Exit as every rig job does, both while
+    # waiting and once attract is read: the rows keep the values the machine's settings gave them.
     . "$RIG/rigjob.sh"
     GAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")
     DUMP=$ROOT/dump LIST=$ROOT/dump/tables/$GAME/switch_list.txt
     CHIP=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1]))["machine"].get("chip") else "")' "$REC/run.json")
-    sleep 5
     WALKED=
+    walked() { WALKED=1; ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"; }
+    T0=$(date +%s) NEXT=30
+    while [ $(( $(date +%s) - T0 )) -lt 600 ]; do
+        bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && { ATTRACT=1; break; }
+        dead
+        if [ $(( $(date +%s) - T0 )) -ge $NEXT ]; then
+            NEXT=$(( $(date +%s) - T0 + 20 ))
+            job_guided_setup 2 && walked
+        fi
+        sleep 2
+    done
+    # a record fed into a game that is not in attract plays nothing (PAD-1803 fed one into a menu, one into a
+    # game long dead): say so, keep what shows why, and stop
+    if [ -z "${ATTRACT:-}" ]; then
+        ts "no attract in 600 s - not feeding the record"
+        bash "$RIG/glshot.sh" "$OUT/no_attract.png" > /dev/null 2>&1
+        for f in game.out mode.log; do cp "$ROOT/dump/$f" "$OUT/" 2>/dev/null; done
+        bash "$RIG/killgame.sh" > /dev/null 2>&1
+        release
+        exit 1
+    fi
+    ts "attract reached after $(( $(date +%s) - T0 )) s"
+    # a first boot's menu draws a while after status.sh says attract; with the machine's chip there is none to wait for
+    if [ -n "$CHIP" ]; then sleep 5; else sleep 15; fi
     for i in 1 2 3; do
         job_guided_setup 2 || break
-        WALKED=1
-        ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"
+        walked
         sleep 8
     done
     [ -z "$WALKED" ] && ts "no Guided Setup at boot$([ -n "$CHIP" ] && echo ": the machine's NVRAM chip came with the record")"
@@ -138,8 +169,26 @@ if [ -n "$MACHINE" ]; then
 fi
 ts "handing the game the record"
 rm -f "$ROOT/dump/pad_input_trace" "$ROOT/dump/pad_input_trace.1"
-OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+# THE GAME CAN GO MID-FEED (PAD-1803: another rig's cleanup took this run's display, and the game with it).
+# swreplay's clock is the host's, so it cannot tell; its control file's `stop` ends it, and this says why.
+# The app names its own control file (--ctl after --); otherwise it is swreplay's default beside the block.
+CTL=$ROOT/dump/swreplay.ctl
+for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --ctl ] && CTL=${XOPT[i + 1]}; done
+OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} --ctl "$CTL" > "$OUT/replay.txt" 2>&1 &
+FEED=$!
+GONE=""
+while kill -0 "$FEED" 2> /dev/null; do
+    if ! pad_guest_up || grep -aq "$DEAD" "$OUT/watch.out"; then
+        GONE=1
+        echo stop >> "$CTL"
+        ts "the game went away during the replay; stopping the feed"
+        break
+    fi
+    sleep 1
+done
+wait "$FEED"
 RC=$?
+[ -n "$GONE" ] && RC=1
 ts "$(tail -1 "$OUT/replay.txt")"
 sleep "$AFTER"
 bash "$RIG/glshot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"

@@ -834,3 +834,28 @@ def test_run_game_binds_the_machine_install_and_clears_old_ones():
     plain = plain.split("\nfi\n", 1)[0]
     assert ('rm -rf --one-file-system "$GD/pad" "$GD/backup" '
             '"$GD/code/uptest" "$GD/code/assets"') in plain
+
+
+# --- PAD-1806: replay mode, a machine's game played again -----------------
+
+def test_replay_mode_takes_only_the_records_switches(board):
+    assert json.loads(board.command("replay 1")) == {"replay": True}
+    before = dict(board.state)
+    board.command("sw 87 1")                                # a hand press: not in the record
+    board.command("drain")                                  # nor the board's own trough work
+    assert board.state == before
+    board.command("rsw 40 1")
+    assert json.loads(board.command("rstate 1,2 1,2,40"))["closed"] == 2
+    assert board.state.get(1) == 1 and board.state.get(2) == 1 and not board.state.get(40)
+    # a switch the record never moves stays as the board has it (the trough, full at boot)
+    assert all(board.state.get(k) == v for k, v in before.items() if k not in (1, 2, 40))
+    assert any(before.values())
+    board.command("rsw 40 1")
+    assert board.state[40] == 1
+    board.command("rsw 40 0")                               # let go at once, not held 120 ms
+    assert board.state[40] == 0
+    board.command("rsw 40 1 41 1 2 0")                      # one moment's changes in one go
+    assert board.state[40] == 1 and board.state[41] == 1 and board.state[2] == 0
+    assert json.loads(board.command("replay 0")) == {"replay": False}
+    board.command("sw 87 1")
+    assert board.state[87] == 1

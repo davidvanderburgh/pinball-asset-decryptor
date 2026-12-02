@@ -48,7 +48,9 @@ HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
 #: PAD-1788: the mode log's older parts (it rotates at 4 MB) and the game's crash records, starts and hangs
 CRASH_DIR = '/dump/pad_crashes'
-#: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
+#: PAD-1787: the flight recorder's status and the ask to write what it holds; its files are the game history
+#: (PAD-1790, /dump/pad_history, core/machine_history.py), which grab_logs takes by span. The two old files are
+#: there only on a card whose recorder is older than the history.
 FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
 FLIGHT_FLUSH = ('{ [ -f /usr/local/bin/pad-rec.so ] || [ -f /games/pad/padmode/pad-rec.so ]; } && touch /run/pad-rec.flush && '
                 'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
@@ -61,6 +63,16 @@ LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.
 #: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
 PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
+#: PAD-1818: a card whose flight recorder sees none of the machine's boards. The mode runtime of PAD v1.694.7 to
+#: v1.696.x re-points the game's open/read/write/close (the NVRAM chip copy, PAD-1808: its string /dump/pad_nvram.new)
+#: and hands them on past the recorder, which then never sees the node bus; v1.697.0's runtime hands them to the
+#: recorder (PAD-1802: its string pad_rec_counts). Only writing the card again replaces the runtime. tr first: the
+#: machine's busybox grep stops reading a line at a NUL byte, so it would miss strings in the binary.
+REC_BLIND = ('m=/usr/local/padmode/mode.so; [ -f /usr/local/bin/pad-rec.so ] && [ -f $m ] && '
+             r'tr "\000" "\n" < $m | grep -q -F /dump/pad_nvram.new && '
+             r'! tr "\000" "\n" < $m | grep -q -F pad_rec_counts && echo "pad recorder-blind yes"')
+REC_BLIND_SAID = ("Blind: it sees none of the machine's switches, coils or boards. The modes on this "
+                  "card were written by a PAD older than 1.697. Write the card again to fix it.")
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
 echo "== when"; date; uptime
@@ -72,6 +84,7 @@ echo "== network"; ifconfig 2>/dev/null | grep -E "^[a-z]|inet addr|RX bytes"
 echo "== wifi"; wpa_cli -i wlan0 status 2>/dev/null | grep -E "^(wpa_state|freq|ssid|bssid|key_mgmt|ip_address)="; wpa_cli -i wlan0 signal_poll 2>/dev/null
 echo "== adapter"; for d in /sys/bus/usb/devices/*; do [ -e $d/idVendor ] && echo "$(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/product 2>/dev/null)"; done
 echo "== pad"; ls -la /usr/local/padmode /games/pad/padmode /usr/local/bin/pad-* /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /run/pad-buttons.state 2>/dev/null
+''' + REC_BLIND + r'''
 echo "== game"; ls -la /games/ 2>/dev/null
 echo "== game restarts"; ls -la /tmp/game_restarts 2>/dev/null
 echo "== kernel log now"; dmesg 2>/dev/null | tail -n 200
@@ -87,6 +100,7 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -x /usr/local/bin/pad-wifi-band ] && echo "pad wifi-5ghz yes"
 [ -f /usr/local/bin/pad-buttons.so ] && echo "pad buttons yes"
 { [ -f /usr/local/padmode/mode.so ] || [ -f /games/pad/padmode/mode.so ]; } && echo "pad modes yes"
+''' + REC_BLIND + r'''
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
 if [ -f /dump/pad_crashes/counts ]; then
@@ -96,6 +110,7 @@ if [ -f /dump/pad_crashes/counts ]; then
   tail -n 1 /dump/pad_crashes/starts.log 2>/dev/null | sed "s/^/crashes start /"
 fi
 [ -f /run/pad-health.now ] && sed "s/^/health /" /run/pad-health.now
+[ -f /run/pad-rec.now ] && sed "s/^/rec /" /run/pad-rec.now
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
@@ -254,7 +269,7 @@ def _crash_rows(counts, newest, last_start, now):
 def parse_status(text, bluetooth_installed='', now=None):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
-    got, wifi, disks, pad, health = {}, {}, [], [], []
+    got, wifi, disks, pad, health, rec = {}, {}, [], [], [], {}
     counts, newest, last_start = {}, {}, ""
     for line in (text or '').splitlines():
         a = line.split(None, 1)
@@ -290,6 +305,10 @@ def parse_status(text, bluetooth_installed='', now=None):
                 last_start = b[1]
         elif key == 'health':
             health.append(rest)
+        elif key == 'rec':
+            b = rest.split(None, 1)
+            if len(b) == 2:
+                rec[b[0]] = b[1].strip()
     rows = []
     game = got.get('game', '').split('/')[0]
     if game:
@@ -318,7 +337,12 @@ def parse_status(text, bluetooth_installed='', now=None):
     rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
-    rows += health_rows(health)
+    # PAD-1802: the recorder's rows go with the health numbers, before what taking them costs
+    sampled, recorded = health_rows(health), recorder_rows(health, rec)
+    if any(item.split()[0] == 'recorder-blind' for item in pad):    # PAD-1818: see REC_BLIND
+        recorded = [r for r in recorded if r[0] != 'Flight recorder'] + [('Flight recorder', REC_BLIND_SAID)]
+    cost = [r for r in sampled if r[0] == 'Taking these numbers']
+    rows += [r for r in sampled if r[0] != 'Taking these numbers'] + recorded + cost
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",
     # and "see at a glance that my bluetooth plugin is installed"): one line a feature, a list the pages bullet.
     # Remote access is always one of them: the status was read over it.
@@ -445,7 +469,11 @@ def health_rows(lines):
         balls, ballms = _num(sample, 'balls') or 0, _num(sample, 'ballms') or 0
         said = '%s started' % _count(games, 'game')
         if balls:
-            said += ', %s played, %s a ball on average' % (_count(balls, 'ball'), _seconds(ballms // 1000))
+            said += ', %s played' % _count(balls, 'ball')
+            # PAD-1819: a runtime from before it could time a ball at -1 ms, wrapping the machine's 32-bit total, so
+            # 3 balls read "23860 min 55 s a ball". A total past 2^31 ms (24 days of play) is that wrap: no average.
+            if ballms * balls < 1 << 31:
+                said += ', %s a ball on average' % _seconds(ballms // 1000)
         rows.append(('Games since switched on', said))
     costs = []
     for m in modes:
@@ -469,6 +497,74 @@ def health_rows(lines):
     self_us = _num(sample, 'self')
     if self_us is not None:
         rows.append(('Taking these numbers', 'costs %.2f%% of the processor' % (self_us / 1e5)))
+    return rows
+
+
+def _recorder_numbers(sample, rec):
+    """PAD-1802: the flight recorder's totals since the game started, from the health sample's ``s`` line when it
+    has them, else from the recorder's own status file (a card with remote access and none of PAD's modes).
+    ``None`` when neither has them."""
+    def nums(text, n):
+        parts = (text or '').split('/')
+        return [int(x) for x in parts] if len(parts) == n and all(x.isdigit() for x in parts) else None
+
+    coils = nums(sample.get('coils'), 3)
+    if coils:
+        faults = nums(sample.get('faults'), 2) or [0, 0]
+        lost = nums(sample.get('rec'), 4) or [0, 0, 0, 0]
+        top = sample.get('coil', '-')
+        edges = _num(sample, 'edges')
+        return {'fires': coils[0], 'rules': coils[1], 'top': '' if top == '-' else top, 'edges': edges,
+                'faults': faults[0], 'retries': faults[1], 'lost_bytes': lost[0], 'dropped': lost[1]}
+    if not rec.get('coil_fires', '').isdigit():
+        return None
+    def n(key):
+        v = rec.get(key, '')
+        return int(v) if v.isdigit() else 0
+    top = rec.get('coil_top', '-')
+    return {'fires': n('coil_fires'), 'rules': n('coil_rules'), 'top': '' if top == '-' else top,
+            'edges': n('switch_edges'), 'faults': n('faults'), 'retries': n('retries'),
+            'lost_bytes': n('lost_bytes'), 'dropped': n('dropped_records')}
+
+
+def recorder_rows(health_lines, rec):
+    """PAD-1802: the Network tab's rows for the flight recorder's coil, switch and fault counts, and what it lost.
+    *health_lines* are the health file's lines, *rec* the recorder's status file as ``{name: value}``."""
+    sample, _ = parse_health(health_lines)
+    got = _recorder_numbers(sample, rec or {})
+    if got is None:
+        return []
+    rows = []
+    # PAD-1820: 'rules' are the short cmd 40, the game telling a board to fire a coil now with that coil's stored
+    # settings - not a switch. A coil a switch fires (flipper, slingshot, pop bumper) fires on its board from a
+    # rule and never crosses the bus, so nothing counts it (rig: six slingshot presses, no coil frame).
+    said = '%s since the game started.' % _count(got['fires'] + got['rules'], 'fire')
+    busiest = []
+    for item in got['top'].split(','):
+        where, _, times = item.partition(':')
+        board, _, coil = where.partition('.')
+        if board.isdigit() and coil.isdigit() and times.isdigit():
+            busiest.append('board %s coil %s (%s)' % (board, coil, times))
+    if busiest:
+        said += ' Fired most: %s.' % ', '.join(busiest)
+    said += ' Coils a switch fires on its own, like the flippers, slingshots and pop bumpers, are not counted.'
+    rows.append(('Coils', said))
+    if got['edges'] is not None:
+        rows.append(('Switch changes', '%d since the game started' % got['edges']))
+    if got['faults'] or got['retries']:
+        bits = []
+        if got['faults']:
+            bits.append(_count(got['faults'], 'board fault'))
+        if got['retries']:
+            bits.append(_count(got['retries'], 'resent command'))
+        rows.append(('Board faults', '%s since the game started' % ' and '.join(bits)))
+    else:
+        rows.append(('Board faults', 'None since the game started'))
+    if got['lost_bytes'] or got['dropped']:
+        rows.append(('Flight recorder', 'Missed %s of board traffic and %s' % (
+            _human(got['lost_bytes']), _count(got['dropped'], 'record'))))
+    else:
+        rows.append(('Flight recorder', 'Nothing missed'))
     return rows
 
 
@@ -501,7 +597,9 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
-          'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'
+          'dump/pad_history/...       the game history: one file a game, every switch, coil and board fault\n'
+          '                           (.crash: the game crashed in it; .cut: the power went before it was done)\n'
+          'run/pad-rec.now            the recorder\'s own numbers: what it costs, whether it records\n'
           'dump/log/...               the connectivity logs\n'
           'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
           'padmode.txt                the mode files on the card, with their sizes and checksums\n'
@@ -520,8 +618,9 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
 
-def grab_logs(machine, dest, progress=None):
-    """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``."""
+def grab_logs(machine, dest, progress=None, history='all'):
+    """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``.  *history* is how
+    much of the game history goes in (PAD-1790): ``'all'``, ``'week'``, ``'day'``, ``'last'`` game or ``'none'``."""
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
     if not jjp:
@@ -539,6 +638,16 @@ def grab_logs(machine, dest, progress=None):
             data = machine_screen._bytes_of(machine, 'tail -c %d %s 2>/dev/null' % (LOG_CAP, _quote(path)), 120)
             z.writestr(path.lstrip('/'), data)
             total += len(data)
+        if not jjp and history != 'none':
+            from . import machine_history
+            seen = machine_history.look(machine)
+            names = machine_history.since(seen['files'], seen['now'], history)
+            if progress:
+                progress(len(files), steps, 'game history')
+            for name, data in sorted(machine_history._fetch_whole(machine, names, seen['files']).items()):
+                z.writestr('dump/pad_history/' + name, data)
+                total += len(data)
+            steps += len(names)
         if jjp:
             # the systemd journal: what the game's service, the display and the network said since start-up
             if progress:

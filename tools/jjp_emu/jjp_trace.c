@@ -278,11 +278,15 @@ static int tr_cfg_off(void)
     return off;
 }
 
-/* The game's version: the mode card's build.json beside the modes folder. */
+/* The game's version: the mode card's build.json beside the modes folder.  The
+   rig has no mode card, so run_game.sh passes the image's version as
+   PAD_GAME_VERSION (PAD-1817); a build.json, where there is one, still wins. */
 static void tr_read_version(void)
 {
     const char *g = getenv("GAMENAME");
     if (g && *g) snprintf(tr_title, sizeof tr_title, "%s", g);
+    const char *v = getenv("PAD_GAME_VERSION");
+    if (v && *v) snprintf(tr_ver, sizeof tr_ver, "%s", v);
     char p[600]; snprintf(p, sizeof p, "%s/../build.json", moddir);
     FILE *f = fopen(p, "r");
     if (!f) return;

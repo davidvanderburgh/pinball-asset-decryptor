@@ -8855,6 +8855,36 @@ static void scoop_search_off(void)
         ((void (*)(unsigned))(unsigned long)fn("ball_search_delay"))(*(volatile unsigned char *)(unsigned long)at);
 }
 
+/* PAD-1801 (David: "when I hit the mazer target and enable video mode, it doesn't hold up the whole machine ... It
+ * should just say video mode is lit and then I should continue to operate everything else as normal unless I hit the
+ * scoop to start the video mode"): a mode lit to start at the scoop is not running, so nothing of it touches the game
+ * until the ball settles there; then that ball is held for it (up to LIT_GRACE_MS for it to begin and take the screen
+ * game, which keeps it). The claim is renewed each tick, so a mode that stops asking loses it within a second. */
+#define LIT_FRESH_MS 1000ul
+#define LIT_GRACE_MS 1000ul
+static const struct pm_mode *lit_by;
+static unsigned long lit_at;
+static int lit_held;                        /* the ball in the scoop now is held for the lit mode */
+static int lit_waits(void) { return lit_by && pm_in_game() && pm_ms() - lit_at < LIT_FRESH_MS; }
+
+int pm_scoop_lit(int on)
+{
+    if (!on) {
+        if (lit_by && lit_by == current) lit_by = 0;
+        return 0;
+    }
+    if (!(can & PM_CAN_SCOOP) || !pm_in_game() || !current) return 0;
+    if (lit_by && lit_by != current && lit_waits()) return 0;
+    if (lit_by != current)
+        say("scoop: %s is lit - a ball that settles in the scoop is held for it to begin",
+            current->name ? current->name : "a mode");
+    lit_by = current;
+    lit_at = pm_ms();
+    return 1;
+}
+
+int pm_scoop_lit_held(void) { return lit_held && scoop.until && lit_by && lit_by == current; }
+
 static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
 {
     int held_sg = 0;                        /* PAD-1656: a screen game held it */
@@ -8883,21 +8913,24 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         return r;
     }
     if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
-        && !sg_waits())                                         /* PAD-1656: or a screen game; PAD-1785: or one waiting */
+        && !sg_waits() && !lit_waits())                         /* PAD-1656: or a screen game; PAD-1785: or one waiting;
+                                                                 * PAD-1801: or a mode lit to start here */
         return r;
     t0 = pm_ms();
-    scoop.until = t0 + (any_ours() ? scoop.hold_ms : SCOOP_MAX_MS);
+    lit_held = !sg_owner && !sg_waits() && lit_waits();
+    scoop.until = t0 + (any_ours() && !lit_held ? scoop.hold_ms : SCOOP_MAX_MS);
     if (!scoop.until) scoop.until = 1;
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
     else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
+    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here", lit_by->name ? lit_by->name : "a mode");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
     while (!scoop.release && pm_in_game() && pm_ms() - t0 < (sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)
            && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner
-               || sg_waits())) {
-        if ((sg_owner || sg_waits()) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
+               || sg_waits() || (lit_held && lit_waits() && pm_ms() - t0 < LIT_GRACE_MS))) {
+        if ((sg_owner || sg_waits() || lit_held) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
                                                                                          * scoop_tick must not drop it */
         if (sg_owner) held_sg = 1;
         scoop_search_off();
@@ -8905,11 +8938,13 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     }
     why = scoop.release ? "the mode let go" : !pm_in_game() ? "the game ended or tilted"
         : sg_owner ? "the most a screen game holds it" : held_sg ? "the game on the screen is over"
+        : lit_held ? "the lit mode did not begin"
         : pm_ms() - t0 >= SCOOP_MAX_MS ? "the most a ball is held" : any_ours() ? "its time ran out"
         : fin.seen ? "the mode's finish is over" : "the mode ended";
     say("scoop: let go after %lu ms (%s) - the game kicks it out", pm_ms() - t0, why);
     scoop.until = 0;
     scoop.release = 0;
+    lit_held = 0;
     return r;
 }
 
@@ -12661,6 +12696,7 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void trace_edge(unsigned id, unsigned closed);
 static void in_tick(void);                     /* PAD-1656: the buttons section */
@@ -12707,6 +12743,7 @@ static void on_tick(pm_reg *r)
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
     saved_tick();                             /* PAD-1402: SAVED PROGRESS cleared, the file written */
+    hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
@@ -20033,6 +20070,7 @@ static void fl_tick(void)
 static struct {
     unsigned records, count, mode_mask, drain, drain_end;
     long size, level_at, level_via, level_before, desc_via, flags_at, polarity_at;
+    long board_at, bit_at;               /* PAD-1813: the record's node board (u8) and bit (u16), for the recorder */
 } edge;
 
 static int have_values(const char *const *names);   /* the gate section below */
@@ -20309,6 +20347,11 @@ static int edge_arm(const char **why)
     edge.desc_via = pm_port_value("switch_desc_via", -1);
     edge.flags_at = pm_port_value("switch_flags_at", 0);
     edge.polarity_at = pm_port_value("switch_polarity_at", 0);
+    /* PAD-1813: where the switch comes in on the bus. The 32-byte records (every newest build) hold it at +20 (the
+     * board) and +18 (the bit), as the emulator's shim reads them. The older 44-byte records are the descriptors
+     * themselves and have no known place for it: no map, unless the port names one (their replays read the trace). */
+    edge.board_at = pm_port_value("switch_board_at", edge.size == 32 ? 20 : -1);
+    edge.bit_at = pm_port_value("switch_bit_at", edge.size == 32 ? 18 : -1);
     edge_log_left = pm_port_value("switch_edge_log", 0);
     if (edge.size <= 0 || edge.size > 4096 || edge.drain_end <= edge.drain) { *why = "a switch_* value is out of range"; return 0; }
     return 1;
@@ -20673,6 +20716,9 @@ extern void *dlsym(void *, const char *);
 static void (*rec_event)(unsigned, unsigned, unsigned, unsigned, unsigned);
 static void (*rec_flush)(void);
 static int rec_looked;
+#if !PM_A64
+static int rec_swmap_said;
+#endif
 static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
 {
     unsigned p;
@@ -20689,7 +20735,7 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
             unsigned long long s = trace_score(p);
             rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
         }
-    rec_event(0x60 /* MARK */, what, id, a, 0);
+    rec_event(0x60 /* MARK */, what, id, a, (unsigned)pm_ms());   /* PAD-1813: b = mode.log's clock */
     if (scores && rec_flush) rec_flush();
 }
 
@@ -20702,7 +20748,52 @@ static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     if (rec_text) rec_text(what == 10 ? 'R' : 'M', mode_name(m, "a mode"));
-    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, 0);
+    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, (unsigned)pm_ms());
+}
+
+/* PAD-1813: where each of the game's switches comes in on the bus - one SWMAP record a switch (node = its board,
+ * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
+ * 'G' text naming the game and its version. The
+ * recorder sees the bus by board and bit and the replay sets switches by the game's id; with these the Emulate tab
+ * replays a game from the flight record alone (flight_record.trace_lines). */
+static void rec_swmap(void)
+{
+#if !PM_A64
+    static void (*rec_text)(unsigned, const char *);
+    unsigned id, n, count = N_SWITCH_IDS, base, rec, desc, st, pol, bit, sent = 0;
+    char g[96];
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    pm_snprintf(g, sizeof g, "%s %s", port.game, port.version);
+    if (rec_text) rec_text('G', g);           /* the game and its version, for the replay's card */
+    if (!edge.records || edge.board_at < 0 || edge.bit_at < 0
+        || edge.board_at >= edge.size || edge.bit_at + 2 > edge.size) return;
+    if (edge.count) {
+        n = *(const unsigned *)(unsigned long)edge.count;
+        if (n && n < count) count = n;
+    }
+    base = *(const unsigned *)(unsigned long)edge.records;
+    for (id = 1; base && id < count; id++) {
+        rec = base + id * (unsigned)edge.size;
+        desc = edge.desc_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.desc_via) : rec;
+        st = edge.level_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.level_via) : rec;
+        if (desc < 0x10000u || st < 0x10000u) continue;
+        pol = *(const unsigned short *)(unsigned long)(desc + (unsigned)edge.polarity_at);
+        if ((*(const unsigned char *)(unsigned long)(st + (unsigned)edge.level_at) & 1u) == ((pol & 4u) ? 1u : 0u))
+            rec_event(0x63 /* SWID */, 0, id, 1, 0);   /* closed now, as the trace's [swstate] has it: the CPU board's
+                                                         * own switches (the coin door) are on no bus */
+        bit = *(const unsigned short *)(unsigned long)(rec + (unsigned)edge.bit_at);
+        if (bit > 63) continue;              /* no input on a board (a switch the game makes itself) */
+        rec_event(0x62 /* SWMAP */, *(const unsigned char *)(unsigned long)(rec + (unsigned)edge.board_at), id,
+                  bit | pol << 8, 0);
+        sent++;
+    }
+    if (sent && !rec_swmap_said) {
+        rec_swmap_said = 1;
+        say("flight recorder: %u switches mapped to their board and bit, for a replay from the record", sent);
+    }
+#endif
 }
 
 /* each tick: the game's tilts, each ball's start and the player up. A slam tilt is no event on the game's bus: the
@@ -20795,6 +20886,7 @@ static void trace_tick(void)
         trace_snapshot(ms);
         trace_swmap();
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
+        rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
@@ -35654,6 +35746,106 @@ static void saved_arm(void)
         sv_mgr ? "an Insider-logged-in player's is their own" : "each player's is their slot's");
 }
 
+/* ---- PAD-1790: GAME HISTORY - the operator's say over the machine's own game history ---------------------------------
+ * pad-rec.so records every game in /dump/pad_history (PAD-1787/1790). Ticked on the Service menu tab, the game's own
+ * service menu gets GAME HISTORY (menu_settings.GAME_HISTORY, game_history.py): 0 Off, 1 On, 2 Clear, On to start
+ * with. The Write puts history.cfg beside the runtime with where the row keeps its value.
+ *
+ * history.cfg (/usr/local/padmode on a card, /games/pad/padmode on Spike 3, /dump in the rig; cfg_text):
+ *   row <the row's value>   an address, or MSET_BASE + 4k on the shared rows
+ *
+ * The runtime acts on a change only: a value that read the same for HIST_SETTLE_MS, other than the first such value
+ * after boot (what the machine was left at, which the app may have changed since). Off leaves the file "off" in the
+ * folder, which the recorder reads before each write; On takes it away; Clear leaves "off" and "wipe", and the
+ * recorder deletes every game at its next write. The row is never written back: the app's switch (Machine care) and
+ * this row each win at their last change. */
+#define HIST_DIR_RT     "/dump/pad_history"
+#define HIST_SETTLE_MS  5000u
+#if PM_A64
+static const char *const HIST_CFGS[] = { "/games/pad/padmode/history.cfg", "/dump/history.cfg" };
+#else
+static const char *const HIST_CFGS[] = { "/usr/local/padmode/history.cfg", "/dump/history.cfg" };
+#endif
+static pm_addr hist_at;                          /* the row's value word, or 0: no row */
+static unsigned hist_seen = 0xffffffffu, hist_acted, hist_boot;
+static unsigned long hist_since;
+
+static void hist_touch(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
+    else say("game history: %s could not be made", path);
+}
+
+static void hist_settled(unsigned v)
+{
+#if PM_A64
+    syscall(34 /* mkdirat */, -100 /* AT_FDCWD */, HIST_DIR_RT, 0755);
+#else
+    syscall(39 /* mkdir */, HIST_DIR_RT, 0755);
+#endif
+    if (v == 0) {
+        hist_touch(HIST_DIR_RT "/off");
+        say("game history: GAME HISTORY set to Off - the machine records no more games");
+    } else if (v == 1) {
+        unlink(HIST_DIR_RT "/off");
+        say("game history: GAME HISTORY set to On - the machine records every game");
+    } else if (v == 2) {
+        hist_touch(HIST_DIR_RT "/off");
+        hist_touch(HIST_DIR_RT "/wipe");
+        say("game history: GAME HISTORY set to Clear - the recorded games are deleted, recording stops");
+    }
+}
+
+static void hist_tick(void)
+{
+    unsigned long now;
+    unsigned v;
+    if (!hist_at) return;
+    now = pm_ms();
+    v = *(volatile const unsigned *)(unsigned long)hist_at;
+    if (v != hist_seen) {
+        hist_seen = v;
+        hist_since = now;
+        hist_acted = 0;
+    } else if (!hist_acted && now - hist_since >= HIST_SETTLE_MS) {
+        hist_acted = 1;
+        if (!hist_boot) {
+            hist_boot = 1;
+            say("game history: GAME HISTORY reads %u at start-up - left as it is", v);
+        } else {
+            hist_settled(v);
+        }
+    }
+}
+
+static void hist_arm(void)
+{
+    char raw[128];
+    const char *p;
+    long n = -1, i, start = 0;
+    unsigned k;
+    int ok;
+    for (k = 0; k < sizeof HIST_CFGS / sizeof HIST_CFGS[0] && n < 0; k++) n = pm_read_file(HIST_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            raw[i] = 0;
+            if (str_starts(raw + start, "row ") || str_starts(raw + start, "row\t")) {
+                p = raw + start + 4;
+                hist_at = (pm_addr)number(&p, &ok);
+                hist_at = ok && hist_at ? setting_addr(hist_at) : 0;
+            }
+            start = i + 1;
+        }
+    if (hist_at && !maps_has(hist_at, sizeof(unsigned), MAP_R)) {
+        say("game history: the GAME HISTORY row's word 0x%08" PMA " is not mapped - no row", hist_at);
+        hist_at = 0;
+    }
+    say("game history: %s", hist_at ? "armed - the service menu's GAME HISTORY turns the recorder off, on or clears it"
+                                    : "no GAME HISTORY row");
+}
+
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu
  * (menu_settings.VIDEO_MODES, video_modes_setting.py): 0 Off, 1 Short, 2 Normal, 3 Long, Normal to start with. The
@@ -37045,6 +37237,7 @@ static void pad_mode_start(void)
     addcab_arm();                             /* PAD-1448: before the game's static initialisers read its tables */
     if (soundlog_arm()) return;               /* PAD-1071: the sound log, and a stock card's stops there */
     mset_arm();                               /* PAD-1382: the settings that share the MORE SETTINGS rows */
+    hist_arm();                               /* PAD-1790: GAME HISTORY (after mset_arm: its row may be shared) */
     clipv_arm();                              /* PAD-446: before the score gate - a clip variant scores nothing */
     sndm_arm();                               /* PAD-494: nor does a music mode */
     pic_arm();                                /* PAD-537: nor do the picture settings */
@@ -38660,10 +38853,13 @@ void pm_gfx_clear(void)
  *     avail=<kB> rss=<the game's size, kB> rss0=<its size at the first sample> temp=<m°C> wr=<kB written to the
  *     card since it was switched on> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max
  *     us>/<n> late=<n> xrun=<n> pad=<us in our tick> self=<us here> games=<n> balls=<n> ballms=<avg ms> sw=<n>
+ *     coils=<fires>/<fires by rule>/<offs> coil=<board>.<coil>:<fires>,... (the 5 fired most) edges=<switch edges>
+ *     faults=<board faults>/<retries> rec=<bytes lost>/<records dropped>/<frames rate-capped>/<kB written> bus=<kB>
  *     disk=<mount>:<free kB>/<kB>,...
  *   m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
- * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls and sw are
- * since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off.
+ * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls, sw and the
+ * flight recorder's numbers (coils to bus, PAD-1802: from pad-rec.so, "-" without it) are since the game started;
+ * "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off.
  * PAD-1796: Spike 3 too. Its game shows its frames with drmModePageFlip (libdrm), not eglSwapBuffers, and plays its
  * sound with snd_pcm_writei; its health.off is /games/pad/padmode/health.off (pm_card_open). */
 #define HL_FILE "/dump/pad_health"
@@ -39106,7 +39302,8 @@ static char hl_mnt[HL_DISKS][24];
 static int hl_n_mnt;
 static unsigned hl_df_free[HL_DISKS], hl_df_total[HL_DISKS];
 static int hl_ev_gs = -2, hl_ev_bs, hl_ev_be;
-static unsigned hl_bs_seen, hl_be_seen, hl_ball_t0, hl_ball_ms, hl_balls;
+static unsigned hl_gs_seen, hl_bs_seen, hl_be_seen, hl_ball_t0, hl_ball_ms, hl_balls;
+static int hl_ball_on;                            /* a ball is in play, started at hl_ball_t0 */
 static char hl_buf[12288];                         /* the minute's samples, written together */
 static unsigned hl_len;
 static int hl_started;
@@ -39152,19 +39349,28 @@ static void hl_take_cpu(void)
 
 static void hl_games_tick(void)
 {
-    unsigned bs, be;
+    unsigned gs, bs, be, now;
     if (hl_ev_gs == -2) {
         hl_ev_gs = pm_event("game_start");
         hl_ev_bs = pm_event("ball_start");
         hl_ev_be = pm_event("ball_end");
     }
+    gs = hl_ev_gs >= 0 ? event_count(hl_ev_gs) : 0;
     bs = hl_ev_bs >= 0 ? event_count(hl_ev_bs) : 0;
     be = hl_ev_be >= 0 ? event_count(hl_ev_be) : 0;
-    if (bs != hl_bs_seen) hl_bs_seen = bs, hl_ball_t0 = (unsigned)pm_ms() | 1u;
+    /* PAD-1819: one reading of the clock, and the start kept exactly (hl_ball_on says a ball is open). The old start,
+       pm_ms() | 1, was a millisecond ahead on an even clock, so a ball that started and ended in one tick came to
+       -1 ms, 4294967295 unsigned, and three balls averaged "23860 min 55 s a ball". The end is taken before the start:
+       with a ball open, both in one tick are that ball's end and the next one's start; with none open, a ball that
+       started and ended in the same tick, which no one played. A new game drops a ball left open by the last. */
+    now = (unsigned)pm_ms();
+    if (gs != hl_gs_seen) hl_gs_seen = gs, hl_ball_on = 0;
     if (be != hl_be_seen) {
         hl_be_seen = be;
-        if (hl_ball_t0) hl_ball_ms += (unsigned)pm_ms() - hl_ball_t0, hl_balls++, hl_ball_t0 = 0;
+        if (hl_ball_on) hl_ball_ms += now - hl_ball_t0, hl_balls++, hl_ball_on = 0;
+        else if (bs != hl_bs_seen) hl_bs_seen = bs;
     }
+    if (bs != hl_bs_seen) hl_bs_seen = bs, hl_ball_t0 = now, hl_ball_on = 1;
 }
 
 static void hl_flush(void)
@@ -39189,6 +39395,45 @@ static void hl_flush(void)
     write(fd, hl_buf, hl_len);
     close(fd);
     hl_len = 0;
+}
+
+/* PAD-1802: the flight recorder's totals since the game started (pad-rec.c has the same struct, size first). Without
+ * the recorder in the game the fields say "-". */
+struct hl_rec_counts {
+    unsigned size;
+    unsigned fires, rules, offs, edges, faults, retries;
+    unsigned lost_bytes, dropped, throttled;
+    unsigned written_bytes, bus_bytes;
+    unsigned ntop, top_id[8], top_n[8];
+};
+#define HL_TOP_COILS 5u
+
+static unsigned hl_rec_fields(char *s, unsigned room)
+{
+    static unsigned (*counts)(struct hl_rec_counts *);
+    static int looked;
+    struct hl_rec_counts c;
+    unsigned n, k;
+    if (!looked) {
+        looked = 1;
+        counts = (unsigned (*)(struct hl_rec_counts *))dlsym((void *)0, "pad_rec_counts");
+    }
+    for (k = 0; k < sizeof c / sizeof(unsigned); k++) ((volatile unsigned *)&c)[k] = 0;
+    c.size = sizeof c;
+    if (!counts || counts(&c) < sizeof c)
+        n = (unsigned)pm_snprintf(s, room, " coils=- coil=- edges=- faults=- rec=- bus=-");
+    else {
+        n = (unsigned)pm_snprintf(s, room, " coils=%u/%u/%u coil=", c.fires, c.rules, c.offs);
+        for (k = 0; k < c.ntop && k < HL_TOP_COILS && n < room; k++)
+            n += (unsigned)pm_snprintf(s + n, room - n, "%s%u.%u:%u", k ? "," : "", c.top_id[k] >> 8,
+                                       c.top_id[k] & 0xff, c.top_n[k]);
+        if (!c.ntop && n < room) n += (unsigned)pm_snprintf(s + n, room - n, "-");
+        if (n < room)
+            n += (unsigned)pm_snprintf(s + n, room - n, " edges=%u faults=%u/%u rec=%u/%u/%u/%u bus=%u", c.edges,
+                                       c.faults, c.retries, c.lost_bytes, c.dropped, c.throttled,
+                                       c.written_bytes >> 10, c.bus_bytes >> 10);
+    }
+    return n < room ? n : room - 1;
 }
 
 static void hl_compose(void)
@@ -39233,8 +39478,10 @@ static void hl_compose(void)
     n += (unsigned)pm_snprintf(s + n, sizeof s - n, " pad=%u self=%u", hl_pad_us, hl_self_us);
     n += (unsigned)(hl_ev_gs >= 0 ? pm_snprintf(s + n, sizeof s - n, " games=%u", event_count(hl_ev_gs))
                                   : pm_snprintf(s + n, sizeof s - n, " games=-"));
-    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " balls=%u ballms=%u sw=%u disk=%s\n", hl_balls,
-                               hl_balls ? hl_ball_ms / hl_balls : 0u, hl_sw, d);
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " balls=%u ballms=%u sw=%u", hl_balls,
+                               hl_balls ? hl_ball_ms / hl_balls : 0u, hl_sw);
+    if (n < sizeof s) n += hl_rec_fields(s + n, sizeof s - n);
+    if (n < sizeof s) n += (unsigned)pm_snprintf(s + n, sizeof s - n, " disk=%s\n", d);
     if (n >= sizeof s) n = sizeof s - 1;
     hl_t_n = hl_t_sum = hl_t_max = 0;
     hl_pad_us = hl_self_us = 0;
@@ -39535,17 +39782,28 @@ static int chip_close(int fd)
  * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
  * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
  * open and close) that is the program's own stub, which jumps through the very slot re-pointed here, so the wrap would
- * call itself until the stack ran out. 0 when the program has no such slot. */
+ * call itself until the stack ran out. 0 when the program has no such slot.
+ * PAD-1802: the flight recorder (pad-rec.so) comes before this library in LD_PRELOAD, so the next definition after
+ * this library skips it and the recorder would never see the node bus. Its own names for them (pad_rec_open, ...)
+ * come first when it is there. */
 static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
 {
     extern void *dlsym(void *, const char *);
     pm_addr s = gfx_import_slot(sym);
     unsigned long v;
-    void *next;
+    void *next = 0;
     if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
     v = *(volatile const pm_addr *)(unsigned long)s;
     if (!v) return 0;
-    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? dlsym((void *)-1l /* RTLD_NEXT */, sym) : (void *)v;
+    if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
+        char rec[24] = "pad_rec_";
+        unsigned i = 8, j = 0;
+        while (sym[j] && i < sizeof rec - 1) rec[i++] = sym[j++];
+        rec[i] = 0;
+        if (!sym[j]) next = dlsym((void *)0, rec);
+        if (!next) next = dlsym((void *)-1l /* RTLD_NEXT */, sym);
+    } else
+        next = (void *)v;
     if (!next || maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) return 0;
     *next_out = next;                          /* before the slot moves: a call through it must find its way on */
     mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */

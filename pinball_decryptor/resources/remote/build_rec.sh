@@ -19,8 +19,9 @@ cp "$HERE/pad-rec.c" "$HERE/t_rec.c" "$W/"
 cd "$W"
 WARN="-O2 -fno-builtin -fomit-frame-pointer -fno-stack-protector -Wall -Wextra"
 TEST="-static -DPADREC_TEST -Dopen=rec_open -Dopen64=rec_open64 -Dread=rec_read -Dwrite=rec_write -Dclose=rec_close
-      -Dexit=rec_exit -Dioctl=rec_ioctl -DCR_DIR=\"$W/crash\" -DCR_HANG_MS=800 -DLIVE_PATH=\"$W/live\""
-EXPECT="__errno_location clock_gettime dlsym getrusage nanosleep pthread_create readlink rename sigaction sigaltstack syscall "
+      -Dexit=rec_exit -Dioctl=rec_ioctl -DCR_DIR=\"$W/crash\" -DCR_HANG_MS=800 -DLIVE_PATH=\"$W/live\"
+      -DHIST_DIR=\"$W/hist\" -DOLD_FILE=\"$W/hist-old\" -DSTATUS_PATH=\"$W/hist-now\" -DCAP=4096 -DHIST_FLOOR=1"
+EXPECT="__errno_location clock_gettime dlsym getrusage nanosleep pthread_create readlink sigaction sigaltstack syscall "
 
 check() {   # $1 the .so, $2 readelf, $3 nm
     "$2" -d "$1" | grep NEEDED && { echo "it must need no library"; exit 1; } || echo "needs no library"

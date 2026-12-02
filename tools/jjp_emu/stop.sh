@@ -40,20 +40,20 @@ bash "$HERE/killgame.sh" || echo "stop.sh: game processes survived"
 # 2. Ask the windowed helpers to close their OWN windows, so WSLg releases the
 #    surfaces instead of leaving ghosts.
 pkill -TERM -f 'jjpsw\.py' 2>/dev/null            # the matrix UI (Tk)
-pkill -TERM -f "Xephyr $NEST" 2>/dev/null          # the nested display
+pkill -TERM -f "Xephyr $NEST( |$)" 2>/dev/null          # the nested display
 
 # 3. Give them up to ~2 s to paint their close and drop the surface.
 for _ in 1 2 3 4; do
     m=$(pgrep -fc 'jjpsw\.py' 2>/dev/null); m=${m:-0}
-    x=$(pgrep -fc "Xephyr $NEST" 2>/dev/null); x=${x:-0}
+    x=$(pgrep -fc "Xephyr $NEST( |$)" 2>/dev/null); x=${x:-0}
     [ "$m" = "0" ] && [ "$x" = "0" ] && break
     sleep 0.5
 done
 
 # 4. SIGKILL whatever ignored SIGTERM (a hung client is worse than a ghost).
 pkill -9 -f 'jjpsw\.py' 2>/dev/null
-pkill -9 -f "Xephyr $NEST" 2>/dev/null
-pkill -9 -f "Xvfb $NEST" 2>/dev/null       # a hidden run's screen (PAD_HIDDEN=1): no window to ghost
+pkill -9 -f "Xephyr $NEST( |$)" 2>/dev/null
+pkill -9 -f "Xvfb $NEST( |$)" 2>/dev/null       # a hidden run's screen (PAD_HIDDEN=1): no window to ghost
 
 # 5. The boards, the volume follower (jjpvol.py, started by audio.sh) and a
 #    matrix waiting on a game that will not come now (jjpsw_launch.sh
@@ -72,7 +72,7 @@ fi
 
 G=$(jjp_game_count)
 M=$(pgrep -fc 'jjpsw\.py' 2>/dev/null); M=${M:-0}
-X=$(pgrep -fc "Xephyr $NEST" 2>/dev/null); X=${X:-0}
+X=$(pgrep -fc "Xephyr $NEST( |$)" 2>/dev/null); X=${X:-0}
 C=$(pgrep -fc "${JJP_CUSE_BIN:-/var/tmp/jjpcuse}" 2>/dev/null); C=${C:-0}
 echo "game=$G matrix=$M xephyr=$X cuse=$C"
 { [ "$G" = "0" ] && [ "$M" = "0" ] && [ "$X" = "0" ]; } || exit 1

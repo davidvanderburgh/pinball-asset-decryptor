@@ -205,3 +205,57 @@ def test_health_rides_the_trace_thread_and_the_crash_handler():
     modes = open(MODES_C, encoding="utf-8").read()
     assert '#include "jjp_health.c"' in tr and "hl_tick(ms);" in tr and "hl_setup();" in tr
     assert "hl_crash(sig, si, rip, rn," in modes and modes.count("hl_went_on(sig)") == 2
+
+
+def version_of_trace(harness, tmp_path, moddir, env):
+    script = tmp_path / "events.txt"
+    script.write_text("\n".join(a_game() + ["60000 end"]) + "\n")
+    trace = tmp_path / "pad_input_trace.log"
+    if trace.exists():
+        trace.unlink()                          # the recorder appends
+    e = {k: v for k, v in os.environ.items() if k not in ("GAMENAME", "PAD_GAME_VERSION")}
+    e.update(env)
+    r = subprocess.run([harness, str(script), str(trace), str(moddir)], capture_output=True, text=True,
+                       timeout=60, env=e)
+    assert r.returncode == 0, r.stderr
+    from pinball_decryptor.core import machine_replay as R
+    [g] = R.games_in(trace.read_text())
+    return g.title, g.version
+
+
+@needs_gcc
+def test_on_the_rig_the_trace_names_the_images_version(harness, tmp_path):
+    """PAD-1817: the rig's modes folder has no build.json beside it; run_game.sh passes the version."""
+    mods = tmp_path / "padmodes" / "modes"
+    mods.mkdir(parents=True)
+    assert version_of_trace(harness, tmp_path, mods, {"GAMENAME": "Wonka"}) == ("Wonka", "?")
+    assert version_of_trace(harness, tmp_path, mods,
+                            {"GAMENAME": "Wonka", "PAD_GAME_VERSION": "03.03"}) == ("Wonka", "03.03")
+
+
+@needs_gcc
+def test_a_mode_cards_build_json_names_the_version(harness, tmp_path):
+    mods = tmp_path / "padmodes" / "modes"
+    mods.mkdir(parents=True)
+    (mods.parent / "build.json").write_text('{"title": "Wonka", "game_version": "03.02", "modes": []}')
+    assert version_of_trace(harness, tmp_path, mods, {"GAMENAME": "Wonka"}) == ("Wonka", "03.02")
+    assert version_of_trace(harness, tmp_path, mods,
+                            {"GAMENAME": "Wonka", "PAD_GAME_VERSION": "03.03"}) == ("Wonka", "03.02")
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="needs bash on Linux")
+def test_the_rig_reads_the_version_off_the_mounted_iso(tmp_path):
+    iso = tmp_path / "iso"
+    iso.mkdir()
+    (iso / "version_info.txt").write_text("#####\r\n# Copyright\r\nTitle: Willy Wonka\r\nName: Wonka\r\n"
+                                          "Version: 03.03\r\nType: iso\r\n")
+    pp = os.path.join(ROOT, "tools", "jjp_emu", "padpath.sh")
+
+    def ask(base):
+        r = subprocess.run(["bash", "-c", '. "$1"; jjp_version', "x", pp], capture_output=True, text=True,
+                           env=dict(os.environ, JJP_BASE=str(base)))
+        return r.stdout.strip()
+    assert ask(tmp_path) == "03.03"
+    assert ask(tmp_path / "nothing") == ""
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "run_game.sh"), encoding="utf-8").read()
+    assert "export PAD_GAME_VERSION='$GAMEVER'" in src

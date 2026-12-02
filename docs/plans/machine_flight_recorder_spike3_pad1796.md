@@ -9,6 +9,9 @@ platforms are planned at the end, one landing each.
 - **One source, two builds.** `pad-rec.c` builds as `pad-rec.so` (Spike 2, 32-bit ARM) and
   `pad-rec64.so` (Spike 3, aarch64). `build_rec.sh all` builds both and runs `t_rec.c` on each under
   qemu.
+- **The game history (PAD-1790) on both.** The recorder keeps one file a game in `/dump/pad_history` on
+  Spike 3 too. Its own file calls use the aarch64 numbers there (`openat`, `renameat`, `unlinkat`,
+  `faccessat`, `statfs`), and `t_rec.c` runs the history tests on both builds.
 - **What it hears on Spike 3:**
   - The bridge, `/dev/ttyAMA5`. Frames are `02 cmd id payload sum 03`, with escape byte 1b. A
     cmd 0x41 frame carries one masked node exchange, and the recorder unmasks it the way

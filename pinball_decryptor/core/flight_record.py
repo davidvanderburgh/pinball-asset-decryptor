@@ -1,10 +1,15 @@
 """The machine's flight recorder, read on the PC (PAD-1787).
 
 pad-rec.so (``resources/remote/pad-rec.c``) runs in the game on a Spike 2 machine, copies everything the game
-sends to and reads from its node boards, and writes events to ``/dump/pad_flight`` (and ``.1``): switch edges,
-coil commands, board faults, lamp and other frames that changed, and the marks PAD's mode runtime adds (a game's
-start and end, each ball's end and the scores, the game's own switch ids, the modes). Grab logs brings both files
-back. This reads them.
+sends to and reads from its node boards, and writes events to the machine's game history (PAD-1790): one file a
+game in ``/dump/pad_history``, holding switch edges, coil commands, board faults, lamp and other frames that
+changed, and the marks PAD's mode runtime adds (a game's start and end, each ball's end and the scores, the game's
+own switch ids, the modes). core/machine_history.py collects the files to the PC; Grab logs brings them too. This
+reads them.
+
+A history file is named ``<unix time>-<nnn>.<ending>``: ``.part`` while it is written, ``.rec`` once done, ``.crash``
+when the game crashed in it, ``.cut`` when the power went (or the game was killed) before it was done. Each one
+starts with its own session record, so every file reads on its own.
 
 The format is fixed-size records, 16 bytes each, little endian: ``u32 ms, u8 kind, u8 node, u16 id, u32 a, u32 b``.
 A file is one or more sessions (a game process each), each opening with a SESSION or SESSION_CONT record. The kinds
@@ -18,11 +23,16 @@ node 0, index i + 8), and node 0xff (:data:`BRIDGE_NODE`) is the bridge itself: 
 from __future__ import annotations
 
 import collections
+import re
 import struct
 from dataclasses import dataclass, field
 
 MAGIC = 0x52444150                      # "PADR"
 FORMAT = 1
+#: PAD-1790: the machine's game history: one file a game (pad-rec.c's HIST_DIR)
+HISTORY_DIR = '/dump/pad_history'
+HISTORY_NAME = re.compile(r'^(\d{10})-(\d{3})\.(part|rec|crash|cut)$')
+#: the two files of PAD-1787's first recorder: moved into the history by the first PAD-1790 one that runs
 REMOTE_FILES = ('/dump/pad_flight.1', '/dump/pad_flight')   # oldest first
 STATUS_FILE = '/run/pad-rec.now'
 #: PAD-1796: Spike 3's own sources (pad-rec.c SPI_NODE; 0xff the bridge)
@@ -46,7 +56,9 @@ MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'ti
          7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
          12: 'crash', 13: 'hang', 14: 'hang over'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
-STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED = 1, 2, 3, 4
+STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED, STAT_HISTORY = 1, 2, 3, 4, 5
+#: STAT_HISTORY's b: whether the history is written (a: the records skipped while it is not)
+HISTORY_STATE = {0: 'recording', 1: 'off', 2: 'paused: the card is nearly full', 3: 'paused: no history folder'}
 TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}
 #: these texts name the MARK that follows them (a mode's name), so they go on that mark, not the session
 MARK_TEXT_TAGS = ('M', 'R', 'A')
@@ -203,8 +215,108 @@ def games(session: Session) -> list[dict]:
 
 
 def switch_ids(session: Session) -> dict:
-    """{(node, bit): (switch id, flags)} from the runtime's SWMAP records."""
-    return {(e.node, e.a & 0xff): (e.id, e.a >> 8) for e in session.events if e.kind == SWMAP}
+    """{(node, bit): (switch id, polarity)} from the runtime's SWMAP records (PAD-1813): the switch's board and bit on
+    the bus, and its descriptor's polarity word, which says which level is closed."""
+    return {(e.node, e.a & 0xff): (e.id, e.a >> 8 & 0xffff) for e in session.events if e.kind == SWMAP}
+
+
+def game_name(session: Session) -> tuple[str, str]:
+    """(title, version) the runtime named with its switch map (a 'G' text: "godzilla_le 1.16"), or ('', '')."""
+    bits = session.texts.get('G', '').split()
+    return (bits[0], bits[1]) if len(bits) >= 2 else ('', '')
+
+
+def clock_shift(session: Session):
+    """The runtime's clock (mode.log's) less the recorder's, from the marks the runtime stamps with its own (PAD-1813:
+    a MARK's b), or None when none is (an older runtime, or none at all). The median of them: both clocks are the
+    machine's monotonic one, so they differ only by when each started."""
+    shifts = sorted(e.b - e.ms for e in session.events
+                    if e.kind == MARK and e.b and e.node in _RUNTIME_MARKS)
+    return shifts[len(shifts) // 2] if shifts else None
+
+
+#: the marks the runtime makes (the recorder's own crash and hang marks use b for something else)
+_RUNTIME_MARKS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+#: the edges the input trace keeps before a game's start (the runtime's TRACE_LEAD_MS): the Start press and before
+LEAD_MS = 15000
+
+
+def switch_closed(level: int, polarity: int) -> bool:
+    """Whether a switch is closed, by its bit's level on the bus, as the runtime's input trace has it: the polarity
+    word's bit 2 set = active high, clear = active low (proven on the rig: every edge of a game the same)."""
+    return level == (1 if polarity & 4 else 0)
+
+
+def trace_text(session: Session, title: str = '', version: str = '') -> str:
+    """The session's games written as the mode runtime writes its input trace (``machine_replay.games_in`` reads it),
+    from the bus: each switch edge the runtime's SWMAP names becomes ``[sw] <ms> ms +<id>h`` / ``-<id>h`` in mode.log's
+    clock, the switches closed at the start a ``[swstate]`` line, the runtime's marks the start, ball end and game over
+    lines with their scores. *title* / *version* stand in when the record does not name the game. '' when the session
+    cannot be read that way: no switch map or no clock (an older runtime), or no game in it."""
+    swmap = switch_ids(session)
+    shift = clock_shift(session)
+    if not swmap or shift is None:
+        return ''
+    t, v = game_name(session)
+    title, version = t or title or session.title, v or version or '?'
+    count = max(m[0] for m in swmap.values()) + 1
+    levels: dict = {}
+    edges: list = []                     # (recorder ms, id, closed), every mapped switch's edge in the session
+    lines: list = []
+    scores: dict = {}
+    game = None
+    said = None                          # the switches the runtime said were closed, just before a game's start
+
+    def closed_now():
+        if said is not None:             # the runtime's own list (PAD-1813): the CPU board's switches are on no bus
+            return sorted(said)
+        return sorted(sid for key, (sid, pol) in swmap.items()
+                      if key in levels and switch_closed(levels[key], pol))
+
+    def score_text():
+        return ' '.join(str(scores.get(p, 0)) for p in range(1, 5))
+
+    # in time order: the recorder files the runtime's marks when it next takes them, so a bus edge of the same moment
+    # can come before a mark it follows (a stable sort: the switch list the runtime sends with a game's start stays
+    # ahead of that start)
+    for e in sorted(session.events, key=lambda e: e.ms):
+        if e.kind == SWSTATE:
+            bits = e.a | e.b << 32
+            for bit in range(64):
+                levels[(e.node, bit)] = bits >> bit & 1
+        elif e.kind == SWITCH:
+            levels[(e.node, e.id)] = e.a
+            m = swmap.get((e.node, e.id))
+            if m:
+                edge = (e.ms, m[0], switch_closed(e.a, m[1]))
+                edges.append(edge)
+                if game is not None:
+                    lines.append('[sw] %d ms %s%dh' % (e.ms + shift, '+' if edge[2] else '-', edge[1]))
+        elif e.kind == SWID and e.a == 1:
+            said = (said or []) + [e.id]
+        elif e.kind == SCORE:
+            scores[e.node] = e.a | e.b << 32
+        elif e.kind == MARK and e.node == MARK_GAME_START:
+            ms = e.ms + shift
+            game = e.id
+            scores = {}
+            lines.append('[trace] %d ms game %d start at %d - %s %s, switches 1..%d' % (ms, game, e.a, title, version,
+                                                                                     count))
+            lines.append('[swstate] %d ms closed %s' % (ms, ','.join(str(i) for i in closed_now())))
+            said = None
+            lines += ['[sw] %d ms %s%dh' % (t0 + shift, '+' if c else '-', sid)
+                      for t0, sid, c in edges if e.ms - LEAD_MS <= t0 < e.ms]
+        elif e.kind == MARK and e.node == MARK_BALL_END and game is not None:
+            lines.append('[trace] %d ms ball_end %d player %d scores %s' % (e.ms + shift, e.id, _signed(e.a),
+                                                                          score_text()))
+        elif e.kind == MARK and e.node == MARK_GAME_OVER and game is not None:
+            lines.append('[trace] %d ms game %d over scores %s' % (e.ms + shift, game, score_text()))
+            game = None
+    return '\n'.join(lines) + '\n' if lines else ''
+
+
+def _signed(u: int) -> int:
+    return u - (1 << 32) if u >= 1 << 31 else u
 
 
 def cost(session: Session) -> dict:
@@ -213,9 +325,53 @@ def cost(session: Session) -> dict:
     copy_us, thread_us = session.stats.get(STAT_COST, (0, 0))
     written, writes = session.stats.get(STAT_WRITTEN, (0, 0))
     throttled, bus = session.stats.get(STAT_THROTTLED, (0, 0))
+    skipped, state = session.stats.get(STAT_HISTORY, (0, 0))
     last = max((e.ms for e in session.events), default=0)
     return {'ms': last, 'bus_bytes': bus, 'lost_bytes': lost, 'dropped_records': dropped, 'copy_us': copy_us,
-            'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled}
+            'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled,
+            'history_skipped': skipped, 'history': HISTORY_STATE.get(state, 'state %d' % state)}
+
+
+def summary(blob: bytes, name: str = '') -> dict:
+    """One history file in a line of the index (PAD-1790): when its game started, how long it ran, the players and
+    scores, which game and build ran, and how the file ended.  A file without a game (the machine on in attract,
+    a game process that never started one) is a ``'session'``; a file that does not read is ``'unreadable'``."""
+    m = HISTORY_NAME.match(name or '')
+    out = {'name': name, 'size': len(blob), 'ending': m.group(3) if m else '', 'what': 'session',
+           'start': int(m.group(1)) if m else 0, 'seconds': 0, 'players': 0, 'scores': [], 'games': 0,
+           'balls': 0, 'title': '', 'build': '', 'crash': bool(m and m.group(3) == 'crash'), 'faults': 0}
+    try:
+        sessions = parse(blob)
+    except (FormatError, struct.error) as e:
+        out.update(what='unreadable', error=str(e))
+        return out
+    if not sessions:
+        return out
+    first = sessions[0]
+    out['title'] = next((s.title for s in sessions if s.title), '')
+    out['build'] = next((s.texts['G'] for s in sessions if s.texts.get('G')), '')
+    span = max((e.ms for s in sessions for e in s.events), default=0)
+    out['start'] = first.start or out['start']
+    out['seconds'] = span // 1000
+    found = [(s, g) for s in sessions for g in games(s)]
+    out['games'] = len(found)
+    out['faults'] = sum(len(faults(s)) for s in sessions)
+    out['crash'] = out['crash'] or any(e.kind == MARK and e.node == 12 for s in sessions for e in s.events)
+    if found:
+        s, g = found[0]
+        out['what'] = 'game'
+        out['start'] = s.start + g['start_ms'] // 1000
+        end = g['end_ms'] if g['end_ms'] is not None else span
+        out['seconds'] = max(0, (end - g['start_ms']) // 1000)
+        out['finished'] = g['end_ms'] is not None
+        scores = g['scores'] or (g['balls'][-1]['scores'] if g['balls'] else [])
+        players = max([b['player'] for b in g['balls'] if 1 <= b['player'] <= 4] +
+                      [i + 1 for i, v in enumerate(scores) if v], default=0)
+        players = max(players, 1)                  # a game that started has a player, even cut before a ball ended
+        out['players'] = players
+        out['scores'] = list(scores[:players])
+        out['balls'] = len(g['balls'])
+    return out
 
 
 def board(node: int) -> str:
@@ -268,6 +424,9 @@ def describe(e: Event, names=None) -> str:
         return f'{t} player {e.node} score {e.a | e.b << 32:,}'
     if e.kind == SWID:
         return f'{t} game switch {e.id} {"closed" if e.a else "opened"}'
+    if e.kind == SWMAP:
+        return (f'{t} game switch {e.id} is board {e.node} bit {e.a & 0xff}, '
+                f'closed when {"high" if e.a >> 8 & 4 else "low"}')
     return f'{t} kind {e.kind:#04x} node {e.node} id {e.id} {e.a} {e.b}'
 
 

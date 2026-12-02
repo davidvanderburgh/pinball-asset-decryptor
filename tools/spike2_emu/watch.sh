@@ -2945,7 +2945,9 @@ if [ "${PAD_SELECT:-}" = 1 ]; then
     done
 fi
 echo "[watch] waiting for the game to start..."
-for i in $(seq 1 240); do
+# 3 minutes: a loaded PC (load 20, PAD-1803) or a big card read from its raw image took more than the minute this
+# used to give, and the run was called dead with the game still booting.
+for i in $(seq 1 720); do
     pad_guest_up && break
     if ! [ -n "$(pad_pids -x padglhost)" ]; then
         echo "[watch] the renderer died while the game was starting:" >&2

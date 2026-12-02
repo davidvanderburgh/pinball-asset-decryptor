@@ -12,7 +12,8 @@
  * board fault (no answer, short answer, bad checksum, error status, a retry), and every other frame the game sends
  * or reads back (lamps, motors, board status), the last of these as state changes only and at a capped rate. The
  * events go to FILE at each ball's and game's end (when PAD's mode runtime says so), when the RAM buffer is three
- * quarters full, and at least once a minute; past CAP the file moves to FILE.1. /run/pad-rec.now says what it has
+ * quarters full, and at least once a minute, into the game's own file in HIST_DIR (PAD-1790, below: one file a
+ * game, kept under a budget). /run/pad-rec.now says what it has
  * done so far (text, rewritten at each write). A file FLUSH_PATH asks for a write now: the recorder removes it and
  * writes within a second (Grab logs does this, so it brings back the game up to that moment).
  *
@@ -61,9 +62,32 @@ typedef unsigned long ulong;
 #endif
 #define SPI_NODE 0x40u                        /* the record's node for the CPU board's SPI inputs (Spike 3) */
 
-#ifndef FILE_PATH
-#define FILE_PATH "/dump/pad_flight"
+/* PAD-1790: the history. One file a game in HIST_DIR (on /dump, the card's 558 MB log partition, which nothing
+ * clears at boot; /data is 75 MB and holds the settings). A file is named for the second it began and its number
+ * in this run of the game, "1764000000-003", and its ending says how it stands:
+ *     .part   being written now
+ *     .rec    finished: the next game began, or the game program ended normally
+ *     .crash  the game crashed in it (written up to the crash)
+ *     .cut    found still ".part" when the game started again: the power went off, or the game was stopped
+ * A file begins when the game program starts (the attract before its first game) and at each game start the mode
+ * runtime marks, so a file is one game and the attract after it. Without the runtime a file is one power-on. Every
+ * file starts with a session header, the session's texts and each board's switch levels, so it reads alone.
+ * The folder is kept under the budget (HIST_BUDGET, or the KB number in HIST_DIR/budget, and never more than an
+ * eighth of the partition): oldest first, crash games last. Below HIST_FLOOR free on the partition nothing is
+ * written. HIST_DIR/off there: nothing is written (the app's switch and the service menu row make and remove it). */
+#ifndef HIST_DIR
+#define HIST_DIR "/dump/pad_history"
 #endif
+#ifndef OLD_FILE
+#define OLD_FILE "/dump/pad_flight"               /* before PAD-1790: moved into the history at the first start */
+#endif
+#ifndef HIST_BUDGET
+#define HIST_BUDGET (64u << 10)                   /* KB */
+#endif
+#ifndef HIST_FLOOR
+#define HIST_FLOOR (32u << 10)                    /* KB always left free on the partition */
+#endif
+#define HIST_MAX 1024u                            /* files kept at most */
 #ifndef STATUS_PATH
 #define STATUS_PATH "/run/pad-rec.now"
 #endif
@@ -75,7 +99,7 @@ typedef unsigned long ulong;
                                                      open (PAD-1791); the recorder writes there only while it is read */
 #endif
 #ifndef CAP
-#define CAP (4u << 20)                        /* bytes a file may reach before it moves to .1 */
+#define CAP (4u << 20)                        /* bytes a file may reach before the game goes on in a fresh one */
 #endif
 
 #define FORMAT 1u
@@ -93,13 +117,13 @@ typedef unsigned long ulong;
 #define K_REPLY 0x32        /* as OUT, for what a board answered (not the switch scan); DATA follows */
 #define K_FAULT 0x40        /* node, id=cmd, a=fault, b=detail (got | wanted<<16, or the status byte) */
 #define K_FAULTS 0x41       /* node, id=fault, a=how many more were not written one by one, in the last minute */
-#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b (flight_record.py MARKS) */
+#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b=mode.log's ms (flight_record.py MARKS) */
 #define K_SCORE 0x61        /* node=player, a=low 32 bits, b=high 32 bits */
 #define MARK_CRASH 12        /* K_MARK node: id=signal, a=crash number, b=whose (CR_*): flight_record.py MARKS */
 #define MARK_HANG 13         /* a=seconds stuck, b=hang number */
 #define MARK_HANG_OVER 14    /* a=seconds stuck, b=ms stuck */
-#define K_SWMAP 0x62        /* node=board, id=the game's switch id, a=bit | flags<<8 */
-#define K_SWID 0x63         /* id=the game's switch id, a=1 closed / 0 open (the runtime's own edge) */
+#define K_SWMAP 0x62        /* at a game's start: node=board, id=the game's switch id, a=bit | polarity<<8 */
+#define K_SWID 0x63         /* id=the game's switch id, a=1 closed: at a game's start, every switch then closed */
 #define K_STATS 0x70        /* id=what (STAT_*), a, b */
 /* PAD-1791: the live stream only (never in the file): what a page opened mid-game needs to start from */
 #define K_LIVE 0x72         /* id=1 hello: a=ms the counts run from, b=1 when a game-start mark began them;
@@ -127,12 +151,16 @@ typedef unsigned long ulong;
 #define STAT_COST 2u        /* a=us spent copying in the game's calls, b=us of the recorder thread's CPU */
 #define STAT_WRITTEN 3u     /* a=bytes written to the card this session, b=writes */
 #define STAT_THROTTLED 4u   /* a=frame changes not written one by one (the rate cap), b=bus bytes seen */
+#define STAT_HISTORY 5u     /* a=records not written (recording off, or the card nearly full), b=HS_* now */
+#define HS_WRITING 0u
+#define HS_OFF 1u
+#define HS_FULL 2u
+#define HS_NODIR 3u
 
 /* ---- the C library, reached without any header (the game's own libraries serve every call) ---- */
 extern void *dlsym(void *, const char *);
 extern int clock_gettime(int, void *);
 extern int nanosleep(const void *, void *);
-extern int rename(const char *, const char *);
 extern long readlink(const char *, char *, ulong);
 extern int getrusage(int, void *);
 extern int pthread_create(ulong *, const void *, void *(*)(void *), void *);
@@ -210,6 +238,31 @@ static void resolve(void)
     __sync_synchronize();
     real_write = (wr_fn)dlsym(RTLD_NEXT, "write");
 }
+
+/* the recorder's own file calls (the history, the status) go straight to the kernel, as the crash records' do */
+#if PR_S3
+static int h_open(const char *p, int flags, int mode) { return (int)syscall(56 /* openat */, -100l, p, flags, mode); }
+static long h_read(int fd, void *b, ulong n) { return syscall(63, fd, b, n); }
+static long h_write(int fd, const void *b, ulong n) { return syscall(64, fd, b, n); }
+static void h_close(int fd) { syscall(57, fd); }
+static long h_lseek(int fd, long off, int how) { return syscall(62, fd, off, how); }
+static long h_access(const char *p, int mode) { return syscall(48 /* faccessat */, -100l, p, mode, 0); }
+static long h_mkdir(const char *p) { return syscall(34 /* mkdirat */, -100l, p, 0755); }
+static long h_rename(const char *a, const char *b) { return syscall(38 /* renameat */, -100l, a, -100l, b); }
+static long h_unlink(const char *p) { return syscall(35 /* unlinkat */, -100l, p, 0); }
+#define H_SYS_GETDENTS64 61
+#else
+static int h_open(const char *p, int flags, int mode) { return (int)syscall(5, p, flags, mode); }
+static long h_read(int fd, void *b, ulong n) { return syscall(3, fd, b, n); }
+static long h_write(int fd, const void *b, ulong n) { return syscall(4, fd, b, n); }
+static void h_close(int fd) { syscall(6, fd); }
+static long h_lseek(int fd, long off, int how) { return syscall(19, fd, off, how); }
+static long h_access(const char *p, int mode) { return syscall(33, p, mode); }
+static long h_mkdir(const char *p) { return syscall(39, p, 0755); }
+static long h_rename(const char *a, const char *b) { return syscall(38, a, b); }
+static long h_unlink(const char *p) { return syscall(10, p); }
+#define H_SYS_GETDENTS64 217
+#endif
 
 struct ts { long sec; long nsec; };
 static int cr_unlink(const char *p);
@@ -423,10 +476,18 @@ static struct board boards[64];
 static u32 census_n[65][256], census_b[65][256];
 static u32 bus_bytes;
 
+/* PAD-1802: running totals since the game opened the bus, for the health numbers (pad_rec_counts) and the status
+ * file. Written by the recorder's thread only; a reader takes each u32 whole. Coils past index COIL_IDS are in the
+ * totals but not counted one by one. */
+#define COIL_IDS 32u
+static u32 coil_n[64][COIL_IDS];
+static volatile u32 n_fire, n_rule, n_off, n_edges, n_faults, n_retries;
+
 static void fault(u32 ms, unsigned node, unsigned cmd, unsigned what, u32 detail)
 {
     struct board *b = &boards[node & 63];
     b->faulted = 1;
+    n_faults++;
     b->faults_all++;
     if (ms - b->faults_ms > 60000u) {         /* a minute's worth one by one, then counted */
         unsigned i;
@@ -460,6 +521,7 @@ static void switch_bits(u32 ms, struct board *b, unsigned node, const u8 *bits)
         for (bit = 0; bit < 8; bit++)
             if (d >> bit & 1u) {
                 unsigned lv = bits[c] >> bit & 1u;
+                n_edges++;
                 emit(ms, K_SWITCH, node, c * 8 + bit, lv, 0);
                 if (node < CNT_NODES) {
                     if (sw_n[node][c * 8 + bit][lv] < 0xffffu) sw_n[node][c * 8 + bit][lv]++;
@@ -492,13 +554,19 @@ static void coil(u32 ms, const u8 *p, u32 n)
 {
     unsigned node = p[0] & 0x3f;
     if (p[2] == 0x40 && (p[1] == 0x03 || (p[1] == 0x0b && n >= 13))) coil_count(ms, node, p[3]);
-    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13)
+    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13) {
+        n_fire++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_FIRE | (u32)p[4] << 8 | (u32)p[7] << 16,
              ((u32)p[5] | (u32)p[6] << 8) | ((u32)p[8] | (u32)p[9] << 8) << 16);
-    else if (p[2] == 0x40 && p[1] == 0x03)
+    } else if (p[2] == 0x40 && p[1] == 0x03) {
+        n_rule++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_RULE, 0);
-    else if (p[2] == 0x4d && p[1] == 0x03)
+    } else if (p[2] == 0x4d && p[1] == 0x03) {
+        n_off++;
         emit(ms, K_COIL, node, p[3], C_OFF, 0);
+    }
 }
 
 /* ---- the exchange: a request, then what came back before the next one ---- */
@@ -557,7 +625,10 @@ static void request(u32 ms, const u8 *p, u32 n)
     if ((p[0] & 0x80) && last_req_len == n && boards[node].faulted) {
         u32 i = 0;
         while (i < n && p[i] == last_req[i]) i++;
-        if (i == n) emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        if (i == n) {
+            n_retries++;
+            emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        }
     }
     mem_copy(req, p, n);
     req_len = n;
@@ -759,12 +830,23 @@ static void mark_put(unsigned kind, unsigned node, unsigned id, u32 a, u32 b)
     __sync_lock_release(&mark_lock);
 }
 
+static void flush(void);
+static void file_end(const char *ending);
+static void file_begin(void);
+static char cur_base[sizeof HIST_DIR + 24];   /* HIST_DIR "/1764000000-003", the file being written (".part") */
+static u32 hist_skipped, hist_state, hist_pruned;   /* records not written, HS_*, files the budget took */
+
 static void marks_take(void)
 {
     u32 t = mark_tail, h = mark_head;
     __sync_synchronize();
     for (; t != h; t++) {
         struct rec *r = &marks[t & (MARKS - 1)];
+        if (r->kind == K_MARK && r->node == 1 && cur_base[0]) {   /* a game starts: it gets a file of its own */
+            flush();
+            file_end("rec");
+            file_begin();
+        }
         if (nrecs >= RECS) { dropped_recs++; continue; }
         recs[nrecs++] = *r;
         if (r->kind == K_MARK && (r->node == 2 || r->node == 4)) flush_wanted = 1;  /* game over, ball end */
@@ -811,22 +893,96 @@ __attribute__((visibility("default"))) void pad_rec_text(unsigned tag, const cha
 
 __attribute__((visibility("default"))) void pad_rec_flush(void) { flush_wanted = 1; }
 
+/* PAD-1802: the totals since the game opened the bus, for the mode runtime's health numbers. size first (the
+ * caller's sizeof), so fields can be added later; fills what both sides know and returns the size it filled.
+ * top[] holds the coils fired most (fires and fires by rule), busiest first: node << 8 | index, then the count. */
+struct pad_rec_counts {
+    u32 size;
+    u32 fires, rules, offs, edges, faults;    /* coil fires, fires by rule, offs; switch edges; board faults (no
+                                               * answer, short answer, bad checksum, error status, lost frames) */
+    u32 retries;                              /* requests the game sent again */
+    u32 lost_bytes, dropped, throttled;       /* the recorder's own: ring bytes lost, records dropped, rate-capped */
+    u32 written_bytes, bus_bytes;
+    u32 ntop, top_id[8], top_n[8];
+};
+__attribute__((visibility("default"))) u32 pad_rec_counts(struct pad_rec_counts *c)
+{
+    struct pad_rec_counts o;
+    u32 node, i, j, want;
+    if (!c || c->size < 4) return 0;
+    want = c->size < sizeof o ? c->size : (u32)sizeof o;
+    mem_zero(&o, sizeof o);
+    o.size = want;
+    o.fires = n_fire;
+    o.rules = n_rule;
+    o.offs = n_off;
+    o.edges = n_edges;
+    o.faults = n_faults;
+    o.retries = n_retries;
+    o.lost_bytes = lost_bytes;
+    o.dropped = dropped_recs + marks_lost;
+    o.throttled = throttled;
+    o.written_bytes = written_bytes;
+    o.bus_bytes = bus_bytes;
+    for (node = 0; node < 64; node++)
+        for (i = 0; i < COIL_IDS; i++) {
+            u32 n = coil_n[node][i];
+            if (!n) continue;
+            for (j = o.ntop; j > 0 && o.top_n[j - 1] < n; j--)
+                if (j < 8) { o.top_n[j] = o.top_n[j - 1]; o.top_id[j] = o.top_id[j - 1]; }
+            if (j < 8) {
+                o.top_n[j] = n;
+                o.top_id[j] = node << 8 | i;
+                if (o.ntop < 8) o.ntop++;
+            }
+        }
+    mem_copy(c, &o, want);
+    return want;
+}
+
 /* ---- to the card ---- */
-static void put_u(char *b, u32 *k, const char *label, u32 v)
+static void put_digits(char *b, u32 *k, u32 v)
 {
     char d[12];
     int n = 0;
-    while (*label) b[(*k)++] = *label++;
     do { d[n++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (n) b[(*k)++] = d[--n];
+}
+
+static void put_u(char *b, u32 *k, const char *label, u32 v)
+{
+    while (*label) b[(*k)++] = *label++;
+    put_digits(b, k, v);
     b[(*k)++] = '\n';
 }
 
-static void status_write(void)
+/* PAD-1802: "coil_top <board>.<coil>:<fires>,..." - the 5 coils fired most, as the health line has them */
+static void put_top(char *b, u32 *k)
 {
-    char b[512];
+    struct pad_rec_counts c;
+    const char *label = "coil_top ";
+    u32 i;
+    mem_zero(&c, sizeof c);
+    c.size = sizeof c;
+    pad_rec_counts(&c);
+    while (*label) b[(*k)++] = *label++;
+    for (i = 0; i < c.ntop && i < 5; i++) {
+        if (i) b[(*k)++] = ',';
+        put_digits(b, k, c.top_id[i] >> 8);
+        b[(*k)++] = '.';
+        put_digits(b, k, c.top_id[i] & 0xff);
+        b[(*k)++] = ':';
+        put_digits(b, k, c.top_n[i]);
+    }
+    if (!c.ntop) b[(*k)++] = '-';
+    b[(*k)++] = '\n';
+}
+
+#define STATUS_ROOM 1024u
+
+static u32 status_text(char *b)                /* b holds STATUS_ROOM; the text's length */
+{
     u32 k = 0;
-    int fd;
     put_u(b, &k, "format ", FORMAT);
     put_u(b, &k, "ms ", now_ms());
     put_u(b, &k, "bus_bytes ", bus_bytes);
@@ -837,40 +993,352 @@ static void status_write(void)
     put_u(b, &k, "thread_us ", thread_us);
     put_u(b, &k, "written_bytes ", written_bytes);
     put_u(b, &k, "writes ", writes);
+    put_u(b, &k, "coil_fires ", n_fire);
+    put_u(b, &k, "coil_rules ", n_rule);
+    put_u(b, &k, "coil_offs ", n_off);
+    put_u(b, &k, "switch_edges ", n_edges);
+    put_u(b, &k, "faults ", n_faults);
+    put_u(b, &k, "retries ", n_retries);
+    put_u(b, &k, "history ", hist_state);          /* HS_*: 0 writing, 1 off, 2 card nearly full, 3 no folder */
+    put_u(b, &k, "history_skipped ", hist_skipped);
+    put_u(b, &k, "history_pruned ", hist_pruned);
     if (PR_S3) put_u(b, &k, "bridge_bad_frames ", br_bad);
-    fd = real_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    put_top(b, &k);
+    return k;
+}
+
+static void status_write(void)
+{
+    char b[STATUS_ROOM];
+    u32 k = status_text(b);
+    int fd = h_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
-    real_write(fd, b, k);
-    real_close(fd);
+    h_write(fd, b, k);
+    h_close(fd);
 }
 
 /* the session's own TEXT (the recorder, the game), written after every SESSION header so each file reads alone */
 static struct rec sess[24];
 static u32 nsess;
 
+/* ---- the history folder (PAD-1790) ---- */
+#define NAME_LEN 14u                          /* "1764000000-003" */
+#define O_DIRECTORY_ARM 040000
+
+static u32 file_no, file_written;
+static struct rec snap[64];                   /* each board's switches when the file began */
+static u32 nsnap;
+
+static u32 str_len(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
+
+static int str_eq(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void str_cat(char *d, const char *s)
+{
+    d += str_len(d);
+    while ((*d++ = *s++)) {}
+}
+
+/* base (HIST_DIR "/" name) + ending, into out */
+static void path_of(char *out, const char *base, const char *ending)
+{
+    out[0] = 0;
+    str_cat(out, base);
+    str_cat(out, ".");
+    str_cat(out, ending);
+}
+
+static void put_dec(char *d, u32 v, int width)
+{
+    int i;
+    for (i = width - 1; i >= 0; i--) { d[i] = (char)('0' + v % 10); v /= 10; }
+}
+
+static u32 wall_now(void)
+{
+    struct ts wall;
+    clock_gettime(0 /* CLOCK_REALTIME */, &wall);
+    return (u32)wall.sec;
+}
+
+/* the partition's size and what is free, in KB (0, 0 when it can't be read) */
+static void hist_space(u32 *total_kb, u32 *free_kb)
+{
+#if PR_S3
+    u64 b[15];                                /* struct statfs on aarch64: 64-bit words */
+    u64 blocks, avail;
+    u32 bs;
+    *total_kb = *free_kb = 0;
+    if (syscall(43 /* statfs */, HIST_DIR, b) != 0) return;
+    bs = (u32)b[1];
+    blocks = b[2];
+    avail = b[4];
+#else
+    u32 b[21];                                /* struct statfs64 on 32-bit ARM: 84 bytes, packed to 4 */
+    u64 blocks, avail;
+    u32 bs;
+    *total_kb = *free_kb = 0;
+    if (syscall(266 /* statfs64 */, HIST_DIR, sizeof b, b) != 0) return;
+    bs = b[1];
+    blocks = (u64)b[2] | (u64)b[3] << 32;
+    avail = (u64)b[6] | (u64)b[7] << 32;
+#endif
+    if (bs < 1024u) return;
+    *total_kb = (u32)(blocks * (bs / 1024u));
+    *free_kb = (u32)(avail * (bs / 1024u));
+}
+
+static u32 read_number(const char *path)       /* a decimal number in a small file; 0 when none */
+{
+    char b[16];
+    long n, i;
+    u32 v = 0;
+    int fd = h_open(path, 0 /* O_RDONLY */ | O_CLOEXEC, 0);
+    if (fd < 0) return 0;
+    n = h_read(fd, b, sizeof b);
+    h_close(fd);
+    for (i = 0; i < n && b[i] >= '0' && b[i] <= '9'; i++) v = v * 10u + (u32)(b[i] - '0');
+    return v;
+}
+
+static u32 hist_budget_kb(void)
+{
+    u32 kb = read_number(HIST_DIR "/budget"), total, avail;
+    if (!kb) kb = HIST_BUDGET;
+    hist_space(&total, &avail);
+    if (total && kb > total / 8u) kb = total / 8u;   /* a small card: never more than an eighth of it */
+    return kb;
+}
+
+/* recording off, or the card too full to write: nothing goes to the card (HS_*) */
+static void hist_wipe(void);
+
+static u32 hist_check(void)
+{
+    u32 total, avail;
+    if (h_access(HIST_DIR "/wipe", 0) == 0) hist_wipe();
+    if (h_access(HIST_DIR "/off", 0) == 0) return HS_OFF;
+    hist_space(&total, &avail);
+    if (!total) return HS_NODIR;
+    if (avail < HIST_FLOOR) return HS_FULL;
+    return HS_WRITING;
+}
+
+struct hfile { char name[NAME_LEN + 8]; u32 kb; u8 crash, cut; };
+static struct hfile hfiles[HIST_MAX + 64];
+
+static int ends_with(const char *s, const char *e)
+{
+    u32 a = str_len(s), b = str_len(e);
+    u32 i;
+    if (a < b) return 0;
+    for (i = 0; i < b; i++) if (s[a - b + i] != e[i]) return 0;
+    return 1;
+}
+
+/* the history's files (not the one being written), oldest first; leftover ".part" files become ".cut" when asked */
+static u32 hist_list(int cut_parts)
+{
+    static u8 buf[4096];
+    u32 n = 0, i, j;
+    long got;
+    int fd = h_open(HIST_DIR, 0 /* O_RDONLY */ | O_DIRECTORY_ARM | O_CLOEXEC, 0);
+    if (fd < 0) return 0;
+    while ((got = syscall(H_SYS_GETDENTS64, fd, buf, sizeof buf)) > 0) {
+        long off = 0;
+        while (off < got) {
+            u8 *d = buf + off;
+            u16 reclen = (u16)(d[16] | d[17] << 8);
+            const char *name = (const char *)d + 19;
+            off += reclen;
+            if (str_len(name) < NAME_LEN + 4 || str_len(name) > NAME_LEN + 6 || name[10] != '-') continue;
+            if (n >= HIST_MAX + 64) continue;
+            {
+                char p[sizeof HIST_DIR + 32];
+                struct hfile *h = &hfiles[n];
+                int f;
+                long len;
+                p[0] = 0; str_cat(p, HIST_DIR "/"); str_cat(p, name);
+                if (ends_with(name, ".part")) {
+                    char q[sizeof HIST_DIR + 32];
+                    u32 k;
+                    if (cur_base[0]) {
+                        char c[sizeof HIST_DIR + 32];
+                        path_of(c, cur_base, "part");
+                        if (str_eq(c, p)) continue;   /* the one being written */
+                    }
+                    if (!cut_parts) continue;
+                    q[0] = 0; str_cat(q, HIST_DIR "/");
+                    k = str_len(q);
+                    for (j = 0; j < NAME_LEN; j++) q[k + j] = name[j];
+                    q[k + NAME_LEN] = 0;
+                    str_cat(q, ".cut");
+                    if (h_rename(p, q) != 0) continue;
+                    mem_copy(p, q, sizeof q);
+                    h->cut = 1;
+                } else if (ends_with(name, ".rec")) {
+                    h->cut = 0;
+                } else if (ends_with(name, ".crash")) {
+                    h->cut = 0;
+                } else if (ends_with(name, ".cut")) {
+                    h->cut = 1;
+                } else {
+                    continue;
+                }
+                h->crash = ends_with(p, ".crash");
+                mem_copy(h->name, p + sizeof HIST_DIR, str_len(p) - sizeof HIST_DIR + 1);
+                f = h_open(p, 0 | O_CLOEXEC, 0);
+                len = f >= 0 ? h_lseek(f, 0, 2) : 0;
+                if (f >= 0) h_close(f);
+                h->kb = (u32)((len + 1023) / 1024);
+                n++;
+            }
+        }
+    }
+    h_close(fd);
+    for (i = 1; i < n; i++)                   /* oldest first: the names begin with the second they began */
+        for (j = i; j > 0; j--) {
+            u32 k;
+            int later = 0;
+            for (k = 0; k < NAME_LEN; k++)
+                if (hfiles[j - 1].name[k] != hfiles[j].name[k]) {
+                    later = hfiles[j - 1].name[k] > hfiles[j].name[k];
+                    break;
+                }
+            if (!later) break;
+            {
+                struct hfile t = hfiles[j];
+                hfiles[j] = hfiles[j - 1];
+                hfiles[j - 1] = t;
+            }
+        }
+    return n;
+}
+
+/* under the budget and the file count: the oldest first, crash games only when nothing else is left */
+/* PAD-1790: a "wipe" file in the folder asks for the history to go (the service menu's GAME HISTORY at Clear, through
+ * the mode runtime): every file, the one being written too, whose next write starts it again, whole */
+static void hist_wipe(void)
+{
+    char p[sizeof HIST_DIR + 32];
+    u32 n = hist_list(0), i;
+    for (i = 0; i < n; i++) {
+        p[0] = 0;
+        str_cat(p, HIST_DIR "/");
+        str_cat(p, hfiles[i].name);
+        h_unlink(p);
+    }
+    if (cur_base[0]) {
+        path_of(p, cur_base, "part");
+        h_unlink(p);
+    }
+    h_unlink(HIST_DIR "/wipe");
+}
+
+static void hist_prune(int cut_parts)
+{
+    u32 n = hist_list(cut_parts), budget = hist_budget_kb(), total = 0, count = n, i, pass;
+    if (cur_base[0]) {                        /* the file being written counts too */
+        char c[sizeof HIST_DIR + 32];
+        int f;
+        path_of(c, cur_base, "part");
+        f = h_open(c, 0 | O_CLOEXEC, 0);
+        if (f >= 0) { total += (u32)((h_lseek(f, 0, 2) + 1023) / 1024); h_close(f); count++; }
+    }
+    for (i = 0; i < n; i++) total += hfiles[i].kb;
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < n && (total > budget || count > HIST_MAX); i++) {
+            char p[sizeof HIST_DIR + 32];
+            if (!hfiles[i].name[0] || hfiles[i].crash != pass) continue;
+            p[0] = 0; str_cat(p, HIST_DIR "/"); str_cat(p, hfiles[i].name);
+            if (h_unlink(p) == 0) {
+                total -= hfiles[i].kb < total ? hfiles[i].kb : total;
+                count--;
+                hist_pruned++;
+            }
+            hfiles[i].name[0] = 0;
+        }
+}
+
+/* the file being written gets its ending: "rec", "crash" (signal-safe: one rename) */
+static void file_end(const char *ending)
+{
+    char a[sizeof HIST_DIR + 32], b[sizeof HIST_DIR + 32];
+    if (!cur_base[0] || !file_written) return;
+    path_of(a, cur_base, "part");
+    path_of(b, cur_base, ending);
+    h_rename(a, b);
+    file_written = 0;
+}
+
+/* a fresh file from now on: named for this second; each board's switches kept for its top */
+static void file_begin(void)
+{
+    u32 i, k;
+    k = str_len(HIST_DIR);
+    mem_copy(cur_base, HIST_DIR "/", k + 2);
+    put_dec(cur_base + k + 1, wall_now(), 10);
+    cur_base[k + 11] = '-';
+    put_dec(cur_base + k + 12, file_no++ % 1000u, 3);
+    cur_base[k + 15] = 0;
+    file_written = 0;
+    nsnap = 0;
+    for (i = 0; i < 64; i++)
+        if (boards[i].have_bits) {
+            struct rec *r = &snap[nsnap++];
+            r->ms = now_ms(); r->kind = K_SWSTATE; r->node = (u8)i; r->id = 0;
+            r->a = le32(boards[i].bits); r->b = le32(boards[i].bits + 4);
+        }
+    hist_prune(0);
+}
+
+/* the recorder thread's first job: the folder, the old two files moved in, a file left unfinished marked ".cut" */
+static void hist_start(void)
+{
+    char a[sizeof HIST_DIR + 32];
+    h_mkdir(HIST_DIR);
+    a[0] = 0; str_cat(a, HIST_DIR "/0000000001-000.rec");
+    h_rename(OLD_FILE ".1", a);    /* their own headers say when they were; the names keep them oldest */
+    a[0] = 0; str_cat(a, HIST_DIR "/0000000002-000.rec");
+    h_rename(OLD_FILE, a);
+    hist_prune(1);
+    file_begin();
+}
+
 static int file_open(void)
 {
     long len;
-    int rotated = 0;
+    char p[sizeof HIST_DIR + 32];
     if (file_fd >= 0) return 1;
-    file_fd = real_open(FILE_PATH, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (!cur_base[0]) return 0;
+    path_of(p, cur_base, "part");
+    file_fd = h_open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (file_fd < 0) return 0;
-    len = real_lseek(file_fd, 0, 2 /* SEEK_END */);
-    if (len >= (long)CAP) {                   /* the older games go to .1, over the oldest */
-        real_close(file_fd);
-        rename(FILE_PATH, FILE_PATH ".1");
-        file_fd = real_open(FILE_PATH, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    len = h_lseek(file_fd, 0, 2 /* SEEK_END */);
+    if (len >= (long)CAP) {                   /* a very long game goes on in a fresh file */
+        h_close(file_fd);
+        file_fd = -1;
+        file_end("rec");
+        file_begin();
+        path_of(p, cur_base, "part");
+        file_fd = h_open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
         if (file_fd < 0) return 0;
-        rotated = 1;
+        len = 0;
     }
-    if (!sessions_written || rotated) {
+    if (len == 0) {                           /* a new file (or one the app wiped): it starts with the session */
         struct rec h;
         h.ms = 0; h.kind = sessions_written ? K_SESSION_CONT : K_SESSION; h.node = FORMAT;
         h.id = 16; h.a = MAGIC; h.b = game_start_unix;
-        if (real_write(file_fd, &h, 16) == 16) written_bytes += 16;
-        if (nsess && real_write(file_fd, sess, nsess * 16u) > 0) written_bytes += nsess * 16u;
+        if (h_write(file_fd, &h, 16) == 16) written_bytes += 16;
+        if (nsess && h_write(file_fd, sess, nsess * 16u) > 0) written_bytes += nsess * 16u;
+        if (nsnap && h_write(file_fd, snap, nsnap * 16u) > 0) written_bytes += nsnap * 16u;
         sessions_written = 1;
     }
+    file_written = 1;
     return 1;
 }
 
@@ -878,16 +1346,22 @@ static void flush(void)
 {
     u32 off = 0;
     if (!nrecs) return;
-    if (!file_open()) { nrecs = 0; return; }
+    hist_state = hist_check();
+    if (hist_state != HS_WRITING) {           /* off, or the card nearly full: counted, not written */
+        hist_skipped += nrecs;
+        nrecs = 0;
+        return;
+    }
+    if (!file_open()) { hist_skipped += nrecs; nrecs = 0; return; }
     while (off < nrecs) {
-        long w = real_write(file_fd, (const u8 *)recs + off * 16u, (nrecs - off) * 16u);
+        long w = h_write(file_fd, (const u8 *)recs + off * 16u, (nrecs - off) * 16u);
         if (w <= 0) break;
         off += (u32)w / 16u;
         written_bytes += (u32)w;
     }
     writes++;
     nrecs = 0;
-    real_close(file_fd);                      /* closed between writes: nothing is left open on the card */
+    h_close(file_fd);                      /* closed between writes: nothing is left open on the card */
     file_fd = -1;
 }
 
@@ -1020,6 +1494,7 @@ static void cycle(int final)
         emit(ms, K_STATS, 0, STAT_COST, copy_us, thread_us = thread_cpu_us());
         emit(ms, K_STATS, 0, STAT_WRITTEN, written_bytes, writes);
         emit(ms, K_STATS, 0, STAT_THROTTLED, throttled, bus_bytes);
+        emit(ms, K_STATS, 0, STAT_HISTORY, hist_skipped, hist_state);
         flush();
         status_write();
         flush_wanted = 0;
@@ -1038,6 +1513,9 @@ static void *recorder(void *arg)
     (void)arg;
     syscall(PR_SYS_SCHED, 0, 5 /* SCHED_IDLE */, &sp);
     syscall(PR_SYS_SIGMASK, 0 /* SIG_BLOCK */, pipe_mask, 0, 8);   /* this thread only: PAD-1791 */
+    while (__sync_lock_test_and_set(&cycle_lock, 1)) nanosleep(&nap, 0);
+    hist_start();                             /* here, not in the game's open(): the game never waits for it */
+    __sync_lock_release(&cycle_lock);
     for (;;) {
         nanosleep(&nap, 0);
         /* once a second: asked to write now? (one unlink: it succeeds only when the file was there) */
@@ -1073,6 +1551,7 @@ __attribute__((destructor)) static void at_exit(void)  /* the game ending normal
     if (started != 2) return;
     for (i = 0; i < 20 && cycle_lock; i++) nanosleep(&nap, 0);
     cycle(1);
+    file_end("rec");
 }
 
 /* ==== PAD-1788's crash records, game starts and hangs, moved here by PAD-1787 ===================================
@@ -1877,7 +2356,7 @@ static void cr_on_signal(int sig, void *info, void *ucv)
         }
         /* the flight record: a crash mark, and what was still in RAM goes to the card (the bus up to the end) */
         mark_put(K_MARK, MARK_CRASH, (unsigned)sig, cr_crashes, (u32)whose);
-        if (started == 2) { flush_wanted = 1; cycle(1); }
+        if (started == 2) { flush_wanted = 1; cycle(1); file_end("crash"); }
         cr_on = 0;                                /* one record a run: what follows is the same death */
         recorded = 1;
     }
@@ -2232,14 +2711,19 @@ static void cr_arm(void)
 /* at load: in the game, and only there, the crash records are armed (a shell the game starts gets the preload too).
  * Once, from whichever comes first: this library's constructor, or the mode runtime's feed from its own (on Spike 3
  * the mode library's constructor runs before ours). */
+#ifdef PADREC_TEST
+static int cr_loaded = 1;   /* no constructor here: as loaded */
+#else
+static int cr_loaded;       /* set by cr_load_once: from the constructor or the feed, whichever is first */
+#endif
+
 static void cr_load_once(void)
 {
 #ifndef PADREC_TEST
-    static int loaded;
     long n;
     int k, b = 0;
-    if (loaded) return;
-    loaded = 1;
+    if (cr_loaded) return;
+    cr_loaded = 1;
     resolve();
     n = cr_readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1);
     if (n <= 0) return;
@@ -2250,13 +2734,22 @@ static void cr_load_once(void)
 }
 
 /* PAD's mode runtime, from its constructor: what only it knows, and the line above for its log */
+
+/* what the crash records are, in the runtime's log: the start line, or off when they could not be armed */
+static void cr_say_state(void)
+{
+    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
+    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+}
+
 __attribute__((visibility("default"))) void pad_rec_crash_feed(const struct pad_rec_feed *f)
 {
     if (!f || f->size < sizeof *f) return;
     cr_load_once();
     cr_feed = f;
-    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
-    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+    /* PAD-1813: the runtime's constructor can run before ours (it is later in the preload): cr_load_once has just
+     * armed the records, so the line says how they stand */
+    if (cr_loaded) cr_say_state();
 }
 
 #ifndef PADREC_TEST
@@ -2392,6 +2885,17 @@ __attribute__((visibility("default"))) long read(int fd, void *b, ulong n)
     return r;
 }
 
+#ifndef PADREC_TEST
+/* PAD-1802: the same functions under names of their own. PAD's mode runtime re-points some of the game's own calls
+ * (the NVRAM chip copy, PAD-1808) and hands them on to these, so they still pass through the recorder: RTLD_NEXT from
+ * the runtime would skip the recorder, which comes before it in LD_PRELOAD. */
+__attribute__((visibility("default"), alias("open"))) int pad_rec_open(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("open64"))) int pad_rec_open64(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("close"))) int pad_rec_close(int fd);
+__attribute__((visibility("default"), alias("write"))) long pad_rec_write(int fd, const void *b, ulong n);
+__attribute__((visibility("default"), alias("read"))) long pad_rec_read(int fd, void *b, ulong n);
+#endif
+
 #ifdef PADREC_TEST
 /* tests/test_pad_rec.py: the decoder fed by hand, with its records read back */
 void test_tx(u32 ms, const u8 *b, u32 n) { tx_bytes(ms, b, n); }
@@ -2416,7 +2920,15 @@ void test_mark(unsigned node, u32 ms)
     marks_take();
 }
 void test_clear(void) { nrecs = 0; }
+void test_status(char *b) { b[status_text(b)] = 0; }   /* PAD-1802: b holds STATUS_ROOM + 1 */
 /* the crash records, armed by hand (the test program is not called "game"), with the heartbeat from the bus */
 void test_crash_arm(void) { resolve(); readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1); cr_arm(); }
 void test_beat(void) { cr_bus_beat(); }
+/* the history (PAD-1790): the folder set up, a cycle that writes, a file ended, the state */
+void test_hist_start(void) { resolve(); hist_start(); }
+void test_cycle(void) { flush_wanted = 1; cycle(0); }
+void test_end(const char *ending) { file_end(ending); }
+u32 test_hist_state(void) { return hist_state; }
+u32 test_hist_skipped(void) { return hist_skipped; }
+void test_swbits(unsigned node, const u8 *bits) { boards[node & 63].have_bits = 1; mem_copy(boards[node & 63].bits, bits, 8); }
 #endif

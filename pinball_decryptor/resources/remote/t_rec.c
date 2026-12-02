@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -24,6 +25,23 @@ void test_beat(void);
 void test_s3(u32 ms, const u8 *b, u32 n, int tx);
 void test_s3_age(void);
 void test_spi(u32 ms, const u8 *b, u32 n);
+void test_hist_start(void);
+void test_cycle(void);
+void test_end(const char *ending);
+u32 test_hist_state(void);
+u32 test_hist_skipped(void);
+void test_swbits(unsigned node, const u8 *bits);
+void pad_rec_event(unsigned kind, unsigned node, unsigned id, unsigned a, unsigned b);
+void test_status(char *b);
+struct pad_rec_counts {                       /* pad-rec.c's, PAD-1802 */
+    u32 size;
+    u32 fires, rules, offs, edges, faults;
+    u32 retries;
+    u32 lost_bytes, dropped, throttled;
+    u32 written_bytes, bus_bytes;
+    u32 ntop, top_id[8], top_n[8];
+};
+u32 pad_rec_counts(struct pad_rec_counts *c);
 void test_live(u32 ms, int look);
 int test_live_open(void);
 void test_live_block_pipe(void);
@@ -159,6 +177,72 @@ static void scan(u32 ms, unsigned node, const u8 *bits, int keyed, unsigned key)
     test_rx(r, reply(r, pl, 10, 0));
 }
 
+/* PAD-1790: the history folder, HIST_DIR (the build gives a /tmp one) */
+static char hnames[64][64];
+static int hlist(const char *ending)           /* the files with that ending, sorted; how many */
+{
+    DIR *d = opendir(HIST_DIR);
+    struct dirent *e;
+    int n = 0, i, j;
+    if (!d) return 0;
+    while ((e = readdir(d)) && n < 64) {
+        size_t a = strlen(e->d_name), b = strlen(ending);
+        if (a > b && strcmp(e->d_name + a - b, ending) == 0) strcpy(hnames[n++], e->d_name);
+    }
+    closedir(d);
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && strcmp(hnames[j - 1], hnames[j]) > 0; j--) {
+            char t[64];
+            strcpy(t, hnames[j]); strcpy(hnames[j], hnames[j - 1]); strcpy(hnames[j - 1], t);
+        }
+    return n;
+}
+
+static long hsize(const char *name)
+{
+    char p[256];
+    struct stat st;
+    snprintf(p, sizeof p, "%s/%s", HIST_DIR, name);
+    return stat(p, &st) == 0 ? (long)st.st_size : -1;
+}
+
+static void hread(const char *name, struct rec *r, int n)   /* the first n records */
+{
+    char p[256];
+    FILE *f;
+    snprintf(p, sizeof p, "%s/%s", HIST_DIR, name);
+    memset(r, 0, sizeof *r * n);
+    f = fopen(p, "rb");                         /* stdio: read and open are the recorder's own in this program */
+    if (f) { if (fread(r, sizeof *r, n, f)) {} fclose(f); }
+}
+
+static int hcount(const char *name, int kind, int node)   /* records of that kind (and node, or -1) */
+{
+    char p[256];
+    struct rec r;
+    FILE *f;
+    int n = 0;
+    snprintf(p, sizeof p, "%s/%s", HIST_DIR, name);
+    f = fopen(p, "rb");
+    if (!f) return -1;
+    while (fread(&r, sizeof r, 1, f) == 1)
+        if (r.kind == kind && (node < 0 || r.node == node)) n++;
+    fclose(f);
+    return n;
+}
+
+static void hput(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(text, f); fclose(f); }
+}
+
+static void marks(int n)                        /* n ball-start marks: 16 bytes each in the file */
+{
+    int i;
+    for (i = 0; i < n; i++) pad_rec_event(0x60, 3, (unsigned)i, 0, 0);
+}
+
 int main(void)
 {
     u8 f[64], r[64], bits[8] = { 0 };
@@ -227,6 +311,36 @@ int main(void)
         CHECK("a frame in two writes is one fire", count(0x20, 8, 3) == 3);
     }
 
+    /* PAD-1802: the totals for the health numbers - board 9's coil 5 fires three times, board 8's coil 3 twice */
+    {
+        u8 pl[9] = { 0x05, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00 };
+        struct pad_rec_counts c, small;
+        int i;
+        for (i = 0; i < 3; i++) {
+            n = frame(f, 9, 0x40, pl, 9, 0);
+            test_tx(70 + i, f, n);
+        }
+        memset(&c, 0, sizeof c);
+        c.size = sizeof c;
+        CHECK("the counts fill the whole struct", pad_rec_counts(&c) == sizeof c);
+        CHECK("five fires and one off counted", c.fires == 5 && c.rules == 0 && c.offs == 1);
+        CHECK("four switch edges counted (3 on board 8, 1 on board 9)", c.edges == 4);
+        CHECK("no faults yet", c.faults == 0);
+        CHECK("the busiest coils, busiest first", c.ntop == 2 && c.top_id[0] == (9u << 8 | 5) && c.top_n[0] == 3
+                                                   && c.top_id[1] == (8u << 8 | 3) && c.top_n[1] == 2);
+        memset(&small, 0xee, sizeof small);
+        small.size = 12;                       /* an older caller that knows only the first fields */
+        CHECK("an older caller gets only what it asked for", pad_rec_counts(&small) == 12 && small.fires == 5
+                                                               && small.rules == 0 && small.offs == 0xeeeeeeeeu);
+    }
+    {
+        char st[1024] = { 0 };
+        test_status(st);
+        CHECK("the status file has the coil totals", strstr(st, "\ncoil_fires 5\ncoil_rules 0\ncoil_offs 1\n") != 0);
+        CHECK("and the switch edges and faults", strstr(st, "\nswitch_edges 4\nfaults 0\nretries 0\n") != 0);
+        CHECK("and the busiest coils, as the health line has them", strstr(st, "\ncoil_top 9.5:3,8.3:2\n") != 0);
+    }
+
     /* faults: a known board that does not answer, the retry, the answer again */
     test_clear();
     scan(100, 8, bits, 0, 0);
@@ -261,6 +375,14 @@ int main(void)
     test_tx(160, f, n);
     test_done();
     CHECK("a board that was never there is not a fault", count(0x40, -1, -1) == 0);
+    {
+        struct pad_rec_counts c;
+        memset(&c, 0, sizeof c);
+        c.size = sizeof c;
+        pad_rec_counts(&c);
+        CHECK("the board faults are counted: no answer, bad checksum, error status (PAD-1802)", c.faults == 3);
+        CHECK("and the game's two retries on their own", c.retries == 2);
+    }
 
     /* lamps: changes only, at most one per 100 ms per lamp, the latest always written */
     test_clear();
@@ -528,6 +650,94 @@ int main(void)
         CHECK("the game's exit code is kept", WIFEXITED(st) && WEXITSTATUS(st) == 3 && strstr(slurp("run"), "state exited 3") != 0);
         if (!(WIFEXITED(st) && WEXITSTATUS(st) == 3)) printf("     (status %#x; run: %s)\n", st, slurp("run"));
         CHECK("the counts say two starts and one hang", strstr(slurp("counts"), "starts 2\ncrashes 1\nhangs 1\n") != 0);
+    }
+
+    /* ---- PAD-1790: the history, one file a game ---- */
+    {
+        struct rec r[8];
+        int k, at;
+        u8 sw[8] = { 0x55, 0, 0, 0, 0, 0, 0, 0x80 };
+        char crashname[64];
+        int n;
+        if (system("rm -rf " HIST_DIR " " OLD_FILE " " OLD_FILE ".1; mkdir -p " HIST_DIR) != 0) {}
+        hput(OLD_FILE ".1", "old one");
+        hput(OLD_FILE, "old two");
+        hput(HIST_DIR "/1700000000-000.part", "a game the power cut off");
+        test_swbits(9, sw);
+        test_hist_start();
+        CHECK("the old two files move into the history, oldest first",
+              hlist(".rec") == 2 && strcmp(hnames[0], "0000000001-000.rec") == 0 && hsize("0000000002-000.rec") == 7);
+        CHECK("a file left unfinished is marked cut", hlist(".cut") == 1 && strcmp(hnames[0], "1700000000-000.cut") == 0);
+        CHECK("nothing is written before there are records", hlist(".part") == 0);
+        test_clear();
+        marks(4);
+        test_cycle();
+        n = hlist(".part");
+        hread(hnames[0], r, 8);
+        CHECK("the first records start the run's file", n == 1 && r[0].kind == 0x01 && r[0].a == 0x52444150u);
+        for (k = 1, at = 0; k < 8 && r[k].kind == 0x11; k++) if (r[k].node == 9) at = k;
+        CHECK("its top holds each board's switches", r[1].kind == 0x11 && at && r[at].a == 0x55u && r[at].b == 0x80000000u);
+        CHECK("then the records", hcount(hnames[0], 0x60, 3) == 4);
+        pad_rec_event(0x60, 1, 0, 0, 0);       /* a game starts */
+        marks(2);
+        test_cycle();
+        CHECK("a game start ends the file before it", hlist(".rec") == 3 && hcount(hnames[2], 0x60, -1) == 4);
+        n = hlist(".part");
+        hread(hnames[0], r, 8);
+        for (k = 1; k < 8 && r[k].kind == 0x11; k++) {}
+        CHECK("and the game has a file of its own", n == 1 && r[0].kind == 0x03 && r[1].kind == 0x11 && k < 8 && r[k].kind == 0x60 && r[k].node == 1);
+        hput(HIST_DIR "/off", "");
+        marks(5);
+        test_cycle();
+        CHECK("recording off: nothing is written, and it says so",
+              hcount(hnames[0], 0x60, 3) == 2 && test_hist_state() == 1 && test_hist_skipped() >= 5);
+        unlink(HIST_DIR "/off");
+        unlink(HIST_DIR "/0000000001-000.rec");   /* the app wipes the history while the game runs */
+        unlink(HIST_DIR "/0000000002-000.rec");
+        unlink(HIST_DIR "/1700000000-000.cut");
+        { char p[256]; snprintf(p, sizeof p, "%s/%s", HIST_DIR, hnames[0]); unlink(p); }
+        marks(1);
+        test_cycle();
+        n = hlist(".part");
+        hread(hnames[0], r, 1);
+        CHECK("after a wipe the next write starts a whole file again",
+              test_hist_state() == 0 && n == 1 && r[0].kind == 0x03 && hcount(hnames[0], 0x60, -1) == 1);
+        test_end("crash");
+        CHECK("a crash ends the file as a crash", hlist(".crash") == 1 && hlist(".part") == 0);
+        strcpy(crashname, hnames[0]);
+        /* the budget: 3 KB in the folder's budget file; each game below is just under 1 KB */
+        hput(HIST_DIR "/budget", "3");
+        for (n = 0; n < 6; n++) {
+            pad_rec_event(0x60, 1, 0, 0, 0);
+            marks(50);
+            test_cycle();
+            nap_ms(1100);                      /* a new second: a new name */
+        }
+        n = hlist(".rec");
+        CHECK("over the budget the oldest games go", n == 2);
+        CHECK("the crash game is kept longest", hlist(".crash") == 1 && strcmp(hnames[0], crashname) == 0);
+        unlink(HIST_DIR "/budget");
+        /* a very long game goes on in a fresh file past CAP (the test build's CAP is small) */
+        pad_rec_event(0x60, 1, 0, 0, 0);
+        test_cycle();
+        n = hlist(".rec");
+        marks(CAP / 16 + 4);
+        test_cycle();
+        marks(2);
+        test_cycle();
+        CHECK("past the cap the game goes on in a fresh file", hlist(".rec") == n + 1 && hlist(".part") == 1);
+        hread(hnames[0], r, 1);
+        CHECK("which starts with the session again", r[0].kind == 0x03);
+        /* the service menu's Clear: the runtime leaves a wipe file, the recorder empties the folder */
+        hput(HIST_DIR "/wipe", "");
+        marks(3);
+        test_cycle();
+        n = hlist(".part");
+        hread(hnames[0], r, 1);
+        CHECK("a wipe file takes every game and is gone itself",
+              hlist(".rec") == 0 && hlist(".crash") == 0 && access(HIST_DIR "/wipe", 0) != 0);
+        CHECK("and the game being played starts its file again, whole",
+              n == 1 && r[0].kind == 0x03 && hcount(hnames[0], 0x60, 3) == 3);
     }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

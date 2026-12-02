@@ -32,6 +32,8 @@ import zipfile
 
 #: the two trace files, oldest first (the runtime moves the full one to .1)
 TRACE_NAMES = ("dump/pad_input_trace.1", "dump/pad_input_trace")
+#: PAD-1813: the flight recorder's two files, oldest first (core/flight_record.py reads them)
+FLIGHT_NAMES = ("dump/pad_flight.1", "dump/pad_flight")
 MODE_LOG = "dump/mode.log"
 BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
@@ -65,9 +67,10 @@ class ReplayError(Exception):
 
 
 class Game(collections.namedtuple("Game", "index title version started start_ms end_ms scores balls edges "
-                                          "complete lines")):
+                                          "complete lines source", defaults=("trace",))):
     """One game of a machine's input trace. *lines*: the trace's own lines of it, the lead before its start
-    included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first)."""
+    included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first);
+    *source*: ``"flight"`` when its lines were made from the flight record (PAD-1813), else ``"trace"``."""
 
     @property
     def seconds(self):
@@ -133,8 +136,8 @@ def games_in(text, first_index=0):
     return out
 
 
-Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title chip maker",
-                              defaults=("stern",))
+Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title chip flight "
+                              "maker", defaults=(None, "stern"))
 
 
 def jjp_mode_log(text):
@@ -190,16 +193,41 @@ def read_logs(path):
                         else "".join(text(MODE_LOG + part) for part in (".3", ".2", ".1", "")))
             padmode = text(PADMODE)
             chip = chip_image(z.read(NVRAM_COPY)) if NVRAM_COPY in names else None
+            flight_blobs = [z.read(n) for n in FLIGHT_NAMES if n in names]
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None
     build = build if isinstance(build, dict) else None
+    flight = None
     if jjp:
         title = str((build or {}).get("title") or "")
     else:
         mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
-        title = mm.group(1) if mm else ""
+        title, version = (mm.group(1), mm.group(2)) if mm else ("", "")
+        games, flight = _with_flight_games(games, flight_blobs, title, version)
     return Logs(path, games, build, padmode, settings if isinstance(settings, dict) else None, mode_log, title,
-                chip, "jjp" if jjp else "stern")
+                chip, flight=flight, maker="jjp" if jjp else "stern")
+
+
+def _with_flight_games(trace_games, blobs, title, version):
+    """PAD-1813: the games of the flight record (every switch on the bus, named by the runtime's switch map), and the
+    trace's for any game the record does not hold (rotated out, or a runtime that did not map the switches), in the
+    order they were played: ``(games, info)``. *info*: None without a flight record, else how many games the record
+    marks and how many it could map, for :func:`why_no_games`."""
+    if not blobs:
+        return trace_games, None
+    from . import flight_record as FR
+    try:
+        sessions = FR.read_files(blobs)
+    except FR.FormatError:
+        return trace_games, dict(marked=0, mapped=0)
+    flight_games = []
+    marked = 0
+    for s in sessions:
+        marked += sum(1 for e in s.events if e.kind == FR.MARK and e.node == FR.MARK_GAME_START)
+        flight_games += [g._replace(source="flight") for g in games_in(FR.trace_text(s, title, version))]
+    seen = {g.started for g in flight_games}
+    games = sorted(flight_games + [g for g in trace_games if g.started not in seen], key=lambda g: g.started)
+    return [g._replace(index=i) for i, g in enumerate(games)], dict(marked=marked, mapped=len(flight_games))
 
 
 def chip_image(raw):
@@ -217,6 +245,9 @@ def why_no_games(logs):
     """A sentence for a zip without a game to replay ('' when it has one)."""
     if logs.games:
         return ""
+    if logs.flight and logs.flight["marked"] and not logs.flight["mapped"]:
+        return ("The machine's flight record has games, but its modes are older than replays from the record. Put "
+                "the modes on the card again, play a game, then grab the logs.")
     if "input trace: every switch edge" in logs.mode_log:
         return "The machine records its games, but none was played before these logs were taken."
     if "input trace: off" in logs.mode_log:
@@ -341,7 +372,7 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
         ("machine", collections.OrderedDict([
             ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", title), ("version", game.version),
             ("start_ms", game.start_ms), ("end_ms", game.end_ms), ("scores", list(game.scores)),
-            ("complete", game.complete), ("settings", bool(nv)), ("chip", bool(logs.chip)), ("padmode", logs.padmode.splitlines())])),
+            ("complete", game.complete), ("record", game.source), ("settings", bool(nv)), ("chip", bool(logs.chip)), ("padmode", logs.padmode.splitlines())])),
     ])
     if modes_dir:
         import shutil
@@ -429,9 +460,10 @@ def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
 # ------------------------------------------------------------------ the divergence check
 #: mode log lines that say how the run is, not what the game did: never compared. The start film is one the game
 #: picks at random (PAD-1786's first full replay: intro4 on the machine, intro6 on the rig), and the frame rate is
-#: the PC's, not the game's.
+#: the PC's, not the game's. The NVRAM chip's read and write counts are the run's own, and the flight recorder's
+#: switch map line is there only where the recorder runs (the machine, not the replay; PAD-1813).
 _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
-                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
+                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: |NVRAM chip: |flight recorder: ", re.I)
 
 
 #: PAD-1804: a game's first mode lines say how the machine stood before it - the last game's score still up or not.

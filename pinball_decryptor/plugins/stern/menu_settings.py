@@ -106,6 +106,8 @@ BOOT_FLIP = "boot_flip"
 #: game's menu (padmenu.so keeps /data/padmenu.boot, codeselect reads it at power-up) - :mod:`.boot_flip`
 BOOT_SHOW = "boot_show"
 BOOT_TIMER = "boot_timer"
+#: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
+GAME_HISTORY = "game_history"
 #: each setting of ours: the adjustment it takes over, its descriptor caption, its row caption and
 #: the menu category whose page lists it. EDITION sits on Attract Mode (16), beside the game's own
 #: BOOT SCREEN and 70TH BOOT SCREEN, which is where an operator already picks how the game looks.
@@ -129,6 +131,7 @@ SETTINGS = {
     BOOT_FLIP: (None, "BOOT MENU VIA FLIPPER", "Boot Menu Via Flipper", 16),   # Simon 2026-11-27: "Via"
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
+    GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
 }
 
 

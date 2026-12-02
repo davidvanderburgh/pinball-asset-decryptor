@@ -15,6 +15,7 @@ import threading
 
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
+from ...plugins.stern import game_history as GH
 
 INTRO = ("The game's service menu as this card will show it at the machine: the rows the app adds, where the Write "
          "puts them, and what the operator sees. Click a row for its help.")
@@ -53,6 +54,7 @@ SETTINGS = (
                                          "reset."),
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
+    ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "
@@ -165,7 +167,7 @@ class ServiceMenuTab(TabService):
                 else:
                     note = OFF_NOTES[key] + ("" if key in has else " " + where)
                 row.update(can=True, on=on, note=note)
-            elif key in SM.BOOT_KEYS:                   # Simon: needs nothing in the project; unticked to start with
+            elif key in SM.BOOT_KEYS or key == SM.HISTORY_KEY:   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card: tick to add its row. " + where)
             elif key == "coop_play":                    # Simon: ticking it here switches co-op play on too

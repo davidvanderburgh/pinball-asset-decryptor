@@ -12661,6 +12661,7 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void trace_edge(unsigned id, unsigned closed);
 static void in_tick(void);                     /* PAD-1656: the buttons section */
@@ -12707,6 +12708,7 @@ static void on_tick(pm_reg *r)
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
     saved_tick();                             /* PAD-1402: SAVED PROGRESS cleared, the file written */
+    hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
@@ -35666,6 +35668,106 @@ static void saved_arm(void)
         sv_mgr ? "an Insider-logged-in player's is their own" : "each player's is their slot's");
 }
 
+/* ---- PAD-1790: GAME HISTORY - the operator's say over the machine's own game history ---------------------------------
+ * pad-rec.so records every game in /dump/pad_history (PAD-1787/1790). Ticked on the Service menu tab, the game's own
+ * service menu gets GAME HISTORY (menu_settings.GAME_HISTORY, game_history.py): 0 Off, 1 On, 2 Clear, On to start
+ * with. The Write puts history.cfg beside the runtime with where the row keeps its value.
+ *
+ * history.cfg (/usr/local/padmode on a card, /games/pad/padmode on Spike 3, /dump in the rig; cfg_text):
+ *   row <the row's value>   an address, or MSET_BASE + 4k on the shared rows
+ *
+ * The runtime acts on a change only: a value that read the same for HIST_SETTLE_MS, other than the first such value
+ * after boot (what the machine was left at, which the app may have changed since). Off leaves the file "off" in the
+ * folder, which the recorder reads before each write; On takes it away; Clear leaves "off" and "wipe", and the
+ * recorder deletes every game at its next write. The row is never written back: the app's switch (Machine care) and
+ * this row each win at their last change. */
+#define HIST_DIR_RT     "/dump/pad_history"
+#define HIST_SETTLE_MS  5000u
+#if PM_A64
+static const char *const HIST_CFGS[] = { "/games/pad/padmode/history.cfg", "/dump/history.cfg" };
+#else
+static const char *const HIST_CFGS[] = { "/usr/local/padmode/history.cfg", "/dump/history.cfg" };
+#endif
+static pm_addr hist_at;                          /* the row's value word, or 0: no row */
+static unsigned hist_seen = 0xffffffffu, hist_acted, hist_boot;
+static unsigned long hist_since;
+
+static void hist_touch(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) close(fd);
+    else say("game history: %s could not be made", path);
+}
+
+static void hist_settled(unsigned v)
+{
+#if PM_A64
+    syscall(34 /* mkdirat */, -100 /* AT_FDCWD */, HIST_DIR_RT, 0755);
+#else
+    syscall(39 /* mkdir */, HIST_DIR_RT, 0755);
+#endif
+    if (v == 0) {
+        hist_touch(HIST_DIR_RT "/off");
+        say("game history: GAME HISTORY set to Off - the machine records no more games");
+    } else if (v == 1) {
+        unlink(HIST_DIR_RT "/off");
+        say("game history: GAME HISTORY set to On - the machine records every game");
+    } else if (v == 2) {
+        hist_touch(HIST_DIR_RT "/off");
+        hist_touch(HIST_DIR_RT "/wipe");
+        say("game history: GAME HISTORY set to Clear - the recorded games are deleted, recording stops");
+    }
+}
+
+static void hist_tick(void)
+{
+    unsigned long now;
+    unsigned v;
+    if (!hist_at) return;
+    now = pm_ms();
+    v = *(volatile const unsigned *)(unsigned long)hist_at;
+    if (v != hist_seen) {
+        hist_seen = v;
+        hist_since = now;
+        hist_acted = 0;
+    } else if (!hist_acted && now - hist_since >= HIST_SETTLE_MS) {
+        hist_acted = 1;
+        if (!hist_boot) {
+            hist_boot = 1;
+            say("game history: GAME HISTORY reads %u at start-up - left as it is", v);
+        } else {
+            hist_settled(v);
+        }
+    }
+}
+
+static void hist_arm(void)
+{
+    char raw[128];
+    const char *p;
+    long n = -1, i, start = 0;
+    unsigned k;
+    int ok;
+    for (k = 0; k < sizeof HIST_CFGS / sizeof HIST_CFGS[0] && n < 0; k++) n = pm_read_file(HIST_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            raw[i] = 0;
+            if (str_starts(raw + start, "row ") || str_starts(raw + start, "row\t")) {
+                p = raw + start + 4;
+                hist_at = (pm_addr)number(&p, &ok);
+                hist_at = ok && hist_at ? setting_addr(hist_at) : 0;
+            }
+            start = i + 1;
+        }
+    if (hist_at && !maps_has(hist_at, sizeof(unsigned), MAP_R)) {
+        say("game history: the GAME HISTORY row's word 0x%08" PMA " is not mapped - no row", hist_at);
+        hist_at = 0;
+    }
+    say("game history: %s", hist_at ? "armed - the service menu's GAME HISTORY turns the recorder off, on or clears it"
+                                    : "no GAME HISTORY row");
+}
+
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu
  * (menu_settings.VIDEO_MODES, video_modes_setting.py): 0 Off, 1 Short, 2 Normal, 3 Long, Normal to start with. The
@@ -37048,6 +37150,7 @@ static void pad_mode_start(void)
     addcab_arm();                             /* PAD-1448: before the game's static initialisers read its tables */
     if (soundlog_arm()) return;               /* PAD-1071: the sound log, and a stock card's stops there */
     mset_arm();                               /* PAD-1382: the settings that share the MORE SETTINGS rows */
+    hist_arm();                               /* PAD-1790: GAME HISTORY (after mset_arm: its row may be shared) */
     clipv_arm();                              /* PAD-446: before the score gate - a clip variant scores nothing */
     sndm_arm();                               /* PAD-494: nor does a music mode */
     pic_arm();                                /* PAD-537: nor do the picture settings */

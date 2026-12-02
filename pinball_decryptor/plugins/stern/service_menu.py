@@ -86,6 +86,8 @@ def wanted(project, honour_off=True):
     from . import online_coop as OC                     # Simon (2026-11-27): ONLINE CO-OP, ticked and set up
     if ONLINE_KEY in on_keys(project) and OC.wanted(project):
         jobs.append(E._OnlineCoopMenu(log))
+    if HISTORY_KEY in on_keys(project):                 # PAD-1790: GAME HISTORY
+        jobs.append(E._GameHistoryMenu(log))
     if honour_off:
         off = off_keys(project)
         jobs = [j for j in jobs if j.KEY not in off]
@@ -153,8 +155,10 @@ SHOW_KEY = "boot_show"
 TIMER_KEY = "boot_timer"
 #: Simon (2026-11-27): ONLINE CO-OP, ticked here only; on the card when the project's score feed carries online co-op
 ONLINE_KEY = "online_coop"
+#: PAD-1790: GAME HISTORY (:mod:`.game_history`), ticked here only: it needs nothing in the project
+HISTORY_KEY = "game_history"
 #: every row the "on" list can hold
-TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY)
+TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY)
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
 

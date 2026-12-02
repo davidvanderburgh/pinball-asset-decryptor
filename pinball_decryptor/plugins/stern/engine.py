@@ -10426,6 +10426,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import online_coop as _OC_m
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
+        # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
+        hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
+                     else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
         if not _is_spike3(disk_f):
@@ -10440,7 +10443,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu], log)
+                                              show_menu, timer_menu, online_menu, hist_menu], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
         settings_cfg = ""
@@ -10452,6 +10455,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
         cvd_setting = spk_setting = 0
         flip_cfg = ""
+        hist_cfg = ""
         if (text_edits or shader_prof is not None or clip_job is not None
                 or menu_job is not None or wifi_menu):
             if progress:
@@ -10488,6 +10492,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # the rows' value words, for padmenu.so (a row of its own, or the runtime's word on MORE SETTINGS)
                 _ok = lambda m: m if m is not None and m.ok else None
                 flip_cfg = _boot_flip_cfg(_ok(flip_menu), grow_work, _ok(show_menu), _ok(timer_menu))
+            if hist_menu is not None and hist_menu.ok:
+                # PAD-1790: GAME HISTORY's value word, for the runtime
+                hist_cfg = _game_history_cfg(hist_menu, grow_work)
             if saved_menu is not None and saved_menu.ok:
                 # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
                 saved_setting = saved_menu.setting.live
@@ -10814,7 +10821,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg)):
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
             raise RuntimeError(
@@ -10826,7 +10833,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg):
+                or flip_cfg or hist_cfg):
             t0 = time.monotonic()
             if progress:
                 progress(91, 100, "Building the project's modes..." if _modes_on
@@ -10850,7 +10857,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -10941,7 +10948,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
                     video_setting=video_setting,                       # PAD-1668: VIDEO MODES
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg) else None,   # service menu rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -10952,6 +10959,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                              "this card")
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
+                mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
                 # on in the rewritten scene: in-place ones were in the bytes it was built from,
@@ -13377,6 +13385,34 @@ class _OnlineCoopMenu(_MusicModeMenu):
                  "set, with no switch." % self.why, "warning")
 
 
+class _GameHistoryMenu(_MusicModeMenu):
+    """PAD-1790: GAME HISTORY Off / On / Clear in the game's own service menu (:mod:`.game_history`), ticked on the
+    Service menu tab. Off, the machine records no more games; Clear deletes the ones it has and stops. On to start
+    with."""
+
+    KEY = "game_history"
+
+    def __init__(self, log):
+        from . import game_history as _GH
+        super().__init__(_GH.MENU_VALUES, _GH.MENU_NAMES, log)
+
+    def wanted(self):
+        from . import game_history as _GH
+        return self.KEY, self.count, self.names, {"default": _GH.MENU_DEFAULT, "help_text": _GH.MENU_HELP}
+
+    def done(self):
+        self.ok = True
+        self.log("Game history: GAME HISTORY is in the operator menu (%s), On by default. Off: the machine records "
+                 "no more games. Clear: it deletes the games it holds and stops recording." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records its "
+                 "games; Machine care turns that off." % self.why, "warning")
+
+
 def _picture_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     """PAD-537: the title of the card the picture settings go on, or ``None`` when the
     project does not ask for them or they are left out (one warning says why). The music
@@ -13429,6 +13465,16 @@ def _shared_settings_cfg(menu_job, work, log):
         "SETTINGS picks one and the row under it shows its value (%s). The card keeps each one's value."
         % (", ".join(_MSet.SETTINGS[j.KEY][1] for j in shared),
            shared[0].setting.where.rsplit(",", 1)[0]), "info")
+    return path
+
+
+def _game_history_cfg(menu, work):
+    """PAD-1790: GAME HISTORY's ``history.cfg`` in *work* (:func:`.game_history.cfg_text`), its path."""
+    from . import game_history as _GH
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _GH.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_GH.cfg_text(menu.setting.live))
     return path
 
 

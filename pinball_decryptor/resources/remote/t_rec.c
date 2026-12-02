@@ -435,6 +435,16 @@ int main(void)
         CHECK("past the cap the game goes on in a fresh file", hlist(".rec") == n + 1 && hlist(".part") == 1);
         hread(hnames[0], r, 1);
         CHECK("which starts with the session again", r[0].kind == 0x03);
+        /* the service menu's Clear: the runtime leaves a wipe file, the recorder empties the folder */
+        hput(HIST_DIR "/wipe", "");
+        marks(3);
+        test_cycle();
+        n = hlist(".part");
+        hread(hnames[0], r, 1);
+        CHECK("a wipe file takes every game and is gone itself",
+              hlist(".rec") == 0 && hlist(".crash") == 0 && access(HIST_DIR "/wipe", 0) != 0);
+        CHECK("and the game being played starts its file again, whole",
+              n == 1 && r[0].kind == 0x03 && hcount(hnames[0], 0x60, 3) == 3);
     }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

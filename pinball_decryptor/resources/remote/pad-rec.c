@@ -763,9 +763,12 @@ static u32 hist_budget_kb(void)
 }
 
 /* recording off, or the card too full to write: nothing goes to the card (HS_*) */
+static void hist_wipe(void);
+
 static u32 hist_check(void)
 {
     u32 total, avail;
+    if (syscall(SYS_ACCESS, HIST_DIR "/wipe", 0) == 0) hist_wipe();
     if (syscall(SYS_ACCESS, HIST_DIR "/off", 0) == 0) return HS_OFF;
     hist_space(&total, &avail);
     if (!total) return HS_NODIR;
@@ -865,6 +868,25 @@ static u32 hist_list(int cut_parts)
 }
 
 /* under the budget and the file count: the oldest first, crash games only when nothing else is left */
+/* PAD-1790: a "wipe" file in the folder asks for the history to go (the service menu's GAME HISTORY at Clear, through
+ * the mode runtime): every file, the one being written too, whose next write starts it again, whole */
+static void hist_wipe(void)
+{
+    char p[sizeof HIST_DIR + 32];
+    u32 n = hist_list(0), i;
+    for (i = 0; i < n; i++) {
+        p[0] = 0;
+        str_cat(p, HIST_DIR "/");
+        str_cat(p, hfiles[i].name);
+        syscall(SYS_UNLINK, p);
+    }
+    if (cur_base[0]) {
+        path_of(p, cur_base, "part");
+        syscall(SYS_UNLINK, p);
+    }
+    syscall(SYS_UNLINK, HIST_DIR "/wipe");
+}
+
 static void hist_prune(int cut_parts)
 {
     u32 n = hist_list(cut_parts), budget = hist_budget_kb(), total = 0, count = n, i, pass;

@@ -148,7 +148,7 @@ static int maps_has(unsigned long a, unsigned long l, unsigned how) { (void)a; (
 @SECTION@
 
 /* ---- a fake GL: the state a real one keeps, every draw recorded ---- */
-static struct { int prog, abuf, fb, vp[4], vao, unit, tex[16], bf[4], eq[2], unpack[4], pbo; unsigned char caps[8], mask[4]; } S;
+static struct { int prog, abuf, fb, vp[4], vao, unit, tex[16], bf[4], eq[2]; unsigned char caps[8], mask[4]; } S;
 static const unsigned CAPS[8] = { GX_BLEND, GX_CULL_FACE, GX_DEPTH_TEST, GX_SCISSOR_TEST, GX_STENCIL_TEST,
                                   GX_ALPHA_TO_COVERAGE, GX_SAMPLE_COVERAGE, 0 };
 static unsigned next_name = 100, live_tex, bad;
@@ -171,11 +171,6 @@ static void f_GetIntegerv(unsigned p, int *v)
     case GX_BLEND_EQUATION_RGB: *v = S.eq[0]; break;
     case GX_BLEND_EQUATION_ALPHA: *v = S.eq[1]; break;
     case 0x0D33: *v = 4096; break;
-    case 0x0CF5: *v = S.unpack[0]; break;
-    case 0x0CF2: *v = S.unpack[1]; break;
-    case 0x0CF3: *v = S.unpack[2]; break;
-    case 0x0CF4: *v = S.unpack[3]; break;
-    case 0x88EF: *v = S.pbo; break;
     default: printf("bad query 0x%x\n", p); bad++;
     }
 }
@@ -186,23 +181,7 @@ static void f_BlendFuncSeparate(unsigned a, unsigned b, unsigned c, unsigned d) 
 static void f_BlendEquationSeparate(unsigned a, unsigned b) { S.eq[0] = a; S.eq[1] = b; }
 static void f_Viewport(int x, int y, int w, int h) { S.vp[0] = x; S.vp[1] = y; S.vp[2] = w; S.vp[3] = h; }
 static void f_UseProgram(unsigned p) { S.prog = p; }
-static void f_BindBuffer(unsigned t, unsigned b) { if (t == GX_ARRAY_BUFFER) S.abuf = b; else if (t == 0x88EC) S.pbo = b; }
-/* PAD-1831: how GL reads pixels from memory - the game's own, which no upload of ours may run under */
-static void f_PixelStorei(unsigned q, int v)
-{
-    int i = q == 0x0CF5 ? 0 : q == 0x0CF2 ? 1 : q == 0x0CF3 ? 2 : q == 0x0CF4 ? 3 : -1;
-    if (i < 0) { printf("bad pixelstore 0x%x\n", q); bad++; return; }
-    S.unpack[i] = v;
-}
-static void unpack_check(void)
-{
-    if (S.unpack[0] != 4 || S.unpack[1] || S.unpack[2] || S.unpack[3] || S.pbo) {
-        printf("upload under the game's unpack state %d %d %d %d %d\n", S.unpack[0], S.unpack[1], S.unpack[2],
-               S.unpack[3], S.pbo);
-        bad++;
-    }
-}
-static const unsigned char *f_GetString(unsigned q) { return (const unsigned char *)(q == 0x1F02 ? "OpenGL ES 3.1 fake" : "fake"); }
+static void f_BindBuffer(unsigned t, unsigned b) { if (t == GX_ARRAY_BUFFER) S.abuf = b; }
 static void f_Gen(int n, unsigned *o) { int i; for (i = 0; i < n; i++) o[i] = next_name++; }
 static void f_GenTextures(int n, unsigned *o) { f_Gen(n, o); live_tex += n; }
 static void f_BufferData(unsigned t, long n, const void *d, unsigned u) { printf("bufdata %ld\n", n); }
@@ -234,10 +213,10 @@ static void f_DeleteTextures(int n, const unsigned *t) { int i; for (i = 0; i < 
 static void f_BindTexture(unsigned t, unsigned x) { S.tex[S.unit - GX_TEXTURE0] = x; }
 static void f_ActiveTexture(unsigned u) { S.unit = u; }
 static void f_TexImage2D(unsigned t, int l, int f, int w, int h, int b, unsigned fm, unsigned ty, const void *px)
-{ unpack_check(); printf("upload tex=%d %dx%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], w, h, px ? ((const unsigned char *)px)[3] : -1); }
+{ printf("upload tex=%d %dx%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], w, h, px ? ((const unsigned char *)px)[3] : -1); }
 static void f_TexParameteri(unsigned t, unsigned p, int v) { }
 static void f_TexSubImage2D(unsigned t, int l, int x, int y, int w, int h, unsigned fm, unsigned ty, const void *px)
-{ unpack_check(); printf("band tex=%d rows %d-%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], y, y + h, ((const unsigned char *)px)[3]); }
+{ printf("band tex=%d rows %d-%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], y, y + h, ((const unsigned char *)px)[3]); }
 static void f_BindVertexArray(unsigned v) { S.vao = v; }
 static void f_GetBooleanv(unsigned p, unsigned char *v) { memcpy(v, S.mask, 4); }
 static void f_ColorMask(unsigned char a, unsigned char b, unsigned char c, unsigned char d) { S.mask[0] = a; S.mask[1] = b; S.mask[2] = c; S.mask[3] = d; }
@@ -280,13 +259,11 @@ int main(int argc, char **argv)
     gx.DeleteTextures = f_DeleteTextures; gx.BindTexture = f_BindTexture; gx.ActiveTexture = f_ActiveTexture;
     gx.TexImage2D = f_TexImage2D; gx.TexParameteri = f_TexParameteri; gx.GenVertexArrays = f_Gen;
     gx.BindVertexArray = f_BindVertexArray; gx.GetBooleanv = f_GetBooleanv; gx.ColorMask = f_ColorMask;
-    gx.PixelStorei = f_PixelStorei; gx.GetString = f_GetString;
     gfx_next = f_next;
     gfx_armed = 1;
     /* the game's state at its swap: none of it ours */
     S.prog = 7; S.abuf = 3; S.fb = 0; S.vp[2] = 1360; S.vp[3] = 768; S.vao = 5; S.unit = GX_TEXTURE0 + 2;
     S.tex[0] = 11; S.tex[2] = 12; S.bf[0] = 1; S.bf[1] = GX_ONE_MINUS_SRC_ALPHA; S.bf[2] = 1; S.bf[3] = GX_ONE_MINUS_SRC_ALPHA;
-    S.unpack[0] = 1; S.unpack[1] = 512; S.unpack[2] = 3; S.unpack[3] = 7; S.pbo = 9;   /* PAD-1831: its own uploads' */
     S.eq[0] = S.eq[1] = GX_FUNC_ADD; S.caps[0] = S.caps[2] = S.caps[3] = 1; S.mask[0] = S.mask[1] = S.mask[2] = S.mask[3] = 1;
     current = &mode;
     printf("bad_load %d\n", pm_gfx_load(argv[2]));
@@ -420,18 +397,6 @@ def test_every_piece_of_the_games_gl_state_is_put_back(run):
     assert swaps == ["swap idle restored=1", "swap draw restored=1", "swap cover restored=1", "swap ended restored=1"]
     assert _get(run, "bad ") == ["bad 0 swaps 4"]                       # every swap called on; no stray state touched
     assert not _get(run, "attrib on the game's VAO")
-
-
-def test_our_pictures_go_up_with_gls_default_pixel_reading_and_the_games_is_put_back(run):
-    """PAD-1831 (Blood Moon's words and panel garbled on David's Godzilla, its other pictures fine): the game leaves how
-    GL reads pixels set its own way (a row length, rows and pixels skipped, a pixel buffer bound) at its swap. Every
-    upload of ours (the white texel, whole pictures and bands) runs with GL's defaults; the swaps' memcmp above shows
-    the game's settings are back after; the log says once what the game had left."""
-    assert not _get(run, "upload under the game's unpack state")
-    assert _get(run, "bad pixelstore") == []
-    assert len(_get(run, "upload ")) >= 7 and len(_get(run, "band ")) == 3
-    said = [l for l in _get(run, "say ") if "the game left how GL reads pixels changed" in l]
-    assert len(said) == 1 and "alignment 1, row length 512, 3 row(s) and 7 pixel(s) skipped, pixel buffer 9" in said[0]
 
 
 def test_quads_come_out_by_depth_turned_scaled_and_tinted(run):

@@ -174,7 +174,7 @@ def test_a_store_file_an_older_send_changed_in_place_is_read_and_mended(monkeypa
     (False, None),                                      # no record of when the card was made
     (True, BUILT - 3600),                               # the machine's clock is before its own card was made
     (True, int(time.time()) + 3 * 86400),              # three days from the computer's
-])
+], ids=["no-record", "clock-before-card", "clock-ahead"])  # fixed ids: the clocks differ per xdist worker
 def test_a_machine_that_cant_say_its_store_is_as_made_has_it_compared(says, clock):
     m = MadeMachine(OLD, clock=clock, says=says)
     R.sync(StoreTarget(OLD), m)

@@ -8322,6 +8322,31 @@ fixed amount of work a step. Two things to know:
 `tests/test_video_mode_rules.py::test_the_step_hook_runs_a_makers_own_c` builds the example above with the engine
 and plays it.
 
+## Crash records (PAD-1788)
+
+The runtime records every time the game crashes, starts or hangs, in `/dump/pad_crashes` on the card:
+
+- `crash-NN.txt`, one for each crash (the last 20 are kept). Each one has the time, the signal and whether the
+  processor raised it or another program sent it. It says whose code it was in: PAD's mode library, one of
+  PAD's other libraries, the game, or a system library. It also has the mode that was running, the return
+  addresses found on the stack (each named as a library plus an offset), the registers, free memory, uptime,
+  the versions, and the last lines of mode.log.
+- `starts.log`, one line for each game start and why it started. The reasons are: the machine was switched on
+  or restarted (by Send to machine or from PAD), a restart after a crash, a hang or the game exiting, a restart
+  by Send to machine or from PAD, or the game was stopped from outside with no record.
+- `hangs.log`, one line each time the game's tick stopped for 5 s or more without crashing, with what was running.
+  The time the game is paused (Send's freeze, the emulator's Pause) does not count.
+- `counts` holds the totals, and `run` holds the state of this run.
+
+mode.log now rotates at 4 MB into `mode.log.1` to `.3` instead of stopping after 40000 lines. Save the logs on the
+Network tab takes all of it, and the machine's Status shows the totals and the newest crash.
+
+`crash_test_mode.c` is the proof's crasher. Put the word `null` or `hang` in the file `crash_test` in the mode
+folder. `null` writes through a null pointer, and `hang` spins in the tick for 8 s.
+
+On the rig the shim reports SIGSEGV itself (`PAD_SEGV_REPORT`), so a proof run sets `PAD_SEGV_HEADER=0
+PAD_SEGV_REPORT=0`.
+
 ## The input trace (PAD-1786)
 
 Every card with PAD's modes records the switches of its games, so a game played on the machine can be

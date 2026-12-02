@@ -9312,6 +9312,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         mode_own_used = []
         # PAD-494: the music modes' files that went into the bank, and the runtime's table
         sound_mode_used = []
+        _acl_bank = []          # PAD-1797: the attract items' sounds for sound banks of their own
         sound_modes_cfg = ""
         _askip = ()                      # the sounds the encode skipped (its codec)
         if audio_edits or music_edits or mode_sound or mode_own or sound_modes:
@@ -9649,6 +9650,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # go into a bank too, each played by bank sound ids the
                     # runtime points the game's requests at
                     _sm_frags, _sm_sids, _sm_seqs = {}, set(), []
+                    # PAD-1797: the attract items' sounds go into sound banks of their own, as the
+                    # modes' own sounds on a carrier do: the game holds image.bin in memory for
+                    # good and a bank only while it plays (a dozen 5-minute songs under a flipper
+                    # code set's clips grew image.bin 180 MB and left a music mode's song no room)
+                    _acl_bank = _aclip_bank_entries(sound_modes, sound_mode_used, grows)
                     if _sm_grows and desc_sites:
                         # (PAD-641: not the flipper buttons' sounds in attract,
                         # which the runtime swaps in at the record lookup only;
@@ -9693,13 +9699,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _old_bank_map, log, exclude_sids=_sm_sids,
                             busy=set(grows) - set(_user_grows))
                     for _bank_try in (0, 1):
-                        if not (mode_own_used or _game_ok or _sm_frags or _game_seqs
+                        if not (mode_own_used or _acl_bank or _game_ok or _sm_frags or _game_seqs
                                 or _sm_seqs):
                             break
                         try:
                             bank_plan, audio_edits, grows = _plan_sound_banks(
                                 gr_path, img_path, params, audio_edits, grows,
-                                _user_grows, mode_own_used, reader, img_node,
+                                _user_grows, list(mode_own_used or ()) + _acl_bank, reader, img_node,
                                 space_chk, log, game_sids=_game_ok,
                                 game_why=_game_why, sm_frags=_sm_frags,
                                 game_seqs=_game_seqs, sm_seqs=_sm_seqs,
@@ -10005,7 +10011,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             img_path, grow_places = _st, []
                         bank_beds = _build_sound_banks(
                             gr_path, img_path, params, desc_sites, bank_plan,
-                            mode_own_used, _loop_idx,
+                            list(mode_own_used or ()) + _acl_bank, _loop_idx,
                             _sm_gains(slot_gains, sound_mode_used),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
@@ -15002,6 +15008,27 @@ def _aclip_carrier(gr_path, img_path, params, sites, assets_dir, audio_edits, mo
     return None
 
 
+def _aclip_bank_entries(modes, used, grows):
+    """PAD-1797: the attract items' sounds (*used*, :func:`_sound_modes_grow`'s entries, their records in
+    *grows*) as entries of the modes' own sounds a sound bank can hold (:func:`_bankable_idx`: swapped,
+    on the attract carrier's request), one per record, kept in ``modes.aclip_banked`` by host idx; the bank
+    build gives each its ``bank_sid`` (:func:`_build_sound_banks`), which :func:`_aclip_lines` names.
+    ``[]`` when the items have no carrier."""
+    from . import sound_modes as _SMo
+    plan = (getattr(modes, "aclip_plan", None) or {}) if modes else {}
+    out = {}
+    if plan.get("request"):
+        for u in used or ():
+            h = int(u["host"])
+            if _SMo.is_aclip(u["mode"]) and h in grows and h not in out and h != int(plan.get("slot", -1)):
+                out[h] = {"name": "Attract sounds", "key": "aclip", "aclip": True, "swap": True,
+                          "what": _SMo.what(u["rel"], u["mode"], u.get("name", "")),
+                          "request": int(plan["request"]), "idx": h}
+    if modes:
+        modes.aclip_banked = out
+    return list(out.values())
+
+
 def _aclip_lines(params, used, modes, log):
     """PAD-1747: the ``sounds.cfg`` entries of the attract items' sounds (*used*, their entries off the grow) for
     :func:`.sound_modes.cfg_text`: ``{"request", "key" (the carrier's own record key), "sounds": [(sound id, its
@@ -15012,9 +15039,18 @@ def _aclip_lines(params, used, modes, log):
         return None
     byidx = {p["idx"]: p for p in params}
     out = {"request": int(plan["request"]), "key": None, "sounds": []}
+    banked = getattr(modes, "aclip_banked", None) or {}
     for u in used:
         sp, hp = byidx.get(int(u["slot"])), byidx.get(int(u["host"]))
         k = _SMo.aclip_of(u["mode"])
+        b = banked.get(int(u["host"])) or {}
+        if b.get("bank_sid") and sp and sp.get("findkey"):
+            # PAD-1797: in a sound bank of its own (in memory only while it plays): the item points the
+            # carrier at its bank sid, and the swap's key is unused
+            u["lines"] = 1
+            out["key"] = bytes(sp["findkey"])
+            out["sounds"].append((k, bytes(8), int(-(-int(u["frames"]) * 1000 // 44100)), int(b["bank_sid"])))
+            continue
         if not sp or not hp or not hp.get("grown") or not sp.get("findkey") or not hp.get("findkey"):
             log("Attract sounds: %s is left out: its record did not come out of the grown bank."
                 % _SMo.what(u["rel"], u["mode"]), "warning")
@@ -24829,7 +24865,9 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # its music modes in image.bin (2,020 MB, stock 1,650) left its city map video short of
     # room on some first balls, and capped how many songs a card could carry.
     forced = not spilled
-    if forced and not (set(sm_frags) | set(mseq_of)) - set(sm_hold):
+    # (PAD-1797: nor the attract items' sounds, which play only in attract)
+    acl = {int(u["idx"]) for u in used or () if u.get("aclip")} & set(grows)
+    if forced and not (set(sm_frags) | set(mseq_of) | acl) - set(sm_hold):
         return None, audio_edits, grows
     # PAD-593: the game maps image.bin and the bank playing whole, side by side, so
     # once any sound needs a bank they ALL go to banks, kept as small as Stern's own
@@ -25006,6 +25044,8 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
 
     def _named(i):
         """What bank sound *i* is, for the log and the refusals."""
+        if i in by_idx_used and by_idx_used[i].get("what"):
+            return by_idx_used[i]["what"]           # PAD-1797: an attract item's sound
         if i in by_idx_used:
             return "%s's %s" % (by_idx_used[i].get("name"),
                                 _MW_sound_words(by_idx_used[i].get("key")))
@@ -25911,6 +25951,13 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
             u["bank"], u["bank_idx"], u["bank_sid"] = int(cat), int(r["idx"]), int(sid)
             u.pop("stock_key", None)
             u.pop("our_key", None)
+            if u.get("aclip"):
+                log("Attract sounds: %s plays from sound bank %s record %d (%.2f s) as sound id %#x: "
+                    "while its item is up the runtime points request %d at it, so it is in memory "
+                    "only while it plays." % (
+                        u["what"], SB.bank_name(cat), r["idx"], (int(r["length"]) - BLOCK) / 44100.0,
+                        sid, int(u["request"])), "info")
+                continue
             log("Modes: %s's own %s plays from sound bank %s record %d (%.2f s) as sound id "
                 "%#x; the mode points its carrier, request %d, at it." % (
                     u.get("name"), _MW_sound_words(u.get("key")), SB.bank_name(cat), r["idx"],

@@ -514,6 +514,7 @@ HELP_CONTENT = {
             "- Songs under about 4 minutes share banks; a longer one gets a bank of its own. "
             "The 8 longest songs are what count.\n"
             "- Replacing one of the game's own songs gives its room back.\n"
+            "- A song under an attract item counts too, cut to the time its item is up.\n"
             "- **Machine memory** beside the slot count shows the total before you build "
             "(hover it); Write refuses a card that will not fit.",
             {"note": "Many songs of a few minutes fit far more easily than a few very long ones. "

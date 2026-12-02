@@ -199,3 +199,26 @@ def test_closing_the_engine_ends_it_and_closes_every_view(tmp_path):
             mu.reg_read(0)
         mu.close()                              # a second close is a no-op
     card.unlink()                               # nothing holds the file open
+
+
+# -- the game's sound-request table is found once for each program -----------------
+
+def test_the_request_table_is_scanned_once_for_each_program(monkeypatch):
+    from pinball_decryptor.plugins.stern.spike2 import sound_requests as SR
+    scans = []
+
+    def scan(fw, fragments):
+        scans.append((bytes(fw[:4]), fragments))
+        return (len(fw), fragments)
+    monkeypatch.setattr(SR, "_locate_sound_requests", scan)
+    monkeypatch.setattr(SR, "_FOUND", {})
+    a, b = b"ELF-a" * 10, b"ELF-b" * 10
+    assert SR.locate_sound_requests(a, 7) == (50, 7)
+    assert SR.locate_sound_requests(bytearray(a), 7) == (50, 7)   # same bytes, any buffer
+    assert len(scans) == 1
+    assert SR.locate_sound_requests(b, 7) == (50, 7)              # another program
+    assert SR.locate_sound_requests(a, 8) == (50, 8)              # another fragment count
+    assert len(scans) == 3
+    assert SR.locate_sound_requests(b"", 7) == (None, None)
+    assert SR.locate_sound_requests(a, 0) == (None, None)
+    assert len(scans) == 3

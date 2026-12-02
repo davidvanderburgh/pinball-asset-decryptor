@@ -38,12 +38,19 @@ SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
 LOG_CAP = 8 << 20
 #: log files: taken when they are there, the last :data:`LOG_CAP` bytes of each
+#: PAD-1786: the mode runtime's record of every switch edge of the last games (the Emulate tab replays them),
+#: what the card is (the build PAD wrote, the multi-boot card's list) and the modes' saved progress
+INPUT_TRACE = '/dump/pad_input_trace'
 #: PAD-1789: the health numbers PAD's mode runtime samples on the machine (MODE_SDK.md "Health numbers")
 HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s '
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s.1 %s %s /dump/pad_saved_progress '
+            '/usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
-            % (MODE_LOG, ' '.join(HEALTH_RING), HEALTH_NOW))
+            % (MODE_LOG, INPUT_TRACE, INPUT_TRACE, ' '.join(HEALTH_RING), HEALTH_NOW))
+#: PAD-1786: the installed modes, file by file, so a replay can tell whether the emulator runs the same ones
+PADMODE_LIST = ('cd /usr/local/padmode 2>/dev/null && find . -type f | sort | while read -r f; do '
+                'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
 echo "== when"; date; uptime
@@ -394,13 +401,17 @@ def _quote(path):
 
 
 README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
-          'report.txt        the machine at that moment: versions, card space, processes, Wi-Fi\n'
-          'var/log/messages  the system log since the machine was switched on\n'
-          'var/log/dmesg     the kernel log at start-up\n'
-          'dump/mode.log     the log of PAD\'s own modes\n'
-          'dump/pad_health   the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
-          'run/pad-health.now  the latest of those numbers\n'
-          'dump/log/...      the connectivity logs\n\n'
+          'report.txt                 the machine at that moment: versions, card space, processes, Wi-Fi\n'
+          'var/log/messages           the system log since the machine was switched on\n'
+          'var/log/dmesg              the kernel log at start-up\n'
+          'dump/mode.log              the log of PAD\'s own modes\n'
+          'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
+          'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
+          'run/pad-health.now         the latest of those numbers\n'
+          'dump/log/...               the connectivity logs\n'
+          'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
+          'padmode.txt                the mode files on the card, with their sizes and checksums\n'
+          'nv.tar                     the game\'s settings, audits and high scores (/data/nv)\n\n'
           'It names your Wi-Fi network and the machine\'s addresses. It holds no password.\n'
           'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
@@ -417,7 +428,7 @@ def grab_logs(machine, dest, progress=None):
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
     files = _files(machine)
-    steps = len(files) + (1 if jjp else 0)
+    steps = len(files) + 1                     # the journal (JJP), the settings (Stern)
     total = 0
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('README.txt', JJP_README if jjp else README)
@@ -437,6 +448,19 @@ def grab_logs(machine, dest, progress=None):
                 machine, 'journalctl -b -o short-precise --no-pager 2>/dev/null | tail -c %d' % LOG_CAP, 180)
             z.writestr('journal.txt', journal)
             total += len(journal)
+        else:
+            # PAD-1786: what a replay on the emulator needs beside the logs: the installed modes and the settings
+            if progress:
+                progress(len(files), steps, 'settings')
+            z.writestr('padmode.txt', _sh(machine, PADMODE_LIST, 60))
+            try:
+                manifest, raw = _settings_tar(machine, False)
+            except CareError as e:
+                z.writestr('nv-missing.txt', str(e) + '\n')
+            else:
+                z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
+                z.writestr(TAR_NAME, raw)
+                total += len(raw)
     return steps + 1, total
 
 
@@ -457,10 +481,8 @@ JJP_UPLOAD = '/var/lib/pad/settings-restore.tar'
 JJP_OLD = '/var/lib/pad/perm.pad-old.tar'
 
 
-def backup_settings(machine, dest):
-    """Save the machine's settings, audits and high scores (``/data/nv``; ``/jjpe/perm`` on JJP) to the zip at
-    *dest*.  ``dict(game, files, bytes)``."""
-    jjp = kind(machine) == 'jjp'
+def _settings_tar(machine, jjp):
+    """``(manifest, tar bytes)`` of the machine's settings, audits and high scores, read now."""
     raw = machine_screen._bytes_of(machine, JJP_BACKUP if jjp else 'cd /data && tar cf - nv 2>/dev/null', 180)
     try:
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
@@ -475,10 +497,18 @@ def backup_settings(machine, dest):
                     games=games, game=game_on(machine), files=sums, bytes=sum(m.size for m in members))
     if jjp:
         manifest.update(maker='jjp', root='perm')
+    return manifest, raw
+
+
+def backup_settings(machine, dest):
+    """Save the machine's settings, audits and high scores (``/data/nv``; ``/jjpe/perm`` on JJP) to the zip at
+    *dest*.  ``dict(game, files, bytes)``."""
+    jjp = kind(machine) == 'jjp'
+    manifest, raw = _settings_tar(machine, jjp)
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
         z.writestr(JJP_TAR if jjp else TAR_NAME, raw)
-    return dict(game=manifest['game'], files=len(sums), bytes=manifest['bytes'])
+    return dict(game=manifest['game'], files=len(manifest['files']), bytes=manifest['bytes'])
 
 
 def read_backup(path):

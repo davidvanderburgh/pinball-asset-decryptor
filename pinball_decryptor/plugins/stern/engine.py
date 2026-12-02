@@ -25794,6 +25794,26 @@ def _bank_mode_seq_descs(params, sites, groups, places, rows, family, first_alia
     return given, played
 
 
+def _bank_level_refs(jobs, byidx, refs, gains, copies):
+    """PAD-1823: ``(refs, gains)`` for the banks' chain encode, new dicts.  Every bank
+    record with no level of its own matches its own stock record in ``image.bin``, as it
+    would there (left to the encoder, it matched the bank's half-made record: noise at a
+    level the bank happened to give, so a copy came out 8 dB loud and squashed).  The game's
+    own parts copied in (*copies*) play exactly as the game has them: their own stock level
+    at 0 dB, no replacement loudness on top.  Set before the banks are kept, so a bank an
+    earlier build encoded the old way is not reused."""
+    refs = dict(refs or {})
+    gains = dict(gains or {})
+    for job in jobs:
+        for idx in job.wavs:
+            if idx not in refs and byidx.get(idx) is not None:
+                refs[idx] = idx
+    for j in copies:
+        refs[j] = j
+        gains[j] = 0.0
+    return refs, gains
+
+
 def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, gains,
                        work, np, log, progress=None, cancel=None, body_cache=None):
     """Stage, encode and verify every bank of *plan* (PAD-595), write each
@@ -25871,6 +25891,7 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
         places, _r = plan.rows[cat]
         jobs.append(BB.BankJob(cat, path, places,
                                {pl.idx: plan.wavs[pl.idx] for pl in SB.records(places)}))
+    refs, gains = _bank_level_refs(jobs, byidx, refs, gains, todo)
     # PAD-609: the banks' chain encodes and their checks run side by side
     # PAD-1765: bank_reuse keeps each bank by what it is made of, so a change elsewhere
     # on the card leaves it as the last build encoded it

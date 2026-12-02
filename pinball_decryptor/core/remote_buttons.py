@@ -191,7 +191,11 @@ def shim_bytes():
 
 #: PAD-1787: the flight recorder's file as the app ships it (resources/remote/pad-rec.c, build_rec.sh)
 REC = RESOURCES / 'pad-rec.so'
-REC_SHA256 = '8fdea207f573828c9e1a459062ac1bb451fbda25b0c7821bf37e755bb04702fb'
+REC_SHA256 = 'e7f3a25af7439dedc64e3968640c29697fc9d96df71a74a9cd34d66720beff62'
+#: PAD-1796: the same recorder built for a Spike 3 machine's 64-bit ARM (build_rec.sh a64), shipped beside the
+#: mode runtime as /games/pad/padmode/pad-rec.so
+REC64 = RESOURCES / 'pad-rec64.so'
+REC64_SHA256 = '1436994711291aa67e6ad8ad4ac90c23aff2e70416750fb2be80ed7d1ed82b4d'
 
 
 def rec_bytes():
@@ -199,6 +203,13 @@ def rec_bytes():
     if hashlib.sha256(data).hexdigest() != REC_SHA256:
         raise ExtrasError('The flight recorder file that ships with the app is not the one it was built with.')
     return data
+
+
+def rec64_path():
+    """PAD-1796: the Spike 3 recorder's file, checked against the hash it was built with."""
+    if hashlib.sha256(REC64.read_bytes()).hexdigest() != REC64_SHA256:
+        raise ExtrasError('The flight recorder file that ships with the app is not the one it was built with.')
+    return str(REC64)
 
 
 def rec_owners():

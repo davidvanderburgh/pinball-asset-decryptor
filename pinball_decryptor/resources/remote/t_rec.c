@@ -18,6 +18,9 @@ u32 test_recs(const void **p);
 void test_clear(void);
 void test_crash_arm(void);
 void test_beat(void);
+void test_s3(u32 ms, const u8 *b, u32 n, int tx);
+void test_s3_age(void);
+void test_spi(u32 ms, const u8 *b, u32 n);
 
 static int fails;
 #define CHECK(what, cond) do { if (!(cond)) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); } while (0)
@@ -44,6 +47,38 @@ static u32 reply(u8 *r, const u8 *pl, unsigned n, unsigned status)
     r[n] = (u8)(0u - s);
     r[n + 1] = (u8)status;
     return n + 2;
+}
+
+/* Spike 3: a bridge frame, 02 cmd id payload sum 03, with 02/03/1b inside escaped */
+static u32 bframe(u8 *o, unsigned cmd, unsigned id, const u8 *pl, unsigned n)
+{
+    u8 body[300];
+    unsigned i, k = 0, s = 0, m = 0;
+    body[k++] = (u8)cmd;
+    body[k++] = (u8)id;
+    for (i = 0; i < n; i++) body[k++] = pl[i];
+    for (i = 0; i < k; i++) s += body[i];
+    body[k++] = (u8)(0u - s);
+    o[m++] = 2;
+    for (i = 0; i < k; i++) {
+        if (body[i] == 2 || body[i] == 3 || body[i] == 0x1b) { o[m++] = 0x1b; o[m++] = (u8)(body[i] | 0x80); }
+        else o[m++] = body[i];
+    }
+    o[m++] = 3;
+    return m;
+}
+
+/* Spike 2's request f as Spike 3's game sends it: a 0x41 node exchange, its bytes masked (node bit 0x40) */
+static u32 bnode(u8 *o, unsigned id, const u8 *f)
+{
+    u8 pl[300];
+    unsigned nn = f[1], i;
+    u8 node = (u8)((f[0] & 0x3f) | 0x40), m = (u8)((node & 0x0f) << 4 | (nn & 0x0f));
+    pl[0] = node;
+    pl[1] = (u8)nn;
+    for (i = 0; i < nn; i++) pl[2 + i] = (u8)(f[2 + i] ^ (i & 1 ? (u8)~m : m));
+    pl[2 + nn] = f[2 + nn];
+    return bframe(o, 0x41, id, pl, nn + 3);
 }
 
 static int count(unsigned kind, int node, int id)
@@ -250,6 +285,99 @@ int main(void)
         CHECK("a status saying frames were lost is a fault", x && x->a == 7 && x->b == 0x80000000u);
     }
 
+    {   /* PAD-1796: Spike 3, the same boards through the bridge, and the cabinet inputs on the SPI chain */
+        u8 o[600], o2[600], rp[16], key = 0, sw[8] = { 0 };
+        u32 n, n2;
+        const struct rec *x3;
+        test_clear();
+        /* two switch scans out at once (ids 5 and 6), answered in the other order */
+        n = frame(f, 12, 0x11, &key, 1, 10);
+        n = bnode(o, 5, f);
+        test_s3(3000, o, n, 1);
+        n = frame(f, 13, 0x11, &key, 1, 10);
+        n2 = bnode(o2, 6, f);
+        test_s3(3001, o2, n2, 1);
+        n = bframe(o, 0x41, 6, rp, reply(rp, sw, 8, 0));
+        test_s3(3002, o, n, 0);
+        sw[1] = 0x04;
+        n = bframe(o, 0x41, 5, rp, reply(rp, sw, 8, 0));
+        test_s3(3003, o, n, 0);
+        CHECK("s3: each scan's answer goes with its own request (by id)",
+              count(0x11, 12, -1) == 1 && count(0x11, 13, -1) == 1 && find(0x11, 12, -1)->a == 0x0400u
+              && find(0x11, 13, -1)->a == 0);
+        n = frame(f, 12, 0x11, &key, 1, 10);
+        n = bnode(o, 7, f);
+        test_s3(3020, o, n, 1);
+        sw[1] = 0x00; sw[2] = 0x02;            /* bit 10 opens, bit 17 closes */
+        n = bframe(o, 0x41, 7, rp, reply(rp, sw, 8, 0));
+        test_s3(3021, o, n, 0);
+        CHECK("s3: a switch edge through the bridge", count(0x10, 12, 10) == 1 && count(0x10, 12, 17) == 1
+              && find(0x10, 12, 17)->a == 1 && find(0x10, 12, 10)->a == 0);
+        {   /* a coil fire wants no answer: it is the coil at once; index 0x36 masks to 0x02, sent escaped (1b 82) */
+            u8 pl[9] = { 0x36, 0xff, 0x14, 0x00, 0x30, 0x00, 0x00, 0x00, 0x00 };
+            n = frame(f, 12, 0x40, pl, 9, 0);
+            n = bnode(o, 8, f);
+            test_s3(3030, o, n, 1);
+            x3 = find(0x20, 12, 0x36);
+            CHECK("s3: the coil's frame went out with an escape in it", memchr(o + 1, 0x1b, n - 2) != 0);
+            CHECK("s3: a coil fire, escaped bytes and all", x3 && (x3->a & 0xff) == 1 && (x3->a >> 8 & 0xff) == 0xff);
+        }
+        {   /* bytes split anywhere, a frame across two reads */
+            u8 pl[1] = { 0x05 };
+            n = frame(f, 12, 0x4d, pl, 1, 0);
+            n = bnode(o, 9, f);
+            test_s3(3040, o, 3, 1);
+            test_s3(3041, o + 3, n - 3, 1);
+            CHECK("s3: a frame that came in two pieces", count(0x20, 12, 5) == 1);
+        }
+        /* the board stops answering: the bridge says so (status 0x04, the rest 0x55) */
+        n = frame(f, 12, 0x11, &key, 1, 10);
+        n = bnode(o, 10, f);
+        test_s3(3050, o, n, 1);
+        memset(rp, 0x55, 9); rp[9] = 0x04;
+        n = bframe(o, 0x41, 10, rp, 10);
+        test_s3(3051, o, n, 0);
+        x3 = find(0x40, 12, 0x11);
+        CHECK("s3: the bridge's timeout is the board not answering", x3 && x3->a == 1);
+        /* or nothing comes back at all: after a second it is no answer too */
+        test_clear();
+        n = frame(f, 13, 0x11, &key, 1, 10);
+        n = bnode(o, 11, f);
+        test_s3(3100, o, n, 1);
+        rp[0] = 1;
+        n = bframe(o, 0x20, 12, rp, 1);       /* any later bridge traffic moves its clock on */
+        test_s3(4200, o, n, 1);
+        test_s3_age();
+        x3 = find(0x40, 13, 0x11);
+        CHECK("s3: an exchange with no answer within a second is no answer", x3 && x3->a == 1);
+        {   /* a frame whose sum is wrong is the bridge's fault, node 0xff */
+            n = bframe(o, 0x29, 1, rp, 1);
+            o[n - 2] ^= 0x10;
+            test_s3(4300, o, n, 0);
+            CHECK("s3: a bridge frame with a bad sum is a fault", count(0x40, 0xff, 0x29) == 1);
+        }
+        {   /* the bridge's own commands (strip lamps): state changes of node 0xff */
+            u8 led[6] = { 1, 2, 9, 9, 9, 9 };
+            test_due(4400, 1);
+            test_clear();
+            n = bframe(o, 0x29, 2, led, 6);
+            test_s3(4400, o, n, 1);
+            test_due(4401, 1);
+            CHECK("s3: the bridge's own commands are kept as frames", count(0x30, 0xff, 0x29 | 6 << 8) == 1);
+        }
+        {   /* the SPI inputs, active low: the first read is the state, then a change is an edge, 1 = pressed */
+            u8 spi[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+            test_clear();
+            test_spi(5000, spi, 8);
+            spi[1] = 0x7f;                     /* bit 15, the coin door interlock, pressed */
+            test_spi(5010, spi, 8);
+            spi[1] = 0xff;
+            test_spi(5020, spi, 8);
+            CHECK("s3: the SPI inputs, first as a state", count(0x11, 0x40, -1) == 1 && find(0x11, 0x40, -1)->a == 0);
+            CHECK("s3: an SPI button down and up", count(0x10, 0x40, 15) == 2 && find(0x10, 0x40, 15)->a == 1);
+        }
+    }
+
     {   /* PAD-1788's crash records, now the recorder's: a crash, then a start after it with a hang and an exit */
         int st;
         pid_t pid;
@@ -265,6 +393,18 @@ int main(void)
         CHECK("the crash goes on to the default action (the game dies of it)", WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);
         CHECK("a crash record is written", strstr(slurp("crash-00.txt"), "summary: SIGSEGV (a bad memory address)") != 0);
         CHECK("it says whose code and the calls", strstr(slurp("crash-00.txt"), "\nwhose: ") && strstr(slurp("crash-00.txt"), "\ncalls (return"));
+        {
+            char want[40];
+            snprintf(want, sizeof want, ", address 0x%0*x", (int)sizeof(long) * 2, 0);
+            CHECK("the fault address is read from this arch's registers", strstr(slurp("crash-00.txt"), want) != 0);
+            {
+                const char *pc = strstr(slurp("crash-00.txt"), "\npc: 0x");
+                const char *nl = pc ? strchr(pc + 1, '\n') : 0, *tr = pc ? strstr(pc, "t_rec") : 0;
+                CHECK("pc is in the program that crashed", pc && tr && nl && tr < nl);
+            }
+            CHECK("and the calls found on its stack",
+                  strstr(slurp("crash-00.txt"), "calls (return addresses found on the stack, newest first):\n  0x") != 0);
+        }
         CHECK("without the mode library it says so", strstr(slurp("crash-00.txt"), "runtime: none of PAD's modes in this game") != 0);
         CHECK("the run is marked crashed", strstr(slurp("run"), "state crashed 1") != 0);
         CHECK("the counts say one start and one crash", strstr(slurp("counts"), "starts 1\ncrashes 1\n") != 0);
@@ -281,6 +421,7 @@ int main(void)
         CHECK("the hang is marked, from the boards' heartbeat", strstr(slurp("hangs.log"), "== hang 1") && strstr(slurp("hangs.log"), "has not talked to its boards for"));
         CHECK("and when the game went on", strstr(slurp("hangs.log"), "== the game went on after") != 0);
         CHECK("the game's exit code is kept", WIFEXITED(st) && WEXITSTATUS(st) == 3 && strstr(slurp("run"), "state exited 3") != 0);
+        if (!(WIFEXITED(st) && WEXITSTATUS(st) == 3)) printf("     (status %#x; run: %s)\n", st, slurp("run"));
         CHECK("the counts say two starts and one hang", strstr(slurp("counts"), "starts 2\ncrashes 1\nhangs 1\n") != 0);
     }
 

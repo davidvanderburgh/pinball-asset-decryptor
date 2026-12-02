@@ -66,6 +66,9 @@ def test_the_hook_preloads_the_runtime_last_and_becomes_the_game():
     assert 'LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}$D/mode.so"' in h
     assert 'exec "$G" "$@"' in h            # game_monitor reads the game's own exit code
     assert "D=/games/pad/padmode" in h and "game.target" in h
+    # PAD-1796: the flight recorder goes first, ahead of anything that wraps the game's reads
+    assert 'LD_PRELOAD="$D/pad-rec.so${LD_PRELOAD:+:$LD_PRELOAD}"' in h
+    assert h.index("$D/pad-rec.so") > h.index("$D/mode.so")
 
 
 def test_the_runtime_reads_its_files_where_the_install_puts_them():
@@ -153,6 +156,12 @@ def test_the_hook_runs_the_game_with_the_runtime_preloaded(tmp_path):
                          env=dict(os.environ, LD_PRELOAD="/x/shim.so"))
     assert out.returncode == 7
     assert out.stdout.strip() == "PRE=/x/shim.so:%s/pad/padmode/mode.so ARGS=a b" % g
+    # PAD-1796: with the flight recorder there, it comes first
+    (g / "pad" / "padmode" / "pad-rec.so").write_bytes(b"so")
+    out = subprocess.run([_sh(), str(hook), "a"], capture_output=True, text=True,
+                         env=dict(os.environ, LD_PRELOAD="/x/shim.so"))
+    d = "%s/pad/padmode" % g
+    assert out.stdout.strip() == "PRE=%s/pad-rec.so:/x/shim.so:%s/mode.so ARGS=a" % (d, d)
     # no target kept: the card's first game program runs, stock - never a dead machine
     (g / "pad" / "padmode" / "game.target").unlink()
     out = subprocess.run([_sh(), str(hook)], capture_output=True, text=True)
@@ -251,8 +260,11 @@ def test_the_plan_is_mode_writes_own_with_the_64_bit_runtime(gates, monkeypatch,
     assert list(seen["own_sounds"]) == [] and seen["end_sound"] is None     # PAD-1296: no profile, no carriers
     assert seen["elf"].startswith(b"\x7fELF\x02")       # the card's own 64-bit program
     assert mp.jobs == [("pokemon_le/assets/lcd/auto_loaded/h/scene.radium", "/s/hud")]
-    assert [(n, m) for n, _p, m in mp.files()] == [("mode.so", 0o755), ("mode.cfg", 0o644),
-                                                   ("game.port", 0o644)]
+    assert [(n, m) for n, _p, m in mp.files()] == [("mode.so", 0o755), ("pad-rec.so", 0o755),
+                                                   ("mode.cfg", 0o644), ("game.port", 0o644)]
+    # PAD-1796: the flight recorder rides along, the 64-bit ARM build the app ships
+    rec = dict((n, p) for n, p, _m in mp.files())["pad-rec.so"]
+    assert rec.endswith("pad-rec64.so") and open(rec, "rb").read(5) == b"\x7fELF\x02"
 
 
 def test_try_it_plans_without_the_card_write_gate(gates, monkeypatch, tmp_path):

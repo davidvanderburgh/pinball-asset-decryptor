@@ -29,12 +29,33 @@
  * pad_rec_event() / pad_rec_text(): a game's start and end, each ball's end with the scores, the game's switch ids,
  * the modes. Without the runtime the record holds the bus alone, which is the point on a card with remote access
  * but none of our modes.
+ *
+ * SPIKE 3 (PAD-1796), the same source built for aarch64 as pad-rec64.so (shipped to the card as pad-rec.so). The
+ * boards are the same Spike 2 node boards, reached through the RP2040 bridge on /dev/ttyAMA5: the game writes
+ * bridge frames, 02 <cmd> <id> <payload> <sum> 03 (02, 03 and 1b inside sent as 1b <byte|0x80>), and a node
+ * exchange (cmd 0x41) carries exactly Spike 2's request, [node] [n] [n bytes] [reply_len], its bytes masked when
+ * node bit 0x40 is set (s3unmask). The bridge answers with the same cmd and id, the board's reply_len bytes plain
+ * (its last the status: 0x04 = the board did not answer). So the bridge layer below takes the frames apart, puts
+ * each answer with its request by id (the game may have several out at once), and hands the Spike 2 frames to the
+ * very same decoder. The bridge's own commands (power, LCD, strip lamps) are kept as state changes of "node 0xff".
+ * The cabinet buttons (coin door, service buttons, start) are not on the node bus but on the CPU board's SPI chain,
+ * /dev/spidev4.0: 8 bytes, active low, read about 3000 times a second with ioctl(SPI_IOC_MESSAGE); a change in them
+ * is a switch edge of node SPI_NODE, bit = the SPI bit, a = 1 pressed.
  */
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 typedef unsigned long ulong;
+
+#if defined(__aarch64__)
+#define PR_S3 1                               /* Spike 3: aarch64, the bridge, the SPI chain */
+#define PR_SYS_SCHED 119                      /* sched_setscheduler */
+#else
+#define PR_S3 0                               /* Spike 2: 32-bit ARM, the node bus straight on a UART */
+#define PR_SYS_SCHED 156
+#endif
+#define SPI_NODE 0x40u                        /* the record's node for the CPU board's SPI inputs (Spike 3) */
 
 #ifndef FILE_PATH
 #define FILE_PATH "/dump/pad_flight"
@@ -134,6 +155,7 @@ static void resolve(void)
 }
 
 struct ts { long sec; long nsec; };
+static int cr_unlink(const char *p);
 static u32 t0_set;
 static struct ts t0;
 
@@ -172,6 +194,7 @@ static void mem_zero(void *d, ulong n)
 #define RING (1u << 18)                       /* a power of two */
 #define D_TX 1
 #define D_RX 2
+#define D_SPI 3                               /* Spike 3: the CPU board's SPI inputs, as they changed */
 static u8 ring[RING];
 static volatile u32 ring_head, ring_tail, ring_lock, lost_bytes, copy_us, gap;
 static volatile int bus_fd = -1;
@@ -356,15 +379,9 @@ static void fault(u32 ms, unsigned node, unsigned cmd, unsigned what, u32 detail
     }
 }
 
-static void switch_scan(u32 ms, unsigned node, const u8 *req, const u8 *rep)
+static void switch_bits(u32 ms, struct board *b, unsigned node, const u8 *bits)
 {
-    struct board *b = &boards[node & 63];
-    unsigned key = req[1] == 3 ? req[3] : 0, c, bit;
-    u8 bits[8];
-    for (c = 0; c < 8; c++) {
-        unsigned r = ((key << c) | (key >> ((8 - c) & 7))) & 0xff;
-        bits[c] = (u8)(rep[c] ^ r);
-    }
+    unsigned c, bit;
     if (!b->have_bits) {
         b->have_bits = 1;
         mem_copy(b->bits, bits, 8);
@@ -378,6 +395,17 @@ static void switch_scan(u32 ms, unsigned node, const u8 *req, const u8 *rep)
             if (d >> bit & 1u) emit(ms, K_SWITCH, node, c * 8 + bit, bits[c] >> bit & 1u, 0);
         b->bits[c] = bits[c];
     }
+}
+
+static void switch_scan(u32 ms, unsigned node, const u8 *req, const u8 *rep)
+{
+    unsigned key = req[1] == 3 ? req[3] : 0, c;
+    u8 bits[8];
+    for (c = 0; c < 8; c++) {
+        unsigned r = ((key << c) | (key >> ((8 - c) & 7))) & 0xff;
+        bits[c] = (u8)(rep[c] ^ r);
+    }
+    switch_bits(ms, &boards[node & 63], node, bits);
 }
 
 static void coil(u32 ms, const u8 *p, u32 n)
@@ -492,6 +520,106 @@ static void rx_bytes(const u8 *b, u32 n)
     if (rep_want && rep_len >= rep_want) exchange_done();
 }
 
+/* ---- Spike 3: the bridge's frames around the node exchanges (built on every arch, so the tests reach it) ---- */
+#define PEND_MS 1000u                         /* a node exchange with no answer by then: the board did not answer */
+struct bf { u8 b[300]; u32 n; u8 in, esc; };
+struct pend { u8 used; u16 len; u32 ms; u8 f[264]; };
+static struct bf br_tx, br_rx;
+static struct pend pend[256];                 /* the node exchanges out, by the bridge frame's id */
+static u32 br_bad, br_last_ms;
+
+/* Spike 3's node frame mask (s3bridge.unmask): its own inverse */
+static void s3_unmask(unsigned node, u8 *d, u32 n)
+{
+    u8 m = (u8)((node & 0x0f) << 4 | (n & 0x0f));
+    u32 j;
+    for (j = 0; j < n; j++) d[j] ^= j & 1 ? (u8)~m : m;
+}
+
+/* an exchange whose answer came (r, rn) or never will (r = 0): decoded as Spike 2's request and reply */
+static void s3_settle(struct pend *q, const u8 *r, u32 rn)
+{
+    q->used = 0;
+    request(q->ms, q->f, q->len);
+    if (r && rn && r[rn - 1] != 0x04) rx_bytes(r, rn);   /* status 0x04: the board did not answer (rest 0x55) */
+    exchange_done();
+}
+
+static void s3_frame(u32 ms, const u8 *f, u32 n, int tx)
+{
+    unsigned cmd, id, s = 0, i;
+    const u8 *p;
+    u32 pl;
+    for (i = 0; i < n; i++) s += f[i];
+    if (n < 3 || (s & 0xff)) {                 /* cmd..sum must add to 0 */
+        br_bad++;
+        fault(ms, 0xff, n ? f[0] : 0, F_CHECKSUM, n | (u32)tx << 16);
+        return;
+    }
+    cmd = f[0]; id = f[1]; p = f + 2; pl = n - 3;
+    if (cmd != 0x41) {
+        if (tx) { census_n[64][cmd]++; census_b[64][cmd] += n; }
+        frame_change(ms, tx ? K_OUT : K_REPLY, 0xff, cmd, p, pl);
+        return;
+    }
+    if (!tx) {                                 /* an answer: to the request with its id */
+        if (pend[id].used) s3_settle(&pend[id], p, pl);
+        return;
+    }
+    if (pl < 3 || pl < (u32)p[1] + 3u) return;
+    {
+        struct pend *q = &pend[id];
+        u32 nn = p[1];
+        if (q->used) s3_settle(q, 0, 0);       /* the id came round again with no answer to the last one */
+        q->f[0] = (u8)(0x80 | (p[0] & 0x3f));
+        q->f[1] = (u8)nn;
+        mem_copy(q->f + 2, p + 2, nn);
+        if (p[0] & 0x40) s3_unmask(p[0], q->f + 2, nn);
+        q->f[2 + nn] = p[2 + nn];
+        q->len = (u16)(nn + 3);
+        q->ms = ms;
+        if (p[2 + nn]) q->used = 1;
+        else s3_settle(q, 0, 0);               /* no answer wanted (a coil, a lamp) */
+    }
+}
+
+/* bridge bytes, either way: a frame from 02 to 03, unescaped */
+static void s3_bytes(struct bf *f, u32 ms, const u8 *p, u32 n, int tx)
+{
+    while (n--) {
+        u8 c = *p++;
+        if (c == 0x02) { f->in = 1; f->n = 0; f->esc = 0; continue; }
+        if (!f->in) continue;
+        if (c == 0x03) { f->in = 0; s3_frame(ms, f->b, f->n, tx); continue; }
+        if (c == 0x1b) { f->esc = 1; continue; }
+        if (f->esc) { c &= 0x7f; f->esc = 0; }
+        if (f->n < sizeof f->b) f->b[f->n++] = c;
+        else f->in = 0;                        /* too long to be a frame: wait for the next 02 */
+    }
+    br_last_ms = ms;
+}
+
+/* exchanges out longer than PEND_MS (or all, at a gap in the bytes): no answer came */
+static void s3_age(int all)
+{
+    unsigned i;
+    for (i = 0; i < 256; i++)
+        if (pend[i].used && (all || br_last_ms - pend[i].ms > PEND_MS)) {
+            if (all) pend[i].used = 0;
+            else s3_settle(&pend[i], 0, 0);
+        }
+}
+
+/* the CPU board's SPI inputs (active low): a change is switch edges of SPI_NODE, 1 = pressed */
+static struct board spi_board;
+static void spi_in(u32 ms, const u8 *b, u32 n)
+{
+    u8 bits[8];
+    u32 i;
+    for (i = 0; i < 8; i++) bits[i] = i < n ? (u8)~b[i] : 0;
+    switch_bits(ms, &spi_board, SPI_NODE, bits);
+}
+
 /* ---- the recorder thread ---- */
 static u32 written_bytes, writes, thread_us, game_start_unix;
 static int sessions_written, file_fd = -1;
@@ -510,16 +638,21 @@ static void pump(void)
         if (hdr[7]) {                         /* bytes were lost before these: start clean, judge nothing */
             req_open = 0;
             tx_part = 0;
+            br_tx.in = br_rx.in = 0;
+            s3_age(1);
         }
         for (i = 0; i < n; i += k) {
             u32 j;
             k = n - i > sizeof buf ? sizeof buf : n - i;
             for (j = 0; j < k; j++) buf[j] = ring[(t + 8 + i + j) & (RING - 1)];
-            if (hdr[6] == D_TX) tx_bytes(ms, buf, k);
+            if (hdr[6] == D_SPI) spi_in(ms, buf, k);
+            else if (PR_S3) s3_bytes(hdr[6] == D_TX ? &br_tx : &br_rx, ms, buf, k, hdr[6] == D_TX);
+            else if (hdr[6] == D_TX) tx_bytes(ms, buf, k);
             else rx_bytes(buf, k);
         }
         t += 8 + n;
     }
+    if (PR_S3) s3_age(0);
     __sync_synchronize();
     ring_tail = t;
 }
@@ -615,6 +748,7 @@ static void status_write(void)
     put_u(b, &k, "thread_us ", thread_us);
     put_u(b, &k, "written_bytes ", written_bytes);
     put_u(b, &k, "writes ", writes);
+    if (PR_S3) put_u(b, &k, "bridge_bad_frames ", br_bad);
     fd = real_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     real_write(fd, b, k);
@@ -720,11 +854,11 @@ static void *recorder(void *arg)
     struct { int prio; } sp = { 0 };
     unsigned n = 0;
     (void)arg;
-    syscall(156 /* sched_setscheduler (ARM EABI) */, 0, 5 /* SCHED_IDLE */, &sp);
+    syscall(PR_SYS_SCHED, 0, 5 /* SCHED_IDLE */, &sp);
     for (;;) {
         nanosleep(&nap, 0);
         /* once a second: asked to write now? (one unlink: it succeeds only when the file was there) */
-        if (++n % 50u == 0 && syscall(10 /* unlink (ARM EABI) */, FLUSH_PATH) == 0) flush_wanted = 1;
+        if (++n % 50u == 0 && cr_unlink(FLUSH_PATH) == 0) flush_wanted = 1;
         cycle(0);
     }
     return 0;
@@ -803,6 +937,25 @@ __attribute__((destructor)) static void at_exit(void)  /* the game ending normal
 #define CR_SA_SIGINFO  4
 #define CR_SA_ONSTACK  0x08000000
 #define CR_SA_RESTART  0x10000000
+#if PR_S3                                  /* aarch64: the generic numbers, and only the *at calls for paths */
+#define CR_AT          -100l                 /* AT_FDCWD */
+#define CR_SYS_EXIT_GROUP 94
+#define CR_SYS_GETPID  172
+#define CR_SYS_MKDIRAT 34
+#define CR_SYS_READLINKAT 78
+#define CR_SYS_FSYNC   82
+#define CR_SYS_NANOSLEEP 101
+#define CR_SYS_TGKILL  131
+#define CR_SYS_PIPE2   59
+#define CR_SYS_READ    63
+#define CR_SYS_WRITE   64
+#define CR_SYS_OPENAT  56
+#define CR_SYS_CLOSE   57
+#define CR_SYS_UNLINKAT 35
+#define CR_SYS_LSEEK   62
+#define CR_SYS_RENAMEAT 38
+#define CR_SYS_GETTID  178
+#else                                     /* 32-bit ARM EABI */
 #define CR_SYS_EXIT_GROUP 248
 #define CR_SYS_GETPID  20
 #define CR_SYS_MKDIR   39
@@ -819,11 +972,12 @@ __attribute__((destructor)) static void at_exit(void)  /* the game ending normal
 #define CR_SYS_LSEEK   19
 #define CR_SYS_RENAME  38
 #define CR_SYS_GETTID  224
+#endif
 #define CR_MAPS_MAX    3000                 /* a game has well over a thousand (each scene file it maps) */
 
-struct cr_sigaction {                      /* glibc's struct sigaction on 32-bit ARM */
+struct cr_sigaction {                      /* glibc's struct sigaction (32-bit ARM and aarch64 alike) */
     void (*h)(int, void *, void *);
-    unsigned long mask[32];
+    unsigned long mask[128 / sizeof(unsigned long)];
     int flags;
     void (*restorer)(void);
 };
@@ -831,13 +985,23 @@ extern int sigaction(int, const struct cr_sigaction *, struct cr_sigaction *);
 extern int sigaltstack(const void *, void *);
 
 /* the files, by syscall: nothing here goes through this preload's own open/read/write, or through libc's buffers */
+#if PR_S3
+static int cr_open(const char *p, int flags, int mode) { return (int)syscall(CR_SYS_OPENAT, CR_AT, p, flags, mode); }
+static int cr_rename(const char *a, const char *b) { return (int)syscall(CR_SYS_RENAMEAT, CR_AT, a, CR_AT, b); }
+static int cr_unlink(const char *p) { return (int)syscall(CR_SYS_UNLINKAT, CR_AT, p, 0); }
+static void cr_mkdir(const char *p) { syscall(CR_SYS_MKDIRAT, CR_AT, p, 0755); }
+static long cr_readlink(const char *p, char *b, unsigned long n) { return syscall(CR_SYS_READLINKAT, CR_AT, p, b, n); }
+#else
 static int cr_open(const char *p, int flags, int mode) { return (int)syscall(CR_SYS_OPEN, p, flags, mode); }
+static int cr_rename(const char *a, const char *b) { return (int)syscall(CR_SYS_RENAME, a, b); }
+static int cr_unlink(const char *p) { return (int)syscall(CR_SYS_UNLINK, p); }
+static void cr_mkdir(const char *p) { syscall(CR_SYS_MKDIR, p, 0755); }
+static long cr_readlink(const char *p, char *b, unsigned long n) { return syscall(CR_SYS_READLINK, p, b, n); }
+#endif
 static long cr_read(int fd, void *b, unsigned long n) { return syscall(CR_SYS_READ, fd, b, n); }
 static long cr_write(int fd, const void *b, unsigned long n) { return syscall(CR_SYS_WRITE, fd, b, n); }
 static int cr_close(int fd) { return (int)syscall(CR_SYS_CLOSE, fd); }
 static long cr_lseek(int fd, long off, int how) { return syscall(CR_SYS_LSEEK, fd, off, how); }
-static int cr_rename(const char *a, const char *b) { return (int)syscall(CR_SYS_RENAME, a, b); }
-static int cr_unlink(const char *p) { return (int)syscall(CR_SYS_UNLINK, p); }
 static int cr_eq(const char *a, const char *b)
 {
     while (*a && *a == *b) { a++; b++; }
@@ -916,7 +1080,7 @@ static void cr_hex(struct cr_w *w, unsigned long v, int digits)
     if (!digits) { unsigned long t = v; digits = 1; while (t >>= 4) digits++; }
     for (i = digits - 1; i >= 0; i--) cr_c(w, "0123456789abcdef"[(v >> (i * 4)) & 15]);
 }
-static void cr_x(struct cr_w *w, unsigned long v) { cr_hex(w, v, 8); }
+static void cr_x(struct cr_w *w, unsigned long v) { cr_hex(w, v, (int)sizeof v * 2); }
 
 /* "2026-12-01 14:03:22 UTC", from seconds since 1970 (the days by Howard Hinnant's civil_from_days) */
 static void cr_date(struct cr_w *w, long t)
@@ -1201,6 +1365,14 @@ static int cr_is_ret(unsigned long a)
 {
     int j = cr_find(a);
     if (j < 0 || !cr_m[j].x || !cr_m[j].r) return 0;
+#if PR_S3                                       /* aarch64: BL or BLR before it */
+    {
+        unsigned ins;
+        if ((a & 3) || a < cr_m[j].lo + 4) return 0;
+        ins = *(const unsigned *)(a - 4);
+        return (ins & 0xfc000000u) == 0x94000000u || (ins & 0xfffffc1fu) == 0xd63f0000u;
+    }
+#endif
     if (a & 1) {
         unsigned long t = a - 1;
         unsigned short h1, h2;
@@ -1230,7 +1402,7 @@ static int cr_calls(unsigned long sp, unsigned long *out)
         for (end = sp & ~255ul; end < sp + 32768 && cr_probe(end, 256); end += 256) {}
         if (end <= sp) return 0;
     }
-    for (a = sp & ~3ul; a + 4 <= end && n < CR_CALLS; a += 4) {
+    for (a = sp & ~(sizeof(long) - 1); a + sizeof(long) <= end && n < CR_CALLS; a += sizeof(long)) {
         unsigned long v = *(const unsigned long *)a;
         if (cr_is_ret(v)) out[n++] = v;
     }
@@ -1306,34 +1478,59 @@ static void cr_thread(struct cr_w *w, long tid)
     cr_c(w, '\n');
 }
 
+/* where a signal's registers are: uc_mcontext's words, and pc, lr, sp and the fault address among them */
+#if PR_S3
+#define CR_REGS(uc) ((const unsigned long *)((const char *)(uc) + 176))   /* fault_address, x0..x30, sp, pc, pstate */
+#define CR_PC 33
+#define CR_LR 31
+#define CR_SP 32
+#define CR_FA 0
+#define CR_SI_PID 4                          /* siginfo's si_pid, in ints (after the padding of a 64-bit union) */
+#else
+#define CR_REGS(uc) ((const unsigned long *)(uc) + 5)   /* trap_no, error_code, oldmask, r0..r10, fp, ip, sp, lr, pc, cpsr, fault_address */
+#define CR_PC 18
+#define CR_LR 17
+#define CR_SP 16
+#define CR_FA 20
+#define CR_SI_PID 3
+#endif
+
 /* the registers and the calls of a signal's context (the crash record's and the hang mark's) */
 static void cr_context(struct cr_w *w, const unsigned long *g, const unsigned long *calls, int n)
 {
+#if PR_S3
+    static const char *const rn[] = { "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12",
+                                      "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23",
+                                      "x24", "x25", "x26", "x27", "x28", "fp", "lr", "sp", "pc", "pstate" };
+    const int first = 1, per = 4;
+#else
     static const char *const rn[] = { "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "fp", "ip",
                                       "sp", "lr", "pc", "cpsr" };
+    const int first = 3, per = 6;
+#endif
     int i;
-    cr_s(w, "pc: "); cr_where(w, g[18]); cr_c(w, '\n');
-    cr_s(w, "lr: "); cr_where(w, g[17]); cr_c(w, '\n');
+    cr_s(w, "pc: "); cr_where(w, g[CR_PC]); cr_c(w, '\n');
+    cr_s(w, "lr: "); cr_where(w, g[CR_LR]); cr_c(w, '\n');
     cr_s(w, "registers:");
-    for (i = 0; i < 17; i++) {
-        cr_c(w, i % 6 ? ' ' : '\n');
-        cr_s(w, " "); cr_s(w, rn[i]); cr_c(w, '='); cr_x(w, g[3 + i]);
+    for (i = 0; i < (int)(sizeof rn / sizeof rn[0]); i++) {
+        cr_c(w, i % per ? ' ' : '\n');
+        cr_s(w, " "); cr_s(w, rn[i]); cr_c(w, '='); cr_x(w, g[first + i]);
     }
     {   /* where the stack is: a short one above sp is the game's own (its scheduler runs each process on one) */
-        int i = cr_find(g[16]);
+        int i = cr_find(g[CR_SP]);
         cr_s(w, "\nstack: sp ");
-        cr_x(w, g[16]);
+        cr_x(w, g[CR_SP]);
         if (i < 0) {
             unsigned long end;
-            for (end = g[16] & ~255ul; end < g[16] + 32768 && cr_probe(end, 256); end += 256) {}
+            for (end = g[CR_SP] & ~255ul; end < g[CR_SP] + 32768 && cr_probe(end, 256); end += 256) {}
             cr_s(w, " (its mapping is not listed), ");
-            cr_u(w, end > g[16] ? end - g[16] : 0);
+            cr_u(w, end > g[CR_SP] ? end - g[CR_SP] : 0);
             cr_s(w, " bytes readable above sp");
         }
         else {
             cr_s(w, " in "); cr_x(w, cr_m[i].lo); cr_c(w, '-'); cr_x(w, cr_m[i].hi);
             if (cr_m[i].len) { cr_c(w, ' '); cr_sn(w, cr_maps_buf + cr_m[i].name, cr_m[i].len); }
-            cr_s(w, ", "); cr_u(w, cr_m[i].hi - g[16]); cr_s(w, " bytes above sp");
+            cr_s(w, ", "); cr_u(w, cr_m[i].hi - g[CR_SP]); cr_s(w, " bytes above sp");
         }
     }
     cr_s(w, "\ncalls (return addresses found on the stack, newest first):\n");
@@ -1383,7 +1580,7 @@ static void cr_nap_ms(long ms)
 static void cr_on_signal(int sig, void *info, void *ucv)
 {
     const int *si = (const int *)info;
-    const unsigned long *g = (const unsigned long *)ucv + 5;     /* uc_mcontext: trap_no, error_code, oldmask, r0.. */
+    const unsigned long *g = CR_REGS(ucv);
     unsigned long calls[CR_CALLS], at;
     int code = si ? si[2] : 0, sent = code <= 0, n, k, whose, tries, slot;
     long tid = syscall(CR_SYS_GETTID), t = cr_now();
@@ -1394,8 +1591,8 @@ static void cr_on_signal(int sig, void *info, void *ucv)
     for (tries = 0; tries < 200 && __sync_lock_test_and_set(&cr_busy, 1); tries++) cr_nap_ms(10);
     if (tries < 200 && cr_on) {
         cr_maps_read();
-        n = cr_calls(g[16], calls);
-        whose = cr_whose(g[18], g[17], calls, n, &at);
+        n = cr_calls(g[CR_SP], calls);
+        whose = cr_whose(g[CR_PC], g[CR_LR], calls, n, &at);
         slot = (int)(cr_crashes % CR_KEEP);
         cr_crashes++;
         for (k = 0; name[k]; k++) path[k] = name[k];
@@ -1422,20 +1619,20 @@ static void cr_on_signal(int sig, void *info, void *ucv)
             }
             cr_s(&w, "\nsignal: "); cr_d(&w, sig); cr_c(&w, ' '); cr_s(&w, cr_signame(sig));
             cr_s(&w, ", code "); cr_d(&w, code);
-            if (!sent && (sig == 11 || sig == 7)) { cr_s(&w, ", address "); cr_x(&w, g[20]); }
+            if (!sent && (sig == 11 || sig == 7)) { cr_s(&w, ", address "); cr_x(&w, g[CR_FA]); }
             cr_s(&w, "\nsent by: ");
             if (sent) {
                 char sp[40], sb[40];
                 struct cr_w pw;
                 int sn;
                 pw.fd = -1; pw.n = 0;
-                cr_s(&pw, "/proc/"); cr_d(&pw, si ? si[3] : 0); cr_s(&pw, "/comm");
+                cr_s(&pw, "/proc/"); cr_d(&pw, si ? si[CR_SI_PID] : 0); cr_s(&pw, "/comm");
                 for (sn = 0; sn < pw.n && sn < (int)sizeof sp - 1; sn++) sp[sn] = pw.b[sn];
                 sp[sn] = 0;
                 sn = cr_slurp(sp, sb, (int)sizeof sb);
                 while (sn > 0 && sb[sn - 1] == '\n') sb[--sn] = 0;
-                if (si && si[3] > 0) {
-                    cr_s(&w, "another program, pid "); cr_d(&w, si[3]);
+                if (si && si[CR_SI_PID] > 0) {
+                    cr_s(&w, "another program, pid "); cr_d(&w, si[CR_SI_PID]);
                     if (sn) { cr_s(&w, " ("); cr_s(&w, sb); cr_c(&w, ')'); }
                 } else {
                     cr_s(&w, "another program, outside the game's view (no pid)");
@@ -1454,8 +1651,8 @@ static void cr_on_signal(int sig, void *info, void *ucv)
                 }
                 (void)len;
             }
-            cr_s(&w, "\nwhere: "); cr_where(&w, g[18]);
-            if (at != g[18]) { cr_s(&w, ", called from "); cr_where(&w, at); }
+            cr_s(&w, "\nwhere: "); cr_where(&w, g[CR_PC]);
+            if (at != g[CR_PC]) { cr_s(&w, ", called from "); cr_where(&w, at); }
             cr_c(&w, '\n');
             cr_modes(&w);
             cr_s(&w, "game: "); cr_game(&w);
@@ -1503,16 +1700,16 @@ static struct cr_w cr_hw;
 /* SIGPROF, sent by the watchdog to the tick thread while it is stuck: its own registers and stack */
 static void cr_on_prof(int sig, void *info, void *ucv)
 {
-    const unsigned long *g = (const unsigned long *)ucv + 5;
+    const unsigned long *g = CR_REGS(ucv);
     unsigned long calls[CR_CALLS];
     int n;
     (void)sig; (void)info;
     if (!cr_hang_req || cr_hang_done) return;
-    n = cr_calls(g[16], calls);
+    n = cr_calls(g[CR_SP], calls);
     cr_s(&cr_hw, "where it is stuck: ");
     {
         unsigned long at;
-        int whose = cr_whose(g[18], g[17], calls, n, &at);
+        int whose = cr_whose(g[CR_PC], g[CR_LR], calls, n, &at);
         cr_s(&cr_hw, cr_kind_words[whose]);
         cr_s(&cr_hw, ", "); cr_where(&cr_hw, at);
         cr_c(&cr_hw, '\n');
@@ -1560,7 +1757,7 @@ static void cr_hang_mark(unsigned long stuck_ms)
         /* the thread's own context, when the game leaves SIGPROF alone */
         sigaction(CR_SIGPROF, 0, &cur);
         if (tid && (cur.h == 0 || cur.h == cr_on_prof)) {
-            for (k = 0; k < 32; k++) sa.mask[k] = 0;
+            for (k = 0; k < (int)(sizeof sa.mask / sizeof sa.mask[0]); k++) sa.mask[k] = 0;
             sa.h = cr_on_prof;
             sa.flags = CR_SA_SIGINFO | CR_SA_RESTART | CR_SA_ONSTACK;
             sa.restorer = 0;
@@ -1578,7 +1775,7 @@ static void cr_hang_mark(unsigned long stuck_ms)
         cr_close_w(&cr_hw);
     }
     cr_counts_write();
-    cr_run_write("hung", 0, 0);
+    if (!cr_exited) cr_run_write("hung", 0, 0);
     __sync_lock_release(&cr_busy);
     mark_put(K_MARK, MARK_HANG, 0, (u32)(stuck_ms / 1000), cr_hangs);
     flush_wanted = 1;
@@ -1600,7 +1797,7 @@ static void cr_hang_over(unsigned long stuck_ms)
         cr_u(&w, stuck_ms % 1000 / 100); cr_s(&w, " s, "); cr_date(&w, cr_now()); cr_c(&w, '\n');
         cr_close_w(&w);
     }
-    cr_run_write("running", 0, 0);
+    if (!cr_exited) cr_run_write("running", 0, 0);   /* not over an exit that came meanwhile */
     __sync_lock_release(&cr_busy);
     mark_put(K_MARK, MARK_HANG_OVER, 0, (u32)(stuck_ms / 1000), (u32)stuck_ms);
     {
@@ -1617,7 +1814,7 @@ static void cr_handlers(void)
 {
     struct cr_sigaction cur, sa;
     int i, k;
-    for (k = 0; k < 32; k++) sa.mask[k] = 0;
+    for (k = 0; k < (int)(sizeof sa.mask / sizeof sa.mask[0]); k++) sa.mask[k] = 0;
     sa.h = cr_on_signal;
     sa.flags = CR_SA_SIGINFO | CR_SA_ONSTACK | CR_SA_RESTART;
     sa.restorer = 0;
@@ -1731,11 +1928,11 @@ static void cr_arm(void)
         i = cr_find((unsigned long)nx);
         if (nx && i >= 0 && cr_kind(i) != CR_SYSTEM) return;
     }
-    syscall(CR_SYS_MKDIR, CR_DIR, 0755);
+    cr_mkdir(CR_DIR);
     syscall(CR_SYS_PIPE2, cr_pipe, 04000 | 02000000);       /* O_NONBLOCK | O_CLOEXEC */
     n = cr_slurp("/proc/sys/kernel/random/boot_id", cr_boot, (int)sizeof cr_boot);
     while (n > 0 && (cr_boot[n - 1] == '\n' || cr_boot[n - 1] == ' ')) cr_boot[--n] = 0;
-    n = syscall(CR_SYS_READLINK, "/proc/self/exe", cr_exe, sizeof cr_exe - 1);
+    n = cr_readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1);
     cr_exe[n > 0 ? n : 0] = 0;
     cr_start_t = t;
     cr_slurp(CR_DIR "/counts", buf, (int)sizeof buf);
@@ -1829,7 +2026,7 @@ __attribute__((constructor)) static void rec_load(void)
     long n;
     int k, b = 0;
     resolve();
-    n = syscall(CR_SYS_READLINK, "/proc/self/exe", cr_exe, sizeof cr_exe - 1);
+    n = cr_readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1);
     if (n <= 0) return;
     cr_exe[n] = 0;
     for (k = 0; k < n; k++) if (cr_exe[k] == '/') b = k + 1;
@@ -1838,17 +2035,26 @@ __attribute__((constructor)) static void rec_load(void)
 #endif
 
 /* ---- the game's calls ---- */
-static int is_bus(const char *p)
+static int same(const char *p, const char *want)
 {
-    static const char want[] = "/dev/ttymxc1";
     unsigned i;
     if (!p) return 0;
     for (i = 0; want[i]; i++) if (p[i] != want[i]) return 0;
     return p[i] == 0;
 }
 
+#if PR_S3
+#define BUS_PATH "/dev/ttyAMA5"               /* the RP2040 bridge to the node boards */
+#else
+#define BUS_PATH "/dev/ttymxc1"
+#endif
+static int is_bus(const char *p) { return same(p, BUS_PATH); }
+
+static volatile int spi_fd = -1;              /* Spike 3: the CPU board's SPI chain, the cabinet inputs */
+
 static void opened(const char *path, int fd)
 {
+    if (PR_S3 && fd >= 0 && same(path, "/dev/spidev4.0")) spi_fd = fd;
     if (fd < 0 || !is_bus(path)) return;
     bus_fd = fd;
     if (__sync_bool_compare_and_swap(&started, 0, 1)) { session_start(); started = 2; }
@@ -1884,8 +2090,54 @@ __attribute__((visibility("default"))) int close(int fd)
 {
     resolve();
     if (fd == bus_fd && fd >= 0) bus_fd = -1;
+    if (fd == spi_fd && fd >= 0) spi_fd = -1;
     return real_close(fd);
 }
+
+#if PR_S3
+static u8 spi_last[32];
+static u32 spi_last_n;
+
+/* the SPI inputs: what each SPI_IOC_MESSAGE read back, put in the ring when it changed (3000 reads a second, all
+ * but a few the same) */
+static void spi_seen(void *arg, ulong req)
+{
+    struct xfer { u64 tx, rx; u32 len, speed; u16 delay; u8 bits, cs, txn, rxn, wd, pad; } *t = arg;
+    u32 n = (u32)(req >> 16 & 0x3fff) / (u32)sizeof *t, i, k = 0, j;
+    u8 now[32];
+    u32 us0 = clock_us(1);
+    if ((req & 0xffff) != 0x6b00u || (req >> 30) != 1u || !t) return;   /* SPI_IOC_MESSAGE(n): _IOW('k', 0, ...) */
+    for (i = 0; i < n && k < sizeof now; i++) {
+        const u8 *rx = (const u8 *)(ulong)t[i].rx;
+        if (!rx) continue;
+        for (j = 0; j < t[i].len && k < sizeof now; j++) now[k++] = rx[j];
+    }
+    if (!k) return;
+    if (k == spi_last_n) {
+        for (j = 0; j < k && now[j] == spi_last[j]; j++) {}
+        if (j == k) return;
+    }
+    mem_copy(spi_last, now, k);
+    spi_last_n = k;
+    ring_put(now, k, D_SPI, us0);
+}
+
+typedef int (*ioctl_fn)(int, ulong, void *);
+__attribute__((visibility("default"))) int ioctl(int fd, ulong req, ...)
+{
+    static ioctl_fn real_ioctl;
+    __builtin_va_list ap;
+    void *arg;
+    int r;
+    __builtin_va_start(ap, req);
+    arg = __builtin_va_arg(ap, void *);
+    __builtin_va_end(ap);
+    if (!real_ioctl) real_ioctl = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
+    r = real_ioctl(fd, req, arg);
+    if (fd == spi_fd && fd >= 0 && r >= 0 && started == 2) spi_seen(arg, req);
+    return r;
+}
+#endif
 
 __attribute__((visibility("default"))) long write(int fd, const void *b, ulong n)
 {
@@ -1913,6 +2165,10 @@ __attribute__((visibility("default"))) long read(int fd, void *b, ulong n)
 void test_tx(u32 ms, const u8 *b, u32 n) { tx_bytes(ms, b, n); }
 void test_rx(const u8 *b, u32 n) { rx_bytes(b, n); }
 void test_done(void) { exchange_done(); }
+/* Spike 3: bridge bytes either way, the ageing of exchanges with no answer, the SPI inputs */
+void test_s3(u32 ms, const u8 *b, u32 n, int tx) { s3_bytes(tx ? &br_tx : &br_rx, ms, b, n, tx); }
+void test_s3_age(void) { s3_age(0); }
+void test_spi(u32 ms, const u8 *b, u32 n) { spi_in(ms, b, n); }
 void test_due(u32 ms, int all) { frames_due(ms, all); }
 u32 test_recs(const void **p) { *p = recs; return nrecs; }
 void test_clear(void) { nrecs = 0; }

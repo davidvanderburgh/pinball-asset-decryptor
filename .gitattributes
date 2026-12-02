@@ -55,6 +55,7 @@ pinball_decryptor/resources/remote/pad-buttons.c text eol=lf
 pinball_decryptor/resources/remote/t_buttons.c text eol=lf
 pinball_decryptor/resources/remote/build.sh text eol=lf
 pinball_decryptor/resources/remote/pad-rec.so binary
+pinball_decryptor/resources/remote/pad-rec64.so binary
 pinball_decryptor/resources/remote/pad-rec.c text eol=lf
 pinball_decryptor/resources/remote/t_rec.c text eol=lf
 pinball_decryptor/resources/remote/build_rec.sh text eol=lf

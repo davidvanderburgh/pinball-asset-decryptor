@@ -136,12 +136,30 @@ def test_logs_are_one_zip_with_a_report_and_no_password(tmp_path):
     files, size = C.grab_logs(m, str(dest))
     with zipfile.ZipFile(dest) as z:
         names = set(z.namelist())
-        assert names == {'README.txt', 'report.txt', 'var/log/messages', 'dump/mode.log'} and files == 3
+        # PAD-1786: the installed modes and the settings snapshot ride along, for a replay on the emulator
+        assert names == {'README.txt', 'report.txt', 'var/log/messages', 'dump/mode.log', 'padmode.txt',
+                         C.MANIFEST, C.TAR_NAME} and files == 4
         assert b'== when' in z.read('report.txt') and b'holds no password' in z.read('README.txt')
         assert z.read('dump/mode.log').startswith(b'log bytes of')
     assert any("tail -c %d '/dump/mode.log'" % C.LOG_CAP in r for r in m.ran)                 # a long log is capped
     assert C.mode_log_tail(m, 99999) == 'line one\nline two\n' and 'tail -n 2000' in m.ran[-1]
     assert C.file_stem('Godzilla LE', 'logs').startswith('Godzilla_LE-logs-20')
+    manifest, raw = C.read_backup(str(dest))                    # the logs are a settings backup too
+    assert set(manifest['files']) == set(SETTINGS) and raw == _tar(SETTINGS)
+    assert any(r.startswith('cd /usr/local/padmode') for r in m.ran)
+    assert '/dump/pad_input_trace' in C.LOG_LIST and '/usr/local/codeselect/build.json' in C.LOG_LIST
+
+
+def test_logs_without_settings_say_why(tmp_path):
+    class Bare(Machine):
+        def raw(self, command):
+            if command.startswith('cd /data && tar'):
+                return _tar({})
+            return super().raw(command)
+    dest = tmp_path / 'logs.zip'
+    C.grab_logs(Bare(), str(dest))
+    with zipfile.ZipFile(dest) as z:
+        assert C.TAR_NAME not in z.namelist() and b'no saved settings' in z.read('nv-missing.txt')
 
 
 def test_crash_records_show_in_the_status_and_the_logs(tmp_path):
@@ -287,7 +305,7 @@ def test_network_tab_machine_care(tmp_path, monkeypatch):
         monkeypatch.setattr(w.window, 'ask_save', lambda *a, **k: str(logs))
         assert w.call('network.grab_logs')
         _wait(w, idle)
-        assert zipfile.is_zipfile(logs) and 'Saved 3 files' in w.state('network')['care_note']
+        assert zipfile.is_zipfile(logs) and 'Saved 4 files' in w.state('network')['care_note']
 
         saved = tmp_path / 'settings.zip'
         monkeypatch.setattr(w.window, 'ask_save', lambda *a, **k: str(saved))

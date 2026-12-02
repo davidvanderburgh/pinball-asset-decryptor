@@ -1,0 +1,352 @@
+"""PAD-1786: a game played on the machine, played again on the emulator.
+
+David, 2026-12-01: "I should be able to replay logs in the emulator from a game that was running on the machine".
+The mode runtime on the card records every switch edge of each game (its input trace, MODE_SDK.md "The input
+trace"); Grab logs on the Network tab brings that back with the machine's settings (nv.tar), its mode log and the
+record of the card PAD wrote. This reads such a zip:
+
+* :func:`read_logs` - the games in it (when, how long, the scores), the card it ran, the mode files, the settings;
+* :func:`build_recording` - one game as a recording folder in runrec.py's form (run.json, nvram/, switches.log),
+  which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine``;
+* :func:`divergence` - where the replay's mode log and scores part from the machine's.
+
+The machine's own random numbers are not in the trace: a replay feeds the same switches at the same game times, and
+where the game picks something at random the two part. The divergence check says where and how far they went the same.
+"""
+import collections
+import difflib
+import hashlib
+import io
+import json
+import os
+import re
+import tarfile
+import time
+import zipfile
+
+#: the two trace files, oldest first (the runtime moves the full one to .1)
+TRACE_NAMES = ("dump/pad_input_trace.1", "dump/pad_input_trace")
+MODE_LOG = "dump/mode.log"
+BUILD = "usr/local/codeselect/build.json"
+PADMODE = "padmode.txt"
+SETTINGS_TAR = "nv.tar"
+
+START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches 1\.\.(\d+)")
+OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
+BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
+EDGE = re.compile(r"^\[sw\] (\d+) ms ")
+LOGLINE = re.compile(r"^\s*(\d+) \[([^\]]*)\] (.*)$")
+#: how long after a game's end its mode log is still its own
+AFTER_MS = 5000
+
+
+class ReplayError(Exception):
+    """Why it cannot be done, in words for the user."""
+
+
+class Game(collections.namedtuple("Game", "index title version started start_ms end_ms scores balls edges "
+                                          "complete lines")):
+    """One game of a machine's input trace. *lines*: the trace's own lines of it, the lead before its start
+    included; *scores*: each player's, at its end (or at the last ball's end when the trace stops first)."""
+
+    @property
+    def seconds(self):
+        return max(0, (self.end_ms - self.start_ms) // 1000)
+
+    @property
+    def players(self):
+        return max(1, sum(1 for s in self.scores if s))
+
+    def label(self):
+        when = time.strftime("%d %b %H:%M", time.localtime(self.started)) if self.started > 0 else "time not known"
+        length = "%d min %02d s" % divmod(self.seconds, 60)
+        scores = ", ".join("{:,}".format(s) for s in self.scores[:self.players])
+        return "%s, %s, %d player%s, %s%s" % (when, length, self.players, "" if self.players == 1 else "s",
+                                               scores, "" if self.complete else " (cut short)")
+
+
+def games_in(text, first_index=0):
+    """The games of one trace file's text, in order."""
+    out, cur = [], None
+
+    def close(end_ms, scores, complete):
+        out.append(cur["game"]._replace(end_ms=end_ms, scores=scores, complete=complete, lines=cur["lines"],
+                                        balls=cur["balls"], edges=cur["edges"]))
+
+    lead = collections.deque()
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        mm = START.match(line)
+        if mm:
+            if cur:
+                close(cur["last"], cur["scores"], False)
+            ms = int(mm.group(1))
+            g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
+                     0, 0, False, [])
+            cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
+                       edges=len(lead))
+            lead.clear()
+            continue
+        if cur is None:
+            if EDGE.match(line):                 # a lead the start line comes after (the runtime writes it after)
+                lead.append(line)
+            continue
+        cur["lines"].append(line)
+        m_edge = EDGE.match(line)
+        if m_edge:
+            cur["edges"] += 1
+            cur["last"] = max(cur["last"], int(m_edge.group(1)))
+            continue
+        mb = BALL.match(line)
+        if mb:
+            cur["balls"] += 1
+            cur["last"] = max(cur["last"], int(mb.group(1)))
+            cur["scores"] = tuple(int(x) for x in mb.group(4).split()[:4])
+            continue
+        mo = OVER.match(line)
+        if mo:
+            cur["last"] = int(mo.group(1))
+            close(int(mo.group(1)), tuple(int(x) for x in mo.group(4).split()[:4]), True)
+            cur = None
+    if cur:
+        close(cur["last"], cur["scores"], False)
+    return out
+
+
+Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title")
+
+
+def read_logs(path):
+    """What a Grab logs zip holds for a replay: :class:`Logs`."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+
+            def text(name):
+                return z.read(name).decode("utf-8", "replace") if name in names else ""
+            games = []
+            for name in TRACE_NAMES:
+                games += games_in(text(name), len(games))
+            try:
+                build = json.loads(text(BUILD)) if BUILD in names else None
+            except ValueError:
+                build = None
+            settings = None
+            if "pad-machine-settings.json" in names and SETTINGS_TAR in names:
+                try:
+                    settings = json.loads(text("pad-machine-settings.json"))
+                except ValueError:
+                    settings = None
+            # PAD-1788: mode.log rotates at 4 MB into .1 to .3; the port line and older games can be there
+            mode_log = "".join(text(MODE_LOG + part) for part in (".3", ".2", ".1", ""))
+            padmode = text(PADMODE)
+    except (OSError, zipfile.BadZipFile):
+        raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None
+    mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
+    return Logs(path, games, build if isinstance(build, dict) else None, padmode,
+                settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "")
+
+
+def why_no_games(logs):
+    """A sentence for a zip without a game to replay ('' when it has one)."""
+    if logs.games:
+        return ""
+    if "input trace: every switch edge" in logs.mode_log:
+        return "The machine records its games, but none was played before these logs were taken."
+    if "input trace: off" in logs.mode_log:
+        return "The machine's modes do not record games on this card (the mode log says why)."
+    if logs.mode_log:
+        return ("The modes on this card are older than the game recorder. Put the modes on the card again, play "
+                "a game, then grab the logs.")
+    return "These logs have no games in them. The machine needs PAD's modes on its card to record its games."
+
+
+def _norm_version(v):
+    return re.sub(r"[^0-9a-z]+", "_", str(v).lower()).strip("_")
+
+
+def card_candidates(logs, game, also=()):
+    """Card images that are this game's title and version: the ones PAD wrote on the machine's card (build.json's
+    sources), then *also* (the library's), that exist here."""
+    want_t, want_v = game.title.lower(), _norm_version(game.version)
+    seen, out = set(), []
+    srcs = [r.get("source") for r in (logs.build or {}).get("images") or () if isinstance(r, dict)]
+    for p in list(srcs) + list(also):
+        if not p or p in seen:
+            continue
+        seen.add(p)
+        base = os.path.basename(str(p)).lower()
+        if base.startswith(want_t) and want_v in _norm_version(base) and os.path.isfile(p):
+            out.append(p)
+    return out
+
+
+def mode_log_part(mode_log, game, after_ms=AFTER_MS):
+    """``[(ms, tag, text)]`` of the mode log in the game's time: the lines of the latest boot whose clock covers
+    the game's start, from the start to *after_ms* past its end."""
+    boots, cur, last = [], [], -1
+    for line in mode_log.splitlines():
+        mm = LOGLINE.match(line)
+        if not mm:
+            continue
+        ms = int(mm.group(1))
+        if ms < last:                            # the clock went back: a new boot
+            boots.append(cur)
+            cur = []
+        last = ms
+        cur.append((ms, mm.group(2), mm.group(3)))
+    boots.append(cur)
+    lo, hi = game.start_ms, game.end_ms + after_ms
+    for boot in reversed(boots):
+        if boot and boot[0][0] <= lo <= boot[-1][0] + 60000:
+            return [e for e in boot if lo <= e[0] <= hi]
+    return []
+
+
+def _sha1_tree(files):
+    h = hashlib.sha1()
+    for name in sorted(files):
+        h.update(name.encode())
+        h.update(files[name])
+    return h.hexdigest()
+
+
+def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
+    """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
+    run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), switches.log (the game's trace)
+    and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
+    *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own."""
+    title = game.title
+    nv = {}
+    if logs.settings:
+        with zipfile.ZipFile(logs.path) as z:
+            raw = z.read(SETTINGS_TAR)
+        with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+            for m in t.getmembers():
+                parts = m.name.split("/")
+                if m.isfile() and len(parts) >= 3 and parts[0] == "nv" and parts[1] == title and ".." not in parts:
+                    nv["/".join(parts[2:])] = t.extractfile(m).read()
+    os.makedirs(dest, exist_ok=True)
+    nvram = {}
+    if nv:
+        for rel, data in nv.items():
+            p = os.path.join(dest, "nvram", "nv", title, *rel.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(data)
+        nvram["nv/" + title] = _sha1_tree(nv)
+    with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(game.lines) + "\n")
+    part = mode_log_part(logs.mode_log, game)
+    with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines("%8d [%s] %s\n" % e for e in part)
+    info = collections.OrderedDict([
+        ("version", 1), ("game", title), ("boot", "machine"), ("started", game.started),
+        ("started_text", game.label()), ("host", None), ("slot", None), ("label", "machine"), ("root", None),
+        ("card", dict(path=card_wsl, size=card_size, mtime=None)), ("nvram", nvram), ("logs", []),
+        ("env", {"PAD_CARD": card_wsl}),
+        ("machine", collections.OrderedDict([
+            ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", title), ("version", game.version),
+            ("start_ms", game.start_ms), ("end_ms", game.end_ms), ("scores", list(game.scores)),
+            ("complete", game.complete), ("settings", bool(nv)), ("padmode", logs.padmode.splitlines())])),
+    ])
+    if modes_dir:
+        import shutil
+        os.makedirs(os.path.join(dest, "modes"), exist_ok=True)
+        names = []
+        for n in sorted(os.listdir(modes_dir)):
+            if os.path.isfile(os.path.join(modes_dir, n)):
+                shutil.copy2(os.path.join(modes_dir, n), os.path.join(dest, "modes", n))
+                names.append(n)
+        info["modes"] = names
+        info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+    with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f, indent=1)
+    return dest
+
+
+# ------------------------------------------------------------------ the divergence check
+#: mode log lines that say how the run is, not what the game did: never compared. The start film is one the game
+#: picks at random (PAD-1786's first full replay: intro4 on the machine, intro6 on the rig), and the frame rate is
+#: the PC's, not the game's.
+_NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
+                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
+
+
+def _norm(text):
+    text = re.sub(r"0x[0-9a-fA-F]+", "0x_", text)
+    return re.sub(r"\b\d{6,}\b", "N", text)       # clocks and addresses; scores and counts stay
+
+
+def _events(part, start_ms):
+    return [((ms - start_ms), "[%s] %s" % (tag, text), "[%s] %s" % (tag, _norm(text)))
+            for ms, tag, text in part if not _NOISE.search(text)]
+
+
+def divergence(machine_part, machine_game, replay_part, replay_game):
+    """Where the replay parted from the machine: a dict the Emulate tab shows.
+
+    *machine_part* / *replay_part*: :func:`mode_log_part` of each; *machine_game* / *replay_game*: each one's
+    :class:`Game` (the replay rig records its own trace), *replay_game* None when the replay recorded none."""
+    a = _events(machine_part, machine_game.start_ms)
+    b = _events(replay_part, replay_game.start_ms) if replay_game else []
+    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
+    same = sum(blk.size for blk in sm.get_matching_blocks())
+    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None, scores=[],
+               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
+    if first:
+        _tag, i1, i2, j1, j2 = first
+        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
+        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
+                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
+    # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
+    def steps(game):
+        lines = game.lines if game else []
+        return ([ln for ln in lines if BALL.match(ln)], [ln for ln in lines if OVER.match(ln)][-1:])
+    (ma, mo), (rb, ro) = steps(machine_game), steps(replay_game)
+    for k in range(min(len(ma), len(rb))):
+        sa, sb = _scores_of(ma[k]), _scores_of(rb[k])
+        out["scores"].append(dict(step=k + 1, what="ball %d" % (k + 1), machine=sa, replay=sb, same=sa == sb))
+    out["balls"] = dict(machine=len(ma), replay=len(rb))
+    if mo or ro:
+        sa, sb = (_scores_of(mo[0]) if mo else None), (_scores_of(ro[0]) if ro else None)
+        out["scores"].append(dict(step=len(out["scores"]) + 1, what="game over", machine=sa, replay=sb,
+                                  same=sa == sb))
+    return out
+
+
+def _scores_of(line):
+    mm = BALL.match(line) or OVER.match(line)
+    return [int(x) for x in mm.group(4).split()[:4]] if mm else None
+
+
+def summary(div):
+    """The check in a few plain sentences."""
+    said = []
+    if div["parted"] is None:
+        said.append("The replay's mode log matches the machine's, all %d lines." % div["machine_lines"])
+    elif div["parted"]["machine_index"] >= div["machine_lines"]:
+        said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."
+                    % (div["machine_lines"], div["replay_lines"] - div["same_lines"], div["parted"]["at_ms"] / 1000.0))
+    else:
+        said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game." % (
+            div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0))
+    bad = next((s for s in div["scores"] if not s["same"]), None)
+    if div["scores"] and bad is None:
+        said.append("The scores match at every ball's end.")
+    elif bad:
+        said.append("The scores first differ at %s: machine %s, replay %s." % (
+            bad["what"], _fmt(bad["machine"]), _fmt(bad["replay"])))
+    balls = div.get("balls") or {}
+    if balls and balls["machine"] != balls["replay"]:
+        said.append("The machine logged %d ball ends, the replay %d." % (balls["machine"], balls["replay"]))
+    return " ".join(said)
+
+
+def _fmt(scores):
+    if not scores:
+        return "none"
+    shown = [s for s in scores if s] or scores[:1]
+    return " / ".join("{:,}".format(s) for s in shown)

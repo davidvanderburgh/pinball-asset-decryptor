@@ -12,6 +12,11 @@
 #   --who LABEL   the rig board's name for the run (default PAD-replay); PAD_LABEL wins
 #   --keep-nvram  replay on the rig's own NVRAM instead of the recording's: what PAD-733's replay did, and how far
 #                 the game goes the same before the machine's memory makes it differ
+#   --show        a window to watch, for the Emulate tab's Replay a machine game (still muted)
+#
+# A GAME PLAYED ON THE MACHINE (PAD-1786; run.json has "machine", machine_replay.py made it from a Grab logs zip):
+# the machine's trace starts in attract, so autoattract stays on to get the game there, the record goes in only once
+# the game sits in attract, and swreplay.py gets --machine (the switches as they stood, the first edge 1 s in).
 #
 # WHAT IT DOES. The recording holds the title's NVRAM as the game found it when the run began, the launch's own
 # modes, its settings and the switch log (runrec.py). So: take a free rig, put that NVRAM in its place of the
@@ -27,7 +32,7 @@ RIG=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: replayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
 shift
 REC=${REC%/}
-WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() KEEPNV=""
+WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() KEEPNV="" SHOW=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --slot) WANT=$2; shift 2 ;;
@@ -35,6 +40,7 @@ while [ $# -gt 0 ]; do
         --out) OUT=$2; shift 2 ;;
         --who) WHO=$2; shift 2 ;;
         --keep-nvram) KEEPNV=1; shift ;;
+        --show) SHOW=1; shift ;;
         --) shift; XOPT=("$@"); break ;;
         *) echo "replayrun: unknown option $1" >&2; exit 2 ;;
     esac
@@ -64,6 +70,9 @@ eval "$ENVS"
 # hidden and muted, always (a replay is nobody's to watch or hear by surprise); the helpers whose edges the record
 # carries are off; PAD_RECORD=0 so the replay does not push the player's own recordings out of this slot's list
 export PAD_HIDDEN=1 PAD_AUDIO=0 PAD_PLAYFIELD=0 PAD_BALL_FEED=0 PAD_AUTO_ATTRACT=0 PAD_RECORD=0
+MACHINE=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1])).get("machine") else "")' "$REC/run.json")
+[ -n "$SHOW" ] && export PAD_HIDDEN=0
+[ -n "$MACHINE" ] && export PAD_AUTO_ATTRACT=1
 ts "rig $SLOT ($ROOT): replaying $NAME - $(python3 -c 'import json,sys; i=json.load(open(sys.argv[1])); print(i["game"], i.get("started_text",""), (i.get("card") or {}).get("path",""))' "$REC/run.json")"
 
 bash "$RIG/killgame.sh" > /dev/null 2>&1
@@ -76,6 +85,9 @@ if [ -d "$REC/modes" ]; then
     bash "$RIG/modes/tryit.sh" install "$REC/modes" > "$OUT/modes.txt" 2>&1 \
         || { cat "$OUT/modes.txt"; release; exit 1; }
     ts "the run's own modes installed: $(ls "$REC/modes" | tr '\n' ' ')"
+    # installed is not loaded: the game takes the mode library only where PAD_MODE_SO names it (PAD-1786's first
+    # replay ran the whole game without its modes)
+    export PAD_MODE_SO=${PAD_MODE_SO:-/lib/pad_mode.so}
 fi
 
 # THE LAST RUN'S CLOCK GOES FIRST. The switch block outlives a run (padglhost maps it again), and with it the guest
@@ -95,13 +107,37 @@ m = padsw.open_block(); sys.exit(0 if m is not None and padsw.guest_ms(m) is not
     grep -aq "^\[watch\] REFUSING\|the game exited" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }
     sleep 0.2
 done
-ts "the game is up; handing it the record"
+if [ -n "$MACHINE" ]; then
+    ts "the game is up; waiting for attract, where the machine's record starts"
+    for i in $(seq 1 300); do
+        bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && break
+        grep -aq "the game exited" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }
+        sleep 1
+    done
+    # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
+    # in them (the rig keeps it in its NVRAM chip file, which a Grab logs zip cannot carry), so the replay's first
+    # boot opens Guided Setup - and status.sh says attract under it. The machine's switches fed into that menu
+    # walked it instead of playing (PAD-1786's second replay). Leave it by Save & Exit, as every rig job does: the
+    # rows keep the values the machine's settings gave them.
+    . "$RIG/rigjob.sh"
+    GAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")
+    DUMP=$ROOT/dump LIST=$ROOT/dump/tables/$GAME/switch_list.txt
+    sleep 5
+    for i in 1 2 3; do
+        job_guided_setup 2 || break
+        ts "left the first boot's Guided Setup by Save & Exit"
+        sleep 8
+    done
+    XOPT=(--machine ${XOPT[@]+"${XOPT[@]}"})
+fi
+ts "handing the game the record"
+rm -f "$ROOT/dump/pad_input_trace" "$ROOT/dump/pad_input_trace.1"
 OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
 RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"
 sleep "$AFTER"
 bash "$RIG/glshot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
-for f in game.out mode.log debug_log.txt; do cp "$ROOT/dump/$f" "$OUT/" 2>/dev/null; done
+for f in game.out mode.log debug_log.txt pad_input_trace swreplay.state; do cp "$ROOT/dump/$f" "$OUT/" 2>/dev/null; done
 cp "$PAD_LOGDIR/gzwatch.log" "$OUT/" 2>/dev/null
 bash "$RIG/killgame.sh" > /dev/null 2>&1
 release

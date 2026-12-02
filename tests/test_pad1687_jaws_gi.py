@@ -109,8 +109,12 @@ def test_the_patched_tables_gi_goes_off_and_on_with_the_machine_under_vbscript(t
     script = open(os.path.join(tmp_path, out[0]), encoding="utf-8").read()
     for q in ("GIUpdateTimer_Timer", "GiOn", "GiOff"):
         assert re.search(r"^Sub %s\(\) : End Sub" % q, script, re.M), q
-    code = "\n".join(_sub(script, n) for n in ("PadLampsInit", "PadUpdateLamps", "PadLampSet",
-                                                 "PadDim", "PadReassertLamps", "PadJawsGiDof"))
+    # Every sub PadLampsInit wires to a lamp by GetRef comes along: PAD-1716 added the back
+    # wall's PadJawsBackFlash, and a fixed list here went stale (GetRef failed, PAD-1809).
+    calls = sorted(set(re.findall(r'GetRef\("(\w+)"\)', _sub(script, "PadLampsInit"))))
+    assert "PadJawsGiDof" in calls, calls
+    code = "\n".join(_sub(script, n) for n in ["PadLampsInit", "PadUpdateLamps", "PadLampSet",
+                                                "PadDim", "PadReassertLamps"] + calls)
     names = sorted(set(re.findall(r"\b[A-Za-z_]\w*\b", " ".join(
         re.findall(r"Array\(([^()]*)\)", _sub(script, "PadLampsInit"))))) - {"GetRef"})
     gi = sorted(_gi(_map()))

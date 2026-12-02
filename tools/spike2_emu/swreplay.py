@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""swreplay.py - hand a recorded run's switches to a rig at the game times they happened (PAD-733, PAD-764).
+"""swreplay.py - hand a recorded run's switches to a rig at the game times they happened (PAD-733, PAD-764, PAD-1786).
 
     swreplay.py <recording folder | log> [--from MS] [--to MS] [--skip-src LETTERS] [--align MS]
-                [--film MS:N[,MS:N]] [--dry]
+                [--film MS:N[,MS:N]] [--machine] [--speed K] [--ctl FILE] [--state FILE] [--dry]
 
 A recording (runrec.py) is a folder holding the run's switches.log: every switch the game was handed, as the shim
 logged it (`[sw] <ms> ms +<id><who> -<id><who> ...`), each spinner rip (`[swspin] <ms> ms id=<id> ... rip START/END`)
@@ -14,18 +14,33 @@ EVERYTHING IS TIMED ON THE GAME'S OWN CLOCK. The stamps are the raw CLOCK_MONOTO
 scan, which padsw.guest_ms() reads off the same counter here (qemu-user shares the host's clock) - so a rig that is
 slower or faster to boot still lands each change at its game time. A Pause stops the game's clocks but not that one,
 so the frozen time is taken off both sides: the session's from its [pause] lines, the rig's from the block's own
-total. A paused session replays without pausing, and a replay can be paused.
+total. A paused session replays without pausing, and a replay can be paused. PAD-1786: the rig's clock here runs at
+the game's speed (padspeed.py, padsw.speed): each look adds the real time since the last one, less what was frozen,
+times the speed in effect - so a replay at 2x or 0.5x lands each change at its game time too.
 
 WHO IS REPLAYED. Every edge, whoever made it - the keyboard (k), the playfield (f), the ball feeder (b), autoattract
-(a), the window's own latch (w), the scripts - except `m`, the shim's own motor end stops, which the replay's game
-makes itself from its own coils. replayrun.sh turns the replay rig's ball feeder and autoattract OFF so the edges they
-made are delivered once, from the record, at their times. --skip-src adds letters (PAD-733's replay skipped only `a`
-with autoattract left on).
+(a), the window's own latch (w), the scripts, a machine's hardware (h) - except `m`, the shim's own motor end stops,
+which the replay's game makes itself from its own coils. replayrun.sh turns the replay rig's ball feeder and
+autoattract OFF so the edges they made are delivered once, from the record, at their times. --skip-src adds letters
+(PAD-733's replay skipped only `a` with autoattract left on).
 
 --align MS: the session's change at MS happens NOW on the rig's game clock, and every other one as long before or
 after it as it was. --film MS:N: at the session's MS, N frames of the glass back to back (glshot.sh, into
 $OUT/film_<MS>_NN.png). --dry: print the timeline and stop.
+
+--machine (PAD-1786): the record is one game of a machine's input trace (the mode runtime's /dump/pad_input_trace,
+machinereplay.py cuts it out of a Grab logs zip). Its stamps are the machine's own clock, so the first change is
+aligned to now (unless --align says otherwise), and before it the rig's switches are set as the machine's were then:
+the trace's [swstate] line (every switch closed as the game started) with the lead's edges taken back.
+
+DRIVEN WHILE IT RUNS (PAD-1786, the Emulate tab's Replay a machine game): --ctl FILE (default swreplay.ctl beside the
+switch block) is read for lines `speed K` (0.25 to 8), `pause`, `resume` and `jump MS` (on to the record's MS at
+JUMP_SPEED, then back to the speed it had; a jump back is refused - the game cannot be unplayed) and `stop` (the
+rest of the record is not fed; the replay ends as if done). --state FILE
+(default swreplay.state) says where it is, as JSON, a few times a second: the record's ms now, its first and last,
+the speed, paused, changes fed and not taken, done.
 """
+import json
 import os
 import re
 import struct
@@ -39,10 +54,21 @@ import padsw  # noqa: E402
 SW = re.compile(r"\[sw\] (\d+) ms((?: [-+]\d+\S)+)")
 SPIN = re.compile(r"\[swspin\] (\d+) ms id=(\d+) .*?rip (START|END)")
 PAUSE = re.compile(r"\[pause\] (\d+) ms frozen (\d+) ms in all")
+SWSTATE = re.compile(r"\[swstate\] (\d+) ms closed ?([\d,]*)")
 #: the shim's own motor end stops: the replay's game drives its motors itself
 SKIP_ALWAYS = "m"
 #: how long one change may take to reach the merge before it is called missed
 CONFIRM_S = 0.05
+#: a jump's speed, and the speeds a control file may ask for
+JUMP_SPEED = 4.0
+SPEEDS = (0.25, 8.0)
+#: how far before the first change a machine record's alignment puts it
+MACHINE_LEAD_MS = 1000
+#: --machine feeds the trace's lead-in only from this long before the game's start: the Start press and what came
+#: with it. The rest is in the switches held from the start ([swstate]). A lead-in can hold service-button presses
+#: (an operator, or a rig job walking Guided Setup), and fed into an attract that has no menu open they opened the
+#: service menu in place of a game (PAD-1786's third replay)
+MACHINE_KEEP_LEAD_MS = 2000
 
 
 def source_file(path):
@@ -82,11 +108,111 @@ def read_events(path, skip=""):
     return out
 
 
+def read_swstate(path):
+    """``(ms, {closed ids})`` of a machine record's first [swstate] line, or None."""
+    with open(path, "rb") as f:
+        for line in f:
+            mm = SWSTATE.search(line.decode("utf-8", "replace"))
+            if mm:
+                return int(mm.group(1)), {int(x) for x in mm.group(2).split(",") if x}
+    return None
+
+
+def state_before(swstate, evs, first_ms):
+    """Every switch closed just before *first_ms*: the [swstate] (taken at its ms) with the changes between the two
+    taken back - or played on, when the state was taken before them."""
+    at, closed = swstate
+    closed = set(closed)
+    for t, kind, sw, on in reversed([e for e in evs if e[1] == "sw" and first_ms <= e[0] < at]):
+        if on:
+            closed.discard(sw)
+        else:
+            closed.add(sw)
+    for t, kind, sw, on in [e for e in evs if e[1] == "sw" and at <= e[0] < first_ms]:
+        if on:
+            closed.add(sw)
+        else:
+            closed.discard(sw)
+    return closed
+
+
 def rig_game_ms(m, frozen0):
     now = padsw.guest_ms(m)
     if now is None:
         return None
     return now - (struct.unpack_from("<I", m, padsw.OFF_PAUSED_MS)[0] - frozen0)
+
+
+class RigClock:
+    """The rig's game ms, advanced at each look by the real time since the last less the time frozen, times the
+    speed in effect (padsw.speed). At 1x it is rig_game_ms itself."""
+
+    def __init__(self, m, frozen0, clock=time.monotonic):
+        self.m, self.clock = m, clock
+        self.game = rig_game_ms(m, frozen0)
+        self.real = clock()
+        self.frozen = struct.unpack_from("<I", m, padsw.OFF_PAUSED_MS)[0]
+
+    def now(self):
+        r = self.clock()
+        f = struct.unpack_from("<I", self.m, padsw.OFF_PAUSED_MS)[0]
+        step = (r - self.real) * 1000.0 - ((f - self.frozen) & 0xFFFFFFFF)
+        if step > 0:
+            self.game += step * padsw.speed(self.m)
+        self.real, self.frozen = r, f
+        return self.game
+
+
+class Control:
+    """The control file's new lines (speed, pause, resume, jump, stop) and the state file the app reads."""
+
+    def __init__(self, ctl, state):
+        self.ctl, self.state, self.seen, self.wrote = ctl, state, 0, 0.0
+        try:
+            self.seen = os.path.getsize(ctl)   # what was there before this run is no one's
+        except OSError:
+            pass
+
+    def commands(self):
+        try:
+            size = os.path.getsize(self.ctl)
+        except OSError:
+            return []
+        if size < self.seen:
+            self.seen = 0                      # the file was emptied: read it from the top
+        if size == self.seen:
+            return []
+        with open(self.ctl, "rb") as f:
+            f.seek(self.seen)
+            data = f.read()
+        self.seen += len(data)
+        out = []
+        for line in data.decode("utf-8", "replace").splitlines():
+            a = line.split()
+            if not a:
+                continue
+            try:
+                if a[0] == "speed" and len(a) == 2:
+                    out.append(("speed", min(SPEEDS[1], max(SPEEDS[0], float(a[1])))))
+                elif a[0] in ("pause", "resume", "stop") and len(a) == 1:
+                    out.append((a[0], None))
+                elif a[0] == "jump" and len(a) == 2:
+                    out.append(("jump", int(float(a[1]))))
+            except ValueError:
+                pass
+        return out
+
+    def write(self, info, force=False):
+        if not self.state or (not force and time.monotonic() - self.wrote < 0.25):
+            return
+        self.wrote = time.monotonic()
+        tmp = self.state + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(info, f)
+            os.replace(tmp, self.state)
+        except OSError:
+            pass
 
 
 def main(argv):
@@ -96,6 +222,8 @@ def main(argv):
     hi = opt("--to", default=1 << 40)
     skip = opt("--skip-src", str, "")
     align = opt("--align")
+    machine = "--machine" in argv
+    speed0 = opt("--speed", float)
     film = sorted((int(a), int(b)) for a, b in (x.split(":") for x in opt("--film", str, "").split(",") if x))
     path = source_file(argv[0])
     evs = [e for e in read_events(path, skip) if lo <= e[0] <= hi]
@@ -103,7 +231,21 @@ def main(argv):
         print("replay: no switch changes in %s" % path)
         return 1
     print("replay: %d switch changes, %d to %d ms of game time" % (len(evs), evs[0][0], evs[-1][0]), flush=True)
+    start_state = None
+    if machine:
+        sws = read_swstate(path)
+        if sws:
+            kept = [e for e in evs if e[0] >= sws[0] - MACHINE_KEEP_LEAD_MS]
+            if kept and len(kept) < len(evs):
+                print("replay: %d lead-in changes more than %d ms before the game's start not fed" %
+                      (len(evs) - len(kept), MACHINE_KEEP_LEAD_MS), flush=True)
+                evs = kept
+            start_state = state_before(sws, evs, evs[0][0])
+        if align is None:
+            align = evs[0][0] - MACHINE_LEAD_MS
     if "--dry" in argv:
+        if start_state is not None:
+            print("closed at the start: %s" % ",".join(str(s) for s in sorted(start_state)))
         for t, kind, sw, on in evs:
             print("%d %s %s%d" % (t, kind, "+" if on else "-", sw))
         return 0
@@ -112,27 +254,87 @@ def main(argv):
     if m is None:
         print("replay: no switch block at %s" % padsw.PATH)
         return 1
+    here = os.path.dirname(os.path.abspath(padsw.PATH))
+    ctl = Control(opt("--ctl", str, os.path.join(here, "swreplay.ctl")),
+                  opt("--state", str, os.path.join(here, "swreplay.state")))
     while padsw.guest_ms(m) is None:
         time.sleep(0.05)
     frozen0 = struct.unpack_from("<I", m, padsw.OFF_PAUSED_MS)[0]
     boot = struct.unpack_from("<I", m, padsw.OFF_GUEST_T0)[0]   # this boot's clock origin
-    shift = rig_game_ms(m, frozen0) - align if align is not None else 0
+    if start_state is not None:
+        # the machine's switches as they stood: every one the trace knows of, closed or open, held so
+        ids = sorted({e[2] for e in evs if e[1] == "sw"} | start_state)
+        padsw.take(m, ids)
+        for sw in ids:
+            m[padsw.OFF_SCR_HELD + sw] = 1 if sw in start_state else 0
+        padsw.bump(m)                    # one publish for them all
+        print("replay: the machine's switches at the start: %s closed" %
+              (",".join(str(s) for s in sorted(start_state)) or "none"), flush=True)
+    if speed0:
+        padsw.request_speed(m, min(SPEEDS[1], max(SPEEDS[0], speed0)))
+    clock = RigClock(m, frozen0)
+    shift = clock.now() - align if align is not None else 0
     if align is not None:
         print("replay: the session's %d ms is the rig's %d ms" % (align, align + shift), flush=True)
-    late, missed = 0, 0
+    late, missed, fed, jump, back = 0, 0, 0, None, None
     evs = evs + [(ft, "film", -1, n) for ft, n in film]
     evs.sort(key=lambda e: e[0])
+    first, last = evs[0][0], evs[-1][0]
+
+    def info(done=False):
+        return dict(at=int(clock.now() - shift), first=first, last=last, speed=padsw.speed(m),
+                    paused=bool(struct.unpack_from("<I", m, padsw.OFF_PAUSED)[0]), fed=fed, missed=missed,
+                    total=len(evs), jump=jump, done=done)
+
     for t0, kind, sw, on in evs:
         t = t0 + shift
         while True:
-            now = rig_game_ms(m, frozen0)
-            if now is None or struct.unpack_from("<I", m, padsw.OFF_GUEST_T0)[0] != boot:
+            for what, arg in ctl.commands():
+                paused = bool(struct.unpack_from("<I", m, padsw.OFF_PAUSED)[0])
+                if what == "speed":
+                    if jump is not None:
+                        back = arg             # taken up when the jump lands
+                    else:
+                        padsw.request_speed(m, arg)
+                    print("replay: speed %gx" % arg, flush=True)
+                elif what in ("pause", "resume") and paused != (what == "pause"):
+                    padsw.request_pause(m)
+                    print("replay: %s at %d ms" % ("paused" if what == "pause" else "resumed",
+                                                   clock.now() - shift), flush=True)
+                elif what == "stop":
+                    if paused:
+                        padsw.request_pause(m)
+                    if jump is not None:
+                        padsw.request_speed(m, back or 1.0)
+                    print("replay: stopped at %d ms, %d of %d changes in" % (clock.now() - shift, fed, len(evs)),
+                          flush=True)
+                    ctl.write(dict(info(True), stopped=True), True)
+                    return 0
+                elif what == "jump":
+                    if arg <= clock.now() - shift:
+                        print("replay: %d ms is behind; a replay only jumps on" % arg, flush=True)
+                    else:
+                        if jump is None:
+                            back = padsw.speed(m)
+                        jump = arg
+                        padsw.request_speed(m, JUMP_SPEED)
+                        if paused:
+                            padsw.request_pause(m)
+                        print("replay: on to %d ms at %gx" % (arg, JUMP_SPEED), flush=True)
+            now = clock.now()
+            if jump is not None and now - shift >= jump:
+                padsw.request_speed(m, back or 1.0)
+                print("replay: at %d ms; back to %gx" % (jump, back or 1.0), flush=True)
+                jump = None
+            if padsw.guest_ms(m) is None or struct.unpack_from("<I", m, padsw.OFF_GUEST_T0)[0] != boot:
                 # the game went (Stop, a crash) or booted again: the rest of the record is no one's
                 print("replay: the game is gone or booted again at %d ms; stopping" % t0, flush=True)
+                ctl.write(info(True), True)
                 return 1
+            ctl.write(info())
             if now >= t:
                 break
-            time.sleep(min(0.2, max(0.001, (t - now) / 1000.0)))
+            time.sleep(min(0.1, max(0.001, (t - now) / 1000.0 / max(0.25, padsw.speed(m)))))
         lag = now - t
         late = max(late, lag)
         if kind == "film":               # frames in the background; the replay goes on
@@ -147,10 +349,14 @@ def main(argv):
             continue
         padsw.take(m, [sw])              # the write below is an edge whatever the merge shows now
         ok = padsw.set_confirmed(m, sw, on, CONFIRM_S)
+        fed += 1
         if ok is False:
             missed += 1
         print("replay: %d ms %s%d (%+d ms)%s" % (t0, "+" if on else "-", sw, lag,
                                              "" if ok is not False else " NOT TAKEN"), flush=True)
+    if jump is not None:
+        padsw.request_speed(m, back or 1.0)
+    ctl.write(info(True), True)
     print("replay: done, %d changes, latest %d ms after its time, %d not taken" % (len(evs), late, missed),
           flush=True)
     return 0 if not missed else 3

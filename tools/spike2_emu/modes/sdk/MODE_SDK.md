@@ -8346,3 +8346,35 @@ folder. `null` writes through a null pointer, and `hang` spins in the tick for 8
 
 On the rig the shim reports SIGSEGV itself (`PAD_SEGV_REPORT`), so a proof run sets `PAD_SEGV_HEADER=0
 PAD_SEGV_REPORT=0`.
+
+## The input trace (PAD-1786)
+
+Every card with PAD's modes records the switches of its games, so a game played on the machine can be
+played again on the emulator (the Emulate tab's **Replay a machine game**). It is on by default; a port's
+`value input_trace 0` turns it off. Spike 2 only for now: Spike 3 says `input trace: off` in mode.log.
+
+- **What.** Every switch edge the game's switch drain sees (playfield, cabinet buttons, coin door, tilt),
+  stamped with `pm_ms()`, the clock mode.log is stamped with. On the emulator that is the game's own
+  clock: a recorded rig game matched the shim's `[sw]` lines edge for edge, 3 ms apart.
+- **Where.** `/dump/pad_input_trace`. Once it passes 2 MB it moves to `/dump/pad_input_trace.1` at the next
+  game's start, so the two hold the last games in 4 MB. Grab logs on the Network tab takes both.
+- **When.** Outside a game nothing is written; the last 15 s of edges are kept in memory, so the Start press
+  and what led to it open each game. In a game the edges are written at each ball's end, at the game's end
+  and when the 8192-edge ring is three quarters full. The file is closed between games.
+- **Cost.** The drain's hook stores 8 bytes an edge and returns. A Godzilla LE game on the rig: 72 edges,
+  1 KB written, 54 ms of the game's ticks over the whole game (the game-over line in mode.log says it).
+
+```
+[trace] 325086 ms game 1 start at 1796176494 - godzilla_le 1.16, switches 1..98
+[swstate] 325086 ms closed 33,36,66,67,68,69,70,71,86
+[sw] 336210 ms +63h
+[sw] 336330 ms -63h
+[trace] 344660 ms ball_end 1 player 1 scores 5320 0 0 0
+[trace] 411808 ms game 1 over scores 15960 0 0 0
+```
+
+`[swstate]` is every switch closed as the game starts (the troughs, the coin door); a replay holds those
+before it feeds the edges. `ball_end` counts the game's ball ends (a tilted ball can count twice). The
+game's own random numbers are not recorded: a replay feeds the same switches at the same times, and where
+the game picks something at random its mode log parts from the machine's. The divergence check shows
+where.

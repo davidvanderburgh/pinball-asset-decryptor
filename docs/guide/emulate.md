@@ -140,6 +140,12 @@ every insert lit live and every switch clickable.
   video and sound too. The next press carries on from that frame.
 - **Stop emulator** (bottom left, outlined red) stops the run as the tab's Stop does. Closing the playfield window stops it too.
 
+### Replay a machine game
+
+- **Replay a machine game** takes a game played on the real machine and plays it again in the emulator. Pick the Grab logs zip, the game and the card, then press Start replay.
+- **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
+- **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
+
 ### Save states
 
 **Save state** on the playfield window checkpoints the whole running game;

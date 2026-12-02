@@ -1,0 +1,163 @@
+"""PAD-1786: a game played on the machine, read from a Grab logs zip and turned into a rig recording."""
+import io
+import json
+import os
+import tarfile
+import zipfile
+
+import pytest
+
+from pinball_decryptor.core import machine_replay as mr
+
+TRACE_OLD = """[trace] 1000 ms game 1 start at 1796176000 - godzilla_le 1.16, switches 1..98
+[swstate] 1000 ms closed 33,66
+[sw] 900 ms +26h
+[sw] 950 ms -26h
+[sw] 2000 ms +40h
+[trace] 5000 ms ball_end 1 player 1 scores 1000 0 0 0
+[trace] 9000 ms game 1 over scores 2000 0 0 0
+"""
+TRACE_NEW = """[trace] 20000 ms game 2 start at 1796176100 - godzilla_le 1.16, switches 1..98
+[swstate] 20000 ms closed 33
+[sw] 21000 ms +40h
+[sw] 21100 ms -40h
+[trace] 30000 ms ball_end 1 player 1 scores 500 700 0 0
+"""
+MODE_LOG = """       0 [pad] port /dump/game.port: godzilla_le 1.16, 217 sites, 27 shots
+      31 [pad] input trace: every switch edge of a game goes to /dump/pad_input_trace
+    1200 [mymode] started
+    3000 [mymode] shot 3 lit
+   20500 [mymode] started
+   22000 [mymode] shot 5 lit
+"""
+
+
+def _zip(tmp_path, settings=True, traces=True, mode_log=MODE_LOG):
+    p = tmp_path / "logs.zip"
+    tb = io.BytesIO()
+    with tarfile.open(fileobj=tb, mode="w") as t:
+        for n, d in (("nv/godzilla_le/settings.bin", b"\1" * 8), ("nv/other/x.bin", b"\2"),
+                     ("nv/godzilla_le/../../evil", b"\3")):
+            ti = tarfile.TarInfo(n)
+            ti.size = len(d)
+            t.addfile(ti, io.BytesIO(d))
+    card = tmp_path / "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+    card.write_bytes(b"")
+    with zipfile.ZipFile(p, "w") as z:
+        if traces:
+            z.writestr("dump/pad_input_trace.1", TRACE_OLD)
+            z.writestr("dump/pad_input_trace", TRACE_NEW)
+        z.writestr("dump/mode.log", mode_log)
+        z.writestr("padmode.txt", "10 abc ./pad_mode.so\n")
+        z.writestr("usr/local/codeselect/build.json", json.dumps({"images": [{"source": str(card)}]}))
+        if settings:
+            z.writestr("nv.tar", tb.getvalue())
+            z.writestr("pad-machine-settings.json", json.dumps({"files": []}))
+    return str(p), str(card)
+
+
+def test_games_oldest_first(tmp_path):
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    assert [g.index for g in logs.games] == [0, 1]
+    g1, g2 = logs.games
+    assert (g1.title, g1.version, g1.complete, g1.scores, g1.balls) == ("godzilla_le", "1.16", True, (2000, 0, 0, 0), 1)
+    assert g1.edges == 3 and g1.seconds == 8
+    assert not g2.complete and g2.scores == (500, 700, 0, 0) and g2.players == 2
+    assert "(cut short)" in g2.label() and "2 players" in g2.label() and "500, 700" in g2.label()
+    assert logs.machine_title == "godzilla_le"
+
+
+def test_mode_log_older_parts_come_first(tmp_path):
+    """PAD-1788: mode.log rotates into mode.log.1 to .3; the replay reads them oldest first, then mode.log."""
+    lines = MODE_LOG.splitlines(True)
+    p, _card = _zip(tmp_path, mode_log="".join(lines[4:]))
+    with zipfile.ZipFile(p, "a") as z:
+        z.writestr("dump/mode.log.2", "".join(lines[:2]))
+        z.writestr("dump/mode.log.1", "".join(lines[2:4]))
+    logs = mr.read_logs(p)
+    assert logs.mode_log == MODE_LOG
+    assert logs.machine_title == "godzilla_le"
+
+
+def test_card_from_what_pad_wrote(tmp_path):
+    path, card = _zip(tmp_path)
+    logs = mr.read_logs(path)
+    assert mr.card_candidates(logs, logs.games[0]) == [card]
+    assert mr.card_candidates(logs, logs.games[0]._replace(version="1.17")) == []
+
+
+def test_recording_holds_the_game_and_settings(tmp_path):
+    path, card = _zip(tmp_path)
+    logs = mr.read_logs(path)
+    dest = str(tmp_path / "rec")
+    modes = tmp_path / "stage"
+    modes.mkdir()
+    (modes / "pad_mode.so").write_bytes(b"so")
+    mr.build_recording(logs, logs.games[0], dest, "/mnt/x/card.raw", modes_dir=str(modes))
+    info = json.load(open(os.path.join(dest, "run.json")))
+    assert info["env"]["PAD_CARD"] == "/mnt/x/card.raw" and info["env"]["PAD_MODE_SO"] == "/lib/pad_mode.so"
+    assert info["machine"]["game"] == 0 and info["modes"] == ["pad_mode.so"]
+    assert list(info["nvram"]) == ["nv/godzilla_le"]
+    assert open(os.path.join(dest, "nvram", "nv", "godzilla_le", "settings.bin"), "rb").read() == b"\1" * 8
+    assert not os.path.exists(os.path.join(dest, "evil")) and not os.path.exists(str(tmp_path / "evil"))
+    sw = open(os.path.join(dest, "switches.log")).read()
+    assert "+40h" in sw and "game 2" not in sw and "[swstate]" in sw
+    ml = open(os.path.join(dest, "machine_mode.log")).read()
+    assert "shot 3 lit" in ml and "shot 5 lit" not in ml
+
+
+def test_recording_without_settings(tmp_path):
+    logs = mr.read_logs(_zip(tmp_path, settings=False)[0])
+    dest = str(tmp_path / "rec")
+    mr.build_recording(logs, logs.games[1], dest, "/c.raw")
+    info = json.load(open(os.path.join(dest, "run.json")))
+    assert info["nvram"] == {} and info["machine"]["settings"] is False
+
+
+def test_why_no_games(tmp_path):
+    assert "none was played" in mr.why_no_games(mr.read_logs(_zip(tmp_path, traces=False)[0]))
+    old = mr.read_logs(_zip(tmp_path, traces=False, mode_log="0 [pad] port x\n")[0])
+    assert "older than the game recorder" in mr.why_no_games(old)
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"nope")
+    with pytest.raises(mr.ReplayError):
+        mr.read_logs(str(bad))
+
+
+def test_divergence_finds_where_they_part(tmp_path):
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    g = logs.games[0]
+    mine = mr.mode_log_part(logs.mode_log, g)
+    same = mr.divergence(mine, g, mine, g)
+    assert same["parted"] is None and all(s["same"] for s in same["scores"])
+    assert "matches" in mr.summary(same)
+    # the replay's clock is its own: the same lines at other times still match
+    shifted = [(ms + 777, tag, text) for ms, tag, text in mine]
+    assert mr.divergence(mine, g, shifted, g._replace(start_ms=g.start_ms + 777))["parted"] is None
+    other = [mine[0], (3000, "mymode", "shot 4 lit")]
+    rg = g._replace(lines=[ln.replace("scores 2000", "scores 1500") for ln in g.lines])
+    d = mr.divergence(mine, g, other, rg)
+    assert d["parted"]["at_ms"] == 2000 and d["parted"]["machine"] == ["[mymode] shot 3 lit"]
+    s = mr.summary(d)
+    assert "part 2.0 s into the game" in s and "game over: machine 2,000, replay 1,500" in s
+    assert mr.divergence(mine, g, [], None)["scores"][0]["replay"] is None
+
+
+def test_an_extra_ball_end_and_a_random_start_film(tmp_path):
+    # PAD-1786's first full replay: the rig logged one ball end more before game over (same score), the game
+    # picked another start film, and the replay's log went on past the machine's
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    g = logs.games[0]
+    mine = mr.mode_log_part(logs.mode_log, g)
+    balls = [ln for ln in g.lines if mr.BALL.match(ln)]
+    over = next(i for i, ln in enumerate(g.lines) if mr.OVER.match(ln))
+    extra = balls[-1].replace("ball_end %s " % mr.BALL.match(balls[-1]).group(2), "ball_end 99 ")
+    rg = g._replace(lines=g.lines[:over] + [extra] + g.lines[over:])
+    film = [(g.start_ms + 20, "pad", 'start film: "intro6" asked for 20 ms into the game')]
+    later = [(g.start_ms + 60000, "pad", "backdrop: tilt_warning kept")]
+    d = mr.divergence([(g.start_ms + 130, "pad", 'start film: "intro4" asked')] + mine, g, film + mine + later, rg)
+    assert all(s["same"] for s in d["scores"]) and d["scores"][-1]["what"] == "game over"
+    s = mr.summary(d)
+    assert "The scores match at every ball's end." in s
+    assert "The machine logged %d ball ends, the replay %d." % (len(balls), len(balls) + 1) in s
+    assert "has all %d of the machine's lines, then 1 more from 60.0 s" % len(mine) in s

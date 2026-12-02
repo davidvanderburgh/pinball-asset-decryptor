@@ -2,7 +2,7 @@
 
 Part 2 of the machine-troubleshooting set. It carries PAD-1787's recorder
 (`machine_flight_recorder_pad1787.md`) over to Spike 3, then to JJP. The other
-platforms come in a later landing of this ticket.
+platforms are planned at the end, one landing each.
 
 ## What changed
 
@@ -140,7 +140,37 @@ rig's I/O board rise counters (jjpcuse `out_rise`) at each health rewrite.
 - **Crash:** `SIGSEGV, up 194 s, sent by another program, pid …, game state 4, no game, game 1 of this run,
   ball 3`, with the last 16 edges, and the guard's "our crash handler is back in front" line before it.
 
-## Left for later
+## The other platforms (notes, landing 3)
 
-- Spike 1, Spooky, American Pinball and the others: notes only, built only where a mode or mod of
-  ours runs.
+A recorder can only live where code of ours already runs on the machine. Where it does, the counts ride that
+code's own tick, as on JJP, and the files go next to the log it already keeps, so Grab logs needs no new path.
+None of these has a crash handler or a flight recorder today. Each is one landing, with its own rig proof.
+
+- **Spike 1** (`tools/padvm/s1/padvm_s1.c`, only on a card with a video mode). It runs once per frame on the
+  game's display thread and already reads the node-board switch bytes. Switch edges and a crash record (a
+  SIGSEGV handler that chains to the game's) can go there. It has no coil view: coil counts would need a hook
+  on the node-board output call. Files go next to `padvm/padvm.log`.
+- **Spooky, Unity titles** (`tools/spooky_emu/modes/unity/padunity.c` and `PadModes.cs`). The C preload owns a
+  thread, so the crash handler goes in C. Switch and ball counts come from the game's own switch and ball
+  messages in C#. Coils are seen only through `padgate.c`. Files go to `/game/logs/` next to `padunity.log`.
+- **Spooky, Looney Tunes** (`godot/pad_modes.gd` and `padgd.c`). Switch counts come from `Warden.sw_active`;
+  the crash handler goes in `padgd.c`. Files go to `/game/tmp/`.
+- **Spooky, Rick and Morty** (`proc/padmodes_proc.py`, inside the game's procgame loop). Switch counts come from
+  its switch handlers and coil counts from wrapping the game's coil pulse calls. A Python crash is an exception,
+  not a signal: log the traceback through `sys.excepthook`. Files go next to `padmodes.log`.
+- **Spooky, pinHeck DMD games** (`pinheck/padheck.c`, PIC32, 1 ms tick). There is no file system to write to:
+  only the UART monitor. Counts could go there as a `[health]` line once a minute. That is useful only with a
+  serial cable attached, so it is low value. Leave it unless asked.
+- **American Pinball and Dutch Pinball** (`tools/padvm/padvm_proc.py` in the game's Python 2.7, and
+  `padvm_py.c`). These run only while a video mode is installed. They have the procgame switch and coil names,
+  so counts go there. The crash handler goes in `padvm_py.c`. Files go next to `padvm.log`.
+- **Chicago Gaming** (`plugins/cgc/vm_cgc_runtime.h`, per frame on emumm's main loop). It reads switches by WPC
+  number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
+  somewhere that survives a reboot (the game folder) to be any use after a crash.
+- **Barrels of Fun** (`tools/padvm/padvm_fast.c`) and **Pinball Brothers** (`tools/padvm/padvm_pbio.c`). Both
+  wrap `read` on the I/O board's serial link. They are the closest to Spike 2's tap: switch and coil traffic
+  pass through them as board frames. Counts and a crash handler go there, next to `padvm.log`.
+- **Williams, Capcom and the other ROM machines.** No code of ours runs on them, so there is nothing to build.
+
+Order by value: the Spooky Unity titles and Barrels of Fun or Pinball Brothers first (most machines, and a full
+switch and coil view), then Spike 1, American Pinball and Dutch Pinball, then Chicago Gaming. pinHeck goes last.

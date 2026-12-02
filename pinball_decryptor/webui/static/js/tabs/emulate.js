@@ -380,7 +380,7 @@ function MachineReplay({ s }) {
           <${Button} size="sm" disabled=${run.state !== "running"} onClick=${() => call("emulate.mreplay_pause")}>
             ${run.paused ? "Resume" : "Pause"}<//>
         </div>
-        <div class="row">
+        ${r.jump === false ? html`<span class="small muted">A Spike 3 game replays at its own speed. You can pause or stop it, but not speed it up or jump ahead.</span>` : html`<div class="row">
           <${Field} sm width="70px" value=${jump} placeholder="m:ss" onChange=${setJump} />
           <${Button} size="sm" disabled=${run.state !== "running" || !jump}
             title="Runs fast to that time in the game, then goes on at the speed it had. A replay cannot go back."
@@ -389,7 +389,7 @@ function MachineReplay({ s }) {
               const sec = p.length > 1 ? p[0] * 60 + p[1] : p[0];
               if (!Number.isNaN(sec)) call("emulate.mreplay_jump", sec);
             }}>Jump to<//>
-        </div>
+        </div>`}
       </div>` : null}
       ${lv ? html`<div class="stack">
         <${Note} kind=${lv.parted ? "warn" : ""}>${lv.text}<//>
@@ -640,7 +640,7 @@ export default function EmulateTab() {
       <div class="stack emu-col">
         <${CardSource} s=${s} />
         <${SaveStates} s=${s} />
-        ${era3 ? null : html`<${MachineReplay} s=${s} />`}
+        <${MachineReplay} s=${s} />
       </div>
       <div class="stack emu-col">
         <${Status} s=${s} />

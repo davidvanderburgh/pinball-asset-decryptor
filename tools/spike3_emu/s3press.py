@@ -26,6 +26,8 @@ each transfer from the slot's spi.in, so writing that file presses a button.
                                        ("START BUTTON", "ACTION BUTTON",
                                        "LEFT FLIPPER BUTTON", "LEFT SLINGSHOT")
     s3press.py coin SLOT [N]           N coins, 1 s apart
+    s3press.py gamesetup SLOT          leave the first-boot GAME SETUP screen (a held
+                                       Start) if it is up (PAD-1804)
 
 A GAME (pokemon_le, measured): `coin 4` -> CREDITS 1, `sw START BUTTON`
 -> BALL 1 (s3balls answers the trough eject: the ball reaches the shooter
@@ -261,6 +263,65 @@ def is_guided_setup(f):
 
 BOOT_S = 240    # --boot: Guided Setup is the boot's, if it comes at all
 
+#: PAD-1804: the "GAME SETUP" title of the first-boot screen a newer title (star_wars_elg 1.10) shows - "Step 1: set
+#: volume, Step 2: connect your game", no menu rows - fingerprinted as GUIDED_TITLE is. A held Start leaves it (play.sh's
+#: START_HOLD_MS); it comes at a fresh slot's boot even with a machine's settings in /data. Measured off two replay
+#: boots' frames, distance 0.0; Guided Setup's title is 0.21 away.
+GAME_SETUP_TITLE = (53, 34, 16, 42, 10, 8, 48, 34, 41, 2, 23, 54, 38, 21, 38, 48, 35, 0, 55, 36, 19, 3, 0, 0,
+                    16, 38, 31, 39, 8, 23, 57, 20, 12, 8, 26, 62, 10, 4, 39, 39, 0, 51, 31, 0, 62, 32, 34, 40)
+GAME_SETUP_TITLE_X = (580, 1343)
+GAME_SETUP_HOLD_MS = 6000
+
+
+def is_game_setup(f):
+    """Whether frame file F is the first-boot GAME SETUP screen (:data:`GAME_SETUP_TITLE`)."""
+    import numpy as np
+    from PIL import Image
+    t = title_fingerprint(np.asarray(Image.open(f).convert("RGB")).astype(np.int16))
+    if t is None:
+        return False
+    x0, x1, fp = t
+    if abs(x0 - GAME_SETUP_TITLE_X[0]) > GUIDED_TITLE_SLACK or abs(x1 - GAME_SETUP_TITLE_X[1]) > GUIDED_TITLE_SLACK:
+        return False
+    return sum(abs(v - g / 100.0) for v, g in zip(fp, GAME_SETUP_TITLE)) / len(fp) < 0.04
+
+
+def gamesetup(slot, tries=3):
+    """Leave the first-boot GAME SETUP screen if the newest frame shows it: Start held GAME_SETUP_HOLD_MS, up to
+    TRIES times. True when it is not (or no longer) on the screen."""
+    for k in range(tries + 1):
+        f = newest_frame(slot)
+        try:
+            up = bool(f) and is_game_setup(f)
+        except (OSError, ValueError):
+            up = False
+        if not up:
+            if k:
+                print("[gamesetup] GAME SETUP left by a held Start (%d)" % k, flush=True)
+            return True
+        if k == tries:
+            break
+        sw_by_name(slot, "START BUTTON", GAME_SETUP_HOLD_MS)
+        time.sleep(2.0)
+        frame_after(slot, f, gap=3)
+    print("[gamesetup] GAME SETUP still on the screen after %d held Starts" % tries, flush=True)
+    return False
+
+
+def sw_by_name(slot, name, ms=300):
+    """Press the switch the title's own device tables call NAME (s3bridge writes SLOT/switches.json) for MS ms;
+    False when the title has no such switch."""
+    import json
+    table = json.load(open(os.path.join(BASE % slot, "switches.json")))
+    if name not in table:
+        return False
+    node, idx = table[name]
+    if node == 0:
+        press(slot, idx - 8, ms)          # CPU board: the SPI chain
+    else:
+        main_node_press(slot, node, idx, ms)
+    return True
+
 
 def watchguide(slot, keep=60):
     """A WINDOW RUN's helper (David, PAD-1090: "we should do b" - no
@@ -458,6 +519,8 @@ def main():
         return 1
     elif cmd == "guided":
         return 0 if guided(slot) else 1
+    elif cmd == "gamesetup":
+        return 0 if gamesetup(slot) else 1
     elif cmd == "watchguide":
         watchguide(slot)
     elif cmd == "autoguide":

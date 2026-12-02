@@ -20073,7 +20073,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
  * select hears the flipper BUTTONS another way, as the cabinet keys 137 / 139: coop_language_veto, below.) */
 #if PM_A64
 /* PAD-1322's edge point on Spike 3 (below): its port values, and each switch's record as its edges passed */
-static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
+static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at, bit_at, board_at; } edge64;
 static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 #endif
 #define EDGE_HIDES 4
@@ -20359,6 +20359,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     pol = *(const unsigned short *)(desc + (pm_addr)edge64.polarity_at);
     mask = edge64.mask ? *(const unsigned short *)edge64.mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge64.mask != 0, mask);
+    trace_edge(id, level == ((pol & 4u) ? 1u : 0u));   /* PAD-1804: Spike 3's games recorded too, before a hider */
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
@@ -20389,6 +20390,8 @@ static int edge64_arm(const char **why)
     edge64.desc_via = pm_port_value("switch_desc_via", 0);
     edge64.flags_at = pm_port_value("switch_flags_at", 0);
     edge64.polarity_at = pm_port_value("switch_polarity_at", 0);
+    edge64.bit_at = pm_port_value("switch_bit_at", 0x22);     /* PAD-1804: the raw input, for a replay (+0x22 / +0x24 */
+    edge64.board_at = pm_port_value("switch_board_at", 0x24); /* on every Spike 3 drain read so far) */
     edge64.mask = data("mode_mask");
     if (edge64.mask && !maps_has(edge64.mask, 2, MAP_R)) edge64.mask = 0;
     edge.mode_mask = edge64.mask ? 1u : 0u;  /* the consumers' "the port has a mode mask" (the address is edge64's) */
@@ -20577,7 +20580,52 @@ static void trace_line(const char *fmt, ...)
     if (n > 0) trace_write(b, (unsigned)n);
 }
 
-#if !PM_A64
+#if PM_A64
+/* PAD-1804: every switch closed right now, on Spike 3: the records its drain has passed so far (edge64_rec; the drain
+ * queues each switch's level at boot, so a switch closed since then has a record), each read as edge64_held reads it */
+static void trace_snapshot(unsigned ms)
+{
+    static char b[1400];
+    unsigned id;
+    int k = pm_snprintf(b, sizeof b, "[swstate] %u ms closed ", ms), first = 1;
+    for (id = 1; id < N_SWITCH_IDS && k < (int)sizeof b - 8; id++) {
+        pm_addr rec = edge64_rec[id], desc;
+        if (!rec) continue;
+        desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
+        if (desc < 0x10000u) continue;
+        if ((*(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u)
+            != ((*(const unsigned short *)(desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u))
+            continue;
+        k += pm_snprintf(b + k, sizeof b - (unsigned)k, "%s%u", first ? "" : ",", id);
+        first = 0;
+    }
+    if (k > (int)sizeof b - 2) k = (int)sizeof b - 2;
+    b[k++] = '\n';
+    trace_write(b, (unsigned)k);
+}
+
+/* PAD-1804: where each switch seen so far comes in - its board and bit, off its record - so a replay on the rig can
+ * close the same input (the rig's switches are set by board and bit, the trace's by the game's id):
+ *   [swmap] <ms> ms <id>:<board>.<bit>,...                at a game's start and again at its end */
+static void trace_swmap(void)
+{
+    static char b[4096];
+    unsigned id;
+    int k = pm_snprintf(b, sizeof b, "[swmap] %u ms ", (unsigned)pm_ms()), first = 1;
+    for (id = 1; id < N_SWITCH_IDS && k < (int)sizeof b - 24; id++) {
+        pm_addr rec = edge64_rec[id];
+        if (!rec) continue;
+        k += pm_snprintf(b + k, sizeof b - (unsigned)k, "%s%u:%u.%u", first ? "" : ",", id,
+                         (unsigned)*(const unsigned short *)(rec + (pm_addr)edge64.board_at),
+                         (unsigned)*(const unsigned short *)(rec + (pm_addr)edge64.bit_at));
+        first = 0;
+    }
+    if (k > (int)sizeof b - 2) k = (int)sizeof b - 2;
+    b[k++] = '\n';
+    trace_write(b, (unsigned)k);
+}
+#else
+static void trace_swmap(void) {}           /* Spike 2's replay sets the switches by the game's id */
 /* every switch closed right now, from the game's own records (the levels on_switch_edge reads) */
 static void trace_snapshot(unsigned ms)
 {
@@ -20639,6 +20687,7 @@ static unsigned trace_clock_us(void)
 static void trace_over(const char *why)
 {
     trace_drain(1);
+    trace_swmap();                             /* PAD-1804: with the switches the game itself brought in */
     trace_line("[trace] %u ms game %d over%s scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), trace_games, why,
                trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     say("input trace: game %d is in %s - %u switch edge(s), %u KB written since the game started up, %u us of "
@@ -20673,15 +20722,15 @@ static void trace_tick(void)
         clock_gettime(0 /* CLOCK_REALTIME */, &wall);
         trace_line("[trace] %u ms game %d start at %ld - %s %s, switches 1..%u\n", ms, trace_games, wall.s,
                    port.game, port.version, edge.count ? *(const unsigned *)(unsigned long)edge.count : N_SWITCH_IDS);
-#if !PM_A64
         trace_snapshot(ms);
-#endif
+        trace_swmap();
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
     } else if (trace_game && balls != trace_balls) {
         trace_balls = balls;
         trace_drain(1);
+        trace_swmap();                         /* PAD-1804: a trace cut short still maps the switches it holds */
         trace_line("[trace] %u ms ball_end %u player %d scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), balls,
                    player, trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     } else if (trace_game) {
@@ -20696,9 +20745,6 @@ static void trace_tick(void)
 /* armed with the modes, on the switch drain's hook whatever else rides it; the port's `value input_trace 0` is off */
 static void trace_arm(void)
 {
-#if PM_A64
-    say("input trace: off - Spike 3's switch edges are not recorded yet");
-#else
     struct site *e = site("switch_edge");
     const char *why = 0;
     if (!pm_port_value("input_trace", 1)) { say("input trace: off (the port's input_trace 0)"); return; }
@@ -20713,7 +20759,6 @@ static void trace_arm(void)
     say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
-#endif
 }
 
 static void switches_arm(void)

@@ -587,7 +587,7 @@ VIDEO_RESULTS = {"won": "won it (1) or not (0)", "phases_won": "phases won", "ph
                  "phase_won": "phase N won (1) or not (0)", "points": "points it paid", "score": "its own score",
                  "kills": "hits", "pickups": "pickups", "best_combo": "best combo", "add_a_balls": "add-a-balls it earned",
                  "extra_balls": "extra balls it gave", "jackpots": "jackpots it lit", "multiplier": "multiplier steps",
-                 "played": "played to its end (1), not played (0) or cut short (-1)"}
+                 "played": "played to its end (1), not played (0), cut short (-1) or lit to start at the scoop (2)"}
 VIDEO_PHASES_MAX = 32
 
 

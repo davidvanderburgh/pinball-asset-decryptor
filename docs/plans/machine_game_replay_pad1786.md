@@ -2,7 +2,8 @@
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
 logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_replay_pad1804.md`), Jersey
-Jack with PAD-1805 (below). Spooky is a follow-up.
+Jack with PAD-1805 (below). Spooky: PAD-1806,
+`spooky_replay_pad1806.md`.
 
 ## The pieces
 

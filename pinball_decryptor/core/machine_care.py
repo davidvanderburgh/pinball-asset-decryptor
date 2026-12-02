@@ -532,10 +532,10 @@ def recorder_rows(health_lines, rec):
     if got is None:
         return []
     rows = []
-    said = '%s since the game started' % _count(got['fires'], 'fire')
-    if got['rules']:
-        said += ', and %d by a switch (flippers, slingshots)' % got['rules']
-    said += '.'
+    # PAD-1820: 'rules' are the short cmd 40, the game telling a board to fire a coil now with that coil's stored
+    # settings - not a switch. A coil a switch fires (flipper, slingshot, pop bumper) fires on its board from a
+    # rule and never crosses the bus, so nothing counts it (rig: six slingshot presses, no coil frame).
+    said = '%s since the game started.' % _count(got['fires'] + got['rules'], 'fire')
     busiest = []
     for item in got['top'].split(','):
         where, _, times = item.partition(':')
@@ -544,6 +544,7 @@ def recorder_rows(health_lines, rec):
             busiest.append('board %s coil %s (%s)' % (board, coil, times))
     if busiest:
         said += ' Fired most: %s.' % ', '.join(busiest)
+    said += ' Coils a switch fires on its own, like the flippers, slingshots and pop bumpers, are not counted.'
     rows.append(('Coils', said))
     if got['edges'] is not None:
         rows.append(('Switch changes', '%d since the game started' % got['edges']))

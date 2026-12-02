@@ -269,12 +269,16 @@ function CardSize({ s }) {
 }
 
 // PAD-467: the finished image cut down to what is on it (an image build
-// only, like the SD card size).  The note says about how big this original
+// only, like the SD card size).  PAD-1821: ticked, a choice of how much free
+// room the cut-down image keeps.  The note says about how big this original
 // comes out that way, or, in red, why its image keeps its size.
 function CardFit({ s }) {
   return html`<div class="stack wr-build">
     <${Check} ns="write" k="card_fit" checked=${s.card_fit} wrap
       label=${s.card_fit_label} title=${s.card_fit_tip} disabled=${s.running} />
+    ${s.card_fit ? html`<label class="lbl" for="wr-cardfitspare" ...${tip(s.card_fit_spare_tip)}>${s.card_fit_spare_label}</label>
+    <${Select} id="wr-cardfitspare" ns="write" k="card_fit_spare" value=${s.card_fit_spare || ""}
+      options=${s.card_fit_spare_options || []} width=${240} title=${s.card_fit_spare_tip} disabled=${s.running} />` : null}
     ${s.card_fit_note ? html`<span class=${cx("small", s.card_fit_note_kind === "err" ? "err-ink" : "muted")}>${s.card_fit_note}</span>` : null}
   </div>`;
 }

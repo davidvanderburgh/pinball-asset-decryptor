@@ -168,6 +168,18 @@ def digests_file(path, chunk=1 << 20):
     return got
 
 
+def known_md5(path):
+    """The hex MD5 of *path* if this build's :func:`digests_file` has
+    already hashed this version of it, else ``None``: the build's record
+    takes the staged files' MD5s from here rather than reading them again
+    (7 s of an unchanged Godzilla build, PAD-1777)."""
+    if not _BUILD_MEMOS:
+        return None
+    key = _stamp(path)
+    got = _BUILD_MEMOS[-1].get(key) if key is not None else None
+    return got[1].hex() if got is not None else None
+
+
 def _hash_file(path, chunk):
     h = hmac.new(SIDX_KEY, digestmod=hashlib.sha1)
     m = hashlib.md5()

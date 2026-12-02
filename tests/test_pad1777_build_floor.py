@@ -270,3 +270,23 @@ def test_screens_encoded_side_by_side_match_one_by_one():
     assert got[:5] == [dds.encode_bc3(a) for a in arts[:5]]
     assert got[5] is None
     assert scene_write._encode_arts([arts[0]]) == [dds.encode_bc3(arts[0])]
+
+
+# -- the build's record takes the staged files' MD5s the manifest already took ------
+
+def test_a_staged_file_is_read_once_for_the_manifest_and_the_record(tmp_path, monkeypatch):
+    from pinball_decryptor.core import checksums
+    from pinball_decryptor.plugins.stern import engine, sidx
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    f = scratch / "image.bin"
+    f.write_bytes(b"staged bytes" * 1000)
+    want = hashlib.md5(f.read_bytes()).hexdigest()
+    assert sidx.known_md5(str(f)) is None            # outside a build: nothing known
+    with sidx.one_build():
+        assert sidx.known_md5(str(f)) is None
+        sidx.digests_file(str(f))
+        monkeypatch.setattr(checksums, "md5_file", lambda p: (_ for _ in ()).throw(AssertionError("read again")))
+        assert engine._source_digest(str(tmp_path), str(f), str(scratch)) == want
+        f.write_bytes(b"changed")                    # another version: not known
+        assert sidx.known_md5(str(f)) is None

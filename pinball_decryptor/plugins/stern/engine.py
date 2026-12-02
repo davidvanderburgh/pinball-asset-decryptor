@@ -11672,10 +11672,14 @@ def _source_digest(assets_dir, path, scratch=None):
     unreadable."""
     from ...core import hashcache
     from ...core.checksums import md5_file
+    from . import sidx
     abs_path = os.path.abspath(str(path))
     if scratch:
         root = os.path.normcase(os.path.abspath(str(scratch))).rstrip(os.sep)
         if os.path.normcase(abs_path).startswith(root + os.sep):
+            known = sidx.known_md5(_lp(abs_path))     # PAD-1777: hashed already
+            if known is not None:
+                return known
             try:
                 return md5_file(_lp(abs_path))
             except OSError:

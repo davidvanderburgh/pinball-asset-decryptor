@@ -70,7 +70,8 @@ def _header_info(path):
     return _HEADERS[key]
 
 
-def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None, cut=False):
+def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None, cut=False,
+                     cut_rels=()):
     """PAD-1005: :func:`...plugins.stern.memory_budget.estimate` for an Audio tab's project:
     *slots* ``[(rel, path, info)]``, *modes* ``{rel: {m: path}}``, *mturns* ``{rel: {m: [path,
     ...]}}``, *turns* ``{rel: [path, ...]}``, *assign* ``{rel: path}`` the replacements that keep
@@ -130,7 +131,7 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
         for m, f in sorted(by.items()):
             if f not in own:                                # (one file in two modes: one record)
                 own[f] = dur(f)
-                if cut and secs.get(rel):
+                if (cut or rel in cut_rels) and secs.get(rel):
                     own[f] = min(own[f], secs[rel])
                 held += put(rel, os.path.basename(f), _MB.pcm_bytes(own[f], ch))
             d = own[f]
@@ -486,6 +487,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._variants = {}         # rel -> variants its file holds (PAD-637)
         self._parts = {}            # rel -> its song's pieces (PAD-1542)
         self._keep_whole = []       # ordered rels (Stern Spike 2 grow)
+        self._cut_rels = []         # PAD-1741: rels cut to the original's length one at a time
         # PAD-494: a slot's files for the other MUSIC MODES ({rel: {mode: path}}),
         # the modes' names, and the plugin's answer to which slots can have them
         self._modes = {}
@@ -809,6 +811,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._level = {}
             self._eq = {}
             self._keep_whole = []
+            self._cut_rels = []
             self._modes = {}
 
     def refresh_after_revert(self):
@@ -1047,6 +1050,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._by_rel = {s.rel_path: s for s in slots}
         saved_loops, saved_keep = {}, {}
         saved_levels = saved_keep_whole = saved_eq = None
+        saved_cut_rels = None
         persisted_trim = bool(self.audio_trim_var.get())
         persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
@@ -1059,6 +1063,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             saved_levels = staged.get("audio_levels") or {}
             saved_eq = staged.get("audio_eq") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
+            saved_cut_rels = list(staged.get("audio_cut_rels") or [])
             persisted_trim = bool(staged.get("audio_trim", False))
             persisted_cut = bool(staged.get("audio_cut", False))
             self._restore_change_filter(staged)
@@ -1120,6 +1125,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         keep_whole = (self._keep_whole if saved_keep_whole is None
                       else saved_keep_whole)
         self._keep_whole = [r for r in keep_whole if r in self._by_rel]
+        cut_rels = self._cut_rels if saved_cut_rels is None else saved_cut_rels
+        self._cut_rels = [r for r in cut_rels if r in self._by_rel]
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
@@ -1494,6 +1501,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                             if v and rel in self._by_rel}
         data["grow_keep_whole"] = [r for r in self._keep_whole
                                    if r in self._by_rel]
+        # PAD-1741: the replacements cut to the original's length one at a time
+        cut_rels = [r for r in self._cut_rels if r in self._by_rel]
+        if cut_rels:
+            data["audio_cut_rels"] = cut_rels
+        else:
+            data.pop("audio_cut_rels", None)
         modes = self._modes_json()
         if modes:
             data["sound_modes"] = modes
@@ -1626,6 +1639,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                "loop": bool(self._loop.get(rel)),
                "keep": bool(self._keep.get(rel)),
                "lvl": self._level_disp(rel)}
+        if rel in self._cut_rels and not self.audio_cut_var.get():
+            row["cut"] = True               # PAD-1741
         md = self._modes.get(rel)
         if md:
             row["md"] = sorted(md)
@@ -1866,16 +1881,18 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         mturns = {rel: {m: list(f) for m, f in by.items()} for rel, by in self._mode_turns.items()}
         turns = {rel: list(v) for rel, v in self._turns.items() if v}
         cut = bool(self.audio_cut_var.get())
+        cut_rels = set(self._cut_rels)
         assign = {} if cut else {
             rel: p for rel, p in self._assign.items()
-            if isinstance(p, str) and p.strip() and (not trim or rel in keep)}
+            if isinstance(p, str) and p.strip() and (not trim or rel in keep)
+            and rel not in cut_rels}
         juke = [str(g.get("audio") or "") for g in self._juke]
         uses = dict(self._uses) if isinstance(self._uses, dict) else None
 
         def _work():
             try:
                 got = _memory_estimate(project, slots, modes, mturns, turns, assign, juke,
-                                       uses=uses, cut=cut)
+                                       uses=uses, cut=cut, cut_rels=cut_rels)
             except Exception:                           # noqa: BLE001 - the chip is left off
                 got = None
             self._post(self._memory_show, gen, got)
@@ -2433,7 +2450,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return None
         if self._audio_grow_active():
             # PAD-1741: only "Cut to the original's length" cuts it here
-            if not self.audio_cut_var.get():
+            if not self._cut_on(rel):
                 return None
         elif not self.audio_trim_var.get() or self._keep.get(rel):
             return None
@@ -2443,8 +2460,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return slot_dur
         return None
 
+    def _cut_on(self, rel):
+        """PAD-1741: is *rel*'s replacement cut to the original's length on Write: the box for
+        every replacement, or the right-click tick for this one."""
+        return bool(self.audio_cut_var.get()) or rel in self._cut_rels
+
     def _preview_grow_from(self, rel, rep_dur):
-        if rel is None or not self._audio_grow_active()                 or self.audio_cut_var.get():
+        if rel is None or not self._audio_grow_active() or self._cut_on(rel):
             return None
         slot = self._by_rel.get(rel)
         slot_dur = slot.duration if slot else 0.0
@@ -3281,6 +3303,38 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self.patch_item("rows", i, **{which: bool(store[rel])})
         return True
 
+    def _cut_menu(self, rel):
+        """PAD-1741: the right-click tick that cuts this replacement (or the selection's) to
+        the original's length, where the bank can grow.  Ticked and greyed while the tab's
+        box cuts every replacement."""
+        if not self._audio_grow_active():
+            return None
+        box = bool(self.audio_cut_var.get())
+        return {"label": "Cut to the original's length", "action": "cut_one",
+                "checked": box or rel in self._cut_rels, "disabled": box}
+
+    def _toggle_cut(self, rels, rel):
+        """PAD-1741: tick or untick "Cut to the original's length" for *rels*: the clicked
+        row *rel* decides which, so a mixed selection ends up all one way."""
+        rels = [r for r in rels if r in self._by_rel]
+        if not rels or not self._audio_grow_active() or self.audio_cut_var.get():
+            return False
+        on = rel not in self._cut_rels
+        for r in rels:
+            if on and r not in self._cut_rels:
+                self._cut_rels.append(r)
+            elif not on and r in self._cut_rels:
+                self._cut_rels.remove(r)
+        self._save_staged_changes()
+        for r in rels:
+            i = self._row_index.get(r)
+            if i is not None:
+                self.patch_item("rows", i, cut=on)
+        if self._current_rel in rels and self._assign.get(self._current_rel):
+            self._load_rep_pane(self._current_rel)
+        self._memory_soon()
+        return True
+
     def _toggle_keep_whole(self, rel):
         if rel in self._keep_whole:
             self._keep_whole.remove(rel)
@@ -3666,6 +3720,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             tm = self._type_menu(sel)
             if tm:
                 items[2:2] = [tm, {"sep": True}]
+            cm = self._cut_menu(rel)
+            if cm:
+                items += [{"sep": True}, cm]
             return items
         from ...core import name_memory as _nmem
         items = [{"label": "Play original", "action": "play_orig",
@@ -3716,6 +3773,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                       {"label": "Keep this song whole if the bank fills up",
                        "action": "keep_whole",
                        "checked": rel in self._keep_whole}]
+        cm = self._cut_menu(rel)
+        if cm:
+            items += [] if items[-1].get("action") == "keep_whole" else [{"sep": True}]
+            items.append(cm)
         items += [{"sep": True},
                   {"label": "Open in default app", "action": "open_orig",
                    "icon": "file"}]
@@ -3733,6 +3794,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def menu_action(self, action, rel, sel=None):
         if action == "clear_selection":
             return self._clear_selected(list(sel or self._sel))
+        if action == "cut_one":
+            # PAD-1741: the whole selection when the click was inside it
+            sel = [r for r in (sel or []) if r in self._by_rel]
+            return self._toggle_cut(sel if rel in sel and len(sel) >= 2 else [rel], rel)
         if action.startswith("settype_"):
             # PAD-1784: the whole selection when the click was inside it
             sel = [r for r in (sel or []) if r in self._by_rel]
@@ -5747,6 +5812,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._changed.add(new_rel)
         self._keep_whole = [new_rel if r == rel else r
                             for r in self._keep_whole]
+        self._cut_rels = [new_rel if r == rel else r for r in self._cut_rels]
         self._cats[new_rel] = new_cat
         slot.rel_path = new_rel
         slot.abs_path = dst

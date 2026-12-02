@@ -34,6 +34,7 @@ keeps an unforeseen write from failing.
 
 import ctypes
 import mmap
+import weakref
 
 from unicorn import UC_ERR_WRITE_PROT, UC_HOOK_MEM_WRITE_PROT, UC_PROT_ALL, Uc, UcError
 from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_PC
@@ -119,7 +120,10 @@ class WindowUc(object):
         self._uc.hook_add(UC_HOOK_MEM_WRITE_PROT, on_write_prot)
 
     def __getattr__(self, name):
-        v = getattr(self._uc, name)
+        uc = self.__dict__.get("_uc")
+        if uc is None:
+            raise AttributeError("%s: the emulator's engine is closed" % name)
+        v = getattr(uc, name)
         setattr(self, name, v)
         return v
 
@@ -149,6 +153,35 @@ class WindowUc(object):
                 self._uc.mem_unmap(w.lo, w.size)
             finally:
                 w.view.close()
+
+    def close(self):
+        """End the engine and close every window's view.  The engine is ended
+        in one call (unicorn's own ``uc_close``, by its finaliser, which then
+        never runs again): unmapping image.bin's 1.7 GB window page by page
+        took a third of a second, 18 s over the 60 emulators of a Godzilla
+        build (PAD-1777).  A unicorn without that finaliser has its windows
+        unmapped one by one as before.  Anything asked of the engine after
+        this raises :class:`AttributeError`."""
+        uc = self.__dict__.get("_uc")
+        if uc is None:
+            return
+        fin = getattr(uc, "_Uc__finalizer", None)
+        if isinstance(fin, weakref.finalize) and fin.alive:
+            fin()
+        else:
+            for w in self._windows:
+                try:
+                    uc.mem_unmap(w.lo, w.size)
+                except Exception:                       # noqa: BLE001
+                    pass
+        # the engine's methods kept by __getattr__ go with it
+        for k, v in list(vars(self).items()):
+            if getattr(v, "__self__", None) is uc:
+                del self.__dict__[k]
+        self._uc = None
+        for w in self._windows:
+            w.view.close()
+        self._windows = []
 
     def _window_of(self, addr):
         for w in self._windows:

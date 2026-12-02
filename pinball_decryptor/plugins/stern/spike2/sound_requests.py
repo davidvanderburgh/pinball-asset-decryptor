@@ -37,6 +37,9 @@ off-pattern returns ``None`` so Image Info simply omits the row rather than
 printing a number nobody checked.
 """
 
+import hashlib
+import threading
+
 from .elf import parse_elf
 
 # Bytes per request record.  Field 2 (or 3 on some builds) is the sid-list
@@ -58,13 +61,39 @@ _MAX_REQUESTS = 1 << 20
 _SPAN_NUM, _SPAN_DEN = 9, 10
 
 
+#: PAD-1777: :func:`locate_sound_requests`'s answers for the programs seen in
+#: this run, ``{(sha1 of the program, fragments): (count, table)}``
+_FOUND = {}
+_FOUND_LOCK = threading.Lock()
+
+
 def locate_sound_requests(fw, fragments):
     """``(count, table_offset)`` for the game's sound-request table, or
     ``(None, None)`` when this build's table can't be identified.
 
     *fw* is the game ELF's bytes; *fragments* is the container header's
     fragment count, which supplies the sid ceiling every real request chain
-    has to respect."""
+    has to respect.
+
+    The scan takes about half a second on Godzilla, and a build of a project
+    with modes asked it some 30 times for the same program, 14 s (PAD-1777):
+    the answer is kept for each program, by its bytes, for the rest of the
+    run."""
+    if not fw or not fragments or fragments <= 0:
+        return None, None
+    key = (hashlib.sha1(fw).digest(), int(fragments))
+    with _FOUND_LOCK:
+        got = _FOUND.get(key)
+        if got is None:
+            got = _locate_sound_requests(fw, fragments)
+            if len(_FOUND) >= 8:
+                _FOUND.clear()
+            _FOUND[key] = got
+    return got
+
+
+def _locate_sound_requests(fw, fragments):
+    """:func:`locate_sound_requests` without the memo: the scan itself."""
     import numpy as np
 
     if not fw or not fragments or fragments <= 0:

@@ -782,10 +782,14 @@ int pm_ball_end_hold(unsigned ms)
 }
 void pm_ball_end_release(void) { if (beh_holding) beh_release = 1; }
 int pm_ball_end_holding(void) { return beh_holding; }
+/* PAD-1785: a mode waiting for the ball before its screen game (pm_screen_game(PM_SG_WHEN_HELD)), renewed per ask */
+static const struct pm_mode *sg_wait_by;
+static unsigned long sg_wait_at;
+static int sg_waits(void) { return sg_wait_by && !sg_owner && runs_now(sg_wait_by) && in_game && now_ms - sg_wait_at < 1000; }
 static void scoop_settle(void)
 {
     scoop_from = now_ms;
-    if (sg_owner) {                          /* PAD-1656: held while the game on the screen lasts */
+    if (sg_owner || sg_waits()) {                          /* PAD-1656: held while the game on the screen lasts */
         scoop_until = (unsigned long)-1;
         printf("%6lu SCOOP ball held for the screen game\n", now_ms);
         return;
@@ -1136,14 +1140,26 @@ static unsigned sg_leave(const char *why)
     if (scoop_until == (unsigned long)-1) scoop_kick("the game on the screen is over");
     return bits;
 }
+int pm_ball_held(void);
 unsigned pm_screen_game(int on)
 {
-    if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    if (!on) {
+        if (sg_wait_by == current) sg_wait_by = 0;
+        return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    }
     if (sg_owner == current && current) return sg_bits;
     if (sg_owner || !runs_now(current) || !pm_in_game() || tilted) {
         printf("%6lu SCREENGAME REFUSED %s\n", now_ms, current && current->name ? current->name : "?");
         return 0;
     }
+    if (on == PM_SG_WHEN_HELD && !pm_ball_held()) {   /* PAD-1785: the ball rolls: the flippers stay the player's */
+        if (sg_wait_by != current) printf("%6lu SCREENGAME WAITS %s\n", now_ms, current->name);
+        sg_wait_by = current;
+        sg_wait_at = now_ms;
+        return PM_SG_WAITING;
+    }
+    if (sg_wait_by == current) printf("%6lu SCREENGAME WAITED %lu ms %s\n", now_ms, now_ms - sg_wait_at, current->name);
+    sg_wait_by = 0;
     pm_input_reset();
     sg_owner = current;
     sg_since = now_ms;
@@ -1155,6 +1171,11 @@ unsigned pm_screen_game(int on)
 int pm_screen_game_on(void) { return sg_owner != 0; }
 static int desk_lane;                        /* the `lane 1|0` command: a ball waits in the shooter lane */
 int pm_ball_in_shooter_lane(void) { return in_game && desk_lane; }
+int pm_ball_held(void)
+{
+    if (!in_game || balls_in_play >= 2) return 0;
+    return scoop_until ? PM_HELD_SCOOP : desk_lane ? PM_HELD_LANE : 0;
+}
 static void sg_tick(void)
 {
     if (!sg_owner) return;

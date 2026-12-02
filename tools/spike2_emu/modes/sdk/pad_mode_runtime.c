@@ -105,6 +105,17 @@ static int log_fd = -1, log_lines;
 static struct { long s, ns; } t0;
 static const struct pm_mode *current;           /* whose callback is running */
 
+/* PAD-1789: the health numbers (the section at the end of this file). HL_CB runs one mode callback timed and charged to
+ * the mode's name; the rest note a pm_log line, a refused start, a switch closed and a pm_as hand-over. */
+static void hl_in(const struct pm_mode *m);
+static void hl_out(void);
+static void hl_as(const struct pm_mode *m);
+static void hl_log_note(void);
+static void hl_refused(void);
+static void hl_arm(void);
+static volatile unsigned hl_sw;                  /* switches closed since the game started (the drain's thread) */
+#define HL_CB(m, call) do { current = (m); hl_in(m); call; hl_out(); } while (0)
+
 unsigned long pm_ms(void)
 {
     struct { long s, ns; } t;
@@ -179,6 +190,7 @@ void pm_log(const char *fmt, ...)
 {
     va_list ap;
     const char *ln = layer_log_name(current);
+    hl_log_note();                                  /* PAD-1789: the mode's log lines a minute */
     va_start(ap, fmt);
     log_raw(ln ? ln : current && current->name ? current->name : "mode", fmt, ap);
     va_end(ap);
@@ -1100,6 +1112,17 @@ static const struct pm_mode *volatile sg_owner;
 static volatile int sg_hide;                 /* its buttons are hidden from the game (PM_SG_BUTTONS) */
 static volatile int sg_fl;                   /* its flippers are off (PM_SG_FLIPPERS) */
 static int sg_own_launch;                    /* launch_tick calls the game's launch itself (the buttons section) */
+/* PAD-1785: the mode that waits for the ball before its screen game (pm_screen_game(PM_SG_WHEN_HELD) with the ball in
+ * play), renewed by each of its calls: while it waits a ball that lands in the scoop is held for it (scoop_wrap) */
+static const struct pm_mode *volatile sg_wait_by;
+static volatile unsigned long sg_wait_at;
+#define SG_WAIT_FRESH_MS 3000ul               /* a wait not renewed this long is over (the mode stopped asking;
+                                              * a video mode's picture load comes between two asks) */
+static int sg_waits(void)
+{
+    const struct pm_mode *m = sg_wait_by;
+    return m && !sg_owner && runs_now(m) && pm_in_game() && pm_ms() - sg_wait_at < SG_WAIT_FRESH_MS;
+}
 static void end_launch_tick(void);           /* PAD-1715: a ball left in the lane as a challenge ends it */
 static unsigned sg_leave(const char *why);   /* gives all of it back */
 /* where m runs: -1 not running, 0 the base, above that a layer (its priority, then the later begun over) */
@@ -1153,10 +1176,12 @@ int pm_begin(void)
 {
     if (layer_of(current) >= 0) return 1;           /* PAD-1401: it runs already, as a layer */
     if (running && running != current) {
+        hl_refused();                                   /* PAD-1789 */
         if (!refused_said(current)) pm_log("not started: %s is running", mode_name(running, "another mode"));
         return 0;
     }
     if (running != current && chg_refuses()) {     /* PAD-630: the challenge game's challenge is over */
+        hl_refused();                                   /* PAD-1789 */
         if (!refused_said(current)) pm_log("not started: this challenge game's challenge is over - its ball ends");
         return 0;
     }
@@ -1285,10 +1310,12 @@ int pm_begin_layer(unsigned priority, unsigned flags)
         return 1;
     }
     if (chg_refuses()) {                     /* PAD-630: the challenge game's challenge is over */
+        hl_refused();                                   /* PAD-1789 */
         if (!refused_said(current)) pm_log("not started: this challenge game's challenge is over - its ball ends");
         return 0;
     }
     if (n_layers >= LAYERS_MAX) {
+        hl_refused();                                   /* PAD-1789 */
         if (!refused_said(current))
             pm_log("not started: %d modes of ours already run over the base mode - the most at once", LAYERS_MAX);
         return 0;
@@ -1354,7 +1381,7 @@ static const char *layer_log_name(const struct pm_mode *m)
 /* one mode object running several of its modes at once (mode_file.c: a layered form mode on a runner of its own) makes
  * the calls that follow as another pm_mode of its own - registered or not - until its callback returns or it says
  * pm_as again; 0 changes nothing */
-void pm_as(const struct pm_mode *m) { if (m) current = m; }
+void pm_as(const struct pm_mode *m) { if (m) current = m, hl_as(m); }   /* PAD-1789: its time is the new mode's */
 
 static int name_same(const char *a, const char *b)   /* the same mode name, case aside */
 {
@@ -8848,19 +8875,23 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         pick_at = 0;
         return r;
     }
-    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner)   /* PAD-707: or the last one's finish */
-        return r;                                                                  /* PAD-1656: or a screen game */
+    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
+        && !sg_waits())                                         /* PAD-1656: or a screen game; PAD-1785: or one waiting */
+        return r;
     t0 = pm_ms();
     scoop.until = t0 + (any_ours() ? scoop.hold_ms : SCOOP_MAX_MS);
+    if (!scoop.until) scoop.until = 1;
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
+    else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
     while (!scoop.release && pm_in_game() && pm_ms() - t0 < (sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)
-           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner)) {
-        if (sg_owner && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656: scoop_tick
-                                                                                         * must not drop it */
+           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner
+               || sg_waits())) {
+        if ((sg_owner || sg_waits()) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
+                                                                                         * scoop_tick must not drop it */
         if (sg_owner) held_sg = 1;
         scoop_search_off();
         ((void (*)(unsigned))(unsigned long)fn("proc_sleep"))(1);
@@ -12625,6 +12656,10 @@ static void rec_tick(void);                    /* PAD-1280: the records section 
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
+static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
+static void hl_tick_end(void);
+static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
+
 static void on_tick(pm_reg *r)
 {
     static int started, said;
@@ -12639,7 +12674,7 @@ static void on_tick(pm_reg *r)
      * (item 134, run A: pc in libpthread, lr in the resource manager). */
     if (!started) {
         started = 1;
-        EACH_MODE(m) if (m->init) { current = m; m->init(); }
+        EACH_MODE(m) if (m->init) HL_CB(m, m->init());
     }
     clip_tick();
     roster_close_tick();                      /* PAD-733: a pick's screen closed - before the modes' ticks */
@@ -12661,7 +12696,7 @@ static void on_tick(pm_reg *r)
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
     saved_tick();                             /* PAD-1402: SAVED PROGRESS cleared, the file written */
-    EACH_MODE(m) if (m->tick) { current = m; m->tick(); }
+    EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     magnet_tick();                            /* PAD-381: after the modes, so a grab's deadline is checked the tick it passes */
@@ -12698,7 +12733,7 @@ static void deliver_shot(uint64_t mask)
     shot_claim = -1;
     shot_delivering = 1;
     if (!n_layers) {
-        EACH_MODE(m) if (m->shot) { current = m; m->shot(mask); }
+        EACH_MODE(m) if (m->shot) HL_CB(m, m->shot(mask));
     } else {
         for (i = 0; i < n_layers; i++) order[n++] = layers[i].m;
         if (running) order[n++] = running;
@@ -12709,11 +12744,11 @@ static void deliver_shot(uint64_t mask)
                 order[j - 1] = t;
             }
         for (i = 0; i < n; i++)
-            if (order[i]->shot) { current = order[i]; order[i]->shot(mask); }
+            if (order[i]->shot) HL_CB(order[i], order[i]->shot(mask));
         EACH_MODE(m) {
             for (i = 0; i < n && order[i] != m; i++)
                 ;
-            if (i == n && m->shot) { current = m; m->shot(mask); }
+            if (i == n && m->shot) HL_CB(m, m->shot(mask));
         }
     }
     current = 0;
@@ -12830,7 +12865,7 @@ static void on_ball_end(pm_reg *r)
     beh.ms = 0;
     beh.release = 0;
     beh.asking = 1;
-    EACH_MODE(m) if (m->ball_end) { current = m; m->ball_end(); }
+    EACH_MODE(m) if (m->ball_end) HL_CB(m, m->ball_end());
     current = 0;
     acc_ball_end();                           /* PAD-1589: the player's score said, the end of the ball held for it */
     beh.asking = 0;
@@ -19023,7 +19058,7 @@ static void events_deliver(void)
         if (j < i) continue;
         event_delivered[id] = now;
         if (n > 8) n = 8;                            /* a flood is not N separate events */
-        while (n--) EACH_MODE(m) if (m->event) { current = m; m->event(id); }
+        while (n--) EACH_MODE(m) if (m->event) HL_CB(m, m->event(id));
         current = 0;
     }
 }
@@ -20193,6 +20228,7 @@ static void on_switch_edge(pm_reg *r)
     if (edge_hid_n && (hit = edge_hidden(id)) >= 0)          /* PAD-1051: hidden from the game, its own bits to us */
         flags = (flags & ~0xc00u) | edge_hid[hit].bits;
     pol = *(const unsigned short *)(unsigned long)(desc + (unsigned)edge.polarity_at);
+    if ((level & 1u) == ((pol & 4u) ? 1u : 0u)) hl_sw++;   /* PAD-1789: a switch closed (before a hider changes it) */
     mask = edge.mode_mask ? *(const unsigned short *)(unsigned long)edge.mode_mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge.mode_mask != 0, mask);
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
@@ -20982,20 +21018,57 @@ static unsigned sg_leave(const char *why)
     return bits;
 }
 
+/* PAD-1785: where the ball is (pad_mode.h pm_ball_held) */
+int pm_ball_held(void)
+{
+    int n = pm_balls_in_play(), lane = pm_ball_in_shooter_lane();
+    if (!pm_in_game()) return 0;
+    if (n >= 2) return 0;                    /* a multiball: the others roll */
+    if (scoop.until) return PM_HELD_SCOOP;
+    if (lane > 0) return PM_HELD_LANE;
+    if (lane < 0 && !(can & PM_CAN_SCOOP)) return -1;   /* the port can tell neither */
+    return 0;
+}
+
 unsigned pm_screen_game(int on)
 {
     const char *who = current && current->name ? current->name : "a mode", *no = 0;
     unsigned bits = PM_SG_CLOCK;
-    int hide;
-    if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    int hide, held = 1;
+    if (!on) {
+        if (sg_wait_by == current) sg_wait_by = 0;
+        return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    }
     if (sg_owner == current && current) return sg.bits;
     if (!no && sg_owner) no = "another mode of ours has it";
     if (!no && !runs_now(current)) no = "only a running mode may";
     if (!no && !pm_in_game()) no = "no game in play";
     if (!no && (og.tilted || ball_tilted())) no = "the ball is tilted";
     if (no) {
+        if (sg_wait_by == current) sg_wait_by = 0;
         say("screen game: %s asked for it - refused (%s)", who, no);
         return 0;
+    }
+    /* PAD-1785 (David's Godzilla LE: a mystery award started a video mode as the maser shot was made, the flippers went
+     * off with the ball rolling, it drained 2.8 s later and his game was over): asked for only when the ball is held,
+     * the flippers stay the player's while the ball is in play, a ball that lands in the scoop is held for it
+     * (scoop_wrap) and one in the shooter lane (a ball save's serve) begins it */
+    if (on == PM_SG_WHEN_HELD) {
+        held = pm_ball_held();
+        if (!held) {
+            if (sg_wait_by != current || pm_ms() - sg_wait_at >= SG_WAIT_FRESH_MS)
+                say("screen game: %s waits for the ball (%d in play, none held) - the flippers stay the player's; a "
+                    "ball that lands in the scoop is held for it, and it begins as one waits in the shooter lane", who,
+                    pm_balls_in_play());
+            sg_wait_by = current;
+            sg_wait_at = pm_ms();
+            return PM_SG_WAITING;
+        }
+        if (sg_wait_by == current)
+            say("screen game: %s waited %lu ms for the ball: it is %s", who, pm_ms() - sg_wait_at,
+                held == PM_HELD_SCOOP ? "held in the scoop" : held == PM_HELD_LANE ? "in the shooter lane"
+                : "where this game cannot tell");
+        sg_wait_by = 0;
     }
 #if PM_A64
     hide = n_in && edge_hooked;              /* PAD-1673: the 64-bit edge point's hider */
@@ -28388,11 +28461,13 @@ static void hand_tick(void)
 static void on_hand_tick(pm_reg *r)
 {
     (void)r;
+    hl_tick_begin();                            /* PAD-1789: an "only" card's health numbers too */
     cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     if (hand.on) hand_tick();
     acc_tick();                                 /* PAD-1589: an "only" card's colour-blind inserts, spoken scores */
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
+    hl_tick_end();
 }
 
 /* handicap.cfg's `only` (read before the gate) */
@@ -37405,7 +37480,9 @@ static void pad_mode_start(void)
     pic_arm();                                /* PAD-537: nor do the picture settings */
     scnv_arm();                               /* image sets: nor does which scene file a screen reads (after pic_arm:
                                                * it calls on to the picture settings' eglSwapBuffers) */
-    idle_arm();                               /* PAD-1022: nor does inactivity pausing the timers */
+    hl_arm();                                 /* PAD-1789: the health numbers (after pic_arm and scnv_arm, which want
+                                               * eglSwapBuffers' slot as the game left it; they call on to ours) */
+    idle_arm();                              /* PAD-1022: nor does inactivity pausing the timers */
     hand_arm();                               /* PAD-1033: nor does a player's handicap (the operator's settings) */
     acc_arm();                                /* PAD-1589: nor do colour-blind inserts or spoken scores */
     comp_arm();                               /* PAD-1041: nor does Prolonged Competition (the game's own Competition) */
@@ -37506,7 +37583,7 @@ static void pad_mode_start(void)
         if (have_data(msg_d)) can |= PM_CAN_MESSAGES;
         if (have_sites(award_s) && have_data(award_d) && have_values(award_v)) can |= PM_CAN_AWARD_SCREEN;
     }
-    hook(fn("tick"), on_tick);
+    hook(fn("tick"), on_tick_timed);           /* PAD-1789: on_tick, timed */
     if (fn("shot_dispatch")) hook(fn("shot_dispatch"), on_shot);
     if (site("ball_end")) {
         hook(fn("ball_end"), on_ball_end);
@@ -38991,4 +39068,738 @@ void pm_gfx_clear(void)
     gfx_open = 0;
     gfx_publish(6, 0, 0);
     gfx_drawer = current;
+}
+
+/* ---- PAD-1789: the health numbers - load, memory, heat, the game's pace and each mode's cost ---------------------
+ * MODE_SDK.md "Health numbers". Every HL_EVERY_MS the game's tick takes one sample:
+ * - the machine: its load and how busy its processor is, the game's own share, memory free, the game's size, the
+ *   processor's temperature, the room on each partition, what has been written to the card, the Wi-Fi signal and
+ *   its drop-outs, how long it has been on;
+ * - the game's pace: its display's frames (timed at eglSwapBuffers' import slot), its sound's underruns
+ *   (snd_pcm_writei or snd_pcm_avail answering -EPIPE: the only two ALSA calls the game program makes) and its ticks;
+ * - our own code's cost, mode by mode, under the name the mode runs as: the time in its callbacks (HL_CB), the
+ *   callbacks over HL_OVER_US, its refused starts, its log lines, and the memory the game allocated inside its
+ *   callbacks and kept (malloc and free below, counted only on the tick's thread while a mode's callback runs);
+ * - the games: started, balls played and their length (the port's events), switches closed.
+ * The work is spread over the ticks, one file read a tick at most, and timed (self=). The latest sample goes to HL_NOW,
+ * a RAM file (Machine care's status reads it); the samples go to HL_FILE once a minute and never more often - a few
+ * KB a minute - the file moving to HL_OLD past HL_CAP. Lines (pinball_decryptor/core/machine_care.py parse_health):
+ *   # pad_health 1 start <unix s> <title> <version> cores=<n> memtotal=<kB>
+ *   s <unix s> up=<s> load=<1-minute load x100> cpu=<busy, 0.1 %> game=<the game's share, 0.1 %> free=<kB>
+ *     avail=<kB> rss=<the game's size, kB> rss0=<its size at the first sample> temp=<m°C> wr=<kB written to the
+ *     card since it was switched on> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max
+ *     us>/<n> late=<n> xrun=<n> pad=<us in our tick> self=<us here> games=<n> balls=<n> ballms=<avg ms> sw=<n>
+ *     disk=<mount>:<free kB>/<kB>,...
+ *   m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
+ * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls and sw are
+ * since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off. */
+#if !PM_A64
+#define HL_FILE "/dump/pad_health"
+#define HL_OLD "/dump/pad_health.1"
+#define HL_NOW "/run/pad-health.now"
+#define HL_NOW_TMP "/run/pad-health.now.tmp"
+#define HL_OFF "/usr/local/padmode/health.off"
+#define HL_CAP (1u << 20)
+#define HL_EVERY_MS 10000u
+#define HL_FLUSH 6u                      /* samples a write: once a minute */
+#define HL_OVER_US 2000u                 /* a callback longer than this is an overrun */
+#define HL_LATE_US 25000u                /* a tick later than this is late (one and a half ticks of 60 Hz) */
+#define HL_SLOW_US 50000u                /* a frame slower than this is a hitch the eye sees */
+#define HL_MODES 24
+#define HL_DISKS 8
+#define HL_DEPTH 4
+#define HL_O_TRUNC 01000
+extern long lseek(int, long, int);
+
+struct hl_mode {
+    char name[32];
+    unsigned calls, us, max, logs;                 /* this sample's */
+    unsigned over, refused;                        /* since the game started */
+    long heap;                                     /* bytes the game allocated in its callbacks and kept */
+    unsigned said_over, said_refused;
+    long said_heap;
+};
+static struct hl_mode hl_m[HL_MODES];
+static int hl_n, hl_on, hl_dep, hl_skip;
+static volatile int hl_cur = -1;                   /* whose callback runs (an hl_m index), on hl_tick_tp's thread */
+static unsigned long hl_tick_tp;
+static struct { int e; unsigned call_us; } hl_stk[HL_DEPTH];
+static unsigned long long hl_seg, hl_t_last, hl_t0;
+static unsigned hl_t_n, hl_t_sum, hl_t_max, hl_late, hl_pad_us, hl_self_us;
+static unsigned (*hl_next_swap)(void *, void *);
+static long (*hl_next_writei)(void *, const void *, unsigned long);
+static long (*hl_next_avail)(void *);
+static volatile unsigned hl_f_n, hl_f_sum, hl_f_max, hl_f_slow, hl_xruns;
+static unsigned long long hl_f_last;
+static unsigned hl_f_n0, hl_f_sum0;
+
+static inline unsigned long hl_tp(void)            /* this thread's own: the thread pointer, no call */
+{
+    unsigned long v;
+    __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(v));
+    return v;
+}
+
+static unsigned long long hl_us(void)
+{
+    struct { long s, ns; } t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned long long)t.s * 1000000ull + (unsigned long long)(t.ns / 1000);
+}
+
+/* ---- each mode's cost ---- */
+static int hl_name_eq(const char *kept, const char *name)    /* kept holds the first 31 characters */
+{
+    int i;
+    for (i = 0; i < 31; i++) {
+        if (kept[i] != name[i]) return 0;
+        if (!name[i]) return 1;
+    }
+    return 1;
+}
+
+static int hl_find(const struct pm_mode *m)
+{
+    const char *name = mode_name(m, "mode");
+    int i;
+    for (i = 0; i < hl_n; i++)
+        if (hl_name_eq(hl_m[i].name, name)) return i;
+    if (hl_n == HL_MODES) return HL_MODES - 1;      /* full: the last one takes the rest */
+    str_copy(hl_m[hl_n].name, sizeof hl_m[0].name, name, 31);
+    return hl_n++;
+}
+
+static void hl_charge(unsigned long long now)       /* the time since the last mark is the innermost callback's */
+{
+    if (hl_dep > 0) {
+        unsigned d = (unsigned)(now - hl_seg);
+        hl_m[hl_stk[hl_dep - 1].e].us += d;
+        hl_stk[hl_dep - 1].call_us += d;
+    }
+    hl_seg = now;
+}
+
+static void hl_call_done(int e, unsigned call_us)
+{
+    if (call_us > hl_m[e].max) hl_m[e].max = call_us;
+    if (call_us > HL_OVER_US) hl_m[e].over++;
+}
+
+static void hl_in(const struct pm_mode *m)
+{
+    int e;
+    if (!hl_on || hl_tp() != hl_tick_tp) return;   /* timed on the tick's thread only: one stack, no lock */
+    if (hl_dep >= HL_DEPTH) { hl_skip++; return; }
+    hl_charge(hl_us());
+    e = hl_find(m);
+    hl_stk[hl_dep].e = e;
+    hl_stk[hl_dep].call_us = 0;
+    hl_dep++;
+    hl_m[e].calls++;
+    hl_cur = e;
+}
+
+static void hl_out(void)
+{
+    if (!hl_on || hl_tp() != hl_tick_tp) return;
+    if (hl_skip) { hl_skip--; return; }
+    if (!hl_dep) return;
+    hl_charge(hl_us());
+    hl_dep--;
+    hl_call_done(hl_stk[hl_dep].e, hl_stk[hl_dep].call_us);
+    hl_cur = hl_dep ? hl_stk[hl_dep - 1].e : -1;
+}
+
+static void hl_as(const struct pm_mode *m)        /* pm_as: what follows is the other mode's */
+{
+    int e;
+    if (!hl_on || !hl_dep || hl_tp() != hl_tick_tp) return;
+    hl_charge(hl_us());
+    e = hl_find(m);
+    if (e == hl_stk[hl_dep - 1].e) return;
+    hl_call_done(hl_stk[hl_dep - 1].e, hl_stk[hl_dep - 1].call_us);
+    hl_stk[hl_dep - 1].e = e;
+    hl_stk[hl_dep - 1].call_us = 0;
+    hl_m[e].calls++;
+    hl_cur = e;
+}
+
+static void hl_log_note(void)
+{
+    if (hl_on && current && hl_tp() == hl_tick_tp) hl_m[hl_find(current)].logs++;
+}
+
+static void hl_refused(void)
+{
+    if (hl_on && current && hl_tp() == hl_tick_tp) hl_m[hl_find(current)].refused++;
+}
+
+/* The game's allocations, made inside a mode's callback on the tick's thread, are that mode's. This object's malloc is
+ * the process's (a preloaded object's symbol comes before libc's); each call goes on to libc's own (__libc_malloc and
+ * the rest, which glibc exports for this) and, outside a mode's callback, does nothing else. A block's size is read
+ * from glibc's own chunk header (the word before it, the low three bits flags), the same on its way in and out. */
+extern void *__libc_malloc(__SIZE_TYPE__);
+extern void *__libc_calloc(__SIZE_TYPE__, __SIZE_TYPE__);
+extern void *__libc_realloc(void *, __SIZE_TYPE__);
+extern void __libc_free(void *);
+static void hl_heap(const void *p, int sign)
+{
+    int e = hl_cur;
+    if (e < 0 || hl_tp() != hl_tick_tp) return;
+    hl_m[e].heap += sign * (long)(((const unsigned *)p)[-1] & ~7u);
+}
+
+__attribute__((visibility("default"))) void *malloc(__SIZE_TYPE__ n)
+{
+    void *p = __libc_malloc(n);
+    if (hl_cur >= 0 && p) hl_heap(p, 1);
+    return p;
+}
+
+__attribute__((visibility("default"))) void *calloc(__SIZE_TYPE__ k, __SIZE_TYPE__ n)
+{
+    void *p = __libc_calloc(k, n);
+    if (hl_cur >= 0 && p) hl_heap(p, 1);
+    return p;
+}
+
+__attribute__((visibility("default"))) void *realloc(void *o, __SIZE_TYPE__ n)
+{
+    void *p;
+    if (hl_cur >= 0 && o) hl_heap(o, -1);
+    p = __libc_realloc(o, n);
+    if (hl_cur >= 0) {
+        if (p) hl_heap(p, 1);
+        else if (o && n) hl_heap(o, 1);           /* refused: the old block stays */
+    }
+    return p;
+}
+
+__attribute__((visibility("default"))) void free(void *p)
+{
+    if (hl_cur >= 0 && p) hl_heap(p, -1);
+    __libc_free(p);
+}
+
+/* ---- the game's pace: its frames and its sound, at the program's own import slots ---- */
+static unsigned hl_swap(void *dpy, void *surf)
+{
+    unsigned long long now = hl_us();
+    if (hl_f_last) {
+        unsigned d = (unsigned)(now - hl_f_last);
+        hl_f_n++;
+        hl_f_sum += d;
+        if (d > hl_f_max) hl_f_max = d;
+        if (d > HL_SLOW_US) hl_f_slow++;
+    }
+    hl_f_last = now;
+    return hl_next_swap(dpy, surf);
+}
+
+/* an underrun is counted once, when a PCM first answers -EPIPE (EPIPE 32) after a good answer */
+static struct { void *pcm; int xrun; } hl_pcm[4];
+static void hl_xrun_note(void *pcm, long r)
+{
+    int i;
+    for (i = 0; i < 4 && hl_pcm[i].pcm && hl_pcm[i].pcm != pcm; i++)
+        ;
+    if (i == 4) i = 3;
+    hl_pcm[i].pcm = pcm;
+    if (r == -32) {
+        if (!hl_pcm[i].xrun) hl_xruns++;
+        hl_pcm[i].xrun = 1;
+    } else if (r >= 0) {
+        hl_pcm[i].xrun = 0;
+    }
+}
+
+static long hl_writei(void *pcm, const void *buf, unsigned long n)
+{
+    long r = hl_next_writei(pcm, buf, n);
+    hl_xrun_note(pcm, r);
+    return r;
+}
+
+static long hl_avail(void *pcm)
+{
+    long r = hl_next_avail(pcm);
+    hl_xrun_note(pcm, r);
+    return r;
+}
+
+/* sym's import slot in the game program re-pointed to wrap; what it held (or lib's own when the slot is still the
+ * program's lazy-binding stub) is what wrap calls on to. 0 when the program has no such slot. */
+static void *hl_slot(const char *sym, const char *lib, void *wrap)
+{
+    pm_addr s = gfx_import_slot(sym);
+    unsigned long v;
+    void *next;
+    if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
+    v = *(volatile const pm_addr *)(unsigned long)s;
+    if (!v) return 0;
+    if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
+        void *h = dlopen(lib, PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        next = h ? dlsym(h, sym) : 0;
+    } else {
+        next = (void *)v;
+    }
+    if (!next) return 0;
+    mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */
+    __sync_synchronize();
+    *(volatile pm_addr *)(unsigned long)s = (pm_addr)(unsigned long)wrap;
+    return next;
+}
+
+/* ---- reading the machine (the parsers are host-tested: tests/test_pad1789_health.py) ---- */
+static unsigned long long hl_num(const char **p)   /* the next unsigned number at or after *p; *p past it */
+{
+    const char *s = *p;
+    unsigned long long v = 0;
+    while (*s && (*s < '0' || *s > '9')) s++;
+    while (*s >= '0' && *s <= '9') v = v * 10u + (unsigned)(*s++ - '0');
+    *p = s;
+    return v;
+}
+
+static const char *hl_at(const char *b, const char *key)   /* just past key in b, or 0 */
+{
+    unsigned k;
+    for (; *b; b++) {
+        for (k = 0; key[k] && b[k] == key[k]; k++)
+            ;
+        if (!key[k]) return b + k;
+    }
+    return 0;
+}
+
+/* /proc/stat: every processor's jiffies (*total) and the idle ones (idle + iowait); the processors counted */
+static unsigned hl_cpu(const char *b, unsigned long long *total, unsigned long long *idle)
+{
+    const char *p = b;
+    unsigned long long v[8];
+    unsigned i, cores = 0;
+    for (i = 0; i < 8; i++) v[i] = hl_num(&p);
+    *total = v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6] + v[7];
+    *idle = v[3] + v[4];
+    for (p = b; (p = hl_at(p, "\ncpu")) != 0;)
+        if (*p >= '0' && *p <= '9') cores++;
+    return cores ? cores : 1;
+}
+
+static unsigned long long hl_self_cpu(const char *b)  /* /proc/self/stat: utime + stime */
+{
+    const char *p = b, *q;
+    unsigned i;
+    for (q = b; *q; q++)
+        if (*q == ')') p = q + 1;                  /* the name may hold anything: the last ')' ends it */
+    for (i = 0; i < 10; i++) hl_num(&p);           /* ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt */
+    return hl_num(&p) + hl_num(&p);
+}
+
+static long hl_key(const char *b, const char *key)   /* "MemFree:     1234 kB" -> 1234; -1 when not there */
+{
+    const char *p = hl_at(b, key);
+    return p ? (long)hl_num(&p) : -1;
+}
+
+static unsigned hl_load(const char *b)               /* /proc/loadavg's first: x100 */
+{
+    const char *p = b;
+    unsigned v = (unsigned)hl_num(&p) * 100u;
+    if (*p == '.' && p[1] >= '0' && p[1] <= '9') {      /* hundredths: the first two digits after the point */
+        v += (unsigned)(p[1] - '0') * 10u;
+        if (p[2] >= '0' && p[2] <= '9') v += (unsigned)(p[2] - '0');
+    }
+    return v;
+}
+
+static unsigned long long hl_card_writes(const char *b)   /* /proc/diskstats: kB written to the mmcblkN disks; ~0 none */
+{
+    const char *p = b;
+    unsigned long long kb = 0;
+    int seen = 0;
+    while (*p) {
+        const char *name, *e;
+        unsigned i;
+        hl_num(&p);                                /* major */
+        hl_num(&p);                                /* minor */
+        while (*p == ' ') p++;
+        name = p;
+        while (*p && *p != ' ' && *p != '\n') p++;
+        e = p;
+        if (e - name > 6 && name[0] == 'm' && hl_at(name, "mmcblk") == name + 6) {
+            const char *d = name + 6;
+            while (d < e && *d >= '0' && *d <= '9') d++;
+            if (d == e) {                           /* the whole disk, not a partition (p1, boot0, rpmb) */
+                unsigned long long sect = 0;
+                for (i = 0; i < 7; i++) sect = hl_num(&p);   /* reads merged sectors ms writes merged SECTORS */
+                kb += sect / 2u;
+                seen = 1;
+            }
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    return seen ? kb : ~0ull;
+}
+
+static int hl_wifi_level(const char *b)              /* /proc/net/wireless: wlan0's level in dBm; 0 none */
+{
+    const char *p = hl_at(b, "wlan0:");
+    int k, neg = 0;
+    long v = 0;
+    if (!p) return 0;
+    for (k = 0; k < 2; k++) {                       /* status, link */
+        while (*p == ' ') p++;
+        while (*p && *p != ' ' && *p != '\n') p++;
+    }
+    while (*p == ' ') p++;
+    if (*p == '-') neg = 1, p++;
+    while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
+    if (neg) v = -v;
+    if (v >= 128) v -= 256;                         /* a driver that gives dBm as an unsigned byte */
+    return v < 0 ? (int)v : 0;
+}
+
+/* /proc/mounts: the mount points of the card's (and any drive's) partitions, at most cap */
+static int hl_mounts(const char *b, char out[][24], int cap)
+{
+    const char *p = b;
+    int n = 0, i;
+    while (*p && n < cap) {
+        if (p[0] == '/' && hl_at(p, "/dev/") == p + 5) {
+            const char *m;
+            unsigned k = 0;
+            while (*p && *p != ' ' && *p != '\n') p++;
+            if (*p == ' ') p++;
+            m = p;
+            while (m[k] && m[k] != ' ' && m[k] != '\n') k++;
+            if (k && k < 24) {
+                char t[24];
+                str_copy(t, sizeof t, m, k);
+                for (i = 0; i < n && !str_eq(out[i], t); i++)
+                    ;
+                if (i == n) str_copy(out[n++], 24, t, k);
+            }
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    return n;
+}
+
+static int hl_read(const char *path, char *b, int cap)
+{
+    int fd = open(path, O_RDONLY), n;
+    b[0] = 0;
+    if (fd < 0) return -1;
+    n = (int)read(fd, b, (unsigned long)(cap - 1));
+    close(fd);
+    if (n < 0) n = 0;
+    b[n] = 0;
+    return n;
+}
+
+/* ---- the sample ---- */
+static unsigned long long hl_cpu_total, hl_cpu_idle, hl_game_cpu;
+static unsigned hl_cores = 1, hl_busy = ~0u, hl_game_share = ~0u, hl_load100, hl_up, hl_rss, hl_rss0;
+static long hl_free = -1, hl_avail_kb = -1, hl_memtotal = -1, hl_temp = -1;
+static unsigned long long hl_wr;
+static int hl_wr_ok, hl_wifi, hl_up_now = -1;
+static unsigned hl_drops, hl_phase, hl_samples, hl_last_ms, hl_op_ms;
+static char hl_mnt[HL_DISKS][24];
+static int hl_n_mnt;
+static unsigned hl_df_free[HL_DISKS], hl_df_total[HL_DISKS];
+static int hl_ev_gs = -2, hl_ev_bs, hl_ev_be;
+static unsigned hl_bs_seen, hl_be_seen, hl_ball_t0, hl_ball_ms, hl_balls;
+static char hl_buf[12288];                         /* the minute's samples, written together */
+static unsigned hl_len;
+static int hl_started;
+static char hl_rd[4096];
+
+static int hl_df(const char *path, unsigned *free_kb, unsigned *total_kb)
+{
+    unsigned b[22];
+    unsigned long long bs, blocks, avail;
+    if (syscall(266 /* statfs64 */, path, 84L /* ARM EABI's packed struct statfs64 */, b) != 0) return 0;
+    bs = b[1];
+    blocks = b[2] | (unsigned long long)b[3] << 32;
+    avail = b[6] | (unsigned long long)b[7] << 32;
+    *free_kb = (unsigned)(avail * bs / 1024u);
+    *total_kb = (unsigned)(blocks * bs / 1024u);
+    return 1;
+}
+
+static void hl_take_cpu(void)
+{
+    unsigned long long total, idle, game;
+    if (hl_read("/proc/stat", hl_rd, sizeof hl_rd) <= 0) return;
+    hl_cores = hl_cpu(hl_rd, &total, &idle);
+    if (hl_read("/proc/self/stat", hl_rd, sizeof hl_rd) <= 0) return;
+    game = hl_self_cpu(hl_rd);
+    if (hl_cpu_total && total > hl_cpu_total) {
+        unsigned long long dt = total - hl_cpu_total;
+        hl_busy = (unsigned)((dt - (idle - hl_cpu_idle)) * 1000u / dt);
+        hl_game_share = game ? (unsigned)((game - hl_game_cpu) * 1000u / dt) : ~0u;   /* qemu's own answer: none */
+    }
+    hl_cpu_total = total;
+    hl_cpu_idle = idle;
+    hl_game_cpu = game;
+}
+
+static void hl_games_tick(void)
+{
+    unsigned bs, be;
+    if (hl_ev_gs == -2) {
+        hl_ev_gs = pm_event("game_start");
+        hl_ev_bs = pm_event("ball_start");
+        hl_ev_be = pm_event("ball_end");
+    }
+    bs = hl_ev_bs >= 0 ? event_count(hl_ev_bs) : 0;
+    be = hl_ev_be >= 0 ? event_count(hl_ev_be) : 0;
+    if (bs != hl_bs_seen) hl_bs_seen = bs, hl_ball_t0 = (unsigned)pm_ms() | 1u;
+    if (be != hl_be_seen) {
+        hl_be_seen = be;
+        if (hl_ball_t0) hl_ball_ms += (unsigned)pm_ms() - hl_ball_t0, hl_balls++, hl_ball_t0 = 0;
+    }
+}
+
+static void hl_flush(void)
+{
+    int fd;
+    long size;
+    char head[160];
+    int hn = pm_snprintf(head, sizeof head, "# pad_health 1 start %lu %s %s cores=%u memtotal=%ld\n",
+                         (unsigned long)hl_started, port.game, port.version, hl_cores, hl_memtotal);
+    if (!hl_len) return;
+    fd = open(HL_FILE, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) { hl_len = 0; return; }
+    size = lseek(fd, 0, 2);
+    if (size > (long)HL_CAP) {
+        close(fd);
+        rename(HL_FILE, HL_OLD);
+        fd = open(HL_FILE, O_WRONLY | O_CREAT | O_APPEND | HL_O_TRUNC, 0644);
+        if (fd < 0) { hl_len = 0; return; }
+        size = 0;
+    }
+    if (hl_samples <= HL_FLUSH || !size) write(fd, head, (unsigned long)hn);   /* this game's first, or a new file */
+    write(fd, hl_buf, hl_len);
+    close(fd);
+    hl_len = 0;
+}
+
+static void hl_compose(void)
+{
+    static char now_b[4096];
+    char s[900], d[300];
+    unsigned n = 0, dn = 0, k, f_n, f_sum, f_max;
+    struct { long s, ns; } rt;
+    unsigned long unix_s;
+    int i, hn;
+    clock_gettime(0 /* CLOCK_REALTIME */, &rt);
+    unix_s = (unsigned long)rt.s;
+    if (!hl_started) hl_started = (int)unix_s;
+    f_n = hl_f_n - hl_f_n0;
+    f_sum = hl_f_sum - hl_f_sum0;
+    hl_f_n0 += f_n;
+    hl_f_sum0 += f_sum;
+    f_max = hl_f_max;
+    hl_f_max = 0;
+    for (k = 0; k < (unsigned)hl_n_mnt; k++)
+        dn += (unsigned)pm_snprintf(d + dn, sizeof d - dn, "%s%s:%u/%u", k ? "," : "", hl_mnt[k], hl_df_free[k],
+                                    hl_df_total[k]);
+    if (!dn) str_copy(d, sizeof d, "-", 1);
+    n = (unsigned)pm_snprintf(s, sizeof s, "s %lu up=%u load=%u", unix_s, hl_up, hl_load100);
+    n += (unsigned)(hl_busy == ~0u ? pm_snprintf(s + n, sizeof s - n, " cpu=-") : pm_snprintf(s + n, sizeof s - n, " cpu=%u", hl_busy));
+    n += (unsigned)(hl_game_share == ~0u ? pm_snprintf(s + n, sizeof s - n, " game=-")
+                                         : pm_snprintf(s + n, sizeof s - n, " game=%u", hl_game_share));
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " free=%ld avail=%ld rss=%u rss0=%u", hl_free, hl_avail_kb, hl_rss,
+                               hl_rss0);
+    n += (unsigned)(hl_temp >= 0 ? pm_snprintf(s + n, sizeof s - n, " temp=%ld", hl_temp)
+                                 : pm_snprintf(s + n, sizeof s - n, " temp=-"));
+    n += (unsigned)(hl_wr_ok ? pm_snprintf(s + n, sizeof s - n, " wr=%llu", hl_wr) : pm_snprintf(s + n, sizeof s - n, " wr=-"));
+    n += (unsigned)(hl_wifi ? pm_snprintf(s + n, sizeof s - n, " wifi=%d", hl_wifi) : pm_snprintf(s + n, sizeof s - n, " wifi=-"));
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " drops=%u", hl_drops);
+    n += (unsigned)(hl_next_swap ? pm_snprintf(s + n, sizeof s - n, " frame=%u/%u/%u slow=%u", f_n ? f_sum / f_n : 0u,
+                                               f_max, f_n, hl_f_slow)
+                                 : pm_snprintf(s + n, sizeof s - n, " frame=- slow=-"));
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " tick=%u/%u/%u late=%u", hl_t_n ? hl_t_sum / hl_t_n : 0u, hl_t_max,
+                               hl_t_n, hl_late);
+    n += (unsigned)(hl_next_writei || hl_next_avail ? pm_snprintf(s + n, sizeof s - n, " xrun=%u", hl_xruns)
+                                                    : pm_snprintf(s + n, sizeof s - n, " xrun=-"));
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " pad=%u self=%u", hl_pad_us, hl_self_us);
+    n += (unsigned)(hl_ev_gs >= 0 ? pm_snprintf(s + n, sizeof s - n, " games=%u", event_count(hl_ev_gs))
+                                  : pm_snprintf(s + n, sizeof s - n, " games=-"));
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " balls=%u ballms=%u sw=%u disk=%s\n", hl_balls,
+                               hl_balls ? hl_ball_ms / hl_balls : 0u, hl_sw, d);
+    if (n >= sizeof s) n = sizeof s - 1;
+    hl_t_n = hl_t_sum = hl_t_max = 0;
+    hl_pad_us = hl_self_us = 0;
+    hn = pm_snprintf(now_b, sizeof now_b, "# pad_health 1 start %lu %s %s cores=%u memtotal=%ld\n",
+                     (unsigned long)hl_started, port.game, port.version, hl_cores, hl_memtotal);
+    if (hn < 0 || hn >= (int)sizeof now_b) hn = 0;
+    if (hl_len + n + 1 > sizeof hl_buf) hl_flush();
+    str_copy(hl_buf + hl_len, sizeof hl_buf - hl_len, s, n);
+    hl_len += n;
+    str_copy(now_b + hn, sizeof now_b - (unsigned)hn, s, n);
+    hn += (int)n;
+    for (i = 0; i < hl_n; i++) {
+        struct hl_mode *m = &hl_m[i];
+        char l[160];
+        int ln;
+        if (!m->calls && !m->logs && m->over == m->said_over && m->refused == m->said_refused && m->heap == m->said_heap)
+            continue;
+        ln = pm_snprintf(l, sizeof l, "m %lu calls=%u us=%u max=%u over=%u refused=%u logs=%u heap=%ld name=%s\n", unix_s,
+                         m->calls, m->us, m->max, m->over, m->refused, m->logs, m->heap, m->name);
+        if (ln < 0) continue;
+        if (ln >= (int)sizeof l) ln = (int)sizeof l - 1;
+        m->said_over = m->over;
+        m->said_refused = m->refused;
+        m->said_heap = m->heap;
+        m->calls = m->us = m->max = m->logs = 0;
+        if (hl_len + (unsigned)ln + 1 > sizeof hl_buf) hl_flush();
+        str_copy(hl_buf + hl_len, sizeof hl_buf - hl_len, l, (unsigned)ln);
+        hl_len += (unsigned)ln;
+        if (hn + ln + 1 < (int)sizeof now_b) {
+            str_copy(now_b + hn, sizeof now_b - (unsigned)hn, l, (unsigned)ln);
+            hn += ln;
+        }
+    }
+    {
+        int fd = open(HL_NOW_TMP, O_WRONLY | O_CREAT | HL_O_TRUNC, 0644);   /* RAM: every sample */
+        if (fd >= 0) {
+            write(fd, now_b, (unsigned long)hn);
+            close(fd);
+            rename(HL_NOW_TMP, HL_NOW);
+        }
+    }
+    if (++hl_samples % HL_FLUSH == 0) hl_flush();  /* the card: once a minute */
+}
+
+/* one step of a sample a tick */
+static void hl_step(void)
+{
+    const char *p;
+    long v;
+    int k;
+    switch (hl_phase++) {
+    case 0:
+        hl_take_cpu();
+        break;
+    case 1:
+        if (hl_read("/proc/meminfo", hl_rd, sizeof hl_rd) > 0) {
+            hl_memtotal = hl_key(hl_rd, "MemTotal:");
+            hl_free = hl_key(hl_rd, "MemFree:");
+            hl_avail_kb = hl_key(hl_rd, "MemAvailable:");
+        }
+        break;
+    case 2:
+        if (hl_read("/proc/self/statm", hl_rd, sizeof hl_rd) > 0) {
+            p = hl_rd;
+            hl_num(&p);
+            hl_rss = (unsigned)hl_num(&p) * 4u;    /* pages of 4 KB */
+            if (!hl_rss0) hl_rss0 = hl_rss;
+        }
+        if (hl_read("/proc/loadavg", hl_rd, sizeof hl_rd) > 0) hl_load100 = hl_load(hl_rd);
+        if (hl_read("/proc/uptime", hl_rd, sizeof hl_rd) > 0) p = hl_rd, hl_up = (unsigned)hl_num(&p);
+        break;
+    case 3:
+        if (hl_read("/sys/class/thermal/thermal_zone0/temp", hl_rd, sizeof hl_rd) > 0) {
+            p = hl_rd;
+            v = (long)hl_num(&p);
+            hl_temp = v < 1000 ? v * 1000 : v;     /* a kernel that gives whole degrees */
+        }
+        break;
+    case 4:
+        if (hl_read("/proc/diskstats", hl_rd, sizeof hl_rd) > 0) hl_wr = hl_card_writes(hl_rd), hl_wr_ok = hl_wr != ~0ull;
+        break;
+    case 5:
+        hl_wifi = hl_read("/proc/net/wireless", hl_rd, sizeof hl_rd) > 0 ? hl_wifi_level(hl_rd) : 0;
+        break;
+    case 6:
+        if (!hl_n_mnt || hl_samples % 60u == 0) {   /* the partitions: again every 10 minutes */
+            if (hl_read("/proc/mounts", hl_rd, sizeof hl_rd) > 0) hl_n_mnt = hl_mounts(hl_rd, hl_mnt, HL_DISKS);
+        }
+        for (k = 0; k < hl_n_mnt; k++)
+            if (!hl_df(hl_mnt[k], &hl_df_free[k], &hl_df_total[k])) hl_df_free[k] = hl_df_total[k] = 0;
+        break;
+    default:
+        hl_compose();
+        hl_phase = 0;
+        hl_last_ms = (unsigned)pm_ms();
+        break;
+    }
+}
+
+static void hl_tick_begin(void)
+{
+    unsigned long long now;
+    if (!hl_on) return;
+    now = hl_us();
+    if (!hl_tick_tp) hl_tick_tp = hl_tp();
+    if (hl_t_last) {
+        unsigned d = (unsigned)(now - hl_t_last);
+        hl_t_n++;
+        hl_t_sum += d;
+        if (d > hl_t_max) hl_t_max = d;
+        if (d > HL_LATE_US) hl_late++;
+    }
+    hl_t_last = now;
+    hl_t0 = now;
+}
+
+static void hl_tick_end(void)
+{
+    unsigned long long a, b;
+    unsigned ms;
+    if (!hl_on || hl_tp() != hl_tick_tp) return;
+    a = hl_us();
+    ms = (unsigned)pm_ms();
+    hl_games_tick();
+    if (ms - hl_op_ms >= 1000u) {                  /* the Wi-Fi link, once a second: a drop-out is up -> not up */
+        int up;
+        hl_op_ms = ms;
+        up = hl_read("/sys/class/net/wlan0/operstate", hl_rd, 16) > 0 ? hl_rd[0] == 'u' : -1;
+        if (up == 0 && hl_up_now == 1) hl_drops++;
+        if (up >= 0) hl_up_now = up;
+    }
+    if (hl_phase || ms - hl_last_ms >= HL_EVERY_MS) hl_step();
+    b = hl_us();
+    hl_self_us += (unsigned)(b - a);
+    hl_pad_us += (unsigned)(b - hl_t0);
+}
+
+static void hl_arm(void)
+{
+    char b[8];
+    if (hl_read(HL_OFF, b, sizeof b) >= 0) { say("health: off (%s)", HL_OFF); return; }
+    hl_next_swap = (unsigned (*)(void *, void *))hl_slot("eglSwapBuffers", "libEGL.so.1", (void *)hl_swap);
+    hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",
+                                                                              (void *)hl_writei);
+    hl_next_avail = (long (*)(void *))hl_slot("snd_pcm_avail", "libasound.so.2", (void *)hl_avail);
+    hl_take_cpu();                                  /* the first sample's processor numbers are from here */
+    hl_last_ms = (unsigned)pm_ms();
+    hl_on = 1;
+    say("health: a sample every %u s into %s (written once a minute) and %s; frames %s, sound underruns %s",
+        HL_EVERY_MS / 1000u, HL_FILE, HL_NOW, hl_next_swap ? "timed at eglSwapBuffers" : "not timed (no slot)",
+        hl_next_writei || hl_next_avail ? "counted at snd_pcm_writei/avail" : "not counted (no slot)");
+}
+#else
+/* Spike 3 (PAD-1796 brings the numbers there) */
+static void hl_in(const struct pm_mode *m) { (void)m; }
+static void hl_out(void) {}
+static void hl_as(const struct pm_mode *m) { (void)m; }
+static void hl_log_note(void) {}
+static void hl_refused(void) {}
+static void hl_arm(void) {}
+static void hl_tick_begin(void) {}
+static void hl_tick_end(void) { (void)hl_sw; }
+#endif
+
+/* PAD-1789: the game's tick, timed - how long since the last one, and how long ours took */
+static void on_tick_timed(pm_reg *r)
+{
+    hl_tick_begin();
+    on_tick(r);
+    hl_tick_end();
 }

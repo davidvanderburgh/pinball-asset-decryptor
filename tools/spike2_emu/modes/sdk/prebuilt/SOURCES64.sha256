@@ -1,10 +1,10 @@
 # prebuilt/mode64.so was built by build_prebuilt.sh from these files (CRs stripped before
 # hashing and compiling). tests/test_stern_mode_runtime.py compares them with the SDK.
-81bffca0a369a68b0de6f3e54dddd430300e0ecf54410c5d2d40c80a36947b5e  pad_mode.h
+9d69fb0f71028a06c60ee3e8f5c2d3e2e66ae038b75d4917ada93846d106a6ca  pad_mode.h
 9dd3264a8dab132e2879b224678c78e66536320a78d7f55606bb55f2eed9806e  pad_stock.h
 8df44be28aacf5d4d6c939319eb4f8d1d086e4ade93bb4bee220031fd5933f61  hook_a64.h
-ba4205f003efc028aa8fe9991eee92b5579add8df3fa5288581a82e6968416f3  pad_mode_runtime.c
+0abcf53932bd8144716426411ccfd57b33e603a43a8afab82995a71f539fe3af  pad_mode_runtime.c
 eb14b8547197a0a67160c53f4fe5ad17cc946b99c936cee4acc2ad81ab7c6b01  mode_file.c
-217ec41dc6f22d03c9ead76e2940e5ecc2e8360ac60a6aef9451d955aaff74ae  build_mode.sh
-d218ea684439c46f5a153edd7c0201cfe3dcb71329e9752e32ea8718e413f92e  mode64.so
+cf56ecb6ba9fcb9c3513ec5c708a5fa7c27a5b1dcdabb9b370f4f7a44fcf3586  build_mode.sh
+993df9fdac32405857eecaba0854ed511039e462eee2f9953f5e771921183903  mode64.so
 compiler aarch64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

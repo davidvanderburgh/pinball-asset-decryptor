@@ -47,6 +47,7 @@ the mode.so that hides it**, or the screen stays on the glass all game.
 from __future__ import annotations
 
 import hashlib
+import os
 import struct
 from dataclasses import dataclass, replace
 
@@ -988,7 +989,7 @@ def screen_ids(layers=()):
 
 
 def screen(p, name, art_rgba, words, x, y, words_at=None, words_rgba=(1.0, 0.9, 0.0, 1.0),
-           art_name=None, words_name=None, scale=1.0, words_scale=1.0, layers=()):
+           art_name=None, words_name=None, scale=1.0, words_scale=1.0, layers=(), art_blob=None):
     """A root Sprite ``name`` holding an art Bitmap (our texture) and a words Text,
     named ``<name>_Art`` / ``<name>_Words`` unless given. Returns (bytes, the
     object ids it uses: seven, :func:`screen_ids`). PAD-323: ``scale`` sizes the whole screen (picture and words) about
@@ -1007,7 +1008,7 @@ def screen(p, name, art_rgba, words, x, y, words_at=None, words_rgba=(1.0, 0.9, 
     h, w = art.shape[:2]
     if w % 4 or h % 4:
         raise SceneWriteError("art is %dx%d; BC3 wants both sides a multiple of 4" % (w, h))
-    blob = _dds.encode_bc3(art)
+    blob = art_blob if art_blob is not None else _dds.encode_bc3(art)
     ids = list(range(p.first_free_id, p.first_free_id + screen_ids(layers)))
     names = {"sprite": "Sprite", "bitmap": "Bitmap", "text": "Text"}
     poly = {k: (u32(FLAG | v) + string(names[k]) if k in p.new_poly else v) for k, v in p.poly.items()}
@@ -1376,6 +1377,23 @@ def _free_block(data, start, n, p):
     return start
 
 
+def _encode_arts(arts):
+    """PAD-1777: each of *arts* as BC3 blocks, or ``None`` for one that isn't a
+    whole-block RGBA picture (:func:`screen` says what is wrong with it).
+    Encoding is numpy alone and the screens are independent, so they are
+    encoded side by side: one after another it was 7 s of a Godzilla build."""
+    def one(art):
+        a = np.asarray(art, dtype=np.uint8)
+        if a.ndim != 3 or a.shape[2] != 4 or a.shape[0] % 4 or a.shape[1] % 4:
+            return None
+        return _dds.encode_bc3(a)
+    if len(arts) < 2:
+        return [one(a) for a in arts]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(4, len(arts), os.cpu_count() or 1)) as pool:
+        return list(pool.map(one, arts))
+
+
 def add_screens(data, screens, stock=None, clips=None, font_source=None, huds=None, hud_font_source=None):
     """Splice SEVERAL screens into a profiled stock scene in one pass (item 127: a card
     carries several modes, item 133 - and this refuses any file that is not the measured
@@ -1433,6 +1451,7 @@ def add_screens(data, screens, stock=None, clips=None, font_source=None, huds=No
     placed = _order_offsets(p, data, stock, screens)
     under = []                  # (offset, group) of the screens placed by their order
     next_id = p.first_free_id
+    blobs = _encode_arts([s["art_rgba"] for s in screens])
     for i, s in enumerate(screens):
         words_name = s.get("words_name") or s["name"] + "_Words"
         # PAD-414: the file's own ids are all below first_free_id, but a byte search for FLAG|id also meets
@@ -1446,7 +1465,8 @@ def add_screens(data, screens, stock=None, clips=None, font_source=None, huds=No
                             s.get("y", 200.0), s.get("words_at"), art_name=s.get("art_name"),
                             words_name=words_name, scale=s.get("scale", 1.0),
                             words_scale=s.get("words_scale", 1.0),
-                            words_rgba=s.get("words_rgba", (1.0, 0.9, 0.0, 1.0)), layers=s.get("layers", ()))
+                            words_rgba=s.get("words_rgba", (1.0, 0.9, 0.0, 1.0)), layers=s.get("layers", ()),
+                            art_blob=blobs[i])
         next_id += n_ids
         for nid in ids:
             if struct.pack("<I", FLAG | nid) in data:

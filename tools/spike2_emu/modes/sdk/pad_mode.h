@@ -959,7 +959,20 @@ void pm_input_reset(void);               /* presses, alternations and the last s
 #define PM_SG_SEARCH    0x08u
 #define PM_SG_CLOCK     0x10u
 #define PM_SG_MAX_MS    300000u
+/* PAD-1785: pm_screen_game(PM_SG_WHEN_HELD) begins it only while the ball is held (pm_ball_held: in the scoop or the
+ * shooter lane, one ball in play). With the ball rolling it begins nothing and answers PM_SG_WAITING: the flippers and
+ * buttons stay the player's, and while you go on asking (every tick; a second without an ask ends the wait) a ball
+ * that lands in the scoop is held for you. The call that finds the ball held begins it as pm_screen_game(1) does. A
+ * port that can tell neither (pm_ball_held -1) begins it at once. A mode that begins its screen game mid-ball (a
+ * video mode a mystery award asks for) asks this way: flippers taken from a rolling ball drain it. */
+#define PM_SG_WHEN_HELD 2
+#define PM_SG_WAITING   0x20u
 unsigned pm_screen_game(int on);
+/* PAD-1785: where the ball is: PM_HELD_SCOOP held in the scoop, PM_HELD_LANE waiting in the shooter lane, 0 in play
+ * (or more than one ball in play, or no game), -1 when this port knows neither its scoop nor its shooter lane. */
+#define PM_HELD_SCOOP   1
+#define PM_HELD_LANE    2
+int pm_ball_held(void);
 int pm_screen_game_on(void);             /* 1 while a mode of yours has the game in screen game state */
 /* 1 while a ball waits in the shooter lane (the game's launch flag, or its shooter lane switch as the switch drain
  * has it), 0 when none does, -1 where the port knows neither. A video mode that starts as the ball is served calls

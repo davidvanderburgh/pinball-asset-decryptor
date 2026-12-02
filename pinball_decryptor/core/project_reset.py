@@ -57,7 +57,7 @@ _SIDECAR = {
     "videos": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_variants",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole",
-               "sound_modes"),
+               "audio_cut_rels", "sound_modes"),
 }
 
 

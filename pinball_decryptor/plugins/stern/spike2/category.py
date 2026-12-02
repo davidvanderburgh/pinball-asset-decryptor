@@ -354,10 +354,12 @@ class CatEmu(Spike2Emu):
         self._catcow = None
 
     def close(self):
-        try:
-            self._unmap_cat_region()
-        except Exception:                                            # noqa: BLE001
-            pass
+        # the bank's window closes with the engine and every other window
+        # (Spike2Emu.close); its file and buffers after that
+        self._cat_lo = self._cat_hi = 0
+        self._catbuf = None
+        self._catcow = None
+        super().close()
         for f in (self._mm_cat, self._catf):
             try:
                 if f is not None:
@@ -365,7 +367,6 @@ class CatEmu(Spike2Emu):
             except Exception:
                 pass
         self._mm_cat = self._catf = None
-        super().close()
 
     # ---- snprintf stub (filename irrelevant — window chosen by the flag) -----
     def _snprintf_stub(self, eng):

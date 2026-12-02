@@ -50,7 +50,9 @@ def test_the_refusal_names_the_users_file_the_banks_beside_it_and_what_to_cut(
     lines = msg.split("best taken from the longest of them:\n")[1].split("\n\n")[0]
     assert lines.split("\n") == ["    %d MB  idx%04d - SONG %d.wav" % (20 - i, i, i)
                                  for i in range(1, 7)] + [
-        "    13 MB  idx0007 - SONG 7.wav  (this one)"]
+        "    13 MB  idx0007 - SONG 7.wav  (this one)",
+        # PAD-1797: and the longer sound still to place that the sum below counts
+        "    12 MB  idx0008 - SONG 8.wav"]
     # how much the longer sounds have to lose all told: the eight longest (19..12 MB, 124 MB)
     # with image.bin's head past the 100 MB
     over = int(msg.split("come to about ")[1].split(" MB less")[0])

@@ -273,7 +273,7 @@ def test_the_calls_are_declared_defined_and_in_the_harness():
 def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game():
     rt = RUNTIME.read_text(encoding="utf-8")
     tick = _lift(rt, "static void on_tick(pm_reg *r)\n{")
-    assert tick.index("btn_tick();") < tick.index("in_tick();") < tick.index("sg_tick();") < tick.index("m->tick();")
+    assert tick.index("btn_tick();") < tick.index("in_tick();") < tick.index("sg_tick();") < tick.index("m->tick()")
     edge = _lift(rt, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
     assert "in_press_edge(id);" in edge
     assert rt.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2          # both drain hooks
@@ -285,7 +285,8 @@ def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game()
     assert "if (sg_owner) return;" in _lift(rt, "static void launch_tick(void)\n{")
     assert "sg_fl" in _lift(rt, "static unsigned long fl_query(unsigned long id, unsigned long args")
     scoop = _lift(rt, "static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)\n{")
-    assert "(sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)" in scoop and "|| sg_owner)) {" in scoop
+    assert "(sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)" in scoop and "|| sg_owner\n               || sg_waits())) {" in scoop
+    assert "&& !sg_waits())" in scoop           # PAD-1785: a mode waiting for the ball has one that settles held
 
 
 def test_the_test_mode_builds_with_build_mode_sh(tmp_path):

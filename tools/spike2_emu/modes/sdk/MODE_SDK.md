@@ -3830,7 +3830,49 @@ lines:
 | `[pad] lamps: our layer at priority 255; the game's layers now ... (* ours)` | the first hold made the mode's lamp layer |
 | `[pad] lamps: N insert(s) held (...)` / `handed back to the game` | a hold, a release |
 | `[pad] lamps: LEFT RAMP back to Y` / `handed back, N to the game and M to the mode under it` | a release gave an insert back to the mode it was taken from (PAD-601) |
+| `[pad] health: a sample every 10 s into /dump/pad_health ...` | the health numbers are on, and which of the game's frames and sound they can time (PAD-1789) |
 | nothing at all | no port found, or this process is not the game (normal for the game's helper processes) |
+
+## Health numbers: the machine, the game's pace and each mode's cost (PAD-1789)
+
+The runtime takes a sample of the machine every 10 seconds, on a Spike 2 card that carries modes. Machine care's
+status on My machines shows the latest one, and Save the logs takes the file of them. Every sample has:
+
+- **The machine:** how busy the processor is and the game's share of it, the load, memory free and the game's own
+  size (a leak shows as that size growing), the processor's temperature, the room on each partition, how much has
+  been written to the card since it was switched on, the Wi-Fi signal and its drop-outs, and how long it has been on.
+- **The game's pace:** its frames (timed at its `eglSwapBuffers`), its 60 Hz ticks, and its sound's underruns (an
+  `snd_pcm_writei` or `snd_pcm_avail` that answers `-EPIPE`).
+- **Each mode's cost, under the name it runs as:** its calls and the time they took (average and longest), the calls
+  over 2 ms, its refused starts, its `pm_log` lines, and the memory the game allocated during its callbacks and kept.
+  A mode file's modes are each counted under their own name, and a `pm_as` hand-over is charged to the mode handed to.
+- **The games:** games started, balls played and their average length, switches closed.
+
+The work is spread over the game's ticks, one file read a tick at most, and its own time is in every sample
+(`self=`). On the rig it costs about 0.03% of the processor. The latest sample goes to `/run/pad-health.now`, in RAM,
+every 10 s. The samples go to `/dump/pad_health` once a minute, never more often, and the file moves to
+`/dump/pad_health.1` past 1 MB. `touch /usr/local/padmode/health.off` on the machine turns it all off.
+
+The lines (`machine_care.parse_health` reads them):
+
+```
+# pad_health 1 start <unix s> <title> <version> cores=<n> memtotal=<kB>
+s <unix s> up=<s> load=<x100> cpu=<0.1 %> game=<0.1 %> free=<kB> avail=<kB> rss=<kB> rss0=<kB> temp=<m°C>
+  wr=<kB> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max us>/<n> late=<n>
+  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> disk=<mount>:<free kB>/<kB>,...
+m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
+```
+
+`calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. A frame over 50 ms
+is `slow` and a tick more than 25 ms after the last one is `late`. `-` is a number the machine does not give:
+the emulator has no card disk, temperature or Wi-Fi, and qemu answers the game's own processor time with nothing.
+
+To count each mode's allocations, the runtime's own `malloc`, `calloc`, `realloc` and `free` come first in the
+game, and pass every call on to glibc. That does not let a mode allocate: `build_mode.sh` checks each mode's source
+on its own and still refuses a `malloc` in it (rule 2). The memory counted is what the game allocates while a
+mode's callback runs, for example a game function the mode calls.
+
+Spike 3 cards do not sample yet.
 
 ## When something goes wrong
 

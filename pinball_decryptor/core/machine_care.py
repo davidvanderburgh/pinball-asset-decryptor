@@ -61,6 +61,16 @@ LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.
 #: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
 PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
+#: PAD-1818: a card whose flight recorder sees none of the machine's boards. The mode runtime of PAD v1.694.7 to
+#: v1.696.x re-points the game's open/read/write/close (the NVRAM chip copy, PAD-1808: its string /dump/pad_nvram.new)
+#: and hands them on past the recorder, which then never sees the node bus; v1.697.0's runtime hands them to the
+#: recorder (PAD-1802: its string pad_rec_counts). Only writing the card again replaces the runtime. tr first: the
+#: machine's busybox grep stops reading a line at a NUL byte, so it would miss strings in the binary.
+REC_BLIND = ('m=/usr/local/padmode/mode.so; [ -f /usr/local/bin/pad-rec.so ] && [ -f $m ] && '
+             r'tr "\000" "\n" < $m | grep -q -F /dump/pad_nvram.new && '
+             r'! tr "\000" "\n" < $m | grep -q -F pad_rec_counts && echo "pad recorder-blind yes"')
+REC_BLIND_SAID = ("Blind: it sees none of the machine's switches, coils or boards. The modes on this "
+                  "card were written by a PAD older than 1.697. Write the card again to fix it.")
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
 echo "== when"; date; uptime
@@ -72,6 +82,7 @@ echo "== network"; ifconfig 2>/dev/null | grep -E "^[a-z]|inet addr|RX bytes"
 echo "== wifi"; wpa_cli -i wlan0 status 2>/dev/null | grep -E "^(wpa_state|freq|ssid|bssid|key_mgmt|ip_address)="; wpa_cli -i wlan0 signal_poll 2>/dev/null
 echo "== adapter"; for d in /sys/bus/usb/devices/*; do [ -e $d/idVendor ] && echo "$(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/product 2>/dev/null)"; done
 echo "== pad"; ls -la /usr/local/padmode /usr/local/bin/pad-* /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /run/pad-buttons.state 2>/dev/null
+''' + REC_BLIND + r'''
 echo "== game"; ls -la /games/ 2>/dev/null
 echo "== kernel log now"; dmesg 2>/dev/null | tail -n 200
 '''
@@ -86,6 +97,7 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -x /usr/local/bin/pad-wifi-band ] && echo "pad wifi-5ghz yes"
 [ -f /usr/local/bin/pad-buttons.so ] && echo "pad buttons yes"
 { [ -f /usr/local/padmode/mode.so ] || [ -f /games/pad/padmode/mode.so ]; } && echo "pad modes yes"
+''' + REC_BLIND + r'''
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
 if [ -f /dump/pad_crashes/counts ]; then
@@ -324,6 +336,8 @@ def parse_status(text, bluetooth_installed='', now=None):
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
     # PAD-1802: the recorder's rows go with the health numbers, before what taking them costs
     sampled, recorded = health_rows(health), recorder_rows(health, rec)
+    if any(item.split()[0] == 'recorder-blind' for item in pad):    # PAD-1818: see REC_BLIND
+        recorded = [r for r in recorded if r[0] != 'Flight recorder'] + [('Flight recorder', REC_BLIND_SAID)]
     cost = [r for r in sampled if r[0] == 'Taking these numbers']
     rows += [r for r in sampled if r[0] != 'Taking these numbers'] + recorded + cost
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",

@@ -1937,11 +1937,13 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     src_keep = src_saved.get("audio_keep") or {}
     src_levels = src_saved.get("audio_levels") or {}
     src_eq = src_saved.get("audio_eq") or {}
+    src_cut = set(src_saved.get("audio_cut_rels") or ())         # PAD-1741
     tgt_audio = dict(tgt.get("audio") or {})
     tgt_loop = dict(tgt.get("audio_loop") or {})
     tgt_keep = dict(tgt.get("audio_keep") or {})
     tgt_levels = dict(tgt.get("audio_levels") or {})
     tgt_eq = dict(tgt.get("audio_eq") or {})
+    tgt_cut = list(tgt.get("audio_cut_rels") or ())
 
     def _put_audio(src_rel, tgt_rel, repl):
         tgt_audio[tgt_rel] = repl
@@ -1957,6 +1959,9 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
         # so is its EQ (PAD-1774)
         if src_rel in src_eq:
             tgt_eq[tgt_rel] = src_eq[src_rel]
+        # and its "Cut to the original's length" tick (PAD-1741)
+        if src_rel in src_cut and tgt_rel not in tgt_cut:
+            tgt_cut.append(tgt_rel)
 
     n_audio = 0
     for e in plan["audio"]["matched"] + plan["audio"]["remapped"]:
@@ -2017,6 +2022,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
                           ("audio_keep", tgt_keep),
                           ("audio_levels", tgt_levels),
                           ("audio_eq", tgt_eq),
+                          ("audio_cut_rels", tgt_cut),
                           (_VARIANT_KEY, tgt_variants)):
         if current:
             tgt[kind] = current

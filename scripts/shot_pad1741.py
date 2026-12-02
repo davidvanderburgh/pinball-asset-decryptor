@@ -1,11 +1,12 @@
 """PAD-1741 proof shot: the Audio tab's "Cut to the original's length" box (Stern Spike 2).
 
-    python scripts/shot_pad1741.py <repo> <out dir> --prefix before|after
+    python scripts/shot_pad1741.py <repo> <out dir> --prefix before|after [--screen row]
 
 Serves <repo> on a scratch Stern project holding three short tone sounds (idx0100-0102) with a 12 s
 replacement assigned to idx0100 (2 s), and shoots the Audio tab with that row picked:
 <prefix>_audio.png.  With --prefix after the box is ticked first, so the replacement's preview shows
-where it is cut.  Nothing is built.
+where it is cut.  Nothing is built.  --screen row (<prefix>_audio_row.png): idx0100 alone is cut
+(the right-click tick), and the shot shows its row's mark with its right-click menu open.
 """
 import json
 import math
@@ -48,6 +49,7 @@ def _tone(path, seconds, hz):
 def main():
     repo, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
+    screen = sys.argv[sys.argv.index("--screen") + 1] if "--screen" in sys.argv else "audio"
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad1741-")
     project = os.path.join(scratch, "project")
@@ -85,13 +87,23 @@ def main():
                 if a.get("rows") and not a.get("scanning"):
                     break
                 time.sleep(1)
-            if prefix == "after":
+            if screen == "row":
+                try:
+                    print("cut_one:", api("audio.menu_action", "cut_one", "audio/idx0100.wav"), flush=True)
+                except Exception as e:                      # noqa: BLE001 - main has no such tick
+                    print("cut_one:", e, flush=True)
+            elif prefix == "after":
                 print("set_cut:", api("audio.set_cut", True), flush=True)
             time.sleep(1)
             page.locator("text=idx0100.wav").first.click()
             time.sleep(4)
-            page.mouse.move(5, 5)
-            page.screenshot(path=os.path.join(out, "%s_audio.png" % prefix))
+            if screen == "row":
+                page.locator("text=idx0100.wav").first.click(button="right")
+                time.sleep(1.5)
+                page.screenshot(path=os.path.join(out, "%s_audio_row.png" % prefix))
+            else:
+                page.mouse.move(5, 5)
+                page.screenshot(path=os.path.join(out, "%s_audio.png" % prefix))
             a = webui_shot.state(url).get("audio") or {}
             print("cut:", a.get("cut"), "cut_visible:", a.get("cut_visible"), "| page errors:", errors, flush=True)
             browser.close()

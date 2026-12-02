@@ -4720,6 +4720,8 @@ _TRIM_WARN_SAMPLES = 44100
 
 #: PAD-1741: why a build cuts a longer replacement when the user asked it to
 _CUT_WHY = "the Audio tab's \"Cut to the original's length\" is ticked"
+#: ... and when the user asked it for that one replacement only
+_CUT_ONE_WHY = "\"Cut to the original's length\" is ticked for it on the Audio tab"
 
 
 def _cut_to_original(assets_dir):
@@ -4737,7 +4739,40 @@ def _cut_to_original(assets_dir):
         return False
 
 
-def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
+def _cut_rels(assets_dir):
+    """PAD-1741: the replacements the project asks to cut one at a time (the Audio tab's
+    right-click "Cut to the original's length", ``"audio_cut_rels"`` in
+    ``.staged_changes.json``): their paths in the project, with forward slashes."""
+    if not assets_dir:
+        return set()
+    try:
+        from ...core import staged_changes as _sc
+        rels = (_sc.load(assets_dir) or {}).get("audio_cut_rels") or ()
+        return {str(r).replace("\\", "/") for r in rels if r}
+    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
+        return set()
+
+
+def _cut_idxs(assets_dir, audio_edits, rels=None):
+    """PAD-1741: the sounds in *audio_edits* (idx -> its file in the project) whose replacement
+    the project asks to cut on its own (:func:`_cut_rels`)."""
+    rels = _cut_rels(assets_dir) if rels is None else rels
+    if not rels:
+        return set()
+    out = set()
+    for idx, path in (audio_edits or {}).items():
+        rel = str(path)
+        if os.path.isabs(rel) and assets_dir:
+            try:
+                rel = os.path.relpath(rel, assets_dir)
+            except ValueError:
+                continue
+        if rel.replace("\\", "/") in rels:
+            out.add(idx)
+    return out
+
+
+def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log, why=_CUT_WHY):
     """PAD-1741: *grows* (:func:`_classify_audio_edits`, idx -> ``(room, wanted)``) under
     "Cut to the original's length": the ones left to grow.  A replacement of a song the game
     plays in parts, which plays in place of the whole song (PAD-1542, *song_rooms* ``{idx:
@@ -4761,12 +4796,12 @@ def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
                 cut[idx] = (room, want)
                 continue
             log("idx %d: the replacement (%.2f s) is cut to the whole song's %.2f s, which it "
-                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, _CUT_WHY),
+                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, why),
                 "info")
             want = whole
         kept[idx] = (room, want)
     if cut:
-        log(_trimmed_notice(cut, _CUT_WHY)[0], "info")
+        log(_trimmed_notice(cut, why)[0], "info")
     return kept
 
 
@@ -9378,6 +9413,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grow_places = None
                     _greads = None      # the staged bank's consumed map, once derived
                     _cut = _cut_to_original(assets_dir)     # PAD-1741
+                    _cut_rels_set = _cut_rels(assets_dir)   # ... one at a time
                     _song_rooms = {}    # PAD-1741: a replaced song's whole length
                     # PAD-1542: a replaced song's music plays in place of the
                     # whole song: the game's own other pieces of it drop out of
@@ -9400,6 +9436,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # PAD-1741: "Cut to the original's length"
                         _grows = _cut_audio_edits(_grows, _song_rooms, audio_edits,
                                                   assets_dir, work, log)
+                    elif _grows:
+                        # PAD-1741: ... ticked for a few replacements only
+                        _one = _cut_idxs(assets_dir, audio_edits, _cut_rels_set)
+                        _one = {i: g for i, g in _grows.items() if i in _one}
+                        if _one:
+                            _kept = _cut_audio_edits(_one, _song_rooms, audio_edits,
+                                                     assets_dir, work, log, why=_CUT_ONE_WHY)
+                            _grows = {i: g for i, g in _grows.items() if i not in _one}
+                            _grows.update(_kept)
                     # PAD-800: a shorter replacement ends at its own length
                     # on the terms a longer one keeps its whole length
                     _shorts = _shorter_audio_edits(
@@ -9578,7 +9623,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         audio_edits, grows, sound_mode_used = _sound_modes_grow(
                             assets_dir, params, audio_edits, grows, sound_modes,
                             log, longer_ok=_sm_long, longer_why=_sm_why,
-                            sites=desc_sites, seq_parts=_sm_parts,
+                            cut_rels=_cut_rels_set, sites=desc_sites, seq_parts=_sm_parts,
                             banks=_sm_bsongs)
                         _sm_grows = {int(u["host"]): grows[int(u["host"])]
                                      for u in sound_mode_used}
@@ -13949,7 +13994,7 @@ def _bank_song_name(vb):
 
 
 def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer_ok=True,
-                      longer_why="", sites=(), seq_parts=(), banks=None):
+                      longer_why="", sites=(), seq_parts=(), banks=None, cut_rels=()):
     """PAD-494: every music mode's file, made into its slot's format and put in a HOST record
     (:func:`_sound_mode_host`) as a forced grow, left un-pointed. Returns ``(audio_edits, grows,
     used)``: *used* ``[{"rel", "slot", "mode", "host", "frames", "name", "idx", "level_ref",
@@ -14063,7 +14108,10 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             entry["song"] = {int(s): [int(i) for i in parts] for s, parts in song.items()}
         if bodies:
             entry["bodies"] = {int(s): [int(i) for i in parts] for s, parts in bodies.items()}
-        key = (slot, wav, db, None if longer_ok else room)
+        # PAD-1741: a slot whose replacement is cut on its own has its modes' files cut too
+        long_here = longer_ok and rel not in cut_rels
+        why_here = longer_why if not longer_ok else _CUT_ONE_WHY
+        key = (slot, wav, db, None if long_here else room)
         if not _SMo.is_turn(mode) and (modes.mode_turns.get(rel) or {}).get(mode):
             # PAD-638: a mode file with files in turn of its own: its record is its own (the
             # runtime turns that record's key), never shared with another mode's
@@ -14087,7 +14135,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                 "too %s." % (
                     who, ", ".join(map(str, sorted(bodies))), "s" if len(bodies) == 1 else "", what,
                     when), "info")
-        if (not longer_ok or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
+        if (not long_here or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
                                and not _SMo.is_shot(mode) and not _SMo.is_intro(mode)
                                and not _SMo.is_speak(mode) and not _SMo.is_aclip(mode))) and want > room \
                 and not _SMo.is_juke(mode):
@@ -14107,7 +14155,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                 who, what, want / 44100.0, "song's" if song else "slot's", room / 44100.0,
                 "the game plays it for as long as its sound"
                 if _SMo.is_turn(mode) and not _SMo.is_attract(mode) and not _SMo.is_shot(mode)
-                else longer_why or "longer replacements are off"), "info")
+                else why_here or "longer replacements are off"), "info")
             want = room
         ident = "sm|%s|%s|%s|%s" % (rel, mode, slot, os.path.basename(str(src)))
         host = _sound_mode_host(params, p, want, audio_edits, taken, parts=in_seq, ident=ident)

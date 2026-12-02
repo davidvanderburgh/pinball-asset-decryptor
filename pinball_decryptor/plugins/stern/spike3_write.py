@@ -208,12 +208,14 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
     container goes on whole.
 
     PAD-1741: with the Audio tab's "Cut to the original's length" ticked a longer one is cut
-    to its sound's length instead, and goes over that body in place."""
-    from .engine import _CUT_WHY, _cut_to_original
+    to its sound's length instead, and goes over that body in place; so is one the project
+    asks to cut on its own (right-click on the Audio tab)."""
+    from .engine import _CUT_ONE_WHY, _CUT_WHY, _cut_idxs, _cut_rels, _cut_to_original
     np = _np()
     rs = spike3_sound.RECORD_SIZE
     plans = []
-    cut_on, cut = _cut_to_original(assets_dir), []
+    cut_on, cut, cut_one = _cut_to_original(assets_dir), [], []
+    one_rels = set() if cut_on else _cut_rels(assets_dir)   # ... or one replacement at a time
     for card_path, node, folder, stem in project_sound_dirs(reader):
         edits = _changed_wavs(assets_dir, folder, baseline, stem)
         news = list((adds or {}).get(card_path) or ())
@@ -225,6 +227,7 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
         trailer = bytearray(reader.read_range(node, img.md_off + dir_len, 8))
         plan = SoundPlan(card_path, node, folder, stem)
         grows = []
+        ones = _cut_idxs(assets_dir, edits, one_rels) if one_rels else set()
         for idx in sorted(edits):
             if cancel:
                 cancel()
@@ -236,8 +239,8 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
             rec = img.records[idx]
             a = _pcm(edits[idx], rec, np)
             n = max(len(a), 1)
-            if cut_on and n > rec.frames:
-                cut.append("%s %d (%.2f s cut to %.2f s)" % (
+            if (cut_on or idx in ones) and n > rec.frames:
+                (cut if cut_on else cut_one).append("%s %d (%.2f s cut to %.2f s)" % (
                     folder, idx, n / float(spike3_sound.SAMPLE_RATE), rec.frames / float(spike3_sound.SAMPLE_RATE)))
                 n = rec.frames
             body = _fit_frames(a, n, np).tobytes()
@@ -273,6 +276,9 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
     if cut:
         log("%d replacement(s) run past their original sound's length and are cut to it: %s. "
             "Cut: %s." % (len(cut), _CUT_WHY, ", ".join(cut)), "info")
+    if cut_one:
+        log("%d replacement(s) run past their original sound's length and are cut to it: %s. "
+            "Cut: %s." % (len(cut_one), _CUT_ONE_WHY, ", ".join(cut_one)), "info")
     return plans
 
 

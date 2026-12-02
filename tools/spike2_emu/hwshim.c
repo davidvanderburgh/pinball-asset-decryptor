@@ -14974,6 +14974,65 @@ static int nbb_is_block(const unsigned char *b)
     return nbb_check(b) == (b[64] | ((unsigned)b[65] << 8));
 }
 
+/* PAD-1770: THE TOPPER KONG BOARD COMES CALIBRATED, as a real one does.
+ *
+ * The game checks the topper's block about 30 s after boot (0x71b50 on
+ * king_kong_le 1.01). It wants byte 0 = 2 (the topper's block version,
+ * 0x74fc0), bytes 1..3 "SKK" and the halfword at 10 = the byte sum of 4..9
+ * XOR 0x93d3 (0xa84ec). A block that fails is WIPED: the game stores 64 zero
+ * bytes (a reflash of the board, 0x6d6ec), sets KONG MECH TOPPER DISABLED
+ * (adjustment 424) and resets the five topper limits to their defaults. The
+ * zeros fail the same check, so a board that starts blank is wiped again at
+ * every boot, and its topper Kong is switched off every time. A real topper
+ * leaves the factory with a valid block (the game takes a new topper's limits
+ * from it, 0x71cc8), so a blank one never happens on a machine.
+ *
+ * So a King Kong rig's topper board (node 13, "Topper Kong SPI Board" on LE
+ * and Pro) that holds no valid block gets the one the game would build from
+ * its own defaults (0x6da34): 02 'S' 'K' 'K', then the body centre (adj 432)
+ * and the four arm limits (426..429), 96 75 134 95 58 on LE and Pro 1.01,
+ * then 0 and the check halfword. Calibrating the topper in the service menu
+ * still writes its own block over it, and that is kept as before. */
+static int nbb_kong_topper(unsigned nid)
+{
+    const char *g = getenv("PAD_GAME");
+    return nid == 13 && g && strncmp(g, "king_kong", 9) == 0;
+}
+
+static int nbb_kong_valid(const unsigned char *b)
+{
+    unsigned s = 0, k;
+    for (k = 4; k < 10; k++) s = (s + b[k]) & 0xffffu;
+    return b[0] == 2 && b[1] == 'S' && b[2] == 'K' && b[3] == 'K' &&
+           (b[10] | ((unsigned)b[11] << 8)) == (s ^ 0x93d3u);
+}
+
+static void nbb_factory(unsigned nid)
+{
+    static const unsigned char lim[5] = { 96, 75, 134, 95, 58 };
+    unsigned char *b;
+    unsigned k, s = 0, c;
+    char m[200];
+    if (!nbb_kong_topper(nid) || (nbc[nid].have && nbb_kong_valid(nbc[nid].cfg)))
+        return;
+    b = nbc[nid].cfg;
+    for (k = 0; k < 66; k++) b[k] = 0;
+    b[0] = 2; b[1] = 'S'; b[2] = 'K'; b[3] = 'K';
+    for (k = 0; k < 5; k++) b[4 + k] = lim[k];
+    for (k = 4; k < 10; k++) s = (s + b[k]) & 0xffffu;
+    s ^= 0x93d3u;
+    b[10] = (unsigned char)s;
+    b[11] = (unsigned char)(s >> 8);
+    c = nbb_check(b);
+    b[64] = (unsigned char)c;
+    b[65] = (unsigned char)(c >> 8);
+    snprintf(m, sizeof m, "[nbcfg] node %u: %s, so it answers with the"
+             " factory topper Kong block (default limits)\n", nid,
+             nbc[nid].have ? "its saved block is blank" : "no saved block");
+    logmsg(m);
+    nbc[nid].have = 1;
+}
+
 /* The saved block, once per node per run. A file of the wrong size, or one
  * whose check word does not match, is not a block and is ignored. */
 static void nbb_load(unsigned nid)
@@ -14987,21 +15046,23 @@ static void nbb_load(unsigned nid)
     nbc[nid].loaded = 1;
     io_init();
     fd = real_open(nbb_path(nid), 0, 0);
-    if (fd < 0) return;
-    while (got < 66 && (r = real_read(fd, b + got, 66 - got)) > 0)
-        got += (unsigned long)r;
-    real_close(fd);
-    if (got != 66 || !nbb_is_block(b)) {
-        snprintf(m, sizeof m, "[nbcfg] node %u: %s is not a config block,"
-                 " ignored\n", nid, nbb_path(nid));
-        logmsg(m);
-        return;
+    if (fd >= 0) {
+        while (got < 66 && (r = real_read(fd, b + got, 66 - got)) > 0)
+            got += (unsigned long)r;
+        real_close(fd);
+        if (got != 66 || !nbb_is_block(b)) {
+            snprintf(m, sizeof m, "[nbcfg] node %u: %s is not a config block,"
+                     " ignored\n", nid, nbb_path(nid));
+            logmsg(m);
+        } else {
+            for (got = 0; got < 66; got++) nbc[nid].cfg[got] = b[got];
+            nbc[nid].have = 1;
+            snprintf(m, sizeof m, "[nbcfg] node %u: config block loaded from"
+                     " %s\n", nid, nbb_path(nid));
+            logmsg(m);
+        }
     }
-    for (got = 0; got < 66; got++) nbc[nid].cfg[got] = b[got];
-    nbc[nid].have = 1;
-    snprintf(m, sizeof m, "[nbcfg] node %u: config block loaded from %s\n",
-             nid, nbb_path(nid));
-    logmsg(m);
+    nbb_factory(nid);
 }
 
 /* Where the image keeps the block: right after a 16-byte marker, the same

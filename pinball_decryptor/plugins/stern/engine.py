@@ -17505,7 +17505,7 @@ def _fit_asked(original_path, log):
     log("Make the image as small as it can be: once everything is on the "
         "card, its games partition is cut down to what it holds, with %s of "
         "it left free, and the image is cut with it."
-        % _cs.size_words(_cs.FIT_SPARE), "info")
+        % _cs.spare_words(_cs.fit_spare()), "info")
     return True
 
 

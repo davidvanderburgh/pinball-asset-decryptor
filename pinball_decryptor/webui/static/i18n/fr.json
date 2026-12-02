@@ -13479,5 +13479,9 @@
   "{} · EQ": "{} · EQ",
   "· EQ": "· EQ",
   "To cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.": "Pour ne couper que certains remplacements, laissez cette case décochée, faites un clic droit dessus et cochez « Couper à la durée de l'original ».",
-  "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.": "Ce remplacement est coupé à la durée du son qu'il remplace lors de l'écriture. Ses fichiers des modes musicaux sont coupés de la même façon. Faites un clic droit sur la ligne pour le décocher."
+  "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.": "Ce remplacement est coupé à la durée du son qu'il remplace lors de l'écriture. Ses fichiers des modes musicaux sont coupés de la même façon. Faites un clic droit sur la ligne pour le décocher.",
+"Free room to keep": "Espace libre à garder",
+"As little as it can ({} MB)": "Le moins possible ({} Mo)",
+"How much free room the games partition keeps after the cut. The machine needs free room there to install a code update, so keep {} or {} GB on a card you will update later. More room makes a bigger file.": "La quantité d'espace libre que garde la partition des jeux après la coupe. La machine a besoin d'espace libre pour installer une mise à jour du code : gardez donc {} ou {} Go sur une carte que vous mettrez à jour plus tard. Plus d'espace donne un fichier plus gros.",
+"Cuts the finished image down to what is on it, plus the free room you pick below ({} MB at the least). The file is smaller to keep, share and flash. The SD card size above is the most it can come out at. The build takes a few minutes more.": "Réduit l'image finie à ce qu'elle contient, plus l'espace libre choisi ci-dessous (au moins {} Mo). Le fichier est plus petit à garder, partager et flasher. La taille de carte SD ci-dessus est le maximum qu'elle peut atteindre. La création prend quelques minutes de plus."
 }

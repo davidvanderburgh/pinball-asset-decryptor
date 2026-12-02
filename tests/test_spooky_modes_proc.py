@@ -382,7 +382,10 @@ def test_input_trace_records_a_game(tmp_path, monkeypatch):
     board.events = [{"type": 3, "value": 7}]                # before the game: kept as its lead-in
     proc.get_events()
     r = pm._runtime_class(_Mode)(game, modes, title)
+    (d / "replay_seed").write_text("4242\n")               # a replay's: the record's seed (machine_replay)
     r.evt_game_starting()
+    import random
+    assert random.random() == random.Random(4242).random()  # the game's random awards come out the same
     r.evt_ball_starting()
     board.events = [{"type": 3, "value": 9}, {"type": 1, "value": 9}, {"type": 5, "value": 1}]
     proc.get_events()
@@ -401,6 +404,7 @@ def test_input_trace_records_a_game(tmp_path, monkeypatch):
     start = next(ln for ln in lines if " start at " in ln)
     assert start.endswith("- rick_and_morty 2022.09.02, switches 0..255, spooky proc")
     assert any(ln.startswith("[swstate]") and ln.endswith("closed 5") for ln in lines)
+    assert any(ln.startswith("[rand]") and ln.endswith(" ms seed 4242") for ln in lines)
     assert [ln.split(" ms ")[1] for ln in lines if "ball_end" in ln] == [
         "ball_end 1 player 1 scores 1234500 0 0 0", "ball_end 2 player 2 scores 1234500 77 0 0"]
     assert lines[-1].split(" ms ")[1] == "game 1 over scores 1234500 77 0 0"
@@ -417,6 +421,11 @@ def test_input_trace_records_a_game(tmp_path, monkeypatch):
     logs = mr.read_logs(str(folder))
     assert logs.games[0].title == "rm" and logs.machine_title == "rm"
     assert logs.settings == {"RickAndMorty/config/game_user_settings.yaml": b"x: 1\n"}
+    # its replay seeds the game with the record's number
+    stage = tmp_path / "stage"
+    (stage / "modes").mkdir(parents=True)
+    dest = mr.build_recording(logs, logs.games[0], str(tmp_path / "rec"), "/mnt/d/rm.pkg", modes_dir=str(stage))
+    assert open(os.path.join(dest, "pad", "modes", "replay_seed")).read() == "4242\n"
 
 
 def test_input_trace_off(tmp_path, monkeypatch):

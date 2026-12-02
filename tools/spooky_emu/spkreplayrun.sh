@@ -104,14 +104,22 @@ for i in $(seq 1 200); do
             grep -q 'PadModes joined the game' "$f" 2>/dev/null && { GLOG=$f; ok=1; }
         done
         [ $ok = 1 ] && break
+    else
+        # (not on the P-ROC rig: the slot's Unity log there is an older run's)
+        grep -q 'PadModes joined the game' "$GLOG" 2>/dev/null && { ok=1; break; }
+        grep -q 'PadRuntime added' "$SPK_RIG/logs/padunity.log" 2>/dev/null && { ok=1; break; }
     fi
-    grep -q 'PadModes joined the game' "$GLOG" 2>/dev/null && { ok=1; break; }
-    grep -q 'PadRuntime added' "$SPK_RIG/logs/padunity.log" 2>/dev/null && { ok=1; break; }
     kill -0 "$W" 2>/dev/null || break
     sleep 3
 done
 if [ $ok != 1 ]; then ts "the game did not start"; tail -20 "$OUT/watch.out"; finish; exit 1; fi
-sleep 5
+# the record's clock starts with PAD's runtime: the game had been up that long when the machine's game started.
+# The replay sets the machine's switches, then waits as long before it feeds (2 s of lead and the coins come
+# before the start), 5 to 30 s: Halloween, its scoops filled just before Start, starts a game its modes never hear
+START_MS=$(sed -n 's/^\[trace\] \([0-9]*\) ms game [0-9]* start .*/\1/p' "$REC/switches.log" | head -1)
+SETTLE=$(( ${START_MS:-0} / 1000 - 6 ))
+[ $SETTLE -lt 5 ] && SETTLE=5
+[ $SETTLE -gt 30 ] && SETTLE=30
 ts "handing the game the record"
 if [ -n "$PROC" ]; then
     # the Warden's requests on the P-ROC board (its own socket has no replay); it ends with the game
@@ -120,9 +128,9 @@ if [ -n "$PROC" ]; then
             < /dev/null >> "$OUT/sppctl.log" 2>&1
         for _ in $(seq 1 30); do [ -S "$PRIG/ctl.sock" ] && break; sleep 0.1; done
     fi
-    SPK_ROOT=$PROOT python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$PRIG/game/logs/pad_input_trace" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+    SPK_ROOT=$PROOT python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$PRIG/game/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
 else
-    python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$SPK_RIG/logs/pad_input_trace" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+    python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$SPK_RIG/logs/pad_input_trace" --settle "$SETTLE" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
 fi
 RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"

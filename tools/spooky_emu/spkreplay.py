@@ -12,7 +12,8 @@ It puts the rig's board (spkwarden.py) in replay mode - every switch from the re
 itself (trough, shooter lane, flipper strokes) and none held the 120 ms a hand press is - sets every switch as the
 machine had it just before the first change it feeds (the [swstate] with the lead's changes taken back), then
 feeds each change at its time: the first one second from now, every other as long after it as it was on the
-machine. The lead-in is fed from 2 s before the game's start only, as swreplay.py does for Stern.
+machine. The lead-in is fed from 2 s before the game's start only, as swreplay.py does for Stern; the coins
+dropped before that go in first, so a game not on free play has the credit the machine had.
 
 Some changes the game made itself: on a ball save it fires the trough, and a trough switch opens a few ms after
 its "game event ball_saved" line. Fed on the record's clock alone, such a change can come just before the
@@ -41,7 +42,9 @@ LEAD_MS = swreplay.MACHINE_LEAD_MS
 KEEP_LEAD_MS = swreplay.MACHINE_KEEP_LEAD_MS
 CAUSE_MS = 250          # a change this soon after a game event of the machine's: the game's own doing
 WAIT_MS = 4000          # the longest a change waits for the replayed game to do the same
-ANSWER_MS = 20          # a game event this soon after a change: the game answering that switch
+COIN_GAP_MS = 200       # the record's earlier coin changes go in this far apart, before the lead-in
+COIN_SETTLE_MS = 3000   # and the last of them this long before it: Halloween takes no Start while a coin counts in
+ANSWER_MS = 20         # a game event this soon after a change: the game answering that switch
 GAME_EVENT = re.compile(r"^\[mode\] (\d+) ms game event (\S+)")
 
 
@@ -60,8 +63,10 @@ def game_events(path):
     return out
 
 
-def causes(evs, events):
-    """For each change, the machine's game event it followed within CAUSE_MS - (name, n) - or None."""
+def causes(evs, events, cabinet=()):
+    """For each change, the machine's game event it followed within CAUSE_MS - (name, n) - or None. A cabinet
+    button is the player's alone (Halloween starts its game as Start is let go: that release came just after the
+    record's game start, and waiting for the replayed game to start held Start down for good)."""
     import bisect
     times = [e[0] for e in evs]
     # an event a switch set off (valid_playfield as the ball first hits one) is the game's answer, not its doing
@@ -71,7 +76,7 @@ def causes(evs, events):
         while i < len(events) and events[i][0] <= e[0]:
             last = events[i]
             i += 1
-        out.append((last[1], last[2]) if last and e[0] - last[0] <= CAUSE_MS else None)
+        out.append((last[1], last[2]) if last and e[0] - last[0] <= CAUSE_MS and e[2] not in cabinet else None)
     return out
 
 
@@ -111,18 +116,44 @@ class GameTrace:
         return self.seen.get(name, 0) >= n
 
 
-def plan(path):
-    """(changes, closed at the first) of a record: [(ms, 'sw', n, on)] from the game's lead-in on."""
+def table_switches(table):
+    """(coins, cabinet) - switch numbers from a rig's switches.json: the coin switches (by name: coinLeft,
+    coin_1 ...) and every cabinet one (its group: Start, the launch button, the coins). None without one."""
+    try:
+        import json
+        with open(table) as f:
+            sws = json.load(f).get("switches") or []
+        coins = {int(s["n"]) for s in sws if "coin" in str(s.get("name", "")).lower()}
+        cabinet = {int(s["n"]) for s in sws if str(s.get("group", "")).lower() == "cabinet"}
+        return coins, cabinet
+    except (OSError, ValueError, TypeError, KeyError):
+        return set(), set()
+
+
+def plan(path, coins=()):
+    """(changes, closed at the first) of a record: [(ms, 'sw', n, on)] from the game's lead-in on.
+
+    Older lead-in is not fed, except the coins: a game not on free play would not start without the credit the
+    machine had. They (every coin before the start) go in before the lead-in, in their order, COIN_GAP_MS apart,
+    the last COIN_SETTLE_MS before it."""
     evs = [e for e in swreplay.read_events(path) if e[1] == "sw"]
     sws = swreplay.read_swstate(path)
     if not evs:
         return [], set()
     if sws:
-        kept = [e for e in evs if e[0] >= sws[0] - KEEP_LEAD_MS]
-        if kept and len(kept) < len(evs):
+        cut = sws[0] - KEEP_LEAD_MS
+        # every coin before the start, so a press and its let-go move together
+        early = [e for e in evs if e[0] < sws[0] and e[2] in coins]
+        kept = [e for e in evs if e[0] >= cut and not (e[0] < sws[0] and e[2] in coins)]
+        if kept and len(kept) + len(early) < len(evs):
             print("replay: %d lead-in changes more than %d ms before the game's start not fed" %
-                  (len(evs) - len(kept), KEEP_LEAD_MS), flush=True)
-            evs = kept
+                  (len(evs) - len(kept) - len(early), KEEP_LEAD_MS), flush=True)
+        if kept:
+            if early:
+                print("replay: the %d coin switch changes before it go in first" % len(early), flush=True)
+                early = [(cut - COIN_SETTLE_MS - COIN_GAP_MS * (len(early) - 1 - i), kind, sw, on)
+                         for i, (_t, kind, sw, on) in enumerate(early)]
+            evs = early + kept
         return evs, swreplay.state_before(sws, evs, evs[0][0])
     return evs, set()
 
@@ -142,19 +173,24 @@ def main(argv):
         return argv[argv.index(name) + 1] if name in argv else default
     slot = opt("--slot", os.environ.get("PAD_SLOT", "0"))
     path = swreplay.source_file(argv[0])
-    evs, closed = plan(path)
+    root = os.environ.get("SPK_ROOT", "/var/tmp/pad_spooky")
+    here = os.path.join(root, "rig%s" % slot)
+    coins, cabinet = table_switches(opt("--switches", os.path.join(here, "switches.json")))
+    evs, closed = plan(path, coins)
     if not evs:
         print("replay: no switch changes in %s" % path)
         return 1
     print("replay: %d switch changes, %d to %d ms of game time" % (len(evs), evs[0][0], evs[-1][0]), flush=True)
-    known = sorted({e[2] for e in evs} | closed)
+    # only the switches the record moves are set as the machine had them: the rest stay as the rig has them.
+    # A Unity game keeps its own idea of a switch nobody has touched since boot (Halloween's scoop optos read
+    # closed in its trace, open on the board), and setting those fires a burst of scoop events: a ball search
+    # instead of a game
+    known = sorted({e[2] for e in evs})
     if "--dry" in argv:
         print("closed at the start: %s" % ",".join(str(s) for s in sorted(closed)))
         for t, kind, sw, on in evs:
             print("%d %s %s%d" % (t, kind, "+" if on else "-", sw))
         return 0
-    root = os.environ.get("SPK_ROOT", "/var/tmp/pad_spooky")
-    here = os.path.join(root, "rig%s" % slot)
     ctl = swreplay.Control(opt("--ctl", os.path.join(here, "spkreplay.ctl")),
                            opt("--state", os.path.join(here, "spkreplay.state")))
     try:
@@ -167,9 +203,15 @@ def main(argv):
         return 1
     print("replay: the machine's switches at the start: %s closed" %
           (",".join(str(s) for s in sorted(closed)) or "none"), flush=True)
+    settle = float(opt("--settle", "0"))
+    if settle > 0:
+        # the game sees them now and has this long to settle (a ball home in each scoop and subway), as the
+        # machine's game had them from its boot
+        print("replay: the game settles %.0f s with them first" % settle, flush=True)
+        time.sleep(settle)
     first, last = evs[0][0], evs[-1][0]
     frozen, paused_at = 0.0, None
-    why = causes(evs, game_events(path))
+    why = causes(evs, game_events(path), cabinet)
     game = GameTrace(opt("--game-trace")) if opt("--game-trace") and any(why) else None
     if game:
         print("replay: %d changes the machine's game made itself wait for the replayed game to do the same" %

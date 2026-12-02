@@ -742,7 +742,8 @@ class Board:
             closed = {int(x) for x in (p[1] if len(p) > 1 else "").split(",") if x.isdigit()}
             known = {int(x) for x in (p[2] if len(p) > 2 else "").split(",") if x.isdigit()}
             with self.lock:
-                every = set(self.state) | closed | known
+                # the record's moving switches only, when it names them: the rest stay as the board has them
+                every = known if known else set(self.state) | closed
             for n in sorted(every):
                 self.set_switch(n, n in closed, "replay", True)
             return json.dumps({"ok": True, "closed": len(closed)})

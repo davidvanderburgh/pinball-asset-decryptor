@@ -1453,6 +1453,8 @@ def _ms():
 
 
 class Trace(object):
+    seed_file = None          # replay_seed in the mode folder (make_trace)
+
     def __init__(self, path, key, version, runtime="proc", log_path=None, settings_at=None, stick=TRACE_STICK,
                  game_dir=None):
         self.path, self.key, self.version, self.runtime = path, key, version, runtime
@@ -1520,8 +1522,27 @@ class Trace(object):
         self.buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..255, spooky %s" % (
             ms, self.game, int(time.time()), self.key, self.version, self.runtime))
         self.buf.append("[swstate] %d ms closed %s" % (ms, ",".join(str(n) for n in sorted(closed))))
+        self.buf.append("[rand] %d ms seed %d" % (ms, self.seed_random()))
         self.flushed_at = ms
         self.snapshot()
+
+    def seed_random(self):
+        """Python's random, seeded at each game's start and the number noted: a replay seeds its game with
+        the record's (replay_seed in the mode folder, machine_replay writes it), so the game's random awards
+        come out as they did on the machine (Alice Cooper's spinner values are drawn by randint)."""
+        import random
+        seed = None
+        if self.seed_file and os.path.exists(self.seed_file):
+            try:
+                with open(self.seed_file) as f:
+                    seed = int(f.read().split()[0])
+                log("input trace: the game's random seeded with the record's %d (%s)" % (seed, self.seed_file))
+            except (OSError, IOError, ValueError, IndexError):
+                seed = None
+        if seed is None:
+            seed = random.SystemRandom().randrange(1 << 31)
+        random.seed(seed)
+        return seed
 
     def snapshot(self):
         """The settings as this game found them, for its replay (the game's end changes its audits): the
@@ -1605,6 +1626,7 @@ def make_trace(title, mode_dir):
     key = str(title.get("trace_game") or {"RickAndMorty": "rm", "code": "ac"}.get(folder, folder))
     version = str(title.get("trace_version") or "")
     tr = Trace(path, key, version, "proc", log_path=_state["log"] or _log_paths()[0])
+    tr.seed_file = os.path.join(mode_dir, "replay_seed")
     _state["trace"] = tr
     log("input trace: %s (%s %s)" % (path, key, version))
     return tr

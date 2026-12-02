@@ -30,6 +30,38 @@ def test_only_the_games_own_doings_are_waited_for(tmp_path):
     assert why == [None, None, ("ball_saved", 1), None]
 
 
+
+def test_an_early_coin_still_goes_in(tmp_path):
+    """Halloween (not on free play): the coin went in 3 s before Start. Dropped with the old lead-in, the replayed
+    game had no credit and sat in attract."""
+    rec = tmp_path / "switches.log"
+    rec.write_bytes(("[sw] 1000 ms +9h\n[sw] 1100 ms -9h\n[sw] 1200 ms +56h\n[sw] 1400 ms -56h\n"
+                     "[sw] 4500 ms +87h\n" + RECORD.replace("900 ms", "5000 ms")).encode())
+    table = tmp_path / "switches.json"
+    table.write_text('{"switches": [{"name": "coinLeft", "n": 56, "group": "Cabinet"},'
+                     ' {"name": "startButton", "n": 87, "group": "Cabinet"}, {"name": "leftFlipper", "n": 9}]}')
+    coins, cabinet = spkreplay.table_switches(str(table))
+    assert coins == {56} and cabinet == {56, 87}
+    evs, _closed = spkreplay.plan(str(rec), coins)
+    # the coin goes in 3 s before the lead-in: Halloween takes no Start while a coin counts in
+    assert [(t, sw, on) for t, _k, sw, on in evs[:3]] == [(-200, 56, True), (0, 56, False), (4500, 87, True)]
+    assert spkreplay.table_switches(str(tmp_path / "none.json")) == (set(), set())
+    # Scooby-Doo: a coin pressed just before the lead-in and let go in it moves with its press
+    rec.write_bytes(("[sw] 2900 ms +56h\n[sw] 3300 ms -56h\n[sw] 4500 ms +87h\n"
+                     + RECORD.replace("900 ms", "5000 ms")).encode())
+    evs, _closed = spkreplay.plan(str(rec), coins)
+    assert [(t, sw, on) for t, _k, sw, on in evs[:3]] == [(-200, 56, True), (0, 56, False), (4500, 87, True)]
+
+
+def test_a_button_is_never_the_games_doing(tmp_path):
+    """Halloween starts its game as Start is let go: the release, 11 ms after the record's game start, waited for
+    the replayed game to start - which it never did, Start held down."""
+    evs = [(1000, "sw", 87, True), (1930, "sw", 87, False), (1935, "sw", 18, False)]
+    events = [(1920, "ball_start", 1)]
+    assert spkreplay.causes(evs, events) == [None, ("ball_start", 1), ("ball_start", 1)]
+    assert spkreplay.causes(evs, events, cabinet={87}) == [None, None, ("ball_start", 1)]
+
+
 def test_a_change_waits_for_the_replayed_game(tmp_path, monkeypatch):
     rec = tmp_path / "switches.log"
     rec.write_bytes(RECORD.encode())

@@ -49,6 +49,8 @@ SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
+#: the P-ROC runtime seeds the game's random at its start (PAD-1806); a replay seeds it the same
+SEED = re.compile(r"^\[rand\] \d+ ms seed (\d+)\s*$")
 LOGLINE = re.compile(r"^\s*(\d+) \[([^\]]*)\] (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
@@ -437,6 +439,13 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
     if modes_dir and os.path.isdir(modes_dir):
         shutil.copytree(modes_dir, os.path.join(dest, "pad"), dirs_exist_ok=True)
         info["modes"] = sorted(os.listdir(modes_dir))
+        # the P-ROC games draw their random awards from Python's random: the runtime seeds it with the
+        # record's number, so they come out as on the machine
+        seed = next((m.group(1) for m in map(SEED.match, game.lines) if m), None)
+        if seed is not None and os.path.isdir(os.path.join(dest, "pad", "modes")):
+            with open(os.path.join(dest, "pad", "modes", "replay_seed"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(seed + "\n")
+            info["seed"] = int(seed)
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return dest

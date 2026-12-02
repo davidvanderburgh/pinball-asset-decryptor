@@ -1814,12 +1814,26 @@ static void cr_arm(void)
 }
 
 /* PAD's mode runtime, from its constructor: what only it knows, and the line above for its log */
+#ifdef PADREC_TEST
+static int cr_loaded = 1;   /* no constructor here: as loaded */
+#else
+static int cr_loaded;       /* set by rec_load, the constructor */
+#endif
+
+/* what the crash records are, in the runtime's log: the start line, or off when they could not be armed */
+static void cr_say_state(void)
+{
+    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
+    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+}
+
 __attribute__((visibility("default"))) void pad_rec_crash_feed(const struct pad_rec_feed *f)
 {
     if (!f || f->size < sizeof *f) return;
     cr_feed = f;
-    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
-    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+    /* PAD-1813: the runtime's constructor can run before ours (it is later in the preload): then nothing is armed
+     * yet, and rec_load says the line once it is */
+    if (cr_loaded) cr_say_state();
 }
 
 #ifndef PADREC_TEST
@@ -1834,6 +1848,8 @@ __attribute__((constructor)) static void rec_load(void)
     cr_exe[n] = 0;
     for (k = 0; k < n; k++) if (cr_exe[k] == '/') b = k + 1;
     if (cr_eq(cr_exe + b, "game")) cr_arm();
+    cr_loaded = 1;
+    if (cr_feed) cr_say_state();
 }
 #endif
 

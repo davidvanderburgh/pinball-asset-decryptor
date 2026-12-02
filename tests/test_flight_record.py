@@ -185,3 +185,10 @@ def test_the_runtimes_closed_set_stands_for_the_bus_levels_at_the_start():
     lines = F.trace_text(F.parse(flight_game(said=(33, 26)))[0]).splitlines()
     assert lines[1] == '[swstate] 6000 ms closed 26,33'
     assert lines[2:4] == ['[sw] 5500 ms -26h', '[sw] 5600 ms +26h']
+
+
+def test_the_switch_map_reads_in_words():
+    s = F.parse(flight_game())[0]
+    lines = [F.describe(e) for e in s.events if e.kind == F.SWMAP]
+    assert lines[1].endswith('game switch 34 is board 1 bit 1, closed when high')
+    assert lines[0].endswith('game switch 33 is board 1 bit 0, closed when low')

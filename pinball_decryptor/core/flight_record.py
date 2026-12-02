@@ -343,6 +343,9 @@ def describe(e: Event, names=None) -> str:
         return f'{t} player {e.node} score {e.a | e.b << 32:,}'
     if e.kind == SWID:
         return f'{t} game switch {e.id} {"closed" if e.a else "opened"}'
+    if e.kind == SWMAP:
+        return (f'{t} game switch {e.id} is board {e.node} bit {e.a & 0xff}, '
+                f'closed when {"high" if e.a >> 8 & 4 else "low"}')
     return f'{t} kind {e.kind:#04x} node {e.node} id {e.id} {e.a} {e.b}'
 
 

@@ -39566,11 +39566,7 @@ static int chip_close(int fd)
  * pad-rec.so first, the boot menu), in the order the loader looks a symbol up in, each with where it lies. */
 struct chip_lib { char name[160]; unsigned long lo[4], hi[4]; int n; };
 struct chip_libs { struct chip_lib lib[8]; int n, seen, done; };
-#if __SIZEOF_POINTER__ == 8                    /* Elf64_Phdr: flags second, the rest 64-bit */
-struct chip_phdr { unsigned type, flags; unsigned long offset, vaddr, paddr, filesz, memsz, align; };
-#else                                          /* Elf32_Phdr */
-struct chip_phdr { unsigned type, offset, vaddr, paddr, filesz, memsz, flags, align; };
-#endif
+struct chip_phdr { unsigned type, offset, vaddr, paddr, filesz, memsz, flags, align; };   /* Elf32_Phdr */
 struct chip_dl_info { unsigned long addr; const char *name; const struct chip_phdr *phdr; unsigned short phnum; };
 static int chip_lib_cb(struct chip_dl_info *i, __SIZE_TYPE__ size, void *data)
 {

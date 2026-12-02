@@ -826,6 +826,9 @@ PINNED_NEW_MODE = 0o100664
 _PINNED_HEAD = r'''set -e
 export E2FSPROGS_FAKE_TIME=@EPOCH@ E2FSCK_TIME=@EPOCH@
 DEV=@DEV@
+# PAD_Z (PAD-1798): a Linux-local copy's run keeps an undo file of each writing
+# session there, to say which blocks went back to the card; unset, nothing
+Z1=; Z2=; Z3=; [ -z "${PAD_Z:-}" ] || { Z1="-z $PAD_Z/w.undo"; Z2="-z $PAD_Z/m.undo"; Z3="-z $PAD_Z/f.undo"; }
 command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
 LOG=$(mktemp /var/tmp/pad_pinned_XXXXXX)
 trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.x" "$LOG.exq" "$LOG.exo"' EXIT
@@ -934,15 +937,15 @@ printf 'extent_close\n' >> "$LOG.ecmd"
 '''
 
 _PINNED_MARK = r'''if [ -s "$LOG.ecmd" ]; then
-    debugfs -w -f "$LOG.ecmd" "$DEV" > "$LOG" 2>&1
-    bad=$(grep -v '^debugfs\|^extent: \|^$' "$LOG" || true)
+    debugfs -w $Z2 -f "$LOG.ecmd" "$DEV" > "$LOG" 2>&1
+    bad=$(grep -v '^debugfs\|^extent: \|^Overwriting existing filesystem\|^    e2undo \|^$' "$LOG" || true)
     if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
 fi
 '''
 
 # every job's commands in one session, then every size read back in another
-_PINNED_WRITE = r'''debugfs -w -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1
-bad=$(grep -v '^debugfs\|^Allocated inode:\|^$' "$LOG" || true)
+_PINNED_WRITE = r'''debugfs -w $Z1 -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1
+bad=$(grep -v '^debugfs\|^Allocated inode:\|^Overwriting existing filesystem\|^    e2undo \|^$' "$LOG" || true)
 if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
 cat > "$LOG.q" <<'PAD_STAT_EOF'
 @STATS@
@@ -957,7 +960,8 @@ if [ "$got" != "$want" ]; then echo "PAD_GROW_SHORT "@REL@" $got/$want" >&2; exi
 echo "PAD_GROW_OK @I@ "@REL@
 '''
 
-_PINNED_TAIL = r'''rc=0; e2fsck -fy "$DEV" > "$LOG" 2>&1 || rc=$?
+_PINNED_TAIL = r'''rc=0; e2fsck -fy $Z3 "$DEV" > "$LOG" 2>&1 || rc=$?
+[ -z "${PAD_Z:-}" ] || cp "$LOG" "$PAD_Z/fsck.log"
 if [ "$rc" -gt 2 ]; then echo "PAD_GROW_FSCK rc=$rc" >&2; tail -n 20 "$LOG" >&2; exit 8; fi
 echo "PAD_GROW_DONE fsck=$rc"
 '''
@@ -973,7 +977,8 @@ def _stat_lines(paths):
     return "\n".join(out)
 
 
-def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None):
+def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None,
+                   dev=None):
     """The bash script :func:`grow_files_pinned` runs: one read-only debugfs
     session statting every path it needs (with the free-space ``stats``), a
     free-space check, every job's commands (kill_file/rm when the file
@@ -986,7 +991,9 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
     sized and marked written, the extents said in ``PAD_GROW_EXT`` lines);
     :func:`grow_files_pinned` writes their bytes itself.  *sizes* (one a job,
     in bytes) are the sources' sizes as the caller sees them, said in the
-    script rather than asked of ``stat`` file by file; without them it asks."""
+    script rather than asked of ``stat`` file by file; without them it asks.
+    *dev*, when given, is the shell word the script works on instead of the
+    image at *part_offset* (PAD-1798's Linux-local copy)."""
     q = shlex.quote
     native = frozenset(native)
 
@@ -1008,7 +1015,7 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
         if made:
             looked += ["/" + made[0], "/" + made[1]]
     out = [_PINNED_HEAD.replace("@EPOCH@", str(int(epoch))).replace(
-        "@DEV@", q("%s?offset=%d" % (image_exec, int(part_offset))))
+        "@DEV@", dev or q("%s?offset=%d" % (image_exec, int(part_offset))))
         .replace("@STATS@", _stat_lines(looked))]
     for i, (rel, src) in enumerate(jobs_exec):
         out.append(_PINNED_NEED.replace("@TGT@", q("/" + rel))
@@ -1098,17 +1105,22 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     log("Writing %d file(s) onto the card with a fixed clock, so the next "
         "build of the same project is byte-identical..." % len(jobs), "info")
     native = _native_jobs(image_path, jobs)
+    sizes = [os.path.getsize(src) for _rel, src in jobs]
+    out = None
+    if _local_copy_wanted(image_path):
+        out = _pinned_local(ex, image_path, part_offset, jobs_exec, epoch,
+                            native, sizes, log, timeout)
     script = _pinned_script(part_offset, jobs_exec, image_exec, epoch,
-                            native=native,
-                            sizes=[os.path.getsize(src) for _rel, src in jobs])
+                            native=native, sizes=sizes)
     import tempfile
     b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
     fd, tmp = tempfile.mkstemp(suffix=".b64", prefix="pad_pinned_")
     try:
         os.write(fd, b64.encode("ascii"))
         os.close(fd)
-        out = ex.run("base64 -d < %s | bash" % shlex.quote(ex.to_exec_path(tmp)),
-                     timeout=timeout)
+        if out is None:
+            out = ex.run("base64 -d < %s | bash" % shlex.quote(ex.to_exec_path(tmp)),
+                         timeout=timeout)
     except Exception as e:  # noqa: BLE001 - executor raises CommandError
         text = str(e)
         n_ok = text.count("PAD_GROW_OK ")
@@ -1137,6 +1149,210 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     log("Wrote %d file(s) with the clock fixed at %d (filesystem checked)."
         % (grown, int(epoch)), "success")
     return grown
+
+
+# --------------------------------------------------------------------------
+# PAD-1798: the script's sessions run against a Linux-local copy of the
+# card's metadata.  Over 9p every block debugfs reads or writes is a round
+# trip of about 0.4 ms, and the one write session of a 548-file Godzilla copy
+# made tens of thousands of them (30 s of a 40 s script); on a local copy the
+# whole script takes 2 s.  The metadata is read on the Windows side, where the
+# image is a plain file (ext4_meta: 0.1 s), and goes to Linux as one stream;
+# Linux unpacks it into a sparse file the size of the partition, runs the
+# same script against it with an undo file for each writing session, and
+# packs back every block those undo files name.  Only then is the card
+# written: those blocks, whole, at their places.  Anything that goes wrong
+# before that leaves the card untouched and the copy runs the old way.
+# --------------------------------------------------------------------------
+
+#: e2fsck lines a good local run may print: its passes, the free/directory
+#: counts debugfs leaves stale, its summary and the undo notice.  Any other
+#: line means it found something to mend, which on a local copy could be a
+#: block the copy lacks, so the copy goes the old way instead.
+_LOCAL_FSCK_OK = re.compile(
+    r"(|Pass [1-5][A-Za-z]*: .*|Free (blocks|inodes) count wrong.*|"
+    r"Directories count wrong for group.*|Fix\? yes|"
+    r"Padding at end of (inode|block) bitmap is not set\.|"
+    r".*\*\*\*\*\* FILE SYSTEM WAS MODIFIED \*\*\*\*\*|"
+    r"\S+: \d+/\d+ files \(.*\), \d+/\d+ blocks|"
+    r"Overwriting existing filesystem; this can be undone.*|\s+e2undo .*|"
+    r"e2fsck \d[\d.]* \(.*\))")
+
+_LOCAL_UNPACK = r"""
+import struct, sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, "rb") as f:
+    h = f.read(28)
+    if h[:8] != b"PADMETA1":
+        sys.exit("not a pack")
+    bs, size, n = struct.unpack_from("<IQQ", h, 8)
+    runs = [struct.unpack("<QQ", f.read(16)) for _ in range(n)]
+    with open(dst, "wb") as o:
+        o.truncate(size)
+        for a, c in runs:
+            o.seek(a * bs)
+            left = c * bs
+            while left:
+                b = f.read(min(left, 8 << 20))
+                if not b:
+                    sys.exit("the pack is cut short")
+                o.write(b)
+                left -= len(b)
+print(bs)
+"""
+
+# every block an undo file names (e2fsprogs' E2UNDO02: a header, then key
+# blocks of (block, crc, bytes) keys each followed by the keys' old bytes)
+_LOCAL_PACKBACK = r"""
+import glob, struct, sys
+z, dst, bs = sys.argv[1], sys.argv[2], int(sys.argv[3])
+blocks = set()
+for u in sorted(glob.glob(z + "/*.undo")):
+    d = open(u, "rb").read()
+    if d[:8] != b"E2UNDO02":
+        sys.exit("not an undo file: " + u)
+    nkeys, _sup, koff, ubs, fbs = struct.unpack_from("<QQQII", d, 8)
+    if ubs != bs or fbs != bs:
+        sys.exit("undo block size %d/%d, filesystem %d" % (ubs, fbs, bs))
+    pos, left, per = koff * ubs, nkeys, (ubs - 16) // 16
+    while left > 0:
+        if struct.unpack_from("<I", d, pos)[0] != 0xCADECADE:
+            sys.exit("bad key block in " + u)
+        n = min(left, per)
+        data = pos + ubs
+        for k in range(n):
+            fsblk, _crc, size = struct.unpack_from("<QII", d, pos + 16 + 16 * k)
+            blocks.update(range(fsblk, fsblk + -(-size // bs)))
+            data += -(-size // ubs) * ubs
+        left -= n
+        pos = data
+runs = []
+for b in sorted(blocks):
+    if runs and runs[-1][0] + runs[-1][1] == b:
+        runs[-1][1] += 1
+    else:
+        runs.append([b, 1])
+with open(z + "/fs.img", "rb") as f, open(dst, "wb") as o:
+    o.write(b"PADMETA1" + struct.pack("<IQQ", bs, 0, len(runs)))
+    o.write(b"".join(struct.pack("<QQ", a, c) for a, c in runs))
+    for a, c in runs:
+        f.seek(a * bs)
+        o.write(f.read(c * bs))
+print(len(blocks))
+"""
+
+_LOCAL_WRAP = r'''set -e
+command -v python3 >/dev/null || { echo "PAD_LOCAL_NOPY" >&2; exit 90; }
+PAD_Z=$(mktemp -d /var/tmp/pad_local_XXXXXX); export PAD_Z
+trap 'rm -rf "$PAD_Z"' EXIT
+bs=$(python3 -c @UNPACK@ @PACK@ "$PAD_Z/fs.img") || { echo "PAD_LOCAL_UNPACK" >&2; exit 91; }
+base64 -d < @SCRIPT@ > "$PAD_Z/s.sh"
+bash "$PAD_Z/s.sh"
+sed 's/^/PAD_LOCAL_FSCKLOG /' "$PAD_Z/fsck.log"
+n=$(python3 -c @PACKBACK@ "$PAD_Z" @BACK@ "$bs") || { echo "PAD_LOCAL_PACKBACK" >&2; exit 93; }
+echo "PAD_LOCAL_BACK $n"
+'''
+
+
+def _local_copy_wanted(image_path):
+    """Run the script on a Linux-local copy?  On Windows, for an image file
+    (the executor's Linux reads it over 9p); ``PAD_PINNED_LOCAL=0`` says no."""
+    return (sys.platform == "win32" and os.environ.get("PAD_PINNED_LOCAL") != "0"
+            and os.path.isfile(image_path))
+
+
+def _local_wrap(pack_exec, script_exec, back_exec):
+    """The bash that builds the local copy from the pack at *pack_exec*, runs
+    the base64'd script at *script_exec* on it, says e2fsck's log and packs
+    the written blocks back to *back_exec* (paths as the executor sees them)."""
+    q = shlex.quote
+    return (_LOCAL_WRAP.replace("@UNPACK@", q(_LOCAL_UNPACK))
+            .replace("@PACKBACK@", q(_LOCAL_PACKBACK))
+            .replace("@PACK@", q(pack_exec)).replace("@SCRIPT@", q(script_exec))
+            .replace("@BACK@", q(back_exec)))
+
+
+def _local_fsck_odd(out):
+    """The e2fsck lines of a local run's output that are not ones it prints
+    after a good copy (see :data:`_LOCAL_FSCK_OK`)."""
+    return [line[len("PAD_LOCAL_FSCKLOG "):] for line in out.splitlines()
+            if line.startswith("PAD_LOCAL_FSCKLOG ")
+            and not _LOCAL_FSCK_OK.fullmatch(line[len("PAD_LOCAL_FSCKLOG "):].rstrip())]
+
+
+def apply_back(image_path, part_offset, back_path):
+    """Write the blocks of the pack Linux wrote back into the image, whole, at
+    their places; returns how many."""
+    from . import ext4_meta
+    bs, runs = ext4_meta.read_back(back_path)
+    n = 0
+    with open(image_path, "r+b") as img:
+        for first, data in runs:
+            img.seek(int(part_offset) + first * bs)
+            img.write(data)
+            n += len(data) // bs
+        img.flush()
+        os.fsync(img.fileno())
+    return n
+
+
+def _pinned_local(ex, image_path, part_offset, jobs_exec, epoch, native, sizes,
+                  log, timeout):
+    """The pinned script on a Linux-local copy of the card's metadata, its
+    written blocks put back in the card.  Returns the script's output, or
+    ``None`` (the card untouched) when the copy must go the old way."""
+    from . import ext4_meta
+    import tempfile
+    import time
+    t0 = time.monotonic()
+    paths = []
+
+    def scratch(suffix):
+        fd, p = tempfile.mkstemp(suffix=suffix, prefix="pad_pinned_")
+        os.close(fd)
+        paths.append(p)
+        return p
+    try:
+        pack, back, sfile, wfile = (scratch(".pack"), scratch(".back"),
+                                    scratch(".b64"), scratch(".sh"))
+        try:
+            _bs, nblk = ext4_meta.write_pack(image_path, part_offset, pack)
+        except (ext4_meta.Ext4MetaUnsupported, OSError) as e:
+            log("Copying onto the card the slower way: %s." % e, "info")
+            return None
+        script = _pinned_script(part_offset, jobs_exec, "", epoch, native=native,
+                                sizes=sizes, dev='"$PAD_Z/fs.img"')
+        with open(sfile, "wb") as f:
+            f.write(base64.b64encode(script.encode("utf-8")))
+        with open(wfile, "wb") as f:
+            f.write(_local_wrap(ex.to_exec_path(pack), ex.to_exec_path(sfile),
+                                ex.to_exec_path(back)).encode("utf-8"))
+        try:
+            out = ex.run("bash %s" % shlex.quote(ex.to_exec_path(wfile)),
+                         timeout=timeout)
+        except Exception as e:  # noqa: BLE001 - executor raises CommandError
+            text = str(e)
+            log("Copying onto the card the slower way (%s)." % (
+                "its Linux has no python3" if "PAD_LOCAL_NOPY" in text
+                else "the local copy failed"), "info")
+            log(text[-2000:], "debug")
+            return None
+        odd = _local_fsck_odd(out)
+        if odd or "PAD_LOCAL_BACK " not in out:
+            log("Copying onto the card the slower way (%s)." % (
+                "the filesystem check wanted repairs: %s" % "; ".join(odd[:5])
+                if odd else "no blocks came back"), "info")
+            return None
+        n = apply_back(image_path, part_offset, back)
+        log("Updated the card's file records on a local copy: %d blocks read, "
+            "%d written back, %.1f s." % (nblk, n, time.monotonic() - t0), "debug")
+        return out
+    finally:
+        for p in paths:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 # --------------------------------------------------------------------------

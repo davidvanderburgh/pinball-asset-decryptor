@@ -129,3 +129,23 @@ def test_divergence_finds_where_they_part(tmp_path):
     s = mr.summary(d)
     assert "part 2.0 s into the game" in s and "game over: machine 2,000, replay 1,500" in s
     assert mr.divergence(mine, g, [], None)["scores"][0]["replay"] is None
+
+
+def test_an_extra_ball_end_and_a_random_start_film(tmp_path):
+    # PAD-1786's first full replay: the rig logged one ball end more before game over (same score), the game
+    # picked another start film, and the replay's log went on past the machine's
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    g = logs.games[0]
+    mine = mr.mode_log_part(logs.mode_log, g)
+    balls = [ln for ln in g.lines if mr.BALL.match(ln)]
+    over = next(i for i, ln in enumerate(g.lines) if mr.OVER.match(ln))
+    extra = balls[-1].replace("ball_end %s " % mr.BALL.match(balls[-1]).group(2), "ball_end 99 ")
+    rg = g._replace(lines=g.lines[:over] + [extra] + g.lines[over:])
+    film = [(g.start_ms + 20, "pad", 'start film: "intro6" asked for 20 ms into the game')]
+    later = [(g.start_ms + 60000, "pad", "backdrop: tilt_warning kept")]
+    d = mr.divergence([(g.start_ms + 130, "pad", 'start film: "intro4" asked')] + mine, g, film + mine + later, rg)
+    assert all(s["same"] for s in d["scores"]) and d["scores"][-1]["what"] == "game over"
+    s = mr.summary(d)
+    assert "The scores match at every ball's end." in s
+    assert "The machine logged %d ball ends, the replay %d." % (len(balls), len(balls) + 1) in s
+    assert "has all %d of the machine's lines, then 1 more from 60.0 s" % len(mine) in s

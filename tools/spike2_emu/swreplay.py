@@ -35,7 +35,8 @@ the trace's [swstate] line (every switch closed as the game started) with the le
 
 DRIVEN WHILE IT RUNS (PAD-1786, the Emulate tab's Replay a machine game): --ctl FILE (default swreplay.ctl beside the
 switch block) is read for lines `speed K` (0.25 to 8), `pause`, `resume` and `jump MS` (on to the record's MS at
-JUMP_SPEED, then back to the speed it had; a jump back is refused - the game cannot be unplayed). --state FILE
+JUMP_SPEED, then back to the speed it had; a jump back is refused - the game cannot be unplayed) and `stop` (the
+rest of the record is not fed; the replay ends as if done). --state FILE
 (default swreplay.state) says where it is, as JSON, a few times a second: the record's ms now, its first and last,
 the speed, paused, changes fed and not taken, done.
 """
@@ -63,6 +64,11 @@ JUMP_SPEED = 4.0
 SPEEDS = (0.25, 8.0)
 #: how far before the first change a machine record's alignment puts it
 MACHINE_LEAD_MS = 1000
+#: --machine feeds the trace's lead-in only from this long before the game's start: the Start press and what came
+#: with it. The rest is in the switches held from the start ([swstate]). A lead-in can hold service-button presses
+#: (an operator, or a rig job walking Guided Setup), and fed into an attract that has no menu open they opened the
+#: service menu in place of a game (PAD-1786's third replay)
+MACHINE_KEEP_LEAD_MS = 2000
 
 
 def source_file(path):
@@ -158,7 +164,7 @@ class RigClock:
 
 
 class Control:
-    """The control file's new lines (speed, pause, resume, jump) and the state file the app reads."""
+    """The control file's new lines (speed, pause, resume, jump, stop) and the state file the app reads."""
 
     def __init__(self, ctl, state):
         self.ctl, self.state, self.seen, self.wrote = ctl, state, 0, 0.0
@@ -188,7 +194,7 @@ class Control:
             try:
                 if a[0] == "speed" and len(a) == 2:
                     out.append(("speed", min(SPEEDS[1], max(SPEEDS[0], float(a[1])))))
-                elif a[0] in ("pause", "resume") and len(a) == 1:
+                elif a[0] in ("pause", "resume", "stop") and len(a) == 1:
                     out.append((a[0], None))
                 elif a[0] == "jump" and len(a) == 2:
                     out.append(("jump", int(float(a[1]))))
@@ -229,6 +235,11 @@ def main(argv):
     if machine:
         sws = read_swstate(path)
         if sws:
+            kept = [e for e in evs if e[0] >= sws[0] - MACHINE_KEEP_LEAD_MS]
+            if kept and len(kept) < len(evs):
+                print("replay: %d lead-in changes more than %d ms before the game's start not fed" %
+                      (len(evs) - len(kept), MACHINE_KEEP_LEAD_MS), flush=True)
+                evs = kept
             start_state = state_before(sws, evs, evs[0][0])
         if align is None:
             align = evs[0][0] - MACHINE_LEAD_MS
@@ -290,6 +301,15 @@ def main(argv):
                     padsw.request_pause(m)
                     print("replay: %s at %d ms" % ("paused" if what == "pause" else "resumed",
                                                    clock.now() - shift), flush=True)
+                elif what == "stop":
+                    if paused:
+                        padsw.request_pause(m)
+                    if jump is not None:
+                        padsw.request_speed(m, back or 1.0)
+                    print("replay: stopped at %d ms, %d of %d changes in" % (clock.now() - shift, fed, len(evs)),
+                          flush=True)
+                    ctl.write(dict(info(True), stopped=True), True)
+                    return 0
                 elif what == "jump":
                     if arg <= clock.now() - shift:
                         print("replay: %d ms is behind; a replay only jumps on" % arg, flush=True)

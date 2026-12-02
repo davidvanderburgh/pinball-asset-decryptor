@@ -265,9 +265,11 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
 
 
 # ------------------------------------------------------------------ the divergence check
-#: mode log lines that say how the run is, not what the game did: never compared
-_NOISE = re.compile(r"input trace:|callbacks run on thread|dispatch runs on thread|\bus\b of|first seen|"
-                    r"ticks? took|is wrapped|armed|hooked|ready on ", re.I)
+#: mode log lines that say how the run is, not what the game did: never compared. The start film is one the game
+#: picks at random (PAD-1786's first full replay: intro4 on the machine, intro6 on the rig), and the frame rate is
+#: the PC's, not the game's.
+_NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
+                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
 
 
 def _norm(text):
@@ -297,13 +299,19 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
         at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
         out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
                              replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
-    # the scores at each ball's end, side by side
-    ma = [ln for ln in machine_game.lines if BALL.match(ln) or OVER.match(ln)]
-    rb = [ln for ln in (replay_game.lines if replay_game else []) if BALL.match(ln) or OVER.match(ln)]
-    for k in range(max(len(ma), len(rb))):
-        sa = _scores_of(ma[k]) if k < len(ma) else None
-        sb = _scores_of(rb[k]) if k < len(rb) else None
-        out["scores"].append(dict(step=k + 1, what=_what(ma[k] if k < len(ma) else rb[k]), machine=sa, replay=sb,
+    # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
+    # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
+    def steps(game):
+        lines = game.lines if game else []
+        return ([ln for ln in lines if BALL.match(ln)], [ln for ln in lines if OVER.match(ln)][-1:])
+    (ma, mo), (rb, ro) = steps(machine_game), steps(replay_game)
+    for k in range(min(len(ma), len(rb))):
+        sa, sb = _scores_of(ma[k]), _scores_of(rb[k])
+        out["scores"].append(dict(step=k + 1, what="ball %d" % (k + 1), machine=sa, replay=sb, same=sa == sb))
+    out["balls"] = dict(machine=len(ma), replay=len(rb))
+    if mo or ro:
+        sa, sb = (_scores_of(mo[0]) if mo else None), (_scores_of(ro[0]) if ro else None)
+        out["scores"].append(dict(step=len(out["scores"]) + 1, what="game over", machine=sa, replay=sb,
                                   same=sa == sb))
     return out
 
@@ -313,16 +321,14 @@ def _scores_of(line):
     return [int(x) for x in mm.group(4).split()[:4]] if mm else None
 
 
-def _what(line):
-    mm = BALL.match(line)
-    return "ball %s" % mm.group(2) if mm else "game over"
-
-
 def summary(div):
     """The check in a few plain sentences."""
     said = []
     if div["parted"] is None:
         said.append("The replay's mode log matches the machine's, all %d lines." % div["machine_lines"])
+    elif div["parted"]["machine_index"] >= div["machine_lines"]:
+        said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."
+                    % (div["machine_lines"], div["replay_lines"] - div["same_lines"], div["parted"]["at_ms"] / 1000.0))
     else:
         said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game." % (
             div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0))
@@ -332,6 +338,9 @@ def summary(div):
     elif bad:
         said.append("The scores first differ at %s: machine %s, replay %s." % (
             bad["what"], _fmt(bad["machine"]), _fmt(bad["replay"])))
+    balls = div.get("balls") or {}
+    if balls and balls["machine"] != balls["replay"]:
+        said.append("The machine logged %d ball ends, the replay %d." % (balls["machine"], balls["replay"]))
     return " ".join(said)
 
 

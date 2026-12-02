@@ -1,0 +1,345 @@
+"""The Emulate tab's Replay a machine game card (PAD-1786).
+
+Pick the zip Grab logs (Network tab) brought back from the machine, pick one of the games in it, and the game is
+played again on a rig of its own: the card it ran, the machine's settings, PAD's mode runtime and modes, and every
+switch fed at the game time it happened (core/machine_replay.py makes the recording; tools/spike2_emu/replayrun.sh
+boots it and swreplay.py feeds it). While it runs the card sets the speed, pauses, jumps on and stops; when it ends
+it shows the machine's mode log beside the replay's and where the two part.
+
+State: the ``mreplay`` key of the ``emulate`` namespace, one dict (``_mr_state``).
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+from ..core import machine_replay as MRP
+from ..plugins.stern import mode_runtime as MRT
+from ..plugins.stern import mode_tryit as MT
+from .tabs.base import rpc
+
+#: the speeds the card offers
+SPEEDS = (0.5, 1.0, 2.0, 4.0)
+#: lines of each mode log the card shows at most
+SHOW_LINES = 400
+#: how often the card reads the replay's state file, ms
+POLL_MS = 500
+
+
+def replay_dir():
+    """Where recordings and replay output go: the temp dir, under a ``spike2_`` name the scratch clean-up knows."""
+    return os.path.join(tempfile.gettempdir(), "spike2_machine_replay")
+
+
+def _wsl(path):
+    return MT._wsl_path(path)
+
+
+def port_title_version(path):
+    """``(title, version)`` from a port's first line (``# godzilla_le 1.16 - ...``), or None."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            line = f.readline()
+    except OSError:
+        return None
+    mm = re.match(r"#\s*(\S+)\s+(\S+)", line)
+    return (mm.group(1), mm.group(2)) if mm else None
+
+
+def modes_stage(game, dest, tryit_stage=None):
+    """A stage of modes for the replay of *game* in *dest*: ``(dest, what)``, *what* a sentence for the card.
+
+    The Modes tab's last Try it stage when it is for this title and version (the modes themselves, so their log
+    can be compared); else PAD's mode runtime and the game's port alone, which still record the replay's switches
+    and scores. ``(None, why)`` when there is no port for the build (no mode can run on it)."""
+    from ..plugins.stern.mode_project import version_key
+    tryit_stage = tryit_stage or MT.stage_dir()
+    port = os.path.join(tryit_stage, MT.PORT_NAME)
+    tv = port_title_version(port)
+    if (tv and tv[0] == game.title and version_key(tv[1]) == version_key(game.version)
+            and os.path.isfile(os.path.join(tryit_stage, MT.OBJECT_NAME))):
+        shutil.copytree(tryit_stage, dest, dirs_exist_ok=True)
+        return dest, "Runs the modes from your last Try it on the Modes tab."
+    port = MRT.port_file(game.title, game.version)
+    obj = MRT.prebuilt_object()
+    if not port or not obj or not os.path.isfile(obj):
+        return None, ("PAD's modes cannot run on %s %s yet, so the replay can feed the switches but cannot record "
+                      "its own game to compare." % (game.title, game.version))
+    os.makedirs(dest, exist_ok=True)
+    shutil.copy2(obj, os.path.join(dest, MT.OBJECT_NAME))
+    shutil.copy2(port, os.path.join(dest, MT.PORT_NAME))
+    return dest, ("Runs PAD's mode runtime without your modes. Use Try it on the Modes tab first to compare the "
+                  "modes too.")
+
+
+def read_log_entries(path):
+    out = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                mm = MRP.LOGLINE.match(line)
+                if mm:
+                    out.append((int(mm.group(1)), mm.group(2), mm.group(3)))
+    except OSError:
+        pass
+    return out
+
+
+def report(rec, out):
+    """The divergence check of a finished replay: the recording folder *rec* and replayrun.sh's --out *out*."""
+    with open(os.path.join(rec, "run.json"), encoding="utf-8") as f:
+        info = json.load(f)
+    with open(os.path.join(rec, "switches.log"), encoding="utf-8", errors="replace") as f:
+        mine = MRP.games_in(f.read())
+    if not mine:
+        raise MRP.ReplayError("The recording has no game in it.")
+    try:
+        with open(os.path.join(out, "pad_input_trace"), encoding="utf-8", errors="replace") as f:
+            theirs = MRP.games_in(f.read())
+    except OSError:
+        theirs = []
+    rgame = theirs[0] if theirs else None
+    rpart = []
+    if rgame:
+        try:
+            with open(os.path.join(out, "mode.log"), encoding="utf-8", errors="replace") as f:
+                rpart = MRP.mode_log_part(f.read(), rgame)
+        except OSError:
+            pass
+    div = MRP.divergence(read_log_entries(os.path.join(rec, "machine_mode.log")), mine[0], rpart, rgame)
+    text = MRP.summary(div)
+    if rgame is None:
+        text = "The replay did not record a game of its own, so only the machine's side is shown. " + text
+    div["text"] = text
+    div["title"] = info.get("started_text", "")
+    return div
+
+
+class MachineReplayMixin:
+    """The card's RPCs. Needs the Emulate tab's ``set``, ``window``, ``_post``, ``_thread``, ``_popen``,
+    ``_cmd_root``, ``_after`` and ``_card``."""
+
+    def _mr_init(self):
+        self._mr = dict(zip="", games=[], sel=None, why="", cards=[], card="", modes="", run=None, report=None,
+                        busy=False)
+        self._mr_logs = None
+        self._mr_proc = None
+        self._mr_paths = None
+        self._mr_push()
+
+    def _mr_push(self, **kw):
+        self._mr.update(kw)
+        self.set(mreplay=dict(self._mr, speeds=list(SPEEDS)))
+
+    # ---- the zip and the game ---------------------------------------------------------------
+    @rpc
+    def mreplay_pick(self):
+        path = self.window.ask_open("emulate_machine_logs", "Pick the logs zip from the machine",
+                                    [("Logs zip", "*.zip"), ("All files", "*.*")])
+        if not path:
+            return ""
+        path = os.path.normpath(path)
+        self._mr_push(zip=path, games=[], sel=None, why="Reading the logs…", cards=[], card="", report=None,
+                      busy=True)
+
+        def run():
+            try:
+                logs = MRP.read_logs(path)
+                why = MRP.why_no_games(logs)
+            except MRP.ReplayError as e:
+                logs, why = None, str(e)
+            self._post(self._mr_read, path, logs, why)
+        self._thread(run)
+        return path
+
+    def _mr_read(self, path, logs, why):
+        if path != self._mr["zip"]:
+            return
+        self._mr_logs = logs
+        games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
+        self._mr_push(games=games, why=why, busy=False)
+        if games:
+            self.mreplay_select(games[-1]["i"])        # the latest game: most often the one asked about
+
+    def _mr_game(self):
+        logs, sel = self._mr_logs, self._mr["sel"]
+        if logs is None or sel is None:
+            return None
+        return next((g for g in logs.games if g.index == sel), None)
+
+    @rpc
+    def mreplay_select(self, index):
+        self._mr["sel"] = int(index)
+        g = self._mr_game()
+        if g is None:
+            return False
+        also = []
+        card = self._card()
+        if card:
+            also.append(card)
+            folder = os.path.dirname(card)
+            try:
+                also += sorted(os.path.join(folder, n) for n in os.listdir(folder)
+                               if n.lower().endswith((".raw", ".img")))
+            except OSError:
+                pass
+        cards = MRP.card_candidates(self._mr_logs, g, also)
+        why = "" if cards else ("Pick the %s %s card image above first: the replay needs the card the machine ran."
+                                % (g.title, g.version))
+        self._mr_push(cards=cards, card=cards[0] if cards else "", why=why)
+        return True
+
+    @rpc
+    def mreplay_card(self, path):
+        if path in self._mr["cards"]:
+            self._mr_push(card=path)
+
+    # ---- the run ----------------------------------------------------------------------------
+    def _mr_running(self):
+        return self._mr_proc is not None and self._mr_proc.poll() is None
+
+    @rpc
+    def mreplay_start(self):
+        g = self._mr_game()
+        if g is None or not self._mr["card"] or self._mr_running():
+            return False
+        base = os.path.join(replay_dir(), time.strftime("%Y%m%d-%H%M%S"))
+        rec, out = os.path.join(base, "rec"), os.path.join(base, "out")
+        try:
+            os.makedirs(out, exist_ok=True)
+            stage, modes = modes_stage(g, os.path.join(base, "stage"))
+            MRP.build_recording(self._mr_logs, g, rec, _wsl(self._mr["card"]), modes_dir=stage)
+        except (OSError, MRP.ReplayError) as e:
+            self._mr_push(why="The replay could not be set up: %s" % e)
+            return False
+        ctl, state = os.path.join(out, "swreplay.ctl"), os.path.join(out, "swreplay.state")
+        open(ctl, "w").close()
+        self._mr_paths = dict(rec=rec, out=out, ctl=ctl, state=state, start_ms=g.start_ms, end_ms=g.end_ms)
+        cmd = self._cmd_root("replayrun.sh", _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
+                             "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
+        try:
+            self._mr_proc = self._popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        stdin=subprocess.DEVNULL)
+        except OSError as e:
+            self._mr_push(why="The replay could not start: %s" % e)
+            return False
+        self._mr_push(modes=modes, report=None, why="",
+                      run=dict(state="starting", line="Taking a free rig and booting the card…", slot=None,
+                               at=0, length=max(1, (g.end_ms - g.start_ms) // 1000), speed=1.0, paused=False,
+                               fed=0, total=g.edges))
+        proc = self._mr_proc
+
+        def read():
+            for raw in iter(proc.stdout.readline, b""):
+                line = raw.decode("utf-8", "replace").strip()
+                if line:
+                    self._post(self._mr_line, proc, line)
+            proc.wait()
+            self._post(self._mr_ended, proc)
+        threading.Thread(target=read, daemon=True).start()
+        self._after(POLL_MS, self._mr_poll, proc)
+        return True
+
+    #: replayrun.sh's step lines, in words for the card
+    _STEPS = ((r"waiting for attract", "Booting the card; the record starts once the game is in attract."),
+              (r"handing the game the record", "Replaying the machine's switches."),
+              (r"the glass at the end", "Replay over; stopping the game."),
+              (r"done \(rig", "Done."),
+              (r"did not start", "The game did not start on the rig."),
+              (r"no rig of its own", "No rig is free. Stop a run on another rig and try again."))
+
+    def _mr_line(self, proc, line):
+        run = self._mr["run"]
+        if proc is not self._mr_proc or run is None:
+            return
+        mm = re.search(r"\] rig (\d+) \(", line)
+        if mm:
+            run["slot"] = int(mm.group(1))
+        for pat, words in self._STEPS:
+            if re.search(pat, line):
+                run["line"] = words
+                if "Replaying" in words:
+                    run["state"] = "running"
+        self._mr_push(run=run)
+
+    def _mr_poll(self, proc):
+        if proc is not self._mr_proc or self._mr["run"] is None:
+            return
+        try:
+            with open(self._mr_paths["state"], encoding="utf-8") as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            st = None
+        if st:
+            run = self._mr["run"]
+            run.update(at=max(0, (int(st.get("at", 0)) - self._mr_paths["start_ms"]) // 1000),
+                       speed=st.get("speed", 1.0), paused=bool(st.get("paused")), fed=st.get("fed", 0),
+                       total=st.get("total", run["total"]))
+            self._mr_push(run=run)
+        if proc.poll() is None:
+            self._after(POLL_MS, self._mr_poll, proc)
+
+    def _mr_ended(self, proc):
+        if proc is not self._mr_proc:
+            return
+        run = self._mr["run"] or {}
+        ok = proc.returncode == 0
+        run["state"] = "done" if ok else "failed"
+        said = run.get("line") or ""
+        if not ok and not said.startswith(("The game did not start", "No rig is free")):
+            run["line"] = "The replay ended early (code %s). Its log is in %s." % (proc.returncode,
+                                                                                    self._mr_paths["out"])
+        self._mr_push(run=run)
+        paths = self._mr_paths
+
+        def check():
+            try:
+                rep = report(paths["rec"], paths["out"])
+                rep["machine"] = rep["machine"][:SHOW_LINES]
+                rep["replay"] = rep["replay"][:SHOW_LINES]
+            except (OSError, ValueError, MRP.ReplayError) as e:
+                rep = dict(text="The two games could not be compared: %s" % e, machine=[], replay=[], scores=[])
+            self._post(lambda: self._mr_push(report=rep))
+        self._thread(check)
+
+    def _mr_ctl(self, line):
+        if not self._mr_running() or not self._mr_paths:
+            return False
+        with open(self._mr_paths["ctl"], "a", encoding="utf-8", newline="\n") as f:
+            f.write(line + "\n")
+        return True
+
+    @rpc
+    def mreplay_speed(self, k):
+        k = float(k)
+        if k not in SPEEDS:
+            return False
+        return self._mr_ctl("speed %g" % k)
+
+    @rpc
+    def mreplay_pause(self):
+        run = self._mr["run"] or {}
+        return self._mr_ctl("resume" if run.get("paused") else "pause")
+
+    @rpc
+    def mreplay_jump(self, seconds):
+        try:
+            s = float(seconds)
+        except (TypeError, ValueError):
+            return False
+        return self._mr_ctl("jump %d" % (self._mr_paths["start_ms"] + int(s * 1000)))
+
+    @rpc
+    def mreplay_stop(self):
+        return self._mr_ctl("stop")
+
+    @rpc
+    def mreplay_open_folder(self):
+        if self._mr_paths and os.path.isdir(self._mr_paths["out"]) and hasattr(os, "startfile"):
+            os.startfile(os.path.dirname(self._mr_paths["out"]))     # noqa: S606 - the user's own folder
+            return True
+        return False

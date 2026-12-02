@@ -114,6 +114,20 @@ if [ -n "$MACHINE" ]; then
         grep -aq "the game exited" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }
         sleep 1
     done
+    # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
+    # in them (the rig keeps it in its NVRAM chip file, which a Grab logs zip cannot carry), so the replay's first
+    # boot opens Guided Setup - and status.sh says attract under it. The machine's switches fed into that menu
+    # walked it instead of playing (PAD-1786's second replay). Leave it by Save & Exit, as every rig job does: the
+    # rows keep the values the machine's settings gave them.
+    . "$RIG/rigjob.sh"
+    GAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")
+    DUMP=$ROOT/dump LIST=$ROOT/dump/tables/$GAME/switch_list.txt
+    sleep 5
+    for i in 1 2 3; do
+        job_guided_setup 2 || break
+        ts "left the first boot's Guided Setup by Save & Exit"
+        sleep 8
+    done
     XOPT=(--machine ${XOPT[@]+"${XOPT[@]}"})
 fi
 ts "handing the game the record"

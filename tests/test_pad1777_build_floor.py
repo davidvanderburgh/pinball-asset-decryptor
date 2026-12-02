@@ -252,3 +252,21 @@ def test_the_chain_cache_reads_a_file_once_until_it_changes(tmp_path, monkeypatc
     second = md5(str(f))
     assert second != first and len(opened) == 2
     assert second == hashlib.md5(b"two!").hexdigest()
+
+
+# -- the screens' pictures are encoded side by side --------------------------------
+
+def test_screens_encoded_side_by_side_match_one_by_one():
+    """The co-op screens' BC3 encodes run in a few threads; the bytes are
+    the same as one after another, and a picture that isn't whole blocks is
+    left to screen() to refuse."""
+    import numpy as np
+
+    from pinball_decryptor.plugins.stern import dds, scene_write
+    rng = np.random.default_rng(7)
+    arts = [rng.integers(0, 255, (32, 48, 4), dtype=np.uint8) for _ in range(5)]
+    arts.append(np.zeros((30, 48, 4), np.uint8))
+    got = scene_write._encode_arts(arts)
+    assert got[:5] == [dds.encode_bc3(a) for a in arts[:5]]
+    assert got[5] is None
+    assert scene_write._encode_arts([arts[0]]) == [dds.encode_bc3(arts[0])]

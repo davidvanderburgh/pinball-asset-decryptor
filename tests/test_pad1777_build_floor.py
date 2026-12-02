@@ -167,3 +167,35 @@ def test_every_bank_of_a_build_shares_one_resolver_probe(tmp_path, monkeypatch):
     BB._table_probe(str(tmp_path / "gone"), str(img), 16)   # never kept unstamped
     BB._table_probe(str(tmp_path / "gone"), str(img), 16)
     assert len(boots) == 4
+
+
+# -- an emulator closes by ending its engine, not by unmapping image.bin -----------
+
+def test_closing_the_engine_ends_it_and_closes_every_view(tmp_path):
+    """Unmapping image.bin's 1.7 GB window page by page took a third of a
+    second an emulator, 18 s of a Godzilla build; ending the engine is one
+    call.  Every view is closed with it, and the engine can't be used after."""
+    import mmap
+
+    import pytest
+    from unicorn import UC_ARCH_ARM, UC_MODE_ARM, UC_PROT_READ
+
+    from pinball_decryptor.plugins.stern.spike2.window import WindowUc
+    card = tmp_path / "card.bin"
+    card.write_bytes(bytes(range(256)) * (mmap.ALLOCATIONGRANULARITY // 256) * 4)
+    with open(card, "rb") as f:
+        mu = WindowUc(UC_ARCH_ARM, UC_MODE_ARM)
+        size = os.path.getsize(card)
+        mu.map_window(0x70000000, size, f, UC_PROT_READ)
+        mu.map_window(0x40000000, size, f, UC_PROT_READ, copy=True)
+        assert bytes(mu.mem_read(0x70000010, 4)) == bytes([16, 17, 18, 19])
+        views = [w.view for w in mu._windows]
+        mu.close()
+        assert all(v.mm.closed for v in views)
+        assert mu._windows == []
+        with pytest.raises(AttributeError):
+            mu.mem_read(0x70000010, 4)          # kept bound method dropped too
+        with pytest.raises(AttributeError):
+            mu.reg_read(0)
+        mu.close()                              # a second close is a no-op
+    card.unlink()                               # nothing holds the file open

@@ -25,6 +25,8 @@ class _FakeMu:
         self.maps = []
         self.unmaps = []
         self.fail = fail
+        self.closed = []
+        self._file = None
 
     # PAD-777: the emulator maps the card through WindowUc (spike2.window)
     def map_window(self, lo, size, fileobj, perms, copy=False):
@@ -33,9 +35,14 @@ class _FakeMu:
         assert not fileobj.closed, "the window needs the open card file"
         self.maps.append((lo, size, perms))
         self.copy = copy
+        self._file = fileobj
 
     def unmap_window(self, lo):
         self.unmaps.append(lo)
+
+    # PAD-1777: closing the engine closes every window's view with it
+    def close(self):
+        self.closed.append(self._file is None or not self._file.closed)
 
     def mem_map(self, addr, size):
         raise AssertionError("paged %#x inside the card window" % addr)
@@ -153,15 +160,17 @@ def test_failure_falls_back_cleanly_and_releases_the_view(card):
 
 def test_close_unmaps_before_dropping_the_buffer(card):
     """Ordering matters twice over: unicorn is pointing straight at the view, and
-    the exported pointer makes the view's close raise until it is dropped
-    (WindowUc.unmap_window does both, in that order).  A wrong order here is a
-    hard crash or a leak."""
+    the exported pointer makes the view's close raise until it is dropped.  The
+    engine is closed whole (WindowUc.close ends it, then closes every view)
+    while the card file is still open; the buffers go after.  A wrong order
+    here is a hard crash or a leak."""
     path, size = card
     emu = _Emu(path, size)
     emu._map_card_window()
     assert emu.mu.maps
     emu.close()
-    assert emu.mu.unmaps == [E.DESC_BASE]
+    assert emu.mu.closed == [True], "the engine closes once, before the card file"
+    assert emu.mu.unmaps == [], "PAD-1777: no page-by-page unmap of the card window"
     assert emu._cardbuf is None and emu._cardf is None
     assert emu._card_lo == emu._card_hi == 0
 

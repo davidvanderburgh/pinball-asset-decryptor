@@ -224,3 +224,112 @@ def test_spike1_runtime_counts_where_the_game_reads_and_drives():
     assert "#define S1_TRANSFER 0" in SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire)
     plug = open(os.path.join(REPO, "pinball_decryptor", "plugins", "stern", "spike1_video_modes.py"), encoding="utf-8").read()
     assert 'TRANSFER + "=pad_transfer"' in plug
+
+
+# ------------------------------------------------------------------------------------- American Pinball (procgame)
+def _proc_health(monkeypatch, tmp_path):
+    """padvm_proc.py's Health on stand-in procgame modules, feeding a stand-in padvm_py.so."""
+    import sys
+    import types
+    calls = []
+
+    class Lib(object):
+        def __getattr__(self, name):
+            return lambda *a: calls.append((name,) + a)
+
+    class GameController(object):
+        def __init__(self):
+            self.events = []
+
+        def process_event(self, event):
+            self.events.append(event)
+
+    class Driver(object):
+        default_pulse_time = 30
+
+        def __init__(self, game, number):
+            self.game, self.number = game, number
+
+        def pulse(self, milliseconds=None):
+            pass
+
+        def future_pulse(self, milliseconds=None, timestamp=0):
+            pass
+
+        def patter(self, on_time=10, off_time=10, original_on_time=0, now=True):
+            pass
+
+        def pulsed_patter(self, on_time=10, off_time=10, run_time=0, now=True):
+            pass
+
+        def schedule(self, schedule, cycle_seconds=0, now=True):
+            pass
+
+        def enable(self):
+            self.schedule(0xFFFFFFFF, 0, True)
+
+    game_mod = types.ModuleType("procgame.game")
+    game_mod.GameController = GameController
+    items = types.ModuleType("procgame.game.gameitems")
+    items.Driver = Driver
+    game_mod.gameitems = items
+    pg = types.ModuleType("procgame")
+    pg.game = game_mod
+    for k, v in (("procgame", pg), ("procgame.game", game_mod), ("procgame.game.gameitems", items)):
+        monkeypatch.setitem(sys.modules, k, v)
+    monkeypatch.setattr(sys, "excepthook", lambda *a: calls.append(("hook0",)))
+    monkeypatch.setenv("PADVM_DIR", str(tmp_path))
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
+    assert src.rstrip().endswith("_install()")
+    g = {"__name__": "padvm_proc_test", "__file__": str(tmp_path / "padvm_proc.py")}
+    exec(compile(src.rstrip()[:-len("_install()")], "padvm_proc.py", "exec"), g)
+    g["Health"](Lib()).install()
+    gc = GameController()
+    coils = {"a": Driver(gc, 4), "b": Driver(gc, 33)}
+    gc.coils = coils
+    return gc, Driver, calls
+
+
+def test_ap_switch_events_and_coil_fires_count_as_the_board_reads_them(monkeypatch, tmp_path):
+    gc, Driver, calls = _proc_health(monkeypatch, tmp_path)
+    for kind, sw in ((1, 7), (2, 7), (3, 9), (4, 9), (5, 7), (6, 0)):     # 5 and 6: DMD frame, timer - no switch
+        gc.process_event({"type": kind, "value": sw})
+    assert len(gc.events) == 6                                           # the game still gets every event
+    a, b, lamp = gc.coils["a"], gc.coils["b"], Driver(gc, 80)
+    a.pulse(); a.pulse(0); a.future_pulse(milliseconds=20); a.patter()
+    b.pulsed_patter(10, 10, 200); b.pulsed_patter(10, 10, 0); b.schedule(0); b.schedule(0xFF, 2); b.enable()
+    lamp.pulse(); lamp.enable()                                          # lamps are drivers too: not counted
+    got = [c for c in calls if c[0] != "say"]
+    assert got == [("padvm_health_switch", 7, 1), ("padvm_health_switch", 7, 0), ("padvm_health_switch", 9, 1),
+                   ("padvm_health_switch", 9, 0),
+                   ("padvm_health_coil", 4, 0), ("padvm_health_coil", 4, 1), ("padvm_health_coil", 4, 0),
+                   ("padvm_health_coil", 4, 1),
+                   ("padvm_health_coil", 33, 0), ("padvm_health_coil", 33, 1), ("padvm_health_coil", 33, 0),
+                   ("padvm_health_coil", 33, 1)]
+
+
+def test_ap_an_error_nothing_caught_is_recorded_then_the_game_s_hook_runs(monkeypatch, tmp_path):
+    import sys
+    gc, Driver, calls = _proc_health(monkeypatch, tmp_path)
+    try:
+        {}["ball_trough"]
+    except KeyError:
+        sys.excepthook(*sys.exc_info())
+    err = [c for c in calls if c[0] == "padvm_health_error"]
+    assert len(err) == 1 and err[0][1].startswith(b"KeyError: 'ball_trough' (test_padvm_health.py line ")
+    assert calls[-1] == ("hook0",)
+
+
+def test_ap_ships_the_health_library_and_counts_before_any_video_mode_check():
+    from pinball_decryptor.plugins.ap import video_modes as AV
+    assert os.path.basename(AV.HEALTH) == "padvm_py.so" and "(RUNTIME, LIBRARY, HEALTH)" in open(
+        AV.__file__.replace(".pyc", ".py"), encoding="utf-8").read()
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
+    body = src[src.index("def _install():"):]
+    assert body.index("_health()") < body.index("read_cfg()")
+    c = open(os.path.join(REPO, "tools", "padvm", "padvm_py.c"), encoding="utf-8").read()
+    for name in ("padvm_health_init", "padvm_health_switch", "padvm_health_coil", "padvm_health_error"):
+        assert "HOOK void %s(" % name in c
+    # the rig's board side (the proof's other instrument) is off unless asked for
+    run = open(os.path.join(REPO, "tools", "ap_emu", "py", "aprun.py"), encoding="utf-8").read()
+    assert '_WIRE = os.environ.get("AP_WIRE_LOG")' in run and "\nif _WIRE:\n" in run

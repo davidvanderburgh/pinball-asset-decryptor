@@ -183,7 +183,7 @@ if [ -n "$FONTS" ]; then
     mkdir -p /game/houdini/assets/dmd/fonts
     mount --bind "$FONTS" /game/houdini/assets/dmd/fonts
 fi
-RUN="runuser -u $AP_USER -- env -i PATH=$(dirname "$GPY"):/usr/local/bin:/usr/bin:/bin HOME=$AP_RIG USER=$AP_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV AP_LOG=$AP_RIG/rig.log AP_TITLE_FILE=$AP_RIG/window_title"
+RUN="runuser -u $AP_USER -- env -i PATH=$(dirname "$GPY"):/usr/local/bin:/usr/bin:/bin HOME=$AP_RIG USER=$AP_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV AP_LOG=$AP_RIG/rig.log AP_TITLE_FILE=$AP_RIG/window_title${AP_WIRE_LOG:+ AP_WIRE_LOG=$AP_WIRE_LOG}"
 if [ -n "$AV" ]; then
     cd "$GM${ADIR#$G}" || exit 1
     \$RUN LD_LIBRARY_PATH=$AP_AV/lib GST_PLUGIN_SYSTEM_PATH=$AP_AV/lib/gstreamer-1.0 \\

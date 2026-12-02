@@ -156,9 +156,10 @@ None of these has a crash handler or a flight recorder today. Each is one landin
 - **Spooky, pinHeck DMD games** (`pinheck/padheck.c`, PIC32, 1 ms tick). There is no file system to write to:
   only the UART monitor. Counts could go there as a `[health]` line once a minute. That is useful only with a
   serial cable attached, so it is low value. Leave it unless asked.
-- **American Pinball and Dutch Pinball** (`tools/padvm/padvm_proc.py` in the game's Python 2.7, and
-  `padvm_py.c`). These run only while a video mode is installed. They have the procgame switch and coil names,
-  so counts go there. The crash handler goes in `padvm_py.c`. Files go next to `padvm.log`.
+- **American Pinball: done (landing 7, below).**
+- **Dutch Pinball** (`tools/padvm/padvm_proc.py` in the game's frozen Python 2.7, and `padvm_py.c`). This runs only
+  while a video mode is installed. The same procgame hooks as American Pinball, in the rules' process
+  (MainProcess) only.
 - **Chicago Gaming** (`plugins/cgc/vm_cgc_runtime.h`, per frame on emumm's main loop). It reads switches by WPC
   number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
   somewhere that survives a reboot (the game folder) to be any use after a crash.
@@ -312,3 +313,35 @@ against the log, cut at the game's reboot after the crash.
 - **Crash record:** `SIGSEGV, up 142 s, sent by another program`, with the last 16 switch edges. Game of Thrones
   has no SIGSEGV handler of its own, so the game died and the rig's loop started it again; its first line then read
   "crash records on (1 from before)".
+
+## American Pinball (landing 7)
+
+The game is SkeletonGame on procgame, in its own Python. `padvm_proc.py` (put in the game by the video mode's
+loader on the machine, or run by the preloaded `padvm_py.so` on the rig) now starts the health counts before it
+looks for a video mode. The counts and files are `padvm_health.h`'s, in `padvm_py.so`, reached through ctypes;
+on the machine the build copies `padvm_py.so` next to `padvm_proc.py` in `pad/vm`.
+
+- **Switches.** Each switch event procgame hands the game (`GameController.process_event`, closed or open,
+  debounced or not).
+- **Coils.** Each Driver call that fires one of the game's coils (`game.coils`; lamps are drivers too and are not
+  counted). `pulse` and `future_pulse` are a pulse, or held when 0 ms is asked for. `patter` is held.
+  `pulsed_patter` is a pulse, or held with no run time. `schedule` (and `enable`) is held with no end and a pulse
+  otherwise; an empty schedule turns the coil off and is not counted. The board's own rules (flippers,
+  slingshots) fire with no call from the game, so they are not counted.
+- **Crashes.** The signal handler is the shared one. A Python error nothing in the game caught has no signal, so
+  `sys.excepthook` writes a `[crash]` block naming the error and the file, line and function, then hands on to
+  the game's own hook.
+- **Files:** `pad/vm/pad_health.log` and `pad/vm/pad_crash.log`, next to `padvm.log`.
+
+### Proof (Houdini 21.10.25, hidden and muted, slot 6)
+
+The rig's other instrument is the fake P-ROC's own wire log (`AP_WIRE_LOG`, in `tools/ap_emu/py/aprun.py`): every
+driver call it takes and every switch event it hands the game. Coined, started, tapped 8 switches 3 times, waited
+past the 60 s file, then sent SIGSEGV.
+
+- **All 9 coils that fired equal the wire** (213 pulses and holds), and **all 14 switches equal the wire** (72
+  edges), on and off. 0 differences. The game has 36 coils.
+- **Crash record:** `SIGSEGV, up 131 s, sent by another program`, with the last 16 switch edges. The game's own
+  SIGSEGV handler (pygame's) then hung the game until the rig stopped it. That handler is the game's and runs
+  the same without us.
+

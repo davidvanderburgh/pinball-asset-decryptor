@@ -95,6 +95,7 @@ if [ -f /dump/pad_crashes/counts ]; then
   tail -n 1 /dump/pad_crashes/starts.log 2>/dev/null | sed "s/^/crashes start /"
 fi
 [ -f /run/pad-health.now ] && sed "s/^/health /" /run/pad-health.now
+[ -f /run/pad-rec.now ] && sed "s/^/rec /" /run/pad-rec.now
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
@@ -253,7 +254,7 @@ def _crash_rows(counts, newest, last_start, now):
 def parse_status(text, bluetooth_installed='', now=None):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
-    got, wifi, disks, pad, health = {}, {}, [], [], []
+    got, wifi, disks, pad, health, rec = {}, {}, [], [], [], {}
     counts, newest, last_start = {}, {}, ""
     for line in (text or '').splitlines():
         a = line.split(None, 1)
@@ -289,6 +290,10 @@ def parse_status(text, bluetooth_installed='', now=None):
                 last_start = b[1]
         elif key == 'health':
             health.append(rest)
+        elif key == 'rec':
+            b = rest.split(None, 1)
+            if len(b) == 2:
+                rec[b[0]] = b[1].strip()
     rows = []
     game = got.get('game', '').split('/')[0]
     if game:
@@ -317,7 +322,10 @@ def parse_status(text, bluetooth_installed='', now=None):
     rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
-    rows += health_rows(health)
+    # PAD-1802: the recorder's rows go with the health numbers, before what taking them costs
+    sampled, recorded = health_rows(health), recorder_rows(health, rec)
+    cost = [r for r in sampled if r[0] == 'Taking these numbers']
+    rows += [r for r in sampled if r[0] != 'Taking these numbers'] + recorded + cost
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",
     # and "see at a glance that my bluetooth plugin is installed"): one line a feature, a list the pages bullet.
     # Remote access is always one of them: the status was read over it.
@@ -468,6 +476,73 @@ def health_rows(lines):
     self_us = _num(sample, 'self')
     if self_us is not None:
         rows.append(('Taking these numbers', 'costs %.2f%% of the processor' % (self_us / 1e5)))
+    return rows
+
+
+def _recorder_numbers(sample, rec):
+    """PAD-1802: the flight recorder's totals since the game started, from the health sample's ``s`` line when it
+    has them, else from the recorder's own status file (a card with remote access and none of PAD's modes).
+    ``None`` when neither has them."""
+    def nums(text, n):
+        parts = (text or '').split('/')
+        return [int(x) for x in parts] if len(parts) == n and all(x.isdigit() for x in parts) else None
+
+    coils = nums(sample.get('coils'), 3)
+    if coils:
+        faults = nums(sample.get('faults'), 2) or [0, 0]
+        lost = nums(sample.get('rec'), 4) or [0, 0, 0, 0]
+        top = sample.get('coil', '-')
+        edges = _num(sample, 'edges')
+        return {'fires': coils[0], 'rules': coils[1], 'top': '' if top == '-' else top, 'edges': edges,
+                'faults': faults[0], 'retries': faults[1], 'lost_bytes': lost[0], 'dropped': lost[1]}
+    if not rec.get('coil_fires', '').isdigit():
+        return None
+    def n(key):
+        v = rec.get(key, '')
+        return int(v) if v.isdigit() else 0
+    top = rec.get('coil_top', '-')
+    return {'fires': n('coil_fires'), 'rules': n('coil_rules'), 'top': '' if top == '-' else top,
+            'edges': n('switch_edges'), 'faults': n('faults'), 'retries': n('retries'),
+            'lost_bytes': n('lost_bytes'), 'dropped': n('dropped_records')}
+
+
+def recorder_rows(health_lines, rec):
+    """PAD-1802: the Network tab's rows for the flight recorder's coil, switch and fault counts, and what it lost.
+    *health_lines* are the health file's lines, *rec* the recorder's status file as ``{name: value}``."""
+    sample, _ = parse_health(health_lines)
+    got = _recorder_numbers(sample, rec or {})
+    if got is None:
+        return []
+    rows = []
+    said = '%s since the game started' % _count(got['fires'], 'fire')
+    if got['rules']:
+        said += ', and %d by a switch (flippers, slingshots)' % got['rules']
+    said += '.'
+    busiest = []
+    for item in got['top'].split(','):
+        where, _, times = item.partition(':')
+        board, _, coil = where.partition('.')
+        if board.isdigit() and coil.isdigit() and times.isdigit():
+            busiest.append('board %s coil %s (%s)' % (board, coil, times))
+    if busiest:
+        said += ' Fired most: %s.' % ', '.join(busiest)
+    rows.append(('Coils', said))
+    if got['edges'] is not None:
+        rows.append(('Switch changes', '%d since the game started' % got['edges']))
+    if got['faults'] or got['retries']:
+        bits = []
+        if got['faults']:
+            bits.append(_count(got['faults'], 'board fault'))
+        if got['retries']:
+            bits.append(_count(got['retries'], 'resent command'))
+        rows.append(('Board faults', '%s since the game started' % ' and '.join(bits)))
+    else:
+        rows.append(('Board faults', 'None since the game started'))
+    if got['lost_bytes'] or got['dropped']:
+        rows.append(('Flight recorder', 'Missed %s of board traffic and %s' % (
+            _human(got['lost_bytes']), _count(got['dropped'], 'record'))))
+    else:
+        rows.append(('Flight recorder', 'Nothing missed'))
     return rows
 
 

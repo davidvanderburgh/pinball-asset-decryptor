@@ -381,10 +381,18 @@ static struct board boards[64];
 static u32 census_n[65][256], census_b[65][256];
 static u32 bus_bytes;
 
+/* PAD-1802: running totals since the game opened the bus, for the health numbers (pad_rec_counts) and the status
+ * file. Written by the recorder's thread only; a reader takes each u32 whole. Coils past index COIL_IDS are in the
+ * totals but not counted one by one. */
+#define COIL_IDS 32u
+static u32 coil_n[64][COIL_IDS];
+static volatile u32 n_fire, n_rule, n_off, n_edges, n_faults, n_retries;
+
 static void fault(u32 ms, unsigned node, unsigned cmd, unsigned what, u32 detail)
 {
     struct board *b = &boards[node & 63];
     b->faulted = 1;
+    n_faults++;
     b->faults_all++;
     if (ms - b->faults_ms > 60000u) {         /* a minute's worth one by one, then counted */
         unsigned i;
@@ -424,6 +432,7 @@ static void switch_scan(u32 ms, unsigned node, const u8 *req, const u8 *rep)
         for (bit = 0; bit < 8; bit++)
             if (d >> bit & 1u) {
                 unsigned lv = bits[c] >> bit & 1u;
+                n_edges++;
                 emit(ms, K_SWITCH, node, c * 8 + bit, lv, 0);
                 if (node < CNT_NODES) {
                     if (sw_n[node][c * 8 + bit][lv] < 0xffffu) sw_n[node][c * 8 + bit][lv]++;
@@ -445,13 +454,19 @@ static void coil(u32 ms, const u8 *p, u32 n)
 {
     unsigned node = p[0] & 0x3f;
     if (p[2] == 0x40 && (p[1] == 0x03 || (p[1] == 0x0b && n >= 13))) coil_count(ms, node, p[3]);
-    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13)
+    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13) {
+        n_fire++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_FIRE | (u32)p[4] << 8 | (u32)p[7] << 16,
              ((u32)p[5] | (u32)p[6] << 8) | ((u32)p[8] | (u32)p[9] << 8) << 16);
-    else if (p[2] == 0x40 && p[1] == 0x03)
+    } else if (p[2] == 0x40 && p[1] == 0x03) {
+        n_rule++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_RULE, 0);
-    else if (p[2] == 0x4d && p[1] == 0x03)
+    } else if (p[2] == 0x4d && p[1] == 0x03) {
+        n_off++;
         emit(ms, K_COIL, node, p[3], C_OFF, 0);
+    }
 }
 
 /* ---- the exchange: a request, then what came back before the next one ---- */
@@ -510,7 +525,10 @@ static void request(u32 ms, const u8 *p, u32 n)
     if ((p[0] & 0x80) && last_req_len == n && boards[node].faulted) {
         u32 i = 0;
         while (i < n && p[i] == last_req[i]) i++;
-        if (i == n) emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        if (i == n) {
+            n_retries++;
+            emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        }
     }
     mem_copy(req, p, n);
     req_len = n;
@@ -659,22 +677,96 @@ __attribute__((visibility("default"))) void pad_rec_text(unsigned tag, const cha
 
 __attribute__((visibility("default"))) void pad_rec_flush(void) { flush_wanted = 1; }
 
+/* PAD-1802: the totals since the game opened the bus, for the mode runtime's health numbers. size first (the
+ * caller's sizeof), so fields can be added later; fills what both sides know and returns the size it filled.
+ * top[] holds the coils fired most (fires and fires by rule), busiest first: node << 8 | index, then the count. */
+struct pad_rec_counts {
+    u32 size;
+    u32 fires, rules, offs, edges, faults;    /* coil fires, fires by rule, offs; switch edges; board faults (no
+                                               * answer, short answer, bad checksum, error status, lost frames) */
+    u32 retries;                              /* requests the game sent again */
+    u32 lost_bytes, dropped, throttled;       /* the recorder's own: ring bytes lost, records dropped, rate-capped */
+    u32 written_bytes, bus_bytes;
+    u32 ntop, top_id[8], top_n[8];
+};
+__attribute__((visibility("default"))) u32 pad_rec_counts(struct pad_rec_counts *c)
+{
+    struct pad_rec_counts o;
+    u32 node, i, j, want;
+    if (!c || c->size < 4) return 0;
+    want = c->size < sizeof o ? c->size : (u32)sizeof o;
+    mem_zero(&o, sizeof o);
+    o.size = want;
+    o.fires = n_fire;
+    o.rules = n_rule;
+    o.offs = n_off;
+    o.edges = n_edges;
+    o.faults = n_faults;
+    o.retries = n_retries;
+    o.lost_bytes = lost_bytes;
+    o.dropped = dropped_recs + marks_lost;
+    o.throttled = throttled;
+    o.written_bytes = written_bytes;
+    o.bus_bytes = bus_bytes;
+    for (node = 0; node < 64; node++)
+        for (i = 0; i < COIL_IDS; i++) {
+            u32 n = coil_n[node][i];
+            if (!n) continue;
+            for (j = o.ntop; j > 0 && o.top_n[j - 1] < n; j--)
+                if (j < 8) { o.top_n[j] = o.top_n[j - 1]; o.top_id[j] = o.top_id[j - 1]; }
+            if (j < 8) {
+                o.top_n[j] = n;
+                o.top_id[j] = node << 8 | i;
+                if (o.ntop < 8) o.ntop++;
+            }
+        }
+    mem_copy(c, &o, want);
+    return want;
+}
+
 /* ---- to the card ---- */
-static void put_u(char *b, u32 *k, const char *label, u32 v)
+static void put_digits(char *b, u32 *k, u32 v)
 {
     char d[12];
     int n = 0;
-    while (*label) b[(*k)++] = *label++;
     do { d[n++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (n) b[(*k)++] = d[--n];
+}
+
+static void put_u(char *b, u32 *k, const char *label, u32 v)
+{
+    while (*label) b[(*k)++] = *label++;
+    put_digits(b, k, v);
     b[(*k)++] = '\n';
 }
 
-static void status_write(void)
+/* PAD-1802: "coil_top <board>.<coil>:<fires>,..." - the 5 coils fired most, as the health line has them */
+static void put_top(char *b, u32 *k)
 {
-    char b[512];
+    struct pad_rec_counts c;
+    const char *label = "coil_top ";
+    u32 i;
+    mem_zero(&c, sizeof c);
+    c.size = sizeof c;
+    pad_rec_counts(&c);
+    while (*label) b[(*k)++] = *label++;
+    for (i = 0; i < c.ntop && i < 5; i++) {
+        if (i) b[(*k)++] = ',';
+        put_digits(b, k, c.top_id[i] >> 8);
+        b[(*k)++] = '.';
+        put_digits(b, k, c.top_id[i] & 0xff);
+        b[(*k)++] = ':';
+        put_digits(b, k, c.top_n[i]);
+    }
+    if (!c.ntop) b[(*k)++] = '-';
+    b[(*k)++] = '\n';
+}
+
+#define STATUS_ROOM 768u
+
+static u32 status_text(char *b)                /* b holds STATUS_ROOM; the text's length */
+{
     u32 k = 0;
-    int fd;
     put_u(b, &k, "format ", FORMAT);
     put_u(b, &k, "ms ", now_ms());
     put_u(b, &k, "bus_bytes ", bus_bytes);
@@ -685,7 +777,21 @@ static void status_write(void)
     put_u(b, &k, "thread_us ", thread_us);
     put_u(b, &k, "written_bytes ", written_bytes);
     put_u(b, &k, "writes ", writes);
-    fd = real_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    put_u(b, &k, "coil_fires ", n_fire);
+    put_u(b, &k, "coil_rules ", n_rule);
+    put_u(b, &k, "coil_offs ", n_off);
+    put_u(b, &k, "switch_edges ", n_edges);
+    put_u(b, &k, "faults ", n_faults);
+    put_u(b, &k, "retries ", n_retries);
+    put_top(b, &k);
+    return k;
+}
+
+static void status_write(void)
+{
+    char b[STATUS_ROOM];
+    u32 k = status_text(b);
+    int fd = real_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     real_write(fd, b, k);
     real_close(fd);
@@ -2072,6 +2178,17 @@ __attribute__((visibility("default"))) long read(int fd, void *b, ulong n)
     return r;
 }
 
+#ifndef PADREC_TEST
+/* PAD-1802: the same functions under names of their own. PAD's mode runtime re-points some of the game's own calls
+ * (the NVRAM chip copy, PAD-1808) and hands them on to these, so they still pass through the recorder: RTLD_NEXT from
+ * the runtime would skip the recorder, which comes before it in LD_PRELOAD. */
+__attribute__((visibility("default"), alias("open"))) int pad_rec_open(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("open64"))) int pad_rec_open64(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("close"))) int pad_rec_close(int fd);
+__attribute__((visibility("default"), alias("write"))) long pad_rec_write(int fd, const void *b, ulong n);
+__attribute__((visibility("default"), alias("read"))) long pad_rec_read(int fd, void *b, ulong n);
+#endif
+
 #ifdef PADREC_TEST
 /* tests/test_pad_rec.py: the decoder fed by hand, with its records read back */
 void test_tx(u32 ms, const u8 *b, u32 n) { tx_bytes(ms, b, n); }
@@ -2092,6 +2209,7 @@ void test_mark(unsigned node, u32 ms)
     marks_take();
 }
 void test_clear(void) { nrecs = 0; }
+void test_status(char *b) { b[status_text(b)] = 0; }   /* PAD-1802: b holds STATUS_ROOM + 1 */
 /* the crash records, armed by hand (the test program is not called "game"), with the heartbeat from the bus */
 void test_crash_arm(void) { resolve(); readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1); cr_arm(); }
 void test_beat(void) { cr_bus_beat(); }

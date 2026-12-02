@@ -8351,7 +8351,7 @@ PAD_SEGV_REPORT=0`.
 
 Every card with PAD's modes records the switches of its games, so a game played on the machine can be
 played again on the emulator (the Emulate tab's **Replay a machine game**). It is on by default; a port's
-`value input_trace 0` turns it off. Spike 2 only for now: Spike 3 says `input trace: off` in mode.log.
+`value input_trace 0` turns it off. Spike 2 and, since PAD-1804, Spike 3 (its trace adds a `[swmap]` line).
 
 - **What.** Every switch edge the game's switch drain sees (playfield, cabinet buttons, coin door, tilt),
   stamped with `pm_ms()`, the clock mode.log is stamped with. On the emulator that is the game's own
@@ -8374,7 +8374,10 @@ played again on the emulator (the Emulate tab's **Replay a machine game**). It i
 ```
 
 `[swstate]` is every switch closed as the game starts (the troughs, the coin door); a replay holds those
-before it feeds the edges. `ball_end` counts the game's ball ends (a tilted ball can count twice). The
+before it feeds the edges. On Spike 3 a `[swmap] 243017 ms 60:8.35,62:8.40,...` line follows it, and is written
+again at each ball's end and at the game's end: each switch the game has seen, as `id:board.bit`, where it
+comes in on the machine (board 0 is the CPU board, the others node boards). The Spike 3 rig sets switches by
+board and bit, so a replay there needs it; a trace with that line is a Spike 3 game. `ball_end` counts the game's ball ends (a tilted ball can count twice). The
 game's own random numbers are not recorded: a replay feeds the same switches at the same times, and where
 the game picks something at random its mode log parts from the machine's. The divergence check shows
 where.

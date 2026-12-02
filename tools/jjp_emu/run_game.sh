@@ -82,6 +82,10 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
         cp -f "$JJP_MODS_DIR"/* "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
     fi
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
+    # PAD-1817: no mode card here, so no build.json beside the modes for the
+    # input trace to name the version from; it reads the image's instead
+    GAMEVER=$(jjp_version)
+    [ -n "$GAMEVER" ] && MODS_ENV="$MODS_ENV; export PAD_GAME_VERSION='$GAMEVER'"
     # proof runs only: start a game mode from a switch (jjpmodes.c, test_hook)
     [ -n "${JJP_MODS_TEST_GAMEMODE:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TEST_GAMEMODE='$JJP_MODS_TEST_GAMEMODE' JJP_MODS_TEST_SWITCH='${JJP_MODS_TEST_SWITCH:-}'"
     # ...and end it from another (PAD-1354; passed into the game since PAD-1512)

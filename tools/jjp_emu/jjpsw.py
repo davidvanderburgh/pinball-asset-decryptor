@@ -118,6 +118,21 @@ from tkinter import ttk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpball                                                   # noqa: E402
 
+
+def rig_use(what):
+    """The rig lock (PAD-1814): padpath.sh's jjp_rig_use, asked before a
+    driver presses switches in the running game. False when another ticket
+    holds the JJP rig - two sessions' drivers pressing in one game gave it
+    extra balls and presses (PAD-1800/1805). True with nothing to ask (no
+    bash): the lock lives with the shell rig."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        r = subprocess.run(["bash", "-c", '. "$0/padpath.sh" && jjp_rig_use "$1"', here, what],
+                           stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return r.returncode == 0
+
 # Smooth playfield scaling needs Pillow.  Without it the photo shows at native
 # size (still letterbox-centred in a resizable window); markers stay aligned
 # either way, and the UI says once how to enable scaling.

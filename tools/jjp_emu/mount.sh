@@ -30,6 +30,8 @@ if [ "${1:-}" = "--root-only" ]; then ROOT_ONLY=1; shift; fi
 JJP_ISO=${JJP_ISO:-${1:-}}
 export JJP_ISO
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "mount" || exit 75
 
 [ "$(id -u)" = "0" ] || { echo "mount.sh: must run as root" >&2; exit 2; }
 

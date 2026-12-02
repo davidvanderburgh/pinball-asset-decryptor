@@ -302,6 +302,7 @@ static int load_code(pm_t *m);
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
 static int vm_playing(const pm_t *m);
 static void vmj_key(pm_t *m, const char *k, const char *v), vm_begin(pm_t *m), vm_tick(pm_t *m), vm_install(void);
+static void vm_ball_came(int si);
 static int vm_load_files(pm_t *m), vm_swallow(int si, unsigned a), vm_wants_music(void);
 static void vm_make_sounds(void), vm_watch(void);
 static int vm_last_sw = -1; static long vm_last_sw_at;
@@ -4043,6 +4044,7 @@ static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
     vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
+    pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     test_hook(si);
     stock_on_switch(si);

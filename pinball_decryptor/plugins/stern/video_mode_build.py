@@ -268,9 +268,10 @@ def wait_banner(doc):
 
 def hud_spec(title):
     """PAD-1801: the mode's HUD object (assets.json "hud", :mod:`.mode_hud`): its title, SHOOT THE SCOOP and its
-    badge, which the runtime shows only while the play waits for the ball. Kept off the progress panel: a video
+    badge (VIDEO MODE on two lines where a timer's seconds would be), which the runtime shows only while the play waits for the ball. Kept off the progress panel: a video
     mode has no shots to count towards it."""
-    return {"title": title, "line": "SHOOT THE SCOOP", "timer": {"label": title}, "progress": False}
+    return {"title": title, "line": "SHOOT THE SCOOP", "timer": {"label": title, "words": "VIDEO MODE"},
+            "progress": False}
 
 
 def prompt_font():

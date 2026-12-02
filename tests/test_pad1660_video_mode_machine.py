@@ -66,7 +66,7 @@ def test_build_writes_the_code_mode(tmp_path):
     assert got["fonts"] == [] and stamp["pictures"] == len(names)
     assert "#define VM_OP_WAIT_BANNER 0" in data
     # PAD-1801: its HUD object (title, SHOOT THE SCOOP, its badge), kept off the progress panel
-    assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR"},
+    assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR", "words": "VIDEO MODE"},
                         "progress": False}
     # a code mode to every route; the set goes beside mode.so; the Modes tab lists it as the video mode it is
     assert SLUG in CM.code_slugs(str(proj))

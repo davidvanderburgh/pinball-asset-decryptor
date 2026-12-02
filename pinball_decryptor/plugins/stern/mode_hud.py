@@ -24,7 +24,9 @@ name (:func:`hud_names`):
 * ``_C1`` .. ``_C3`` ``_Label`` / ``_Value`` / ``_Sub`` - the three counters;
 * ``_Award`` and ``_AwardSub`` - a big line for a moment (a jackpot, a head severed);
 * ``_Timer`` - the badge (``_Timer_Panel``, ``_Timer_Icon``) and its seconds (``_Timer_Num``), in the
-  stock BATTLE badge's slot (y 267), under the counters; ``_Timer2`` the same badge one slot down (y 376),
+  stock BATTLE badge's slot; or, when the timer spec names ``words`` (PAD-1801: a waiting video mode's
+  VIDEO MODE), those words on one or two lines in the number box (``_Timer_Words``) and no number; it sits
+  (y 267) under the counters; ``_Timer2`` the same badge one slot down (y 376),
   shown instead while one of the game's battles has its BATTLE badge up (PAD-347: a mode keeps running
   beside the game's own, its words aside);
 * ``_Gauge`` - a label and N pips on the right edge, each an ``_On`` and an ``_Off`` picture
@@ -711,10 +713,14 @@ def hud_group(p, ids, slug, spec, fonts, art, textures):
     if timer:
         panel = badge_panel(art["panel"], art["font"], timer.get("label") or title)
         disc = badge_disc(art["disc"], badge_icon(spec, timer))
+        words = (timer.get("words") or "").strip()
         tk = [_bitmap_node(p, ids, names["Timer"] + "_Panel", panel, -21.0, 267.0, textures),
               _bitmap_node(p, ids, names["Timer"] + "_Icon", disc, 0.0, 281.8, textures),
-              _text_node(p, ids, names["Timer_Num"], "00", (p.font[0], p.font[1]), 68.6, 295.4,
+              _text_node(p, ids, names["Timer_Num"], " " if words else "00", (p.font[0], p.font[1]), 68.6, 295.4,
                          (18.0, -2.0, 98.0, 67.2), tail=tuple(p.text_tail))]
+        if words:                                  # PAD-1801: words in the number box in place of the seconds
+            tk.append(_bitmap_node(p, ids, names["Timer"] + "_Words", badge_ready(art["font"], words), READY_X,
+                                   READY_Y, textures))
         kids.append(_group_node(p, ids, names["Timer"], tk, 0.0, TIMER_DY))
         tk2 = [_bitmap_node(p, ids, names["Timer2"] + "_Panel", panel, -21.0, 267.0, textures),
                _bitmap_node(p, ids, names["Timer2"] + "_Icon", disc, 0.0, 281.8, textures),

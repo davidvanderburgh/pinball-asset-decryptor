@@ -144,6 +144,7 @@ static unsigned long lit_hold_until;                               /* PAD-503's,
 static int chg_refuses(void) { return 0; }                         /* PAD-630's, not under test here */
 static void chg_began(void) {}
 static void hl_refused(void) {}                                   /* PAD-1789's health numbers, not under test here */
+static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio) {}   /* PAD-1787's flight recorder, not under test here */
 static void bd_other_began(void) {}                                /* PAD-658's backdrop, not under test here */
 void pm_clip_stop(void) { printf("STOP\n"); clip.on = 0; }
 """ + _lift(src, "static void clip_other_began(void)\n{") + "\n" + _lift(src, "int pm_begin(void)\n{") + "\n" + \

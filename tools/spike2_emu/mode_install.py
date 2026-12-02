@@ -226,7 +226,7 @@ def inspect(card):
 
 
 def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=(), assets=(),
-            extras=(), bundle=None):
+            extras=(), bundle=None, rec=None):
     """Put mode.so + mode.cfg (+ game.port) on p2 and hook game_monitor. Idempotent.
     A port left on p2 by an earlier install is removed when this one brings none.
 
@@ -246,7 +246,10 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
 
     ``bundle`` (PAD-432): the project's modes file (:data:`BUNDLE_FILE`), placed when p2 has room
     for it beside the rest; when it has not, the modes are installed without it and
-    :data:`LEFT_OFF` says why (an install never fails for want of it)."""
+    :data:`LEFT_OFF` says why (an install never fails for want of it).
+
+    ``rec`` (PAD-1787): the flight recorder's file, placed as ``modehook.REC_SO``; the hooked
+    game_monitor loads it first when it is there. An install without it leaves the card's own."""
     global LEFT_OFF
     LEFT_OFF = ""
     mk.need_tools("debugfs", "e2fsck")
@@ -272,6 +275,8 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
             raise mk.Refused("%s is not a code mode's <slug>.assets or <slug>.padgfx - nothing has been written"
                              % os.path.basename(a))
     given = [so_path] + ([cfg_path] if cfg_path else []) + ([port_path] if port_path else [])
+    if rec:
+        given.append(rec)
     if bundle and not os.path.isfile(bundle):
         raise mk.Refused("%s is not a file - nothing has been written" % bundle)
     for p in given + extra_cfgs + assets + extras:
@@ -302,7 +307,8 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     for (name, _mode), p in zip(EXTRA_CFGS, extra_cfgs):
         with open(p, "rb") as f:
             payload[name] = f.read()
-    need = sum(len(b) for b in payload.values()) + len(mon_after)
+    rec_data = open(rec, "rb").read() if rec else None
+    need = sum(len(b) for b in payload.values()) + len(mon_after) + len(rec_data or b"")
     if bundle:
         size = os.path.getsize(bundle)
         if need + size > free - mk.P2_FREE_MARGIN:
@@ -343,6 +349,19 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         cmds.append("rm " + mk.dq(mon_path))
         cmds += ["write %s %s" % (mk.dq(p), mk.dq(MODE_DIR + "/" + n)) for (p, n, _m) in staged]
         cmds.append("write %s %s" % (mk.dq(p_mon), mk.dq(mon_path)))
+        if rec_data is not None:
+            rec_dir = os.path.dirname(modehook.REC_SO)
+            p_rec = os.path.join(stage, "pad-rec.so")
+            with open(p_rec, "wb") as f:
+                f.write(rec_data)
+            if not mk.debugfs_exists(ref, rec_dir):
+                cmds.append("mkdir " + mk.dq(rec_dir))
+            if mk.debugfs_exists(ref, modehook.REC_SO):
+                cmds.append("rm " + mk.dq(modehook.REC_SO))
+            cmds.append("write %s %s" % (mk.dq(p_rec), mk.dq(modehook.REC_SO)))
+            cmds += ["set_inode_field %s mode 0100755" % mk.dq(modehook.REC_SO),
+                     "set_inode_field %s uid 0" % mk.dq(modehook.REC_SO),
+                     "set_inode_field %s gid 0" % mk.dq(modehook.REC_SO)]
         cmds += ["set_inode_field %s mode 040755" % mk.dq(MODE_DIR),
                  "set_inode_field %s uid 0" % mk.dq(MODE_DIR),
                  "set_inode_field %s gid 0" % mk.dq(MODE_DIR)]
@@ -364,18 +383,26 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
             raise mk.Refused("%s read back from p2 differs from what was written" % name)
     if mk.debugfs_cat(ref, mon_path) != mon_after:
         raise mk.Refused("%s read back from p2 differs from what was written" % mon_path)
+    if rec_data is not None and mk.debugfs_cat(ref, modehook.REC_SO) != rec_data:
+        raise mk.Refused("%s read back from p2 differs from what was written" % modehook.REC_SO)
     mk.write_p2_sidecar(card)
     return sorted(payload)
 
 
 def remove(card, workdir=None):
-    """Take the mode off and restore game_monitor - the exact inverse of install."""
+    """Take the mode off and restore game_monitor - the exact inverse of install.
+
+    PAD-1787: except where the flight recorder has another owner on the card (remote access or the remote
+    buttons): there the start-up block stays, so the recorder still loads. Every line of it is guarded by its
+    file, so with the mode library gone the game starts as it would with the block of remote access alone."""
     mk.need_tools("debugfs", "e2fsck")
     ref, _off = _ref(card)
     mon_path = mk.p2_file(ref, GAME_MONITOR)          # past a link (PAD-742)
     mon_before = mk.debugfs_cat(ref, mon_path)
     st = mk.debugfs_stat(ref, mon_path)
-    mon_after = modehook.strip_hook(mon_before).encode("utf-8")
+    keep_block = mk.debugfs_exists(ref, modehook.REC_SO) and any(
+        mk.debugfs_exists(ref, p) for p in (modehook.DROPBEAR, modehook.BUTTONS_SO))
+    mon_after = mon_before if keep_block else modehook.strip_hook(mon_before).encode("utf-8")
     _clean(ref, card, "before the removal")
 
     present = {e[4] for e in mk.debugfs_ls(ref, MODE_DIR)} \
@@ -409,8 +436,9 @@ def remove(card, workdir=None):
     if mk.debugfs_exists(ref, MODE_DIR):
         raise mk.Refused("%s is still on p2 after the removal" % MODE_DIR)
     back = mk.debugfs_cat(ref, mon_path)
-    if modehook.has_hook(back):
-        raise mk.Refused("%s still carries the mode hook after the removal" % mon_path)
+    if modehook.has_hook(back) != keep_block:
+        raise mk.Refused("%s %s the mode hook after the removal"
+                         % (mon_path, "lost" if keep_block else "still carries"))
     mk.write_p2_sidecar(card)
     return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIXES) or scene_name_ok(n))
 
@@ -443,6 +471,7 @@ def main(argv=None):
     p.add_argument("--port", help="the SDK runtime's port file for this game (item 134)")
     p.add_argument("--bundle", help="the project's modes file (PAD-432), for another project to "
                                     "load them from this card; left off when p2 has no room")
+    p.add_argument("--rec", help="the flight recorder (PAD-1787), placed as " + modehook.REC_SO)
     p.add_argument("--workdir")
     p = sub.add_parser("remove")
     p.add_argument("card")
@@ -453,7 +482,8 @@ def main(argv=None):
     try:
         if a.cmd == "install":
             names = install(a.card, a.so, a.cfg[0] if a.cfg else None, a.port, a.workdir,
-                            extra_cfgs=a.cfg[1:], assets=a.asset, extras=a.file, bundle=a.bundle)
+                            extra_cfgs=a.cfg[1:], assets=a.asset, extras=a.file, bundle=a.bundle,
+                            rec=a.rec)
             print("[mode] installed %s into %s and hooked %s%s"
                   % (", ".join(names), MODE_DIR, GAME_MONITOR,
                      "; " + LEFT_OFF if LEFT_OFF else ""))

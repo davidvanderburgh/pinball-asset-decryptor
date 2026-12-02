@@ -2083,7 +2083,7 @@ class SshMachine(Machine):
     def _restart_why(self, what):
         """PAD-1788: a line for the card's crash records, left just before a restart: the game's next start reads
         it and says it was restarted by Send to machine or from PAD, not stopped from outside. Nothing on a
-        card without PAD's mode runtime (no /dump/pad_crashes). Set ``restart_why = "app"`` before a restart
+        card without PAD's flight recorder (no /dump/pad_crashes). Set ``restart_why = "app"`` before a restart
         from the Network tab; anything else is Send's."""
         why = getattr(self, "restart_why", None) or "send"
         self.restart_why = None

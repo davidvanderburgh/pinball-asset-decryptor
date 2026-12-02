@@ -18,6 +18,8 @@ import jjpsw, jjpball  # noqa: E402
 
 LOG = os.environ.get("JJP_MODS_LOGFILE", "/var/tmp/jjp_run/jjpe/temp/jjpmodes.log")
 devices = json.load(open(os.environ.get("JJP_DEVICES_JSON", "/var/tmp/jjp_devices.json")))
+if not jjpsw.rig_use("drive"):       # the rig lock (PAD-1814): another ticket's game
+    sys.exit(75)
 shm = jjpsw.SwitchShm(jjpsw.DEFAULT_SHM)
 switches = {}
 for s in devices.get("switches", []):

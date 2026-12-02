@@ -17,12 +17,27 @@
  *   coils      0x4E <coil> .. <mode>: mode 7 held on, any other but 0 a pulse; 0x4A <coil> held on (each request
  *              counts, as the board counts it); 0x57 <sw> <coil> <coil> a rule (0xFF none): the board fires the rule's
  *              coils itself when <sw> is made, counted as rule fires.
+ * Spooky's boards (tools/spooky_emu/modes/unity/padunity.c, the Unity titles) go through ph_spk_out()/ph_spk_in(),
+ * read the way the rig's boards (tools/spooky_emu/spkwarden.py, spkpinotaur.py) count:
+ *   Warden (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead): game -> board 0x3E <op> <args>, a fixed arg count
+ *     per op (ph_warden_args); board -> game 0x3C <op> ..: 0x01 <sw> made, 0x00 <sw> open, 0x98 <sw> <0|1> the
+ *     answer to get_switch_state (the level before a switch's first change).  Coils: pulses 132 133 148 149 166;
+ *     held on 129 186 187, 191 (for <ms>) and 131 with a power when not held already (131 with 0 and 130 let go).
+ *     Rules: 146 <sw> <coil> <delay> fires <coil> when <sw> is made (147 clears them); 144 <button> <high> .. fires
+ *     <high> when the button is pressed (142 clears them).
+ *   Pinotaur (Halloween, Ultraman): game -> board 0x3C <op> <0x81 + 2n> <n args>; board -> game 0x3E <op> and a
+ *     fixed size per op: 0x59 <0x80 | sw> made, <sw> open (0x7F nothing), 0x58 <sw> <0|1> the answer to 88.
+ *     Coils: 23 a pulse; 18 <coil> <on> held on when not already (on 0 and 22 let go).  Rules: 91 <sw> <coil> ..
+ *     (92 clears it); 30 <button> <coils> fires its first coil.
  * Files, in the runtime's folder: pad_health.log (rewritten every 60 s: [health], [sw], [coil] lines) and
  * pad_crash.log ([start] each run, [crash] each fatal signal: who sent it, where, the last switch edges).
- * The game (Godot) sets its own crash handler as it starts: every 2 s ours is put back in front, and chains to it. */
+ * The game (Godot) sets its own crash handler as it starts: every 2 s ours is put back in front, and chains to it.
+ * Mono (the Unity titles) turns a fault in managed code into an exception and its handler returns: with
+ * ph_handled_ok set, a fault the game's handler returns from is no crash and its record is taken back out. */
 #include <execinfo.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <ucontext.h>
 
 #define PH_NSW 256
@@ -51,6 +66,7 @@ static unsigned char ph_pb_rule[PH_NSW][2];      /* a switch's rule coils, 0xFF 
 static unsigned char ph_pb_q[128];               /* read-switch requests not answered yet */
 static unsigned ph_pb_qh, ph_pb_qt;
 static struct { int fd, lng; size_t need, pos; unsigned char f[16]; } ph_pb_rx[2] = { { -1 }, { -1 } };
+static int ph_handled_ok;                       /* Mono: a fault its handler returns from is no crash */
 
 static int ph_hex(const char *s, size_t n, int *ok)
 {
@@ -244,17 +260,156 @@ static void ph_pb_scan(int in, int fd, const unsigned char *b, size_t n)
 }
 
 /* a runtime that may sit on either board (padvm_pbio.c): the game's first write says which */
-static void ph_any_out(int fd, const void *b, size_t n)
+__attribute__((unused)) static void ph_any_out(int fd, const void *b, size_t n)
 {
     if (ph_t0 < 0 || n == 0) return;
     if (!ph_kind) ph_kind = (((const unsigned char *)b)[0] & 0xE0) == 0xA0 ? 2 : 1;
     if (ph_kind == 2) ph_pb_scan(0, fd, (const unsigned char *)b, n); else ph_out(fd, b, n);
 }
 
-static void ph_any_in(int fd, const void *b, long n)
+__attribute__((unused)) static void ph_any_in(int fd, const void *b, long n)
 {
     if (ph_t0 < 0 || n <= 0 || !ph_kind) return;
     if (ph_kind == 2) ph_pb_scan(1, fd, (const unsigned char *)b, (size_t)n); else ph_in(fd, b, n);
+}
+
+/* Spooky's Warden: the arg count of each op the game sends (the rig's spkwarden.py ARGS); padgate.c frames with it */
+static const signed char ph_warden_args[256] = {
+    [128] = 2, [129] = 1, [130] = 1, [131] = 2, [132] = 2, [133] = 1, [136] = 1, [137] = 0, [138] = 0,
+    [139] = 0, [140] = 0, [142] = 0, [143] = 5, [144] = 4, [145] = 0, [146] = 3, [147] = 0, [148] = 2,
+    [149] = 3, [150] = 0, [151] = 0, [152] = 1, [153] = 2, [154] = 2, [155] = 1, [156] = 1, [157] = 3,
+    [159] = 2, [160] = 3, [161] = 2, [163] = 2, [164] = 2, [165] = 2, [166] = 3, [167] = 3, [168] = 1,
+    [169] = 1, [170] = 1, [171] = 4, [172] = 1, [173] = 4, [174] = 1, [175] = 3, [176] = 2, [177] = 3,
+    [178] = 2, [179] = 2, [180] = 3, [181] = 2, [182] = 4, [183] = 4, [184] = 3, [185] = 3, [186] = 1,
+    [187] = 1, [188] = 1, [189] = 2, [190] = 1, [191] = 3, [192] = 3, [193] = 3, [194] = 4, [195] = 4,
+    [196] = 3, [197] = 3, [198] = 5, [199] = 5, [200] = 1, [201] = 0, [205] = 1, [206] = 1, [207] = 1,
+    [208] = 4, [209] = 4, [210] = 4, [211] = 0, [212] = 0, [213] = 0, [214] = 0, [215] = 0, [216] = 0,
+    [217] = 0, [218] = 5, [219] = 5, [224] = 6,
+};
+static int ph_warden_known(unsigned op)
+{
+    return op >= 128 && op < 256 && (ph_warden_args[op] > 0 || op == 137 || op == 138 || op == 139 || op == 140 ||
+           op == 142 || op == 145 || op == 147 || op == 150 || op == 151 || op == 201 || (op >= 211 && op <= 217));
+}
+
+static double ph_spk_until[PH_NDRV];             /* a coil held on: until when (s up); 0 not held */
+static struct { int fd, z; size_t need, pos; unsigned char f[40]; } ph_spk_rx[2] = { { -1, 0 }, { -1, 0 } };
+
+static int ph_spk_held(int c, double t) { return ph_spk_until[c] > t; }
+static void ph_spk_hold(int c, double t, double until)
+{
+    ph_holds[c]++; ph_drv_t[c] = t; ph_fire_total++;
+    ph_spk_until[c] = until;
+}
+
+/* one whole message: kind 3 Warden, 4 Pinotaur */
+static void ph_spk_msg(int in, const unsigned char *f, size_t n)
+{
+    unsigned op = f[1];
+    if (in) {
+        if (ph_kind == 3 && op <= 1 && n >= 3) ph_switch(f[2], (int)op);
+        else if (ph_kind == 4 && op == 0x59 && n >= 3 && f[2] != 0x7F) ph_switch(f[2] & 0x7F, f[2] >> 7);
+        else if (((ph_kind == 3 && op == 0x98) || (ph_kind == 4 && op == 0x58)) && n >= 4) {
+            ph_seen[f[2]] = 1; ph_lv[f[2]] = f[3] ? 1 : 0;           /* the level as it is now: no edge */
+        }
+        return;
+    }
+    const unsigned char *a = f + (ph_kind == 3 ? 2 : 3);
+    size_t na = n - (ph_kind == 3 ? 2 : 3);
+    double t = ph_up(), forever = 1e18;
+    if (!na) {
+        if (ph_kind == 3 && op == 147) for (int s = 0; s < PH_NSW; s++) ph_pb_rule[s][0] = 0xFF;
+        if (ph_kind == 3 && op == 142) for (int s = 0; s < PH_NSW; s++) ph_pb_rule[s][1] = 0xFF;
+        return;
+    }
+    int c = a[0];
+    if (ph_kind == 3) {
+        if (op == 132 || op == 133 || op == 148 || op == 149 || op == 166) { ph_pulses[c]++; ph_drv_t[c] = t; ph_fire_total++; }
+        else if (op == 129 || op == 186 || op == 187) ph_spk_hold(c, t, forever);
+        else if (op == 191 && na >= 3) ph_spk_hold(c, t, t + (a[1] << 8 | a[2]) / 1000.0);
+        else if (op == 130) ph_spk_until[c] = 0;
+        else if (op == 131 && na >= 2) {
+            if (!a[1]) ph_spk_until[c] = 0;
+            else if (!ph_spk_held(c, t)) ph_spk_hold(c, t, forever);
+        } else if (op == 146 && na >= 2) { ph_pb_rule[c][0] = a[1]; ph_rule_sw[a[1]] = c; }
+        else if (op == 144 && na >= 2) { ph_pb_rule[c][1] = a[1]; ph_rule_sw[a[1]] = c; }
+    } else {
+        if (op == 23) { ph_pulses[c]++; ph_drv_t[c] = t; ph_fire_total++; }
+        else if (op == 18 && na >= 2) {
+            if (!a[1]) ph_spk_until[c] = 0;
+            else if (!ph_spk_held(c, t)) ph_spk_hold(c, t, forever);
+        } else if (op == 22) ph_spk_until[c] = 0;
+        else if (op == 91 && na >= 2) { ph_pb_rule[c][0] = a[1]; ph_rule_sw[a[1]] = c; }
+        else if (op == 92) ph_pb_rule[c][0] = 0xFF;
+        else if (op == 30) {
+            int h = 0xFF;
+            for (size_t k = 1; k < 5 && k < na; k++) if (a[k] != 0xFF) { h = a[k]; break; }
+            ph_pb_rule[c][1] = (unsigned char)h;
+            if (h != 0xFF) ph_rule_sw[h] = c;
+        }
+    }
+}
+
+/* the size of a board -> game message from its op (0 not known); -1: up to its 0 byte */
+static int ph_spk_in_len(unsigned op)
+{
+    if (ph_kind == 3) return op <= 1 ? 3 : op == 0x98 ? 4 : op == 0xA8 ? 7 : op == 0xD4 ? 3 : op == 0x96 || op == 0x97 ? -1 : 0;
+    switch (op) {
+    case 0x00: return 11; case 0x01: case 0x02: case 0x20: return 7; case 0x58: return 4; case 0x59: return 3;
+    case 0x28: return 34; case 0x6F: case 0x0F: return 5; case 0x25: case 0x2B: return 2;
+    }
+    return 0;
+}
+
+/* messages walked across chunks */
+static void ph_spk_scan(int in, int fd, const unsigned char *b, size_t n)
+{
+    pthread_mutex_lock(&ph_mx);
+    __typeof__(ph_spk_rx[0]) *r = &ph_spk_rx[in];
+    if (r->fd != fd) { r->fd = fd; r->need = 0; }
+    unsigned char start = (ph_kind == 3) == !in ? 0x3E : 0x3C;   /* Warden: game 0x3E, board 0x3C; Pinotaur the other way */
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = b[i];
+        if (!r->need) {
+            if (c != start) continue;
+            r->need = 2; r->pos = 0; r->z = 0;
+        }
+        if (r->pos < sizeof r->f) r->f[r->pos] = c;
+        r->pos++;
+        if (r->z) {
+            if (!c) { ph_spk_msg(in, r->f, r->pos < sizeof r->f ? r->pos : sizeof r->f); r->need = 0; }
+            continue;
+        }
+        if (r->pos == 2) {
+            int L;
+            if (in) L = ph_spk_in_len(c);
+            else if (ph_kind == 3) L = ph_warden_known(c) ? 2 + ph_warden_args[c] : 0;
+            else L = 3;                                            /* Pinotaur: the length byte comes next */
+            if (!L) { r->need = 0; continue; }
+            if (L < 0) { r->z = 1; continue; }
+            r->need = (size_t)L;
+        } else if (r->pos == 3 && !in && ph_kind == 4) {
+            if (c < 0x81 || !(c & 1)) { r->need = 0; continue; }
+            r->need = 3 + (size_t)(c - 0x81) / 2;
+        }
+        if (r->pos >= r->need) { ph_spk_msg(in, r->f, r->pos < sizeof r->f ? r->pos : sizeof r->f); r->need = 0; }
+    }
+    pthread_mutex_unlock(&ph_mx);
+}
+
+/* the game's bytes to its Spooky board: the first one says which board (0x3E Warden, 0x3C Pinotaur) */
+__attribute__((unused)) static void ph_spk_out(int fd, const void *b, size_t n)
+{
+    if (ph_t0 < 0 || n == 0) return;
+    unsigned char c = *(const unsigned char *)b;
+    if (!ph_kind) { if (c == 0x3E) ph_kind = 3; else if (c == 0x3C) ph_kind = 4; else return; }
+    if (ph_kind >= 3) ph_spk_scan(0, fd, (const unsigned char *)b, n);
+}
+
+__attribute__((unused)) static void ph_spk_in(int fd, const void *b, long n)
+{
+    if (ph_t0 < 0 || n <= 0 || ph_kind < 3) return;
+    ph_spk_scan(1, fd, (const unsigned char *)b, (size_t)n);
 }
 
 static void ph_stamp(char *b, size_t n)
@@ -333,14 +488,20 @@ static void ph_on_crash(int sig, siginfo_t *si, void *uc)
 #if defined(__x86_64__)
     if (uc) pc = (const void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RIP];
 #endif
+    struct stat before;
+    int took_back = ph_handled_ok && !(si && si->si_code <= 0) && stat(ph_crash_path, &before) == 0;
     ph_crash_rec(sig, si, pc);
     struct sigaction *g = sig < 32 ? &ph_game_sa[sig] : NULL;
     int chained = 0;
     if (g && (g->sa_flags & SA_SIGINFO) && g->sa_sigaction) { g->sa_sigaction(sig, si, uc); chained = 1; }
     else if (g && g->sa_handler != SIG_DFL && g->sa_handler != SIG_IGN && g->sa_handler) { g->sa_handler(sig); chained = 1; }
+    if (chained && took_back) {                 /* Mono made it an exception in the game's code: no crash */
+        if (truncate(ph_crash_path, before.st_size) == 0) ph_crashes--;
+        return;
+    }
     if (chained) {
         FILE *f = ph_crash_path[0] ? fopen(ph_crash_path, "a") : NULL;
-        if (f) { fprintf(f, "  afterwards: the game's own handler returned and the game went on\n"); fclose(f); }
+        if (f) { fprintf(f, "  afterwards: the game's own handler returned\n"); fclose(f); }
         return;
     }
     signal(sig, SIG_DFL);
@@ -350,7 +511,7 @@ static void ph_on_crash(int sig, siginfo_t *si, void *uc)
 static void ph_hook(void)
 {
     struct sigaction sa; memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = ph_on_crash; sa.sa_flags = SA_SIGINFO;
+    sa.sa_sigaction = ph_on_crash; sa.sa_flags = SA_SIGINFO | (ph_handled_ok ? SA_ONSTACK : 0);   /* Mono: its stack overflows */
     for (unsigned i = 0; i < sizeof ph_sigs / sizeof *ph_sigs; i++) {
         struct sigaction old;
         sigaction(ph_sigs[i], &sa, &old);

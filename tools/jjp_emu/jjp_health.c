@@ -216,6 +216,6 @@ static void hl_crash(int sig, const siginfo_t *si, const void *pc, const char *w
 static void hl_went_on(int sig)
 {
     FILE *f = hl_crash_path[0] ? fopen(hl_crash_path, "a") : NULL;
-    if (f) { fprintf(f, "  afterwards: the game's own handler returned and the game went on\n"); fclose(f); }
+    if (f) { fprintf(f, "  afterwards: the game's own handler returned\n"); fclose(f); }
     lg("health: the game lived through the %s and went on", hl_signame(sig));
 }

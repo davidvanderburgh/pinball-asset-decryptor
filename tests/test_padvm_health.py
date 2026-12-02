@@ -52,6 +52,66 @@ def test_pinball_brothers_frames(tmp_path):
 
 
 @needs_gcc
+def test_spooky_warden_messages(tmp_path):
+    """Spooky's Warden (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead), read through the Unity runtime."""
+    health, _ = _run(tmp_path, "warden")
+    sw, co = _counts(health)
+    assert 5 not in sw and 16 not in sw         # before the board was known; made in the get_switch_state reply
+    assert sw[17] == (1, 0)
+    assert sw[14] == (2, 1)                    # a stepper reply's byte that looks like a message start is no switch
+    assert sw[42] == (1, 0)
+    assert "switch edges 5," in health
+    assert co["3"] == (1, 0, 0)
+    assert co["4"] == (0, 2, 0)                # 131 on a coil held already fires nothing; after 130 it does
+    assert co["5"] == (0, 2, 0)                # 191's hold timed out, so 131 holds it again
+    assert co["14"] == (0, 0, 1)               # switch 14's rule, until 147 cleared it
+    assert co["15"] == (0, 0, 1)               # the flipper button's coil
+    assert "coil fires 7," in health
+
+
+@needs_gcc
+def test_spooky_pinotaur_messages(tmp_path):
+    """Spooky's Pinotaur (Halloween, Ultraman): every message says its own length."""
+    health, _ = _run(tmp_path, "pinotaur")
+    sw, co = _counts(health)
+    assert 16 not in sw
+    assert sw[14] == (2, 1)
+    assert sw[42] == (1, 0)                    # after a row read back full of bytes like a message start
+    assert "switch edges 4," in health
+    assert co["3"] == (1, 0, 0)
+    assert co["4"] == (0, 2, 0)                # patter on a coil held already fires nothing; after 22 it does
+    assert co["14"] == (0, 0, 1) and co["15"] == (0, 0, 1)
+    assert "coil fires 5," in health
+
+
+@needs_gcc
+def test_a_fault_mono_handles_is_no_crash(tmp_path):
+    """Mono turns a fault in managed code into an exception and returns: that record comes back out."""
+    exe = str(tmp_path / "harness")
+    r = subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-o", exe, HARNESS, "-ldl", "-lpthread"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([exe, str(tmp_path), "mono"], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    crash = (tmp_path / "pad_crash.log").read_text()
+    assert len(re.findall(r"^\[crash\]", crash, re.M)) == 1
+    assert "SIGFPE" not in crash
+    assert "  sent by another program, pid 4242" in crash
+    assert "afterwards: the game's own handler returned" in crash
+
+
+def test_the_spooky_unity_runtime_counts_the_board():
+    """padgate.c counts what really goes to the board (after the video-mode gate) and what comes back."""
+    src = open(os.path.join(REPO, "tools", "spooky_emu", "modes", "unity", "padgate.c"), encoding="utf-8").read()
+    assert "pad_count_out(fd, tmp, w);" in src                 # the gate's filtered bytes
+    assert "pad_count_out(gate_fd, m, w);" in src              # the kick
+    assert src.count("pad_count_in(fd, buf") == 2              # read and read_serial
+    unity = open(os.path.join(REPO, "tools", "spooky_emu", "modes", "unity", "padunity.c"), encoding="utf-8").read()
+    assert '#include "../../../padvm/padvm_health.h"' in unity
+    assert "ph_handled_ok = 1; ph_init(dir);" in unity
+
+
+@needs_gcc
 def test_switch_edges_follow_the_board_lines(tmp_path):
     health, _ = _run(tmp_path)
     sw = {int(a): (int(b), int(c)) for a, b, c in re.findall(r"\[sw\] (\d+) on (\d+) off (\d+)", health)}

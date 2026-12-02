@@ -150,9 +150,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
   game's display thread and already reads the node-board switch bytes. Switch edges and a crash record (a
   SIGSEGV handler that chains to the game's) can go there. It has no coil view: coil counts would need a hook
   on the node-board output call. Files go next to `padvm/padvm.log`.
-- **Spooky, Unity titles** (`tools/spooky_emu/modes/unity/padunity.c` and `PadModes.cs`). The C preload owns a
-  thread, so the crash handler goes in C. Switch and ball counts come from the game's own switch and ball
-  messages in C#. Coils are seen only through `padgate.c`. Files go to `/game/logs/` next to `padunity.log`.
+- **Spooky, Unity titles: done (landing 5, below).**
 - **Spooky, Looney Tunes** (`godot/pad_modes.gd` and `padgd.c`). Switch counts come from `Warden.sw_active`;
   the crash handler goes in `padgd.c`. Files go to `/game/tmp/`.
 - **Spooky, Rick and Morty** (`proc/padmodes_proc.py`, inside the game's procgame loop). Switch counts come from
@@ -171,8 +169,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
 - **Pinball Brothers: done (landing 4, below).**
 - **Williams, Capcom and the other ROM machines.** No code of ours runs on them, so there is nothing to build.
 
-Order by value: the Spooky Unity titles first (most machines, and a full
-switch and coil view), then Spike 1, American Pinball and Dutch Pinball, then Chicago Gaming. pinHeck goes last.
+Order by value: Spike 1, American Pinball and Dutch Pinball, then Chicago Gaming. pinHeck goes last.
 
 ## Barrels of Fun (landing 3)
 
@@ -244,3 +241,41 @@ flipper buttons, then a SIGSEGV sent to pinprog.
   served: its level before came from the game's read-switch requests.
 - **Crash record:** `SIGSEGV, up 130 s, sent by another program, pid …`, with the last 16 switch edges. pinprog then
   died.
+
+## Spooky Unity titles (landing 5)
+
+PAD's code on a Spooky Unity machine (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead, Halloween, Ultraman) is
+the mode loader `padunity.so`, preloaded into the game's player when modes are installed. It now counts in C, with
+the same `tools/padvm/padvm_health.h` as Barrels of Fun and Pinball Brothers, and a third reader for Spooky's two
+boards. The C# side is untouched.
+
+- **Which bytes.** The game talks to its board through Mono's serial port. `padgate.c` already sits on `write` and
+  Mono's `write_serial`; it now also sits on `read` and Mono's `read_serial`. The board's port is the terminal the
+  game's first board message (0x3E or 0x3C) goes to. Inside our own `write_serial`/`read_serial` the libc call
+  under it is not counted again. What is counted going out is what really reached the board: after the video-mode
+  gate dropped its coil messages, plus the gate's kick.
+- **Which board.** The game's first byte says: 0x3E a Warden, 0x3C a Pinotaur.
+- **Coils and rules** are read the way the rig's boards (`spkwarden.py`, `spkpinotaur.py`) count them: a power
+  message on a coil already held fires nothing; a slingshot's or pop's auto-action and a flipper button fire their
+  coil when the switch is made, counted as rule fires.
+- **Crashes.** Mono itself uses SIGSEGV and SIGFPE: a null reference or a division by zero in the game's C# code
+  faults, and Mono's handler turns it into an exception and returns. A fault Mono's handler returns from is no
+  crash, so its record is taken back out. A signal sent by another program always stays.
+- **Files** go in `/game/logs/`, next to `padunity.log`.
+
+Along the way the crash record's "afterwards" line lost its claim that the game went on: Unity's handler returns
+too, then the game dies. It now says only that the game's own handler returned (here, in JJP's and in the other
+runtimes).
+
+### Rig proof: Scooby-Doo 2025.12.01.09, hidden and muted, slot 1 (`c:\tmp\pad1796\spk`)
+
+The board's own counts are its `coils.fired` (every pulse, hold, auto-action and flipper fire) and the switch
+changes in its `warden.log`. Coin, Start, plunge, then 5 rounds of taps on the three slings, the left spinner and
+both flipper buttons, then a SIGSEGV sent to the player after 145 s.
+
+- **All 9 coils equal the board's counts** (36 fires): the slings' and flipper buttons' rule fires (5 each), and the
+  holds (coils 10, 23, 24 and 27).
+- **All 14 switches equal the board's counts,** on and off, including the trough and shooter lane as the ball was
+  served and the flippers' end-of-stroke switches the board closes itself.
+- **Crash record:** `SIGSEGV, up 145 s, sent by another program, pid …`, with the last 16 switch edges. Unity's
+  handler logged "Caught fatal signal", handed back, and the player died.

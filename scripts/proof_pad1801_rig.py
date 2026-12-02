@@ -55,7 +55,7 @@ def lit(rig, lines, got, replay):
     time.sleep(4)
     rig("press", MASER, 150)
     ln, _m = wait_line(rig, r"vm %s: lit \(.*|vm %s: begins .*|vm %s: not started.*" % (VIDEO, VIDEO, VIDEO), 60, lines)
-    got["lit"] = ln and ln[-260:]
+    got["lit"] = ln and ln[ln.find("vm %s:" % VIDEO):][:260]
     ln, _m = wait_line(rig, r"video mode %s is over: played (-?\d+).*" % VIDEO, 15, lines)
     got["asker_heard"] = ln and ln[-200:]
     say(got["run"], "lit:", got["lit"], "|", got["asker_heard"])
@@ -93,9 +93,21 @@ def play(rig, run, r, drain_first, out):
         lines += rig.new_lines()
         got["kept_lit"] = not [x for x in lines if re.search(r"vm %s: (begins|no longer lit)" % VIDEO, x)]
         say(run, "after the drain, still lit:", got["kept_lit"], len(lines) - n0)
-    rig("press", SCOOP, SCOOP_MS)
-    ln, m = wait_line(rig, r"vm %s: the play starts (\d+) ms after it began - screen game bits (0x\w+), the ball (.*)"
-                      % VIDEO, 60, lines)
+    got["scoops"] = 0                                # the game's own scoop award comes first: it stays lit for the next
+    for _ in range(3):
+        got["scoops"] += 1
+        rig("press", SCOOP, SCOOP_MS)
+        ln, m = wait_line(rig, r"vm %s: the play starts (\d+) ms after it began - screen game bits (0x\w+), the ball (.*)"
+                          % VIDEO, 25, lines)
+        if ln:
+            break
+        lines += rig.new_lines()
+        got.setdefault("scoops_the_game_took", []).append(bool([x for x in lines if re.search(
+            r"vm %s: (while it is lit|its HUD object is up)" % VIDEO, x)]) and not [x for x in lines if re.search(
+            r"vm %s: no longer lit" % VIDEO, x)])
+        say(run, "the game took scoop", got["scoops"], "- still lit:", got["scoops_the_game_took"][-1])
+        rig("plunge")
+        time.sleep(5)
     got["starts"] = ln and ln[-240:]
     got["held"] = m and m.group(3)
     got["begun_by_scoop"] = [x[-200:] for x in lines if "vm %s: begins (lit, the ball in the scoop)" % VIDEO in x]

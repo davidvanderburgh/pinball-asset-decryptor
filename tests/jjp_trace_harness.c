@@ -59,7 +59,12 @@ int main(int argc, char **argv)
     }
     tr_table = table; tr_n = NSW;
     tr_state = f_state; tr_ball = f_ball; tr_up = f_up; tr_score = f_score;
-    snprintf(tr_title, sizeof tr_title, "Wonka"); snprintf(tr_ver, sizeof tr_ver, "03.03");
+    if (argc > 3) {                               /* the real reader: argv[3] is the modes folder */
+        snprintf(moddir, sizeof moddir, "%s", argv[3]);
+        tr_read_version();
+    } else {
+        snprintf(tr_title, sizeof tr_title, "Wonka"); snprintf(tr_ver, sizeof tr_ver, "03.03");
+    }
     FILE *f = fopen(argv[1], "r");
     if (!f) return 2;
     char line[128];

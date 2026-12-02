@@ -88,6 +88,13 @@ jjp_title() {
     printf '%s\n' "$JJP_GAME"
 }
 
+# The mounted image's game version (PAD-1817): the ISO's version_info.txt
+# "Version:" line, as mkjjpmodes.py writes it into a mode card's build.json
+# (e.g. 03.03).  Empty when the ISO is not mounted.
+jjp_version() {
+    sed -n 's/^Version:[[:space:]]*//p' "$JJP_BASE/iso/version_info.txt" 2>/dev/null         | head -1 | tr -cd 'A-Za-z0-9._-'
+}
+
 # Does the mounted root A carry the boot menu - is this a multi-boot install ISO?
 jjp_multiboot() {
     [ -x "$JJP_ROOT$JJPEDIR/scripts/padselect.sh" ] && [ -r "$JJP_ROOT$JJPEDIR/padselect/images.conf" ]

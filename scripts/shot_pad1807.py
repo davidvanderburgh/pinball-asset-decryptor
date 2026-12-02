@@ -23,7 +23,7 @@ import webui_shot  # noqa: E402
 LAUNCHER = r'''
 import json, os, shutil, subprocess, sys
 sys.path.insert(0, %(repo)r)
-from pinball_decryptor import compat
+from pinball_decryptor.webui import compat
 compat.filedialog.askopenfilename = lambda **kw: %(zip)r
 from pinball_decryptor.webui.tabs import emulate as E
 

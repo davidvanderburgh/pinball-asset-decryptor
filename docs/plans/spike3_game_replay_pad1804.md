@@ -22,6 +22,11 @@ Spike 3 rig and compares the two.
   even with the machine's settings in place. Only a held Start leaves it. The recording's own held Start was more
   than 2 s before the game, so the replay does not feed it. s3replay.sh spots the screen by its title's fingerprint
   and holds Start itself, while the feeder keeps its hands off the switches (`--hands`).
+- PAD-1810: every title's newest build booted on an empty slot: only star_wars_elg 1.10 shows GAME SETUP; the other
+  seven (Fallout, Pokemon LE/Pro, Star Wars 2025 LE/Pro, Transformers, Walking Dead) show Guided Setup, which
+  autoguide walks. In case a later title letters the heading another way, the screen is also known by its layout
+  (the white line down the middle and the QR code right of it): 14 of 14 ELG frames, 0 of 270 other first-boot
+  frames, and ELG's frame with its title blanked or swapped still counts.
 - The feeder runs on the wall clock: the Spike 3 rig has no switch block on the game's clock. Every change landed
   within 1 ms of its time.
 

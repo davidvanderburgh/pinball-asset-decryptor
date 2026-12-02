@@ -157,6 +157,9 @@ BT_HOOK_LINES = [
 #: there and is otherwise the block it was before.  The blocks before PAD-1787 (LEGACY_*) are still known, so a
 #: card carrying one is recognised and stripped as before.  core/remote_buttons.py carries the same lines.
 REC_SO = "/usr/local/bin/pad-rec.so"
+#: remote access's server (core/ssh_card.FILES['dropbear']): with it, or the buttons shim, on the card the recorder
+#: has another owner, so a mode removal keeps the block that loads it
+DROPBEAR = "/usr/local/bin/dropbear"
 REC_LINE = "	[ -f " + REC_SO + " ] && PADPRE=" + REC_SO + "${PADPRE:+:$PADPRE}"
 LEGACY_HOOK_LINES, LEGACY_MENU_HOOK_LINES = HOOK_LINES, MENU_HOOK_LINES
 LEGACY_ALL_HOOK_LINES, LEGACY_BT_HOOK_LINES = ALL_HOOK_LINES, BT_HOOK_LINES

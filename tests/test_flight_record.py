@@ -125,6 +125,11 @@ def test_every_hook_block_loads_the_recorder_first_and_old_cards_still_read():
 
 
 def test_the_recorder_comes_with_any_of_its_owners():
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu"))
+    import modehook
+    assert modehook.DROPBEAR in B.rec_owners() and modehook.BUTTONS_SO in B.rec_owners()   # mode removal's view
     assert not B.rec_wanted(set())
     for owner in B.rec_owners():
         assert B.rec_wanted({owner})

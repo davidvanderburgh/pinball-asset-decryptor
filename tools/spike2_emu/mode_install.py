@@ -390,13 +390,19 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
 
 
 def remove(card, workdir=None):
-    """Take the mode off and restore game_monitor - the exact inverse of install."""
+    """Take the mode off and restore game_monitor - the exact inverse of install.
+
+    PAD-1787: except where the flight recorder has another owner on the card (remote access or the remote
+    buttons): there the start-up block stays, so the recorder still loads. Every line of it is guarded by its
+    file, so with the mode library gone the game starts as it would with the block of remote access alone."""
     mk.need_tools("debugfs", "e2fsck")
     ref, _off = _ref(card)
     mon_path = mk.p2_file(ref, GAME_MONITOR)          # past a link (PAD-742)
     mon_before = mk.debugfs_cat(ref, mon_path)
     st = mk.debugfs_stat(ref, mon_path)
-    mon_after = modehook.strip_hook(mon_before).encode("utf-8")
+    keep_block = mk.debugfs_exists(ref, modehook.REC_SO) and any(
+        mk.debugfs_exists(ref, p) for p in (modehook.DROPBEAR, modehook.BUTTONS_SO))
+    mon_after = mon_before if keep_block else modehook.strip_hook(mon_before).encode("utf-8")
     _clean(ref, card, "before the removal")
 
     present = {e[4] for e in mk.debugfs_ls(ref, MODE_DIR)} \
@@ -430,8 +436,9 @@ def remove(card, workdir=None):
     if mk.debugfs_exists(ref, MODE_DIR):
         raise mk.Refused("%s is still on p2 after the removal" % MODE_DIR)
     back = mk.debugfs_cat(ref, mon_path)
-    if modehook.has_hook(back):
-        raise mk.Refused("%s still carries the mode hook after the removal" % mon_path)
+    if modehook.has_hook(back) != keep_block:
+        raise mk.Refused("%s %s the mode hook after the removal"
+                         % (mon_path, "lost" if keep_block else "still carries"))
     mk.write_p2_sidecar(card)
     return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIXES) or scene_name_ok(n))
 

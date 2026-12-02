@@ -71,11 +71,38 @@ Second run, with the status poll decoded:
 - Latency: the game's write and read return libc's own result before any copy. The copy is a `memcpy` into
   the ring.
 
+## Crash records, starts and hangs (moved from the mode runtime)
+
+PAD-1788's crash handler, hang watchdog and start log now live in `pad-rec.so`, so every card with remote
+access keeps `/dump/pad_crashes`, not only cards with PAD's modes. When the mode runtime is there, it hands over
+the game's version, the running mode and mode.log's last lines (`pad_rec_crash_feed`). It also gives the 60 Hz
+heartbeat (`pad_rec_tick`). Without the runtime, the heartbeat is the game writing to its boards. A crash puts a
+crash mark in the flight record and writes it out, so the record runs right up to the crash. Hangs get a hang mark
+and a hang-over mark. A v1.694.3 mode library, which kept the records itself, is left to do so.
+
+Rig proof (Godzilla LE 1.16, hidden and muted):
+
+- An 8 s hang in a mode tick was recorded and put on PAD's mode library, the crash_test mode and the tick thread.
+- A null write in a mode was recorded as a SIGSEGV in PAD's mode library, while the crash_test mode ran.
+- On a card with no modes, `kill -SEGV` from outside was recorded as sent by another program while the game was in
+  its own code. starts.log says start 2 was a restart after crash 1.
+- The flight record holds game start, hang, hang over and crash marks, in order.
+
+## Marks from the runtime
+
+The runtime marks the start and stop of each of PAD's modes (base or layer, with its priority) and a refused start
+(once a mode). It also marks each tilt, each ball's start and the player up. The mode's name goes just before its
+mark, and the reader puts it on that mark. Rig proof: mode start, refused, mode stop, layer start and stop, tilt,
+ball end and the next ball start, all in order. A slam tilt is not an event on the game's bus, but the recorder
+has the slam switch itself. Tech alerts are not seen by the runtime.
+
+## Mode removal
+
+Removing the modes from a card that also has remote access or the remote buttons keeps the start-up block, so
+the recorder still loads. Each line in it is guarded by its file.
+
 ## Left for later
 
-- Move the PAD-1788 crash handler into this preload once PAD-1788 is on main.
 - The Emulate tab's replay still reads the text trace (`pad_input_trace`), which is unchanged. Reading the
   binary record for a replay is a follow-up.
-- Tech alerts, tilt and slam marks from the runtime.
-- A mode remove takes the mode block away. A card that also has remote access then starts the game without
-  the recorder until remote access is written again.
+- Tech alert marks: the runtime does not see tech alerts.

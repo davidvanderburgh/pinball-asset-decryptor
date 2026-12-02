@@ -354,6 +354,34 @@ def test_ball_model_serves_launches_and_drains(monkeypatch, tmp_path):
     assert d.on_ctl("balls eject=40").startswith("err")
 
 
+def test_replay_mode_takes_switches_from_the_record_alone(monkeypatch, tmp_path):
+    # PAD-1806: a machine's game played again - rstate sets every contact as the record starts, rsw
+    # moves one (closed, not active: the record has the contacts), the ball model ejects nothing and
+    # the hand-moved switches are refused until replay 0.
+    clock = [100.0]
+    machine = prochw.Machine(str(YAML))
+    f = prochw.Fpga("p3roc", machine, machine.initial_closed(), clock=lambda: clock[0])
+    d = prochw.Daemon(str(tmp_path), f, open(tmp_path / "log", "w"))
+    p = attach(monkeypatch, f)
+    for n in (40, 41):
+        p.driver_update_state(blank(n))
+    d.on_ctl("balls eject=40 shooter=shooter launch=41")
+    assert json.loads(d.on_ctl("replay 1")) == {"replay": True}
+    assert json.loads(d.on_ctl("rstate 8,79")) == {"ok": True, "closed": 2}
+    assert f.closed[8] and f.closed[79] and sum(f.closed) == 2
+    assert d.on_ctl("rsw 66 1") == "ok 66 closed" and d.on_ctl("rsw 66 0") == "ok 66 open"
+    trough = f.trough_balls()
+    p.driver_pulse(40, 20)
+    p.flush()
+    clock[0] += 0.6
+    f.tick()
+    assert f.trough_balls() == trough and f.closed[79]     # no ball model while replaying
+    for line in ("sw startButton 1", "tap leftSling 50", "drain", "plunge", "closed SD79 1"):
+        assert d.on_ctl(line).startswith("err replaying")
+    assert json.loads(d.on_ctl("replay 0")) == {"replay": False}
+    assert d.on_ctl("sw startButton 1").startswith("ok 8 closed")
+
+
 def test_write_i2c_data_is_a_buffered_module_7_write(monkeypatch):
     # AP's own pypinproc (BBQ on: rgb_led.py's PCA9685 LED chips): the same
     # burst as write_data(7, ...), but queued until the next flush.

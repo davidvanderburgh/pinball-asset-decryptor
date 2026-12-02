@@ -91,6 +91,14 @@ if [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/padmodes_proc.py" ] &
     rm -f "$G/config.yaml"; mv "$SPP_RIG/config.yaml.pad" "$G/config.yaml"
     echo "run_game.sh: Try it: $SPK_PAD_OVERLAY as pad/, config.yaml loads pad.padmodes_proc"
 fi
+# A machine game's replay (PAD-1806, ../spkreplayrun.sh): SPK_GAME_SETTINGS=<folder> holds the
+# machine's settings by their path under /game (RickAndMorty/config/game_user_settings.yaml).  Each
+# replaces the rig's file - a new file, never a write through the cache's hard link.
+if [ -n "${SPK_GAME_SETTINGS:-}" ] && [ -d "$SPK_GAME_SETTINGS" ] && [ -z "${SPP_MACHINE_GAME:-}" ]; then
+    cp -r --remove-destination "$SPK_GAME_SETTINGS/." "$SPP_RIG/game/"
+    (cd "$SPK_GAME_SETTINGS" && find . -type f) | while IFS= read -r f; do chown "$SPP_USER": "$SPP_RIG/game/$f"; done
+    echo "run_game.sh: the machine's settings from $SPK_GAME_SETTINGS"
+fi
 # a modes build's old log (a hard link into the cache): this run writes its own
 [ -z "${SPP_MACHINE_GAME:-}" ] && [ -d "$G/pad" ] && rm -f "$G/pad/padmodes.log"
 SPP_PADMODES_PORT=

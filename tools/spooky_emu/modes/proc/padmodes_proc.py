@@ -75,7 +75,7 @@ PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
 PRIORITY = 9500
-_state = {"game": None, "made": False, "runtime": None, "log": None}
+_state = {"game": None, "made": False, "runtime": None, "log": None, "trace": None, "proc": None}
 
 
 # ============================================================================ log
@@ -86,9 +86,12 @@ def log(msg):
             with open(p, "a") as f:
                 f.write(line)
             _state["log"] = p
-            return
+            break
         except (IOError, OSError):
             continue
+    tr = _state["trace"]
+    if tr is not None:
+        tr.mode_line(msg)
 
 
 def _log_paths():
@@ -111,7 +114,38 @@ def PinPROC(machine_type, *a, **k):
         _hook_run_loop(game)
     except Exception:
         log("hook failed, the game runs stock: %s" % traceback.format_exc())
-    return proc
+        return proc
+    _state["proc"] = proc
+    return _TraceProc(proc)
+
+
+class _TraceProc(object):
+    """The board object procgame gets: the machine's own, with each switch change it reports noted for
+    the input trace (PAD-1806) before the game hears it."""
+
+    def __init__(self, real):
+        object.__setattr__(self, "_real", real)
+
+    def __getattr__(self, name):
+        return getattr(object.__getattribute__(self, "_real"), name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_real"), name, value)
+
+    def get_events(self, *a, **k):
+        events = object.__getattribute__(self, "_real").get_events(*a, **k)
+        tr = _state["trace"]
+        if tr is not None:
+            try:
+                for e in events or ():
+                    t = e.get("type")
+                    if t in (1, 2, 3, 4):           # a switch closed / opened, debounced or not
+                        tr.board_edge(e.get("value"), t in (1, 3))
+                tr.tick()
+            except Exception:
+                _state["trace"] = None
+                log("input trace: off after an error: %s" % traceback.format_exc())
+        return events
 
 
 def _hook_run_loop(game):
@@ -134,7 +168,8 @@ def join(game, mode_dir=None):
     _state["made"] = True
     modes, title = load_modes(game, mode_dir or MODE_DIR)
     port = os.environ.get("PADMODES_PORT", "")
-    if not modes and not port:
+    tr = make_trace(title, mode_dir or MODE_DIR)
+    if not modes and not port and tr is None:
         return None
     rt = make_runtime(game, modes, title, port)
     _state["runtime"] = rt                    # SkeletonGame holds only a weakref
@@ -542,6 +577,13 @@ def _runtime_class(base):
 
         def evt_game_starting(self):
             self.ball_live = False
+            self.pad_ball_over = True
+            tr = _state["trace"]
+            if tr is not None:
+                try:
+                    tr.game_start(_closed_now(self.game, tr))
+                except Exception:
+                    log("input trace: the game's start: %s" % traceback.format_exc())
             for m in self.pad_modes:
                 self.pad_stop(m, "")
                 m["hits"] = 0
@@ -552,6 +594,7 @@ def _runtime_class(base):
 
         def evt_ball_starting(self):
             self.ball_live = True
+            self.pad_ball_over = False
             g = self.game
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
             log("ball starting (ball %s of %s, player %d)" % (ball, of, _player_index(g) + 1))
@@ -582,16 +625,36 @@ def _runtime_class(base):
             self.pad_event("ball_saved")
 
         def evt_ball_ending(self, args=None):
+            self.pad_trace_ball()
             self.pad_stop_all("the ball ended")
 
         def evt_tilt_ball_ending(self):
+            self.pad_trace_ball()
             self.pad_stop_all("the ball ended (tilt)")
+
+        def pad_trace_ball(self):
+            """The input trace's ball end, once a ball (a tilt's ball ends by both events)."""
+            tr = _state["trace"]
+            if tr is None or getattr(self, "pad_ball_over", True):
+                return
+            self.pad_ball_over = True
+            try:
+                tr.ball_end(_player_index(self.game) + 1, _all_scores(self.game))
+            except Exception:
+                log("input trace: the ball's end: %s" % traceback.format_exc())
 
         def evt_tilt(self, slam=None):
             self.pad_stop_all("slam tilt" if slam else "tilt")
 
         def evt_game_ending(self):
             self.pad_stop_all("the game ended")
+            tr = _state["trace"]
+            if tr is not None:
+                try:
+                    self.pad_trace_ball()
+                    tr.game_over(_all_scores(self.game))
+                except Exception:
+                    log("input trace: the game's end: %s" % traceback.format_exc())
 
         # ------------------------------------------------------------ switches
         def pad_playing(self):
@@ -1366,6 +1429,205 @@ def _runtime_class(base):
                 log("port report failed: %s" % traceback.format_exc())
 
     return PadRuntime
+
+
+# ============================================================================ the input trace (PAD-1806)
+# Every switch edge of each game (the P-ROC's own switch numbers, the ones the rig's control socket
+# takes), the switches closed as it starts, each ball's end with the scores, the game's end, and this
+# runtime's own lines - in the lines Stern's runtime and the Godot one write (MODE_SDK.md "The input
+# trace"), so the Emulate tab's Replay a machine game plays it on the rig. Written to
+# /game/logs/pad_input_trace at each ball's end, the game's end and every 2 s between; past 2 MB it
+# moves to .1 at the next game's start. At the game's end, with a USB stick in (/game/media, where
+# the game itself copies its error log), the trace, the mode log and the settings as the game found
+# them (its config/game_user_*.yaml, copied aside as it starts) go on the stick in pad_logs/. pad/modes/no_input_trace turns it
+# off. Nothing here may raise into the game: every step is guarded.
+TRACE_MAX = 2 * 1024 * 1024
+TRACE_LEAD_MS = 15000
+TRACE_FLUSH_MS = 2000
+TRACE_STICK = "/game/media"
+_T0 = time.time()
+
+
+def _ms():
+    return int((time.time() - _T0) * 1000)
+
+
+class Trace(object):
+    def __init__(self, path, key, version, runtime="proc", log_path=None, settings_at=None, stick=TRACE_STICK,
+                 game_dir=None):
+        self.path, self.key, self.version, self.runtime = path, key, version, runtime
+        self.log_path = log_path
+        self.settings_at = settings_at or os.path.join(os.path.dirname(path), "pad_game_settings")
+        self.stick = stick
+        self.game_dir = game_dir or os.path.dirname(_HERE)
+        self.state = {}         # switch number: closed, as the board last said
+        self.lead = []          # [(ms, line)]: edges outside a game, the last TRACE_LEAD_MS
+        self.buf = []
+        self.in_game = False
+        self.game = 0
+        self.balls = 0
+        self.scores = [0, 0, 0, 0]
+        self.flushed_at = 0
+        self.cost = 0.0         # seconds of writing
+
+    def board_edge(self, sw, closed):
+        """A switch the board reports: noted when its contacts changed (a switch may report twice)."""
+        if sw is None or self.state.get(sw) == closed:
+            return
+        self.state[sw] = closed
+        self.edge(sw, closed)
+
+    def edge(self, sw, on):
+        ms = _ms()
+        line = "[sw] %d ms %s%dh" % (ms, "+" if on else "-", int(sw))
+        if self.in_game:
+            self.buf.append(line)
+            if len(self.buf) >= 6000:
+                self.flush()
+            return
+        self.lead.append((ms, line))
+        while self.lead and ms - self.lead[0][0] > TRACE_LEAD_MS:
+            self.lead.pop(0)
+
+    def mode_line(self, msg):
+        if self.in_game:
+            self.buf.append("[mode] %d ms %s" % (_ms(), msg))
+            if msg.startswith("game event "):
+                self.flush()           # at once: a replay waits for the game's own events (spkreplay.py)
+
+    def tick(self):
+        """Every so often: a machine switched off mid-ball keeps all but the last 2 s."""
+        if self.in_game and self.buf and _ms() - self.flushed_at >= TRACE_FLUSH_MS:
+            self.flush()
+
+    def game_start(self, closed):
+        if self.in_game:
+            self.game_over(self.scores, cut=True)
+        t0 = time.time()
+        try:
+            if os.path.getsize(self.path) > TRACE_MAX:
+                os.rename(self.path, self.path + ".1")
+        except OSError:
+            pass
+        self.cost = time.time() - t0
+        ms = _ms()
+        self.game += 1
+        self.balls = 0
+        self.scores = [0, 0, 0, 0]
+        self.in_game = True
+        self.buf = [l for _, l in self.lead]
+        self.lead = []
+        self.buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..255, spooky %s" % (
+            ms, self.game, int(time.time()), self.key, self.version, self.runtime))
+        self.buf.append("[swstate] %d ms closed %s" % (ms, ",".join(str(n) for n in sorted(closed))))
+        self.flushed_at = ms
+        self.snapshot()
+
+    def snapshot(self):
+        """The settings as this game found them, for its replay (the game's end changes its audits): the
+        game's own config/game_user_*.yaml, kept under game/<the game's folder>/config/."""
+        import subprocess
+        root, folder = os.path.split(self.game_dir)
+        sh = ("rm -rf '%s'; mkdir -p '%s/game' || exit 0; cd '%s' || exit 0; "
+              "for f in '%s'/config/game_user_*; do [ -f \"$f\" ] || continue; "
+              "mkdir -p \"%s/game/$(dirname \"$f\")\" && cp -f \"$f\" \"%s/game/$f\"; done; true"
+              % (self.settings_at, self.settings_at, root, folder, self.settings_at, self.settings_at))
+        try:
+            subprocess.Popen(["/bin/sh", "-c", sh])
+        except Exception:
+            log("input trace: the settings could not be copied aside: %s" % traceback.format_exc())
+
+    def ball_end(self, player, scores):
+        if not self.in_game:
+            return
+        self.scores = (list(scores) + [0, 0, 0, 0])[:4]
+        self.balls += 1
+        self.buf.append("[trace] %d ms ball_end %d player %d scores %d %d %d %d" % tuple(
+            [_ms(), self.balls, player] + self.scores))
+        self.flush()
+
+    def game_over(self, scores, cut=False):
+        if not self.in_game:
+            return
+        self.scores = (list(scores) + [0, 0, 0, 0])[:4]
+        self.buf.append("[trace] %d ms game %d over%s scores %d %d %d %d" % tuple(
+            [_ms(), self.game, " (cut short)" if cut else ""] + self.scores))
+        self.flush()
+        self.in_game = False
+        log("input trace: game %d written, %d ms of writing" % (self.game, int(self.cost * 1000)))
+        self.to_stick()
+
+    def flush(self):
+        if not self.buf:
+            return
+        t0 = time.time()
+        try:
+            with open(self.path, "a") as f:
+                f.write("\n".join(self.buf) + "\n")
+        except (IOError, OSError) as e:
+            log("input trace: cannot write %s: %s" % (self.path, e))
+        self.buf = []
+        self.flushed_at = _ms()
+        self.cost += time.time() - t0
+
+    def to_stick(self):
+        """In the background (a stick is slow); only when a stick is mounted there, never onto the disk below."""
+        import subprocess
+        dest = os.path.join(self.stick, "pad_logs")
+        sh = ("grep -q ' %s ' /proc/mounts || exit 0; D='%s'; mkdir -p \"$D\" || exit 0; "
+              "cp -f '%s' \"$D/\" 2>/dev/null; cp -f '%s.1' \"$D/\" 2>/dev/null; cp -f '%s' \"$D/pad_modes.log\" 2>/dev/null; "
+              "rm -rf \"$D/settings\"; [ -d '%s' ] && cp -rf '%s' \"$D/settings\"; "
+              "printf 'title %%s\\nversion %%s\\nruntime %%s\\n' '%s' '%s' '%s' > \"$D/info.txt\"; sync") % (
+            self.stick, dest, self.path, self.path, self.log_path or "/nonexistent", self.settings_at,
+            self.settings_at, self.key, self.version, self.runtime)
+        try:
+            p = subprocess.Popen(["/bin/sh", "-c", sh])
+            log("input trace: to the USB stick (%s), pid %d" % (dest, p.pid))
+        except Exception:
+            log("input trace: the USB stick copy failed: %s" % traceback.format_exc())
+
+
+def make_trace(title, mode_dir):
+    """The input trace, on unless the mode folder is off or holds no_input_trace; None when off."""
+    if not os.path.isdir(mode_dir) or os.path.exists(os.path.join(mode_dir, "off")):
+        return None
+    if os.path.exists(os.path.join(mode_dir, "no_input_trace")):
+        log("%s/no_input_trace is there: no input trace" % mode_dir)
+        return None
+    path = os.environ.get("PAD_INPUT_TRACE") or "/game/logs/pad_input_trace"
+    try:
+        if not os.path.isdir(os.path.dirname(path)):
+            os.makedirs(os.path.dirname(path))
+    except OSError as e:
+        log("input trace: no folder for %s (%s): no input trace" % (path, e))
+        return None
+    folder = os.path.basename(os.path.dirname(_HERE))
+    key = str(title.get("trace_game") or {"RickAndMorty": "rm", "code": "ac"}.get(folder, folder))
+    version = str(title.get("trace_version") or "")
+    tr = Trace(path, key, version, "proc", log_path=_state["log"] or _log_paths()[0])
+    _state["trace"] = tr
+    log("input trace: %s (%s %s)" % (path, key, version))
+    return tr
+
+
+def _closed_now(game, tr):
+    """The switches closed now (the contacts, not active: an NC opto with a ball is open), as the board
+    says; the ones the trace has seen when it cannot."""
+    closed = set()
+    try:
+        states = _state["proc"].switch_get_states()
+        for n, t in enumerate(states or ()):
+            if n < 256:
+                tr.state[n] = t in (1, 3)
+                if t in (1, 3):
+                    closed.add(n)
+        return closed
+    except Exception:
+        return set(n for n, c in tr.state.items() if c)
+
+
+def _all_scores(game):
+    return [to_int(str(getattr(p, "score", 0)), 0) for p in _items(getattr(game, "players", None))[:4]]
 
 
 # ============================================================================ the game's scoring

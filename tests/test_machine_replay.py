@@ -129,6 +129,10 @@ def test_divergence_finds_where_they_part(tmp_path):
     s = mr.summary(d)
     assert "part 2.0 s into the game" in s and "game over: machine 2,000, replay 1,500" in s
     assert mr.divergence(mine, g, [], None)["scores"][0]["replay"] is None
+    # PAD-1806: whether a callout got a turn on the game's voice channel is sound timing, not the play
+    played = mine + [(2500, "pad", "callout danger_1 played on the game's voice channel")]
+    dropped = mine + [(2600, "pad", "callout danger_1 never played: the game dropped its voice queue")]
+    assert mr.divergence(played, g, dropped, g)["parted"] is None
 
 
 def test_an_extra_ball_end_and_a_random_start_film(tmp_path):

@@ -70,6 +70,8 @@ func plog(msg: String) -> void:
 	print("PADMODES: " + line)
 	if trace_in_game:      # PAD-1806: the game's mode lines go in its trace too, on its clock
 		trace_buf.append("[mode] %d ms %s" % [Time.get_ticks_msec(), msg])
+		if msg.begins_with("game event "):
+			_trace_flush()     # at once: a replay waits for the game's own events (spkreplay.py)
 	var f: FileAccess
 	if FileAccess.file_exists(log_path):
 		f = FileAccess.open(log_path, FileAccess.READ_WRITE)

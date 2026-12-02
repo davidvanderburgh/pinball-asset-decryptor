@@ -401,7 +401,8 @@ def spooky_modes_stage(update, dest, try_base=None):
     if eng == "godot":
         files = [("pad_modes.gd", rt[0])]
     elif eng == "proc":
-        files = [("__init__.py", b""), ("padmodes_proc.py", rt[0])]
+        files = [("__init__.py", b""), ("padmodes_proc.py", rt[0]),
+                 ("padvideo_proc.py", os.path.join(os.path.dirname(rt[0]), "padvideo_proc.py"))]   # it imports it
     elif eng == "pinheck":
         raise MRP.ReplayError("A pinHeck game has nowhere to keep its switches, so it cannot be replayed.")
     else:

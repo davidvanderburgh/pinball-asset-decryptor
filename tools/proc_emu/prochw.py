@@ -327,6 +327,7 @@ class Fpga:
         self.counts = collections.Counter()
         self.ball_model = None                   # {"eject", "shooter", "launch"}
         self.in_play = 0                         # balls out of the trough
+        self.replaying = False                   # PAD-1806: switches from a machine's record only
         self.coil_drivers = {}                   # yaml coil name -> driver (`coils`)
         self.pulsed_at = {}                      # driver -> when it last went on
         self.bridged = False                     # a table owns the balls (PAD-954)
@@ -502,7 +503,7 @@ class Fpga:
             self.counts["driver_changes"] += 1
             self.log.append({"t": d["since"], "driver": num, "action": describe_driver(d),
                              "by": source})
-        if pulse and self.ball_model and not self.bridged:
+        if pulse and self.ball_model and not self.bridged and not self.replaying:
             if num == self.ball_model["eject"]:
                 self.eject_ball()
             elif num == self.ball_model.get("launch"):
@@ -769,6 +770,25 @@ class Daemon:
         cmd, args = words[0], words[1:]
         f = self.fpga
         try:
+            if f.replaying and cmd in ("sw", "closed", "tap", "drain", "plunge"):
+                return "err replaying a machine game: switches come from its record"
+            if cmd == "replay":
+                # PAD-1806: a machine's game played again - every switch comes from its record
+                # (rsw / rstate); the ball model ejects and launches nothing
+                f.replaying = not args or args[0] != "0"
+                self.log("replay %s" % ("on" if f.replaying else "off"))
+                return json.dumps({"replay": f.replaying})
+            if cmd == "rstate":
+                # rstate <closed,closed,...>: the contacts closed as the record's game starts
+                closed = set(int(x) for x in (args[0] if args else "").split(",") if x.isdigit())
+                for n in range(256):
+                    f.set_switch(n, n in closed)
+                return json.dumps({"ok": True, "closed": len(closed)})
+            if cmd == "rsw" and len(args) == 2:
+                # rsw <n> <0|1>: one contact change from the record (closed, not active)
+                num = int(args[0])
+                f.set_switch(num, args[1] not in ("0", "off"))
+                return "ok %d %s" % (num, "closed" if f.closed[num] else "open")
             if cmd in ("sw", "closed") and len(args) == 2:
                 num = f.machine.resolve(args[0])
                 on = args[1] in ("1", "on", "true", "closed", "active")

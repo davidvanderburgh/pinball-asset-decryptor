@@ -225,6 +225,12 @@ class Adapter:
                 return self.reset()
             if p[0] == "pause":
                 return self.pause(len(p) > 1 and p[1] == "1")
+            if p[0] == "replay":                    # PAD-1806: a machine's game played again
+                return self._json("replay %s" % (p[1] if len(p) > 1 else "1"))
+            if p[0] == "rstate":
+                return self._json("rstate %s" % (p[1] if len(p) > 1 else ""))
+            if p[0] == "rsw" and len(p) >= 3 and p[1].isdigit():
+                return self._ok("rsw %s %s" % (p[1], p[2]))
             if p[0] in ("sw", "tap", "rip") and len(p) >= 2 and p[1].isdigit():
                 n = int(p[1])
                 on = len(p) < 3 or p[2] not in ("0", "off")

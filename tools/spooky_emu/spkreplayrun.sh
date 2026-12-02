@@ -17,6 +17,9 @@
 # always muted - and once PAD's runtime has joined the game in attract, hands the record to spkreplay.py: the board
 # makes no switch of its own (trough, shooter lane, flipper strokes) and every change goes in at its time. The
 # replay's own trace (PAD's recorder runs in it too) and mode log land in --out for the divergence check.
+#
+# Rick and Morty and Alice Cooper (the P-ROC rig, proc/): the machine's settings go into the game's own folder
+# (run_game.sh's SPK_GAME_SETTINGS), and the record goes to the P-ROC board through sppctl.py's socket.
 set -u
 T=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: spkreplayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
@@ -58,15 +61,25 @@ export PAD_SLOT=$SLOT PAD_LABEL=$WHO PAD_AUDIO=0
 if [ -n "$SHOW" ]; then export PAD_HIDDEN=0 PAD_VISIBLE=1; else export PAD_HIDDEN=1 PAD_VISIBLE=0; fi
 [ -d "$REC/pad" ] && export SPK_PAD_OVERLAY=$REC/pad
 . "$T/spkpath.sh"
+PROC=""
+case "$TITLE" in rm|ac) PROC=1 ;; esac
+PRIG=$(. "$T/proc/sppath.sh"; echo "$SPP_RIG")
+PROOT=$(. "$T/proc/sppath.sh"; echo "$SPP_ROOT")
 W=""
 finish() {
-    bash "$T/killgame.sh" > /dev/null 2>&1
+    if [ -n "$PROC" ]; then bash "$T/proc/killgame.sh" > /dev/null 2>&1; else bash "$T/killgame.sh" > /dev/null 2>&1; fi
     [ -n "$W" ] && kill "$W" 2>/dev/null
     bash "$L" release "$SLOT" "$WHO" > /dev/null 2>&1
 }
 # stopped from outside (the card's Stop, a closed window): the game stops and the rig goes back all the same
 trap 'finish; exit 130' INT TERM HUP
 ts "rig $SLOT (the title's settings are the machine's for this run)"
+if [ -n "$PROC" ]; then
+  # the P-ROC rig starts its game folder over at each boot: the settings go in after that (run_game.sh)
+  [ -d "$REC/nvram/game" ] && export SPK_GAME_SETTINGS=$REC/nvram/game
+  GLOG=$PRIG/game/pad_modes_log_unused
+  rm -f "$PRIG"/game/*/pad/padmodes.log "$PRIG/game/logs/pad_input_trace" "$PRIG/game/logs/pad_input_trace.1"
+else
 # the machine's settings, in place of the slot's own for this title
 NV=$SPK_ROOT/nv$SLOT/$TITLE
 rm -rf "$NV"
@@ -80,11 +93,18 @@ fi
 chown -R "${SPK_USER:-pinball}" "$NV" 2>/dev/null
 GLOG=$SPK_RIG/tmp/pad_modes.log
 rm -f "$GLOG" "$SPK_RIG/logs/padunity.log" "$SPK_RIG/logs/pad_input_trace" "$SPK_RIG/logs/pad_input_trace.1"
+fi
 timeout 1800 bash "$T/watch.sh" "$UPD" > "$OUT/watch.out" 2>&1 &
 W=$!
 ts "booting the update; waiting for attract, where the machine's record starts"
 ok=0
 for i in $(seq 1 200); do
+    if [ -n "$PROC" ]; then
+        for f in "$PRIG"/game/*/pad/padmodes.log; do
+            grep -q 'PadModes joined the game' "$f" 2>/dev/null && { GLOG=$f; ok=1; }
+        done
+        [ $ok = 1 ] && break
+    fi
     grep -q 'PadModes joined the game' "$GLOG" 2>/dev/null && { ok=1; break; }
     grep -q 'PadRuntime added' "$SPK_RIG/logs/padunity.log" 2>/dev/null && { ok=1; break; }
     kill -0 "$W" 2>/dev/null || break
@@ -93,14 +113,30 @@ done
 if [ $ok != 1 ]; then ts "the game did not start"; tail -20 "$OUT/watch.out"; finish; exit 1; fi
 sleep 5
 ts "handing the game the record"
-python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+if [ -n "$PROC" ]; then
+    # the Warden's requests on the P-ROC board (its own socket has no replay); it ends with the game
+    if [ ! -S "$PRIG/ctl.sock" ]; then
+        PAD_SLOT=$SLOT SPP_ROOT=$PROOT setsid -f python3 "$T/proc/sppctl.py" --serve "$PRIG/ctl.sock" \
+            < /dev/null >> "$OUT/sppctl.log" 2>&1
+        for _ in $(seq 1 30); do [ -S "$PRIG/ctl.sock" ] && break; sleep 0.1; done
+    fi
+    SPK_ROOT=$PROOT python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$PRIG/game/logs/pad_input_trace" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+else
+    python3 -u "$T/spkreplay.py" "$REC/switches.log" --slot "$SLOT" --game-trace "$SPK_RIG/logs/pad_input_trace" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1
+fi
 RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"
 sleep "$AFTER"
-bash "$T/shot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
-cp "$SPK_RIG/logs/pad_input_trace" "$OUT/" 2>/dev/null
+if [ -n "$PROC" ]; then
+    bash "$T/proc/shot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
+    cp "$PRIG/game/logs/pad_input_trace" "$OUT/" 2>/dev/null
+    grep -a -i -E 'padmodes|exception|traceback|error' "$PRIG/game/log.txt" 2>/dev/null | tail -20 > "$OUT/player_errors.txt"
+else
+    bash "$T/shot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
+    cp "$SPK_RIG/logs/pad_input_trace" "$OUT/" 2>/dev/null
+    grep -a -i -E 'padmodes|exception|SCRIPT ERROR|pad_modes.gd' "$SPK_RIG/player.log" 2>/dev/null | tail -20 > "$OUT/player_errors.txt"
+fi
 cp "$GLOG" "$OUT/mode.log" 2>/dev/null
-grep -a -i -E 'padmodes|exception|SCRIPT ERROR|pad_modes.gd' "$SPK_RIG/player.log" 2>/dev/null | tail -20 > "$OUT/player_errors.txt"
 finish
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

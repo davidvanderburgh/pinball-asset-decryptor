@@ -342,3 +342,89 @@ def test_runtime_is_python2_syntax():
     import re
     assert not re.search(r"\bf\"|\bf'", src)
     assert "nonlocal" not in src and ":=" not in src and "print(" not in src
+
+
+class _Board:
+    """The board object procgame gets: events as libpinproc gives them, the switch states as it reads them."""
+
+    def __init__(self):
+        self.events, self.states = [], [2] * 256          # 2: open (debounced)
+
+    def get_events(self):
+        out, self.events = self.events, []
+        return out
+
+    def switch_get_states(self):
+        return self.states
+
+
+def test_input_trace_records_a_game(tmp_path, monkeypatch):
+    """PAD-1806: every contact change the board reports, the switches closed at the start, each ball's end and
+    the game's end, in the trace the replay reads; a switch reported twice (debounced and not) is one change."""
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
+    trace = tmp_path / "logs" / "pad_input_trace"
+    monkeypatch.setenv("PAD_INPUT_TRACE", str(trace))
+    pm = _load("pad_padmodes_proc_t1806", os.path.join(MODES, "proc", "padmodes_proc.py"))
+    kept = []
+    monkeypatch.setattr(pm.Trace, "snapshot", lambda self: kept.append("settings"))
+    monkeypatch.setattr(pm.Trace, "to_stick", lambda self: kept.append("usb"))
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "title.cfg").write_text("trace_game = rick_and_morty\ntrace_version = 2022.09.02\n")
+    board = _Board()
+    board.states[5] = 1                                    # closed (debounced)
+    proc = pm._TraceProc(board)
+    pm._state["proc"] = board
+    game = _Game()
+    game.players = [_Player(), _Player()]
+    modes, title = pm.load_modes(game, str(d))
+    assert pm.make_trace(title, str(d)) is pm._state["trace"]
+    board.events = [{"type": 3, "value": 7}]                # before the game: kept as its lead-in
+    proc.get_events()
+    r = pm._runtime_class(_Mode)(game, modes, title)
+    r.evt_game_starting()
+    r.evt_ball_starting()
+    board.events = [{"type": 3, "value": 9}, {"type": 1, "value": 9}, {"type": 5, "value": 1}]
+    proc.get_events()
+    board.events = [{"type": 2, "value": 9}]
+    proc.get_events()
+    game.players[0].score = 1234500
+    r.evt_ball_ending((False, False))
+    r.evt_tilt_ball_ending()                               # the same ball: no second end
+    game.players[1].score = 77
+    game.current_player_index = 1
+    r.evt_ball_starting()
+    r.evt_game_ending()
+    lines = trace.read_text().splitlines()
+    sw = [ln.split(" ms ")[1] for ln in lines if ln.startswith("[sw]")]
+    assert sw == ["+7h", "+9h", "-9h"]
+    start = next(ln for ln in lines if " start at " in ln)
+    assert start.endswith("- rick_and_morty 2022.09.02, switches 0..255, spooky proc")
+    assert any(ln.startswith("[swstate]") and ln.endswith("closed 5") for ln in lines)
+    assert [ln.split(" ms ")[1] for ln in lines if "ball_end" in ln] == [
+        "ball_end 1 player 1 scores 1234500 0 0 0", "ball_end 2 player 2 scores 1234500 77 0 0"]
+    assert lines[-1].split(" ms ")[1] == "game 1 over scores 1234500 77 0 0"
+    assert any(ln.startswith("[mode]") and "game starting" in ln for ln in lines)
+    assert kept == ["settings", "usb"]
+    # the replay's converter reads it: the title is the rig's key, the settings keep their path under /game
+    mr = _load("pad_machine_replay_t1806", os.path.join(ROOT, "pinball_decryptor", "core", "machine_replay.py"))
+    folder = tmp_path / "pad_logs"
+    cfg = folder / "settings" / "game" / "RickAndMorty" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "game_user_settings.yaml").write_bytes(b"x: 1\n")
+    (folder / "pad_input_trace").write_text(trace.read_text())
+    (folder / "info.txt").write_text("title rick_and_morty\nversion 2022.09.02\nruntime proc\n")
+    logs = mr.read_logs(str(folder))
+    assert logs.games[0].title == "rm" and logs.machine_title == "rm"
+    assert logs.settings == {"RickAndMorty/config/game_user_settings.yaml": b"x: 1\n"}
+
+
+def test_input_trace_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "l.log"))
+    monkeypatch.setenv("PAD_INPUT_TRACE", str(tmp_path / "t"))
+    pm = _load("pad_padmodes_proc_t1806b", os.path.join(MODES, "proc", "padmodes_proc.py"))
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "no_input_trace").write_text("")
+    assert pm.make_trace({}, str(d)) is None and pm._state["trace"] is None
+    assert "no input trace" in (tmp_path / "l.log").read_text()

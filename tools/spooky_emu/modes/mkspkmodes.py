@@ -186,7 +186,7 @@ MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off"))])
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale",)
+BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version")
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
 NOT_YET = tuple(k for k in MJ.KEYS if k not in KEYS)
 
@@ -587,7 +587,10 @@ def title_cfg_text(mode_dir, port):
                            if not re.match(r"\s*(%s)\s*=" % "|".join(BUILD_TITLE_KEYS), l))
         if text and not text.endswith("\n"):
             text += "\n"
-    return text + "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
+    text += "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
+    if port.get("game"):        # the input trace's title and version (PAD-1806)
+        text += "trace_game = %s\ntrace_version = %s\n" % (port["game"], port.get("version", ""))
+    return text
 
 
 def video_files(mode_dir, slug):

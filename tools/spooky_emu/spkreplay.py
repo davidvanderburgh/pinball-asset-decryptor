@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """spkreplay.py - play one game of a Spooky machine's input trace on a rig (PAD-1806).
 
-    spkreplay.py <recording folder | switches.log> [--slot N] [--ctl FILE] [--state FILE] [--dry]
+    spkreplay.py <recording folder | switches.log> [--slot N] [--ctl FILE] [--state FILE] [--game-trace FILE]
+                 [--dry]
 
 The record is one game of the trace PAD's Spooky mode runtimes write (pad_input_trace: `[trace]`, `[swstate]`,
 `[sw] <ms> ms +<n>h` lines, the Warden board's switch numbers), cut out of the machine's logs by
@@ -13,12 +14,20 @@ machine had it just before the first change it feeds (the [swstate] with the lea
 feeds each change at its time: the first one second from now, every other as long after it as it was on the
 machine. The lead-in is fed from 2 s before the game's start only, as swreplay.py does for Stern.
 
+Some changes the game made itself: on a ball save it fires the trough, and a trough switch opens a few ms after
+its "game event ball_saved" line. Fed on the record's clock alone, such a change can come just before the
+replayed game makes the same choice, and the game then plays on differently. So with --game-trace (the replayed
+game's own trace, which the runtimes write a game event to at once) a change that came within CAUSE_MS of one of
+the machine's game events waits for the replayed game to log that event too, at most WAIT_MS; the record's clock
+waits with it, so the changes after it keep their spacing.
+
 A Spooky game runs at its own speed (no game clock to slow or speed up), so the control file (--ctl, default
 spkreplay.ctl in the rig folder) takes `pause`, `resume` and `stop` (the board's pause: the game is frozen, and so
 is the record's clock); `speed` and `jump` are answered with a line saying they cannot be done. --state (default
 spkreplay.state) says where it is, as JSON, a few times a second, as swreplay.py's does.
 """
 import os
+import re
 import sys
 import time
 
@@ -30,6 +39,63 @@ import swreplay  # noqa: E402  (its reading of a record and its control file; pa
 
 LEAD_MS = swreplay.MACHINE_LEAD_MS
 KEEP_LEAD_MS = swreplay.MACHINE_KEEP_LEAD_MS
+CAUSE_MS = 250          # a change this soon after a game event of the machine's: the game's own doing
+WAIT_MS = 4000          # the longest a change waits for the replayed game to do the same
+ANSWER_MS = 20          # a game event this soon after a change: the game answering that switch
+GAME_EVENT = re.compile(r"^\[mode\] (\d+) ms game event (\S+)")
+
+
+def game_events(path):
+    """The machine's game events in a record: [(ms, name, n)], n counting that name's events from 1."""
+    out, seen = [], {}
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                m = GAME_EVENT.match(line)
+                if m:
+                    seen[m.group(2)] = seen.get(m.group(2), 0) + 1
+                    out.append((int(m.group(1)), m.group(2), seen[m.group(2)]))
+    except OSError:
+        pass
+    return out
+
+
+def causes(evs, events):
+    """For each change, the machine's game event it followed within CAUSE_MS - (name, n) - or None."""
+    import bisect
+    times = [e[0] for e in evs]
+    # an event a switch set off (valid_playfield as the ball first hits one) is the game's answer, not its doing
+    events = [v for v in events if bisect.bisect_right(times, v[0]) == bisect.bisect_left(times, v[0] - ANSWER_MS)]
+    out, i, last = [], 0, None
+    for e in evs:
+        while i < len(events) and events[i][0] <= e[0]:
+            last = events[i]
+            i += 1
+        out.append((last[1], last[2]) if last and e[0] - last[0] <= CAUSE_MS else None)
+    return out
+
+
+class GameTrace:
+    """The replayed game's own trace, read as it grows: how many of each game event it has logged."""
+
+    def __init__(self, path):
+        self.path, self.at, self.seen, self.part = path, 0, {}, ""
+
+    def has(self, name, n):
+        try:
+            with open(self.path, errors="replace") as f:
+                f.seek(self.at)
+                data = f.read()
+                self.at = f.tell()
+        except OSError:
+            data = ""
+        lines = (self.part + data).split("\n")
+        self.part = lines.pop()
+        for line in lines:
+            m = GAME_EVENT.match(line)
+            if m:
+                self.seen[m.group(2)] = self.seen.get(m.group(2), 0) + 1
+        return self.seen.get(name, 0) >= n
 
 
 def plan(path):
@@ -90,6 +156,11 @@ def main(argv):
           (",".join(str(s) for s in sorted(closed)) or "none"), flush=True)
     first, last = evs[0][0], evs[-1][0]
     frozen, paused_at = 0.0, None
+    why = causes(evs, game_events(path))
+    game = GameTrace(opt("--game-trace")) if opt("--game-trace") and any(why) else None
+    if game:
+        print("replay: %d changes the machine's game made itself wait for the replayed game to do the same" %
+              sum(1 for w in why if w), flush=True)
 
     def now_ms():
         t = time.monotonic() if paused_at is None else paused_at
@@ -100,8 +171,9 @@ def main(argv):
     def info(done=False):
         return dict(at=int(now_ms() - shift), first=first, last=last, speed=1.0, paused=paused_at is not None,
                     fed=fed, missed=missed, total=len(evs), jump=None, done=done)
-    for t0, kind, sw, on in evs:
+    for (t0, kind, sw, on), cause in zip(evs, why):
         t = t0 + shift
+        waited = None
         while True:
             for what, arg in ctl.commands():
                 if what in ("pause", "resume") and (paused_at is not None) != (what == "pause"):
@@ -131,8 +203,21 @@ def main(argv):
             ctl.write(info())
             now = now_ms()
             if paused_at is None and now >= t:
-                break
+                if game is None or cause is None or game.has(*cause):
+                    break
+                if waited is None:
+                    waited = now
+                if now - waited >= WAIT_MS:
+                    print("replay: %d ms %s%d: the replayed game did no %s (%d) in %d ms; fed anyway" %
+                          (t0, "+" if on else "-", sw, cause[0], cause[1], WAIT_MS), flush=True)
+                    game = None if not os.path.exists(game.path) else game
+                    break
             time.sleep(0.1 if paused_at is not None else min(0.1, max(0.001, (t - now) / 1000.0)))
+        if waited is not None:
+            shift += now - waited        # the record's clock waited with it
+            print("replay: %d ms %s%d waited %d ms for the game's %s" %
+                  (t0, "+" if on else "-", sw, now - waited, cause[0]), flush=True)
+            t = now
         lag = now - t
         late = max(late, lag)
         try:

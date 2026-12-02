@@ -42,7 +42,8 @@ SPOOKY_TRACES = ("pad_input_trace.1", "pad_input_trace")
 SPOOKY_MODE_LOGS = ("pad_modes.log", "padunity.log", "padmodes.log")
 #: the stick's settings/<name> and where it lives under the game's /game
 SPOOKY_SETTINGS = {"config": "code/config", "audits": "audits", "game_settings": "game_settings",
-                   "user": "@user"}   # @user: a Godot game's user:// files, by its folder name (GDToons/...)
+                   "user": "@user",   # @user: a Godot game's user:// files, by its folder name (GDToons/...)
+                   "game": ""}        # a P-ROC game's own files, by their path under /game (RickAndMorty/config/...)
 #: the most settings a replay takes from a stick
 SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
@@ -182,6 +183,8 @@ def _read_spooky(path, files):
     games = []
     for name in SPOOKY_TRACES:
         games += games_in(text(name), len(games))
+    # the P-ROC and Unity runtimes name the title as its port does (rick_and_morty); a replay needs the rig's key
+    games = [g._replace(title=SPOOKY_PORT_KEYS.get(g.title, g.title)) for g in games]
     info = {}
     for line in text("info.txt").splitlines():
         k, _, v = line.partition(" ")
@@ -191,9 +194,11 @@ def _read_spooky(path, files):
     for rel, data in files.items():
         parts = rel.split("/")
         if len(parts) >= 3 and parts[0] == "settings" and parts[1] in SPOOKY_SETTINGS:
-            settings["/".join([SPOOKY_SETTINGS[parts[1]]] + parts[2:])] = data
+            under = SPOOKY_SETTINGS[parts[1]]
+            settings["/".join(([under] if under else []) + parts[2:])] = data
     mode_log = next((text(n) for n in SPOOKY_MODE_LOGS if n in files), "")
-    return SpookyLogs(path, games, None, "", settings or None, mode_log, info.get("title", ""), info)
+    title = info.get("title", "")
+    return SpookyLogs(path, games, None, "", settings or None, mode_log, SPOOKY_PORT_KEYS.get(title, title), info)
 
 
 def is_spooky(logs):
@@ -272,6 +277,11 @@ def spooky_update_candidates(game, also=()):
             out.append(p)
     return out
 
+
+#: a port report's game name (tools/spooky_emu/modes/ports) -> the rig's key for the title (spktitles.py)
+SPOOKY_PORT_KEYS = {"legends_of_tera": "looney", "halloween_78": "h78", "ultraman": "um", "evil_dead": "ed",
+                    "texas_chainsaw": "tcm", "beetlejuice": "bj", "scooby_doo": "scooby", "rick_and_morty": "rm",
+                    "alice_cooper": "ac"}
 
 #: the names a Spooky title's updates go by, beside its rig key (spktitles.py)
 SPOOKY_TITLE_NAMES = {"looney": ("looney", "legends_of_tera", "lt"), "h78": ("h78", "halloween"),
@@ -437,7 +447,8 @@ def _build_spooky(logs, game, dest, update_wsl, modes_dir):
 #: picks at random (PAD-1786's first full replay: intro4 on the machine, intro6 on the rig), and the frame rate is
 #: the PC's, not the game's.
 _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
-                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
+                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: |"
+                    r"^callout \S+ (played on|never played)", re.I)   # sound timing, not the play (PAD-1806)
 
 
 def _norm(text):

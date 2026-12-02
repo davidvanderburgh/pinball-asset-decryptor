@@ -216,6 +216,22 @@ def test_desk_the_operator_turned_video_modes_off(desk):
     assert "VIDEO SCOOP: no phase won - no multiball" in log and "MULTIBALL" not in log
 
 
+def test_desk_asked_with_the_ball_rolling_it_is_lit_and_the_asker_hears_at_once(desk):
+    """PAD-1801: the ask came and no ball reached the scoop within 2 s: the asker hears "lit" (played 2) and ends, so
+    the game plays on as normal; the ball that lands in the scoop later starts the play, which pays the player."""
+    import subprocess
+    env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), HARNESS_VIDEO_MODES="2")
+    log = subprocess.run([desk["exe"], "new_game", "secs", "1", "event", "ball_start", "secs", "1", "shot", "Right scoop",
+                          "secs", "4", "scoop", "secs", "3"], capture_output=True, text=True, timeout=300, env=env,
+                         cwd=str(desk["tmp"])).stdout
+    head, tail = log.split(">> scoop", 1)[0], log.split(">> scoop", 1)[-1]
+    assert "vm scoop-raid: lit (asked for by a mode) for player 1, x2 in" in head, head[-3000:]
+    assert "vm scoop-raid: answered the mode that asked: lit - it plays when the ball lands in the scoop" in head
+    assert "video mode scoop-raid is over: played 2" in head
+    assert "vm scoop-raid: begins" not in head and "SCREENGAME" not in head
+    assert "vm scoop-raid: begins (lit, the ball in the scoop)" in tail, tail[-3000:]
+
+
 def test_desk_a_mode_finishing_plays_it_and_still_hears_how_it_went(desk, tmp_path):
     """The record's 'from another mode finishing': When the mode ends plays the video mode, which then runs as the base
     (nothing of ours is running), and the finished mode's When the video mode is over still runs."""

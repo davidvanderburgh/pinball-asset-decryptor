@@ -8855,6 +8855,36 @@ static void scoop_search_off(void)
         ((void (*)(unsigned))(unsigned long)fn("ball_search_delay"))(*(volatile unsigned char *)(unsigned long)at);
 }
 
+/* PAD-1801 (David: "when I hit the mazer target and enable video mode, it doesn't hold up the whole machine ... It
+ * should just say video mode is lit and then I should continue to operate everything else as normal unless I hit the
+ * scoop to start the video mode"): a mode lit to start at the scoop is not running, so nothing of it touches the game
+ * until the ball settles there; then that ball is held for it (up to LIT_GRACE_MS for it to begin and take the screen
+ * game, which keeps it). The claim is renewed each tick, so a mode that stops asking loses it within a second. */
+#define LIT_FRESH_MS 1000ul
+#define LIT_GRACE_MS 1000ul
+static const struct pm_mode *lit_by;
+static unsigned long lit_at;
+static int lit_held;                        /* the ball in the scoop now is held for the lit mode */
+static int lit_waits(void) { return lit_by && pm_in_game() && pm_ms() - lit_at < LIT_FRESH_MS; }
+
+int pm_scoop_lit(int on)
+{
+    if (!on) {
+        if (lit_by && lit_by == current) lit_by = 0;
+        return 0;
+    }
+    if (!(can & PM_CAN_SCOOP) || !pm_in_game() || !current) return 0;
+    if (lit_by && lit_by != current && lit_waits()) return 0;
+    if (lit_by != current)
+        say("scoop: %s is lit - a ball that settles in the scoop is held for it to begin",
+            current->name ? current->name : "a mode");
+    lit_by = current;
+    lit_at = pm_ms();
+    return 1;
+}
+
+int pm_scoop_lit_held(void) { return lit_held && scoop.until && lit_by && lit_by == current; }
+
 static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
 {
     int held_sg = 0;                        /* PAD-1656: a screen game held it */
@@ -8883,21 +8913,24 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         return r;
     }
     if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
-        && !sg_waits())                                         /* PAD-1656: or a screen game; PAD-1785: or one waiting */
+        && !sg_waits() && !lit_waits())                         /* PAD-1656: or a screen game; PAD-1785: or one waiting;
+                                                                 * PAD-1801: or a mode lit to start here */
         return r;
     t0 = pm_ms();
-    scoop.until = t0 + (any_ours() ? scoop.hold_ms : SCOOP_MAX_MS);
+    lit_held = !sg_owner && !sg_waits() && lit_waits();
+    scoop.until = t0 + (any_ours() && !lit_held ? scoop.hold_ms : SCOOP_MAX_MS);
     if (!scoop.until) scoop.until = 1;
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
     else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
+    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here", lit_by->name ? lit_by->name : "a mode");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
     while (!scoop.release && pm_in_game() && pm_ms() - t0 < (sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)
            && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner
-               || sg_waits())) {
-        if ((sg_owner || sg_waits()) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
+               || sg_waits() || (lit_held && lit_waits() && pm_ms() - t0 < LIT_GRACE_MS))) {
+        if ((sg_owner || sg_waits() || lit_held) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
                                                                                          * scoop_tick must not drop it */
         if (sg_owner) held_sg = 1;
         scoop_search_off();
@@ -8905,11 +8938,13 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     }
     why = scoop.release ? "the mode let go" : !pm_in_game() ? "the game ended or tilted"
         : sg_owner ? "the most a screen game holds it" : held_sg ? "the game on the screen is over"
+        : lit_held ? "the lit mode did not begin"
         : pm_ms() - t0 >= SCOOP_MAX_MS ? "the most a ball is held" : any_ours() ? "its time ran out"
         : fin.seen ? "the mode's finish is over" : "the mode ended";
     say("scoop: let go after %lu ms (%s) - the game kicks it out", pm_ms() - t0, why);
     scoop.until = 0;
     scoop.release = 0;
+    lit_held = 0;
     return r;
 }
 

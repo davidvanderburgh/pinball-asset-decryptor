@@ -42,6 +42,7 @@
  *   service             PAD-1660: the coin door's Service Select pressed (pm_service_presses counts it)
  *   lamps               print every insert held now: "HELD <name> <rrggbb> <pattern> <ms> <mode>"
  *   scoop               a ball settles in the scoop: held for the running mode's pm_scoop_hold, then kicked
+ *                       (PAD-1801: or for a mode lit to start there, pm_scoop_lit: "SCOOP ball held for the lit mode")
  *   press <button>      PAD-1656: a cabinet button goes down (left, right, action, start): pm_input sees it from the
  *                       next tick, and the button's press shot is dispatched as the runtime does ("Left flipper
  *                       button" ...), when the fake game names one
@@ -62,6 +63,7 @@
  * "LAMP OFF <name> <mode>" when handed back and "LAMP PRIORITY <p> <mode>"; the display priority as
  * "DISPLAY <p> <mode>" ("DISPLAY 0" given up, "DISPLAY released" when its mode ended without it).
  * A light show's paints (pm_lamp_paint, with HARNESS_PLACES=1) print nothing; "END paints <n>" counts them.
+ * With HARNESS_PAINT_LOG=1 too, each paint that changes an insert prints as "PAINT <name> <rrggbb> <mode>" (PAD-1801).
  * A held mechanism (PAD-395) prints as "HOLD <coil> <ms> <mode>", "HOLD <coil> refused - <why>" and
  * "LET GO <coil> after <ms> ms (<why>)"; the scoop as "SCOOP HOLD <ms> <mode>", "SCOOP ball held <ms> ms"
  * and "SCOOP KICK after <ms> ms (<why>)".
@@ -446,7 +448,8 @@ static void gfx_print_held(unsigned long step)
 }
 float pm_gfx_text(int font, const char *s, float x, float y, float size, int align, unsigned rgb, float alpha, float depth)
 {
-    (void)font; (void)s; (void)x; (void)y; (void)size; (void)align; (void)rgb; (void)alpha; (void)depth;
+    (void)align; (void)depth;
+    printf("GFXTEXT font %d at %.6g,%.6g size %.6g rgb %06x alpha %.3g: %s\n", font, x, y, size, rgb & 0xffffffu, alpha, s);
     return 0;
 }
 float pm_gfx_text_width(int font, const char *s, float size) { (void)font; (void)s; (void)size; return 0; }
@@ -712,10 +715,12 @@ static void coil_off(int i, const char *why)
     coil_h[i].until = 0;
     coil_h[i].ended = now_ms;
 }
+static int lit_held;                         /* PAD-1801: the ball in the scoop is held for the lit mode */
 static void scoop_kick(const char *why)
 {
     printf("%6lu SCOOP KICK after %lu ms (%s)\n", now_ms, now_ms - scoop_from, why);
     scoop_until = 0;
+    lit_held = 0;
 }
 static void mechs_let_go(const char *why)
 {
@@ -786,12 +791,33 @@ int pm_ball_end_holding(void) { return beh_holding; }
 static const struct pm_mode *sg_wait_by;
 static unsigned long sg_wait_at;
 static int sg_waits(void) { return sg_wait_by && !sg_owner && runs_now(sg_wait_by) && in_game && now_ms - sg_wait_at < 1000; }
+/* PAD-1801: a mode lit to start at the scoop (the runtime's pm_scoop_lit) */
+static const struct pm_mode *lit_by;
+static unsigned long lit_at;
+static int lit_waits(void) { return lit_by && in_game && now_ms - lit_at < 1000; }
+int pm_scoop_lit(int on)
+{
+    if (!on) { if (lit_by && lit_by == current) lit_by = 0; return 0; }
+    if (!pm_in_game() || !current) return 0;
+    if (lit_by && lit_by != current && lit_waits()) return 0;
+    if (lit_by != current) printf("%6lu SCOOP LIT %s\n", now_ms, current->name);
+    lit_by = current;
+    lit_at = now_ms;
+    return 1;
+}
+int pm_scoop_lit_held(void) { return lit_held && scoop_until && lit_by && lit_by == current; }
 static void scoop_settle(void)
 {
     scoop_from = now_ms;
     if (sg_owner || sg_waits()) {                          /* PAD-1656: held while the game on the screen lasts */
         scoop_until = (unsigned long)-1;
         printf("%6lu SCOOP ball held for the screen game\n", now_ms);
+        return;
+    }
+    if (lit_waits()) {                                     /* PAD-1801: a second for the lit mode to begin */
+        lit_held = 1;
+        scoop_until = now_ms + 1000;
+        printf("%6lu SCOOP ball held for the lit mode %s\n", now_ms, lit_by->name);
         return;
     }
     if (scoop_ms && running) {
@@ -1455,6 +1481,7 @@ int pm_lamp_paint(int i, unsigned rgb)
     held[i].pattern = PM_LAMP_SOLID;
     held[i].ms = 0;
     paints++;
+    if (getenv("HARNESS_PAINT_LOG")) printf("%6lu PAINT %s %06x %s\n", now_ms, LAMPS[i].name, rgb, mode_name(current));
     return 1;
 }
 int pm_lamp_priority(unsigned p)

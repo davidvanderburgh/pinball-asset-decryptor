@@ -8324,7 +8324,10 @@ and plays it.
 
 ## Crash records (PAD-1788)
 
-The runtime records every time the game crashes, starts or hangs, in `/dump/pad_crashes` on the card:
+Every card PAD sets up with modes or remote access records each time the game crashes, starts or hangs, in
+`/dump/pad_crashes` on the card. PAD's flight recorder (`pad-rec.so`, PAD-1787) keeps the records, so a card
+with none of PAD's modes has them too. When the mode runtime is there, it adds the game's version, which mode
+was running and mode.log's last lines. A crash also goes into the flight record as a crash mark.
 
 - `crash-NN.txt`, one for each crash (the last 20 are kept). Each one has the time, the signal and whether the
   processor raised it or another program sent it. It says whose code it was in: PAD's mode library, one of
@@ -8335,7 +8338,8 @@ The runtime records every time the game crashes, starts or hangs, in `/dump/pad_
   or restarted (by Send to machine or from PAD), a restart after a crash, a hang or the game exiting, a restart
   by Send to machine or from PAD, or the game was stopped from outside with no record.
 - `hangs.log`, one line each time the game's tick stopped for 5 s or more without crashing, with what was running.
-  The time the game is paused (Send's freeze, the emulator's Pause) does not count.
+  The time the game is paused (Send's freeze, the emulator's Pause) does not count. Without PAD's modes, a hang
+  is the game not talking to its boards for 5 s.
 - `counts` holds the totals, and `run` holds the state of this run.
 
 mode.log now rotates at 4 MB into `mode.log.1` to `.3` instead of stopping after 40000 lines. Save the logs on the

@@ -125,7 +125,37 @@ BT_HOOK_LINES = [
     '\t\tfi',
     '\tfi',
 ]
-BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES)
+#: PAD-1787: the flight recorder, first in the game's preload list when it is on the card (modehook.py says why)
+REC_SO = '/usr/local/bin/pad-rec.so'
+REC_LINE = '	[ -f ' + REC_SO + ' ] && PADPRE=' + REC_SO + '${PADPRE:+:$PADPRE}'
+LEGACY_HOOK_LINES, LEGACY_MENU_HOOK_LINES = HOOK_LINES, MENU_HOOK_LINES
+LEGACY_ALL_HOOK_LINES, LEGACY_BT_HOOK_LINES = ALL_HOOK_LINES, BT_HOOK_LINES
+
+
+def _with_rec(block, before):
+    k = block.index(before)
+    return block[:k] + [REC_LINE] + block[k:]
+
+
+HOOK_LINES = [
+    '	# padmode (item 128) + pad-rec (PAD-1787): preload into THE GAME only.',
+    '	# Command-scoped, so the restart lines below and conagent never see it.',
+    '	PADPRE=',
+    '	[ -f ' + MODE_SO + ' ] && PADPRE=${PADPRE:+$PADPRE:}' + MODE_SO,
+    REC_LINE,
+    '	if [ -n "$PADPRE" ]; then',
+    '		LD_PRELOAD=$PADPRE $1',
+    '	else',
+    '		$1',
+    '	fi',
+]
+MENU_HOOK_LINES = _with_rec(LEGACY_MENU_HOOK_LINES, '	if [ -n "$PADPRE" ]; then')
+ALL_HOOK_LINES = _with_rec(LEGACY_ALL_HOOK_LINES, '	if [ -n "$PADPRE" ]; then')
+BT_HOOK_LINES = _with_rec(LEGACY_BT_HOOK_LINES, '	if [ -f ' + BT_ENABLED + ' ] && [ -x ' + BT_RUN + ' ]; then')
+LEGACY = {id(HOOK_LINES): LEGACY_HOOK_LINES, id(MENU_HOOK_LINES): LEGACY_MENU_HOOK_LINES,
+          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
+BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
+          LEGACY_BT_HOOK_LINES, LEGACY_ALL_HOOK_LINES, LEGACY_MENU_HOOK_LINES, LEGACY_HOOK_LINES)
 
 NOT_SPIKE2 = 'Remote buttons work on Stern Spike 2 cards only.'
 NOT_STOCK = ("This card's game start-up script (/etc/init.d/game_monitor) is not one this app knows, so it is left "
@@ -159,6 +189,94 @@ def shim_bytes():
     return data
 
 
+#: PAD-1787: the flight recorder's file as the app ships it (resources/remote/pad-rec.c, build_rec.sh)
+REC = RESOURCES / 'pad-rec.so'
+REC_SHA256 = '8fdea207f573828c9e1a459062ac1bb451fbda25b0c7821bf37e755bb04702fb'
+
+
+def rec_bytes():
+    data = REC.read_bytes()
+    if hashlib.sha256(data).hexdigest() != REC_SHA256:
+        raise ExtrasError('The flight recorder file that ships with the app is not the one it was built with.')
+    return data
+
+
+def rec_owners():
+    """The files that bring the flight recorder with them: the buttons shim, the mode runtime and remote access.
+    A card with any of them carries the recorder; one with none of them does not."""
+    return (SO, MODE_SO, ssh_card.FILES['dropbear'])
+
+
+def rec_wanted(have):
+    """Whether a card whose files include the paths *have* should carry the flight recorder."""
+    return any(p in have for p in rec_owners())
+
+
+def sync_recorder_rootfs(part, work, cancel=None):
+    """Bring the scratch plaintext ext filesystem *part* to carry the flight recorder exactly when one of
+    :func:`rec_owners` is on it: the file and the start-up block that loads it. Run after another option has
+    changed the card. Returns True when the recorder is on the card afterwards. A start-up script this app does
+    not know is left alone (False): the other option's change still stands."""
+    part, work = Path(part), Path(work)
+    size = part.stat().st_size
+    with part.open('rb') as f:
+        r = Ext4Reader(f, 0, size)
+        have = {p for p in rec_owners() + (REC_SO,) if ssh_card._node(r, p) is not None}
+        script = _read(r, MONITOR, 64 << 10)
+        if script is None:
+            return False
+        want = rec_wanted(have)
+        try:
+            want_script = monitor_text(script, has_block(script, ALL_HOOK_LINES), mode=MODE_SO in have,
+                                       menu=ssh_card._node(r, MENU_SO) is not None, rec=want).encode('utf-8')
+        except ExtrasError:
+            return False
+        node = ssh_card._node(r, REC_SO)
+        if node is not None and (stat.S_IFMT(node['mode']) != stat.S_IFREG or node['links'] != 1):
+            raise ExtrasError('The flight recorder destination on the card is a link or hard-linked file.')
+        rec_now = _read(r, REC_SO) if node is not None else None
+        monitor = ssh_card.script_dest(r, MONITOR, 'flight recorder')
+        missing = [d for d in DIRS if ssh_card._node(r, d) is None]
+    data = rec_bytes() if want else None
+    commands = []
+    ex = create_executor()
+
+    def stage(name, blob):
+        staged = work / name
+        staged.write_bytes(blob)
+        src = ex.to_exec_path(str(staged))
+        if any(c in src for c in ('"', '\n', '\r', '\\')):
+            raise ExtrasError('The staging path contains unsupported filesystem-tool characters.')
+        return src
+
+    if want and rec_now != data:
+        commands += ['mkdir %s' % d for d in missing]
+        if node is not None:
+            commands.append('rm %s' % REC_SO)
+        commands.append('write "%s" %s' % (stage('pad-rec.so', data), REC_SO))
+        commands += ['set_inode_field %s %s %s' % (REC_SO, k, v) for k, v in (('mode', '0100755'), ('uid', '0'),
+                                                                              ('gid', '0'))]
+    elif not want and node is not None:
+        commands.append('rm %s' % REC_SO)
+    if want_script != script:
+        commands += ['rm %s' % monitor, 'write "%s" %s' % (stage('game_monitor', want_script), monitor)]
+        commands += ['set_inode_field %s %s %s' % (monitor, k, v) for k, v in (('mode', '0100755'), ('uid', '0'),
+                                                                               ('gid', '0'))]
+    if commands:
+        _stop(cancel)
+        exec_part = ex.to_exec_path(str(part))
+        script_file = work / 'debugfs.rec.commands'
+        script_file.write_text('\n'.join(commands) + '\n')
+        _command(ex, 'debugfs', '-w', '-f', ex.to_exec_path(str(script_file)), exec_part)
+        _command(ex, 'e2fsck', '-fn', exec_part)
+        with part.open('rb') as f:
+            r = Ext4Reader(f, 0, size)
+            if (_read(r, MONITOR, 64 << 10) != want_script
+                    or (_read(r, REC_SO) if ssh_card._node(r, REC_SO) is not None else None) != data):
+                raise ExtrasError('The flight recorder did not read back from the card as written.')
+    return want
+
+
 def _lines(text):
     return (text.decode('utf-8', 'replace') if isinstance(text, bytes) else text).split('\n')
 
@@ -180,16 +298,20 @@ def strip_blocks(text):
 
 
 def has_block(text, block):
-    """Whether the start-up script *text* carries *block* (one of :data:`BLOCKS`)."""
-    return _find(_lines(text), block) is not None
+    """Whether the start-up script *text* carries *block* (one of :data:`BLOCKS`), or its form from before the
+    flight recorder (PAD-1787): either answers the same question."""
+    lines = _lines(text)
+    return any(_find(lines, b) is not None for b in (block, LEGACY.get(id(block), block)))
 
 
-def monitor_text(text, on, mode=False, menu=False, bluetooth=None):
+def monitor_text(text, on, mode=False, menu=False, bluetooth=None, rec=False):
     """The game start-up script for the buttons choice *on*.  Off puts back the form the card would have without
     it: the multi-boot block when the card has a boot menu (*menu*), the mode block when it has modes (*mode*),
     else Stern's own line.  *bluetooth* (PAD-1554) is whether the card starts its game through the Bluetooth
     launcher, whose block serves every other choice as well: None keeps what the script has, and
-    core/bluetooth_card.py passes its own choice.  ExtrasError when the script is not one of the known forms."""
+    core/bluetooth_card.py passes its own choice.  *rec* (PAD-1787): the card carries the flight recorder, so
+    even with nothing else on it the game is started by the block that loads it.  ExtrasError when the script is
+    not one of the known forms."""
     if bluetooth is None:
         bluetooth = has_block(text, BT_HOOK_LINES)
     lines = _lines(strip_blocks(text))
@@ -197,7 +319,7 @@ def monitor_text(text, on, mode=False, menu=False, bluetooth=None):
     if len(hits) != 1:
         raise ExtrasError(NOT_STOCK)
     block = (BT_HOOK_LINES if bluetooth else ALL_HOOK_LINES if on else MENU_HOOK_LINES if menu
-             else HOOK_LINES if mode else [RUN_LINE])
+             else HOOK_LINES if mode or rec else [RUN_LINE])
     lines[hits[0]:hits[0] + 1] = block
     return '\n'.join(lines)
 
@@ -315,8 +437,10 @@ def prepare_rootfs(part, work, on, cancel=None):
         r = Ext4Reader(f, 0, size)
         state = inspect_root(r)
         script = _read(r, MONITOR, 64 << 10)
+        have = {p for p in rec_owners() if ssh_card._node(r, p) is not None}
+        rec = on or rec_wanted(have - {SO})                 # PAD-1787: the recorder comes with the shim
         want_script = monitor_text(script, on, mode=ssh_card._node(r, MODE_SO) is not None,
-                                   menu=ssh_card._node(r, MENU_SO) is not None).encode('utf-8')
+                                   menu=ssh_card._node(r, MENU_SO) is not None, rec=rec).encode('utf-8')
         if on:
             for path in DIRS:
                 node = ssh_card._node(r, path)
@@ -326,6 +450,13 @@ def prepare_rootfs(part, work, on, cancel=None):
                     raise ExtrasError('A remote-buttons destination folder on the card is a link or special file.')
             if not state['enabled']:
                 put(r, SO, stage('pad-buttons.so', shim_bytes()), 0o755)
+            rec_node = ssh_card._node(r, REC_SO)
+            if rec_node is None or _read(r, REC_SO) != rec_bytes():
+                put(r, REC_SO, stage('pad-rec.so', rec_bytes()), 0o755)
+        elif not rec and ssh_card._node(r, REC_SO) is not None:
+            commands.append('rm %s' % REC_SO)
+            if state['file']:
+                commands.append('rm %s' % SO)
         elif state['file']:
             commands.append('rm %s' % SO)
         monitor = ssh_card.script_dest(r, MONITOR, 'remote-buttons')    # PAD-1619: the file a link leads to

@@ -48,11 +48,16 @@ HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
 #: PAD-1788: the mode log's older parts (it rotates at 4 MB) and the game's crash records, starts and hangs
 CRASH_DIR = '/dump/pad_crashes'
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s '
+#: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
+FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
+FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
+                'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
+                'rm -f /run/pad-rec.flush; true')
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s %s '
             '/dump/pad_saved_progress /usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
             % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE, NVRAM_COPY,
-               ' '.join(HEALTH_RING), HEALTH_NOW))
+               ' '.join(HEALTH_RING), HEALTH_NOW, ' '.join(FLIGHT)))
 #: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
 PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
@@ -208,8 +213,8 @@ def _ago(epoch, now):
 
 
 def _crash_rows(counts, newest, last_start, now):
-    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's mode runtime keeps
-    them). Nothing when the card has no records."""
+    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's flight recorder keeps
+    them, PAD-1787). Nothing when the card has no records."""
     def num(k):
         v = counts.get(k, '')
         return int(v) if v.isdigit() else 0
@@ -489,6 +494,7 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
+          'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'
           'dump/log/...               the connectivity logs\n'
           'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
           'padmode.txt                the mode files on the card, with their sizes and checksums\n'
@@ -508,6 +514,8 @@ def grab_logs(machine, dest, progress=None):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``."""
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
+    if not jjp:
+        _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
     files = _files(machine)
     steps = len(files) + 1                     # the journal (JJP), the settings (Stern)
     total = 0

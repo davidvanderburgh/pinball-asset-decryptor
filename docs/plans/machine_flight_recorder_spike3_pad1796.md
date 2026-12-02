@@ -158,9 +158,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
   serial cable attached, so it is low value. Leave it unless asked.
 - **American Pinball: done (landing 7, below).**
 - **Dutch Pinball: done (landing 8, below).**
-- **Chicago Gaming** (`plugins/cgc/vm_cgc_runtime.h`, per frame on emumm's main loop). It reads switches by WPC
-  number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
-  somewhere that survives a reboot (the game folder) to be any use after a crash.
+- **Chicago Gaming: done (landing 9, below).**
 - **Barrels of Fun: done (landing 3, below).**
 - **Pinball Brothers: done (landing 4, below).**
 - **Williams, Capcom and the other ROM machines.** No code of ours runs on them, so there is nothing to build.
@@ -365,4 +363,35 @@ Coined, started, tapped switches, waited past the 60 s file, then sent SIGSEGV t
 - **All 28 coils that fired equal the board** (145 pulses and holds), and **all 8 switches equal it** (37 edges),
   on and off. 0 differences. The game has 64 coils.
 - **Crash record:** `SIGSEGV, up 120 s, sent by another program`, with the last 16 switch edges; the game ended.
+
+## Chicago Gaming (landing 9)
+
+`vm_cgc_runtime.h` is preloaded into the game program only where a video mode of ours is installed. It starts
+Health as soon as it knows the program, before the video mode loads, so a crash during load is recorded too. The
+files go in the game folder (`/home/debian/emumm` or `/home/debian/pin`), not `/tmp`, so they survive the reboot
+after a crash. A 1 ms thread reads 80 switches and the 32 WPC solenoids.
+
+- **Switch numbers are WPC's.** Matrix 11..88, coin door D1..D8 as 1..8, flipper buttons F1..F8 as 91..98.
+  Coils are WPC solenoid numbers.
+- **Both engines.** On emumm (Medieval Madness, Attack from Mars, Monster Bash), switches come from
+  `emu_getPF_Sw` / `emu_getSys_Sw` and coils from `wms_sol_get`, or from the WPC state block where that name is
+  stripped. On pin (Cactus Canyon), they come through the program's own WPC-to-board maps. A trough opto is
+  counted the way the game reads it: a ball on it is "on".
+- **What counts as a coil firing.** A coil firing is it coming on after at least 50 ms off. On for over 250 ms
+  makes it a hold. Switches settle for the first 10 s: the start-up levels are the rest state, not edges.
+- **Faults the game recovers from are not crashes.** If a handler fixes a fault and returns, the run carries on.
+  Cactus Canyon's unaligned stores at each ball start are fixed so (by the machine's kernel; on the rig, by the
+  rig). A signal another program sends is still recorded.
+
+### Proof (Medieval Madness and Cactus Canyon, hidden and muted, slot 6)
+
+The rig's other instrument: the rig's shim logs every coil change and every switch level it writes. Coined,
+started, tapped 14 switches and both flipper buttons three times, waited past the 60 s file, then sent SIGSEGV.
+
+- **Medieval Madness:** all 21 coils that fired equal the shim (148 fires), and all 24 switches equal it (122
+  edges), on and off. 0 differences.
+- **Cactus Canyon:** all 24 coils that fired equal the shim (137 fires), and all 24 switches equal it (124
+  edges). 0 differences.
+- **Crash record:** `SIGSEGV, up 182 s, sent by another program`, with the last 16 switch edges; `crashes 1` in
+  each. No record for the faults the rig fixed.
 

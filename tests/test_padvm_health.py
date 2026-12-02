@@ -360,3 +360,42 @@ def test_dp_counts_through_its_own_names_and_once_per_call(monkeypatch, tmp_path
     assert got == [("padvm_health_switch", 66, 1), ("padvm_health_switch", 66, 0), ("padvm_health_coil", 4, 1),
                    ("padvm_health_coil", 4, 0), ("padvm_health_coil", 4, 0)]
 
+
+
+def test_cgc_builds_the_health_header_in_and_counts_before_the_video_mode_loads(tmp_path):
+    """Chicago Gaming: the video mode library the Write compiles carries the counts (vm_cgc_runtime.h includes the
+    shared header, copied beside it), started from the program check on, before the mode's names or pack are looked
+    at; the health files go in the game's own folder. The rig proofs (Medieval Madness, Cactus Canyon: every coil fire
+    and switch edge equal to the rig's own) are in the plan."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("t1676", os.path.join(REPO, "tests", "test_pad1676_cgc_video_modes.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    t._project(str(tmp_path))
+    t.VM.refresh(str(tmp_path))
+    gen = os.path.join(str(tmp_path), *t.VM.GEN_DIR.split("/"))
+    with open(os.path.join(gen, "include", "padvm_health.h"), "rb") as a, \
+            open(os.path.join(REPO, "tools", "padvm", "padvm_health.h"), "rb") as b:
+        assert a.read() == b.read()
+    with open(os.path.join(gen, "pad_video_modes.c"), encoding="utf-8") as f:
+        src = f.read()
+    # glibc 2.38+ headers under _GNU_SOURCE turn sscanf into __isoc23_sscanf, which the machine's 2.13 lacks
+    assert "_GNU_SOURCE" not in src and "#define kill vm_engine_kill" in src
+    with open(os.path.join(gen, "include", "vm_cgc_runtime.h"), encoding="utf-8") as f:
+        rt = f.read()
+    init = rt[rt.index("static void vmc_init(void)"):]
+    assert init.index("VMC_PROGRAM") < init.index("vmc_health(exe)") < init.index("vmc_glue()")
+    assert '#include "padvm_health.h"' in rt and "ph_init(dir)" in rt
+    # a fault a handler fixed and returned from is no crash (the rig's stand-in for the kernel's alignment fixups)
+    assert rt.index("ph_handled_ok = 1;") < rt.index("ph_init(dir)")
+    for name in ("emu_getPF_Sw", "emu_getSys_Sw", "wms_sol_get", "z5_sw_get", "z5_sol_get_logical", "z5_flash_get"):
+        assert 'vmc_sym("%s")' % name in rt
+
+
+def test_cgc_rig_logs_the_switch_edges_the_health_counts_use():
+    """The rig's events (tools/cgc_emu/cgcshim.c, $CGC_EVENTS) carry a line per switch change the game can read, under
+    the health counts' own numbers, so a rig run checks them."""
+    with open(os.path.join(REPO, "tools", "cgc_emu", "cgcshim.c"), encoding="utf-8") as f:
+        src = f.read()
+    assert r'"%lu sw %d %s\n"' in src and "(bank ? 91 : 1) + bit" in src
+    assert "set_pf(a, b)" not in src and "set_sys(a, b, c)" not in src     # every write goes through the logging

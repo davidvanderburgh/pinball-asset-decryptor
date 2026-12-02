@@ -336,6 +336,29 @@ def test_runtime_off_and_bad_switch(tmp_path, monkeypatch):
     assert pm.load_modes(_Game(), str(d)) == ([], {})
 
 
+def test_health_counts_ride_along_with_the_runtime(mk, port, tmp_path, monkeypatch):
+    """PAD-1796: the package carries the makers' shared Health (padvm_proc.py + padvm_py.so) and the
+    runtime starts it from the board class, health part only, with its files beside padmodes.log."""
+    files = dict((f[0], f[1]) for f in mk.pad_files(_modes(tmp_path), port))
+    assert os.path.basename(files["padvm_proc.py"]) == "padvm_proc.py" and os.path.isfile(files["padvm_py.so"])
+    proc_src = open(files["padvm_proc.py"], encoding="utf-8").read()
+    tail = proc_src[proc_src.index('if __name__ == "padvm_health":'):]
+    assert tail.split("\n", 1)[1] == "    _health()\nelse:\n    _install()\n"
+    pad = tmp_path / "pad"
+    pad.mkdir()
+    shutil.copy(os.path.join(MODES, "proc", "padmodes_proc.py"), str(pad))
+    shutil.copy(os.path.join(MODES, "proc", "padvideo_proc.py"), str(pad))
+    (pad / "padvm_proc.py").write_text(
+        "import os\nopen(os.path.join(os.environ['PADVM_DIR'], 'ran'), 'w').write(__name__)\n")
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "l.log"))
+    monkeypatch.delenv("PADVM_DIR", raising=False)
+    pm = _load("pad_padmodes_proc_t1796", str(pad / "padmodes_proc.py"))
+    pm._health()
+    assert (pad / "ran").read_text() == "padvm_health"
+    src = open(os.path.join(MODES, "proc", "padmodes_proc.py"), encoding="utf-8").read()
+    assert src.index("_hook_run_loop(game)") < src.index("    _health()\n    return proc")
+
+
 def test_runtime_is_python2_syntax():
     """The machine runs Python 2.7: no f-strings, no keyword-only arguments, no print()."""
     src = open(os.path.join(MODES, "proc", "padmodes_proc.py"), encoding="utf-8").read()

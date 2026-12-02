@@ -627,6 +627,7 @@ class Health(object):
         self.lib = lib
         self.coils = None
         self.busy = False
+        self.held = set()                                  # coils on from a hold call, until let go
         self.dp = "procgame.game" not in sys.modules       # Dutch Pinball: dp, procgame's own copy under its names
 
     @staticmethod
@@ -667,7 +668,14 @@ class Health(object):
     def coil(self, drv, hold):
         try:
             if self.is_coil(drv):
-                self.lib.padvm_health_coil(int(drv.number), 1 if hold else 0)
+                n = int(drv.number)
+                if hold and n in self.held:                # the same hold again while it is on: no new fire
+                    return
+                if hold:
+                    self.held.add(n)
+                else:
+                    self.held.discard(n)
+                self.lib.padvm_health_coil(n, 1 if hold else 0)
         except Exception:
             pass
 
@@ -725,7 +733,14 @@ class Health(object):
         wrap("future_pulse", lambda d, a, k: ms(d, a, k) == 0)
         wrap("patter", lambda d, a, k: True)
         wrap("pulsed_patter", lambda d, a, k: arg(a, k, 2, "run_time", 0) == 0)
-        wrap("schedule", lambda d, a, k: None if not arg(a, k, 0, "schedule", 0) else arg(a, k, 1, "cycle_seconds", 0) == 0)
+        def let_go(d):
+            me.held.discard(int(d.number))
+        def schedule(d, a, k):
+            if not arg(a, k, 0, "schedule", 0):
+                return let_go(d)
+            return arg(a, k, 1, "cycle_seconds", 0) == 0
+        wrap("schedule", schedule)
+        wrap("disable", lambda d, a, k: let_go(d))
 
         hook0 = sys.excepthook
 
@@ -861,4 +876,8 @@ def _install_procgame(cfg, shared):
         cfg["slug"], " ".join(cfg.get("title", []))))
 
 
-_install()
+
+if __name__ == "padvm_health":     # PAD-1796: a game whose modes run on a runtime of their own (Spooky's Rick and Morty)
+    _health()
+else:
+    _install()

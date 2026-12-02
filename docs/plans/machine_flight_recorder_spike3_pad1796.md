@@ -150,9 +150,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
 - **Spooky, Unity titles: done (landing 5, below).**
 - **Spooky, Looney Tunes** (`godot/pad_modes.gd` and `padgd.c`). Switch counts come from `Warden.sw_active`;
   the crash handler goes in `padgd.c`. Files go to `/game/tmp/`.
-- **Spooky, Rick and Morty** (`proc/padmodes_proc.py`, inside the game's procgame loop). Switch counts come from
-  its switch handlers and coil counts from wrapping the game's coil pulse calls. A Python crash is an exception,
-  not a signal: log the traceback through `sys.excepthook`. Files go next to `padmodes.log`.
+- **Spooky, Rick and Morty and Alice Cooper: done (landing 10, below).**
 - **Spooky, pinHeck DMD games** (`pinheck/padheck.c`, PIC32, 1 ms tick). There is no file system to write to:
   only the UART monitor. Counts could go there as a `[health]` line once a minute. That is useful only with a
   serial cable attached, so it is low value. Leave it unless asked.
@@ -395,3 +393,25 @@ started, tapped 14 switches and both flipper buttons three times, waited past th
 - **Crash record:** `SIGSEGV, up 182 s, sent by another program`, with the last 16 switch edges; `crashes 1` in
   each. No record for the faults the rig fixed.
 
+## Spooky Rick and Morty and Alice Cooper (landing 10)
+
+The two P-ROC titles run our modes through `pad/padmodes_proc.py`, loaded as the game's board class. It now also
+starts the shared procgame Health from American and Dutch Pinball: `padvm_proc.py` and `padvm_py.so` go into the
+same `pad/` folder, and only their health part runs. It counts whether or not a mode is set up. The files go in
+`pad/`, next to `padmodes.log`.
+
+- **A hold sent again is one fire.** The game sends the same schedule to a coil that is already on. That is now
+  one hold until the coil is let go (disable, a schedule of 0, or a pulse), as the board sees it. This also holds
+  for American and Dutch Pinball.
+
+### Proof (Rick and Morty 2022.09.02, hidden and muted, slot 1)
+
+The rig's other instrument: the board stand-in's driver log, read every 2 s. Coined, started, tapped 10 switches,
+waited past the 60 s file, then sent SIGSEGV to the game.
+
+- **All 17 coils that fired equal the board** (57 pulses and holds). 0 differences. The board's own flipper rule
+  fired 3 more, which are not counted, by design.
+- **Switches:** every tap is one on and one off (slingRight 3, slingPop 3, both inlanes 2), plus coin, start
+  and launch.
+- **Crash record:** `SIGSEGV, up 145 s, sent by another program`, with the last 16 switch edges. Then the
+  game's own handler (pygame's) aborted it, recorded as its own `SIGABRT`: "the game stopped itself on purpose".

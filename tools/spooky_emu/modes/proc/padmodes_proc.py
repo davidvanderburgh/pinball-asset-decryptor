@@ -111,7 +111,24 @@ def PinPROC(machine_type, *a, **k):
         _hook_run_loop(game)
     except Exception:
         log("hook failed, the game runs stock: %s" % traceback.format_exc())
+    _health()
     return proc
+
+
+def _health():
+    """PAD-1796: the switch and coil counts and the crash record, whether or not a mode is set up: the
+    makers' shared ones (padvm_proc.py's Health over padvm_py.so, both beside this file). They write
+    pad_health.log every 60 s and pad_crash.log here, next to padmodes.log; their own notes go to padvm.log."""
+    p = os.path.join(_HERE, "padvm_proc.py")
+    if not os.path.isfile(p):
+        return
+    try:
+        os.environ["PADVM_DIR"] = _HERE
+        with open(p) as f:
+            code = compile(f.read(), p, "exec")
+        exec(code, {"__name__": "padvm_health", "__file__": p})
+    except Exception:
+        log("health: not counting: %s" % traceback.format_exc())
 
 
 def _hook_run_loop(game):

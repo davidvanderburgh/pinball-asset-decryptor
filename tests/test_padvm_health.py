@@ -269,6 +269,9 @@ def _proc_health(monkeypatch, tmp_path, dp=False):
         def enable(self):
             self.schedule(0xFFFFFFFF, 0, True)
 
+        def disable(self):
+            pass
+
     if dp:
         main, drv = types.ModuleType("dp.main"), types.ModuleType("dp.driver")
         main.Main, drv.Driver = GameController, Driver
@@ -291,8 +294,9 @@ def _proc_health(monkeypatch, tmp_path, dp=False):
     monkeypatch.setenv("PADVM_DIR", str(tmp_path))
     src = open(os.path.join(REPO, "tools", "padvm", "padvm_proc.py"), encoding="utf-8").read()
     assert src.rstrip().endswith("_install()")
+    end = src.index('if __name__ == "padvm_health":')     # the module's last lines start it
     g = {"__name__": "padvm_proc_test", "__file__": str(tmp_path / "padvm_proc.py")}
-    exec(compile(src.rstrip()[:-len("_install()")], "padvm_proc.py", "exec"), g)
+    exec(compile(src[:end], "padvm_proc.py", "exec"), g)
     g["Health"](Lib()).install()
     gc = GameController()
     coils = {"a": Driver(gc, 4), "b": Driver(gc, 33)}
@@ -347,6 +351,15 @@ def test_ap_ships_the_health_library_and_counts_before_any_video_mode_check():
     # the rig's board side (the proof's other instrument) is off unless asked for
     run = open(os.path.join(REPO, "tools", "ap_emu", "py", "aprun.py"), encoding="utf-8").read()
     assert '_WIRE = os.environ.get("AP_WIRE_LOG")' in run and "\nif _WIRE:\n" in run
+
+
+def test_proc_a_hold_sent_again_while_on_is_one_fire(monkeypatch, tmp_path):
+    """Rick and Morty sends the same schedule to a coil already on (the board sees no change): one hold
+    until the coil is let go (disable, a schedule of 0, a pulse)."""
+    gc, Driver, calls = _proc_health(monkeypatch, tmp_path)
+    a = gc.coils["a"]
+    a.enable(); a.enable(); a.schedule(0xFF); a.disable(); a.enable(); a.schedule(0); a.patter(); a.pulse(); a.patter()
+    assert [c[1:] for c in calls if c[0] == "padvm_health_coil"] == [(4, 1), (4, 1), (4, 1), (4, 0), (4, 1)]
 
 
 def test_dp_counts_through_its_own_names_and_once_per_call(monkeypatch, tmp_path):

@@ -149,7 +149,10 @@ data stock_mode_manager       0x0079d954
 # Tesla Strike (rule 23, started by the powerlines, over when its lit arrows are made or the ball ends) runs beside the
 # game's own battles and multiballs, so it is not "one of the game's modes running" for ours (the rule lines below name
 # it; MODE_SDK.md "The game's own modes")
-text stock_any_beside        Tesla Strike
+# PAD-1834 (David's Godzilla, 2026-12-02: a battle picked on the selection screen ended Hedorah - "Hedorah should
+# always be going"): Hedorah (rule 25, an ally of the player's) runs beside ours too - ours neither wait for it nor
+# end when it begins, and a pick does not end it
+text stock_any_beside        Tesla Strike, Hedorah
 
 # ---- events (item 147): measured with event_probe.c, one marked game (MODE_SDK.md, Events) -----
 # The bus's dispatch, hooked to count ids; each id below fired in exactly the marked windows

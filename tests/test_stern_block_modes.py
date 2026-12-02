@@ -955,7 +955,8 @@ def test_may_start_runs_beside_the_games_modes(tmp_path):
 def test_give_way_waits_for_the_games_mode_and_ends_when_one_begins(tmp_path):
     out = play(tmp_path, prog(GATE, seconds=0, game_modes="give_way"),
                "battle", 1, "shot", "Building", "battle", 0, "balls", 2, "shot", "Building", "balls", 1,
-               "shot", "Building", "shot", "Maser target", "timed", 1, "secs", 0.5, "shot", "Maser target")
+               "shot", "Building", "shot", "Maser target", "secs", 2.5, "timed", 1, "secs", 0.5,
+               "shot", "Maser target")
     assert "not started" in out                                  # PAD-680: the battle's Building counts, then waits
     assert out.count("START (a block)") == 1                     # the third Building: none running
     assert "gives way - one of the game's modes starting ends it" in out
@@ -1019,7 +1020,8 @@ def test_block_holds_the_ticked_modes_off_while_it_runs(tmp_path):
     assert "END (time ran out)" in out
     assert out.index("END (time ran out)") > out.index("BLOCK 0 TEST MODE")   # given back as it ends
     # none ticked: the port's checked defaults
-    out = play(tmp_path, prog(GATE, seconds=0, game_modes="block"), "shot", "Building", "multiball", 1, "secs", 0.5)
+    out = play(tmp_path, prog(GATE, seconds=0, game_modes="block"), "shot", "Building", "secs", 2.5,
+               "multiball", 1, "secs", 0.5)
     assert "BLOCKLIST defaults TEST MODE" in out
     assert "END (the game's own mode began)" in out and "BLOCK 0 TEST MODE" in out   # a multiball still ends it
 
@@ -1029,7 +1031,7 @@ def test_its_own_multiball_is_not_the_game_beginning_one(tmp_path):
              seconds=0, game_modes="block")
     # the runtime counts two balls in play as a multiball: the mode's own does not end it, but once
     # it is down to one ball, a multiball of the game's does
-    out = play(tmp_path, p, "shot", "Building", "multiball", 1, "secs", 1, "shot", "Maser target",
+    out = play(tmp_path, p, "shot", "Building", "multiball", 1, "secs", 2.5, "shot", "Maser target",
                "balls", 1, "secs", 0.5, "shot", "Maser target")
     assert "MULTIBALL 2 balls" in out and scores(out) == [5]
     assert "END (the game's own mode began)" in out
@@ -1043,6 +1045,41 @@ def test_start_mode_now_does_not_wait_for_the_games_mode(tmp_path, monkeypatch):
                "trigger", "blk.start", "secs", 1)
     assert "not started" in out                                  # PAD-680: the Building counts, its start waits
     assert "START (trigger file)" in out
+
+
+# ---- PAD-1834: the game's own mode in a mode's first moments gives its start back -------------------------------
+def test_a_multiball_the_starting_shot_lit_gives_the_start_back_and_nothing_of_its_count_is_used(tmp_path):
+    # David's Godzilla: KING KONG's last left ramp also began the bridge multiball 336 ms later; it ended at once,
+    # its play counted and its count went back to 0. Now it is given back: its count as it was, no When the mode
+    # ends, and the next Start once the multiball is over starts it
+    p = prog(COUNT + [{"hat": {"kind": "mode_start"}, "do": [{"op": "set", "var": "n", "value": num(0)}]},
+                      {"hat": {"kind": "mode_end"}, "do": [{"op": "score", "points": num(7)}]}],
+             NV, seconds=5, game_modes="block")
+    out = play(tmp_path, p, "shot", "Building", "shot", "Building", "secs", 0.3, "multiball", 1, "secs", 1,
+               "shot", "Building", "multiball", 0, "secs", 1, "shot", "Building", "secs", 1)
+    assert "given back: the game's own mode began" in out
+    assert "END (the game's own mode began)" not in out
+    assert "still ready" in out                                  # the Building in the multiball waits it out
+    assert out.count("START (a block)") == 2                     # its count kept: one Building after it starts it
+    assert out.index("START (a block)", out.index("given back")) > out.index(">> multiball 0")
+    assert 7 not in scores(out)                                  # When the mode ends did not run for the give-back
+
+
+def test_a_game_mode_after_its_first_moments_still_ends_it(tmp_path):
+    p = prog(COUNT, NV, seconds=0, game_modes="block")
+    out = play(tmp_path, p, "shot", "Building", "shot", "Building", "secs", 2.5, "multiball", 1, "secs", 0.5)
+    assert "END (the game's own mode began)" in out and "given back" not in out
+
+
+def test_a_start_waits_while_the_screen_of_the_games_mode_that_just_ended_is_up(tmp_path):
+    # David's Godzilla: OXYGEN DESTROYER started 118 ms after Jet Fighter Attack completed, under its award, and
+    # ended 22 ms later. It waits that screen out now, still ready
+    p = prog(COUNT, NV, seconds=5, game_modes="block")
+    out = play(tmp_path, p, "aside", 1, "shot", "Building", "shot", "Building", "secs", 0.5, "aside", 0,
+               "secs", 0.5, "shot", "Building", "secs", 1)
+    assert "not started (a block): the game's own mode's screen is running - still ready" in out
+    assert out.count("START (a block)") == 1 and out.index("START (a block)") > out.index(">> aside 0")
+    assert "END (the game's own mode began)" not in out
 
 
 # ---- PAD-376: light shows, and a lit shot's pace ----------------------------------------------------
@@ -1625,7 +1662,7 @@ def test_a_hud_mode_that_gives_way_takes_its_hud_down_when_a_game_mode_begins(tm
     # and display given back in the same tick (the kit's kit_game_began), no TOTAL left over the game's
     p = maser_hud()
     p["game_modes"] = "give_way"
-    out = play(tmp_path, p, "shot", "Maser target", "secs", 1, "battle", 1, "secs", 1, slug="maser")
+    out = play(tmp_path, p, "shot", "Maser target", "secs", 2.5, "battle", 1, "secs", 1, slug="maser")
     end = _at(out, r"\[TEST MODE\] END \(the game's own mode began\)")
     assert re.search(r"^\s*%d SHOW PadMode_maser_Hud 0" % end, out, re.M)
     assert re.search(r"^\s*%d DISPLAY 0 TEST MODE" % end, out, re.M)

@@ -25126,6 +25126,34 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # the emulator's window (soundbank.alone_bank_room).  The longest is placed first.
     one_of = {id(u): SB.unit_bytes([u], stride) for u in units}
 
+    def _modes_of(g):
+        """PAD-1834: the music modes the units *g* play in alone, or None when one of them can play in
+        any (a game sound, the user's own, a file in attract or in turn of a slot, a part's copy)."""
+        from . import sound_modes as _SMo
+        got = set()
+        for u in g:
+            kind = unit_of.get(id(u))
+            if kind and kind[0] == "mseq":
+                entries = [x for _m, _s, _f, us in kind[1].lines for x in us]
+            elif kind:
+                return None
+            else:
+                if any(e.idx not in sm_frags for e in u.edits):
+                    return None
+                entries = [x[0] for e in u.edits for x in sm_frags[e.idx]]
+            for x in entries:
+                m = _SMo.only_in_music_mode(x["mode"])
+                if m is None:
+                    return None
+                got.add(m)
+        return got or None
+
+    def _beside(g, u):
+        """PAD-1834: bank *g* can play while long sound *u* does. David's Godzilla card (2026-12-02) was
+        refused for a 278 s song of music mode 2 summed with mode 3's and mode 5's: only one mode plays."""
+        a, b = _modes_of(g), _modes_of([u])
+        return a is None or b is None or not a.isdisjoint(b)
+
     def _cut(at):
         """``(small, longs, bank_units)`` with banks sliced at *at* bytes."""
         sm = [u for u in units if one_of[id(u)] <= at]
@@ -25198,7 +25226,8 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
         return "    %d MB  %s" % (SB.unit_bytes(g, stride) // 10**6, ", ".join(names))
     for n, u in enumerate(longs):
         e = u.edits[0]
-        others_g = sorted(bank_units, key=lambda g: -SB.unit_bytes(g, stride))[:chans - 1]
+        others_g = sorted((g for g in bank_units if _beside(g, u)),
+                          key=lambda g: -SB.unit_bytes(g, stride))[:chans - 1]
         others = [SB.unit_bytes(g, stride) for g in others_g]
         room = min(cap_alone, max(0, cap - mem_img - sum(others)))
         if one_of[id(u)] > room:
@@ -25208,7 +25237,8 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             # machine's memory) to make room: name every bank that can play beside it, and
             # how much the longest of the card's sounds, this one and the rest still to
             # place, have to lose all told
-            top = sorted(others + [one_of[id(x)] for x in longs[n:]], reverse=True)[:chans]
+            top = sorted(others + [one_of[id(x)] for x in longs[n:] if _beside([x], u)],
+                         reverse=True)[:chans]
             over = mem_img + sum(top) - cap
             what = (
                 "%s is too long for this card: it goes into a sound bank, and the game holds "
@@ -25235,7 +25265,7 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                            # attract clip's song went unnamed, so its maker blamed the EQ)
                            + [((-one_of[id(x)], 0 if x is u else 1),
                                _bank_words([x]) + ("  (this one)" if x is u else ""))
-                              for x in longs[n:]])[:chans])))
+                              for x in longs[n:] if _beside([x], u)])[:chans])))
             else:
                 what += " Shorten it, or make fewer of the card's other sounds longer."
             raise SoundRoomError(
@@ -25252,8 +25282,12 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     seen.add(e.idx)
                     one.append(e)
         groups.append(one)
-    sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units), reverse=True)
-    live = sum(sizes[:chans])
+    # PAD-1834: the banks that can play at once are those of one music mode (whichever is picked)
+    # beside the ones that play in any
+    g_modes = [(SB.unit_bytes(g, stride), _modes_of(g)) for g in bank_units]
+    picks = set().union(*[ms for _b, ms in g_modes if ms]) or {None}
+    live = max(sum(sorted((b for b, ms in g_modes if ms is None or m in ms), reverse=True)[:chans])
+               for m in picks | {None})
     if mem_img + live > cap:
         raise SoundRoomError(
             "The game holds image.bin and every sound bank it is playing a sound from in "

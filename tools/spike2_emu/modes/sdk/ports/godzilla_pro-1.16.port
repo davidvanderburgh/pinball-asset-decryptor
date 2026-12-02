@@ -225,7 +225,10 @@ data stock_mode_manager     0x007a46ac
 # Tesla Strike (rule 23, started by the powerlines, over when its lit arrows are made or the ball ends) runs beside the
 # game's own battles and multiballs, so it is not "one of the game's modes running" for ours (the rule lines below name
 # it; MODE_SDK.md "The game's own modes")
-text stock_any_beside        Tesla Strike
+# PAD-1834 (David's Godzilla, 2026-12-02: a battle picked on the selection screen ended Hedorah - "Hedorah should
+# always be going"): Hedorah (rule 25, an ally of the player's) runs beside ours too - ours neither wait for it nor
+# end when it begins, and a pick does not end it
+text stock_any_beside        Tesla Strike, Hedorah
 #   rule_battle: derived from 2 places, e.g. 0x7f998+0x64 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
 data rule_battle            0x007a4638
 #   roster_screen_table: derived from 2 places, e.g. 0x190acc+0x5c [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
@@ -766,6 +769,10 @@ switch 59   0x4000000000000000 Right flipper button
 # the top of the Mecha lane
 switch 53   0x0100000000000000 Right scoop
 switch 50   0x0200000000000000 Mecha exit top
+# PAD-1834 (David's Godzilla, 2026-12-02): a ball running the Mecha lane closes Mecha Exit Top, then this switch
+# 0.2 s later, and the game sends only 0x1 then - its own Mecha exit bottom shot comes only for this switch alone.
+# So it is the Mecha exit bottom shot here too; the runtime sends it once when the game's dispatch does as well
+switch 51   0x0000010000000000 Mecha exit bottom
 # the Action button's RGB light (lamp 97, I/O group 5 index 5/4/7, on the cabinet front), tied to its shot:
 # a mode that lights its shots lights the button
 lamp 282,283,284  0x1000000000000000 ACTION BUTTON  # lamp 97, I/O group 5 index 5, the cabinet front

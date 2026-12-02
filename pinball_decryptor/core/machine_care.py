@@ -466,7 +466,11 @@ def health_rows(lines):
         balls, ballms = _num(sample, 'balls') or 0, _num(sample, 'ballms') or 0
         said = '%s started' % _count(games, 'game')
         if balls:
-            said += ', %s played, %s a ball on average' % (_count(balls, 'ball'), _seconds(ballms // 1000))
+            said += ', %s played' % _count(balls, 'ball')
+            # PAD-1819: a runtime from before it could time a ball at -1 ms, wrapping the machine's 32-bit total, so
+            # 3 balls read "23860 min 55 s a ball". A total past 2^31 ms (24 days of play) is that wrap: no average.
+            if ballms * balls < 1 << 31:
+                said += ', %s a ball on average' % _seconds(ballms // 1000)
         rows.append(('Games since switched on', said))
     costs = []
     for m in modes:

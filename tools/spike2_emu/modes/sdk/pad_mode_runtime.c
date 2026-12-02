@@ -39177,7 +39177,8 @@ static char hl_mnt[HL_DISKS][24];
 static int hl_n_mnt;
 static unsigned hl_df_free[HL_DISKS], hl_df_total[HL_DISKS];
 static int hl_ev_gs = -2, hl_ev_bs, hl_ev_be;
-static unsigned hl_bs_seen, hl_be_seen, hl_ball_t0, hl_ball_ms, hl_balls;
+static unsigned hl_gs_seen, hl_bs_seen, hl_be_seen, hl_ball_t0, hl_ball_ms, hl_balls;
+static int hl_ball_on;                            /* a ball is in play, started at hl_ball_t0 */
 static char hl_buf[12288];                         /* the minute's samples, written together */
 static unsigned hl_len;
 static int hl_started;
@@ -39215,19 +39216,28 @@ static void hl_take_cpu(void)
 
 static void hl_games_tick(void)
 {
-    unsigned bs, be;
+    unsigned gs, bs, be, now;
     if (hl_ev_gs == -2) {
         hl_ev_gs = pm_event("game_start");
         hl_ev_bs = pm_event("ball_start");
         hl_ev_be = pm_event("ball_end");
     }
+    gs = hl_ev_gs >= 0 ? event_count(hl_ev_gs) : 0;
     bs = hl_ev_bs >= 0 ? event_count(hl_ev_bs) : 0;
     be = hl_ev_be >= 0 ? event_count(hl_ev_be) : 0;
-    if (bs != hl_bs_seen) hl_bs_seen = bs, hl_ball_t0 = (unsigned)pm_ms() | 1u;
+    /* PAD-1819: one reading of the clock, and the start kept exactly (hl_ball_on says a ball is open). The old start,
+       pm_ms() | 1, was a millisecond ahead on an even clock, so a ball that started and ended in one tick came to
+       -1 ms, 4294967295 unsigned, and three balls averaged "23860 min 55 s a ball". The end is taken before the start:
+       with a ball open, both in one tick are that ball's end and the next one's start; with none open, a ball that
+       started and ended in the same tick, which no one played. A new game drops a ball left open by the last. */
+    now = (unsigned)pm_ms();
+    if (gs != hl_gs_seen) hl_gs_seen = gs, hl_ball_on = 0;
     if (be != hl_be_seen) {
         hl_be_seen = be;
-        if (hl_ball_t0) hl_ball_ms += (unsigned)pm_ms() - hl_ball_t0, hl_balls++, hl_ball_t0 = 0;
+        if (hl_ball_on) hl_ball_ms += now - hl_ball_t0, hl_balls++, hl_ball_on = 0;
+        else if (bs != hl_bs_seen) hl_bs_seen = bs;
     }
+    if (bs != hl_bs_seen) hl_bs_seen = bs, hl_ball_t0 = now, hl_ball_on = 1;
 }
 
 static void hl_flush(void)

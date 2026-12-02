@@ -191,11 +191,11 @@ def shim_bytes():
 
 #: PAD-1787: the flight recorder's file as the app ships it (resources/remote/pad-rec.c, build_rec.sh)
 REC = RESOURCES / 'pad-rec.so'
-REC_SHA256 = "a0b9f34478315bcd2f5c61dad0ad1f8a14dc72253c01c26a12e37fb08e38561e"
+REC_SHA256 = "d60e54c99ee628148a052ccccdbafab9fa093f8361c8ae584744ea53f9a7ee4a"
 #: PAD-1796: the same recorder built for a Spike 3 machine's 64-bit ARM (build_rec.sh a64), shipped beside the
 #: mode runtime as /games/pad/padmode/pad-rec.so
 REC64 = RESOURCES / 'pad-rec64.so'
-REC64_SHA256 = "37dfb4ebe1021da14543cf9a630a7403f71ca7de7ff6465d24ed0ba27dc5d6f7"
+REC64_SHA256 = "2f3151153fe8b6acd23c4110d8e13f525c711cf9ab524824138c563c83ac5e0d"
 
 
 def rec_bytes():

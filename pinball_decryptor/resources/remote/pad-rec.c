@@ -1038,6 +1038,7 @@ static unsigned cr_starts, cr_crashes, cr_hangs, cr_reboots;
 static volatile unsigned cr_ticks;
 static volatile long cr_tick_tid;
 static struct cr_sigaction cr_prev[32];
+static volatile int cr_handing;
 static volatile int cr_busy, cr_exited, cr_hang_req, cr_hang_done, cr_handlers_said;
 static void cr_on_signal(int sig, void *info, void *ucv);
 
@@ -1584,7 +1585,7 @@ static void cr_on_signal(int sig, void *info, void *ucv)
     unsigned long calls[CR_CALLS], at;
     int code = si ? si[2] : 0, sent = code <= 0, n, k, whose, tries, slot;
     /* abort(), raise() or a kill of its own pid: the game stopped itself (an assert, a check that failed) */
-    int self = sent && si && si[CR_SI_PID] == (int)syscall(CR_SYS_GETPID);
+    int self = sent && si && si[CR_SI_PID] == (int)syscall(CR_SYS_GETPID), recorded = 0;
     long tid = syscall(CR_SYS_GETTID), t = cr_now();
     struct cr_w w;
     char path[48];
@@ -1695,9 +1696,34 @@ static void cr_on_signal(int sig, void *info, void *ucv)
         mark_put(K_MARK, MARK_CRASH, (unsigned)sig, cr_crashes, (u32)whose);
         if (started == 2) { flush_wanted = 1; cycle(1); }
         cr_on = 0;                                /* one record a run: what follows is the same death */
+        recorded = 1;
+    }
+    if (cr_prev[sig].h == (void (*)(int, void *, void *))1) cr_prev[sig].h = 0;     /* SIG_IGN would loop */
+    /* a signal sent from outside, to a game with its own handler: that handler, called from here. A game can live
+     * through one (Star Wars logs a sent SIGSEGV and plays on): then it is still running, and still recorded. */
+    if (sent && !self && cr_prev[sig].h && !cr_handing) {
+        void (*h)(int, void *, void *) = cr_prev[sig].h;
+        cr_handing = 1;                           /* a handler that raises it again goes the plain way below */
+        if (cr_prev[sig].flags & CR_SA_SIGINFO) h(sig, info, ucv);
+        else ((void (*)(int))h)(sig);
+        cr_handing = 0;
+        if (recorded) {
+            struct cr_w l;
+            if (cr_open_w(&l, path, 1)) {
+                cr_s(&l, "afterwards: the game's own handler returned and the game went on\n");
+                cr_close_w(&l);
+            }
+            cr_run_write("running", 0, 0);
+            l.fd = -1; l.n = 0;
+            cr_s(&l, "crash records: the game lived through the "); cr_s(&l, cr_signame(sig));
+            cr_s(&l, " and went on; still recording");
+            cr_say_w(&l);
+            cr_on = 1;
+            __sync_lock_release(&cr_busy);
+        }
+        return;
     }
     /* hand on: the action that was there before (the kernel's own: a core, then game_monitor starts the game) */
-    if (cr_prev[sig].h == (void (*)(int, void *, void *))1) cr_prev[sig].h = 0;     /* SIG_IGN would loop */
     sigaction(sig, &cr_prev[sig], 0);
     if (sent) syscall(CR_SYS_TGKILL, syscall(CR_SYS_GETPID), tid, sig);
     /* a fault runs its instruction again on return, and faults again into that action */

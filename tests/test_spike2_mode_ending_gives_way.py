@@ -143,6 +143,7 @@ static void refused_forget(void) {}
 static unsigned long lit_hold_until;                               /* PAD-503's, not under test here */
 static int chg_refuses(void) { return 0; }                         /* PAD-630's, not under test here */
 static void chg_began(void) {}
+static void hl_refused(void) {}                                   /* PAD-1789's health numbers, not under test here */
 static void bd_other_began(void) {}                                /* PAD-658's backdrop, not under test here */
 void pm_clip_stop(void) { printf("STOP\n"); clip.on = 0; }
 """ + _lift(src, "static void clip_other_began(void)\n{") + "\n" + _lift(src, "int pm_begin(void)\n{") + "\n" + \

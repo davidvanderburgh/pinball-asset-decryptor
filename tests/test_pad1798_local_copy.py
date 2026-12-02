@@ -52,10 +52,12 @@ def _card(tmp_path, features=None):
     plus a deep tree and many small files so directories span blocks."""
     fs = tmp_path / "fs.img"
     cmd = ["mke2fs", "-q", "-t", "ext4", "-b", "4096", "-N", "4096"]
-    if features:
-        cmd += ["-O", features]
-    subprocess.run(cmd + [str(fs), "16384"], check=True,
-                   env=dict(os.environ, E2FSPROGS_FAKE_TIME="1700000000"))
+    env = dict(os.environ, E2FSPROGS_FAKE_TIME="1700000000")
+    # e2fsprogs 1.47's config turns orphan_file on (Ubuntu 24.04's runner); no card has it, and the
+    # local copy rightly takes the slower way on one, so it is left off where mke2fs knows it
+    no_orphan = (features + "," if features else "") + "^orphan_file"
+    if subprocess.run(cmd + ["-O", no_orphan, str(fs), "16384"], env=env, capture_output=True).returncode:
+        subprocess.run(cmd + (["-O", features] if features else []) + [str(fs), "16384"], check=True, env=env)
     src = tmp_path / "old"
     src.mkdir()
     (src / "game").write_bytes(b"\x7fELF" + os.urandom(200000))

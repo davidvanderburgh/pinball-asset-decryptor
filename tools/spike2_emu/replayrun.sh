@@ -123,21 +123,26 @@ done
 if [ -n "$MACHINE" ]; then
     ts "the game is up; waiting for attract, where the machine's record starts"
     # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
-    # in them (the rig keeps it in its NVRAM chip file, which a Grab logs zip cannot carry), so the replay's first
-    # boot opens Guided Setup - and status.sh reads that menu as attract on one boot and techalerts on another
-    # (PAD-1803). The machine's switches fed into it walked the menu instead of playing (PAD-1786's second replay),
-    # and a wait for attract under techalerts never ends. So the menu is left by its picture, by Save & Exit as every
-    # rig job does, both while waiting and once attract is read: the rows keep the values the machine's settings gave.
+    # in them but in the NVRAM chip (the rig's data/nvram-<title>.bin). Since PAD-1808 the runtime on the machine
+    # keeps a copy of the chip (/dump/pad_nvram), Grab logs takes it and the recording boots with it: no Guided
+    # Setup. A zip from a card before that has no chip, so the replay's first boot opens Guided Setup - and
+    # status.sh reads that menu as attract on one boot and techalerts on another (PAD-1803). The machine's switches
+    # fed into it walked the menu instead of playing (PAD-1786's second replay), and a wait for attract under
+    # techalerts never ends. So the menu is left by its picture, by Save & Exit as every rig job does, both while
+    # waiting and once attract is read: the rows keep the values the machine's settings gave them.
     . "$RIG/rigjob.sh"
     GAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")
     DUMP=$ROOT/dump LIST=$ROOT/dump/tables/$GAME/switch_list.txt
+    CHIP=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1]))["machine"].get("chip") else "")' "$REC/run.json")
+    WALKED=
+    walked() { WALKED=1; ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"; }
     T0=$(date +%s) NEXT=30
     while [ $(( $(date +%s) - T0 )) -lt 600 ]; do
         bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && { ATTRACT=1; break; }
         dead
         if [ $(( $(date +%s) - T0 )) -ge $NEXT ]; then
             NEXT=$(( $(date +%s) - T0 + 20 ))
-            job_guided_setup 2 && ts "left Guided Setup by Save & Exit"
+            job_guided_setup 2 && walked
         fi
         sleep 2
     done
@@ -152,12 +157,14 @@ if [ -n "$MACHINE" ]; then
         exit 1
     fi
     ts "attract reached after $(( $(date +%s) - T0 )) s"
-    sleep 15                         # the first boot's menu draws a while after status.sh says attract
+    # a first boot's menu draws a while after status.sh says attract; with the machine's chip there is none to wait for
+    if [ -n "$CHIP" ]; then sleep 5; else sleep 15; fi
     for i in 1 2 3; do
         job_guided_setup 2 || break
-        ts "left the first boot's Guided Setup by Save & Exit"
+        walked
         sleep 8
     done
+    [ -z "$WALKED" ] && ts "no Guided Setup at boot$([ -n "$CHIP" ] && echo ": the machine's NVRAM chip came with the record")"
     XOPT=(--machine ${XOPT[@]+"${XOPT[@]}"})
 fi
 ts "handing the game the record"

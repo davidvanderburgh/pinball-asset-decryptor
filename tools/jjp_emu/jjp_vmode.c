@@ -69,6 +69,7 @@ typedef struct vmode {
     char slug[64], title[64];
     uint8_t *pack; long npack;
     unsigned seed;
+    int wait_banner;                     /* PAD-1801: the vmcfg's wait_banner 1: the banner while it waits */
     long long pay_scale, pay_floor, pay_start;
     char action[64];                     /* the third button's switch, as the build named it for this title */
     char hold[64];                       /* video_hold: a BallHolder's global, "none", or "" (the start switch's) */
@@ -88,6 +89,7 @@ static vm_engine vme;
 static struct {
     volatile int on;
     volatile int waiting;                /* PAD-1785: begun, the flippers the player's until a holder has the ball */
+    volatile int prompt_up;              /* PAD-1801: 1 the SHOOT THE SCOOP banner is up, -1 waiting without one */
     pm_t *m; vmode_t *v;
     long began, t0, last_check, last_search, stat_t;
     unsigned long steps, stat_steps, behind, max_n, nchg, draws;
@@ -202,7 +204,7 @@ static int vm_load_files(pm_t *m)
     snprintf(path, sizeof path, "%s/%s.vmcfg", moddir, v->slug);
     FILE *f = fopen(path, "r");
     if (!f) { lg("%s: FAIL - video mode %s: no %s.vmcfg in the mode folder (build it in the app)", m->file, v->slug, v->slug); return 0; }
-    v->seed = 1; v->pay_scale = 1; v->npic = v->nsnd = 0;
+    v->seed = 1; v->pay_scale = 1; v->npic = v->nsnd = 0; v->wait_banner = 0;
     for (int i = 0; i < VM_MAX_SOUNDS; i++) v->snd[i].role = VS_NONE;
     while (fgets(line, sizeof line, f)) {
         char *p = line, *e = line + strlen(line);
@@ -211,6 +213,7 @@ static int vm_load_files(pm_t *m)
         if (!*k || *k == '#') continue;
         if (!strcmp(k, "title")) { while (*p == ' ') p++; snprintf(v->title, sizeof v->title, "%s", p); }
         else if (!strcmp(k, "seed")) v->seed = (unsigned)vm_num(vm_word(&p), NULL);
+        else if (!strcmp(k, "wait_banner")) v->wait_banner = vm_num(vm_word(&p), NULL) != 0;
         else if (!strcmp(k, "action")) snprintf(v->action, sizeof v->action, "%s", vm_word(&p));
         else if (!strcmp(k, "pay")) {
             v->pay_scale = vm_num(vm_word(&p), NULL); v->pay_floor = vm_num(vm_word(&p), NULL);
@@ -386,6 +389,12 @@ static void vm_install(void)
             vm_act_held = (int (*)(void))sym(!strcmp(v->action, "dswitch_start") ? "_Z28jjpe_is_start_button_pressedv"
                                                                                  : "_Z29jjpe_is_action_button_pressedv");
     }
+    /* PAD-1800: every ball place's switch wrapped too (below, with the shots), or a play waiting for its ball never
+     * sees it land in a holder no mode names as a shot (vm_ball_came is called from on_switch, wrapped switches only).
+     * Not the game's own places (system_*, the trough): a drain or a ball in the shooter lane is no place to play from */
+    for (int i = 0; i < vm_nholders; i++)
+        if (*vm_holders[i].sw && strncmp(vm_holders[i].name, "system_", 7) && !strstr(vm_holders[i].name, "trough"))
+            sw_index(vm_holders[i].sw);
     char hl[600] = ""; size_t o = 0;
     for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
         o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", i ? ", " : "", vm_holders[i].name,
@@ -626,6 +635,7 @@ static void vm_begin(pm_t *m)
         /* PAD-1785: started with the ball rolling (a mode's award, a chain, Start mode now): the flippers stay the
          * player's and the game plays on until the ball lands in a holder (vm_ball_came), then the play begins */
         vmp.waiting = 1;
+        vmp.prompt_up = 0;
         lg("vm %s: waits for the ball (it is in play): the flippers stay the player's until it lands in %s", v->slug,
            *v->hold ? v->hold : "a ball holder");
         return;
@@ -640,6 +650,8 @@ static void vm_go(vmode_t *v)
     pm_t *m = vmp.m;
     long waited = now_ms() - vmp.began;
     vmp.waiting = 0;
+    if (vmp.prompt_up > 0) lg("vm %s: the banner comes down - the play starts", v->slug);
+    vmp.prompt_up = 0;
     vmp.began = vmp.t0 = vmp.stat_t = vmp.last_check = vmp.last_search = now_ms();
     if (vmp.holder && !vmp.holder_kicker && vm_bh_hold) vm_bh_hold(vmp.holder);   /* a kicker: its kick gate keeps it */
     vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
@@ -675,6 +687,8 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     if (vmp.waiting) {                    /* PAD-1785: nothing of the play began */
         vmp.waiting = 0; vmp.on = 0;
+        if (vmp.prompt_up > 0) lg("vm %s: the banner comes down - it ended unplayed", v->slug);
+        vmp.prompt_up = 0;
         m->ended_at = now_ms() | 1;
         vm_last.outcome = -1;
         lg("vm %s: not played - %s while it waited for the ball (the flippers were never off)", v->slug, why);
@@ -1008,12 +1022,39 @@ static void vm_draw_clip(float W, float H)
     if (c->bmp) draw_fit(c->bmp, c->w, c->h, all, W, H);
 }
 
+/* PAD-1801: while the play waits for the ball (PAD-1785) the player is shown where to put it: a strip across the game's
+ * screen (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the mode's
+ * title font when it names one (else Allegro's own). Drawn every frame of the wait; gone with the wait. */
+static void vm_draw_prompt(vmode_t *v, pm_t *m)
+{
+    if (!v->wait_banner) {                      /* the game's screen as it is: the banner only when the mode asks */
+        if (!vmp.prompt_up) { vmp.prompt_up = -1; lg("vm %s: waits for the ball with no banner (the mode did not ask for one)", v->slug); }
+        return;
+    }
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H, y0 = H * 0.60f, bh = H * 0.30f, edge = H * 0.006f;
+    long ph = (now_ms() - vmp.began) % 1000;
+    unsigned a = (unsigned)(102 + 153 * (ph < 500 ? ph : 1000 - ph) / 500);   /* the words breathe once a second */
+    gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000000b8u, 1));
+    gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, 1));
+    gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, 1));
+    gx_text_box(m->font_title, 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
+    gx_text_box(m->font_title, 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
+    gx_end();
+    if (!vmp.prompt_up) {
+        vmp.prompt_up = 1;
+        lg("vm %s: shows SHOOT THE SCOOP while it waits for the ball (on the screen, %s)", v->slug,
+           m->font_title ? "in the mode's title font" : "in Allegro's own font");
+    }
+}
+
 static void vm_frame(pm_t *m)
 {
     vmode_t *v = vm_of(m);
     if (!v || !vmp.on || vmp.m != m) return;
     vm_upload(v);
-    if (vmp.waiting) return;              /* PAD-1785: the pictures load while it waits for the ball, nothing drawn */
+    if (vmp.waiting) { vm_draw_prompt(v, m); return; }   /* PAD-1785: the pictures load while it waits; PAD-1801:
+                                                            * the player is told where to put the ball */
     if (vmp.clip_kill && vmp.clip_v) {             /* a clip that ended or was replaced: off the glass, its texture freed */
         pthread_mutex_lock(&vm_mu);
         struct video *c = vmp.clip_v;

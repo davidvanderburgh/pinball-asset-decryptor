@@ -535,6 +535,35 @@ lists the game's own live modes. See `docs/plans/jjp_custom_modes.md`.
 The rig's scripts only count and kill `game` processes rooted in the JJP jail
 (`jjp_rig_pids`): a Spike 2 rig slot's process has the same name.
 
+## One rig, one holder: the rig lock (PAD-1814)
+
+There is one JJP rig: one jail (`/var/tmp/jjp_run`), one key, one display
+pair. Two tickets running in it at once broke each other's games: the second
+`run_game.sh` swapped the mode library under the first game, and both
+drivers pressed switches in the same game.
+
+`jjplock.sh` is the lock, with the same lease rules as the Spike 2 rig's
+`riglock.sh`. The rig is held while a JJP game runs, and for 5 minutes
+(`PAD_LOCK_IDLE`) after the holder last used it. After that it lapses and
+anyone can take it. The record is `%USERPROFILE%\.pad-rig\jjp-0.lock`,
+beside the run record `jjp-0.run`.
+
+```
+bash tools/jjp_emu/jjplock.sh list        # who has it, what they are doing
+bash tools/jjp_emu/jjplock.sh take PAD-n "wonka proof"
+bash tools/jjp_emu/jjplock.sh note "waiting for game over"
+bash tools/jjp_emu/jjplock.sh release PAD-n
+```
+
+You rarely need to call it yourself. Run every rig command with
+`PAD_LABEL=PAD-n` (a ticket worktree's branch also counts). `watch.sh`,
+`run_game.sh`, `killgame.sh`, `stop.sh`, `jail.sh`, `unjail.sh`, `mount.sh`,
+`jjpsw_launch.sh`, `jjpdrive.py` and `jjppoke.py` then take or renew the
+lock first. If another ticket holds the rig, they stop with exit code 75
+before they touch anything. They also stop when another ticket's game is up
+with no lock held. Runs that name nobody (David's own from main, an
+installed app) take no lock, as before.
+
 ## See also
 
 `plans/jjp_pc_emulation_plan.md` — the full architecture and phased plan,

@@ -174,3 +174,155 @@ def test_a_mode_calling_malloc_is_still_refused():
     sh = (SDK / "build_mode.sh").read_text(encoding="utf-8")
     assert 'if [ -n "${RUNTIME:-}" ]; then' in sh
     assert '"$CC" -std=gnu17 $ARCHFLAGS -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables -w' in sh
+
+
+# PAD-1802: the flight recorder's coil, switch and fault counts in the health sample
+REC_C = ROOT / "pinball_decryptor" / "resources" / "remote" / "pad-rec.c"
+
+
+def _fields(src, name):
+    body = re.search(r"struct %s \{(.*?)\};" % name, src, re.S).group(1)
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    return re.findall(r"(\w+)(?:\[\d+\])?\s*[,;]", re.sub(r"\b(u32|unsigned)\b", "", body))
+
+
+def test_the_runtime_and_the_recorder_agree_on_the_counts():
+    rt = _fields(RUNTIME.read_text(encoding="utf-8"), "hl_rec_counts")
+    rec = _fields(REC_C.read_text(encoding="utf-8"), "pad_rec_counts")
+    assert rt == rec and rt[0] == "size" and "top_id" in rt
+
+
+def test_the_recorder_counts_become_rows():
+    line = ("s 1700000000 up=60 coils=40/120/3 coil=9.5:12,8.3:9 edges=812 faults=2/5 rec=0/0/0/88 bus=300 "
+            "disk=/:1/2")
+    rows = dict(mc.parse_status("health %s\n" % line))
+    assert rows["Coils"].startswith("160 fires since the game started. Fired most:")   # PAD-1820: 40 + 120 by rule
+    assert rows["Coils"].endswith("flippers, slingshots and pop bumpers, are not counted.")
+    assert "board 9 coil 5 (12), board 8 coil 3 (9)" in rows["Coils"]
+    assert rows["Switch changes"] == "812 since the game started"
+    assert rows["Board faults"] == "2 board faults and 5 resent commands since the game started"
+    assert rows["Flight recorder"] == "Nothing missed"
+
+
+def test_without_the_recorder_there_are_no_coil_rows():
+    rows = dict(mc.parse_status("health s 1700000000 up=60 coils=- coil=- edges=- faults=- rec=- bus=- disk=-\n"))
+    assert "Coils" not in rows and "Flight recorder" not in rows
+
+
+def test_a_card_without_modes_shows_the_recorder_status_file():
+    assert "/run/pad-rec.now" in mc.STATUS
+    text = ("rec format 1\nrec lost_bytes 2048\nrec dropped_records 1\nrec coil_fires 7\nrec coil_rules 0\n"
+            "rec coil_offs 0\nrec switch_edges 3\nrec faults 0\nrec retries 0\nrec coil_top 4.1:7\n")
+    rows = dict(mc.parse_status(text))
+    assert rows["Coils"] == ("7 fires since the game started. Fired most: board 4 coil 1 (7). Coils a switch fires on "
+                             "its own, like the flippers, slingshots and pop bumpers, are not counted.")
+    assert rows["Board faults"] == "None since the game started"
+    assert rows["Flight recorder"] == "Missed 2.0 KB of board traffic and 1 record"
+
+
+def test_the_health_line_carries_the_recorder_fields():
+    src = RUNTIME.read_text(encoding="utf-8")
+    assert 'dlsym((void *)0, "pad_rec_counts")' in src
+    assert " coils=- coil=- edges=- faults=- rec=- bus=-" in src
+
+
+def test_the_nvram_chip_copy_hands_the_game_calls_on_through_the_recorder():
+    """PAD-1802: the runtime re-points the game's open, read, write and close (PAD-1808). Handing them on with
+    RTLD_NEXT skipped the recorder, which comes first in LD_PRELOAD, so with modes on it saw no bus at all."""
+    rec = REC_C.read_text(encoding="utf-8")
+    for sym in ("open", "open64", "close", "write", "read"):
+        assert 'alias("%s"))) ' % sym in rec and " pad_rec_%s(" % sym in rec
+    src = RUNTIME.read_text(encoding="utf-8")
+    body = src[src.index("static void *chip_slot("):]
+    body = body[:body.index("\n}")]
+    assert '"pad_rec_"' in body and body.index("dlsym((void *)0, rec)") < body.index("RTLD_NEXT")
+
+
+def test_the_recorder_rows_come_before_what_sampling_costs():
+    text = "".join("health %s\n" % l for l in SAMPLE).replace(" disk=", " coils=3/0/1 coil=9.5:3 edges=4 faults=0/0 "
+                                                                    "rec=0/0/0/1 bus=2 disk=")
+    names = [r[0] for r in mc.parse_status(text)]
+    assert "Coils" in names and names.index("Coils") < names.index("Taking these numbers")
+
+
+# PAD-1819: "23860 min 55 s a ball" - one ball timed at -1 ms wrapped the 32-bit total, 3 balls averaged 2^32/3 ms
+BALLS_MAIN = r"""
+#include <stdio.h>
+static unsigned long fake_ms;
+static unsigned fired[3];
+static unsigned long pm_ms(void) { return fake_ms; }
+static int pm_event(const char *name) { return name[0] == 'g' ? 0 : name[5] == 's' ? 1 : 2; }
+static unsigned event_count(int id) { return fired[id]; }
+static int hl_ev_gs = -2, hl_ev_bs, hl_ev_be;
+@STATE@
+@FN@
+static void at(unsigned long ms, int game, int start, int end)
+{
+    fake_ms = ms, fired[0] += game, fired[1] += start, fired[2] += end;
+    hl_games_tick();
+}
+int main(void)
+{
+    at(1000, 1, 1, 1);          /* a ball that starts and ends in one tick, on an even clock */
+    at(2000, 0, 1, 0);          /* a ball of 30 s */
+    at(32000, 0, 0, 1);
+    at(40000, 0, 1, 0);         /* its end and the next ball's start in one tick */
+    at(70000, 0, 1, 1);
+    at(100000, 0, 0, 1);
+    at(110000, 0, 1, 0);        /* a ball whose end never came, then a new game */
+    at(200000, 1, 1, 0);
+    at(230000, 0, 0, 1);
+    printf("%u %u\n", hl_balls, hl_ball_ms);
+    return 0;
+}
+"""
+
+
+def test_a_ball_is_never_timed_below_nothing(tmp_path):
+    src = RUNTIME.read_text(encoding="utf-8")
+    state = "\n".join(ln for ln in src.splitlines()
+                      if ln.startswith(("static unsigned hl_gs_seen", "static unsigned hl_bs_seen", "static int hl_ball_on")))
+    code = BALLS_MAIN.replace("@STATE@", state).replace("@FN@", R._lift(src, "static void hl_games_tick(void)"))
+    assert R._host_run(tmp_path, code).split() == ["4", "120000"]      # 30 s each; the one-tick ball is not counted
+
+
+def test_a_wrapped_ball_total_from_an_older_card_gives_no_average():
+    rows = dict(mc.health_rows([SAMPLE[1].replace("games=4 balls=11 ballms=95000", "games=1 balls=3 ballms=1431655765")]))
+    assert rows["Games since switched on"] == "1 game started, 3 balls played"
+
+
+# PAD-1820: the no-modes fallback on the rig. Godzilla LE 1.16 with the flight recorder and no mode library
+# (LD_PRELOAD=/run/pad-rec.so:/lib/hwshim.so), the app's STATUS script run inside the game's root with the card's
+# own shell after a game and six slingshot presses. This is what it answered (no health lines: no runtime). The
+# emulator's own coil counters read 25 fires, 49 offs, 1 by rule at the flush, the same as the recorder.
+RIG_NO_MODES = """game godzilla_le/game
+system SPIKE v2.7.0
+up 54294
+rec format 1
+rec ms 205425
+rec bus_bytes 3707440
+rec lost_bytes 0
+rec dropped_records 0
+rec throttled 53544
+rec copy_us 5997487
+rec thread_us 578960
+rec written_bytes 26464
+rec writes 4
+rec coil_fires 25
+rec coil_rules 1
+rec coil_offs 49
+rec switch_edges 95
+rec faults 0
+rec retries 0
+rec coil_top 1.0:4,8.1:3,1.2:2,8.4:2,9.2:2
+"""
+
+
+def test_the_rig_without_modes_shows_the_recorder_totals():
+    rows = dict(mc.parse_status(RIG_NO_MODES))
+    assert rows["Coils"] == ("26 fires since the game started. Fired most: board 1 coil 0 (4), board 8 coil 1 (3), "
+                             "board 1 coil 2 (2), board 8 coil 4 (2), board 9 coil 2 (2). Coils a switch fires on its "
+                             "own, like the flippers, slingshots and pop bumpers, are not counted.")
+    assert rows["Switch changes"] == "95 since the game started"
+    assert rows["Board faults"] == "None since the game started"
+    assert rows["Flight recorder"] == "Nothing missed"

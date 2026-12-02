@@ -351,6 +351,7 @@ def start_text(m):
 TITLE_KEYS = collections.OrderedDict([
     ("game", "text"), ("ingame_state", "int"), ("background_modes", "modes"),
     ("coil_holds", ("on", "off")),
+    ("input_trace", ("on", "off")),                                # PAD-1805: jjp_trace.c reads it
     ("game_type_normal", "text"), ("game_type_title", "text"),     # PAD-1512: the attract menu's lines
     # PAD-1512: the attract menu's look (MODES.md "The game type menu's look")
     ("game_type_hint", "text"), ("game_type_at", "box"),

@@ -3,14 +3,20 @@
 Pick the zip Grab logs (Network tab) brought back from the machine, pick one of the games in it, and the game is
 played again on a rig of its own: the card it ran, the machine's settings, PAD's mode runtime and modes, and every
 switch fed at the game time it happened (core/machine_replay.py makes the recording; tools/spike2_emu/replayrun.sh
-boots it and swreplay.py feeds it). While it runs the card sets the speed, pauses, jumps on and stops; when it ends
-it shows the machine's mode log beside the replay's and where the two part.
+boots it and swreplay.py feeds it). While it runs the card sets the speed, pauses, jumps on and stops, and shows the
+machine's mode log beside the replay's as the game goes (PAD-1807: swreplay.py copies the rig's log out as
+mode.live.log); when it ends, the full check of the two and where they part.
 
 PAD-1804: a game played on a Spike 3 machine (its trace maps its switches, machine_replay.platform_of) goes to the
 Spike 3 rig instead: tools/spike3_emu/s3replay.sh boots it and s3replay.py feeds it, with the same step lines,
 control file and state file. That rig has no speed control, so the card offers no speeds and no jump for it.
 
-State: the ``mreplay`` key of the ``emulate`` namespace, one dict (``_mr_state``).
+The Emulate Spooky tab has the same card (PAD-1806, :class:`SpookyMachineReplayMixin`): the logs are the pad_logs
+folder PAD's Spooky runtime puts on the machine's USB stick, the replay boots the update the machine ran
+(tools/spooky_emu/spkreplayrun.sh, spkreplay.py) and, as a Spooky game runs at its own speed, it pauses and stops
+but has no speeds and no jump.
+
+State: the ``mreplay`` key of the tab's namespace, one dict.
 """
 import json
 import os
@@ -96,6 +102,55 @@ def modes_stage(game, dest, tryit_stage=None):
                   "modes too.")
 
 
+class LiveLog:
+    """The replay rig's mode log as swreplay.py copies it out (mode.live.log), read on from where the last read
+    stopped: the lines of the latest boot, as ``[(ms, tag, text)]`` (PAD-1807)."""
+
+    def __init__(self, path):
+        self.path, self.pos, self.lines = path, 0, []
+
+    def read(self):
+        """Read what is new; True when there was."""
+        try:
+            size = os.path.getsize(self.path)
+            if size < self.pos:                       # copied again from the start: a new log
+                self.pos, self.lines = 0, []
+            if size == self.pos:
+                return False
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(size - self.pos)
+        except OSError:
+            return False
+        data = data[:data.rfind(b"\n") + 1]
+        self.pos += len(data)
+        for line in data.decode("utf-8", "replace").splitlines():
+            mm = MRP.LOGLINE.match(line)
+            if not mm:
+                continue
+            ms = int(mm.group(1))
+            if self.lines and ms < self.lines[-1][0]:  # the clock went back: a new boot
+                self.lines = []
+            self.lines.append((ms, mm.group(2), mm.group(3)))
+        return bool(data)
+
+
+def live_view(machine_part, start_ms, log, st):
+    """The card's live view of a running replay: :func:`machine_replay.live` of the machine's lines and the
+    replay's (*log*, a :class:`LiveLog`) at swreplay's state *st*, the newest SHOW_LINES of each. None before
+    swreplay says how its clock lines up."""
+    if not st or "shift" not in st:
+        return None
+    at = int(st.get("at", 0)) - start_ms
+    v = MRP.live(machine_part, start_ms, log.lines, start_ms + int(st["shift"]), at)
+    for side, key in (("machine", "machine_index"), ("replay", "replay_index")):
+        cut = max(0, len(v[side]) - SHOW_LINES)
+        v[side] = v[side][cut:]
+        if v["parted"]:
+            v["parted"][key] -= cut
+    return dict(text=v["text"], machine=v["machine"], replay=v["replay"], parted=v["parted"])
+
+
 def read_log_entries(path):
     out = []
     try:
@@ -109,8 +164,11 @@ def read_log_entries(path):
     return out
 
 
-def report(rec, out):
-    """The divergence check of a finished replay: the recording folder *rec* and replayrun.sh's --out *out*."""
+def report(rec, out, trace_name="pad_input_trace", mode_name="mode.log", convert=None):
+    """The divergence check of a finished replay: the recording folder *rec* and replayrun.sh's --out *out*.
+
+    PAD-1805: a JJP replay's out folder names them ``pad_input_trace.log`` and ``jjpmodes.log``, the latter in
+    the runtime's own form (*convert*: ``machine_replay.jjp_mode_log``)."""
     with open(os.path.join(rec, "run.json"), encoding="utf-8") as f:
         info = json.load(f)
     with open(os.path.join(rec, "switches.log"), encoding="utf-8", errors="replace") as f:
@@ -118,16 +176,19 @@ def report(rec, out):
     if not mine:
         raise MRP.ReplayError("The recording has no game in it.")
     try:
-        with open(os.path.join(out, "pad_input_trace"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(out, trace_name), encoding="utf-8", errors="replace") as f:
             theirs = MRP.games_in(f.read())
     except OSError:
         theirs = []
     rgame = theirs[0] if theirs else None
     rpart = []
-    if rgame:
+    if rgame and rgame.runtime:
+        rpart = MRP.mode_log_part("", rgame)        # a Spooky runtime's mode lines are in its trace (PAD-1806)
+    elif rgame:
         try:
-            with open(os.path.join(out, "mode.log"), encoding="utf-8", errors="replace") as f:
-                rpart = MRP.mode_log_part(f.read(), rgame)
+            with open(os.path.join(out, mode_name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            rpart = MRP.mode_log_part(convert(text) if convert else text, rgame)
         except OSError:
             pass
     div = MRP.divergence(read_log_entries(os.path.join(rec, "machine_mode.log")), mine[0], rpart, rgame)
@@ -145,24 +206,34 @@ class MachineReplayMixin:
 
     def _mr_init(self):
         self._mr = dict(zip="", games=[], sel=None, why="", cards=[], card="", modes="", run=None, report=None,
-                        platform="spike2",
+                        platform="spike2", live=None,
                         busy=False)
         self._mr_logs = None
         self._mr_proc = None
         self._mr_paths = None
+        self._mr_live = None
         self._mr_push()
+
+    #: a Spooky game's card: no speeds, no jump (SpookyMachineReplayMixin)
+    _MR_SPOOKY = False
 
     def _mr_push(self, **kw):
         self._mr.update(kw)
-        # PAD-1804: a Spike 3 rig has no speed control, so its replay runs at the game's own speed and cannot jump on
-        spike3 = self._mr.get("platform") == "spike3"
-        self.set(mreplay=dict(self._mr, speeds=[] if spike3 else list(SPEEDS), jump=not spike3))
+        # PAD-1804: a Spike 3 rig has no speed control, so its replay runs at the game's own speed and cannot jump on.
+        # A Spooky game (PAD-1806) runs at its own speed too; its card says so itself.
+        fixed = self._MR_SPOOKY or self._mr.get("platform") == "spike3"
+        self.set(mreplay=dict(self._mr, speeds=[] if fixed else list(SPEEDS), jump=not fixed,
+                              spooky=self._MR_SPOOKY))
+
+    def _mr_ask(self):
+        return self.window.ask_open("emulate_machine_logs", "Pick the logs zip from the machine",
+                                    [("Logs zip", "*.zip"), ("All files", "*.*")])
 
     # ---- the zip and the game ---------------------------------------------------------------
     @rpc
-    def mreplay_pick(self):
-        path = self.window.ask_open("emulate_machine_logs", "Pick the logs zip from the machine",
-                                    [("Logs zip", "*.zip"), ("All files", "*.*")])
+    def mreplay_pick(self, path=None):
+        """Ask for the logs (*path*: these, without asking)."""
+        path = path or self._mr_ask()
         if not path:
             return ""
         path = os.path.normpath(path)
@@ -183,6 +254,9 @@ class MachineReplayMixin:
     def _mr_read(self, path, logs, why):
         if path != self._mr["zip"]:
             return
+        if logs is not None and logs.maker == "jjp":         # PAD-1805
+            logs, why = None, ("These logs are from a Jersey Jack machine. Pick Jersey Jack at the top, then "
+                               "replay them on its Emulate tab.")
         self._mr_logs = logs
         games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
         self._mr_push(games=games, why=why, busy=False)
@@ -195,12 +269,8 @@ class MachineReplayMixin:
             return None
         return next((g for g in logs.games if g.index == sel), None)
 
-    @rpc
-    def mreplay_select(self, index):
-        self._mr["sel"] = int(index)
-        g = self._mr_game()
-        if g is None:
-            return False
+    def _mr_also(self, g):
+        """Files to look for *g*'s card among: the tab's card and its folder's images."""
         also = []
         card = self._card()
         if card:
@@ -211,10 +281,21 @@ class MachineReplayMixin:
                                if n.lower().endswith((".raw", ".img")))
             except OSError:
                 pass
-        cards = MRP.card_candidates(self._mr_logs, g, also)
-        why = "" if cards else ("Pick the %s %s card image above first: the replay needs the card the machine ran."
-                                % (g.title, g.version))
-        self._mr_push(cards=cards, card=cards[0] if cards else "", why=why, platform=MRP.platform_of(g))
+        return also
+
+    def _mr_no_card(self, g):
+        return "Pick the %s %s card image above first: the replay needs the card the machine ran." % (g.title,
+                                                                                                       g.version)
+
+    @rpc
+    def mreplay_select(self, index):
+        self._mr["sel"] = int(index)
+        g = self._mr_game()
+        if g is None:
+            return False
+        cards = MRP.card_candidates(self._mr_logs, g, self._mr_also(g))
+        self._mr_push(cards=cards, card=cards[0] if cards else "", why="" if cards else self._mr_no_card(g),
+                      platform=MRP.platform_of(g))
         return True
 
     @rpc
@@ -235,24 +316,24 @@ class MachineReplayMixin:
         rec, out = os.path.join(base, "rec"), os.path.join(base, "out")
         try:
             os.makedirs(out, exist_ok=True)
-            stage, modes = modes_stage(g, os.path.join(base, "stage"))
+            stage, modes = self._mr_stage(g, os.path.join(base, "stage"))
             MRP.build_recording(self._mr_logs, g, rec, _wsl(self._mr["card"]), modes_dir=stage)
-        except (OSError, MRP.ReplayError) as e:
+        except (OSError, ValueError, MRP.ReplayError) as e:
             self._mr_push(why="The replay could not be set up: %s" % e)
             return False
         ctl, state = os.path.join(out, "swreplay.ctl"), os.path.join(out, "swreplay.state")
         open(ctl, "w").close()
         self._mr_paths = dict(rec=rec, out=out, ctl=ctl, state=state, start_ms=g.start_ms, end_ms=g.end_ms)
-        script = S3_REPLAY if MRP.platform_of(g) == "spike3" else "replayrun.sh"
-        cmd = self._cmd_root(script, _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
-                             "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
+        self._mr_live = dict(machine=read_log_entries(os.path.join(rec, "machine_mode.log")),
+                             log=LiveLog(os.path.join(out, "mode.live.log")), key=None)
+        cmd = self._mr_command(rec, out, ctl, state, g)
         try:
             self._mr_proc = self._popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         stdin=subprocess.DEVNULL)
         except OSError as e:
             self._mr_push(why="The replay could not start: %s" % e)
             return False
-        self._mr_push(modes=modes, report=None, why="",
+        self._mr_push(modes=modes, report=None, live=None, why="",
                       run=dict(state="starting", line="Taking a free rig and booting the card…", slot=None,
                                at=0, length=max(1, (g.end_ms - g.start_ms) // 1000), speed=1.0, paused=False,
                                fed=0, total=g.edges))
@@ -268,6 +349,14 @@ class MachineReplayMixin:
         threading.Thread(target=read, daemon=True).start()
         self._after(POLL_MS, self._mr_poll, proc)
         return True
+
+    def _mr_stage(self, g, dest):
+        return modes_stage(g, dest)
+
+    def _mr_command(self, rec, out, ctl, state, g):
+        script = S3_REPLAY if MRP.platform_of(g) == "spike3" else "replayrun.sh"
+        return self._cmd_root(script, _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
+                              "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
 
     #: replayrun.sh's step lines, in words for the card
     _STEPS = ((r"waiting for attract", "Booting the card; the record starts once the game is in attract."),
@@ -304,9 +393,21 @@ class MachineReplayMixin:
             run.update(at=max(0, (int(st.get("at", 0)) - self._mr_paths["start_ms"]) // 1000),
                        speed=st.get("speed", 1.0), paused=bool(st.get("paused")), fed=st.get("fed", 0),
                        total=st.get("total", run["total"]))
-            self._mr_push(run=run)
+            self._mr_push(run=run, **self._mr_live_view(st))
         if proc.poll() is None:
             self._after(POLL_MS, self._mr_poll, proc)
+
+    def _mr_live_view(self, st):
+        """``{"live": ...}`` when the replay's mode log or its time moved on since the last look, else ``{}``."""
+        lv = self._mr_live
+        if not lv or "shift" not in st:
+            return {}
+        grew = lv["log"].read()
+        key = (len(lv["log"].lines), int(st.get("at", 0)) // 250, st["shift"])
+        if not grew and key == lv["key"]:
+            return {}
+        lv["key"] = key
+        return dict(live=live_view(lv["machine"], self._mr_paths["start_ms"], lv["log"], st))
 
     def _mr_ended(self, proc):
         if proc is not self._mr_proc:
@@ -365,8 +466,115 @@ class MachineReplayMixin:
         return self._mr_ctl("stop")
 
     @rpc
+    def mreplay_show_report(self, base):
+        """The check of a replay that has finished, from its folder (rec/ and out/, as Start replay leaves them)."""
+        rep_ = report(os.path.join(base, "rec"), os.path.join(base, "out"))
+        rep_["machine"] = rep_["machine"][:SHOW_LINES]
+        rep_["replay"] = rep_["replay"][:SHOW_LINES]
+        self._mr_paths = dict(self._mr_paths or {}, out=os.path.join(base, "out"))
+        self._mr_push(report=rep_)
+        return True
+
+    @rpc
     def mreplay_open_folder(self):
         if self._mr_paths and os.path.isdir(self._mr_paths["out"]) and hasattr(os, "startfile"):
             os.startfile(os.path.dirname(self._mr_paths["out"]))     # noqa: S606 - the user's own folder
             return True
         return False
+
+
+def spooky_modes_stage(update, dest, try_base=None):
+    """The overlay a Spooky replay boots with (spkreplayrun.sh hands it to the game as SPK_PAD_OVERLAY):
+    ``(dest, what)``. The Modes tab's last Try it of this title and version when there is one (its modes, so their
+    lines can be compared), else PAD's runtime alone, which still records the replay's own game to compare."""
+    from ..plugins.spooky import custom_modes as SM
+    label = SM.label_for_card(update)
+    if not label:
+        raise MRP.ReplayError("PAD's modes cannot run on %s yet." % os.path.basename(update))
+    tried = os.path.join(try_base, label, "pad") if try_base else ""
+    if tried and os.path.isfile(os.path.join(tried, "pad_modes.gd")):
+        shutil.copytree(tried, dest, dirs_exist_ok=True)
+        return dest, "Runs the modes from your last Try it on the Modes tab."
+    empty = os.path.join(os.path.dirname(dest), "no_modes")
+    os.makedirs(empty, exist_ok=True)
+    mk, port = SM.mk(), SM.load_port(label)
+    rt = mk.runtime_files(port)
+    eng = mk.engine(port)
+    if eng == "godot":
+        files = [("pad_modes.gd", rt[0])]
+    elif eng == "proc":
+        files = [("__init__.py", b""), ("padmodes_proc.py", rt[0]),
+                 ("padvideo_proc.py", os.path.join(os.path.dirname(rt[0]), "padvideo_proc.py"))]   # it imports it
+    elif eng == "pinheck":
+        raise MRP.ReplayError("A pinHeck game has nowhere to keep its switches, so it cannot be replayed.")
+    else:
+        files = [("padunity.so", rt[0]), ("PadModes.dll", rt[1])]
+    files.append(("modes/title.cfg", mk.title_cfg_text(empty, port).encode("utf-8")))
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    for rel, src in files:      # stage() refuses a folder without modes, so the runtime goes in alone
+        out = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if isinstance(src, bytes):
+            with open(out, "wb") as f:
+                f.write(src)
+        else:
+            shutil.copyfile(src, out)
+    return dest, "Runs PAD's mode runtime without your modes. Use Try it on the Modes tab first to compare the modes too."
+
+
+class SpookyMachineReplayMixin(MachineReplayMixin):
+    """The card on the Emulate Spooky tab (PAD-1806). Needs ``set``, ``window``, ``_post`` and the tab's update
+    file (``spooky_emulate_file_var``)."""
+
+    _MR_SPOOKY = True
+    _STEPS = ((r"waiting for attract", "Booting the update; the record starts once the game is in attract."),
+              (r"handing the game the record", "Replaying the machine's switches."),
+              (r"the glass at the end", "Replay over; stopping the game."),
+              (r"done \(rig", "Done."),
+              (r"did not start", "The game did not start on the rig."),
+              (r"no rig of its own", "No rig is free. Stop a run on another rig and try again."))
+
+    def _mr_ask(self):
+        return self.window.ask_open("emulate_machine_logs", "Pick the logs from the machine's USB stick",
+                                    [("USB stick logs", "info.txt pad_input_trace *.zip"), ("All files", "*.*")])
+
+    def _card(self):
+        return (self.spooky_emulate_file_var.get() or "").strip().strip('"')
+
+    def _mr_also(self, g):
+        update = self._card()
+        if not update:
+            return []
+        folder = os.path.dirname(update)
+        try:
+            return [update] + sorted(os.path.join(folder, n) for n in os.listdir(folder))
+        except OSError:
+            return [update]
+
+    def _mr_no_card(self, g):
+        return ("Pick the %s %s update file above first: the replay needs the update the machine ran."
+                % (g.title, g.version))
+
+    def _mr_stage(self, g, dest):
+        try_base = None
+        modes = self.window.service("modes") if hasattr(self.window, "service") else None
+        if modes is not None and hasattr(modes, "_spk_try_base"):
+            try_base = modes._spk_try_base()
+        return spooky_modes_stage(self._mr["card"], dest, try_base)
+
+    def _mr_command(self, rec, out, ctl, state, g):
+        from . import emulate_spooky_core as spk
+        return spk.rig_cmd_root("spkreplayrun.sh", _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
+                                "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
+
+    def _after(self, ms, fn, *args):
+        return self.ctx.loop.after(ms, fn, *args)
+
+    def _thread(self, fn):
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _popen(self, cmd, **kw):
+        from . import rig
+        kw.setdefault("creationflags", rig.CREATE_FLAGS)
+        return subprocess.Popen(cmd, **kw)

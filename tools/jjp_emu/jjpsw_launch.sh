@@ -35,6 +35,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "switches" || exit 75
 
 DUMP=${JJP_DEVICES_JSON:-/var/tmp/jjp_devices.json}
 CAB=${JJP_CABINET_JSON:-/var/tmp/jjp_devices_cabinet.json}

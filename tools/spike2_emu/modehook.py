@@ -150,7 +150,46 @@ BT_HOOK_LINES = [
     "\t\tfi",
     "\tfi",
 ]
-BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES)
+
+#: THE FLIGHT RECORDER (PAD-1787).  pad-rec.so copies what the game sends to and reads from its node boards and
+#: writes it to /dump/pad_flight; it goes FIRST in the game's preload list, so it sees the bus exactly as the game
+#: does.  The mode library and the remote-access options put it on the card; every block below loads it when it is
+#: there and is otherwise the block it was before.  The blocks before PAD-1787 (LEGACY_*) are still known, so a
+#: card carrying one is recognised and stripped as before.  core/remote_buttons.py carries the same lines.
+REC_SO = "/usr/local/bin/pad-rec.so"
+#: remote access's server (core/ssh_card.FILES['dropbear']): with it, or the buttons shim, on the card the recorder
+#: has another owner, so a mode removal keeps the block that loads it
+DROPBEAR = "/usr/local/bin/dropbear"
+REC_LINE = "	[ -f " + REC_SO + " ] && PADPRE=" + REC_SO + "${PADPRE:+:$PADPRE}"
+LEGACY_HOOK_LINES, LEGACY_MENU_HOOK_LINES = HOOK_LINES, MENU_HOOK_LINES
+LEGACY_ALL_HOOK_LINES, LEGACY_BT_HOOK_LINES = ALL_HOOK_LINES, BT_HOOK_LINES
+
+
+def _with_rec(block, before, indent="	"):
+    k = block.index(before)
+    return block[:k] + [indent + REC_LINE[1:]] + block[k:]
+
+
+HOOK_LINES = [
+    "	# padmode (item 128) + pad-rec (PAD-1787): preload into THE GAME only.",
+    "	# Command-scoped, so the restart lines below and conagent never see it.",
+    "	PADPRE=",
+    "	[ -f " + MODE_SO + " ] && PADPRE=${PADPRE:+$PADPRE:}" + MODE_SO,
+    REC_LINE,
+    "	if [ -n \"$PADPRE\" ]; then",
+    "		LD_PRELOAD=$PADPRE $1",
+    "	else",
+    "		$1",
+    "	fi",
+]
+MENU_HOOK_LINES = _with_rec(LEGACY_MENU_HOOK_LINES, "	if [ -n \"$PADPRE\" ]; then")
+ALL_HOOK_LINES = _with_rec(LEGACY_ALL_HOOK_LINES, "	if [ -n \"$PADPRE\" ]; then")
+BT_HOOK_LINES = _with_rec(LEGACY_BT_HOOK_LINES, "	if [ -f " + BT_ENABLED + " ] && [ -x " + BT_RUN + " ]; then")
+#: each block with its form from before PAD-1787: either one on a card answers the same question
+LEGACY = {id(HOOK_LINES): LEGACY_HOOK_LINES, id(MENU_HOOK_LINES): LEGACY_MENU_HOOK_LINES,
+          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
+BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
+          LEGACY_BT_HOOK_LINES, LEGACY_ALL_HOOK_LINES, LEGACY_MENU_HOOK_LINES, LEGACY_HOOK_LINES)
 
 
 class Refused(Exception):
@@ -179,25 +218,29 @@ def strip_hook(text):
     return "\n".join(lines)
 
 
+def _carries(text, block):
+    """True when *text* carries *block*, or its form from before PAD-1787."""
+    lines = _lines(text)
+    for b in (block, LEGACY[id(block)]):
+        n = len(b)
+        if any(lines[k:k + n] == b for k in range(len(lines) - n + 1)):
+            return True
+    return False
+
+
 def has_menu_hook(text):
     """True when this script carries the multi-boot block (MENU_HOOK_LINES)."""
-    lines = _lines(text)
-    n = len(MENU_HOOK_LINES)
-    return any(lines[k:k + n] == MENU_HOOK_LINES for k in range(len(lines) - n + 1))
+    return _carries(text, MENU_HOOK_LINES)
 
 
 def has_buttons_hook(text):
     """True when this script carries the remote-buttons block (ALL_HOOK_LINES)."""
-    lines = _lines(text)
-    n = len(ALL_HOOK_LINES)
-    return any(lines[k:k + n] == ALL_HOOK_LINES for k in range(len(lines) - n + 1))
+    return _carries(text, ALL_HOOK_LINES)
 
 
 def has_bluetooth_hook(text):
     """True when this script carries the Bluetooth block (BT_HOOK_LINES)."""
-    lines = _lines(text)
-    n = len(BT_HOOK_LINES)
-    return any(lines[k:k + n] == BT_HOOK_LINES for k in range(len(lines) - n + 1))
+    return _carries(text, BT_HOOK_LINES)
 
 
 def has_hook(text):

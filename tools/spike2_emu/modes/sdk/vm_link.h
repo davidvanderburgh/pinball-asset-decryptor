@@ -13,7 +13,10 @@
  *                  fills the results and sets answered = ask.
  *
  * played: 1 played to its end; 0 not played (the operator's VIDEO MODES is Off, no game, another screen game, a
- * tilt); -1 cut short (a tilt or slam, the service menu, the game's end) - what it earned until then is in the rest.
+ * tilt); -1 cut short (a tilt or slam, the service menu, the game's end) - what it earned until then is in the rest;
+ * 2 lit (PAD-1801): asked for with the ball rolling, it is lit to start when the ball lands in the scoop and the
+ * asker is answered at once, so it does not hold the game up; that later play pays the player itself (its
+ * add-a-balls a multiball of its own) and answers no one.
  * Each number is the play's: points (as given to the player, the multiplier and the level in), phases won and lost,
  * the video score, kills, pickups, best combo, and what it leaves to the asker: add-a-balls (for the multiball it
  * starts next), extra balls (given already), jackpots lit, multiplier steps. */

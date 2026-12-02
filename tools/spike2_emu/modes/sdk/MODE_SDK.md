@@ -3847,6 +3847,10 @@ status on My machines shows the latest one, and Save the logs takes the file of 
   over 2 ms, its refused starts, its `pm_log` lines, and the memory the game allocated during its callbacks and kept.
   A mode file's modes are each counted under their own name, and a `pm_as` hand-over is charged to the mode handed to.
 - **The games:** games started, balls played and their average length, switches closed.
+- **The coils and boards (PAD-1802):** when the flight recorder (`pad-rec.so`) runs in the game, the coil fires since
+  the game started (the game's own, and those a switch fires, like a flipper), the 5 coils fired most, switch
+  changes, board faults and resent commands, and what the recorder missed. Without the recorder these say `-`.
+  A card with remote access but no modes still shows them: the status reads the recorder's own `/run/pad-rec.now`.
 
 The work is spread over the game's ticks, one file read a tick at most, and its own time is in every sample
 (`self=`). On the rig it costs about 0.03% of the processor. The latest sample goes to `/run/pad-health.now`, in RAM,
@@ -3859,11 +3863,16 @@ The lines (`machine_care.parse_health` reads them):
 # pad_health 1 start <unix s> <title> <version> cores=<n> memtotal=<kB>
 s <unix s> up=<s> load=<x100> cpu=<0.1 %> game=<0.1 %> free=<kB> avail=<kB> rss=<kB> rss0=<kB> temp=<m°C>
   wr=<kB> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max us>/<n> late=<n>
-  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> disk=<mount>:<free kB>/<kB>,...
+  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> coils=<fires>/<fired by rule>/<offs>
+  coil=<board>.<coil>:<fires>,... edges=<n> faults=<n>/<resent> rec=<bytes lost>/<records lost>/<capped>/<kB written>
+  bus=<kB> disk=<mount>:<free kB>/<kB>,...
 m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
 ```
 
-`calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. A frame over 50 ms
+`calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. Coils are named by
+board and coil number (`9.5` is board 9's coil 5); the app does not look up their names. `fired by rule` is the game
+telling a board to fire a coil now with that coil's stored settings. A coil a switch fires (a flipper, a slingshot, a
+pop bumper) fires on its board and never crosses the bus, so no count has it. A frame over 50 ms
 is `slow` and a tick more than 25 ms after the last one is `late`. `-` is a number the machine does not give:
 the emulator has no card disk, temperature or Wi-Fi, and qemu answers the game's own processor time with nothing.
 
@@ -8324,7 +8333,10 @@ and plays it.
 
 ## Crash records (PAD-1788)
 
-The runtime records every time the game crashes, starts or hangs, in `/dump/pad_crashes` on the card:
+Every card PAD sets up with modes or remote access records each time the game crashes, starts or hangs, in
+`/dump/pad_crashes` on the card. PAD's flight recorder (`pad-rec.so`, PAD-1787) keeps the records, so a card
+with none of PAD's modes has them too. When the mode runtime is there, it adds the game's version, which mode
+was running and mode.log's last lines. A crash also goes into the flight record as a crash mark.
 
 - `crash-NN.txt`, one for each crash (the last 20 are kept). Each one has the time, the signal and whether the
   processor raised it or another program sent it. It says whose code it was in: PAD's mode library, one of
@@ -8335,7 +8347,8 @@ The runtime records every time the game crashes, starts or hangs, in `/dump/pad_
   or restarted (by Send to machine or from PAD), a restart after a crash, a hang or the game exiting, a restart
   by Send to machine or from PAD, or the game was stopped from outside with no record.
 - `hangs.log`, one line each time the game's tick stopped for 5 s or more without crashing, with what was running.
-  The time the game is paused (Send's freeze, the emulator's Pause) does not count.
+  The time the game is paused (Send's freeze, the emulator's Pause) does not count. Without PAD's modes, a hang
+  is the game not talking to its boards for 5 s.
 - `counts` holds the totals, and `run` holds the state of this run.
 
 mode.log now rotates at 4 MB into `mode.log.1` to `.3` instead of stopping after 40000 lines. Save the logs on the
@@ -8352,6 +8365,7 @@ PAD_SEGV_REPORT=0`.
 Every card with PAD's modes records the switches of its games, so a game played on the machine can be
 played again on the emulator (the Emulate tab's **Replay a machine game**). It is on by default; a port's
 `value input_trace 0` turns it off. Spike 2 and, since PAD-1804, Spike 3 (its trace adds a `[swmap]` line).
+Jersey Jack machines record theirs too (PAD-1805, tools/jjp_emu/MODES.md "The input trace").
 
 - **What.** Every switch edge the game's switch drain sees (playfield, cabinet buttons, coin door, tilt),
   stamped with `pm_ms()`, the clock mode.log is stamped with. On the emulator that is the game's own
@@ -8372,6 +8386,17 @@ played again on the emulator (the Emulate tab's **Replay a machine game**). It i
 [trace] 344660 ms ball_end 1 player 1 scores 5320 0 0 0
 [trace] 411808 ms game 1 over scores 15960 0 0 0
 ```
+
+**The NVRAM chip (PAD-1808).** A replay also needs the machine's NVRAM chip, the 64 KB i2c EEPROM where
+the game keeps the mark that Guided Setup was done. Without it the replay boots into Guided Setup. The
+runtime never reads the chip itself: the game moves the chip's address as it reads, so an extra read would
+hand the game wrong bytes. Instead it watches the game's own open, ioctl, read, write and close calls and
+keeps every byte the game reads or writes, from boot on, in `/dump/pad_nvram`: the 65536 chip bytes (0xff
+where never seen), then one bit per byte saying it is known. It is saved at each ball's end and the game's
+end when it changed, and outside a game once the chip has been quiet for 10 s (at most every 10 minutes).
+Grab logs takes it, and Replay a machine game boots the rig with it. It is on by default with the input
+trace; a port's `value nvram_copy 0` turns it off. mode.log says `NVRAM chip: N of 65536 bytes known` at
+each save.
 
 `[swstate]` is every switch closed as the game starts (the troughs, the coin door); a replay holds those
 before it feeds the edges. On Spike 3 a `[swmap] 243017 ms 60:8.35,62:8.40,...` line follows it, and is written

@@ -66,7 +66,7 @@ def test_hook_preloads_only_the_game():
     lines = hooked.split("\n")
     preload = [l for l in lines if "LD_PRELOAD" in l]
     assert len(preload) == 1
-    assert preload[0] == "\t\tLD_PRELOAD=" + modehook.MODE_SO + " $1"
+    assert preload[0] == "\t\tLD_PRELOAD=$PADPRE $1"         # PAD-1787: the mode and the flight recorder
     assert "export" not in hooked
     # the restart lines are untouched and still follow the block
     assert "\t/usr/local/bin/boot_display&" in lines
@@ -75,7 +75,8 @@ def test_hook_preloads_only_the_game():
 
 def test_hook_is_guarded_so_a_removed_mode_runs_stock():
     hooked = modehook.hook_game_monitor(STOCK)
-    assert "\tif [ -f " + modehook.MODE_SO + " ]; then" in hooked
+    assert "\t[ -f " + modehook.MODE_SO + " ] && PADPRE=${PADPRE:+$PADPRE:}" + modehook.MODE_SO in hooked
+    assert modehook.REC_LINE in hooked  # PAD-1787: the recorder too, each only when its file is there
     assert "\t\t$1" in hooked          # the else branch is the stock invocation
 
 
@@ -162,4 +163,8 @@ def test_mode_only_hook_upgrades_to_menu_hook_and_back():
 
 def test_mode_only_hook_is_unchanged_by_pad_1309():
     """mode_install.py's single-card hook stays byte for byte what cards already carry."""
-    assert modehook.hook_game_monitor(STOCK).split("\n")[8:15] == modehook.HOOK_LINES
+    n = len(modehook.HOOK_LINES)
+    assert modehook.hook_game_monitor(STOCK).split("\n")[8:8 + n] == modehook.HOOK_LINES
+    # PAD-1787: the form cards carried before the flight recorder is still known, and taken off as before
+    old = modehook.strip_hook(STOCK).replace("\t$1\n", "\n".join(modehook.LEGACY_HOOK_LINES) + "\n", 1)
+    assert modehook.has_hook(old) and modehook.strip_hook(old) == modehook.strip_hook(STOCK)

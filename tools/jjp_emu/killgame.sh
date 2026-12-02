@@ -16,6 +16,8 @@ fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "stop" || exit 75
 
 BEFORE=$(jjp_game_count)
 

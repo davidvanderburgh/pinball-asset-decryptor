@@ -121,6 +121,26 @@ def test_every_title_has_its_prebuilt_runtime(mk):
             assert f.read(4) == b"\x7fELF", label
 
 
+def test_the_unity_runtime_records_each_game_for_a_replay(mk):
+    """PAD-1806: the runtime writes the same input trace as the P-ROC and Godot ones, hooked into
+    the game's start, each ball's end and the game's end, and every title's prebuilt runtime is
+    built with it (.NET keeps its strings as UTF-16)."""
+    with open(os.path.join(UNITY, "PadModes.cs"), encoding="utf-8") as f:
+        core = f.read()
+    for hook, call in (("OnNewGame", "GameStart"), ("OnBallEnd", "BallEnd"), ("OnGameEnd", "GameOver"),
+                       ("Frame", "Poll")):
+        body = core.split("public void %s(" % hook, 1)[1][:400]
+        assert "Trace.On." + call + "()" in body, hook
+    assert "Trace.Make(Dir, Title, Loader.LogPath)" in core
+    assert "t.ModeLine(s)" in core.split("public static void Log(", 1)[1][:500]
+    for fmt in ('" ms ball_end "', 'spooky unity"', '"[swstate] "', '"no_input_trace"', '"/game/media"'):
+        assert fmt in core, fmt
+    for label in list(TITLES) + ["scooby_doo-2025.12.01.09"]:
+        _so, dll = mk.runtime_files(SM.load_port(label))
+        with open(dll, "rb") as f:
+            assert "pad_input_trace".encode("utf-16-le") in f.read(), label
+
+
 # ------------------------------------------------------------------ the way in
 def test_the_mono_config_maps_the_serial_library_to_the_runtime(mk):
     text, n = mk.patch_mono_config(MONO)

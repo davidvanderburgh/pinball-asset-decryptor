@@ -2901,6 +2901,17 @@ def tools_dir():
     return os.path.dirname(os.path.dirname(MR.sdk_dir()))
 
 
+def rec_file():
+    """PAD-1787: the flight recorder the app ships, for a mode card to carry, or None when the
+    app's copy is missing or not the one it was built with (the modes go on without it)."""
+    from ...core import remote_buttons
+    try:
+        remote_buttons.rec_bytes()
+    except Exception:
+        return None
+    return str(remote_buttons.REC)
+
+
 def install_command(ex, image_path, payload, epoch):
     """The bash command that installs *payload* on *image_path*'s system partition with
     ``mode_install.py`` in the executor's Linux, clock pinned to *epoch*."""
@@ -2918,6 +2929,9 @@ def install_command(ex, image_path, payload, epoch):
     args += ["--port", ex.to_exec_path(ab(payload["port"]))]
     if payload.get("bundle"):
         args += ["--bundle", ex.to_exec_path(ab(payload["bundle"]))]    # PAD-432
+    rec = rec_file()
+    if rec:
+        args += ["--rec", ex.to_exec_path(ab(rec))]                      # PAD-1787
     # PAD-314: run as a plain Linux user, debugfs and e2fsck sit in /sbin, off the PATH
     return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d python3 mode_install.py %s"
             % (q(ex.to_exec_path(tools_dir())), int(epoch), " ".join(q(a) for a in args)))

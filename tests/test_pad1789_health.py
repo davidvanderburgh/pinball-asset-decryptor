@@ -241,3 +241,49 @@ def test_the_recorder_rows_come_before_what_sampling_costs():
                                                                     "rec=0/0/0/1 bus=2 disk=")
     names = [r[0] for r in mc.parse_status(text)]
     assert "Coils" in names and names.index("Coils") < names.index("Taking these numbers")
+
+
+# PAD-1819: "23860 min 55 s a ball" - one ball timed at -1 ms wrapped the 32-bit total, 3 balls averaged 2^32/3 ms
+BALLS_MAIN = r"""
+#include <stdio.h>
+static unsigned long fake_ms;
+static unsigned fired[3];
+static unsigned long pm_ms(void) { return fake_ms; }
+static int pm_event(const char *name) { return name[0] == 'g' ? 0 : name[5] == 's' ? 1 : 2; }
+static unsigned event_count(int id) { return fired[id]; }
+static int hl_ev_gs = -2, hl_ev_bs, hl_ev_be;
+@STATE@
+@FN@
+static void at(unsigned long ms, int game, int start, int end)
+{
+    fake_ms = ms, fired[0] += game, fired[1] += start, fired[2] += end;
+    hl_games_tick();
+}
+int main(void)
+{
+    at(1000, 1, 1, 1);          /* a ball that starts and ends in one tick, on an even clock */
+    at(2000, 0, 1, 0);          /* a ball of 30 s */
+    at(32000, 0, 0, 1);
+    at(40000, 0, 1, 0);         /* its end and the next ball's start in one tick */
+    at(70000, 0, 1, 1);
+    at(100000, 0, 0, 1);
+    at(110000, 0, 1, 0);        /* a ball whose end never came, then a new game */
+    at(200000, 1, 1, 0);
+    at(230000, 0, 0, 1);
+    printf("%u %u\n", hl_balls, hl_ball_ms);
+    return 0;
+}
+"""
+
+
+def test_a_ball_is_never_timed_below_nothing(tmp_path):
+    src = RUNTIME.read_text(encoding="utf-8")
+    state = "\n".join(ln for ln in src.splitlines()
+                      if ln.startswith(("static unsigned hl_gs_seen", "static unsigned hl_bs_seen", "static int hl_ball_on")))
+    code = BALLS_MAIN.replace("@STATE@", state).replace("@FN@", R._lift(src, "static void hl_games_tick(void)"))
+    assert R._host_run(tmp_path, code).split() == ["4", "120000"]      # 30 s each; the one-tick ball is not counted
+
+
+def test_a_wrapped_ball_total_from_an_older_card_gives_no_average():
+    rows = dict(mc.health_rows([SAMPLE[1].replace("games=4 balls=11 ballms=95000", "games=1 balls=3 ballms=1431655765")]))
+    assert rows["Games since switched on"] == "1 game started, 3 balls played"

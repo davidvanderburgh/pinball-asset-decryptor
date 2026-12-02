@@ -27,7 +27,7 @@ SECTIONS = {
                # Simon (2026-11-20): the themes are made on this tab, so its settings file carries them
                "scene_variants"),
     "audio": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq",
-              "grow_keep_whole", "audio_trim", "audio_cut"),
+              "grow_keep_whole", "audio_trim", "audio_cut", "audio_cut_rels"),
     "video": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots",
               "video_trim", "video_no_conversion", "video_best_quality",
               "video_color_slots", "color_all_videos", "video_color_stock",

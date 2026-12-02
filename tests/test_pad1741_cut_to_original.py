@@ -197,3 +197,121 @@ def test_the_audio_tab_box(tmp_path):
         _open(w, folder)
         assert w.state("audio")["cut_visible"] is False
         assert w.call("audio.set_cut", True) is False
+
+
+# ---------------------------------------------------------------- one replacement at a time
+def _tick_rels(folder, rels):
+    with open(os.path.join(str(folder), ".staged_changes.json"), "w", encoding="utf-8") as f:
+        json.dump({"audio_cut_rels": list(rels)}, f)
+
+
+def test_the_one_at_a_time_list_is_read_off_the_project(tmp_path):
+    assert engine._cut_rels(str(tmp_path)) == set()
+    _tick_rels(tmp_path, ["audio/idx0001.wav", "audio\\idx0002.wav"])
+    assert engine._cut_rels(str(tmp_path)) == {"audio/idx0001.wav", "audio/idx0002.wav"}
+    edits = {1: "audio/idx0001.wav", 2: os.path.join(str(tmp_path), "audio", "idx0002.wav"),
+             3: "audio/idx0003.wav"}
+    assert engine._cut_idxs(str(tmp_path), edits) == {1, 2}
+    assert engine._cut_to_original(str(tmp_path)) is False
+
+
+def test_a_replacement_ticked_on_its_own_is_cut_in_place(monkeypatch, tmp_path, _grow_on):
+    params = _params(4)
+    _reader, staged = _grow_card(monkeypatch, tmp_path, params)
+    assets, _w = _edits(tmp_path, 2.0)
+    _tick_rels(assets, ["audio/idx0000.wav"])
+    msgs, log = _capture()
+    _writes, counts, _plan, _m, _v = _run(monkeypatch, assets, params, params[0]["body_off"], log)
+    assert "path" not in staged and counts[0] == 1
+    cut = _said(msgs, "are trimmed to fit")
+    assert len(cut) == 1 and "is ticked for it on the Audio tab" in cut[0]
+    assert "idx 0 (2.00 s cut to 1.00 s)" in cut[0]
+
+
+def test_a_replacement_not_on_the_list_still_grows(monkeypatch, tmp_path, _grow_on):
+    params = _params(4)
+    grown = [dict(p) for p in params]
+    grown[0].update(body_off=0x40000, length=2 * 44100 + 16, grown=True, shadows=4)
+    _reader, staged = _grow_card(monkeypatch, tmp_path, params, grown_rows=grown)
+    assets, _w = _edits(tmp_path, 2.0)
+    _tick_rels(assets, ["audio/idx0001.wav"])
+    msgs, log = _capture()
+    _run(monkeypatch, assets, params, 0x40000, log)
+    assert "path" in staged
+    assert not _said(msgs, "are trimmed to fit")
+
+
+def test_a_slot_ticked_on_its_own_has_its_mode_files_cut(tmp_path, monkeypatch):
+    from tests.test_pad494_sound_modes import BOC, SMo, _p
+    from tests.test_pad494_sound_modes import _wav as _mwav
+    from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
+    made = {src: _mwav(tmp_path / ("conv_" + src), secs)
+            for src, secs in {"a.wav": 2.0, "b.wav": 0.5}.items()}
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, **k: made[src])
+    params = [_p(2095, 44100 + BLOCK)] + [_p(i, 3 * 44100 + BLOCK) for i in (10, 11, 12)]
+    for cut_rels, want in (((), 88200), ({BOC}, 44100)):
+        m = SMo.clean({"slots": {BOC: {"2": "a.wav", "3": "b.wav"}}})
+        logs = []
+        _e, _g, used = engine._sound_modes_grow(
+            str(tmp_path), params, {}, {}, m, lambda t, lvl="info": logs.append(t),
+            longer_ok=True, cut_rels=cut_rels)
+        assert {u["mode"]: u["frames"] for u in used}[2] == want
+        assert any("is ticked for it on the Audio tab" in t for t in logs) == bool(cut_rels)
+
+
+def test_spike3_sound_ticked_on_its_own_is_cut_in_place(tmp_path):
+    from tests.test_spike3_write import _Reader, _container_bytes, _project, _wav as _s3wav
+    from pinball_decryptor.plugins.stern import spike3_write as W
+    from pinball_decryptor.core.checksums import read_checksums
+    cont = _container_bytes(tmp_path)
+    r = _Reader({"/pk/image.bin": cont}, "/pk/image.bin")
+    proj = _project(tmp_path, r, cont)
+    _s3wav(proj / "audio" / "idx0001.wav", 80, 2, 3000)       # 50 -> 80 frames
+    _tick_rels(proj, ["audio/idx0001.wav"])
+    msgs, log = _capture()
+    p, = W.plan_sounds(r, str(proj), read_checksums(str(proj)), str(tmp_path), log)
+    assert p.grown == [] and len(p.inplace) == 1 and len(p.inplace[0][1]) == 50 * 2 * 2
+    cut = _said(msgs, "are cut to it")
+    assert len(cut) == 1 and "is ticked for it on the Audio tab" in cut[0]
+
+
+def test_the_audio_tab_right_click_tick(tmp_path):
+    from tests.test_webui_audio import _open, _project, _sidecar, _wait
+    from tests.webui_harness import web_app
+    folder = _project(tmp_path)
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        _open(w, folder)
+        svc = w.window.service("audio")
+        a, b = sorted(svc._by_rel)[:2]
+        assert _wait(w, lambda: (svc._by_rel[a].duration or 0) > 0)
+        slot = svc._by_rel[a].duration
+
+        def item(rel, sel=None):
+            got = [i for i in w.call("audio.menu", rel, sel) if i.get("action") == "cut_one"]
+            return got[0] if got else None
+
+        assert item(a)["checked"] is False and not item(a)["disabled"]
+        assert svc._compute_preview_limit(a, slot + 5) is None
+        assert w.call("audio.menu_action", "cut_one", a) is True
+        assert _sidecar(folder)["audio_cut_rels"] == [a]
+        assert item(a)["checked"] is True and item(b)["checked"] is False
+        rows = {r["k"]: r for r in w.state("audio")["rows"]}
+        assert rows[a].get("cut") is True and not rows[b].get("cut")
+        assert svc._compute_preview_limit(a, slot + 5) == slot
+        assert svc._preview_grow_from(a, slot + 5) is None
+        assert svc._compute_preview_limit(b, slot + 5) is None
+        # a selection follows the row clicked: b unticked, so both are ticked
+        assert item(b, [a, b])["checked"] is False
+        assert w.call("audio.menu_action", "cut_one", b, [a, b]) is True
+        assert sorted(_sidecar(folder)["audio_cut_rels"]) == sorted([a, b])
+        # the tab's box cuts every one: the tick is shown ticked and greyed
+        w.call("audio.set_cut", True)
+        assert item(b)["checked"] is True and item(b)["disabled"] is True
+        assert w.call("audio.menu_action", "cut_one", b) is False
+        w.call("audio.set_cut", False)
+        assert w.call("audio.menu_action", "cut_one", a, [a, b]) is True
+        assert "audio_cut_rels" not in _sidecar(folder)
+        w.call("audio.menu_action", "cut_one", a)
+    with web_app(tmp_path / "again", mfr="stern", era="spike2") as w:
+        _open(w, folder)
+        assert w.window.service("audio")._cut_rels == [a]

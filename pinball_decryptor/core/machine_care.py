@@ -53,8 +53,8 @@ LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
             % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE, NVRAM_COPY,
                ' '.join(HEALTH_RING), HEALTH_NOW))
-#: PAD-1786: the installed modes, file by file, so a replay can tell whether the emulator runs the same ones
-PADMODE_LIST = ('cd /usr/local/padmode 2>/dev/null && find . -type f | sort | while read -r f; do '
+#: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
+PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
@@ -80,7 +80,7 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -f /etc/wpa_supplicant/driver.wlan0 ] && echo "pad wifi-startup $(cat /etc/wpa_supplicant/driver.wlan0)"
 [ -x /usr/local/bin/pad-wifi-band ] && echo "pad wifi-5ghz yes"
 [ -f /usr/local/bin/pad-buttons.so ] && echo "pad buttons yes"
-[ -f /usr/local/padmode/mode.so ] && echo "pad modes yes"
+{ [ -f /usr/local/padmode/mode.so ] || [ -f /games/pad/padmode/mode.so ]; } && echo "pad modes yes"
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
 if [ -f /dump/pad_crashes/counts ]; then

@@ -146,7 +146,7 @@ def test_logs_are_one_zip_with_a_report_and_no_password(tmp_path):
     assert C.file_stem('Godzilla LE', 'logs').startswith('Godzilla_LE-logs-20')
     manifest, raw = C.read_backup(str(dest))                    # the logs are a settings backup too
     assert set(manifest['files']) == set(SETTINGS) and raw == _tar(SETTINGS)
-    assert any(r.startswith('cd /usr/local/padmode') for r in m.ran)
+    assert any('cd /usr/local/padmode' in r for r in m.ran)
     assert '/dump/pad_nvram' in C.LOG_LIST   # PAD-1808: the NVRAM chip copy
     assert '/dump/pad_input_trace' in C.LOG_LIST and '/usr/local/codeselect/build.json' in C.LOG_LIST
 

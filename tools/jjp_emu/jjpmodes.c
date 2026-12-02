@@ -797,6 +797,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "video_mode") || !strcmp(k, "video_hold")) vmj_key(m, k, v);   /* PAD-1674 */
     else if (!strcmp(k, "ingame_state")) { ingame_state = (int)num(v); ingame_explicit = 1; }
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
+    else if (!strcmp(k, "input_trace")) { }                   /* PAD-1805: read by jjp_trace.c's own thread */
     else if (!strcmp(k, "background_modes")) {
         background_explicit = 1;
         snprintf(background_names, sizeof background_names, " %s ", v);
@@ -5233,6 +5234,7 @@ static void gs_frame(void)
 }
 
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
+#include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
 
 void al_flip_display(void)
 {
@@ -5530,4 +5532,6 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     if (getenv("JJP_MODS_SELFTEST")) selftest();
     pthread_t t;
     if (pthread_create(&t, NULL, installer, NULL) == 0) pthread_detach(t);
+    /* PAD-1805: the input trace runs with or without modes */
+    if (pthread_create(&t, NULL, tr_thread, NULL) == 0) pthread_detach(t);
 }

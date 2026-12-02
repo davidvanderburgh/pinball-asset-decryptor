@@ -82,8 +82,14 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
+#: PAD-1805: /jjpe/temp/pad_input_trace.log(.1) is the mode runtime's record of every switch edge of the last
+#: games (the Emulate JJP tab replays them); padmodes/build.json says which game version the mode card is for
 JJP_LOG_LIST = ('for f in /jjpe/temp/*.log* /var/log/syslog /var/log/syslog.1 /var/log/kern.log '
-                '/var/log/Xorg.0.log /var/log/dmesg; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+                '/var/log/Xorg.0.log /var/log/dmesg /jjpe/gen1/padmodes/build.json; do '
+                '[ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+#: PAD-1805: PAD's mode files on a JJP machine, as PADMODE_LIST on a Stern
+JJP_PADMODE_LIST = ('cd /jjpe/gen1/padmodes 2>/dev/null && find . -type f | sort | while read -r f; do '
+                    'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
 JJP_GAME = '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"'
 JJP_REPORT = r'''
 echo "== when"; date; uptime
@@ -418,7 +424,10 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
               'report.txt          the machine at that moment: versions, disk space, processes, network\n'
               'jjpe/temp/*.log     the game\'s own logs (game.log is what the game and its start-up loop print)\n'
               'var/log/...         the system log, the kernel log and the display server\'s log\n'
-              'journal.txt         the systemd journal since the machine was switched on\n\n'
+              'journal.txt         the systemd journal since the machine was switched on\n'
+              'jjpe/temp/pad_input_trace.log  every switch of the last games, for a replay on the emulator\n'
+              'padmode.txt         PAD\'s mode files on the machine, with their sizes and checksums\n'
+              'perm.tar            the game\'s settings, audits and high scores (/jjpe/perm)\n\n'
               'It names your network and the machine\'s addresses. It holds no password.\n'
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
@@ -428,7 +437,7 @@ def grab_logs(machine, dest, progress=None):
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
     files = _files(machine)
-    steps = len(files) + 1                     # the journal (JJP), the settings (Stern)
+    steps = len(files) + 1 + jjp               # the journal (JJP), the settings
     total = 0
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('README.txt', JJP_README if jjp else README)
@@ -448,19 +457,19 @@ def grab_logs(machine, dest, progress=None):
                 machine, 'journalctl -b -o short-precise --no-pager 2>/dev/null | tail -c %d' % LOG_CAP, 180)
             z.writestr('journal.txt', journal)
             total += len(journal)
+        # PAD-1786 (PAD-1805 on JJP): what a replay on the emulator needs beside the logs: the installed modes
+        # and the settings
+        if progress:
+            progress(len(files) + jjp, steps, 'settings')
+        z.writestr('padmode.txt', _sh(machine, JJP_PADMODE_LIST if jjp else PADMODE_LIST, 60))
+        try:
+            manifest, raw = _settings_tar(machine, jjp)
+        except CareError as e:
+            z.writestr('perm-missing.txt' if jjp else 'nv-missing.txt', str(e) + '\n')
         else:
-            # PAD-1786: what a replay on the emulator needs beside the logs: the installed modes and the settings
-            if progress:
-                progress(len(files), steps, 'settings')
-            z.writestr('padmode.txt', _sh(machine, PADMODE_LIST, 60))
-            try:
-                manifest, raw = _settings_tar(machine, False)
-            except CareError as e:
-                z.writestr('nv-missing.txt', str(e) + '\n')
-            else:
-                z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
-                z.writestr(TAR_NAME, raw)
-                total += len(raw)
+            z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
+            z.writestr(JJP_TAR if jjp else TAR_NAME, raw)
+            total += len(raw)
     return steps + 1, total
 
 

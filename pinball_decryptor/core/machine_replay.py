@@ -10,6 +10,11 @@ record of the card PAD wrote. This reads such a zip:
   which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine``;
 * :func:`divergence` - where the replay's mode log and scores part from the machine's.
 
+PAD-1805: a Jersey Jack machine's zip too. Its mode runtime (jjp_trace.c) writes the same trace lines to
+/jjpe/temp/pad_input_trace.log, with a [swmap] line naming where each switch sits in the board's input frame; its
+mode log is jjpmodes.log; its settings perm.tar. :func:`build_jjp_recording` writes the recording
+tools/jjp_emu/jjpreplayrun.sh plays on the JJP rig.
+
 The machine's own random numbers are not in the trace: a replay feeds the same switches at the same game times, and
 where the game picks something at random the two part. The divergence check says where and how far they went the same.
 """
@@ -30,12 +35,21 @@ MODE_LOG = "dump/mode.log"
 BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
 SETTINGS_TAR = "nv.tar"
+#: PAD-1805: the same on a Jersey Jack machine (machine_care.grab_logs)
+JJP_TRACE_NAMES = ("jjpe/temp/pad_input_trace.log.1", "jjpe/temp/pad_input_trace.log")
+JJP_MODE_LOG = "jjpe/temp/jjpmodes.log"
+JJP_BUILD = "jjpe/gen1/padmodes/build.json"
+JJP_SETTINGS_TAR = "perm.tar"
 
-START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches 1\.\.(\d+)")
+START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches \d+\.\.(\d+)")
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
 LOGLINE = re.compile(r"^\s*(\d+) \[([^\]]*)\] (.*)$")
+#: a jjpmodes.log line: its clock is the trace's (CLOCK_MONOTONIC), in seconds
+JJP_LOGLINE = re.compile(r"^\[jjpmodes (\d+)\.(\d{3})\] (.*)$")
+#: a JJP trace's map of the input frame: idx=frame_byte.bit_mask[i].name
+SWMAP = re.compile(r"^\[swmap\] \d+ ms (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
 
@@ -113,7 +127,32 @@ def games_in(text, first_index=0):
     return out
 
 
-Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title")
+Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title maker",
+                              defaults=("stern",))
+
+
+def jjp_mode_log(text):
+    """jjpmodes.log in mode.log's form (``ms [jjpmodes] text``), so :func:`mode_log_part` reads either."""
+    out = []
+    for line in text.splitlines():
+        mm = JJP_LOGLINE.match(line.rstrip())
+        if mm:
+            out.append("%d [jjpmodes] %s" % (int(mm.group(1)) * 1000 + int(mm.group(2)), mm.group(3)))
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def swmap_of(game):
+    """``{idx: (frame_byte, bit_mask, inverted, name)}`` of a JJP game's [swmap] line ({} on Spike 2)."""
+    for line in game.lines:
+        mm = SWMAP.match(line)
+        if mm:
+            out = {}
+            for part in mm.group(1).split(","):
+                m2 = re.match(r"^(\d+)=(\d+)\.(\d+)(i?)\.(.*)$", part)
+                if m2:
+                    out[int(m2.group(1))] = (int(m2.group(2)), int(m2.group(3)), bool(m2.group(4)), m2.group(5))
+            return out
+    return {}
 
 
 def read_logs(path):
@@ -121,29 +160,37 @@ def read_logs(path):
     try:
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
+            # PAD-1805: a Jersey Jack machine's logs keep the game's own logs under jjpe/
+            jjp = any(n.startswith("jjpe/") for n in names)
 
             def text(name):
                 return z.read(name).decode("utf-8", "replace") if name in names else ""
             games = []
-            for name in TRACE_NAMES:
+            for name in JJP_TRACE_NAMES if jjp else TRACE_NAMES:
                 games += games_in(text(name), len(games))
+            build_name = JJP_BUILD if jjp else BUILD
             try:
-                build = json.loads(text(BUILD)) if BUILD in names else None
+                build = json.loads(text(build_name)) if build_name in names else None
             except ValueError:
                 build = None
             settings = None
-            if "pad-machine-settings.json" in names and SETTINGS_TAR in names:
+            if "pad-machine-settings.json" in names and (JJP_SETTINGS_TAR if jjp else SETTINGS_TAR) in names:
                 try:
                     settings = json.loads(text("pad-machine-settings.json"))
                 except ValueError:
                     settings = None
-            mode_log = text(MODE_LOG)
+            mode_log = jjp_mode_log(text(JJP_MODE_LOG)) if jjp else text(MODE_LOG)
             padmode = text(PADMODE)
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None
-    mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
-    return Logs(path, games, build if isinstance(build, dict) else None, padmode,
-                settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "")
+    build = build if isinstance(build, dict) else None
+    if jjp:
+        title = str((build or {}).get("title") or "")
+    else:
+        mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
+        title = mm.group(1) if mm else ""
+    return Logs(path, games, build, padmode, settings if isinstance(settings, dict) else None, mode_log, title,
+                "jjp" if jjp else "stern")
 
 
 def why_no_games(logs):
@@ -157,6 +204,9 @@ def why_no_games(logs):
     if logs.mode_log:
         return ("The modes on this card are older than the game recorder. Put the modes on the card again, play "
                 "a game, then grab the logs.")
+    if logs.maker == "jjp":
+        return ("These logs have no games in them. The machine needs PAD's modes installed to record its games "
+                "(the Modes tab's USB stick puts them on).")
     return "These logs have no games in them. The machine needs PAD's modes on its card to record its games."
 
 
@@ -259,6 +309,73 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
                 names.append(n)
         info["modes"] = names
         info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+    with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f, indent=1)
+    return dest
+
+
+# ------------------------------------------------------------------ PAD-1805: Jersey Jack
+def jjp_iso_candidates(logs, game, folders=()):
+    """The stock game ISOs for *game* in *folders*: ``<Title>-v<version>.iso``, the name the library keeps them
+    under; the one the machine's mode card was built from (build.json's source_iso) first."""
+    want_t, want_v = game.title.lower(), _norm_version(game.version)
+    src = os.path.basename(str((logs.build or {}).get("source_iso") or "")).lower()
+    out = []
+    for d in folders:
+        if not d or not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            low = fn.lower()
+            if not low.endswith(".iso") or low.endswith(".modes.iso"):
+                continue
+            stem = low[:-4]
+            t, _sep, v = stem.partition("-v")
+            if (t == want_t and (want_v in ("", "_") or _norm_version(v) == want_v)) or (src and low == src):
+                p = os.path.join(d, fn)
+                if p not in out:
+                    out.append(p)
+    out.sort(key=lambda p: os.path.basename(p).lower() != src)
+    return out
+
+
+def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
+    """Write *game* of a JJP machine's *logs* to *dest* as the recording jjpreplayrun.sh plays: run.json,
+    perm/ (the machine's settings, from the zip's perm.tar), switches.log (the game's trace, its [swmap] in it) and
+    machine_mode.log. *iso_wsl*: the stock game ISO as the rig's distro names it; *modes*: ``(runtime, folder)``,
+    the mode runtime for that ISO and the title's mode folder, as Linux paths (the recorder is in the runtime:
+    the replay records its own trace, for the check)."""
+    if not swmap_of(game):
+        raise ReplayError("This game's trace has no switch map; it was not recorded on a Jersey Jack machine.")
+    perm = {}
+    if logs.settings:
+        with zipfile.ZipFile(logs.path) as z:
+            raw = z.read(JJP_SETTINGS_TAR)
+        with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+            for m in t.getmembers():
+                parts = m.name.split("/")
+                if m.isfile() and len(parts) >= 2 and parts[0] == "perm" and ".." not in parts:
+                    perm["/".join(parts[1:])] = t.extractfile(m).read()
+    os.makedirs(dest, exist_ok=True)
+    for rel, data in perm.items():
+        p = os.path.join(dest, "perm", *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(game.lines) + "\n")
+    part = mode_log_part(logs.mode_log, game)
+    with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines("%8d [%s] %s\n" % e for e in part)
+    info = collections.OrderedDict([
+        ("version", 1), ("maker", "jjp"), ("game", game.title), ("boot", "machine"), ("started", game.started),
+        ("started_text", game.label()), ("iso", iso_wsl),
+        ("modes", list(modes) if modes else None), ("perm", sorted(perm)),
+        ("machine", collections.OrderedDict([
+            ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", game.title),
+            ("version", game.version), ("start_ms", game.start_ms), ("end_ms", game.end_ms),
+            ("scores", list(game.scores)), ("complete", game.complete), ("settings", bool(perm)),
+            ("padmode", logs.padmode.splitlines())])),
+    ])
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return dest

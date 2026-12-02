@@ -8326,7 +8326,8 @@ and plays it.
 
 Every card with PAD's modes records the switches of its games, so a game played on the machine can be
 played again on the emulator (the Emulate tab's **Replay a machine game**). It is on by default; a port's
-`value input_trace 0` turns it off. Spike 2 only for now: Spike 3 says `input trace: off` in mode.log.
+`value input_trace 0` turns it off. Spike 2 here; Jersey Jack machines record theirs too (PAD-1805,
+tools/jjp_emu/MODES.md "The input trace"). Spike 3 says `input trace: off` in mode.log.
 
 - **What.** Every switch edge the game's switch drain sees (playfield, cabinet buttons, coin door, tilt),
   stamped with `pm_ms()`, the clock mode.log is stamped with. On the emulator that is the game's own

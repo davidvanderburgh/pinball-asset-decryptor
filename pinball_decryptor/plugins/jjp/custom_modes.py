@@ -787,7 +787,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

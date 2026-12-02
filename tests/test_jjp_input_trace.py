@@ -1,0 +1,133 @@
+"""PAD-1805: the JJP input trace (tools/jjp_emu/jjp_trace.c).
+
+The recorder is built alone around a fake game (tests/jjp_trace_harness.c) and
+fed event scripts: it must write Spike 2's trace lines (PAD-1786) for a game,
+keep 15 s of lead, and leave out what is not a game.  Needs gcc: Linux CI runs
+it; on Windows it skips (run it in WSL)."""
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HARNESS = os.path.join(ROOT, "tests", "jjp_trace_harness.c")
+SRC = os.path.join(ROOT, "tools", "jjp_emu", "jjp_trace.c")
+MODES_C = os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c")
+
+needs_gcc = pytest.mark.skipif(os.name == "nt" or not shutil.which("gcc"), reason="needs gcc on Linux")
+
+
+@pytest.fixture(scope="module")
+def harness(tmp_path_factory):
+    out = str(tmp_path_factory.mktemp("jjptrace") / "harness")
+    r = subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-o", out, HARNESS, "-ldl"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return out
+
+
+def run(harness, tmp_path, events):
+    script = tmp_path / "events.txt"
+    script.write_text("\n".join(events) + "\n")
+    trace = tmp_path / "pad_input_trace.log"
+    r = subprocess.run([harness, str(script), str(trace)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return (trace.read_text() if trace.exists() else ""), r.stderr
+
+
+def a_game(t0=30000):
+    """Boot, attract, coin + Start, two balls, back to attract."""
+    return [
+        "0 sw 10 1", "0 sw 11 1",                   # trough
+        "0 state 2", "8000 state 4",                # boot, attract
+        "%d sw 3 1" % (t0 - 20000), "%d sw 3 0" % (t0 - 19900),   # 20 s before the start: not in the lead
+        "%d sw 17 1" % (t0 - 2000), "%d sw 17 0" % (t0 - 1900),   # coin
+        "%d sw 25 1" % (t0 - 300), "%d sw 25 0" % (t0 - 200),     # Start
+        "%d state 3" % t0,
+        "%d ball 1" % (t0 + 3000), "%d state 5" % (t0 + 3000), "%d sw 10 0" % (t0 + 3000),
+        "%d sw 30 1" % (t0 + 5000), "%d sw 30 0" % (t0 + 5040),
+        "%d score 1 1000" % (t0 + 9000), "%d ball 0" % (t0 + 10000), "%d state 6" % (t0 + 10000),
+        "%d sw 10 1" % (t0 + 10010),
+        "%d ball 1" % (t0 + 13000), "%d state 5" % (t0 + 13000), "%d sw 10 0" % (t0 + 13020),
+        "%d score 1 2500" % (t0 + 19000), "%d ball 0" % (t0 + 20000), "%d state 6" % (t0 + 20000),
+        "%d sw 10 1" % (t0 + 20010), "%d state 4" % (t0 + 22000),
+    ]
+
+
+@needs_gcc
+def test_a_game_is_written_as_spike2_writes_it(harness, tmp_path):
+    trace, log = run(harness, tmp_path, a_game() + ["60000 end"])
+    lines = trace.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("[trace]"))
+    # the lead: coin and Start before the start line, the edge 20 s before it left out
+    assert lines[:start] == ["[sw] 28000 ms +17", "[sw] 28100 ms -17", "[sw] 29700 ms +25", "[sw] 29800 ms -25"]
+    assert re.match(r"\[trace\] 30000 ms game 1 start at \d+ - Wonka 03\.03, switches 0\.\.39$", lines[start])
+    swmap = lines[start + 1]
+    assert swmap.startswith("[swmap] 30000 ms 1=0.2.sw_01,")
+    assert ",5=0.32i.sw_05," in swmap and ",25=3.2.sw_25," in swmap
+    assert lines[start + 2] == "[swstate] 30000 ms closed 10,11"
+    rest = lines[start + 3:]
+    assert rest == [
+        "[sw] 33000 ms -10", "[sw] 35000 ms +30", "[sw] 35040 ms -30",
+        "[trace] 40000 ms ball_end 1 player 1 scores 1000 0 0 0",
+        "[sw] 40010 ms +10", "[sw] 43020 ms -10",
+        "[trace] 50000 ms ball_end 2 player 1 scores 2500 0 0 0",
+        "[sw] 50010 ms +10",
+        "[trace] 52000 ms game 1 over scores 2500 0 0 0",
+    ]
+    assert "input trace: attract is state 4" in log
+    assert "input trace: game 1 over" in log
+
+
+@needs_gcc
+def test_the_service_menu_is_not_a_game(harness, tmp_path):
+    events = ["0 state 2", "1000 state 4", "20000 state 9", "20500 sw 13 1", "20600 sw 13 0",
+              "30000 state 4", "45000 end"]
+    trace, log = run(harness, tmp_path, events)
+    assert trace == ""
+    assert "with no ball in play: not a game" in log
+
+
+@needs_gcc
+def test_two_games_number_on_and_the_second_has_its_own_lead(harness, tmp_path):
+    second = [ln for ln in a_game(t0=90000) if not re.match(r"\d+ (sw 1[01]|state 2)\b|8000 state 4", ln)]
+    trace, _ = run(harness, tmp_path, a_game() + second + ["130000 end"])
+    starts = re.findall(r"game (\d+) start", trace)
+    assert starts == ["1", "2"]
+    assert trace.count(" over scores ") == 2
+    # game 2's lead starts after game 1's over, 15 s before its start
+    lead2 = trace.split("game 1 over")[1].split("[trace]")[0]
+    assert "+17" in lead2 and "+3\n" not in lead2
+
+
+def test_the_runtime_starts_the_recorder_with_or_without_modes():
+    src = open(MODES_C, encoding="utf-8").read()
+    assert '#include "jjp_trace.c"' in src
+    init = src[src.index("static void jjpmodes_init(void)"):]
+    assert "pthread_create(&t, NULL, tr_thread, NULL)" in init
+    # title.cfg's input_trace key is known to the parser (no "unknown key" line)
+    assert 'strcmp(k, "input_trace")' in src
+    tr = open(SRC, encoding="utf-8").read()
+    assert '"/jjpe/temp/pad_input_trace.log"' in tr    # Grab logs takes /jjpe/temp/*.log*
+    assert "TR_LEAD_MS   15000" in tr and "TR_RING      8192" in tr
+
+
+@needs_gcc
+def test_what_the_recorder_writes_the_converter_and_feeder_read(harness, tmp_path):
+    import sys
+    from pinball_decryptor.core import machine_replay as R
+    trace, _ = run(harness, tmp_path, a_game() + ["60000 end"])
+    [g] = R.games_in(trace)
+    assert (g.title, g.version, g.start_ms, g.end_ms, g.scores[0], g.balls, g.complete) == (
+        "Wonka", "03.03", 30000, 52000, 2500, 2, True)
+    assert R.swmap_of(g)[5] == (0, 32, True, "sw_05")
+    sys.path.insert(0, os.path.join(ROOT, "tools", "jjp_emu"))
+    try:
+        import jjpreplay
+    finally:
+        sys.path.pop(0)
+    t = jjpreplay.Trace("\n".join(g.lines))
+    assert t.closed == {10, 11} and t.start_presses() == 0 and len(t.swmap) == 39
+    assert t.state_before(t.first_fed_ms()) == {10, 11}

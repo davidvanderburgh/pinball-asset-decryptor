@@ -160,6 +160,7 @@ lamp_blink = 4
 | `game_type_normal`, `game_type_title` | the attract menu's line for a normal game (`NORMAL GAME`) and its heading (`GAME TYPE`) (PAD-1512) |
 | `game_type_hint`, `game_type_at`, `game_type_*_color`, `game_type_font_*`, `game_type_picture`, `game_type_picture_at` | the attract menu's look (PAD-1512): "The game type menu's look" below |
 | `screen_move`, `screen_hide` | the game's OWN screen changed (PAD-1515): a part it draws moved, scaled or hidden, a line each (up to 64): "The game's own screen" below |
+| `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 
 ## The game's own screen (PAD-1515)
@@ -761,6 +762,31 @@ files.
 * The game draws its own floating score for every scoring shot; the panel shows
   the title, the mode total and the seconds left.
 * Everything is logged to `/jjpe/temp/jjpmodes.log` on the machine.
+
+## The input trace (PAD-1805)
+
+The runtime records every switch of every game, so a game played on the machine can be played again on the rig
+(the Emulate tab's **Replay a machine game**, with Jersey Jack picked). It runs with or without modes and is on by
+default; `input_trace = off` in title.cfg, or `JJP_INPUT_TRACE=0` in the game's environment, turns it off.
+
+- **What.** Every switch of the game's `switch_table` (direct inputs, matrix, the rest), read from each Switch's
+  live byte every 2 ms on a thread of its own. The game's code is encrypted (Sentinel), so nothing is hooked: the
+  recorder reads what the board reported, and the replay writes the same bytes back into the rig's input frame.
+- **Where.** `/jjpe/temp/pad_input_trace.log`, moved to `.log.1` past 2 MB at the next game's start. Grab logs on
+  the Network tab takes both, with `/jjpe/perm` as `perm.tar` (the machine's settings) and the mode card's
+  build.json (the title, the version, the stock ISO it was built from).
+- **When.** A game starts when the game state leaves the one it holds in attract (learnt after 10 s there with
+  no ball in play) and a ball is put in play within 60 s; the service menu never puts one in play, so it is not
+  a game. A ball ends when the ball-in-play flag drops for half a second; the game ends when the state is back
+  in attract for a second. The last 15 s before the start are kept, so the coin and the Start press open it.
+- **Lines.** Spike 2's (`[trace]`, `[swstate]`, `[sw]`), plus `[swmap]`: where each switch sits in the board's
+  input frame (`idx=byte.mask[i].name`, `i` when the switch is inverted), so a trace replays without the port.
+
+A replay boots the stock ISO with PAD's mode runtime and the title's mode folder, the machine's `/jjpe/perm` laid
+in (the rig's own is kept and put back after), waits for attract, drops coins (credits are not in the trace),
+then feeds every switch at the time the machine saw it. The JJP game runs at the PC's real clock: a replay goes at
+1x and can only be stopped. The rig's own trace of the replay is then checked against the machine's mode log
+(`tools/jjp_emu/jjpreplayrun.sh`, `jjpreplay.py`).
 
 ## On a real machine
 

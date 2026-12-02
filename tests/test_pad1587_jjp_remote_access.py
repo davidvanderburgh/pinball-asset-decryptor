@@ -362,3 +362,36 @@ def test_jjp_restore_script_keeps_what_it_replaces():
     assert '/var/lib/pad/perm.pad-old.tar' in C.JJP_RESTORE and '! -name lost+found' in C.JJP_RESTORE
     assert C.JJP_RESTORE.index('perm.pad-old.tar.tmp') < C.JJP_RESTORE.index('-exec rm -rf')
     assert posixpath.dirname(C.JJP_UPLOAD) == '/var/lib/pad'
+
+
+def test_jjp_logs_carry_what_a_replay_needs(tmp_path, monkeypatch):
+    """PAD-1805: the input trace, the mode card's build record, the mode files and the settings."""
+    files = {'perm/vf/hiscores.dat': b'DAV 9876543210'}
+    ran = []
+
+    class Logs(Care):
+        def sh(self, script, timeout=60, check=True):
+            ran.append(script)
+            if script == C.JJP_LOG_LIST:
+                return 0, ('900 /jjpe/temp/game.log\n300 /jjpe/temp/pad_input_trace.log\n'
+                           '120 /jjpe/gen1/padmodes/build.json\n')
+            if script == C.JJP_PADMODE_LIST:
+                return 0, '1024 abc ./jjpmodes.so\n'
+            if script in (C.JJP_REPORT,):
+                return 0, '== when\nnow\n'
+            return super().sh(script, timeout, check)
+
+    def bytes_of(m, cmd, t):
+        return _tar(files) if cmd == C.JJP_BACKUP else b'bytes of ' + cmd.encode()
+    monkeypatch.setattr(C.machine_screen, '_bytes_of', bytes_of)
+    dest = tmp_path / 'logs.zip'
+    C.grab_logs(Logs(files), str(dest))
+    with zipfile.ZipFile(dest) as z:
+        names = set(z.namelist())
+        assert {'jjpe/temp/pad_input_trace.log', 'jjpe/gen1/padmodes/build.json', 'padmode.txt',
+                C.MANIFEST, C.JJP_TAR, 'journal.txt'} <= names
+        assert C.TAR_NAME not in names and b'pad_input_trace' in z.read('README.txt')
+        assert z.read('padmode.txt') == b'1024 abc ./jjpmodes.so\n'
+    manifest, raw = C.read_backup(str(dest))                    # the logs are a settings backup too
+    assert manifest['root'] == 'perm' and raw == _tar(files)
+    assert '/jjpe/temp/*.log*' in C.JJP_LOG_LIST              # pad_input_trace.log and its .log.1

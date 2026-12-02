@@ -1,7 +1,7 @@
 # Replay a game played on the machine (PAD-1786)
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
-logs brings back. Stern Spike 2 only for now; Spike 3, JJP (blocked under PAD-1355) and Spooky are follow-ups.
+logs brings back. Stern Spike 2 first; Jersey Jack followed in PAD-1805 (below). Spike 3 and Spooky are follow-ups.
 
 ## The pieces
 
@@ -46,3 +46,21 @@ padmode.txt, mode.log, `nv.tar` of the slot's `/data/nv`). `machine_replay.build
   was intro4 on one and intro6 on the other; it and the frame rate are not compared).
 
 Not yet proven on a real machine: David's machine needs the new runtime, a game, and Grab logs.
+
+## Jersey Jack (PAD-1805)
+
+| Part | Where | What |
+|---|---|---|
+| Recorder | `tools/jjp_emu/jjp_trace.c` (in jjpmodes.c) | A thread of the runtime samples every `switch_table` entry's live byte (+62) every 2 ms and the game's getters (`jjpe_state_get`, `game_flow_get_ball_in_play`, player up, scores). Same lines as Spike 2 plus `[swmap]`. `/jjpe/temp/pad_input_trace.log`. |
+| Grab logs | `core/machine_care.py` | Takes the trace (the `/jjpe/temp/*.log*` glob), the mode card's build.json, padmode.txt and `perm.tar`. |
+| Converter | `core/machine_replay.py` | `read_logs` knows a JJP zip by its `jjpe/` names; `jjp_iso_candidates`, `build_jjp_recording` (run.json, perm/, switches.log, machine_mode.log). |
+| Rig | `tools/jjp_emu/jjpreplayrun.sh`, `jjpreplay.py`, `run_game.sh` (`JJP_PERM_SEED`) | Boot hidden and muted with the machine's perm, wait for attract, lay the switches down, drop coins, feed in real time, put the rig's perm back. |
+| App | `webui/emulate_jjp_replay.py`, `static/js/tabs/emulate_jjp.js` | Emulate tab (Jersey Jack), card "Replay a machine game": zip, game, ISO, Start replay, Stop, then the two mode logs side by side. |
+
+Why sampling and not a hook: the game's code is Sentinel-encrypted, so its input read cannot be patched; the
+Switch objects' live byte is what the board reported (296 switches compared against the rig's input frame, all in
+`SwitchShm.set_switch`'s sense with no inverted set). Why 1x only: the JJP game runs at the PC's clock; the rig has
+no game clock to speed up or pause.
+
+Not yet proven on a game: the rig run needs the Wonka Sentinel key attached; the recorder, converter, feeder and
+card are proven by tests (a C harness drives jjp_trace.c through a game, the service menu and two games).

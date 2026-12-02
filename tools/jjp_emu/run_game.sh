@@ -90,7 +90,20 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     # proof runs only: log what a lamp_pattern puts (PAD-1508)
     [ -n "${JJP_MODS_TRACE_LAMPS:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TRACE_LAMPS=1"
 fi
-rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log"
+rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log.1"
+
+# PAD-1805: a replay of a machine's game boots with that machine's settings, audits
+# and scores (Grab logs' perm.tar, unpacked): JJP_PERM_SEED=<folder>.  The rig's own
+# /jjpe/perm is kept in JJP_PERM_SAVE (once: a second replay does not save the first
+# one's seed over it); jjpreplayrun.sh puts it back when the replay ends.
+if [ -n "${JJP_PERM_SEED:-}" ]; then
+    [ -d "$JJP_PERM_SEED" ] || { echo "run_game.sh: JJP_PERM_SEED=$JJP_PERM_SEED is not a folder" >&2; exit 5; }
+    PERM_SAVE=${JJP_PERM_SAVE:-/var/tmp/jjp_perm_before_replay.tar}
+    mkdir -p "$JJP_JAIL/jjpe/perm"
+    [ -f "$PERM_SAVE" ] || tar cf "$PERM_SAVE" -C "$JJP_JAIL/jjpe" --exclude=perm/lost+found perm
+    find "$JJP_JAIL/jjpe/perm" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
+    cp -a "$JJP_PERM_SEED"/. "$JJP_JAIL/jjpe/perm/"
+fi
 
 # PAD multi-boot (item 117).  JJP_SELECT is the three-way switch padpath.sh
 # documents; it rides into the chroot as an export so the RUN can read it.

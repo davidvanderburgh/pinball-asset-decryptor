@@ -24,3 +24,9 @@
 
 /* was @media (max-width: 1020px) */
 html.bp-1020 .emu-vol input[type=range] { width: 90px; }
+.emu-mreplay .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mr-sides { align-items: stretch !important; }
+.mr-log { flex: 1 1 0; min-width: 0; }
+.mr-lines { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 6px; }
+.mr-line { white-space: nowrap; }
+.mr-part { background: var(--warn-bg, rgba(255,170,0,.22)); }

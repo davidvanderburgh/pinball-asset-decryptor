@@ -27,6 +27,7 @@ from ...plugins.jjp import remote_key
 from .. import emulate_jjp_core as jjp
 from .. import compat
 from ..emulate_jjp_common import RigTabMixin, rig_off
+from ..emulate_jjp_replay import JJPReplayMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Jersey Jack game on this PC. The game is a native x86-64 "
@@ -112,7 +113,7 @@ _REMOTE_FAULTS = {"unreachable": "Key server not answering",
 PHASES = ("Restore image", "Boot", "Game", "Ready")
 
 
-class EmulateJJPTab(RigTabMixin, TabService):
+class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     ns = "emulate_jjp"
     key = "Emulate JJP"
     label = "Emulate"
@@ -143,6 +144,7 @@ class EmulateJJPTab(RigTabMixin, TabService):
         #: the key server this tab holds a lease on (PAD-529), else None
         self._remote_lease = None
         self._init_key_setting()
+        self._mr_init()                 # PAD-1805: Replay a machine game
         ok = jjp.rig_available()
         self.set(intro=INTRO, iso_tip=ISO_TIP, fix_tip=FIX_TIP,
                  volume_tip=VOLUME_TIP, platform=sys.platform, rig_ok=ok,

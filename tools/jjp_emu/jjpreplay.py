@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""PAD-1805: play a game recorded on a Jersey Jack machine again on the JJP rig.
+
+    jjpreplay.py <switches.log> [--log jjpmodes.log] [--state state.json] [--ctl ctl]
+
+*switches.log* is one game of a machine's input trace (jjp_trace.c, written out by
+machine_replay.build_jjp_recording): the edges of its lead, the [trace] start line, the
+[swmap] line (where each switch sits in the board's input frame), the [swstate] line (the
+switches closed as it started), then its edges, ball ends and game over.
+
+What it does, on a rig whose game is up (watch.sh; jjpreplayrun.sh runs both):
+
+1. waits for the game's attract mode: the runtime's "input trace: attract is state" line
+   in jjpmodes.log (the recorder in the rig's own runtime learnt it, as on the machine);
+2. lays every switch of the map down as it was MACHINE_KEEP_LEAD_MS before the first edge
+   it feeds (the start state with the later lead edges undone), and holds it 2 s;
+3. drops coins when asked (--coins N: the machine's credits are not in the trace, and a
+   coin dropped long before the start is not in the lead either);
+4. feeds every edge at the time the machine saw it, the first one MACHINE_LEAD_MS in.
+
+The JJP game runs at the PC's real time: a replay goes at 1x, with no pause or jump (the
+Spike 2 rig's speed control is the emulator's own clock; the JJP game has none). --ctl
+takes "stop".  --state gets a JSON line of where it is, twice a second.
+
+Switch states are ELECTRICAL (the Switch object's live byte, the same sense as
+SwitchShm.set_switch with no inverted set): what the machine's board read, fed back the
+same way, inverted optos included.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches \d+\.\.(\d+)")
+EDGE = re.compile(r"^\[sw\] (\d+) ms ([+-])(\d+)\s*$")
+SWSTATE = re.compile(r"^\[swstate\] (\d+) ms closed ?(.*)$")
+SWMAP = re.compile(r"^\[swmap\] \d+ ms (.*)$")
+OVER = re.compile(r"^\[trace\] (\d+) ms game \d+ over")
+#: of the lead before the start, how much is fed (the rest is in the start state)
+MACHINE_KEEP_LEAD_MS = 2000
+#: the first fed edge comes this long after the feed starts
+MACHINE_LEAD_MS = 1000
+ATTRACT = "input trace: attract is state"
+GAME_OVER = re.compile(r"input trace: game \d+ over")
+
+
+class Trace:
+    """One game of a JJP machine's input trace."""
+
+    def __init__(self, text):
+        self.start_ms = None
+        self.swmap = {}            # idx -> (frame_byte, mask, inverted, name)
+        self.closed = set()        # idx closed at the start
+        self.edges = []            # (ms, idx, on), in order
+        self.over_ms = None
+        self.title = self.version = ""
+        for raw in text.splitlines():
+            line = raw.rstrip()
+            m = EDGE.match(line)
+            if m:
+                self.edges.append((int(m.group(1)), int(m.group(3)), m.group(2) == "+"))
+                continue
+            m = START.match(line)
+            if m:
+                self.start_ms, self.title, self.version = int(m.group(1)), m.group(4), m.group(5)
+                continue
+            m = SWMAP.match(line)
+            if m:
+                for part in m.group(1).split(","):
+                    m2 = re.match(r"^(\d+)=(\d+)\.(\d+)(i?)\.(.*)$", part)
+                    if m2:
+                        self.swmap[int(m2.group(1))] = (int(m2.group(2)), int(m2.group(3)), bool(m2.group(4)),
+                                                        m2.group(5))
+                continue
+            m = SWSTATE.match(line)
+            if m:
+                self.closed = {int(x) for x in m.group(2).split(",") if x.strip().isdigit()}
+                continue
+            m = OVER.match(line)
+            if m:
+                self.over_ms = int(m.group(1))
+        if self.start_ms is None:
+            raise ValueError("no game start line in the trace")
+        if not self.swmap:
+            raise ValueError("no [swmap] line: not a Jersey Jack machine's trace")
+
+    def first_fed_ms(self, keep_lead_ms=MACHINE_KEEP_LEAD_MS):
+        """The time of the first edge fed: *keep_lead_ms* of the lead before the start at most."""
+        lead = [ms for ms, _i, _o in self.edges if ms <= self.start_ms]
+        first = max(lead[0], self.start_ms - keep_lead_ms) if lead else self.start_ms
+        return first
+
+    def state_before(self, first_ms):
+        """The switches closed just before *first_ms*: the start state with the lead edges from *first_ms* on undone."""
+        closed = set(self.closed)
+        for ms, idx, on in reversed([e for e in self.edges if first_ms <= e[0] <= self.start_ms]):
+            if on:
+                closed.discard(idx)
+            else:
+                closed.add(idx)
+        return closed
+
+    def fed(self, first_ms):
+        return [e for e in self.edges if e[0] >= first_ms]
+
+    def start_presses(self):
+        start = [i for i, v in self.swmap.items() if v[3] == "dswitch_start"]
+        return sum(1 for _ms, i, on in self.edges if on and i in start) if start else 0
+
+    def coin_switch(self):
+        for name in ("dswitch_coin_1", "dswitch_coin_2"):
+            for i, v in self.swmap.items():
+                if v[3] == name:
+                    return i
+        return None
+
+
+def wait_for(path, pattern, timeout, ctl=None):
+    """Seconds waited until a line of *path* matches *pattern*; None at the timeout or a stop."""
+    t0 = time.monotonic()
+    rx = re.compile(pattern)
+    while time.monotonic() - t0 < timeout:
+        if ctl and read_ctl(ctl) == "stop":
+            return None
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if any(rx.search(line) for line in f):
+                    return time.monotonic() - t0
+        except OSError:
+            pass
+        time.sleep(0.5)
+    return None
+
+
+def read_ctl(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+class State:
+    def __init__(self, path):
+        self.path, self.last, self.info = path, 0.0, {}
+
+    def put(self, force=False, **kw):
+        self.info.update(kw)
+        if not self.path or (not force and time.monotonic() - self.last < 0.5):
+            return
+        self.last = time.monotonic()
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.info, f)
+        os.replace(tmp, self.path)
+
+
+def set_sw(shm, trace, idx, on):
+    v = trace.swmap.get(idx)
+    if v:
+        shm.set_switch(v[0], v[1], on)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("trace")
+    ap.add_argument("--log", default="/var/tmp/jjp_run/jjpe/temp/jjpmodes.log", help="the rig's jjpmodes.log")
+    ap.add_argument("--state", default="")
+    ap.add_argument("--ctl", default="")
+    ap.add_argument("--coins", type=int, default=-1,
+                    help="coins to drop before the game (default: two a Start press, at most 8)")
+    ap.add_argument("--attract-timeout", type=float, default=600)
+    ap.add_argument("--settle", type=float, default=20,
+                    help="seconds in attract before the feed (the game's start-up shows)")
+    ap.add_argument("--dry-run", action="store_true", help="read the trace and say what it would do")
+    a = ap.parse_args(argv)
+    with open(a.trace, encoding="utf-8") as f:
+        trace = Trace(f.read())
+    first = trace.first_fed_ms()
+    edges = trace.fed(first)
+    coins = a.coins if a.coins >= 0 else min(8, 2 * max(1, trace.start_presses()))
+    span = ((trace.over_ms or (edges[-1][0] if edges else first)) - first) / 1000.0
+    print("jjpreplay: %s %s, %d switches mapped, %d edges over %.1f s, %d coin(s)"
+          % (trace.title, trace.version, len(trace.swmap), len(edges), span, coins), flush=True)
+    if a.dry_run:
+        return 0
+    import jjpsw
+    shm = jjpsw.SwitchShm()
+    shm.inverted = frozenset()              # the trace is electrical already
+    st = State(a.state)
+    st.put(True, phase="waiting", fed=0, edges=len(edges), at_s=0.0, of_s=round(span, 1), title=trace.title)
+    if wait_for(a.log, re.escape(ATTRACT), a.attract_timeout, a.ctl) is None:
+        st.put(True, phase="stopped" if read_ctl(a.ctl) == "stop" else "no attract")
+        print("jjpreplay: the game never reached its attract mode", flush=True)
+        return 4
+    print("jjpreplay: attract; %d s for the game's start-up" % a.settle, flush=True)
+    st.put(True, phase="settling")
+    time.sleep(a.settle)
+    closed = trace.state_before(first)
+    for idx in trace.swmap:
+        set_sw(shm, trace, idx, idx in closed)
+    time.sleep(2.0)
+    coin = trace.coin_switch()
+    for _ in range(coins if coin is not None else 0):
+        set_sw(shm, trace, coin, True)
+        time.sleep(0.12)
+        set_sw(shm, trace, coin, False)
+        time.sleep(0.4)
+    if coins:
+        time.sleep(1.5)
+    st.put(True, phase="feeding")
+    t0 = time.monotonic() + MACHINE_LEAD_MS / 1000.0
+    for n, (ms, idx, on) in enumerate(edges):
+        due = t0 + (ms - first) / 1000.0
+        while True:
+            now = time.monotonic()
+            if now >= due:
+                break
+            if a.ctl and read_ctl(a.ctl) == "stop":
+                st.put(True, phase="stopped")
+                return 5
+            st.put(fed=n, at_s=round(max(0.0, now - t0), 1))
+            time.sleep(min(0.05, due - now))
+        set_sw(shm, trace, idx, on)
+    st.put(True, phase="game over wait", fed=len(edges), at_s=round(span, 1))
+    got = wait_for(a.log, GAME_OVER.pattern, 30, a.ctl)
+    st.put(True, phase="done" if got is not None else "done (no game over)")
+    print("jjpreplay: fed %d edges; %s" % (len(edges), "game over" if got is not None else "no game over seen"),
+          flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

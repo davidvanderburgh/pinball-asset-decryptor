@@ -1,11 +1,67 @@
 // Emulate (Jersey Jack): run a JJP game on this PC.  Python half:
 // webui/tabs/emulate_jjp.py (the Tk panel was gui/jjp_emulate_tab.py).
 
-import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, call, tip } from "../core/ui.js";
+import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select, InfoBadge, call, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
+import { clock, LogSide } from "./mreplay_shared.js";
 
 export const css = true;
+
+// ------------------------------------------- replay a machine game (PAD-1805)
+const MR_TIP = "Plays a game from your machine again on this PC. Grab logs on the Network tab brings back "
+  + "every switch of the machine's last games. Pick that zip and a game: the rig starts the same game version "
+  + "with the machine's settings and gets each switch at the moment it happened. It runs at normal speed.";
+
+function MachineReplay({ s }) {
+  const r = s.mreplay || {};
+  const run = r.run;
+  const live = run && (run.state === "starting" || run.state === "running");
+  const games = (r.games || []).map((g) => ({ value: String(g.i), label: g.label }));
+  const isos = (r.isos || []).map((c) => ({ value: c, label: c.split(/[\\/]/).pop() }));
+  const rep = r.report;
+  const head = html`<span class="h2">Replay a machine game</span><${InfoBadge} text=${MR_TIP} />`;
+  return html`<${Card} head=${head} cls="emu-mreplay">
+    <div class="stack">
+      <div class="row">
+        <${Button} size="sm" disabled=${live || r.busy} onClick=${() => call("emulate_jjp.mreplay_pick")}
+          title="Pick the logs zip that Grab logs saved from the machine.">Pick logs zip…<//>
+        <span class="small muted mono ell">${r.zip ? r.zip.split(/[\\/]/).pop() : "No logs picked"}</span>
+      </div>
+      ${games.length ? html`<div class="row">
+        <span class="small">Game</span>
+        <${Select} sm value=${r.sel == null ? "" : String(r.sel)} options=${games} disabled=${live}
+          onChange=${(v) => call("emulate_jjp.mreplay_select", Number(v))} />
+      </div>` : null}
+      ${isos.length > 1 ? html`<div class="row">
+        <span class="small">ISO</span>
+        <${Select} sm value=${r.iso} options=${isos} disabled=${live}
+          onChange=${(v) => call("emulate_jjp.mreplay_iso", v)} />
+      </div>` : null}
+      ${r.why ? html`<span class="small muted">${r.why}</span>` : null}
+      <div class="row">
+        <${Button} kind="primary" size="sm" disabled=${live || !r.iso || r.sel == null}
+          title="Starts the game on the rig with the machine's settings and plays the machine's game back on it. Sound stays off."
+          onClick=${() => call("emulate_jjp.mreplay_start")}>Start replay<//>
+        <${Button} size="sm" disabled=${!live} onClick=${() => call("emulate_jjp.mreplay_stop")}
+          title="Stops the replay and the game. The rig gets its own settings back.">Stop<//>
+      </div>
+      ${run ? html`<div class="stack">
+        <span class="small">${run.line}</span>
+        <span class="small muted">${clock(run.at)} of ${clock(run.length)} · ${run.fed} of ${run.total} switch changes</span>
+      </div>` : null}
+      ${rep ? html`<div class="stack">
+        <${Note} kind=${rep.parted || (rep.scores || []).some((x) => !x.same) ? "warn" : "ok"}>${rep.text}<//>
+        <div class="row mr-sides">
+          <${LogSide} head="On the machine" rows=${rep.machine} mark=${rep.parted ? rep.parted.machine_index : -1} />
+          <${LogSide} head="In the replay" rows=${rep.replay} mark=${rep.parted ? rep.parted.replay_index : -1} />
+        </div>
+        <div class="row"><${Button} size="sm" kind="ghost" onClick=${() => call("emulate_jjp.mreplay_open_folder")}
+          title="Opens the folder with the replay's logs.">Open the replay's folder<//></div>
+      </div>` : null}
+    </div>
+  <//>`;
+}
 
 export default function EmulateJJP() {
   const s = useNs("emulate_jjp");
@@ -55,6 +111,7 @@ export default function EmulateJJP() {
               ? html`<span class=${"small " + (s.key_bad ? "warn-ink" : "muted")}>${s.key_msg}</span>` : null}
           </div>
         <//>
+        <${MachineReplay} s=${s} />
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
       </div>
       <div class="stack emu-col">

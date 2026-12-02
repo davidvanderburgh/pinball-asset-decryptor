@@ -89,8 +89,11 @@ def read_log_entries(path):
     return out
 
 
-def report(rec, out):
-    """The divergence check of a finished replay: the recording folder *rec* and replayrun.sh's --out *out*."""
+def report(rec, out, trace_name="pad_input_trace", mode_name="mode.log", convert=None):
+    """The divergence check of a finished replay: the recording folder *rec* and replayrun.sh's --out *out*.
+
+    PAD-1805: a JJP replay's out folder names them ``pad_input_trace.log`` and ``jjpmodes.log``, the latter in
+    the runtime's own form (*convert*: ``machine_replay.jjp_mode_log``)."""
     with open(os.path.join(rec, "run.json"), encoding="utf-8") as f:
         info = json.load(f)
     with open(os.path.join(rec, "switches.log"), encoding="utf-8", errors="replace") as f:
@@ -98,7 +101,7 @@ def report(rec, out):
     if not mine:
         raise MRP.ReplayError("The recording has no game in it.")
     try:
-        with open(os.path.join(out, "pad_input_trace"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(out, trace_name), encoding="utf-8", errors="replace") as f:
             theirs = MRP.games_in(f.read())
     except OSError:
         theirs = []
@@ -106,8 +109,9 @@ def report(rec, out):
     rpart = []
     if rgame:
         try:
-            with open(os.path.join(out, "mode.log"), encoding="utf-8", errors="replace") as f:
-                rpart = MRP.mode_log_part(f.read(), rgame)
+            with open(os.path.join(out, mode_name), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            rpart = MRP.mode_log_part(convert(text) if convert else text, rgame)
         except OSError:
             pass
     div = MRP.divergence(read_log_entries(os.path.join(rec, "machine_mode.log")), mine[0], rpart, rgame)
@@ -159,6 +163,9 @@ class MachineReplayMixin:
     def _mr_read(self, path, logs, why):
         if path != self._mr["zip"]:
             return
+        if logs is not None and logs.maker == "jjp":         # PAD-1805
+            logs, why = None, ("These logs are from a Jersey Jack machine. Pick Jersey Jack at the top, then "
+                               "replay them on its Emulate tab.")
         self._mr_logs = logs
         games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
         self._mr_push(games=games, why=why, busy=False)

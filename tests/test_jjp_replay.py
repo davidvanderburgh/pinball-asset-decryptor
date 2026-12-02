@@ -1,0 +1,204 @@
+"""PAD-1805: a game played on a Jersey Jack machine, played again on the JJP rig.
+
+The converter's JJP side (machine_replay: read_logs on a JJP logs zip, build_jjp_recording,
+jjp_iso_candidates) and the rig's feeder (tools/jjp_emu/jjpreplay.py) against a fake
+shared memory.  The recorder itself: test_jjp_input_trace.py."""
+import io
+import json
+import os
+import sys
+import tarfile
+import types
+import zipfile
+
+import pytest
+
+from pinball_decryptor.core import machine_replay as R
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EMU = os.path.join(ROOT, "tools", "jjp_emu")
+
+SWMAP = ("[swmap] 30000 ms 1=0.1.dswitch_eos_l_flipper,9=1.1.dswitch_l_flipper_lo,17=2.1.dswitch_coin_1,"
+         "22=2.32i.dswitch_ticket_notch,25=3.1.dswitch_start,40=5.1.switch_trough_1,41=5.2.switch_trough_2,"
+         "60=7.16.switch_l_slingshot")
+TRACE = "\n".join([
+    "[sw] 27000 ms +17", "[sw] 27100 ms -17", "[sw] 29700 ms +25", "[sw] 29800 ms -25",
+    "[trace] 30000 ms game 1 start at 1796176494 - Wonka 03.03, switches 0..296",
+    SWMAP,
+    "[swstate] 30000 ms closed 22,40,41",
+    "[sw] 33000 ms -40", "[sw] 35000 ms +60", "[sw] 35040 ms -60",
+    "[trace] 40000 ms ball_end 1 player 1 scores 1000 0 0 0",
+    "[sw] 40010 ms +40",
+    "[trace] 52000 ms game 1 over scores 2500 0 0 0",
+]) + "\n"
+MODE_LOG = "\n".join([
+    "[jjpmodes 12.000] loaded into pid 812",
+    "[jjpmodes 20.500] input trace: every switch edge of every game to /jjpe/temp/pad_input_trace.log",
+    "[jjpmodes 31.250] ball in play",
+    "[jjpmodes 35.010] shot switch_l_slingshot",
+    "[jjpmodes 40.100] game state 5 -> 6",
+]) + "\n"
+
+
+def _tar(files):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as t:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def jjp_zip(path, trace=TRACE, settings=True):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("README.txt", "logs")
+        z.writestr("jjpe/temp/game.log", "game")
+        z.writestr("jjpe/temp/pad_input_trace.log", trace)
+        z.writestr("jjpe/temp/jjpmodes.log", MODE_LOG)
+        z.writestr("jjpe/gen1/padmodes/build.json", json.dumps(dict(title="Wonka", game_version="03.03",
+                                                                    source_iso="Wonka-v03.03.iso")))
+        z.writestr("padmode.txt", "1024 abc ./jjpmodes.so\n")
+        if settings:
+            z.writestr("pad-machine-settings.json", json.dumps(dict(kind="pad-machine-settings", root="perm")))
+            z.writestr("perm.tar", _tar({"perm/vf/hiscores.dat": b"DAV 9", "perm/vf/settings/adj.cfg": b"BALLS 3"}))
+    return str(path)
+
+
+def test_a_jjp_logs_zip_reads_as_games(tmp_path):
+    logs = R.read_logs(jjp_zip(tmp_path / "logs.zip"))
+    assert logs.maker == "jjp" and logs.machine_title == "Wonka" and logs.build["game_version"] == "03.03"
+    [g] = logs.games
+    assert (g.title, g.version, g.start_ms, g.end_ms, g.scores, g.balls, g.complete) == (
+        "Wonka", "03.03", 30000, 52000, (2500, 0, 0, 0), 1, True)
+    assert g.lines[:4] == ["[sw] 27000 ms +17", "[sw] 27100 ms -17", "[sw] 29700 ms +25", "[sw] 29800 ms -25"]
+    assert R.swmap_of(g)[22] == (2, 32, True, "dswitch_ticket_notch")
+    # jjpmodes.log in mode.log's form: the same clock as the trace
+    part = R.mode_log_part(logs.mode_log, g)
+    assert part[0] == (31250, "jjpmodes", "ball in play") and part[-1][0] == 40100
+    assert R.why_no_games(logs) == ""
+
+
+def test_a_jjp_zip_without_games_says_what_records_them(tmp_path):
+    logs = R.read_logs(jjp_zip(tmp_path / "logs.zip", trace=""))
+    assert "none was played" in R.why_no_games(logs)
+    logs = logs._replace(mode_log="")
+    assert "Modes tab's USB stick" in R.why_no_games(logs)
+
+
+def test_a_spike2_zip_is_still_a_stern_one(tmp_path):
+    p = tmp_path / "s.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("dump/pad_input_trace", "[trace] 1 ms game 1 start at 5 - godzilla_le 1.16, switches 1..98\n"
+                                          "[trace] 9 ms game 1 over scores 1 0 0 0\n")
+    logs = R.read_logs(str(p))
+    assert logs.maker == "stern" and len(logs.games) == 1 and logs.games[0].title == "godzilla_le"
+
+
+def test_the_stock_iso_is_found_by_title_and_version(tmp_path):
+    lib = tmp_path / "JJP"
+    lib.mkdir()
+    for n in ("Wonka-v03.03.iso", "Wonka-v03.02.iso", "Wonka-v03.03.modes.iso", "Hobbit-v04.02.iso"):
+        (lib / n).write_bytes(b"x")
+    logs = R.read_logs(jjp_zip(tmp_path / "logs.zip"))
+    assert R.jjp_iso_candidates(logs, logs.games[0], [str(lib)]) == [str(lib / "Wonka-v03.03.iso")]
+
+
+def test_a_recording_carries_the_trace_settings_and_mode_log(tmp_path):
+    logs = R.read_logs(jjp_zip(tmp_path / "logs.zip"))
+    dest = tmp_path / "rec"
+    R.build_jjp_recording(logs, logs.games[0], str(dest), "/mnt/d/Pinball/images/JJP/Wonka-v03.03.iso",
+                          modes=("/var/tmp/rt.so", "/mnt/c/modes/Wonka"))
+    info = json.loads((dest / "run.json").read_text())
+    assert info["maker"] == "jjp" and info["iso"].endswith("Wonka-v03.03.iso")
+    assert info["modes"] == ["/var/tmp/rt.so", "/mnt/c/modes/Wonka"]
+    assert info["perm"] == ["vf/hiscores.dat", "vf/settings/adj.cfg"]
+    assert info["machine"]["scores"] == [2500, 0, 0, 0] and info["machine"]["settings"] is True
+    assert (dest / "perm" / "vf" / "hiscores.dat").read_bytes() == b"DAV 9"
+    assert (dest / "switches.log").read_text().splitlines()[5] == SWMAP
+    assert "ball in play" in (dest / "machine_mode.log").read_text()
+
+
+def test_a_stern_trace_is_refused_as_a_jjp_recording(tmp_path):
+    logs = R.read_logs(jjp_zip(tmp_path / "logs.zip", trace=TRACE.replace(SWMAP + "\n", "")))
+    with pytest.raises(R.ReplayError, match="switch map"):
+        R.build_jjp_recording(logs, logs.games[0], str(tmp_path / "rec"), "/x.iso")
+
+
+# ------------------------------------------------------------------ the feeder
+@pytest.fixture
+def feeder(monkeypatch):
+    sys.path.insert(0, EMU)
+    try:
+        import jjpreplay
+    finally:
+        sys.path.remove(EMU)
+    return jjpreplay
+
+
+def test_the_trace_gives_the_start_state_and_what_is_fed(feeder):
+    t = feeder.Trace(TRACE)
+    assert (t.title, t.version, t.start_ms, t.over_ms) == ("Wonka", "03.03", 30000, 52000)
+    assert len(t.swmap) == 8 and t.closed == {22, 40, 41}
+    first = t.first_fed_ms()
+    assert first == 28000                    # 2 s of lead fed; the coin 3 s before the start is not
+    assert t.state_before(first) == {22, 40, 41}
+    assert t.state_before(27050) == {17, 22, 40, 41}
+    assert [e[0] for e in t.fed(first)][:2] == [29700, 29800]
+    assert t.start_presses() == 1 and t.coin_switch() == 17
+
+
+def test_the_feeder_lays_down_the_state_then_feeds_in_time(feeder, tmp_path, monkeypatch):
+    calls = []
+
+    class Shm:
+        inverted = frozenset([(9, 9)])
+
+        def set_switch(self, fb, mask, on):
+            calls.append((round(feeder.time.monotonic(), 3), fb, mask, on))
+    monkeypatch.setitem(sys.modules, "jjpsw", types.SimpleNamespace(SwitchShm=Shm))
+    # a short game: edges 200 ms apart
+    trace = TRACE.replace("33000", "30200").replace("35000", "30400").replace("35040", "30440")
+    trace = "\n".join(ln for ln in trace.splitlines() if "40010" not in ln and "40000" not in ln)
+    trace = trace.replace("52000", "30500")
+    (tmp_path / "switches.log").write_text(trace + "\n")
+    log = tmp_path / "jjpmodes.log"
+    log.write_text("[jjpmodes 9.000] input trace: attract is state 4\n[jjpmodes 99.000] input trace: game 1 over\n")
+    state = tmp_path / "state.json"
+    rc = feeder.main([str(tmp_path / "switches.log"), "--log", str(log), "--state", str(state), "--settle", "0",
+                      "--coins", "2"])
+    assert rc == 0
+    assert json.loads(state.read_text())["phase"] == "done"
+    lay = calls[:8]                           # every mapped switch, as it was before the first fed edge
+    assert {(fb, m): on for _t, fb, m, on in lay} == {
+        (0, 1): False, (1, 1): False, (2, 1): False, (2, 32): True, (3, 1): False, (5, 1): True, (5, 2): True,
+        (7, 16): False}
+    coins = calls[8:12]
+    assert [(fb, m, on) for _t, fb, m, on in coins] == [(2, 1, True), (2, 1, False)] * 2
+    fed = calls[12:]
+    assert [(fb, m, on) for _t, fb, m, on in fed] == [
+        (3, 1, True), (3, 1, False), (5, 1, False), (7, 16, True), (7, 16, False)]
+    t0 = fed[0][0]
+    for (t, *_), want in zip(fed, (0, 0.1, 0.5, 0.7, 0.74)):
+        assert abs((t - t0) - want) < 0.06, (t - t0, want)
+
+
+def test_the_feeder_stops_when_told(feeder, tmp_path, monkeypatch):
+    class Shm:
+        def set_switch(self, fb, mask, on):
+            pass
+    monkeypatch.setitem(sys.modules, "jjpsw", types.SimpleNamespace(SwitchShm=Shm))
+    (tmp_path / "switches.log").write_text(TRACE)
+    (tmp_path / "ctl").write_text("stop")
+    rc = feeder.main([str(tmp_path / "switches.log"), "--log", str(tmp_path / "none.log"), "--ctl",
+                      str(tmp_path / "ctl"), "--attract-timeout", "5"])
+    assert rc == 4
+
+
+def test_the_runner_boots_hidden_muted_and_puts_the_rigs_settings_back():
+    sh = open(os.path.join(EMU, "jjpreplayrun.sh"), encoding="utf-8").read()
+    assert "PAD_HIDDEN=1 PAD_AUDIO=0" in sh and "JJP_PERM_SEED=$REC/perm" in sh
+    assert sh.index("put_back\nexit $rc") > sh.index("jjpreplay.py")
+    rg = open(os.path.join(EMU, "run_game.sh"), encoding="utf-8").read()
+    assert "JJP_PERM_SEED" in rg and '[ -f "$PERM_SAVE" ] || tar cf' in rg
+    assert 'pad_input_trace.log"' in rg          # a replay's trace is its own

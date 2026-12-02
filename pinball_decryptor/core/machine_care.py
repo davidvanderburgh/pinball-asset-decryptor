@@ -38,8 +38,11 @@ SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
 LOG_CAP = 8 << 20
 #: log files: taken when they are there, the last :data:`LOG_CAP` bytes of each
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s '
-            '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done' % MODE_LOG)
+#: PAD-1788: the mode log's older parts (it rotates at 4 MB) and the game's crash records, starts and hangs
+CRASH_DIR = '/dump/pad_crashes'
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* '
+            '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
+            % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR))
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
 echo "== when"; date; uptime
@@ -67,6 +70,12 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -f /usr/local/padmode/mode.so ] && echo "pad modes yes"
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
+if [ -f /dump/pad_crashes/counts ]; then
+  sed "s/^/crashes count /" /dump/pad_crashes/counts
+  n=$(ls -t /dump/pad_crashes/crash-*.txt 2>/dev/null | head -n 1)
+  [ -n "$n" ] && grep -E "^(time|summary): " "$n" | sed "s/^/crashes newest /"
+  tail -n 1 /dump/pad_crashes/starts.log 2>/dev/null | sed "s/^/crashes start /"
+fi
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
@@ -162,10 +171,65 @@ def _bluetooth_installed():
         return ''
 
 
-def parse_status(text, bluetooth_installed=''):
+def _since(epoch, now):
+    """'since Tuesday' within the week, 'since today', else 'since 1 Dec'."""
+    t, n = time.localtime(epoch), time.localtime(now)
+    days = (time.mktime(n[:3] + (0, 0, 0, 0, 0, -1)) - time.mktime(t[:3] + (0, 0, 0, 0, 0, -1))) / 86400
+    if 0 <= days < 0.5:
+        return 'since today'
+    if 0 <= days < 6.5:
+        return time.strftime('since %A', t)
+    return 'since %d %s' % (t.tm_mday, time.strftime('%b', t))
+
+
+def _ago(epoch, now):
+    s = int(now - epoch)
+    if s < 0:
+        return ''
+    if s < 3600:
+        return '%d min ago' % max(1, s // 60)
+    if s < 86400:
+        return '%d h ago' % (s // 3600)
+    return '%d day%s ago' % (s // 86400, '' if s < 172800 else 's')
+
+
+def _crash_rows(counts, newest, last_start, now):
+    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's mode runtime keeps
+    them). Nothing when the card has no records."""
+    def num(k):
+        v = counts.get(k, '')
+        return int(v) if v.isdigit() else 0
+    if 'starts' not in counts:
+        return []
+    since = _since(num('since'), now) if num('since') else ''
+    rows = []
+    n = num('crashes')
+    if n:
+        said = '%d %s' % (n, since)
+        if newest.get('summary'):
+            t = newest.get('time', '')
+            ago = _ago(int(t), now) if t.isdigit() else ''
+            said += '. The newest%s: %s' % (', ' + ago if ago else '', newest['summary'])
+        rows.append(('Game crashes', said))
+    else:
+        rows.append(('Game crashes', 'None %s' % since))
+    said = '%d %s' % (num('starts'), since)
+    if num('reboots'):
+        said += ', %d of them after the machine was switched on' % num('reboots')
+    m = re.match(r'.*? start \d+: (.*?)(?: \(time \d+\))?$', last_start)
+    if m:
+        said += '. The last one: %s' % m.group(1)
+    rows.append(('Game starts', said))
+    if num('hangs'):
+        rows.append(('Game hangs', '%d %s: the game stopped for 5 s or more without crashing' % (num('hangs'), since)))
+    return rows
+
+
+def parse_status(text, bluetooth_installed='', now=None):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
     got, wifi, disks, pad = {}, {}, [], []
+    counts, newest, last_start = {}, {}, ""
     for line in (text or '').splitlines():
         a = line.split(None, 1)
         if len(a) < 2:
@@ -187,6 +251,17 @@ def parse_status(text, bluetooth_installed=''):
                 disks.append((b[0], int(b[1]) * 1024, int(b[2]) * 1024))
         elif key == 'pad':
             pad.append(rest)
+        elif key == 'crashes':
+            b = rest.split(None, 1)
+            if len(b) == 2 and b[0] == 'count':
+                c = b[1].split()
+                if len(c) == 2:
+                    counts[c[0]] = c[1]
+            elif len(b) == 2 and b[0] == 'newest' and ': ' in b[1]:
+                k, v = b[1].split(': ', 1)
+                newest[k] = v.strip()
+            elif len(b) == 2 and b[0] == 'start':
+                last_start = b[1]
     rows = []
     game = got.get('game', '').split('/')[0]
     if game:
@@ -212,6 +287,7 @@ def parse_status(text, bluetooth_installed=''):
         rows.append(('Wi-Fi', 'not connected (%s)' % wifi.get('wpa_state', 'unknown')))
     if got.get('net'):
         rows.append(('Network', got['net']))
+    rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",
@@ -270,7 +346,9 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'report.txt        the machine at that moment: versions, card space, processes, Wi-Fi\n'
           'var/log/messages  the system log since the machine was switched on\n'
           'var/log/dmesg     the kernel log at start-up\n'
-          'dump/mode.log     the log of PAD\'s own modes\n'
+          'dump/mode.log     the log of PAD\'s own modes (mode.log.1 to .3 are its older parts)\n'
+          'dump/pad_crashes  every game crash (one crash-NN.txt each, the last 20), each game start and why,\n'
+          '                  and each time the game stopped for a few seconds without crashing (hangs.log)\n'
           'dump/log/...      the connectivity logs\n\n'
           'It names your Wi-Fi network and the machine\'s addresses. It holds no password.\n'
           'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
@@ -454,10 +532,12 @@ def restore_settings(machine, path, log=None):
 
 
 def restart_game(machine):
+    machine.restart_why = 'app'             # PAD-1788: the card's next game start says "restarted from PAD"
     return machine.restart_game()
 
 
 def restart_machine(machine):
+    machine.restart_why = 'app'
     machine.reboot()
 
 

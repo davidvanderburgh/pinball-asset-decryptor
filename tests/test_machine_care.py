@@ -144,6 +144,46 @@ def test_logs_are_one_zip_with_a_report_and_no_password(tmp_path):
     assert C.file_stem('Godzilla LE', 'logs').startswith('Godzilla_LE-logs-20')
 
 
+def test_crash_records_show_in_the_status_and_the_logs(tmp_path):
+    """PAD-1788: the card's /dump/pad_crashes (PAD's mode runtime) reads as three plain rows and goes in the logs."""
+    now = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
+    since = int(time.mktime((2026, 11, 29, 9, 0, 0, 0, 0, -1)))
+    text = ('game x/game\n'
+            'crashes count starts 14\ncrashes count crashes 3\ncrashes count hangs 1\ncrashes count reboots 4\n'
+            'crashes count since %d\n'
+            'crashes newest time: %d\n'
+            "crashes newest summary: SIGSEGV (a bad memory address) in PAD's mode library, while the mode KR ran\n"
+            'crashes start 2026-12-01 10:58 start 14: restarted after a crash (crash 3) (time 1764586680)\n'
+            % (since, now - 3700))
+    rows = dict(C.parse_status(text, now=now))
+    assert rows['Game crashes'] == ("3 since %s. The newest, 1 h ago: SIGSEGV (a bad memory address) in PAD's mode "
+                                    "library, while the mode KR ran" % time.strftime('%A', time.localtime(since)))
+    assert rows['Game starts'].endswith('4 of them after the machine was switched on. '
+                                        'The last one: restarted after a crash (crash 3)')
+    assert rows['Game hangs'].startswith('1 since ') and 'without crashing' in rows['Game hangs']
+    quiet = dict(C.parse_status('crashes count starts 2\ncrashes count crashes 0\ncrashes count hangs 0\n', now=now))
+    assert quiet['Game crashes'].startswith('None') and 'Game hangs' not in quiet
+    assert not {'Game crashes', 'Game starts'} & set(dict(C.parse_status('game x/game\n', now=now)))   # no records
+    assert '/dump/pad_crashes/counts' in C.STATUS and 'starts.log' in C.STATUS
+    assert '/dump/pad_crashes/*' in C.LOG_LIST and '/dump/mode.log.1' in C.LOG_LIST
+    m = Machine()
+    C.restart_game(m)
+    assert m.restart_why == 'app'
+    C.restart_machine(m)
+    assert m.restart_why == 'app'
+
+
+def test_send_leaves_the_restart_reason_for_the_crash_records():
+    from pinball_decryptor.core import remote_send as RS
+    m = RS.SshMachine.__new__(RS.SshMachine)
+    line = m._restart_why('')
+    assert 'restart.why' in line and 'echo "send ' in line and line.startswith('[ -d /dump/pad_crashes ]')
+    m.restart_why = 'app'
+    assert 'echo "reboot-app ' in m._restart_why('reboot-') and m.restart_why is None
+    m.restart_why = '$(x)'
+    assert 'echo "send ' in m._restart_why('')                  # only the two known words reach the card
+
+
 def test_settings_backup_and_restore_check_every_file(tmp_path):
     m = Machine()
     dest = tmp_path / 'settings.zip'

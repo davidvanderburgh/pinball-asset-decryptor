@@ -54,6 +54,8 @@ def main(argv=None):
                 print(f"{s['symbol']:32s} {s['name']:32s} byte {s['frame_byte']} bit {s['frame_bit']}"
                       f"{' inverted' if s['inverted'] else ''}")
         return 0
+    if not jjpsw.rig_use("press"):   # the rig lock (PAD-1814): another ticket's game
+        return 75
     shm = jjpsw.SwitchShm(a.shm)
     shm.inverted = frozenset((s['frame_byte'], s['frame_bit']) for s in switches if s['inverted'])
     rc = 0

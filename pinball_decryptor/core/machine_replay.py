@@ -7,8 +7,14 @@ record of the card PAD wrote. This reads such a zip:
 
 * :func:`read_logs` - the games in it (when, how long, the scores), the card it ran, the mode files, the settings;
 * :func:`build_recording` - one game as a recording folder in runrec.py's form (run.json, nvram/, switches.log),
-  which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine``;
+  which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine`` - or, for a game
+  played on a Spike 3 machine (PAD-1804, :func:`platform_of`), tools/spike3_emu/s3replay.sh and s3replay.py;
 * :func:`divergence` - where the replay's mode log and scores part from the machine's.
+
+PAD-1805: a Jersey Jack machine's zip too. Its mode runtime (jjp_trace.c) writes the same trace lines to
+/jjpe/temp/pad_input_trace.log, with a [swmap] line naming where each switch sits in the board's input frame; its
+mode log is jjpmodes.log; its settings perm.tar. :func:`build_jjp_recording` writes the recording
+tools/jjp_emu/jjpreplayrun.sh plays on the JJP rig.
 
 The machine's own random numbers are not in the trace: a replay feeds the same switches at the same game times, and
 where the game picks something at random the two part. The divergence check says where and how far they went the same.
@@ -30,6 +36,14 @@ MODE_LOG = "dump/mode.log"
 BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
 SETTINGS_TAR = "nv.tar"
+#: PAD-1805: the same on a Jersey Jack machine (machine_care.grab_logs)
+JJP_TRACE_NAMES = ("jjpe/temp/pad_input_trace.log.1", "jjpe/temp/pad_input_trace.log")
+JJP_MODE_LOG = "jjpe/temp/jjpmodes.log"
+JJP_BUILD = "jjpe/gen1/padmodes/build.json"
+JJP_SETTINGS_TAR = "perm.tar"
+#: PAD-1808: the runtime's copy of the NVRAM chip: 65536 chip bytes, then a bit per byte saying it is known
+NVRAM_COPY = "dump/pad_nvram"
+CHIP_SIZE = 65536
 
 #: a game's start. Stern's runtime counts switches from 1; Spooky's (PAD-1806) from 0 and says which runtime wrote it
 START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches (\d+)\.\.(\d+)"
@@ -51,7 +65,13 @@ BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
 #: the P-ROC runtime seeds the game's random at its start (PAD-1806); a replay seeds it the same
 SEED = re.compile(r"^\[rand\] \d+ ms seed (\d+)\s*$")
+#: PAD-1804: where each switch comes in on the machine, board and bit - only Spike 3's runtime writes it
+SWMAP = "[swmap] "
 LOGLINE = re.compile(r"^\s*(\d+) \[([^\]]*)\] (.*)$")
+#: a jjpmodes.log line: its clock is the trace's (CLOCK_MONOTONIC), in seconds
+JJP_LOGLINE = re.compile(r"^\[jjpmodes (\d+)\.(\d{3})\] (.*)$")
+#: a JJP trace's map of the input frame: idx=frame_byte.bit_mask[i].name
+SWMAP_LINE = re.compile(r"^\[swmap\] \d+ ms (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
 
@@ -130,9 +150,11 @@ def games_in(text, first_index=0):
     return out
 
 
-Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title")
+Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title chip maker",
+                              defaults=("stern",))
 #: a Spooky machine's logs (PAD-1806): *settings* is {path under /game: bytes}, from the stick's settings/
-SpookyLogs = collections.namedtuple("SpookyLogs", "path games build padmode settings mode_log machine_title info")
+SpookyLogs = collections.namedtuple("SpookyLogs",
+                                    "path games build padmode settings mode_log machine_title chip maker info")
 
 
 def _spooky_files(path):
@@ -200,11 +222,36 @@ def _read_spooky(path, files):
             settings["/".join(([under] if under else []) + parts[2:])] = data
     mode_log = next((text(n) for n in SPOOKY_MODE_LOGS if n in files), "")
     title = info.get("title", "")
-    return SpookyLogs(path, games, None, "", settings or None, mode_log, SPOOKY_PORT_KEYS.get(title, title), info)
+    return SpookyLogs(path, games, None, "", settings or None, mode_log, SPOOKY_PORT_KEYS.get(title, title),
+                      None, "spooky", info)
 
 
 def is_spooky(logs):
     return isinstance(logs, SpookyLogs)
+
+
+def jjp_mode_log(text):
+    """jjpmodes.log in mode.log's form (``ms [jjpmodes] text``), so :func:`mode_log_part` reads either."""
+    out = []
+    for line in text.splitlines():
+        mm = JJP_LOGLINE.match(line.rstrip())
+        if mm:
+            out.append("%d [jjpmodes] %s" % (int(mm.group(1)) * 1000 + int(mm.group(2)), mm.group(3)))
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def swmap_of(game):
+    """``{idx: (frame_byte, bit_mask, inverted, name)}`` of a JJP game's [swmap] line ({} on Spike 2)."""
+    for line in game.lines:
+        mm = SWMAP_LINE.match(line)
+        if mm:
+            out = {}
+            for part in mm.group(1).split(","):
+                m2 = re.match(r"^(\d+)=(\d+)\.(\d+)(i?)\.(.*)$", part)
+                if m2:
+                    out[int(m2.group(1))] = (int(m2.group(2)), int(m2.group(3)), bool(m2.group(4)), m2.group(5))
+            return out
+    return {}
 
 
 def read_logs(path):
@@ -216,30 +263,52 @@ def read_logs(path):
     try:
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
+            # PAD-1805: a Jersey Jack machine's logs keep the game's own logs under jjpe/
+            jjp = any(n.startswith("jjpe/") for n in names)
 
             def text(name):
                 return z.read(name).decode("utf-8", "replace") if name in names else ""
             games = []
-            for name in TRACE_NAMES:
+            for name in JJP_TRACE_NAMES if jjp else TRACE_NAMES:
                 games += games_in(text(name), len(games))
+            build_name = JJP_BUILD if jjp else BUILD
             try:
-                build = json.loads(text(BUILD)) if BUILD in names else None
+                build = json.loads(text(build_name)) if build_name in names else None
             except ValueError:
                 build = None
             settings = None
-            if "pad-machine-settings.json" in names and SETTINGS_TAR in names:
+            if "pad-machine-settings.json" in names and (JJP_SETTINGS_TAR if jjp else SETTINGS_TAR) in names:
                 try:
                     settings = json.loads(text("pad-machine-settings.json"))
                 except ValueError:
                     settings = None
-            mode_log = text(MODE_LOG)
+            # PAD-1788: mode.log rotates at 4 MB into .1 to .3; the port line and older games can be there
+            mode_log = (jjp_mode_log(text(JJP_MODE_LOG)) if jjp
+                        else "".join(text(MODE_LOG + part) for part in (".3", ".2", ".1", "")))
             padmode = text(PADMODE)
+            chip = chip_image(z.read(NVRAM_COPY)) if NVRAM_COPY in names else None
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That is not a logs zip (Grab logs on the Network tab makes one) or the pad_logs folder "
                           "PAD puts on a Spooky machine's USB stick.") from None
-    mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
-    return Logs(path, games, build if isinstance(build, dict) else None, padmode,
-                settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "")
+    build = build if isinstance(build, dict) else None
+    if jjp:
+        title = str((build or {}).get("title") or "")
+    else:
+        mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
+        title = mm.group(1) if mm else ""
+    return Logs(path, games, build, padmode, settings if isinstance(settings, dict) else None, mode_log, title,
+                chip, "jjp" if jjp else "stern")
+
+
+def chip_image(raw):
+    """The NVRAM chip as the rig's file holds it (65536 bytes; 0xff where the machine's game never read or wrote a
+    byte) from the runtime's copy, or None when *raw* is not one or holds nothing."""
+    if len(raw) != CHIP_SIZE + CHIP_SIZE // 8:
+        return None
+    known = raw[CHIP_SIZE:]
+    if not any(known):
+        return None
+    return bytes(raw[i] if known[i >> 3] >> (i & 7) & 1 else 0xff for i in range(CHIP_SIZE))
 
 
 def why_no_games(logs):
@@ -256,7 +325,17 @@ def why_no_games(logs):
     if logs.mode_log:
         return ("The modes on this card are older than the game recorder. Put the modes on the card again, play "
                 "a game, then grab the logs.")
+    if logs.maker == "jjp":
+        return ("These logs have no games in them. The machine needs PAD's modes installed to record its games "
+                "(the Modes tab's USB stick puts them on).")
     return "These logs have no games in them. The machine needs PAD's modes on its card to record its games."
+
+
+def platform_of(game):
+    """``"spike3"`` for a game played on a Spike 3 machine, else ``"spike2"``. Spike 3's runtime writes a
+    ``[swmap]`` line at each game's start (its rig sets switches by board and bit, so the trace says where each one
+    comes in); Spike 2's never does."""
+    return "spike3" if any(line.startswith(SWMAP) for line in game.lines) else "spike2"
 
 
 def _norm_version(v):
@@ -301,9 +380,10 @@ def card_candidates(logs, game, also=()):
     seen, out = set(), []
     srcs = [r.get("source") for r in (logs.build or {}).get("images") or () if isinstance(r, dict)]
     for p in list(srcs) + list(also):
-        if not p or p in seen:
+        key = os.path.normcase(os.path.normpath(str(p))) if p else None
+        if not p or key in seen:        # the same image named two ways ("D:/x/y.raw", "D:/x\y.raw") is one card
             continue
-        seen.add(p)
+        seen.add(key)
         base = os.path.basename(str(p)).lower()
         if base.startswith(want_t) and want_v in _norm_version(base) and os.path.isfile(p):
             out.append(p)
@@ -349,14 +429,17 @@ def _sha1_tree(files):
 
 def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
     """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
-    run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), switches.log (the game's trace)
-    and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
+    run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), nvram/nvram-<title>.bin (its NVRAM
+    chip, PAD-1808: the Guided Setup mark), switches.log (the game's trace) and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
     *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own.
+    run.json's ``platform`` says which rig replays it (:func:`platform_of`): Spike 3's s3replay.sh puts the
+    settings in the slot's /data and loads the stage's .so itself, so its env names no PAD_MODE_SO.
     A Spooky game (PAD-1806): *card_wsl* is its update; the settings go to nvram/game/<path under /game>, and
     *modes_dir* is the Try it overlay (spkreplayrun.sh hands it over as SPK_PAD_OVERLAY)."""
     if game.runtime:
         return _build_spooky(logs, game, dest, card_wsl, modes_dir)
     title = game.title
+    platform = platform_of(game)
     nv = {}
     if logs.settings:
         with zipfile.ZipFile(logs.path) as z:
@@ -375,20 +458,33 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
             with open(p, "wb") as f:
                 f.write(data)
         nvram["nv/" + title] = _sha1_tree(nv)
+        if platform == "spike3":
+            # PAD-1804: the machine's own tar as well - Spike 3's settings files carry modes (setuid, group read,
+            # root's) the game reads as "this record is whole"; a copy through Windows loses them and the game boots
+            # as a new machine, its first-boot GAME SETUP screen in the way. s3replay.sh unpacks this one as root.
+            with open(os.path.join(dest, "nvram", SETTINGS_TAR), "wb") as f:
+                f.write(raw)
+    if logs.chip:
+        # PAD-1808: the machine's chip, so the replay boots past Guided Setup as the machine did
+        rel = "nvram-%s.bin" % title
+        os.makedirs(os.path.join(dest, "nvram"), exist_ok=True)
+        with open(os.path.join(dest, "nvram", rel), "wb") as fh:
+            fh.write(logs.chip)
+        nvram[rel] = hashlib.sha1(logs.chip).hexdigest()
     with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(game.lines) + "\n")
     part = mode_log_part(logs.mode_log, game)
     with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines("%8d [%s] %s\n" % e for e in part)
     info = collections.OrderedDict([
-        ("version", 1), ("game", title), ("boot", "machine"), ("started", game.started),
+        ("version", 1), ("game", title), ("boot", "machine"), ("platform", platform), ("started", game.started),
         ("started_text", game.label()), ("host", None), ("slot", None), ("label", "machine"), ("root", None),
         ("card", dict(path=card_wsl, size=card_size, mtime=None)), ("nvram", nvram), ("logs", []),
         ("env", {"PAD_CARD": card_wsl}),
         ("machine", collections.OrderedDict([
             ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", title), ("version", game.version),
             ("start_ms", game.start_ms), ("end_ms", game.end_ms), ("scores", list(game.scores)),
-            ("complete", game.complete), ("settings", bool(nv)), ("padmode", logs.padmode.splitlines())])),
+            ("complete", game.complete), ("settings", bool(nv)), ("chip", bool(logs.chip)), ("padmode", logs.padmode.splitlines())])),
     ])
     if modes_dir:
         import shutil
@@ -399,7 +495,75 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
                 shutil.copy2(os.path.join(modes_dir, n), os.path.join(dest, "modes", n))
                 names.append(n)
         info["modes"] = names
-        info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+        if platform == "spike2":
+            info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+    with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
+        json.dump(info, f, indent=1)
+    return dest
+
+
+# ------------------------------------------------------------------ PAD-1805: Jersey Jack
+def jjp_iso_candidates(logs, game, folders=()):
+    """The stock game ISOs for *game* in *folders*: ``<Title>-v<version>.iso``, the name the library keeps them
+    under; the one the machine's mode card was built from (build.json's source_iso) first."""
+    want_t, want_v = game.title.lower(), _norm_version(game.version)
+    src = os.path.basename(str((logs.build or {}).get("source_iso") or "")).lower()
+    out = []
+    for d in folders:
+        if not d or not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            low = fn.lower()
+            if not low.endswith(".iso") or low.endswith(".modes.iso"):
+                continue
+            stem = low[:-4]
+            t, _sep, v = stem.partition("-v")
+            if (t == want_t and (want_v in ("", "_") or _norm_version(v) == want_v)) or (src and low == src):
+                p = os.path.join(d, fn)
+                if p not in out:
+                    out.append(p)
+    out.sort(key=lambda p: os.path.basename(p).lower() != src)
+    return out
+
+
+def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
+    """Write *game* of a JJP machine's *logs* to *dest* as the recording jjpreplayrun.sh plays: run.json,
+    perm/ (the machine's settings, from the zip's perm.tar), switches.log (the game's trace, its [swmap] in it) and
+    machine_mode.log. *iso_wsl*: the stock game ISO as the rig's distro names it; *modes*: ``(runtime, folder)``,
+    the mode runtime for that ISO and the title's mode folder, as Linux paths (the recorder is in the runtime:
+    the replay records its own trace, for the check)."""
+    if not swmap_of(game):
+        raise ReplayError("This game's trace has no switch map; it was not recorded on a Jersey Jack machine.")
+    perm = {}
+    if logs.settings:
+        with zipfile.ZipFile(logs.path) as z:
+            raw = z.read(JJP_SETTINGS_TAR)
+        with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+            for m in t.getmembers():
+                parts = m.name.split("/")
+                if m.isfile() and len(parts) >= 2 and parts[0] == "perm" and ".." not in parts:
+                    perm["/".join(parts[1:])] = t.extractfile(m).read()
+    os.makedirs(dest, exist_ok=True)
+    for rel, data in perm.items():
+        p = os.path.join(dest, "perm", *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(game.lines) + "\n")
+    part = mode_log_part(logs.mode_log, game)
+    with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines("%8d [%s] %s\n" % e for e in part)
+    info = collections.OrderedDict([
+        ("version", 1), ("maker", "jjp"), ("game", game.title), ("boot", "machine"), ("started", game.started),
+        ("started_text", game.label()), ("iso", iso_wsl),
+        ("modes", list(modes) if modes else None), ("perm", sorted(perm)),
+        ("machine", collections.OrderedDict([
+            ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", game.title),
+            ("version", game.version), ("start_ms", game.start_ms), ("end_ms", game.end_ms),
+            ("scores", list(game.scores)), ("complete", game.complete), ("settings", bool(perm)),
+            ("padmode", logs.padmode.splitlines())])),
+    ])
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return dest
@@ -460,7 +624,15 @@ _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
                     r"^callout \S+ (played on|never played)", re.I)   # sound timing, not the play (PAD-1806)
 
 
+#: PAD-1804: a game's first mode lines say how the machine stood before it - the last game's score still up or not.
+#: The replay boots with the settings grabbed AFTER the game (its score still up), so that part is not compared.
+_GAME_BEFORE = re.compile(r"^game: in_game 0 -> 1, player \d+ -> (\d+), player (\d+) score (?:not )?0 -> ")
+_NEW_GAME_WHY = re.compile(r"^new game \([^)]*\)")
+
+
 def _norm(text):
+    text = _GAME_BEFORE.sub(r"game: in_game 0 -> 1, player \1, player \2 score -> ", text)
+    text = _NEW_GAME_WHY.sub("new game", text)
     text = re.sub(r"0x[0-9a-fA-F]+", "0x_", text)
     return re.sub(r"\b\d{6,}\b", "N", text)       # clocks and addresses; scores and counts stay
 
@@ -470,6 +642,56 @@ def _events(part, start_ms):
             for ms, tag, text in part if not _NOISE.search(text)]
 
 
+def _compare(a, b):
+    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part."""
+    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
+    same = sum(blk.size for blk in sm.get_matching_blocks())
+    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None,
+               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
+    if first:
+        _tag, i1, i2, j1, j2 = first
+        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
+        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
+                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    return out
+
+
+#: while a replay plays, a difference newer than this is not called a parting yet: the replay's game logs a line a
+#: tick or two after the machine's time, and the copy of its log lags by up to a second (PAD-1807)
+LIVE_SETTLE_MS = 1500
+
+
+def live(machine_part, machine_start_ms, replay_boot, replay_start_ms, upto_ms, settle_ms=LIVE_SETTLE_MS):
+    """The two mode logs so far, while a replay plays (PAD-1807): a dict like :func:`divergence`'s, without scores.
+
+    *machine_part*: the machine's mode log of the game (:func:`mode_log_part`), *machine_start_ms* its game's start.
+    *replay_boot*: ``[(ms, tag, text)]`` of the replay rig's mode log, this boot's lines; *replay_start_ms*: the
+    machine game's start on the rig's clock (its start plus swreplay's ``shift``). *upto_ms*: how far into the game
+    the replay is. Both sides are shown up to there; a parting is only said once it is *settle_ms* old."""
+    a = [e for e in _events(machine_part, machine_start_ms) if e[0] <= upto_ms]
+    b = [e for e in _events([e for e in replay_boot if e[0] >= replay_start_ms], replay_start_ms) if e[0] <= upto_ms]
+    out = _compare(a, b)
+    p = out["parted"]
+    if p and p["at_ms"] > upto_ms - settle_ms:
+        out["parted"] = None
+    if out["parted"] is None:
+        n = out["same_lines"]
+        out["text"] = ("So far the two mode logs match, %d line%s." % (n, "" if n == 1 else "s") if n
+                       else "Nothing to compare yet.")
+    elif not a:
+        out["text"] = ("So far only the replay has logged, from %.1f s into the game."
+                       % (out["parted"]["at_ms"] / 1000.0))
+    elif out["parted"]["machine_index"] >= len(a):
+        out["text"] = ("So far the replay has all %d of the machine's lines, and more from %.1f s into the game."
+                       % (len(a), out["parted"]["at_ms"] / 1000.0))
+    else:
+        n = out["parted"]["machine_index"]
+        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game."
+                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0))
+    return out
+
+
 def divergence(machine_part, machine_game, replay_part, replay_game):
     """Where the replay parted from the machine: a dict the Emulate tab shows.
 
@@ -477,16 +699,8 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     :class:`Game` (the replay rig records its own trace), *replay_game* None when the replay recorded none."""
     a = _events(machine_part, machine_game.start_ms)
     b = _events(replay_part, replay_game.start_ms) if replay_game else []
-    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
-    same = sum(blk.size for blk in sm.get_matching_blocks())
-    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
-    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None, scores=[],
-               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
-    if first:
-        _tag, i1, i2, j1, j2 = first
-        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
-        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
-                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    out = _compare(a, b)
+    out["scores"] = []
     # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
     # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
     def steps(game):
@@ -512,7 +726,10 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if div["parted"] is None:
+    if div["parted"] is not None and not div["machine_lines"]:
+        said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
+                    % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
+    elif div["parted"] is None:
         said.append("The replay's mode log matches the machine's, all %d lines." % div["machine_lines"])
     elif div["parted"]["machine_index"] >= div["machine_lines"]:
         said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."

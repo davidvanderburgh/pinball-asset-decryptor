@@ -26,6 +26,11 @@ A Spooky game runs at its own speed (no game clock to slow or speed up), so the 
 spkreplay.ctl in the rig folder) takes `pause`, `resume` and `stop` (the board's pause: the game is frozen, and so
 is the record's clock); `speed` and `jump` are answered with a line saying they cannot be done. --state (default
 spkreplay.state) says where it is, as JSON, a few times a second, as swreplay.py's does.
+
+With --game-trace and a --state outside the rig folder (the Emulate tab's card), the replayed game's mode lines
+are copied as they come to mode.live.log beside the state, in mode.log's form, and the state's `shift` (the
+replayed game's start less the machine's, both on their trace's clock) says how they line up: the card shows both
+mode logs while the game plays (PAD-1807).
 """
 import os
 import re
@@ -45,7 +50,11 @@ WAIT_MS = 4000          # the longest a change waits for the replayed game to do
 COIN_GAP_MS = 200       # the record's earlier coin changes go in this far apart, before the lead-in
 COIN_SETTLE_MS = 3000   # and the last of them this long before it: Halloween takes no Start while a coin counts in
 ANSWER_MS = 20         # a game event this soon after a change: the game answering that switch
+ANSWER_BEFORE_MS = 2    # or this soon before it: the answer's line written ahead of the switch's own
+ANSWERS = {"valid_playfield"}   # game events a switch always sets off: never the cause of a change
 GAME_EVENT = re.compile(r"^\[mode\] (\d+) ms game event (\S+)")
+MODE = re.compile(r"^\[mode\] (\d+) ms (.*)$")
+GAME_START = re.compile(r"^\[trace\] (\d+) ms game \d+ start ")
 
 
 def game_events(path):
@@ -69,8 +78,12 @@ def causes(evs, events, cabinet=()):
     record's game start, and waiting for the replayed game to start held Start down for good)."""
     import bisect
     times = [e[0] for e in evs]
-    # an event a switch set off (valid_playfield as the ball first hits one) is the game's answer, not its doing
-    events = [v for v in events if bisect.bisect_right(times, v[0]) == bisect.bisect_left(times, v[0] - ANSWER_MS)]
+    # an event a switch set off (valid_playfield as the ball first hits one) is the game's answer, not its doing.
+    # The runtime can log the answer a ms or two before the switch's own line (Scooby-Doo: valid_playfield 1 ms
+    # before +0); waiting on it held the switch back 4 s a ball, and the game could not answer until it came
+    # valid_playfield is always one: Halloween's Unity game logs it up to a frame (16 ms) before the switch's line
+    events = [v for v in events if v[1] not in ANSWERS
+              and bisect.bisect_right(times, v[0] + ANSWER_BEFORE_MS) == bisect.bisect_left(times, v[0] - ANSWER_MS)]
     out, i, last = [], 0, None
     for e in evs:
         while i < len(events) and events[i][0] <= e[0]:
@@ -91,6 +104,45 @@ def batches(evs, why):
         else:
             out.append(([e], w))
     return out
+
+
+class ModeMirror:
+    """The replayed game's mode lines, from its trace to *dest* in mode.log's form (``ms [pad] text``), at most
+    every *every* s; *start*: its first game's start on the trace's clock, None before it starts (PAD-1807).
+    *late*: how long the replay has waited for the replayed game since its start; a line goes in that much earlier,
+    so it sits on the machine's clock as its twin does."""
+
+    def __init__(self, src, dest, every=0.5):
+        self.src, self.dest, self.every, self.pos, self.at, self.start = src, dest, every, 0, 0.0, None
+        self.late = 0
+        open(dest, "wb").close()
+
+    def step(self, force=False):
+        if not force and time.monotonic() - self.at < self.every:
+            return
+        self.at = time.monotonic()
+        try:
+            size = os.path.getsize(self.src)
+            if size < self.pos:                    # the runtime moved the full trace to .1: a new one
+                self.pos = 0
+            with open(self.src, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(size - self.pos)
+        except OSError:
+            return
+        data = data[:data.rfind(b"\n") + 1]        # whole lines only; the rest comes next time
+        self.pos += len(data)
+        out = []
+        for line in data.decode("utf-8", "replace").splitlines():
+            m = GAME_START.match(line)
+            if m and self.start is None:
+                self.start = int(m.group(1))
+            m = MODE.match(line)
+            if m:
+                out.append("%8d [pad] %s\n" % (int(m.group(1)) - self.late, m.group(2)))
+        if out:
+            with open(self.dest, "a", encoding="utf-8", newline="\n") as f:
+                f.writelines(out)
 
 
 class GameTrace:
@@ -210,6 +262,15 @@ def main(argv):
         print("replay: the game settles %.0f s with them first" % settle, flush=True)
         time.sleep(settle)
     first, last = evs[0][0], evs[-1][0]
+    mirror, rec_start = None, None
+    state_dir = os.path.dirname(os.path.abspath(ctl.state)) if ctl.state else None
+    if opt("--game-trace") and state_dir and state_dir != os.path.abspath(here):
+        with open(path, errors="replace") as f:
+            rec_start = next((int(m.group(1)) for m in map(GAME_START.match, f) if m), None)
+        try:
+            mirror = ModeMirror(opt("--game-trace"), os.path.join(state_dir, "mode.live.log"))
+        except OSError:
+            pass
     frozen, paused_at = 0.0, None
     why = causes(evs, game_events(path), cabinet)
     game = GameTrace(opt("--game-trace")) if opt("--game-trace") and any(why) else None
@@ -224,8 +285,13 @@ def main(argv):
     late, missed, fed = 0, 0, 0
 
     def info(done=False):
-        return dict(at=int(now_ms() - shift), first=first, last=last, speed=1.0, paused=paused_at is not None,
-                    fed=fed, missed=missed, total=len(evs), jump=None, done=done)
+        d = dict(at=int(now_ms() - shift), first=first, last=last, speed=1.0, paused=paused_at is not None,
+                 fed=fed, missed=missed, total=len(evs), jump=None, done=done)
+        if mirror is not None:
+            mirror.step(done)
+            if mirror.start is not None and rec_start is not None:
+                d["shift"] = mirror.start - rec_start
+        return d
     for group, cause in batches(evs, why):
         t0, _kind, sw, on = group[0]
         t = t0 + shift
@@ -271,6 +337,9 @@ def main(argv):
             time.sleep(0.1 if paused_at is not None else min(0.1, max(0.001, (t - now) / 1000.0)))
         if waited is not None:
             shift += now - waited        # the record's clock waited with it
+            if mirror is not None and mirror.start is not None:
+                mirror.step(True)        # the lines before it on the old reckoning, the rest that much earlier
+                mirror.late += int(now - waited)
             print("replay: %d ms %s%d waited %d ms for the game's %s" %
                   (t0, "+" if on else "-", sw, now - waited, cause[0]), flush=True)
             t = now

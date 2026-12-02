@@ -5,6 +5,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "unjail" || exit 75
 [ "$(id -u)" = "0" ] || { echo "unjail.sh: must run as root" >&2; exit 2; }
 
 bash "$HERE/killgame.sh" || echo "warning: game processes survived; unmounting anyway"

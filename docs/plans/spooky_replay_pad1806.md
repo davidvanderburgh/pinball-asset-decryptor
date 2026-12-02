@@ -45,6 +45,13 @@ modes on it, played again on the emulator rig, with a check of where the two gam
   start. Waiting for the replayed game to start held Start down, and no game began.
 - The replay waits as long after boot as the machine's game had run before its first change (5 to 30 s), with the
   machine's switches already set.
+- `valid_playfield` is the game answering a switch, never a cause to wait for, nor is any event logged up to 2 ms
+  before a change. Scooby-Doo logs it 1 ms before the switch's line and Halloween up to a frame before; waited on,
+  the switch was held back 4 s a ball (the replayed game can only log it once the switch comes).
+- While a replay plays from the Emulate card, the replayed game's mode lines are copied to `mode.live.log` and the
+  state's `shift` lines the two games' starts up (PAD-1807's live view). A line goes in less the time the replay
+  has waited for the replayed game since its start, so it sits on the machine's clock. Scooby-Doo on the rig: no
+  false parting in 355 half-second looks, 54 lines matching at the end.
 - The modes are the Modes tab's last Try it of the same title when there is one. Otherwise PAD's runtime goes in
   alone, still recording the replay's game for the check.
 

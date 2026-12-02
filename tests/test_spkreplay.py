@@ -53,6 +53,18 @@ def test_an_early_coin_still_goes_in(tmp_path):
     assert [(t, sw, on) for t, _k, sw, on in evs[:3]] == [(-200, 56, True), (0, 56, False), (4500, 87, True)]
 
 
+def test_an_answer_logged_just_before_its_switch_is_not_a_cause():
+    """Scooby-Doo logs valid_playfield 1 ms before the +0 that set it off: waited on, +0 was held back 4 s a ball,
+    and the replayed game could only log it once +0 came."""
+    evs = [(50542, "sw", 0, True), (50700, "sw", 0, False)]
+    assert spkreplay.causes(evs, [(50541, "valid_playfield", 1)]) == [None, None]
+    assert spkreplay.causes(evs, [(50541, "shot_lit", 1)]) == [None, None]
+    # Halloween's Unity game logs valid_playfield a frame before the switch's line: still the switch's answer
+    assert spkreplay.causes(evs, [(50526, "valid_playfield", 1)]) == [None, None]
+    # the ball save's trough opening, 7 ms on, still waits for it
+    assert spkreplay.causes(evs, [(50535, "ball_saved", 1)]) == [("ball_saved", 1), ("ball_saved", 1)]
+
+
 def test_a_button_is_never_the_games_doing(tmp_path):
     """Halloween starts its game as Start is let go: the release, 11 ms after the record's game start, waited for
     the replayed game to start - which it never did, Start held down."""
@@ -90,6 +102,38 @@ def test_a_change_waits_for_the_replayed_game(tmp_path, monkeypatch):
     assert at["rsw 55 0"] >= 2.8                       # not before the replayed game's ball save
     # the record's clock waited with it: +51 still 393 ms after the trough opened
     assert 0.3 <= at["rsw 51 1"] - at["rsw 55 0"] <= 0.7
+
+
+def test_the_replayed_games_mode_lines_are_copied_as_they_come(tmp_path, monkeypatch):
+    """PAD-1807 on a Spooky rig: the card shows both mode logs while the game plays, from mode.live.log beside the
+    state and the state's shift (the replayed game's start less the machine's)."""
+    import json
+    rec = tmp_path / "switches.log"
+    rec.write_bytes(RECORD.encode())
+    out = tmp_path / "out"
+    out.mkdir()
+    game = tmp_path / "pad_input_trace"
+    game.write_bytes(b"[mode] 40100 ms attract\n[trace] 41000 ms game 1 start at 1 - rick_and_morty x\n"
+                     b"[mode] 41100 ms game event valid_playfield\n[mode] 41300 ms game event ball_saved\n")
+    seen = []
+
+    class Rig:
+        def __init__(self, slot):
+            pass
+
+        def ask(self, line):
+            if line.startswith("rsw"):
+                seen.append(json.load(open(out / "state")))
+            return '"ok"'
+    monkeypatch.setattr(spkreplay, "Rig", Rig)
+    assert spkreplay.main([str(rec), "--ctl", str(out / "ctl"), "--state", str(out / "state"),
+                           "--game-trace", str(game)]) == 0
+    assert seen[-1]["shift"] == 41000 - 900
+    live = (out / "mode.live.log").read_text().splitlines()
+    assert [x.split(None, 1) for x in live][1:] == [["41100", "[pad] game event valid_playfield"],
+                                                     ["41300", "[pad] game event ball_saved"]]
+    # the rig's own folder (no card watching): nothing copied
+    assert not (tmp_path / "mode.live.log").exists()
 
 
 def test_one_moments_changes_go_to_the_board_together(tmp_path, monkeypatch):

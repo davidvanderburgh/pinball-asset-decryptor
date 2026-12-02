@@ -1,9 +1,10 @@
 // Replay a machine game (PAD-1786; Spooky PAD-1806): the card on the Stern and
-// Spooky Emulate tabs.  Python half: webui/emulate_replay.py (MachineReplayMixin,
+// Spooky Emulate tabs (Spike 3 too, PAD-1804).  Python half: webui/emulate_replay.py (MachineReplayMixin,
 // SpookyMachineReplayMixin); the namespace's `mreplay` key drives it.  A Spooky
 // game runs at its own speed, so its card has Pause and Stop only.
 
-import { html, useState, Card, Button, Field, Select, Note, InfoBadge, call, cx } from "../core/ui.js";
+import { html, useState, Card, Button, Field, Select, Note, InfoBadge, call } from "../core/ui.js";
+import { clock, LogSide } from "./mreplay_shared.js";
 
 const MR_TIP = "Plays a game from your machine again in the emulator. Grab logs on the Network tab brings "
   + "back every switch of the machine's last games. Pick that zip and a game: a free rig boots the same card "
@@ -11,22 +12,6 @@ const MR_TIP = "Plays a game from your machine again in the emulator. Grab logs 
 const MR_TIP_SPOOKY = "Plays a game from your machine again in the emulator. With PAD's modes on the machine, "
   + "each game's switches go onto the USB stick when the game ends. Pick that stick's logs and a game: a free rig "
   + "boots the same update with the machine's settings and gets each switch at the moment it happened.";
-
-function clock(sec) {
-  const s = Math.max(0, Math.round(sec || 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function LogSide({ head, rows, mark }) {
-  return html`<div class="mr-log">
-    <div class="small"><b>${head}</b></div>
-    <div class="mr-lines mono small">
-      ${(rows || []).map(([t, text], i) => html`<div class=${cx("mr-line", i === mark && "mr-part")}>
-        <span class="dim">${(t / 1000).toFixed(1)}</span> ${text}</div>`)}
-      ${(rows || []).length ? null : html`<div class="muted">Nothing logged.</div>`}
-    </div>
-  </div>`;
-}
 
 export function MachineReplay({ s, ns = "emulate" }) {
   const r = s.mreplay || {};
@@ -37,6 +22,7 @@ export function MachineReplay({ s, ns = "emulate" }) {
   const games = (r.games || []).map((g) => ({ value: String(g.i), label: g.label }));
   const cards = (r.cards || []).map((c) => ({ value: c, label: c.split(/[\\/]/).pop() }));
   const rep = r.report;
+  const lv = rep ? null : r.live;          // the two logs so far, while the replay plays (PAD-1807)
   const go = (what, ...a) => call(`${ns}.${what}`, ...a);
   const head = html`<span class="h2">Replay a machine game</span><${InfoBadge} text=${spooky ? MR_TIP_SPOOKY : MR_TIP} />`;
   return html`<${Card} head=${head} cls="emu-mreplay">
@@ -76,7 +62,7 @@ export function MachineReplay({ s, ns = "emulate" }) {
             title=${spooky ? "Freezes the game and the replay together. A Spooky game runs at its own speed, so it cannot go faster or skip ahead." : ""}>
             ${run.paused ? "Resume" : "Pause"}<//>
         </div>
-        ${spooky ? null : html`<div class="row">
+        ${spooky ? null : r.jump === false ? html`<span class="small muted">A Spike 3 game replays at its own speed. You can pause or stop it, but not speed it up or jump ahead.</span>` : html`<div class="row">
           <${Field} sm width="70px" value=${jump} placeholder="m:ss" onChange=${setJump} />
           <${Button} size="sm" disabled=${run.state !== "running" || !jump}
             title="Runs fast to that time in the game, then goes on at the speed it had. A replay cannot go back."
@@ -86,6 +72,15 @@ export function MachineReplay({ s, ns = "emulate" }) {
               if (!Number.isNaN(sec)) go("mreplay_jump", sec);
             }}>Jump to<//>
         </div>`}
+      </div>` : null}
+      ${lv ? html`<div class="stack">
+        <${Note} kind=${lv.parted ? "warn" : ""}>${lv.text}<//>
+        <div class="row mr-sides">
+          <${LogSide} head="On the machine, so far" rows=${lv.machine} follow=${true}
+            mark=${lv.parted ? lv.parted.machine_index : -1} />
+          <${LogSide} head="In the replay, so far" rows=${lv.replay} follow=${true}
+            mark=${lv.parted ? lv.parted.replay_index : -1} />
+        </div>
       </div>` : null}
       ${rep ? html`<div class="stack">
         <${Note} kind=${rep.parted || (rep.scores || []).some((x) => !x.same) ? "warn" : "ok"}>${rep.text}<//>

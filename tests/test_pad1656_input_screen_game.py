@@ -273,7 +273,7 @@ def test_the_calls_are_declared_defined_and_in_the_harness():
 def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game():
     rt = RUNTIME.read_text(encoding="utf-8")
     tick = _lift(rt, "static void on_tick(pm_reg *r)\n{")
-    assert tick.index("btn_tick();") < tick.index("in_tick();") < tick.index("sg_tick();") < tick.index("m->tick();")
+    assert tick.index("btn_tick();") < tick.index("in_tick();") < tick.index("sg_tick();") < tick.index("m->tick()")
     edge = _lift(rt, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
     assert "in_press_edge(id);" in edge
     assert rt.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2          # both drain hooks

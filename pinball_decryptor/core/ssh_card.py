@@ -586,6 +586,8 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
 #: what a build for sharing says it did (the Write summary and log)
 SHARE_TEXT = 'Built for sharing: no remote access on it.'
 OFF_TEXT = 'Remote access off: no SSH server and no trusted keys on the card.'
+#: PAD-1787: said when the card carries the flight recorder after the write
+REC_TEXT = "Flight recorder on: the game's switches, coils and board faults are kept for Grab logs."
 
 
 def _apply_ssh(original, output, config, log=None, cancel=None, key_source=None):
@@ -610,9 +612,16 @@ def _apply_ssh(original, output, config, log=None, cancel=None, key_source=None)
     _, _, start, size = dest['partition']
     if shutil.disk_usage(Path(output).parent).free < size + (32 << 20):
         raise ExtrasError('Not enough free space to prepare the SSH system partition.')
-    rewrite_partition(output, start, size,
-                      lambda part, work: prepare_rootfs(part, work, config, cancel=cancel), cancel)
+    def prepare(part, work):
+        prepare_rootfs(part, work, config, cancel=cancel)
+        from . import remote_buttons                # PAD-1787: the flight recorder comes with remote access
+        prepare.rec = remote_buttons.sync_recorder_rootfs(part, work, cancel)
+
+    prepare.rec = False
+    rewrite_partition(output, start, size, prepare, cancel)
     text = 'SSH server enabled (key-only, port 22).' if config['enabled'] else OFF_TEXT
+    if prepare.rec:
+        text += ' ' + REC_TEXT
     if log:
         log(text, 'info')
     return text

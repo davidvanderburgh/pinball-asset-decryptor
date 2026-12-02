@@ -534,7 +534,7 @@ export default function EmulateTab() {
       <div class="stack emu-col">
         <${CardSource} s=${s} />
         <${SaveStates} s=${s} />
-        ${era3 ? null : html`<${MachineReplay} s=${s} />`}
+        <${MachineReplay} s=${s} />
       </div>
       <div class="stack emu-col">
         <${Status} s=${s} />

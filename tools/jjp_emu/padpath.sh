@@ -88,6 +88,13 @@ jjp_title() {
     printf '%s\n' "$JJP_GAME"
 }
 
+# The mounted image's game version (PAD-1817): the ISO's version_info.txt
+# "Version:" line, as mkjjpmodes.py writes it into a mode card's build.json
+# (e.g. 03.03).  Empty when the ISO is not mounted.
+jjp_version() {
+    sed -n 's/^Version:[[:space:]]*//p' "$JJP_BASE/iso/version_info.txt" 2>/dev/null         | head -1 | tr -cd 'A-Za-z0-9._-'
+}
+
 # Does the mounted root A carry the boot menu - is this a multi-boot install ISO?
 jjp_multiboot() {
     [ -x "$JJP_ROOT$JJPEDIR/scripts/padselect.sh" ] && [ -r "$JJP_ROOT$JJPEDIR/padselect/images.conf" ]
@@ -163,3 +170,60 @@ fi
 : "${JJP_DISPLAY:=:0}"
 : "${JJP_PULSE:=unix:/mnt/wslg/PulseServer}"
 : "${JJP_PULSE_COOKIE:=/home/david/.config/pulse/cookie}"
+
+# --- the rig lock (PAD-1814) -----------------------------------------------
+#
+# ONE JJP rig, and before this no lock: two tickets' runs in the one jail
+# swapped each other's mode library mid-game and pressed switches in each
+# other's games. jjplock.sh holds the lease; jjp_rig_use is what every script
+# that changes the rig says first (Spike 2's pad_slot_use, the same rules).
+
+#: The git branch of the checkout this rig runs from, read off the files (git
+#: in WSL cannot follow a Windows worktree's .git pointer).
+jjp_branch() {
+    local top g head
+    top=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd) || return 0
+    g=$top/.git
+    if [ -f "$g" ]; then
+        g=$(sed -n 's/^gitdir: //p' "$g" | tr -d '\r')
+        case "$g" in
+            [A-Za-z]:/*) g="/mnt/$(printf %s "${g%%:*}" | tr 'A-Z' 'a-z')${g#?:}" ;;
+            /*) ;;
+            *) g=$top/$g ;;
+        esac
+    fi
+    [ -f "$g/HEAD" ] || return 0
+    head=$(tr -d '\r' < "$g/HEAD")
+    case "$head" in "ref: refs/heads/"*) echo "${head#ref: refs/heads/}" ;; esac
+}
+
+#: WHO IS ASKING: PAD_LABEL, else PAD_TICKET (the app's own "PAD" label names
+#: nobody), else a ticket checkout's branch. Empty for David's own runs from
+#: main and for an installed app - those take no lock, as before.
+jjp_own_label() {
+    local l=${PAD_LABEL:-}
+    case "$l" in ""|PAD) l=${PAD_TICKET:-} ;; esac
+    if [ -z "$l" ]; then
+        l=$(jjp_branch)
+        case "$l" in main|master) l= ;; ticket/*) l=${l#ticket/} ;; esac
+    fi
+    printf '%s' "$l" | tr -cd 'A-Za-z0-9 ._/:#+-' | cut -c1-40
+}
+
+#: "I am using the JJP rig now" [what...]: renews our lease, takes a free or
+#: lapsed rig, and FAILS when it is someone else's and in use - the caller
+#: stops. Skipped with nobody to name, with PAD_NO_CLAIM=1, under pytest
+#: without a board of its own, and in a child of a script that already said it.
+#: It also exports the label it used as PAD_LABEL, so the run record names the
+#: same holder as the lock and its own killgame.sh is never refused.
+jjp_rig_use() {
+    local me
+    [ -n "${PAD_NO_CLAIM:-}" ] && return 0
+    [ -n "${JJP_RIG_USED:-}" ] && return 0
+    [ -n "${PYTEST_CURRENT_TEST:-}" ] && [ -z "${PAD_BOARD:-}" ] && return 0
+    me=$(jjp_own_label)
+    [ -n "$me" ] || return 0
+    bash "$(dirname "${BASH_SOURCE[0]}")/jjplock.sh" use "$me" "$@" < /dev/null || return 1
+    PAD_LABEL=$me JJP_RIG_USED=1
+    export PAD_LABEL JJP_RIG_USED
+}

@@ -97,11 +97,18 @@ if [ -f /dump/pad_crashes/counts ]; then
   tail -n 1 /dump/pad_crashes/starts.log 2>/dev/null | sed "s/^/crashes start /"
 fi
 [ -f /run/pad-health.now ] && sed "s/^/health /" /run/pad-health.now
+[ -f /run/pad-rec.now ] && sed "s/^/rec /" /run/pad-rec.now
 '''
 
 #: PAD-1587: a JJP machine's own logs (its jjpe/gen1/scripts/dumplogs.sh collects the same for JJP's support)
+#: PAD-1805: /jjpe/temp/pad_input_trace.log(.1) is the mode runtime's record of every switch edge of the last
+#: games (the Emulate JJP tab replays them); padmodes/build.json says which game version the mode card is for
 JJP_LOG_LIST = ('for f in /jjpe/temp/*.log* /var/log/syslog /var/log/syslog.1 /var/log/kern.log '
-                '/var/log/Xorg.0.log /var/log/dmesg; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+                '/var/log/Xorg.0.log /var/log/dmesg /jjpe/gen1/padmodes/build.json; do '
+                '[ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+#: PAD-1805: PAD's mode files on a JJP machine, as PADMODE_LIST on a Stern
+JJP_PADMODE_LIST = ('cd /jjpe/gen1/padmodes 2>/dev/null && find . -type f | sort | while read -r f; do '
+                    'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
 JJP_GAME = '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"'
 JJP_REPORT = r'''
 echo "== when"; date; uptime
@@ -249,7 +256,7 @@ def _crash_rows(counts, newest, last_start, now):
 def parse_status(text, bluetooth_installed='', now=None):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
-    got, wifi, disks, pad, health = {}, {}, [], [], []
+    got, wifi, disks, pad, health, rec = {}, {}, [], [], [], {}
     counts, newest, last_start = {}, {}, ""
     for line in (text or '').splitlines():
         a = line.split(None, 1)
@@ -285,6 +292,10 @@ def parse_status(text, bluetooth_installed='', now=None):
                 last_start = b[1]
         elif key == 'health':
             health.append(rest)
+        elif key == 'rec':
+            b = rest.split(None, 1)
+            if len(b) == 2:
+                rec[b[0]] = b[1].strip()
     rows = []
     game = got.get('game', '').split('/')[0]
     if game:
@@ -313,7 +324,10 @@ def parse_status(text, bluetooth_installed='', now=None):
     rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
-    rows += health_rows(health)
+    # PAD-1802: the recorder's rows go with the health numbers, before what taking them costs
+    sampled, recorded = health_rows(health), recorder_rows(health, rec)
+    cost = [r for r in sampled if r[0] == 'Taking these numbers']
+    rows += [r for r in sampled if r[0] != 'Taking these numbers'] + recorded + cost
     # PAD-1647 (David: "we should bullet point the features we are adding there instead of a sentence structure",
     # and "see at a glance that my bluetooth plugin is installed"): one line a feature, a list the pages bullet.
     # Remote access is always one of them: the status was read over it.
@@ -467,6 +481,73 @@ def health_rows(lines):
     return rows
 
 
+def _recorder_numbers(sample, rec):
+    """PAD-1802: the flight recorder's totals since the game started, from the health sample's ``s`` line when it
+    has them, else from the recorder's own status file (a card with remote access and none of PAD's modes).
+    ``None`` when neither has them."""
+    def nums(text, n):
+        parts = (text or '').split('/')
+        return [int(x) for x in parts] if len(parts) == n and all(x.isdigit() for x in parts) else None
+
+    coils = nums(sample.get('coils'), 3)
+    if coils:
+        faults = nums(sample.get('faults'), 2) or [0, 0]
+        lost = nums(sample.get('rec'), 4) or [0, 0, 0, 0]
+        top = sample.get('coil', '-')
+        edges = _num(sample, 'edges')
+        return {'fires': coils[0], 'rules': coils[1], 'top': '' if top == '-' else top, 'edges': edges,
+                'faults': faults[0], 'retries': faults[1], 'lost_bytes': lost[0], 'dropped': lost[1]}
+    if not rec.get('coil_fires', '').isdigit():
+        return None
+    def n(key):
+        v = rec.get(key, '')
+        return int(v) if v.isdigit() else 0
+    top = rec.get('coil_top', '-')
+    return {'fires': n('coil_fires'), 'rules': n('coil_rules'), 'top': '' if top == '-' else top,
+            'edges': n('switch_edges'), 'faults': n('faults'), 'retries': n('retries'),
+            'lost_bytes': n('lost_bytes'), 'dropped': n('dropped_records')}
+
+
+def recorder_rows(health_lines, rec):
+    """PAD-1802: the Network tab's rows for the flight recorder's coil, switch and fault counts, and what it lost.
+    *health_lines* are the health file's lines, *rec* the recorder's status file as ``{name: value}``."""
+    sample, _ = parse_health(health_lines)
+    got = _recorder_numbers(sample, rec or {})
+    if got is None:
+        return []
+    rows = []
+    said = '%s since the game started' % _count(got['fires'], 'fire')
+    if got['rules']:
+        said += ', and %d by a switch (flippers, slingshots)' % got['rules']
+    said += '.'
+    busiest = []
+    for item in got['top'].split(','):
+        where, _, times = item.partition(':')
+        board, _, coil = where.partition('.')
+        if board.isdigit() and coil.isdigit() and times.isdigit():
+            busiest.append('board %s coil %s (%s)' % (board, coil, times))
+    if busiest:
+        said += ' Fired most: %s.' % ', '.join(busiest)
+    rows.append(('Coils', said))
+    if got['edges'] is not None:
+        rows.append(('Switch changes', '%d since the game started' % got['edges']))
+    if got['faults'] or got['retries']:
+        bits = []
+        if got['faults']:
+            bits.append(_count(got['faults'], 'board fault'))
+        if got['retries']:
+            bits.append(_count(got['retries'], 'resent command'))
+        rows.append(('Board faults', '%s since the game started' % ' and '.join(bits)))
+    else:
+        rows.append(('Board faults', 'None since the game started'))
+    if got['lost_bytes'] or got['dropped']:
+        rows.append(('Flight recorder', 'Missed %s of board traffic and %s' % (
+            _human(got['lost_bytes']), _count(got['dropped'], 'record'))))
+    else:
+        rows.append(('Flight recorder', 'Nothing missed'))
+    return rows
+
+
 def status(machine):
     return parse_status(_sh(machine, JJP_STATUS if kind(machine) == 'jjp' else STATUS, 40), _bluetooth_installed())
 
@@ -509,7 +590,10 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
               'report.txt          the machine at that moment: versions, disk space, processes, network\n'
               'jjpe/temp/*.log     the game\'s own logs (game.log is what the game and its start-up loop print)\n'
               'var/log/...         the system log, the kernel log and the display server\'s log\n'
-              'journal.txt         the systemd journal since the machine was switched on\n\n'
+              'journal.txt         the systemd journal since the machine was switched on\n'
+              'jjpe/temp/pad_input_trace.log  every switch of the last games, for a replay on the emulator\n'
+              'padmode.txt         PAD\'s mode files on the machine, with their sizes and checksums\n'
+              'perm.tar            the game\'s settings, audits and high scores (/jjpe/perm)\n\n'
               'It names your network and the machine\'s addresses. It holds no password.\n'
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
@@ -522,7 +606,7 @@ def grab_logs(machine, dest, progress=None, history='all'):
     if not jjp:
         _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
     files = _files(machine)
-    steps = len(files) + 1                     # the journal (JJP), the settings (Stern)
+    steps = len(files) + 1 + jjp               # the journal (JJP), the settings
     total = 0
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('README.txt', JJP_README if jjp else README)
@@ -552,19 +636,19 @@ def grab_logs(machine, dest, progress=None, history='all'):
                 machine, 'journalctl -b -o short-precise --no-pager 2>/dev/null | tail -c %d' % LOG_CAP, 180)
             z.writestr('journal.txt', journal)
             total += len(journal)
+        # PAD-1786 (PAD-1805 on JJP): what a replay on the emulator needs beside the logs: the installed modes
+        # and the settings
+        if progress:
+            progress(len(files) + jjp, steps, 'settings')
+        z.writestr('padmode.txt', _sh(machine, JJP_PADMODE_LIST if jjp else PADMODE_LIST, 60))
+        try:
+            manifest, raw = _settings_tar(machine, jjp)
+        except CareError as e:
+            z.writestr('perm-missing.txt' if jjp else 'nv-missing.txt', str(e) + '\n')
         else:
-            # PAD-1786: what a replay on the emulator needs beside the logs: the installed modes and the settings
-            if progress:
-                progress(len(files), steps, 'settings')
-            z.writestr('padmode.txt', _sh(machine, PADMODE_LIST, 60))
-            try:
-                manifest, raw = _settings_tar(machine, False)
-            except CareError as e:
-                z.writestr('nv-missing.txt', str(e) + '\n')
-            else:
-                z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
-                z.writestr(TAR_NAME, raw)
-                total += len(raw)
+            z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
+            z.writestr(JJP_TAR if jjp else TAR_NAME, raw)
+            total += len(raw)
     return steps + 1, total
 
 

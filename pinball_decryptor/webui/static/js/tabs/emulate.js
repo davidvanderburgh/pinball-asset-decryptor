@@ -6,6 +6,7 @@
 import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check,
   Chip, Note, Table, Modal, InfoBadge, Icon, tip, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { clock, LogSide } from "./mreplay_shared.js";
 
 export const css = true;
 
@@ -308,33 +309,6 @@ function SaveStates({ s }) {
 const MR_TIP = "Plays a game from your machine again in the emulator. Grab logs on the Network tab brings "
   + "back every switch of the machine's last games. Pick that zip and a game: a free rig boots the same card "
   + "with the machine's settings and gets each switch at the moment it happened.";
-
-function clock(sec) {
-  const s = Math.max(0, Math.round(sec || 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function LogSide({ head, rows, mark, follow }) {
-  // live (PAD-1807): keep the newest line in view as the replay goes, unless the user scrolled up to read
-  const box = useRef(null);
-  const n = (rows || []).length;
-  useEffect(() => {
-    const el = box.current;
-    if (follow && el && el.dataset.held !== "1") el.scrollTop = el.scrollHeight;
-  }, [n, follow]);
-  const onScroll = (e) => {
-    const el = e.currentTarget;
-    el.dataset.held = el.scrollHeight - el.scrollTop - el.clientHeight > 24 ? "1" : "";
-  };
-  return html`<div class="stack mr-log">
-    <span class="small muted">${head}</span>
-    <div class="mr-lines mono small" ref=${box} onScroll=${follow ? onScroll : null}>
-      ${(rows || []).map(([t, text], i) => html`<div class=${cx("mr-line", i === mark && "mr-part")}>
-        <span class="dim">${(t / 1000).toFixed(1)}</span> ${text}</div>`)}
-      ${(rows || []).length ? null : html`<div class="muted">Nothing logged.</div>`}
-    </div>
-  </div>`;
-}
 
 function MachineReplay({ s }) {
   const r = s.mreplay || {};

@@ -28,6 +28,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "run" || exit 75
 
 [ "$(id -u)" = "0" ] || { echo "run_game.sh: must run as root" >&2; exit 2; }
 mountpoint -q "$JJP_JAIL" || { echo "run_game.sh: jail not mounted; run jail.sh" >&2; exit 3; }
@@ -80,6 +82,10 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
         cp -f "$JJP_MODS_DIR"/* "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
     fi
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
+    # PAD-1817: no mode card here, so no build.json beside the modes for the
+    # input trace to name the version from; it reads the image's instead
+    GAMEVER=$(jjp_version)
+    [ -n "$GAMEVER" ] && MODS_ENV="$MODS_ENV; export PAD_GAME_VERSION='$GAMEVER'"
     # proof runs only: start a game mode from a switch (jjpmodes.c, test_hook)
     [ -n "${JJP_MODS_TEST_GAMEMODE:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TEST_GAMEMODE='$JJP_MODS_TEST_GAMEMODE' JJP_MODS_TEST_SWITCH='${JJP_MODS_TEST_SWITCH:-}'"
     # ...and end it from another (PAD-1354; passed into the game since PAD-1512)
@@ -90,7 +96,20 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     # proof runs only: log what a lamp_pattern puts (PAD-1508)
     [ -n "${JJP_MODS_TRACE_LAMPS:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TRACE_LAMPS=1"
 fi
-rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log"
+rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log.1"
+
+# PAD-1805: a replay of a machine's game boots with that machine's settings, audits
+# and scores (Grab logs' perm.tar, unpacked): JJP_PERM_SEED=<folder>.  The rig's own
+# /jjpe/perm is kept in JJP_PERM_SAVE (once: a second replay does not save the first
+# one's seed over it); jjpreplayrun.sh puts it back when the replay ends.
+if [ -n "${JJP_PERM_SEED:-}" ]; then
+    [ -d "$JJP_PERM_SEED" ] || { echo "run_game.sh: JJP_PERM_SEED=$JJP_PERM_SEED is not a folder" >&2; exit 5; }
+    PERM_SAVE=${JJP_PERM_SAVE:-/var/tmp/jjp_perm_before_replay.tar}
+    mkdir -p "$JJP_JAIL/jjpe/perm"
+    [ -f "$PERM_SAVE" ] || tar cf "$PERM_SAVE" -C "$JJP_JAIL/jjpe" --exclude=perm/lost+found perm
+    find "$JJP_JAIL/jjpe/perm" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
+    cp -a "$JJP_PERM_SEED"/. "$JJP_JAIL/jjpe/perm/"
+fi
 
 # PAD multi-boot (item 117).  JJP_SELECT is the three-way switch padpath.sh
 # documents; it rides into the chroot as an export so the RUN can read it.

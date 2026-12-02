@@ -69,6 +69,10 @@ typedef unsigned long ulong;
 #ifndef FLUSH_PATH
 #define FLUSH_PATH "/run/pad-rec.flush"           /* there = write everything now (Grab logs makes it); then gone */
 #endif
+#ifndef LIVE_PATH
+#define LIVE_PATH "/run/pad-rec.live"             /* a FIFO the app makes and reads while its Machine health page is
+                                                     open (PAD-1791); the recorder writes there only while it is read */
+#endif
 #ifndef CAP
 #define CAP (4u << 20)                        /* bytes a file may reach before the game goes on in a fresh one */
 #endif
@@ -96,6 +100,13 @@ typedef unsigned long ulong;
 #define K_SWMAP 0x62        /* node=board, id=the game's switch id, a=bit | flags<<8 */
 #define K_SWID 0x63         /* id=the game's switch id, a=1 closed / 0 open (the runtime's own edge) */
 #define K_STATS 0x70        /* id=what (STAT_*), a, b */
+/* PAD-1791: the live stream only (never in the file): what a page opened mid-game needs to start from */
+#define K_LIVE 0x72         /* id=1 hello: a=ms the counts run from, b=1 when a game-start mark began them;
+                             * id=2 records not sent (the reader was slow): a=how many since the last of these;
+                             * id=3 still here, twice a second (ms = the recorder's clock) */
+#define K_BOARD 0x42        /* node, a=answered | faulted<<1 | switches seen<<2, b=faults since the game program began */
+#define K_SWCOUNT 0x12      /* node, id=bit, a=edges to 0 | edges to 1<<16, b=ms of the last edge (counts: see K_LIVE) */
+#define K_COILCOUNT 0x21    /* node, id=coil index, a=fires, b=ms of the last fire */
 #define K_CENSUS 0x71       /* node, id=cmd, a=frames, b=bytes since the last census */
 
 #define C_FIRE 1u           /* K_COIL a & 0xff */
@@ -137,6 +148,7 @@ extern int *__errno_location(void);
 #define O_TRUNC 01000
 #define O_APPEND 02000
 #define O_CLOEXEC 02000000
+#define O_NONBLOCK 04000
 
 typedef int (*open_fn)(const char *, int, ...);
 typedef long (*rw_fn)(int, void *, ulong);
@@ -149,9 +161,35 @@ static wr_fn real_write;
 static close_fn real_close;
 static lseek_fn real_lseek;
 
+#ifdef PADREC_TEST
+/* the test program is static: dlsym finds no libc there, so its calls go straight to the kernel (ARM EABI) */
+static int t_open(const char *p, int f, ...)
+{
+    __builtin_va_list ap;
+    int m;
+    __builtin_va_start(ap, f);
+    m = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    return (int)syscall(5, p, f, m);
+}
+static long t_read(int fd, void *b, ulong n) { return syscall(3, fd, b, n); }
+static long t_write(int fd, const void *b, ulong n) { return syscall(4, fd, b, n); }
+static int t_close(int fd) { return (int)syscall(6, fd); }
+static long t_lseek(int fd, long o, int w) { return syscall(19, fd, o, w); }
+#endif
+
 static void resolve(void)
 {
     if (real_write) return;
+#ifdef PADREC_TEST
+    real_open = real_open64 = t_open;
+    real_read = t_read;
+    real_close = t_close;
+    real_lseek = t_lseek;
+    __sync_synchronize();
+    real_write = t_write;
+    return;
+#endif
     real_open = (open_fn)dlsym(RTLD_NEXT, "open");
     real_open64 = (open_fn)dlsym(RTLD_NEXT, "open64");
     real_read = (rw_fn)dlsym(RTLD_NEXT, "read");
@@ -364,16 +402,33 @@ static void frames_due(u32 now, int all)
 struct board {
     u8 answered, faulted, have_bits, nfault[8];
     u8 bits[8];
-    u32 faults_ms, more[8];
+    u32 faults_ms, more[8], faults_all;
 };
+/* PAD-1791: this game's counts for the live page: switch edges and coil fires per board, and when each was last.
+ * A game-start mark from the mode runtime starts them again; without the runtime they run from the bus opening. */
+#define CNT_NODES 16u
+static u16 sw_n[CNT_NODES][64][2];
+static u32 sw_ms[CNT_NODES][64];
+static u16 co_n[CNT_NODES][64];
+static u32 co_ms[CNT_NODES][64];
+static u32 counts_from, counts_game;
 static struct board boards[64];
 static u32 census_n[65][256], census_b[65][256];
 static u32 bus_bytes;
+
+/* PAD-1802: running totals since the game opened the bus, for the health numbers (pad_rec_counts) and the status
+ * file. Written by the recorder's thread only; a reader takes each u32 whole. Coils past index COIL_IDS are in the
+ * totals but not counted one by one. */
+#define COIL_IDS 32u
+static u32 coil_n[64][COIL_IDS];
+static volatile u32 n_fire, n_rule, n_off, n_edges, n_faults, n_retries;
 
 static void fault(u32 ms, unsigned node, unsigned cmd, unsigned what, u32 detail)
 {
     struct board *b = &boards[node & 63];
     b->faulted = 1;
+    n_faults++;
+    b->faults_all++;
     if (ms - b->faults_ms > 60000u) {         /* a minute's worth one by one, then counted */
         unsigned i;
         for (i = 0; i < 8; i++) {
@@ -410,21 +465,43 @@ static void switch_scan(u32 ms, unsigned node, const u8 *req, const u8 *rep)
         u8 d = (u8)(bits[c] ^ b->bits[c]);
         if (!d) continue;
         for (bit = 0; bit < 8; bit++)
-            if (d >> bit & 1u) emit(ms, K_SWITCH, node, c * 8 + bit, bits[c] >> bit & 1u, 0);
+            if (d >> bit & 1u) {
+                unsigned lv = bits[c] >> bit & 1u;
+                n_edges++;
+                emit(ms, K_SWITCH, node, c * 8 + bit, lv, 0);
+                if (node < CNT_NODES) {
+                    if (sw_n[node][c * 8 + bit][lv] < 0xffffu) sw_n[node][c * 8 + bit][lv]++;
+                    sw_ms[node][c * 8 + bit] = ms;
+                }
+            }
         b->bits[c] = bits[c];
     }
+}
+
+static void coil_count(u32 ms, unsigned node, unsigned idx)
+{
+    if (node >= CNT_NODES || idx >= 64) return;
+    if (co_n[node][idx] < 0xffffu) co_n[node][idx]++;
+    co_ms[node][idx] = ms;
 }
 
 static void coil(u32 ms, const u8 *p, u32 n)
 {
     unsigned node = p[0] & 0x3f;
-    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13)
+    if (p[2] == 0x40 && (p[1] == 0x03 || (p[1] == 0x0b && n >= 13))) coil_count(ms, node, p[3]);
+    if (p[2] == 0x40 && p[1] == 0x0b && n >= 13) {
+        n_fire++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_FIRE | (u32)p[4] << 8 | (u32)p[7] << 16,
              ((u32)p[5] | (u32)p[6] << 8) | ((u32)p[8] | (u32)p[9] << 8) << 16);
-    else if (p[2] == 0x40 && p[1] == 0x03)
+    } else if (p[2] == 0x40 && p[1] == 0x03) {
+        n_rule++;
+        if (p[3] < COIL_IDS) coil_n[node][p[3]]++;
         emit(ms, K_COIL, node, p[3], C_RULE, 0);
-    else if (p[2] == 0x4d && p[1] == 0x03)
+    } else if (p[2] == 0x4d && p[1] == 0x03) {
+        n_off++;
         emit(ms, K_COIL, node, p[3], C_OFF, 0);
+    }
 }
 
 /* ---- the exchange: a request, then what came back before the next one ---- */
@@ -483,7 +560,10 @@ static void request(u32 ms, const u8 *p, u32 n)
     if ((p[0] & 0x80) && last_req_len == n && boards[node].faulted) {
         u32 i = 0;
         while (i < n && p[i] == last_req[i]) i++;
-        if (i == n) emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        if (i == n) {
+            n_retries++;
+            emit(ms, K_FAULT, node, n > 2 ? p[2] : 0, F_RETRY, 0);
+        }
     }
     mem_copy(req, p, n);
     req_len = n;
@@ -600,6 +680,14 @@ static void marks_take(void)
         if (nrecs >= RECS) { dropped_recs++; continue; }
         recs[nrecs++] = *r;
         if (r->kind == K_MARK && (r->node == 2 || r->node == 4)) flush_wanted = 1;  /* game over, ball end */
+        if (r->kind == K_MARK && r->node == 1) {                                       /* game start: counts anew */
+            mem_zero(sw_n, sizeof sw_n);
+            mem_zero(sw_ms, sizeof sw_ms);
+            mem_zero(co_n, sizeof co_n);
+            mem_zero(co_ms, sizeof co_ms);
+            counts_from = r->ms;
+            counts_game = 1;
+        }
     }
     __sync_synchronize();
     mark_tail = t;
@@ -635,22 +723,96 @@ __attribute__((visibility("default"))) void pad_rec_text(unsigned tag, const cha
 
 __attribute__((visibility("default"))) void pad_rec_flush(void) { flush_wanted = 1; }
 
+/* PAD-1802: the totals since the game opened the bus, for the mode runtime's health numbers. size first (the
+ * caller's sizeof), so fields can be added later; fills what both sides know and returns the size it filled.
+ * top[] holds the coils fired most (fires and fires by rule), busiest first: node << 8 | index, then the count. */
+struct pad_rec_counts {
+    u32 size;
+    u32 fires, rules, offs, edges, faults;    /* coil fires, fires by rule, offs; switch edges; board faults (no
+                                               * answer, short answer, bad checksum, error status, lost frames) */
+    u32 retries;                              /* requests the game sent again */
+    u32 lost_bytes, dropped, throttled;       /* the recorder's own: ring bytes lost, records dropped, rate-capped */
+    u32 written_bytes, bus_bytes;
+    u32 ntop, top_id[8], top_n[8];
+};
+__attribute__((visibility("default"))) u32 pad_rec_counts(struct pad_rec_counts *c)
+{
+    struct pad_rec_counts o;
+    u32 node, i, j, want;
+    if (!c || c->size < 4) return 0;
+    want = c->size < sizeof o ? c->size : (u32)sizeof o;
+    mem_zero(&o, sizeof o);
+    o.size = want;
+    o.fires = n_fire;
+    o.rules = n_rule;
+    o.offs = n_off;
+    o.edges = n_edges;
+    o.faults = n_faults;
+    o.retries = n_retries;
+    o.lost_bytes = lost_bytes;
+    o.dropped = dropped_recs + marks_lost;
+    o.throttled = throttled;
+    o.written_bytes = written_bytes;
+    o.bus_bytes = bus_bytes;
+    for (node = 0; node < 64; node++)
+        for (i = 0; i < COIL_IDS; i++) {
+            u32 n = coil_n[node][i];
+            if (!n) continue;
+            for (j = o.ntop; j > 0 && o.top_n[j - 1] < n; j--)
+                if (j < 8) { o.top_n[j] = o.top_n[j - 1]; o.top_id[j] = o.top_id[j - 1]; }
+            if (j < 8) {
+                o.top_n[j] = n;
+                o.top_id[j] = node << 8 | i;
+                if (o.ntop < 8) o.ntop++;
+            }
+        }
+    mem_copy(c, &o, want);
+    return want;
+}
+
 /* ---- to the card ---- */
-static void put_u(char *b, u32 *k, const char *label, u32 v)
+static void put_digits(char *b, u32 *k, u32 v)
 {
     char d[12];
     int n = 0;
-    while (*label) b[(*k)++] = *label++;
     do { d[n++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (n) b[(*k)++] = d[--n];
+}
+
+static void put_u(char *b, u32 *k, const char *label, u32 v)
+{
+    while (*label) b[(*k)++] = *label++;
+    put_digits(b, k, v);
     b[(*k)++] = '\n';
 }
 
-static void status_write(void)
+/* PAD-1802: "coil_top <board>.<coil>:<fires>,..." - the 5 coils fired most, as the health line has them */
+static void put_top(char *b, u32 *k)
 {
-    char b[512];
+    struct pad_rec_counts c;
+    const char *label = "coil_top ";
+    u32 i;
+    mem_zero(&c, sizeof c);
+    c.size = sizeof c;
+    pad_rec_counts(&c);
+    while (*label) b[(*k)++] = *label++;
+    for (i = 0; i < c.ntop && i < 5; i++) {
+        if (i) b[(*k)++] = ',';
+        put_digits(b, k, c.top_id[i] >> 8);
+        b[(*k)++] = '.';
+        put_digits(b, k, c.top_id[i] & 0xff);
+        b[(*k)++] = ':';
+        put_digits(b, k, c.top_n[i]);
+    }
+    if (!c.ntop) b[(*k)++] = '-';
+    b[(*k)++] = '\n';
+}
+
+#define STATUS_ROOM 1024u
+
+static u32 status_text(char *b)                /* b holds STATUS_ROOM; the text's length */
+{
     u32 k = 0;
-    int fd;
     put_u(b, &k, "format ", FORMAT);
     put_u(b, &k, "ms ", now_ms());
     put_u(b, &k, "bus_bytes ", bus_bytes);
@@ -661,10 +823,24 @@ static void status_write(void)
     put_u(b, &k, "thread_us ", thread_us);
     put_u(b, &k, "written_bytes ", written_bytes);
     put_u(b, &k, "writes ", writes);
+    put_u(b, &k, "coil_fires ", n_fire);
+    put_u(b, &k, "coil_rules ", n_rule);
+    put_u(b, &k, "coil_offs ", n_off);
+    put_u(b, &k, "switch_edges ", n_edges);
+    put_u(b, &k, "faults ", n_faults);
+    put_u(b, &k, "retries ", n_retries);
     put_u(b, &k, "history ", hist_state);          /* HS_*: 0 writing, 1 off, 2 card nearly full, 3 no folder */
     put_u(b, &k, "history_skipped ", hist_skipped);
     put_u(b, &k, "history_pruned ", hist_pruned);
-    fd = h_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    put_top(b, &k);
+    return k;
+}
+
+static void status_write(void)
+{
+    char b[STATUS_ROOM];
+    u32 k = status_text(b);
+    int fd = h_open(STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return;
     h_write(fd, b, k);
     h_close(fd);
@@ -1031,8 +1207,98 @@ static u32 thread_cpu_us(void)
     return (u32)(r[0] * 1000000 + r[1] + r[2] * 1000000 + r[3]);
 }
 
+/* ---- PAD-1791: the live stream, for the app's Machine health page ----
+ * The app makes LIVE_PATH, a FIFO, and reads it for as long as its page is open. Twice a second the recorder tries
+ * to open it for writing without waiting: with no FIFO, or nobody reading it, the open fails and nothing else
+ * happens. Once open, it writes a hello (a SESSION header, the session's texts, each board's state, the switches as
+ * they are now and this game's counts), then every 20 ms the records made since. A write never waits: when the
+ * reader is behind and the pipe is full, those records are left out and counted (a K_LIVE id 2 says how many). When
+ * the reader goes, the write fails and the FIFO is closed. Writes are whole records, at most PIPE_BUF bytes at a
+ * time, so the pipe never holds half a record. Only the recorder's own thread writes here; it blocks SIGPIPE for
+ * itself so a reader going away is an error it reads, never a signal. */
+static int live_fd = -1;
+static u32 live_from, live_lost, live_said;
+
+static int live_put(const struct rec *r, u32 n)
+{
+    while (n && live_fd >= 0) {
+        u32 k = n > 256u ? 256u : n;          /* 4096 bytes: PIPE_BUF, so one write is all or nothing */
+        long w = real_write(live_fd, r, k * 16u);
+        if (w != (long)(k * 16u)) {
+            int e = w < 0 ? *__errno_location() : 0;
+            if (w < 0 && e == 11 /* EAGAIN */) {
+                live_lost += k;
+            } else {                          /* the reader went (EPIPE), or a short write: stop here */
+                real_close(live_fd);
+                live_fd = -1;
+                return 0;
+            }
+        }
+        r += k;
+        n -= k;
+    }
+    return live_fd >= 0;
+}
+
+static void live_one(unsigned kind, unsigned node, unsigned id, u32 a, u32 b, u32 ms)
+{
+    struct rec r;
+    r.ms = ms; r.kind = (u8)kind; r.node = (u8)node; r.id = (u16)id; r.a = a; r.b = b;
+    live_put(&r, 1);
+}
+
+static void live_hello(u32 ms)
+{
+    unsigned n, c;
+    live_one(K_SESSION, FORMAT, 16, MAGIC, game_start_unix, 0);
+    if (nsess) live_put(sess, nsess);
+    live_one(K_LIVE, 0, 1, counts_from, counts_game, ms);
+    for (n = 0; n < 64 && live_fd >= 0; n++) {
+        struct board *b = &boards[n];
+        if (!b->answered && !b->have_bits && !b->faults_all) continue;
+        live_one(K_BOARD, n, 0, b->answered | (u32)b->faulted << 1 | (u32)b->have_bits << 2, b->faults_all, ms);
+        if (b->have_bits) live_one(K_SWSTATE, n, 0, le32(b->bits), le32(b->bits + 4), ms);
+    }
+    for (n = 0; n < CNT_NODES && live_fd >= 0; n++)
+        for (c = 0; c < 64; c++) {
+            if (sw_n[n][c][0] || sw_n[n][c][1])
+                live_one(K_SWCOUNT, n, c, sw_n[n][c][0] | (u32)sw_n[n][c][1] << 16, sw_ms[n][c], ms);
+            if (co_n[n][c]) live_one(K_COILCOUNT, n, c, co_n[n][c], co_ms[n][c], ms);
+        }
+}
+
+static int is_fifo(int fd)
+{
+    u32 st[26];                               /* struct stat64 (ARM EABI): st_mode is the fifth word */
+    if (syscall(197 /* fstat64 (ARM EABI) */, fd, st) != 0) return 0;
+    return (st[4] & 0170000u) == 0010000u;
+}
+
+static void live_cycle(u32 ms, int look)
+{
+    if (live_fd < 0) {
+        int fd;
+        if (!look) return;
+        fd = real_open(LIVE_PATH, O_WRONLY | O_NONBLOCK | O_CLOEXEC, 0);
+        if (fd < 0) return;                   /* no FIFO, or nobody reading it: the usual case, and all it costs */
+        if (!is_fifo(fd)) { real_close(fd); return; }
+        live_fd = fd;
+        live_lost = live_said = 0;
+        live_hello(ms);
+        return;                               /* what came before the hello is in its counts and states */
+    }
+    if (live_from < nrecs) live_put(recs + live_from, nrecs - live_from);
+    if (live_lost != live_said && live_fd >= 0) {
+        u32 more = live_lost - live_said;
+        live_said = live_lost;
+        live_one(K_LIVE, 0, 2, more, 0, ms);
+    }
+    if (look && live_fd >= 0) live_one(K_LIVE, 0, 3, 0, 0, ms);   /* still here (and a reader gone is found) */
+}
+
 static u32 last_flush_ms, last_census_ms;
 static volatile u32 cycle_lock;
+static u32 live_look;
 
 static void cycle(int final)
 {
@@ -1042,6 +1308,7 @@ static void cycle(int final)
     marks_take();
     ms = now_ms();
     frames_due(ms, final);
+    if (!final) live_cycle(ms, ++live_look % 25u == 0);    /* the recorder's thread only; the FIFO looked for 2x a second */
     if (final || flush_wanted || ms - last_flush_ms >= 60000u) {
         if (final || ms - last_census_ms >= 60000u) {
             census_out(ms);
@@ -1057,6 +1324,7 @@ static void cycle(int final)
         flush_wanted = 0;
         last_flush_ms = ms;
     }
+    live_from = nrecs;
     __sync_lock_release(&cycle_lock);
 }
 
@@ -1065,8 +1333,10 @@ static void *recorder(void *arg)
     struct ts nap = { 0, 20000000 };
     struct { int prio; } sp = { 0 };
     unsigned n = 0;
+    u32 pipe_mask[2] = { 1u << 12 /* SIGPIPE */, 0 };
     (void)arg;
     syscall(156 /* sched_setscheduler (ARM EABI) */, 0, 5 /* SCHED_IDLE */, &sp);
+    syscall(175 /* rt_sigprocmask (ARM EABI) */, 0 /* SIG_BLOCK */, pipe_mask, 0, 8);   /* this thread only: PAD-1791 */
     while (__sync_lock_test_and_set(&cycle_lock, 1)) nanosleep(&nap, 0);
     hist_start();                             /* here, not in the game's open(): the game never waits for it */
     __sync_lock_release(&cycle_lock);
@@ -2258,6 +2528,17 @@ __attribute__((visibility("default"))) long read(int fd, void *b, ulong n)
     return r;
 }
 
+#ifndef PADREC_TEST
+/* PAD-1802: the same functions under names of their own. PAD's mode runtime re-points some of the game's own calls
+ * (the NVRAM chip copy, PAD-1808) and hands them on to these, so they still pass through the recorder: RTLD_NEXT from
+ * the runtime would skip the recorder, which comes before it in LD_PRELOAD. */
+__attribute__((visibility("default"), alias("open"))) int pad_rec_open(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("open64"))) int pad_rec_open64(const char *path, int flags, ...);
+__attribute__((visibility("default"), alias("close"))) int pad_rec_close(int fd);
+__attribute__((visibility("default"), alias("write"))) long pad_rec_write(int fd, const void *b, ulong n);
+__attribute__((visibility("default"), alias("read"))) long pad_rec_read(int fd, void *b, ulong n);
+#endif
+
 #ifdef PADREC_TEST
 /* tests/test_pad_rec.py: the decoder fed by hand, with its records read back */
 void test_tx(u32 ms, const u8 *b, u32 n) { tx_bytes(ms, b, n); }
@@ -2265,7 +2546,20 @@ void test_rx(const u8 *b, u32 n) { rx_bytes(b, n); }
 void test_done(void) { exchange_done(); }
 void test_due(u32 ms, int all) { frames_due(ms, all); }
 u32 test_recs(const void **p) { *p = recs; return nrecs; }
+/* PAD-1791: the live stream - one recorder cycle by hand (look = try the FIFO), and a game-start mark */
+void test_live(u32 ms, int look) { resolve(); live_cycle(ms, look); live_from = nrecs; }
+int test_live_open(void) { return live_fd >= 0; }
+void test_live_block_pipe(void) { u32 m[2] = { 1u << 12, 0 }; syscall(175, 0, m, 0, 8); }
+void test_mark(unsigned node, u32 ms)
+{
+    struct rec r;
+    r.ms = ms; r.kind = K_MARK; r.node = (u8)node; r.id = 0; r.a = r.b = 0;
+    marks[mark_head & (MARKS - 1)] = r;
+    mark_head++;
+    marks_take();
+}
 void test_clear(void) { nrecs = 0; }
+void test_status(char *b) { b[status_text(b)] = 0; }   /* PAD-1802: b holds STATUS_ROOM + 1 */
 /* the crash records, armed by hand (the test program is not called "game"), with the heartbeat from the bus */
 void test_crash_arm(void) { resolve(); readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1); cr_arm(); }
 void test_beat(void) { cr_bus_beat(); }

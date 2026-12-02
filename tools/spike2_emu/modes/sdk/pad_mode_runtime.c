@@ -38766,10 +38766,12 @@ void pm_gfx_clear(void)
  *     avail=<kB> rss=<the game's size, kB> rss0=<its size at the first sample> temp=<m°C> wr=<kB written to the
  *     card since it was switched on> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max
  *     us>/<n> late=<n> xrun=<n> pad=<us in our tick> self=<us here> games=<n> balls=<n> ballms=<avg ms> sw=<n>
+ *     coils=<fires>/<fires by rule>/<offs> coil=<board>.<coil>:<fires>,... (the 5 fired most) edges=<switch edges>
+ *     faults=<board faults>/<retries> rec=<bytes lost>/<records dropped>/<frames rate-capped>/<kB written> bus=<kB>
  *     disk=<mount>:<free kB>/<kB>,...
  *   m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
- * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls and sw are
- * since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off. */
+ * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls, sw and the
+ * flight recorder's numbers (coils to bus, PAD-1802: from pad-rec.so, "-" without it) are since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off. */
 #if !PM_A64
 #define HL_FILE "/dump/pad_health"
 #define HL_OLD "/dump/pad_health.1"
@@ -39265,6 +39267,45 @@ static void hl_flush(void)
     hl_len = 0;
 }
 
+/* PAD-1802: the flight recorder's totals since the game started (pad-rec.c has the same struct, size first). Without
+ * the recorder in the game the fields say "-". */
+struct hl_rec_counts {
+    unsigned size;
+    unsigned fires, rules, offs, edges, faults, retries;
+    unsigned lost_bytes, dropped, throttled;
+    unsigned written_bytes, bus_bytes;
+    unsigned ntop, top_id[8], top_n[8];
+};
+#define HL_TOP_COILS 5u
+
+static unsigned hl_rec_fields(char *s, unsigned room)
+{
+    static unsigned (*counts)(struct hl_rec_counts *);
+    static int looked;
+    struct hl_rec_counts c;
+    unsigned n, k;
+    if (!looked) {
+        looked = 1;
+        counts = (unsigned (*)(struct hl_rec_counts *))dlsym((void *)0, "pad_rec_counts");
+    }
+    for (k = 0; k < sizeof c / sizeof(unsigned); k++) ((volatile unsigned *)&c)[k] = 0;
+    c.size = sizeof c;
+    if (!counts || counts(&c) < sizeof c)
+        n = (unsigned)pm_snprintf(s, room, " coils=- coil=- edges=- faults=- rec=- bus=-");
+    else {
+        n = (unsigned)pm_snprintf(s, room, " coils=%u/%u/%u coil=", c.fires, c.rules, c.offs);
+        for (k = 0; k < c.ntop && k < HL_TOP_COILS && n < room; k++)
+            n += (unsigned)pm_snprintf(s + n, room - n, "%s%u.%u:%u", k ? "," : "", c.top_id[k] >> 8,
+                                       c.top_id[k] & 0xff, c.top_n[k]);
+        if (!c.ntop && n < room) n += (unsigned)pm_snprintf(s + n, room - n, "-");
+        if (n < room)
+            n += (unsigned)pm_snprintf(s + n, room - n, " edges=%u faults=%u/%u rec=%u/%u/%u/%u bus=%u", c.edges,
+                                       c.faults, c.retries, c.lost_bytes, c.dropped, c.throttled,
+                                       c.written_bytes >> 10, c.bus_bytes >> 10);
+    }
+    return n < room ? n : room - 1;
+}
+
 static void hl_compose(void)
 {
     static char now_b[4096];
@@ -39307,8 +39348,10 @@ static void hl_compose(void)
     n += (unsigned)pm_snprintf(s + n, sizeof s - n, " pad=%u self=%u", hl_pad_us, hl_self_us);
     n += (unsigned)(hl_ev_gs >= 0 ? pm_snprintf(s + n, sizeof s - n, " games=%u", event_count(hl_ev_gs))
                                   : pm_snprintf(s + n, sizeof s - n, " games=-"));
-    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " balls=%u ballms=%u sw=%u disk=%s\n", hl_balls,
-                               hl_balls ? hl_ball_ms / hl_balls : 0u, hl_sw, d);
+    n += (unsigned)pm_snprintf(s + n, sizeof s - n, " balls=%u ballms=%u sw=%u", hl_balls,
+                               hl_balls ? hl_ball_ms / hl_balls : 0u, hl_sw);
+    if (n < sizeof s) n += hl_rec_fields(s + n, sizeof s - n);
+    if (n < sizeof s) n += (unsigned)pm_snprintf(s + n, sizeof s - n, " disk=%s\n", d);
     if (n >= sizeof s) n = sizeof s - 1;
     hl_t_n = hl_t_sum = hl_t_max = 0;
     hl_pad_us = hl_self_us = 0;
@@ -39614,17 +39657,28 @@ static int chip_close(int fd)
  * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
  * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
  * open and close) that is the program's own stub, which jumps through the very slot re-pointed here, so the wrap would
- * call itself until the stack ran out. 0 when the program has no such slot. */
+ * call itself until the stack ran out. 0 when the program has no such slot.
+ * PAD-1802: the flight recorder (pad-rec.so) comes before this library in LD_PRELOAD, so the next definition after
+ * this library skips it and the recorder would never see the node bus. Its own names for them (pad_rec_open, ...)
+ * come first when it is there. */
 static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
 {
     extern void *dlsym(void *, const char *);
     pm_addr s = gfx_import_slot(sym);
     unsigned long v;
-    void *next;
+    void *next = 0;
     if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
     v = *(volatile const pm_addr *)(unsigned long)s;
     if (!v) return 0;
-    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? dlsym((void *)-1l /* RTLD_NEXT */, sym) : (void *)v;
+    if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
+        char rec[24] = "pad_rec_";
+        unsigned i = 8, j = 0;
+        while (sym[j] && i < sizeof rec - 1) rec[i++] = sym[j++];
+        rec[i] = 0;
+        if (!sym[j]) next = dlsym((void *)0, rec);
+        if (!next) next = dlsym((void *)-1l /* RTLD_NEXT */, sym);
+    } else
+        next = (void *)v;
     if (!next || maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) return 0;
     *next_out = next;                          /* before the slot moves: a call through it must find its way on */
     mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */

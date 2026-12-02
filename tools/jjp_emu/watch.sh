@@ -31,6 +31,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 JJP_ISO=${JJP_ISO:-${1:-}}
 export JJP_ISO
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "run" || exit 75
 
 [ "$(id -u)" = "0" ] || { echo "watch.sh: must run as root (wsl -u root)" >&2; exit 2; }
 

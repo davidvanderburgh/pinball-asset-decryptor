@@ -333,6 +333,23 @@ def test_a_play_started_with_the_ball_rolling_waits_for_a_holder_with_the_flippe
     assert "not played - %s while it waited for the ball" in fin
 
 
+def test_a_waiting_play_sees_its_ball_land_in_any_playfield_holder():
+    """PAD-1800: on Wonka the waiting play never started: a holder's switch reaches vm_ball_came only through the
+    switch wrappers, and only the shots and the third button were wrapped. Every playfield holder's switch is wrapped
+    now, before the wrapping loop; the game's own places (system_*, the trough) are not, so a drain or a ball in the
+    shooter lane never starts a play. Proven on the rig: Night Harbour from the TV target, ball into the TV VUK."""
+    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    mods = open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read()
+    inst = rt[rt.index("static void vm_install(void)"):]
+    inst = inst[:inst.index("\n}\n")]
+    wrap = inst[inst.index("for (int i = 0; i < vm_nholders; i++)"):]
+    wrap = wrap[:wrap.index("sw_index(vm_holders[i].sw);")]
+    assert 'strncmp(vm_holders[i].name, "system_", 7)' in wrap and '!strstr(vm_holders[i].name, "trough")' in wrap
+    assert inst.index("walk_dynsym(cb_holders);") < inst.index("sw_index(vm_holders[i].sw);")
+    start = mods[mods.index("vm_install();"):]
+    assert start.index("vm_install();") < start.index("for (int i = 0; i < nwsw; i++)")   # wrapped with the shots
+
+
 # ------------------------------------------------------------------------------- every title's verdict, as shipped
 def _ports():
     d = os.path.join(EMU, "modes", "ports")

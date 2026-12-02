@@ -324,3 +324,49 @@ def test_recording_without_the_chip(tmp_path):
     mr.build_recording(logs, logs.games[0], dest, "/c.raw")
     info = json.load(open(os.path.join(dest, "run.json")))
     assert "nvram-godzilla_le.bin" not in info["nvram"] and info["machine"]["chip"] is False
+
+
+def _flight_zip(tmp_path, traces=False, **kw):
+    from tests.test_flight_record import flight_game
+    path, card = _zip(tmp_path, traces=traces)
+    with zipfile.ZipFile(path, "a") as z:
+        z.writestr("dump/pad_flight", flight_game(**kw))
+    return path
+
+
+def test_a_game_from_the_flight_record_alone(tmp_path):
+    logs = mr.read_logs(_flight_zip(tmp_path))
+    (g,) = logs.games
+    assert g.source == "flight" and g.complete and tuple(g.scores[:2]) == (2500, 7) and g.started == 1796176100
+    assert logs.flight == dict(marked=1, mapped=1)
+    dest = str(tmp_path / "rec")
+    mr.build_recording(logs, g, dest, "/c.raw")
+    info = json.load(open(os.path.join(dest, "run.json")))
+    assert info["machine"]["record"] == "flight"
+    sw = open(os.path.join(dest, "switches.log")).read()
+    assert "[swstate] 6000 ms closed 26" in sw and "+40h" in sw and "+26h" in sw
+
+
+def test_the_flight_record_stands_in_for_the_trace_of_the_same_game(tmp_path):
+    games = mr.read_logs(_flight_zip(tmp_path, traces=True)).games
+    assert [(g.index, g.source) for g in games] == [(0, "trace"), (1, "flight")]
+    assert games[1].started == 1796176100
+
+
+def test_why_no_games_names_a_record_the_modes_could_not_map(tmp_path):
+    logs = mr.read_logs(_flight_zip(tmp_path, mapped=False))
+    assert logs.games == [] and "older than replays from the record" in mr.why_no_games(logs)
+
+
+def test_the_runs_own_counts_and_the_recorders_map_line_are_not_compared(tmp_path):
+    # PAD-1813's rig replays: the NVRAM chip's read counts differ run to run, and only the machine runs the recorder
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    g = logs.games[0]
+    mine = mr.mode_log_part(logs.mode_log, g)
+    machine = [(g.start_ms + 7, "pad", "flight recorder: 97 switches mapped to their board and bit, for a replay "
+                                       "from the record"),
+               (g.start_ms + 9, "pad", "NVRAM chip: 10355 of 65536 bytes known (1080 reads and 23 writes of the "
+                                       "game's so far), copied to /dump/pad_nvram")] + mine
+    replay = [(g.start_ms + 9, "pad", "NVRAM chip: 10355 of 65536 bytes known (267 reads and 14 writes of the game's "
+                                      "so far), copied to /dump/pad_nvram")] + mine
+    assert mr.divergence(machine, g, replay, g)["parted"] is None

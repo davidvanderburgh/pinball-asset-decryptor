@@ -18,6 +18,10 @@ it only installs itself; the rest happens as the game runs:
 
 The two share the play through $PADVM_DIR/padvm.shared (mmap). Proofs: <slug>.replay / .inputs / .holds / .go, as
 every runtime reads them (tools/padvm/padvm_play.h). The log is $PADVM_DIR/padvm.log.
+
+PAD-1796: the machine's health counts and crash records (Health, below): every switch event procgame hands the game
+and every coil the game fires go to padvm_py.so (padvm_health.h), which writes $PADVM_DIR/pad_health.log every 60 s
+and $PADVM_DIR/pad_crash.log, as the other makers' runtimes do.
 """
 import ctypes
 import mmap
@@ -605,9 +609,174 @@ class Screen(object):
         sdl2.SDL_SetRenderTarget(r, tgt)
 
 
+# ================================================================================================ PAD-1796: health
+#: procgame's switch events (pinproc's EventType...): closed / open, debounced or not
+SW_CLOSED, SW_OPEN = (1, 3), (2, 4)
+
+
+class Health(object):
+    """The health counts, in padvm_py.so (C: padvm_health.h): preloaded (the emulator, Dutch Pinball's machine) or
+    beside this file (American Pinball's machine, where the game's own Python runs this file). Counted where the game
+    talks to the board: GameController.process_event (each switch event) and the Driver calls that fire a coil
+    (pulse, future_pulse, pulsed_patter: a pulse; patter, or schedule with no end: held on; enable is a schedule).
+    Lamps are drivers too: only the game's coils count. The board's own rules (flippers, slings: switch_update_rule)
+    fire with no call from the game, so they are not counted. Dutch Pinball's dp is procgame's own copy under its
+    names: dp.main.Main.process_event, dp.driver.Driver, the coils on Main.instance."""
+
+    def __init__(self, lib):
+        self.lib = lib
+        self.coils = None
+        self.busy = False
+        self.held = set()                                  # coils on from a hold call, until let go
+        self.dp = "procgame.game" not in sys.modules       # Dutch Pinball: dp, procgame's own copy under its names
+
+    @staticmethod
+    def load():
+        """The preloaded padvm_py.so (by the path this process mapped it from: a frozen game's ctypes may not take
+        None), else the one beside this file."""
+        paths = [None, os.path.join(DIR, "padvm_py.so")]
+        try:
+            with open("/proc/self/maps") as f:
+                paths[1:1] = sorted(set(ln.split()[-1] for ln in f if ln.rstrip().endswith("/padvm_py.so")))
+        except (IOError, OSError):
+            pass
+        why = []
+        for path in paths:
+            try:
+                lib = ctypes.CDLL(path)
+                lib.padvm_health_init.argtypes = [ctypes.c_char_p]
+                lib.padvm_health_error.argtypes = [ctypes.c_char_p]
+                return lib
+            except Exception as e:
+                why.append("%s: %r" % (path, e))
+        say("health: no padvm_py.so here (%s): no health counts" % "; ".join(why))
+        return None
+
+    def is_coil(self, drv):
+        if self.coils is None:
+            try:
+                game = getattr(drv, "game", None) or sys.modules["dp.main"].Main.instance
+                coils = game.coils
+                items = coils.values() if hasattr(coils, "values") else list(coils)
+                self.coils = set(int(c.number) for c in items)
+                say("health: counting %d coils: %s" % (len(self.coils), " ".join("%d" % n for n in sorted(self.coils))))
+            except Exception as e:
+                self.coils = set()
+                say("health: no coil list: %r" % (e,))
+        return drv.number in self.coils
+
+    def coil(self, drv, hold):
+        try:
+            if self.is_coil(drv):
+                n = int(drv.number)
+                if hold and n in self.held:                # the same hold again while it is on: no new fire
+                    return
+                if hold:
+                    self.held.add(n)
+                else:
+                    self.held.discard(n)
+                self.lib.padvm_health_coil(n, 1 if hold else 0)
+        except Exception:
+            pass
+
+    def install(self):
+        if self.dp:
+            import dp.main
+            import dp.driver
+            gc, driver = dp.main.Main, dp.driver.Driver
+        else:
+            import procgame.game
+            from procgame.game import gameitems
+            gc, driver = procgame.game.GameController, gameitems.Driver
+        lib, me = self.lib, self
+        pe0 = gc.process_event
+
+        def process_event(game, event, *a, **k):
+            try:
+                kind = event.get("type")
+                if kind in SW_CLOSED or kind in SW_OPEN:
+                    lib.padvm_health_switch(int(event["value"]), 1 if kind in SW_CLOSED else 0)
+            except Exception:
+                pass
+            return pe0(game, event, *a, **k)
+        gc.process_event = process_event
+
+        def wrap(name, kind):
+            f0 = driver.__dict__.get(name)
+            if f0 is None:
+                return
+
+            def fired(drv, *a, **k):
+                if me.busy:                                # called from within another (dp's patter): counted once
+                    return f0(drv, *a, **k)
+                me.busy = True
+                try:
+                    r = f0(drv, *a, **k)                   # a bad argument raises before anything is counted
+                finally:
+                    me.busy = False
+                try:
+                    hold = kind(drv, a, k)
+                except Exception:
+                    hold = None
+                if hold is not None:
+                    me.coil(drv, hold)
+                return r
+            setattr(driver, name, fired)
+
+        def arg(a, k, i, name, default):
+            return a[i] if len(a) > i else k.get(name, default)
+        # the board's own reading: 0 ms of drive, or a schedule or patter with no end, is on until let go
+        def ms(d, a, k):
+            m = arg(a, k, 0, "milliseconds", None)
+            return getattr(d, "default_pulse_time", 1) if m is None else m
+        wrap("pulse", lambda d, a, k: ms(d, a, k) == 0)
+        wrap("future_pulse", lambda d, a, k: ms(d, a, k) == 0)
+        wrap("patter", lambda d, a, k: True)
+        wrap("pulsed_patter", lambda d, a, k: arg(a, k, 2, "run_time", 0) == 0)
+        def let_go(d):
+            me.held.discard(int(d.number))
+        def schedule(d, a, k):
+            if not arg(a, k, 0, "schedule", 0):
+                return let_go(d)
+            return arg(a, k, 1, "cycle_seconds", 0) == 0
+        wrap("schedule", schedule)
+        wrap("disable", lambda d, a, k: let_go(d))
+
+        hook0 = sys.excepthook
+
+        def excepthook(kind, value, tb):
+            try:
+                import traceback
+                where = traceback.extract_tb(tb)[-1] if tb else None
+                text = "%s: %s" % (kind.__name__, value)
+                if where:
+                    text += " (%s line %d, in %s)" % (os.path.basename(where[0]), where[1], where[2])
+                lib.padvm_health_error(text[:400].encode("utf-8", "replace"))
+            except Exception:
+                pass
+            return hook0(kind, value, tb)
+        sys.excepthook = excepthook
+
+
+def _health():
+    """Counts on, whether or not a video mode is set up; never into the game."""
+    try:
+        import multiprocessing
+        if not ("procgame.game" in sys.modules or "dp.main" in sys.modules) or                 multiprocessing.current_process().name != "MainProcess":
+            return
+        lib = Health.load()
+        if lib is None:
+            return
+        lib.padvm_health_init(DIR.encode("utf-8"))
+        Health(lib).install()
+    except Exception as e:
+        say("health: not counting: %r" % (e,))
+
+
 # ================================================================================================ putting it in
 def _install():
     import multiprocessing
+    _health()
     cfg = read_cfg()
     if not cfg or "buttons" not in cfg:
         say("no video mode in %s" % DIR)
@@ -707,4 +876,8 @@ def _install_procgame(cfg, shared):
         cfg["slug"], " ".join(cfg.get("title", []))))
 
 
-_install()
+
+if __name__ == "padvm_health":     # PAD-1796: a game whose modes run on a runtime of their own (Spooky's Rick and Morty)
+    _health()
+else:
+    _install()

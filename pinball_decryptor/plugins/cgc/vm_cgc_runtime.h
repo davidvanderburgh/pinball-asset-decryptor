@@ -765,6 +765,203 @@ static int vmc_glue(void)
 #endif
 }
 
+/* ------------------------------------------------------------------ PAD-1796: health counts, crash records --
+ * The machine's own program, every start: switch edges and coil fires counted (padvm_health.h, shared with the other
+ * makers' runtimes) and written every 60 s to pad_health.log in the game's own folder (the program's: it outlives a
+ * reboot, unlike /tmp), a crash's record to pad_crash.log beside it.  A thread reads what the game reads once a
+ * millisecond - switches: the matrix 11..88, the coin door D1..D8 as 1..8, the flipper buttons F1..F8 as 91..98;
+ * coils: WPC solenoids 1..32 - and counts the changes.  A coil's fire starts when it comes on after resting 50 ms
+ * (PWM's short gaps are one fire) and is a hold once it has stayed on 250 ms.  Switches count from 10 s after the
+ * start: before that the program and the board set the switches up, which is no play.  It runs whatever the video
+ * mode does: from the program check on, before the mode's own names are looked up. */
+#include <pthread.h>
+#ifndef __USE_GNU
+/* dladdr is glibc's (2.13 has it), but its header shows it only under _GNU_SOURCE, which today's headers would also
+ * turn sscanf into __isoc23_sscanf, a name the machine's glibc lacks: its fixed layout, declared here */
+typedef struct { const char *dli_fname; void *dli_fbase; const char *dli_sname; void *dli_saddr; } Dl_info;
+extern int dladdr(const void *addr, Dl_info *info);
+#endif
+#define say vmc_log
+static double now_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+#include "padvm_health.h"
+#undef say
+#define VMC_PH_REST_MS 50
+#define VMC_PH_HOLD_MS 250
+#define VMC_PH_SETTLE_S 10
+#define VMC_PH_NSOL 32
+typedef int (*vmc_ph_get_fn)(int);
+static vmc_ph_get_fn vmc_ph_sol_get;
+#if VMC_ENGINE_Z5
+static vmc_pf_fn vmc_ph_sw_get;
+static int32_t *vmc_ph_swmap, *vmc_ph_solmap, *vmc_ph_flashmap;
+static vmc_ph_get_fn vmc_ph_flash_get;
+static uint8_t *vmc_ph_z5io;            /* g_z5io: 196-byte switch entries, flags at +0x2e (0x20 an opto) */
+/* the maps are built at power-up: entries filled with -1, then the wired ones; 0xf0 is never a WPC input */
+static int vmc_ph_ready(void) { return vmc_ph_swmap && vmc_ph_solmap && vmc_ph_flashmap && vmc_ph_swmap[0xf0] == -1; }
+static int vmc_ph_in(int linear)
+{
+    int c = vmc_ph_swmap[linear];
+    /* z5_sw_get reads an opto inverted (1 = beam clear): count what the game's WPC layer calls active,
+     * a ball on the trough opto, as the machine's own switch test shows it */
+    return c >= 0 && c <= 0x60 && ((vmc_ph_sw_get(c) == 1) ^ !!(vmc_ph_z5io[c * 196 + 0x2e] & 0x20));
+}
+static int vmc_ph_swv(int id)
+{
+    if (id >= 11 && id <= 88) return vmc_ph_in((id / 10 - 1) * 8 + (id % 10 - 1) + 9);
+    if (id >= 1 && id <= 8) return vmc_ph_in(id);
+    return vmc_ph_in(0x81 + id - 91);
+}
+static int vmc_ph_solv(int n)
+{
+    int c = vmc_ph_solmap[n];
+    if (c >= 0 && c < 0x18 && vmc_ph_sol_get) return vmc_ph_sol_get(c) != 0;
+    c = vmc_ph_flashmap[n];
+    if (c >= 0 && c < 0x20 && vmc_ph_flash_get) return vmc_ph_flash_get(c) != 0;
+    return 0;
+}
+#else
+static vmc_sys_fn vmc_ph_sys_get;
+static vmc_pf_fn vmc_ph_pf_get;
+static uint8_t *vmc_ph_wpc;            /* the WPC state block, for a build without wms_sol_get (AFM) */
+static int vmc_ph_ready(void) { return vmc_ph_pf_get && vmc_ph_sys_get && (vmc_ph_sol_get || vmc_ph_wpc); }
+static int vmc_ph_swv(int id)
+{
+    if (id >= 11 && id <= 88) return vmc_ph_pf_get(id) != 0;
+    if (id >= 1 && id <= 8) return vmc_ph_sys_get(0, id - 1) != 0;
+    return vmc_ph_sys_get(1, id - 91) != 0;
+}
+static int vmc_ph_solv(int n)
+{
+    if (vmc_ph_sol_get) return vmc_ph_sol_get(n) != 0;
+    return (vmc_ph_wpc[9 + ((n - 1) >> 3)] >> ((n - 1) & 7)) & 1;
+}
+static uint32_t vmc_ph_imm16(const uint16_t *h)
+{
+    return ((h[0] & 0xfu) << 12) | (((h[0] >> 10) & 1u) << 11) | (((h[1] >> 12) & 7u) << 8) | (h[1] & 0xffu);
+}
+/* emu_getPF_Sw loads the block's address with a Thumb-2 movw/movt pair (not the /10 constant it also loads) */
+static uint8_t *vmc_ph_find_wpc(void)
+{
+    uint32_t f = vmc_sym("emu_getPF_Sw"), lo[16] = { 0 }, have = 0;
+    const uint16_t *h;
+    int i;
+    if (!(f & 1)) return NULL;
+    h = (const uint16_t *)(uintptr_t)(f & ~1u);
+    for (i = 0; i < 40; i++) {
+        uint16_t op = h[i] & 0xfbf0;
+        int rd = (h[i + 1] >> 8) & 0xf;
+        if (op == 0xf240) { lo[rd] = vmc_ph_imm16(h + i); have |= 1u << rd; i++; }
+        else if (op == 0xf2c0 && (have & (1u << rd))) {
+            uint32_t a = (vmc_ph_imm16(h + i) << 16) | lo[rd];
+            if (a > 0x10000 && a < 0x08000000) return (uint8_t *)(uintptr_t)a;
+            i++;
+        }
+    }
+    return NULL;
+}
+#endif
+static const int vmc_ph_ids[] = { 1, 2, 3, 4, 5, 6, 7, 8, 91, 92, 93, 94, 95, 96, 97, 98,
+    11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38,
+    41, 42, 43, 44, 45, 46, 47, 48, 51, 52, 53, 54, 55, 56, 57, 58, 61, 62, 63, 64, 65, 66, 67, 68,
+    71, 72, 73, 74, 75, 76, 77, 78, 81, 82, 83, 84, 85, 86, 87, 88 };
+#define VMC_PH_NIDS ((int)(sizeof vmc_ph_ids / sizeof vmc_ph_ids[0]))
+
+static void *vmc_ph_thread(void *u)
+{
+    static unsigned char lv[PH_NSW], on[VMC_PH_NSOL + 1], held[VMC_PH_NSOL + 1];
+    static double off_at[VMC_PH_NSOL + 1], fire_at[VMC_PH_NSOL + 1];
+    struct timespec ms = { 0, 1000000 };
+    int primed = 0, k;
+    (void)u;
+    for (;;) {
+        nanosleep(&ms, NULL);
+        if (!vmc_ph_ready()) continue;
+        double t = now_s();
+        int sw_ch = 0, sol_ch = 0, promote = 0;
+        unsigned char sv[VMC_PH_NIDS], cv[VMC_PH_NSOL + 1];
+        for (k = 0; k < VMC_PH_NIDS; k++) { sv[k] = (unsigned char)vmc_ph_swv(vmc_ph_ids[k]); sw_ch |= sv[k] != lv[vmc_ph_ids[k]]; }
+        for (k = 1; k <= VMC_PH_NSOL; k++) { cv[k] = (unsigned char)vmc_ph_solv(k); sol_ch |= cv[k] != on[k]; }
+        if (!primed || (sw_ch && ph_up() < VMC_PH_SETTLE_S)) {
+            /* the switches at rest: what they read when we first look, and while the program starts up */
+            pthread_mutex_lock(&ph_mx);
+            for (k = 0; k < VMC_PH_NIDS; k++) {
+                lv[vmc_ph_ids[k]] = sv[k];
+                ph_seen[vmc_ph_ids[k]] = 1;
+                ph_lv[vmc_ph_ids[k]] = sv[k];
+            }
+            pthread_mutex_unlock(&ph_mx);
+            sw_ch = 0;
+        }
+        if (!primed) {                  /* the coils at rest when we first look: no fires */
+            for (k = 1; k <= VMC_PH_NSOL; k++) { on[k] = cv[k]; off_at[k] = t; }
+            primed = 1;
+            continue;
+        }
+        for (k = 1; k <= VMC_PH_NSOL; k++)
+            if (on[k] && !held[k] && fire_at[k] > 0 && (t - fire_at[k]) * 1000 >= VMC_PH_HOLD_MS) promote = 1;
+        if (!sw_ch && !sol_ch && !promote) continue;
+        pthread_mutex_lock(&ph_mx);
+        for (k = 0; k < VMC_PH_NIDS; k++)
+            if (sv[k] != lv[vmc_ph_ids[k]]) { lv[vmc_ph_ids[k]] = sv[k]; ph_switch(vmc_ph_ids[k], sv[k]); }
+        for (k = 1; k <= VMC_PH_NSOL; k++) {
+            if (cv[k] && !on[k] && (t - off_at[k]) * 1000 >= VMC_PH_REST_MS) {
+                ph_pulses[k]++;
+                ph_fire_total++;
+                ph_drv_t[k] = ph_up();
+                fire_at[k] = t;
+                held[k] = 0;
+            }
+            if (!cv[k] && on[k]) off_at[k] = t;
+            on[k] = cv[k];
+            if (on[k] && !held[k] && fire_at[k] > 0 && (t - fire_at[k]) * 1000 >= VMC_PH_HOLD_MS) {
+                held[k] = 1;                    /* still on: a hold, not a pulse */
+                if (ph_pulses[k]) ph_pulses[k]--;
+                ph_holds[k]++;
+            }
+        }
+        pthread_mutex_unlock(&ph_mx);
+    }
+    return NULL;
+}
+
+static void vmc_health(const char *exe)
+{
+    char dir[256];
+    const char *slash = strrchr(exe, '/');
+    pthread_t th;
+    int ok;
+    if (!slash) return;
+    snprintf(dir, sizeof dir, "%.*s", (int)(slash - exe), exe);
+#if VMC_ENGINE_Z5
+    vmc_ph_sw_get = (vmc_pf_fn)(uintptr_t)vmc_sym("z5_sw_get");
+    vmc_ph_swmap = (int32_t *)(uintptr_t)vmc_sym("z5_sw_wms_to_cgc_map");
+    vmc_ph_solmap = (int32_t *)(uintptr_t)vmc_sym("z5_sol_wms_to_cgc_map");
+    vmc_ph_flashmap = (int32_t *)(uintptr_t)vmc_sym("z5_flash_wms_to_cgc_map");
+    vmc_ph_sol_get = (vmc_ph_get_fn)(uintptr_t)vmc_sym("z5_sol_get_logical");
+    vmc_ph_flash_get = (vmc_ph_get_fn)(uintptr_t)vmc_sym("z5_flash_get");
+    vmc_ph_z5io = (uint8_t *)(uintptr_t)vmc_sym("g_z5io");
+    ok = vmc_ph_sw_get && vmc_ph_swmap && vmc_ph_solmap && vmc_ph_flashmap && vmc_ph_z5io;
+#else
+    vmc_ph_pf_get = (vmc_pf_fn)(uintptr_t)vmc_sym("emu_getPF_Sw");
+    vmc_ph_sys_get = (vmc_sys_fn)(uintptr_t)vmc_sym("emu_getSys_Sw");
+    vmc_ph_sol_get = (vmc_ph_get_fn)(uintptr_t)vmc_sym("wms_sol_get");
+    if (!vmc_ph_sol_get) vmc_ph_wpc = vmc_ph_find_wpc();
+    ok = vmc_ph_ready();
+#endif
+    /* a fault a handler fixed and returned from did not end the game: no crash (the rig's stand-in for the machine's
+     * kernel fixes Cactus Canyon's unaligned stores so, every ball start); a signal another program sent stays one */
+    ph_handled_ok = 1;
+    ph_init(dir);
+    if (!ok) { vmc_log("health: the switch or coil names are missing: crash records only"); return; }
+    if (pthread_create(&th, NULL, vmc_ph_thread, NULL) == 0) pthread_detach(th);
+    vmc_log("health: counting %d switches and %d coils", VMC_PH_NIDS, VMC_PH_NSOL);
+}
+
 __attribute__((constructor)) static void vmc_init(void)
 {
     char exe[256];
@@ -775,6 +972,7 @@ __attribute__((constructor)) static void vmc_init(void)
     if (n <= 0) return;
     exe[n] = 0;
     if (!strstr(exe, VMC_PROGRAM)) return;                  /* the start script's nice, and anything else: nothing */
+    vmc_health(exe);                                        /* PAD-1796: whatever the mode does */
     if (!vmc_glue()) {
         vmc_log("vm %s: this program is not the remake it was built for (a name is missing): the video mode stays off", VMC_SLUG);
         return;

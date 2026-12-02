@@ -45,6 +45,9 @@ env PAD_LABEL=${PAD_LABEL:-PAD-s3proof} PAD_HIDDEN=1 PAD_S3_BALLS_TRACE=1 PAD_S3
 echo "run exit $? ($(grep -a -m1 'cap' "$W/run_$TAG.out" || echo 'see run_'$TAG'.out'))"
 wait
 cp "$D/mode.log" "$OUT/mode_$TAG.log" 2>/dev/null
+# PAD-1796: the flight recorder's files, when the run had it (PAD_S3_REC)
+for f in pad_flight pad_flight.1 pad_health pad_health.1; do [ -f "$D/$f" ] && cp "$D/$f" "$OUT/${f}_$TAG"; done
+[ -d "$D/pad_crashes" ] && rm -rf "$OUT/pad_crashes_$TAG" && cp -r "$D/pad_crashes" "$OUT/pad_crashes_$TAG"
 cp "$W/play_$TAG.out" "$W/run_$TAG.out" "$OUT/"
 cp "/var/tmp/pad-s3/slot$SLOT/bridge.log" "$OUT/bridge_$TAG.log"
 [ -f "/var/tmp/pad-s3/slot$SLOT/nbtrace.log" ] && cp "/var/tmp/pad-s3/slot$SLOT/nbtrace.log" "$OUT/nbtrace_$TAG.log"   # PAD_S3_NBTRACE=1 (PAD-1329)

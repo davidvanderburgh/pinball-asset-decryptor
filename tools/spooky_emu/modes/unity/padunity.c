@@ -18,6 +18,8 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
+#include <stdint.h>
 #include <link.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -64,6 +66,15 @@ static void plog(const char *fmt, ...)
     fclose(f);
 }
 
+static double now_s(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+#define say plog
+#include "../../../padvm/padvm_health.h"   /* PAD-1796: health counts and crash records */
+#undef say
 #include "padgate.c"           /* PAD-1675: the ball held while a video mode plays */
 
 static char mono_path[512];
@@ -166,6 +177,10 @@ __attribute__((constructor)) static void padunity_init(void)
         char *s = strrchr(so_dir, '/'); if (s) *s = 0;
     }
     plog("preloaded into %s (pid %d)", exe, (int)getpid());
+    char dir[512];                                  /* the health files go beside the log */
+    snprintf(dir, sizeof dir, "%s", log_path);
+    char *s = strrchr(dir, '/');
+    if (s) { *s = 0; ph_handled_ok = 1; ph_init(dir); }
     pthread_t t;
     pthread_attr_t at; pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);

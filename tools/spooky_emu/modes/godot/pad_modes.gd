@@ -92,6 +92,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	plog("loaded: PadModes runtime %s from %s, engine %s, game %s %s" % [VERSION,
 		get_script().resource_path, Engine.get_version_info().string, Game.game_title, Game.version])
+	_health()
 	_find_fonts()
 	load_modes()
 	if OS.has_environment("PADMODES_PORT"):
@@ -620,6 +621,20 @@ func _stop_all(why: String) -> void:
 	ball_live = false
 	for m in all:
 		_stop(m, why)
+
+
+# PAD-1796: the machine's health counts and crash record, whether or not a mode is set up.  Loading the
+# extension (padvm_gd.so, the video modes' engine) starts them; their files go beside this runtime's log.
+func _health() -> void:
+	var ext := here.path_join("padvm.gdextension")
+	if not FileAccess.file_exists(ext):
+		return
+	OS.set_environment("PAD_HEALTH_DIR", log_path.get_base_dir())
+	var st = GDExtensionManager.load_extension(ext)
+	if ClassDB.class_exists("PadVM"):
+		plog("health: counts to %s" % log_path.get_base_dir())
+	else:
+		plog("health: the extension did not load (%s): no health counts" % st)
 
 
 func playing() -> bool:

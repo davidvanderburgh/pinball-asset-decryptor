@@ -24,6 +24,10 @@ import shutil
 
 from .mods import MODS_DIR
 
+#: PAD-1796: switch edges, coil fires and crash records, counted in the machine's own program (vm_cgc_runtime.h)
+HEALTH_H = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                        "tools", "padvm", "padvm_health.h")
+
 MODES_DIR = "modes"
 DOC_FILE = "video_mode.json"
 LIB = "pad_video_modes.so"
@@ -187,7 +191,11 @@ def data_text(slug, title, t, pack, set_blob, band_top, bands, pays):
 
 SOURCE = ("/* pad_video_modes.c - %s. Every Write writes it again: change the video mode in the Video modes tab. */\n"
           "#define _DEFAULT_SOURCE\n"
+          # PAD-1796: the engine's own static kill() under another name here, so <signal.h> (the health
+          # header's crash records) can declare the C library's
+          "#define kill vm_engine_kill\n"
           "#include \"include/vm_engine.c\"\n#include \"include/vm_pays.h\"\n#include \"include/vm_dots.c\"\n"
+          "#undef kill\n"
           "#include \"include/vmc_data.h\"\n#include \"include/vm_cgc_runtime.h\"\n" % GEN_MARK)
 
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c",
@@ -292,6 +300,8 @@ def refresh(assets_dir, log=None):
         shutil.copyfile(os.path.join(eng, n), os.path.join(_mk(gen, "include"), n))
     shutil.copyfile(os.path.join(os.path.dirname(__file__), "vm_cgc_runtime.h"),
                     os.path.join(gen, "include", "vm_cgc_runtime.h"))
+    # PAD-1796: the health counts and crash records, the same C as the other makers' runtimes
+    shutil.copyfile(HEALTH_H, os.path.join(gen, "include", "padvm_health.h"))
     _write(os.path.join(gen, "include", "vmc_data.h"),
            data_text(slug, title, t, comp.pack, blob, DT.band_top(doc), DT.phase_bands(doc, comp.names.get("phases")),
                      pays))

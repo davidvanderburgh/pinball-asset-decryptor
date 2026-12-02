@@ -191,7 +191,8 @@ def desk(tmp_path_factory):
 
 def _run(desk, *args, env=None):
     env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), **(env or {}))
-    return subprocess.run([desk["exe"], "new_game", "secs", "1"] + [str(a) for a in args], capture_output=True,
+    # PAD-1785: the ball waits in the shooter lane (a play begun with it rolling waits for it: the tests below)
+    return subprocess.run([desk["exe"], "new_game", "secs", "1", "lane", "1"] + [str(a) for a in args], capture_output=True,
                           text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
 
 
@@ -246,3 +247,50 @@ def test_desk_ended_from_outside_cleans_up(desk, how, why):
     assert "ended - " + why in tail
     for want in ("GFX CLEAR", "GFX COVER 0", "GFX FREE 1", "SCREENGAME OFF"):
         assert want in tail, (want, tail[-1500:])
+
+
+# ---- PAD-1785: begun with the ball rolling, the play waits for it (David's Godzilla LE: a mystery award from the
+# maser shot started a video mode, the flippers went off, the ball drained and his game ended before it was seen) ----
+
+def _before(log, mark):
+    assert mark in log, log[-2500:]
+    return log.split(mark)[0], log.split(mark, 1)[1]
+
+
+def test_desk_mid_ball_it_waits_with_the_flippers_live_until_the_scoop_holds_the_ball(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3)
+    head, tail = _before(log, ">> scoop")
+    assert "SCREENGAME WAITS" in head and "waits for the ball (it is in play)" in head
+    assert "SCREENGAME ON" not in head                   # the flippers and buttons stayed the player's
+    assert "BALL SAVE" in head                           # a drain meanwhile is served back
+    assert "vm night_harbour: begins" in head            # its pictures loaded while it waited
+    assert "the play starts" not in head
+    assert "SCOOP ball held for the screen game" in tail  # the ball that lands is held for it
+    assert "SCREENGAME WAITED" in tail and "SCREENGAME ON" in tail
+    assert re.search(r"vm night_harbour: the play starts \d+ ms after it began - screen game bits 0x\w+, the ball "
+                     r"held in the scoop", tail), tail[-2000:]
+
+
+def test_desk_mid_ball_a_drain_served_back_to_the_lane_starts_it(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "lane", 1, "secs", 3)
+    assert log.count(">> lane 1") == 2, log[-2500:]          # _run's own, then the save's serve
+    head, tail = log.rsplit(">> lane 1", 1)
+    head = head.split("vm night_harbour: begins", 1)[1]
+    assert "SCREENGAME ON" not in head
+    assert "SCREENGAME ON" in tail and "the ball in the shooter lane" in tail
+
+
+def test_desk_mid_ball_the_ball_ends_while_it_waits_and_it_is_not_played(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2)
+    assert "SCREENGAME ON" not in log
+    assert "vm night_harbour: not played - it ended while it waited for the ball" in log
+    assert re.search(r"vm night_harbour: END steps=0 .*\(the ball ended\)", log)
+
+
+def test_desk_mid_ball_in_a_multiball_it_waits_for_one_ball_and_saves_none(desk):
+    log = _run(desk, "lane", 0, "balls", 2, "trigger", "night_harbour.start", "secs", 2, "scoop", "secs", 2,
+               "balls", 1, "secs", 2)
+    head, tail = _before(log, ">> balls in play 1")
+    head = head.split("vm night_harbour: begins", 1)[1]
+    assert "BALL SAVE" not in head and "SCREENGAME ON" not in head   # one ball in the scoop, another rolling
+    assert "SCREENGAME ON" in tail and "the ball held in the scoop" in tail

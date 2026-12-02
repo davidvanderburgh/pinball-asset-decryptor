@@ -2364,15 +2364,17 @@ class Spike2Emu:
         return L[:n], R[:n], stereo
 
     def close(self):
-        # Tear the card window down first and in order: unicorn is pointing
+        # The engine and its card window go first: unicorn is pointing
         # straight at the view, and its exported pointer makes the view's
-        # close raise until it is dropped.
-        if self._card_hi > self._card_lo:
+        # close raise until it is dropped.  Ending the engine whole is 3 ms;
+        # unmapping the card window alone was 330 (PAD-1777).
+        mu = getattr(self, "mu", None)
+        if mu is not None:
             try:
-                self.mu.unmap_window(self._card_lo)
+                mu.close()
             except Exception:
                 pass
-            self._card_lo = self._card_hi = 0
+        self._card_lo = self._card_hi = 0
         self._cardbuf = None
         self._cardf = None
         try:

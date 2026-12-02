@@ -286,15 +286,21 @@ def sound_wavs(project, log=None, ffmpeg=None):
     for sid, it in want:
         src = it.sound_source()
         most = CODE_SECONDS if sid > SOUND_SET else MAX_SECONDS
-        secs = max(1, min(most, it.seconds or most))
+        if it.kind == "clip":
+            # PAD-1797: a clip is up for its own length (or its seconds, when shorter) and its sound stops then
+            # (pad_mode_runtime.c acl_stop): a 6-minute song under a 30-second clip was kept whole, in the
+            # machine's memory beside the music modes' songs, for 30 seconds of it ever heard
+            ms = clip_ms(clip_seconds(it.file), it.seconds, sid > SOUND_SET)
+        else:
+            ms = 1000 * max(1, min(most, it.seconds or most))
         st = os.stat(src)
-        name = "sound_%s.wav" % hashlib.md5(("%s|%d|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns,
-                                                              secs)).encode()).hexdigest()[:12]
+        name = "sound_%s.wav" % hashlib.md5(("%s|%d|%d|ms%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns,
+                                                                ms)).encode()).hexdigest()[:12]
         wav = os.path.join(folder, name)
         keep.add(name)
         if not (os.path.isfile(wav) and os.path.getsize(wav) > 44):
             try:
-                got = _CP.intro_audio(src, wav + ".part.wav", ff, max_seconds=secs)
+                got = _CP.intro_audio(src, wav + ".part.wav", ff, max_seconds="%.3f" % (ms / 1000.0))
             except (OSError, _CP.CoopError) as e:
                 log("Attract sounds: the sound of %s is left out: %s" % (it.label(), str(e).rstrip(".")), "warning")
                 continue
@@ -987,6 +993,13 @@ def still_clip(image, seconds, out, w, h, ffmpeg=None):
     return out
 
 
+def clip_ms(own, seconds, in_set):
+    """How long a clip item stays up, in ms: the clip's own length *own* (seconds; 0 when it cannot be read), or the
+    item's *seconds* when that is shorter, within the most an item (*in_set*: a flipper code set's) may stay."""
+    ms = int(1000 * (min(own, seconds) if seconds and own else own or seconds or 5))
+    return max(500, min((CODE_SECONDS if in_set else MAX_SECONDS) * 1000, ms))
+
+
 def clip_seconds(path):
     from ...core.video import detect_video_info
     info = detect_video_info(path)
@@ -1167,9 +1180,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
                 src = still_clip(src, it.seconds, os.path.join(work, "still%d.mp4" % k), w, h)
                 ms = it.seconds * 1000
             else:
-                own = clip_seconds(src)
-                ms = int(1000 * (min(own, it.seconds) if it.seconds and own else own or it.seconds or 5))
-                ms = max(500, min((CODE_SECONDS if in_set else MAX_SECONDS) * 1000, ms))
+                ms = clip_ms(clip_seconds(src), it.seconds, in_set)
             made = _stage(project, rel, info, src, os.path.join(work, "item%d%s" % (
                 k, os.path.splitext(os.path.join(project, *rel.split("/")))[1].lower())), cancel=cancel)
             try:

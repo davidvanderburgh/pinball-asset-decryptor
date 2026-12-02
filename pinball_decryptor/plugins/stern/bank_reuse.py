@@ -15,7 +15,8 @@ Three things here make one changed mode cost one or two banks:
   ``image.bin`` before it is used (the check every encode ends with).
 * ``engine._SOUND_PLAN`` gives each file the host record the build before gave
   it (``engine._sound_mode_host``, ``engine._mode_shared_sound``).
-* :func:`split_units_kept` keeps the banks' members.
+* :func:`split_units_kept` keeps the banks' members, and :func:`kept_categories`
+  their numbers (PAD-1783), so the sounds' ids stay as they were.
 
 Nothing here changes what an encode makes."""
 import os
@@ -79,6 +80,41 @@ def split_units_kept(units, kept, limit=SB.MAX_BANK_BYTES, stride=SB.DEFAULT_STR
             banks.append([u])
             touched.append(True)
     return alone + banks
+
+
+def kept_categories(groups, was, was_cats, free):
+    """PAD-1783: the category id (the ``image-scNN.bin`` number) for each bank of
+    *groups* (each a list of :func:`unit_ident` s), the one the build before gave
+    the bank it shares the most sounds with, or None for a bank to be numbered
+    afresh.  *was* / *was_cats* are that build's banks and their ids, side by
+    side; *free* says whether an id is still the build's to use.
+
+    A sound's id is its bank's number and its record there, and every mode's
+    ``.assets`` and ``sounds.cfg`` name those ids.  Numbered in list order, a
+    bank more or less, or a song in a bank of its own changing length (those are
+    placed longest first), moved every later bank along one number: a Heisei card
+    with one video mode's music changed sent 30 banks of 38 MB and every mode's
+    files to the machine again."""
+    out = [None] * len(groups)
+    if not was or not was_cats or len(was) != len(was_cats):
+        return out
+    pairs = []
+    for gi, g in enumerate(groups):
+        mine = {tuple(int(i) for i in u) for u in g}
+        for pi, pg in enumerate(was):
+            n = len(mine & {tuple(int(i) for i in u) for u in pg})
+            if n:
+                pairs.append((-n, gi, pi))
+    used_g, used_p, used_c = set(), set(), set()
+    for _n, gi, pi in sorted(pairs):
+        c = int(was_cats[pi])
+        if gi in used_g or pi in used_p or c in used_c or not free(c):
+            continue
+        out[gi] = c
+        used_g.add(gi)
+        used_p.add(pi)
+        used_c.add(c)
+    return out
 
 
 # --------------------------------------------------------------------------

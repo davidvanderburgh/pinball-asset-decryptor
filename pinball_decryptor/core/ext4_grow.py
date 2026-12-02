@@ -841,14 +841,18 @@ stparse() {
         /^User:/  { u = $2; g = $4; for (i = 1; i < NF; i++) if ($i == "Size:") s = $(i + 1) }
         END { out() }' "$1"
 }
-# stat of a path -> "<size> <mode> <uid> <gid>", or nothing when it is not there
-fst() { awk -F'\t' -v p="$1" '$1 == p { print $2; exit }' "$LOG.fst"; }
+# stat of a path -> "<size> <mode> <uid> <gid>" in FST[path], or nothing when it
+# is not there: a table in bash, not an awk per question, since three of those
+# for each of 548 files cost 9 s of a build (PAD-1777)
+declare -A FST
+fstload() { FST=(); local p v; while IFS=$'\t' read -r p v; do FST["$p"]=$v; done < "$LOG.fst"; }
 cat > "$LOG.q" <<'PAD_STAT_EOF'
 stats
 @STATS@
 PAD_STAT_EOF
 debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
 stparse "$LOG.st" > "$LOG.fst"
+fstload
 fb=$(awk -F: '/^Free blocks:/ { gsub(/ /, "", $2); print $2; exit }' "$LOG.st")
 bs=$(awk -F: '/^Block size:/ { gsub(/ /, "", $2); print $2; exit }' "$LOG.st")
 [ -n "$fb" ] && [ -n "$bs" ] || { echo "PAD_GROW_NOFS" >&2; exit 7; }
@@ -858,18 +862,19 @@ echo "PAD_GROW_BS $bs"
 need=0
 '''
 
-_PINNED_NEED = r'''cur=$(fst @TGT@ | cut -d" " -f1); new=$(stat -c%s @SRC@)
+_PINNED_NEED = r'''v=${FST[@TGT@]}; cur=${v%% *}; new=@SIZE@
 d=$((new - ${cur:-0}))
 if [ "$d" -gt 0 ]; then need=$((need + d))
 echo "PAD_GROW_ITEM $d @REL@"; fi
 '''
 
 # a directory made here is answered by fst from then on, as a fresh stat would
-_PINNED_MKDIR = r'''if [ -z "$(fst @DIR@)" ] && [ -n "$(fst @UP@)" ]; then
-    set -- $(fst @UP@); dmode=$(printf "%o" $((8#40000 | 8#$2)))
+_PINNED_MKDIR = r'''if [ -z "${FST[@DIR@]}" ] && [ -n "${FST[@UP@]}" ]; then
+    set -- ${FST[@UP@]}; printf -v dmode "%o" $((8#40000 | 8#$2))
     printf 'mkdir "%s"\nset_inode_field "%s" mode 0%s\nset_inode_field "%s" uid %s\nset_inode_field "%s" gid %s\n' \
         @DIR@ @DIR@ "$dmode" @DIR@ "$3" @DIR@ "$4" >> "$LOG.cmd"
     printf '%s\t%s %s %s %s\n' @DIR@ 4096 "$2" "$3" "$4" >> "$LOG.fst"
+    FST[@DIR@]="4096 $2 $3 $4"
     echo "PAD_GROW_MKDIR "@DIR@
 fi
 '''
@@ -879,24 +884,24 @@ if [ "$need" -gt "$avail" ]; then echo "PAD_GROW_ENOSPC need=$need avail=$avail"
 echo "PAD_GROW_SPACE need=$need avail=$avail"
 '''
 
-_PINNED_JOB = r'''old=$(fst @TGT@)
+_PINNED_JOB = r'''old=${FST[@TGT@]}
 if [ -n "$old" ]; then
     set -- $old; mode=$2; uid=$3; gid=$4
     printf 'kill_file "%s"\nrm "%s"\n' @TGT@ @TGT@ >> "$LOG.cmd"
 else
-    par=$(fst @PARENT@)
+    par=${FST[@PARENT@]}
     [ -n "$par" ] || { echo "PAD_GROW_NODIR "@REL@ >&2; exit 4; }
     set -- $par; mode=@NEWMODE@; uid=$3; gid=$4
 fi
 # debugfs prints a mode's permission bits only (0664); a FILE needs S_IFREG too
-case "$mode" in 10????) ;; *) mode=$(printf "%o" $((8#100000 | 8#$mode))) ;; esac
+case "$mode" in 10????) ;; *) printf -v mode "%o" $((8#100000 | 8#$mode)) ;; esac
 printf 'write "%s" "%s"\nset_inode_field "%s" mode 0%s\nset_inode_field "%s" uid %s\nset_inode_field "%s" gid %s\n' \
     @WSRC@ @TGT@ @TGT@ "$mode" @TGT@ "$uid" @TGT@ "$gid" >> "$LOG.cmd"
 @ALLOC@'''
 
 # A big file's blocks only (see grow_files_pinned): debugfs allocates them,
 # fallocate's way, and sets the size; the bytes are written afterwards
-_PINNED_ALLOC = r'''size=$(stat -c%s @SRC@); nb=$(( (size + bs - 1) / bs ))
+_PINNED_ALLOC = r'''size=@SIZE@; nb=$(( (size + bs - 1) / bs ))
 if [ "$nb" -gt 0 ]; then printf 'fallocate "%s" 0 %s\n' @TGT@ $((nb - 1)) >> "$LOG.cmd"; fi
 printf 'set_inode_field "%s" size %s\n' @TGT@ "$size" >> "$LOG.cmd"
 '''
@@ -944,9 +949,10 @@ cat > "$LOG.q" <<'PAD_STAT_EOF'
 PAD_STAT_EOF
 debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
 stparse "$LOG.st" > "$LOG.fst"
+fstload
 '''
 
-_PINNED_CHECK = r'''got=$(fst @TGT@ | cut -d" " -f1); want=$(stat -c%s @SRC@)
+_PINNED_CHECK = r'''v=${FST[@TGT@]}; got=${v%% *}; want=@SIZE@
 if [ "$got" != "$want" ]; then echo "PAD_GROW_SHORT "@REL@" $got/$want" >&2; exit 6; fi
 echo "PAD_GROW_OK @I@ "@REL@
 '''
@@ -967,7 +973,7 @@ def _stat_lines(paths):
     return "\n".join(out)
 
 
-def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=()):
+def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None):
     """The bash script :func:`grow_files_pinned` runs: one read-only debugfs
     session statting every path it needs (with the free-space ``stats``), a
     free-space check, every job's commands (kill_file/rm when the file
@@ -978,9 +984,14 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=()):
 
     The jobs whose index is in *native* only get their blocks (allocated,
     sized and marked written, the extents said in ``PAD_GROW_EXT`` lines);
-    :func:`grow_files_pinned` writes their bytes itself."""
+    :func:`grow_files_pinned` writes their bytes itself.  *sizes* (one a job,
+    in bytes) are the sources' sizes as the caller sees them, said in the
+    script rather than asked of ``stat`` file by file; without them it asks."""
     q = shlex.quote
     native = frozenset(native)
+
+    def size(i, src):
+        return str(int(sizes[i])) if sizes is not None else "$(stat -c%%s %s)" % q(src)
     for rel, src in jobs_exec:
         if '"' in src or '"' in rel:
             raise Ext4GrowError("a path contains a double quote, which debugfs "
@@ -999,16 +1010,16 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=()):
     out = [_PINNED_HEAD.replace("@EPOCH@", str(int(epoch))).replace(
         "@DEV@", q("%s?offset=%d" % (image_exec, int(part_offset))))
         .replace("@STATS@", _stat_lines(looked))]
-    for rel, src in jobs_exec:
+    for i, (rel, src) in enumerate(jobs_exec):
         out.append(_PINNED_NEED.replace("@TGT@", q("/" + rel))
-                   .replace("@SRC@", q(src)).replace("@REL@", q(rel)))
+                   .replace("@SIZE@", size(i, src)).replace("@REL@", q(rel)))
     out.append(_PINNED_SPACE)
     for i, (rel, src) in enumerate(jobs_exec):
         tgt = "/" + rel
         made = _makes_dir(rel)
         if made:
             out.append(_PINNED_MKDIR.replace("@DIR@", q("/" + made[0])).replace("@UP@", q("/" + made[1])))
-        alloc = (_PINNED_ALLOC.replace("@TGT@", q(tgt)).replace("@SRC@", q(src))
+        alloc = (_PINNED_ALLOC.replace("@TGT@", q(tgt)).replace("@SIZE@", size(i, src))
                  if i in native else "")
         out.append(_PINNED_JOB.replace("@ALLOC@", alloc)
                    .replace("@WSRC@", "/dev/null" if i in native else q(src))
@@ -1033,7 +1044,7 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=()):
             out.append('echo "PAD_GROW_OK %d "%s\n' % (i, q(rel)))
             continue
         out.append(_PINNED_CHECK.replace("@TGT@", q("/" + rel))
-                   .replace("@SRC@", q(src)).replace("@REL@", q(rel))
+                   .replace("@SIZE@", size(i, src)).replace("@REL@", q(rel))
                    .replace("@I@", str(i)))
     out.append(_PINNED_TAIL)
     return "".join(out)
@@ -1088,7 +1099,8 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
         "build of the same project is byte-identical..." % len(jobs), "info")
     native = _native_jobs(image_path, jobs)
     script = _pinned_script(part_offset, jobs_exec, image_exec, epoch,
-                            native=native)
+                            native=native,
+                            sizes=[os.path.getsize(src) for _rel, src in jobs])
     import tempfile
     b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
     fd, tmp = tempfile.mkstemp(suffix=".b64", prefix="pad_pinned_")

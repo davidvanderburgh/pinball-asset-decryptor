@@ -13477,5 +13477,7 @@
   "{} compressor": "{} Kompressor",
   "{} dB at {}": "{} dB bei {}",
   "{} · EQ": "{} · EQ",
-  "· EQ": "· EQ"
+  "· EQ": "· EQ",
+  "To cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.": "Um nur einige Ersätze zu kürzen, lassen Sie dies leer, klicken Sie sie mit der rechten Maustaste an und haken Sie „Auf die Länge des Originals kürzen“ an.",
+  "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.": "Dieser Ersatz wird beim Schreiben auf die Länge des Sounds gekürzt, den er ersetzt. Seine Dateien für die Musikmodi werden ebenso gekürzt. Klicken Sie die Zeile mit der rechten Maustaste an, um den Haken zu entfernen."
 }

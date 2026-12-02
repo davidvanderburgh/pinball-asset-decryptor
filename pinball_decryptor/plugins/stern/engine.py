@@ -4720,6 +4720,8 @@ _TRIM_WARN_SAMPLES = 44100
 
 #: PAD-1741: why a build cuts a longer replacement when the user asked it to
 _CUT_WHY = "the Audio tab's \"Cut to the original's length\" is ticked"
+#: ... and when the user asked it for that one replacement only
+_CUT_ONE_WHY = "\"Cut to the original's length\" is ticked for it on the Audio tab"
 
 
 def _cut_to_original(assets_dir):
@@ -4737,7 +4739,40 @@ def _cut_to_original(assets_dir):
         return False
 
 
-def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
+def _cut_rels(assets_dir):
+    """PAD-1741: the replacements the project asks to cut one at a time (the Audio tab's
+    right-click "Cut to the original's length", ``"audio_cut_rels"`` in
+    ``.staged_changes.json``): their paths in the project, with forward slashes."""
+    if not assets_dir:
+        return set()
+    try:
+        from ...core import staged_changes as _sc
+        rels = (_sc.load(assets_dir) or {}).get("audio_cut_rels") or ()
+        return {str(r).replace("\\", "/") for r in rels if r}
+    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
+        return set()
+
+
+def _cut_idxs(assets_dir, audio_edits, rels=None):
+    """PAD-1741: the sounds in *audio_edits* (idx -> its file in the project) whose replacement
+    the project asks to cut on its own (:func:`_cut_rels`)."""
+    rels = _cut_rels(assets_dir) if rels is None else rels
+    if not rels:
+        return set()
+    out = set()
+    for idx, path in (audio_edits or {}).items():
+        rel = str(path)
+        if os.path.isabs(rel) and assets_dir:
+            try:
+                rel = os.path.relpath(rel, assets_dir)
+            except ValueError:
+                continue
+        if rel.replace("\\", "/") in rels:
+            out.add(idx)
+    return out
+
+
+def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log, why=_CUT_WHY):
     """PAD-1741: *grows* (:func:`_classify_audio_edits`, idx -> ``(room, wanted)``) under
     "Cut to the original's length": the ones left to grow.  A replacement of a song the game
     plays in parts, which plays in place of the whole song (PAD-1542, *song_rooms* ``{idx:
@@ -4761,12 +4796,12 @@ def _cut_audio_edits(grows, song_rooms, audio_edits, assets_dir, work, log):
                 cut[idx] = (room, want)
                 continue
             log("idx %d: the replacement (%.2f s) is cut to the whole song's %.2f s, which it "
-                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, _CUT_WHY),
+                "plays in place of: %s." % (idx, want / 44100.0, whole / 44100.0, why),
                 "info")
             want = whole
         kept[idx] = (room, want)
     if cut:
-        log(_trimmed_notice(cut, _CUT_WHY)[0], "info")
+        log(_trimmed_notice(cut, why)[0], "info")
     return kept
 
 
@@ -9378,6 +9413,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grow_places = None
                     _greads = None      # the staged bank's consumed map, once derived
                     _cut = _cut_to_original(assets_dir)     # PAD-1741
+                    _cut_rels_set = _cut_rels(assets_dir)   # ... one at a time
                     _song_rooms = {}    # PAD-1741: a replaced song's whole length
                     # PAD-1542: a replaced song's music plays in place of the
                     # whole song: the game's own other pieces of it drop out of
@@ -9400,6 +9436,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # PAD-1741: "Cut to the original's length"
                         _grows = _cut_audio_edits(_grows, _song_rooms, audio_edits,
                                                   assets_dir, work, log)
+                    elif _grows:
+                        # PAD-1741: ... ticked for a few replacements only
+                        _one = _cut_idxs(assets_dir, audio_edits, _cut_rels_set)
+                        _one = {i: g for i, g in _grows.items() if i in _one}
+                        if _one:
+                            _kept = _cut_audio_edits(_one, _song_rooms, audio_edits,
+                                                     assets_dir, work, log, why=_CUT_ONE_WHY)
+                            _grows = {i: g for i, g in _grows.items() if i not in _one}
+                            _grows.update(_kept)
                     # PAD-800: a shorter replacement ends at its own length
                     # on the terms a longer one keeps its whole length
                     _shorts = _shorter_audio_edits(
@@ -9578,7 +9623,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         audio_edits, grows, sound_mode_used = _sound_modes_grow(
                             assets_dir, params, audio_edits, grows, sound_modes,
                             log, longer_ok=_sm_long, longer_why=_sm_why,
-                            sites=desc_sites, seq_parts=_sm_parts,
+                            cut_rels=_cut_rels_set, sites=desc_sites, seq_parts=_sm_parts,
                             banks=_sm_bsongs)
                         _sm_grows = {int(u["host"]): grows[int(u["host"])]
                                      for u in sound_mode_used}
@@ -11672,10 +11717,14 @@ def _source_digest(assets_dir, path, scratch=None):
     unreadable."""
     from ...core import hashcache
     from ...core.checksums import md5_file
+    from . import sidx
     abs_path = os.path.abspath(str(path))
     if scratch:
         root = os.path.normcase(os.path.abspath(str(scratch))).rstrip(os.sep)
         if os.path.normcase(abs_path).startswith(root + os.sep):
+            known = sidx.known_md5(_lp(abs_path))     # PAD-1777: hashed already
+            if known is not None:
+                return known
             try:
                 return md5_file(_lp(abs_path))
             except OSError:
@@ -13683,7 +13732,7 @@ def _sound_plan_begin(assets_dir):
     (or no project folder) leaves every choice to be made afresh and keeps none."""
     import json
     _SOUND_PLAN.path = None
-    _SOUND_PLAN.prev = {"hosts": {}, "banks": []}
+    _SOUND_PLAN.prev = {"hosts": {}, "banks": [], "cats": []}
     _SOUND_PLAN.now = {"hosts": {}, "banks": []}
     if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
         return
@@ -13694,7 +13743,9 @@ def _sound_plan_begin(assets_dir):
         if d.get("rev") == _SOUND_PLAN_REV:
             _SOUND_PLAN.prev = {
                 "hosts": {str(k): [v[0], int(v[1])] for k, v in (d.get("hosts") or {}).items()},
-                "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []]}
+                "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []],
+                # (PAD-1783: each bank's number; a plan saved before it has none)
+                "cats": [int(c) for c in d.get("cats") or []]}
     except (OSError, ValueError, TypeError, AttributeError, LookupError):
         pass
 
@@ -13949,7 +14000,7 @@ def _bank_song_name(vb):
 
 
 def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer_ok=True,
-                      longer_why="", sites=(), seq_parts=(), banks=None):
+                      longer_why="", sites=(), seq_parts=(), banks=None, cut_rels=()):
     """PAD-494: every music mode's file, made into its slot's format and put in a HOST record
     (:func:`_sound_mode_host`) as a forced grow, left un-pointed. Returns ``(audio_edits, grows,
     used)``: *used* ``[{"rel", "slot", "mode", "host", "frames", "name", "idx", "level_ref",
@@ -14063,7 +14114,10 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             entry["song"] = {int(s): [int(i) for i in parts] for s, parts in song.items()}
         if bodies:
             entry["bodies"] = {int(s): [int(i) for i in parts] for s, parts in bodies.items()}
-        key = (slot, wav, db, None if longer_ok else room)
+        # PAD-1741: a slot whose replacement is cut on its own has its modes' files cut too
+        long_here = longer_ok and rel not in cut_rels
+        why_here = longer_why if not longer_ok else _CUT_ONE_WHY
+        key = (slot, wav, db, None if long_here else room)
         if not _SMo.is_turn(mode) and (modes.mode_turns.get(rel) or {}).get(mode):
             # PAD-638: a mode file with files in turn of its own: its record is its own (the
             # runtime turns that record's key), never shared with another mode's
@@ -14087,7 +14141,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                 "too %s." % (
                     who, ", ".join(map(str, sorted(bodies))), "s" if len(bodies) == 1 else "", what,
                     when), "info")
-        if (not longer_ok or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
+        if (not long_here or (_SMo.is_turn(mode) and not _SMo.is_attract(mode)
                                and not _SMo.is_shot(mode) and not _SMo.is_intro(mode)
                                and not _SMo.is_speak(mode) and not _SMo.is_aclip(mode))) and want > room \
                 and not _SMo.is_juke(mode):
@@ -14107,7 +14161,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                 who, what, want / 44100.0, "song's" if song else "slot's", room / 44100.0,
                 "the game plays it for as long as its sound"
                 if _SMo.is_turn(mode) and not _SMo.is_attract(mode) and not _SMo.is_shot(mode)
-                else longer_why or "longer replacements are off"), "info")
+                else why_here or "longer replacements are off"), "info")
             want = room
         ident = "sm|%s|%s|%s|%s" % (rel, mode, slot, os.path.basename(str(src)))
         host = _sound_mode_host(params, p, want, audio_edits, taken, parts=in_seq, ident=ident)
@@ -15606,6 +15660,32 @@ def _report_failed_copies(failed, counts, audio_mode, log, no_space=False):
     return (n_audio, n_video, n_image, n_text), audio_mode
 
 
+#: PAD-1777: where a build keeps ffprobe's answers for the next one
+#: (core.video.kept_probes), in the project's write cache
+KEPT_PROBES = os.path.join(".write_cache", "probes.json")
+
+
+def _build_scope(fn):
+    """*fn* (a build: ``fn(dest, assets_dir, ...)``) inside
+    :class:`core.video.kept_probes` on the project's :data:`KEPT_PROBES`, so a
+    build in a fresh app session does not run ffprobe again on every clip an
+    earlier build already measured (PAD-1777: 29 s of a Godzilla build), and
+    inside :class:`sidx.one_build`, so it hashes each staged file once."""
+    import functools
+
+    @functools.wraps(fn)
+    def build(*a, **k):
+        from ...core import video as _video
+        from . import sidx
+        assets_dir = k.get("assets_dir", a[1] if len(a) > 1 else None)
+        keep = (os.path.join(str(assets_dir), KEPT_PROBES)
+                if assets_dir and os.path.isdir(str(assets_dir)) else None)
+        with _video.kept_probes(keep), sidx.one_build():
+            return fn(*a, **k)
+    return build
+
+
+@_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 cancel=None, label=None, update=None, allow_empty=False):
     """Patch a copy of the card image at ``output_path`` with the user's edits
@@ -17782,6 +17862,7 @@ def device_partitions(device_path, partition_override=None, log=None):
     return linux_partitions_from_parts(parts_raw)
 
 
+@_build_scope
 def write_device(device_path, assets_dir, log=None, progress=None, cancel=None,
                  phase=None, partition_override=None):
     """Direct-SD twin of :func:`write_image`: patch the user's edits straight
@@ -20153,13 +20234,36 @@ class _ChainBodyCache:
         self.used = set()
         self.hits = 0
 
+    #: PAD-1777: md5s already taken in this run, ``{stamp: hexdigest}``: a
+    #: build asked again for image.bin, the game program and every kept
+    #: bank's wavs, 12 s of reading on Godzilla
+    _MD5S = {}
+    _MD5S_LOCK = threading.Lock()
+
     @staticmethod
     def _file_md5(path):
+        """The md5 of the file at *path*.  A file is read once for each
+        version of it (its identity, size and modified time) in a run; an
+        md5 is only kept when the file didn't change while it was read."""
+        from . import sidx as _sidx
+        stamp = _sidx._stamp(_lp(path))
+        memo = _ChainBodyCache._MD5S
+        if stamp is not None:
+            with _ChainBodyCache._MD5S_LOCK:
+                got = memo.get(stamp)
+            if got is not None:
+                return got
         h = hashlib.md5()
         with open(_lp(path), "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-        return h.hexdigest()
+        got = h.hexdigest()
+        if stamp is not None and _sidx._stamp(_lp(path)) == stamp:
+            with _ChainBodyCache._MD5S_LOCK:
+                if len(memo) >= 20000:
+                    memo.clear()
+                memo[stamp] = got
+        return got
 
     def key(self, where, row, window, wav_path, gain_db=None, loop=False,
             ref=None):
@@ -25039,8 +25143,13 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     "\n\nThe longer sounds together have to come to about %d MB less (about "
                     "%.1f minutes of stereo sound), best taken from the longest of them:\n%s"
                     % (-(-over // 10**6), over / float(_STEREO_BYTES_PER_MIN),
-                       "\n".join([_bank_words(g) for g in others_g] + [
-                           _bank_words([u]) + "  (this one)"])))
+                       "\n".join(w for _k, w in sorted(
+                           [((-SB.unit_bytes(g, stride), 1), _bank_words(g)) for g in others_g]
+                           # PAD-1797: and the longer sounds still to place that the sum counts (an
+                           # attract clip's song went unnamed, so its maker blamed the EQ)
+                           + [((-one_of[id(x)], 0 if x is u else 1),
+                               _bank_words([x]) + ("  (this one)" if x is u else ""))
+                              for x in longs[n:]])[:chans])))
             else:
                 what += " Shorten it, or make fewer of the card's other sounds longer."
             raise SoundRoomError(
@@ -25057,9 +25166,6 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     seen.add(e.idx)
                     one.append(e)
         groups.append(one)
-    if getattr(_SOUND_PLAN, "now", None) is not None:
-        from . import bank_reuse as _BR
-        _SOUND_PLAN.now["banks"] = [[list(_BR.unit_ident(u)) for u in g] for g in bank_units]
     sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units), reverse=True)
     live = sum(sizes[:chans])
     if mem_img + live > cap:
@@ -25097,7 +25203,25 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             "allows (the biggest %.1f MB, about %.1f minutes of stereo sound)."
             % (len(longs), limit // 10**6, one_of[id(longs[0])] / 1e6,
                one_of[id(longs[0])] / float(_STEREO_BYTES_PER_MIN)), "info")
-    cats = SB.next_category_ids(ids, on_card, len(groups))
+    # PAD-1783: each bank keeps the number the build before gave it (a sound's id is its
+    # bank's number and its record there), the new ones the lowest free
+    from . import bank_reuse as _BR
+    idents = [[list(_BR.unit_ident(u)) for u in g] for g in bank_units]
+    prev = getattr(_SOUND_PLAN, "prev", None) or {}
+    used = {int(i) for i in ids} | {int(c) for c in map(SB.category_of, on_card)
+                                    if c is not None}
+    cats = _BR.kept_categories(idents, prev.get("banks"), prev.get("cats"),
+                               lambda c: c not in used)
+    fresh = iter(SB.next_category_ids(list(used | {c for c in cats if c is not None}), (),
+                                      cats.count(None)) if None in cats else ())
+    cats = [c if c is not None else next(fresh) for c in cats]
+    order = sorted(range(len(groups)), key=lambda k: cats[k])
+    cats = [cats[k] for k in order]
+    groups = [groups[k] for k in order]
+    bank_units = [bank_units[k] for k in order]
+    if getattr(_SOUND_PLAN, "now", None) is not None:
+        _SOUND_PLAN.now["banks"] = [idents[k] for k in order]
+        _SOUND_PLAN.now["cats"] = list(cats)
     banks = list(zip(cats, groups))
     wavs = {i: audio_edits[i] for i in spilled}
     # PAD-779: a part a song in parts is copied with keeps the user's same-length file, or

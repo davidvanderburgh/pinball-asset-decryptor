@@ -163,3 +163,64 @@ def test_the_pinball_brothers_runtime_counts_before_any_video_mode_check():
     w = src.index("ph_any_out(fd, buf, n);")
     assert src.index("!C.ok || fd < 0", w) > w
     assert 'if (role == 1) ph_init(getenv("PADVM_DIR"));' in src
+
+
+# ---- Spike 1 (tools/padvm/s1/s1_health.h, inside the grown game program) ----
+
+S1_HARNESS = os.path.join(REPO, "tests", "padvm_s1_health_harness.c")
+
+
+def _s1(tmp_path, mode=None):
+    exe = str(tmp_path / "s1harness")
+    r = subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-o", exe, S1_HARNESS, "-lpthread"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([exe, str(tmp_path)] + ([mode] if mode else []), capture_output=True, text=True, timeout=60)
+    d = tmp_path / "padvm"
+    read = lambda n: (d / n).read_text() if (d / n).exists() else ""       # noqa: E731
+    return r, read("pad_health.log"), read("pad_crash.log")
+
+
+@needs_gcc
+def test_spike1_switch_edges_and_coil_fires(tmp_path):
+    r, health, _ = _s1(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "health: counting switches and coils, crash records on (2 from before)" in r.stderr
+    sw, co = _counts(health)
+    assert sw == {8 * 64 + 1: (1, 1), 10 * 64 + 8: (1, 0), 10 * 64 + 63: (1, 0)}   # the first read and before-start: none
+    assert co == {"902": (2, 1, 0), "A05": (1, 0, 0)}     # pulse, pulse, hold; the coil alone; odd/reads/replies not
+    assert re.search(r"^\[health\] \d{4}-\d\d-\d\d \d\d:\d\d:\d\d game pid \d+, up 60 s, switch edges 4, coil fires 4, "
+                     r"starts 0, crashes 2 \(this run 0\), cpu \d+\.\d s, max rss [1-9]\d* kB$", health, re.M)
+
+
+@needs_gcc
+def test_spike1_crash_record_then_the_games_own_handler(tmp_path):
+    r, health, crash = _s1(tmp_path, "chain")
+    assert r.returncode == 0, r.stderr
+    assert "health: our crash handler is back in front of the game's" in r.stderr
+    rec = crash.split("[crash]")[3]
+    assert "SIGSEGV, up 2 s" in rec and "  sent by another program, pid 4242" in rec
+    assert re.search(r"last switch edges: 500 \+513 500 -513 500 \+648 500 \+703\n", rec)
+    assert rec.endswith("  afterwards: the game's own handler returned\n")
+    assert "crashes 3 (this run 1)" in health                     # the file is written with the record
+
+
+@needs_gcc
+def test_spike1_a_crash_with_no_game_handler_still_ends_the_game(tmp_path):
+    r, _, crash = _s1(tmp_path, "raise")
+    assert r.returncode == -11                                    # the default SIGSEGV after the record
+    assert "  the game stopped itself on purpose (abort or a failed check)" in crash.split("[crash]")[3]
+
+
+def test_spike1_runtime_counts_where_the_game_reads_and_drives():
+    src = open(os.path.join(REPO, "tools", "padvm", "s1", "padvm_s1.c"), encoding="utf-8").read()
+    assert '#include "s1_health.h"' in src
+    assert "s1h_inputs(node, nodes[node], b, nodes_seen[node]);\n        memcpy(nodes[node], b, 8);" in src
+    assert src.count("s1h_tick();") == 2                          # both frame hooks: the packer and show_buffers_pdi
+    assert "    s1h_tx(tx);\n    return g_transfer(tx, rx);" in src
+    from pinball_decryptor.plugins.stern import spike1_video_modes as SV
+    wire = {"left": (8, 2), "right": (8, 3), "action": (1, 11), "hold": (8, 4), "hide": [], "ends": []}
+    assert "#define S1_TRANSFER 1" in SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire, {"transfer": True})
+    assert "#define S1_TRANSFER 0" in SV.data_header("nh", "NH", b"p", b"s", 0, [], (1, 0), wire)
+    plug = open(os.path.join(REPO, "pinball_decryptor", "plugins", "stern", "spike1_video_modes.py"), encoding="utf-8").read()
+    assert 'TRANSFER + "=pad_transfer"' in plug

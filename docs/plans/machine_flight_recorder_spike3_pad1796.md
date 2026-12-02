@@ -146,10 +146,7 @@ A recorder can only live where code of ours already runs on the machine. Where i
 code's own tick, as on JJP, and the files go next to the log it already keeps, so Grab logs needs no new path.
 None of these has a crash handler or a flight recorder today. Each is one landing, with its own rig proof.
 
-- **Spike 1** (`tools/padvm/s1/padvm_s1.c`, only on a card with a video mode). It runs once per frame on the
-  game's display thread and already reads the node-board switch bytes. Switch edges and a crash record (a
-  SIGSEGV handler that chains to the game's) can go there. It has no coil view: coil counts would need a hook
-  on the node-board output call. Files go next to `padvm/padvm.log`.
+- **Spike 1: done (landing 6, below).**
 - **Spooky, Unity titles: done (landing 5, below).**
 - **Spooky, Looney Tunes** (`godot/pad_modes.gd` and `padgd.c`). Switch counts come from `Warden.sw_active`;
   the crash handler goes in `padgd.c`. Files go to `/game/tmp/`.
@@ -279,3 +276,39 @@ both flipper buttons, then a SIGSEGV sent to the player after 145 s.
   served and the flippers' end-of-stroke switches the board closes itself.
 - **Crash record:** `SIGSEGV, up 145 s, sent by another program, pid …`, with the last 16 switch edges. Unity's
   handler logged "Caught fatal signal", handed back, and the player died.
+
+## Spike 1 (landing 6)
+
+PAD's code on a Spike 1 machine is the video mode linked into the game program itself (`tools/padvm/s1/padvm_s1.c`,
+grown in by `s1grow.py`), so it runs only on a card with a video mode. The counts are in a new
+`tools/padvm/s1/s1_health.h`. Like the rest of that code it is freestanding: every outside call is one the game
+program already has, linked by name. The game has no `strftime` or `getrusage`, so the time stamp is built by hand,
+CPU time comes from the process clock and peak memory from `/proc/self/status`. All seven Spike 1 cards in the
+library have every call it needs.
+
+- **Switches.** The node-board switch bytes `sys_node_board_device_switch_update_inputs` hands on, before the play's
+  buttons are hidden from the game: what the switches really did. A switch is `node * 64 + index`, the switch
+  map's "node,index".
+- **Coils.** A new hook on `NODEBUS_TransferMessage`, every request to the node boards. Command 0x40 with its whole
+  setting is a pulse, or a hold when it has a hold power and no end. 0x40 with only the coil fires it on the setting
+  it was given. This is how the rig's own `nodebus.py` reads the wire. A coil is `(node << 8) | index` in hex.
+  The node boards' own flipper and sling fires never cross the wire, so they are not counted.
+- **Crashes.** A SIGSEGV, SIGBUS, SIGILL, SIGFPE or SIGABRT handler that writes the record and then chains to the
+  game's own, put back in front of the game's every 2 s. With no game handler the default ends the game as before.
+- **Time.** All of it rides the display thread's every frame. The file is written every 60 s.
+- **Files** go next to `padvm/padvm.log`: `padvm/pad_health.log` and `padvm/pad_crash.log`.
+
+Tests: `tests/padvm_s1_health_harness.c` runs the header under Linux libc with the clock in hand (switch edges, the
+coil shapes, the file, the handler put back, chained and a real SIGSEGV), in `tests/test_padvm_health.py`.
+
+### Rig proof: Game of Thrones LE 1.37 with Night Harbour, hidden and muted (`c:\tmp\pad1796\s1out\rig`)
+
+The rig's node-bus log (`S1_NB_LOG`) is its own record of every switch read and coil request. Coin, Start, then 5
+rounds of taps on 8 switches, then a SIGSEGV sent to the game after 142 s. `s1compare.py` holds the health file
+against the log, cut at the game's reboot after the crash.
+
+- **All 54 coils equal the wire** (196 pulses and holds) and **all 12 switches equal the wire** (93 edges), on and
+  off; each tapped switch reads 5 on, 5 off. 0 differences.
+- **Crash record:** `SIGSEGV, up 142 s, sent by another program`, with the last 16 switch edges. Game of Thrones
+  has no SIGSEGV handler of its own, so the game died and the rig's loop started it again; its first line then read
+  "crash records on (1 from before)".

@@ -26,6 +26,9 @@
  *
  * The video mode itself (its pack, its pictures at 1/8 for the dots, its bands, the title's switches) is compiled in
  * from s1_data.h, which plugins/stern/spike1_video_modes.py writes.
+ *
+ * It also keeps the machine's health counts and crash record (PAD-1796, s1_health.h): padvm/pad_health.log and
+ * padvm/pad_crash.log, with NODEBUS_TransferMessage turned into a call of ours (pad_transfer) to count the coils.
  */
 #include <stdint.h>
 #include "vm_engine.h"
@@ -105,6 +108,8 @@ static int64_t now_ms(void)
     g_clock(1 /* CLOCK_MONOTONIC */, &t);
     return (int64_t)t.s * 1000 + t.ns / 1000000;
 }
+
+#include "s1_health.h"           /* PAD-1796: health counts and crash records */
 
 /* ---- the switches the play reads: (node, index), active low ---- */
 typedef struct { int node, idx; } sw_t;
@@ -358,6 +363,7 @@ void pad_show_pdi(unsigned a, unsigned b)
 {
     static int ready;
     if (!ready) { load_set(); ready = 1; SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); }
+    s1h_tick();
     tick();
     g_show_pdi(a, b);                                    /* the game packs its own frame first */
     if (playing && have_dots) {
@@ -371,6 +377,7 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
 {
     static int ready;
     if (!ready) { load_set(); ready = 1; SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); }
+    s1h_tick();
     tick();
     if (playing && have_dots) {
         frames++;
@@ -393,6 +400,7 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
                 if (now && (!was || !nodes_seen[node])) presses[k]++;
             }
         int lane_was = closed(SW_HOLD);
+        s1h_inputs(node, nodes[node], b, nodes_seen[node]);
         memcpy(nodes[node], b, 8);
         nodes_seen[node] = 1;
         if (SW_HOLD.node == node && closed(SW_HOLD) != lane_was) {
@@ -420,6 +428,7 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
 void pad_game_start(void)
 {
     in_game = 1;
+    s1h_starts++;
     SAY("%s: a game starts", S1_SLUG);
     g_game_start();
 }
@@ -444,5 +453,15 @@ void pad_auto_plunger(unsigned char a, unsigned char b, unsigned char c)
         return;
     }
     g_auto_plunger(a, b, c);
+}
+#endif
+
+#if S1_TRANSFER
+/* every request to the node boards: its coil fires counted (s1h_tx), then the game's own call */
+extern int g_transfer(const unsigned char *tx, unsigned char *rx) __asm__("_Z23NODEBUS_TransferMessagePKhPh");
+int pad_transfer(const unsigned char *tx, unsigned char *rx)
+{
+    s1h_tx(tx);
+    return g_transfer(tx, rx);
 }
 #endif

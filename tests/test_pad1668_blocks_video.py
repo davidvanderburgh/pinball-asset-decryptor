@@ -181,7 +181,7 @@ def _desk_play(desk, bot, *more, video_modes="2"):
     env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), HARNESS_VIDEO_MODES=video_modes)
     try:
         log = subprocess.run([desk["exe"], "new_game", "secs", "1", "event", "ball_start", "secs", "1",
-                              "shot", "Right scoop", "secs", "70"] + [str(a) for a in more],
+                              "shot", "Right scoop", "scoop", "secs", "70"] + [str(a) for a in more],   # PAD-1785: it settles
                              capture_output=True, text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
     finally:
         for n in (".replay", ".inputs"):
@@ -244,7 +244,7 @@ def test_desk_a_mode_finishing_plays_it_and_still_hears_how_it_went(desk, tmp_pa
                         os.path.join(proj, "modes", P.VIDEO, P.VIDEO + ".c"),
                         os.path.join(proj, "modes", P.BLOCKS, P.BLOCKS + ".c")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-2000:]
-    log = subprocess.run([exe, "new_game", "secs", "1", "shot", "Right scoop", "secs", "70"], capture_output=True,
+    log = subprocess.run([exe, "new_game", "secs", "1", "shot", "Right scoop", "scoop", "secs", "70"], capture_output=True,
                          text=True, timeout=300, env=dict(os.environ, HARNESS_DUMP=str(desk["dump"])),
                          cwd=str(tmp_path)).stdout
     assert "FINISHED: the video mode next" in log

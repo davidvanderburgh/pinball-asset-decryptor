@@ -285,7 +285,8 @@ def test_the_tick_reads_the_buttons_before_the_modes_and_keeps_the_screen_game()
     assert "if (sg_owner) return;" in _lift(rt, "static void launch_tick(void)\n{")
     assert "sg_fl" in _lift(rt, "static unsigned long fl_query(unsigned long id, unsigned long args")
     scoop = _lift(rt, "static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)\n{")
-    assert "(sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)" in scoop and "|| sg_owner)) {" in scoop
+    assert "(sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)" in scoop and "|| sg_owner\n               || sg_waits())) {" in scoop
+    assert "&& !sg_waits())" in scoop           # PAD-1785: a mode waiting for the ball has one that settles held
 
 
 def test_the_test_mode_builds_with_build_mode_sh(tmp_path):

@@ -13738,7 +13738,7 @@ def _sound_plan_begin(assets_dir):
     (or no project folder) leaves every choice to be made afresh and keeps none."""
     import json
     _SOUND_PLAN.path = None
-    _SOUND_PLAN.prev = {"hosts": {}, "banks": []}
+    _SOUND_PLAN.prev = {"hosts": {}, "banks": [], "cats": []}
     _SOUND_PLAN.now = {"hosts": {}, "banks": []}
     if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
         return
@@ -13749,7 +13749,9 @@ def _sound_plan_begin(assets_dir):
         if d.get("rev") == _SOUND_PLAN_REV:
             _SOUND_PLAN.prev = {
                 "hosts": {str(k): [v[0], int(v[1])] for k, v in (d.get("hosts") or {}).items()},
-                "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []]}
+                "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []],
+                # (PAD-1783: each bank's number; a plan saved before it has none)
+                "cats": [int(c) for c in d.get("cats") or []]}
     except (OSError, ValueError, TypeError, AttributeError, LookupError):
         pass
 
@@ -25204,9 +25206,6 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     seen.add(e.idx)
                     one.append(e)
         groups.append(one)
-    if getattr(_SOUND_PLAN, "now", None) is not None:
-        from . import bank_reuse as _BR
-        _SOUND_PLAN.now["banks"] = [[list(_BR.unit_ident(u)) for u in g] for g in bank_units]
     sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units), reverse=True)
     live = sum(sizes[:chans])
     if mem_img + live > cap:
@@ -25244,7 +25243,25 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             "allows (the biggest %.1f MB, about %.1f minutes of stereo sound)."
             % (len(longs), limit // 10**6, one_of[id(longs[0])] / 1e6,
                one_of[id(longs[0])] / float(_STEREO_BYTES_PER_MIN)), "info")
-    cats = SB.next_category_ids(ids, on_card, len(groups))
+    # PAD-1783: each bank keeps the number the build before gave it (a sound's id is its
+    # bank's number and its record there), the new ones the lowest free
+    from . import bank_reuse as _BR
+    idents = [[list(_BR.unit_ident(u)) for u in g] for g in bank_units]
+    prev = getattr(_SOUND_PLAN, "prev", None) or {}
+    used = {int(i) for i in ids} | {int(c) for c in map(SB.category_of, on_card)
+                                    if c is not None}
+    cats = _BR.kept_categories(idents, prev.get("banks"), prev.get("cats"),
+                               lambda c: c not in used)
+    fresh = iter(SB.next_category_ids(list(used | {c for c in cats if c is not None}), (),
+                                      cats.count(None)) if None in cats else ())
+    cats = [c if c is not None else next(fresh) for c in cats]
+    order = sorted(range(len(groups)), key=lambda k: cats[k])
+    cats = [cats[k] for k in order]
+    groups = [groups[k] for k in order]
+    bank_units = [bank_units[k] for k in order]
+    if getattr(_SOUND_PLAN, "now", None) is not None:
+        _SOUND_PLAN.now["banks"] = [idents[k] for k in order]
+        _SOUND_PLAN.now["cats"] = list(cats)
     banks = list(zip(cats, groups))
     wavs = {i: audio_edits[i] for i in spilled}
     # PAD-779: a part a song in parts is copied with keeps the user's same-length file, or

@@ -87,6 +87,7 @@ static int nvmodes;
 static vm_engine vme;
 static struct {
     volatile int on;
+    volatile int waiting;                /* PAD-1785: begun, the flippers the player's until a holder has the ball */
     pm_t *m; vmode_t *v;
     long began, t0, last_check, last_search, stat_t;
     unsigned long steps, stat_steps, behind, max_n, nchg, draws;
@@ -162,8 +163,8 @@ static long vm_read_file(const char *path, void *buf, long cap)
 
 /* ---- loading: the .mode key, its vmcfg and pack ------------------------------------------------------------------ */
 static vmode_t *vm_of(const pm_t *m) { return m->vm_idx > 0 ? &vmodes[m->vm_idx - 1] : NULL; }
-static int vm_playing(const pm_t *m) { return vmp.on && vmp.m == m; }
-static int vmp_on_any(void) { return vmp.on; }
+static int vm_playing(const pm_t *m) { return vmp.on && !vmp.waiting && vmp.m == m; }
+static int vmp_on_any(void) { return vmp.on && !vmp.waiting; }
 
 static void vmj_key(pm_t *m, const char *k, const char *v)
 {
@@ -582,8 +583,9 @@ static void *vm_pick_holder(vmode_t *v)
     vmp.holder_name[0] = 0; vmp.holder_coil = NULL; vmp.holder_kicker = 0; vmp.kicks_kept = 0; vmp.kick_n = 0;
     if (!strcmp(v->hold, "none")) return NULL;
     for (int i = 0; i < vm_nholders; i++)
-        if (*v->hold ? !strcmp(vm_holders[i].name, v->hold)
-                     : (vm_last_sw >= 0 && now_ms() - vm_last_sw_at < 3000 && !strcmp(vm_holders[i].sw, wsw[vm_last_sw].name))) {
+        if ((!*v->hold || !strcmp(vm_holders[i].name, v->hold))
+            && ((*v->hold && !*vm_holders[i].sw)   /* a named holder with no switch: taken as holding it, as before */
+                || (vm_last_sw >= 0 && now_ms() - vm_last_sw_at < 3000 && !strcmp(vm_holders[i].sw, wsw[vm_last_sw].name)))) {
             snprintf(vmp.holder_name, sizeof vmp.holder_name, "%s", vm_holders[i].name);
             vmp.holder_coil = vm_holders[i].coil_o;
             vmp.holder_kicker = vm_holders[i].kicker;
@@ -592,7 +594,9 @@ static void *vm_pick_holder(vmode_t *v)
     return NULL;
 }
 
-/* the mode has just started (start_mode, the game's proc thread): the play begins */
+static long vm_go_seed, vm_go_level;
+static void vm_go(vmode_t *v);
+/* the mode has just started (start_mode, the game's proc thread): the play begins, or waits for its ball */
 static void vm_begin(pm_t *m)
 {
     vmode_t *v = vm_of(m);
@@ -615,8 +619,28 @@ static void vm_begin(pm_t *m)
     vmp.bed = -1;
     { char p[600]; snprintf(p, sizeof p, "%s/swprobe", vm_dir()); vmp.probe = !access(p, F_OK); }
     vm_last.m = m; vm_last.outcome = -1; vm_last.score = vm_last.paid = 0;
-    /* the ball held, the flippers dead, the ball search waiting */
+    vm_go_seed = seed; vm_go_level = level;
     vmp.holder = vm_pick_holder(v);
+    vmp.on = 1;
+    if (!vmp.holder && strcmp(v->hold, "none") && vm_nholders) {
+        /* PAD-1785: started with the ball rolling (a mode's award, a chain, Start mode now): the flippers stay the
+         * player's and the game plays on until the ball lands in a holder (vm_ball_came), then the play begins */
+        vmp.waiting = 1;
+        lg("vm %s: waits for the ball (it is in play): the flippers stay the player's until it lands in %s", v->slug,
+           *v->hold ? v->hold : "a ball holder");
+        return;
+    }
+    vm_go(v);
+}
+
+/* the ball held, the flippers dead, the ball search waiting: the play from now */
+static void vm_go(vmode_t *v)
+{
+    long seed = vm_go_seed, level = vm_go_level;
+    pm_t *m = vmp.m;
+    long waited = now_ms() - vmp.began;
+    vmp.waiting = 0;
+    vmp.began = vmp.t0 = vmp.stat_t = vmp.last_check = vmp.last_search = now_ms();
     if (vmp.holder && !vmp.holder_kicker && vm_bh_hold) vm_bh_hold(vmp.holder);   /* a kicker: its kick gate keeps it */
     vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
     vmp.flippers_off = 0;
@@ -624,7 +648,6 @@ static void vm_begin(pm_t *m)
     vm_edges(1);
     if (vm_search_pause) vm_search_pause();
     if (v->pay_start > 0) { mode_score(m, v->pay_start); m->total += v->pay_start; }
-    vmp.on = 1;
     m->music = v->quiet_se;                   /* quiet until the engine's first music cue: a bed begins from quiet */
     if (update_music_fn) music_reconsider("a video mode began");
     lg("vm %s: begins - %s, seed %ld level %ld, %d phase(s), %d picture file(s); ball %s; flippers %s; third button %s; %s",
@@ -632,6 +655,16 @@ static void vm_begin(pm_t *m)
        vmp.holder ? vmp.holder_name : *v->hold && strcmp(v->hold, "none") ? "NOT held (no such ball holder)" : "not held (no ball holder started it)",
        vmp.flippers_off ? "off" : "LIVE (no jjpe_flippers_active)", v->action,
        vmp.replay ? "buttons from the replay" : "the cabinet's buttons");
+    if (waited > 50) lg("vm %s: the play starts %ld ms after it began, the ball in %s", v->slug, waited, vmp.holder_name);
+}
+
+/* PAD-1785: a switch while a play waits for its ball (on_switch, mu held): a holder's starts the play there */
+static void vm_ball_came(int si)
+{
+    (void)si;                             /* on_switch has made it vm_last_sw */
+    if (!vmp.on || !vmp.waiting || !in_game()) return;
+    vmp.holder = vm_pick_holder(vmp.v);
+    if (vmp.holder) vm_go(vmp.v);
 }
 
 static void vm_clip_sound(int clip, int on);
@@ -640,6 +673,13 @@ static void vm_finish(const char *why, int outside)
 {
     if (!vmp.on) return;
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
+    if (vmp.waiting) {                    /* PAD-1785: nothing of the play began */
+        vmp.waiting = 0; vmp.on = 0;
+        m->ended_at = now_ms() | 1;
+        vm_last.outcome = -1;
+        lg("vm %s: not played - %s while it waited for the ball (the flippers were never off)", v->slug, why);
+        return;
+    }
     vm_say_end(why);
     vmp.on = 0;
     m->ended_at = now_ms() | 1;           /* its cooldown from now: the frame hook that marks a mode's end may be late */
@@ -694,7 +734,7 @@ static void vm_watch(void)
 /* the third button's switch dispatch (its wrapper): while a play is on, the play's and not the game's */
 static int vm_swallow(int si, unsigned a)
 {
-    if (si != vmp.act_si || !vmp.on) return 0;
+    if (si != vmp.act_si || !vmp.on || vmp.waiting) return 0;
     vmp.act_calls++;
     if (vmp.edges) vmp.act_down = !vmp.act_down;     /* a press, then its release, then the next press... */
     else vmp.act_down = 1;
@@ -864,7 +904,7 @@ static void vm_swprobe(void)
 /* the mode's own run proc (mode_tick, the game's proc thread) */
 static void vm_tick(pm_t *m)
 {
-    if (!vmp.on || vmp.m != m) return;
+    if (!vmp.on || vmp.waiting || vmp.m != m) return;
     vmode_t *v = vmp.v;
     long now = now_ms();
     if (m->paused) { vmp.t0 = now - (long)(vmp.steps * 1000ul / 60ul); return; }   /* a game mode has the floor: not owed */
@@ -973,6 +1013,7 @@ static void vm_frame(pm_t *m)
     vmode_t *v = vm_of(m);
     if (!v || !vmp.on || vmp.m != m) return;
     vm_upload(v);
+    if (vmp.waiting) return;              /* PAD-1785: the pictures load while it waits for the ball, nothing drawn */
     if (vmp.clip_kill && vmp.clip_v) {             /* a clip that ended or was replaced: off the glass, its texture freed */
         pthread_mutex_lock(&vm_mu);
         struct video *c = vmp.clip_v;

@@ -80,7 +80,7 @@ def test_the_stern_builds_keep_them_in_the_project(tmp_path, monkeypatch):
     calls = _counting_probe(monkeypatch)
     (clip,) = _clips(tmp_path, 1)
 
-    @engine._keeps_probes
+    @engine._build_scope
     def build(dest, assets_dir, log=None):
         return video.detect_video_info(clip).width
 
@@ -91,3 +91,26 @@ def test_the_stern_builds_keep_them_in_the_project(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert engine.write_image.__wrapped__.__name__ == "write_image"
     assert engine.write_device.__wrapped__.__name__ == "write_device"
+
+
+# -- each staged file hashed once for the manifest ---------------------------------
+
+def test_a_build_hashes_each_staged_file_once(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import sidx
+    reads = []
+    real = sidx._hash_file
+    monkeypatch.setattr(sidx, "_hash_file", lambda p, c: reads.append(p) or real(p, c))
+    f = tmp_path / "staged.bin"
+    f.write_bytes(b"abc" * 1000)
+    want = sidx.digests(f.read_bytes())
+    with sidx.one_build():
+        assert sidx.digests_file(str(f)) == want
+        assert sidx.digests_file(str(f)) == want
+        assert len(reads) == 1
+        f.write_bytes(b"xyz" * 1001)                 # rewritten: hashed again
+        assert sidx.digests_file(str(f)) == sidx.digests(f.read_bytes())
+        assert len(reads) == 2
+    sidx.digests_file(str(f))                        # outside a build: always read
+    sidx.digests_file(str(f))
+    assert len(reads) == 4
+    assert sidx._BUILD_MEMOS == []

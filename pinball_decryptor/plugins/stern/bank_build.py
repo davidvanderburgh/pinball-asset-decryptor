@@ -33,7 +33,6 @@ maps it.
 import collections
 import os
 import struct
-import threading
 from dataclasses import dataclass
 
 from ...core.longpath import ext as _lp
@@ -807,58 +806,6 @@ def compose_descriptor(template, key8, duration, music):
     return bytes(plain)
 
 
-#: PAD-1777: what :func:`write_bank_tables` reads off the plain emulator, the
-#: same for every bank of a build: ``{(game, image.bin, window): (resolver,
-#: out, mask, xor, vf2)}``, each file by its path, size and modification time
-_TABLE_PROBES = {}
-_TABLE_PROBES_LOCK = threading.Lock()
-
-
-def _file_stamp(path):
-    """*path*'s ``(path, size, mtime_ns)``, or None when it can't be read."""
-    try:
-        st = os.stat(_lp(path))
-    except (OSError, TypeError, ValueError):
-        return None
-    return (os.path.normcase(os.path.abspath(str(path))), st.st_size, st.st_mtime_ns)
-
-
-def _table_probe(gr_path, img_path, window):
-    """``(resolver, out, mask, xor, vf2)`` for :func:`write_bank_tables`: the
-    game's descriptor resolver and its answer buffer, its keystream rule
-    (:func:`resolver_rule`) and *window* bytes of its keystream, read off a
-    booted plain emulator.  None of it depends on the bank, so a build of 31
-    banks booted the emulator and measured the rule 31 times over, 14 s of an
-    unchanged Godzilla build (PAD-1777); it is now measured once for each
-    game and image.bin, and again as soon as either file changes."""
-    from .spike2 import sfx_names as SN
-    from .spike2.emulator import Spike2Emu
-    key = (_file_stamp(gr_path), _file_stamp(img_path), int(window))
-    if None in key:
-        key = None                  # a file that can't be stamped is never kept
-    with _TABLE_PROBES_LOCK:
-        got = _TABLE_PROBES.get(key) if key else None
-        if got is not None:
-            return got
-        emu = Spike2Emu(gr_path, img_path)
-        try:
-            emu.boot()
-            resolver, out = SN._find_resolver(emu)
-            if resolver is None:
-                raise RuntimeError("the game's descriptor resolver could not be located, so the "
-                                   "sound bank's play tables cannot be written")
-            mask, xor = resolver_rule(emu, resolver, out, img_path)
-            vf2 = bytes(emu.mu.mem_read(emu.VF2_VA, int(window)))
-        finally:
-            emu.close()
-        if len(_TABLE_PROBES) >= 8:
-            _TABLE_PROBES.clear()
-        got = (resolver, out, mask, xor, vf2)
-        if key:
-            _TABLE_PROBES[key] = got
-        return got
-
-
 def write_bank_tables(gr_path, img_path, bank_path, cat, places, rows, carriers, durations,
                       music_idx, log, stride=None, given=None, desc_slot=SB.DESC_SLOT):
     """Write the fragment table and the descriptors into the staged bank for
@@ -875,12 +822,24 @@ def write_bank_tables(gr_path, img_path, bank_path, cat, places, rows, carriers,
     in place to its end.  Returns ``{new_idx: (sid, plain, ks)}`` for
     :func:`verify_tables`."""
     from . import engine as E
+    from .spike2 import sfx_names as SN
+    from .spike2.emulator import Spike2Emu
     if stride is None:
         with open(_lp(img_path), "rb") as f:
             stride = SB.fragment_stride(f.read(0x100))
     by_new = {r["idx"]: r for r in rows}
-    resolver, out, mask, xor, vf2 = _table_probe(
-        gr_path, img_path, SB.VF2_WINDOW + max(SB.DESC_SLOT, int(desc_slot)))
+    emu = Spike2Emu(gr_path, img_path)
+    try:
+        emu.boot()
+        resolver, out = SN._find_resolver(emu)
+        if resolver is None:
+            raise RuntimeError("the game's descriptor resolver could not be located, so the sound "
+                               "bank's play tables cannot be written")
+        mask, xor = resolver_rule(emu, resolver, out, img_path)
+        vf2 = bytes(emu.mu.mem_read(emu.VF2_VA, SB.VF2_WINDOW + max(SB.DESC_SLOT,
+                                                                    int(desc_slot))))
+    finally:
+        emu.close()
     descs = {n: bytes(d) for n, d in (given or {}).items()}
     whole = None
     for pl in places:

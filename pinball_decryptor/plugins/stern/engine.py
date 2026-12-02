@@ -15610,25 +15610,27 @@ def _report_failed_copies(failed, counts, audio_mode, log, no_space=False):
 KEPT_PROBES = os.path.join(".write_cache", "probes.json")
 
 
-def _keeps_probes(fn):
+def _build_scope(fn):
     """*fn* (a build: ``fn(dest, assets_dir, ...)``) inside
     :class:`core.video.kept_probes` on the project's :data:`KEPT_PROBES`, so a
     build in a fresh app session does not run ffprobe again on every clip an
-    earlier build already measured (PAD-1777: 29 s of a Godzilla build)."""
+    earlier build already measured (PAD-1777: 29 s of a Godzilla build), and
+    inside :class:`sidx.one_build`, so it hashes each staged file once."""
     import functools
 
     @functools.wraps(fn)
     def build(*a, **k):
         from ...core import video as _video
+        from . import sidx
         assets_dir = k.get("assets_dir", a[1] if len(a) > 1 else None)
         keep = (os.path.join(str(assets_dir), KEPT_PROBES)
                 if assets_dir and os.path.isdir(str(assets_dir)) else None)
-        with _video.kept_probes(keep):
+        with _video.kept_probes(keep), sidx.one_build():
             return fn(*a, **k)
     return build
 
 
-@_keeps_probes
+@_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 cancel=None, label=None, update=None, allow_empty=False):
     """Patch a copy of the card image at ``output_path`` with the user's edits
@@ -17805,7 +17807,7 @@ def device_partitions(device_path, partition_override=None, log=None):
     return linux_partitions_from_parts(parts_raw)
 
 
-@_keeps_probes
+@_build_scope
 def write_device(device_path, assets_dir, log=None, progress=None, cancel=None,
                  phase=None, partition_override=None):
     """Direct-SD twin of :func:`write_image`: patch the user's edits straight

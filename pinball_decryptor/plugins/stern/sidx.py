@@ -28,6 +28,7 @@ enforced integrity word.
 
 import hashlib
 import hmac
+import os
 import struct
 
 # Global Spike 2 SIDX manifest HMAC-SHA1 key (16 bytes).
@@ -115,14 +116,55 @@ def digests(data):
             hashlib.md5(data).digest())
 
 
+#: PAD-1777: the open :class:`one_build` memos, ``{(path, size, mtime_ns):
+#: (hmac, md5)}``; outside a build there are none and every file is hashed
+_BUILD_MEMOS = []
+
+
+class one_build:
+    """For the length of one card build, :func:`digests_file` hashes a file
+    once: the build hashes every grown and staged file for its own manifest
+    edits and again when it writes the new manifest (8 s of an unchanged
+    Godzilla build).  A file is known by its path, size and modification
+    time, so one rewritten in between is hashed again."""
+
+    def __enter__(self):
+        _BUILD_MEMOS.append({})
+        return self
+
+    def __exit__(self, *exc):
+        _BUILD_MEMOS.pop()
+        return False
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    return (os.path.normcase(os.path.abspath(os.fspath(path))), st.st_size, st.st_mtime_ns)
+
+
 def digests_file(path, chunk=1 << 20):
     """:func:`digests` streamed from a file on disk.
 
     A size-neutral write already holds its replacement in memory, but a
     resizing one (Partition Explorer's Replace) hands the file to the ext4
     driver without ever reading it, and that file can be any size — so its
-    record is hashed off the disk rather than pulled into RAM.
+    record is hashed off the disk rather than pulled into RAM.  Inside
+    :class:`one_build` a file already hashed is not read again.
     """
+    memo = _BUILD_MEMOS[-1] if _BUILD_MEMOS else None
+    key = _stamp(path) if memo is not None else None
+    if key is not None and key in memo:
+        return memo[key]
+    got = _hash_file(path, chunk)
+    if key is not None and _stamp(path) == key:     # unchanged while it was read
+        memo[key] = got
+    return got
+
+
+def _hash_file(path, chunk):
     h = hmac.new(SIDX_KEY, digestmod=hashlib.sha1)
     m = hashlib.md5()
     with open(path, "rb") as f:

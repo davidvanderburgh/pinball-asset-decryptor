@@ -157,9 +157,7 @@ None of these has a crash handler or a flight recorder today. Each is one landin
   only the UART monitor. Counts could go there as a `[health]` line once a minute. That is useful only with a
   serial cable attached, so it is low value. Leave it unless asked.
 - **American Pinball: done (landing 7, below).**
-- **Dutch Pinball** (`tools/padvm/padvm_proc.py` in the game's frozen Python 2.7, and `padvm_py.c`). This runs only
-  while a video mode is installed. The same procgame hooks as American Pinball, in the rules' process
-  (MainProcess) only.
+- **Dutch Pinball: done (landing 8, below).**
 - **Chicago Gaming** (`plugins/cgc/vm_cgc_runtime.h`, per frame on emumm's main loop). It reads switches by WPC
   number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
   somewhere that survives a reboot (the game folder) to be any use after a crash.
@@ -344,4 +342,27 @@ past the 60 s file, then sent SIGSEGV.
 - **Crash record:** `SIGSEGV, up 131 s, sent by another program`, with the last 16 switch edges. The game's own
   SIGSEGV handler (pygame's) then hung the game until the rig stopped it. That handler is the game's and runs
   the same without us.
+
+## Dutch Pinball (landing 8)
+
+The Big Lebowski's `dp` framework is procgame's own copy under other names: it has no `procgame` module.
+`padvm_proc.py`'s Health takes `dp.main.Main.process_event` for switches and `dp.driver.Driver` for coils, with the
+game's coils on `Main.instance`. It counts in the rules' process only (the screen is a forked child). The same
+`padvm_py.so` the machine already preloads keeps the counts; the files go in the video mode's folder, next to
+`padvm.log`. This runs only where a video mode of ours is installed.
+
+- **Once per call.** dp's `patter` goes through `schedule`, so a Driver call made from inside another is not
+  counted again (the first proof run had held coils at double the board's count).
+- **The library by its path.** The frozen game's ctypes would not open the preloaded library by `None`, so Health
+  also opens it by the path the process mapped it from (`/proc/self/maps`).
+
+### Proof (The Big Lebowski 1.15, hidden and muted, slot 6)
+
+The rig's other instrument: a proof-only block in the rig's copy of `padvm_proc.py` logs every driver call dp's
+FakePinPROC takes, and every switch event its keyboard layer hands the game (where the rig's presses come in).
+Coined, started, tapped switches, waited past the 60 s file, then sent SIGSEGV to the rules' process.
+
+- **All 28 coils that fired equal the board** (145 pulses and holds), and **all 8 switches equal it** (37 edges),
+  on and off. 0 differences. The game has 64 coils.
+- **Crash record:** `SIGSEGV, up 120 s, sent by another program`, with the last 16 switch edges; the game ended.
 

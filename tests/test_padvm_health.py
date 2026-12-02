@@ -227,8 +227,8 @@ def test_spike1_runtime_counts_where_the_game_reads_and_drives():
 
 
 # ------------------------------------------------------------------------------------- American Pinball (procgame)
-def _proc_health(monkeypatch, tmp_path):
-    """padvm_proc.py's Health on stand-in procgame modules, feeding a stand-in padvm_py.so."""
+def _proc_health(monkeypatch, tmp_path, dp=False):
+    """padvm_proc.py's Health on stand-in procgame (or dp) modules, feeding a stand-in padvm_py.so."""
     import sys
     import types
     calls = []
@@ -257,7 +257,8 @@ def _proc_health(monkeypatch, tmp_path):
             pass
 
         def patter(self, on_time=10, off_time=10, original_on_time=0, now=True):
-            pass
+            if dp:                                         # dp's patter goes through schedule
+                self.schedule(0xFF, 0, now)
 
         def pulsed_patter(self, on_time=10, off_time=10, run_time=0, now=True):
             pass
@@ -268,14 +269,23 @@ def _proc_health(monkeypatch, tmp_path):
         def enable(self):
             self.schedule(0xFFFFFFFF, 0, True)
 
-    game_mod = types.ModuleType("procgame.game")
-    game_mod.GameController = GameController
-    items = types.ModuleType("procgame.game.gameitems")
-    items.Driver = Driver
-    game_mod.gameitems = items
-    pg = types.ModuleType("procgame")
-    pg.game = game_mod
-    for k, v in (("procgame", pg), ("procgame.game", game_mod), ("procgame.game.gameitems", items)):
+    if dp:
+        main, drv = types.ModuleType("dp.main"), types.ModuleType("dp.driver")
+        main.Main, drv.Driver = GameController, Driver
+        top = types.ModuleType("dp")
+        top.main, top.driver = main, drv
+        mods = (("dp", top), ("dp.main", main), ("dp.driver", drv))
+        monkeypatch.delitem(sys.modules, "procgame.game", raising=False)
+    else:
+        game_mod = types.ModuleType("procgame.game")
+        game_mod.GameController = GameController
+        items = types.ModuleType("procgame.game.gameitems")
+        items.Driver = Driver
+        game_mod.gameitems = items
+        pg = types.ModuleType("procgame")
+        pg.game = game_mod
+        mods = (("procgame", pg), ("procgame.game", game_mod), ("procgame.game.gameitems", items))
+    for k, v in mods:
         monkeypatch.setitem(sys.modules, k, v)
     monkeypatch.setattr(sys, "excepthook", lambda *a: calls.append(("hook0",)))
     monkeypatch.setenv("PADVM_DIR", str(tmp_path))
@@ -287,6 +297,10 @@ def _proc_health(monkeypatch, tmp_path):
     gc = GameController()
     coils = {"a": Driver(gc, 4), "b": Driver(gc, 33)}
     gc.coils = coils
+    if dp:                                                 # dp's drivers reach the game through Main.instance
+        GameController.instance = gc
+        for d in coils.values():
+            del d.game
     return gc, Driver, calls
 
 
@@ -333,3 +347,16 @@ def test_ap_ships_the_health_library_and_counts_before_any_video_mode_check():
     # the rig's board side (the proof's other instrument) is off unless asked for
     run = open(os.path.join(REPO, "tools", "ap_emu", "py", "aprun.py"), encoding="utf-8").read()
     assert '_WIRE = os.environ.get("AP_WIRE_LOG")' in run and "\nif _WIRE:\n" in run
+
+
+def test_dp_counts_through_its_own_names_and_once_per_call(monkeypatch, tmp_path):
+    gc, Driver, calls = _proc_health(monkeypatch, tmp_path, dp=True)
+    gc.process_event({"type": 1, "value": 66})
+    gc.process_event({"type": 2, "value": 66})
+    a = gc.coils["a"]
+    a.patter(); a.pulse(); a.schedule(0xFF, 1)
+    Driver(gc, 80).pulse()                                               # not one of the game's coils
+    got = [c for c in calls if c[0] != "say"]
+    assert got == [("padvm_health_switch", 66, 1), ("padvm_health_switch", 66, 0), ("padvm_health_coil", 4, 1),
+                   ("padvm_health_coil", 4, 0), ("padvm_health_coil", 4, 0)]
+

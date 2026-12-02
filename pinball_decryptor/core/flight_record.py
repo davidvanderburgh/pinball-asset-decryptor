@@ -332,6 +332,10 @@ def cost(session: Session) -> dict:
             'history_skipped': skipped, 'history': HISTORY_STATE.get(state, 'state %d' % state)}
 
 
+#: bumped when :func:`summary` says more, so a kept index is read again (2: 'modes', PAD-1792)
+SUMMARY_VERSION = 2
+
+
 def summary(blob: bytes, name: str = '') -> dict:
     """One history file in a line of the index (PAD-1790): when its game started, how long it ran, the players and
     scores, which game and build ran, and how the file ended.  A file without a game (the machine on in attract,
@@ -339,7 +343,8 @@ def summary(blob: bytes, name: str = '') -> dict:
     m = HISTORY_NAME.match(name or '')
     out = {'name': name, 'size': len(blob), 'ending': m.group(3) if m else '', 'what': 'session',
            'start': int(m.group(1)) if m else 0, 'seconds': 0, 'players': 0, 'scores': [], 'games': 0,
-           'balls': 0, 'title': '', 'build': '', 'crash': bool(m and m.group(3) == 'crash'), 'faults': 0}
+           'balls': 0, 'title': '', 'build': '', 'crash': bool(m and m.group(3) == 'crash'), 'faults': 0,
+           'modes': [], 'v': SUMMARY_VERSION}
     try:
         sessions = parse(blob)
     except (FormatError, struct.error) as e:
@@ -357,6 +362,8 @@ def summary(blob: bytes, name: str = '') -> dict:
     out['games'] = len(found)
     out['faults'] = sum(len(faults(s)) for s in sessions)
     out['crash'] = out['crash'] or any(e.kind == MARK and e.node == 12 for s in sessions for e in s.events)
+    # PAD-1792: the modes that started, for a mode's page in the mode maker ("the recorded games it ran in")
+    out['modes'] = sorted({e.text for s in sessions for e in s.events if e.kind == MARK and e.node == 8 and e.text})
     if found:
         s, g = found[0]
         out['what'] = 'game'

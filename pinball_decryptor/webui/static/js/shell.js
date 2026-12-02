@@ -1051,6 +1051,12 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>
           <${Button} size="sm" icon="undo" disabled=${careOff} title=${MACH.restoreTip} onClick=${() => call("network.restore_settings")}>Restore…<//>
         </div>
+        ${jjp ? null : html`<span class="mach-h">Machine health</span>
+        <div class="row wrap">
+          <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
+            title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
+            onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+        </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
           <${Button} size="sm" disabled=${careOff} title="Restart the game on the machine. A game being played ends." onClick=${() => call("network.restart_game")}>The game<//>
@@ -1112,6 +1118,7 @@ function MachineRow({ r, on, remote, buttons }) {
     ...(proj ? [{ label: "Extract a new project", icon: "extract", disabled: r.card_missing, onClick: () => call("shellx.machines_extract", r.id) }] : []),
     { sep: true },
     { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => call("shellx.machines_go_network", r.address || null) },
+    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
@@ -1211,6 +1218,7 @@ function MyMachines({ shell }) {
       { label: "Name this machine…", icon: "edit", onClick: () => call("shellx.machines_name_network", n.address) },
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => call("shellx.machines_go_network", n.address) },
+      { label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", n.address) },
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}

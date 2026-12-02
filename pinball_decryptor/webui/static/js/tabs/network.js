@@ -5,6 +5,7 @@
 import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
+import { MachineHealth, HealthCard } from "./machine_health.js";
 
 export const css = true;
 
@@ -602,11 +603,13 @@ export default function NetworkTab() {
           </div>
           <div class="net-col">
             ${n.maker === "jjp" ? null : html`<${MachineScreen} n=${n} />`}
+            ${n.maker === "jjp" ? null : html`<${HealthCard} n=${n} />`}
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}
             <${MachineCare} n=${n} />
           </div>
         </div>
       </section>` : null}
     </div>
+    ${n.health_open ? html`<${MachineHealth} n=${n} />` : null}
   </div>`;
 }

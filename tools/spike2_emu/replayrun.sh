@@ -115,19 +115,25 @@ if [ -n "$MACHINE" ]; then
         sleep 1
     done
     # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
-    # in them (the rig keeps it in its NVRAM chip file, which a Grab logs zip cannot carry), so the replay's first
-    # boot opens Guided Setup - and status.sh says attract under it. The machine's switches fed into that menu
-    # walked it instead of playing (PAD-1786's second replay). Leave it by Save & Exit, as every rig job does: the
-    # rows keep the values the machine's settings gave them.
+    # in them but in the NVRAM chip (the rig's data/nvram-<title>.bin). Since PAD-1808 the runtime on the machine
+    # keeps a copy of the chip (/dump/pad_nvram), Grab logs takes it and the recording boots with it: no Guided
+    # Setup. A zip from a card before that has no chip, so the replay's first boot opens Guided Setup - and
+    # status.sh says attract under it; the machine's switches fed into that menu would walk it instead of playing
+    # (PAD-1786's second replay). Then leave it by Save & Exit, as every rig job does: the rows keep the values the
+    # machine's settings gave them.
     . "$RIG/rigjob.sh"
     GAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")
     DUMP=$ROOT/dump LIST=$ROOT/dump/tables/$GAME/switch_list.txt
+    CHIP=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1]))["machine"].get("chip") else "")' "$REC/run.json")
     sleep 5
+    WALKED=
     for i in 1 2 3; do
         job_guided_setup 2 || break
-        ts "left the first boot's Guided Setup by Save & Exit"
+        WALKED=1
+        ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"
         sleep 8
     done
+    [ -z "$WALKED" ] && ts "no Guided Setup at boot$([ -n "$CHIP" ] && echo ": the machine's NVRAM chip came with the record")"
     XOPT=(--machine ${XOPT[@]+"${XOPT[@]}"})
 fi
 ts "handing the game the record"

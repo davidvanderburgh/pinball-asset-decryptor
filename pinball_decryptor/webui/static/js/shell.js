@@ -1112,6 +1112,7 @@ function MachineRow({ r, on, remote, buttons }) {
     ...(proj ? [{ label: "Extract a new project", icon: "extract", disabled: r.card_missing, onClick: () => call("shellx.machines_extract", r.id) }] : []),
     { sep: true },
     { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => call("shellx.machines_go_network", r.address || null) },
+    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
@@ -1211,6 +1212,7 @@ function MyMachines({ shell }) {
       { label: "Name this machine…", icon: "edit", onClick: () => call("shellx.machines_name_network", n.address) },
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => call("shellx.machines_go_network", n.address) },
+      { label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", n.address) },
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}

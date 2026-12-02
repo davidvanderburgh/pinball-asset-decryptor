@@ -466,3 +466,15 @@ def test_a64_build_fails_on_a_narrowed_log_format():
     with open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8") as f:
         src = f.read()
     assert re.search(r'#if PM_A64\s+#define PMA "lx"\s+#define PMU "lu"\s+#else\s+#define PMA "x"\s+#define PMU "u"', src)
+
+
+def test_runtime_keeps_crash_records_and_rotates_its_log():
+    """PAD-1788: the runtime records every game crash, start and hang in /dump/pad_crashes, and mode.log rotates
+    at 4 MB into .1 to .3 instead of stopping at a line cap. crash_test_mode.c is the rig proof's crasher."""
+    sdk = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk")
+    src = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    for want in ('"/dump/pad_crashes"', "cr_arm", "cr_on_signal", "cr_watch", "log_rotate", "restart.why"):
+        assert want in src, want
+    assert "LOG_ROTATE_BYTES" in src and "log_lines > 40000" not in src
+    test_mode = open(os.path.join(sdk, "crash_test_mode.c"), encoding="utf-8").read()
+    assert "PM_REGISTER" in test_mode and '"crash_test"' in test_mode

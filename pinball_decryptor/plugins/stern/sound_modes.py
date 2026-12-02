@@ -354,6 +354,7 @@ class Modes:
     aclips: list = field(default_factory=list)
     aclip_rel: str = ""
     aclip_plan: dict = field(default_factory=dict)
+    aclip_banked: dict = field(default_factory=dict)   # PAD-1797: {host idx: its sound bank entry}
 
     @property
     def coop(self):
@@ -1660,9 +1661,12 @@ def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(),
     for k, host, ms in (speak or {}).get("words") or ():     # PAD-1589: a spoken score's word
         lines.append("sword\t%d\t%d\t%s\t%s\t%d" % (int(k), int(speak["request"]), bytes(speak["key"]).hex(),
                                                      bytes(host).hex(), int(ms)))
-    for k, host, ms in (aclips or {}).get("sounds") or ():   # PAD-1747: an attract item's sound
+    for snd in (aclips or {}).get("sounds") or ():   # PAD-1747: an attract item's sound
+        k, host, ms = snd[:3]
+        sid = int(snd[3]) if len(snd) > 3 and snd[3] else 0     # PAD-1797: its bank sid, in a sound bank
         lines.append("aclip\t%d\t%d\t%s\t%s\t%d" % (int(k), int(aclips["request"]), bytes(aclips["key"]).hex(),
-                                                     bytes(host).hex(), int(ms)))
+                                                     bytes(host or bytes(8)).hex(), int(ms))
+                     + ("\t%d" % sid if sid else ""))
     lines += list(record)
     return "\n".join(lines) + "\n"
 

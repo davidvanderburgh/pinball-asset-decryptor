@@ -123,11 +123,57 @@ unsigned long pm_ms(void)
     return (unsigned long)((t.s - t0.s) * 1000L + (t.ns - t0.ns) / 1000000L);
 }
 
+/* PAD-1788: the log is ROTATED, not stopped. It used to stop at 40000 lines a run, so a machine left on for days
+ * had nothing around a crash. Now at LOG_ROTATE_BYTES it becomes mode.log.1 (.1 becomes .2, .2 becomes .3, the
+ * oldest goes) and a new mode.log starts: the last 16 MB at most, always the newest lines. The new file is opened
+ * before the old one is closed, so a line written by another thread meanwhile lands in one or the other.
+ * A reader following the file by its offset (the Emulate tab) sees a shorter file and reads it from the top.
+ * The last LOG_RING lines are also kept in memory, for a crash record (the crash records section). */
+#define LOG_ROTATE_BYTES (4ul << 20)
+#define LOG_RING   24
+#define LOG_RING_W 200
+extern long lseek(int, long, int);
+static unsigned long log_bytes;
+static volatile int log_rotating;
+static char log_ring[LOG_RING][LOG_RING_W];
+static volatile unsigned log_ring_n;
+
+static void log_rotate(void)
+{
+    static const char *const name[] = { "/dump/mode.log", "/dump/mode.log.1", "/dump/mode.log.2", "/dump/mode.log.3" };
+    int i, fd, old;
+    if (__sync_lock_test_and_set(&log_rotating, 1)) return;
+    for (i = 3; i > 0; i--) rename(name[i - 1], name[i]);
+    fd = open(name[0], O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) {
+        old = log_fd;
+        log_fd = fd;
+        log_bytes = 0;
+        if (old >= 0) close(old);
+    }
+    __sync_lock_release(&log_rotating);
+}
+
+/* every line the log takes, whoever wrote it */
+static void log_write(const char *b, unsigned long n)
+{
+    unsigned k;
+    unsigned long i, w;
+    if (log_fd < 0) return;
+    k = __sync_fetch_and_add(&log_ring_n, 1) % LOG_RING;
+    w = n < LOG_RING_W - 1 ? n : LOG_RING_W - 1;
+    for (i = 0; i < w; i++) log_ring[k][i] = b[i];
+    log_ring[k][w] = 0;
+    write(log_fd, b, n);
+    log_bytes += n;
+    if (log_bytes > LOG_ROTATE_BYTES) log_rotate();
+}
+
 static void log_raw(const char *who, const char *fmt, va_list ap)
 {
     char b[400];
     int n, m;
-    if (log_fd < 0 || log_lines > 40000) return;
+    if (log_fd < 0) return;
     log_lines++;
     n = pm_snprintf(b, sizeof b, "%8lu [%s] ", pm_ms(), who);
     if (n < 0 || n >= (int)sizeof b) return;
@@ -136,7 +182,7 @@ static void log_raw(const char *who, const char *fmt, va_list ap)
     n += m;
     if (n >= (int)sizeof b - 1) n = (int)sizeof b - 2;
     if (b[n - 1] != '\n') b[n++] = '\n';
-    write(log_fd, b, (unsigned long)n);
+    log_write(b, (unsigned long)n);
 }
 
 static const char *layer_log_name(const struct pm_mode *m);   /* PAD-1401: the layers section */
@@ -158,6 +204,9 @@ static void say(const char *fmt, ...)
     log_raw("pad", fmt, ap);
     va_end(ap);
 }
+
+static void cr_arm(void);                     /* PAD-1788: the crash records section */
+static void cr_tick(void);
 
 int pm_snprintf(char *out, unsigned long cap, const char *fmt, ...)
 {
@@ -1784,7 +1833,7 @@ static volatile int cabs_live;              /* PAD-1040 (defined with the song s
 
 /* PAD-1071: the sound log's lines have an allowance of their own - the Emulate tab's Sound and video log
  * reads them for as long as a session lasts, and mode.log's 40000 lines would end it (and every other
- * line) an hour or two into a game. Same text as say()'s ("<ms> [pad] sound <request> <n>"). */
+ * line) an hour or two into a game (PAD-1788: that cap is gone, the log rotates). Same text as say()'s ("<ms> [pad] sound <request> <n>"). */
 #define SOUND_LINES_MAX 400000
 static unsigned sound_lines;
 static void sound_say(unsigned request, unsigned n)
@@ -1794,7 +1843,7 @@ static void sound_say(unsigned request, unsigned n)
     if (log_fd < 0 || sound_lines >= SOUND_LINES_MAX) return;
     sound_lines++;
     k = pm_snprintf(b, sizeof b, "%8lu [pad] sound %u %u\n", pm_ms(), request, n);
-    if (k > 0 && k < (int)sizeof b) write(log_fd, b, (unsigned long)k);
+    if (k > 0 && k < (int)sizeof b) log_write(b, (unsigned long)k);
 }
 
 /* PAD-1071 round 2: WHICH RECORDING a request played. Nearly half a title's requests play one of several
@@ -1828,7 +1877,7 @@ static void sound_key_say(const unsigned char *k)
     sound_lines++;
     n = pm_snprintf(b, sizeof b, "%8lu [pad] sound %s %02x%02x%02x%02x%02x%02x%02x%02x\n", now,
                     later ? "next" : "key", k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
-    if (n > 0 && n < (int)sizeof b) write(log_fd, b, (unsigned long)n);
+    if (n > 0 && n < (int)sizeof b) log_write(b, (unsigned long)n);
 }
 
 #if PM_A64
@@ -2007,7 +2056,8 @@ static volatile int spk_live;
 static void spk_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
 static int acl_lookup(pm_reg *r);         /* PAD-1747: an attract item's sound */
 static volatile int acl_live;
-static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss,
+                           const char *sids);
 static void acl_sound_arm(void);
 static volatile int cpk_live;
 static int ccer_lookup(pm_reg *r);        /* PAD-1317: the co-op awards ceremony's music */
@@ -12618,6 +12668,7 @@ static void on_tick(pm_reg *r)
     static int started, said;
     const struct pm_mode *m;
     (void)r;
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     note_thread("tick", &said);
     if (!chg_game_tid) chg_game_tid = syscall(SYS_GETTID);
     /* init runs HERE, on the first tick, and never from the loader's constructor: at
@@ -17089,19 +17140,22 @@ static unsigned ait_n, ait_anchors, ait_bad, ait_said;
  * An item (the round's or a flipper code set's) may carry a sound of the owner's: its clip's own track, or a sound
  * file (music under a photo or a text card). The build puts each on ONE carrier, a request the game never plays, as
  * the spoken scores' words are (attract_items.sound_wavs, engine _aclip_carrier):
- *   sounds.cfg   aclip <id> <request> <the carrier's key> <the sound's key> <ms>
+ *   sounds.cfg   aclip <id> <request> <the carrier's key> <the sound's key> <ms> [<bank sid>]
  *   attract.cfg  item <entry> after|before <clip> <ms> <id>   /   code_item <clip> <ms> <id>
  * When the tick puts an item up its sound starts (the carrier's record lookup takes the sound's record while it
  * plays), and it is stopped when the item ends - its time, a flipper or Action press, a game's start, the set's end -
  * or when its own length is out (the silence after it would hold the carrier's bus). The attract flipper sounds
- * (PAD-641) stay quiet while it plays. */
+ * (PAD-641) stay quiet while it plays.
+ * PAD-1797: a sound with a bank sid is in a sound bank of its own, in memory only while it plays (image.bin is held
+ * whole, so a dozen 5-minute songs there left a music mode's song no room): its item points the carrier request at
+ * that sid (pm_sound_sid) rather than swapping the record, and puts the request's own list back when it ends. */
 #define ACL_IDS 128
 static struct {
     unsigned request;
     unsigned char key[8], host[ACL_IDS][8];
-    unsigned ms[ACL_IDS];
+    unsigned ms[ACL_IDS], sid[ACL_IDS];
     unsigned char have[ACL_IDS / 8];
-    int bad, n;
+    int bad, n, nbank;
     volatile int cur;                          /* the sound id playing, 0: none */
     volatile unsigned long swap_until, until;
     volatile int looked;
@@ -17123,13 +17177,25 @@ static void acl_start(const struct ait_item *it, int i)
     if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
     ms = acl.ms[k] < it->ms ? acl.ms[k] : it->ms;
     acl.looked = 0;
-    acl.swap_until = now + acl.ms[k] + 1000ul;
+    /* PAD-1797: a banked sound plays by its bank sid; one in image.bin by the record swap on the request's own list */
+    if (!pm_sound_sid(acl.request, acl.sid[k])) {
+        if (acl.said++ < 40)
+            say("attract sounds: item %d (\"%s\") - request %u cannot be pointed at sound %d's bank sid %#x, it plays "
+                "silent", i, it->clip, acl.request, k, acl.sid[k]);
+        return;
+    }
+    acl.swap_until = acl.sid[k] ? 0 : now + acl.ms[k] + 1000ul;
     acl.until = now + ms;
     acl.cur = k;
     pm_sound(acl.request);
-    if (acl.said++ < 400)
-        say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u", i, it->clip, k, acl.ms[k],
-            acl.request);
+    if (acl.said++ < 400) {
+        if (acl.sid[k])
+            say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u, from its sound bank as sid "
+                "%#x", i, it->clip, k, acl.ms[k], acl.request, acl.sid[k]);
+        else
+            say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u", i, it->clip, k, acl.ms[k],
+                acl.request);
+    }
 }
 
 static void acl_stop(const char *why)
@@ -17139,6 +17205,7 @@ static void acl_stop(const char *why)
     acl.cur = 0;
     acl.swap_until = 0;
     if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
+    if (acl.sid[k]) pm_sound_sid(acl.request, 0);   /* PAD-1797: the request's own list back */
     if (acl.said++ < 400) say("attract sounds: sound %d stopped - %s", k, why);
 }
 
@@ -28667,6 +28734,7 @@ static void on_hand_tick(pm_reg *r)
 {
     (void)r;
     hl_tick_begin();                            /* PAD-1789: an "only" card's health numbers too */
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     if (hand.on) hand_tick();
     acc_tick();                                 /* PAD-1589: an "only" card's colour-blind inserts, spoken scores */
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
@@ -30552,6 +30620,7 @@ static void on_feed_tick(pm_reg *regs)
     int in_game = pm_in_game();
     unsigned long t_us = 0;
     (void)regs;
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     feed_send_step();
     if (lv.on) {                                        /* PAD-1575: the live events' post, one step */
         t_us = live_us();
@@ -33648,7 +33717,7 @@ static void sndm_line(char *s)
         return;
     }
     if (n >= 6 && str_eq(f[0], "aclip")) {    /* PAD-1747: an attract item's sound */
-        acl_sound_line(f[1], f[2], f[3], f[4], f[5]);
+        acl_sound_line(f[1], f[2], f[3], f[4], f[5], n >= 7 ? f[6] : 0);   /* PAD-1797: [bank sid] */
         return;
     }
     if (n >= 6 && str_eq(f[0], "cpick")) {    /* PAD-1123: a co-op character's sound once picked */
@@ -36248,19 +36317,26 @@ static void spk_sound_line(const char *ks, const char *rs, const char *cks, cons
 }
 
 /* PAD-1747: the attract items' sounds (their struct and tick calls sit with the attract items) */
-static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss)
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss,
+                           const char *sids)
 {
     const char *p = ks;
-    int ok, ok2, ok3;
-    unsigned k = (unsigned)number(&p, &ok), r, ms;
+    int ok, ok2, ok3, ok4 = 1;
+    unsigned k = (unsigned)number(&p, &ok), r, ms, sid = 0;
     p = rs;
     r = (unsigned)number(&p, &ok2);
     p = mss;
     ms = (unsigned)number(&p, &ok3);
-    if (!ok || !ok2 || !ok3 || !r || !ms || !k || k >= ACL_IDS || (acl.request && acl.request != r)
+    if (sids) {                                /* PAD-1797: the sound's bank sid, when it is in a sound bank */
+        p = sids;
+        sid = (unsigned)number(&p, &ok4);
+    }
+    if (!ok || !ok2 || !ok3 || !ok4 || !r || !ms || !k || k >= ACL_IDS || (acl.request && acl.request != r)
         || !key_hex(cks, acl.key) || !key_hex(hs, acl.host[k])) { acl.bad++; return; }
     acl.request = r;
     acl.ms[k] = ms;
+    acl.sid[k] = sid;
+    if (sid) acl.nbank++;
     if (!(acl.have[k >> 3] >> (k & 7) & 1)) acl.n++;
     acl.have[k >> 3] |= (unsigned char)(1u << (k & 7));
 }
@@ -36270,7 +36346,8 @@ static int acl_lookup(pm_reg *r)
 {
     const unsigned char *k = LOOKUP_KEY(r);
     int w = acl.cur;
-    if (w <= 0 || w >= ACL_IDS || (long)(acl.swap_until - pm_ms()) <= 0 || !key_is(k, acl.key)) return 0;
+    if (w <= 0 || w >= ACL_IDS || acl.sid[w] || (long)(acl.swap_until - pm_ms()) <= 0 || !key_is(k, acl.key))
+        return 0;
     LOOKUP_TAKE(r, acl.host[w]);
     if (!acl.looked) {
         acl.looked = 1;
@@ -36296,7 +36373,8 @@ static void acl_sound_arm(void)
     if (pm_sound_priority(acl.request, 3, 0) < 0)
         say("attract sounds: the carrier's priority stays its own - the port has no request table");
     acl_live = 1;
-    say("attract sounds: %d attract item sound(s) ride request %u", acl.n, acl.request);
+    say("attract sounds: %d attract item sound(s) ride request %u (%d from sound banks)", acl.n, acl.request,
+        acl.nbank);
 }
 
 
@@ -36647,6 +36725,1008 @@ static void acc_arm(void)
     acc.on = acc.cvd_wanted || acc.spoken_wanted;
 }
 
+/* ==== PAD-1788: crash records, game starts and hangs ============================================================
+ * David (2026-12-01): "we should be able to gather all sorts of metrics ... and be able to diagnose effortlessly if
+ * there is an issue with any custom software mod or otherwise". Before this, a Spike 2 game that died was started
+ * again by game_monitor and the only trace was what reached /var/log/messages.
+ *
+ * Written by the game process itself into /dump/pad_crashes (the machine's writable partition):
+ *   crash-NN.txt  one record a crash, NN = (crash number - 1) % CR_KEEP, so the last 20 are kept. Its first lines are
+ *                 "key: value" (number, time, when, summary, signal, sent by, whose, where, mode, game, program,
+ *                 runtime, uptime, memory, thread); then the registers, the return addresses found on the crashing
+ *                 thread's stack (each with the module it falls in), and the mode log's last lines.
+ *   run           this run: its boot, its start, its pid and its state (running, crashed N, hung, exited CODE).
+ *   counts        game starts, crashes, hangs and machine starts, since `since`.
+ *   starts.log    a line a game start and its reason (64 KB, then starts.log.1).
+ *   hangs.log     a block a stall of the game's tick of more than CR_HANG_MS, and a line when it went on.
+ *   restart.why   "send <time>" / "app <time>" / "reboot-send <time>" / "reboot-app <time>": left by the app just
+ *                 before it restarts the game or the machine, read and removed by the next start.
+ *
+ * WHOSE CODE IT WAS is the first answer a mode maker needs: the faulting address is in PAD's mode library (this
+ * object), the game, a PAD add-on (the boot menu, the remote buttons) or a system library. A fault inside a system
+ * library (libc's memcpy, say) is put on the first caller that is not one: "in libc-2.24.so, called from the game".
+ * A signal another program sent (kill -SEGV) is said to be that, with the sender's pid and name.
+ *
+ * THE HANDLER is async-signal-safe: open, read, write, close, rename and syscalls only, no allocation, no stdio; its
+ * text is made by the cr_w writer below. It reads /proc/self/maps afresh, so a library loaded late is named.
+ * Afterwards the action that was there before is put back and the signal goes on: the kernel's core in
+ * /dump/core and game_monitor's restart happen as they always did. A handler the game sets later is noticed by
+ * the watchdog (every 2 s) and kept as the one ours hands on to.
+ *
+ * Not caught: SIGKILL (Send's and the app's restart; they leave restart.why first) and a power-off. A start after
+ * a run that ended without a record says which: the machine was switched on (a new boot id), or the game was
+ * stopped from outside.
+ *
+ * HANGS: the game's 60 Hz tick bumps cr_ticks (cr_tick, from every tick hook this runtime has). A thread of ours
+ * looks four times a second; a tick that has not moved for CR_HANG_MS is a hang mark, with the tick thread's own
+ * registers and stack (asked for with SIGPROF, when the game uses no SIGPROF of its own), and a line when it goes
+ * on. A card whose runtime hooks no tick (only clip variants, say) has crash records but no hang marks.
+ *
+ * Spike 2's 32-bit ARM only: Spike 3's runtime (mode64.so) is PAD-1796's. */
+#if !PM_A64
+#define CR_DIR         "/dump/pad_crashes"
+#define CR_KEEP        20
+#define CR_HANG_MS     5000
+#define CR_SIGPROF     27
+#define CR_O_TRUNC     01000
+#define CR_SA_SIGINFO  4
+#define CR_SA_ONSTACK  0x08000000
+#define CR_SA_RESTART  0x10000000
+#define CR_SYS_EXIT_GROUP 248
+#define CR_SYS_GETPID  20
+#define CR_SYS_MKDIR   39
+#define CR_SYS_READLINK 85
+#define CR_SYS_FSYNC   118
+#define CR_SYS_NANOSLEEP 162
+#define CR_SYS_TGKILL  268
+#define CR_SYS_PIPE2   359
+#define CR_MAPS_MAX    3000                 /* a game has well over a thousand (each scene file it maps) */
+
+struct cr_sigaction {                      /* glibc's struct sigaction on 32-bit ARM */
+    void (*h)(int, void *, void *);
+    unsigned long mask[32];
+    int flags;
+    void (*restorer)(void);
+};
+/* reached through dlsym, as the runtime does pthread_create: build_mode.sh refuses a mode that calls it directly */
+static int (*sigaction)(int, const struct cr_sigaction *, struct cr_sigaction *);
+extern int sigaltstack(const void *, void *);
+
+static const int cr_sigs[] = { 4, 6, 7, 8, 11 };       /* SIGILL, SIGABRT, SIGBUS, SIGFPE, SIGSEGV */
+#define CR_NSIGS ((int)(sizeof cr_sigs / sizeof cr_sigs[0]))
+
+static int cr_on;
+static char cr_boot[40], cr_exe[160], cr_build[44];
+static long cr_start_t, cr_since;
+static unsigned cr_starts, cr_crashes, cr_hangs, cr_reboots;
+static volatile unsigned cr_ticks;
+static volatile long cr_tick_tid;
+static struct cr_sigaction cr_prev[32];
+static volatile int cr_busy, cr_exited, cr_hang_req, cr_hang_done, cr_handlers_said;
+static void cr_on_signal(int sig, void *info, void *ucv);
+
+/* ---- the writer: text into a file, a buffer at a time ---------------------------------------------------- */
+struct cr_w { int fd, n; char b[1024]; };
+static void cr_flush(struct cr_w *w)
+{
+    if (w->n && w->fd >= 0) write(w->fd, w->b, (unsigned long)w->n);
+    w->n = 0;
+}
+static void cr_c(struct cr_w *w, char c)
+{
+    if (w->n == (int)sizeof w->b) cr_flush(w);
+    w->b[w->n++] = c;
+}
+static void cr_s(struct cr_w *w, const char *s)
+{
+    if (s) while (*s) cr_c(w, *s++);
+}
+static void cr_sn(struct cr_w *w, const char *s, int n)
+{
+    if (s) while (n-- > 0 && *s) cr_c(w, *s++);
+}
+static void cr_u(struct cr_w *w, unsigned long v)
+{
+    char t[24];
+    int i = 0;
+    do t[i++] = (char)('0' + v % 10); while ((v /= 10));
+    while (i) cr_c(w, t[--i]);
+}
+static void cr_d(struct cr_w *w, long v)
+{
+    if (v < 0) { cr_c(w, '-'); v = -v; }
+    cr_u(w, (unsigned long)v);
+}
+static void cr_hex(struct cr_w *w, unsigned long v, int digits)
+{
+    int i;
+    cr_s(w, "0x");
+    if (!digits) { unsigned long t = v; digits = 1; while (t >>= 4) digits++; }
+    for (i = digits - 1; i >= 0; i--) cr_c(w, "0123456789abcdef"[(v >> (i * 4)) & 15]);
+}
+static void cr_x(struct cr_w *w, unsigned long v) { cr_hex(w, v, 8); }
+
+/* "2026-12-01 14:03:22 UTC", from seconds since 1970 (the days by Howard Hinnant's civil_from_days) */
+static void cr_date(struct cr_w *w, long t)
+{
+    long z = t / 86400 + 719468, era = z / 146097, y;
+    unsigned long doe = (unsigned long)(z - era * 146097), yoe, doy, mp, d, m, s = (unsigned long)(t % 86400);
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    y = (long)yoe + era * 400;
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153;
+    d = doy - (153 * mp + 2) / 5 + 1;
+    m = mp < 10 ? mp + 3 : mp - 9;
+    y += m <= 2;
+    cr_d(w, y);
+    cr_c(w, '-'); cr_c(w, (char)('0' + m / 10)); cr_c(w, (char)('0' + m % 10));
+    cr_c(w, '-'); cr_c(w, (char)('0' + d / 10)); cr_c(w, (char)('0' + d % 10));
+    cr_c(w, ' '); cr_c(w, (char)('0' + s / 36000)); cr_c(w, (char)('0' + s / 3600 % 10));
+    cr_c(w, ':'); cr_c(w, (char)('0' + s % 3600 / 600)); cr_c(w, (char)('0' + s % 600 / 60));
+    cr_c(w, ':'); cr_c(w, (char)('0' + s % 60 / 10)); cr_c(w, (char)('0' + s % 10));
+    cr_s(w, " UTC");
+}
+
+static long cr_now(void)
+{
+    struct { long s, ns; } t;
+    clock_gettime(0, &t);                       /* CLOCK_REALTIME */
+    return t.s;
+}
+
+/* a small file, whole, NUL-ended; its length (0 when there is none) */
+static int cr_slurp(const char *path, char *buf, int cap)
+{
+    int fd = open(path, O_RDONLY), n = 0;
+    long k;
+    if (fd >= 0) {
+        while (n < cap - 1 && (k = read(fd, buf + n, (unsigned long)(cap - 1 - n))) > 0) n += (int)k;
+        close(fd);
+    }
+    buf[n] = 0;
+    return n;
+}
+
+static int cr_open_w(struct cr_w *w, const char *path, int append)
+{
+    w->n = 0;
+    w->fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : CR_O_TRUNC), 0644);
+    return w->fd >= 0;
+}
+static void cr_close_w(struct cr_w *w)
+{
+    cr_flush(w);
+    if (w->fd >= 0) {
+        syscall(CR_SYS_FSYNC, w->fd);
+        close(w->fd);
+    }
+    w->fd = -1;
+}
+
+/* a "key value" line's number in buf (fallback when there is none) */
+static long cr_val(const char *buf, const char *key, long fallback)
+{
+    const char *p = buf;
+    while (*p) {
+        const char *k = key, *q = p;
+        while (*k && *q == *k) { k++; q++; }
+        if (!*k && *q == ' ') {
+            long v = 0;
+            int neg = 0;
+            q++;
+            if (*q == '-') { neg = 1; q++; }
+            if (*q < '0' || *q > '9') return fallback;
+            while (*q >= '0' && *q <= '9') v = v * 10 + (*q++ - '0');
+            return neg ? -v : v;
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    return fallback;
+}
+/* a "key value" line's value, to the end of its line */
+static int cr_str(const char *buf, const char *key, char *out, int cap)
+{
+    const char *p = buf;
+    int n = 0;
+    out[0] = 0;
+    while (*p) {
+        const char *k = key, *q = p;
+        while (*k && *q == *k) { k++; q++; }
+        if (!*k && *q == ' ') {
+            q++;
+            while (*q && *q != '\n' && n < cap - 1) out[n++] = *q++;
+            out[n] = 0;
+            return 1;
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    return 0;
+}
+
+static void cr_counts_write(void)
+{
+    struct cr_w w;
+    if (!cr_open_w(&w, CR_DIR "/counts", 0)) return;
+    cr_s(&w, "starts "); cr_u(&w, cr_starts);
+    cr_s(&w, "\ncrashes "); cr_u(&w, cr_crashes);
+    cr_s(&w, "\nhangs "); cr_u(&w, cr_hangs);
+    cr_s(&w, "\nreboots "); cr_u(&w, cr_reboots);
+    cr_s(&w, "\nsince "); cr_d(&w, cr_since);
+    cr_c(&w, '\n');
+    cr_close_w(&w);
+}
+
+/* the run file: state is "running", "crashed N", "hung" or "exited CODE" */
+static void cr_run_write(const char *state, long n, int with_n)
+{
+    struct cr_w w;
+    if (!cr_open_w(&w, CR_DIR "/run.new", 0)) return;
+    cr_s(&w, "boot "); cr_s(&w, cr_boot);
+    cr_s(&w, "\nstart "); cr_d(&w, cr_start_t);
+    cr_s(&w, "\npid "); cr_d(&w, syscall(CR_SYS_GETPID));
+    cr_s(&w, "\nstate "); cr_s(&w, state);
+    if (with_n) { cr_c(&w, ' '); cr_d(&w, n); }
+    cr_c(&w, '\n');
+    cr_close_w(&w);
+    rename(CR_DIR "/run.new", CR_DIR "/run");
+}
+
+/* ---- the process's mappings, as the moment has them --------------------------------------------------------- */
+static char cr_maps_buf[262144];
+static struct cr_map { unsigned long lo, hi, off; int name, len; char r, x; } cr_m[CR_MAPS_MAX];
+static int cr_nm, cr_self = -1;
+static int cr_pipe[2] = { -1, -1 };
+
+/* whether n bytes (at most 256) at a can be read, asked of the kernel: a write from an address it cannot read
+ * fails with EFAULT rather than faulting here. For a stack /proc/self/maps does not list (the emulator's maps of a
+ * game with thousands of mappings). */
+static int cr_probe(unsigned long a, unsigned long n)
+{
+    char d[256];
+    long w, r;
+    if (cr_pipe[1] < 0 || n > sizeof d) return 0;
+    w = write(cr_pipe[1], (const void *)a, n);
+    if (w > 0) r = read(cr_pipe[0], d, (unsigned long)w);
+    (void)r;
+    return w == (long)n;
+}
+
+static unsigned long cr_hexnum(const char **q)
+{
+    unsigned long v = 0;
+    for (;; (*q)++) {
+        char c = **q;
+        if (c >= '0' && c <= '9') v = v * 16 + (unsigned long)(c - '0');
+        else if (c >= 'a' && c <= 'f') v = v * 16 + (unsigned long)(c - 'a' + 10);
+        else return v;
+    }
+}
+
+static int cr_find(unsigned long a)
+{
+    int i;
+    for (i = 0; i < cr_nm; i++)
+        if (cr_m[i].lo <= a && a < cr_m[i].hi) return i;
+    return -1;
+}
+
+static void cr_maps_read(void)
+{
+    int n = cr_slurp("/proc/self/maps", cr_maps_buf, (int)sizeof cr_maps_buf);
+    const char *p = cr_maps_buf, *end = cr_maps_buf + n;
+    cr_nm = 0;
+    while (p < end && cr_nm < CR_MAPS_MAX) {
+        const char *e = p, *q = p;
+        struct cr_map *m = &cr_m[cr_nm];
+        while (e < end && *e != '\n') e++;
+        m->lo = cr_hexnum(&q);
+        if (*q == '-') {
+            q++;
+            m->hi = cr_hexnum(&q);
+            if (*q == ' ' && q + 5 < e) {
+                m->r = q[1] == 'r';
+                m->x = q[3] == 'x';
+                q += 6;
+                m->off = cr_hexnum(&q);
+                while (q < e && *q == ' ') q++;
+                while (q < e && *q != ' ') q++;           /* the device */
+                while (q < e && *q == ' ') q++;
+                while (q < e && *q != ' ') q++;           /* the inode */
+                while (q < e && *q == ' ') q++;
+                m->name = (int)(q - cr_maps_buf);
+                m->len = (int)(e - q);
+                cr_nm++;
+            }
+        }
+        p = e < end ? e + 1 : e;
+    }
+    cr_self = cr_find((unsigned long)cr_on_signal);
+}
+
+static int cr_readable(unsigned long a, unsigned long len)
+{
+    int i = cr_find(a);
+    return i >= 0 && cr_m[i].r && a + len <= cr_m[i].hi && a + len >= a;
+}
+
+enum { CR_NOWHERE, CR_OURS, CR_ADDON, CR_GAME, CR_SYSTEM, CR_ANON };
+
+static const char *cr_base(int i, int *len)
+{
+    const char *s = cr_maps_buf + cr_m[i].name, *b = s;
+    int k;
+    for (k = 0; k < cr_m[i].len; k++) if (s[k] == '/') b = s + k + 1;
+    *len = cr_m[i].len - (int)(b - s);
+    return b;
+}
+
+static int cr_same_file(int i, int j)
+{
+    int k;
+    if (i < 0 || j < 0 || cr_m[i].len != cr_m[j].len || !cr_m[i].len) return 0;
+    for (k = 0; k < cr_m[i].len; k++)
+        if (cr_maps_buf[cr_m[i].name + k] != cr_maps_buf[cr_m[j].name + k]) return 0;
+    return 1;
+}
+
+static int cr_kind(int i)
+{
+    const char *b, *s;
+    int len, k;
+    if (i < 0) return CR_NOWHERE;
+    if (i == cr_self || cr_same_file(i, cr_self)) return CR_OURS;
+    if (!cr_m[i].len) return CR_ANON;
+    b = cr_base(i, &len);
+    if (len >= 4 && b[0] == 'g' && b[1] == 'a' && b[2] == 'm' && b[3] == 'e' && (len == 4 || b[4] == '.' || b[4] == ' '))
+        return CR_GAME;
+    s = cr_maps_buf + cr_m[i].name;
+    for (k = 0; k + 3 <= cr_m[i].len; k++)
+        if (s[k] == 'p' && s[k + 1] == 'a' && s[k + 2] == 'd') return CR_ADDON;   /* padmenu.so, pad-buttons.so */
+    for (k = 0; k + 7 <= cr_m[i].len; k++)
+        if (s[k] == 's' && s[k + 1] == 'p' && s[k + 2] == 'i' && s[k + 3] == 'k' && s[k + 4] == 'e' && s[k + 5] == 'b'
+            && s[k + 6] == 't') return CR_ADDON;
+    return CR_SYSTEM;
+}
+
+static const char *const cr_kind_words[] = {
+    "no code (a jump to an address nothing is loaded at)", "PAD's mode library", "a PAD add-on", "the game",
+    "a system library", "code with no file (a hook's trampoline)" };
+
+/* "0x0045a3c0 game" / "0x76e1f2a8 libc-2.24.so+0x5f2a8" */
+static void cr_where(struct cr_w *w, unsigned long a)
+{
+    int i = cr_find(a), len;
+    const char *b;
+    cr_x(w, a);
+    if (i < 0) { cr_s(w, " (nothing loaded here)"); return; }
+    if (cr_kind(i) == CR_GAME) { cr_s(w, " the game"); return; }
+    if (!cr_m[i].len) { cr_s(w, " (code with no file)"); return; }
+    b = cr_base(i, &len);
+    cr_c(w, ' ');
+    cr_sn(w, b, len);
+    cr_c(w, '+');
+    cr_hex(w, a - cr_m[i].lo + cr_m[i].off, 0);
+}
+
+/* whether a stack word is a return address: code, and the instruction before it a call (ARM BL/BLX, Thumb BL/BLX) */
+static int cr_is_ret(unsigned long a)
+{
+    int j = cr_find(a);
+    if (j < 0 || !cr_m[j].x || !cr_m[j].r) return 0;
+    if (a & 1) {
+        unsigned long t = a - 1;
+        unsigned short h1, h2;
+        if (t < cr_m[j].lo + 4) return 0;
+        h1 = *(const unsigned short *)(t - 4);
+        h2 = *(const unsigned short *)(t - 2);
+        return ((h1 & 0xf800u) == 0xf000u && (h2 & 0xc000u) == 0xc000u) || (h2 & 0xff87u) == 0x4780u;
+    } else {
+        unsigned ins;
+        if ((a & 3) || a < cr_m[j].lo + 4) return 0;
+        ins = *(const unsigned *)(a - 4);
+        return (ins & 0x0f000000u) == 0x0b000000u || (ins & 0xfe000000u) == 0xfa000000u
+            || (ins & 0x0ffffff0u) == 0x012fff30u;
+    }
+}
+
+#define CR_CALLS 24
+/* the return addresses on the stack from sp, newest first (at most CR_CALLS, within 32 KB of sp) */
+static int cr_calls(unsigned long sp, unsigned long *out)
+{
+    int i = cr_find(sp), n = 0;
+    unsigned long a, end;
+    if (i >= 0 && cr_m[i].r) {
+        end = cr_m[i].hi;
+        if (end - sp > 32768) end = sp + 32768;
+    } else {                                    /* not listed: as far up as the kernel says it can be read */
+        for (end = sp & ~255ul; end < sp + 32768 && cr_probe(end, 256); end += 256) {}
+        if (end <= sp) return 0;
+    }
+    for (a = sp & ~3ul; a + 4 <= end && n < CR_CALLS; a += 4) {
+        unsigned long v = *(const unsigned long *)a;
+        if (cr_is_ret(v)) out[n++] = v;
+    }
+    return n;
+}
+
+/* whose code: the first of pc, lr and the calls that is not a system library's */
+static int cr_whose(unsigned long pc, unsigned long lr, const unsigned long *calls, int n, unsigned long *at)
+{
+    int k, i;
+    *at = pc;
+    k = cr_kind(cr_find(pc));
+    if (k == CR_OURS || k == CR_GAME || k == CR_ADDON) return k;
+    if (cr_is_ret(lr) || (cr_find(lr) >= 0 && cr_m[cr_find(lr)].x)) {
+        int kl = cr_kind(cr_find(lr));
+        if (kl == CR_OURS || kl == CR_GAME || kl == CR_ADDON) { *at = lr; return kl; }
+    }
+    for (i = 0; i < n; i++) {
+        int kc = cr_kind(cr_find(calls[i]));
+        if (kc == CR_OURS || kc == CR_GAME || kc == CR_ADDON) { *at = calls[i]; return kc; }
+    }
+    return k;
+}
+
+static void cr_mode_name(struct cr_w *w, const struct pm_mode *m)
+{
+    const char *s;
+    int i;
+    if (!m || !cr_readable((unsigned long)m, sizeof *m)) { cr_s(w, "(unreadable)"); return; }
+    s = m->name;
+    if (!s || !cr_readable((unsigned long)s, 1)) { cr_s(w, "(no name)"); return; }
+    for (i = 0; i < 63 && cr_readable((unsigned long)(s + i), 1) && s[i]; i++) cr_c(w, s[i]);
+}
+
+/* which of our modes ran, and whose callback was running */
+static void cr_modes(struct cr_w *w)
+{
+    int i, any = 0;
+    cr_s(w, "mode: ");
+    if (running) { cr_mode_name(w, running); any = 1; }
+    for (i = 0; i < n_layers && i < LAYERS_MAX; i++) {
+        if (any) cr_s(w, ", ");
+        cr_mode_name(w, layers[i].m);
+        any = 1;
+    }
+    if (!any && current) {
+        cr_mode_name(w, current);                 /* a mode with no start rule: its tick runs always */
+        cr_s(w, "\n");
+        return;
+    }
+    if (!any) cr_s(w, "none of PAD's modes was running");
+    if (current) {
+        cr_s(w, " (in the callback of ");
+        cr_mode_name(w, current);
+        cr_c(w, ')');
+    }
+    cr_c(w, '\n');
+}
+
+static void cr_file_line(struct cr_w *w, const char *label, const char *path, int lines)
+{
+    char b[512];
+    int n = cr_slurp(path, b, (int)sizeof b), i, k = 0;
+    cr_s(w, label);
+    for (i = 0; i < n && k < lines; i++) {
+        if (b[i] == '\n') { k++; if (k < lines) cr_s(w, ", "); continue; }
+        if (b[i] == ' ' && i + 1 < n && b[i + 1] == ' ') continue;   /* meminfo's padding */
+        cr_c(w, b[i]);
+    }
+    cr_c(w, '\n');
+}
+
+static void cr_thread(struct cr_w *w, long tid)
+{
+    char path[64], b[64];
+    struct cr_w t;
+    int n;
+    t.fd = -1; t.n = 0;
+    cr_s(&t, "/proc/self/task/"); cr_d(&t, tid); cr_s(&t, "/comm");
+    for (n = 0; n < t.n && n < (int)sizeof path - 1; n++) path[n] = t.b[n];
+    path[n] = 0;
+    n = cr_slurp(path, b, (int)sizeof b);
+    while (n > 0 && (b[n - 1] == '\n' || b[n - 1] == ' ')) b[--n] = 0;
+    cr_s(w, "thread: "); cr_d(w, tid);
+    if (n) { cr_s(w, " ("); cr_s(w, b); cr_c(w, ')'); }
+    if (tid == cr_tick_tid) cr_s(w, ", the game's tick thread (where PAD's modes run)");
+    cr_c(w, '\n');
+}
+
+/* the registers and the calls of a signal's context (the crash record's and the hang mark's) */
+static void cr_context(struct cr_w *w, const unsigned long *g, const unsigned long *calls, int n)
+{
+    static const char *const rn[] = { "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "fp", "ip",
+                                      "sp", "lr", "pc", "cpsr" };
+    int i;
+    cr_s(w, "pc: "); cr_where(w, g[18]); cr_c(w, '\n');
+    cr_s(w, "lr: "); cr_where(w, g[17]); cr_c(w, '\n');
+    cr_s(w, "registers:");
+    for (i = 0; i < 17; i++) {
+        cr_c(w, i % 6 ? ' ' : '\n');
+        cr_s(w, " "); cr_s(w, rn[i]); cr_c(w, '='); cr_x(w, g[3 + i]);
+    }
+    {   /* where the stack is: a short one above sp is the game's own (its scheduler runs each process on one) */
+        int i = cr_find(g[16]);
+        cr_s(w, "\nstack: sp ");
+        cr_x(w, g[16]);
+        if (i < 0) {
+            unsigned long end;
+            for (end = g[16] & ~255ul; end < g[16] + 32768 && cr_probe(end, 256); end += 256) {}
+            cr_s(w, " (its mapping is not listed), ");
+            cr_u(w, end > g[16] ? end - g[16] : 0);
+            cr_s(w, " bytes readable above sp");
+        }
+        else {
+            cr_s(w, " in "); cr_x(w, cr_m[i].lo); cr_c(w, '-'); cr_x(w, cr_m[i].hi);
+            if (cr_m[i].len) { cr_c(w, ' '); cr_sn(w, cr_maps_buf + cr_m[i].name, cr_m[i].len); }
+            cr_s(w, ", "); cr_u(w, cr_m[i].hi - g[16]); cr_s(w, " bytes above sp");
+        }
+    }
+    cr_s(w, "\ncalls (return addresses found on the stack, newest first):\n");
+    for (i = 0; i < n; i++) { cr_s(w, "  "); cr_where(w, calls[i]); cr_c(w, '\n'); }
+    if (!n) cr_s(w, "  (none found)\n");
+}
+
+static void cr_log_tail(struct cr_w *w)
+{
+    unsigned n = log_ring_n, k = n > LOG_RING ? n - LOG_RING : 0;
+    cr_s(w, "last mode log lines:\n");
+    for (; k < n; k++) {
+        const char *l = log_ring[k % LOG_RING];
+        int len = 0;
+        while (len < LOG_RING_W && l[len]) len++;
+        cr_sn(w, l, len);
+        if (len && l[len - 1] != '\n') cr_c(w, '\n');
+    }
+    if (!n) cr_s(w, "  (none)\n");
+}
+
+static const char *cr_signame(int s)
+{
+    switch (s) {
+    case 4: return "SIGILL";
+    case 6: return "SIGABRT";
+    case 7: return "SIGBUS";
+    case 8: return "SIGFPE";
+    case 11: return "SIGSEGV";
+    }
+    return "signal";
+}
+static const char *cr_sigwords(int s)
+{
+    switch (s) {
+    case 4: return "an instruction the processor cannot run";
+    case 6: return "the program stopped itself (abort)";
+    case 7: return "a memory access the hardware refused";
+    case 8: return "an arithmetic fault";
+    case 11: return "a bad memory address";
+    }
+    return "a fatal signal";
+}
+
+static void cr_nap_ms(long ms)
+{
+    struct { long s, ns; } t;
+    t.s = ms / 1000;
+    t.ns = (ms % 1000) * 1000000L;
+    syscall(CR_SYS_NANOSLEEP, &t, 0);
+}
+
+static void cr_on_signal(int sig, void *info, void *ucv)
+{
+    const int *si = (const int *)info;
+    const unsigned long *g = (const unsigned long *)ucv + 5;     /* uc_mcontext: trap_no, error_code, oldmask, r0.. */
+    unsigned long calls[CR_CALLS], at;
+    int code = si ? si[2] : 0, sent = code <= 0, n, k, whose, tries, slot;
+    long tid = syscall(SYS_GETTID), t = cr_now();
+    struct cr_w w;
+    char path[48];
+    static const char name[] = CR_DIR "/crash-";
+
+    for (tries = 0; tries < 200 && __sync_lock_test_and_set(&cr_busy, 1); tries++) cr_nap_ms(10);
+    if (tries < 200 && cr_on) {
+        cr_maps_read();
+        n = cr_calls(g[16], calls);
+        whose = cr_whose(g[18], g[17], calls, n, &at);
+        slot = (int)(cr_crashes % CR_KEEP);
+        cr_crashes++;
+        for (k = 0; name[k]; k++) path[k] = name[k];
+        path[k++] = (char)('0' + slot / 10);
+        path[k++] = (char)('0' + slot % 10);
+        path[k++] = '.'; path[k++] = 't'; path[k++] = 'x'; path[k++] = 't'; path[k] = 0;
+        if (cr_open_w(&w, path, 0)) {
+            cr_s(&w, "PAD crash record\nnumber: "); cr_u(&w, cr_crashes);
+            cr_s(&w, "\ntime: "); cr_d(&w, t);
+            cr_s(&w, "\nwhen: "); cr_date(&w, t);
+            cr_s(&w, "\nsummary: "); cr_s(&w, cr_signame(sig));
+            if (sent) {
+                cr_s(&w, " sent by another program, not a fault; the game was in ");
+                cr_s(&w, whose == CR_GAME ? "its own code" : cr_kind_words[whose]);
+            } else {
+                cr_s(&w, " ("); cr_s(&w, cr_sigwords(sig)); cr_s(&w, ") in "); cr_s(&w, cr_kind_words[whose]);
+            }
+            if (current || running) {
+                cr_s(&w, ", while the mode "); cr_mode_name(&w, current ? current : running); cr_s(&w, " ran");
+            }
+            cr_s(&w, "\nsignal: "); cr_d(&w, sig); cr_c(&w, ' '); cr_s(&w, cr_signame(sig));
+            cr_s(&w, ", code "); cr_d(&w, code);
+            if (!sent && (sig == 11 || sig == 7)) { cr_s(&w, ", address "); cr_x(&w, g[20]); }
+            cr_s(&w, "\nsent by: ");
+            if (sent) {
+                char sp[40], sb[40];
+                struct cr_w pw;
+                int sn;
+                pw.fd = -1; pw.n = 0;
+                cr_s(&pw, "/proc/"); cr_d(&pw, si ? si[3] : 0); cr_s(&pw, "/comm");
+                for (sn = 0; sn < pw.n && sn < (int)sizeof sp - 1; sn++) sp[sn] = pw.b[sn];
+                sp[sn] = 0;
+                sn = cr_slurp(sp, sb, (int)sizeof sb);
+                while (sn > 0 && sb[sn - 1] == '\n') sb[--sn] = 0;
+                if (si && si[3] > 0) {
+                    cr_s(&w, "another program, pid "); cr_d(&w, si[3]);
+                    if (sn) { cr_s(&w, " ("); cr_s(&w, sb); cr_c(&w, ')'); }
+                } else {
+                    cr_s(&w, "another program, outside the game's view (no pid)");
+                }
+                cr_s(&w, code == -6 ? " (tgkill)" : code == 0 ? " (kill)" : "");
+            } else {
+                cr_s(&w, "the processor (a fault in the code)");
+            }
+            cr_s(&w, "\nwhose: ");
+            if (sent) cr_s(&w, "nobody's code failed: the signal came from outside. The game was in ");
+            cr_s(&w, sent && whose == CR_GAME ? "its own code" : cr_kind_words[whose]);
+            {
+                int i = cr_find(at), len;
+                if (i >= 0 && cr_m[i].len && whose != CR_GAME) {
+                    cr_s(&w, " ("); cr_sn(&w, cr_maps_buf + cr_m[i].name, cr_m[i].len); cr_c(&w, ')');
+                }
+                (void)len;
+            }
+            cr_s(&w, "\nwhere: "); cr_where(&w, g[18]);
+            if (at != g[18]) { cr_s(&w, ", called from "); cr_where(&w, at); }
+            cr_c(&w, '\n');
+            cr_modes(&w);
+            cr_s(&w, "game: "); cr_s(&w, port.game); cr_c(&w, ' '); cr_s(&w, port.version);
+            cr_s(&w, "\nprogram: "); cr_s(&w, cr_exe);
+            cr_s(&w, "\nruntime: PAD's mode library, build "); cr_s(&w, cr_build[0] ? cr_build : "(no build id)");
+            cr_c(&w, '\n');
+            cr_file_line(&w, "uptime: ", "/proc/uptime", 1);
+            cr_file_line(&w, "memory: ", "/proc/meminfo", 3);
+            cr_s(&w, "game start: "); cr_u(&w, cr_starts); cr_s(&w, " (this run began "); cr_date(&w, cr_start_t);
+            cr_s(&w, ")\n");
+            cr_thread(&w, tid);
+            cr_flush(&w);
+            cr_context(&w, g, calls, n);
+            cr_flush(&w);
+            cr_log_tail(&w);
+            cr_close_w(&w);
+        }
+        cr_counts_write();
+        cr_run_write("crashed", (long)cr_crashes, 1);
+        if (log_fd >= 0) {
+            struct cr_w l;
+            l.fd = log_fd; l.n = 0;
+            cr_u(&l, pm_ms()); cr_s(&l, " [pad] crash: "); cr_s(&l, cr_signame(sig)); cr_s(&l, " in ");
+            cr_s(&l, cr_kind_words[whose]); cr_s(&l, " - "); cr_s(&l, path); cr_c(&l, '\n');
+            cr_flush(&l);
+        }
+        cr_on = 0;                                /* one record a run: what follows is the same death */
+    }
+    /* hand on: the action that was there before (the kernel's own: a core, then game_monitor starts the game) */
+    if (cr_prev[sig].h == (void (*)(int, void *, void *))1) cr_prev[sig].h = 0;     /* SIG_IGN would loop */
+    sigaction(sig, &cr_prev[sig], 0);
+    if (sent) syscall(CR_SYS_TGKILL, syscall(CR_SYS_GETPID), tid, sig);
+    /* a fault runs its instruction again on return, and faults again into that action */
+}
+
+/* ---- hangs ---------------------------------------------------------------------------------------------------- */
+static struct cr_w cr_hw;
+
+/* SIGPROF, sent by the watchdog to the tick thread while it is stuck: its own registers and stack */
+static void cr_on_prof(int sig, void *info, void *ucv)
+{
+    const unsigned long *g = (const unsigned long *)ucv + 5;
+    unsigned long calls[CR_CALLS];
+    int n;
+    (void)sig; (void)info;
+    if (!cr_hang_req || cr_hang_done) return;
+    n = cr_calls(g[16], calls);
+    cr_s(&cr_hw, "where it is stuck: ");
+    {
+        unsigned long at;
+        int whose = cr_whose(g[18], g[17], calls, n, &at);
+        cr_s(&cr_hw, cr_kind_words[whose]);
+        cr_s(&cr_hw, ", "); cr_where(&cr_hw, at);
+        cr_c(&cr_hw, '\n');
+    }
+    cr_context(&cr_hw, g, calls, n);
+    cr_hang_done = 1;
+}
+
+static void cr_hang_mark(unsigned long stuck_ms)
+{
+    struct cr_sigaction cur, sa;
+    long t = cr_now(), tid = cr_tick_tid;
+    int k;
+    char b[160], path[64];
+    struct cr_w pw;
+    while (__sync_lock_test_and_set(&cr_busy, 1)) cr_nap_ms(10);
+    cr_hangs++;
+    {   /* a long hangs.log is moved aside */
+        char probe[1];
+        int fd = open(CR_DIR "/hangs.log", O_RDONLY);
+        if (fd >= 0) {
+            long size = lseek(fd, 0, 2);
+            (void)probe;
+            close(fd);
+            if (size > 262144) rename(CR_DIR "/hangs.log", CR_DIR "/hangs.log.1");
+        }
+    }
+    if (cr_open_w(&cr_hw, CR_DIR "/hangs.log", 1)) {
+        cr_maps_read();
+        cr_s(&cr_hw, "== hang "); cr_u(&cr_hw, cr_hangs); cr_s(&cr_hw, ", "); cr_date(&cr_hw, t);
+        cr_s(&cr_hw, " (time "); cr_d(&cr_hw, t); cr_s(&cr_hw, "): the game's tick has not run for ");
+        cr_u(&cr_hw, stuck_ms / 1000); cr_s(&cr_hw, " s, and the game has not died\n");
+        cr_s(&cr_hw, "game: "); cr_s(&cr_hw, port.game); cr_c(&cr_hw, ' '); cr_s(&cr_hw, port.version);
+        cr_s(&cr_hw, ", start "); cr_u(&cr_hw, cr_starts); cr_c(&cr_hw, '\n');
+        cr_modes(&cr_hw);
+        cr_file_line(&cr_hw, "uptime: ", "/proc/uptime", 1);
+        cr_thread(&cr_hw, tid);
+        pw.fd = -1; pw.n = 0;
+        cr_s(&pw, "/proc/self/task/"); cr_d(&pw, tid); cr_s(&pw, "/wchan");
+        for (k = 0; k < pw.n && k < (int)sizeof path - 1; k++) path[k] = pw.b[k];
+        path[k] = 0;
+        if (cr_slurp(path, b, (int)sizeof b) && b[0] != '0') { cr_s(&cr_hw, "waiting in the kernel at: "); cr_s(&cr_hw, b); cr_c(&cr_hw, '\n'); }
+        cr_flush(&cr_hw);
+        /* the thread's own context, when the game leaves SIGPROF alone */
+        sigaction(CR_SIGPROF, 0, &cur);
+        if (tid && (cur.h == 0 || cur.h == cr_on_prof)) {
+            for (k = 0; k < 32; k++) sa.mask[k] = 0;
+            sa.h = cr_on_prof;
+            sa.flags = CR_SA_SIGINFO | CR_SA_RESTART | CR_SA_ONSTACK;
+            sa.restorer = 0;
+            sigaction(CR_SIGPROF, &sa, 0);
+            cr_hang_done = 0;
+            cr_hang_req = 1;
+            syscall(CR_SYS_TGKILL, syscall(CR_SYS_GETPID), tid, CR_SIGPROF);
+            for (k = 0; k < 50 && !cr_hang_done; k++) cr_nap_ms(10);
+            cr_hang_req = 0;
+            if (!cr_hang_done) cr_s(&cr_hw, "where it is stuck: the thread did not answer\n");
+        } else {
+            cr_s(&cr_hw, "where it is stuck: not asked (the game uses SIGPROF)\n");
+        }
+        cr_log_tail(&cr_hw);
+        cr_close_w(&cr_hw);
+    }
+    cr_counts_write();
+    cr_run_write("hung", 0, 0);
+    __sync_lock_release(&cr_busy);
+    say("hang: the game's tick has not run for %lu s - %s/hangs.log", stuck_ms / 1000, CR_DIR);
+}
+
+static void cr_hang_over(unsigned long stuck_ms)
+{
+    struct cr_w w;
+    while (__sync_lock_test_and_set(&cr_busy, 1)) cr_nap_ms(10);
+    if (cr_open_w(&w, CR_DIR "/hangs.log", 1)) {
+        cr_s(&w, "== the tick ran again after "); cr_u(&w, stuck_ms / 1000); cr_c(&w, '.');
+        cr_u(&w, stuck_ms % 1000 / 100); cr_s(&w, " s, "); cr_date(&w, cr_now()); cr_c(&w, '\n');
+        cr_close_w(&w);
+    }
+    cr_run_write("running", 0, 0);
+    __sync_lock_release(&cr_busy);
+    say("hang: over - the game's tick ran again after %lu.%lu s", stuck_ms / 1000, stuck_ms % 1000 / 100);
+}
+
+/* ours on the fatal signals; what was there is kept to hand on to (a handler the game set later included) */
+static void cr_handlers(void)
+{
+    struct cr_sigaction cur, sa;
+    int i, k;
+    for (k = 0; k < 32; k++) sa.mask[k] = 0;
+    sa.h = cr_on_signal;
+    sa.flags = CR_SA_SIGINFO | CR_SA_ONSTACK | CR_SA_RESTART;
+    sa.restorer = 0;
+    for (i = 0; i < CR_NSIGS; i++) {
+        int s = cr_sigs[i];
+        if (sigaction(s, 0, &cur) != 0 || cur.h == cr_on_signal) continue;
+        if (cr_handlers_said & (1 << i))
+            ;
+        else if (cur.h && cur.h != (void (*)(int, void *, void *))1 && cr_ticks) {
+            cr_handlers_said |= 1 << i;
+            say("crash records: the game set its own %s handler - ours runs first and hands on to it", cr_signame(s));
+        }
+        cr_prev[s] = cur;
+        sigaction(s, &sa, 0);
+    }
+}
+
+typedef int (*cr_thread_fn)(unsigned long *, void *, void *(*)(void *), void *);
+static void *cr_watch(void *arg)
+{
+    unsigned last = 0;
+    unsigned long last_ms = pm_ms(), now, prev = last_ms;
+    int hung = 0, beat = 0;
+    (void)arg;
+    for (;;) {
+        cr_nap_ms(250);
+        now = pm_ms();
+        /* a nap that took over 1.5 s: the whole game was stopped (SIGSTOP: a Pause, Send's update freeze), this
+         * thread with it. Not a hang: the tick's clock starts again from now. */
+        if (now - prev > 1500 && !hung) last_ms = now;
+        prev = now;
+        if (++beat % 8 == 0) cr_handlers();
+        if (cr_ticks != last) {
+            if (hung) cr_hang_over(now - last_ms);
+            hung = 0;
+            last = cr_ticks;
+            last_ms = now;
+            continue;
+        }
+        if (!last || hung || !cr_on) continue;          /* the tick has not begun, or a hang is marked already */
+        if (now - last_ms > CR_HANG_MS) {
+            hung = 1;
+            cr_hang_mark(now - last_ms);
+        }
+    }
+    return 0;
+}
+
+static char cr_alt[16384] __attribute__((aligned(16)));
+static void cr_tick(void)
+{
+    if (!cr_tick_tid) {
+        struct { void *sp; int flags; unsigned long size; } st = { cr_alt, 0, sizeof cr_alt };
+        cr_tick_tid = syscall(SYS_GETTID);
+        sigaltstack(&st, 0);                      /* a mode's runaway recursion still gets its record */
+    }
+    cr_ticks++;
+}
+
+/* PAD-1788: the game's own exit() is passed through here first, for the code it exits with. Only the game is
+ * recorded (cr_on); any other program the preload reaches (a shell the game starts) goes straight on. */
+__attribute__((visibility("default"), noreturn)) void exit(int code)
+{
+    void (*real)(int) = (void (*)(int))dlsym((void *)-1l, "exit");
+    if (cr_on && !__sync_lock_test_and_set(&cr_exited, 1)) {
+        cr_on = 0;
+        cr_run_write("exited", code, 1);
+        say("the game is exiting, code %d", code);
+    }
+    if (real) real(code);
+    syscall(CR_SYS_EXIT_GROUP, code);
+    for (;;) ;
+}
+
+/* the runtime's build id (the linker's GNU build-id note), as hex */
+static void cr_build_id(void)
+{
+    const unsigned char *e = (const unsigned char *)__ehdr_start;
+    unsigned phoff, i, k;
+    unsigned short phnum, phent;
+    if (!e || e[0] != 0x7f || e[1] != 'E') return;
+    phoff = *(const unsigned *)(e + 28);
+    phent = *(const unsigned short *)(e + 42);
+    phnum = *(const unsigned short *)(e + 44);
+    for (i = 0; i < phnum; i++) {
+        const unsigned *ph = (const unsigned *)(e + phoff + i * phent);
+        if (ph[0] == 4) {                         /* PT_NOTE */
+            const unsigned char *p = e + ph[2], *end = p + ph[4];
+            while (p + 12 <= end) {
+                unsigned nsz = ((const unsigned *)p)[0], dsz = ((const unsigned *)p)[1], typ = ((const unsigned *)p)[2];
+                const unsigned char *d = p + 12 + ((nsz + 3) & ~3u);
+                if (typ == 3 && nsz == 4 && p[12] == 'G') {
+                    for (k = 0; k < dsz && k * 2 + 2 < sizeof cr_build; k++) {
+                        cr_build[k * 2] = "0123456789abcdef"[d[k] >> 4];
+                        cr_build[k * 2 + 1] = "0123456789abcdef"[d[k] & 15];
+                    }
+                    cr_build[k * 2] = 0;
+                    return;
+                }
+                p = d + ((dsz + 3) & ~3u);
+            }
+        }
+    }
+}
+
+/* at the game's start, from the constructor: why it started, the count, the handlers, the watchdog */
+static void cr_arm(void)
+{
+    static char prev[512], why[96], pstate[48], pboot[40], reason[160];
+    char buf[256];
+    long t = cr_now(), wt = 0, n;
+    int k, have_prev, new_boot;
+    struct cr_w w;
+    cr_thread_fn start;
+    unsigned long tid;
+    syscall(CR_SYS_MKDIR, CR_DIR, 0755);
+    syscall(CR_SYS_PIPE2, cr_pipe, 04000 | 02000000);       /* O_NONBLOCK | O_CLOEXEC */
+    n = cr_slurp("/proc/sys/kernel/random/boot_id", cr_boot, (int)sizeof cr_boot);
+    while (n > 0 && (cr_boot[n - 1] == '\n' || cr_boot[n - 1] == ' ')) cr_boot[--n] = 0;
+    n = syscall(CR_SYS_READLINK, "/proc/self/exe", cr_exe, sizeof cr_exe - 1);
+    cr_exe[n > 0 ? n : 0] = 0;
+    cr_build_id();
+    cr_start_t = t;
+    cr_slurp(CR_DIR "/counts", buf, (int)sizeof buf);
+    cr_starts = (unsigned)cr_val(buf, "starts", 0);
+    cr_crashes = (unsigned)cr_val(buf, "crashes", 0);
+    cr_hangs = (unsigned)cr_val(buf, "hangs", 0);
+    cr_reboots = (unsigned)cr_val(buf, "reboots", 0);
+    cr_since = cr_val(buf, "since", t);
+    have_prev = cr_slurp(CR_DIR "/run", prev, (int)sizeof prev) > 0;
+    cr_str(prev, "state", pstate, (int)sizeof pstate);
+    cr_str(prev, "boot", pboot, (int)sizeof pboot);
+    if (cr_slurp(CR_DIR "/restart.why", why, (int)sizeof why) > 0) {
+        unlink(CR_DIR "/restart.why");
+        for (k = 0; why[k] && why[k] != ' '; k++) ;
+        if (why[k] == ' ') {
+            const char *q = why + k + 1;
+            why[k] = 0;
+            while (*q >= '0' && *q <= '9') wt = wt * 10 + (*q++ - '0');
+        }
+        if (wt < t - 600 || wt > t + 60) why[0] = 0;   /* left by a restart that did not happen */
+    }
+    new_boot = have_prev && pboot[0] && !str_eq(pboot, cr_boot);
+    cr_starts++;
+    if (new_boot) cr_reboots++;
+    w.fd = -1;
+    w.n = 0;
+#define CR_WHY(s) cr_s(&w, s)
+    if (!have_prev) {
+        CR_WHY("the first start recorded");
+    } else if (new_boot) {
+        CR_WHY(str_eq(why, "reboot-app") ? "the machine was restarted from PAD"
+               : str_eq(why, "reboot-send") ? "the machine was restarted by Send to machine"
+               : "the machine was switched on");
+        if (pstate[0] == 'c') { CR_WHY(" (the game had crashed before it went off: crash "); cr_s(&w, pstate + 8); CR_WHY(")"); }
+        else if (pstate[0] == 'h') CR_WHY(" (the game was hung when it went off)");
+    } else if (pstate[0] == 'c') {
+        CR_WHY("restarted after a crash (crash "); cr_s(&w, pstate + 8); CR_WHY(")");
+    } else if (str_eq(why, "send")) {
+        CR_WHY("restarted by Send to machine");
+    } else if (str_eq(why, "app")) {
+        CR_WHY("restarted from PAD");
+    } else if (pstate[0] == 'h') {
+        CR_WHY("restarted after it hung");
+    } else if (pstate[0] == 'e') {
+        CR_WHY("restarted after the game exited (code "); cr_s(&w, pstate + 7); CR_WHY(")");
+    } else {
+        CR_WHY("restarted after the game was stopped from outside (no crash record)");
+    }
+#undef CR_WHY
+    for (k = 0; k < w.n && k < (int)sizeof reason - 1; k++) reason[k] = w.b[k];
+    reason[k] = 0;
+    cr_on = 1;
+    cr_counts_write();
+    cr_run_write("running", 0, 0);
+    {   /* starts.log, a line a start; a long one moved aside */
+        int fd = open(CR_DIR "/starts.log", O_RDONLY);
+        if (fd >= 0) {
+            long size = lseek(fd, 0, 2);
+            close(fd);
+            if (size > 65536) rename(CR_DIR "/starts.log", CR_DIR "/starts.log.1");
+        }
+    }
+    if (cr_open_w(&w, CR_DIR "/starts.log", 1)) {
+        cr_date(&w, t);
+        cr_s(&w, " start "); cr_u(&w, cr_starts); cr_s(&w, ": "); cr_s(&w, reason);
+        cr_s(&w, " (time "); cr_d(&w, t); cr_s(&w, ")\n");
+        cr_close_w(&w);
+    }
+    sigaction = (int (*)(int, const struct cr_sigaction *, struct cr_sigaction *))dlsym((void *)0, "sigaction");
+    if (!sigaction) { say("crash records: off (no sigaction)"); cr_on = 0; return; }
+    cr_handlers();
+    start = (cr_thread_fn)dlsym((void *)0, "pthread_create");
+    say("crash records: game start %u, %s; crashes are recorded in %s%s", cr_starts, reason, CR_DIR,
+        start && start(&tid, 0, cr_watch, 0) == 0 ? "" : " (no hang watchdog: no thread)");
+}
+#else
+static void cr_arm(void) {}
+static void cr_tick(void) {}
+#endif
+
 __attribute__((constructor))
 static void pad_mode_start(void)
 {
@@ -36660,6 +37740,12 @@ static void pad_mode_start(void)
     if (!is_game_process(tick->addr)) return;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     log_fd = open("/dump/mode.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (log_fd >= 0) {
+        long end = lseek(log_fd, 0, 2);
+        log_bytes = end > 0 ? (unsigned long)end : 0;
+        if (log_bytes > LOG_ROTATE_BYTES) log_rotate();   /* this run's lines start in a new file */
+    }
+    cr_arm();                                      /* PAD-1788: crash records, game starts and hangs */
     say("port %s: %s %s, %d sites, %d shots", port.path, port.game, port.version, port.n_site, port.n_shot);
     if (port.too_long) say("port: longer than %d bytes - the lines after that are not read", PORT_MAX);
     if (port.dropped)

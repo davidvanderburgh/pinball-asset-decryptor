@@ -67,6 +67,18 @@ def test_games_oldest_first(tmp_path):
     assert logs.machine_title == "godzilla_le"
 
 
+def test_mode_log_older_parts_come_first(tmp_path):
+    """PAD-1788: mode.log rotates into mode.log.1 to .3; the replay reads them oldest first, then mode.log."""
+    lines = MODE_LOG.splitlines(True)
+    p, _card = _zip(tmp_path, mode_log="".join(lines[4:]))
+    with zipfile.ZipFile(p, "a") as z:
+        z.writestr("dump/mode.log.2", "".join(lines[:2]))
+        z.writestr("dump/mode.log.1", "".join(lines[2:4]))
+    logs = mr.read_logs(p)
+    assert logs.mode_log == MODE_LOG
+    assert logs.machine_title == "godzilla_le"
+
+
 def test_card_from_what_pad_wrote(tmp_path):
     path, card = _zip(tmp_path)
     logs = mr.read_logs(path)

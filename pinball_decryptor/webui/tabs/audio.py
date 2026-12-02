@@ -157,6 +157,10 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     for f in juke:
         if f and os.path.isfile(f):
             grow += _MB.pcm_bytes(dur(f), 2)
+    # PAD-1797: the attract items' sounds go into sound banks of their own (engine
+    # _aclip_bank_entries), each as long as its item stays up and at its carrier's one channel (a
+    # spoken word's request); an owner's meter read 2,040 of 2,182 MB while the Write refused
+    banked.extend(_attract_sounds(project, dur))
     # PAD-1744: the banks image.bin can name on the project's card, the other limit Write has
     names = None
     try:
@@ -170,6 +174,36 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
                        names=names)
     est["unplayed"] = [(os.path.basename(rel), n) for rel, n in sorted(unplayed.items())]
     return est
+def _attract_sounds(project, dur):
+    """PAD-1797: ``[(name, bytes)]`` the project's attract items' sounds as the Write builds them
+    (:func:`...plugins.stern.attract_items.sound_wavs`): each cut to the time its item stays up, one
+    record for a file and length two items share, mono as the carrier plays it. ``[]`` for none."""
+    from ...plugins.stern import attract_items as _AI
+    from ...plugins.stern import memory_budget as _MB
+    try:
+        rec = _AI.load(project)
+        items = [] if rec.empty() else _AI.sound_items(rec)
+    except Exception:                                       # noqa: BLE001 - left out
+        return []
+    out, seen = [], set()
+    for sid, it in items:
+        src = it.sound_source()
+        try:
+            if it.kind == "clip":
+                ms = _AI.clip_ms(_AI.clip_seconds(it.file), it.seconds, sid > _AI.SOUND_SET)
+            else:
+                most = _AI.CODE_SECONDS if sid > _AI.SOUND_SET else _AI.MAX_SECONDS
+                ms = 1000 * max(1, min(most, it.seconds or most))
+        except Exception:                                   # noqa: BLE001
+            continue
+        key = (os.path.abspath(src), int(ms))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((os.path.basename(src), _MB.pcm_bytes(min(dur(src), ms / 1000.0), 1)))
+    return out
+
+
 #: PAD-638: music mode m's own file k in turn is pseudo mode _MODE_TURN_BASE + m * 20 + k
 #: (sound_modes.mode_turn)
 _MODE_TURN_BASE = 1000

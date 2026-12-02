@@ -12,6 +12,8 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+# The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
+jjp_rig_use "jail" || exit 75
 
 [ "$(id -u)" = "0" ] || { echo "jail.sh: must run as root (wsl -u root)" >&2; exit 2; }
 mountpoint -q "$JJP_ROOT" || { echo "jail.sh: $JJP_ROOT is not mounted; run mount.sh first" >&2; exit 3; }

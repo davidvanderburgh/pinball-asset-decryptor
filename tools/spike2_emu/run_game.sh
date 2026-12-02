@@ -1159,6 +1159,20 @@ if [ -n "$SEL_DIRS" ] && [ "${PAD_MENU_BACK:-1}" != 0 ] && [ -f "$R/usr/local/co
     echo "[select] holding BACK on the coin door (the card's back_hold=, else 3 s) restarts into the menu, as on the card"
 fi
 
+# PAD-1791: the flight recorder (pad-rec.so, PAD-1787), first in the game's preload list as on a machine PAD
+# set up (the card's start line puts it in front). It is what the Machine health page reads live, through
+# /run/pad-rec.live in this run's own /run. On when the run has PAD's mode library or the card carries the
+# recorder, or with PAD_REC=1; PAD_REC=0 leaves it out. Staged into the run's private /run tmpfs, so no slot
+# shares the file and a rebuilt recorder is picked up by the next run.
+PAD_REC_SO=
+_rec_src="$S/../../pinball_decryptor/resources/remote/pad-rec.so"
+if [ "${PAD_REC:-}" != 0 ] && [ -f "$_rec_src" ] \
+   && { [ "${PAD_REC:-}" = 1 ] || [ -n "${PAD_MODE_SO:-}" ] || [ -f "$R/usr/local/bin/pad-rec.so" ]; } \
+   && cp "$_rec_src" "$R/run/pad-rec.so" 2>/dev/null; then
+    PAD_REC_SO=/run/pad-rec.so
+    echo "[rec] flight recorder on (/run/pad-rec.so): the Machine health page can follow this game"
+fi
+
 # ★ ITEM 45 - THIS TITLE'S PANEL IS BOLTED IN UPSIDE DOWN AND OUR MONITOR IS NOT.
 #
 # james_bond_60th_le ships an 8-byte /games/data/boot_display_cmd holding exactly
@@ -1393,7 +1407,7 @@ if [ -n "$PIVOT" ]; then
         cd /
         /busybox umount -l /oldroot
         cd "/games/$GAME" || exit 1
-        export LD_PRELOAD=${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1}
+        export LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1}
         # stdio has to point INSIDE the container. The caller's stdout is a file
         # on a host mount ($HOME/gzwatch.log for watch.sh), and that mount leaves
         # the namespace with the pivot - criu then refuses fd 1 ("Can't lookup
@@ -1421,5 +1435,5 @@ fi
 # LD_PRELOAD is applied to the game alone: the busybox tools in this rootfs do
 # not link libdl and fail to start with the shim forced on them.
 exec chroot "$R" /bin/sh -c \
-  "cd /games/$GAME && LD_PRELOAD=${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1} exec ./game"
+  "cd /games/$GAME && LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1} exec ./game"
 INNER

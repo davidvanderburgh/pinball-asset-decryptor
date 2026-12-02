@@ -20033,6 +20033,7 @@ static void fl_tick(void)
 static struct {
     unsigned records, count, mode_mask, drain, drain_end;
     long size, level_at, level_via, level_before, desc_via, flags_at, polarity_at;
+    long board_at, bit_at;               /* PAD-1813: the record's node board (u8) and bit (u16), for the recorder */
 } edge;
 
 static int have_values(const char *const *names);   /* the gate section below */
@@ -20309,6 +20310,11 @@ static int edge_arm(const char **why)
     edge.desc_via = pm_port_value("switch_desc_via", -1);
     edge.flags_at = pm_port_value("switch_flags_at", 0);
     edge.polarity_at = pm_port_value("switch_polarity_at", 0);
+    /* PAD-1813: where the switch comes in on the bus. The 32-byte records (every newest build) hold it at +20 (the
+     * board) and +18 (the bit), as the emulator's shim reads them. The older 44-byte records are the descriptors
+     * themselves and have no known place for it: no map, unless the port names one (their replays read the trace). */
+    edge.board_at = pm_port_value("switch_board_at", edge.size == 32 ? 20 : -1);
+    edge.bit_at = pm_port_value("switch_bit_at", edge.size == 32 ? 18 : -1);
     edge_log_left = pm_port_value("switch_edge_log", 0);
     if (edge.size <= 0 || edge.size > 4096 || edge.drain_end <= edge.drain) { *why = "a switch_* value is out of range"; return 0; }
     return 1;
@@ -20673,6 +20679,9 @@ extern void *dlsym(void *, const char *);
 static void (*rec_event)(unsigned, unsigned, unsigned, unsigned, unsigned);
 static void (*rec_flush)(void);
 static int rec_looked;
+#if !PM_A64
+static int rec_swmap_said;
+#endif
 static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
 {
 #if !PM_A64
@@ -20690,7 +20699,7 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
             unsigned long long s = trace_score(p);
             rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
         }
-    rec_event(0x60 /* MARK */, what, id, a, 0);
+    rec_event(0x60 /* MARK */, what, id, a, (unsigned)pm_ms());   /* PAD-1813: b = mode.log's clock */
     if (scores && rec_flush) rec_flush();
 #else
     (void)what; (void)id; (void)a; (void)scores;
@@ -20707,9 +20716,54 @@ static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     if (rec_text) rec_text(what == 10 ? 'R' : 'M', mode_name(m, "a mode"));
-    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, 0);
+    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, (unsigned)pm_ms());
 #else
     (void)what; (void)m; (void)prio;
+#endif
+}
+
+/* PAD-1813: where each of the game's switches comes in on the bus - one SWMAP record a switch (node = its board,
+ * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
+ * 'G' text naming the game and its version. The
+ * recorder sees the bus by board and bit and the replay sets switches by the game's id; with these the Emulate tab
+ * replays a game from the flight record alone (flight_record.trace_lines). */
+static void rec_swmap(void)
+{
+#if !PM_A64
+    static void (*rec_text)(unsigned, const char *);
+    unsigned id, n, count = N_SWITCH_IDS, base, rec, desc, st, pol, bit, sent = 0;
+    char g[96];
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    pm_snprintf(g, sizeof g, "%s %s", port.game, port.version);
+    if (rec_text) rec_text('G', g);           /* the game and its version, for the replay's card */
+    if (!edge.records || edge.board_at < 0 || edge.bit_at < 0
+        || edge.board_at >= edge.size || edge.bit_at + 2 > edge.size) return;
+    if (edge.count) {
+        n = *(const unsigned *)(unsigned long)edge.count;
+        if (n && n < count) count = n;
+    }
+    base = *(const unsigned *)(unsigned long)edge.records;
+    for (id = 1; base && id < count; id++) {
+        rec = base + id * (unsigned)edge.size;
+        desc = edge.desc_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.desc_via) : rec;
+        st = edge.level_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.level_via) : rec;
+        if (desc < 0x10000u || st < 0x10000u) continue;
+        pol = *(const unsigned short *)(unsigned long)(desc + (unsigned)edge.polarity_at);
+        if ((*(const unsigned char *)(unsigned long)(st + (unsigned)edge.level_at) & 1u) == ((pol & 4u) ? 1u : 0u))
+            rec_event(0x63 /* SWID */, 0, id, 1, 0);   /* closed now, as the trace's [swstate] has it: the CPU board's
+                                                         * own switches (the coin door) are on no bus */
+        bit = *(const unsigned short *)(unsigned long)(rec + (unsigned)edge.bit_at);
+        if (bit > 63) continue;              /* no input on a board (a switch the game makes itself) */
+        rec_event(0x62 /* SWMAP */, *(const unsigned char *)(unsigned long)(rec + (unsigned)edge.board_at), id,
+                  bit | pol << 8, 0);
+        sent++;
+    }
+    if (sent && !rec_swmap_said) {
+        rec_swmap_said = 1;
+        say("flight recorder: %u switches mapped to their board and bit, for a replay from the record", sent);
+    }
 #endif
 }
 
@@ -20807,6 +20861,7 @@ static void trace_tick(void)
         trace_snapshot(ms);
         trace_swmap();
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
+        rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
@@ -39507,21 +39562,76 @@ static int chip_close(int fd)
     return chip_next_close(fd);
 }
 
-/* sym's import slot in the game program re-pointed to wrap. What wrap calls on to: what the slot held, or, while the
- * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
- * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
- * open and close) that is the program's own stub, which jumps through the very slot re-pointed here, so the wrap would
- * call itself until the stack ran out. 0 when the program has no such slot. */
-static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
+/* PAD-1813: the libraries loaded between the game program and this one (the preloads before it: the flight recorder
+ * pad-rec.so first, the boot menu), in the order the loader looks a symbol up in, each with where it lies. */
+struct chip_lib { char name[160]; unsigned long lo[4], hi[4]; int n; };
+struct chip_libs { struct chip_lib lib[8]; int n, seen, done; };
+#if __SIZEOF_POINTER__ == 8                    /* Elf64_Phdr: flags second, the rest 64-bit */
+struct chip_phdr { unsigned type, flags; unsigned long offset, vaddr, paddr, filesz, memsz, align; };
+#else                                          /* Elf32_Phdr */
+struct chip_phdr { unsigned type, offset, vaddr, paddr, filesz, memsz, flags, align; };
+#endif
+struct chip_dl_info { unsigned long addr; const char *name; const struct chip_phdr *phdr; unsigned short phnum; };
+static int chip_lib_cb(struct chip_dl_info *i, __SIZE_TYPE__ size, void *data)
+{
+    struct chip_libs *L = (struct chip_libs *)data;
+    struct chip_lib lib;
+    unsigned k, j;
+    unsigned long me = (unsigned long)(void *)chip_lib_cb;
+    (void)size;
+    if (L->done || L->seen++ == 0) return 0;   /* the first is the game program itself */
+    lib.n = 0;
+    for (k = 0; k < i->phnum && lib.n < 4; k++)
+        if (i->phdr[k].type == 1 /* PT_LOAD */) {
+            lib.lo[lib.n] = i->addr + i->phdr[k].vaddr;
+            lib.hi[lib.n] = lib.lo[lib.n] + i->phdr[k].memsz;
+            lib.n++;
+        }
+    for (j = 0; j < (unsigned)lib.n; j++)
+        if (me >= lib.lo[j] && me < lib.hi[j]) { L->done = 1; return 0; }   /* this library: the ones after come later */
+    if (!i->name || !i->name[0] || L->n >= 8) return 0;
+    for (k = 0; i->name[k] && k < sizeof lib.name - 1; k++) lib.name[k] = i->name[k];
+    lib.name[k] = 0;
+    L->lib[L->n++] = lib;
+    return 0;
+}
+
+/* the definition of sym a call from the game program would reach after its own, leaving this library out: one in a
+ * library loaded before this one (pad-rec.so's open, read, write and close: the flight recorder sees the node bus
+ * only through those), else the next after this library (on the rig the shim's, on a machine libc's). */
+static void *chip_next_def(const char *sym)
 {
     extern void *dlsym(void *, const char *);
+    extern void *dlopen(const char *, int);
+    extern int dl_iterate_phdr(int (*)(struct chip_dl_info *, __SIZE_TYPE__, void *), void *);
+    static struct chip_libs L;
+    int k, j;
+    L.n = L.seen = L.done = 0;
+    dl_iterate_phdr(chip_lib_cb, &L);
+    for (k = 0; L.done && k < L.n; k++) {     /* not found = no order to trust: the next after this library */
+        void *h = dlopen(L.lib[k].name, 1 /* RTLD_LAZY */ | 4 /* RTLD_NOLOAD */);
+        unsigned long f = h ? (unsigned long)dlsym(h, sym) : 0;
+        for (j = 0; f && j < L.lib[k].n; j++)
+            if (f >= L.lib[k].lo[j] && f < L.lib[k].hi[j]) return (void *)f;   /* its own, not a dependency's */
+    }
+    return dlsym((void *)-1l /* RTLD_NEXT */, sym);
+}
+
+/* sym's import slot in the game program re-pointed to wrap. What wrap calls on to: what the slot held, or, while the
+ * slot is still the program's lazy-binding stub, the definition the stub would have bound to after the program's own
+ * (chip_next_def: a preload before this library, such as the flight recorder, else the next after it). Not the first
+ * in the whole process: when the program takes a function's address (Godzilla's open and close) that is the program's
+ * own stub, which jumps through the very slot re-pointed here, so the wrap would call itself until the stack ran out.
+ * 0 when the program has no such slot. */
+static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
+{
     pm_addr s = gfx_import_slot(sym);
     unsigned long v;
     void *next;
     if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
     v = *(volatile const pm_addr *)(unsigned long)s;
     if (!v) return 0;
-    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? dlsym((void *)-1l /* RTLD_NEXT */, sym) : (void *)v;
+    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? chip_next_def(sym) : (void *)v;
     if (!next || maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) return 0;
     *next_out = next;                          /* before the slot moves: a call through it must find its way on */
     mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */

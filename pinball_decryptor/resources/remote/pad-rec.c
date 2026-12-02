@@ -64,13 +64,13 @@ typedef unsigned long ulong;
 #define K_REPLY 0x32        /* as OUT, for what a board answered (not the switch scan); DATA follows */
 #define K_FAULT 0x40        /* node, id=cmd, a=fault, b=detail (got | wanted<<16, or the status byte) */
 #define K_FAULTS 0x41       /* node, id=fault, a=how many more were not written one by one, in the last minute */
-#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b (flight_record.py MARKS) */
+#define K_MARK 0x60         /* from the mode runtime: node=mark, id, a, b=mode.log's ms (flight_record.py MARKS) */
 #define K_SCORE 0x61        /* node=player, a=low 32 bits, b=high 32 bits */
 #define MARK_CRASH 12        /* K_MARK node: id=signal, a=crash number, b=whose (CR_*): flight_record.py MARKS */
 #define MARK_HANG 13         /* a=seconds stuck, b=hang number */
 #define MARK_HANG_OVER 14    /* a=seconds stuck, b=ms stuck */
-#define K_SWMAP 0x62        /* node=board, id=the game's switch id, a=bit | flags<<8 */
-#define K_SWID 0x63         /* id=the game's switch id, a=1 closed / 0 open (the runtime's own edge) */
+#define K_SWMAP 0x62        /* at a game's start: node=board, id=the game's switch id, a=bit | polarity<<8 */
+#define K_SWID 0x63         /* id=the game's switch id, a=1 closed: at a game's start, every switch then closed */
 #define K_STATS 0x70        /* id=what (STAT_*), a, b */
 #define K_CENSUS 0x71       /* node, id=cmd, a=frames, b=bytes since the last census */
 

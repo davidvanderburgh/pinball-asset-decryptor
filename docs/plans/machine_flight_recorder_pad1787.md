@@ -101,8 +101,24 @@ has the slam switch itself. Tech alerts are not seen by the runtime.
 Removing the modes from a card that also has remote access or the remote buttons keeps the start-up block, so
 the recorder still loads. Each line in it is guarded by its file.
 
+## Replay from the record (PAD-1813)
+
+The Emulate tab's replay now reads the games from the flight record too, so a game still replays when the text
+trace has rotated out. When both hold the same game, the record's copy is used.
+
+- At a game's start the runtime sends a switch map: for each switch the game knows, its board, its bit, the game's
+  switch id and its polarity (SWMAP). It also sends every switch closed at that moment (SWID), because the CPU
+  board's own switches (coin door, service buttons) are on no bus.
+- `flight_record.trace_text` turns a session into the text trace's lines: the game's start, the closed set, every
+  mapped edge from 15 s before the start, the ball ends and the game over, on mode.log's clock (the marks carry
+  mode.log's ms in `b`). A switch is closed when its level equals polarity bit 4, the rule the trace uses.
+- Older builds whose switch records are 44 bytes get no map; their games still come from the text trace.
+- PAD-1808's NVRAM-chip hooks took the next `read`/`open` with `dlsym(RTLD_NEXT)` from pad_mode.so, which skips
+  pad-rec.so (loaded earlier). With PAD's modes on, the recorder saw no bus and wrote nothing. `chip_next_def` now
+  takes the definition from the libraries between the program and the runtime, so pad-rec.so sits in the chain.
+- Proven on the rig: Godzilla LE 1.16 and Iron Maiden LE 1.18, the record's game matches the runtime's own trace
+  edge for edge (78 and 80 edges), with the same closed set, ball ends and game over.
+
 ## Left for later
 
-- The Emulate tab's replay still reads the text trace (`pad_input_trace`), which is unchanged. Reading the
-  binary record for a replay is a follow-up.
 - Tech alert marks: the runtime does not see tech alerts.

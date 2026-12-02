@@ -189,3 +189,46 @@ def test_summary_when_the_machine_logged_nothing_in_the_game():
     d = mr.divergence([], g, [(1200, "mymode", "started")], g)
     assert mr.summary(d).startswith("The machine's mode log has no lines from the game; the replay's has 1, "
                                     "from 0.2 s into it.")
+
+
+def _chip_copy(known):
+    """The runtime's /dump/pad_nvram: 65536 chip bytes, then one bit per byte saying it is known."""
+    mem, bits = bytearray(b"\xff" * mr.CHIP_SIZE), bytearray(mr.CHIP_SIZE // 8)
+    for a, v in known.items():
+        mem[a] = v
+        bits[a >> 3] |= 1 << (a & 7)
+    return bytes(mem + bits)
+
+
+def test_chip_image_keeps_only_known_bytes():
+    """PAD-1808: bytes the machine's game read or wrote are kept; the rest read as an erased chip (0xff)."""
+    raw = bytearray(_chip_copy({0x1a8: 4, 0x1a9: 0xfb, 0: 0}))
+    raw[5] = 0x12                                  # never seen by the game: not trusted
+    img = mr.chip_image(bytes(raw))
+    assert len(img) == mr.CHIP_SIZE and img[0x1a8] == 4 and img[0x1a9] == 0xfb and img[0] == 0 and img[5] == 0xff
+    assert mr.chip_image(_chip_copy({})) is None   # nothing known
+    assert mr.chip_image(b"\0" * 100) is None      # not a copy
+
+
+def test_recording_carries_the_chip(tmp_path):
+    """PAD-1808: a zip with the chip copy makes a recording that boots with it, so no Guided Setup walk."""
+    path, _card = _zip(tmp_path)
+    with zipfile.ZipFile(path, "a") as z:
+        z.writestr("dump/pad_nvram", _chip_copy({0x1a8: 4}))
+    logs = mr.read_logs(path)
+    dest = str(tmp_path / "rec")
+    mr.build_recording(logs, logs.games[0], dest, "/c.raw")
+    info = json.load(open(os.path.join(dest, "run.json")))
+    chip = open(os.path.join(dest, "nvram", "nvram-godzilla_le.bin"), "rb").read()
+    assert len(chip) == mr.CHIP_SIZE and chip[0x1a8] == 4 and chip[0x1a9] == 0xff
+    assert sorted(info["nvram"]) == ["nv/godzilla_le", "nvram-godzilla_le.bin"] and info["machine"]["chip"] is True
+
+
+def test_recording_without_the_chip(tmp_path):
+    """Logs from before PAD-1808 have no chip copy: the recording has none, and the replay walks Guided Setup."""
+    logs = mr.read_logs(_zip(tmp_path)[0])
+    assert logs.chip is None
+    dest = str(tmp_path / "rec")
+    mr.build_recording(logs, logs.games[0], dest, "/c.raw")
+    info = json.load(open(os.path.join(dest, "run.json")))
+    assert "nvram-godzilla_le.bin" not in info["nvram"] and info["machine"]["chip"] is False

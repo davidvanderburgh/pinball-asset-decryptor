@@ -31,6 +31,9 @@ MODE_LOG = "dump/mode.log"
 BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
 SETTINGS_TAR = "nv.tar"
+#: PAD-1808: the runtime's copy of the NVRAM chip: 65536 chip bytes, then a bit per byte saying it is known
+NVRAM_COPY = "dump/pad_nvram"
+CHIP_SIZE = 65536
 
 START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S+), switches 1\.\.(\d+)")
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
@@ -116,7 +119,7 @@ def games_in(text, first_index=0):
     return out
 
 
-Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title")
+Logs = collections.namedtuple("Logs", "path games build padmode settings mode_log machine_title chip")
 
 
 def read_logs(path):
@@ -143,11 +146,23 @@ def read_logs(path):
             # PAD-1788: mode.log rotates at 4 MB into .1 to .3; the port line and older games can be there
             mode_log = "".join(text(MODE_LOG + part) for part in (".3", ".2", ".1", ""))
             padmode = text(PADMODE)
+            chip = chip_image(z.read(NVRAM_COPY)) if NVRAM_COPY in names else None
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That file is not a logs zip (Grab logs on the Network tab makes one).") from None
     mm = re.search(r"\[pad\] port \S+: (\S+) (\S+),", mode_log)
     return Logs(path, games, build if isinstance(build, dict) else None, padmode,
-                settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "")
+                settings if isinstance(settings, dict) else None, mode_log, mm.group(1) if mm else "", chip)
+
+
+def chip_image(raw):
+    """The NVRAM chip as the rig's file holds it (65536 bytes; 0xff where the machine's game never read or wrote a
+    byte) from the runtime's copy, or None when *raw* is not one or holds nothing."""
+    if len(raw) != CHIP_SIZE + CHIP_SIZE // 8:
+        return None
+    known = raw[CHIP_SIZE:]
+    if not any(known):
+        return None
+    return bytes(raw[i] if known[i >> 3] >> (i & 7) & 1 else 0xff for i in range(CHIP_SIZE))
 
 
 def why_no_games(logs):
@@ -224,8 +239,8 @@ def _sha1_tree(files):
 
 def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
     """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
-    run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), switches.log (the game's trace)
-    and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
+    run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), nvram/nvram-<title>.bin (its NVRAM
+    chip, PAD-1808: the Guided Setup mark), switches.log (the game's trace) and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
     *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own.
     run.json's ``platform`` says which rig replays it (:func:`platform_of`): Spike 3's s3replay.sh puts the
     settings in the slot's /data and loads the stage's .so itself, so its env names no PAD_MODE_SO."""
@@ -255,6 +270,13 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
             # as a new machine, its first-boot GAME SETUP screen in the way. s3replay.sh unpacks this one as root.
             with open(os.path.join(dest, "nvram", SETTINGS_TAR), "wb") as f:
                 f.write(raw)
+    if logs.chip:
+        # PAD-1808: the machine's chip, so the replay boots past Guided Setup as the machine did
+        rel = "nvram-%s.bin" % title
+        os.makedirs(os.path.join(dest, "nvram"), exist_ok=True)
+        with open(os.path.join(dest, "nvram", rel), "wb") as fh:
+            fh.write(logs.chip)
+        nvram[rel] = hashlib.sha1(logs.chip).hexdigest()
     with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(game.lines) + "\n")
     part = mode_log_part(logs.mode_log, game)
@@ -268,7 +290,7 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
         ("machine", collections.OrderedDict([
             ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", title), ("version", game.version),
             ("start_ms", game.start_ms), ("end_ms", game.end_ms), ("scores", list(game.scores)),
-            ("complete", game.complete), ("settings", bool(nv)), ("padmode", logs.padmode.splitlines())])),
+            ("complete", game.complete), ("settings", bool(nv)), ("chip", bool(logs.chip)), ("padmode", logs.padmode.splitlines())])),
     ])
     if modes_dir:
         import shutil

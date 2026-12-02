@@ -41,6 +41,8 @@ LOG_CAP = 8 << 20
 #: PAD-1786: the mode runtime's record of every switch edge of the last games (the Emulate tab replays them),
 #: what the card is (the build PAD wrote, the multi-boot card's list) and the modes' saved progress
 INPUT_TRACE = '/dump/pad_input_trace'
+#: PAD-1808: the runtime's copy of the NVRAM chip (the Guided Setup mark, the cabinet's identity), for the replay's boot
+NVRAM_COPY = '/dump/pad_nvram'
 #: PAD-1789: the health numbers PAD's mode runtime samples on the machine (MODE_SDK.md "Health numbers")
 HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
@@ -51,10 +53,10 @@ FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
 FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
                 'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
                 'rm -f /run/pad-rec.flush; true')
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s '
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s %s '
             '/dump/pad_saved_progress /usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
-            % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE,
+            % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE, NVRAM_COPY,
                ' '.join(HEALTH_RING), HEALTH_NOW, ' '.join(FLIGHT)))
 #: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
 PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
@@ -489,6 +491,7 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/pad_crashes           every game crash (one crash-NN.txt each, the last 20), each game start and why,\n'
           '                           and each time the game stopped for a few seconds without crashing (hangs.log)\n'
           'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
+          'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
           'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'

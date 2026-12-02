@@ -20663,6 +20663,8 @@ static void trace_snapshot(unsigned ms)
 #endif
 
 static unsigned long long trace_score(unsigned p) { return (unsigned long long)pm_score(p); }
+static void chip_tick(int force, int in_game);   /* PAD-1808: the NVRAM chip's copy (the end of this file) */
+static void chip_arm(void);
 
 /* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
  * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
@@ -20780,7 +20782,7 @@ static void trace_over(const char *why)
 /* the game's tick: a game's start and end, a ball's end, the ring written or trimmed */
 static void trace_tick(void)
 {
-    int gs, go, player;
+    int gs, go, player, ended = 0;
     unsigned starts, overs, balls, us0;
     if (!trace_on) return;
     us0 = trace_clock_us();
@@ -20808,8 +20810,10 @@ static void trace_tick(void)
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
+        ended = 1;
     } else if (trace_game && balls != trace_balls) {
         trace_balls = balls;
+        ended = 1;
         trace_drain(1);
         trace_swmap();                         /* PAD-1804: a trace cut short still maps the switches it holds */
         rec_mark(4 /* ball end */, balls, (unsigned)player, 1);
@@ -20821,6 +20825,7 @@ static void trace_tick(void)
         trace_drain(0);
     }
     trace_overs = overs;
+    chip_tick(ended, trace_game);             /* PAD-1808: the chip's copy, at a ball's or the game's end */
     trace_us += trace_clock_us() - us0;
 }
 
@@ -20841,6 +20846,7 @@ static void trace_arm(void)
     say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
+    chip_arm();                               /* PAD-1808: the NVRAM chip, for the replay's boot */
 }
 
 static void switches_arm(void)
@@ -39371,3 +39377,215 @@ static void on_tick_timed(pm_reg *r)
     on_tick(r);
     hl_tick_end();
 }
+
+/* ---- PAD-1808: the NVRAM chip, copied as the game reads and writes it ------------------------------------------------
+ * A replay of a machine's game (PAD-1786) booted with the machine's settings (/data/nv) but not its NVRAM chip: the
+ * 64 KB i2c EEPROM on the CPU board (/dev/i2c-1, address 0x50), where the game keeps the mark that its first-boot
+ * Guided Setup was done, the cabinet's identity and its own stores. Without it every replay opened Guided Setup and had
+ * to be walked out of it by Save & Exit before the first switch could go in.
+ *
+ * The chip is NOT read here: the game reads it by setting an address and then reading on from where the last read
+ * stopped (the rig's [i2c] log: 256-byte reads at 0x4000, 0x4100, ... with no address of their own), so a second
+ * reader on the bus, even between two of the game's calls, would move the chip's address and hand the game wrong
+ * bytes. Instead the game program's own open, ioctl, read, write and close imports are re-pointed (as the health
+ * numbers re-point eglSwapBuffers) and every byte the game reads from or writes to the chip is kept in a copy here,
+ * with a bit for each byte saying it is known. This is armed in the loader's constructor, before the game's main(), so
+ * the copy holds every byte the game's boot reads, and every write since. No extra bus traffic, no delay.
+ *
+ * /dump/pad_nvram: the 65536 chip bytes (0xff where never seen), then 8192 bytes, one bit per chip byte (bit b of
+ * byte i: chip byte i * 8 + b is known). Written whole (a .new file renamed over it) at each ball's end and the game's
+ * end when it changed, and outside a game once the chip has been quiet CHIP_QUIET_MS (at most every CHIP_EVERY_MS).
+ * Grab logs takes it; the Emulate tab's Replay a machine game boots the rig with it. Armed with the input trace; the
+ * port's `value nvram_copy 0` turns it off. */
+#define CHIP_FILE "/dump/pad_nvram"
+#define CHIP_SIZE 65536u
+#define CHIP_ADDR 0x50u
+#define CHIP_FDS 1024
+#define CHIP_QUIET_MS 10000u
+#define CHIP_EVERY_MS 600000u
+#if !PM_A64
+static unsigned char chip_mem[CHIP_SIZE], chip_known[CHIP_SIZE / 8];
+static unsigned char chip_bus[CHIP_FDS];       /* 1: the fd is /dev/i2c-1 */
+static unsigned char chip_on_fd[CHIP_FDS];     /* 1: the fd's slave is the chip */
+static volatile unsigned chip_ptr, chip_gen, chip_reads, chip_writes;
+static unsigned chip_seen_gen, chip_saved_gen, chip_changed_ms, chip_saved_ms, chip_saves;
+static int chip_on, chip_any_bus;
+static int (*chip_next_open)(const char *, int, int);
+static int (*chip_next_open64)(const char *, int, int);
+static int (*chip_next_ioctl)(int, unsigned long, void *);
+static long (*chip_next_read)(int, void *, __SIZE_TYPE__);
+static long (*chip_next_write)(int, const void *, __SIZE_TYPE__);
+static int (*chip_next_close)(int);
+
+/* one transfer of the game's to or from the chip; the copy's address pointer moves as the chip's own does */
+static void chip_msg(unsigned flags, unsigned len, const unsigned char *buf)
+{
+    unsigned i, p = chip_ptr, off = 0, changed = 0;
+    if (!buf || !len) return;
+    if (!(flags & 1u)) {                       /* a write: two address bytes, then the data */
+        if (len < 2) return;
+        p = ((unsigned)buf[0] << 8 | buf[1]) & (CHIP_SIZE - 1);
+        off = 2;
+        if (len > off) chip_writes++;
+    } else {
+        chip_reads++;
+    }
+    for (i = off; i < len; i++) {
+        unsigned a = (p + i - off) & (CHIP_SIZE - 1);
+        unsigned char bit = (unsigned char)(1u << (a & 7));
+        if (!(chip_known[a >> 3] & bit) || chip_mem[a] != buf[i]) changed = 1;
+        chip_mem[a] = buf[i];
+        chip_known[a >> 3] |= bit;
+    }
+    chip_ptr = (p + len - off) & (CHIP_SIZE - 1);
+    if (changed) chip_gen++;
+}
+
+static int chip_is_bus(const char *path)       /* ".../i2c-1" */
+{
+    const char *s = path;
+    if (!s) return 0;
+    while (*s) s++;
+    return s - path >= 6 && s[-1] == '1' && s[-2] == '-' && s[-3] == 'c' && s[-4] == '2' && s[-5] == 'i'
+           && s[-6] == '/';
+}
+
+static void chip_opened(int fd, const char *path)
+{
+    if (fd >= 0 && fd < CHIP_FDS) { chip_bus[fd] = (unsigned char)chip_is_bus(path); chip_on_fd[fd] = 0; }
+}
+
+static int chip_open(const char *path, int flags, int mode)
+{
+    int fd = chip_next_open(path, flags, mode);
+    chip_opened(fd, path);
+    return fd;
+}
+
+static int chip_open64(const char *path, int flags, int mode)
+{
+    int fd = chip_next_open64(path, flags, mode);
+    chip_opened(fd, path);
+    return fd;
+}
+
+struct chip_i2c_msg { unsigned short addr, flags, len; unsigned char *buf; };
+struct chip_i2c_rdwr { struct chip_i2c_msg *msgs; unsigned nmsgs; };
+
+static int chip_ioctl(int fd, unsigned long req, void *arg)
+{
+    int r = chip_next_ioctl(fd, req, arg);
+    if (r < 0 || fd < 0 || fd >= CHIP_FDS || !(chip_bus[fd] || chip_any_bus)) return r;
+    if (req == 0x0703 || req == 0x0706) {      /* I2C_SLAVE, I2C_SLAVE_FORCE */
+        chip_on_fd[fd] = (unsigned long)arg == CHIP_ADDR;
+    } else if (req == 0x0707 && arg) {         /* I2C_RDWR: each message names its own slave */
+        const struct chip_i2c_rdwr *d = arg;
+        unsigned i;
+        for (i = 0; d->msgs && i < d->nmsgs && i < 64; i++)
+            if (d->msgs[i].addr == CHIP_ADDR) chip_msg(d->msgs[i].flags, d->msgs[i].len, d->msgs[i].buf);
+    }
+    return r;
+}
+
+static long chip_read(int fd, void *b, __SIZE_TYPE__ n)
+{
+    long r = chip_next_read(fd, b, n);
+    if (r > 0 && fd >= 0 && fd < CHIP_FDS && chip_on_fd[fd]) chip_msg(1u, (unsigned)r, b);
+    return r;
+}
+
+static long chip_write(int fd, const void *b, __SIZE_TYPE__ n)
+{
+    long r = chip_next_write(fd, b, n);
+    if (r > 0 && fd >= 0 && fd < CHIP_FDS && chip_on_fd[fd]) chip_msg(0u, (unsigned)r, b);
+    return r;
+}
+
+static int chip_close(int fd)
+{
+    if (fd >= 0 && fd < CHIP_FDS) { chip_bus[fd] = 0; chip_on_fd[fd] = 0; }
+    return chip_next_close(fd);
+}
+
+/* sym's import slot in the game program re-pointed to wrap. What wrap calls on to: what the slot held, or, while the
+ * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
+ * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
+ * open and close) that is the program's own stub, which jumps through the very slot re-pointed here, so the wrap would
+ * call itself until the stack ran out. 0 when the program has no such slot. */
+static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
+{
+    extern void *dlsym(void *, const char *);
+    pm_addr s = gfx_import_slot(sym);
+    unsigned long v;
+    void *next;
+    if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
+    v = *(volatile const pm_addr *)(unsigned long)s;
+    if (!v) return 0;
+    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? dlsym((void *)-1l /* RTLD_NEXT */, sym) : (void *)v;
+    if (!next || maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) return 0;
+    *next_out = next;                          /* before the slot moves: a call through it must find its way on */
+    mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */
+    __sync_synchronize();
+    *(volatile pm_addr *)(unsigned long)s = (pm_addr)(unsigned long)wrap;
+    return next;
+}
+
+static void chip_save(void)
+{
+    static const char tmp[] = CHIP_FILE ".new";
+    unsigned i, known = 0;
+    int fd;
+    for (i = 0; i < CHIP_SIZE / 8; i++) known += (unsigned)__builtin_popcount(chip_known[i]);
+    fd = open(tmp, O_WRONLY | O_CREAT | 01000 /* O_TRUNC */, 0644);
+    if (fd < 0) return;
+    if (write(fd, chip_mem, CHIP_SIZE) != (long)CHIP_SIZE
+        || write(fd, chip_known, CHIP_SIZE / 8) != (long)(CHIP_SIZE / 8)) {
+        close(fd);
+        unlink(tmp);
+        return;
+    }
+    close(fd);
+    if (rename(tmp, CHIP_FILE) != 0) { unlink(tmp); return; }
+    chip_saves++;
+    say("NVRAM chip: %u of %u bytes known (%u reads and %u writes of the game's so far), copied to %s", known,
+        CHIP_SIZE, chip_reads, chip_writes, CHIP_FILE);
+}
+
+/* the game's tick (the input trace's): force at a ball's end and at the game's end */
+static void chip_tick(int force, int in_game)
+{
+    unsigned now, gen;
+    if (!chip_on) return;
+    now = (unsigned)pm_ms();
+    gen = chip_gen;
+    if (gen != chip_seen_gen) { chip_seen_gen = gen; chip_changed_ms = now; }
+    if (gen == chip_saved_gen) return;
+    if (!force && (in_game || now - chip_changed_ms < CHIP_QUIET_MS
+                   || (chip_saves && now - chip_saved_ms < CHIP_EVERY_MS))) return;
+    chip_saved_gen = gen;
+    chip_saved_ms = now;
+    chip_save();
+}
+
+/* from trace_arm, in the loader's constructor: before the game's main(), so its first read of the chip is seen */
+static void chip_arm(void)
+{
+    if (!pm_port_value("nvram_copy", 1)) { say("NVRAM chip: not copied (the port's nvram_copy 0)"); return; }
+    chip_slot("read", (void *)chip_read, (void *volatile *)&chip_next_read);
+    if (!chip_next_read) { say("NVRAM chip: not copied - the game program has no read slot"); return; }
+    chip_slot("write", (void *)chip_write, (void *volatile *)&chip_next_write);
+    chip_slot("ioctl", (void *)chip_ioctl, (void *volatile *)&chip_next_ioctl);
+    chip_slot("close", (void *)chip_close, (void *volatile *)&chip_next_close);
+    chip_slot("open", (void *)chip_open, (void *volatile *)&chip_next_open);
+    chip_slot("open64", (void *)chip_open64, (void *volatile *)&chip_next_open64);
+    chip_any_bus = !chip_next_open && !chip_next_open64;
+    chip_on = 1;
+    say("NVRAM chip: the game's own reads and writes of it are copied to %s (slots: read%s%s%s%s%s%s)", CHIP_FILE,
+        chip_next_write ? " write" : "", chip_next_ioctl ? " ioctl" : "", chip_next_close ? " close" : "",
+        chip_next_open ? " open" : "", chip_next_open64 ? " open64" : "",
+        chip_any_bus ? "; no open slot, so any bus's 0x50" : "");
+}
+#else
+static void chip_tick(int force, int in_game) { (void)force; (void)in_game; }
+static void chip_arm(void) {}
+#endif

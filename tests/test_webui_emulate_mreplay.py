@@ -87,3 +87,37 @@ def test_a_replay_runs_and_is_compared(tmp_path, monkeypatch):
         assert rep["parted"]["machine"] == ["[mymode] shot 3 lit"] and rep["parted"]["replay"] == ["[mymode] shot 4 lit"]
         assert "part 2.0 s into the game" in rep["text"] and "scores match" in rep["text"]
         assert w.call(NS + ".mreplay_speed", 1) is False      # nothing to drive once it is over
+
+
+def test_the_two_mode_logs_show_while_the_replay_plays(tmp_path, monkeypatch):
+    """PAD-1807: before the replay is over, the card shows the machine's mode log and the replay's so far, from the
+    copy swreplay.py makes (mode.live.log) placed on the game's time by its shift."""
+    from pinball_decryptor.webui import emulate_replay as ER
+    path, card = _zip(tmp_path)
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = w.window.service(NS)
+        monkeypatch.setattr(ER, "replay_dir", lambda: str(tmp_path / "replays"))
+
+        def popen(cmd, **kw):
+            p = svc._mr_paths
+            shift = 70000                       # the rig's clock is the record's plus 70 s
+            with open(os.path.join(p["out"], "mode.live.log"), "w") as f:
+                f.write("      12 [pad] port /dump/game.port\n   71200 [mymode] started\n   73000 [mymode] shot 4 lit\n")
+            with open(p["state"], "w") as f:
+                json.dump(dict(at=p["start_ms"] + 4000, speed=1.0, paused=False, fed=2, total=3, shift=shift), f)
+            script = "import time\nprint('[replay 2 ms] handing the game the record', flush=True); time.sleep(4)"
+            return subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, **{k: v for k, v in kw.items() if k == "stdin"})
+        monkeypatch.setattr(svc, "_popen", popen)
+        w.answers[:] = [path]
+        w.call(NS + ".mreplay_pick")
+        _wait(w, lambda: _mr(w)["card"] == card)
+        w.call(NS + ".mreplay_select", 0)
+        assert w.call(NS + ".mreplay_start") is True
+        _wait(w, lambda: _mr(w)["live"] is not None)
+        lv = _mr(w)["live"]
+        assert _mr(w)["report"] is None and _mr(w)["run"]["state"] == "running"
+        assert [x[1] for x in lv["machine"]] == ["[mymode] started", "[mymode] shot 3 lit"]
+        assert [x[1] for x in lv["replay"]] == ["[mymode] started", "[mymode] shot 4 lit"]
+        assert lv["parted"]["machine_index"] == 1 and "part 2.0 s into the game" in lv["text"]
+        _wait(w, lambda: _mr(w)["report"] is not None)       # the full check still comes at the end

@@ -94,6 +94,19 @@ ballsave)
   grep -E "END|end of ball|ball ended" $L | tail -4 ;;
 game)
   sleep "${HOLD:-70}" ;;
+fullgame)
+  # PAD-1804: a whole game for the input trace (a "machine" game to replay): each ball gets the early and scoring
+  # shots, its ball save waited out (SAVE_WAIT), then a drain, up to DRAINS drains, until the runtime says the game is
+  # in the trace (`input trace: game N is in`); a drain the game served back is drained again
+  for d in $(seq 1 "${DRAINS:-8}"); do
+    sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2
+    sleep "${SAVE_WAIT:-42}"
+    echo "[play] drain $d at $(date +%T): $(drain)"; sleep 14
+    grep -aq "input trace: game [0-9]* is in" $L && { echo "[play] game over after $d drain(s)"; break; }
+    for k in $(seq 1 6); do out=$(plunge); echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+    echo "[play] plunge after drain $d: $out"
+  done
+  sleep 6 ;;
 mb)
   sleep 4
   for k in 1 2 3; do $P sw "$SLOT" "$TRIGGER_SW"; sleep 2; done

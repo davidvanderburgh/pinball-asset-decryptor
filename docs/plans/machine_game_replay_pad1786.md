@@ -1,7 +1,8 @@
 # Replay a game played on the machine (PAD-1786)
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
-logs brings back. Stern Spike 2 first; Jersey Jack followed in PAD-1805 (below). Spike 3 and Spooky are follow-ups.
+logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_replay_pad1804.md`), Jersey
+Jack with PAD-1805 (below). Spooky is a follow-up.
 
 ## The pieces
 
@@ -11,7 +12,7 @@ logs brings back. Stern Spike 2 first; Jersey Jack followed in PAD-1805 (below).
 | Grab logs | `pinball_decryptor/core/machine_care.py` | Now also takes the trace (and `.1`), the card record PAD wrote (`/usr/local/codeselect/build.json`, `trees.json`), the mode files with checksums (`padmode.txt`) and the settings (`nv.tar` of `/data/nv`, with its manifest). |
 | Converter | `pinball_decryptor/core/machine_replay.py` | Reads the zip: the games (when, how long, players, scores, cut short or not), the card it ran, the mode log. Writes one game as a runrec-style recording: `run.json` (card, the game's facts), `nvram/nv/<title>/` from `nv.tar`, `switches.log` (that game's trace), `machine_mode.log`, `modes/`. Also the divergence check. |
 | Rig | `tools/spike2_emu/replayrun.sh`, `swreplay.py` | `run.json` "machine": autoattract on, wait for attract, leave a first-boot Guided Setup by Save & Exit, then `swreplay.py --machine`: hold the switches as they stood, first edge 1 s in, every edge at its game time. Driven while it runs through `--ctl` (speed 0.25-8, pause, resume, jump on, stop) and reports through `--state`. |
-| App | `pinball_decryptor/webui/emulate_replay.py`, `static/js/tabs/emulate.js` (`MachineReplay`) | Emulate tab, card "Replay a machine game": pick the zip, a game, the card; Start replay (a free rig, never rig 0, shown but muted); 0.5x/1x/2x/4x, Pause, Jump to m:ss, Stop; then the two mode logs side by side with the line where they part, and the scores at each ball's end. |
+| App | `pinball_decryptor/webui/emulate_replay.py`, `static/js/tabs/emulate.js` (`MachineReplay`) | Emulate tab, card "Replay a machine game": pick the zip, a game, the card; Start replay (a free rig, never rig 0, shown but muted); 0.5x/1x/2x/4x, Pause, Jump to m:ss, Stop; while it plays, the two mode logs so far side by side (PAD-1807: swreplay.py copies the rig's mode.log out as `mode.live.log` and puts `shift`, the rig's clock less the record's, in its state); at the end the full check: the line where they part, and the scores at each ball's end. |
 
 ## Facts that shaped it
 
@@ -22,8 +23,10 @@ logs brings back. Stern Spike 2 first; Jersey Jack followed in PAD-1805 (below).
   switches at the same times; where the game picks at random, the two part. The divergence check says where.
 - `nv.tar` is taken when the logs are grabbed, after the games: the replay starts from the settings and audits as
   they are now, not as they were before the game. High scores and audits differ; settings rarely do.
-- The first-boot Guided Setup mark is not in `/data/nv`. A replay boot would sit in Guided Setup with the
-  machine's switches walking its menu. replayrun.sh leaves it by Save & Exit before feeding.
+- The first-boot Guided Setup mark is not in `/data/nv` but in the NVRAM chip. Since PAD-1808 the runtime keeps
+  a copy of the chip (`/dump/pad_nvram`, every byte the game reads or writes), Grab logs takes it and the
+  recording boots with it: no Guided Setup. Logs without it (older cards) still boot into Guided Setup, and
+  replayrun.sh leaves it by Save & Exit before feeding.
 - The modes: the Modes tab's last Try it stage when it is for the same title and version, else PAD's runtime and
   the port alone (which still record the replay's switches and scores).
 
@@ -47,6 +50,14 @@ padmode.txt, mode.log, `nv.tar` of the slot's `/data/nv`). `machine_replay.build
 
 Not yet proven on a real machine: David's machine needs the new runtime, a game, and Grab logs.
 
+## Live logs (PAD-1807)
+
+2026-12-02, the same recording on rig 1 from the branch, a watcher running the card's own live view every 2 s: the
+copied log grew from 7,079 to 8,030 bytes over the game; `shift` put the machine game's start 13 ms from where the
+replay's own trace says it started. The view showed nothing to compare, then the replay's first line (14.2 s, a tilt
+warning the machine only logged at 43 s), then the two matching at 2 lines from 47.8 s, then the replay's extra lines
+from 71.5 s, as the end check says. A difference younger than 1.5 s is not called a parting yet (`LIVE_SETTLE_MS`).
+
 ## Jersey Jack (PAD-1805)
 
 | Part | Where | What |
@@ -62,5 +73,9 @@ Switch objects' live byte is what the board reported (296 switches compared agai
 `SwitchShm.set_switch`'s sense with no inverted set). Why 1x only: the JJP game runs at the PC's clock; the rig has
 no game clock to speed up or pause.
 
-Not yet proven on a game: the rig run needs the Wonka Sentinel key attached; the recorder, converter, feeder and
-card are proven by tests (a C harness drives jjp_trace.c through a game, the service menu and two games).
+Proven on the rig, 2026-12-02: a real 3-ball Wonka 03.03 game recorded with the runtime's recorder, packed as Grab
+logs packs it, and replayed through the card to its game over: 25,760 against the machine's 25,780, ball 1 the same,
+13 of 15 game events the same. That run set three rules: a ball is in play only with the flag set AND the game in its
+ball-in-play state (Wonka keeps the flag from the first ball to the last); attract is the state the game's attract
+hook names, never the 25 s boot state; the feeder waits 30 s in attract (Wonka takes no coins sooner) and up to
+4 min for the game over (match and high scores come first).

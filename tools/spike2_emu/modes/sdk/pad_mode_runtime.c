@@ -123,11 +123,57 @@ unsigned long pm_ms(void)
     return (unsigned long)((t.s - t0.s) * 1000L + (t.ns - t0.ns) / 1000000L);
 }
 
+/* PAD-1788: the log is ROTATED, not stopped. It used to stop at 40000 lines a run, so a machine left on for days
+ * had nothing around a crash. Now at LOG_ROTATE_BYTES it becomes mode.log.1 (.1 becomes .2, .2 becomes .3, the
+ * oldest goes) and a new mode.log starts: the last 16 MB at most, always the newest lines. The new file is opened
+ * before the old one is closed, so a line written by another thread meanwhile lands in one or the other.
+ * A reader following the file by its offset (the Emulate tab) sees a shorter file and reads it from the top.
+ * The last LOG_RING lines are also kept in memory, for a crash record (the crash records section). */
+#define LOG_ROTATE_BYTES (4ul << 20)
+#define LOG_RING   24
+#define LOG_RING_W 200
+extern long lseek(int, long, int);
+static unsigned long log_bytes;
+static volatile int log_rotating;
+static char log_ring[LOG_RING][LOG_RING_W];
+static volatile unsigned log_ring_n;
+
+static void log_rotate(void)
+{
+    static const char *const name[] = { "/dump/mode.log", "/dump/mode.log.1", "/dump/mode.log.2", "/dump/mode.log.3" };
+    int i, fd, old;
+    if (__sync_lock_test_and_set(&log_rotating, 1)) return;
+    for (i = 3; i > 0; i--) rename(name[i - 1], name[i]);
+    fd = open(name[0], O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) {
+        old = log_fd;
+        log_fd = fd;
+        log_bytes = 0;
+        if (old >= 0) close(old);
+    }
+    __sync_lock_release(&log_rotating);
+}
+
+/* every line the log takes, whoever wrote it */
+static void log_write(const char *b, unsigned long n)
+{
+    unsigned k;
+    unsigned long i, w;
+    if (log_fd < 0) return;
+    k = __sync_fetch_and_add(&log_ring_n, 1) % LOG_RING;
+    w = n < LOG_RING_W - 1 ? n : LOG_RING_W - 1;
+    for (i = 0; i < w; i++) log_ring[k][i] = b[i];
+    log_ring[k][w] = 0;
+    write(log_fd, b, n);
+    log_bytes += n;
+    if (log_bytes > LOG_ROTATE_BYTES) log_rotate();
+}
+
 static void log_raw(const char *who, const char *fmt, va_list ap)
 {
     char b[400];
     int n, m;
-    if (log_fd < 0 || log_lines > 40000) return;
+    if (log_fd < 0) return;
     log_lines++;
     n = pm_snprintf(b, sizeof b, "%8lu [%s] ", pm_ms(), who);
     if (n < 0 || n >= (int)sizeof b) return;
@@ -136,7 +182,7 @@ static void log_raw(const char *who, const char *fmt, va_list ap)
     n += m;
     if (n >= (int)sizeof b - 1) n = (int)sizeof b - 2;
     if (b[n - 1] != '\n') b[n++] = '\n';
-    write(log_fd, b, (unsigned long)n);
+    log_write(b, (unsigned long)n);
 }
 
 static const char *layer_log_name(const struct pm_mode *m);   /* PAD-1401: the layers section */
@@ -158,6 +204,9 @@ static void say(const char *fmt, ...)
     log_raw("pad", fmt, ap);
     va_end(ap);
 }
+
+static void cr_arm(void);                     /* PAD-1788: the crash records section */
+static void cr_tick(void);
 
 int pm_snprintf(char *out, unsigned long cap, const char *fmt, ...)
 {
@@ -1104,12 +1153,14 @@ static void refused_forget(void)
     unsigned i;
     for (i = 0; i < sizeof refused / sizeof refused[0]; i++) refused[i] = 0;
 }
+static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio);   /* PAD-1787: the recorder section */
+static void rec_watch(void);
 static int refused_said(const struct pm_mode *m)    /* 1 = already said for m; else remembers it */
 {
     unsigned i;
     for (i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         if (refused[i] == m) return 1;
-        if (!refused[i]) { refused[i] = m; return 0; }
+        if (!refused[i]) { refused[i] = m; rec_mode(10 /* refused */, m, 0); return 0; }
     }
     return 0;                                       /* the table is full: say it */
 }
@@ -1140,6 +1191,7 @@ int pm_begin(void)
         running_as[0] = 0;
         refused_forget();
         begun++;
+        rec_mode(8 /* mode start */, current, 0);
     }
     running = current;
     chg_began();                     /* PAD-630 */
@@ -1227,6 +1279,7 @@ void pm_end(void)
         int j;
         say("layers: %s ends (priority %u) - %d of ours run on", nm, layers[li].prio,
             (running ? 1 : 0) + n_layers - 1);
+        rec_mode(9 /* mode stop */, current, layers[li].prio);
         for (j = li + 1; j < n_layers; j++) layers[j - 1] = layers[j];
         n_layers--;
         show_ended_by = current, show_ended_ms = pm_ms();
@@ -1238,6 +1291,7 @@ void pm_end(void)
     og_mode_ended(current);                  /* PAD-1400: the game has its rules back */
     if (was_taker && pm_in_game()) fin.mode = current, fin.ended = pm_ms(), fin.seen = 0;   /* PAD-707 */
     if (running && running == current) show_ended_by = current, show_ended_ms = pm_ms();
+    if (running && running == current) rec_mode(9 /* mode stop */, current, 0);
     if (running == current) running = 0, running_as[0] = 0, refused_forget();
     if (was_taker) chg_mode_ended(1);   /* PAD-630: a challenge game's mode ended - its ball ends */
     if (!running) bd_mode_ended();
@@ -1293,6 +1347,7 @@ int pm_begin_layer(unsigned priority, unsigned flags)
     lit_hold_until = 0;                      /* PAD-503 */
     disp_linger_other_began();
     clip_other_began();                      /* the newest has the screen; the base's backdrop stays (bd_) */
+    rec_mode(8 /* mode start */, current, priority);
     say("layers: %s begins as a layer at priority %u over %s%s - %d of ours run now", mode_name(current, "a mode"),
         priority, over ? mode_name(over, "a mode") : "nothing of ours",
         flags & PM_LAYER_PAUSE_BELOW ? ", the ones under it paused" : "", (running ? 1 : 0) + n_layers);
@@ -1784,7 +1839,7 @@ static volatile int cabs_live;              /* PAD-1040 (defined with the song s
 
 /* PAD-1071: the sound log's lines have an allowance of their own - the Emulate tab's Sound and video log
  * reads them for as long as a session lasts, and mode.log's 40000 lines would end it (and every other
- * line) an hour or two into a game. Same text as say()'s ("<ms> [pad] sound <request> <n>"). */
+ * line) an hour or two into a game (PAD-1788: that cap is gone, the log rotates). Same text as say()'s ("<ms> [pad] sound <request> <n>"). */
 #define SOUND_LINES_MAX 400000
 static unsigned sound_lines;
 static void sound_say(unsigned request, unsigned n)
@@ -1794,7 +1849,7 @@ static void sound_say(unsigned request, unsigned n)
     if (log_fd < 0 || sound_lines >= SOUND_LINES_MAX) return;
     sound_lines++;
     k = pm_snprintf(b, sizeof b, "%8lu [pad] sound %u %u\n", pm_ms(), request, n);
-    if (k > 0 && k < (int)sizeof b) write(log_fd, b, (unsigned long)k);
+    if (k > 0 && k < (int)sizeof b) log_write(b, (unsigned long)k);
 }
 
 /* PAD-1071 round 2: WHICH RECORDING a request played. Nearly half a title's requests play one of several
@@ -1828,7 +1883,7 @@ static void sound_key_say(const unsigned char *k)
     sound_lines++;
     n = pm_snprintf(b, sizeof b, "%8lu [pad] sound %s %02x%02x%02x%02x%02x%02x%02x%02x\n", now,
                     later ? "next" : "key", k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
-    if (n > 0 && n < (int)sizeof b) write(log_fd, b, (unsigned long)n);
+    if (n > 0 && n < (int)sizeof b) log_write(b, (unsigned long)n);
 }
 
 #if PM_A64
@@ -12619,6 +12674,7 @@ static void on_tick(pm_reg *r)
     static int started, said;
     const struct pm_mode *m;
     (void)r;
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     note_thread("tick", &said);
     if (!chg_game_tid) chg_game_tid = syscall(SYS_GETTID);
     /* init runs HERE, on the first tick, and never from the loader's constructor: at
@@ -12636,6 +12692,7 @@ static void on_tick(pm_reg *r)
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
     events_deliver();
+    rec_watch();                              /* PAD-1787: tilts, ball starts, the player up, to the recorder */
     trace_tick();                             /* PAD-1786: after the events, so a game_start is seen this tick */
     event_census();                           /* PAD-420: `value event_census 1` */
     switches_deliver();
@@ -20023,7 +20080,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
  * select hears the flipper BUTTONS another way, as the cabinet keys 137 / 139: coop_language_veto, below.) */
 #if PM_A64
 /* PAD-1322's edge point on Spike 3 (below): its port values, and each switch's record as its edges passed */
-static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at; } edge64;
+static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at, bit_at, board_at; } edge64;
 static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 #endif
 #define EDGE_HIDES 4
@@ -20309,6 +20366,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     pol = *(const unsigned short *)(desc + (pm_addr)edge64.polarity_at);
     mask = edge64.mask ? *(const unsigned short *)edge64.mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge64.mask != 0, mask);
+    trace_edge(id, level == ((pol & 4u) ? 1u : 0u));   /* PAD-1804: Spike 3's games recorded too, before a hider */
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
@@ -20339,6 +20397,8 @@ static int edge64_arm(const char **why)
     edge64.desc_via = pm_port_value("switch_desc_via", 0);
     edge64.flags_at = pm_port_value("switch_flags_at", 0);
     edge64.polarity_at = pm_port_value("switch_polarity_at", 0);
+    edge64.bit_at = pm_port_value("switch_bit_at", 0x22);     /* PAD-1804: the raw input, for a replay (+0x22 / +0x24 */
+    edge64.board_at = pm_port_value("switch_board_at", 0x24); /* on every Spike 3 drain read so far) */
     edge64.mask = data("mode_mask");
     if (edge64.mask && !maps_has(edge64.mask, 2, MAP_R)) edge64.mask = 0;
     edge.mode_mask = edge64.mask ? 1u : 0u;  /* the consumers' "the port has a mode mask" (the address is edge64's) */
@@ -20527,7 +20587,52 @@ static void trace_line(const char *fmt, ...)
     if (n > 0) trace_write(b, (unsigned)n);
 }
 
-#if !PM_A64
+#if PM_A64
+/* PAD-1804: every switch closed right now, on Spike 3: the records its drain has passed so far (edge64_rec; the drain
+ * queues each switch's level at boot, so a switch closed since then has a record), each read as edge64_held reads it */
+static void trace_snapshot(unsigned ms)
+{
+    static char b[1400];
+    unsigned id;
+    int k = pm_snprintf(b, sizeof b, "[swstate] %u ms closed ", ms), first = 1;
+    for (id = 1; id < N_SWITCH_IDS && k < (int)sizeof b - 8; id++) {
+        pm_addr rec = edge64_rec[id], desc;
+        if (!rec) continue;
+        desc = *(const pm_addr *)(rec + (pm_addr)edge64.desc_via);
+        if (desc < 0x10000u) continue;
+        if ((*(const unsigned char *)(rec + (pm_addr)edge64.level_at) & 1u)
+            != ((*(const unsigned short *)(desc + (pm_addr)edge64.polarity_at) & 4u) ? 1u : 0u))
+            continue;
+        k += pm_snprintf(b + k, sizeof b - (unsigned)k, "%s%u", first ? "" : ",", id);
+        first = 0;
+    }
+    if (k > (int)sizeof b - 2) k = (int)sizeof b - 2;
+    b[k++] = '\n';
+    trace_write(b, (unsigned)k);
+}
+
+/* PAD-1804: where each switch seen so far comes in - its board and bit, off its record - so a replay on the rig can
+ * close the same input (the rig's switches are set by board and bit, the trace's by the game's id):
+ *   [swmap] <ms> ms <id>:<board>.<bit>,...                at a game's start and again at its end */
+static void trace_swmap(void)
+{
+    static char b[4096];
+    unsigned id;
+    int k = pm_snprintf(b, sizeof b, "[swmap] %u ms ", (unsigned)pm_ms()), first = 1;
+    for (id = 1; id < N_SWITCH_IDS && k < (int)sizeof b - 24; id++) {
+        pm_addr rec = edge64_rec[id];
+        if (!rec) continue;
+        k += pm_snprintf(b + k, sizeof b - (unsigned)k, "%s%u:%u.%u", first ? "" : ",", id,
+                         (unsigned)*(const unsigned short *)(rec + (pm_addr)edge64.board_at),
+                         (unsigned)*(const unsigned short *)(rec + (pm_addr)edge64.bit_at));
+        first = 0;
+    }
+    if (k > (int)sizeof b - 2) k = (int)sizeof b - 2;
+    b[k++] = '\n';
+    trace_write(b, (unsigned)k);
+}
+#else
+static void trace_swmap(void) {}           /* Spike 2's replay sets the switches by the game's id */
 /* every switch closed right now, from the game's own records (the levels on_switch_edge reads) */
 static void trace_snapshot(unsigned ms)
 {
@@ -20558,6 +20663,80 @@ static void trace_snapshot(unsigned ms)
 #endif
 
 static unsigned long long trace_score(unsigned p) { return (unsigned long long)pm_score(p); }
+static void chip_tick(int force, int in_game);   /* PAD-1808: the NVRAM chip's copy (the end of this file) */
+static void chip_arm(void);
+
+/* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
+ * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
+ * holds to the card. Looked up once; without the recorder these do nothing. */
+extern void *dlsym(void *, const char *);
+static void (*rec_event)(unsigned, unsigned, unsigned, unsigned, unsigned);
+static void (*rec_flush)(void);
+static int rec_looked;
+static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
+{
+#if !PM_A64
+    unsigned p;
+    if (!rec_looked) {
+        rec_looked = 1;
+        if (dlsym((void *)0, "pad_rec_version")) {
+            rec_event = (void (*)(unsigned, unsigned, unsigned, unsigned, unsigned))dlsym((void *)0, "pad_rec_event");
+            rec_flush = (void (*)(void))dlsym((void *)0, "pad_rec_flush");
+        }
+    }
+    if (!rec_event || scores < 0) return;
+    if (scores)
+        for (p = 1; p <= 4; p++) {
+            unsigned long long s = trace_score(p);
+            rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
+        }
+    rec_event(0x60 /* MARK */, what, id, a, 0);
+    if (scores && rec_flush) rec_flush();
+#else
+    (void)what; (void)id; (void)a; (void)scores;
+#endif
+}
+
+/* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
+ * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
+static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
+{
+#if !PM_A64
+    static void (*rec_text)(unsigned, const char *);
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    if (rec_text) rec_text(what == 10 ? 'R' : 'M', mode_name(m, "a mode"));
+    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, 0);
+#else
+    (void)what; (void)m; (void)prio;
+#endif
+}
+
+/* each tick: the game's tilts, each ball's start and the player up. A slam tilt is no event on the game's bus: the
+ * recorder has its switch. */
+#if !PM_A64
+static struct { unsigned tilt, ball; int player, primed; } recw;
+#endif
+static void rec_watch(void)
+{
+#if !PM_A64
+    int t, b, p;
+    unsigned nt, nb;
+    if (rec_looked && !rec_event) return;
+    t = pm_event("tilt");
+    b = pm_event("ball_start");
+    nt = t >= 0 ? event_count(t) : 0;
+    nb = b >= 0 ? event_count(b) : 0;
+    p = (int)pm_player();
+    if (recw.primed) {
+        if (nt != recw.tilt) rec_mark(5 /* tilt */, nt, (unsigned)p, 0);
+        if (nb != recw.ball) rec_mark(3 /* ball start */, nb, (unsigned)p, 0);
+        if (p && p != recw.player) rec_mark(11 /* player up */, (unsigned)p, 0, 0);
+    }
+    recw.tilt = nt, recw.ball = nb, recw.player = p, recw.primed = 1;
+#endif
+}
 
 static void trace_open(void)
 {
@@ -20589,6 +20768,8 @@ static unsigned trace_clock_us(void)
 static void trace_over(const char *why)
 {
     trace_drain(1);
+    trace_swmap();                             /* PAD-1804: with the switches the game itself brought in */
+    rec_mark(2 /* game over */, (unsigned)trace_games, 0, 1);
     trace_line("[trace] %u ms game %d over%s scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), trace_games, why,
                trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     say("input trace: game %d is in %s - %u switch edge(s), %u KB written since the game started up, %u us of "
@@ -20601,7 +20782,7 @@ static void trace_over(const char *why)
 /* the game's tick: a game's start and end, a ball's end, the ring written or trimmed */
 static void trace_tick(void)
 {
-    int gs, go, player;
+    int gs, go, player, ended = 0;
     unsigned starts, overs, balls, us0;
     if (!trace_on) return;
     us0 = trace_clock_us();
@@ -20623,15 +20804,19 @@ static void trace_tick(void)
         clock_gettime(0 /* CLOCK_REALTIME */, &wall);
         trace_line("[trace] %u ms game %d start at %ld - %s %s, switches 1..%u\n", ms, trace_games, wall.s,
                    port.game, port.version, edge.count ? *(const unsigned *)(unsigned long)edge.count : N_SWITCH_IDS);
-#if !PM_A64
         trace_snapshot(ms);
-#endif
+        trace_swmap();
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
+        rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
+        ended = 1;
     } else if (trace_game && balls != trace_balls) {
         trace_balls = balls;
+        ended = 1;
         trace_drain(1);
+        trace_swmap();                         /* PAD-1804: a trace cut short still maps the switches it holds */
+        rec_mark(4 /* ball end */, balls, (unsigned)player, 1);
         trace_line("[trace] %u ms ball_end %u player %d scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), balls,
                    player, trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     } else if (trace_game) {
@@ -20640,15 +20825,13 @@ static void trace_tick(void)
         trace_drain(0);
     }
     trace_overs = overs;
+    chip_tick(ended, trace_game);             /* PAD-1808: the chip's copy, at a ball's or the game's end */
     trace_us += trace_clock_us() - us0;
 }
 
 /* armed with the modes, on the switch drain's hook whatever else rides it; the port's `value input_trace 0` is off */
 static void trace_arm(void)
 {
-#if PM_A64
-    say("input trace: off - Spike 3's switch edges are not recorded yet");
-#else
     struct site *e = site("switch_edge");
     const char *why = 0;
     if (!pm_port_value("input_trace", 1)) { say("input trace: off (the port's input_trace 0)"); return; }
@@ -20663,7 +20846,7 @@ static void trace_arm(void)
     say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
-#endif
+    chip_arm();                               /* PAD-1808: the NVRAM chip, for the replay's boot */
 }
 
 static void switches_arm(void)
@@ -28650,6 +28833,7 @@ static void on_hand_tick(pm_reg *r)
 {
     (void)r;
     hl_tick_begin();                            /* PAD-1789: an "only" card's health numbers too */
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     if (hand.on) hand_tick();
     acc_tick();                                 /* PAD-1589: an "only" card's colour-blind inserts, spoken scores */
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
@@ -30535,6 +30719,7 @@ static void on_feed_tick(pm_reg *regs)
     int in_game = pm_in_game();
     unsigned long t_us = 0;
     (void)regs;
+    cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     feed_send_step();
     if (lv.on) {                                        /* PAD-1575: the live events' post, one step */
         t_us = live_us();
@@ -36639,6 +36824,201 @@ static void acc_arm(void)
     acc.on = acc.cvd_wanted || acc.spoken_wanted;
 }
 
+/* ==== PAD-1788's crash records, game starts and hangs: kept by the flight recorder (PAD-1787) ====================
+ * David (2026-12-01): "we should be able to gather all sorts of metrics ... and be able to diagnose effortlessly if
+ * there is an issue with any custom software mod or otherwise".
+ *
+ * The records were kept here (PAD-1788); they moved to the flight recorder, pad-rec.so, which PAD puts first in the
+ * game's preload on every card with modes or remote access, so a card with none of our modes has them too. Its
+ * source, pinball_decryptor/resources/remote/pad-rec.c, says what is in /dump/pad_crashes and how it is written.
+ *
+ * This runtime gives it what only the runtime knows, through pad_rec_crash_feed(): the port's game and version, its
+ * own build id and where its code is (a fault in it is "PAD's mode library"), which of our modes ran, the mode log's
+ * last lines, and a way to put a line in mode.log. Each callback is safe in a signal handler: syscalls and our own
+ * memory only, every pointer into a mode checked by the kernel first (cr_probe). The game's 60 Hz tick goes to
+ * pad_rec_tick(), the hang watchdog's heartbeat. Without the recorder in the game there are no crash records, and
+ * the log says so once.
+ *
+ * Spike 2's 32-bit ARM only: Spike 3's runtime (mode64.so) is PAD-1796's. */
+#if !PM_A64
+struct pad_rec_feed {                         /* pad-rec.c has the same; size first, so fields can be added later */
+    unsigned size;
+    const void *self;
+    const char *game, *version, *build;
+    void (*modes)(int fd);
+    int (*mode_now)(char *out, int cap);
+    void (*log_tail)(int fd);
+    void (*log)(const char *line);
+};
+#define CR_SYS_PIPE2 359
+static void (*cr_rec_tick)(void);
+static char cr_build[44];
+static int cr_pipe[2] = { -1, -1 };
+
+/* whether n bytes (at most 64) at a can be read, asked of the kernel: a write from an address it cannot read fails
+ * with EFAULT rather than faulting here */
+static int cr_probe(const void *a, unsigned long n)
+{
+    char d[64];
+    long w, r;
+    if (cr_pipe[1] < 0 || n > sizeof d) return 0;
+    w = write(cr_pipe[1], a, n);
+    if (w > 0) r = read(cr_pipe[0], d, (unsigned long)w);
+    (void)r;
+    return w == (long)n;
+}
+
+/* a mode's name, into out; its length (0: none, or not readable) */
+static int cr_mode_name(char *out, int cap, const struct pm_mode *m)
+{
+    const char *s;
+    int i;
+    out[0] = 0;
+    if (!m || !cr_probe(m, sizeof *m)) return 0;
+    s = m->name;
+    if (!s) return 0;
+    for (i = 0; i < 63 && i < cap - 1 && cr_probe(s + i, 1) && s[i]; i++) out[i] = s[i];
+    out[i] = 0;
+    return i;
+}
+
+static int cr_add(char *b, int n, int cap, const char *s)
+{
+    while (s && *s && n < cap) b[n++] = *s++;
+    return n;
+}
+
+/* "mode: ...": which of our modes ran, and whose callback was running */
+static void cr_feed_modes(int fd)
+{
+    char b[900], nm[64];
+    int n = 0, i, any = 0;
+    const int cap = (int)sizeof b - 2;
+    n = cr_add(b, n, cap, "mode: ");
+    if (running && cr_mode_name(nm, (int)sizeof nm, running)) { n = cr_add(b, n, cap, nm); any = 1; }
+    for (i = 0; i < n_layers && i < LAYERS_MAX; i++) {
+        if (any) n = cr_add(b, n, cap, ", ");
+        n = cr_add(b, n, cap, cr_mode_name(nm, (int)sizeof nm, layers[i].m) ? nm : "(unreadable)");
+        any = 1;
+    }
+    if (!any && current && cr_mode_name(nm, (int)sizeof nm, current)) {
+        n = cr_add(b, n, cap, nm);                /* a mode with no start rule: its tick runs always */
+    } else {
+        if (!any) n = cr_add(b, n, cap, "none of PAD's modes was running");
+        if (current && cr_mode_name(nm, (int)sizeof nm, current)) {
+            n = cr_add(b, n, cap, " (in the callback of ");
+            n = cr_add(b, n, cap, nm);
+            n = cr_add(b, n, cap, ")");
+        }
+    }
+    b[n++] = '\n';
+    if (fd >= 0) write(fd, b, (unsigned long)n);
+}
+
+static int cr_feed_mode_now(char *out, int cap)
+{
+    return cr_mode_name(out, cap, current ? current : running);
+}
+
+static void cr_feed_log_tail(int fd)
+{
+    unsigned n = log_ring_n, k = n > LOG_RING ? n - LOG_RING : 0;
+    static const char head[] = "last mode log lines:\n", none[] = "  (none)\n";
+    if (fd < 0) return;
+    write(fd, head, sizeof head - 1);
+    for (; k < n; k++) {
+        const char *l = log_ring[k % LOG_RING];
+        int len = 0;
+        while (len < LOG_RING_W && l[len]) len++;
+        if (len) write(fd, l, (unsigned long)len);
+        if (len && l[len - 1] != '\n') write(fd, "\n", 1);
+    }
+    if (!n) write(fd, none, sizeof none - 1);
+}
+
+/* a line from the recorder into mode.log, as say() writes one ("    1234 [pad] ...") */
+static void cr_feed_log(const char *line)
+{
+    char b[400], t[24];
+    unsigned long ms = pm_ms();
+    int n = 0, i = 0;
+    if (log_fd < 0 || !line) return;
+    do t[i++] = (char)('0' + ms % 10); while ((ms /= 10));
+    while (i < 8) t[i++] = ' ';
+    while (i) b[n++] = t[--i];
+    n = cr_add(b, n, (int)sizeof b - 2, " [pad] ");
+    n = cr_add(b, n, (int)sizeof b - 2, line);
+    b[n++] = '\n';
+    write(log_fd, b, (unsigned long)n);
+    log_bytes += (unsigned long)n;
+}
+
+/* the runtime's build id (the linker's GNU build-id note), as hex */
+static void cr_build_id(void)
+{
+    const unsigned char *e = (const unsigned char *)__ehdr_start;
+    unsigned phoff, i, k;
+    unsigned short phnum, phent;
+    if (!e || e[0] != 0x7f || e[1] != 'E') return;
+    phoff = *(const unsigned *)(e + 28);
+    phent = *(const unsigned short *)(e + 42);
+    phnum = *(const unsigned short *)(e + 44);
+    for (i = 0; i < phnum; i++) {
+        const unsigned *ph = (const unsigned *)(e + phoff + i * phent);
+        if (ph[0] == 4) {                         /* PT_NOTE */
+            const unsigned char *p = e + ph[2], *end = p + ph[4];
+            while (p + 12 <= end) {
+                unsigned nsz = ((const unsigned *)p)[0], dsz = ((const unsigned *)p)[1], typ = ((const unsigned *)p)[2];
+                const unsigned char *d = p + 12 + ((nsz + 3) & ~3u);
+                if (typ == 3 && nsz == 4 && p[12] == 'G') {
+                    for (k = 0; k < dsz && k * 2 + 2 < sizeof cr_build; k++) {
+                        cr_build[k * 2] = "0123456789abcdef"[d[k] >> 4];
+                        cr_build[k * 2 + 1] = "0123456789abcdef"[d[k] & 15];
+                    }
+                    cr_build[k * 2] = 0;
+                    return;
+                }
+                p = d + ((dsz + 3) & ~3u);
+            }
+        }
+    }
+}
+
+static struct pad_rec_feed cr_feed;
+
+/* the hang watchdog's heartbeat: every tick hook this runtime has calls it */
+static void cr_tick(void)
+{
+    if (cr_rec_tick) cr_rec_tick();
+}
+
+/* at the game's start, from the constructor: hand the recorder what only we know */
+static void cr_arm(void)
+{
+    void (*feed)(const struct pad_rec_feed *) = (void (*)(const struct pad_rec_feed *))dlsym((void *)0, "pad_rec_crash_feed");
+    if (!feed) {
+        say("crash records: off - PAD's flight recorder (pad-rec.so) is not in this game");
+        return;
+    }
+    syscall(CR_SYS_PIPE2, cr_pipe, 04000 | 02000000);       /* O_NONBLOCK | O_CLOEXEC */
+    cr_build_id();
+    cr_feed.size = sizeof cr_feed;
+    cr_feed.self = (const void *)cr_feed_modes;
+    cr_feed.game = port.game;
+    cr_feed.version = port.version;
+    cr_feed.build = cr_build[0] ? cr_build : "(no build id)";
+    cr_feed.modes = cr_feed_modes;
+    cr_feed.mode_now = cr_feed_mode_now;
+    cr_feed.log_tail = cr_feed_log_tail;
+    cr_feed.log = cr_feed_log;
+    cr_rec_tick = (void (*)(void))dlsym((void *)0, "pad_rec_tick");
+    feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
+}
+#else
+static void cr_arm(void) {}
+static void cr_tick(void) {}
+#endif
+
 __attribute__((constructor))
 static void pad_mode_start(void)
 {
@@ -36652,6 +37032,12 @@ static void pad_mode_start(void)
     if (!is_game_process(tick->addr)) return;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     log_fd = open("/dump/mode.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (log_fd >= 0) {
+        long end = lseek(log_fd, 0, 2);
+        log_bytes = end > 0 ? (unsigned long)end : 0;
+        if (log_bytes > LOG_ROTATE_BYTES) log_rotate();   /* this run's lines start in a new file */
+    }
+    cr_arm();                                      /* PAD-1788: crash records, game starts and hangs */
     say("port %s: %s %s, %d sites, %d shots", port.path, port.game, port.version, port.n_site, port.n_shot);
     if (port.too_long) say("port: longer than %d bytes - the lines after that are not read", PORT_MAX);
     if (port.dropped)
@@ -38991,3 +39377,215 @@ static void on_tick_timed(pm_reg *r)
     on_tick(r);
     hl_tick_end();
 }
+
+/* ---- PAD-1808: the NVRAM chip, copied as the game reads and writes it ------------------------------------------------
+ * A replay of a machine's game (PAD-1786) booted with the machine's settings (/data/nv) but not its NVRAM chip: the
+ * 64 KB i2c EEPROM on the CPU board (/dev/i2c-1, address 0x50), where the game keeps the mark that its first-boot
+ * Guided Setup was done, the cabinet's identity and its own stores. Without it every replay opened Guided Setup and had
+ * to be walked out of it by Save & Exit before the first switch could go in.
+ *
+ * The chip is NOT read here: the game reads it by setting an address and then reading on from where the last read
+ * stopped (the rig's [i2c] log: 256-byte reads at 0x4000, 0x4100, ... with no address of their own), so a second
+ * reader on the bus, even between two of the game's calls, would move the chip's address and hand the game wrong
+ * bytes. Instead the game program's own open, ioctl, read, write and close imports are re-pointed (as the health
+ * numbers re-point eglSwapBuffers) and every byte the game reads from or writes to the chip is kept in a copy here,
+ * with a bit for each byte saying it is known. This is armed in the loader's constructor, before the game's main(), so
+ * the copy holds every byte the game's boot reads, and every write since. No extra bus traffic, no delay.
+ *
+ * /dump/pad_nvram: the 65536 chip bytes (0xff where never seen), then 8192 bytes, one bit per chip byte (bit b of
+ * byte i: chip byte i * 8 + b is known). Written whole (a .new file renamed over it) at each ball's end and the game's
+ * end when it changed, and outside a game once the chip has been quiet CHIP_QUIET_MS (at most every CHIP_EVERY_MS).
+ * Grab logs takes it; the Emulate tab's Replay a machine game boots the rig with it. Armed with the input trace; the
+ * port's `value nvram_copy 0` turns it off. */
+#define CHIP_FILE "/dump/pad_nvram"
+#define CHIP_SIZE 65536u
+#define CHIP_ADDR 0x50u
+#define CHIP_FDS 1024
+#define CHIP_QUIET_MS 10000u
+#define CHIP_EVERY_MS 600000u
+#if !PM_A64
+static unsigned char chip_mem[CHIP_SIZE], chip_known[CHIP_SIZE / 8];
+static unsigned char chip_bus[CHIP_FDS];       /* 1: the fd is /dev/i2c-1 */
+static unsigned char chip_on_fd[CHIP_FDS];     /* 1: the fd's slave is the chip */
+static volatile unsigned chip_ptr, chip_gen, chip_reads, chip_writes;
+static unsigned chip_seen_gen, chip_saved_gen, chip_changed_ms, chip_saved_ms, chip_saves;
+static int chip_on, chip_any_bus;
+static int (*chip_next_open)(const char *, int, int);
+static int (*chip_next_open64)(const char *, int, int);
+static int (*chip_next_ioctl)(int, unsigned long, void *);
+static long (*chip_next_read)(int, void *, __SIZE_TYPE__);
+static long (*chip_next_write)(int, const void *, __SIZE_TYPE__);
+static int (*chip_next_close)(int);
+
+/* one transfer of the game's to or from the chip; the copy's address pointer moves as the chip's own does */
+static void chip_msg(unsigned flags, unsigned len, const unsigned char *buf)
+{
+    unsigned i, p = chip_ptr, off = 0, changed = 0;
+    if (!buf || !len) return;
+    if (!(flags & 1u)) {                       /* a write: two address bytes, then the data */
+        if (len < 2) return;
+        p = ((unsigned)buf[0] << 8 | buf[1]) & (CHIP_SIZE - 1);
+        off = 2;
+        if (len > off) chip_writes++;
+    } else {
+        chip_reads++;
+    }
+    for (i = off; i < len; i++) {
+        unsigned a = (p + i - off) & (CHIP_SIZE - 1);
+        unsigned char bit = (unsigned char)(1u << (a & 7));
+        if (!(chip_known[a >> 3] & bit) || chip_mem[a] != buf[i]) changed = 1;
+        chip_mem[a] = buf[i];
+        chip_known[a >> 3] |= bit;
+    }
+    chip_ptr = (p + len - off) & (CHIP_SIZE - 1);
+    if (changed) chip_gen++;
+}
+
+static int chip_is_bus(const char *path)       /* ".../i2c-1" */
+{
+    const char *s = path;
+    if (!s) return 0;
+    while (*s) s++;
+    return s - path >= 6 && s[-1] == '1' && s[-2] == '-' && s[-3] == 'c' && s[-4] == '2' && s[-5] == 'i'
+           && s[-6] == '/';
+}
+
+static void chip_opened(int fd, const char *path)
+{
+    if (fd >= 0 && fd < CHIP_FDS) { chip_bus[fd] = (unsigned char)chip_is_bus(path); chip_on_fd[fd] = 0; }
+}
+
+static int chip_open(const char *path, int flags, int mode)
+{
+    int fd = chip_next_open(path, flags, mode);
+    chip_opened(fd, path);
+    return fd;
+}
+
+static int chip_open64(const char *path, int flags, int mode)
+{
+    int fd = chip_next_open64(path, flags, mode);
+    chip_opened(fd, path);
+    return fd;
+}
+
+struct chip_i2c_msg { unsigned short addr, flags, len; unsigned char *buf; };
+struct chip_i2c_rdwr { struct chip_i2c_msg *msgs; unsigned nmsgs; };
+
+static int chip_ioctl(int fd, unsigned long req, void *arg)
+{
+    int r = chip_next_ioctl(fd, req, arg);
+    if (r < 0 || fd < 0 || fd >= CHIP_FDS || !(chip_bus[fd] || chip_any_bus)) return r;
+    if (req == 0x0703 || req == 0x0706) {      /* I2C_SLAVE, I2C_SLAVE_FORCE */
+        chip_on_fd[fd] = (unsigned long)arg == CHIP_ADDR;
+    } else if (req == 0x0707 && arg) {         /* I2C_RDWR: each message names its own slave */
+        const struct chip_i2c_rdwr *d = arg;
+        unsigned i;
+        for (i = 0; d->msgs && i < d->nmsgs && i < 64; i++)
+            if (d->msgs[i].addr == CHIP_ADDR) chip_msg(d->msgs[i].flags, d->msgs[i].len, d->msgs[i].buf);
+    }
+    return r;
+}
+
+static long chip_read(int fd, void *b, __SIZE_TYPE__ n)
+{
+    long r = chip_next_read(fd, b, n);
+    if (r > 0 && fd >= 0 && fd < CHIP_FDS && chip_on_fd[fd]) chip_msg(1u, (unsigned)r, b);
+    return r;
+}
+
+static long chip_write(int fd, const void *b, __SIZE_TYPE__ n)
+{
+    long r = chip_next_write(fd, b, n);
+    if (r > 0 && fd >= 0 && fd < CHIP_FDS && chip_on_fd[fd]) chip_msg(0u, (unsigned)r, b);
+    return r;
+}
+
+static int chip_close(int fd)
+{
+    if (fd >= 0 && fd < CHIP_FDS) { chip_bus[fd] = 0; chip_on_fd[fd] = 0; }
+    return chip_next_close(fd);
+}
+
+/* sym's import slot in the game program re-pointed to wrap. What wrap calls on to: what the slot held, or, while the
+ * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
+ * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
+ * open and close) that is the program's own stub, which jumps through the very slot re-pointed here, so the wrap would
+ * call itself until the stack ran out. 0 when the program has no such slot. */
+static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
+{
+    extern void *dlsym(void *, const char *);
+    pm_addr s = gfx_import_slot(sym);
+    unsigned long v;
+    void *next;
+    if (!s || !maps_has(s, sizeof(pm_addr), MAP_R | MAP_GAME)) return 0;
+    v = *(volatile const pm_addr *)(unsigned long)s;
+    if (!v) return 0;
+    next = maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME) ? dlsym((void *)-1l /* RTLD_NEXT */, sym) : (void *)v;
+    if (!next || maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) return 0;
+    *next_out = next;                          /* before the slot moves: a call through it must find its way on */
+    mprotect((void *)(unsigned long)(s & ~(pm_addr)4095), 4096, 3);   /* PROT_READ | PROT_WRITE */
+    __sync_synchronize();
+    *(volatile pm_addr *)(unsigned long)s = (pm_addr)(unsigned long)wrap;
+    return next;
+}
+
+static void chip_save(void)
+{
+    static const char tmp[] = CHIP_FILE ".new";
+    unsigned i, known = 0;
+    int fd;
+    for (i = 0; i < CHIP_SIZE / 8; i++) known += (unsigned)__builtin_popcount(chip_known[i]);
+    fd = open(tmp, O_WRONLY | O_CREAT | 01000 /* O_TRUNC */, 0644);
+    if (fd < 0) return;
+    if (write(fd, chip_mem, CHIP_SIZE) != (long)CHIP_SIZE
+        || write(fd, chip_known, CHIP_SIZE / 8) != (long)(CHIP_SIZE / 8)) {
+        close(fd);
+        unlink(tmp);
+        return;
+    }
+    close(fd);
+    if (rename(tmp, CHIP_FILE) != 0) { unlink(tmp); return; }
+    chip_saves++;
+    say("NVRAM chip: %u of %u bytes known (%u reads and %u writes of the game's so far), copied to %s", known,
+        CHIP_SIZE, chip_reads, chip_writes, CHIP_FILE);
+}
+
+/* the game's tick (the input trace's): force at a ball's end and at the game's end */
+static void chip_tick(int force, int in_game)
+{
+    unsigned now, gen;
+    if (!chip_on) return;
+    now = (unsigned)pm_ms();
+    gen = chip_gen;
+    if (gen != chip_seen_gen) { chip_seen_gen = gen; chip_changed_ms = now; }
+    if (gen == chip_saved_gen) return;
+    if (!force && (in_game || now - chip_changed_ms < CHIP_QUIET_MS
+                   || (chip_saves && now - chip_saved_ms < CHIP_EVERY_MS))) return;
+    chip_saved_gen = gen;
+    chip_saved_ms = now;
+    chip_save();
+}
+
+/* from trace_arm, in the loader's constructor: before the game's main(), so its first read of the chip is seen */
+static void chip_arm(void)
+{
+    if (!pm_port_value("nvram_copy", 1)) { say("NVRAM chip: not copied (the port's nvram_copy 0)"); return; }
+    chip_slot("read", (void *)chip_read, (void *volatile *)&chip_next_read);
+    if (!chip_next_read) { say("NVRAM chip: not copied - the game program has no read slot"); return; }
+    chip_slot("write", (void *)chip_write, (void *volatile *)&chip_next_write);
+    chip_slot("ioctl", (void *)chip_ioctl, (void *volatile *)&chip_next_ioctl);
+    chip_slot("close", (void *)chip_close, (void *volatile *)&chip_next_close);
+    chip_slot("open", (void *)chip_open, (void *volatile *)&chip_next_open);
+    chip_slot("open64", (void *)chip_open64, (void *volatile *)&chip_next_open64);
+    chip_any_bus = !chip_next_open && !chip_next_open64;
+    chip_on = 1;
+    say("NVRAM chip: the game's own reads and writes of it are copied to %s (slots: read%s%s%s%s%s%s)", CHIP_FILE,
+        chip_next_write ? " write" : "", chip_next_ioctl ? " ioctl" : "", chip_next_close ? " close" : "",
+        chip_next_open ? " open" : "", chip_next_open64 ? " open64" : "",
+        chip_any_bus ? "; no open slot, so any bus's 0x50" : "");
+}
+#else
+static void chip_tick(int force, int in_game) { (void)force; (void)in_game; }
+static void chip_arm(void) {}
+#endif

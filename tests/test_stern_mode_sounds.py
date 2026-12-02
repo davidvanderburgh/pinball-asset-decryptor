@@ -456,7 +456,7 @@ def test_the_runtime_points_a_request_at_one_sid_and_fades():
     assert "REQ_LIST(rec) = (pm_addr)(unsigned long)sid_slot[i].list;" in c
     assert "REQ_LIST(rec) = sid_slot[i].orig;" in c
     tick = c[c.index("static void on_tick(pm_reg *r)"):]
-    assert tick.index("sound_fades_tick();") < tick.index("m->tick();")
+    assert tick.index("sound_fades_tick();") < tick.index("m->tick()")
     assert "sound_fade_finish(request);" in c[c.index("int pm_sound(unsigned request)"):]
 
 
@@ -505,7 +505,7 @@ def test_the_mode_music_ducks_under_its_own_calls():
     decl = "int pm_sound_duck(unsigned request, unsigned steps, unsigned ms);"
     assert decl in h and decl[:-1] + chr(10) + "{" in c
     tick = c[c.index("static void on_tick(pm_reg *r)"):]
-    assert tick.index("sound_fades_tick();") < tick.index("sound_ducks_tick();") < tick.index("m->tick();")
+    assert tick.index("sound_fades_tick();") < tick.index("sound_ducks_tick();") < tick.index("m->tick()")
     ducks = c[c.index("static void sound_ducks_tick(void)"):]
     ducks = ducks[:ducks.index(chr(10) + "}" + chr(10))]
     assert "if (fading(r) || !pm_sound_active(r)) { ducks[i].request = 0; continue; }" in ducks

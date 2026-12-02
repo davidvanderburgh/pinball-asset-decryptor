@@ -260,6 +260,28 @@ def test_refuses_a_missing_object_before_touching_the_card(tmp_path):
     assert not mk.debugfs_exists(ref, mi.MODE_DIR)
 
 
+def test_remove_keeps_the_recorder_loading_on_a_card_with_remote_access(tmp_path):
+    """PAD-1787: the flight recorder comes with remote access too, so removing the modes from such a card keeps
+    the start-up block that loads it; the mode's own files go."""
+    import mkmulticard as mk
+    import mode_install as mi
+    import modehook
+    card = _mkcard(tmp_path)
+    so, cfg = _payload(tmp_path)
+    rec = tmp_path / "pad-rec.so"
+    rec.write_bytes(b"recorder")
+    mi.install(card, so, cfg, rec=str(rec))
+    ref, _off = mi._ref(card)
+    hooked = mk.debugfs_cat(ref, mi.GAME_MONITOR)
+    drop = tmp_path / "dropbear"
+    drop.write_bytes(b"server")
+    mk.debugfs_write_script(ref, ["write %s %s" % (mk.dq(str(drop)), mk.dq(modehook.DROPBEAR))])
+    mi.remove(card)
+    assert mk.debugfs_cat(ref, mi.GAME_MONITOR) == hooked
+    assert mk.debugfs_cat(ref, modehook.REC_SO) == b"recorder"
+    assert not mk.debugfs_exists(ref, mi.MODE_DIR)
+
+
 def test_remove_on_a_stock_card_is_a_no_op(tmp_path):
     import mkmulticard as mk
     import mode_install as mi

@@ -41,15 +41,25 @@ LOG_CAP = 8 << 20
 #: PAD-1786: the mode runtime's record of every switch edge of the last games (the Emulate tab replays them),
 #: what the card is (the build PAD wrote, the multi-boot card's list) and the modes' saved progress
 INPUT_TRACE = '/dump/pad_input_trace'
+#: PAD-1808: the runtime's copy of the NVRAM chip (the Guided Setup mark, the cabinet's identity), for the replay's boot
+NVRAM_COPY = '/dump/pad_nvram'
 #: PAD-1789: the health numbers PAD's mode runtime samples on the machine (MODE_SDK.md "Health numbers")
 HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s.1 %s %s /dump/pad_saved_progress '
-            '/usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
+#: PAD-1788: the mode log's older parts (it rotates at 4 MB) and the game's crash records, starts and hangs
+CRASH_DIR = '/dump/pad_crashes'
+#: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
+FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
+FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
+                'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
+                'rm -f /run/pad-rec.flush; true')
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s %s '
+            '/dump/pad_saved_progress /usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
-            % (MODE_LOG, INPUT_TRACE, INPUT_TRACE, ' '.join(HEALTH_RING), HEALTH_NOW))
-#: PAD-1786: the installed modes, file by file, so a replay can tell whether the emulator runs the same ones
-PADMODE_LIST = ('cd /usr/local/padmode 2>/dev/null && find . -type f | sort | while read -r f; do '
+            % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE, NVRAM_COPY,
+               ' '.join(HEALTH_RING), HEALTH_NOW, ' '.join(FLIGHT)))
+#: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones
+PADMODE_LIST = ('{ cd /usr/local/padmode 2>/dev/null || cd /games/pad/padmode 2>/dev/null; } && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
 #: one report of the machine's state; each "== name" line starts a section
 REPORT = r'''
@@ -75,9 +85,15 @@ df -k /games /dump 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " "
 [ -f /etc/wpa_supplicant/driver.wlan0 ] && echo "pad wifi-startup $(cat /etc/wpa_supplicant/driver.wlan0)"
 [ -x /usr/local/bin/pad-wifi-band ] && echo "pad wifi-5ghz yes"
 [ -f /usr/local/bin/pad-buttons.so ] && echo "pad buttons yes"
-[ -f /usr/local/padmode/mode.so ] && echo "pad modes yes"
+{ [ -f /usr/local/padmode/mode.so ] || [ -f /games/pad/padmode/mode.so ]; } && echo "pad modes yes"
 [ -f /usr/local/spikebt/enabled ] && echo "pad bluetooth $(cat /usr/local/spikebt/pad-release 2>/dev/null)"
 [ -e /dump/spikebt/disabled ] && echo "pad bluetooth-off yes"
+if [ -f /dump/pad_crashes/counts ]; then
+  sed "s/^/crashes count /" /dump/pad_crashes/counts
+  n=$(ls -t /dump/pad_crashes/crash-*.txt 2>/dev/null | head -n 1)
+  [ -n "$n" ] && grep -E "^(time|summary): " "$n" | sed "s/^/crashes newest /"
+  tail -n 1 /dump/pad_crashes/starts.log 2>/dev/null | sed "s/^/crashes start /"
+fi
 [ -f /run/pad-health.now ] && sed "s/^/health /" /run/pad-health.now
 '''
 
@@ -180,10 +196,65 @@ def _bluetooth_installed():
         return ''
 
 
-def parse_status(text, bluetooth_installed=''):
+def _since(epoch, now):
+    """'since Tuesday' within the week, 'since today', else 'since 1 Dec'."""
+    t, n = time.localtime(epoch), time.localtime(now)
+    days = (time.mktime(n[:3] + (0, 0, 0, 0, 0, -1)) - time.mktime(t[:3] + (0, 0, 0, 0, 0, -1))) / 86400
+    if 0 <= days < 0.5:
+        return 'since today'
+    if 0 <= days < 6.5:
+        return time.strftime('since %A', t)
+    return 'since %d %s' % (t.tm_mday, time.strftime('%b', t))
+
+
+def _ago(epoch, now):
+    s = int(now - epoch)
+    if s < 0:
+        return ''
+    if s < 3600:
+        return '%d min ago' % max(1, s // 60)
+    if s < 86400:
+        return '%d h ago' % (s // 3600)
+    return '%d day%s ago' % (s // 86400, '' if s < 172800 else 's')
+
+
+def _crash_rows(counts, newest, last_start, now):
+    """PAD-1788: the game's crashes, starts and hangs, from the card's /dump/pad_crashes (PAD's flight recorder keeps
+    them, PAD-1787). Nothing when the card has no records."""
+    def num(k):
+        v = counts.get(k, '')
+        return int(v) if v.isdigit() else 0
+    if 'starts' not in counts:
+        return []
+    since = _since(num('since'), now) if num('since') else ''
+    rows = []
+    n = num('crashes')
+    if n:
+        said = '%d %s' % (n, since)
+        if newest.get('summary'):
+            t = newest.get('time', '')
+            ago = _ago(int(t), now) if t.isdigit() else ''
+            said += '. The newest%s: %s' % (', ' + ago if ago else '', newest['summary'])
+        rows.append(('Game crashes', said))
+    else:
+        rows.append(('Game crashes', 'None %s' % since))
+    said = '%d %s' % (num('starts'), since)
+    if num('reboots'):
+        said += ', %d of them after the machine was switched on' % num('reboots')
+    m = re.match(r'.*? start \d+: (.*?)(?: \(time \d+\))?$', last_start)
+    if m:
+        said += '. The last one: %s' % m.group(1)
+    rows.append(('Game starts', said))
+    if num('hangs'):
+        rows.append(('Game hangs', '%d %s: the game stopped for 5 s or more without crashing' % (num('hangs'), since)))
+    return rows
+
+
+def parse_status(text, bluetooth_installed='', now=None):
     """``[(what, value), ...]`` for the Network tab, from :data:`STATUS`'s (or :data:`JJP_STATUS`'s) answer.
     A value is a sentence, or a list of short lines the page shows as bullets (what PAD put on the card)."""
     got, wifi, disks, pad, health = {}, {}, [], [], []
+    counts, newest, last_start = {}, {}, ""
     for line in (text or '').splitlines():
         a = line.split(None, 1)
         if len(a) < 2:
@@ -205,6 +276,17 @@ def parse_status(text, bluetooth_installed=''):
                 disks.append((b[0], int(b[1]) * 1024, int(b[2]) * 1024))
         elif key == 'pad':
             pad.append(rest)
+        elif key == 'crashes':
+            b = rest.split(None, 1)
+            if len(b) == 2 and b[0] == 'count':
+                c = b[1].split()
+                if len(c) == 2:
+                    counts[c[0]] = c[1]
+            elif len(b) == 2 and b[0] == 'newest' and ': ' in b[1]:
+                k, v = b[1].split(': ', 1)
+                newest[k] = v.strip()
+            elif len(b) == 2 and b[0] == 'start':
+                last_start = b[1]
         elif key == 'health':
             health.append(rest)
     rows = []
@@ -232,6 +314,7 @@ def parse_status(text, bluetooth_installed=''):
         rows.append(('Wi-Fi', 'not connected (%s)' % wifi.get('wpa_state', 'unknown')))
     if got.get('net'):
         rows.append(('Network', got['net']))
+    rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
     for mount, free, total in disks:
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
     rows += health_rows(health)
@@ -410,10 +493,14 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'report.txt                 the machine at that moment: versions, card space, processes, Wi-Fi\n'
           'var/log/messages           the system log since the machine was switched on\n'
           'var/log/dmesg              the kernel log at start-up\n'
-          'dump/mode.log              the log of PAD\'s own modes\n'
+          'dump/mode.log              the log of PAD\'s own modes (mode.log.1 to .3 are its older parts)\n'
+          'dump/pad_crashes           every game crash (one crash-NN.txt each, the last 20), each game start and why,\n'
+          '                           and each time the game stopped for a few seconds without crashing (hangs.log)\n'
           'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
+          'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
+          'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'
           'dump/log/...               the connectivity logs\n'
           'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
           'padmode.txt                the mode files on the card, with their sizes and checksums\n'
@@ -436,6 +523,8 @@ def grab_logs(machine, dest, progress=None):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``."""
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
+    if not jjp:
+        _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
     files = _files(machine)
     steps = len(files) + 1 + jjp               # the journal (JJP), the settings
     total = 0
@@ -622,10 +711,12 @@ def restore_settings(machine, path, log=None):
 
 
 def restart_game(machine):
+    machine.restart_why = 'app'             # PAD-1788: the card's next game start says "restarted from PAD"
     return machine.restart_game()
 
 
 def restart_machine(machine):
+    machine.restart_why = 'app'
     machine.reboot()
 
 

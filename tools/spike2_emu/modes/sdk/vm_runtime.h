@@ -133,6 +133,8 @@ static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
 static int vmr_waiting, vmr_wait_said;   /* PAD-1785: begun, waiting for the ball to be held */
 static int vmr_lit_mult[5];              /* PAD-1801: lit for player p to start at the scoop (its multiplier; 0 not lit) */
 static int vmr_lit_asked;                /* PAD-1801: the mode that asked is not answered yet (VMR_LIT_ANSWER_MS) */
+static int vmr_lit_for_ask[5];           /* PAD-1831: lit for player p because a mode of ours asked for it */
+static int vmr_for_ask;                  /* PAD-1831: this play is one a mode asked for (answered "lit" before it began) */
 static unsigned long vmr_lit_at;
 #define VMR_LIT_ANSWER_MS 2000ul         /* a ball shot into the scoop settles about 0.8 s after the shot */
 static int vmr_prompt_font, vmr_prompt_up;   /* PAD-1801: the prompt's font in the set; 1 shown, -1 none on this game */
@@ -280,7 +282,14 @@ static void vmr_finish(const char *why)
     vmr_waiting = 0;
     if (played > 0) vmr_pay_end();
     else vmr_pay_points();               /* cut short: what it earned so far stays given; no floor */
-    if (!vmr_asked && played > 0 && vmr_py.add_a_balls > 0) standalone_mb = 1 + vmr_py.add_a_balls;
+    /* PAD-1831 (David's Godzilla: MYSTERY VIDEO's play ended with the scoop kicking the ball out AND a second ball
+     * launched): a play a mode asked for keeps its add-a-balls for that mode, as it did before PAD-1801 lit it at the
+     * scoop and answered the ask early; only a play started on its own (Start mode now) makes them a multiball */
+    if (!vmr_asked && !vmr_for_ask && played > 0 && vmr_py.add_a_balls > 0) standalone_mb = 1 + vmr_py.add_a_balls;
+    else if (vmr_for_ask && played > 0 && vmr_py.add_a_balls > 0)
+        pm_log("vm %s: its %d add-a-ball(s) were for the mode that asked for it (that mode was answered when it was lit): "
+               "no multiball of its own", VM_FOLDER, vmr_py.add_a_balls);
+    vmr_for_ask = 0;
     vm_pays_lengths(&vmr_e, vmr_len0, 100);
     vm_sound_end(&vmr_snd);
     if (vmr_clip_ours && pm_clip_playing()) pm_clip_stop();
@@ -595,7 +604,8 @@ static int vmr_begin(const char *why, int mult, int asked)
      * ball that settles in the scoop while the pictures load is held. The pictures then load with the flippers still
      * the player's (30 MB took 2.15 s on David's Godzilla), and the play itself starts in vmr_try_go. */
     pm_screen_game(PM_SG_WHEN_HELD);
-    vmr_set = pm_gfx_load(VM_FOLDER ".padgfx");
+    if (vmr_set) pm_log("vm %s: its pictures were loaded while it was lit", VM_FOLDER);   /* PAD-1831 */
+    else vmr_set = pm_gfx_load(VM_FOLDER ".padgfx");
     for (i = 0; i < VMR_ATLAS_MAX; i++) vmr_handle[i] = 0;
     if (vmr_set) {
         for (i = 0; i < vmr_e.doc.npic; i++) {
@@ -662,10 +672,29 @@ static void vmr_answer_now(int played)   /* the mode that asked hears now, with 
     vmr_asked = 0;
 }
 
+/* PAD-1831 (David: "it takes a good three seconds and the screen is locked up as soon as I hit the ball in the scoop
+ * when video mode is ready"): the play read its pictures from the card at the scoop (2.4 s for 40 MB) and sent them to
+ * the GPU (0.85 s) with the flippers already its own. While it is lit they are read on a thread of the runtime's and
+ * sent to the GPU a little a frame, so the ball in the scoop starts the play at once. */
+static void vmr_pics_ahead(void)
+{
+    if (vmr_set || vmr_on) return;
+    if (pm_gfx_preload(VM_FOLDER ".padgfx") != 2) return;
+    vmr_set = pm_gfx_load(VM_FOLDER ".padgfx");
+    if (vmr_set) pm_log("vm %s: its pictures were read while it is lit; they go to the GPU a little a frame", VM_FOLDER);
+}
+
+static void vmr_pics_let_go(void)
+{
+    if (!vmr_on && vmr_set) { pm_gfx_free(vmr_set); vmr_set = 0; }
+    pm_gfx_unpreload(VM_FOLDER ".padgfx");
+}
+
 static void vmr_unlight(const char *why)
 {
     int p, any = 0;
-    for (p = 0; p < 5; p++) { any |= vmr_lit_mult[p] != 0; vmr_lit_mult[p] = 0; }
+    for (p = 0; p < 5; p++) { any |= vmr_lit_mult[p] != 0; vmr_lit_mult[p] = 0; vmr_lit_for_ask[p] = 0; }
+    vmr_pics_let_go();
     pm_scoop_lit(0);
     vmr_prompt_hide(why);
     if (vmr_lit_asked) { vmr_lit_asked = 0; vmr_answer_now(0); }
@@ -681,11 +710,13 @@ static int vmr_light(const char *why, int mult, int asked)
     if (mult < 1) mult = 1;
     if (vmr_lit_mult[p]) {                /* lit already: this ask adds to it and is answered at once */
         if (mult > vmr_lit_mult[p]) vmr_lit_mult[p] = mult;
+        vmr_lit_for_ask[p] |= asked;
         pm_log("vm %s: lit already for player %u (%s) - x%d in", VM_FOLDER, p, why, vmr_lit_mult[p]);
         if (asked) vmr_answer_now(2);
         return 1;
     }
     vmr_lit_mult[p] = mult;
+    vmr_lit_for_ask[p] = asked;
     vmr_lit_at = pm_ms();
     vmr_lit_asked = asked;
     pm_log("vm %s: lit (%s) for player %u, x%d in - the game plays on as normal: nothing of ours paused, no ball save, "
@@ -702,6 +733,7 @@ static int vmr_start(const char *why, int mult, int asked)
     if (p > 4) p = 0;
     if (vmr_pack_ok && pm_in_game() && pm_can(PM_CAN_SCOOP) && pm_ball_held() == 0) return vmr_light(why, mult, asked);
     was = vmr_lit_mult[p];                /* lit already and the ball is held now: this is its play */
+    vmr_for_ask = asked || (was && vmr_lit_for_ask[p]);
     if (was) {
         vmr_lit_mult[p] = 0;
         pm_scoop_lit(0);
@@ -709,8 +741,9 @@ static int vmr_start(const char *why, int mult, int asked)
         if (was > mult) mult = was;
         if (vmr_lit_asked) { vmr_lit_asked = 0; vmr_answer_now(2); }   /* the older ask: this play answers the new one */
     }
-    if (vmr_begin(why, mult, asked)) return 1;
+    if (vmr_begin(why, mult, asked)) { vmr_lit_for_ask[p] = 0; return 1; }
     vmr_lit_mult[p] = was;
+    vmr_for_ask = 0;
     return 0;
 }
 
@@ -722,16 +755,21 @@ static void vmr_lit_tick(void)
     unsigned long now = pm_ms();
     int m, asked = vmr_lit_asked;
     if (!pm_in_game()) { vmr_unlight("the game is over"); return; }
+    vmr_pics_ahead();                     /* PAD-1831 */
     if (p > 4) p = 0;
     m = vmr_lit_mult[p];
     if (m && pm_balls_in_play() < 2 && pm_scoop_lit(1) && pm_scoop_lit_held()) {
         vmr_lit_mult[p] = 0;
         vmr_lit_asked = 0;
+        vmr_for_ask = vmr_lit_for_ask[p];
+        vmr_lit_for_ask[p] = 0;
         vmr_prompt_hide("the play starts");
         pm_log("vm %s: the ball is in the scoop %lu ms after it was lit - its play begins%s", VM_FOLDER, now - vmr_lit_at,
                asked ? " for the mode that asked" : "");
         if (!vmr_begin("lit, the ball in the scoop", m, asked)) {
             vmr_lit_mult[p] = m;
+            vmr_lit_for_ask[p] = vmr_for_ask;
+            vmr_for_ask = 0;
             if (asked) vmr_answer_now(0);
         }
         pm_scoop_lit(0);

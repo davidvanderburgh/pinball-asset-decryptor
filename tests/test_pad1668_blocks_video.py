@@ -168,7 +168,7 @@ def desk(tmp_path_factory):
     return {"exe": exe, "pack": pack, "pays": paysf, "vmrun": vmrun, "dump": dump, "tmp": tmp}
 
 
-def _desk_play(desk, bot, *more, video_modes="2"):
+def _desk_play(desk, bot, *more, video_modes="2", seq=None):
     import subprocess
     rec = str(desk["tmp"] / ("bot.inputs" if bot else "idle.inputs"))
     out = subprocess.run(desk["vmrun"] + [desk["pack"], "--record", rec, "--quiet", "--pays", desk["pays"], "--mult", "2"]
@@ -180,8 +180,9 @@ def _desk_play(desk, bot, *more, video_modes="2"):
     (desk["dump"] / (P.VIDEO + ".replay")).write_text("seed 1 level 0 offset 0\n")
     env = dict(os.environ, HARNESS_DUMP=str(desk["dump"]), HARNESS_VIDEO_MODES=video_modes)
     try:
-        log = subprocess.run([desk["exe"], "new_game", "secs", "1", "event", "ball_start", "secs", "1",
-                              "shot", "Right scoop", "scoop", "secs", "70"] + [str(a) for a in more],   # PAD-1785: it settles
+        seq = seq or ["shot", "Right scoop", "scoop", "secs", "70"]   # PAD-1785: it settles
+        log = subprocess.run([desk["exe"], "new_game", "secs", "1", "event", "ball_start", "secs", "1"] + seq
+                             + [str(a) for a in more],
                              capture_output=True, text=True, timeout=300, env=env, cwd=str(desk["tmp"])).stdout
     finally:
         for n in (".replay", ".inputs"):
@@ -230,6 +231,19 @@ def test_desk_asked_with_the_ball_rolling_it_is_lit_and_the_asker_hears_at_once(
     assert "video mode scoop-raid is over: played 2" in head
     assert "vm scoop-raid: begins" not in head and "SCREENGAME" not in head
     assert "vm scoop-raid: begins (lit, the ball in the scoop)" in tail, tail[-3000:]
+
+
+def test_desk_a_play_lit_by_an_ask_pays_no_multiball_of_its_own(desk):
+    """PAD-1831 (David's Godzilla: the play MYSTERY VIDEO asked for ended with the scoop kicking the ball out AND a
+    second ball launched): answered "lit" while the ball rolled, the asker is gone by the time the ball lands in the
+    scoop; the play's add-a-balls were the asker's to pay, so the play must not make them a multiball of its own."""
+    log, _want, pays = _desk_play(desk, True, seq=["shot", "Right scoop", "secs", "4", "scoop", "secs", "70"])
+    head, tail = log.split(">> scoop", 1)[0], log.split(">> scoop", 1)[-1]
+    assert "answered the mode that asked: lit" in head, head[-3000:]
+    assert "vm scoop-raid: begins (lit, the ball in the scoop)" in tail, tail[-3000:]
+    assert "played on its own" not in tail and "MULTIBALL" not in tail, tail[-3000:]
+    if pays.get("add_a_balls"):
+        assert "were for the mode that asked for it" in tail and "no multiball of its own" in tail, tail[-3000:]
 
 
 def test_desk_a_mode_finishing_plays_it_and_still_hears_how_it_went(desk, tmp_path):

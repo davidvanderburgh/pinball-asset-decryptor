@@ -1268,6 +1268,11 @@ int pm_online(void);
  * pm_gfx_load: the set's handle (1..8), or 0 (not found, not a set, 8 held, or no drawing on this game: the log says
  *   which). Its pictures go to the GPU over the next frames (a few MB a frame); pm_gfx_ready says when they are all
  *   there - a quad of a picture not yet there is left out. The set is freed when your mode ends, or by pm_gfx_free.
+ * pm_gfx_preload (PAD-1831): start reading a set's file now, on a thread of its own, while the game plays on, so a later
+ *   pm_gfx_load of the same file does not stop the game while it reads (a 40 MB set takes over 2 s from the card).
+ *   1 reading, 2 read (pm_gfx_load takes it at once), 0 not (no file, or no thread on this game: pm_gfx_load reads it
+ *   itself). Call it as often as you like. A set loaded before your mode runs goes to the GPU a little a frame, so it
+ *   can be there before the mode begins. pm_gfx_unpreload lets go of a read you no longer want.
  * pm_gfx_picture: a picture of the set by its name (the PNG's, without .png), or 0. pm_gfx_picture_size its size.
  * pm_gfx_font: a font of the set by name ("" or 0: its first), or 0.
  * pm_gfx_quad: one picture (or, pic 0, a plain box sw x sh in tint's colour); sx, sy, sw, sh the part of the picture
@@ -1302,6 +1307,8 @@ struct pm_quad {
     unsigned blend;                   /* PM_GFX_NORMAL or PM_GFX_ADD */
 };
 int pm_gfx_load(const char *file);
+int pm_gfx_preload(const char *file);
+void pm_gfx_unpreload(const char *file);
 int pm_gfx_ready(int set);
 void pm_gfx_free(int set);
 int pm_gfx_picture(int set, const char *name);

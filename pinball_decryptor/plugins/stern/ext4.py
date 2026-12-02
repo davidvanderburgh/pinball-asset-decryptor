@@ -189,23 +189,37 @@ class Ext4Reader:
                 out.append((log, phys, 1))
             log += 1
 
+        def hole(n):
+            # PAD-1831: a zero (double, triple) indirect pointer is a hole of every block it would have mapped;
+            # the blocks after it keep their place in the file.  Skipping it slid them all back by that span: a
+            # sparse file (a picture set's transparent stretches) read as other bytes, and a Send then took a
+            # changed file the same size for the machine's
+            nonlocal log
+            log += n
+
         for i in range(12):
             emit(ptrs[i])
-        if ptrs[12]:
-            for p in block_ptrs(ptrs[12]):
-                emit(p)
-        if ptrs[13]:
-            for ip in block_ptrs(ptrs[13]):
-                if ip:
-                    for p in block_ptrs(ip):
-                        emit(p)
-        if ptrs[14]:
-            for dip in block_ptrs(ptrs[14]):
-                if dip:
-                    for ip in block_ptrs(dip):
-                        if ip:
-                            for p in block_ptrs(ip):
-                                emit(p)
+
+        def walk(blk, depth):
+            # depth 1: blk lists data blocks; 2: indirect blocks; 3: double indirect blocks
+            span = ppb ** (depth - 1)
+            for p in block_ptrs(blk):
+                if log >= nblocks:
+                    return
+                if depth == 1:
+                    emit(p)
+                elif p:
+                    walk(p, depth - 1)
+                else:
+                    hole(span)
+
+        for k, depth in ((12, 1), (13, 2), (14, 3)):
+            if log >= nblocks:
+                break
+            if ptrs[k]:
+                walk(ptrs[k], depth)
+            else:
+                hole(ppb ** depth)
         return out
 
     def _runs(self, inode):

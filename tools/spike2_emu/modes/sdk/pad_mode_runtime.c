@@ -37511,6 +37511,7 @@ extern unsigned long getauxval(unsigned long);
 #define GFX_BATCHES      GFX_QUADS               /* a draw call per quad at worst: a list is never cut short by it */
 #define GFX_FILE_MAX     (96ul << 20)
 #define GFX_UPLOAD_FRAME (6ul << 20)             /* bytes of pictures sent to GL in one frame */
+#define GFX_UPLOAD_AHEAD (512ul << 10)           /* PAD-1831: the same for a set whose mode is not running yet */
 #define GFX_SIDE_MAX     4096
 #define GFX_FRESH        4u
 
@@ -37606,6 +37607,7 @@ static struct {
     unsigned char *map;
     unsigned long len;
     unsigned pic0, pics, up_next;
+    unsigned up_row;                             /* PAD-1831: rows of picture up_next on GL already (0: none yet) */
     char file[48];
 } gfx_set[GFX_SETS];
 
@@ -37728,6 +37730,7 @@ static struct {
     void (*BindTexture)(unsigned, unsigned);
     void (*ActiveTexture)(unsigned);
     void (*TexImage2D)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
+    void (*TexSubImage2D)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);   /* PAD-1831: may be 0 */
     void (*TexParameteri)(unsigned, unsigned, int);
     void (*GenVertexArrays)(int, unsigned *);
     void (*BindVertexArray)(unsigned);
@@ -37792,6 +37795,7 @@ static int gfx_gl_load(void)
     *(void **)&gx.BlendEquationSeparate = GXSYM(gles, "glBlendEquationSeparate");
     *(void **)&gx.GetBooleanv = GXSYM(gles, "glGetBooleanv");
     *(void **)&gx.ColorMask = GXSYM(gles, "glColorMask");
+    *(void **)&gx.TexSubImage2D = GXSYM(gles, "glTexSubImage2D");
 #undef GXSYM
     if (!gx.GetBooleanv) gx.ColorMask = 0;
     *(void **)&gx.QuerySurface = egl ? dlsym(egl, "eglQuerySurface") : 0;
@@ -37911,18 +37915,41 @@ static unsigned long gfx_sets_work(void)
     for (s = 0; s < GFX_SETS; s++) {
         int st = gfx_set[s].state;
         if (st == GFX_LOADED) {
-            while (gfx_set[s].up_next < gfx_set[s].pics && sent < GFX_UPLOAD_FRAME) {
-                struct gfx_pic *p = &gfx_pic[gfx_set[s].pic0 + gfx_set[s].up_next++];
+            /* PAD-1831: a set loaded ahead of its play (its mode not running yet) goes up a little a frame, in bands of
+             * rows, so the game's frames never wait long on it; once its mode runs, the whole budget */
+            unsigned long budget = runs_now(gfx_set[s].owner) ? GFX_UPLOAD_FRAME : GFX_UPLOAD_AHEAD;
+            while (gfx_set[s].up_next < gfx_set[s].pics && sent < budget) {
+                struct gfx_pic *p = &gfx_pic[gfx_set[s].pic0 + gfx_set[s].up_next];
+                unsigned long stride = (unsigned long)p->w * 4;
+                unsigned row = gfx_set[s].up_row, rows;
                 if (p->w > gx_max_side || p->h > gx_max_side) {
                     say("gfx: picture %s is %ux%u - larger than this GL takes (%d a side); it is not drawn", p->name,
                         p->w, p->h, gx_max_side);
+                    gfx_set[s].up_next++;
                     continue;
                 }
-                gx.GenTextures(1, &p->tex);
-                gx.BindTexture(GX_TEXTURE_2D, p->tex);
-                gfx_tex_params();
-                gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, p->w, p->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, p->px);
-                sent += (unsigned long)p->w * p->h * 4;
+                if (gx.TexSubImage2D && sent && budget - sent < stride) break;   /* not a row left: the next frame */
+                if (!row) {
+                    gx.GenTextures(1, &p->tex);
+                    gx.BindTexture(GX_TEXTURE_2D, p->tex);
+                    gfx_tex_params();
+                }
+                if (!gx.TexSubImage2D) {                  /* a GL without it: the whole picture at once */
+                    gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, p->w, p->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, p->px);
+                    sent += stride * p->h;
+                    gfx_set[s].up_next++;
+                    continue;
+                }
+                if (!row) gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, p->w, p->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, 0);
+                else gx.BindTexture(GX_TEXTURE_2D, p->tex);
+                rows = (unsigned)((budget - sent) / stride);
+                if (!rows) rows = 1;                      /* a row wider than the budget: one a frame */
+                if (rows > p->h - row) rows = p->h - row;
+                gx.TexSubImage2D(GX_TEXTURE_2D, 0, 0, (int)row, p->w, (int)rows, GX_RGBA, GX_UNSIGNED_BYTE,
+                                 p->px + stride * row);
+                sent += stride * rows;
+                gfx_set[s].up_row = row + rows;
+                if (gfx_set[s].up_row >= p->h) { gfx_set[s].up_row = 0; gfx_set[s].up_next++; }
             }
             if (gfx_set[s].up_next >= gfx_set[s].pics) {
                 unsigned char *m = gfx_set[s].map;
@@ -37959,6 +37986,7 @@ static unsigned gfx_pic_tex(unsigned pic)
     p = &gfx_pic[pic];
     if (!p->set || !p->tex) return 0;
     st = gfx_set[p->set - 1].state;
+    if (st == GFX_LOADED && pic - gfx_set[p->set - 1].pic0 >= gfx_set[p->set - 1].up_next) return 0;   /* PAD-1831: part way up */
     return st == GFX_LOADED || st == GFX_READY ? p->tex : 0;
 }
 
@@ -38437,6 +38465,128 @@ static void gfx_tick(void)
 static unsigned gfx_u16(const unsigned char *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
 static unsigned gfx_u32(const unsigned char *p) { return gfx_u16(p) | gfx_u16(p + 2) << 16; }
 
+/* PAD-1831: a set READ AHEAD. David's Godzilla stood still about 3 s when the ball landed in the scoop for a lit video
+ * mode: the play read its 23-40 MB set from the card only then (2.4 s), with the flippers already the mode's, and sent it
+ * to GL after (0.85 s). pm_gfx_preload reads the file on a thread of its own, a slice at a time with a nap between, while
+ * the game plays on; pm_gfx_load of the same file then takes what was read instead of reading it again, and a set loaded
+ * before its mode runs goes to GL a little a frame (GFX_UPLOAD_AHEAD). No thread on this game: nothing is read ahead
+ * and pm_gfx_load reads the file itself, as before. */
+#define GFX_AHEAD       2
+#define GFX_AHEAD_SLICE (1l << 20)               /* bytes a read; the nap between lets the game's own reads go first */
+enum { GFX_AHEAD_FREE, GFX_AHEAD_READING, GFX_AHEAD_READ, GFX_AHEAD_FAILED, GFX_AHEAD_DROP };
+static struct {
+    volatile int state;
+    const struct pm_mode *owner;
+    char file[160], path[160];
+    unsigned char *map;
+    long len;
+    unsigned long t0;
+} gfx_ahead[GFX_AHEAD];
+struct gfx_ts { long s, ns; };
+static int (*gfx_nap)(const struct gfx_ts *, struct gfx_ts *);
+static int (*gfx_thread)(unsigned long *, const void *, void *(*)(void *), void *);
+static int gfx_thread_looked;
+
+static int gfx_same(const char *a, const char *b)
+{
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+static void *gfx_ahead_read(void *u)
+{
+    static const struct gfx_ts nap = { 0, 4000000l };
+    int a = (int)(long)u, fd = open(gfx_ahead[a].path, O_RDONLY);
+    unsigned char *m = (unsigned char *)-1;
+    long len = -1, got = 0, r;
+    if (fd >= 0) {
+        len = lseek(fd, 0, 2);
+        if (len >= 24 && (unsigned long)len <= GFX_FILE_MAX && lseek(fd, 0, 0) == 0)
+            m = (unsigned char *)mmap(0, (unsigned long)len, 3, 0x22, -1, 0);
+        while (m != (unsigned char *)-1 && got < len) {
+            r = read(fd, m + got, (unsigned long)(len - got > GFX_AHEAD_SLICE ? GFX_AHEAD_SLICE : len - got));
+            if (r <= 0) break;
+            got += r;
+            if (got < len) gfx_nap(&nap, 0);
+        }
+        close(fd);
+    }
+    if (m != (unsigned char *)-1 && got != len) { munmap(m, (unsigned long)len); m = (unsigned char *)-1; }
+    gfx_ahead[a].map = m == (unsigned char *)-1 ? 0 : m;
+    gfx_ahead[a].len = len;
+    __sync_synchronize();
+    if (!__sync_bool_compare_and_swap(&gfx_ahead[a].state, GFX_AHEAD_READING,
+                                      gfx_ahead[a].map ? GFX_AHEAD_READ : GFX_AHEAD_FAILED)) {
+        if (gfx_ahead[a].map) munmap(gfx_ahead[a].map, (unsigned long)len);   /* let go while it read */
+        gfx_ahead[a].map = 0;
+        __sync_synchronize();
+        gfx_ahead[a].state = GFX_AHEAD_FREE;
+    }
+    return 0;
+}
+
+static int gfx_ahead_find(const char *file)
+{
+    int a;
+    for (a = 0; a < GFX_AHEAD; a++)
+        if (gfx_ahead[a].state != GFX_AHEAD_FREE && gfx_ahead[a].state != GFX_AHEAD_DROP && gfx_ahead[a].owner == current
+            && gfx_same(gfx_ahead[a].file, file))
+            return a;
+    return -1;
+}
+
+int pm_gfx_preload(const char *file)
+{
+    static const char *const dirs[] = { "/usr/local/padmode/", "/dump/" };
+    unsigned long tid;
+    int a, d, fd = -1, k;
+    if (!current || !file || !*file) return 0;
+    a = gfx_ahead_find(file);
+    if (a >= 0) return gfx_ahead[a].state == GFX_AHEAD_READING ? 1 : gfx_ahead[a].state == GFX_AHEAD_READ ? 2 : 0;
+    if (!gfx_thread_looked) {
+        gfx_thread_looked = 1;
+        *(void **)&gfx_thread = dlsym((void *)0, "pthread_create");
+        *(void **)&gfx_nap = dlsym((void *)0, "nanosleep");
+        if (!gfx_thread || !gfx_nap) say("gfx: no thread to read picture sets ahead - each is read when its mode loads it");
+    }
+    if (!gfx_thread || !gfx_nap) return 0;
+    for (a = 0; a < GFX_AHEAD && gfx_ahead[a].state != GFX_AHEAD_FREE; a++) ;
+    if (a == GFX_AHEAD) return 0;
+    for (d = 0; d < 2 && fd < 0; d++) {
+        if (file[0] == '/') { pm_snprintf(gfx_ahead[a].path, sizeof gfx_ahead[a].path, "%s", file); d = 2; }
+        else pm_snprintf(gfx_ahead[a].path, sizeof gfx_ahead[a].path, "%s%s", dirs[d], file);
+        fd = open(gfx_ahead[a].path, O_RDONLY);
+    }
+    if (fd < 0) return 0;                          /* pm_gfx_load says it is not there */
+    close(fd);
+    for (k = 0; k + 1 < (int)sizeof gfx_ahead[a].file && file[k]; k++) gfx_ahead[a].file[k] = file[k];
+    if (file[k]) return 0;                         /* a name too long to know again: pm_gfx_load reads it itself */
+    gfx_ahead[a].file[k] = 0;
+    gfx_ahead[a].owner = current;
+    gfx_ahead[a].map = 0;
+    gfx_ahead[a].t0 = pm_ms();
+    __sync_synchronize();
+    gfx_ahead[a].state = GFX_AHEAD_READING;
+    if (gfx_thread(&tid, 0, gfx_ahead_read, (void *)(long)a) != 0) {
+        gfx_ahead[a].state = GFX_AHEAD_FREE;
+        say("gfx: %s not read ahead - no thread for it", gfx_ahead[a].path);
+        return 0;
+    }
+    pm_log("pictures: %s is being read ahead, while the game plays on", gfx_ahead[a].path);
+    return 1;
+}
+
+void pm_gfx_unpreload(const char *file)
+{
+    int a = file ? gfx_ahead_find(file) : -1;
+    if (a < 0) return;
+    if (__sync_bool_compare_and_swap(&gfx_ahead[a].state, GFX_AHEAD_READING, GFX_AHEAD_DROP)) return;  /* its thread lets go */
+    if (gfx_ahead[a].map) munmap(gfx_ahead[a].map, (unsigned long)gfx_ahead[a].len);
+    gfx_ahead[a].map = 0;
+    __sync_synchronize();
+    gfx_ahead[a].state = GFX_AHEAD_FREE;
+}
+
 int pm_gfx_load(const char *file)
 {
     static const char *const dirs[] = { "/usr/local/padmode/", "/dump/" };
@@ -38444,27 +38594,45 @@ int pm_gfx_load(const char *file)
     unsigned char *m = (unsigned char *)-1;
     long len = -1, got = 0, r;
     unsigned n_pics, n_fonts, n_glyphs, i, k, run, pic0 = 0, first = 0;
-    int fd = -1, s, d;
+    int fd = -1, s, d, a;
     if (!current || !file || !*file) return 0;
     if (!gfx_arm()) { pm_log("pictures: not loaded - the drawing is off on this game (the log says why)"); return 0; }
     for (s = 0; s < GFX_SETS && gfx_set[s].state != GFX_FREE; s++) ;
     if (s == GFX_SETS) { pm_log("pictures: %s not loaded - %d sets are held already", file, GFX_SETS); return 0; }
-    for (d = 0; d < 2 && fd < 0; d++) {
+    a = gfx_ahead_find(file);
+    if (a >= 0) {                                  /* PAD-1831: read ahead - what is left of it first */
+        static const struct gfx_ts slice = { 0, 2000000l };
+        unsigned long w0 = pm_ms();
+        while (gfx_ahead[a].state == GFX_AHEAD_READING) gfx_nap(&slice, 0);
+        pm_snprintf(path, sizeof path, "%s", gfx_ahead[a].path);
+        if (gfx_ahead[a].state == GFX_AHEAD_READ) {
+            m = gfx_ahead[a].map;
+            got = len = gfx_ahead[a].len;
+            pm_log("pictures: %s was read ahead (begun %lu ms ago, %lu ms waited for the rest)", path,
+                   pm_ms() - gfx_ahead[a].t0, pm_ms() - w0);
+        }
+        gfx_ahead[a].map = 0;
+        __sync_synchronize();
+        gfx_ahead[a].state = GFX_AHEAD_FREE;
+    }
+    for (d = 0; d < 2 && fd < 0 && m == (unsigned char *)-1; d++) {
         if (file[0] == '/') { pm_snprintf(path, sizeof path, "%s", file); d = 2; }
         else pm_snprintf(path, sizeof path, "%s%s", dirs[d], file);
         fd = open(path, O_RDONLY);
     }
-    if (fd < 0) { pm_log("pictures: %s not found (beside mode.so, or in /dump)", file); return 0; }
-    len = lseek(fd, 0, 2);
-    if (len >= 24 && (unsigned long)len <= GFX_FILE_MAX && lseek(fd, 0, 0) == 0)
-        m = (unsigned char *)mmap(0, (unsigned long)len, 3, 0x22, -1, 0);   /* PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS */
     if (m == (unsigned char *)-1) {
+        if (fd < 0) { pm_log("pictures: %s not found (beside mode.so, or in /dump)", file); return 0; }
+        len = lseek(fd, 0, 2);
+        if (len >= 24 && (unsigned long)len <= GFX_FILE_MAX && lseek(fd, 0, 0) == 0)
+            m = (unsigned char *)mmap(0, (unsigned long)len, 3, 0x22, -1, 0);   /* PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS */
+        if (m == (unsigned char *)-1) {
+            close(fd);
+            pm_log("pictures: %s not loaded - %ld bytes (24 to %lu MB)", path, len, GFX_FILE_MAX >> 20);
+            return 0;
+        }
+        while (got < len && (r = read(fd, m + got, (unsigned long)(len - got))) > 0) got += r;
         close(fd);
-        pm_log("pictures: %s not loaded - %ld bytes (24 to %lu MB)", path, len, GFX_FILE_MAX >> 20);
-        return 0;
     }
-    while (got < len && (r = read(fd, m + got, (unsigned long)(len - got))) > 0) got += r;
-    close(fd);
 #define GFX_BAD(why) do { pm_log("pictures: %s not loaded - %s", path, why); munmap(m, (unsigned long)len); return 0; } while (0)
     if (got != len) GFX_BAD("it did not read whole");
     if (m[0] != 'P' || m[1] != 'A' || m[2] != 'D' || m[3] != 'G' || m[4] != 'F' || m[5] != 'X' || m[6] != '1')
@@ -38545,6 +38713,7 @@ int pm_gfx_load(const char *file)
     gfx_set[s].pic0 = pic0;
     gfx_set[s].pics = n_pics;
     gfx_set[s].up_next = 0;
+    gfx_set[s].up_row = 0;
     for (k = 0; k + 1 < sizeof gfx_set[s].file && file[k]; k++) gfx_set[s].file[k] = file[k];
     gfx_set[s].file[k] = 0;
     __sync_synchronize();

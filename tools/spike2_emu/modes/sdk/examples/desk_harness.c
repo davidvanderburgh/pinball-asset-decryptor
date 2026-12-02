@@ -399,6 +399,8 @@ int pm_gfx_load(const char *file)
     return ++gfx_sets;
 }
 int pm_gfx_ready(int set) { return set > 0; }
+int pm_gfx_preload(const char *file) { (void)file; return 0; }   /* PAD-1831: the desk reads it when it loads */
+void pm_gfx_unpreload(const char *file) { (void)file; }
 static unsigned desk_service;
 unsigned pm_service_presses(void) { return desk_service; }
 int pm_service_known(void) { return 1; }

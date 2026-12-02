@@ -147,7 +147,7 @@ def test_the_runtime_plays_an_items_sound_with_it():
     assert "while an attract item's sound plays - no sound" in rt
     # it is read before the items are armed, and the lookup comes after the definitions it uses
     assert rt.index("static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, "
-                    "const char *mss)\n{") > rt.index("static int key_hex(")
+                    "const char *mss,\n                           const char *sids)\n{") > rt.index("static int key_hex(")
 
 
 # ---- the page ----------------------------------------------------------------------------------------------------

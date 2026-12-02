@@ -1980,7 +1980,8 @@ static volatile int spk_live;
 static void spk_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
 static int acl_lookup(pm_reg *r);         /* PAD-1747: an attract item's sound */
 static volatile int acl_live;
-static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss);
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss,
+                           const char *sids);
 static void acl_sound_arm(void);
 static volatile int cpk_live;
 static int ccer_lookup(pm_reg *r);        /* PAD-1317: the co-op awards ceremony's music */
@@ -17051,19 +17052,22 @@ static unsigned ait_n, ait_anchors, ait_bad, ait_said;
  * An item (the round's or a flipper code set's) may carry a sound of the owner's: its clip's own track, or a sound
  * file (music under a photo or a text card). The build puts each on ONE carrier, a request the game never plays, as
  * the spoken scores' words are (attract_items.sound_wavs, engine _aclip_carrier):
- *   sounds.cfg   aclip <id> <request> <the carrier's key> <the sound's key> <ms>
+ *   sounds.cfg   aclip <id> <request> <the carrier's key> <the sound's key> <ms> [<bank sid>]
  *   attract.cfg  item <entry> after|before <clip> <ms> <id>   /   code_item <clip> <ms> <id>
  * When the tick puts an item up its sound starts (the carrier's record lookup takes the sound's record while it
  * plays), and it is stopped when the item ends - its time, a flipper or Action press, a game's start, the set's end -
  * or when its own length is out (the silence after it would hold the carrier's bus). The attract flipper sounds
- * (PAD-641) stay quiet while it plays. */
+ * (PAD-641) stay quiet while it plays.
+ * PAD-1797: a sound with a bank sid is in a sound bank of its own, in memory only while it plays (image.bin is held
+ * whole, so a dozen 5-minute songs there left a music mode's song no room): its item points the carrier request at
+ * that sid (pm_sound_sid) rather than swapping the record, and puts the request's own list back when it ends. */
 #define ACL_IDS 128
 static struct {
     unsigned request;
     unsigned char key[8], host[ACL_IDS][8];
-    unsigned ms[ACL_IDS];
+    unsigned ms[ACL_IDS], sid[ACL_IDS];
     unsigned char have[ACL_IDS / 8];
-    int bad, n;
+    int bad, n, nbank;
     volatile int cur;                          /* the sound id playing, 0: none */
     volatile unsigned long swap_until, until;
     volatile int looked;
@@ -17085,13 +17089,25 @@ static void acl_start(const struct ait_item *it, int i)
     if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
     ms = acl.ms[k] < it->ms ? acl.ms[k] : it->ms;
     acl.looked = 0;
-    acl.swap_until = now + acl.ms[k] + 1000ul;
+    /* PAD-1797: a banked sound plays by its bank sid; one in image.bin by the record swap on the request's own list */
+    if (!pm_sound_sid(acl.request, acl.sid[k])) {
+        if (acl.said++ < 40)
+            say("attract sounds: item %d (\"%s\") - request %u cannot be pointed at sound %d's bank sid %#x, it plays "
+                "silent", i, it->clip, acl.request, k, acl.sid[k]);
+        return;
+    }
+    acl.swap_until = acl.sid[k] ? 0 : now + acl.ms[k] + 1000ul;
     acl.until = now + ms;
     acl.cur = k;
     pm_sound(acl.request);
-    if (acl.said++ < 400)
-        say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u", i, it->clip, k, acl.ms[k],
-            acl.request);
+    if (acl.said++ < 400) {
+        if (acl.sid[k])
+            say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u, from its sound bank as sid "
+                "%#x", i, it->clip, k, acl.ms[k], acl.request, acl.sid[k]);
+        else
+            say("attract sounds: item %d (\"%s\") is up - sound %d (%u ms) on request %u", i, it->clip, k, acl.ms[k],
+                acl.request);
+    }
 }
 
 static void acl_stop(const char *why)
@@ -17101,6 +17117,7 @@ static void acl_stop(const char *why)
     acl.cur = 0;
     acl.swap_until = 0;
     if (pm_sound_active(acl.request)) pm_sound_stop(acl.request);
+    if (acl.sid[k]) pm_sound_sid(acl.request, 0);   /* PAD-1797: the request's own list back */
     if (acl.said++ < 400) say("attract sounds: sound %d stopped - %s", k, why);
 }
 
@@ -33318,7 +33335,7 @@ static void sndm_line(char *s)
         return;
     }
     if (n >= 6 && str_eq(f[0], "aclip")) {    /* PAD-1747: an attract item's sound */
-        acl_sound_line(f[1], f[2], f[3], f[4], f[5]);
+        acl_sound_line(f[1], f[2], f[3], f[4], f[5], n >= 7 ? f[6] : 0);   /* PAD-1797: [bank sid] */
         return;
     }
     if (n >= 6 && str_eq(f[0], "cpick")) {    /* PAD-1123: a co-op character's sound once picked */
@@ -35918,19 +35935,26 @@ static void spk_sound_line(const char *ks, const char *rs, const char *cks, cons
 }
 
 /* PAD-1747: the attract items' sounds (their struct and tick calls sit with the attract items) */
-static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss)
+static void acl_sound_line(const char *ks, const char *rs, const char *cks, const char *hs, const char *mss,
+                           const char *sids)
 {
     const char *p = ks;
-    int ok, ok2, ok3;
-    unsigned k = (unsigned)number(&p, &ok), r, ms;
+    int ok, ok2, ok3, ok4 = 1;
+    unsigned k = (unsigned)number(&p, &ok), r, ms, sid = 0;
     p = rs;
     r = (unsigned)number(&p, &ok2);
     p = mss;
     ms = (unsigned)number(&p, &ok3);
-    if (!ok || !ok2 || !ok3 || !r || !ms || !k || k >= ACL_IDS || (acl.request && acl.request != r)
+    if (sids) {                                /* PAD-1797: the sound's bank sid, when it is in a sound bank */
+        p = sids;
+        sid = (unsigned)number(&p, &ok4);
+    }
+    if (!ok || !ok2 || !ok3 || !ok4 || !r || !ms || !k || k >= ACL_IDS || (acl.request && acl.request != r)
         || !key_hex(cks, acl.key) || !key_hex(hs, acl.host[k])) { acl.bad++; return; }
     acl.request = r;
     acl.ms[k] = ms;
+    acl.sid[k] = sid;
+    if (sid) acl.nbank++;
     if (!(acl.have[k >> 3] >> (k & 7) & 1)) acl.n++;
     acl.have[k >> 3] |= (unsigned char)(1u << (k & 7));
 }
@@ -35940,7 +35964,8 @@ static int acl_lookup(pm_reg *r)
 {
     const unsigned char *k = LOOKUP_KEY(r);
     int w = acl.cur;
-    if (w <= 0 || w >= ACL_IDS || (long)(acl.swap_until - pm_ms()) <= 0 || !key_is(k, acl.key)) return 0;
+    if (w <= 0 || w >= ACL_IDS || acl.sid[w] || (long)(acl.swap_until - pm_ms()) <= 0 || !key_is(k, acl.key))
+        return 0;
     LOOKUP_TAKE(r, acl.host[w]);
     if (!acl.looked) {
         acl.looked = 1;
@@ -35966,7 +35991,8 @@ static void acl_sound_arm(void)
     if (pm_sound_priority(acl.request, 3, 0) < 0)
         say("attract sounds: the carrier's priority stays its own - the port has no request table");
     acl_live = 1;
-    say("attract sounds: %d attract item sound(s) ride request %u", acl.n, acl.request);
+    say("attract sounds: %d attract item sound(s) ride request %u (%d from sound banks)", acl.n, acl.request,
+        acl.nbank);
 }
 
 

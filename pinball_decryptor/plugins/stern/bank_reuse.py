@@ -134,8 +134,9 @@ def bank_own_key(cache, job, params, loops, gains, level_refs):
         from .engine import _wav_ref
         byidx = {p["idx"]: p for p in params}
         sounds, rows = [], set()
+        level_refs = BB.own_level_refs(level_refs, job.wavs, byidx)
         for idx in sorted(job.wavs):
-            ref = (level_refs or {}).get(idx)
+            ref = level_refs.get(idx)
             if not _wav_ref(ref) and not isinstance(ref, str) and byidx.get(ref) is not None:
                 rows.add(repr(sorted(byidx[ref].items())))
             if byidx.get(idx) is not None:

@@ -9839,6 +9839,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             log("Grown-bank cache unavailable (%s); deriving "
                                 "the grown bank again." % e, "info")
                             grown_cache = grown_key = None
+                    # PAD-1833: the table before the grow, each lengthened sound's
+                    # loudness reference (_chain_encode_appended)
+                    _stock_params = params
                     if grows:
                         t0 = time.monotonic()
                         grow_work = grow_work or _work_dir(
@@ -10015,7 +10018,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _sm_gains(slot_gains, sound_mode_used),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
-                            body_cache=chain_cache)
+                            body_cache=chain_cache, carried=_carried)
                         if cancel():
                             return None, None, None, None, None
                         _stage_done(log, "building %d sound bank(s) for the sounds "
@@ -10032,7 +10035,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     sound_mode_used),
                                     **{i: _LEVEL_SELF for i in _carried}},
                                 progress=_span(progress, 45, 75),
-                                cancel=cancel, body_cache=chain_cache)
+                                cancel=cancel, body_cache=chain_cache,
+                                stock=_stock_params)
                             audio_patches.update(_cp)
                         if chain_cache is not None:
                             if chain_cache.hits:
@@ -23056,13 +23060,16 @@ def _extended_row(p, extra):
 
 def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                            level_refs=None, gains=None, progress=None,
-                           cancel=None, body_cache=None):
+                           cancel=None, body_cache=None, stock=None):
     """Encode the APPENDED records named by *edits* (``{idx: wav}``, idx being
     the collapsed index of a grown sound) along the firmware's own chain, so no
     window of theirs has to be restored.  *loops* are the idx whose records
     loop (music beds: no edge fades, circular low-pass); *level_refs*
     ``{idx: ref_idx}`` gives a sound the stock record whose loudness it
-    matches (default: its own slot's).  Returns ``(patches, params)``: the
+    matches.  A sound without one matches its own stock record, its row in
+    *stock* (the table before the grow).  PAD-1833: an appended body starts as
+    the stock bytes, and those decoded on the chain's parameters are not the
+    stock sound (the Match came out some 13 LU over it).  Returns ``(patches, params)``: the
     ``{write_off: body}`` to lay on the staged bank and the parameter table the
     finished bank derives (every stock record unchanged, every appended record
     with the parameters it was encoded with).  Raises on anything the chain
@@ -23084,6 +23091,11 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
         want[int(p["shadows"])] = (idx, wav)
     if not want:
         return {}, params
+    # PAD-1833: each sound without a reference, its own stock row (none for a sound the
+    # card came in with already grown: its stock record is not the one it plays)
+    own_stock = {p["idx"]: p for p in (stock or ())
+                 if p["idx"] in edits and p["idx"] not in level_refs
+                 and p.get("shadows") is None}
     # PAD-1736: the whole walk, kept from an earlier build of the same staged
     # image.bin, table and sounds
     rcache = _chain_result_cache(body_cache, "image")
@@ -23096,7 +23108,9 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                 "image", rcache.file_md5(staged),
                 rcache.key(*sorted(repr(sorted(p.items())) for p in params)),
                 [(idx, rcache.file_md5(wav), idx in loops, gains.get(idx),
-                  _ref(level_refs.get(idx))) for idx, wav in sorted(edits.items())])
+                  _ref(level_refs.get(idx)),
+                  repr(sorted(own_stock[idx].items())) if idx in own_stock else None)
+                 for idx, wav in sorted(edits.items())])
         except Exception:                               # noqa: BLE001
             rkey = None
         kept = rcache.get(rkey) if rkey is not None else None
@@ -23130,11 +23144,15 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
         # body cache already holds is never encoded, and never needed it
         # (PAD-855: a carried sound's reference is its own file)
         own = {i: w for i, w in want.values()}
+        # (a record a reference names is decoded from its stock row too, when it grew)
+        stock_by = {p["idx"]: p for p in (stock or ()) if p.get("shadows") is None}
         refs = _LazyRefs(
-            {idx: (_LEVEL_SELF if ref == _LEVEL_SELF else ref if _wav_ref(ref) else byidx[ref])
-             for idx, ref in level_refs.items()
-             if (ref == _LEVEL_SELF and idx in own) or _wav_ref(ref)
-             or (not isinstance(ref, str) and byidx.get(ref) is not None)},
+            {**{idx: (_LEVEL_SELF if ref == _LEVEL_SELF else ref if _wav_ref(ref)
+                      else stock_by.get(ref) or byidx[ref])
+                for idx, ref in level_refs.items()
+                if (ref == _LEVEL_SELF and idx in own) or _wav_ref(ref)
+                or (not isinstance(ref, str) and byidx.get(ref) is not None)},
+             **own_stock},
             lambda idx, q: (_self_level_render(own[idx], byidx[idx], np) if q == _LEVEL_SELF
                             else _self_level_render(_wav_ref(q), byidx[idx], np) if _wav_ref(q)
                             else _stock_render(emu_e, q, np,
@@ -23178,9 +23196,11 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                          if p["chan"] == 2 else
                          _encode_mono(emu_e, state["gr"], pe, wav, np, **refs.kw(idx, kw))),
                 gain_db=kw["gain_db"], loop=kw["loop"],
-                ref=(({"level": level_refs[idx]} if (level_refs[idx] == _LEVEL_SELF
-                                                     or _wav_ref(level_refs[idx]))
-                      else byidx.get(level_refs[idx])) if idx in refs else None),
+                ref=(None if idx not in refs
+                     else {"stock": refs[idx]} if idx not in level_refs
+                     else {"level": level_refs[idx]} if (level_refs[idx] == _LEVEL_SELF
+                                                         or _wav_ref(level_refs[idx]))
+                     else refs[idx]),
                 chan=p["chan"])
             emu_d._ensure_range(EM.DESC_BASE + off, len(body))
             emu_d.mu.mem_write(EM.DESC_BASE + off, bytes(body))
@@ -25849,7 +25869,8 @@ def _bank_level_refs(jobs, byidx, refs, gains, copies):
 
 
 def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, gains,
-                       work, np, log, progress=None, cancel=None, body_cache=None):
+                       work, np, log, progress=None, cancel=None, body_cache=None,
+                       carried=None):
     """Stage, encode and verify every bank of *plan* (PAD-595), write each
     one's play tables (a sid of the bank's category per sound, its descriptor
     a copy of the carrier's naming the bank record), name the banks in
@@ -25857,7 +25878,8 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     sound's *used* entry its ``bank_sid``: the mode file points the sound's
     carrier request at it (``music <request> <sid>`` for a bed, ``sid
     <request> <sid>`` for a call).  Returns ``{}`` (nothing of a bank sound's
-    is re-pointed in ``image.bin``)."""
+    is re-pointed in ``image.bin``).  *carried* ``{idx: wav}`` are the card's own longer
+    sounds grown again (PAD-855): each is matched to its own file, as in ``image.bin``."""
     from . import bank_build as BB
     from . import mode_write as _MW
     from .spike2 import soundbank as SB
@@ -25875,6 +25897,10 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     refs.update(_sm_level_refs([u for f in plan.sm_frags.values() for u, _s in f]
                                + list({id(u): u for gs in plan.sm_seqs.values() for g in gs
                                        for _m, _s, _f, us in g.lines for u in us}.values())))
+    # PAD-1833: every other sound of a bank is matched to its own stock record
+    # (bank_build.own_level_refs), never to the bank's scaffold
+    refs.update({i: _LEVEL_WAV + w for i, w in (carried or {}).items()
+                 if i in plan.wavs and i not in refs})
     sm_alias_n, seq_alias_n = {}, {}
     emu = Spike2Emu(gr_path, img_path)
     try:

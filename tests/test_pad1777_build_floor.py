@@ -276,6 +276,7 @@ def test_screens_encoded_side_by_side_match_one_by_one():
 
 def test_a_staged_file_is_read_once_for_the_manifest_and_the_record(tmp_path, monkeypatch):
     from pinball_decryptor.core import checksums
+    from pinball_decryptor.core import hashcache  # noqa: F401 - imported first, it would keep the patched md5_file
     from pinball_decryptor.plugins.stern import engine, sidx
     scratch = tmp_path / "scratch"
     scratch.mkdir()

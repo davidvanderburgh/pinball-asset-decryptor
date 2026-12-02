@@ -50,7 +50,7 @@ HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
 CRASH_DIR = '/dump/pad_crashes'
 #: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
 FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
-FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
+FLIGHT_FLUSH = ('{ [ -f /usr/local/bin/pad-rec.so ] || [ -f /games/pad/padmode/pad-rec.so ]; } && touch /run/pad-rec.flush && '
                 'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
                 'rm -f /run/pad-rec.flush; true')
 LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s %s '
@@ -71,8 +71,9 @@ echo "== processes"; ps 2>/dev/null | grep -v " \[" | cut -c1-120
 echo "== network"; ifconfig 2>/dev/null | grep -E "^[a-z]|inet addr|RX bytes"
 echo "== wifi"; wpa_cli -i wlan0 status 2>/dev/null | grep -E "^(wpa_state|freq|ssid|bssid|key_mgmt|ip_address)="; wpa_cli -i wlan0 signal_poll 2>/dev/null
 echo "== adapter"; for d in /sys/bus/usb/devices/*; do [ -e $d/idVendor ] && echo "$(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/product 2>/dev/null)"; done
-echo "== pad"; ls -la /usr/local/padmode /usr/local/bin/pad-* /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /run/pad-buttons.state 2>/dev/null
+echo "== pad"; ls -la /usr/local/padmode /games/pad/padmode /usr/local/bin/pad-* /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /etc/wpa_supplicant/driver.wlan0 2>/dev/null; cat /run/pad-buttons.state 2>/dev/null
 echo "== game"; ls -la /games/ 2>/dev/null
+echo "== game restarts"; ls -la /tmp/game_restarts 2>/dev/null
 echo "== kernel log now"; dmesg 2>/dev/null | tail -n 200
 '''
 STATUS = r'''

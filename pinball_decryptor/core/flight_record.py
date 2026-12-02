@@ -9,6 +9,11 @@ back. This reads them.
 The format is fixed-size records, 16 bytes each, little endian: ``u32 ms, u8 kind, u8 node, u16 id, u32 a, u32 b``.
 A file is one or more sessions (a game process each), each opening with a SESSION or SESSION_CONT record. The kinds
 are below; pad-rec.c's header says the same.
+
+PAD-1796: on a Spike 3 machine the same file comes from pad-rec.so's 64-bit build. The node boards sit behind the
+bridge (/dev/ttyAMA5), and their exchanges are recorded as Spike 2's are, by board. Two sources are Spike 3's own:
+node 0x40 (:data:`SPI_NODE`) is the cabinet buttons the CPU board reads over SPI (bit i is the title's switch at
+node 0, index i + 8), and node 0xff (:data:`BRIDGE_NODE`) is the bridge itself: its own commands and its faults.
 """
 from __future__ import annotations
 
@@ -20,6 +25,10 @@ MAGIC = 0x52444150                      # "PADR"
 FORMAT = 1
 REMOTE_FILES = ('/dump/pad_flight.1', '/dump/pad_flight')   # oldest first
 STATUS_FILE = '/run/pad-rec.now'
+#: PAD-1796: Spike 3's own sources (pad-rec.c SPI_NODE; 0xff the bridge)
+SPI_NODE, BRIDGE_NODE = 0x40, 0xff
+#: a Spike 3 title's tables list SPI bit i as node 0, index i + 8
+SPI_TABLE_OFFSET = 8
 
 SESSION, TEXT, SESSION_CONT = 0x01, 0x02, 0x03
 SWITCH, SWSTATE = 0x10, 0x11
@@ -209,34 +218,50 @@ def cost(session: Session) -> dict:
             'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled}
 
 
+def board(node: int) -> str:
+    """What a record's node is, in words."""
+    if node == SPI_NODE:
+        return 'cabinet buttons'
+    if node == BRIDGE_NODE:
+        return 'bridge'
+    return f'board {node}'
+
+
+def _switch_name(names, node, bit):
+    sw = names.get('switch', {})
+    if node == SPI_NODE:
+        return sw.get((0, bit + SPI_TABLE_OFFSET)) or sw.get((node, bit), '')
+    return sw.get((node, bit), '')
+
+
 def describe(e: Event, names=None) -> str:
     """One event in words. *names* (optional): {'switch': {(node, bit): name}, 'coil': {(node, idx): name}}."""
     names = names or {}
     t = f'{e.ms / 1000:9.3f}s'
     if e.kind == SWITCH:
-        n = names.get('switch', {}).get((e.node, e.id), '')
-        return f'{t} switch board {e.node} bit {e.id}{" " + n if n else ""}: level {e.a}'
+        n = _switch_name(names, e.node, e.id)
+        return f'{t} switch {board(e.node)} bit {e.id}{" " + n if n else ""}: level {e.a}'
     if e.kind == SWSTATE:
-        return f'{t} switches on board {e.node} as first seen: {e.b:08x}{e.a:08x}'
+        return f'{t} switches on {board(e.node)} as first seen: {e.b:08x}{e.a:08x}'
     if e.kind == COIL:
         n = names.get('coil', {}).get((e.node, e.id), '')
         what = COIL_WHAT.get(e.a & 0xff, '?')
         extra = ''
         if e.a & 0xff == 1:
             extra = f' (power {e.a >> 8 & 0xff}/{e.a >> 16 & 0xff}, time {e.b & 0xffff}/{e.b >> 16} board ticks)'
-        return f'{t} coil board {e.node} #{e.id}{" " + n if n else ""}: {what}{extra}'
+        return f'{t} coil {board(e.node)} #{e.id}{" " + n if n else ""}: {what}{extra}'
     if e.kind == FAULT:
         detail = ''
         if e.a in (1, 2):
             detail = f' (got {e.b & 0xffff} of {e.b >> 16} bytes)'
         elif e.a == 4:
             detail = f' (status {e.b:#04x})'
-        return f'{t} board {e.node} command {e.id:#04x}: {FAULT_WHAT.get(e.a, e.a)}{detail}'
+        return f'{t} {board(e.node)} command {e.id:#04x}: {FAULT_WHAT.get(e.a, e.a)}{detail}'
     if e.kind == FAULTS:
-        return f'{t} board {e.node}: {e.a} more "{FAULT_WHAT.get(e.id, e.id)}" in the minute before'
+        return f'{t} {board(e.node)}: {e.a} more "{FAULT_WHAT.get(e.id, e.id)}" in the minute before'
     if e.kind in (OUT, REPLY):
         who = 'sent to' if e.kind == OUT else 'answer from'
-        return f'{t} {who} board {e.node} command {e.id & 0xff:#04x}: {e.data.hex()}'
+        return f'{t} {who} {board(e.node)} command {e.id & 0xff:#04x}: {e.data.hex()}'
     if e.kind == MARK:
         return f'{t} {MARKS.get(e.node, "mark " + str(e.node))}{" " + e.text if e.text else ""} {e.id} {e.a} {e.b}'
     if e.kind == SCORE:

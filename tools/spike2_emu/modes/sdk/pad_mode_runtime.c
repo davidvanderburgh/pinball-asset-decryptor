@@ -20675,7 +20675,6 @@ static void (*rec_flush)(void);
 static int rec_looked;
 static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
 {
-#if !PM_A64
     unsigned p;
     if (!rec_looked) {
         rec_looked = 1;
@@ -20692,35 +20691,25 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
         }
     rec_event(0x60 /* MARK */, what, id, a, 0);
     if (scores && rec_flush) rec_flush();
-#else
-    (void)what; (void)id; (void)a; (void)scores;
-#endif
 }
 
 /* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
  * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
 static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
 {
-#if !PM_A64
     static void (*rec_text)(unsigned, const char *);
     rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     if (rec_text) rec_text(what == 10 ? 'R' : 'M', mode_name(m, "a mode"));
     rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, 0);
-#else
-    (void)what; (void)m; (void)prio;
-#endif
 }
 
 /* each tick: the game's tilts, each ball's start and the player up. A slam tilt is no event on the game's bus: the
  * recorder has its switch. */
-#if !PM_A64
 static struct { unsigned tilt, ball; int player, primed; } recw;
-#endif
 static void rec_watch(void)
 {
-#if !PM_A64
     int t, b, p;
     unsigned nt, nb;
     if (rec_looked && !rec_event) return;
@@ -20735,7 +20724,6 @@ static void rec_watch(void)
         if (p && p != recw.player) rec_mark(11 /* player up */, (unsigned)p, 0, 0);
     }
     recw.tilt = nt, recw.ball = nb, recw.player = p, recw.primed = 1;
-#endif
 }
 
 static void trace_open(void)
@@ -36839,8 +36827,7 @@ static void acc_arm(void)
  * pad_rec_tick(), the hang watchdog's heartbeat. Without the recorder in the game there are no crash records, and
  * the log says so once.
  *
- * Spike 2's 32-bit ARM only: Spike 3's runtime (mode64.so) is PAD-1796's. */
-#if !PM_A64
+ * PAD-1796: Spike 3's runtime (mode64.so) feeds the recorder's 64-bit build the same way. */
 struct pad_rec_feed {                         /* pad-rec.c has the same; size first, so fields can be added later */
     unsigned size;
     const void *self;
@@ -36850,7 +36837,11 @@ struct pad_rec_feed {                         /* pad-rec.c has the same; size fi
     void (*log_tail)(int fd);
     void (*log)(const char *line);
 };
+#if PM_A64
+#define CR_SYS_PIPE2 59                       /* aarch64's generic table */
+#else
 #define CR_SYS_PIPE2 359
+#endif
 static void (*cr_rec_tick)(void);
 static char cr_build[44];
 static int cr_pipe[2] = { -1, -1 };
@@ -36960,13 +36951,23 @@ static void cr_build_id(void)
     unsigned phoff, i, k;
     unsigned short phnum, phent;
     if (!e || e[0] != 0x7f || e[1] != 'E') return;
+#if PM_A64                                        /* ELF64: e_phoff 32 (8 bytes), e_phentsize 54, e_phnum 56 */
+    phoff = (unsigned)*(const unsigned long *)(e + 32);
+    phent = *(const unsigned short *)(e + 54);
+    phnum = *(const unsigned short *)(e + 56);
+#else
     phoff = *(const unsigned *)(e + 28);
     phent = *(const unsigned short *)(e + 42);
     phnum = *(const unsigned short *)(e + 44);
+#endif
     for (i = 0; i < phnum; i++) {
         const unsigned *ph = (const unsigned *)(e + phoff + i * phent);
         if (ph[0] == 4) {                         /* PT_NOTE */
+#if PM_A64                                        /* Elf64_Phdr: p_vaddr at 16, p_filesz at 32 */
+            const unsigned char *p = e + *(const unsigned long *)(ph + 4), *end = p + *(const unsigned long *)(ph + 8);
+#else
             const unsigned char *p = e + ph[2], *end = p + ph[4];
+#endif
             while (p + 12 <= end) {
                 unsigned nsz = ((const unsigned *)p)[0], dsz = ((const unsigned *)p)[1], typ = ((const unsigned *)p)[2];
                 const unsigned char *d = p + 12 + ((nsz + 3) & ~3u);
@@ -37014,10 +37015,6 @@ static void cr_arm(void)
     cr_rec_tick = (void (*)(void))dlsym((void *)0, "pad_rec_tick");
     feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
 }
-#else
-static void cr_arm(void) {}
-static void cr_tick(void) {}
-#endif
 
 __attribute__((constructor))
 static void pad_mode_start(void)
@@ -38666,8 +38663,9 @@ void pm_gfx_clear(void)
  *     disk=<mount>:<free kB>/<kB>,...
  *   m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
  * calls, us, max and logs are this sample's; drops, slow, late, xrun, over, refused, heap, games, balls and sw are
- * since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off. */
-#if !PM_A64
+ * since the game started; "-" is a number this machine does not give. /usr/local/padmode/health.off turns it off.
+ * PAD-1796: Spike 3 too. Its game shows its frames with drmModePageFlip (libdrm), not eglSwapBuffers, and plays its
+ * sound with snd_pcm_writei; its health.off is /games/pad/padmode/health.off (pm_card_open). */
 #define HL_FILE "/dump/pad_health"
 #define HL_OLD "/dump/pad_health.1"
 #define HL_NOW "/run/pad-health.now"
@@ -38701,6 +38699,8 @@ static struct { int e; unsigned call_us; } hl_stk[HL_DEPTH];
 static unsigned long long hl_seg, hl_t_last, hl_t0;
 static unsigned hl_t_n, hl_t_sum, hl_t_max, hl_late, hl_pad_us, hl_self_us;
 static unsigned (*hl_next_swap)(void *, void *);
+static int (*hl_next_flip)(int, unsigned, unsigned, unsigned, void *);
+#define HL_FRAMES (hl_next_swap || hl_next_flip)
 static long (*hl_next_writei)(void *, const void *, unsigned long);
 static long (*hl_next_avail)(void *);
 static volatile unsigned hl_f_n, hl_f_sum, hl_f_max, hl_f_slow, hl_xruns;
@@ -38710,7 +38710,11 @@ static unsigned hl_f_n0, hl_f_sum0;
 static inline unsigned long hl_tp(void)            /* this thread's own: the thread pointer, no call */
 {
     unsigned long v;
+#if PM_A64
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(v));
+#else
     __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(v));
+#endif
     return v;
 }
 
@@ -38820,7 +38824,7 @@ static void hl_heap(const void *p, int sign)
 {
     int e = hl_cur;
     if (e < 0 || hl_tp() != hl_tick_tp) return;
-    hl_m[e].heap += sign * (long)(((const unsigned *)p)[-1] & ~7u);
+    hl_m[e].heap += sign * (long)(((const __SIZE_TYPE__ *)p)[-1] & ~(__SIZE_TYPE__)7);   /* glibc's chunk size */
 }
 
 __attribute__((visibility("default"))) void *malloc(__SIZE_TYPE__ n)
@@ -38856,6 +38860,7 @@ __attribute__((visibility("default"))) void free(void *p)
 }
 
 /* ---- the game's pace: its frames and its sound, at the program's own import slots ---- */
+#if !PM_A64
 static unsigned hl_swap(void *dpy, void *surf)
 {
     unsigned long long now = hl_us();
@@ -38869,6 +38874,22 @@ static unsigned hl_swap(void *dpy, void *surf)
     hl_f_last = now;
     return hl_next_swap(dpy, surf);
 }
+#else
+/* Spike 3: a frame is a page flip */
+static int hl_flip(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
+{
+    unsigned long long now = hl_us();
+    if (hl_f_last) {
+        unsigned d = (unsigned)(now - hl_f_last);
+        hl_f_n++;
+        hl_f_sum += d;
+        if (d > hl_f_max) hl_f_max = d;
+        if (d > HL_SLOW_US) hl_f_slow++;
+    }
+    hl_f_last = now;
+    return hl_next_flip(fd, crtc, fb, flags, data);
+}
+#endif
 
 /* an underrun is counted once, when a PCM first answers -EPIPE (EPIPE 32) after a good answer */
 static struct { void *pcm; int xrun; } hl_pcm[4];
@@ -39093,12 +39114,20 @@ static char hl_rd[4096];
 
 static int hl_df(const char *path, unsigned *free_kb, unsigned *total_kb)
 {
-    unsigned b[22];
     unsigned long long bs, blocks, avail;
+#if PM_A64
+    unsigned long b[16];                           /* struct statfs: f_type, f_bsize, f_blocks, f_bfree, f_bavail ... */
+    if (syscall(43 /* statfs */, path, b) != 0) return 0;
+    bs = b[1];
+    blocks = b[2];
+    avail = b[4];
+#else
+    unsigned b[22];
     if (syscall(266 /* statfs64 */, path, 84L /* ARM EABI's packed struct statfs64 */, b) != 0) return 0;
     bs = b[1];
     blocks = b[2] | (unsigned long long)b[3] << 32;
     avail = b[6] | (unsigned long long)b[7] << 32;
+#endif
     *free_kb = (unsigned)(avail * bs / 1024u);
     *total_kb = (unsigned)(blocks * bs / 1024u);
     return 1;
@@ -39194,7 +39223,7 @@ static void hl_compose(void)
     n += (unsigned)(hl_wr_ok ? pm_snprintf(s + n, sizeof s - n, " wr=%llu", hl_wr) : pm_snprintf(s + n, sizeof s - n, " wr=-"));
     n += (unsigned)(hl_wifi ? pm_snprintf(s + n, sizeof s - n, " wifi=%d", hl_wifi) : pm_snprintf(s + n, sizeof s - n, " wifi=-"));
     n += (unsigned)pm_snprintf(s + n, sizeof s - n, " drops=%u", hl_drops);
-    n += (unsigned)(hl_next_swap ? pm_snprintf(s + n, sizeof s - n, " frame=%u/%u/%u slow=%u", f_n ? f_sum / f_n : 0u,
+    n += (unsigned)(HL_FRAMES ? pm_snprintf(s + n, sizeof s - n, " frame=%u/%u/%u slow=%u", f_n ? f_sum / f_n : 0u,
                                                f_max, f_n, hl_f_slow)
                                  : pm_snprintf(s + n, sizeof s - n, " frame=- slow=-"));
     n += (unsigned)pm_snprintf(s + n, sizeof s - n, " tick=%u/%u/%u late=%u", hl_t_n ? hl_t_sum / hl_t_n : 0u, hl_t_max,
@@ -39347,7 +39376,12 @@ static void hl_arm(void)
 {
     char b[8];
     if (hl_read(HL_OFF, b, sizeof b) >= 0) { say("health: off (%s)", HL_OFF); return; }
+#if PM_A64
+    hl_next_flip = (int (*)(int, unsigned, unsigned, unsigned, void *))hl_slot("drmModePageFlip", "libdrm.so.2",
+                                                                               (void *)hl_flip);
+#else
     hl_next_swap = (unsigned (*)(void *, void *))hl_slot("eglSwapBuffers", "libEGL.so.1", (void *)hl_swap);
+#endif
     hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",
                                                                               (void *)hl_writei);
     hl_next_avail = (long (*)(void *))hl_slot("snd_pcm_avail", "libasound.so.2", (void *)hl_avail);
@@ -39355,20 +39389,10 @@ static void hl_arm(void)
     hl_last_ms = (unsigned)pm_ms();
     hl_on = 1;
     say("health: a sample every %u s into %s (written once a minute) and %s; frames %s, sound underruns %s",
-        HL_EVERY_MS / 1000u, HL_FILE, HL_NOW, hl_next_swap ? "timed at eglSwapBuffers" : "not timed (no slot)",
+        HL_EVERY_MS / 1000u, HL_FILE, HL_NOW,
+        hl_next_flip ? "timed at drmModePageFlip" : hl_next_swap ? "timed at eglSwapBuffers" : "not timed (no slot)",
         hl_next_writei || hl_next_avail ? "counted at snd_pcm_writei/avail" : "not counted (no slot)");
 }
-#else
-/* Spike 3 (PAD-1796 brings the numbers there) */
-static void hl_in(const struct pm_mode *m) { (void)m; }
-static void hl_out(void) {}
-static void hl_as(const struct pm_mode *m) { (void)m; }
-static void hl_log_note(void) {}
-static void hl_refused(void) {}
-static void hl_arm(void) {}
-static void hl_tick_begin(void) {}
-static void hl_tick_end(void) { (void)hl_sw; }
-#endif
 
 /* PAD-1789: the game's tick, timed - how long since the last one, and how long ours took */
 static void on_tick_timed(pm_reg *r)

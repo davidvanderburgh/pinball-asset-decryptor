@@ -42,6 +42,7 @@ from ...core import config, rigdata, runtime, staging_work, timesync
 from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
+from ..emulate_replay import MachineReplayMixin
 from .base import TabService, rpc
 from ...core import pad_temp
 
@@ -247,7 +248,7 @@ def _state_kind(text):
     return "acc"
 
 
-class EmulateTab(EmulateLogMixin, TabService):
+class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -473,6 +474,7 @@ class EmulateTab(EmulateLogMixin, TabService):
         # first Start (padplay.py reads it): the same here, bar captures.
         if not no_rig():
             self._on_volume_change()
+        self._mr_init()     # PAD-1786: Replay a machine game (emulate_replay.py)
         # build(): the probes and the poll start once the window is up.
         self.ctx.loop.post(self._build)
 

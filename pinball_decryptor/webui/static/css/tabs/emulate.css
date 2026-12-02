@@ -100,3 +100,11 @@ html.bp-720 .emu-kv { grid-template-columns: 120px minmax(0, 1fr); }
 .emu-win-row { gap: 10px; align-items: center; }
 .emu-win-row > .stack { flex: 1 1 auto; min-width: 0; }
 .emu-win-row > .btn { flex: 0 0 auto; }
+
+/* PAD-1786: Replay a machine game - the two mode logs side by side, the line where they part marked */
+.emu-mreplay .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mr-sides { align-items: stretch !important; }
+.mr-log { flex: 1 1 0; min-width: 0; }
+.mr-lines { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 4px 6px; }
+.mr-line { white-space: nowrap; }
+.mr-part { background: var(--warn-bg, rgba(255,170,0,.22)); }

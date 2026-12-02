@@ -34,6 +34,7 @@ PAD-1073 (DoomWalrus666: "the service menu options to simply be Co-op/Team: Off,
 0 Off, 1 Classic, 2 Enhanced, and the game is picked on the start menu alone: at 1 or 2 it offers CO-OP PLAY, TEAM
 PLAY 2 VS 2 and TEAM PLAY 2 VS 1 all three (pad_mode_runtime.c "PAD-1073"; a store an older row left reads 3 as
 Enhanced, 4-6 as Classic)."""
+import os
 import re
 import struct
 import numpy as np
@@ -1881,6 +1882,12 @@ def team_words(project):
 
 
 def style_card(project, characters, index, theme=None, team="your team", scale=2):
+    """PAD-1449: the start menu's style chooser card for style *index* (:func:`_draw_style_card`), drawn once
+    (PAD-1799, :func:`_kept_card`)."""
+    return _kept_card(project, CARD_SIZE, _draw_style_card, characters, theme, (index, theme, team, scale))
+
+
+def _draw_style_card(project, characters, index, theme=None, team="your team", scale=2):
     """PAD-1449: the start menu's style chooser card for style *index* (0 NORMAL, 1 CHARACTERS, 2 ENHANCED) as an RGBA
     array of :data:`CARD_SIZE`, in the pick card's look: the theme's frame, the characters' portraits (none for
     NORMAL), the style's name, badge and words, how to choose, and the three styles along the foot, this one lit."""
@@ -3365,12 +3372,122 @@ def _card_lines(draw, text, width, S):
             return f, got, int(size * 1.4) * S
 
 
+#: PAD-1799: where a project keeps the co-op cards it has drawn, and how long one nobody asked for is kept
+CARD_CACHE_DIR = os.path.join(".write_cache", "coop_cards")
+CARD_CACHE_DAYS = 30
+_card_code_prints = {}
+_file_md5s = {}
+
+
+def _card_code_fingerprint(root):
+    """What a card drawn by *root* (a function of this module's name) is a function of in this app: its code and
+    every function and constant of this module it reaches (nothing it calls lives elsewhere), and the Python, Pillow
+    and numpy it runs on. Worked out once a run."""
+    if root not in _card_code_prints:
+        import sys
+        import PIL
+        from .engine import _code_closure_digest
+        _card_code_prints[root] = _code_closure_digest(sys.modules[__name__], (root,)) + repr(
+            (sys.version_info[:2], PIL.__version__, np.__version__))
+    return _card_code_prints[root]
+
+
+def _file_md5(path):
+    """*path*'s MD5, read once for each version of the file (its size and time)."""
+    import hashlib
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key not in _file_md5s:
+        h = hashlib.md5()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+        _file_md5s[key] = h.hexdigest()
+    return _file_md5s[key]
+
+
+def _card_key(project, draw, characters, theme, args, extra=None):
+    """PAD-1799: the cache key of a card *draw* makes: its arguments (*characters*, *theme* and the rest in *args*),
+    the content of every picture it can draw (the backdrop and each character's portrait: a roster strip shows them
+    all), *extra* (what else it looks at, e.g. whether a video cuts a window), which fonts this machine has, and
+    :func:`_card_code_fingerprint`."""
+    import hashlib
+    import json
+    chars = _characters(characters)
+    pics = [picture_path(project, c) for c in chars["list"]] + [backdrop_path(project, theme)]
+    fonts = [next((p for p in paths if os.path.exists(p)), "") for paths in (_DISPLAY_FONTS, _TEXT_FONTS)]
+    got = json.dumps([draw.__name__, chars, theme, args, extra, [_file_md5(p) if p else "" for p in pics],
+                      [(p, _file_md5(p)) if p else "" for p in fonts], _card_code_fingerprint(draw.__name__)],
+                     sort_keys=True, default=repr)
+    return hashlib.md5(got.encode()).hexdigest()
+
+
+def _prune_card_cache(folder):
+    """Drop the kept cards nobody has asked for in :data:`CARD_CACHE_DAYS` (a card read back is touched)."""
+    import time
+    old = time.time() - CARD_CACHE_DAYS * 86400
+    for name in os.listdir(folder):
+        p = os.path.join(folder, name)
+        try:
+            if os.path.getmtime(p) < old:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def _kept_card(project, size, draw, characters, theme, args, extra=None):
+    """PAD-1799: the card ``draw(project, characters, *args)`` makes (an RGBA array of *size*), drawn once: Pillow
+    takes about 0.35 s a card and a build wants 30-odd (up to six of each character's), so the card is kept in the
+    project's :data:`CARD_CACHE_DIR` as a lossless PNG under :func:`_card_key`, and an unchanged build reads them back
+    in a fraction of a second. Anything wrong with the cache: the card is drawn."""
+    from PIL import Image
+    folder = path = None
+    try:
+        if project and os.path.isdir(project):
+            folder = os.path.join(project, CARD_CACHE_DIR)
+            path = os.path.join(folder, _card_key(project, draw, characters, theme, args, extra) + ".png")
+    except Exception:                                   # noqa: BLE001 - never worse than no cache
+        path = None
+    if path and os.path.isfile(path):
+        try:
+            with Image.open(path) as im:
+                got = np.asarray(im.convert("RGBA"), dtype=np.uint8).copy()
+            if got.shape[:2] == (size[1], size[0]):
+                os.utime(path)
+                return got
+        except Exception:                               # noqa: BLE001 - a broken one is drawn and kept again
+            pass
+    out = draw(project, characters, *args)
+    if path:
+        try:
+            first = not os.path.isdir(folder)
+            os.makedirs(folder, exist_ok=True)
+            part = "%s.%d.part" % (path, os.getpid())
+            Image.fromarray(out, "RGBA").save(part, "PNG", compress_level=1)
+            os.replace(part, path)
+            if not first and not os.urandom(1)[0] % 16:  # now and then, not at every card
+                _prune_card_cache(folder)
+        except Exception:                               # noqa: BLE001
+            pass
+    return out
+
+
 def pick_card(project, characters, index, words_for=None, theme=None, scale=2, window=False, view=False):
     """The pick's card for character *index* (``len(list)`` = RANDOM) as an RGBA array of :data:`CARD_SIZE`. PAD-1079:
     with *window*, a character with a video has its portrait frame see-through inside its lit edge (its clip plays
     behind the HUD there). PAD-1450: with *view*, the card a teammate holds the left flipper for at a later ball:
     :data:`VIEW_SIZE`, the title without its CHOOSE (:func:`view_title`), a box for the runtime's PLAYER n where the
-    countdown is, and no count, no how to choose, no roster strip (only their own character)."""
+    countdown is, and no count, no how to choose, no roster strip (only their own character). PAD-1799: drawn once
+    (:func:`_kept_card`)."""
+    chars = _characters(characters)
+    c = chars["list"][index] if index < len(chars["list"]) else None
+    hole = bool(window and not view and c is not None and video_path(project, c))
+    return _kept_card(project, VIEW_SIZE if view else CARD_SIZE, _draw_pick_card, characters, theme,
+                      (index, words_for, theme, scale, window, view), hole)
+
+
+def _draw_pick_card(project, characters, index, words_for=None, theme=None, scale=2, window=False, view=False):
+    """:func:`pick_card` itself, drawn (PAD-1799: that keeps what it draws)."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
     timed = bool(_characters(characters)["time"])
@@ -3559,6 +3676,11 @@ AWARD_TITLE = "CO-OP AWARD"
 
 
 def award_card(project, characters, index, theme=None, scale=2):
+    """Character *index*'s award card (:func:`_draw_award_card`), drawn once (PAD-1799, :func:`_kept_card`)."""
+    return _kept_card(project, AWARD_SIZE, _draw_award_card, characters, theme, (index, theme, scale))
+
+
+def _draw_award_card(project, characters, index, theme=None, scale=2):
     """Character *index*'s award card as an RGBA array of :data:`AWARD_SIZE`: the header, its portrait in a lit
     frame, its name, and an empty band at the foot for the runtime's words."""
     import math

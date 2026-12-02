@@ -290,3 +290,39 @@ def test_replayrun_never_takes_rig_0_and_turns_the_live_helpers_off():
     for k in ("PAD_AUDIO=0", "PAD_BALL_FEED=0", "PAD_AUTO_ATTRACT=0", "PAD_RECORD=0"):
         assert k in exports
     assert src.index("eval \"$ENVS\"") < src.index(exports.strip())   # the recording cannot turn them back on
+
+
+# ---- PAD-1786: a game played on the machine (swreplay.py --machine) ------------------------------------------
+MACHINE_TRACE = """[trace] 20000 ms game 1 start at 1796176494 - godzilla_le 1.16, switches 1..98
+[swstate] 20000 ms closed 33,36,66
+[sw] 10000 ms +26h
+[sw] 10300 ms -26h
+[sw] 19950 ms +36h
+[sw] 21000 ms -66h
+[sw] 22000 ms -36h
+"""
+
+
+def test_a_machine_replay_starts_at_the_start_press(tmp_path, capsys):
+    p = tmp_path / "switches.log"
+    p.write_text(MACHINE_TRACE)
+    assert swreplay.read_swstate(str(p)) == (20000, {33, 36, 66})
+    assert swreplay.main([str(p), "--machine", "--dry"]) == 0
+    out = capsys.readouterr().out
+    # the service presses ten seconds before the start are not fed; the switches are held as they stood
+    assert "2 lead-in changes more than 2000 ms before the game's start not fed" in out
+    assert "closed at the start: 33,66" in out
+    assert "\n19950 sw +36\n" in out and "+26" not in out
+
+
+def test_the_app_drives_a_replay_through_its_control_file(tmp_path):
+    ctl = tmp_path / "ctl"
+    ctl.write_text("speed 9\n")                  # before the run: no one's
+    c = swreplay.Control(str(ctl), str(tmp_path / "state"))
+    assert c.commands() == []
+    with open(ctl, "a") as f:
+        f.write("speed 0.1\npause\nresume\njump 7000\nstop\nnonsense 3\nspeed x\n")
+    assert c.commands() == [("speed", 0.25), ("pause", None), ("resume", None), ("jump", 7000), ("stop", None)]
+    assert c.commands() == []
+    c.write({"at": 5}, True)
+    assert json.load(open(tmp_path / "state")) == {"at": 5}

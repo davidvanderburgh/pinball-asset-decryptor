@@ -12606,6 +12606,8 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void trace_tick(void);                  /* PAD-1786: the input trace, below */
+static void trace_edge(unsigned id, unsigned closed);
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
@@ -12634,6 +12636,7 @@ static void on_tick(pm_reg *r)
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
     events_deliver();
+    trace_tick();                             /* PAD-1786: after the events, so a game_start is seen this tick */
     event_census();                           /* PAD-420: `value event_census 1` */
     switches_deliver();
     btn_tick();                               /* PAD-1403: the cabinet buttons' shots */
@@ -20198,6 +20201,7 @@ static void on_switch_edge(pm_reg *r)
     if ((level & 1u) == ((pol & 4u) ? 1u : 0u)) hl_sw++;   /* PAD-1789: a switch closed (before a hider changes it) */
     mask = edge.mode_mask ? *(const unsigned short *)(unsigned long)edge.mode_mask : 0u;
     hit = edge_is_hit(level, flags, pol, edge.mode_mask != 0, mask);
+    trace_edge(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));   /* PAD-1786: before a hider changes the level */
     if (att_live) att_edge(id, level, flags, pol, mask);   /* PAD-641: a flipper button in attract */
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
@@ -20442,6 +20446,223 @@ static int edge_hook(struct site *e)
     return edge_hooked = hook_callee(e->addr, on_switch_edge64);
 #else
     return edge_hooked = hook(e->addr, on_switch_edge);
+#endif
+}
+
+/* ---- PAD-1786: the input trace - every switch edge of a game, for a replay on the emulator ----------------------
+ * The machine's games, switch by switch, into /dump/pad_input_trace (MODE_SDK.md "The input trace"): Grab logs on
+ * the Network tab takes it, and the Emulate tab's Replay a machine game hands those edges to a rig at their times.
+ * The switch drain's hook (on_switch_edge, the drain's thread) puts each edge in a ring and does nothing else; the
+ * game's tick reads the ring. Outside a game only the last TRACE_LEAD_MS are kept (the Start press and what led to
+ * it), and nothing is written. In a game the ring is written at each ball's end, at the game's end and when it is
+ * three quarters full - a few KB a ball, never from the drain. Lines (swreplay.py reads the [sw] ones as it reads
+ * the rig's own):
+ *   [trace] <ms> ms game <n> start at <unix s> - <title> <version>, switches 1..<count>
+ *   [swstate] <ms> ms closed <id>,<id>,...       every switch closed as the game starts
+ *   [sw] <ms> ms +<id>h | -<id>h                  closed / opened (h: the machine's hardware)
+ *   [trace] <ms> ms ball_end <k> player <p> scores <s1> <s2> <s3> <s4>
+ *   [trace] <ms> ms game <n> over scores <s1> <s2> <s3> <s4>
+ * <ms> is pm_ms(): the runtime's own clock, the one mode.log is stamped with. The file moves to pad_input_trace.1
+ * at a game's start once it passes TRACE_CAP, so the two hold the last games in 2 x TRACE_CAP. */
+#define TRACE_FILE "/dump/pad_input_trace"
+#define TRACE_OLD "/dump/pad_input_trace.1"
+#define TRACE_CAP (2u << 20)
+#define TRACE_RING 8192u                     /* a power of two */
+#define TRACE_LEAD_MS 15000u
+extern long lseek(int, long, int);
+static struct trace_edge { unsigned ms; unsigned short id; unsigned char closed, pad; } trace_ring[TRACE_RING];
+static volatile unsigned trace_head, trace_tail, trace_lost;   /* head: the drain's; tail: the tick's */
+static int trace_on, trace_game, trace_games, trace_fd = -1;
+static unsigned trace_starts, trace_overs, trace_balls, trace_edges, trace_bytes, trace_us;
+
+static void trace_edge(unsigned id, unsigned closed)  /* the drain's thread: a few stores, no call but the clock */
+{
+    unsigned h = trace_head;
+    if (!trace_on) return;
+    if (h - trace_tail >= TRACE_RING) { trace_lost++; return; }
+    trace_ring[h & (TRACE_RING - 1)].ms = (unsigned)pm_ms();
+    trace_ring[h & (TRACE_RING - 1)].id = (unsigned short)id;
+    trace_ring[h & (TRACE_RING - 1)].closed = (unsigned char)closed;
+    __sync_synchronize();
+    trace_head = h + 1;
+}
+
+static void trace_write(const char *b, unsigned n)
+{
+    if (trace_fd >= 0 && n && write(trace_fd, b, n) > 0) trace_bytes += n;
+}
+
+/* write the ring out (in a game), or drop what is older than the lead (outside one) */
+static void trace_drain(int write_it)
+{
+    static char buf[4096];
+    unsigned n = 0, h = trace_head, t = trace_tail, now = (unsigned)pm_ms();
+    __sync_synchronize();
+    if (!write_it) {
+        while (t != h && now - trace_ring[t & (TRACE_RING - 1)].ms > TRACE_LEAD_MS) t++;
+        trace_tail = t;
+        return;
+    }
+    for (; t != h; t++) {
+        const struct trace_edge *e = &trace_ring[t & (TRACE_RING - 1)];
+        if (n > sizeof buf - 40) { trace_write(buf, n); n = 0; }
+        n += (unsigned)pm_snprintf(buf + n, sizeof buf - n, "[sw] %u ms %c%uh\n", e->ms, e->closed ? '+' : '-',
+                                   (unsigned)e->id);
+        trace_edges++;
+    }
+    trace_tail = t;
+    trace_write(buf, n);
+}
+
+static void trace_line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void trace_line(const char *fmt, ...)
+{
+    char b[512];
+    va_list ap;
+    int n;
+    va_start(ap, fmt);
+    n = vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    if (n > (int)sizeof b - 1) n = (int)sizeof b - 1;
+    if (n > 0) trace_write(b, (unsigned)n);
+}
+
+#if !PM_A64
+/* every switch closed right now, from the game's own records (the levels on_switch_edge reads) */
+static void trace_snapshot(unsigned ms)
+{
+    static char b[1400];
+    unsigned id, n, count = N_SWITCH_IDS, base, rec, st, desc;
+    int k = pm_snprintf(b, sizeof b, "[swstate] %u ms closed ", ms), first = 1;
+    if (edge.count) {
+        n = *(const unsigned *)(unsigned long)edge.count;
+        if (n && n < count) count = n;
+    }
+    base = *(const unsigned *)(unsigned long)edge.records;
+    for (id = 1; base && id < count && k < (int)sizeof b - 8; id++) {
+        unsigned level, pol;
+        rec = base + id * (unsigned)edge.size;
+        st = edge.level_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.level_via) : rec;
+        desc = edge.desc_via >= 0 ? *(const unsigned *)(unsigned long)(rec + (unsigned)edge.desc_via) : rec;
+        if (st < 0x10000u || desc < 0x10000u) continue;
+        level = *(const unsigned char *)(unsigned long)(st + (unsigned)edge.level_at);
+        pol = *(const unsigned short *)(unsigned long)(desc + (unsigned)edge.polarity_at);
+        if ((level & 1u) != ((pol & 4u) ? 1u : 0u)) continue;
+        k += pm_snprintf(b + k, sizeof b - (unsigned)k, "%s%u", first ? "" : ",", id);
+        first = 0;
+    }
+    if (k > (int)sizeof b - 2) k = (int)sizeof b - 2;
+    b[k++] = '\n';
+    trace_write(b, (unsigned)k);
+}
+#endif
+
+static unsigned long long trace_score(unsigned p) { return (unsigned long long)pm_score(p); }
+
+static void trace_open(void)
+{
+    long len;
+    if (trace_fd >= 0) return;
+    trace_fd = open(TRACE_FILE, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (trace_fd < 0) return;
+    len = lseek(trace_fd, 0, 2 /* SEEK_END */);
+    if (len >= (long)TRACE_CAP) {              /* the older games go to .1, over the oldest */
+        close(trace_fd);
+        rename(TRACE_FILE, TRACE_OLD);
+        trace_fd = open(TRACE_FILE, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    }
+}
+
+static void trace_close(void)
+{
+    if (trace_fd >= 0) close(trace_fd);         /* closed between games: nothing is left open on the card */
+    trace_fd = -1;
+}
+
+static unsigned trace_clock_us(void)
+{
+    struct { long s, ns; } t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)(t.s * 1000000L + t.ns / 1000L);
+}
+
+static void trace_over(const char *why)
+{
+    trace_drain(1);
+    trace_line("[trace] %u ms game %d over%s scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), trace_games, why,
+               trace_score(1), trace_score(2), trace_score(3), trace_score(4));
+    say("input trace: game %d is in %s - %u switch edge(s), %u KB written since the game started up, %u us of "
+        "the game's ticks in all%s", trace_games, TRACE_FILE, trace_edges, trace_bytes >> 10, trace_us,
+        trace_lost ? " (some edges were lost: the ring was full)" : "");
+    trace_close();
+    trace_game = 0;
+}
+
+/* the game's tick: a game's start and end, a ball's end, the ring written or trimmed */
+static void trace_tick(void)
+{
+    int gs, go, player;
+    unsigned starts, overs, balls, us0;
+    if (!trace_on) return;
+    us0 = trace_clock_us();
+    gs = pm_event("game_start");
+    go = pm_event("game_over");
+    starts = gs >= 0 ? event_count(gs) : 0;
+    overs = go >= 0 ? event_count(go) : 0;
+    balls = stock_ball_ends;
+    player = (int)pm_player();
+    if (starts != trace_starts || (!trace_game && gs < 0 && player)) {   /* no game_start event: a player is up */
+        struct { long s, ns; } wall;
+        unsigned ms = (unsigned)pm_ms();
+        trace_starts = starts;
+        if (trace_game) trace_over(" (a new game started)");
+        trace_game = 1;
+        trace_games++;
+        trace_balls = balls;
+        trace_open();
+        clock_gettime(0 /* CLOCK_REALTIME */, &wall);
+        trace_line("[trace] %u ms game %d start at %ld - %s %s, switches 1..%u\n", ms, trace_games, wall.s,
+                   port.game, port.version, edge.count ? *(const unsigned *)(unsigned long)edge.count : N_SWITCH_IDS);
+#if !PM_A64
+        trace_snapshot(ms);
+#endif
+        trace_drain(1);                        /* the lead: the Start press and the seconds before it */
+    } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
+        trace_over("");
+    } else if (trace_game && balls != trace_balls) {
+        trace_balls = balls;
+        trace_drain(1);
+        trace_line("[trace] %u ms ball_end %u player %d scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), balls,
+                   player, trace_score(1), trace_score(2), trace_score(3), trace_score(4));
+    } else if (trace_game) {
+        if (trace_head - trace_tail >= TRACE_RING * 3u / 4u) trace_drain(1);
+    } else {
+        trace_drain(0);
+    }
+    trace_overs = overs;
+    trace_us += trace_clock_us() - us0;
+}
+
+/* armed with the modes, on the switch drain's hook whatever else rides it; the port's `value input_trace 0` is off */
+static void trace_arm(void)
+{
+#if PM_A64
+    say("input trace: off - Spike 3's switch edges are not recorded yet");
+#else
+    struct site *e = site("switch_edge");
+    const char *why = 0;
+    if (!pm_port_value("input_trace", 1)) { say("input trace: off (the port's input_trace 0)"); return; }
+    if (!e || !e->ok || !edge_arm(&why) || !edge_hook(e)) {
+        say("input trace: off - %s", !e ? "the port has no switch_edge" : !e->ok ? "switch_edge does not match this build"
+                                     : why ? why : "switch_edge could not be hooked");
+        return;
+    }
+    trace_starts = pm_event("game_start") >= 0 ? event_count(pm_event("game_start")) : 0;
+    trace_overs = pm_event("game_over") >= 0 ? event_count(pm_event("game_over")) : 0;
+    trace_on = 1;
+    say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
+        "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
+        pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
 #endif
 }
 
@@ -36581,6 +36802,7 @@ static void pad_mode_start(void)
     }
     events_arm();
     switches_arm();                           /* shots from switches, when the port maps some */
+    trace_arm();                              /* PAD-1786: the input trace, on the same drain */
     buttons_arm();                            /* PAD-1403: the cabinet buttons as shots (buttons.cfg) */
     {   /* item 146: the battle roster, when the port has one */
         static const char *const roster_s[] = { "roster_start", "roster_done", 0 };   /* both: a pick taken must be given back */

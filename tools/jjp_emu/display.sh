@@ -34,24 +34,24 @@ case "${1:-}" in
         # SIGTERM first and WAIT.  Xephyr is a WSLg client; if it is SIGKILL'd
         # it never releases its Windows-side surface and the frame ghosts on
         # the desktop.  SIGTERM lets it close its own window cleanly.
-        pkill -TERM -f "Xephyr $JJP_NESTED" 2>/dev/null
+        pkill -TERM -f "Xephyr $JJP_NESTED( |$)" 2>/dev/null
         for _ in 1 2 3 4; do
-            L=$(pgrep -fc "Xephyr $JJP_NESTED" 2>/dev/null); L=${L:-0}
+            L=$(pgrep -fc "Xephyr $JJP_NESTED( |$)" 2>/dev/null); L=${L:-0}
             [ "$L" = "0" ] && break
             sleep 0.5
         done
-        pkill -9 -f "Xephyr $JJP_NESTED" 2>/dev/null   # only a hung one reaches here
-        pkill -f "Xvfb $JJP_NESTED" 2>/dev/null         # a hidden run's screen (PAD_HIDDEN=1)
+        pkill -9 -f "Xephyr $JJP_NESTED( |$)" 2>/dev/null   # only a hung one reaches here
+        pkill -f "Xvfb $JJP_NESTED( |$)" 2>/dev/null         # a hidden run's screen (PAD_HIDDEN=1)
         # `pgrep -c` prints 0 AND exits 1, so capture then default - the same
         # trap status.sh and alive.sh already carry.
-        LEFT=$(pgrep -fc "Xephyr $JJP_NESTED" 2>/dev/null)
+        LEFT=$(pgrep -fc "Xephyr $JJP_NESTED( |$)" 2>/dev/null)
         echo "Xephyr on $JJP_NESTED stopped (${LEFT:-0} left)"
         exit 0 ;;
 esac
 
 # One nested server at a time, or the game picks up a stale one - of either kind.
-pkill -f "Xephyr $JJP_NESTED" 2>/dev/null
-pkill -f "Xvfb $JJP_NESTED" 2>/dev/null; sleep 1
+pkill -f "Xephyr $JJP_NESTED( |$)" 2>/dev/null
+pkill -f "Xvfb $JJP_NESTED( |$)" 2>/dev/null; sleep 1
 
 # HIDDEN (PAD_HIDDEN=1, the rig-wide knob, PAD-230): the same native-size screen
 # on a private Xvfb, so nothing appears on David's desktop.  grab.sh reads it

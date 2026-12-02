@@ -3,8 +3,9 @@
 Pick the zip Grab logs (Network tab) brought back from the machine, pick one of the games in it, and the game is
 played again on a rig of its own: the card it ran, the machine's settings, PAD's mode runtime and modes, and every
 switch fed at the game time it happened (core/machine_replay.py makes the recording; tools/spike2_emu/replayrun.sh
-boots it and swreplay.py feeds it). While it runs the card sets the speed, pauses, jumps on and stops; when it ends
-it shows the machine's mode log beside the replay's and where the two part.
+boots it and swreplay.py feeds it). While it runs the card sets the speed, pauses, jumps on and stops, and shows the
+machine's mode log beside the replay's as the game goes (PAD-1807: swreplay.py copies the rig's log out as
+mode.live.log); when it ends, the full check of the two and where they part.
 
 State: the ``mreplay`` key of the ``emulate`` namespace, one dict (``_mr_state``).
 """
@@ -76,6 +77,55 @@ def modes_stage(game, dest, tryit_stage=None):
                   "modes too.")
 
 
+class LiveLog:
+    """The replay rig's mode log as swreplay.py copies it out (mode.live.log), read on from where the last read
+    stopped: the lines of the latest boot, as ``[(ms, tag, text)]`` (PAD-1807)."""
+
+    def __init__(self, path):
+        self.path, self.pos, self.lines = path, 0, []
+
+    def read(self):
+        """Read what is new; True when there was."""
+        try:
+            size = os.path.getsize(self.path)
+            if size < self.pos:                       # copied again from the start: a new log
+                self.pos, self.lines = 0, []
+            if size == self.pos:
+                return False
+            with open(self.path, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(size - self.pos)
+        except OSError:
+            return False
+        data = data[:data.rfind(b"\n") + 1]
+        self.pos += len(data)
+        for line in data.decode("utf-8", "replace").splitlines():
+            mm = MRP.LOGLINE.match(line)
+            if not mm:
+                continue
+            ms = int(mm.group(1))
+            if self.lines and ms < self.lines[-1][0]:  # the clock went back: a new boot
+                self.lines = []
+            self.lines.append((ms, mm.group(2), mm.group(3)))
+        return bool(data)
+
+
+def live_view(machine_part, start_ms, log, st):
+    """The card's live view of a running replay: :func:`machine_replay.live` of the machine's lines and the
+    replay's (*log*, a :class:`LiveLog`) at swreplay's state *st*, the newest SHOW_LINES of each. None before
+    swreplay says how its clock lines up."""
+    if not st or "shift" not in st:
+        return None
+    at = int(st.get("at", 0)) - start_ms
+    v = MRP.live(machine_part, start_ms, log.lines, start_ms + int(st["shift"]), at)
+    for side, key in (("machine", "machine_index"), ("replay", "replay_index")):
+        cut = max(0, len(v[side]) - SHOW_LINES)
+        v[side] = v[side][cut:]
+        if v["parted"]:
+            v["parted"][key] -= cut
+    return dict(text=v["text"], machine=v["machine"], replay=v["replay"], parted=v["parted"])
+
+
 def read_log_entries(path):
     out = []
     try:
@@ -125,10 +175,11 @@ class MachineReplayMixin:
 
     def _mr_init(self):
         self._mr = dict(zip="", games=[], sel=None, why="", cards=[], card="", modes="", run=None, report=None,
-                        busy=False)
+                        live=None, busy=False)
         self._mr_logs = None
         self._mr_proc = None
         self._mr_paths = None
+        self._mr_live = None
         self._mr_push()
 
     def _mr_push(self, **kw):
@@ -219,6 +270,8 @@ class MachineReplayMixin:
         ctl, state = os.path.join(out, "swreplay.ctl"), os.path.join(out, "swreplay.state")
         open(ctl, "w").close()
         self._mr_paths = dict(rec=rec, out=out, ctl=ctl, state=state, start_ms=g.start_ms, end_ms=g.end_ms)
+        self._mr_live = dict(machine=read_log_entries(os.path.join(rec, "machine_mode.log")),
+                             log=LiveLog(os.path.join(out, "mode.live.log")), key=None)
         cmd = self._cmd_root("replayrun.sh", _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
                              "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
         try:
@@ -227,7 +280,7 @@ class MachineReplayMixin:
         except OSError as e:
             self._mr_push(why="The replay could not start: %s" % e)
             return False
-        self._mr_push(modes=modes, report=None, why="",
+        self._mr_push(modes=modes, report=None, live=None, why="",
                       run=dict(state="starting", line="Taking a free rig and booting the card…", slot=None,
                                at=0, length=max(1, (g.end_ms - g.start_ms) // 1000), speed=1.0, paused=False,
                                fed=0, total=g.edges))
@@ -279,9 +332,21 @@ class MachineReplayMixin:
             run.update(at=max(0, (int(st.get("at", 0)) - self._mr_paths["start_ms"]) // 1000),
                        speed=st.get("speed", 1.0), paused=bool(st.get("paused")), fed=st.get("fed", 0),
                        total=st.get("total", run["total"]))
-            self._mr_push(run=run)
+            self._mr_push(run=run, **self._mr_live_view(st))
         if proc.poll() is None:
             self._after(POLL_MS, self._mr_poll, proc)
+
+    def _mr_live_view(self, st):
+        """``{"live": ...}`` when the replay's mode log or its time moved on since the last look, else ``{}``."""
+        lv = self._mr_live
+        if not lv or "shift" not in st:
+            return {}
+        grew = lv["log"].read()
+        key = (len(lv["log"].lines), int(st.get("at", 0)) // 250, st["shift"])
+        if not grew and key == lv["key"]:
+            return {}
+        lv["key"] = key
+        return dict(live=live_view(lv["machine"], self._mr_paths["start_ms"], lv["log"], st))
 
     def _mr_ended(self, proc):
         if proc is not self._mr_proc:

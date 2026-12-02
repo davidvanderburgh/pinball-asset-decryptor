@@ -99,7 +99,7 @@ _SOUND_MODES_KEY = staged_changes.SOUND_MODES_KEY
 # Per-audio-slot flag maps that must follow a remapped audio key (the loudness
 # offset is a number rather than a flag, but it is per-slot state that belongs
 # to the replacement, so it travels with it).
-_AUDIO_FLAG_KEYS = ("audio_loop", "audio_keep", "audio_levels")
+_AUDIO_FLAG_KEYS = ("audio_loop", "audio_keep", "audio_levels", "audio_eq")
 # Toggle values copied verbatim (not per-slot).
 _TOGGLE_KEYS = ("audio_trim", "audio_cut", "video_trim", "video_no_conversion",
                 "video_best_quality",
@@ -1934,10 +1934,12 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     src_loop = src_saved.get("audio_loop") or {}
     src_keep = src_saved.get("audio_keep") or {}
     src_levels = src_saved.get("audio_levels") or {}
+    src_eq = src_saved.get("audio_eq") or {}
     tgt_audio = dict(tgt.get("audio") or {})
     tgt_loop = dict(tgt.get("audio_loop") or {})
     tgt_keep = dict(tgt.get("audio_keep") or {})
     tgt_levels = dict(tgt.get("audio_levels") or {})
+    tgt_eq = dict(tgt.get("audio_eq") or {})
 
     def _put_audio(src_rel, tgt_rel, repl):
         tgt_audio[tgt_rel] = repl
@@ -1950,6 +1952,9 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
         # song lifted 4 dB on the Pro is the same 4 dB on the Premium.
         if src_rel in src_levels:
             tgt_levels[tgt_rel] = src_levels[src_rel]
+        # so is its EQ (PAD-1774)
+        if src_rel in src_eq:
+            tgt_eq[tgt_rel] = src_eq[src_rel]
 
     n_audio = 0
     for e in plan["audio"]["matched"] + plan["audio"]["remapped"]:
@@ -2009,6 +2014,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
                           ("image", tgt_image), ("audio_loop", tgt_loop),
                           ("audio_keep", tgt_keep),
                           ("audio_levels", tgt_levels),
+                          ("audio_eq", tgt_eq),
                           (_VARIANT_KEY, tgt_variants)):
         if current:
             tgt[kind] = current

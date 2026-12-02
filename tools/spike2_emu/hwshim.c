@@ -14974,95 +14974,121 @@ static int nbb_is_block(const unsigned char *b)
     return nbb_check(b) == (b[64] | ((unsigned)b[65] << 8));
 }
 
-/* PAD-1770: THE TOPPER KONG BOARD COMES CALIBRATED, as a real one does.
+/* PAD-1776: A KONG BOARD LEAVES THE FACTORY CALIBRATED.
  *
- * The game checks the topper's block about 30 s after boot (0x71b50 on
- * king_kong_le 1.01). It wants byte 0 = 2 (the topper's block version,
- * 0x74fc0), bytes 1..3 "SKK" and the halfword at 10 = the byte sum of 4..9
- * XOR 0x93d3 (0xa84ec). A block that fails is WIPED: the game stores 64 zero
- * bytes (a reflash of the board, 0x6d6ec), sets KONG MECH TOPPER DISABLED
- * (adjustment 424) and resets the five topper limits to their defaults. The
- * zeros fail the same check, so a board that starts blank is wiped again at
- * every boot, and its topper Kong is switched off every time. A real topper
- * leaves the factory with a valid block (the game takes a new topper's limits
- * from it, 0x71cc8), so a blank one never happens on a machine.
+ * A real King Kong's Kong SPI boards are calibrated at the factory, so the
+ * service menu's Factory Calibration screens read "Calibrated ...". The rig's
+ * boards start blank, and nothing on the rig can ever fill them: the game's
+ * own menu Write is thrown away before it reaches the board (PAD-1771, see
+ * nbb_take_cfg). So every boot read NOT SET. A board with no valid
+ * calibration now starts with the one a factory board would have, built from
+ * the game's own default limits.
  *
- * So a King Kong rig's topper board (node 13, "Topper Kong SPI Board" on LE
- * and Pro) that holds no valid block gets the one the game would build from
- * its own defaults (0x6da34): 02 'S' 'K' 'K', then the body centre (adj 432)
- * and the four arm limits (426..429), 96 75 134 95 58 on LE and Pro 1.01,
- * then 0 and the check halfword. Calibrating the topper in the service menu
- * still writes its own block over it, and that is kept as before. */
-static int nbb_kong_topper(unsigned nid)
-{
-    const char *g = getenv("PAD_GAME");
-    return nid == 13 && g && strncmp(g, "king_kong", 9) == 0;
-}
+ * The calibration is the first 12 bytes of the 64-byte block, as the game
+ * checks it (0xa84ec on king_kong_le 1.01) and builds it (0x6da40, topper):
+ *   [0]     mech id: 1 the playfield Kong (node 10), 2 the topper (node 13)
+ *   [1..3]  'S' 'K' 'K'
+ *   [4..9]  six limit bytes, in the order of the adjustments below
+ *   [10,11] check, little-endian: the byte sum of [4..9] XOR 0x93d3
+ * The rest of the block is zero. The limits are the adjustments' defaults
+ * in the game's table (0x8212a4 on LE 1.01, 0x8112e4 on Pro 1.01; the same
+ * values on both):
+ *   node 10: 422 body CW 124, 423 body CCW 225, 418 R arm lower 155,
+ *            419 R arm upper 181, 420 L arm lower 180, 421 L arm upper 111
+ *   node 13: 432 body center 96, 426 R arm lower 75, 427 R arm upper 134,
+ *            428 L arm lower 95, 429 L arm upper 58, then a zero byte
+ * A saved block that holds a valid calibration always wins; a blank one (the
+ * all-zero block the game writes back from a blank board) does not count.
+ * PAD_NB_FACTORY=0 starts the boards blank again. */
+static const struct {
+    unsigned char nid, mech, lim[6];
+} nbb_factory_tab[] = {
+    { 10, 1, { 124, 225, 155, 181, 180, 111 } },
+    { 13, 2, {  96,  75, 134,  95,  58,   0 } },
+};
+#define NBB_FACTORY_N (sizeof nbb_factory_tab / sizeof nbb_factory_tab[0])
 
-static int nbb_kong_valid(const unsigned char *b)
+/* Does this block hold a calibration the game would take (0xa84ec)? */
+static int nbb_calibrated(const unsigned char *b, unsigned mech)
 {
     unsigned s = 0, k;
-    for (k = 4; k < 10; k++) s = (s + b[k]) & 0xffffu;
-    return b[0] == 2 && b[1] == 'S' && b[2] == 'K' && b[3] == 'K' &&
-           (b[10] | ((unsigned)b[11] << 8)) == (s ^ 0x93d3u);
+    for (k = 4; k < 10; k++) s += b[k];
+    return b[0] == mech && b[1] == 'S' && b[2] == 'K' && b[3] == 'K' &&
+           (b[10] | ((unsigned)b[11] << 8)) == ((s & 0xffffu) ^ 0x93d3u);
 }
 
+/* Fill node nid's block with the factory calibration, if it is a Kong board
+ * on King Kong and holds no valid calibration yet. */
 static void nbb_factory(unsigned nid)
 {
-    static const unsigned char lim[5] = { 96, 75, 134, 95, 58 };
-    unsigned char *b;
-    unsigned k, s = 0, c;
+    const char *g = getenv("PAD_GAME"), *e = getenv("PAD_NB_FACTORY");
+    unsigned i, k, s = 0, c;
+    unsigned char *b = nbc[nid].cfg;
     char m[200];
-    if (!nbb_kong_topper(nid) || (nbc[nid].have && nbb_kong_valid(nbc[nid].cfg)))
-        return;
-    b = nbc[nid].cfg;
+    if (e && e[0] == '0') return;
+    if (!g || strncmp(g, "king_kong", 9)) return;
+    for (i = 0; i < NBB_FACTORY_N; i++)
+        if (nbb_factory_tab[i].nid == nid) break;
+    if (i == NBB_FACTORY_N) return;
+    if (nbc[nid].have && nbb_calibrated(b, nbb_factory_tab[i].mech)) return;
     for (k = 0; k < 66; k++) b[k] = 0;
-    b[0] = 2; b[1] = 'S'; b[2] = 'K'; b[3] = 'K';
-    for (k = 0; k < 5; k++) b[4 + k] = lim[k];
-    for (k = 4; k < 10; k++) s = (s + b[k]) & 0xffffu;
-    s ^= 0x93d3u;
-    b[10] = (unsigned char)s;
-    b[11] = (unsigned char)(s >> 8);
+    b[0] = nbb_factory_tab[i].mech;
+    b[1] = 'S'; b[2] = 'K'; b[3] = 'K';
+    for (k = 0; k < 6; k++) {
+        b[4 + k] = nbb_factory_tab[i].lim[k];
+        s += b[4 + k];
+    }
+    c = (s & 0xffffu) ^ 0x93d3u;
+    b[10] = (unsigned char)c;
+    b[11] = (unsigned char)(c >> 8);
     c = nbb_check(b);
     b[64] = (unsigned char)c;
     b[65] = (unsigned char)(c >> 8);
-    snprintf(m, sizeof m, "[nbcfg] node %u: %s, so it answers with the"
-             " factory topper Kong block (default limits)\n", nid,
-             nbc[nid].have ? "its saved block is blank" : "no saved block");
-    logmsg(m);
     nbc[nid].have = 1;
+    snprintf(m, sizeof m, "[nbcfg] node %u: no calibration on the board,"
+             " starting with the factory one (%u %u %u %u %u %u)\n", nid,
+             b[4], b[5], b[6], b[7], b[8], b[9]);
+    logmsg(m);
 }
 
-/* The saved block, once per node per run. A file of the wrong size, or one
- * whose check word does not match, is not a block and is ignored. */
+static void nbb_load_file(unsigned nid);
+
+/* The saved block, once per node per run, then the factory calibration for a
+ * Kong board left without one (nbb_factory). */
 static void nbb_load(unsigned nid)
+{
+    if (nid >= 64 || nbc[nid].loaded) return;
+    nbc[nid].loaded = 1;
+    nbb_load_file(nid);
+    nbb_factory(nid);
+}
+
+/* A file of the wrong size, or one whose check word does not match, is not a
+ * block and is ignored. */
+static void nbb_load_file(unsigned nid)
 {
     int fd;
     long r;
     unsigned long got = 0;
     unsigned char b[66];
     char m[260];
-    if (nid >= 64 || nbc[nid].loaded) return;
-    nbc[nid].loaded = 1;
     io_init();
     fd = real_open(nbb_path(nid), 0, 0);
-    if (fd >= 0) {
-        while (got < 66 && (r = real_read(fd, b + got, 66 - got)) > 0)
-            got += (unsigned long)r;
-        real_close(fd);
-        if (got != 66 || !nbb_is_block(b)) {
-            snprintf(m, sizeof m, "[nbcfg] node %u: %s is not a config block,"
-                     " ignored\n", nid, nbb_path(nid));
-            logmsg(m);
-        } else {
-            for (got = 0; got < 66; got++) nbc[nid].cfg[got] = b[got];
-            nbc[nid].have = 1;
-            snprintf(m, sizeof m, "[nbcfg] node %u: config block loaded from"
-                     " %s\n", nid, nbb_path(nid));
-            logmsg(m);
-        }
+    if (fd < 0) return;
+    while (got < 66 && (r = real_read(fd, b + got, 66 - got)) > 0)
+        got += (unsigned long)r;
+    real_close(fd);
+    if (got != 66 || !nbb_is_block(b)) {
+        snprintf(m, sizeof m, "[nbcfg] node %u: %s is not a config block,"
+                 " ignored\n", nid, nbb_path(nid));
+        logmsg(m);
+        return;
     }
-    nbb_factory(nid);
+    for (got = 0; got < 66; got++) nbc[nid].cfg[got] = b[got];
+    nbc[nid].have = 1;
+    snprintf(m, sizeof m, "[nbcfg] node %u: config block loaded from %s\n",
+             nid, nbb_path(nid));
+    logmsg(m);
 }
 
 /* Where the image keeps the block: right after a 16-byte marker, the same
@@ -15074,7 +15100,17 @@ static const unsigned char nbb_mark[16] = {
 };
 
 /* After a flash write: once the block after the marker is all written,
- * take it and keep it. */
+ * take it and keep it.
+ *
+ * What the game flashes here is the block the board ALREADY had, not a new
+ * one (PAD-1771, king_kong_le 1.01, caught live in node 10's struct). The
+ * service menu's "Write Factory Calibration Data" builds the new block (mech
+ * id, 'SKK', the six limits, check word) into the node, and that starts a
+ * reflash. But the reflash routine (0x699194) first reads the board's block
+ * back with f2 and copies it OVER the new one before patching the image
+ * (0x699324). No bus command ever carries the new block. So a menu Write
+ * leaves this file as it was and the limits still read NOT SET. That is the
+ * game's own logic, not a fault here. */
 static void nbb_take_cfg(int s, unsigned lo, unsigned hi)
 {
     unsigned nid = nbb[s].nid, a, k;

@@ -1083,7 +1083,7 @@ def _process_ogg(path, original, keep_length):
 # Transcoding arbitrary input -> the original's container/codec
 # ---------------------------------------------------------------------------
 
-def transcode_to(src_path, dst_path, original_info):
+def transcode_to(src_path, dst_path, original_info, af=None):
     """Transcode *src_path* (any audio format ffmpeg understands) into
     *dst_path*, whose extension (.wav / .ogg) selects the output codec.
 
@@ -1095,6 +1095,9 @@ def transcode_to(src_path, dst_path, original_info):
     Requires ffmpeg.  The replace-audio flow uses this so users can drop
     in an .mp3 / .flac / .m4a and still get a file in the game's native
     format — they no longer have to pre-convert by hand.
+
+    *af*, when given, is an ffmpeg audio filter chain run on the way (the
+    sound's EQ, PAD-1774: :func:`core.audio_eq.filter_chain`).
     """
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -1102,6 +1105,8 @@ def transcode_to(src_path, dst_path, original_info):
 
     ext = os.path.splitext(dst_path)[1].lower()
     cmd = [ffmpeg, "-y", "-i", src_path]
+    if af:
+        cmd.extend(["-af", af])
 
     if original_info is not None and original_info.channels > 0:
         cmd.extend(["-ac", str(original_info.channels)])

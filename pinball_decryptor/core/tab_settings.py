@@ -26,7 +26,7 @@ SECTIONS = {
                "image_color_unlocked", "image_color_profiles",
                # Simon (2026-11-20): the themes are made on this tab, so its settings file carries them
                "scene_variants"),
-    "audio": ("audio", "audio_loop", "audio_keep", "audio_levels",
+    "audio": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq",
               "grow_keep_whole", "audio_trim", "audio_cut"),
     "video": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots",
               "video_trim", "video_no_conversion", "video_best_quality",

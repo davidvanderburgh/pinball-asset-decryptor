@@ -77,6 +77,7 @@
 .aud-cut b { color: #ff9d9d; }
 .aud-grow { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #7fd98a; pointer-events: none; }
 .aud-grow b { color: #9de8a6; }
+.aud-eq { position: absolute; top: 2px; right: 52px; font: 600 11px var(--sans); color: #ffd27a; }
 .aud-gain { position: absolute; top: 2px; right: 6px; font: 600 11px var(--sans); color: #9dd7ff; pointer-events: none; }
 .aud-head { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid #ffffff; pointer-events: none; box-shadow: 0 0 4px rgba(0,0,0,.6); }
 .aud-transport { gap: 8px; flex-wrap: wrap; min-height: 30px; }

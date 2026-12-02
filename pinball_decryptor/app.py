@@ -5689,9 +5689,13 @@ class App:
             f"Applying {len(assignments)} audio replacement(s) to the "
             f"assets folder...", "info"))
         try:
+            # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
+            from .core import staged_changes as _sc
+            eqs = (_sc.load(assets_dir) or {}).get("audio_eq") or {}
             staged, failures = stage_replacements(
                 slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
-                assets_dir=assets_dir, keep_full_rels=keep_full)
+                assets_dir=assets_dir, keep_full_rels=keep_full,
+                eq_by_rel=eqs)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."

@@ -240,6 +240,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.multiimage" \
     --hidden-import "pinball_decryptor.plugins.stern.card_size" \
     --hidden-import "pinball_decryptor.plugins.stern.bank_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.bank_reuse" \
     --hidden-import "pinball_decryptor.plugins.stern.bank_songs" \
     --hidden-import "pinball_decryptor.plugins.stern.cabinet_buttons" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_meters" \

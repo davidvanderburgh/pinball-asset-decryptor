@@ -7,7 +7,8 @@ record of the card PAD wrote. This reads such a zip:
 
 * :func:`read_logs` - the games in it (when, how long, the scores), the card it ran, the mode files, the settings;
 * :func:`build_recording` - one game as a recording folder in runrec.py's form (run.json, nvram/, switches.log),
-  which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine``;
+  which the rig's replayrun.sh boots on a rig of its own and hands swreplay.py ``--machine`` - or, for a game
+  played on a Spike 3 machine (PAD-1804, :func:`platform_of`), tools/spike3_emu/s3replay.sh and s3replay.py;
 * :func:`divergence` - where the replay's mode log and scores part from the machine's.
 
 The machine's own random numbers are not in the trace: a replay feeds the same switches at the same game times, and
@@ -35,6 +36,8 @@ START = re.compile(r"^\[trace\] (\d+) ms game (\d+) start at (-?\d+) - (\S+) (\S
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
+#: PAD-1804: where each switch comes in on the machine, board and bit - only Spike 3's runtime writes it
+SWMAP = "[swmap] "
 LOGLINE = re.compile(r"^\s*(\d+) \[([^\]]*)\] (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
@@ -161,6 +164,13 @@ def why_no_games(logs):
     return "These logs have no games in them. The machine needs PAD's modes on its card to record its games."
 
 
+def platform_of(game):
+    """``"spike3"`` for a game played on a Spike 3 machine, else ``"spike2"``. Spike 3's runtime writes a
+    ``[swmap]`` line at each game's start (its rig sets switches by board and bit, so the trace says where each one
+    comes in); Spike 2's never does."""
+    return "spike3" if any(line.startswith(SWMAP) for line in game.lines) else "spike2"
+
+
 def _norm_version(v):
     return re.sub(r"[^0-9a-z]+", "_", str(v).lower()).strip("_")
 
@@ -172,9 +182,10 @@ def card_candidates(logs, game, also=()):
     seen, out = set(), []
     srcs = [r.get("source") for r in (logs.build or {}).get("images") or () if isinstance(r, dict)]
     for p in list(srcs) + list(also):
-        if not p or p in seen:
+        key = os.path.normcase(os.path.normpath(str(p))) if p else None
+        if not p or key in seen:        # the same image named two ways ("D:/x/y.raw", "D:/x\y.raw") is one card
             continue
-        seen.add(p)
+        seen.add(key)
         base = os.path.basename(str(p)).lower()
         if base.startswith(want_t) and want_v in _norm_version(base) and os.path.isfile(p):
             out.append(p)
@@ -215,8 +226,11 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
     """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
     run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), switches.log (the game's trace)
     and machine_mode.log (the machine's mode log of it). *card_wsl*: the card image, as the rig's distro names it.
-    *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own."""
+    *modes_dir*: a stage of modes to install (pad_mode.so, game.port); a card PAD wrote carries its own.
+    run.json's ``platform`` says which rig replays it (:func:`platform_of`): Spike 3's s3replay.sh puts the
+    settings in the slot's /data and loads the stage's .so itself, so its env names no PAD_MODE_SO."""
     title = game.title
+    platform = platform_of(game)
     nv = {}
     if logs.settings:
         with zipfile.ZipFile(logs.path) as z:
@@ -235,13 +249,19 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
             with open(p, "wb") as f:
                 f.write(data)
         nvram["nv/" + title] = _sha1_tree(nv)
+        if platform == "spike3":
+            # PAD-1804: the machine's own tar as well - Spike 3's settings files carry modes (setuid, group read,
+            # root's) the game reads as "this record is whole"; a copy through Windows loses them and the game boots
+            # as a new machine, its first-boot GAME SETUP screen in the way. s3replay.sh unpacks this one as root.
+            with open(os.path.join(dest, "nvram", SETTINGS_TAR), "wb") as f:
+                f.write(raw)
     with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(game.lines) + "\n")
     part = mode_log_part(logs.mode_log, game)
     with open(os.path.join(dest, "machine_mode.log"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines("%8d [%s] %s\n" % e for e in part)
     info = collections.OrderedDict([
-        ("version", 1), ("game", title), ("boot", "machine"), ("started", game.started),
+        ("version", 1), ("game", title), ("boot", "machine"), ("platform", platform), ("started", game.started),
         ("started_text", game.label()), ("host", None), ("slot", None), ("label", "machine"), ("root", None),
         ("card", dict(path=card_wsl, size=card_size, mtime=None)), ("nvram", nvram), ("logs", []),
         ("env", {"PAD_CARD": card_wsl}),
@@ -259,7 +279,8 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
                 shutil.copy2(os.path.join(modes_dir, n), os.path.join(dest, "modes", n))
                 names.append(n)
         info["modes"] = names
-        info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
+        if platform == "spike2":
+            info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return dest
@@ -273,7 +294,15 @@ _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
                     r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
 
 
+#: PAD-1804: a game's first mode lines say how the machine stood before it - the last game's score still up or not.
+#: The replay boots with the settings grabbed AFTER the game (its score still up), so that part is not compared.
+_GAME_BEFORE = re.compile(r"^game: in_game 0 -> 1, player \d+ -> (\d+), player (\d+) score (?:not )?0 -> ")
+_NEW_GAME_WHY = re.compile(r"^new game \([^)]*\)")
+
+
 def _norm(text):
+    text = _GAME_BEFORE.sub(r"game: in_game 0 -> 1, player \1, player \2 score -> ", text)
+    text = _NEW_GAME_WHY.sub("new game", text)
     text = re.sub(r"0x[0-9a-fA-F]+", "0x_", text)
     return re.sub(r"\b\d{6,}\b", "N", text)       # clocks and addresses; scores and counts stay
 
@@ -283,6 +312,56 @@ def _events(part, start_ms):
             for ms, tag, text in part if not _NOISE.search(text)]
 
 
+def _compare(a, b):
+    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part."""
+    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
+    same = sum(blk.size for blk in sm.get_matching_blocks())
+    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None,
+               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
+    if first:
+        _tag, i1, i2, j1, j2 = first
+        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
+        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
+                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    return out
+
+
+#: while a replay plays, a difference newer than this is not called a parting yet: the replay's game logs a line a
+#: tick or two after the machine's time, and the copy of its log lags by up to a second (PAD-1807)
+LIVE_SETTLE_MS = 1500
+
+
+def live(machine_part, machine_start_ms, replay_boot, replay_start_ms, upto_ms, settle_ms=LIVE_SETTLE_MS):
+    """The two mode logs so far, while a replay plays (PAD-1807): a dict like :func:`divergence`'s, without scores.
+
+    *machine_part*: the machine's mode log of the game (:func:`mode_log_part`), *machine_start_ms* its game's start.
+    *replay_boot*: ``[(ms, tag, text)]`` of the replay rig's mode log, this boot's lines; *replay_start_ms*: the
+    machine game's start on the rig's clock (its start plus swreplay's ``shift``). *upto_ms*: how far into the game
+    the replay is. Both sides are shown up to there; a parting is only said once it is *settle_ms* old."""
+    a = [e for e in _events(machine_part, machine_start_ms) if e[0] <= upto_ms]
+    b = [e for e in _events([e for e in replay_boot if e[0] >= replay_start_ms], replay_start_ms) if e[0] <= upto_ms]
+    out = _compare(a, b)
+    p = out["parted"]
+    if p and p["at_ms"] > upto_ms - settle_ms:
+        out["parted"] = None
+    if out["parted"] is None:
+        n = out["same_lines"]
+        out["text"] = ("So far the two mode logs match, %d line%s." % (n, "" if n == 1 else "s") if n
+                       else "Nothing to compare yet.")
+    elif not a:
+        out["text"] = ("So far only the replay has logged, from %.1f s into the game."
+                       % (out["parted"]["at_ms"] / 1000.0))
+    elif out["parted"]["machine_index"] >= len(a):
+        out["text"] = ("So far the replay has all %d of the machine's lines, and more from %.1f s into the game."
+                       % (len(a), out["parted"]["at_ms"] / 1000.0))
+    else:
+        n = out["parted"]["machine_index"]
+        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game."
+                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0))
+    return out
+
+
 def divergence(machine_part, machine_game, replay_part, replay_game):
     """Where the replay parted from the machine: a dict the Emulate tab shows.
 
@@ -290,16 +369,8 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     :class:`Game` (the replay rig records its own trace), *replay_game* None when the replay recorded none."""
     a = _events(machine_part, machine_game.start_ms)
     b = _events(replay_part, replay_game.start_ms) if replay_game else []
-    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
-    same = sum(blk.size for blk in sm.get_matching_blocks())
-    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
-    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None, scores=[],
-               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
-    if first:
-        _tag, i1, i2, j1, j2 = first
-        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
-        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
-                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    out = _compare(a, b)
+    out["scores"] = []
     # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
     # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
     def steps(game):
@@ -325,7 +396,10 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if div["parted"] is None:
+    if div["parted"] is not None and not div["machine_lines"]:
+        said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
+                    % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
+    elif div["parted"] is None:
         said.append("The replay's mode log matches the machine's, all %d lines." % div["machine_lines"])
     elif div["parted"]["machine_index"] >= div["machine_lines"]:
         said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."

@@ -175,3 +175,31 @@ def test_the_runtime_points_the_carrier_at_a_banked_sounds_sid():
     assert "if (acl.sid[k]) pm_sound_sid(acl.request, 0);" in stop
     look = rt[rt.index("static int acl_lookup(pm_reg *r)\n{"):rt.index("static void acl_sound_arm(void)\n{")]
     assert "acl.sid[w]" in look            # a banked sound's record is never swapped in
+
+
+def test_the_memory_meter_counts_the_attract_sounds_as_the_write_builds_them(tmp_path):
+    """The owner's meter read 2,040 of 2,182 MB while the Write refused: it left the attract items' songs out."""
+    import wave
+    from pinball_decryptor.core.audio import AudioInfo
+    from pinball_decryptor.plugins.stern import attract_items as AI
+    from pinball_decryptor.plugins.stern import memory_budget as MB
+    from pinball_decryptor.webui.tabs.audio import _memory_estimate
+    songs = []
+    for n in ("a", "b"):
+        p = tmp_path / ("%s.wav" % n)
+        with wave.open(str(p), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(bytes(4 * 44100 * 10))         # 10 s of stereo
+        songs.append(str(p))
+    rec = AI.Record()
+    rec.code = "LLRR"
+    for text, secs, song in (("ONE", 3, songs[0]), ("TWO", 5, songs[1]), ("THREE", 3, songs[0])):
+        rec.code_items.append(AI.Item("text", AI.CODE_ENTRY, "after", text=text, seconds=secs, sound=song))
+    AI.save(str(tmp_path), rec)
+    slots = [("audio/idx0001.wav", "x", AudioInfo("x", "pcm", 2, 44100, 16, 10.0))]
+    est = _memory_estimate(str(tmp_path), slots, {}, {}, {}, {}, [])
+    # each cut to its card's time, mono as the carrier plays it; ONE and THREE share one record
+    assert sum(est["banks"]) == MB.pcm_bytes(3, 1) + MB.pcm_bytes(5, 1)
+    assert est["image"] == MB.pcm_bytes(10, 2)

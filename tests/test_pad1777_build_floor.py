@@ -130,3 +130,40 @@ def test_the_copy_script_looks_up_each_file_without_a_tool_of_its_own():
     s = ext4_grow._pinned_script(1 << 20, jobs[:1], "/x/card.raw", 1700000000)
     assert "new=$(stat -c%s /src/x0)" in s
 
+
+# -- one look at the game's resolver for every bank of a build ----------------------
+
+def test_every_bank_of_a_build_shares_one_resolver_probe(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import bank_build as BB
+    from pinball_decryptor.plugins.stern.spike2 import emulator, sfx_names
+    boots = []
+
+    class Emu:
+        VF2_VA = 0
+        mu = type("mu", (), {"mem_read": staticmethod(lambda va, n: b"\x07" * n)})
+
+        def __init__(self, gr, img):
+            boots.append(gr)
+
+        def boot(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(emulator, "Spike2Emu", Emu)
+    monkeypatch.setattr(sfx_names, "_find_resolver", lambda emu: (0x1000, 0x2000))
+    monkeypatch.setattr(BB, "resolver_rule", lambda emu, r, o, img: (0x2a6, 0))
+    monkeypatch.setattr(BB, "_TABLE_PROBES", {})
+    gr, img = tmp_path / "game", tmp_path / "image.bin"
+    gr.write_bytes(b"g")
+    img.write_bytes(b"i")
+    for _bank in range(31):
+        got = BB._table_probe(str(gr), str(img), 16)
+    assert len(boots) == 1 and got == (0x1000, 0x2000, 0x2a6, 0, b"\x07" * 16)
+    img.write_bytes(b"i2")                           # a new image.bin: looked at again
+    BB._table_probe(str(gr), str(img), 16)
+    assert len(boots) == 2
+    BB._table_probe(str(tmp_path / "gone"), str(img), 16)   # never kept unstamped
+    BB._table_probe(str(tmp_path / "gone"), str(img), 16)
+    assert len(boots) == 4

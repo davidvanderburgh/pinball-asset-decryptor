@@ -1583,6 +1583,8 @@ static void cr_on_signal(int sig, void *info, void *ucv)
     const unsigned long *g = CR_REGS(ucv);
     unsigned long calls[CR_CALLS], at;
     int code = si ? si[2] : 0, sent = code <= 0, n, k, whose, tries, slot;
+    /* abort(), raise() or a kill of its own pid: the game stopped itself (an assert, a check that failed) */
+    int self = sent && si && si[CR_SI_PID] == (int)syscall(CR_SYS_GETPID);
     long tid = syscall(CR_SYS_GETTID), t = cr_now();
     struct cr_w w;
     char path[48];
@@ -1604,7 +1606,10 @@ static void cr_on_signal(int sig, void *info, void *ucv)
             cr_s(&w, "\ntime: "); cr_d(&w, t);
             cr_s(&w, "\nwhen: "); cr_date(&w, t);
             cr_s(&w, "\nsummary: "); cr_s(&w, cr_signame(sig));
-            if (sent) {
+            if (self) {
+                cr_s(&w, ": the game stopped itself on purpose (abort or a failed check), from ");
+                cr_s(&w, whose == CR_GAME ? "its own code" : cr_kind_words[whose]);
+            } else if (sent) {
                 cr_s(&w, " sent by another program, not a fault; the game was in ");
                 cr_s(&w, whose == CR_GAME ? "its own code" : cr_kind_words[whose]);
             } else {
@@ -1621,7 +1626,10 @@ static void cr_on_signal(int sig, void *info, void *ucv)
             cr_s(&w, ", code "); cr_d(&w, code);
             if (!sent && (sig == 11 || sig == 7)) { cr_s(&w, ", address "); cr_x(&w, g[CR_FA]); }
             cr_s(&w, "\nsent by: ");
-            if (sent) {
+            if (self) {
+                cr_s(&w, "the game itself");
+                cr_s(&w, code == -6 ? " (abort or raise)" : code == 0 ? " (kill)" : "");
+            } else if (sent) {
                 char sp[40], sb[40];
                 struct cr_w pw;
                 int sn;
@@ -1642,7 +1650,8 @@ static void cr_on_signal(int sig, void *info, void *ucv)
                 cr_s(&w, "the processor (a fault in the code)");
             }
             cr_s(&w, "\nwhose: ");
-            if (sent) cr_s(&w, "nobody's code failed: the signal came from outside. The game was in ");
+            if (self) cr_s(&w, "the game chose to stop, from ");
+            else if (sent) cr_s(&w, "nobody's code failed: the signal came from outside. The game was in ");
             cr_s(&w, sent && whose == CR_GAME ? "its own code" : cr_kind_words[whose]);
             {
                 int i = cr_find(at), len;
@@ -1845,7 +1854,8 @@ static void *cr_watch(void *arg)
          * thread with it. Not a hang: the tick's clock starts again from now. */
         if (now - prev > 1500 && !hung) last_ms = now;
         prev = now;
-        if (++beat % 8 == 0) cr_handlers();
+        /* the game sets its own crash handlers as it starts: ours are put back first within 250 ms then, every 2 s after */
+        if (++beat % 8 == 0 || beat < 120) cr_handlers();
         if (cr_ticks != last) {
             if (hung) cr_hang_over(now - last_ms);
             hung = 0;
@@ -2010,27 +2020,40 @@ static void cr_arm(void)
     cr_started_line[k] = 0;
 }
 
-/* PAD's mode runtime, from its constructor: what only it knows, and the line above for its log */
-__attribute__((visibility("default"))) void pad_rec_crash_feed(const struct pad_rec_feed *f)
+/* at load: in the game, and only there, the crash records are armed (a shell the game starts gets the preload too).
+ * Once, from whichever comes first: this library's constructor, or the mode runtime's feed from its own (on Spike 3
+ * the mode library's constructor runs before ours). */
+static void cr_load_once(void)
 {
-    if (!f || f->size < sizeof *f) return;
-    cr_feed = f;
-    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
-    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
-}
-
 #ifndef PADREC_TEST
-/* at load: in the game, and only there, the crash records are armed (a shell the game starts gets the preload too) */
-__attribute__((constructor)) static void rec_load(void)
-{
+    static int loaded;
     long n;
     int k, b = 0;
+    if (loaded) return;
+    loaded = 1;
     resolve();
     n = cr_readlink("/proc/self/exe", cr_exe, sizeof cr_exe - 1);
     if (n <= 0) return;
     cr_exe[n] = 0;
     for (k = 0; k < n; k++) if (cr_exe[k] == '/') b = k + 1;
     if (cr_eq(cr_exe + b, "game")) cr_arm();
+#endif
+}
+
+/* PAD's mode runtime, from its constructor: what only it knows, and the line above for its log */
+__attribute__((visibility("default"))) void pad_rec_crash_feed(const struct pad_rec_feed *f)
+{
+    if (!f || f->size < sizeof *f) return;
+    cr_load_once();
+    cr_feed = f;
+    if (cr_started_line[0]) cr_say(cr_started_line, "", "");
+    else if (!cr_on) cr_say("crash records: off in the flight recorder (an older mode library keeps them)", "", "");
+}
+
+#ifndef PADREC_TEST
+__attribute__((constructor)) static void rec_load(void)
+{
+    cr_load_once();
 }
 #endif
 

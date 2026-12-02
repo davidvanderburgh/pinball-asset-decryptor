@@ -57,6 +57,8 @@ static volatile int att_live;                            /* PAD-641's, not under
 static volatile int gms_live;                            /* PAD-945's, not under test here */
 static volatile int sg_hide;                             /* PAD-1656's screen game, not under test here */
 static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract flipper code, not under test here */
+static volatile unsigned hl_sw;                          /* PAD-1789's health numbers, not under test here */
+static void trace_edge(unsigned id, unsigned closed) { (void)id; (void)closed; }   /* PAD-1786's input trace, not under test here */
 @EDGE@
 static void btn_edge(unsigned id, unsigned level, unsigned polarity) {}   /* PAD-1403's, not under test here */
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) {}

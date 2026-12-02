@@ -110,6 +110,8 @@ static struct {                                  /* the runtime's own: the switc
 static int coop_hides(unsigned id) { return 0; } /* no hider wants a switch here */
 static volatile int btn_hide_n, sg_hide;
 static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract flipper code, not under test here */
+static volatile unsigned hl_sw;                          /* PAD-1789's health numbers, not under test here */
+static void trace_edge(unsigned id, unsigned closed) { (void)id; (void)closed; }   /* PAD-1786's input trace, not under test here */
 static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) {}
 struct site { char name[40]; pm_addr addr; unsigned w0, w1; int ok; };
 static struct site *site(const char *n) { (void)n; return 0; }   /* Spike 2's drain: not on this path */

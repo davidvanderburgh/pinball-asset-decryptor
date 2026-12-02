@@ -451,6 +451,35 @@ rm -rf "$t"
                                 "opted out"]
 
 
+def test_a_session_cannot_stop_a_run_nobody_locked():
+    """PAD-1779: a cleanup script ran killgame.sh with no PAD_SLOT, which is
+    rig 0, while David's own run was up there. His runs hold no lock (no label
+    to name), so `use` read the slot as free, took it, and the stop went
+    ahead. A run up under another label - or none - is somebody's."""
+    rc, out, err = _sh(_BOARD + _OLD + r'''
+mkdir -p "$PAD_BOARD"
+run() { printf '{"emu":"spike2","slot":%s,"game":"kong_le","label":"%s","started":1}\n' "$1" "$2" > "$PAD_BOARD/slot-$1.run"; }
+run 0 ""
+L use 0 PAD-1770 stop 2>"$t/why" || echo "david's run: refused"
+[ -f "$PAD_BOARD/slot-0.lock" ] || echo "no lock taken"
+u() { PAD_LABEL=$1 bash -c '. "$0/padpath.sh"; pad_slot_use stop' "$t/rig"; }
+u PAD-1770 2>/dev/null || echo "no PAD_SLOT: refused"
+env -u PAD_LABEL -u PAD_TICKET bash -c '. "$0/padpath.sh"; pad_slot_use stop && echo "david himself: as before"' "$t/rig"
+run 3 PAD-231
+L use 3 PAD-232 stop 2>/dev/null || echo "another ticket's unlocked run: refused"
+L use 3 PAD-231 stop 2>/dev/null && echo "its own run: taken"
+run 2 PAD-226; old "$PAD_BOARD/slot-2.run"
+L use 2 PAD-232 stop 2>/dev/null && echo "a run that stopped beating: taken"
+tail -1 "$t/why" >&2
+rm -rf "$t"
+''')
+    assert out.splitlines() == [
+        "david's run: refused", "no lock taken", "no PAD_SLOT: refused",
+        "david himself: as before", "another ticket's unlocked run: refused",
+        "its own run: taken", "a run that stopped beating: taken"], err
+    assert "slot 0 has David's own run (or the app's) up" in err, err
+
+
 def test_a_test_never_writes_the_real_board():
     """Under pytest with no board of its own, pad_slot_use does nothing - a
     ticket worktree's tests would otherwise take rigs on the developer's board."""

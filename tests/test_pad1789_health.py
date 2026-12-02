@@ -196,7 +196,8 @@ def test_the_recorder_counts_become_rows():
     line = ("s 1700000000 up=60 coils=40/120/3 coil=9.5:12,8.3:9 edges=812 faults=2/5 rec=0/0/0/88 bus=300 "
             "disk=/:1/2")
     rows = dict(mc.parse_status("health %s\n" % line))
-    assert rows["Coils"].startswith("40 fires since the game started, and 120 by a switch")
+    assert rows["Coils"].startswith("160 fires since the game started. Fired most:")   # PAD-1820: 40 + 120 by rule
+    assert rows["Coils"].endswith("flippers, slingshots and pop bumpers, are not counted.")
     assert "board 9 coil 5 (12), board 8 coil 3 (9)" in rows["Coils"]
     assert rows["Switch changes"] == "812 since the game started"
     assert rows["Board faults"] == "2 board faults and 5 resent commands since the game started"
@@ -213,7 +214,8 @@ def test_a_card_without_modes_shows_the_recorder_status_file():
     text = ("rec format 1\nrec lost_bytes 2048\nrec dropped_records 1\nrec coil_fires 7\nrec coil_rules 0\n"
             "rec coil_offs 0\nrec switch_edges 3\nrec faults 0\nrec retries 0\nrec coil_top 4.1:7\n")
     rows = dict(mc.parse_status(text))
-    assert rows["Coils"] == "7 fires since the game started. Fired most: board 4 coil 1 (7)."
+    assert rows["Coils"] == ("7 fires since the game started. Fired most: board 4 coil 1 (7). Coils a switch fires on "
+                             "its own, like the flippers, slingshots and pop bumpers, are not counted.")
     assert rows["Board faults"] == "None since the game started"
     assert rows["Flight recorder"] == "Missed 2.0 KB of board traffic and 1 record"
 
@@ -241,3 +243,40 @@ def test_the_recorder_rows_come_before_what_sampling_costs():
                                                                     "rec=0/0/0/1 bus=2 disk=")
     names = [r[0] for r in mc.parse_status(text)]
     assert "Coils" in names and names.index("Coils") < names.index("Taking these numbers")
+
+
+# PAD-1820: the no-modes fallback on the rig. Godzilla LE 1.16 with the flight recorder and no mode library
+# (LD_PRELOAD=/run/pad-rec.so:/lib/hwshim.so), the app's STATUS script run inside the game's root with the card's
+# own shell after a game and six slingshot presses. This is what it answered (no health lines: no runtime). The
+# emulator's own coil counters read 25 fires, 49 offs, 1 by rule at the flush, the same as the recorder.
+RIG_NO_MODES = """game godzilla_le/game
+system SPIKE v2.7.0
+up 54294
+rec format 1
+rec ms 205425
+rec bus_bytes 3707440
+rec lost_bytes 0
+rec dropped_records 0
+rec throttled 53544
+rec copy_us 5997487
+rec thread_us 578960
+rec written_bytes 26464
+rec writes 4
+rec coil_fires 25
+rec coil_rules 1
+rec coil_offs 49
+rec switch_edges 95
+rec faults 0
+rec retries 0
+rec coil_top 1.0:4,8.1:3,1.2:2,8.4:2,9.2:2
+"""
+
+
+def test_the_rig_without_modes_shows_the_recorder_totals():
+    rows = dict(mc.parse_status(RIG_NO_MODES))
+    assert rows["Coils"] == ("26 fires since the game started. Fired most: board 1 coil 0 (4), board 8 coil 1 (3), "
+                             "board 1 coil 2 (2), board 8 coil 4 (2), board 9 coil 2 (2). Coils a switch fires on its "
+                             "own, like the flippers, slingshots and pop bumpers, are not counted.")
+    assert rows["Switch changes"] == "95 since the game started"
+    assert rows["Board faults"] == "None since the game started"
+    assert rows["Flight recorder"] == "Nothing missed"

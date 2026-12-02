@@ -788,7 +788,10 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if div["parted"] is not None and not div["machine_lines"]:
+    if not div["machine_lines"] and not div["replay_lines"]:
+        # PAD-1816: logs from a mode runtime older than v1.696 (or no mode card) have no game events at all
+        said.append("Neither mode log has lines from the game, so only the scores are compared.")
+    elif div["parted"] is not None and not div["machine_lines"]:
         said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
                     % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
     elif div["parted"] is None:

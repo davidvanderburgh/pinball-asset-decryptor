@@ -283,6 +283,15 @@ def test_summary_when_the_machine_logged_nothing_in_the_game():
                                     "from 0.2 s into it.")
 
 
+def test_summary_when_neither_log_has_game_lines():
+    """PAD-1816: logs from a runtime that logged nothing with no modes: say only the scores are compared, never
+    "matches, all 0 lines"."""
+    g = mr.games_in(TRACE_OLD)[0]
+    s = mr.summary(mr.divergence([], g, [], g))
+    assert s.startswith("Neither mode log has lines from the game, so only the scores are compared.")
+    assert "all 0 lines" not in s
+
+
 def _chip_copy(known):
     """The runtime's /dump/pad_nvram: 65536 chip bytes, then one bit per byte saying it is known."""
     mem, bits = bytearray(b"\xff" * mr.CHIP_SIZE), bytearray(mr.CHIP_SIZE // 8)

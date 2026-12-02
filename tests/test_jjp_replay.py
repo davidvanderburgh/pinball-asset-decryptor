@@ -202,3 +202,16 @@ def test_the_runner_boots_hidden_muted_and_puts_the_rigs_settings_back():
     rg = open(os.path.join(EMU, "run_game.sh"), encoding="utf-8").read()
     assert "JJP_PERM_SEED" in rg and '[ -f "$PERM_SAVE" ] || tar cf' in rg
     assert 'pad_input_trace.log"' in rg          # a replay's trace is its own
+
+
+def test_a_title_with_no_modes_still_logs_the_games_events():
+    """PAD-1816: with no mode files the runtime still logs the game's state, balls and balls in play (the lines a
+    replay compares), read off the game's getters each frame and nothing installed in the game."""
+    src = open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read()
+    assert "if (!npm && !nst) { watch_only(); return NULL; }" in src
+    body = src[src.index("static void watch_only(void)"):src.index("static void *installer(void *arg)")]
+    for touch in ("hook_add", "install_hold", "install_rules", "wrappers", "installed = 1", "resolve_coils"):
+        assert touch not in body, touch
+    assert "watching = 1;" in body and "state_get = " in body and "balls_in_play = " in body
+    flip = src[src.index("void al_flip_display(void)"):src.index("static void hook_crashes(int chain);")]
+    assert "} else if (watching) {" in flip and "per_frame();" in flip.split("} else if (watching) {")[1]

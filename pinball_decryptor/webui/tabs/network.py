@@ -54,6 +54,66 @@ def _game_name(game):
                     for w in words if w)
 
 
+#: the newest games Machine care lists (the folder holds them all)
+HISTORY_ROWS = 60
+
+
+def _game_length(seconds):
+    m, s = divmod(int(seconds), 60)
+    return '' if not seconds else '%d min %d s' % (m, s) if m else '%d s' % s
+
+
+def _history_view(address):
+    """Machine care's History section for the machine at *address*, from the PC's copy:
+    ``{'summary', 'rows': [[when, length, players, scores, note, crash]], 'recording', 'collected'}``."""
+    from ...core import machine_care, machine_history
+    mid = machine_history.id_for_address(address)
+    st = machine_history.state(mid)
+    rows = machine_history.kept(mid)
+    files = len(rows)
+    size = sum(e.get('size', 0) for e in rows)
+    # the names and starts are the machine's clock; shown on this computer's, by how far apart they were
+    shift = st.get('clock_shift') or 0
+    games = [e for e in rows if e.get('what') == 'game']
+    out = []
+    for e in rows[:HISTORY_ROWS]:
+        start = e.get('start') or 0
+        when = time.strftime('%Y-%m-%d %H:%M', time.localtime(start + shift)) if start > 1000000000 else 'unknown'
+        note = []
+        if e.get('crash'):
+            note.append('crashed')
+        if e.get('ending') == 'cut':
+            note.append('the power went off')
+        if e.get('ending') == 'part':
+            note.append('still being played')
+        if e.get('what') == 'session':
+            note.append('no game played')
+        if e.get('what') == 'unreadable':
+            note.append("doesn't read")
+        elif e.get('what') == 'game' and not e.get('finished') and e.get('ending') not in ('part', 'cut')                 and not e.get('crash'):
+            note.append('no game over')
+        players = e.get('players') or 0
+        out.append([when, _game_length(e.get('seconds') or 0),
+                    ('%d player%s' % (players, '' if players == 1 else 's')) if players else '',
+                    '  '.join('{:,}'.format(v) for v in e.get('scores') or []), ', '.join(note),
+                    bool(e.get('crash'))])
+    if not files:
+        summary = ('This computer holds no games from this machine yet. Collect now copies the ones the machine '
+                   'recorded.')
+    else:
+        crashes = sum(1 for e in rows if e.get('crash'))
+        summary = 'This computer holds %d game%s from this machine (%s)' % (
+            len(games), '' if len(games) == 1 else 's', machine_care._human(size))
+        summary += ', %d with a crash.' % crashes if crashes else '.'
+        if files > HISTORY_ROWS:
+            summary += ' The newest %d are listed.' % HISTORY_ROWS
+    collected = ''
+    if st.get('collected'):
+        collected = 'Last collected %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['collected']))
+    return {'summary': summary, 'rows': out, 'recording': st.get('recording'), 'collected': collected,
+            'recorder': st.get('recorder')}
+
+
 def _machines_state():
     """The machines this computer knows, for the picker: ``[{'address', 'label'}]`` (PAD-1427: David has many)."""
     return [{'address': m['address'],
@@ -1060,11 +1120,109 @@ class NetworkTab(TabService):
         if not path:
             return False
 
+        span = self.get('hist_span') or 'all'
+
         def work(m):
             from ...core import machine_care
-            files, size = machine_care.grab_logs(m, path)
+            files, size = machine_care.grab_logs(m, path, history=span)
             return 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
         return self._care('Collecting the logs', work)
+
+    # ------------------------------------------------------------------ PAD-1790: the machine's game history
+    # the machine records every game itself (/dump/pad_history); the app collects it (core/machine_history.py)
+    @rpc
+    def history_load(self):
+        """Show what this computer holds of the machine at the address (no login: read from the PC's copy)."""
+        address = self.get('address')
+        if not address:
+            self.set(hist=None)
+            return False
+
+        def run():
+            try:
+                hist = _history_view(address)
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                hist = {'summary': "Couldn't read this computer's copy: %s" % e, 'rows': []}
+            self.ctx.loop.post(lambda: self.set(hist=hist))
+        threading.Thread(target=run, daemon=True, name='pad-machine-history').start()
+        return True
+
+    @rpc
+    def history_span(self, span):
+        from ...core import machine_history
+        if span in machine_history.SPANS:
+            self.set(hist_span=span)
+            return True
+        return False
+
+    @rpc
+    def history_collect(self):
+        from ...core import machine_history
+        address = self.get('address')
+        game = self.get('machine_game_key') or ''
+        cap = machine_history.cap_of(getattr(self.app, '_settings', None))
+
+        def work(m):
+            from ...core import machine_care
+            if machine_care.kind(m) == 'jjp':
+                return 'Only a Stern Spike 2 machine records its games.'
+            res = machine_history.collect(m, cap_mb=cap, game=game,
+                                          progress=self._care_progress)
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            if not res['look']['recorder']:
+                return ("This card has no game recorder yet. Write the card again, or Send to the machine, with "
+                        "this version of the app.")
+            got = machine_history.said(res, 'the machine') or 'No new games since the last collect.'
+            if res['look']['off']:
+                got += ' Recording is off on the machine.'
+            return got
+        return self._care('Collecting the game history', work)
+
+    @rpc
+    def history_recording(self, on):
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_history
+            machine_history.set_recording(m, bool(on))
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return ('The machine records its games again.' if on else
+                    'The machine stops recording its games. It still keeps its crash records.')
+        return self._care('Turning recording %s' % ('on' if on else 'off'), work)
+
+    @rpc
+    def history_wipe(self):
+        if self.get('care_busy') or not self.get('address'):
+            return False
+        if not compat.messagebox.askyesno(
+                'Wipe the game history',
+                "Delete every recorded game, on the machine and on this computer?\n\nThe game goes on; a game "
+                "being played is recorded again from now. This can't be undone.", icon='warning'):
+            return False
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_history
+            on_machine, on_pc = machine_history.wipe(m)
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return 'Deleted the game history: %d files on the machine, %d on this computer.' % (on_machine, on_pc)
+        return self._care('Wiping the game history', work)
+
+    @rpc
+    def history_open(self):
+        from ...core import machine_history
+        from ..shellx_common import reveal
+        address = self.get('address')
+        if not address:
+            return False
+        path = machine_history.folder(machine_history.id_for_address(address))
+        os.makedirs(path, exist_ok=True)
+        reveal(path)
+        return True
+
+    def _care_progress(self, i, n, what):
+        pct = int(100 * i / max(1, n))
+        self.ctx.loop.post(lambda: self.set(care_pct=pct))
 
     @rpc
     def backup_settings(self):

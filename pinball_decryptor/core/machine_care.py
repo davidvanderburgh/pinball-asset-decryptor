@@ -48,7 +48,9 @@ HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
 #: PAD-1788: the mode log's older parts (it rotates at 4 MB) and the game's crash records, starts and hangs
 CRASH_DIR = '/dump/pad_crashes'
-#: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
+#: PAD-1787: the flight recorder's status and the ask to write what it holds; its files are the game history
+#: (PAD-1790, /dump/pad_history, core/machine_history.py), which grab_logs takes by span. The two old files are
+#: there only on a card whose recorder is older than the history.
 FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
 FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
                 'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
@@ -494,7 +496,9 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
-          'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'
+          'dump/pad_history/...       the game history: one file a game, every switch, coil and board fault\n'
+          '                           (.crash: the game crashed in it; .cut: the power went before it was done)\n'
+          'run/pad-rec.now            the recorder\'s own numbers: what it costs, whether it records\n'
           'dump/log/...               the connectivity logs\n'
           'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
           'padmode.txt                the mode files on the card, with their sizes and checksums\n'
@@ -510,8 +514,9 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
 
-def grab_logs(machine, dest, progress=None):
-    """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``."""
+def grab_logs(machine, dest, progress=None, history='all'):
+    """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``.  *history* is how
+    much of the game history goes in (PAD-1790): ``'all'``, ``'week'``, ``'day'``, ``'last'`` game or ``'none'``."""
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
     if not jjp:
@@ -529,6 +534,16 @@ def grab_logs(machine, dest, progress=None):
             data = machine_screen._bytes_of(machine, 'tail -c %d %s 2>/dev/null' % (LOG_CAP, _quote(path)), 120)
             z.writestr(path.lstrip('/'), data)
             total += len(data)
+        if not jjp and history != 'none':
+            from . import machine_history
+            seen = machine_history.look(machine)
+            names = machine_history.since(seen['files'], seen['now'], history)
+            if progress:
+                progress(len(files), steps, 'game history')
+            for name, data in sorted(machine_history._fetch_whole(machine, names, seen['files']).items()):
+                z.writestr('dump/pad_history/' + name, data)
+                total += len(data)
+            steps += len(names)
         if jjp:
             # the systemd journal: what the game's service, the display and the network said since start-up
             if progress:

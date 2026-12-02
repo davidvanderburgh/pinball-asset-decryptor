@@ -686,8 +686,40 @@ class MachinesMixin:
     def _backup_tick(self):
         try:
             self._backup_pass()
+            self._history_pass()
         finally:
             self.ctx.loop.after(BACKUP_TICK_MS, self._backup_tick)
+
+    # -- PAD-1790: the games each machine recorded by itself -----------------------
+    def _history_pass(self):
+        """Every machine of My machines that answers on the network: the games it recorded since the last look are
+        copied to this computer, off the loop (only reads, the game goes on).  Never beside a Send."""
+        from ..core import machine_backups, machine_history
+        settings = self._mach_settings()
+        if settings is None or getattr(self, "_collecting", False) or not machine_history.auto_on(settings):
+            return False
+        if getattr(self.app, "_send_active", False):
+            return False
+        games = machine_backups.my_games(settings)
+        if not games or not any(m["game"] in games for m in machine_backups.known()):
+            return False
+        cap = machine_history.cap_of(settings)
+        self._collecting = True
+
+        def say(text, level="info"):
+            self.ctx.loop.post(self.window.append_log, text, level)
+
+        def work():
+            try:
+                for m, res, err in machine_history.auto_pass(games, cap, log=say):
+                    log.info("game history %s: %s", m["address"],
+                             "%d new files" % len(res["new"]) if res else err)
+            except Exception:                           # noqa: BLE001
+                log.exception("game history pass")
+            finally:
+                self._collecting = False
+        threading.Thread(target=work, name="pad-machine-history", daemon=True).start()
+        return True
 
     def _backup_pass(self):
         """Every machine of My machines that answers on the network and is due is backed up off the loop (only

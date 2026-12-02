@@ -528,6 +528,42 @@ function RemoteButtonsOption({ n }) {
 // PAD-1467: looking after the machine over remote access (core/machine_care.py): its status, logs, settings and
 // scores, a restart, PAD's mode log.  David: "grabbing logs from the machine would be very
 // useful. what else?" ... "make all of these".
+// PAD-1790: the games the machine recorded by itself, as far as this computer has collected them
+const HISTORY_SPANS = [
+  { value: "all", label: "With the whole game history" },
+  { value: "week", label: "With the last week's games" },
+  { value: "day", label: "With the last day's games" },
+  { value: "last", label: "With the last game only" },
+  { value: "none", label: "Without the game history" },
+];
+
+function GameHistory({ n, off }) {
+  useEffect(() => { call("network.history_load"); }, [n.address]);
+  const h = n.hist || {};
+  const rows = h.rows || [];
+  return html`
+    <div class="lbl">Game history</div>
+    <span class="small muted">The machine records every game it plays, even when this app is closed: each switch,
+      coil and fault. This computer copies the new games whenever it finds the machine on your network.</span>
+    ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
+    ${rows.length ? html`<div class="care-hist"><table class="net-fields">
+      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
+      <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
+        <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
+    </table></div>` : null}
+    <div class="row">
+      <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
+      <${Button} disabled=${off} onClick=${() => call("network.history_recording", h.recording === false)}
+        title=${h.recording === false ? "The machine starts recording its games again."
+          : "The machine stops recording its games. It still keeps its crash records."}>
+        ${h.recording === false ? "Turn recording on" : "Turn recording off"}<//>
+      <${Button} disabled=${off} onClick=${() => call("network.history_wipe")}
+        title="Deletes every recorded game, on the machine and on this computer.">Wipe…<//>
+    </div>
+    ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}`;
+}
+
 function MachineCare({ n }) {
   const off = n.running || !!n.care_busy || !n.address;
   const jjp = n.maker === "jjp";
@@ -543,15 +579,19 @@ function MachineCare({ n }) {
     <div class="lbl">Logs</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.grab_logs")}>Save the logs…<//>
+      ${jjp ? null : html`<${Select} sm value=${n.hist_span || "all"} options=${HISTORY_SPANS}
+        title="How much of the game history goes in the zip. The whole history can be tens of MB."
+        onChange=${(v) => call("network.history_span", v)} />`}
       ${jjp ? null : html`<${Button} disabled=${n.running || !n.address}
         onClick=${() => call("network.follow_log", !n.care_following)}>${n.care_following ? "Stop following" : "Follow the mode log"}<//>`}
     </div>
     <span class="small muted">${jjp ? `One zip: the game's own logs, the system, kernel and display logs, the
       systemd journal and a report of the machine's state. It names your network and the machine's addresses; it
-      holds no password.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a
-      report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
+      holds no password.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
+      game history you pick and a report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
       password.`}</span>
     ${n.care_following || n.care_log ? html`<pre class="net-log">${n.care_log || ""}</pre>` : null}
+    ${jjp ? null : html`<${GameHistory} n=${n} off=${off} />`}
     <div class="lbl">Settings, audits and high scores</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.backup_settings")}>Back up…<//>

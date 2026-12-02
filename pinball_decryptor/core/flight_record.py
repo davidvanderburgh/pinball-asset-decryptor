@@ -1,10 +1,15 @@
 """The machine's flight recorder, read on the PC (PAD-1787).
 
 pad-rec.so (``resources/remote/pad-rec.c``) runs in the game on a Spike 2 machine, copies everything the game
-sends to and reads from its node boards, and writes events to ``/dump/pad_flight`` (and ``.1``): switch edges,
-coil commands, board faults, lamp and other frames that changed, and the marks PAD's mode runtime adds (a game's
-start and end, each ball's end and the scores, the game's own switch ids, the modes). Grab logs brings both files
-back. This reads them.
+sends to and reads from its node boards, and writes events to the machine's game history (PAD-1790): one file a
+game in ``/dump/pad_history``, holding switch edges, coil commands, board faults, lamp and other frames that
+changed, and the marks PAD's mode runtime adds (a game's start and end, each ball's end and the scores, the game's
+own switch ids, the modes). core/machine_history.py collects the files to the PC; Grab logs brings them too. This
+reads them.
+
+A history file is named ``<unix time>-<nnn>.<ending>``: ``.part`` while it is written, ``.rec`` once done, ``.crash``
+when the game crashed in it, ``.cut`` when the power went (or the game was killed) before it was done. Each one
+starts with its own session record, so every file reads on its own.
 
 The format is fixed-size records, 16 bytes each, little endian: ``u32 ms, u8 kind, u8 node, u16 id, u32 a, u32 b``.
 A file is one or more sessions (a game process each), each opening with a SESSION or SESSION_CONT record. The kinds
@@ -13,11 +18,16 @@ are below; pad-rec.c's header says the same.
 from __future__ import annotations
 
 import collections
+import re
 import struct
 from dataclasses import dataclass, field
 
 MAGIC = 0x52444150                      # "PADR"
 FORMAT = 1
+#: PAD-1790: the machine's game history: one file a game (pad-rec.c's HIST_DIR)
+HISTORY_DIR = '/dump/pad_history'
+HISTORY_NAME = re.compile(r'^(\d{10})-(\d{3})\.(part|rec|crash|cut)$')
+#: the two files of PAD-1787's first recorder: moved into the history by the first PAD-1790 one that runs
 REMOTE_FILES = ('/dump/pad_flight.1', '/dump/pad_flight')   # oldest first
 STATUS_FILE = '/run/pad-rec.now'
 
@@ -37,7 +47,9 @@ MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'ti
          7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
          12: 'crash', 13: 'hang', 14: 'hang over'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
-STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED = 1, 2, 3, 4
+STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED, STAT_HISTORY = 1, 2, 3, 4, 5
+#: STAT_HISTORY's b: whether the history is written (a: the records skipped while it is not)
+HISTORY_STATE = {0: 'recording', 1: 'off', 2: 'paused: the card is nearly full', 3: 'paused: no history folder'}
 TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}
 #: these texts name the MARK that follows them (a mode's name), so they go on that mark, not the session
 MARK_TEXT_TAGS = ('M', 'R', 'A')
@@ -204,9 +216,53 @@ def cost(session: Session) -> dict:
     copy_us, thread_us = session.stats.get(STAT_COST, (0, 0))
     written, writes = session.stats.get(STAT_WRITTEN, (0, 0))
     throttled, bus = session.stats.get(STAT_THROTTLED, (0, 0))
+    skipped, state = session.stats.get(STAT_HISTORY, (0, 0))
     last = max((e.ms for e in session.events), default=0)
     return {'ms': last, 'bus_bytes': bus, 'lost_bytes': lost, 'dropped_records': dropped, 'copy_us': copy_us,
-            'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled}
+            'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled,
+            'history_skipped': skipped, 'history': HISTORY_STATE.get(state, 'state %d' % state)}
+
+
+def summary(blob: bytes, name: str = '') -> dict:
+    """One history file in a line of the index (PAD-1790): when its game started, how long it ran, the players and
+    scores, which game and build ran, and how the file ended.  A file without a game (the machine on in attract,
+    a game process that never started one) is a ``'session'``; a file that does not read is ``'unreadable'``."""
+    m = HISTORY_NAME.match(name or '')
+    out = {'name': name, 'size': len(blob), 'ending': m.group(3) if m else '', 'what': 'session',
+           'start': int(m.group(1)) if m else 0, 'seconds': 0, 'players': 0, 'scores': [], 'games': 0,
+           'balls': 0, 'title': '', 'build': '', 'crash': bool(m and m.group(3) == 'crash'), 'faults': 0}
+    try:
+        sessions = parse(blob)
+    except (FormatError, struct.error) as e:
+        out.update(what='unreadable', error=str(e))
+        return out
+    if not sessions:
+        return out
+    first = sessions[0]
+    out['title'] = next((s.title for s in sessions if s.title), '')
+    out['build'] = next((s.texts['G'] for s in sessions if s.texts.get('G')), '')
+    span = max((e.ms for s in sessions for e in s.events), default=0)
+    out['start'] = first.start or out['start']
+    out['seconds'] = span // 1000
+    found = [(s, g) for s in sessions for g in games(s)]
+    out['games'] = len(found)
+    out['faults'] = sum(len(faults(s)) for s in sessions)
+    out['crash'] = out['crash'] or any(e.kind == MARK and e.node == 12 for s in sessions for e in s.events)
+    if found:
+        s, g = found[0]
+        out['what'] = 'game'
+        out['start'] = s.start + g['start_ms'] // 1000
+        end = g['end_ms'] if g['end_ms'] is not None else span
+        out['seconds'] = max(0, (end - g['start_ms']) // 1000)
+        out['finished'] = g['end_ms'] is not None
+        scores = g['scores'] or (g['balls'][-1]['scores'] if g['balls'] else [])
+        players = max([b['player'] for b in g['balls'] if 1 <= b['player'] <= 4] +
+                      [i + 1 for i, v in enumerate(scores) if v])
+        players = max(players, 1) if (g['balls'] or any(scores)) else 0
+        out['players'] = players
+        out['scores'] = list(scores[:players])
+        out['balls'] = len(g['balls'])
+    return out
 
 
 def describe(e: Event, names=None) -> str:

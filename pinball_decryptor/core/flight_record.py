@@ -1,0 +1,274 @@
+"""The machine's flight recorder, read on the PC (PAD-1787).
+
+pad-rec.so (``resources/remote/pad-rec.c``) runs in the game on a Spike 2 machine, copies everything the game
+sends to and reads from its node boards, and writes events to ``/dump/pad_flight`` (and ``.1``): switch edges,
+coil commands, board faults, lamp and other frames that changed, and the marks PAD's mode runtime adds (a game's
+start and end, each ball's end and the scores, the game's own switch ids, the modes). Grab logs brings both files
+back. This reads them.
+
+The format is fixed-size records, 16 bytes each, little endian: ``u32 ms, u8 kind, u8 node, u16 id, u32 a, u32 b``.
+A file is one or more sessions (a game process each), each opening with a SESSION or SESSION_CONT record. The kinds
+are below; pad-rec.c's header says the same.
+"""
+from __future__ import annotations
+
+import collections
+import struct
+from dataclasses import dataclass, field
+
+MAGIC = 0x52444150                      # "PADR"
+FORMAT = 1
+REMOTE_FILES = ('/dump/pad_flight.1', '/dump/pad_flight')   # oldest first
+STATUS_FILE = '/run/pad-rec.now'
+
+SESSION, TEXT, SESSION_CONT = 0x01, 0x02, 0x03
+SWITCH, SWSTATE = 0x10, 0x11
+COIL = 0x20
+OUT, DATA, REPLY = 0x30, 0x31, 0x32
+FAULT, FAULTS = 0x40, 0x41
+MARK, SCORE, SWMAP, SWID = 0x60, 0x61, 0x62, 0x63
+STATS, CENSUS = 0x70, 0x71
+
+COIL_WHAT = {1: 'fire', 2: 'fire by rule', 3: 'off'}
+FAULT_WHAT = {1: 'no answer', 2: 'short answer', 3: 'bad checksum', 4: 'error status', 5: 'retry',
+              6: 'answered again', 7: 'lost frames (the board said so)'}
+#: K_MARK's node byte: what the mode runtime marked
+MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'tilt', 6: 'slam tilt',
+         7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up'}
+MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
+STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED = 1, 2, 3, 4
+TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}
+
+_REC = struct.Struct('<IBBHII')
+
+
+@dataclass
+class Event:
+    ms: int
+    kind: int
+    node: int
+    id: int
+    a: int
+    b: int
+    data: bytes = b''                    # an OUT or REPLY frame's bytes (from its DATA records)
+    text: str = ''                       # a MARK's text, when the runtime gave one
+
+
+@dataclass
+class Session:
+    start: int                           # unix time the game opened the bus
+    continued: bool                      # carried on from the file before
+    texts: dict = field(default_factory=dict)
+    events: list = field(default_factory=list)
+    stats: dict = field(default_factory=dict)
+
+    @property
+    def program(self):
+        return self.texts.get('E', '')
+
+    @property
+    def title(self):
+        """The game's folder name (godzilla_le), from its program path, or ''."""
+        parts = self.program.strip('/').split('/')
+        return parts[-2] if len(parts) >= 2 else ''
+
+
+class FormatError(ValueError):
+    pass
+
+
+def parse(data: bytes) -> list[Session]:
+    """Every session in one file's bytes. A torn last record (the game stopped mid-write) is left out."""
+    sessions: list[Session] = []
+    cur = None
+    parts: dict = collections.defaultdict(dict)
+    n = len(data) // 16
+    if n and data[4] not in (SESSION, SESSION_CONT):
+        raise FormatError('not a flight record: it does not start with a session')
+    last = None
+    for i in range(n):
+        ms, kind, node, rid, a, b = _REC.unpack_from(data, i * 16)
+        if kind in (SESSION, SESSION_CONT):
+            if a != MAGIC:
+                raise FormatError(f'record {i} is a session without the magic number')
+            if node > FORMAT:
+                raise FormatError(f'flight record format {node} is newer than this app reads ({FORMAT})')
+            _join_texts(cur, parts)
+            cur = Session(start=b, continued=kind == SESSION_CONT)
+            sessions.append(cur)
+            parts = collections.defaultdict(dict)
+            last = None
+            continue
+        if kind == TEXT:
+            raw = struct.pack('<II', a, b).split(b'\0')[0]
+            parts[chr(node)][rid] = raw.decode('utf-8', 'replace')
+            continue
+        if kind == DATA:
+            if last is not None and last.kind in (OUT, REPLY):
+                rec = data[i * 16:i * 16 + 16]
+                last.data += rec[0:4] + rec[5:16]
+            continue
+        if kind == STATS:
+            cur.stats[rid] = (a, b)
+        ev = Event(ms, kind, node, rid, a, b)
+        cur.events.append(ev)
+        last = ev
+    _join_texts(cur, parts)
+    for s in sessions:
+        for e in s.events:
+            if e.kind in (OUT, REPLY):
+                e.data = e.data[:e.id >> 8]
+    return sessions
+
+
+def _join_texts(session, parts):
+    if session is None:
+        return
+    for tag, bits in parts.items():
+        session.texts[tag] = session.texts.get(tag, '') + ''.join(bits[k] for k in sorted(bits))
+
+
+def read_files(blobs) -> list[Session]:
+    """Sessions from several files' bytes (oldest first: ``.1`` then the file itself), a continued session
+    joined to the one it carries on."""
+    out: list[Session] = []
+    for blob in blobs:
+        for s in parse(blob):
+            if s.continued and out and out[-1].start == s.start:
+                out[-1].events.extend(s.events)
+                out[-1].stats.update(s.stats)
+                for k, v in s.texts.items():
+                    out[-1].texts.setdefault(k, v)
+            else:
+                out.append(s)
+    return out
+
+
+# ---- what a session holds ---------------------------------------------------------------------------------------
+
+def switch_counts(session: Session) -> collections.Counter:
+    """Edges per (node, bit) from the bus."""
+    return collections.Counter((e.node, e.id) for e in session.events if e.kind == SWITCH)
+
+
+def coil_counts(session: Session, what=(1, 2)) -> collections.Counter:
+    """Commands per (node, coil index): fires by default (``what`` = (3,) for the offs)."""
+    return collections.Counter((e.node, e.id) for e in session.events if e.kind == COIL and e.a & 0xff in what)
+
+
+def faults(session: Session) -> list[Event]:
+    return [e for e in session.events if e.kind in (FAULT, FAULTS)]
+
+
+def games(session: Session) -> list[dict]:
+    """The games the mode runtime marked: start/end ms, ball ends with the scores at each."""
+    out, cur, scores = [], None, {}
+    for e in session.events:
+        if e.kind == SCORE:
+            scores[e.node] = e.a | e.b << 32
+        elif e.kind == MARK and e.node == MARK_GAME_START:
+            cur = {'start_ms': e.ms, 'end_ms': None, 'players': 0, 'balls': [], 'scores': []}
+            scores = {}
+            out.append(cur)
+        elif e.kind == MARK and e.node == MARK_BALL_END and cur is not None:
+            cur['balls'].append({'ms': e.ms, 'ball': e.id, 'player': e.a, 'scores': [scores.get(p, 0) for p in
+                                                                                     range(1, 5)]})
+        elif e.kind == MARK and e.node == MARK_GAME_OVER and cur is not None:
+            cur['end_ms'] = e.ms
+            cur['scores'] = [scores.get(p, 0) for p in range(1, 5)]
+            cur = None
+    return out
+
+
+def switch_ids(session: Session) -> dict:
+    """{(node, bit): (switch id, flags)} from the runtime's SWMAP records."""
+    return {(e.node, e.a & 0xff): (e.id, e.a >> 8) for e in session.events if e.kind == SWMAP}
+
+
+def cost(session: Session) -> dict:
+    """The recorder's own numbers at its last write: what it cost the game and the card."""
+    lost, dropped = session.stats.get(STAT_LOST, (0, 0))
+    copy_us, thread_us = session.stats.get(STAT_COST, (0, 0))
+    written, writes = session.stats.get(STAT_WRITTEN, (0, 0))
+    throttled, bus = session.stats.get(STAT_THROTTLED, (0, 0))
+    last = max((e.ms for e in session.events), default=0)
+    return {'ms': last, 'bus_bytes': bus, 'lost_bytes': lost, 'dropped_records': dropped, 'copy_us': copy_us,
+            'thread_us': thread_us, 'written_bytes': written, 'writes': writes, 'throttled': throttled}
+
+
+def describe(e: Event, names=None) -> str:
+    """One event in words. *names* (optional): {'switch': {(node, bit): name}, 'coil': {(node, idx): name}}."""
+    names = names or {}
+    t = f'{e.ms / 1000:9.3f}s'
+    if e.kind == SWITCH:
+        n = names.get('switch', {}).get((e.node, e.id), '')
+        return f'{t} switch board {e.node} bit {e.id}{" " + n if n else ""}: level {e.a}'
+    if e.kind == SWSTATE:
+        return f'{t} switches on board {e.node} as first seen: {e.b:08x}{e.a:08x}'
+    if e.kind == COIL:
+        n = names.get('coil', {}).get((e.node, e.id), '')
+        what = COIL_WHAT.get(e.a & 0xff, '?')
+        extra = ''
+        if e.a & 0xff == 1:
+            extra = f' (power {e.a >> 8 & 0xff}/{e.a >> 16 & 0xff}, time {e.b & 0xffff}/{e.b >> 16} board ticks)'
+        return f'{t} coil board {e.node} #{e.id}{" " + n if n else ""}: {what}{extra}'
+    if e.kind == FAULT:
+        detail = ''
+        if e.a in (1, 2):
+            detail = f' (got {e.b & 0xffff} of {e.b >> 16} bytes)'
+        elif e.a == 4:
+            detail = f' (status {e.b:#04x})'
+        return f'{t} board {e.node} command {e.id:#04x}: {FAULT_WHAT.get(e.a, e.a)}{detail}'
+    if e.kind == FAULTS:
+        return f'{t} board {e.node}: {e.a} more "{FAULT_WHAT.get(e.id, e.id)}" in the minute before'
+    if e.kind in (OUT, REPLY):
+        who = 'sent to' if e.kind == OUT else 'answer from'
+        return f'{t} {who} board {e.node} command {e.id & 0xff:#04x}: {e.data.hex()}'
+    if e.kind == MARK:
+        return f'{t} {MARKS.get(e.node, "mark " + str(e.node))} {e.id} {e.a} {e.b}'
+    if e.kind == SCORE:
+        return f'{t} player {e.node} score {e.a | e.b << 32:,}'
+    if e.kind == SWID:
+        return f'{t} game switch {e.id} {"closed" if e.a else "opened"}'
+    return f'{t} kind {e.kind:#04x} node {e.node} id {e.id} {e.a} {e.b}'
+
+
+# ---- names, on the PC -------------------------------------------------------------------------------------------
+
+def _emu_tools():
+    import os
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    tools = os.path.normpath(os.path.join(here, '..', '..', 'tools', 'spike2_emu'))
+    if os.path.isdir(tools) and tools not in sys.path:
+        sys.path.append(tools)
+    return tools
+
+
+def names(tables_dir) -> dict:
+    """{'switch': {(node, bit): name}, 'coil': {(node, index): name}} from a title's built tables (the folder
+    mktables.py writes: switch_list.txt, device_xy.txt). Missing tables give empty maps; the record still reads
+    by board and bit. Names are looked up here, never on the machine."""
+    import os
+    out = {'switch': {}, 'coil': {}}
+    if not tables_dir:
+        return out
+    try:
+        with open(os.path.join(tables_dir, 'switch_list.txt'), encoding='utf-8', errors='replace') as f:
+            for line in f:
+                bits = line.split(None, 4)
+                if len(bits) == 5 and bits[2].lstrip('-').isdigit() and bits[3].lstrip('-').isdigit():
+                    node, bit = int(bits[2]), int(bits[3])
+                    if node >= 0 and bit >= 0:
+                        out['switch'][(node, bit)] = bits[4].strip()
+    except OSError:
+        pass
+    _emu_tools()
+    try:
+        import coilmap
+        for c in coilmap.for_game(tables_dir):
+            if c.get('node') is not None and c.get('index') is not None:
+                out['coil'].setdefault((c['node'], c['index']), c['name'])
+    except Exception:                    # an odd table must not stop the record being read
+        pass
+    return out

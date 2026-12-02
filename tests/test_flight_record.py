@@ -1,0 +1,117 @@
+"""PAD-1787: the machine flight recorder - the PC reader, the shipped preload, the start-up blocks."""
+import hashlib
+import struct
+
+import pytest
+
+from pinball_decryptor.core import flight_record as F
+from pinball_decryptor.core import remote_buttons as B
+
+
+def rec(ms, kind, node=0, rid=0, a=0, b=0):
+    return struct.pack('<IBBHII', ms, kind, node, rid, a, b)
+
+
+def session(start=1700000000, cont=False):
+    return rec(0, F.SESSION_CONT if cont else F.SESSION, F.FORMAT, 0, F.MAGIC, start)
+
+
+def text(tag, part, s):
+    raw = s.encode().ljust(8, b'\0')
+    a, b = struct.unpack('<II', raw)
+    return rec(0, F.TEXT, ord(tag), part, a, b)
+
+
+def data_rec(chunk):
+    chunk = chunk.ljust(15, b'\0')
+    return chunk[:4] + bytes([F.DATA]) + chunk[4:15]
+
+
+def test_parse_switches_coils_faults_and_text():
+    blob = (session() + text('E', 0, '/games/g') + text('E', 1, 'odzilla_') + text('E', 2, 'le/game')
+            + rec(10, F.SWITCH, 8, 25, 1) + rec(20, F.SWITCH, 8, 25, 0) + rec(30, F.COIL, 8, 1, 1)
+            + rec(31, F.COIL, 8, 1, 3) + rec(40, F.FAULT, 9, 0x11, 1, 12 << 16)
+            + rec(50, F.STATS, 0, F.STAT_WRITTEN, 4096, 2))
+    (s,) = F.parse(blob)
+    assert s.program == '/games/godzilla_le/game' and s.title == 'godzilla_le'
+    assert F.switch_counts(s) == {(8, 25): 2}
+    assert F.coil_counts(s) == {(8, 1): 1} and F.coil_counts(s, what=(3,)) == {(8, 1): 1}
+    assert [e.node for e in F.faults(s)] == [9]
+    assert F.cost(s)['written_bytes'] == 4096 and F.cost(s)['writes'] == 2
+
+
+def test_frame_bytes_ride_on_data_records():
+    frame = bytes(range(1, 21))
+    blob = session() + rec(5, F.OUT, 9, 0x97 | len(frame) << 8) + data_rec(frame[:15]) + data_rec(frame[15:])
+    (s,) = F.parse(blob)
+    (e,) = s.events
+    assert e.data == frame
+    assert 'sent to board 9 command 0x97' in F.describe(e)
+
+
+def test_a_torn_last_record_is_left_out_and_others_refused():
+    blob = session() + rec(1, F.SWITCH, 8, 2, 1)
+    assert len(F.parse(blob + b'\1\2\3')[0].events) == 1
+    with pytest.raises(F.FormatError):
+        F.parse(rec(1, F.SWITCH))
+    with pytest.raises(F.FormatError):
+        F.parse(rec(0, F.SESSION, F.FORMAT + 1, 0, F.MAGIC, 1))
+
+
+def test_a_session_carried_into_the_next_file_is_joined():
+    old = session(5) + rec(1, F.SWITCH, 8, 2, 1)
+    new = session(5, cont=True) + rec(2, F.SWITCH, 8, 2, 0) + session(9) + rec(0, F.COIL, 8, 0, 2)
+    out = F.read_files([old, new])
+    assert len(out) == 2
+    assert F.switch_counts(out[0]) == {(8, 2): 2}
+    assert F.coil_counts(out[1]) == {(8, 0): 1}
+
+
+def test_games_and_scores_from_the_runtime_marks():
+    blob = (session() + rec(100, F.MARK, F.MARK_GAME_START) + rec(200, F.SCORE, 1, 0, 1234)
+            + rec(210, F.MARK, F.MARK_BALL_END, 1, 1) + rec(300, F.SCORE, 1, 0, 5678)
+            + rec(310, F.MARK, F.MARK_GAME_OVER))
+    (g,) = F.games(F.parse(blob)[0])
+    assert g['start_ms'] == 100 and g['end_ms'] == 310
+    assert g['balls'][0]['scores'][0] == 1234 and g['scores'][0] == 5678
+
+
+def test_lost_frames_reads_as_words():
+    e = F.Event(1000, F.FAULT, 8, 0xff, 7, 0x80000000)
+    assert 'lost frames' in F.describe(e)
+
+
+def test_names_come_from_the_title_tables_on_the_pc(tmp_path):
+    (tmp_path / 'switch_list.txt').write_text('12 25 8 25 Left Flipper Button\n99 x -1 -1 Nothing\n')
+    n = F.names(str(tmp_path))
+    assert n['switch'] == {(8, 25): 'Left Flipper Button'}
+    e = F.Event(10, F.SWITCH, 8, 25, 1, 0)
+    assert F.describe(e, n).endswith('Left Flipper Button: level 1')
+    assert F.names('') == {'switch': {}, 'coil': {}}
+
+
+def test_the_shipped_recorder_is_the_built_one():
+    data = B.rec_bytes()
+    assert hashlib.sha256(data).hexdigest() == B.REC_SHA256
+    assert data[:4] == b'\x7fELF' and data[4] == 1 and data[18:20] == b'\x28\x00'   # 32-bit ARM
+    assert b'libc.so' not in data                                              # needs no library
+    assert len(data) < 64 << 10
+
+
+def test_every_hook_block_loads_the_recorder_first_and_old_cards_still_read():
+    for block in (B.HOOK_LINES, B.MENU_HOOK_LINES, B.ALL_HOOK_LINES, B.BT_HOOK_LINES):
+        assert B.REC_LINE in block
+    stock = '#!/bin/sh\nstart() {\n' + B.RUN_LINE + '\n}\n'
+    with_rec = B.monitor_text(stock, False, rec=True)
+    assert B.has_block(with_rec, B.HOOK_LINES)
+    assert B.monitor_text(stock, False) == stock
+    old = stock.replace(B.RUN_LINE, '\n'.join(B.LEGACY_ALL_HOOK_LINES))
+    assert B.has_block(old, B.ALL_HOOK_LINES)
+    assert B.strip_blocks(old) == stock
+
+
+def test_the_recorder_comes_with_any_of_its_owners():
+    assert not B.rec_wanted(set())
+    for owner in B.rec_owners():
+        assert B.rec_wanted({owner})
+    assert not B.rec_wanted({B.REC_SO})

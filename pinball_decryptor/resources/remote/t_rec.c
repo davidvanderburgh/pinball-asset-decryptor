@@ -1,0 +1,233 @@
+/* PAD-1787: the flight recorder's decoder under qemu. pad-rec.c is compiled into this program with its hooks
+ * renamed, so the frames below go straight into the decoder (test_tx / test_rx) and its records are read back. */
+#include <stdio.h>
+#include <string.h>
+
+typedef unsigned char u8;
+typedef unsigned int u32;
+struct rec { u32 ms; u8 kind, node; unsigned short id; u32 a, b; };
+void test_tx(u32 ms, const u8 *b, u32 n);
+void test_rx(const u8 *b, u32 n);
+void test_done(void);
+void test_due(u32 ms, int all);
+u32 test_recs(const void **p);
+void test_clear(void);
+
+static int fails;
+#define CHECK(what, cond) do { if (!(cond)) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); } while (0)
+
+/* a request: 0x80|node, len, cmd, payload..., checksum, the reply length wanted */
+static u32 frame(u8 *f, unsigned node, unsigned cmd, const u8 *pl, unsigned n, unsigned want)
+{
+    unsigned i, s = 0;
+    f[0] = (u8)(0x80 | node);
+    f[1] = (u8)(n + 2);
+    f[2] = (u8)cmd;
+    for (i = 0; i < n; i++) f[3 + i] = pl[i];
+    for (i = 0; i < n + 3; i++) s += f[i];
+    f[n + 3] = (u8)(0u - s);
+    f[n + 4] = (u8)want;
+    return n + 5;
+}
+
+/* a board's answer: payload, checksum (so [0..n-2] sums to 0), status */
+static u32 reply(u8 *r, const u8 *pl, unsigned n, unsigned status)
+{
+    unsigned i, s = 0;
+    for (i = 0; i < n; i++) { r[i] = pl[i]; s += pl[i]; }
+    r[n] = (u8)(0u - s);
+    r[n + 1] = (u8)status;
+    return n + 2;
+}
+
+static int count(unsigned kind, int node, int id)
+{
+    const struct rec *r;
+    u32 n = test_recs((const void **)&r), i;
+    int c = 0;
+    for (i = 0; i < n; i++)
+        if (r[i].kind == kind && (node < 0 || r[i].node == node) && (id < 0 || r[i].id == id)) c++;
+    return c;
+}
+
+static const struct rec *find(unsigned kind, int node, int id)
+{
+    const struct rec *r;
+    u32 n = test_recs((const void **)&r), i;
+    for (i = 0; i < n; i++)
+        if (r[i].kind == kind && (node < 0 || r[i].node == node) && (id < 0 || r[i].id == id)) return &r[i];
+    return 0;
+}
+
+static void scan(u32 ms, unsigned node, const u8 *bits, int keyed, unsigned key)
+{
+    u8 f[16], r[16], pl[10];
+    unsigned c, k = keyed ? key : 0;
+    u8 kb[1] = { (u8)key };
+    u32 n = keyed ? frame(f, node, 0x11, kb, 1, 12) : frame(f, node, 0x11, 0, 0, 12);
+    for (c = 0; c < 8; c++) pl[c] = (u8)(bits[c] ^ (((k << c) | (k >> ((8 - c) & 7))) & 0xff));
+    pl[8] = pl[9] = 0;
+    test_tx(ms, f, n);
+    test_rx(r, reply(r, pl, 10, 0));
+}
+
+int main(void)
+{
+    u8 f[64], r[64], bits[8] = { 0 };
+    u32 n;
+    const struct rec *x;
+
+    /* a board identifies itself: it is now known */
+    {
+        u8 id[11] = { 1, 2, 3, 4, 5, 6, 7, 8, 100, 0, 0 }, key = 0x7f;
+        n = frame(f, 8, 0xfe, &key, 1, 13);
+        test_tx(10, f, n);
+        test_rx(r, reply(r, id, 11, 0));
+        test_due(10, 0);
+        CHECK("an identity answer is kept as a REPLY", count(0x32, 8, 0xfe | 13 << 8) == 1);
+    }
+
+    /* the switch scan: first a snapshot, then one record per bit that moved */
+    test_clear();
+    bits[3] = 0x02;
+    scan(20, 8, bits, 0, 0);
+    CHECK("a board's first scan is a SWSTATE", count(0x11, 8, -1) == 1 && find(0x11, 8, -1)->a == 0x02000000u);
+    bits[3] = 0x00;
+    bits[0] = 0x81;
+    scan(30, 8, bits, 0, 0);
+    CHECK("three bits moved: three SWITCH records", count(0x10, 8, -1) == 3);
+    x = find(0x10, 8, 25);
+    CHECK("bit 25 (byte 3 bit 1) opened", x && x->a == 0 && x->ms == 30);
+    x = find(0x10, 8, 7);
+    CHECK("bit 7 closed", x && x->a == 1);
+    test_clear();
+    scan(40, 8, bits, 0, 0);
+    CHECK("the same scan again: nothing", count(0x10, -1, -1) == 0);
+
+    /* the keyed scan (the request's 4th byte the key, each reply byte XORed with it rotated) */
+    {
+        u8 b9[8] = { 0x10, 0, 0, 0, 0, 0, 0, 0x40 };
+        u8 idn[11] = { 0 }, key = 0x7e;
+        n = frame(f, 9, 0xfe, &key, 1, 13);
+        test_tx(41, f, n);
+        test_rx(r, reply(r, idn, 11, 0));
+        scan(42, 9, b9, 1, 0xa5);
+        test_clear();
+        b9[7] = 0;
+        scan(50, 9, b9, 1, 0x3c);
+        x = find(0x10, 9, -1);
+        CHECK("a keyed scan decodes: bit 62 opened, nothing else", count(0x10, 9, -1) == 1 && x && x->id == 62 && x->a == 0);
+    }
+
+    /* coils: every command, none held back */
+    test_clear();
+    {
+        u8 coil[14] = { 0x88, 0x0b, 0x40, 0x03, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00 };
+        u8 idx = 3;
+        test_tx(60, coil, 14);
+        x = find(0x20, 8, 3);
+        CHECK("the left slingshot fires (ball search frame)", x && (x->a & 0xff) == 1 && (x->a >> 8 & 0xff) == 0xff
+                                                               && (x->a >> 16 & 0xff) == 0xff);
+        n = frame(f, 8, 0x4d, &idx, 1, 0);
+        test_tx(61, f, n);
+        x = find(0x20, 8, 3);
+        CHECK("and is turned off", count(0x20, 8, 3) == 2);
+        test_tx(62, coil, 7);                  /* one frame in two writes */
+        test_tx(62, coil + 7, 7);
+        CHECK("a frame in two writes is one fire", count(0x20, 8, 3) == 3);
+    }
+
+    /* faults: a known board that does not answer, the retry, the answer again */
+    test_clear();
+    scan(100, 8, bits, 0, 0);
+    n = frame(f, 8, 0x11, 0, 0, 12);
+    test_tx(110, f, n);                        /* no answer */
+    test_tx(120, f, n);                        /* the game asks again */
+    x = find(0x40, 8, 0x11);
+    CHECK("no answer from board 8", x && x->a == 1 && x->b == (12u << 16));
+    CHECK("the same request again is a retry", count(0x40, 8, -1) == 2);
+    {
+        u8 pl[10] = { 0 };
+        test_rx(r, reply(r, pl, 10, 0));
+        CHECK("board 8 answers again", count(0x40, 8, -1) == 3);
+    }
+    test_clear();
+    test_tx(130, f, n);
+    {
+        u8 pl[10] = { 0 };
+        n = reply(r, pl, 10, 0);
+        r[10] ^= 1;
+        test_rx(r, n);
+        x = find(0x40, 8, 0x11);
+        CHECK("a bad checksum is a fault", x && x->a == 3);
+        test_tx(140, f, frame(f, 8, 0x11, 0, 0, 12));
+        n = reply(r, pl, 10, 0x04);
+        test_rx(r, n);
+        CHECK("an error status is a fault", count(0x40, 8, -1) >= 2);
+    }
+    test_clear();
+    n = frame(f, 33, 0xfe, 0, 0, 13);
+    test_tx(150, f, n);
+    test_tx(160, f, n);
+    test_done();
+    CHECK("a board that was never there is not a fault", count(0x40, -1, -1) == 0);
+
+    /* lamps: changes only, at most one per 100 ms per lamp, the latest always written */
+    test_clear();
+    {
+        unsigned i;
+        u8 pl[3];
+        test_due(199, 1);
+        test_clear();
+        for (i = 0; i < 5; i++) {
+            pl[0] = 44; pl[1] = 0x0f; pl[2] = (u8)(i * 10);
+            test_tx(200 + i * 10, f, frame(f, 9, 0x97, pl, 3, 0));
+            test_due(200 + i * 10, 0);
+        }
+        CHECK("five changes in 50 ms: one written now", count(0x30, 9, 0x97 | 8 << 8) == 1);
+        test_tx(260, f, frame(f, 9, 0x97, pl, 3, 0));
+        test_due(260, 0);
+        CHECK("the same frame again is no change", count(0x30, 9, -1) == 1);
+        test_due(305, 0);
+        CHECK("100 ms on: the latest is written", count(0x30, 9, -1) == 2);
+        x = find(0x30, 9, -1);
+        {
+            const struct rec *all;
+            u32 k = test_recs((const void **)&all), j;
+            const struct rec *last = 0;
+            for (j = 0; j < k; j++) if (all[j].kind == 0x30) last = &all[j];
+            CHECK("the written frame is the last one (value 40 at its 6th byte)",
+                  last && last + 1 < all + k && last[1].kind == 0x31 && ((const u8 *)&last[1])[6] == 40);
+        }
+        pl[0] = 45;
+        test_tx(306, f, frame(f, 9, 0x97, pl, 3, 0));
+        test_due(306, 0);
+        CHECK("another lamp has its own rate", count(0x30, 9, -1) == 3);
+    }
+
+    /* the status poll: a counter that moves every poll is not kept; lost frames are a fault */
+    test_clear();
+    {
+        u8 st[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };
+        test_tx(400, f, frame(f, 8, 0xff, 0, 0, 10));
+        test_rx(r, reply(r, st, 8, 0));
+        test_done();
+        test_due(400, 1);
+        test_clear();                          /* board 8 faulted above: its "answered again" is not this check's */
+        st[0] = 2;
+        test_tx(1400, f, frame(f, 8, 0xff, 0, 0, 10));
+        test_rx(r, reply(r, st, 8, 0));
+        test_done();
+        test_due(2000, 1);
+        CHECK("a healthy status poll writes nothing", count(0x32, 8, -1) == 0 && count(0x40, 8, -1) == 0);
+        st[7] = 0x80;
+        test_tx(2400, f, frame(f, 8, 0xff, 0, 0, 10));
+        test_rx(r, reply(r, st, 8, 0));
+        test_done();
+        x = find(0x40, 8, 0xff);
+        CHECK("a status saying frames were lost is a fault", x && x->a == 7 && x->b == 0x80000000u);
+    }
+
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails != 0;
+}

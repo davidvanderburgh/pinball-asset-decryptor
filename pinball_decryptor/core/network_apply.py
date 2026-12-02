@@ -247,7 +247,8 @@ def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
     rc, out = _sh(machine, 'uname -r; for f in %s; do [ -e "$f" ] || [ -L "$f" ] && echo "have $f"; done'
                   % ' '.join(_q(p) for p in (wifi_card.OVERRIDE, wifi_card.HELPER, wifi_card.INIT, wifi_card.LINK,
                                               wifi_card.HOOK, remote_buttons.SO, remote_buttons.MONITOR,
-                                              remote_buttons.MODE_SO, remote_buttons.MENU_SO)), 40)
+                                              remote_buttons.MODE_SO, remote_buttons.MENU_SO,
+                                              remote_buttons.REC_SO) + remote_buttons.rec_owners()), 40)
     lines = out.splitlines()
     kernel = lines[0].strip() if lines else ''
     have = {line[5:] for line in lines if line.startswith('have ')}
@@ -278,13 +279,19 @@ def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
         script = _read(machine, remote_buttons.MONITOR)
         if script is None:
             raise ExtrasError(remote_buttons.NOT_STOCK)
+        # PAD-1787: the flight recorder comes with the shim, and stays while the modes or remote access want it
+        rec = on or remote_buttons.rec_wanted(have - {remote_buttons.SO})
         want = remote_buttons.monitor_text(script, on, mode=remote_buttons.MODE_SO in have,
-                                           menu=remote_buttons.MENU_SO in have).encode('utf-8')
+                                           menu=remote_buttons.MENU_SO in have, rec=rec).encode('utf-8')
         puts[_real(machine, remote_buttons.MONITOR)] = (want, 0o755)
         if on:
             puts[remote_buttons.SO] = (remote_buttons.shim_bytes(), 0o755)
         elif remote_buttons.SO in have:
             removes.append(remote_buttons.SO)
+        if rec:
+            puts[remote_buttons.REC_SO] = (remote_buttons.rec_bytes(), 0o755)
+        elif remote_buttons.REC_SO in have:
+            removes.append(remote_buttons.REC_SO)
     # only what differs
     for path in list(puts):
         if _read(machine, path) == puts[path][0]:

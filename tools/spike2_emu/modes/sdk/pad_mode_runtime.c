@@ -20542,6 +20542,37 @@ static void trace_snapshot(unsigned ms)
 
 static unsigned long long trace_score(unsigned p) { return (unsigned long long)pm_score(p); }
 
+/* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
+ * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
+ * holds to the card. Looked up once; without the recorder these do nothing. */
+extern void *dlsym(void *, const char *);
+static void (*rec_event)(unsigned, unsigned, unsigned, unsigned, unsigned);
+static void (*rec_flush)(void);
+static int rec_looked;
+static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
+{
+#if !PM_A64
+    unsigned p;
+    if (!rec_looked) {
+        rec_looked = 1;
+        if (dlsym((void *)0, "pad_rec_version")) {
+            rec_event = (void (*)(unsigned, unsigned, unsigned, unsigned, unsigned))dlsym((void *)0, "pad_rec_event");
+            rec_flush = (void (*)(void))dlsym((void *)0, "pad_rec_flush");
+        }
+    }
+    if (!rec_event) return;
+    if (scores)
+        for (p = 1; p <= 4; p++) {
+            unsigned long long s = trace_score(p);
+            rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
+        }
+    rec_event(0x60 /* MARK */, what, id, a, 0);
+    if (scores && rec_flush) rec_flush();
+#else
+    (void)what; (void)id; (void)a; (void)scores;
+#endif
+}
+
 static void trace_open(void)
 {
     long len;
@@ -20572,6 +20603,7 @@ static unsigned trace_clock_us(void)
 static void trace_over(const char *why)
 {
     trace_drain(1);
+    rec_mark(2 /* game over */, (unsigned)trace_games, 0, 1);
     trace_line("[trace] %u ms game %d over%s scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), trace_games, why,
                trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     say("input trace: game %d is in %s - %u switch edge(s), %u KB written since the game started up, %u us of "
@@ -20610,11 +20642,13 @@ static void trace_tick(void)
         trace_snapshot(ms);
 #endif
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
+        rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
     } else if (trace_game && balls != trace_balls) {
         trace_balls = balls;
         trace_drain(1);
+        rec_mark(4 /* ball end */, balls, (unsigned)player, 1);
         trace_line("[trace] %u ms ball_end %u player %d scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), balls,
                    player, trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     } else if (trace_game) {

@@ -44,10 +44,15 @@ INPUT_TRACE = '/dump/pad_input_trace'
 #: PAD-1789: the health numbers PAD's mode runtime samples on the machine (MODE_SDK.md "Health numbers")
 HEALTH_NOW = '/run/pad-health.now'
 HEALTH_RING = ('/dump/pad_health', '/dump/pad_health.1')
-LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s.1 %s %s /dump/pad_saved_progress '
+#: PAD-1787: the flight recorder's files (core/flight_record.py reads them) and the ask to write what it holds
+FLIGHT = ('/dump/pad_flight.1', '/dump/pad_flight', '/run/pad-rec.now')
+FLIGHT_FLUSH = ('[ -f /usr/local/bin/pad-rec.so ] && touch /run/pad-rec.flush && '
+                'for i in 1 2 3; do sleep 1; [ -e /run/pad-rec.flush ] || break; done; '
+                'rm -f /run/pad-rec.flush; true')
+LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s %s.1 %s %s %s /dump/pad_saved_progress '
             '/usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
             '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
-            % (MODE_LOG, INPUT_TRACE, INPUT_TRACE, ' '.join(HEALTH_RING), HEALTH_NOW))
+            % (MODE_LOG, INPUT_TRACE, INPUT_TRACE, ' '.join(HEALTH_RING), HEALTH_NOW, ' '.join(FLIGHT)))
 #: PAD-1786: the installed modes, file by file, so a replay can tell whether the emulator runs the same ones
 PADMODE_LIST = ('cd /usr/local/padmode 2>/dev/null && find . -type f | sort | while read -r f; do '
                 'echo "$(wc -c < "$f") $(md5sum < "$f" | cut -c1-32) $f"; done')
@@ -408,6 +413,7 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
           'run/pad-health.now         the latest of those numbers\n'
+          'dump/pad_flight, .1        the flight recorder: every switch, coil and board fault of the last games\n'
           'dump/log/...               the connectivity logs\n'
           'usr/local/codeselect/...   which card or multi-boot card PAD wrote\n'
           'padmode.txt                the mode files on the card, with their sizes and checksums\n'
@@ -427,6 +433,8 @@ def grab_logs(machine, dest, progress=None):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``."""
     jjp = kind(machine) == 'jjp'
     report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
+    if not jjp:
+        _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
     files = _files(machine)
     steps = len(files) + 1                     # the journal (JJP), the settings (Stern)
     total = 0

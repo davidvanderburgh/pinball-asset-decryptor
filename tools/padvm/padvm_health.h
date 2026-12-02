@@ -9,6 +9,14 @@
  *   drivers    TL:<d>,1 a pulse; TL:<d>,3 held on (counted when it was not on); TL:<d>,0 back to its rule (auto),
  *              TL:<d>,2 off.  DL:<d>,<trigger>,<switch>,... arms a rule on <switch> (auto, unless trigger has 0x80);
  *              the board fires a rule itself when its switch goes active: counted as a rule fire.
+ * Pinball Brothers' own I/O board (padvm_pbio.c: Alien, ABBA, Queen) speaks binary frames instead
+ * (tools/pbio_emu/pbioboard.py has the protocol); ph_any_in()/ph_any_out() tell the two apart by the game's first
+ * write (0xA0..0xBF: a frame) and read the frames the way pbioboard.py's board does:
+ *   switches   0x54 0x31 <sw> <1|0> a change; 0x53 0x33 <1|0> answers the game's read-switch request (0x53 <sw>), in
+ *              order: the switch's level before its first change.
+ *   coils      0x4E <coil> .. <mode>: mode 7 held on, any other but 0 a pulse; 0x4A <coil> held on (each request
+ *              counts, as the board counts it); 0x57 <sw> <coil> <coil> a rule (0xFF none): the board fires the rule's
+ *              coils itself when <sw> is made, counted as rule fires.
  * Files, in the runtime's folder: pad_health.log (rewritten every 60 s: [health], [sw], [coil] lines) and
  * pad_crash.log ([start] each run, [crash] each fatal signal: who sent it, where, the last switch edges).
  * The game (Godot) sets its own crash handler as it starts: every 2 s ours is put back in front, and chains to it. */
@@ -38,6 +46,11 @@ static int ph_starts, ph_old_crashes, ph_crashes;
 static struct { double t; short sw; char on; } ph_last[16];
 static char ph_in_carry[64], ph_out_carry[160];
 static size_t ph_in_n, ph_out_n;
+static int ph_kind;                              /* 0 not known yet, 1 FAST lines, 2 Pinball Brothers frames */
+static unsigned char ph_pb_rule[PH_NSW][2];      /* a switch's rule coils, 0xFF none */
+static unsigned char ph_pb_q[128];               /* read-switch requests not answered yet */
+static unsigned ph_pb_qh, ph_pb_qt;
+static struct { int fd, lng; size_t need, pos; unsigned char f[16]; } ph_pb_rx[2] = { { -1 }, { -1 } };
 
 static int ph_hex(const char *s, size_t n, int *ok)
 {
@@ -69,6 +82,11 @@ static void ph_switch(int sw, int on)
     if (on)
         for (int d = 0; d < PH_NDRV; d++)
             if (ph_ctl[d] == 1 && ph_rule_sw[d] == sw) { ph_rules[d]++; ph_drv_t[d] = t; ph_fire_total++; }
+    if (on)
+        for (int k = 0; k < 2; k++) {
+            int c = ph_pb_rule[sw][k];
+            if (c != 0xFF) { ph_rules[c]++; ph_drv_t[c] = t; ph_fire_total++; }
+        }
 }
 
 static void ph_driver_line(char kind, const char *a, size_t n)
@@ -143,7 +161,7 @@ static void ph_scan(int in, int fd, const char *b, size_t n)
     size_t i = 0;
     while (i < n) {
         size_t j = i;
-        while (j < n && b[j] != '\r') j++;
+        while (j < n && b[j] != '\r' && b[j] != '\n') j++;   /* \n too: Predator's lines come through fgets */
         if (j >= n) {                                   /* not ended here: kept for the next chunk */
             size_t k = n - i;
             if (*cn + k <= cap) { memcpy(carry + *cn, b + i, k); *cn += k; } else *cn = 0;
@@ -161,6 +179,83 @@ static void ph_scan(int in, int fd, const char *b, size_t n)
 
 static void ph_in(int fd, const void *b, long n) { if (ph_t0 >= 0 && n > 0) ph_scan(1, fd, (const char *)b, (size_t)n); }
 static void ph_out(int fd, const void *b, size_t n) { if (ph_t0 >= 0 && n > 0) ph_scan(0, fd, (const char *)b, n); }
+
+/* a whole Pinball Brothers board frame (f: its first bytes, up to 16; n: its length) */
+static void ph_pb_frame(int in, const unsigned char *f, size_t n)
+{
+    size_t got = n < sizeof ph_pb_rx[0].f ? n : sizeof ph_pb_rx[0].f;
+    if (in) {
+        if (n == 4 && f[1] == 0x31) ph_switch(f[2], f[3] ? 1 : 0);
+        else if (n == 3 && f[0] == 0x53 && f[1] == 0x33 && ph_pb_qh != ph_pb_qt) {
+            int sw = ph_pb_q[ph_pb_qt++ % sizeof ph_pb_q];
+            ph_seen[sw] = 1; ph_lv[sw] = f[2] ? 1 : 0;     /* the level as it is now: no edge */
+        }
+        return;
+    }
+    size_t s = (f[0] & 0x1F) == 0 ? 3 : 2;                   /* the long form: 0xA0 <op> <len> <args> */
+    if (got <= s) return;
+    const unsigned char *a = f + s;
+    size_t na = got - s;
+    unsigned char op = f[1];
+    double t = ph_up();
+    if (op == 0x53) {
+        if (ph_pb_qh - ph_pb_qt < sizeof ph_pb_q) ph_pb_q[ph_pb_qh++ % sizeof ph_pb_q] = a[0];
+    } else if (op == 0x4E || op == 0x4A) {
+        int mode = op == 0x4A ? 7 : na > 6 ? a[6] : 0;
+        if (mode == 7) ph_holds[a[0]]++;
+        else if (mode) ph_pulses[a[0]]++;
+        else return;
+        ph_drv_t[a[0]] = t; ph_fire_total++;
+    } else if (op == 0x57) {
+        for (int k = 0; k < 2; k++) {
+            int c = (size_t)(1 + k) < na ? a[1 + k] : 0xFF;
+            ph_pb_rule[a[0]][k] = (unsigned char)c;
+            if (c != 0xFF) ph_rule_sw[c] = a[0];
+        }
+    }
+}
+
+/* Pinball Brothers frames walked across chunks: board -> game 0x50|len, game -> board 0xA0|len (len 0: in byte 2) */
+static void ph_pb_scan(int in, int fd, const unsigned char *b, size_t n)
+{
+    pthread_mutex_lock(&ph_mx);
+    __typeof__(ph_pb_rx[0]) *r = &ph_pb_rx[in];
+    if (r->fd != fd) { r->fd = fd; r->need = 0; }
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = b[i];
+        if (!r->need) {
+            if (in ? (c & 0xF0) != 0x50 : (c & 0xE0) != 0xA0) continue;
+            r->need = in ? (c & 0x0F) : (c & 0x1F);
+            r->lng = !in && r->need == 0;
+            if (r->lng) r->need = 3;
+            else if (r->need < 2) { r->need = 0; continue; }
+            r->pos = 0;
+        }
+        if (r->pos < sizeof r->f) r->f[r->pos] = c;
+        r->pos++;
+        if (r->lng && r->pos == 3) {
+            r->lng = 0;
+            if (c < 3) { r->need = 0; continue; }
+            r->need = c;
+        }
+        if (r->pos >= r->need) { ph_pb_frame(in, r->f, r->pos); r->need = 0; }
+    }
+    pthread_mutex_unlock(&ph_mx);
+}
+
+/* a runtime that may sit on either board (padvm_pbio.c): the game's first write says which */
+static void ph_any_out(int fd, const void *b, size_t n)
+{
+    if (ph_t0 < 0 || n == 0) return;
+    if (!ph_kind) ph_kind = (((const unsigned char *)b)[0] & 0xE0) == 0xA0 ? 2 : 1;
+    if (ph_kind == 2) ph_pb_scan(0, fd, (const unsigned char *)b, n); else ph_out(fd, b, n);
+}
+
+static void ph_any_in(int fd, const void *b, long n)
+{
+    if (ph_t0 < 0 || n <= 0 || !ph_kind) return;
+    if (ph_kind == 2) ph_pb_scan(1, fd, (const unsigned char *)b, (size_t)n); else ph_in(fd, b, n);
+}
 
 static void ph_stamp(char *b, size_t n)
 {
@@ -288,6 +383,7 @@ static void ph_init(const char *dir)
 {
     if (!dir || !*dir || ph_t0 >= 0) return;
     for (int d = 0; d < PH_NDRV; d++) ph_rule_sw[d] = -1;
+    memset(ph_pb_rule, 0xFF, sizeof ph_pb_rule);
     char exe[512] = "";
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n > 0) { exe[n] = 0; snprintf(ph_prog, sizeof ph_prog, "%s", strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe); }

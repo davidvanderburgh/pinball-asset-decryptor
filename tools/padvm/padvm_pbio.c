@@ -92,6 +92,7 @@ static double both_since;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame split over reads */
 #include "pbio_fast.h"
+#include "padvm_health.h"
 
 static void our_frame(const uint8_t *f, size_t n)
 {
@@ -313,7 +314,9 @@ HOOK ssize_t read(int fd, void *buf, size_t n)
     if (!real_read) real_read = (ssize_t (*)(int, void *, size_t))dlsym(RTLD_NEXT, "read");
     for (;;) {
         ssize_t r = real_read(fd, buf, n);
-        if (role != 1 || !C.ok || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
+        if (!C.ok) return r;
         size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -329,9 +332,11 @@ HOOK char *fgets(char *s, int n, FILE *f)
     if (!next) next = (char *(*)(char *, int, FILE *))dlsym(RTLD_NEXT, "fgets");
     for (;;) {
         char *r = next(s, n, f);
-        if (!r || role != 1 || !C.ok || !C.fast) return r;
+        if (!r || role != 1) return r;
         int fd = fileno(f);
         if (fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        ph_any_in(fd, s, (long)strlen(s));
+        if (!C.ok || !C.fast) return r;
         int keep = fast_fgets_line(fd, s);
         rules_tick();
         if (keep) return r;
@@ -363,7 +368,9 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
     if (!next) next = (ssize_t (*)(int, void *, size_t, size_t))dlsym(RTLD_NEXT, "__read_chk");
     for (;;) {
         ssize_t r = next(fd, buf, n, buflen);
-        if (role != 1 || !C.ok || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+        ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
+        if (!C.ok) return r;
         size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -393,6 +400,7 @@ static void game_out(uint8_t *b, size_t n)
 HOOK ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    if (role == 1 && fd >= 0 && fd < MAXFD && is_port[fd]) ph_any_out(fd, buf, n);   /* PAD-1796 */
     if (role != 1 || !C.ok || fd < 0 || fd >= MAXFD || !is_port[fd] || n == 0) return real_write(fd, buf, n);
     uint8_t stack[512], *b = n <= sizeof stack ? stack : malloc(n);
     if (!b) return real_write(fd, buf, n);
@@ -630,6 +638,7 @@ __attribute__((constructor)) static void padvm_init(void)
     else return;                                         /* a launcher's shell, a tool: nothing */
     log_who = role == 1 ? "[pinprog]" : "[vidprog]";
     load_cfg(role == 2);
+    if (role == 1) ph_init(getenv("PADVM_DIR"));         /* PAD-1796: pad_health.log, pad_crash.log */
     if (C.ok) map_shared();
     if (C.ok && role == 2) { seen_start_v = S->start_seq; seen_stop_v = S->stop_seq; }
     if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }

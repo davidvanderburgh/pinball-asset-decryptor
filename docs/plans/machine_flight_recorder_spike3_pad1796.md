@@ -168,12 +168,10 @@ None of these has a crash handler or a flight recorder today. Each is one landin
   number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
   somewhere that survives a reboot (the game folder) to be any use after a crash.
 - **Barrels of Fun: done (landing 3, below).**
-- **Pinball Brothers** (`tools/padvm/padvm_pbio.c`). It wraps `read` on the I/O board's USB serial link, as Barrels
-  of Fun's runtime does on the FAST link: `tools/padvm/padvm_health.h` is written to be shared, with a reader for
-  Pinball Brothers' frames in place of the FAST lines.
+- **Pinball Brothers: done (landing 4, below).**
 - **Williams, Capcom and the other ROM machines.** No code of ours runs on them, so there is nothing to build.
 
-Order by value: the Spooky Unity titles and Pinball Brothers first (most machines, and a full
+Order by value: the Spooky Unity titles first (most machines, and a full
 switch and coil view), then Spike 1, American Pinball and Dutch Pinball, then Chicago Gaming. pinHeck goes last.
 
 ## Barrels of Fun (landing 3)
@@ -212,3 +210,37 @@ thumper bumper and both slingshots, then a SIGSEGV sent to the game.
 - **All 8 switches equal the board's counts,** on and off.
 - **Crash record:** `SIGSEGV, up 122 s, sent by another program, pid …`, with the last 16 switch edges. The game
   then died.
+
+## Pinball Brothers (landing 4)
+
+PAD's code on a Pinball Brothers machine is the video-mode runtime (`tools/padvm/padvm_pbio.so`), preloaded into
+pinprog (the rules) and vidprog (the screens) when a video mode is installed. Only pinprog counts: it is the one that
+talks to the I/O boards. It uses the same `tools/padvm/padvm_health.h` as Barrels of Fun, with a second reader for
+the frames of Pinball Brothers' own I/O board (Alien, ABBA, Queen). The game's first write to the board's port says
+which reader to use: a frame header (0xA0 to 0xBF) means Pinball Brothers' own board, anything else FAST (Predator).
+So it counts whether or not a video mode is set up.
+
+- **Switches.** `0x54 0x31 <sw> <1|0>` is a change. A switch's level before its first change comes from the game's
+  read-switch requests (`0x53 <sw>`), answered in order (`0x53 0x33 <1|0>`).
+- **Coils**, read the way the rig's board (`tools/pbio_emu/pbioboard.py`) counts them:
+  - `0x4E` with mode 7 or `0x4A` is a hold. Each request counts, as the board counts it.
+  - `0x4E` with any other mode but 0 is a pulse. Mode 0 only sets the coil up.
+  - `0x57 <sw> <coil> <coil>` is a rule. The board fires the rule's coils itself when the switch is made; that counts
+    as a rule fire.
+- **Predator** (FAST, `pbio_fast.h`) reads its board's lines through `fgets`. Those lines go to the FAST reader.
+- **Files** go in the runtime's folder (`/mnt/log/vm` on the machine), next to `padvm.log`, in the same format as
+  Barrels of Fun's.
+
+### Rig proof: Alien 4.12, no video mode installed, hidden and muted, PAD-Runtime slot 6 (`c:\tmp\pad1796\pb`)
+
+The board's own counts are its `coils.fired` (every pulse, hold and rule fire) and the switch changes in its
+`board.log`. The run took 130 s: 5 coins, Start, Launch, then 5 rounds of taps on both slings, the three jets and both
+flipper buttons, then a SIGSEGV sent to pinprog.
+
+- **All 18 coils equal the board's counts.** That includes the trough eject (coil 1), the launcher (coil 0, 5
+  pulses), the flipper buttons' rules (coils 5 and 16, `[coil] 10` in hex, 10 rule fires each from 5 presses, as the board counts
+  them) and a hold (coil 25, `[coil] 19`).
+- **All 16 switches equal the board's counts,** on and off. That includes trough 6 going off when the ball was
+  served: its level before came from the game's read-switch requests.
+- **Crash record:** `SIGSEGV, up 130 s, sent by another program, pid …`, with the last 16 switch edges. pinprog then
+  died.

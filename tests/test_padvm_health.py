@@ -15,14 +15,40 @@ HARNESS = os.path.join(REPO, "tests", "padvm_health_harness.c")
 needs_gcc = pytest.mark.skipif(os.name == "nt" or not shutil.which("gcc"), reason="needs gcc on Linux")
 
 
-def _run(tmp_path):
+def _run(tmp_path, *mode):
     exe = str(tmp_path / "harness")
     r = subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-o", exe, HARNESS, "-ldl", "-lpthread"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    r = subprocess.run([exe, str(tmp_path)], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([exe, str(tmp_path), *mode], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     return (tmp_path / "pad_health.log").read_text(), (tmp_path / "pad_crash.log").read_text()
+
+
+def _counts(health):
+    sw = {int(a): (int(b), int(c)) for a, b, c in re.findall(r"\[sw\] (\d+) on (\d+) off (\d+)", health)}
+    co = {a: tuple(map(int, (b, c, d))) for a, b, c, d in
+          re.findall(r"\[coil\] (\w+) pulses (\d+) holds (\d+) rule fires (\d+)", health)}
+    return sw, co
+
+
+@needs_gcc
+def test_pinball_brothers_frames(tmp_path):
+    """Pinball Brothers' own I/O board (Alien, ABBA, Queen): binary frames, told from FAST by the game's first write."""
+    health, _ = _run(tmp_path, "pb")
+    sw, co = _counts(health)
+    assert 5 not in sw                         # came before the game's first write: the board kind not known yet
+    assert 42 not in sw                        # made in the read-switch reply already, so its change frame is no edge
+    assert sw[43] == (1, 0)
+    assert sw[37] == (2, 1)                    # a frame split over two reads put together
+    assert sw[39] == (1, 1)
+    assert "switch edges 6," in health
+    assert co["1"] == (1, 0, 0)                # mode 5 a pulse; mode 0 only configures
+    assert co["2"] == (0, 2, 0)                # mode 7 and 0x4A both held on; 0x4B fires nothing
+    assert co["3"] == (1, 0, 0)                # the long form, split over two writes
+    assert co["10"] == (0, 0, 2)               # switch 37's rule, made twice
+    assert co["11"] == (0, 0, 1) and co["12"] == (0, 0, 1)
+    assert "coil fires 8," in health
 
 
 @needs_gcc
@@ -67,3 +93,13 @@ def test_the_runtime_counts_before_any_video_mode_check():
     w = src.index("ph_out(fd, buf, n);")
     assert src.index("!C.ok || n == 0) return real_write", w) > w
     assert 'ph_init(getenv("PADVM_DIR"));' in src
+
+
+def test_the_pinball_brothers_runtime_counts_before_any_video_mode_check():
+    src = open(os.path.join(REPO, "tools", "padvm", "padvm_pbio.c"), encoding="utf-8").read()
+    assert '#include "padvm_health.h"' in src
+    assert len(re.findall(r"ph_any_in\(fd, buf, r\);[^\n]*\n\s*if \(!C\.ok\) return r;", src)) == 2   # read, __read_chk
+    assert "ph_any_in(fd, s, (long)strlen(s));\n        if (!C.ok || !C.fast) return r;" in src   # Predator's fgets
+    w = src.index("ph_any_out(fd, buf, n);")
+    assert src.index("!C.ok || fd < 0", w) > w
+    assert 'if (role == 1) ph_init(getenv("PADVM_DIR"));' in src

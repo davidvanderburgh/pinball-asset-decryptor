@@ -8373,6 +8373,17 @@ played again on the emulator (the Emulate tab's **Replay a machine game**). It i
 [trace] 411808 ms game 1 over scores 15960 0 0 0
 ```
 
+**The NVRAM chip (PAD-1808).** A replay also needs the machine's NVRAM chip, the 64 KB i2c EEPROM where
+the game keeps the mark that Guided Setup was done. Without it the replay boots into Guided Setup. The
+runtime never reads the chip itself: the game moves the chip's address as it reads, so an extra read would
+hand the game wrong bytes. Instead it watches the game's own open, ioctl, read, write and close calls and
+keeps every byte the game reads or writes, from boot on, in `/dump/pad_nvram`: the 65536 chip bytes (0xff
+where never seen), then one bit per byte saying it is known. It is saved at each ball's end and the game's
+end when it changed, and outside a game once the chip has been quiet for 10 s (at most every 10 minutes).
+Grab logs takes it, and Replay a machine game boots the rig with it. It is on by default with the input
+trace; a port's `value nvram_copy 0` turns it off. mode.log says `NVRAM chip: N of 65536 bytes known` at
+each save.
+
 `[swstate]` is every switch closed as the game starts (the troughs, the coin door); a replay holds those
 before it feeds the edges. On Spike 3 a `[swmap] 243017 ms 60:8.35,62:8.40,...` line follows it, and is written
 again at each ball's end and at the game's end: each switch the game has seen, as `id:board.bit`, where it

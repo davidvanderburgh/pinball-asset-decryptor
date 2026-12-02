@@ -23,8 +23,10 @@ logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_r
   switches at the same times; where the game picks at random, the two part. The divergence check says where.
 - `nv.tar` is taken when the logs are grabbed, after the games: the replay starts from the settings and audits as
   they are now, not as they were before the game. High scores and audits differ; settings rarely do.
-- The first-boot Guided Setup mark is not in `/data/nv`. A replay boot would sit in Guided Setup with the
-  machine's switches walking its menu. replayrun.sh leaves it by Save & Exit before feeding.
+- The first-boot Guided Setup mark is not in `/data/nv` but in the NVRAM chip. Since PAD-1808 the runtime keeps
+  a copy of the chip (`/dump/pad_nvram`, every byte the game reads or writes), Grab logs takes it and the
+  recording boots with it: no Guided Setup. Logs without it (older cards) still boot into Guided Setup, and
+  replayrun.sh leaves it by Save & Exit before feeding.
 - The modes: the Modes tab's last Try it stage when it is for the same title and version, else PAD's runtime and
   the port alone (which still record the replay's switches and scores).
 

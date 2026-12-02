@@ -1,8 +1,8 @@
 # PAD-1796: the flight recorder, crash records and health numbers on Spike 3
 
 Part 2 of the machine-troubleshooting set. It carries PAD-1787's recorder
-(`machine_flight_recorder_pad1787.md`) over to Spike 3. JJP and the other
-platforms come in later landings of this ticket.
+(`machine_flight_recorder_pad1787.md`) over to Spike 3, then to JJP. The other
+platforms come in a later landing of this ticket.
 
 ## What changed
 
@@ -103,8 +103,44 @@ an outside SIGSEGV.
   lived through the SIGSEGV and went on; still recording".
 - **Losses.** 167 bytes were lost out of 653 KB, and 0 records were dropped.
 
+## JJP (landing 2)
+
+JJP has no read() to tap: the game is wrapped in Sentinel and resolves libc itself, so a hook never sees the I/O
+boards. The mode runtime (`jjpmodes.so`) already polls the game's own objects every 2 ms for the input trace
+(PAD-1805). The health counts ride that same thread (`tools/jjp_emu/jjp_health.c`, included from `jjp_trace.c`).
+
+- **Switches.** Each switch's on and off edges, and the time of the last one.
+- **Coils.** Each object in `coil_table` (state at +0x28: 0 off, 3 a pulse, 2 or 4 a held, duty-cycled coil). A
+  change from off counts one fire, as a pulse or a hold. Stepper motors are skipped: their phases change faster
+  than a 2 ms poll can count.
+- **Games and balls** come from the trace's own game and ball tracking, so they count with the trace off too
+  (`input_trace = off` only stops the trace file).
+- **`/jjpe/temp/pad_health.log`** is rewritten every 60 s and at each game's end: one `[health]` line (up time,
+  games, balls, switch edges, coil fires, starts, crashes, cpu, max rss), then `[sw]` and `[coil]` lines.
+- **`/jjpe/temp/pad_crash.log`** gets a `[start]` line each time the game starts, and a `[crash]` block when it
+  is hit by a fatal signal: who sent it (the game itself, another program, or a fault with its address and the
+  library it was in), the game state, game and ball, and the last 16 switch edges. If the game's own handler
+  returns and the game goes on, an `afterwards:` line says so. The file moves to `.1` past 256 KB.
+- **The game installs its own crash handler** after ours when no modes run. Every 2 s the trace thread checks and
+  puts ours back in front (it still chains to the game's).
+- Grab logs already takes `/jjpe/temp/*.log*` (`machine_care.JJP_LOG_LIST`), so both files reach the app as they
+  are.
+
+### Rig proof: Wonka 03.03, no modes, hidden and muted (`c:\tmp\pad1796\jjp`)
+
+One game of three balls, seven presses of the TV target, then a SIGSEGV sent to the game. A poller saved the
+rig's I/O board rise counters (jjpcuse `out_rise`) at each health rewrite.
+
+- **Pulse coils match the board exactly:** kickback 2, the three pop bumpers 2 each, both slingshots 2, the
+  topper 2, the Start button light 154 (152 pulses and 2 holds).
+- **Held coils read higher on the board.** The board counts every on-step of a duty-cycled hold, while the
+  health count counts one fire per hold (trough VUK: 7 holds, 117 rises). That is by design.
+- **Switches:** the TV standup reads on 7, off 7.
+- **Totals:** up 194 s, 1 game, 3 balls, 61 switch edges, 197 coil fires.
+- **Crash:** `SIGSEGV, up 194 s, sent by another program, pid …, game state 4, no game, game 1 of this run,
+  ball 3`, with the last 16 edges, and the guard's "our crash handler is back in front" line before it.
+
 ## Left for later
 
-- JJP: tap its I/O boards (logs under /jjpe/temp). That is the next landing of this ticket.
 - Spike 1, Spooky, American Pinball and the others: notes only, built only where a mode or mod of
   ours runs.

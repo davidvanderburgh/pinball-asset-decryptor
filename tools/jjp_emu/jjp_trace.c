@@ -57,11 +57,15 @@ static unsigned tr_written;                      /* edges of the ring already in
 static long tr_game_edges;
 static FILE *tr_f;
 static char tr_title[96] = "?", tr_ver[48] = "?";
+static int tr_off;                               /* input_trace = 0: no trace file, the health counts still run */
+
+#include "jjp_health.c"                         /* PAD-1796: health numbers and crash records */
 
 static long long tr_sc(int p) { return tr_score ? tr_score(p) : 0; }
 
 static int tr_open(void)
 {
+    if (tr_off) return 0;
     if (tr_f) return 1;
     tr_f = fopen(tr_path, "a");
     if (!tr_f) { lg("input trace: cannot write %s", tr_path); return 0; }
@@ -112,7 +116,10 @@ static void tr_drop_old_lead(long ms)
 
 static void tr_start(void)
 {
-    if (!tr_open()) return;
+    if (!tr_open()) {
+        if (tr_off) { tr_games++; tr_balls = 0; tr_phase = 2; hl_game_start(); }   /* counted, not written */
+        return;
+    }
     long pos = ftell(tr_f);
     if (pos > TR_ROTATE) {                        /* the last games in 4 MB */
         tr_close();
@@ -155,6 +162,7 @@ static void tr_start(void)
     tr_game_edges = 0;
     tr_written = lead;
     tr_phase = 2;
+    hl_game_start();
     tr_flush();
     lg("input trace: game %d recorded from its start (%d switches) to %s", tr_games, tr_n, tr_path);
 }
@@ -184,6 +192,7 @@ static void tr_over(long ms)
     tr_close();
     lg("input trace: game %d over, %ld switch edge(s) written", tr_games, tr_game_edges);
     tr_phase = 0;
+    hl_write(ms);
 }
 
 /* One sample: every switch, then the game's state. */
@@ -192,7 +201,7 @@ static void tr_tick(long ms)
     for (int i = 0; i < tr_n; i++) {
         if (!tr_table[i]) continue;
         uint8_t v = ((const uint8_t *)tr_table[i])[62] ? 1 : 0;
-        if (v != tr_now[i]) { tr_now[i] = v; tr_push(ms, i, v); }
+        if (v != tr_now[i]) { tr_now[i] = v; tr_push(ms, i, v); hl_sw_edge(ms, i, v); }
     }
     int st = tr_state(), flag = tr_ball ? tr_ball() != 0 : 0, ball = flag && st == ingame_state;
     /* attract: the game's own attract hook says which state it is (jjpmodes' attract_st,
@@ -247,6 +256,7 @@ static void tr_tick(long ms)
         }
         break;
     }
+    hl_tick(ms);
 }
 
 /* title.cfg `input_trace = 0` (the installer's parser runs on another thread) */
@@ -311,7 +321,7 @@ static void tr_setup_path(void)
 static void *tr_thread(void *arg)
 {
     (void)arg;
-    if (tr_cfg_off()) { lg("input trace: off (title.cfg input_trace)"); return NULL; }
+    if (tr_cfg_off()) { lg("input trace: off (title.cfg input_trace); the health counts still run"); tr_off = 1; }
     tr_setup_path();
     tr_state = (int (*)(void))sym("_Z14jjpe_state_getv");
     tr_ball = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
@@ -331,7 +341,8 @@ static void *tr_thread(void *arg)
     sleep(3);
     tr_read_version();
     for (int i = 0; i < tr_n; i++) tr_now[i] = tr_table[i] && ((const uint8_t *)tr_table[i])[62] ? 1 : 0;
-    lg("input trace: every switch edge of every game to %s (%d switches, %s %s)", tr_path, tr_n, tr_title, tr_ver);
+    if (!tr_off) lg("input trace: every switch edge of every game to %s (%d switches, %s %s)", tr_path, tr_n, tr_title, tr_ver);
+    hl_setup();
     for (;;) { tr_tick(now_ms()); usleep(TR_TICK_US); }
     return NULL;
 }

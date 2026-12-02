@@ -62,6 +62,7 @@
 #include <strings.h>
 #include <stddef.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <ctype.h>
@@ -5495,9 +5496,10 @@ static void on_crash(int sig, siginfo_t *si, void *uc)
                di.dli_sname ? di.dli_sname : "?", (unsigned long)((char *)fr[i] - (char *)(di.dli_saddr ? di.dli_saddr : di.dli_fbase)));
         else lg("  #%d %p", i, fr[i]);
     }
+    hl_crash(sig, si, rip, rn, rip && ri.dli_saddr ? (unsigned long)((char *)rip - (char *)ri.dli_saddr) : 0UL);   /* PAD-1796 */
     struct sigaction *g = sig < 32 ? &game_sa[sig] : NULL;
-    if (g && (g->sa_flags & SA_SIGINFO) && g->sa_sigaction) { g->sa_sigaction(sig, si, uc); return; }
-    if (g && g->sa_handler != SIG_DFL && g->sa_handler != SIG_IGN && g->sa_handler) { g->sa_handler(sig); return; }
+    if (g && (g->sa_flags & SA_SIGINFO) && g->sa_sigaction) { g->sa_sigaction(sig, si, uc); hl_went_on(sig); return; }
+    if (g && g->sa_handler != SIG_DFL && g->sa_handler != SIG_IGN && g->sa_handler) { g->sa_handler(sig); hl_went_on(sig); return; }
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -5510,6 +5512,17 @@ static void hook_crashes(int chain)
         struct sigaction old;
         sigaction(crash_sigs[i], &sa, &old);
         if (chain && old.sa_sigaction != on_crash) game_sa[crash_sigs[i]] = old;
+    }
+}
+
+/* PAD-1796: the game sets its own crash handlers as it starts.  With modes the installer
+ * chains ours in front (hook_crashes(1)); without, the health thread does, from here. */
+static void crashes_guard(void)
+{
+    struct sigaction cur;
+    if (sigaction(SIGSEGV, NULL, &cur) == 0 && cur.sa_sigaction != on_crash) {
+        hook_crashes(1);
+        lg("health: our crash handler is back in front of the game's");
     }
 }
 

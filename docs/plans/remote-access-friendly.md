@@ -125,7 +125,7 @@ game ran).
 
 David: "i want the screen on the pinball machine while it's updating to show more than just percentage. ETA, speed,
 connection type (5GHz , 2.4GHz) etc. so we have confidence it is moving well." The screen is still the card's own
-four lines of sixteen characters, so it now has two pages, each shown for two redraws (five seconds):
+four lines of sixteen characters, so it had two pages, each shown for two redraws (five seconds), until PAD-1782 (below):
 
     PAD IS UPDATING        KEEP POWER ON
      RECEIVING 18%         4.2 OF 23.0 GB
@@ -146,3 +146,27 @@ four lines of sixteen characters, so it now has two pages, each shown for two re
 - Proof: the probe run by the Spike 2 card's own busybox under qemu-arm in a private namespace (Wi-Fi found by the
   login's address and by the default route, wired; only `signal_poll` and `status` asked of wpa_cli); the screens
   photographed on the Spike 2 rig through the card's own `boot_display` + `dprint` (Godzilla LE 1.16).
+
+**One page since PAD-1782.** David: "we have all this horizontal real estate to show all of the metrics at once
+under the logo ... i don't want text moving all over the place and we should have a constant animation character
+to show progress (and a progress bar would be ideal)." The rig settled how wide the screen can go: `boot_display`
+cuts every message into 4 lines of 16 characters and drops the rest, at its own font size and at `-font_height`
+24 or 32 alike (a smaller font only shrinks the same 16 x 4 block). So a wider table cannot be drawn with the
+card's own screen; the four lines became one page that never changes shape instead, every line a full sixteen wide
+(so nothing re-centres) and every value in a fixed place:
+
+    KEEP POWER ON  |
+    [####------] 42%
+    4.2/23G  3.9MB/S
+    ETA 52M   5G 84%
+
+- The spinner (`| / - \`) is always the top line's last character and turns on every redraw (2.5 s) while PAD is
+  there; it stops when the connection does.
+- The bar has ten cells of 10%, the percentage beside it. The amount is left-aligned and the speed right-aligned
+  on line 3; the time left is left-aligned and the link right-aligned on line 4 (`5G 84%`, `2.4G 61%`, `WIFI 5G`
+  when no signal is known, `LAN 100M`, `LINK OK`). The time left is `45S`, `18M`, then whole hours from 100
+  minutes (`3H`).
+- Checking files and getting ready keep their words on line 2 and how long the Send has run on line 3; the
+  spinner and the link stay where they are.
+- Every glyph used (`[ ] # - | / \`) is in the card's VeraMono, photographed on the rig.
+

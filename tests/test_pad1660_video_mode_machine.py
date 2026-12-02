@@ -61,8 +61,11 @@ def test_build_writes_the_code_mode(tmp_path):
     got = gfx_set.read((md / "machine" / (SLUG + ".padgfx")).read_bytes())
     names = [p["name"] for p in got["pictures"]]
     stamp = json.loads((md / "machine" / VMB.STAMP).read_text(encoding="utf-8"))
-    assert names[:10] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
-    assert stamp["pictures"] == len(names)
+    # PAD-1801: the prompt's font first (on the GPU before the art), then the art, then the engine's font sheets
+    assert names[0] == VMB.PROMPT_FONT and [f["name"] for f in got["fonts"]] == [VMB.PROMPT_FONT]
+    assert got["fonts"][0]["picture"] == 0 and {ord(c) for c in "SHOOT THE SCOOP"} <= set(got["fonts"][0]["glyphs"])
+    assert names[1:11] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
+    assert stamp["pictures"] == len(names) - 1
     # a code mode to every route; the set goes beside mode.so; the Modes tab lists it as the video mode it is
     assert SLUG in CM.code_slugs(str(proj))
     from pinball_decryptor.plugins.stern import mode_tryit as MT
@@ -294,3 +297,36 @@ def test_desk_mid_ball_in_a_multiball_it_waits_for_one_ball_and_saves_none(desk)
     head = head.split("vm night_harbour: begins", 1)[1]
     assert "BALL SAVE" not in head and "SCREENGAME ON" not in head   # one ball in the scoop, another rolling
     assert "SCREENGAME ON" in tail and "the ball held in the scoop" in tail
+
+
+# ---- PAD-1801: while the play waits for the ball the player is told where to put it: SHOOT THE SCOOP on the screen
+# (over the game's, not covering it) and the scoop's inserts flashing, both gone the moment the play starts ----
+
+def test_desk_while_it_waits_it_shows_shoot_the_scoop_and_flashes_the_scoop(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3)
+    head, tail = _before(log, ">> scoop")
+    assert re.search(r"vm night_harbour: shows SHOOT THE SCOOP while it waits for the ball \(on the screen; 4 scoop "
+                     r"insert\(s\) flash: SCOOP BB-BATTLE,SCOOP BB-GODZILLA PWR UP,SCOOP BB-SUMMON ALLY,SCOOP BB MECHA SPOT\)",
+                     head), head[-2500:]
+    words = re.findall(r"GFXTEXT font \d+ at [\d.]+,[\d.]+ size [\d.]+ rgb (\w+) alpha ([\d.]+): (.*)", head)
+    assert ("ffd228", "SHOOT THE SCOOP") in [(w[0], w[2]) for w in words], words[-4:]
+    assert len({w[1] for w in words if w[2] == "SHOOT THE SCOOP"}) > 1    # it pulses
+    assert "GFX COVER 1" not in head                                  # the game's screen still shows
+    assert "the prompt comes down" not in head
+    down = tail.index("vm night_harbour: the prompt comes down - the play starts")
+    assert down < tail.index("vm night_harbour: the play starts ")
+    assert "GFX CLEAR" in tail[:tail.index("vm night_harbour: the play starts ")]
+    assert "SHOOT THE SCOOP" not in tail[down:]
+
+
+def test_desk_the_prompt_comes_down_when_it_ends_unplayed(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2)
+    assert "shows SHOOT THE SCOOP" in log
+    assert "vm night_harbour: the prompt comes down - it ended unplayed" in log
+    assert "GFXTEXT" not in log.split("the prompt comes down", 1)[1]
+
+
+def test_desk_no_prompt_when_the_ball_is_already_held(desk):
+    log = _run(desk, "trigger", "night_harbour.start", "secs", 2)
+    assert "vm night_harbour: the play starts" in log, log[-2000:]
+    assert "SHOOT THE SCOOP" not in log and "the prompt comes down" not in log

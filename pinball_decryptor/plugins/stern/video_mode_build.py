@@ -33,7 +33,8 @@ from . import mode_project as MP
 DOC_FILE = "video_mode.json"
 GEN_DIR = "machine"
 STAMP = "build.json"
-BUILD_VERSION = 3     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named
+BUILD_VERSION = 4     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named;
+#                       4 (PAD-1801): the sets carry the prompt font
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_sound.h", "vm_pays.h")
 SEED = 1                      # the app's player plays with seed 1 (vmodes.play_open)
 SECONDS = 300                 # the screen game's cap (pad_mode.h PM_SG_MAX_MS)
@@ -249,6 +250,26 @@ def sharp_pictures(folder, doc, comp, pics):
     return out, scales
 
 
+#: PAD-1801: while a play waits for the ball (PAD-1785) the machine tells the player to shoot the scoop, in this font of
+#: the mode's picture set (vm_runtime.h vmr_prompt); a bold desktop face, else Pillow's own
+PROMPT_FONT = "vm_prompt"
+PROMPT_SIZE = 64
+PROMPT_FACES = (r"C:\Windows\Fonts\arialbd.ttf", r"C:\Windows\Fonts\segoeuib.ttf",
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")
+
+
+def prompt_font():
+    """The prompt's font spec for :func:`gfx_set.write`, or None (then the machine flashes the scoop without words)."""
+    from . import gfx_set
+    for path in [p for p in PROMPT_FACES if os.path.isfile(p)] + [None]:
+        try:
+            return gfx_set.ttf_font(path, PROMPT_SIZE, name=PROMPT_FONT)
+        except Exception:                                    # noqa: BLE001 - a face that does not load: the next
+            continue
+    return None
+
+
 def _face(size):
     from PIL import ImageFont
     for p in (r"C:\Windows\Fonts\consolab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"):
@@ -334,11 +355,13 @@ def build(project, slug, force=False, log=None, engine=True):
             raise _error("video mode %s cannot go on a card: its picture \"%s\" is %d x %d, and the machine takes a "
                          "picture up to %d a side. Lay its frames out in rows (a sheet is read left to right, top to "
                          "bottom) or make it smaller." % (slug, names[int(n[1:])], im.size[0], im.size[1], gfx_set.MAX_SIDE))
-    gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, premultiplied=True)
+    pf = prompt_font()                                     # PAD-1801: first, so it is on the GPU before the art
+    pfs = [pf] if pf else []
+    gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, pfs, premultiplied=True, fonts_first=True)
     sharp, scales = sharp_pictures(folder, doc, comp, pics)       # PAD-1673: Spike 3's set, with the sharper art
     sharp_path = os.path.join(gen, slug + SHARP_SUFFIX)
     if scales:
-        gfx_set.write(sharp_path, sharp, premultiplied=True, scales=scales, max_side=4096)
+        gfx_set.write(sharp_path, sharp, pfs, premultiplied=True, scales=scales, max_side=4096, fonts_first=True)
     elif os.path.isfile(sharp_path):
         os.remove(sharp_path)
     for n in os.listdir(gen):                                 # the sound files of an earlier build

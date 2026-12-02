@@ -131,6 +131,8 @@ static vm_pays vmr_py;
 static long long vmr_paid;
 static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
 static int vmr_waiting, vmr_wait_said;   /* PAD-1785: begun, waiting for the ball to be held */
+static int vmr_prompt_font, vmr_prompt_up;   /* PAD-1801: the prompt's font in the set; 1 shown, -1 none on this game */
+static char vmr_prompt_lamps[512];   /* PAD-1801: the scoop's inserts it flashes, comma-separated */
 static unsigned vmr_ask_no;
 static unsigned long vmr_save_t;
 static int32_t vmr_len0[VM_MAX_PHASES];
@@ -256,12 +258,14 @@ static void vmr_pay_end(void)
            vmr_py.jackpots, vmr_py.phases_won, vmr_py.phases_lost);
 }
 
+static void vmr_prompt_hide(const char *why);
 static void vmr_finish(const char *why)
 {
     unsigned back;
     int played, standalone_mb = 0;
     if (!vmr_on) return;
     vmr_on = 0;
+    vmr_prompt_hide(vmr_waiting ? "it ended unplayed" : "the play ended");
     vmr_say_end(why);
     /* PAD-1669: what the play cost, for the editor's budget meter (the minute lines miss a play under a minute) */
     pm_log("vm %s: the play: %lu steps, %lu dropped by stalls, the largest draw list %lu entries", VM_FOLDER,
@@ -371,6 +375,87 @@ static void vmr_save_renew(unsigned long now)
     }
 }
 
+/* PAD-1801: while the play waits for the ball the player is shown where to put it: a strip across the game's screen
+ * (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the prompt font
+ * the build packs first in the set (so it is on the GPU before the art), and the inserts the game names for its scoop
+ * flashing. Both come down the moment the play starts or it ends unplayed. A game with no scoop we can hold a ball in
+ * shows nothing: there the play starts only when a drained ball is served back to the shooter lane. */
+#define VMR_PROMPT_WORDS "SHOOT THE SCOOP"
+#define VMR_PROMPT_RGB PM_RGB(255, 210, 40)
+static int vmr_has_scoop(const char *s)   /* "SCOOP" in an insert's name, any case */
+{
+    static const char w[] = "SCOOP";
+    int i;
+    for (; s && *s; s++) {
+        for (i = 0; w[i] && s[i] && (s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]) == w[i]; i++) {}
+        if (!w[i]) return 1;
+    }
+    return 0;
+}
+
+static float vmr_fit(const char *s, float size, float room)   /* the size that keeps s inside room */
+{
+    float w = pm_gfx_text_width(vmr_prompt_font, s, size);
+    return w > room && w > 0 ? size * room / w : size;
+}
+
+static void vmr_prompt_show(void)
+{
+    unsigned long now = pm_ms(), ph;
+    float W = (float)vmr_e.doc.stage_w, H = (float)vmr_e.doc.stage_h, y0, bh, a;
+    if (vmr_prompt_up < 0) return;
+    if (!vmr_prompt_up) {
+        int i, n = pm_lamp_count(), k = 0;
+        unsigned o = 0;
+        if (!pm_can(PM_CAN_SCOOP)) {
+            vmr_prompt_up = -1;
+            pm_log("vm %s: no SHOOT THE SCOOP prompt - this game has no scoop to hold the ball in", VM_FOLDER);
+            return;
+        }
+        vmr_prompt_lamps[0] = 0;
+        for (i = 0; i < n; i++) {
+            const char *nm = pm_lamp_at(i, 0);
+            unsigned L = 0;
+            if (!vmr_has_scoop(nm)) continue;
+            while (nm[L]) L++;
+            if (o + L + 2 >= sizeof vmr_prompt_lamps) break;
+            if (o) vmr_prompt_lamps[o++] = ',';
+            while (*nm) vmr_prompt_lamps[o++] = *nm++;
+            vmr_prompt_lamps[o] = 0;
+        }
+        if (o) k = pm_lamp_set(vmr_prompt_lamps, VMR_PROMPT_RGB, PM_LAMP_BLINK, 300);
+        if (!k) vmr_prompt_lamps[0] = 0;
+        vmr_prompt_up = 1;
+        pm_log("vm %s: shows SHOOT THE SCOOP while it waits for the ball (%s; %d scoop insert(s) flash%s%s)", VM_FOLDER,
+               vmr_prompt_font ? "on the screen" : "NO prompt font in the set: no words on the screen", k,
+               k ? ": " : "", vmr_prompt_lamps);
+    }
+    if (!vmr_prompt_font || W < 16 || H < 16 || !pm_gfx_begin()) return;
+    ph = (now - vmr_began) % 1000ul;      /* the words breathe once a second */
+    a = 0.4f + 0.6f * (float)(ph < 500ul ? ph : 1000ul - ph) / 500.0f;
+    y0 = H * 0.60f; bh = H * 0.30f;
+    pm_gfx_cover(0, 0);
+    pm_gfx_box(0, y0, W, bh, PM_RGB(0, 0, 1), 0.72f, 0);
+    pm_gfx_box(0, y0, W, H * 0.006f, VMR_PROMPT_RGB, 1, 1);
+    pm_gfx_box(0, y0 + bh - H * 0.006f, W, H * 0.006f, VMR_PROMPT_RGB, 1, 1);
+    pm_gfx_text(vmr_prompt_font, VM_TITLE, W / 2, y0 + bh * 0.10f, vmr_fit(VM_TITLE, bh * 0.26f, W * 0.92f),
+                PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 2);
+    pm_gfx_text(vmr_prompt_font, VMR_PROMPT_WORDS, W / 2, y0 + bh * 0.42f, vmr_fit(VMR_PROMPT_WORDS, bh * 0.44f, W * 0.92f),
+                PM_ALIGN_CENTER, VMR_PROMPT_RGB, a, 2);
+    pm_gfx_end();
+}
+
+static void vmr_prompt_hide(const char *why)
+{
+    int was = vmr_prompt_up;
+    vmr_prompt_up = 0;
+    if (was <= 0) return;
+    if (vmr_prompt_lamps[0]) pm_lamp_release(vmr_prompt_lamps);
+    vmr_prompt_lamps[0] = 0;
+    pm_gfx_clear();
+    pm_log("vm %s: the prompt comes down - %s", VM_FOLDER, why);
+}
+
 /* 1 = the play has the screen (or the game would not wait, and it plays on under the mode) */
 static int vmr_try_go(void)
 {
@@ -384,6 +469,7 @@ static int vmr_try_go(void)
         return 0;
     }
     vmr_waiting = 0;
+    vmr_prompt_hide("the play starts");
     vmr_sg_bits = (int)bits;
     if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
     held = pm_ball_held();
@@ -457,6 +543,7 @@ static int vmr_begin(const char *why, int mult, int asked)
         pm_log("vm %s: its pictures (%s.padgfx) did not load: it plays with what it can draw", VM_FOLDER, VM_FOLDER);
     }
     pm_gfx_stage((unsigned)vmr_e.doc.stage_w, (unsigned)vmr_e.doc.stage_h);
+    vmr_prompt_font = vmr_set ? pm_gfx_font(vmr_set, "vm_prompt") : 0;   /* PAD-1801 (video_mode_build PROMPT_FONT) */
     if (offset >= 0) vm_set_audio_offset(&vmr_e, (int32_t)offset);
     else vm_sound_calibrate(&vmr_e);
     vm_pays_lengths(&vmr_e, vmr_len0, vmr_len_pct);
@@ -478,7 +565,8 @@ static int vmr_begin(const char *why, int mult, int asked)
            layer ? "runs as a layer over the mode of ours running (it stands still under it)" : "runs as the mode of ours",
            VM_NPAYS ? "as its document says" : "its score", vmr_py.mult, vmr_len_pct);
     vmr_waiting = 1;
-    vmr_try_go();
+    vmr_prompt_up = 0;
+    if (!vmr_try_go()) vmr_prompt_show();
     return 1;
 }
 
@@ -604,7 +692,7 @@ static void vmr_tick(void)
     if (pm_service_presses() != vmr_svc0) { vmr_finish("the service menu was opened"); return; }
     if (vmr_waiting) {                    /* PAD-1785: the ball first */
         vmr_save_renew(pm_ms());
-        if (!vmr_try_go()) return;
+        if (!vmr_try_go()) { vmr_prompt_show(); return; }
     }
     if (vmr_sg_bits && !pm_screen_game_on()) { vmr_finish("the game took its wait back (a tilt, the ball's end or the cap)"); return; }
     if (!vmr_pics_ready) {

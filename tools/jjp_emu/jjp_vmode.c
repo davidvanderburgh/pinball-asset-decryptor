@@ -88,6 +88,7 @@ static vm_engine vme;
 static struct {
     volatile int on;
     volatile int waiting;                /* PAD-1785: begun, the flippers the player's until a holder has the ball */
+    volatile int prompt_up;              /* PAD-1801: SHOOT THE SCOOP is on the screen while it waits */
     pm_t *m; vmode_t *v;
     long began, t0, last_check, last_search, stat_t;
     unsigned long steps, stat_steps, behind, max_n, nchg, draws;
@@ -626,6 +627,7 @@ static void vm_begin(pm_t *m)
         /* PAD-1785: started with the ball rolling (a mode's award, a chain, Start mode now): the flippers stay the
          * player's and the game plays on until the ball lands in a holder (vm_ball_came), then the play begins */
         vmp.waiting = 1;
+        vmp.prompt_up = 0;
         lg("vm %s: waits for the ball (it is in play): the flippers stay the player's until it lands in %s", v->slug,
            *v->hold ? v->hold : "a ball holder");
         return;
@@ -640,6 +642,7 @@ static void vm_go(vmode_t *v)
     pm_t *m = vmp.m;
     long waited = now_ms() - vmp.began;
     vmp.waiting = 0;
+    if (vmp.prompt_up) { vmp.prompt_up = 0; lg("vm %s: the prompt comes down - the play starts", v->slug); }
     vmp.began = vmp.t0 = vmp.stat_t = vmp.last_check = vmp.last_search = now_ms();
     if (vmp.holder && !vmp.holder_kicker && vm_bh_hold) vm_bh_hold(vmp.holder);   /* a kicker: its kick gate keeps it */
     vmp.coil_was = vmp.holder_coil ? *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE) : 0; vmp.coil_fires = 0;
@@ -675,6 +678,7 @@ static void vm_finish(const char *why, int outside)
     vmode_t *v = vmp.v; pm_t *m = vmp.m;
     if (vmp.waiting) {                    /* PAD-1785: nothing of the play began */
         vmp.waiting = 0; vmp.on = 0;
+        if (vmp.prompt_up) { vmp.prompt_up = 0; lg("vm %s: the prompt comes down - it ended unplayed", v->slug); }
         m->ended_at = now_ms() | 1;
         vm_last.outcome = -1;
         lg("vm %s: not played - %s while it waited for the ball (the flippers were never off)", v->slug, why);
@@ -1008,12 +1012,35 @@ static void vm_draw_clip(float W, float H)
     if (c->bmp) draw_fit(c->bmp, c->w, c->h, all, W, H);
 }
 
+/* PAD-1801: while the play waits for the ball (PAD-1785) the player is shown where to put it: a strip across the game's
+ * screen (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the mode's
+ * title font when it names one (else Allegro's own). Drawn every frame of the wait; gone with the wait. */
+static void vm_draw_prompt(vmode_t *v, pm_t *m)
+{
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H, y0 = H * 0.60f, bh = H * 0.30f, edge = H * 0.006f;
+    long ph = (now_ms() - vmp.began) % 1000;
+    unsigned a = (unsigned)(102 + 153 * (ph < 500 ? ph : 1000 - ph) / 500);   /* the words breathe once a second */
+    gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000000b8u, 1));
+    gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, 1));
+    gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, 1));
+    gx_text_box(m->font_title, 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
+    gx_text_box(m->font_title, 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
+    gx_end();
+    if (!vmp.prompt_up) {
+        vmp.prompt_up = 1;
+        lg("vm %s: shows SHOOT THE SCOOP while it waits for the ball (on the screen, %s)", v->slug,
+           m->font_title ? "in the mode's title font" : "in Allegro's own font");
+    }
+}
+
 static void vm_frame(pm_t *m)
 {
     vmode_t *v = vm_of(m);
     if (!v || !vmp.on || vmp.m != m) return;
     vm_upload(v);
-    if (vmp.waiting) return;              /* PAD-1785: the pictures load while it waits for the ball, nothing drawn */
+    if (vmp.waiting) { vm_draw_prompt(v, m); return; }   /* PAD-1785: the pictures load while it waits; PAD-1801:
+                                                            * the player is told where to put the ball */
     if (vmp.clip_kill && vmp.clip_v) {             /* a clip that ended or was replaced: off the glass, its texture freed */
         pthread_mutex_lock(&vm_mu);
         struct video *c = vmp.clip_v;

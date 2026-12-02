@@ -446,7 +446,8 @@ static void gfx_print_held(unsigned long step)
 }
 float pm_gfx_text(int font, const char *s, float x, float y, float size, int align, unsigned rgb, float alpha, float depth)
 {
-    (void)font; (void)s; (void)x; (void)y; (void)size; (void)align; (void)rgb; (void)alpha; (void)depth;
+    (void)align; (void)depth;
+    printf("GFXTEXT font %d at %.6g,%.6g size %.6g rgb %06x alpha %.3g: %s\n", font, x, y, size, rgb & 0xffffffu, alpha, s);
     return 0;
 }
 float pm_gfx_text_width(int font, const char *s, float size) { (void)font; (void)s; (void)size; return 0; }

@@ -51,9 +51,10 @@ def _name(n):
     return b + b"\0" * (24 - len(b))
 
 
-def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE):
+def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False):
     """The file's bytes. *pictures*: ``[(name, PIL image)]``; *fonts*: font specs from :func:`card_font` /
-    :func:`ttf_font` (each adds its atlas as a picture named after the font). *premultiplied*: store every picture's
+    :func:`ttf_font` (each adds its atlas as a picture named after the font; *fonts_first* puts those atlases before
+    the pictures, so the runtime sends them to the GPU first - PAD-1801). *premultiplied*: store every picture's
     colours multiplied by its alpha (and say so in its flags). PAD-1673: *scales* ``{name: k}`` marks a picture drawn k
     times its size (sharper art, 1 to 4): its texels are k times the boxes the mode names, the runtime samples them so;
     *max_side* lets such a set exceed Spike 2's side limit (Spike 3's GPU takes 4096)."""
@@ -65,9 +66,9 @@ def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE
     if len(fonts) > MAX_FONTS:
         raise ValueError("a set holds at most %d fonts" % MAX_FONTS)
     font_rows, glyph_rows = [], []
-    for f in fonts:
-        pic = len(pics)
-        pics.append((f["name"], f["image"].convert("RGBA")))
+    for k, f in enumerate(fonts):
+        pic = k if fonts_first else len(pics)
+        pics.insert(pic, (f["name"], f["image"].convert("RGBA")))
         gl = sorted(f["glyphs"], key=lambda g: g[0])
         font_rows.append((f["name"], pic, f["size"], f["line_h"], f["ascent"], len(glyph_rows), len(gl)))
         glyph_rows += gl
@@ -112,8 +113,8 @@ def _eighths(v):
     return max(-32768, min(32767, int(round(v * 8))))
 
 
-def write(path, pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE):
-    data = pack(pictures, fonts, premultiplied, scales, max_side)
+def write(path, pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False):
+    data = pack(pictures, fonts, premultiplied, scales, max_side, fonts_first)
     with open(path, "wb") as f:
         f.write(data)
     return len(data)
@@ -237,10 +238,11 @@ def card_font(assets_dir, name=None, chars=None, size_id=0):
 
 
 def ttf_font(path, size, chars=DEFAULT_CHARS, name=None):
-    """A font spec from a TTF/OTF at *size* px (white letters, straight alpha)."""
+    """A font spec from a TTF/OTF at *size* px (white letters, straight alpha). *path* None: Pillow's own scalable face
+    (PAD-1801: a machine with none of the usual desktop fonts)."""
     from PIL import ImageFont, ImageDraw
     Image = _pil()
-    f = ImageFont.truetype(path, size)
+    f = ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
     asc, desc = f.getmetrics()
     cells, rows = [], {}
     for ch in chars:
@@ -261,7 +263,7 @@ def ttf_font(path, size, chars=DEFAULT_CHARS, name=None):
     sizes = dict((cp, im.size) for cp, im in cells)
     glyphs = [(cp, at.get(cp, (0, 0))[0], at.get(cp, (0, 0))[1], sizes.get(cp, (0, 0))[0], sizes.get(cp, (0, 0))[1],
                ox, oy, adv) for cp, (ox, oy, adv) in rows.items()]
-    return {"name": (name or os.path.splitext(os.path.basename(path))[0])[:23], "image": atlas, "size": asc + desc,
+    return {"name": (name or os.path.splitext(os.path.basename(path or "font"))[0])[:23], "image": atlas, "size": asc + desc,
             "line_h": asc + desc + 2, "ascent": asc, "glyphs": glyphs}
 
 

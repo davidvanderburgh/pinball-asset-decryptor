@@ -320,11 +320,15 @@ def test_a_play_started_with_the_ball_rolling_waits_for_a_holder_with_the_flippe
     # a holder counts only when its switch just saw the ball, a named one too
     pick = rt[rt.index("static void *vm_pick_holder"):rt.index("static long vm_go_seed")]
     assert pick.count("now_ms() - vm_last_sw_at < 3000") == 1 and "(!*v->hold || !strcmp(vm_holders[i].name, v->hold))" in pick
-    # while it waits: the game's shots count, the third button is the game's, no engine step, no drawing
+    # while it waits: the game's shots count, the third button is the game's, no engine step,
+    # and the only drawing is the SHOOT THE SCOOP strip over the game's screen (PAD-1801)
     assert "static int vmp_on_any(void) { return vmp.on && !vmp.waiting; }" in rt
     assert "if (si != vmp.act_si || !vmp.on || vmp.waiting) return 0;" in rt
     assert "if (!vmp.on || vmp.waiting || vmp.m != m) return;" in rt
-    assert "if (vmp.waiting) return;" in rt[rt.index("static void vm_frame(pm_t *m)"):]
+    assert "if (vmp.waiting) { vm_draw_prompt(v, m); return; }" in rt[rt.index("static void vm_frame(pm_t *m)"):]
+    prompt = rt[rt.index("static void vm_draw_prompt("):rt.index("static void vm_frame(pm_t *m)")]
+    assert '"SHOOT THE SCOOP"' in prompt and "gx_begin" in prompt and "gx_end" in prompt
+    assert "the prompt comes down - the play starts" in rt and "the prompt comes down - it ended unplayed" in rt
     # the holder's switch starts it, before the game handles the shot
     sw = mods[mods.index("static void on_switch(int si)"):]
     assert sw.index("vm_ball_came(si)") < sw.index("if (vmp_on_any()) return;")

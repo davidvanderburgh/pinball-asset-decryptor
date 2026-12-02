@@ -13479,5 +13479,9 @@
   "{} · EQ": "{} · EQ",
   "· EQ": "· EQ",
   "To cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.": "Para recortar solo algunos reemplazos, deja esto sin marcar, haz clic derecho sobre ellos y marca «Recortar a la duración del original».",
-  "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.": "Este reemplazo se recorta a la duración del sonido que reemplaza al escribir. Sus archivos de los modos musicales se recortan igual. Haz clic derecho en la fila para desmarcarlo."
+  "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.": "Este reemplazo se recorta a la duración del sonido que reemplaza al escribir. Sus archivos de los modos musicales se recortan igual. Haz clic derecho en la fila para desmarcarlo.",
+  "Free room to keep": "Espacio libre que conservar",
+  "As little as it can ({} MB)": "Lo mínimo posible ({} MB)",
+  "How much free room the games partition keeps after the cut. The machine needs free room there to install a code update, so keep {} or {} GB on a card you will update later. More room makes a bigger file.": "Cuánto espacio libre conserva la partición de juegos tras el recorte. La máquina necesita espacio libre ahí para instalar una actualización de código, así que conserva {} o {} GB en una tarjeta que vayas a actualizar más adelante. Más espacio da un archivo más grande.",
+  "Cuts the finished image down to what is on it, plus the free room you pick below ({} MB at the least). The file is smaller to keep, share and flash. The SD card size above is the most it can come out at. The build takes a few minutes more.": "Recorta la imagen terminada a lo que contiene, más el espacio libre que elijas abajo (como mínimo {} MB). El archivo es más pequeño para guardar, compartir y grabar. El tamaño de tarjeta SD de arriba es lo máximo que puede ocupar. La compilación tarda unos minutos más."
 }

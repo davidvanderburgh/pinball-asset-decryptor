@@ -402,6 +402,8 @@ class App:
         # Write tab: "Make the image as small as it can be" (PAD-467), the
         # same way: PAD_STERN_CARD_FIT, unset when it isn't ticked.
         self._apply_card_fit_env(self._card_fit_setting())
+        # ... and the free room it keeps (PAD-1821): PAD_STERN_CARD_FIT_SPARE.
+        self._apply_card_fit_spare_env(self._card_fit_spare_setting())
         # PREVIEW FEATURES (the mode maker ships dark): the codes in settings.json
         # are checked ONCE, here, and the answer is cached for the whole run
         # (core/preview.py).  Before the window, whose Modes tab asks it.
@@ -579,6 +581,8 @@ class App:
             on_card_size_change=self._on_card_size_change,
             initial_card_fit=self._card_fit_setting(),
             on_card_fit_change=self._on_card_fit_change,
+            initial_card_fit_spare=self._card_fit_spare_setting(),
+            on_card_fit_spare_change=self._on_card_fit_spare_change,
             on_detected_game_change=self._on_detected_game_change,
             on_audio_profile=self._on_audio_profile_request,
             on_partition_image_opened=self._on_partition_image_opened,
@@ -2907,6 +2911,7 @@ class App:
         # it can be".
         self._apply_card_size_env(self.window.card_size_choice())
         self._apply_card_fit_env(self.window.card_fit_enabled())
+        self._apply_card_fit_spare_env(self.window.card_fit_spare_choice())
         if self._current_mfr.supports_build_update():
             write_kwargs["update"] = update
         self._chain_flash_after_build = (
@@ -9047,6 +9052,37 @@ class App:
         """Persist + apply the Write tab's "as small as it can be"."""
         self._settings[self._CARD_FIT_KEY] = bool(on)
         self._apply_card_fit_env(bool(on))
+        self._save_settings()
+
+    #: Settings key for the free room "as small as it can be" keeps
+    #: (PAD-1821, card_size.FIT_SPARE_CHOICES: "" the least, else GB).
+    _CARD_FIT_SPARE_KEY = "card_fit_spare"
+    #: card_size.FIT_SPARE_ENV, spelled out as _CARD_FIT_ENV is.
+    _CARD_FIT_SPARE_ENV = "PAD_STERN_CARD_FIT_SPARE"
+
+    def _card_fit_spare_setting(self):
+        """The persisted free room to keep ("" when never set)."""
+        from .plugins.stern.card_size import norm_fit_spare
+        return norm_fit_spare(self._settings.get(self._CARD_FIT_SPARE_KEY))
+
+    @classmethod
+    def _apply_card_fit_spare_env(cls, choice):
+        """Mirror the free room to keep into ``PAD_STERN_CARD_FIT_SPARE``,
+        UNSET for the least, so a headless caller keeps what it always
+        kept."""
+        from .plugins.stern.card_size import norm_fit_spare
+        choice = norm_fit_spare(choice)
+        if choice:
+            os.environ[cls._CARD_FIT_SPARE_ENV] = choice
+        else:
+            os.environ.pop(cls._CARD_FIT_SPARE_ENV, None)
+
+    def _on_card_fit_spare_change(self, choice):
+        """Persist + apply the Write tab's free room to keep."""
+        from .plugins.stern.card_size import norm_fit_spare
+        choice = norm_fit_spare(choice)
+        self._settings[self._CARD_FIT_SPARE_KEY] = choice
+        self._apply_card_fit_spare_env(choice)
         self._save_settings()
 
     def _apply_audio_preview_env(self, output_path):

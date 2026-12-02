@@ -141,6 +141,13 @@ FIT_ENV = "PAD_STERN_CARD_FIT"
 #: writes the partition but to install a code update (see the module's
 #: notes); resize2fs needs some to move files into.
 FIT_SPARE = 256 << 20
+#: PAD-1821: how much free room the Write tab asks a card made as small as it
+#: can be to keep on its games partition, in whole GB ("" or unset: the least,
+#: :data:`FIT_SPARE`).  Room for the code updates and files sent to the
+#: machine later, without the gigabytes of a card left at full size.
+FIT_SPARE_ENV = "PAD_STERN_CARD_FIT_SPARE"
+#: The choices the Write tab offers, in GB ("" is :data:`FIT_SPARE`).
+FIT_SPARE_CHOICES = ("", "1", "2", "3", "4", "6", "8")
 #: A cut shorter than this isn't made: it would cost the minutes the shrink
 #: takes to save less than a block group.
 FIT_MIN_CUT = 128 << 20
@@ -251,6 +258,33 @@ def fit_requested():
     or in a port's chain (:func:`size_fixed`)."""
     return (os.environ.get(FIT_ENV) == "1" and supported()
             and not size_fixed())
+
+
+def norm_fit_spare(choice):
+    """One of :data:`FIT_SPARE_CHOICES` for *choice* ("" for anything else)."""
+    choice = str(choice or "").strip()
+    return choice if choice in FIT_SPARE_CHOICES else ""
+
+
+def fit_spare_bytes(choice):
+    """The free room, in bytes, the :data:`FIT_SPARE_CHOICES` *choice* keeps:
+    never less than :data:`FIT_SPARE`."""
+    choice = norm_fit_spare(choice)
+    return max(FIT_SPARE, int(choice) * 10 ** 9) if choice else FIT_SPARE
+
+
+def spare_words(n):
+    """A free room the way the Write tab offers it: ``4 GB`` for whole GB,
+    else :func:`size_words`."""
+    n = int(n)
+    return ("%d GB" % (n // 10 ** 9) if n >= 10 ** 9 and not n % 10 ** 9
+            else size_words(n))
+
+
+def fit_spare():
+    """PAD-1821: the free room a build made as small as it can be keeps on
+    its games partition (:data:`FIT_SPARE_ENV`), in bytes."""
+    return fit_spare_bytes(os.environ.get(FIT_SPARE_ENV))
 
 
 def bigger_card(cls, free=None, fixed=False):
@@ -856,7 +890,10 @@ def fit_layout(layout, space, inodes=0, spare=FIT_SPARE,
     def fits(m):
         nb = p3_at(m) * SECTOR // bs
         if nb >= space.blocks:
-            return True
+            # as long as the partition is or longer (a layout grown to a
+            # bigger card for an estimate, :func:`fit_estimate`): what the
+            # partition holds fits, the free room is the question
+            return usable_blocks(space, nb) >= want
         if nb <= space.first_data_block:
             return False
         blocks = shrunk(space, nb)[0]
@@ -886,18 +923,39 @@ def fit_layout(layout, space, inodes=0, spare=FIT_SPARE,
                   [(e + delta, s + delta, c) for e, s, c in layout.logicals])
 
 
-def fit_estimate(path):
+def fit_estimate(path, spare=FIT_SPARE):
     """PAD-467: about how big the card image at *path* comes out made as
     small as it can be, as it is now (:func:`fit_layout` with no least
     cut): the end of its last partition when nothing comes off.  What the
-    Write tab says before a build adds to it; reads a few KB."""
+    Write tab says before a build adds to it; reads a few KB.  *spare*: the
+    free room kept (:func:`fit_spare`)."""
+    return fit_estimates(path, [spare])[None][spare][0]
+
+
+def fit_estimates(path, spares, targets=()):
+    """PAD-1821: :func:`fit_estimate` for every free room in *spares* and
+    every SD card size in *targets* the build may be made at (``None``, the
+    original's own size, always), read once:
+    ``{target: {spare: (bytes, cut)}}``.  *cut* is False when nothing comes
+    off: the games partition at that size has less than *spare* free (or
+    hardly more), so the image keeps that size."""
     from .ext4 import Ext4Reader
     with open(_lp(path), "rb") as f:
         old = read_layout(f, any_size=True)
         f.seek(0, os.SEEK_END)
         r = Ext4Reader(f, P3_START * SECTOR, f.tell() - P3_START * SECTOR)
-        new = fit_layout(old, p3_space(r), inodes_used(r), min_cut=0)
-    return new.size if new is not None else old.laid_out
+        space, inodes = p3_space(r), inodes_used(r)
+    out = {}
+    for target in (None,) + tuple(t for t in targets if t):
+        base = old
+        if target in LAYOUT_SIZES:
+            base = plan(old, target)[1]
+        row = out[target] = {}
+        for spare in spares:
+            new = fit_layout(base, space, inodes, spare=spare, min_cut=0)
+            row[spare] = ((new.size, True) if new is not None
+                          else (base.laid_out, False))
+    return out
 
 
 def room_by_class(layout, space, classes, route=ROUTE_MOUNT):
@@ -1638,18 +1696,27 @@ def fit_image(path, target=None, log=None, cancel=None, epoch=None):
         reader = Ext4Reader(f, P3_START * SECTOR, f.tell() - P3_START * SECTOR)
         space = p3_space(reader)
         inodes = inodes_used(reader)
-    new = fit_layout(old, space, inodes)
+    spare = fit_spare()
+    new = fit_layout(old, space, inodes, spare=spare)
     if target and shrinks(old, target):
         small = plan(old, target)[1]
         if new is None or new.p4_start > small.p4_start:
             return shrink_image(path, target, log=log, cancel=cancel,
                                 epoch=epoch)
     if new is None:
-        log("The image is about as small as it can be already: its games "
-            "partition has %s free and keeps %s of it, so there is less than "
-            "%s to take off."
-            % (size_words(usable_blocks(space) * space.block_size),
-               size_words(FIT_SPARE), size_words(FIT_MIN_CUT)), "info")
+        have = usable_blocks(space) * space.block_size
+        if spare > FIT_SPARE and have < spare:
+            log("The image keeps its size: its games partition has %s free, "
+                "less than the %s asked to be kept free. For more room, "
+                "build it for a bigger SD card." % (size_words(have),
+                                                     spare_words(spare)),
+                "info")
+        else:
+            log("The image is about as small as it can be already: its "
+                "games partition has %s free and keeps %s of it, so there is "
+                "less than %s to take off."
+                % (size_words(have), spare_words(spare),
+                   size_words(FIT_MIN_CUT)), "info")
         if old.size > old.laid_out:
             # a dump of a whole bigger SD card: nothing past the end of the
             # last partition is the card's

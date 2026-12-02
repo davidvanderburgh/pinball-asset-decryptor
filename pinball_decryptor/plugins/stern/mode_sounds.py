@@ -878,7 +878,8 @@ def build_bank(game_elf, stock_image, out_image, sounds, work_dir, key_mask, log
         staged, places = E._stage_grown_image(game_elf, copy, work_dir, byidx, grows, log)
         params, _reads = E._derive_grown(game_elf, staged, params_stock, log)
         patches, params = E._chain_encode_appended(game_elf, staged, params, edits, np, log,
-                                                   loops=loops, level_refs=refs)
+                                                   loops=loops, level_refs=refs,
+                                                   stock=params_stock)
         E._assert_param_integrity(game_elf, staged, patches, params, np, log, work_dir)
         with open(staged, "r+b") as f:
             for off, body in sorted(patches.items()):

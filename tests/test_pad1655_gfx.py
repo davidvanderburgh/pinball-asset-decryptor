@@ -215,6 +215,8 @@ static void f_ActiveTexture(unsigned u) { S.unit = u; }
 static void f_TexImage2D(unsigned t, int l, int f, int w, int h, int b, unsigned fm, unsigned ty, const void *px)
 { printf("upload tex=%d %dx%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], w, h, px ? ((const unsigned char *)px)[3] : -1); }
 static void f_TexParameteri(unsigned t, unsigned p, int v) { }
+static void f_TexSubImage2D(unsigned t, int l, int x, int y, int w, int h, unsigned fm, unsigned ty, const void *px)
+{ printf("band tex=%d rows %d-%d px0=%d\n", S.tex[S.unit - GX_TEXTURE0], y, y + h, ((const unsigned char *)px)[3]); }
 static void f_BindVertexArray(unsigned v) { S.vao = v; }
 static void f_GetBooleanv(unsigned p, unsigned char *v) { memcpy(v, S.mask, 4); }
 static void f_ColorMask(unsigned char a, unsigned char b, unsigned char c, unsigned char d) { S.mask[0] = a; S.mask[1] = b; S.mask[2] = c; S.mask[3] = d; }
@@ -304,8 +306,32 @@ int main(int argc, char **argv)
     swap("ended");
     printf("freed %d live %u\n", gfx_set[set - 1].state == GFX_FREE, live_tex);
     running_ok = 1;
-    printf("again %d\n", pm_gfx_load(argv[1]));
+    printf("again %d\n", k = pm_gfx_load(argv[1]));
     printf("bad %u swaps %u\n", bad, swaps_on);
+    /* PAD-1831: a set read ahead while its mode waits (lit, not running yet), then sent to GL in bands of rows */
+    {
+        static const struct gfx_ts ten = { 0, 10000000l };
+        int big, pic;
+        pm_gfx_free(k);                                 /* the set loaded again: not part of this */
+        gfx_swap(0, 0);
+        gx.TexSubImage2D = f_TexSubImage2D;
+        running_ok = 0;
+        printf("ahead missing %d\n", pm_gfx_preload("no_such.padgfx"));
+        printf("ahead first %d\n", pm_gfx_preload(argv[3]));
+        printf("ahead drop %d\n", pm_gfx_preload(argv[4]));
+        pm_gfx_unpreload(argv[4]);                      /* let go while it reads: its thread frees it */
+        for (k = 0; k < 500 && pm_gfx_preload(argv[3]) == 1; k++) gfx_nap(&ten, 0);
+        printf("ahead now %d\n", pm_gfx_preload(argv[3]));
+        big = pm_gfx_load(argv[3]);
+        pic = pm_gfx_picture(big, "big");
+        printf("big %d slot kept %d\n", big != 0, gfx_ahead_find(argv[3]) >= 0);
+        for (k = 0; k < 4; k++) {
+            gfx_swap(0, 0);
+            printf("frame %d ready %d drawable %d\n", k, pm_gfx_ready(big), gfx_pic_tex((unsigned)pic) != 0);
+        }
+        for (k = 0; k < 500 && gfx_ahead[0].state + gfx_ahead[1].state; k++) gfx_nap(&ten, 0);
+        printf("slots free %d\n", gfx_ahead[0].state + gfx_ahead[1].state == 0);
+    }
     return 0;
 }
 """
@@ -324,8 +350,12 @@ def run(tmp_path_factory):
     good = tmp / "t.padgfx"
     G.write(str(good), _pictures(), [_font()])
     (tmp / "bad.padgfx").write_bytes(b"PADGFX1\0" + struct.pack("<4I", 300, 0, 0, 0))
+    from PIL import Image
+    big = Image.new("RGBA", (600, 600), (255, 255, 255, 255))              # 1.4 MB: three frames of 512 KB bands
+    G.write(str(tmp / "big.padgfx"), [("big", big)])
+    G.write(str(tmp / "big2.padgfx"), [("big", big)])
     out = R._host_run(tmp, HARNESS.replace("@SECTION@", _section()), flags=("-I" + str(SDK), "-no-pie"),
-                      args=(str(good), str(tmp / "bad.padgfx")))
+                      args=(str(good), str(tmp / "bad.padgfx"), str(tmp / "big.padgfx"), str(tmp / "big2.padgfx")))
     return out.splitlines()
 
 
@@ -337,10 +367,29 @@ def test_a_set_loads_and_goes_to_gl_then_its_memory_goes(run):
     assert _get(run, "bad_load ") == ["bad_load 0"]                     # a table bigger than the file: refused
     assert any("not loaded" in l for l in _get(run, "log "))
     assert _get(run, "set ") == ["set 1 orb 1 sheet 5 font 1 nope 0"]
-    ups = _get(run, "upload ")
+    ups = _get(run[:run.index("ahead missing 0")], "upload ")             # the PAD-1831 part after it has its own test
     assert len(ups) == 1 + 6                                            # the white texel, then 5 pictures + the atlas
     assert ups[0].endswith("1x1 px0=255") and "256x128" in ups[5]
     assert _get(run, "ready ") == ["ready 1 mapped 0"]                  # GL holds them; our copy is unmapped
+
+
+def test_a_set_read_ahead_is_taken_by_its_load_and_goes_to_gl_in_bands(run):
+    """PAD-1831 (David's Godzilla stood still ~3 s when the ball reached the scoop for a lit video mode): the file is
+    read on a thread while the mode waits; the load takes that read, and a set whose mode is not running yet goes to GL
+    512 KB a frame, in bands of rows, a picture drawable only once all of it is there."""
+    assert _get(run, "ahead missing ") == ["ahead missing 0"]
+    assert _get(run, "ahead first ") == ["ahead first 1"]                 # reading
+    assert _get(run, "ahead drop ") == ["ahead drop 1"]
+    assert _get(run, "ahead now ") == ["ahead now 2"]                     # read
+    assert any("was read ahead" in l and "big.padgfx" in l for l in _get(run, "log pictures: "))
+    assert _get(run, "big ") == ["big 1 slot kept 0"]                     # the load took it; the slot is free again
+    bands = _get(run, "band ")
+    assert [b.split()[2] for b in bands] == ["rows", "rows", "rows"] and len(bands) == 3
+    assert [b.split()[3] for b in bands] == ["0-218", "218-436", "436-600"], bands   # 600 x 4 bytes a row
+    assert any(l.startswith("upload ") and "600x600 px0=-1" in l for l in run)      # the texture made first, empty
+    assert _get(run, "frame ") == ["frame 0 ready 0 drawable 0", "frame 1 ready 0 drawable 0",
+                                   "frame 2 ready 1 drawable 1", "frame 3 ready 1 drawable 1"]
+    assert _get(run, "slots free ") == ["slots free 1"]                   # the one let go while it read is freed too
 
 
 def test_every_piece_of_the_games_gl_state_is_put_back(run):
@@ -436,3 +485,5 @@ def test_the_turn_series_is_accurate():
     for deg in range(-1080, 1081, 7):
         s, c = sincos(deg)
         assert abs(s - math.sin(math.radians(deg))) < 2e-6 and abs(c - math.cos(math.radians(deg))) < 2e-6
+
+

@@ -313,6 +313,13 @@ through the end of a ball, waits out a multiball until one ball is left, and goe
 that asked for it hears "lit" (`played` 2) after 2 s, so the mode ends and stops holding off the game's modes. A ball
 already on its way to the scoop in those 2 s plays it for that mode instead.
 
+**Ready at the scoop (PAD-1831).** While a video mode is lit, its pictures are read from the card in the background
+(`pm_gfx_preload`) and sent to the GPU a little each frame. So the ball in the scoop starts the play at once, instead
+of the screen standing still for about 3 s while a 40 MB set loads. If the mode goes out unplayed, the pictures are let
+go. A play that a block mode asked for never starts a multiball of its own: its add-a-balls were that mode's to use,
+and that mode has already ended by the time the ball reaches the scoop, so the ball just leaves the scoop and play
+goes on. Only a play started on its own (Start mode now) turns its add-a-balls into a multiball.
+
 ### `stage`
 
 | Field | Meaning |

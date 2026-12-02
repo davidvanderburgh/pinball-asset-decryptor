@@ -3952,7 +3952,8 @@ static unsigned gt_first;                  /* bit p: player p's first ball had i
 static volatile int attract_st = -1;       /* the game's state in attract (its HookAttractModeStart_) */
 static int (*btn_l)(void), (*btn_r)(void);
 
-static int hk_attract(void *a) { (void)a; if (state_get) attract_st = state_get(); return 0; }
+static volatile int attract_hooked;         /* the hook has fired: attract_st is the game's word (PAD-1805) */
+static int hk_attract(void *a) { (void)a; if (state_get) { attract_st = state_get(); attract_hooked = 1; } return 0; }
 static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the service menu - no menu of ours until attract"); return 0; }
 
 static void menu_frame(void)

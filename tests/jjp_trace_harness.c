@@ -4,7 +4,7 @@
  *
  * The script, one event a line, in time order:  <ms> sw <idx> <0|1>
  * | <ms> state <n> | <ms> ball <0|1> | <ms> score <player> <points>
- * | <ms> up <player> | <ms> end.  The recorder samples every 2 ms, as on the
+ * | <ms> up <player> | <ms> hook <attract state> | <ms> end.  The recorder samples every 2 ms, as on the
  * machine; its log lines go to stderr. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -28,6 +28,9 @@ static void lg(const char *fmt, ...)
 }
 static long now_ms(void) { return fake_ms; }
 static void *sym(const char *name) { (void)name; return NULL; }
+static int ingame_state = 5;                    /* jjpmodes.c's: the ball-in-play state */
+static volatile int attract_st = -1;            /* jjpmodes.c's: the attract state ... */
+static volatile int attract_hooked;             /* ... once the game's attract hook has fired */
 
 #define JJP_TRACE_TEST
 #include "../tools/jjp_emu/jjp_trace.c"
@@ -71,6 +74,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "ball")) g_ball = a;
         else if (!strcmp(cmd, "score")) g_score[a] = b;
         else if (!strcmp(cmd, "up")) g_up = a;
+        else if (!strcmp(cmd, "hook")) { attract_st = a; attract_hooked = 1; }
         else if (!strcmp(cmd, "end")) end = at;
     }
     fclose(f);

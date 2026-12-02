@@ -17,10 +17,14 @@
  *
  * Games are told from the game's own getters, polled on the same thread
  * (hook_add is not safe off the installer thread):
- *   attract   the state held 10 s with no ball in play;
+ *   attract   the state the game's attract hook names; until it fires, a state
+ *             held 10 s with no ball in play (never the boot state, the first seen);
  *   start     the state leaves attract and a ball comes into play within 60 s
  *             (the service menu leaves attract too, with no ball: dropped);
- *   ball end  the ball-in-play flag drops for 500 ms;
+ *   ball end  the ball leaves play for 500 ms.  In play = the game's
+ *             ball-in-play flag set AND the game in its ball-in-play state
+ *             (jjpmodes' ingame_state, 5 on Wonka): the flag alone stays
+ *             set from a game's first ball to its last, bonus and all;
  *   over      the state is back in attract for 1 s.
  *
  * Off with `input_trace = 0` in title.cfg, or JJP_INPUT_TRACE=0.
@@ -190,11 +194,20 @@ static void tr_tick(long ms)
         uint8_t v = ((const uint8_t *)tr_table[i])[62] ? 1 : 0;
         if (v != tr_now[i]) { tr_now[i] = v; tr_push(ms, i, v); }
     }
-    int st = tr_state(), ball = tr_ball ? tr_ball() != 0 : 0;
-    /* attract: a state held 10 s with no ball in play, outside a game */
-    if (tr_phase == 0 || tr_phase == 1) {
+    int st = tr_state(), flag = tr_ball ? tr_ball() != 0 : 0, ball = flag && st == ingame_state;
+    /* attract: the game's own attract hook says which state it is (jjpmodes' attract_st,
+     * once attract_hooked: before that it holds the state at install, often boot);
+     * until it fires, a state held 10 s with no ball in play, outside a game, but never
+     * the first state seen: Wonka holds its boot state (2) for 25 s */
+    static int tr_first = -1;
+    if (tr_first < 0) tr_first = st;
+    if (attract_hooked && attract_st >= 0 && tr_attract != attract_st && tr_phase == 0) {
+        tr_attract = attract_st;
+        lg("input trace: attract is state %d", tr_attract);
+    }
+    if ((tr_phase == 0 || tr_phase == 1) && !attract_hooked) {
         if (ball || st != tr_cand) { tr_cand = ball ? -1 : st; tr_cand_since = ms; }
-        else if (ms - tr_cand_since >= 10000 && st != tr_attract && tr_phase == 0) {
+        else if (ms - tr_cand_since >= 10000 && st != tr_attract && st != tr_first && tr_phase == 0) {
             tr_attract = st;
             lg("input trace: attract is state %d", st);
         }

@@ -175,8 +175,8 @@ def main(argv=None):
     ap.add_argument("--coins", type=int, default=-1,
                     help="coins to drop before the game (default: two a Start press, at most 8)")
     ap.add_argument("--attract-timeout", type=float, default=600)
-    ap.add_argument("--settle", type=float, default=20,
-                    help="seconds in attract before the feed (the game's start-up shows)")
+    ap.add_argument("--settle", type=float, default=30,
+                    help="seconds in attract before the feed: Wonka takes no coins in its first ones")
     ap.add_argument("--dry-run", action="store_true", help="read the trace and say what it would do")
     a = ap.parse_args(argv)
     with open(a.trace, encoding="utf-8") as f:
@@ -228,7 +228,9 @@ def main(argv=None):
             time.sleep(min(0.05, due - now))
         set_sw(shm, trace, idx, on)
     st.put(True, phase="game over wait", fed=len(edges), at_s=round(span, 1))
-    got = wait_for(a.log, GAME_OVER.pattern, 30, a.ctl)
+    # the recorder writes the over once the game is back in attract: Wonka shows its
+    # match and high scores first, 2 min on the rig
+    got = wait_for(a.log, GAME_OVER.pattern, 240, a.ctl)
     st.put(True, phase="done" if got is not None else "done (no game over)")
     print("jjpreplay: fed %d edges; %s" % (len(edges), "game over" if got is not None else "no game over seen"),
           flush=True)

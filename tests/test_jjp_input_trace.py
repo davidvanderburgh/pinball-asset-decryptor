@@ -82,6 +82,37 @@ def test_a_game_is_written_as_spike2_writes_it(harness, tmp_path):
 
 
 @needs_gcc
+def test_a_ball_ends_when_the_state_leaves_play_though_the_flag_stays_set(harness, tmp_path):
+    # Wonka 03.03 on the rig: the ball-in-play flag holds from the first ball to the last
+    events = [ln for ln in a_game() if not re.match(r"\d+ ball 0$", ln)] + ["60000 end"]
+    trace, log = run(harness, tmp_path, events)
+    ends = [ln for ln in trace.splitlines() if "ball_end" in ln or " over " in ln]
+    assert ends == ["[trace] 40000 ms ball_end 1 player 1 scores 1000 0 0 0",
+                    "[trace] 50000 ms ball_end 2 player 1 scores 2500 0 0 0",
+                    "[trace] 52000 ms game 1 over scores 2500 0 0 0"]
+
+
+@needs_gcc
+def test_a_long_boot_is_not_taken_for_attract(harness, tmp_path):
+    # Wonka 03.03 on the rig holds its boot state 25 s; the replay waits on "attract is state"
+    events = [ln.replace("8000 state 4", "25000 state 4") for ln in a_game(t0=60000)] + ["90000 end"]
+    trace, log = run(harness, tmp_path, events)
+    assert "attract is state 2" not in log
+    assert "input trace: attract is state 4" in log
+    assert "game 1 start" in trace and " over scores 2500 " in trace
+
+
+@needs_gcc
+def test_the_games_attract_hook_names_attract(harness, tmp_path):
+    events = ["0 state 2", "3000 state 4", "3000 hook 4"] + [ln for ln in a_game() if " state 2" not in ln and "8000 state 4" not in ln]
+    events.sort(key=lambda ln: int(ln.split()[0]))
+    trace, log = run(harness, tmp_path, events + ["60000 end"])
+    assert log.count("attract is state") == 1 and "attract is state 4" in log
+    assert re.search(r"\[jjpmodes 3\.\d+\] input trace: attract is state 4", log)
+    assert "game 1 start" in trace
+
+
+@needs_gcc
 def test_the_service_menu_is_not_a_game(harness, tmp_path):
     events = ["0 state 2", "1000 state 4", "20000 state 9", "20500 sw 13 1", "20600 sw 13 0",
               "30000 state 4", "45000 end"]

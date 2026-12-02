@@ -334,6 +334,56 @@ def _events(part, start_ms):
             for ms, tag, text in part if not _NOISE.search(text)]
 
 
+def _compare(a, b):
+    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part."""
+    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
+    same = sum(blk.size for blk in sm.get_matching_blocks())
+    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None,
+               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
+    if first:
+        _tag, i1, i2, j1, j2 = first
+        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
+        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
+                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    return out
+
+
+#: while a replay plays, a difference newer than this is not called a parting yet: the replay's game logs a line a
+#: tick or two after the machine's time, and the copy of its log lags by up to a second (PAD-1807)
+LIVE_SETTLE_MS = 1500
+
+
+def live(machine_part, machine_start_ms, replay_boot, replay_start_ms, upto_ms, settle_ms=LIVE_SETTLE_MS):
+    """The two mode logs so far, while a replay plays (PAD-1807): a dict like :func:`divergence`'s, without scores.
+
+    *machine_part*: the machine's mode log of the game (:func:`mode_log_part`), *machine_start_ms* its game's start.
+    *replay_boot*: ``[(ms, tag, text)]`` of the replay rig's mode log, this boot's lines; *replay_start_ms*: the
+    machine game's start on the rig's clock (its start plus swreplay's ``shift``). *upto_ms*: how far into the game
+    the replay is. Both sides are shown up to there; a parting is only said once it is *settle_ms* old."""
+    a = [e for e in _events(machine_part, machine_start_ms) if e[0] <= upto_ms]
+    b = [e for e in _events([e for e in replay_boot if e[0] >= replay_start_ms], replay_start_ms) if e[0] <= upto_ms]
+    out = _compare(a, b)
+    p = out["parted"]
+    if p and p["at_ms"] > upto_ms - settle_ms:
+        out["parted"] = None
+    if out["parted"] is None:
+        n = out["same_lines"]
+        out["text"] = ("So far the two mode logs match, %d line%s." % (n, "" if n == 1 else "s") if n
+                       else "Nothing to compare yet.")
+    elif not a:
+        out["text"] = ("So far only the replay has logged, from %.1f s into the game."
+                       % (out["parted"]["at_ms"] / 1000.0))
+    elif out["parted"]["machine_index"] >= len(a):
+        out["text"] = ("So far the replay has all %d of the machine's lines, and more from %.1f s into the game."
+                       % (len(a), out["parted"]["at_ms"] / 1000.0))
+    else:
+        n = out["parted"]["machine_index"]
+        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game."
+                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0))
+    return out
+
+
 def divergence(machine_part, machine_game, replay_part, replay_game):
     """Where the replay parted from the machine: a dict the Emulate tab shows.
 
@@ -341,16 +391,8 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     :class:`Game` (the replay rig records its own trace), *replay_game* None when the replay recorded none."""
     a = _events(machine_part, machine_game.start_ms)
     b = _events(replay_part, replay_game.start_ms) if replay_game else []
-    sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
-    same = sum(blk.size for blk in sm.get_matching_blocks())
-    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
-    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None, scores=[],
-               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
-    if first:
-        _tag, i1, i2, j1, j2 = first
-        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
-        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
-                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    out = _compare(a, b)
+    out["scores"] = []
     # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
     # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
     def steps(game):
@@ -376,7 +418,10 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if div["parted"] is None:
+    if div["parted"] is not None and not div["machine_lines"]:
+        said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
+                    % (div["replay_lines"], div["parted"]["at_ms"] / 1000.0))
+    elif div["parted"] is None:
         said.append("The replay's mode log matches the machine's, all %d lines." % div["machine_lines"])
     elif div["parted"]["machine_index"] >= div["machine_lines"]:
         said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."

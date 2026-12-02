@@ -162,6 +162,35 @@ def test_an_extra_ball_end_and_a_random_start_film(tmp_path):
     assert "The machine logged %d ball ends, the replay %d." % (len(balls), len(balls) + 1) in s
     assert "has all %d of the machine's lines, then 1 more from 60.0 s" % len(mine) in s
 
+
+def test_live_shows_both_logs_so_far_and_waits_to_call_a_parting():
+    """PAD-1807: while a replay plays, both mode logs up to now; a difference only counts once it has settled."""
+    machine = [(1200, "mymode", "started"), (3000, "mymode", "shot 3 lit"), (8000, "mymode", "later")]
+    replay = [(10, "pad", "port /dump/game.port"), (49000, "mymode", "before the game"),
+              (50200, "mymode", "started"), (52000, "mymode", "shot 4 lit")]
+    v = mr.live(machine, 1000, replay[:3], 50000, 1000)
+    assert v["machine"] == [(200, "[mymode] started")] and v["replay"] == [(200, "[mymode] started")]
+    assert v["parted"] is None and v["text"] == "So far the two mode logs match, 1 line."
+    v = mr.live(machine, 1000, replay, 50000, 2500)          # shot 3 vs shot 4 is 0.5 s old: not yet
+    assert v["parted"] is None and len(v["machine"]) == 2 and len(v["replay"]) == 2
+    v = mr.live(machine, 1000, replay, 50000, 4000)
+    assert v["parted"]["machine_index"] == 1 and v["parted"]["replay"] == ["[mymode] shot 4 lit"]
+    assert v["text"] == "The mode logs match for 1 line, then part 2.0 s into the game."
+    assert all(t <= 4000 for t, _ in v["machine"])          # the machine's later line is not shown yet
+    assert mr.live([], 1000, [], 50000, 500)["text"] == "Nothing to compare yet."
+    assert mr.live([], 1000, replay, 50000, 1500)["text"] == "Nothing to compare yet."   # 0.3 s old: not yet
+    assert mr.live([], 1000, replay, 50000, 4000)["text"] == "So far only the replay has logged, from 0.2 s into the game."
+    v = mr.live(machine[:1], 1000, replay, 50000, 4000)
+    assert v["text"].startswith("So far the replay has all 1 of the machine's lines, and more from 2.0 s")
+
+
+def test_summary_when_the_machine_logged_nothing_in_the_game():
+    g = mr.games_in(TRACE_OLD)[0]
+    d = mr.divergence([], g, [(1200, "mymode", "started")], g)
+    assert mr.summary(d).startswith("The machine's mode log has no lines from the game; the replay's has 1, "
+                                    "from 0.2 s into it.")
+
+
 def _chip_copy(known):
     """The runtime's /dump/pad_nvram: 65536 chip bytes, then one bit per byte saying it is known."""
     mem, bits = bytearray(b"\xff" * mr.CHIP_SIZE), bytearray(mr.CHIP_SIZE // 8)

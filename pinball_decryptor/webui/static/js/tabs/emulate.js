@@ -314,10 +314,21 @@ function clock(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function LogSide({ head, rows, mark }) {
+function LogSide({ head, rows, mark, follow }) {
+  // live (PAD-1807): keep the newest line in view as the replay goes, unless the user scrolled up to read
+  const box = useRef(null);
+  const n = (rows || []).length;
+  useEffect(() => {
+    const el = box.current;
+    if (follow && el && el.dataset.held !== "1") el.scrollTop = el.scrollHeight;
+  }, [n, follow]);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    el.dataset.held = el.scrollHeight - el.scrollTop - el.clientHeight > 24 ? "1" : "";
+  };
   return html`<div class="stack mr-log">
     <span class="small muted">${head}</span>
-    <div class="mr-lines mono small">
+    <div class="mr-lines mono small" ref=${box} onScroll=${follow ? onScroll : null}>
       ${(rows || []).map(([t, text], i) => html`<div class=${cx("mr-line", i === mark && "mr-part")}>
         <span class="dim">${(t / 1000).toFixed(1)}</span> ${text}</div>`)}
       ${(rows || []).length ? null : html`<div class="muted">Nothing logged.</div>`}
@@ -333,6 +344,7 @@ function MachineReplay({ s }) {
   const games = (r.games || []).map((g) => ({ value: String(g.i), label: g.label }));
   const cards = (r.cards || []).map((c) => ({ value: c, label: c.split(/[\\/]/).pop() }));
   const rep = r.report;
+  const lv = rep ? null : r.live;          // the two logs so far, while the replay plays (PAD-1807)
   const head = html`<span class="h2">Replay a machine game</span><${InfoBadge} text=${MR_TIP} />`;
   return html`<${Card} head=${head} cls="emu-mreplay">
     <div class="stack">
@@ -378,6 +390,15 @@ function MachineReplay({ s }) {
               if (!Number.isNaN(sec)) call("emulate.mreplay_jump", sec);
             }}>Jump to<//>
         </div>`}
+      </div>` : null}
+      ${lv ? html`<div class="stack">
+        <${Note} kind=${lv.parted ? "warn" : ""}>${lv.text}<//>
+        <div class="row mr-sides">
+          <${LogSide} head="On the machine, so far" rows=${lv.machine} follow=${true}
+            mark=${lv.parted ? lv.parted.machine_index : -1} />
+          <${LogSide} head="In the replay, so far" rows=${lv.replay} follow=${true}
+            mark=${lv.parted ? lv.parted.replay_index : -1} />
+        </div>
       </div>` : null}
       ${rep ? html`<div class="stack">
         <${Note} kind=${rep.parted || (rep.scores || []).some((x) => !x.same) ? "warn" : "ok"}>${rep.text}<//>

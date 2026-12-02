@@ -25087,8 +25087,13 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     "\n\nThe longer sounds together have to come to about %d MB less (about "
                     "%.1f minutes of stereo sound), best taken from the longest of them:\n%s"
                     % (-(-over // 10**6), over / float(_STEREO_BYTES_PER_MIN),
-                       "\n".join([_bank_words(g) for g in others_g] + [
-                           _bank_words([u]) + "  (this one)"])))
+                       "\n".join(w for _k, w in sorted(
+                           [((-SB.unit_bytes(g, stride), 1), _bank_words(g)) for g in others_g]
+                           # PAD-1797: and the longer sounds still to place that the sum counts (an
+                           # attract clip's song went unnamed, so its maker blamed the EQ)
+                           + [((-one_of[id(x)], 0 if x is u else 1),
+                               _bank_words([x]) + ("  (this one)" if x is u else ""))
+                              for x in longs[n:]])[:chans])))
             else:
                 what += " Shorten it, or make fewer of the card's other sounds longer."
             raise SoundRoomError(

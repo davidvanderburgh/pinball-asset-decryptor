@@ -175,6 +175,16 @@ def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, l
     gains = gains or {}
     loops = set(loops or ())
     byidx = {p["idx"]: p for p in params}
+    # PAD-1823: a sound with no reference of its own matches its own stock record in
+    # image.bin, as it does there.  Left to the encoder's default, its reference was the
+    # bank's own record, which while the bank is being made holds the host's stock bytes
+    # read on the bank's chain (other keys, another scale): noise at whatever level that
+    # bank happened to give, so a Godzilla Pro copy of the game's shooter groove (idx 167)
+    # came out 8 dB too loud and squashed flat.
+    level_refs = dict(level_refs or {})
+    for idx in edits:
+        if idx not in level_refs and byidx.get(idx) is not None:
+            level_refs[idx] = idx
     places = SB.records(places)
     by_new = {pl.new_idx: pl for pl in places}
     stock_rows = [p for p in params if not p.get("grown")]

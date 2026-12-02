@@ -1005,6 +1005,111 @@ class NetworkTab(TabService):
         live['stop'] = True
         return True
 
+    # ------------------------------------------------------------------ PAD-1791: the Machine health page
+    # David: "Machine health page: live switches, coils, boards and numbers" (core/machine_health.py). The machine
+    # (or an emulator rig's game) streams its flight recorder and a few numbers only while the page is open.
+    def _health_choices(self):
+        from ...core import machine_health
+        out = []
+        address = self.get('address')
+        if address:
+            out.append({'id': 'machine', 'label': '%s at %s' % (self.get('machine_game') or 'Your machine', address)})
+        try:
+            runs = machine_health.rig_runs()
+        except Exception:                               # noqa: BLE001 - no rigs, the machine only
+            runs = []
+        for r in runs:
+            out.append({'id': 'rig:%d' % r['slot'], 'label': 'Emulator rig %d (%s)' % (r['slot'], r['game'])})
+        return out, runs
+
+    @rpc
+    def open_health(self, target=None):
+        """Open the Machine health page, following *target*: ``'machine'`` (the picked machine) or ``'rig:N'``
+        (the emulator's game on rig N); none given, the first there is."""
+        choices, runs = self._health_choices()
+        ids = [c['id'] for c in choices]
+        if target not in ids:
+            target = ids[0] if ids else ''
+        self.set(health_open=True, health_choices=choices, health_target=target, health_pf=None,
+                 health=None, health_note='' if target else
+                 'There is nothing to follow yet. Pick a machine on this tab, or start a game on the emulator.')
+        self._health_start(target, runs)
+        return True
+
+    @rpc
+    def health_refresh_choices(self):
+        choices, _ = self._health_choices()
+        self.set(health_choices=choices)
+        return True
+
+    @rpc
+    def close_health(self):
+        """Close the page: the stream stops and the machine is left as it was."""
+        self._health_stop()
+        if self.get('health_open'):
+            self.set(health_open=False)
+        return True
+
+    def _health_stop(self):
+        run = getattr(self, '_health', None)
+        self._health = None
+        if run:
+            run['stop'] = True
+            src = run.get('src')
+            if src is not None:
+                threading.Thread(target=src.stop, daemon=True, name='pad-health-stop').start()
+
+    def _health_start(self, target, runs):
+        from ...core import machine_health
+        self._health_stop()
+        if not target:
+            return
+        state = machine_health.HealthState(names_for=lambda title: machine_health.names_for_title(title, runs))
+        run = {'stop': False, 'src': None, 'state': state, 'target': target}
+        self._health = run
+        address = self.get('address')
+        log = getattr(self.ctx, 'log', None)
+
+        def say(text, kind='info'):
+            if log is not None:
+                try:
+                    log(text, kind)
+                except Exception:                       # noqa: BLE001 - a log line is never worth a crash
+                    pass
+
+        def work():
+            try:
+                if target.startswith('rig:'):
+                    slot = int(target[4:])
+                    distro = next((r.get('distro') for r in runs if r['slot'] == slot), None) or None
+                    src = machine_health.RigSource(slot, state, log=say, distro=distro)
+                else:
+                    src = machine_health.RemoteSource(address, state, log=say)
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                with state._lock:
+                    state.state, state.note = 'failed', "Couldn't reach it: %s" % (str(e) or type(e).__name__)
+                src = None
+            if src is not None:
+                run['src'] = src
+                if run['stop']:
+                    src.stop()
+                    return
+                try:
+                    src.start()
+                except Exception as e:                  # noqa: BLE001
+                    with state._lock:
+                        state.state, state.note = 'failed', "Couldn't start following it: %s" % e
+            title_done = None
+            while not run['stop']:
+                snap = state.snapshot(events=250)
+                if snap['title'] and snap['title'] != title_done:
+                    title_done = snap['title']
+                    pf = machine_health.playfield(machine_health.tables_dir(title_done, runs), width=300)
+                    self.ctx.loop.post(lambda pf=pf: getattr(self, '_health', None) is run and self.set(health_pf=pf))
+                self.ctx.loop.post(lambda snap=snap: getattr(self, '_health', None) is run and self.set(health=snap))
+                time.sleep(0.25)
+        threading.Thread(target=work, daemon=True, name='pad-health').start()
+
     # ------------------------------------------------------------------ PAD-1467: looking after the machine
     # David: "grabbing logs from the machine would be very useful. what else?" ... "make all of these"
     # (core/machine_care.py): status, logs, settings and scores, restart, the mode log
@@ -1316,6 +1421,7 @@ class NetworkTab(TabService):
 
     def on_hide(self):
         self.stop_live()            # PAD-1467: a live view nobody is looking at stops loading the machine
+        self.close_health()         # PAD-1791: and so does the Machine health page
         self._follow = None
         self.set(care_following=False)
 

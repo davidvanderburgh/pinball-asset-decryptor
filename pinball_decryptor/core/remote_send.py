@@ -941,35 +941,42 @@ def parse_link(text):
     return got
 
 
-def link_words(link, page):
-    """The link, in twelve characters or less: page 0 says what kind (WIFI 5GHZ, WIFI 2.4GHZ, WIRED), page 1 how
-    good it is (SIGNAL 72%, WIRED 100M)."""
+def link_words(link):
+    """The link in eight characters or less, kind, band and signal together: ``5G 84%``, ``2.4G 61%``,
+    ``WIFI 5G`` (no signal said), ``LAN 100M``, ``LINK OK`` when the machine could not say (PAD-1782: one page,
+    so the band and the signal share the line's right half)."""
     link = link or {}
     if link.get("kind") == "wired":
-        return "WIRED %dM" % link["mbit"] if page and link.get("mbit") else "WIRED"
+        m = link.get("mbit") or 0
+        if not m:
+            return "LAN"
+        return "LAN %dG" % (m // 1000) if m >= 1000 and not m % 1000 else "LAN %dM" % m if m < 100000 else "LAN"
     if link.get("kind") != "wifi":
         return "LINK OK"
-    if page and link.get("dbm") is not None:
-        return "SIGNAL %d%%" % max(0, min(100, 2 * (link["dbm"] + 100)))
     mhz = link.get("mhz") or 0
-    band = "6GHZ" if mhz >= 5925 else "5GHZ" if mhz >= 4900 else "2.4GHZ" if 2400 <= mhz < 2500 else ""
-    return ("WIFI " + band).strip()
+    band = "6G" if mhz >= 5925 else "5G" if mhz >= 4900 else "2.4G" if 2400 <= mhz < 2500 else ""
+    if link.get("dbm") is None:
+        return ("WIFI " + band).strip()
+    sig = "%d%%" % max(0, min(100, 2 * (link["dbm"] + 100)))
+    return (band or "WIFI") + " " + sig
+
+
+def _num(v):
+    return "%.1f" % v if v < 9.95 else "%d" % (v + 0.5)
 
 
 def _short_size(n, total):
-    """``4.2 OF 23.0 GB``: the unit is the total's."""
-    for unit, size in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
-        if total >= size or unit == "KB":
-            a, b = n / float(size), total / float(size)
-            f = "%.1f" if b < 100 else "%d"
-            return ("%s OF %s %s" % (f, f, unit)) % (a, b)
+    """``4.2/23G``: done and total in the total's unit, eight characters or less."""
+    for unit, size in (("G", 1 << 30), ("M", 1 << 20), ("K", 1 << 10)):
+        if total >= size or unit == "K":
+            return "%s/%s%s" % (_num(n / float(size)), _num(total / float(size)), unit)
 
 
 def _short_rate(bps):
+    """``3.9MB/S``, ``850KB/S``: seven characters or less."""
     if bps >= 1 << 20:
-        v = bps / float(1 << 20)
-        return ("%.1f MB/S" if v < 100 else "%d MB/S") % v
-    return "%d KB/S" % (bps / 1024.0)
+        return "%sMB/S" % _num(min(bps / float(1 << 20), 999))
+    return "%dKB/S" % min(999, bps / 1024.0)
 
 
 def _short_time(s):
@@ -980,6 +987,16 @@ def _short_time(s):
         return "%d MIN" % ((s + 30) // 60)
     h, m = divmod((s + 30) // 60, 60)
     return "%dH %02dM" % (h, m) if h < 100 else "99H+"
+
+
+def _eta_time(s):
+    """``45S``, ``18M``, ``3H``: three characters (the whole-hour form from 100 minutes on)."""
+    s = int(s + 0.5)
+    if s < 60:
+        return "%dS" % s
+    if s < 99.5 * 60:
+        return "%dM" % ((s + 30) // 60)
+    return "%dH" % min(99, (s + 1800) // 3600)
 
 
 class SendPace:
@@ -1031,50 +1048,67 @@ class SendPace:
         return max(0, self.key[1] - self.points[-1][1]) / rate
 
     def eta_words(self):
-        """``ETA 52 MIN`` (``MEASURING SPEED`` for the first seconds, ``WAITING`` after two minutes of nothing)."""
+        """``ETA 52M`` (``ETA --`` for the first seconds, ``WAITING`` after two minutes of nothing): seven
+        characters or less."""
         if self.speed() is None:
-            return "MEASURING SPEED"
+            return "ETA --"
         left = self.left()
-        return "WAITING" if left is None else "ETA " + _short_time(left)
+        return "WAITING" if left is None else "ETA " + _eta_time(left)
 
     def speed_words(self):
-        """``3.9 MB/S``."""
+        """``3.9MB/S`` (``--MB/S`` for the first seconds)."""
         bps = self.speed()
-        return "MEASURING SPEED" if bps is None else _short_rate(bps)
+        return "--MB/S" if bps is None else _short_rate(bps)
 
 
-#: the mark that moves every redraw while PAD is there (PAD-1427)
-SCREEN_MARKS = ("*   ", " *  ", "  * ", "   *")
+#: PAD-1782: the spinner, always in the same place (the top line's last column), one step every redraw while PAD
+#: is there; it stops when the connection does
+SCREEN_SPIN = "|/-\\"
+#: cells in the progress bar (each one is 10%)
+SCREEN_BAR = 10
+
+
+def progress_bar(pct):
+    """``[####------] 42%``: sixteen characters."""
+    pct = max(0, min(100, int(pct)))
+    full = pct * SCREEN_BAR // 100
+    return "[" + "#" * full + "-" * (SCREEN_BAR - full) + "]" + ("%d%%" % pct).rjust(4)
 
 
 def send_screen(st, now=None):
-    """The machine's screen during a Send (PAD-1427; PAD-1738 added the time left, amount, speed and link): two
-    pages of four lines, one fact a line, each page shown for two redraws (five seconds), the mark moving on every
-    redraw::
+    """The machine's screen during a Send: one page that never changes shape (PAD-1782; it was two pages taking
+    turns, PAD-1738).  The card's own message screen is four lines of sixteen characters (``boot_display`` cuts
+    every message there, whatever the font size), so every line is a full sixteen wide, left-aligned in one block,
+    each value in a fixed place::
 
-        PAD IS UPDATING        KEEP POWER ON
-         RECEIVING 18%         4.2 OF 23.0 GB
-         ETA 1H 21M              4.0 MB/S
-         WIFI 5GHZ *            SIGNAL 96% *
+        KEEP POWER ON  |
+        [####------] 42%
+        4.2/23G  3.9MB/S
+        ETA 52M   5G 84%
 
-    While the files are checked (the comparison counts per partition: a fast one reaches 99% and a slow one then
-    says nothing for minutes) there is no percentage, amount or time left, only how long the Send has run."""
+    The spinner turns on every redraw.  While the files are checked (the comparison counts per partition: a fast
+    one reaches 99% and a slow one then says nothing for minutes) there is no bar, amount or time left, only how
+    long the Send has run."""
     tick = st.get("tick", 0)
-    page = (tick // 2) % 2
-    status = {"STARTING": "GETTING READY", "CHECKING": "CHECKING FILES"}.get(
-        st["what"], "%s %d%%" % (st["what"], st["pct"]))
+    top = "KEEP POWER ON".ljust(15) + SCREEN_SPIN[tick % len(SCREEN_SPIN)]
+    link = link_words(st.get("link"))
+    what = st["what"]
     pace = st.get("pace")
-    if st["what"] in ("RECEIVING", "UPDATING") and st.get("total") and pace is not None:
-        if page == 0:
-            third = pace.eta_words()
-        else:
-            status, third = _short_size(st.get("done", 0), st["total"]), pace.speed_words()
-    elif "t0" in st:
-        third = "%s SO FAR" % _short_time((time.monotonic() if now is None else now) - st["t0"])
+    if what in ("STARTING", "CHECKING"):
+        second = {"STARTING": "GETTING READY", "CHECKING": "CHECKING FILES"}[what]
+        third, eta = "", ""
     else:
-        third = ""
-    fourth = link_words(st.get("link"), page)[:11] + " " + SCREEN_MARKS[tick % 4]
-    return screen_text("PAD IS UPDATING" if page == 0 else "KEEP POWER ON", status, third, fourth)
+        second = progress_bar(st.get("pct", 0))
+        third, eta = "", ""
+        if what in ("RECEIVING", "UPDATING") and st.get("total") and pace is not None:
+            third = _short_size(st.get("done", 0), st["total"]).ljust(8) + pace.speed_words().rjust(8)
+            eta = pace.eta_words()
+    if not third and "t0" in st:
+        third = "%s SO FAR" % _short_time((time.monotonic() if now is None else now) - st["t0"])
+    fourth = eta.ljust(7) + " " + link.rjust(8)
+    return screen_text(*(ln[:16].ljust(16) for ln in (top, second, third, fourth)))
+
+
 SCREEN_FNS = PIDS_FN + r"""
 W=@W@
 pad_tools() {

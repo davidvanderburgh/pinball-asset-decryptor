@@ -3663,6 +3663,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             else:
                 items.append({"label": "No replacements in this selection",
                               "disabled": True})
+            tm = self._type_menu(sel)
+            if tm:
+                items[2:2] = [tm, {"sep": True}]
             return items
         from ...core import name_memory as _nmem
         items = [{"label": "Play original", "action": "play_orig",
@@ -3675,6 +3678,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         else:
             items.append({"label": "Comment…", "action": "props",
                           "kbd": "F2", "icon": "edit"})
+        tym = self._type_menu([rel])
+        if tym:
+            items.append(tym)
         has_assignment = bool(self._assign.get(rel))
         is_built = rel in self._changed
         if has_assignment:
@@ -3727,6 +3733,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def menu_action(self, action, rel, sel=None):
         if action == "clear_selection":
             return self._clear_selected(list(sel or self._sel))
+        if action.startswith("settype_"):
+            # PAD-1784: the whole selection when the click was inside it
+            sel = [r for r in (sel or []) if r in self._by_rel]
+            rels = sel if rel in sel and len(sel) >= 2 else [rel]
+            return self._set_types(rels, action[len("settype_"):])
         if rel not in self._by_rel:
             return False
         if action.startswith("mode_"):
@@ -5541,16 +5552,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 # "Here_")
                 self._callouts_follow({rel: rel}, {rel: words})
                 return rel
-            md5 = name_memory.baseline_md5(self._scan_dir, rel)
-            if md5 is None and rel not in self._changed:
-                md5 = name_memory.file_md5(slot.abs_path)
-            self._cats[rel] = new_cat
-            if md5:
-                # PAD-1061: a sound with no name keeps its Type too
-                if new_label:
-                    name_memory.remember(md5, new_label, category=new_cat)
-                else:
-                    name_memory.remember_category(md5, new_cat)
+            if self._set_slot_type(rel, new_label, new_cat):
                 note = " (remembered)"
             else:
                 note = (" (this session only: the slot is modded and has "
@@ -5598,6 +5600,82 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                  "info")
         self._save_staged_changes()
         return new_rel
+
+    def _set_slot_type(self, rel, label, cat):
+        """Give decode slot *rel* (name *label*, unchanged) the Type *cat*
+        and remember it against its factory hash.  True when remembered,
+        False when it holds for this session only (a modded slot with no
+        baseline).  The caller logs, follows callouts.csv and repaints."""
+        from ...core import name_memory
+        slot = self._by_rel[rel]
+        md5 = name_memory.baseline_md5(self._scan_dir, rel)
+        if md5 is None and rel not in self._changed:
+            md5 = name_memory.file_md5(slot.abs_path)
+        self._cats[rel] = cat
+        if not md5:
+            return False
+        # PAD-1061: a sound with no name keeps its Type too
+        if label:
+            name_memory.remember(md5, label, category=cat)
+        else:
+            name_memory.remember_category(md5, cat)
+        return True
+
+    def _set_types(self, rels, cat):
+        """PAD-1784: the right-click menu's Type for every sound in *rels* at
+        once, the same as picking it in each one's Audio Properties.  Sounds
+        whose name can't change (no Type there either) are left out."""
+        from ...core import name_memory
+        if cat not in dict(_CAT_NAMES):
+            return False
+        done, session_only, skipped, words = [], 0, 0, {}
+        for rel in rels:
+            parts = (name_memory.split_decode_name(os.path.basename(rel))
+                     if rel in self._by_rel else None)
+            if parts is None:
+                skipped += 1
+                continue
+            if (self._cats.get(rel) or "other") == cat:
+                continue
+            if not self._set_slot_type(rel, parts[1], cat):
+                session_only += 1
+            done.append(rel)
+            words[rel] = self._callout_words(rel, parts[1])
+        name = dict(_CAT_NAMES)[cat]
+        if not done:
+            self.log("Replace Audio: the selected sounds are already %s."
+                     % name if not skipped else
+                     "Replace Audio: none of the selected sounds can take a "
+                     "Type.", "info")
+            return False
+        self._callouts_follow({r: r for r in done}, words)
+        note = ""
+        if session_only:
+            note += (" %d of them modded with no baseline, so for this "
+                     "session only." % session_only)
+        if skipped:
+            note += (" %d left out: their name can't change, so they have "
+                     "no Type to set." % skipped)
+        self.log("Replace Audio: %d sound%s set to Type %s.%s"
+                 % (len(done), "" if len(done) == 1 else "s", name, note),
+                 "info")
+        self._refresh_type_filter()
+        self._refresh_list()
+        return True
+
+    def _type_menu(self, rels):
+        """The right-click menu's "Type" submenu for *rels*, or None when
+        none of them can take a Type.  A Type all of them already have is
+        ticked."""
+        from ...core import name_memory
+        ok = [r for r in rels
+              if name_memory.split_decode_name(os.path.basename(r))]
+        if not ok:
+            return None
+        have = {self._cats.get(r) or "other" for r in ok}
+        return {"label": "Type", "icon": "edit", "submenu": [
+            {"label": label, "action": "settype_" + key,
+             "checked": have == {key}} for key, label in _CAT_NAMES]}
 
     def _cat_to_remember(self, rel, label, cat):
         """The Type to remember with *label* for slot *rel*: always with a

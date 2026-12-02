@@ -167,10 +167,48 @@ None of these has a crash handler or a flight recorder today. Each is one landin
 - **Chicago Gaming** (`plugins/cgc/vm_cgc_runtime.h`, per frame on emumm's main loop). It reads switches by WPC
   number but does not see coils. Its log is on `/tmp` (tmpfs, gone at reboot), so the health file must go
   somewhere that survives a reboot (the game folder) to be any use after a crash.
-- **Barrels of Fun** (`tools/padvm/padvm_fast.c`) and **Pinball Brothers** (`tools/padvm/padvm_pbio.c`). Both
-  wrap `read` on the I/O board's serial link. They are the closest to Spike 2's tap: switch and coil traffic
-  pass through them as board frames. Counts and a crash handler go there, next to `padvm.log`.
+- **Barrels of Fun: done (landing 3, below).**
+- **Pinball Brothers** (`tools/padvm/padvm_pbio.c`). It wraps `read` on the I/O board's USB serial link, as Barrels
+  of Fun's runtime does on the FAST link: `tools/padvm/padvm_health.h` is written to be shared, with a reader for
+  Pinball Brothers' frames in place of the FAST lines.
 - **Williams, Capcom and the other ROM machines.** No code of ours runs on them, so there is nothing to build.
 
-Order by value: the Spooky Unity titles and Barrels of Fun or Pinball Brothers first (most machines, and a full
+Order by value: the Spooky Unity titles and Pinball Brothers first (most machines, and a full
 switch and coil view), then Spike 1, American Pinball and Dutch Pinball, then Chicago Gaming. pinHeck goes last.
+
+## Barrels of Fun (landing 3)
+
+PAD's code on a Barrels of Fun machine is the video-mode runtime (`tools/padvm/padvm_fast.so`). The multi-boot hook
+preloads it into the game whenever a video mode is installed. It already sees every line between the game and its
+FAST Neuron. The new `tools/padvm/padvm_health.h` reads those lines before the runtime changes any of them, and
+whether or not a video mode is set up.
+
+- **Switches.** `-L:<n>` is active and `/L:<n>` inactive; an edge is a change of level. Each switch's level before
+  its first line comes from the `SA:` reply, turned over where the game's `SL:<n>,2` reverses it. Only the port that
+  answered `SA:` counts, because a BICS board's `-L:0` is its own index, not switch 0.
+- **Drivers**, read the way `tools/bof_emu/bofvpx.py` reads them:
+  - `TL:<d>,1` is a pulse.
+  - `TL:<d>,3` is a hold, counted when the driver was not already on.
+  - `TL:<d>,0` arms the driver's rule and `TL:<d>,2` turns the driver off.
+  - `DL:` sets the rule's switch. The rule is live unless its trigger has bit 0x80.
+  - The board fires a live rule itself when its switch goes active. The runtime counts that as a rule fire.
+- **Files** go in the runtime's folder (`padselect/vm` on the machine), next to `padvm.log`:
+  - `pad_health.log` is rewritten every 60 s.
+  - `pad_crash.log` gets `[start]` and `[crash]` records, in the same format as JJP's.
+- **Crash handler.** A thread of its own checks every 2 s that our crash handler is still in front, and chains to
+  the game's.
+- **No games or balls.** The runtime does not know the title's trough, so it doesn't count them.
+- **Not yet in Grab logs.** It knows only Stern and JJP machines, so these files are read off the machine by hand
+  for now.
+
+### Rig proof: Dune, no video mode installed, hidden and muted, PAD-Runtime slot 6 (`c:\tmp\pad1796\bof`)
+
+A bofhw plugin (`boardcount.py`) counted what the emulated board sent and was sent: switch level changes, `TL:`
+pulses and holds, and rule fires on live rules. The run took 122 s: 2 coins, Start, plunge, then 5 taps each on the
+thumper bumper and both slingshots, then a SIGSEGV sent to the game.
+
+- **All 20 drivers equal the board's counts** (pulses, holds and rule fires). That includes driver 3 (the Start
+  button light): 124 holds. The three rule drivers (10, 13, 23) have 5 rule fires each, one per tap.
+- **All 8 switches equal the board's counts,** on and off.
+- **Crash record:** `SIGSEGV, up 122 s, sent by another program, pid …`, with the last 16 switch edges. The game
+  then died.

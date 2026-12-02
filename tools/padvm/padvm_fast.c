@@ -60,6 +60,7 @@
 #include <unistd.h>
 
 #include "padvm_play.h"
+#include "padvm_health.h"   /* PAD-1796: health counts and crash records */
 
 #define NSW 256
 #define NDRV 256
@@ -169,7 +170,9 @@ static size_t board_in(int fd, char *b, size_t n, size_t cap)
 
 static ssize_t filtered(int fd, void *buf, ssize_t r, size_t cap)
 {
-    if (r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd] || !C.ok) return r;
+    if (r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
+    ph_in(fd, buf, r);                                        /* the board's own lines, before any is changed */
+    if (!C.ok) return r;
     return (ssize_t)board_in(fd, (char *)buf, (size_t)r, cap);
 }
 
@@ -222,6 +225,7 @@ static void game_out(char *b, size_t n)
 HOOK ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))real_dlsym(RTLD_NEXT, "write");
+    if (fd >= 0 && fd < MAXFD && is_port[fd]) ph_out(fd, buf, n);   /* the game's own lines */
     if (fd < 0 || fd >= MAXFD || !is_port[fd] || !C.ok || n == 0) return real_write(fd, buf, n);
     char stack[512], *b = n <= sizeof stack ? stack : malloc(n);
     if (!b) return real_write(fd, buf, n);
@@ -638,4 +642,5 @@ __attribute__((constructor)) static void padvm_init(void)
     const char *only = getenv("PADVM_ONLY");
     if (only && *only && !strstr(exe, only)) return;
     load_cfg(1);
+    ph_init(getenv("PADVM_DIR"));
 }

@@ -222,6 +222,8 @@ def detect_video_info(path):
     if key is not None:
         with _PROBE_LOCK:
             hit = _PROBE_MEMO.get(key, _MISS)
+            if hit is not _MISS:
+                _probe_used(key)
         if hit is not _MISS:
             return copy.copy(hit) if hit is not None else None
     info = _probe_video_info(path)
@@ -235,6 +237,7 @@ def detect_video_info(path):
             if len(_PROBE_MEMO) >= _PROBE_MEMO_MAX:
                 _PROBE_MEMO.clear()
             _PROBE_MEMO[key] = copy.copy(info) if info is not None else None
+            _probe_used(key)
     return info
 
 
@@ -244,6 +247,95 @@ _PROBE_MEMO: dict = {}
 _PROBE_MEMO_MAX = 20000
 _PROBE_LOCK = threading.Lock()
 _MISS = object()
+
+
+#: the key sets of the :func:`kept_probes` blocks open now: each answer
+#: :func:`detect_video_info` gives while one is open is noted in it
+_PROBE_KEEPERS: list = []
+#: the version of a :func:`kept_probes` file
+KEPT_PROBES_VERSION = 1
+
+
+def _probe_used(key):
+    """Note *key* in every open :func:`kept_probes` block (under
+    ``_PROBE_LOCK``)."""
+    for keys in _PROBE_KEEPERS:
+        keys.add(key)
+
+
+class kept_probes:
+    """PAD-1777: ffprobe's answers kept in *path* from one build to the next.
+
+    The memo above lives as long as the process, so every build in a fresh
+    app session probed every clip it sizes or converts again: a Godzilla
+    project with 159 sets of random clips spent 29 s on nothing but ffprobe
+    before a build had read the card.  Inside ``with kept_probes(path):``
+    the answers *path* holds go into the memo (each still keyed by the file's
+    size, modification time and prober, so a file that changed is probed
+    again), and on the way out *path* is rewritten with the answers this
+    block used, so a clip the project no longer has drops out of it.  An
+    answer of None (no ffprobe, a timeout) is never kept.  Advisory: a
+    missing or broken file costs one probe pass, and *path* None keeps
+    nothing."""
+
+    def __init__(self, path):
+        self.path = path
+        self.keys = set()
+
+    def __enter__(self):
+        if not self.path:
+            return self
+        prober = find_ffprobe()
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            rows = (data.get("probes") or []
+                    if data.get("version") == KEPT_PROBES_VERSION else [])
+        except (OSError, ValueError, AttributeError):
+            rows = []
+        got = {}
+        for row in rows:
+            try:
+                where, size, mtime_ns, info, named = row
+                if not isinstance(info, dict):
+                    continue
+                got[(where, int(size), int(mtime_ns), prober)] =                     VideoInfo.from_dict(info, named)
+            except (TypeError, ValueError):
+                continue
+        with _PROBE_LOCK:
+            for key, info in got.items():
+                _PROBE_MEMO.setdefault(key, info)
+            _PROBE_KEEPERS.append(self.keys)
+        return self
+
+    def __exit__(self, *exc):
+        if not self.path:
+            return False
+        with _PROBE_LOCK:
+            try:
+                _PROBE_KEEPERS.remove(self.keys)
+            except ValueError:
+                pass
+            prober = find_ffprobe()
+            rows = sorted([key[0], key[1], key[2], info.to_dict(),
+                           getattr(info, "path", None) or key[0]]
+                          for key in self.keys
+                          for info in [_PROBE_MEMO.get(key)]
+                          if info is not None and key[3] == prober)
+        if os.environ.get("PAD_UI_CAPTURE"):
+            return False
+        tmp = self.path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"version": KEPT_PROBES_VERSION, "probes": rows}, f)
+            os.replace(tmp, self.path)
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return False
 
 
 def _probe_key(path):

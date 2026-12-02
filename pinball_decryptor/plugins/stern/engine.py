@@ -11717,10 +11717,14 @@ def _source_digest(assets_dir, path, scratch=None):
     unreadable."""
     from ...core import hashcache
     from ...core.checksums import md5_file
+    from . import sidx
     abs_path = os.path.abspath(str(path))
     if scratch:
         root = os.path.normcase(os.path.abspath(str(scratch))).rstrip(os.sep)
         if os.path.normcase(abs_path).startswith(root + os.sep):
+            known = sidx.known_md5(_lp(abs_path))     # PAD-1777: hashed already
+            if known is not None:
+                return known
             try:
                 return md5_file(_lp(abs_path))
             except OSError:
@@ -15654,6 +15658,32 @@ def _report_failed_copies(failed, counts, audio_mode, log, no_space=False):
     return (n_audio, n_video, n_image, n_text), audio_mode
 
 
+#: PAD-1777: where a build keeps ffprobe's answers for the next one
+#: (core.video.kept_probes), in the project's write cache
+KEPT_PROBES = os.path.join(".write_cache", "probes.json")
+
+
+def _build_scope(fn):
+    """*fn* (a build: ``fn(dest, assets_dir, ...)``) inside
+    :class:`core.video.kept_probes` on the project's :data:`KEPT_PROBES`, so a
+    build in a fresh app session does not run ffprobe again on every clip an
+    earlier build already measured (PAD-1777: 29 s of a Godzilla build), and
+    inside :class:`sidx.one_build`, so it hashes each staged file once."""
+    import functools
+
+    @functools.wraps(fn)
+    def build(*a, **k):
+        from ...core import video as _video
+        from . import sidx
+        assets_dir = k.get("assets_dir", a[1] if len(a) > 1 else None)
+        keep = (os.path.join(str(assets_dir), KEPT_PROBES)
+                if assets_dir and os.path.isdir(str(assets_dir)) else None)
+        with _video.kept_probes(keep), sidx.one_build():
+            return fn(*a, **k)
+    return build
+
+
+@_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 cancel=None, label=None, update=None, allow_empty=False):
     """Patch a copy of the card image at ``output_path`` with the user's edits
@@ -17830,6 +17860,7 @@ def device_partitions(device_path, partition_override=None, log=None):
     return linux_partitions_from_parts(parts_raw)
 
 
+@_build_scope
 def write_device(device_path, assets_dir, log=None, progress=None, cancel=None,
                  phase=None, partition_override=None):
     """Direct-SD twin of :func:`write_image`: patch the user's edits straight
@@ -20201,13 +20232,36 @@ class _ChainBodyCache:
         self.used = set()
         self.hits = 0
 
+    #: PAD-1777: md5s already taken in this run, ``{stamp: hexdigest}``: a
+    #: build asked again for image.bin, the game program and every kept
+    #: bank's wavs, 12 s of reading on Godzilla
+    _MD5S = {}
+    _MD5S_LOCK = threading.Lock()
+
     @staticmethod
     def _file_md5(path):
+        """The md5 of the file at *path*.  A file is read once for each
+        version of it (its identity, size and modified time) in a run; an
+        md5 is only kept when the file didn't change while it was read."""
+        from . import sidx as _sidx
+        stamp = _sidx._stamp(_lp(path))
+        memo = _ChainBodyCache._MD5S
+        if stamp is not None:
+            with _ChainBodyCache._MD5S_LOCK:
+                got = memo.get(stamp)
+            if got is not None:
+                return got
         h = hashlib.md5()
         with open(_lp(path), "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-        return h.hexdigest()
+        got = h.hexdigest()
+        if stamp is not None and _sidx._stamp(_lp(path)) == stamp:
+            with _ChainBodyCache._MD5S_LOCK:
+                if len(memo) >= 20000:
+                    memo.clear()
+                memo[stamp] = got
+        return got
 
     def key(self, where, row, window, wav_path, gain_db=None, loop=False,
             ref=None):

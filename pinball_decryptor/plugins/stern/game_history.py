@@ -22,7 +22,7 @@ MENU_VALUES = len(MENU_NAMES)
 #: menu_settings counts a default from 1: 2 is On
 MENU_DEFAULT = 2
 #: the help line on the machine (63 characters at most)
-MENU_HELP = "On: records every game for the app. Clear deletes all, then Off"
+MENU_HELP = "Records each game for the app. Clear deletes all and stops."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "history.cfg"
 #: the Service menu tab's words for the row

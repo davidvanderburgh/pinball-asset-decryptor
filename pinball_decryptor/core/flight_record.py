@@ -257,8 +257,8 @@ def summary(blob: bytes, name: str = '') -> dict:
         out['finished'] = g['end_ms'] is not None
         scores = g['scores'] or (g['balls'][-1]['scores'] if g['balls'] else [])
         players = max([b['player'] for b in g['balls'] if 1 <= b['player'] <= 4] +
-                      [i + 1 for i, v in enumerate(scores) if v])
-        players = max(players, 1) if (g['balls'] or any(scores)) else 0
+                      [i + 1 for i, v in enumerate(scores) if v], default=0)
+        players = max(players, 1)                  # a game that started has a player, even cut before a ball ended
         out['players'] = players
         out['scores'] = list(scores[:players])
         out['balls'] = len(g['balls'])

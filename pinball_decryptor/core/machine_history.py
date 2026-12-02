@@ -232,6 +232,8 @@ def _summarise(mid, names, idx):
                 idx[n] = flight_record.summary(f.read(), n)
         except OSError:
             idx.pop(n, None)
+        except Exception as e:                 # noqa: BLE001 - one file the reader trips on never stops the collect
+            idx[n] = {"name": n, "what": "unreadable", "error": str(e)}
 
 
 def kept(mid):

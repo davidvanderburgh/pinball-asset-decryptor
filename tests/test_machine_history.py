@@ -109,6 +109,28 @@ def test_a_history_file_reads_as_one_line_of_the_index():
     assert F.summary(b'junk' * 8, name(T0))['what'] == 'unreadable'
 
 
+def test_a_game_cut_before_its_first_ball_ended_reads():
+    # the rig, PAD-1790: the power pulled 22 s into a game, no ball over yet, no scores: the summary raised
+    e = F.summary(game_file(T0, scores=(), over=False), name(T0, ending='cut'))
+    assert e['what'] == 'game' and e['players'] == 1 and e['scores'] == [] and e['balls'] == 0
+    assert not e['finished'] and e['ending'] == 'cut'
+
+
+def test_one_file_the_reader_trips_on_never_stops_the_collect(store, monkeypatch):
+    m = Machine({name(T0): game_file(T0), name(T0 + 600, 1): game_file(T0 + 600)})
+    real = F.summary
+
+    def trips(blob, n):
+        if n == name(T0):
+            raise ValueError('a reader bug')
+        return real(blob, n)
+    monkeypatch.setattr(F, 'summary', trips)
+    res = H.collect(m, mid='m1')
+    assert sorted(res['new']) == sorted(m.files)
+    rows = {e['name']: e for e in H.kept('m1')}
+    assert rows[name(T0)]['what'] == 'unreadable' and rows[name(T0 + 600, 1)]['what'] == 'game'
+
+
 def test_the_new_games_come_over_and_nothing_twice(store):
     m = Machine({name(T0): game_file(T0), name(T0 + 600, 1, 'crash'): game_file(T0 + 600, crash=True),
                  name(T0 + 1200, 2, 'part'): game_file(T0 + 1200, over=False)})

@@ -204,3 +204,17 @@ def test_king_kong_pro_gets_the_topper(exe):
 def test_pad_nb_factory_0_leaves_the_board_blank(exe):
     have, b = _run(exe, 10, PAD_NB_FACTORY="0")
     assert have == 0 and b == bytes(66)
+
+
+def test_the_topper_block_is_the_one_the_game_builds(exe):
+    # PAD-1770: checked against the game's own topper builder (0x6da34 on
+    # king_kong_le 1.01), which writes its check halfword as ~(sum ^ 0x6c2c),
+    # not the validator's sum ^ 0x93d3: the two must agree for the game to
+    # take the block instead of wiping it and switching the topper Kong off.
+    have, b = _run(exe, 13)
+    built = bytearray(64)
+    built[0:4] = bytes([2]) + b"SKK"
+    built[4:9] = bytes(TOPPER[:5])
+    built[10:12] = (~((sum(built[4:10]) & 0xFFFF) ^ 0x6C2C) & 0xFFFF).to_bytes(2, "little")
+    assert have == 1
+    assert b[:64] == bytes(built)

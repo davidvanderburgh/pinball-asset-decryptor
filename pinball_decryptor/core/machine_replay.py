@@ -291,7 +291,10 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
 #: picks at random (PAD-1786's first full replay: intro4 on the machine, intro6 on the rig), and the frame rate is
 #: the PC's, not the game's.
 _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
-                    r"ticks? took|is wrapped|armed|hooked|ready on |start film:|frames: ", re.I)
+                    r"ticks? took|is wrapped|armed|hooked|ready on |start film\b|frames: |"
+                    # PAD-1803, the first replay of a game played on the machine: the network (Insider Connected is
+                    # the machine's alone) and the runtime's random clip variants (a draw the machine keeps no record of)
+                    r"not sent to Insider Connected|clip variants: ", re.I)
 
 
 #: PAD-1804: a game's first mode lines say how the machine stood before it - the last game's score still up or not.
@@ -300,16 +303,41 @@ _GAME_BEFORE = re.compile(r"^game: in_game 0 -> 1, player \d+ -> (\d+), player (
 _NEW_GAME_WHY = re.compile(r"^new game \([^)]*\)")
 
 
+#: PAD-1803: the roster's tile counts at the game's start are saved progress, the same kind of "before" as the score:
+#: the machine's first real game showed KUMONGA and MINILLA, the replay (booted on the settings grabbed after the game)
+#: KING CAESAR too. Within this long of the start they are not compared; later counts are the game's and are.
+_START_STATE = re.compile(r"^roster: .*'s tile counts ")
+_START_MS = 1000
+
+#: Picks the game or a mode makes at random. The machine does not record its random draws, so where one of these
+#: differs the replay cannot follow the machine any further: the check says so, by name, instead of calling it a fault.
+_RANDOM_PICKS = ((re.compile(r"a mystery award plays (\S+)"), "Mystery Video's award"),)
+
+
 def _norm(text):
     text = _GAME_BEFORE.sub(r"game: in_game 0 -> 1, player \1, player \2 score -> ", text)
     text = _NEW_GAME_WHY.sub("new game", text)
     text = re.sub(r"0x[0-9a-fA-F]+", "0x_", text)
+    text = re.sub(r"\b\d+ frame\(s\)", "N frame(s)", text)       # the PC's frame rate, not the game
     return re.sub(r"\b\d{6,}\b", "N", text)       # clocks and addresses; scores and counts stay
 
 
 def _events(part, start_ms):
     return [((ms - start_ms), "[%s] %s" % (tag, text), "[%s] %s" % (tag, _norm(text)))
-            for ms, tag, text in part if not _NOISE.search(text)]
+            for ms, tag, text in part if not _NOISE.search(text)
+            and not (ms - start_ms < _START_MS and _START_STATE.search(text))]
+
+
+def _random_pick(a, b):
+    """The first pick drawn at random that came out differently: ``dict(what, at_ms, machine, replay)``, or None.
+    *a* / *b*: :func:`_events` of the machine and the replay, the picks of each kind taken in turn."""
+    for rx, what in _RANDOM_PICKS:
+        ma = [(e[0], m.group(1)) for e in a for m in [rx.search(e[1])] if m]
+        rb = [(e[0], m.group(1)) for e in b for m in [rx.search(e[1])] if m]
+        for (at, x), (_at, y) in zip(ma, rb):
+            if x != y:
+                return dict(what=what, at_ms=at, machine=x, replay=y)
+    return None
 
 
 def divergence(machine_part, machine_game, replay_part, replay_game):
@@ -323,7 +351,7 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     same = sum(blk.size for blk in sm.get_matching_blocks())
     first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
     out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None, scores=[],
-               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
+               machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b], random=_random_pick(a, b))
     if first:
         _tag, i1, i2, j1, j2 = first
         at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
@@ -362,6 +390,13 @@ def summary(div):
     else:
         said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game." % (
             div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0))
+    if div["parted"] is not None and div["machine_lines"]:
+        said.append("In all, %d of the machine's lines are in the replay." % div["same_lines"])
+    pick = div.get("random")
+    if pick:
+        said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. The machine does not "
+                    "record its random draws, so from there the two games differ." % (
+                        pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"]))
     bad = next((s for s in div["scores"] if not s["same"]), None)
     if div["scores"] and bad is None:
         said.append("The scores match at every ball's end.")

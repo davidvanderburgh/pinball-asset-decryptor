@@ -1096,8 +1096,9 @@ def test_the_start_wait_and_the_poll_loop_ride_the_flag_under_a_guard():
                  if "if ! pad_guest_up; then" in ln]
     assert any(n > poll for n in exit_test)
     assert _line_of(text, 'if [ -f "$ROOT/dump/reloading" ]') < poll < max(exit_test)
-    # The original 60 s wait is still there, untouched.
-    assert "for i in $(seq 1 240); do" in code
+    # The start wait is still there: 3 minutes since PAD-1803 (a loaded PC outlasted the minute it gave).
+    start = code[code.index("waiting for the game to start"):]
+    assert "for i in $(seq 1 720); do" in start[:600]
 
 
 def test_the_bound_comes_from_the_countdown_and_zero_means_for_ever():

@@ -36,7 +36,7 @@ echo "display=$JJP_DISPLAY"
 
 # Nested X server (display.sh).  Its presence is what keeps the game off a 4K
 # desktop and out of software rendering.
-NEST=$(pgrep -fc "Xephyr ${JJP_NESTED:-:1}" 2>/dev/null); echo "nested_display=${NEST:-0}"
+NEST=$(pgrep -fc "Xephyr ${JJP_NESTED:-:1}( |$)" 2>/dev/null); echo "nested_display=${NEST:-0}"
 
 # CUSE boards.  Without these the game opens nothing and sees no switches.
 CUSE=$(pgrep -fc "${JJP_CUSE_BIN:-/var/tmp/jjpcuse}" 2>/dev/null); echo "cuse_daemons=${CUSE:-0}"

@@ -37741,8 +37741,52 @@ static struct {
     void (*GetBooleanv)(unsigned, unsigned char *);
     void (*ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
     unsigned (*QuerySurface)(void *, void *, int, int *);
+    const unsigned char *(*GetString)(unsigned);                  /* PAD-1831: for the GL's version */
+    void (*PixelStorei)(unsigned, int);                           /* PAD-1831: how pixels are read from memory */
 } gx;
 static unsigned gx_prog, gx_buf, gx_vao, gx_white;
+
+/* PAD-1831: how GL reads the pixels we hand it is the game's state too. A game that uploads its own glyphs or video
+ * with a row length, rows or pixels skipped, or a pixel buffer bound, leaves that set at its swap, and a picture of
+ * ours uploaded under it is read with the wrong stride or from the wrong memory: garbled. So every upload of ours runs
+ * with GL's defaults, and the game's are put back after. Only an ES 3 GL has more than the alignment (asking an ES 2
+ * one for the rest would leave a GL error for the game to find). */
+static int gx_es3;
+static const unsigned gx_unpack_q[5] = { 0x0CF5, 0x0CF2, 0x0CF3, 0x0CF4, 0x88EF };   /* ALIGNMENT, ROW_LENGTH,
+                                                     SKIP_ROWS, SKIP_PIXELS, PIXEL_UNPACK_BUFFER_BINDING */
+static const int gx_unpack_def[5] = { 4, 0, 0, 0, 0 };
+static int gx_unpack_said;
+
+static int gfx_unpack_ours(int *was)
+{
+    int i, n = gx_es3 ? 5 : 1, off = 0;
+    if (!gx.PixelStorei) return 0;
+    for (i = 0; i < 5; i++) {
+        was[i] = gx_unpack_def[i];
+        if (i < n) gx.GetIntegerv(gx_unpack_q[i], &was[i]);
+        if (!i && was[0] != 1 && was[0] != 2 && was[0] != 8) was[0] = 4;   /* not an alignment GL takes: a GL that
+                                                     does not really answer (the rig's), so nothing to set or put back */
+        if (i && was[i] < 0) was[i] = 0;
+        if (was[i] != gx_unpack_def[i]) off = 1;
+    }
+    if (!off) return 0;
+    for (i = 0; i < 4; i++) if (was[i] != gx_unpack_def[i]) gx.PixelStorei(gx_unpack_q[i], gx_unpack_def[i]);
+    if (was[4]) gx.BindBuffer(0x88EC, 0);                        /* GL_PIXEL_UNPACK_BUFFER */
+    if (!gx_unpack_said) {
+        gx_unpack_said = 1;
+        say("gfx: the game left how GL reads pixels changed (alignment %d, row length %d, %d row(s) and %d pixel(s) "
+            "skipped, pixel buffer %d) - our pictures go up with GL's defaults and the game's are put back after",
+            was[0], was[1], was[2], was[3], was[4]);
+    }
+    return 1;
+}
+
+static void gfx_unpack_back(const int *was)
+{
+    int i;
+    for (i = 0; i < 4; i++) if (was[i] != gx_unpack_def[i]) gx.PixelStorei(gx_unpack_q[i], was[i]);
+    if (was[4]) gx.BindBuffer(0x88EC, (unsigned)was[4]);
+}
 static int gx_u_xf, gx_u_tex, gx_u_pm, gx_max_side = 2048;
 #if PM_A64
 static void *(*gx_proc)(const char *);
@@ -37799,6 +37843,8 @@ static int gfx_gl_load(void)
     *(void **)&gx.GetBooleanv = GXSYM(gles, "glGetBooleanv");
     *(void **)&gx.ColorMask = GXSYM(gles, "glColorMask");
     *(void **)&gx.TexSubImage2D = GXSYM(gles, "glTexSubImage2D");
+    *(void **)&gx.GetString = GXSYM(gles, "glGetString");
+    *(void **)&gx.PixelStorei = GXSYM(gles, "glPixelStorei");
 #undef GXSYM
     if (!gx.GetBooleanv) gx.ColorMask = 0;
     *(void **)&gx.QuerySurface = egl ? dlsym(egl, "eglQuerySurface") : 0;
@@ -37899,10 +37945,18 @@ static int gfx_build(void)
     gx.EnableVertexAttribArray(0);
     gx.EnableVertexAttribArray(1);
     gx.EnableVertexAttribArray(2);
+    if (gx.GetString) {
+        const unsigned char *v = gx.GetString(0x1F02);                      /* GL_VERSION */
+        gx_es3 = v && !__builtin_strncmp((const char *)v, "OpenGL ES ", 10) && v[10] >= '3' && v[10] <= '9';
+    }
     gx.GenTextures(1, &gx_white);
     gx.BindTexture(GX_TEXTURE_2D, gx_white);
     gfx_tex_params();
-    gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, 1, 1, 0, GX_RGBA, GX_UNSIGNED_BYTE, white);
+    {
+        int was[5], ours = gfx_unpack_ours(was);
+        gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, 1, 1, 0, GX_RGBA, GX_UNSIGNED_BYTE, white);
+        if (ours) gfx_unpack_back(was);
+    }
     gx.GetIntegerv(0x0D33, &side);                                       /* GL_MAX_TEXTURE_SIZE */
     if (side >= 64) gx_max_side = side;
     say("gfx: ready on the game's GL (program %u, largest picture side %d)", gx_prog, gx_max_side);
@@ -37913,7 +37967,7 @@ static int gfx_build(void)
 static unsigned long gfx_sets_work(void)
 {
     unsigned long sent = 0;
-    int s;
+    int s, was[5], unpack = -1;                                  /* -1: no upload yet this frame */
     unsigned k;
     for (s = 0; s < GFX_SETS; s++) {
         int st = gfx_set[s].state;
@@ -37932,6 +37986,7 @@ static unsigned long gfx_sets_work(void)
                     continue;
                 }
                 if (gx.TexSubImage2D && sent && budget - sent < stride) break;   /* not a row left: the next frame */
+                if (unpack < 0) unpack = gfx_unpack_ours(was);
                 if (!row) {
                     gx.GenTextures(1, &p->tex);
                     gx.BindTexture(GX_TEXTURE_2D, p->tex);
@@ -37977,6 +38032,7 @@ static unsigned long gfx_sets_work(void)
             gfx_set[s].state = GFX_FREE;
         }
     }
+    if (unpack > 0) gfx_unpack_back(was);
     return sent;
 }
 

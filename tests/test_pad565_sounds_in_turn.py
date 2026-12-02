@@ -140,7 +140,7 @@ def _p(idx, length, chan=1, **kw):
 def test_each_file_in_turn_goes_on_the_card_as_a_record_of_its_own(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {s: _wav(tmp_path / ("conv_" + s), secs) for s, secs in (("b.wav", 0.5), ("c.wav", 0.7))}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [_p(2, 44100 + BLOCK), _p(10, 44100 + BLOCK), _p(11, 44100 + BLOCK), _p(12, 2 * 44100)]
     m = SMo.clean({"turns": {TANK: ["b.wav", "c.wav"]}})
     logs = []

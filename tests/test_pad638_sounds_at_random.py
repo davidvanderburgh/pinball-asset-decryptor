@@ -308,7 +308,7 @@ def test_the_build_gives_each_file_in_turn_its_own_loudness(tmp_path, monkeypatc
     from tests.test_pad565_sounds_in_turn import _p, _wav
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {s: _wav(tmp_path / ("conv_" + s), 0.5) for s in ("b.wav", "c.wav")}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [_p(2, 44100 + BLOCK), _p(10, 44100 + BLOCK), _p(11, 44100 + BLOCK)]
     m = SMo.clean({"turns": {TANK: ["b.wav", "c.wav"]}, "turn_levels": {TANK: {"3": -5}}})
     _e, _g, used = E._sound_modes_grow(str(tmp_path), params, {}, {}, m, lambda *a, **k: None)
@@ -457,7 +457,7 @@ def test_the_build_cuts_a_mode_s_files_in_turn_to_its_file_and_gives_that_file_i
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {s: _wav(tmp_path / ("conv_" + s), secs) for s, secs in
             (("o.wav", 0.5), ("b.wav", 0.9), ("c.wav", 0.3))}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [_p(2095, 44100 + BLOCK)] + [_p(i, 44100 + BLOCK) for i in range(10, 16)]
     m = SMo.clean({"slots": {BOC: {"2": "o.wav", "3": "o.wav"}},
                    "mode_turns": {BOC: {"2": ["b.wav", "c.wav"]}}, "levels": {}})

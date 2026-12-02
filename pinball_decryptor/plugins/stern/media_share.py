@@ -779,6 +779,11 @@ def _built_project_modes(card):
             if rel in files and ms}
     if mrnd:
         rec["mode_random"] = mrnd
+    eqs = {rel: {k: dict(v) for k, v in by.items() if k in files.get(rel, {})}   # PAD-1774: their EQ
+           for rel, by in modes.eqs.items()}
+    eqs = {rel: by for rel, by in eqs.items() if by}
+    if eqs:
+        rec["eqs"] = eqs
     return rec
 
 

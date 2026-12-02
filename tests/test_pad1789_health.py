@@ -174,3 +174,70 @@ def test_a_mode_calling_malloc_is_still_refused():
     sh = (SDK / "build_mode.sh").read_text(encoding="utf-8")
     assert 'if [ -n "${RUNTIME:-}" ]; then' in sh
     assert '"$CC" -std=gnu17 $ARCHFLAGS -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables -w' in sh
+
+
+# PAD-1802: the flight recorder's coil, switch and fault counts in the health sample
+REC_C = ROOT / "pinball_decryptor" / "resources" / "remote" / "pad-rec.c"
+
+
+def _fields(src, name):
+    body = re.search(r"struct %s \{(.*?)\};" % name, src, re.S).group(1)
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    return re.findall(r"(\w+)(?:\[\d+\])?\s*[,;]", re.sub(r"\b(u32|unsigned)\b", "", body))
+
+
+def test_the_runtime_and_the_recorder_agree_on_the_counts():
+    rt = _fields(RUNTIME.read_text(encoding="utf-8"), "hl_rec_counts")
+    rec = _fields(REC_C.read_text(encoding="utf-8"), "pad_rec_counts")
+    assert rt == rec and rt[0] == "size" and "top_id" in rt
+
+
+def test_the_recorder_counts_become_rows():
+    line = ("s 1700000000 up=60 coils=40/120/3 coil=9.5:12,8.3:9 edges=812 faults=2/5 rec=0/0/0/88 bus=300 "
+            "disk=/:1/2")
+    rows = dict(mc.parse_status("health %s\n" % line))
+    assert rows["Coils"].startswith("40 fires since the game started, and 120 by a switch")
+    assert "board 9 coil 5 (12), board 8 coil 3 (9)" in rows["Coils"]
+    assert rows["Switch changes"] == "812 since the game started"
+    assert rows["Board faults"] == "2 board faults and 5 resent commands since the game started"
+    assert rows["Flight recorder"] == "Nothing missed"
+
+
+def test_without_the_recorder_there_are_no_coil_rows():
+    rows = dict(mc.parse_status("health s 1700000000 up=60 coils=- coil=- edges=- faults=- rec=- bus=- disk=-\n"))
+    assert "Coils" not in rows and "Flight recorder" not in rows
+
+
+def test_a_card_without_modes_shows_the_recorder_status_file():
+    assert "/run/pad-rec.now" in mc.STATUS
+    text = ("rec format 1\nrec lost_bytes 2048\nrec dropped_records 1\nrec coil_fires 7\nrec coil_rules 0\n"
+            "rec coil_offs 0\nrec switch_edges 3\nrec faults 0\nrec retries 0\nrec coil_top 4.1:7\n")
+    rows = dict(mc.parse_status(text))
+    assert rows["Coils"] == "7 fires since the game started. Fired most: board 4 coil 1 (7)."
+    assert rows["Board faults"] == "None since the game started"
+    assert rows["Flight recorder"] == "Missed 2.0 KB of board traffic and 1 record"
+
+
+def test_the_health_line_carries_the_recorder_fields():
+    src = RUNTIME.read_text(encoding="utf-8")
+    assert 'dlsym((void *)0, "pad_rec_counts")' in src
+    assert " coils=- coil=- edges=- faults=- rec=- bus=-" in src
+
+
+def test_the_nvram_chip_copy_hands_the_game_calls_on_through_the_recorder():
+    """PAD-1802: the runtime re-points the game's open, read, write and close (PAD-1808). Handing them on with
+    RTLD_NEXT skipped the recorder, which comes first in LD_PRELOAD, so with modes on it saw no bus at all."""
+    rec = REC_C.read_text(encoding="utf-8")
+    for sym in ("open", "open64", "close", "write", "read"):
+        assert 'alias("%s"))) ' % sym in rec and " pad_rec_%s(" % sym in rec
+    src = RUNTIME.read_text(encoding="utf-8")
+    body = src[src.index("static void *chip_slot("):]
+    body = body[:body.index("\n}")]
+    assert '"pad_rec_"' in body and body.index("dlsym((void *)0, rec)") < body.index("RTLD_NEXT")
+
+
+def test_the_recorder_rows_come_before_what_sampling_costs():
+    text = "".join("health %s\n" % l for l in SAMPLE).replace(" disk=", " coils=3/0/1 coil=9.5:3 edges=4 faults=0/0 "
+                                                                    "rec=0/0/0/1 bus=2 disk=")
+    names = [r[0] for r in mc.parse_status(text)]
+    assert "Coils" in names and names.index("Coils") < names.index("Taking these numbers")

@@ -3847,6 +3847,10 @@ status on My machines shows the latest one, and Save the logs takes the file of 
   over 2 ms, its refused starts, its `pm_log` lines, and the memory the game allocated during its callbacks and kept.
   A mode file's modes are each counted under their own name, and a `pm_as` hand-over is charged to the mode handed to.
 - **The games:** games started, balls played and their average length, switches closed.
+- **The coils and boards (PAD-1802):** when the flight recorder (`pad-rec.so`) runs in the game, the coil fires since
+  the game started (the game's own, and those a switch fires, like a flipper), the 5 coils fired most, switch
+  changes, board faults and resent commands, and what the recorder missed. Without the recorder these say `-`.
+  A card with remote access but no modes still shows them: the status reads the recorder's own `/run/pad-rec.now`.
 
 The work is spread over the game's ticks, one file read a tick at most, and its own time is in every sample
 (`self=`). On the rig it costs about 0.03% of the processor. The latest sample goes to `/run/pad-health.now`, in RAM,
@@ -3859,11 +3863,14 @@ The lines (`machine_care.parse_health` reads them):
 # pad_health 1 start <unix s> <title> <version> cores=<n> memtotal=<kB>
 s <unix s> up=<s> load=<x100> cpu=<0.1 %> game=<0.1 %> free=<kB> avail=<kB> rss=<kB> rss0=<kB> temp=<m°C>
   wr=<kB> wifi=<dBm> drops=<n> frame=<avg us>/<max us>/<n> slow=<n> tick=<avg us>/<max us>/<n> late=<n>
-  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> disk=<mount>:<free kB>/<kB>,...
+  xrun=<n> pad=<us> self=<us> games=<n> balls=<n> ballms=<avg ms> sw=<n> coils=<fires>/<by a switch>/<offs>
+  coil=<board>.<coil>:<fires>,... edges=<n> faults=<n>/<resent> rec=<bytes lost>/<records lost>/<capped>/<kB written>
+  bus=<kB> disk=<mount>:<free kB>/<kB>,...
 m <unix s> calls=<n> us=<sum> max=<us> over=<n> refused=<n> logs=<n> heap=<bytes> name=<the mode's name>
 ```
 
-`calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. A frame over 50 ms
+`calls`, `us`, `max` and `logs` are the last 10 s. The other counts run from the game's start. Coils are named by
+board and coil number (`9.5` is board 9's coil 5); the app does not look up their names. A frame over 50 ms
 is `slow` and a tick more than 25 ms after the last one is `late`. `-` is a number the machine does not give:
 the emulator has no card disk, temperature or Wi-Fi, and qemu answers the game's own processor time with nothing.
 

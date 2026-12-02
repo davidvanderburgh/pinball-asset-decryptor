@@ -18,6 +18,16 @@ u32 test_recs(const void **p);
 void test_clear(void);
 void test_crash_arm(void);
 void test_beat(void);
+void test_status(char *b);
+struct pad_rec_counts {                       /* pad-rec.c's, PAD-1802 */
+    u32 size;
+    u32 fires, rules, offs, edges, faults;
+    u32 retries;
+    u32 lost_bytes, dropped, throttled;
+    u32 written_bytes, bus_bytes;
+    u32 ntop, top_id[8], top_n[8];
+};
+u32 pad_rec_counts(struct pad_rec_counts *c);
 
 static int fails;
 #define CHECK(what, cond) do { if (!(cond)) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); } while (0)
@@ -159,6 +169,36 @@ int main(void)
         CHECK("a frame in two writes is one fire", count(0x20, 8, 3) == 3);
     }
 
+    /* PAD-1802: the totals for the health numbers - board 9's coil 5 fires three times, board 8's coil 3 twice */
+    {
+        u8 pl[9] = { 0x05, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00 };
+        struct pad_rec_counts c, small;
+        int i;
+        for (i = 0; i < 3; i++) {
+            n = frame(f, 9, 0x40, pl, 9, 0);
+            test_tx(70 + i, f, n);
+        }
+        memset(&c, 0, sizeof c);
+        c.size = sizeof c;
+        CHECK("the counts fill the whole struct", pad_rec_counts(&c) == sizeof c);
+        CHECK("five fires and one off counted", c.fires == 5 && c.rules == 0 && c.offs == 1);
+        CHECK("four switch edges counted (3 on board 8, 1 on board 9)", c.edges == 4);
+        CHECK("no faults yet", c.faults == 0);
+        CHECK("the busiest coils, busiest first", c.ntop == 2 && c.top_id[0] == (9u << 8 | 5) && c.top_n[0] == 3
+                                                   && c.top_id[1] == (8u << 8 | 3) && c.top_n[1] == 2);
+        memset(&small, 0xee, sizeof small);
+        small.size = 12;                       /* an older caller that knows only the first fields */
+        CHECK("an older caller gets only what it asked for", pad_rec_counts(&small) == 12 && small.fires == 5
+                                                               && small.rules == 0 && small.offs == 0xeeeeeeeeu);
+    }
+    {
+        char st[1024] = { 0 };
+        test_status(st);
+        CHECK("the status file has the coil totals", strstr(st, "\ncoil_fires 5\ncoil_rules 0\ncoil_offs 1\n") != 0);
+        CHECK("and the switch edges and faults", strstr(st, "\nswitch_edges 4\nfaults 0\nretries 0\n") != 0);
+        CHECK("and the busiest coils, as the health line has them", strstr(st, "\ncoil_top 9.5:3,8.3:2\n") != 0);
+    }
+
     /* faults: a known board that does not answer, the retry, the answer again */
     test_clear();
     scan(100, 8, bits, 0, 0);
@@ -193,6 +233,14 @@ int main(void)
     test_tx(160, f, n);
     test_done();
     CHECK("a board that was never there is not a fault", count(0x40, -1, -1) == 0);
+    {
+        struct pad_rec_counts c;
+        memset(&c, 0, sizeof c);
+        c.size = sizeof c;
+        pad_rec_counts(&c);
+        CHECK("the board faults are counted: no answer, bad checksum, error status (PAD-1802)", c.faults == 3);
+        CHECK("and the game's two retries on their own", c.retries == 2);
+    }
 
     /* lamps: changes only, at most one per 100 ms per lamp, the latest always written */
     test_clear();

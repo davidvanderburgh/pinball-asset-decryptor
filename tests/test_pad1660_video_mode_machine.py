@@ -66,7 +66,7 @@ def test_build_writes_the_code_mode(tmp_path):
     assert got["fonts"] == [] and stamp["pictures"] == len(names)
     assert "#define VM_OP_WAIT_BANNER 0" in data
     # PAD-1801: its HUD object (title, SHOOT THE SCOOP, its badge), kept off the progress panel
-    assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR", "words": "VIDEO MODE"},
+    assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR", "words": "VIDEO MODE LIT"},
                         "progress": False}
     # a code mode to every route; the set goes beside mode.so; the Modes tab lists it as the video mode it is
     assert SLUG in CM.code_slugs(str(proj))
@@ -278,65 +278,63 @@ def test_desk_ended_from_outside_cleans_up(desk, how, why):
         assert want in tail, (want, tail[-1500:])
 
 
-# ---- PAD-1785: begun with the ball rolling, the play waits for it (David's Godzilla LE: a mystery award from the
-# maser shot started a video mode, the flippers went off, the ball drained and his game ended before it was seen) ----
+# ---- PAD-1785 + PAD-1801: started with the ball rolling, it is only LIT (David's Godzilla LE: a mystery award at the
+# maser started a play that waited for the scoop with his other modes paused, the game's modes blocked and a ball save
+# going. He wants it to say video mode is lit, the game played as normal, and the play started when he hits the
+# scoop.) The scoop's inserts run a light pattern of their own and (Godzilla) the mode's HUD object is up while it is
+# lit, all of it gone the moment the play starts. ----
+
+PAINTS = {"HARNESS_PLACES": "1", "HARNESS_PAINT_LOG": "1"}
+SCOOPS = ["SCOOP BB-BATTLE", "SCOOP BB-GODZILLA PWR UP", "SCOOP BB-SUMMON ALLY", "SCOOP BB MECHA SPOT"]
+
 
 def _before(log, mark):
     assert mark in log, log[-2500:]
     return log.split(mark)[0], log.split(mark, 1)[1]
 
 
-def test_desk_mid_ball_it_waits_with_the_flippers_live_until_the_scoop_holds_the_ball(desk):
+def test_desk_mid_ball_it_is_lit_and_the_game_plays_on_until_the_scoop(desk):
     log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3)
     head, tail = _before(log, ">> scoop")
-    assert "SCREENGAME WAITS" in head and "waits for the ball (it is in play)" in head
-    assert "SCREENGAME ON" not in head                   # the flippers and buttons stayed the player's
-    assert "BALL SAVE" in head                           # a drain meanwhile is served back
-    assert "vm night_harbour: begins" in head            # its pictures loaded while it waited
-    assert "the play starts" not in head
-    assert "SCOOP ball held for the screen game" in tail  # the ball that lands is held for it
-    assert "SCREENGAME WAITED" in tail and "SCREENGAME ON" in tail
+    assert "vm night_harbour: lit (Start mode now) for player 1, x1 in - the game plays on as normal" in head, head[-2500:]
+    for nothing in ("SCREENGAME", "BALL SAVE", "vm night_harbour: begins", "the play starts"):
+        assert nothing not in head, nothing             # nothing of it runs: flippers, modes and drains the game's
+    assert re.search(r"SCOOP ball held for the lit mode \w", tail), tail[-2000:]
+    assert "vm night_harbour: the ball is in the scoop" in tail
+    assert "vm night_harbour: begins (lit, the ball in the scoop)" in tail and "SCREENGAME ON" in tail
     assert re.search(r"vm night_harbour: the play starts \d+ ms after it began - screen game bits 0x\w+, the ball "
                      r"held in the scoop", tail), tail[-2000:]
 
 
-def test_desk_mid_ball_a_drain_served_back_to_the_lane_starts_it(desk):
+def test_desk_mid_ball_a_ball_in_the_shooter_lane_leaves_it_lit(desk):
     log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "lane", 1, "secs", 3)
-    assert log.count(">> lane 1") == 2, log[-2500:]          # _run's own, then the save's serve
-    head, tail = log.rsplit(">> lane 1", 1)
-    head = head.split("vm night_harbour: begins", 1)[1]
-    assert "SCREENGAME ON" not in head
-    assert "SCREENGAME ON" in tail and "the ball in the shooter lane" in tail
+    assert "vm night_harbour: lit (" in log, log[-2500:]
+    assert "vm night_harbour: begins" not in log and "SCREENGAME" not in log and "BALL SAVE" not in log
 
 
-def test_desk_mid_ball_the_ball_ends_while_it_waits_and_it_is_not_played(desk):
-    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2)
-    assert "SCREENGAME ON" not in log
-    assert "vm night_harbour: not played - it ended while it waited for the ball" in log
-    assert re.search(r"vm night_harbour: END steps=0 .*\(the ball ended\)", log)
+def test_desk_mid_ball_it_stays_lit_through_the_balls_end(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2, "lane", 0, "secs", 1,
+               "scoop", "secs", 2, env=PAINTS)
+    head, tail = _before(log, ">> scoop")
+    assert "no longer lit" not in head and "the scoop cue ends" not in head
+    assert "PAINT" in head.split("ball_end", 1)[1]                   # still lit on the next ball
+    assert "vm night_harbour: begins (lit, the ball in the scoop)" in tail, tail[-2000:]
 
 
-def test_desk_mid_ball_in_a_multiball_it_waits_for_one_ball_and_saves_none(desk):
+def test_desk_mid_ball_in_a_multiball_it_starts_at_the_scoop_when_one_ball_is_left(desk):
     log = _run(desk, "lane", 0, "balls", 2, "trigger", "night_harbour.start", "secs", 2, "scoop", "secs", 2,
-               "balls", 1, "secs", 2)
+               "balls", 1, "secs", 2, "scoop", "secs", 2, env=PAINTS)
     head, tail = _before(log, ">> balls in play 1")
-    head = head.split("vm night_harbour: begins", 1)[1]
-    assert "BALL SAVE" not in head and "SCREENGAME ON" not in head   # one ball in the scoop, another rolling
-    assert "SCREENGAME ON" in tail and "the ball held in the scoop" in tail
+    assert "vm night_harbour: lit (" in head, head[-2500:]
+    for nothing in ("vm night_harbour: begins", "SCOOP ball held", "PAINT", "BALL SAVE", "SCREENGAME"):
+        assert nothing not in head.split(">> balls in play 2", 1)[1], nothing
+    assert "PAINT" in tail and "vm night_harbour: begins (lit, the ball in the scoop)" in tail
 
 
-# ---- PAD-1801: while the play waits for the ball the player is told where to put it, as the other custom modes do:
-# the scoop's inserts run a light pattern of their own and (Godzilla) the mode's HUD object is up, all of it gone the
-# moment the play starts. A banner across the screen only when the mode's maker asked for it. ----
-
-PAINTS = {"HARNESS_PLACES": "1", "HARNESS_PAINT_LOG": "1"}
-SCOOPS = ["SCOOP BB-BATTLE", "SCOOP BB-GODZILLA PWR UP", "SCOOP BB-SUMMON ALLY", "SCOOP BB MECHA SPOT"]
-
-
-def test_desk_while_it_waits_the_scoop_runs_its_pattern_and_the_hud_object_is_up(desk):
+def test_desk_while_it_is_lit_the_scoop_runs_its_pattern_and_the_hud_object_is_up(desk):
     log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3, env=PAINTS)
     head, tail = _before(log, ">> scoop")
-    assert re.search(r"vm night_harbour: while it waits for the ball: 4 scoop insert\(s\) run its light pattern: "
+    assert re.search(r"vm night_harbour: while it is lit: 4 scoop insert\(s\) run its light pattern: "
                      + ",".join(SCOOPS) + r"; its HUD object shows; no banner \(the mode did not ask for one\)",
                      head), head[-2500:]
     paints = re.findall(r"PAINT (.+?) (\w{6}) ", head)
@@ -346,7 +344,7 @@ def test_desk_while_it_waits_the_scoop_runs_its_pattern_and_the_hud_object_is_up
     assert ("SCOOP BB-BATTLE", "ffffff") in paints                    # then two flashes of them all
     assert "GFXTEXT" not in log and "GFX COVER" not in head            # no banner: the game's screen as it is
     assert "SHOW PadMode_night_harbour_Hud 1" in head
-    assert "vm night_harbour: its HUD object is up while it waits" in head
+    assert "vm night_harbour: its HUD object is up while it is lit" in head
     end = tail.index("vm night_harbour: the scoop cue ends - the play starts")
     assert end < tail.index("vm night_harbour: the play starts ")
     assert "SHOW PadMode_night_harbour_Hud 0" in tail[:end]
@@ -354,35 +352,36 @@ def test_desk_while_it_waits_the_scoop_runs_its_pattern_and_the_hud_object_is_up
     assert "PAINT" not in tail[end:]
 
 
-def test_desk_the_hud_object_is_hidden_until_it_waits(desk):
+def test_desk_the_hud_object_is_hidden_until_it_is_lit(desk):
     log = _run(desk, "lane", 0, "secs", 2, "trigger", "night_harbour.start", "secs", 2)
-    before = log.split("vm night_harbour: begins", 1)[0]
+    before = log.split("vm night_harbour: lit (", 1)[0]
     assert "SHOW PadMode_night_harbour_Hud 0" in before and "SHOW PadMode_night_harbour_Hud 1" not in before
     assert "SHOW PadMode_night_harbour_Hud.PadMode_night_harbour_Hud_Timer2 0" in before
 
 
-def test_desk_the_banner_only_when_the_mode_asks_for_it(desk):
+def test_desk_no_banner_while_it_is_only_lit(desk):
+    """Nothing of ours draws on the game's screen while the mode is only lit, even when its maker ticked the banner."""
     log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 3, "scoop", "secs", 3, exe="banner_exe")
     head, tail = _before(log, ">> scoop")
-    assert "the SHOOT THE SCOOP banner is on the screen" in head, head[-2500:]
-    words = re.findall(r"GFXTEXT font \d+ at [\d.]+,[\d.]+ size [\d.]+ rgb (\w+) alpha ([\d.]+): (.*)", head)
-    assert ("ffd228", "SHOOT THE SCOOP") in [(w[0], w[2]) for w in words], words[-4:]
-    assert len({w[1] for w in words if w[2] == "SHOOT THE SCOOP"}) > 1    # it pulses
-    assert "GFX COVER 1" not in head                                  # the game's screen still shows
-    end = tail.index("vm night_harbour: the scoop cue ends - the play starts")
-    assert "GFX CLEAR" in tail[:tail.index("vm night_harbour: the play starts ")]
-    assert "SHOOT THE SCOOP" not in tail[end:]
+    assert "no banner while it is only lit" in head, head[-2500:]
+    assert "GFXTEXT" not in head and "GFX COVER" not in head
+    assert "vm night_harbour: begins (lit, the ball in the scoop)" in tail
 
 
-def test_desk_the_cue_ends_when_it_ends_unplayed(desk):
-    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "ball_end", "secs", 2, env=PAINTS)
-    assert "run its light pattern" in log
-    assert "vm night_harbour: the scoop cue ends - it ended unplayed" in log
-    after = log.split("the scoop cue ends", 1)[1]
-    assert "PAINT" not in after and "SHOW PadMode_night_harbour_Hud 1" not in after
+def test_desk_the_cue_hides_for_another_player_and_ends_with_the_game(desk):
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "player", 2, "secs", 2, "player", 1,
+               "secs", 2, "game_over", "secs", 1, env=PAINTS)
+    _head, rest = _before(log, "vm night_harbour: the scoop cue ends - another player is up")
+    away, back = _before(rest, "vm night_harbour: while it is lit:")              # player 1 again: lit again
+    assert "PAINT" not in away and "SHOW PadMode_night_harbour_Hud 1" not in away
+    assert "PAINT" in back
+    assert "vm night_harbour: the scoop cue ends - the game is over" in back
+    assert "vm night_harbour: no longer lit - the game is over" in back
+    assert "PAINT" not in back.split("no longer lit", 1)[1]
 
 
 def test_desk_no_cue_when_the_ball_is_already_held(desk):
     log = _run(desk, "trigger", "night_harbour.start", "secs", 2, env=PAINTS)
     assert "vm night_harbour: the play starts" in log, log[-2000:]
+    assert "lit (" not in log
     assert "run its light pattern" not in log and "PAINT" not in log and "SHOW PadMode_night_harbour_Hud 1" not in log

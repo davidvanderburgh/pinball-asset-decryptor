@@ -131,6 +131,10 @@ static vm_pays vmr_py;
 static long long vmr_paid;
 static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
 static int vmr_waiting, vmr_wait_said;   /* PAD-1785: begun, waiting for the ball to be held */
+static int vmr_lit_mult[5];              /* PAD-1801: lit for player p to start at the scoop (its multiplier; 0 not lit) */
+static int vmr_lit_asked;                /* PAD-1801: the mode that asked is not answered yet (VMR_LIT_ANSWER_MS) */
+static unsigned long vmr_lit_at;
+#define VMR_LIT_ANSWER_MS 2000ul         /* a ball shot into the scoop settles about 0.8 s after the shot */
 static int vmr_prompt_font, vmr_prompt_up;   /* PAD-1801: the prompt's font in the set; 1 shown, -1 none on this game */
 static char vmr_prompt_lamps[512];   /* PAD-1801: the scoop's inserts it flashes, comma-separated */
 static unsigned vmr_ask_no;
@@ -235,7 +239,8 @@ static void vmr_answer(int played)
     if (vmr_asked) {
         k->answered = vmr_ask_no;
         pm_log("vm %s: answered the mode that asked: %s, %d phase(s) won, %d lost, %lld points, %d add-a-ball(s), "
-               "%d extra ball(s), %d jackpot(s)", VM_FOLDER, played > 0 ? (k->won ? "won" : "lost")
+               "%d extra ball(s), %d jackpot(s)", VM_FOLDER, played > 1 ? "lit - it plays when the ball lands in the scoop"
+               : played > 0 ? (k->won ? "won" : "lost")
                : played < 0 ? "cut short" : "not played", k->phases_won, k->phases_lost, (long long)k->points, k->add_a_balls,
                k->extra_balls, k->jackpots);
     }
@@ -375,8 +380,8 @@ static void vmr_save_renew(unsigned long now)
     }
 }
 
-/* PAD-1801: while the play waits for the ball the player is shown where to put it, the way the other custom modes
- * show theirs. The inserts the game names for its scoop run a light pattern of their own: a quick chase along them
+/* PAD-1801: while the mode is lit (below, vmr_light) the player is shown where to start it, the way the other custom
+ * modes show theirs. The inserts the game names for its scoop run a light pattern of their own: a quick chase along them
  * twice, then two flashes of them all and a beat dark, over and over - nothing the game lights there looks like it.
  * On a game whose HUD takes a mode's own (Godzilla) the mode's HUD object is up too: its title, SHOOT THE SCOOP and
  * its badge at the screen's edges. A banner across the screen comes only when the mode's maker asks for it
@@ -421,7 +426,7 @@ static unsigned vmr_cue_rgb(int k, unsigned long t)
 }
 
 /* every tick: find the mode's HUD object (built visible: hidden the moment it is found) and show it only while the
- * play waits for the ball */
+ * mode is lit */
 static void vmr_hud_tick(void)
 {
     int want;
@@ -436,10 +441,10 @@ static void vmr_hud_tick(void)
         if (n) pm_set_text(n, " ");
         vmr_hud_shown = -1;
     }
-    want = vmr_waiting && vmr_prompt_up > 0;
+    want = vmr_prompt_up > 0;
     if (want == vmr_hud_shown) return;
     pm_show(vmr_hud, want);
-    if (want || vmr_hud_shown > 0) pm_log("vm %s: its HUD object %s", VM_FOLDER, want ? "is up while it waits" : "comes down");
+    if (want || vmr_hud_shown > 0) pm_log("vm %s: its HUD object %s", VM_FOLDER, want ? "is up while it is lit" : "comes down");
     vmr_hud_shown = want;
 }
 
@@ -496,10 +501,11 @@ static void vmr_prompt_show(void)
             vmr_cue_lamp[vmr_cue_n++] = i;
         }
         vmr_prompt_up = 1;
-        pm_log("vm %s: while it waits for the ball: %d scoop insert(s) run its light pattern%s%s; %s; %s", VM_FOLDER,
+        pm_log("vm %s: while it is lit: %d scoop insert(s) run its light pattern%s%s; %s; %s", VM_FOLDER,
                vmr_cue_n, vmr_cue_n ? ": " : "", vmr_prompt_lamps,
                vmr_hud ? "its HUD object shows" : "no HUD object on this card",
                !VM_OP_WAIT_BANNER ? "no banner (the mode did not ask for one)"
+               : !vmr_on ? "no banner while it is only lit (the game's screen stays the game's)"
                : vmr_prompt_font ? "the SHOOT THE SCOOP banner is on the screen"
                : "a banner was asked for, but the set has no prompt font");
     }
@@ -637,6 +643,118 @@ static int vmr_begin(const char *why, int mult, int asked)
     return 1;
 }
 
+/* PAD-1801 (David, after a game on his Godzilla LE where a mystery award at the maser started a play that waited 29 s
+ * for the scoop - his other modes paused, MYSTERY VIDEO blocking the game's modes and shots, a ball save renewed every
+ * 10 s: "I would like it to operate such that when I hit the mazer target and enable video mode, it doesn't hold up
+ * the whole machine and just have ball saver going until I hit the scoop. It should just say video mode is lit and
+ * then I should continue to operate everything else as normal unless I hit the scoop to start the video mode"):
+ * asked for, or started, with the ball rolling on a game whose scoop we can hold, the mode is only LIT for the player
+ * up. Nothing of it runs: no layer, nothing paused, no ball save, no screen game. A mode that asked is answered at
+ * once (played 2, vm_link.h), so it ends as it would after a play and the game is the game again. The scoop's inserts
+ * run its light pattern and its HUD object is up (VIDEO MODE / LIT) while that player is up. The ball that lands in
+ * the scoop is held for it and the play begins there; it stays lit through the ball's end until it is played or the
+ * game ends. A game with no scoop to hold the ball in waits for the ball as before (PAD-1785). */
+static void vmr_answer_now(int played)   /* the mode that asked hears now, with nothing played */
+{
+    vm_pays_begin(&vmr_py, &vmr_pt, 1, 0, vmr_e.doc.sps);
+    vmr_asked = 1;
+    vmr_answer(played);
+    vmr_asked = 0;
+}
+
+static void vmr_unlight(const char *why)
+{
+    int p, any = 0;
+    for (p = 0; p < 5; p++) { any |= vmr_lit_mult[p] != 0; vmr_lit_mult[p] = 0; }
+    pm_scoop_lit(0);
+    vmr_prompt_hide(why);
+    if (vmr_lit_asked) { vmr_lit_asked = 0; vmr_answer_now(0); }
+    if (any) pm_log("vm %s: no longer lit - %s", VM_FOLDER, why);
+}
+
+static int vmr_light(const char *why, int mult, int asked)
+{
+    unsigned p = pm_player();
+    if (p > 4) p = 0;
+    if (!vmr_pack_ok) { pm_log("vm %s: not started (%s): its pack did not load at boot", VM_FOLDER, why); return 0; }
+    if (vmr_operator_pct() < 0) { pm_log("vm %s: not started (%s): the operator's VIDEO MODES is Off", VM_FOLDER, why); return 0; }
+    if (mult < 1) mult = 1;
+    if (vmr_lit_mult[p]) {                /* lit already: this ask adds to it and is answered at once */
+        if (mult > vmr_lit_mult[p]) vmr_lit_mult[p] = mult;
+        pm_log("vm %s: lit already for player %u (%s) - x%d in", VM_FOLDER, p, why, vmr_lit_mult[p]);
+        if (asked) vmr_answer_now(2);
+        return 1;
+    }
+    vmr_lit_mult[p] = mult;
+    vmr_lit_at = pm_ms();
+    vmr_lit_asked = asked;
+    pm_log("vm %s: lit (%s) for player %u, x%d in - the game plays on as normal: nothing of ours paused, no ball save, "
+           "the flippers and the game's modes the player's; it starts when the ball lands in the scoop%s", VM_FOLDER, why,
+           p, mult, asked ? " (a ball already on its way there in the next 2 s plays it for the mode that asked)" : "");
+    return 1;
+}
+
+/* asked or started: lit while the ball rolls (a game with a scoop to hold it in), begun at once when it is held */
+static int vmr_start(const char *why, int mult, int asked)
+{
+    unsigned p = pm_player();
+    int was;
+    if (p > 4) p = 0;
+    if (vmr_pack_ok && pm_in_game() && pm_can(PM_CAN_SCOOP) && pm_ball_held() == 0) return vmr_light(why, mult, asked);
+    was = vmr_lit_mult[p];                /* lit already and the ball is held now: this is its play */
+    if (was) {
+        vmr_lit_mult[p] = 0;
+        pm_scoop_lit(0);
+        vmr_prompt_hide("the play starts");
+        if (was > mult) mult = was;
+        if (vmr_lit_asked) { vmr_lit_asked = 0; vmr_answer_now(2); }   /* the older ask: this play answers the new one */
+    }
+    if (vmr_begin(why, mult, asked)) return 1;
+    vmr_lit_mult[p] = was;
+    return 0;
+}
+
+/* every tick while it is lit and not running: the mode that asked hears it is lit once the ball has had its time to
+ * reach the scoop; the cue for the player it is lit for; the play when the scoop has the ball */
+static void vmr_lit_tick(void)
+{
+    unsigned p = pm_player();
+    unsigned long now = pm_ms();
+    int m, asked = vmr_lit_asked;
+    if (!pm_in_game()) { vmr_unlight("the game is over"); return; }
+    if (p > 4) p = 0;
+    m = vmr_lit_mult[p];
+    if (m && pm_balls_in_play() < 2 && pm_scoop_lit(1) && pm_scoop_lit_held()) {
+        vmr_lit_mult[p] = 0;
+        vmr_lit_asked = 0;
+        vmr_prompt_hide("the play starts");
+        pm_log("vm %s: the ball is in the scoop %lu ms after it was lit - its play begins%s", VM_FOLDER, now - vmr_lit_at,
+               asked ? " for the mode that asked" : "");
+        if (!vmr_begin("lit, the ball in the scoop", m, asked)) {
+            vmr_lit_mult[p] = m;
+            if (asked) vmr_answer_now(0);
+        }
+        pm_scoop_lit(0);
+        return;
+    }
+    if (asked && now - vmr_lit_at >= VMR_LIT_ANSWER_MS) {   /* it ends, and the game is the game again */
+        vmr_lit_asked = 0;
+        vmr_answer_now(2);
+    }
+    if (!m || vmr_lit_asked || pm_balls_in_play() >= 2) {
+        if (pm_balls_in_play() >= 2 || !m) pm_scoop_lit(0);
+        if (vmr_prompt_up > 0)
+            vmr_prompt_hide(!m ? "another player is up" : "a multiball - it starts at the scoop when one ball is left");
+        return;
+    }
+    if (!pm_scoop_lit(1)) {
+        if (vmr_prompt_up > 0) vmr_prompt_hide("another mode of ours is lit at the scoop");
+        return;
+    }
+    vmr_began = vmr_lit_at;               /* the cue's pattern from when it was lit */
+    vmr_prompt_show();
+}
+
 /* The cabinet's buttons for one step (the first step of a tick also counts a tap that came and went inside it). */
 static uint32_t vmr_buttons(int first)
 {
@@ -734,25 +852,35 @@ static void vmr_tick(void)
     vmr_hud_tick();                       /* PAD-1801: the mode's HUD object, up only while it waits */
     if (now - vmr_last_check >= 250) {
         vmr_last_check = now;
-        if (!vmr_on && pm_trigger(VM_FOLDER ".start")) vmr_begin("Start mode now", 1, 0);
+        if (!vmr_on && pm_trigger(VM_FOLDER ".start")) vmr_start("Start mode now", 1, 0);
         if (vmr_on && pm_trigger(VM_FOLDER ".stop")) { vmr_finish("stopped by its stop file"); return; }
     }
     {                                     /* PAD-1668: a new game: no plays yet for the levels */
         int g = pm_in_game();
-        if (g && !vmr_was_in_game) { int p; for (p = 0; p < 5; p++) vmr_plays[p] = 0; vmr_plays_all = 0; }
+        if (g && !vmr_was_in_game) {
+            int p;
+            for (p = 0; p < 5; p++) vmr_plays[p] = 0;
+            vmr_plays_all = 0;
+            vmr_unlight("a new game");        /* PAD-1801: what was lit was the last game's */
+        }
         vmr_was_in_game = g;
     }
     if (!vmr_on && VMR_LINK.ask != VMR_LINK.answered && VMR_LINK.ask != vmr_ask_no) {   /* PAD-1668: a mode asks */
         vmr_ask_no = VMR_LINK.ask;
         pm_log("vm %s: asked for by a mode of ours (x%d in)", VM_FOLDER, (int)VMR_LINK.ask_mult);
-        if (!vmr_begin("asked for by a mode", VMR_LINK.ask_mult, 1)) {
+        if (!vmr_start("asked for by a mode", VMR_LINK.ask_mult, 1)) {
             vm_pays_begin(&vmr_py, &vmr_pt, 1, 0, vmr_e.doc.sps);   /* nothing played: every number 0 */
             vmr_asked = 1;
             vmr_answer(0);
             vmr_asked = 0;
         }
     }
-    if (!vmr_on) return;
+    if (!vmr_on) {
+        int p, lit = 0;
+        for (p = 0; p < 5; p++) lit |= vmr_lit_mult[p] != 0;
+        if (lit) vmr_lit_tick();
+        return;
+    }
     /* ended from outside: the game's end (and the service menu, which ends it), the ball's end, a tilt or slam, the
      * screen game's cap, or the game taking it back */
     if (!pm_running()) { vmr_finish("the game ended the mode"); return; }

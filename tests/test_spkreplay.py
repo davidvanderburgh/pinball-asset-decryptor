@@ -60,6 +60,24 @@ def test_a_change_waits_for_the_replayed_game(tmp_path, monkeypatch):
     assert 0.3 <= at["rsw 51 1"] - at["rsw 55 0"] <= 0.7
 
 
+def test_one_moments_changes_go_to_the_board_together(tmp_path, monkeypatch):
+    # a ball into Scooby-Doo's trough: four changes in one ms; fed apart, the game saw two frames
+    rec = tmp_path / "switches.log"
+    rec.write_bytes((RECORD + "[sw] 2000 ms +25h\n[sw] 2000 ms +29h\n[sw] 2000 ms -31h\n[sw] 2100 ms +30h\n").encode())
+    fed = []
+
+    class Rig:
+        def __init__(self, slot):
+            pass
+
+        def ask(self, line):
+            fed.append(line)
+            return '{"ok": true}'
+    monkeypatch.setattr(spkreplay, "Rig", Rig)
+    assert spkreplay.main([str(rec), "--ctl", str(tmp_path / "c"), "--state", str(tmp_path / "s")]) == 0
+    assert "rsw 25 1 29 1 31 0" in fed and fed[-1] == "rsw 30 1"
+
+
 def test_no_game_trace_feeds_on_the_records_clock(tmp_path, monkeypatch):
     rec = tmp_path / "switches.log"
     rec.write_bytes(RECORD.encode())

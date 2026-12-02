@@ -80,7 +80,8 @@ window's page) drives this board exactly as it drives an AP game:
                         leave them alone
     rstate <closed> [<known>]   the switches made when the record starts
                         (a comma list); every other switch opens
-    rsw <n> <0|1>       one switch change from the record
+    rsw <n> <0|1> ...   switch changes from the record (those of one moment
+                        together, back to back)
 spkreplay.py feeds a record through these; spkreplayrun.sh runs a whole replay.
 ctl.sh / spkctl.py and sw.py are its clients.
 Everything the board does is logged to <rig>/warden.log.
@@ -745,8 +746,9 @@ class Board:
             for n in sorted(every):
                 self.set_switch(n, n in closed, "replay", True)
             return json.dumps({"ok": True, "closed": len(closed)})
-        elif p[0] == "rsw" and len(p) >= 3 and p[1].isdigit():
-            self.set_switch(int(p[1]), p[2] not in ("0", "off"), "replay", True)
+        elif p[0] == "rsw" and len(p) >= 3 and len(p) % 2 == 1 and all(x.isdigit() for x in p[1::2]):
+            for n, v in zip(p[1::2], p[2::2]):
+                self.set_switch(int(n), v not in ("0", "off"), "replay", True)
         elif p[0] in ("sw", "tap", "rip") and len(p) >= 2 and p[1].isdigit():
             n = int(p[1])
             on = len(p) < 3 or p[2] not in ("0", "off")

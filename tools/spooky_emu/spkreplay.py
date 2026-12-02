@@ -75,6 +75,19 @@ def causes(evs, events):
     return out
 
 
+def batches(evs, why):
+    """The changes in groups the board takes in one go: those of the same millisecond (a ball
+    dropping into the trough closes several at once). Fed one by one, a game that counts its balls
+    each frame can see them across two frames and decide otherwise (Scooby-Doo's multiball end)."""
+    out = []
+    for e, w in zip(evs, why):
+        if out and out[-1][0][0][0] == e[0] and out[-1][1] == w:
+            out[-1][0].append(e)
+        else:
+            out.append(([e], w))
+    return out
+
+
 class GameTrace:
     """The replayed game's own trace, read as it grows: how many of each game event it has logged."""
 
@@ -171,7 +184,8 @@ def main(argv):
     def info(done=False):
         return dict(at=int(now_ms() - shift), first=first, last=last, speed=1.0, paused=paused_at is not None,
                     fed=fed, missed=missed, total=len(evs), jump=None, done=done)
-    for (t0, kind, sw, on), cause in zip(evs, why):
+    for group, cause in batches(evs, why):
+        t0, _kind, sw, on = group[0]
         t = t0 + shift
         waited = None
         while True:
@@ -221,17 +235,17 @@ def main(argv):
         lag = now - t
         late = max(late, lag)
         try:
-            reply = rig.ask("rsw %d %d" % (sw, 1 if on else 0))
+            reply = rig.ask("rsw " + " ".join("%d %d" % (e[2], 1 if e[3] else 0) for e in group))
         except OSError:
             print("replay: the rig's board went at %d ms; stopping" % t0, flush=True)
             ctl.write(info(True), True)
             return 1
-        fed += 1
-        ok = '"ok"' in reply
+        fed += len(group)
+        ok = "ok" in reply and "err" not in reply
         if not ok:
-            missed += 1
-        print("replay: %d ms %s%d (%+d ms)%s" % (t0, "+" if on else "-", sw, lag, "" if ok else " NOT TAKEN"),
-              flush=True)
+            missed += len(group)
+        print("replay: %d ms %s (%+d ms)%s" % (t0, " ".join("%s%d" % ("+" if e[3] else "-", e[2]) for e in group),
+                                              lag, "" if ok else " NOT TAKEN"), flush=True)
     ctl.write(info(True), True)
     print("replay: done, %d changes, latest %d ms after its time, %d not taken" % (len(evs), late, missed),
           flush=True)

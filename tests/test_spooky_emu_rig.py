@@ -851,6 +851,8 @@ def test_replay_mode_takes_only_the_records_switches(board):
     assert board.state[40] == 1
     board.command("rsw 40 0")                               # let go at once, not held 120 ms
     assert board.state[40] == 0
+    board.command("rsw 40 1 41 1 2 0")                      # one moment's changes in one go
+    assert board.state[40] == 1 and board.state[41] == 1 and board.state[2] == 0
     assert json.loads(board.command("replay 0")) == {"replay": False}
     board.command("sw 87 1")
     assert board.state[87] == 1

@@ -370,6 +370,8 @@ def test_replay_mode_takes_switches_from_the_record_alone(monkeypatch, tmp_path)
     assert json.loads(d.on_ctl("rstate 8,79")) == {"ok": True, "closed": 2}
     assert f.closed[8] and f.closed[79] and sum(f.closed) == 2
     assert d.on_ctl("rsw 66 1") == "ok 66 closed" and d.on_ctl("rsw 66 0") == "ok 66 open"
+    assert d.on_ctl("rsw 66 1 67 1") == "ok 66 closed, 67 closed"       # one moment's changes together
+    assert d.on_ctl("rsw 66 0 67 0") == "ok 66 open, 67 open"
     trough = f.trough_balls()
     p.driver_pulse(40, 20)
     p.flush()

@@ -50,7 +50,7 @@ namespace PadModes {
 
 public static class Loader {
     public const string Version = "2";
-    static readonly string LogPath =
+    public static readonly string LogPath =
         Environment.GetEnvironmentVariable("PADUNITY_LOG") ?? "/game/logs/padunity.log";
     static readonly object gate = new object();
     static bool started, ported;
@@ -62,6 +62,8 @@ public static class Loader {
             lock (gate)
                 File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss.fff") + " [managed] " + s + "\n");
         } catch (Exception) { }
+        var t = Trace.On;
+        if (t != null) try { t.ModeLine(s); } catch (Exception) { }
     }
 
     public static void Init() {
@@ -184,6 +186,7 @@ public class PadRuntime {
         if (System.IO.File.Exists(tp))
             foreach (var kv in Parse(System.IO.File.ReadAllText(tp))) Title[kv.Key] = kv.Value;
         long.TryParse(Get(Title, "points_scale", "1"), out Scale);
+        Trace.Make(Dir, Title, Loader.LogPath);
         traceLamps = System.IO.File.Exists(Path.Combine(Dir, "trace_lamps"));
         if (Scale < 1) Scale = 1;
         foreach (var f in Directory.GetFiles(Dir, "*.mode").OrderBy(x => x, StringComparer.Ordinal)) {
@@ -390,6 +393,7 @@ public class PadRuntime {
 
     // ------------------------------------------------------------------ the game's messages
     public void OnNewGame() {
+        if (Trace.On != null) Trace.On.GameStart();
         foreach (var m in All) {
             Stop(m, null);
             m.Hits = 0; m.ComboAt = 0; m.RanThisGame = false; m.ScoreFired.Clear();
@@ -548,11 +552,13 @@ public class PadRuntime {
     }
 
     public void OnBallEnd(string why) {
+        if (ballLive && Trace.On != null) Trace.On.BallEnd();
         ballLive = false;
         foreach (var m in All) Stop(m, why);
     }
 
     public void OnGameEnd() {
+        if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         ballLive = false;
         foreach (var m in All) Stop(m, "the game ended");
         if (Challenge != null) Loader.Log("challenge game of " + Challenge.Name + " over");
@@ -680,6 +686,7 @@ public class PadRuntime {
 
     public void Frame() {
         float now = Time.unscaledTime;
+        if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
         // multiplier in its own ball-started event, after the ball number this saw change
@@ -1193,6 +1200,220 @@ public static class Port {
         scaleSeen = got / 1000;
         Loader.Log("points scale: an award of 1000 scored " + got + " (" + Glue.ScoreNote() + ")");
         WriteIfAsked();
+    }
+}
+
+// ------------------------------------------------------------------ the input trace (PAD-1806)
+// Every switch change of each game (the game's own logical states, polled each frame: the Warden
+// board's numbers), the switches made at its start, each ball's end and the game's end with the
+// scores, and our mode lines - for a replay of a game played on a machine. The same file and
+// lines as the P-ROC and Godot runtimes: /game/logs/pad_input_trace (PAD_INPUT_TRACE), written
+// every 2 s and at each ball's end; a game event at once (a replay waits for them). Over 2 MB it
+// moves to .1 at the next game's start. At the game's start the settings as the game found them
+// (/game/code/config, /game/audits, /game/game_settings, /game/*.json|*.config) are copied aside;
+// at its end, with a USB stick in (/game/media), the trace, the mode log and those settings go on
+// the stick in pad_logs/. pad/modes/no_input_trace turns it off. Nothing here may throw into the
+// game: every step is guarded.
+public class Trace {
+    const long Max = 2L * 1024 * 1024;
+    const long LeadMs = 15000, FlushMs = 2000;
+    const string Stick = "/game/media";
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    public static Trace On;
+
+    readonly string path, key, version, logPath, settingsAt;
+    readonly object gate = new object();
+    readonly List<KeyValuePair<long, string>> lead = new List<KeyValuePair<long, string>>();
+    List<string> buf = new List<string>();
+    readonly long[] scores = new long[4];
+    bool inGame;
+    int game, balls, lastPlayer;
+    long flushedAt, costTicks;
+    bool[] state;              // the switches as last polled
+    List<int> polled;          // the numbers the game answers for (the first poll finds them)
+
+    public static long Ms() { return clock.ElapsedMilliseconds; }
+
+    Trace(string path, string key, string version, string logPath) {
+        this.path = path; this.key = key; this.version = version; this.logPath = logPath;
+        settingsAt = Path.Combine(Path.GetDirectoryName(path) ?? "/game/logs", "pad_game_settings");
+    }
+
+    public static Trace Make(string dir, Dictionary<string, string> title, string logPath) {
+        try {
+            if (System.IO.File.Exists(Path.Combine(dir, "no_input_trace"))) {
+                Loader.Log(dir + "/no_input_trace is there: no input trace");
+                return null;
+            }
+            string p = Environment.GetEnvironmentVariable("PAD_INPUT_TRACE");
+            if (string.IsNullOrEmpty(p)) p = "/game/logs/pad_input_trace";
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            string k, v;
+            if (!title.TryGetValue("trace_game", out k) || k.Length == 0) k = "unity";
+            if (!title.TryGetValue("trace_version", out v)) v = "";
+            On = new Trace(p, k, v, logPath);
+            Loader.Log("input trace: " + p + " (" + k + " " + v + ")");
+            return On;
+        } catch (Exception e) { Loader.Log("input trace: off (" + e.Message + ")"); return null; }
+    }
+
+    // Each frame: the switches that changed, and the 2 s flush.
+    public void Poll() {
+        if (polled == null) {
+            polled = new List<int>();
+            state = new bool[256];
+            for (int n = 0; n < 256; n++)
+                try { state[n] = Glue.SwitchHeld(n); polled.Add(n); } catch (Exception) { }
+            return;
+        }
+        foreach (int n in polled) {
+            bool on;
+            try { on = Glue.SwitchHeld(n); } catch (Exception) { continue; }
+            if (on == state[n]) continue;
+            state[n] = on;
+            Edge(n, on);
+        }
+        try {
+            if (Glue.HasPlayers()) {
+                int pl = Glue.Player();
+                if (pl >= 0 && pl < 4) { scores[pl] = Glue.PlayerScore(); lastPlayer = pl; }
+            }
+        } catch (Exception) { }
+        if (inGame && buf.Count > 0 && Ms() - flushedAt >= FlushMs) Flush();
+    }
+
+    void Edge(int sw, bool on) {
+        long ms = Ms();
+        string line = "[sw] " + ms + " ms " + (on ? "+" : "-") + sw + "h";
+        lock (gate) {
+            if (inGame) { buf.Add(line); return; }
+            lead.Add(new KeyValuePair<long, string>(ms, line));
+            while (lead.Count > 0 && ms - lead[0].Key > LeadMs) lead.RemoveAt(0);
+        }
+    }
+
+    public void ModeLine(string msg) {
+        bool now;
+        lock (gate) {
+            if (!inGame) return;
+            buf.Add("[mode] " + Ms() + " ms " + msg);
+            now = msg.StartsWith("game event ", StringComparison.Ordinal);
+        }
+        if (now) Flush();            // at once: a replay waits for the game's own events (spkreplay.py)
+    }
+
+    public void GameStart() {
+        if (inGame) GameOver(true);
+        try { var fi = new FileInfo(path); if (fi.Exists && fi.Length > Max) { System.IO.File.Delete(path + ".1"); fi.MoveTo(path + ".1"); } }
+        catch (Exception) { }
+        var closed = new List<int>();
+        if (polled != null)
+            foreach (int n in polled) if (state[n]) closed.Add(n);
+        long ms = Ms();
+        lock (gate) {
+            game++; balls = 0; lastPlayer = 0;
+            for (int i = 0; i < 4; i++) scores[i] = 0;
+            inGame = true;
+            buf = lead.Select(kv => kv.Value).ToList();
+            lead.Clear();
+            buf.Add("[trace] " + ms + " ms game " + game + " start at " +
+                    (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds + " - " + key + " " + version +
+                    ", switches 0..255, spooky unity");
+            buf.Add("[swstate] " + ms + " ms closed " + string.Join(",", closed.Select(n => n.ToString()).ToArray()));
+            flushedAt = ms;
+        }
+        Snapshot();
+    }
+
+    // A ball's end: once per ball (the runtime calls it as its ball ends), the player whose ball it was.
+    public void BallEnd() {
+        lock (gate) {
+            if (!inGame) return;
+            balls++;
+            buf.Add("[trace] " + Ms() + " ms ball_end " + balls + " player " + (lastPlayer + 1) + " scores " + Scores());
+        }
+        Flush();
+    }
+
+    public void GameOver(bool cut = false) {
+        lock (gate) {
+            if (!inGame) return;
+            buf.Add("[trace] " + Ms() + " ms game " + game + " over" + (cut ? " (cut short)" : "") + " scores " + Scores());
+        }
+        Flush();
+        lock (gate) inGame = false;
+        Loader.Log("input trace: game " + game + " written, " + costTicks * 1000 / System.Diagnostics.Stopwatch.Frequency +
+                   " ms of writing");
+        ToStick();
+    }
+
+    string Scores() { return string.Join(" ", scores.Select(s => s.ToString()).ToArray()); }
+
+    void Flush() {
+        List<string> out_;
+        lock (gate) {
+            if (buf.Count == 0) return;
+            out_ = buf; buf = new List<string>();
+            flushedAt = Ms();
+        }
+        long t0 = clock.ElapsedTicks;
+        try { System.IO.File.AppendAllText(path, string.Join("\n", out_.ToArray()) + "\n"); }
+        catch (Exception e) { Loader.Log("input trace: cannot write " + path + ": " + e.Message); }
+        costTicks += clock.ElapsedTicks - t0;
+    }
+
+    // The settings as this game found them, for its replay (the game's end changes its audits),
+    // kept by their path under /game.
+    void Snapshot() {
+        string to = settingsAt;
+        System.Threading.ThreadPool.QueueUserWorkItem(_ => {
+            try {
+                if (Directory.Exists(to)) Directory.Delete(to, true);
+                foreach (var d in new[] { "code/config", "audits", "game_settings" })
+                    CopyDir(Path.Combine("/game", d), Path.Combine(Path.Combine(to, "game"), d));
+                if (Directory.Exists("/game"))
+                    foreach (var f in Directory.GetFiles("/game"))
+                        if (f.EndsWith(".json") || f.EndsWith(".config")) CopyFile(f, Path.Combine(Path.Combine(to, "game"), Path.GetFileName(f)));
+            } catch (Exception e) { Loader.Log("input trace: the settings could not be copied aside: " + e.Message); }
+        });
+    }
+
+    // the settings and audits only: small files (firmware and tools beside them are the update's own)
+    static void CopyDir(string from, string to) {
+        if (!Directory.Exists(from)) return;
+        foreach (var f in Directory.GetFiles(from)) CopyFile(f, Path.Combine(to, Path.GetFileName(f)));
+    }
+
+    static void CopyFile(string f, string to) {
+        try {
+            if (new FileInfo(f).Length > 1024 * 1024) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(to));
+            System.IO.File.Copy(f, to, true);
+        } catch (Exception) { }
+    }
+
+    // In the background (a stick is slow); only when a stick is mounted there, never onto the disk below.
+    void ToStick() {
+        string p = path, log = logPath, set = settingsAt;
+        string info = "title " + key + "\nversion " + version + "\nruntime unity\n";
+        System.Threading.ThreadPool.QueueUserWorkItem(_ => {
+            try {
+                if (!System.IO.File.ReadAllText("/proc/mounts").Contains(" " + Stick + " ")) return;
+                string d = Path.Combine(Stick, "pad_logs");
+                Directory.CreateDirectory(d);
+                foreach (var f in new[] { p, p + ".1" })
+                    if (System.IO.File.Exists(f)) System.IO.File.Copy(f, Path.Combine(d, Path.GetFileName(f)), true);
+                if (System.IO.File.Exists(log)) System.IO.File.Copy(log, Path.Combine(d, "pad_modes.log"), true);
+                string ds = Path.Combine(d, "settings");
+                if (Directory.Exists(ds)) Directory.Delete(ds, true);
+                if (Directory.Exists(set))
+                    foreach (var f in Directory.GetFiles(set, "*", SearchOption.AllDirectories))
+                        CopyFile(f, Path.Combine(ds, f.Substring(set.Length).TrimStart('/')));
+                System.IO.File.WriteAllText(Path.Combine(d, "info.txt"), info);
+                try { System.Diagnostics.Process.Start("sync"); } catch (Exception) { }
+                Loader.Log("input trace: on the USB stick (" + d + ")");
+            } catch (Exception e) { Loader.Log("input trace: the USB stick copy failed: " + e.Message); }
+        });
     }
 }
 }

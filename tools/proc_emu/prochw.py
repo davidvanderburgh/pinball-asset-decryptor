@@ -784,11 +784,15 @@ class Daemon:
                 for n in range(256):
                     f.set_switch(n, n in closed)
                 return json.dumps({"ok": True, "closed": len(closed)})
-            if cmd == "rsw" and len(args) == 2:
-                # rsw <n> <0|1>: one contact change from the record (closed, not active)
-                num = int(args[0])
-                f.set_switch(num, args[1] not in ("0", "off"))
-                return "ok %d %s" % (num, "closed" if f.closed[num] else "open")
+            if cmd == "rsw" and args and len(args) % 2 == 0:
+                # rsw <n> <0|1> ...: contact changes from the record (closed, not active), those
+                # of one moment together
+                out = []
+                for n, v in zip(args[0::2], args[1::2]):
+                    num = int(n)
+                    f.set_switch(num, v not in ("0", "off"))
+                    out.append("%d %s" % (num, "closed" if f.closed[num] else "open"))
+                return "ok " + ", ".join(out)
             if cmd in ("sw", "closed") and len(args) == 2:
                 num = f.machine.resolve(args[0])
                 on = args[1] in ("1", "on", "true", "closed", "active")

@@ -1153,12 +1153,14 @@ static void refused_forget(void)
     unsigned i;
     for (i = 0; i < sizeof refused / sizeof refused[0]; i++) refused[i] = 0;
 }
+static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio);   /* PAD-1787: the recorder section */
+static void rec_watch(void);
 static int refused_said(const struct pm_mode *m)    /* 1 = already said for m; else remembers it */
 {
     unsigned i;
     for (i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         if (refused[i] == m) return 1;
-        if (!refused[i]) { refused[i] = m; return 0; }
+        if (!refused[i]) { refused[i] = m; rec_mode(10 /* refused */, m, 0); return 0; }
     }
     return 0;                                       /* the table is full: say it */
 }
@@ -1189,6 +1191,7 @@ int pm_begin(void)
         running_as[0] = 0;
         refused_forget();
         begun++;
+        rec_mode(8 /* mode start */, current, 0);
     }
     running = current;
     chg_began();                     /* PAD-630 */
@@ -1276,6 +1279,7 @@ void pm_end(void)
         int j;
         say("layers: %s ends (priority %u) - %d of ours run on", nm, layers[li].prio,
             (running ? 1 : 0) + n_layers - 1);
+        rec_mode(9 /* mode stop */, current, layers[li].prio);
         for (j = li + 1; j < n_layers; j++) layers[j - 1] = layers[j];
         n_layers--;
         show_ended_by = current, show_ended_ms = pm_ms();
@@ -1287,6 +1291,7 @@ void pm_end(void)
     og_mode_ended(current);                  /* PAD-1400: the game has its rules back */
     if (was_taker && pm_in_game()) fin.mode = current, fin.ended = pm_ms(), fin.seen = 0;   /* PAD-707 */
     if (running && running == current) show_ended_by = current, show_ended_ms = pm_ms();
+    if (running && running == current) rec_mode(9 /* mode stop */, current, 0);
     if (running == current) running = 0, running_as[0] = 0, refused_forget();
     if (was_taker) chg_mode_ended(1);   /* PAD-630: a challenge game's mode ended - its ball ends */
     if (!running) bd_mode_ended();
@@ -1342,6 +1347,7 @@ int pm_begin_layer(unsigned priority, unsigned flags)
     lit_hold_until = 0;                      /* PAD-503 */
     disp_linger_other_began();
     clip_other_began();                      /* the newest has the screen; the base's backdrop stays (bd_) */
+    rec_mode(8 /* mode start */, current, priority);
     say("layers: %s begins as a layer at priority %u over %s%s - %d of ours run now", mode_name(current, "a mode"),
         priority, over ? mode_name(over, "a mode") : "nothing of ours",
         flags & PM_LAYER_PAUSE_BELOW ? ", the ones under it paused" : "", (running ? 1 : 0) + n_layers);
@@ -12686,6 +12692,7 @@ static void on_tick(pm_reg *r)
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
     events_deliver();
+    rec_watch();                              /* PAD-1787: tilts, ball starts, the player up, to the recorder */
     trace_tick();                             /* PAD-1786: after the events, so a game_start is seen this tick */
     event_census();                           /* PAD-420: `value event_census 1` */
     switches_deliver();
@@ -20627,7 +20634,7 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
             rec_flush = (void (*)(void))dlsym((void *)0, "pad_rec_flush");
         }
     }
-    if (!rec_event) return;
+    if (!rec_event || scores < 0) return;
     if (scores)
         for (p = 1; p <= 4; p++) {
             unsigned long long s = trace_score(p);
@@ -20637,6 +20644,47 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
     if (scores && rec_flush) rec_flush();
 #else
     (void)what; (void)id; (void)a; (void)scores;
+#endif
+}
+
+/* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
+ * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
+static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
+{
+#if !PM_A64
+    static void (*rec_text)(unsigned, const char *);
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    if (rec_text) rec_text(what == 10 ? 'R' : 'M', mode_name(m, "a mode"));
+    rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, 0);
+#else
+    (void)what; (void)m; (void)prio;
+#endif
+}
+
+/* each tick: the game's tilts, each ball's start and the player up. A slam tilt is no event on the game's bus: the
+ * recorder has its switch. */
+#if !PM_A64
+static struct { unsigned tilt, ball; int player, primed; } recw;
+#endif
+static void rec_watch(void)
+{
+#if !PM_A64
+    int t, b, p;
+    unsigned nt, nb;
+    if (rec_looked && !rec_event) return;
+    t = pm_event("tilt");
+    b = pm_event("ball_start");
+    nt = t >= 0 ? event_count(t) : 0;
+    nb = b >= 0 ? event_count(b) : 0;
+    p = (int)pm_player();
+    if (recw.primed) {
+        if (nt != recw.tilt) rec_mark(5 /* tilt */, nt, (unsigned)p, 0);
+        if (nb != recw.ball) rec_mark(3 /* ball start */, nb, (unsigned)p, 0);
+        if (p && p != recw.player) rec_mark(11 /* player up */, (unsigned)p, 0, 0);
+    }
+    recw.tilt = nt, recw.ball = nb, recw.player = p, recw.primed = 1;
 #endif
 }
 

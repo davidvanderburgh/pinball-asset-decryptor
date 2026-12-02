@@ -76,6 +76,20 @@ def test_games_and_scores_from_the_runtime_marks():
     assert g['balls'][0]['scores'][0] == 1234 and g['scores'][0] == 5678
 
 
+def test_mode_marks_carry_their_names_and_crashes_read_as_words():
+    """PAD-1787: the runtime names a mode before its start / stop / refused mark; the recorder's own crash and
+    hang marks read as words."""
+    blob = (session() + text('M', 0, 'multibal') + text('M', 1, 'l') + rec(10, F.MARK, 8, 0, 0)
+            + text('R', 0, 'frenzy') + rec(11, F.MARK, 10) + text('M', 0, 'multibal') + text('M', 1, 'l')
+            + rec(20, F.MARK, 9) + rec(30, F.MARK, 5, 1, 1) + rec(40, F.MARK, 13, 0, 5, 1)
+            + rec(50, F.MARK, 14, 0, 8, 8053) + rec(60, F.MARK, 12, 11, 1, 1))
+    (s,) = F.parse(blob)
+    marks = [(F.MARKS[e.node], e.text) for e in s.events]
+    assert marks == [('mode start', 'multiball'), ('refused', 'frenzy'), ('mode stop', 'multiball'), ('tilt', ''),
+                     ('hang', ''), ('hang over', ''), ('crash', '')]
+    assert 'M' not in s.texts
+
+
 def test_lost_frames_reads_as_words():
     e = F.Event(1000, F.FAULT, 8, 0xff, 7, 0x80000000)
     assert 'lost frames' in F.describe(e)

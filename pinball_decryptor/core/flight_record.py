@@ -39,6 +39,8 @@ MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'ti
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
 STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED = 1, 2, 3, 4
 TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}
+#: these texts name the MARK that follows them (a mode's name), so they go on that mark, not the session
+MARK_TEXT_TAGS = ('M', 'R', 'A')
 
 _REC = struct.Struct('<IBBHII')
 
@@ -83,6 +85,7 @@ def parse(data: bytes) -> list[Session]:
     sessions: list[Session] = []
     cur = None
     parts: dict = collections.defaultdict(dict)
+    pending: dict = {}                   # a MARK's text, in parts, until the mark comes
     n = len(data) // 16
     if n and data[4] not in (SESSION, SESSION_CONT):
         raise FormatError('not a flight record: it does not start with a session')
@@ -98,11 +101,17 @@ def parse(data: bytes) -> list[Session]:
             cur = Session(start=b, continued=kind == SESSION_CONT)
             sessions.append(cur)
             parts = collections.defaultdict(dict)
+            pending = {}
             last = None
             continue
         if kind == TEXT:
             raw = struct.pack('<II', a, b).split(b'\0')[0]
-            parts[chr(node)][rid] = raw.decode('utf-8', 'replace')
+            if chr(node) in MARK_TEXT_TAGS:
+                if rid == 0:
+                    pending = {}
+                pending[rid] = raw.decode('utf-8', 'replace')
+            else:
+                parts[chr(node)][rid] = raw.decode('utf-8', 'replace')
             continue
         if kind == DATA:
             if last is not None and last.kind in (OUT, REPLY):
@@ -112,6 +121,9 @@ def parse(data: bytes) -> list[Session]:
         if kind == STATS:
             cur.stats[rid] = (a, b)
         ev = Event(ms, kind, node, rid, a, b)
+        if kind == MARK and pending:
+            ev.text = ''.join(pending[k] for k in sorted(pending))
+            pending = {}
         cur.events.append(ev)
         last = ev
     _join_texts(cur, parts)
@@ -226,7 +238,7 @@ def describe(e: Event, names=None) -> str:
         who = 'sent to' if e.kind == OUT else 'answer from'
         return f'{t} {who} board {e.node} command {e.id & 0xff:#04x}: {e.data.hex()}'
     if e.kind == MARK:
-        return f'{t} {MARKS.get(e.node, "mark " + str(e.node))} {e.id} {e.a} {e.b}'
+        return f'{t} {MARKS.get(e.node, "mark " + str(e.node))}{" " + e.text if e.text else ""} {e.id} {e.a} {e.b}'
     if e.kind == SCORE:
         return f'{t} player {e.node} score {e.a | e.b << 32:,}'
     if e.kind == SWID:

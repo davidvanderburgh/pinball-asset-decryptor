@@ -195,7 +195,7 @@ def test_each_file_goes_on_the_card_as_a_record_of_its_own_whole_past_its_carrie
     the file's own length (afile). Only "longer replacements" off still cuts it, as it does a replacement."""
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {"a.wav": _wav(tmp_path / "conv_a.wav", 0.5), "b.wav": _wav(tmp_path / "conv_b.wav", 3.0)}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [_p(46, 44100 + BLOCK), _p(10, 44100 + BLOCK), _p(11, 2 * 44100), _p(12, 4 * 44100)]
     m = SMo.clean({"attract": ["a.wav", "b.wav"]})
     m.attract_rel = CARRIER

@@ -216,7 +216,7 @@ def records(project, modes, img, log=None, taken=(), first_idx=None, bank=None, 
                 continue
             rec = img.records[idx]
             try:
-                wav = SMo.convert(project, rel, m, src, log)
+                wav = SMo.convert(project, rel, m, src, log, eq=modes.eq(rel, m))   # PAD-1774
             except SMo.SoundModeError as e:
                 log("Music modes: %s is left out: %s." % (SMo.what(rel, m), str(e).rstrip(".")), "warning")
                 continue

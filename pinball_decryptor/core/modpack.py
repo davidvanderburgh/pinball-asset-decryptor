@@ -457,6 +457,11 @@ def pack_sound_modes(rec):
               for rel, v in (rec.get("levels") or {}).items()}
     out = {"names": list(rec.get("names") or []), "slots": slots,
            "levels": {rel: v for rel, v in levels.items() if v}}
+    eqs = {rel: {m: dict(eq) for m, eq in v.items() if m in slots.get(rel, {})}   # PAD-1774
+           for rel, v in (rec.get("eqs") or {}).items()}
+    eqs = {rel: v for rel, v in eqs.items() if v}
+    if eqs:
+        out["eqs"] = eqs
     rnd = [rel for rel in rec.get("random") or () if rel in slots]
     if rnd:
         out["random"] = rnd                 # PAD-638: slots whose files in turn play at random
@@ -1501,6 +1506,12 @@ def _unpack_sound_modes(zip_path, assets_folder, rec, log_cb=None):
               for rel, v in (rec.get("levels") or {}).items()}
     out = {"names": list(rec.get("names") or []), "slots": slots,
            "levels": {rel: v for rel, v in levels.items() if v}}
+    eqs = {rel: {str(m): dict(eq) for m, eq in v.items()                # PAD-1774
+                  if str(m) in slots.get(rel, {}) and isinstance(eq, dict)}
+           for rel, v in (rec.get("eqs") or {}).items() if isinstance(v, dict)}
+    eqs = {rel: v for rel, v in eqs.items() if v}
+    if eqs:
+        out["eqs"] = eqs
     rnd = [rel for rel in rec.get("random") or () if isinstance(rel, str) and rel in slots]
     if rnd:
         out["random"] = rnd                 # PAD-638

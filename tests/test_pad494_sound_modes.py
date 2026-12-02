@@ -220,7 +220,7 @@ def test_a_cut_copy_keeps_the_first_card_samples_in_the_files_own_rate(tmp_path)
 def _grow(tmp_path, monkeypatch, files, longer_ok=True, levels=None):
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {src: _wav(tmp_path / ("conv_" + src), secs) for src, secs in files.items()}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     slot_len = 44100 + BLOCK                               # the slot's own sound: 1 s
     params = [_p(2095, slot_len), _p(10, 3 * 44100 + BLOCK), _p(11, 3 * 44100 + BLOCK),
               _p(12, 3 * 44100 + BLOCK)]

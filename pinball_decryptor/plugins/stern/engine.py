@@ -14019,7 +14019,7 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             log("%s: %s is not put on this card: %s" % (who, what, _SMo.NOT_SOUND), "warning")
             continue
         try:
-            wav = _SMo.convert(assets_dir, rel, mode, src, log)
+            wav = _SMo.convert(assets_dir, rel, mode, src, log, eq=modes.eq(rel, mode))   # PAD-1774
         except (_SMo.SoundModeError, OSError) as e:
             log("%s: %s is not put on this card: %s." % (who, what, e), "warning")
             continue

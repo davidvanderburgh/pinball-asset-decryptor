@@ -203,7 +203,7 @@ def test_the_carrier_is_one_the_build_leaves_alone_and_not_the_flipper_sounds(tm
 def test_each_file_goes_on_the_card_whole_past_its_carrier(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern.spike2.emulator import BLOCK
     made = {"a.wav": _wav(tmp_path / "conv_a.wav", 0.5), "b.wav": _wav(tmp_path / "conv_b.wav", 3.0)}
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: made[src])
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: made[src])
     params = [{"idx": 943, "length": 44100 + BLOCK, "chan": 1, "findkey": b"C" * 8},
               {"idx": 10, "length": 44100 + BLOCK, "chan": 1, "findkey": b"D" * 8},
               {"idx": 11, "length": 2 * 44100, "chan": 1, "findkey": b"E" * 8},

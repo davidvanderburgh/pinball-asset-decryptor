@@ -300,6 +300,8 @@ def same_stem_sibling(path):
 #: and (PAD-565) its sounds in turn, ``"turns": {rel: [file 2, file 3, ...]}``,
 #: (PAD-638) the slots of them that play at random, ``"random": [rel, ...]``,
 #: and each such file's own loudness, ``"turn_levels": {rel: {"2": dB}}``
+#: (PAD-1774: and each mode file's own EQ, ``"eqs": {rel: {key: eq}}``, keyed as the
+#: mod routes carry the file: "2", "t3", "m2t3"; carried and merged as ``levels``)
 SOUND_MODES_KEY = "sound_modes"
 #: PAD-565: the mod routes carry a slot's file k in turn as one more of its
 #: files, under this mode key + k ("t2"), so it travels wherever its slot's
@@ -326,6 +328,19 @@ def _turn_k(m):
     if m.startswith(TURN_KEY) and m[len(TURN_KEY):].isdigit():
         return int(m[len(TURN_KEY):])
     return None
+
+
+def _carried_eqs(raw, slots):
+    """PAD-1774: the mode files' EQs in *raw* (``{rel: {key: eq}}``) for the files *slots*
+    (carried keys) has."""
+    out = {}
+    for rel, by in (raw.items() if isinstance(raw, dict) else ()):
+        if rel in slots and isinstance(by, dict):
+            keep = {str(k): dict(v) for k, v in by.items()
+                    if str(k) in slots[rel] and isinstance(v, dict) and v}
+            if keep:
+                out[rel] = keep
+    return out
 
 
 def sound_modes_of(data):
@@ -411,6 +426,9 @@ def sound_modes_of(data):
         slots.setdefault(rel, {}).update(files)
     out = {"names": names, "slots": slots,
            "levels": {rel: v for rel, v in levels.items() if v}}
+    eqs = _carried_eqs(raw.get("eqs"), slots)           # PAD-1774
+    if eqs:
+        out["eqs"] = eqs
     rnd = sorted(rel for rel in (raw.get("random") or ())
                  if isinstance(rel, str) and rel in turns)
     if rnd:
@@ -464,12 +482,14 @@ def merge_sound_modes(data, rec):
                 else:
                     ms.discard(str(g))
     levels = {rel: dict(v) for rel, v in here["levels"].items()}
+    eqs = {rel: dict(v) for rel, v in (here.get("eqs") or {}).items()}     # PAD-1774
     n = 0
     for rel, by_mode in (rec.get("slots") or {}).items():
         if not isinstance(by_mode, dict) or not by_mode:
             continue
         got = slots.setdefault(rel, {})
         lv = levels.setdefault(rel, {})
+        qv = eqs.setdefault(rel, {})
         for m, path in by_mode.items():
             got[str(m)] = path
             db = (rec.get("levels") or {}).get(rel, {}).get(str(m))
@@ -477,6 +497,11 @@ def merge_sound_modes(data, rec):
                 lv[str(m)] = db
             else:
                 lv.pop(str(m), None)
+            eq = ((rec.get("eqs") or {}).get(rel) or {}).get(str(m))
+            if isinstance(eq, dict) and eq:
+                qv[str(m)] = dict(eq)
+            else:
+                qv.pop(str(m), None)
         n += 1
     names = list(here["names"])
     for i, name in enumerate(rec.get("names") or []):
@@ -498,8 +523,13 @@ def merge_sound_modes(data, rec):
     if not n and names == here["names"]:
         return 0
     turns, turn_levels = {}, {}
+    new_eqs = {}                                        # PAD-1774: renumbered as the files are
     for rel, by_mode in slots.items():
         got = sorted((_turn_k(m), f) for m, f in by_mode.items() if _turn_k(m) is not None)
+        for i, (k, _f) in enumerate(got, 2):
+            eq = (eqs.get(rel) or {}).get("%s%d" % (TURN_KEY, k))
+            if eq:
+                new_eqs.setdefault(rel, {})["%s%d" % (TURN_KEY, i)] = eq
         if got:
             turns[rel] = [f for _k, f in got]
             # PAD-638: each file's own loudness, by where it now stands in the list
@@ -520,14 +550,23 @@ def merge_sound_modes(data, rec):
                 db = (levels.get(rel) or {}).get("m%st%d" % (m, k))
                 if db:
                     mode_levels.setdefault(rel, {}).setdefault(m, {})[str(i)] = db
+                eq = (eqs.get(rel) or {}).get("m%st%d" % (m, k))
+                if eq:
+                    new_eqs.setdefault(rel, {})["m%st%d" % (m, i)] = eq
     mode_turns = {rel: {m: [f for _k, f in kf] for m, kf in by.items()}
                   for rel, by in mode_turns.items()}
     slots = {rel: {m: f for m, f in v.items() if _turn_k(m) is None and not _mode_turn_k(m)}
              for rel, v in slots.items()}
     levels = {rel: {m: db for m, db in v.items() if m in slots.get(rel, {})}
               for rel, v in levels.items()}
+    for rel, v in eqs.items():
+        for m, eq in v.items():
+            if m in slots.get(rel, {}):
+                new_eqs.setdefault(rel, {})[m] = eq
     out = {"names": names, "slots": {rel: v for rel, v in slots.items() if v},
            "levels": {rel: v for rel, v in levels.items() if v}}
+    if new_eqs:
+        out["eqs"] = new_eqs
     if turns:
         out["turns"] = turns
         if random & set(turns):

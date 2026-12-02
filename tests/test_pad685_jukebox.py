@@ -165,7 +165,7 @@ def test_a_song_is_never_cut_to_its_slot_s_length(tmp_path, monkeypatch):
     """the game plays a record it is handed whole (emulator: a 55 s record in a 19.7 s opening's place,
     the body looked up 55 s later), so a song is not cut as a file in turn is"""
     cut = []
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, mode, src, log=None, eq=None: src)
     monkeypatch.setattr(SMo, "cut", lambda wav, frames: cut.append(frames) or wav)
     monkeypatch.setattr(E, "_wav_frames_44k", lambda wav: 44100 * 100)
     params = [{"idx": 667, "length": 44100 * 55, "chan": 2, "findkey": b"S" * 8},

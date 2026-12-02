@@ -146,7 +146,7 @@ def _wav(path, secs=0.2, ch=2):
 
 def test_records_dedupe_one_file_per_slot_and_key_beside_the_slot(tmp_path, monkeypatch):
     a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     modes = SMo.Modes(names=["Std", "A", "B"],
                       slots={"audio/idx0003.wav": {2: a, 3: a}, "audio/idx0005.wav": {2: b}})
     img = _Img(8)
@@ -165,7 +165,7 @@ def test_records_dedupe_one_file_per_slot_and_key_beside_the_slot(tmp_path, monk
 
 def test_a_mode_files_loudness_moves_its_record(tmp_path, monkeypatch):
     a = _wav(tmp_path / "a.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     modes = SMo.Modes(names=[], slots={"audio/idx0001.wav": {2: a}}, levels={"audio/idx0001.wav": {2: -6.0}})
     _m, news, used = S3MU.records(str(tmp_path), modes, _Img(4))
     assert news[0].wav.endswith(".db-6.0.wav") and used[0]["db"] == -6.0
@@ -173,7 +173,7 @@ def test_a_mode_files_loudness_moves_its_record(tmp_path, monkeypatch):
 
 def test_a_slot_past_the_container_is_left_out_with_a_sentence(tmp_path, monkeypatch):
     a = _wav(tmp_path / "a.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     said = []
     modes = SMo.Modes(names=[], slots={"audio/idx0009.wav": {2: a}})
     mswaps, news, _u = S3MU.records(str(tmp_path), modes, _Img(4), log=lambda m, k="info": said.append(m))
@@ -270,7 +270,7 @@ def test_mswap_lines_are_read_on_64_bit_only():
 def test_each_slot_goes_into_its_own_folders_image_bin(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import spike3_write as W
     a = _wav(tmp_path / "a.wav")
-    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None: src)
+    monkeypatch.setattr(SMo, "convert", lambda project, rel, m, src, log=None, eq=None: src)
     monkeypatch.setattr(S3MU, "title_refusal", lambda prof, turns=False: "")
     monkeypatch.setattr(S3MU, "menu_program", lambda raw, modes, extra=(): (type("S", (), {"live": 0x10})(), b"prog"))
     imgs = {"game": _Img(6), "menu": _Img(4)}

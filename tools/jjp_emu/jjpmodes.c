@@ -1324,6 +1324,7 @@ static int mode_re_slot = -1, mb_re_slot = -1;   /* ...and of each base's restar
 static uintptr_t mode_start_fn;          /* Mode::start: our own modes' vtable keeps it */
 static int hold_wanted;                  /* a loaded mode says game_modes = hold */
 static volatile int installed;
+static volatile int watching;           /* PAD-1816: no modes, the game's events logged all the same */
 static int running(pm_t *m);
 
 static int derives(uintptr_t ti, uintptr_t base, int depth)
@@ -5261,6 +5262,10 @@ void al_flip_display(void)
                 if (pms[i].nprog && t < pms[i].prog_until && !game_busy()) { draw_progress(&pms[i]); break; }
         }
         pthread_mutex_unlock(&mu);
+    } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
+        pthread_mutex_lock(&mu);
+        per_frame();
+        pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
 }
@@ -5289,13 +5294,32 @@ static int pick_engine(void)
     return 0;
 }
 
+/* PAD-1816: a title with no modes still logs what the game does: its state, each
+ * ball's start and end, the balls in play and the game modes running, read off
+ * the game's own getters every frame (per_frame with no modes of ours), nothing
+ * in the game changed.  A replay compares these lines with the machine's; with
+ * none it had only the scores to go on. */
+static void watch_only(void)
+{
+    sleep(3);   /* power-up first, as with modes */
+    state_get = (int_fn_t)sym("_Z14jjpe_state_getv");
+    if (!state_get) { lg("no modes to run; no jjpe_state_get, so the game's events are not logged"); return; }
+    balls_in_play = (int_fn_t)sym("_Z28mb_get_logical_balls_in_playv");
+    if (!balls_in_play) balls_in_play = (int_fn_t)sym("_Z20mb_get_balls_in_playv");
+    ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
+    if (pick_engine()) { if (engine_proc) find_proc_modes(); else find_game_modes(); }
+    attract_state = last_state = state_get();
+    lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
+    watching = 1;
+}
+
 /* ---- install --------------------------------------------------------------- */
 static void *installer(void *arg)
 {
     (void)arg;
     lg("PAD JJP mode SDK %s, modes from %s", SDK_VERSION, moddir);
     load_modes();
-    if (!npm && !nst) { lg("no modes to run"); return NULL; }
+    if (!npm && !nst) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {

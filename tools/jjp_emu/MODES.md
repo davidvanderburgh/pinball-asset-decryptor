@@ -781,6 +781,9 @@ default; `input_trace = off` in title.cfg, or `JJP_INPUT_TRACE=0` in the game's 
   in attract for a second. The last 15 s before the start are kept, so the coin and the Start press open it.
 - **Lines.** Spike 2's (`[trace]`, `[swstate]`, `[sw]`), plus `[swmap]`: where each switch sits in the board's
   input frame (`idx=byte.mask[i].name`, `i` when the switch is inverted), so a trace replays without the port.
+- **Game events.** `jjpmodes.log` gets the game's state changes, each ball's start and end, the balls in play and
+  the game modes running, with or without modes: a title with no mode files is only watched, nothing in the game
+  changed (PAD-1816; before, it logged none and a replay of it compared only the scores).
 
 A replay boots the stock ISO with PAD's mode runtime and the title's mode folder, the machine's `/jjpe/perm` laid
 in (the rig's own is kept and put back after), waits for attract, drops coins (credits are not in the trace),

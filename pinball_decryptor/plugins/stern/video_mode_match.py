@@ -166,7 +166,8 @@ def desk_lists(desk, inputs_path, steps):
     with open(os.path.join(dump, slug + ".holds"), "w", newline="\n") as f:
         f.write(" ".join(str(s) for s in steps) + "\n")
     total = os.path.getsize(inputs_path)
-    script = ["new_game", "secs", "1", "trigger", slug + ".start", "secs", 6]
+    # the ball waits in the shooter lane: a play begins only with its ball held (PAD-1785)
+    script = ["new_game", "lane", "1", "secs", "1", "trigger", slug + ".start", "secs", 6]
     last = 0
     for s in steps:
         script += ["secs", (s - last) // 60 + 4, "trigger", slug + ".go"]

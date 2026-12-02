@@ -307,6 +307,32 @@ def test_a_button_with_no_level_read_reports_its_releases_for_the_play():
     assert list(sizes) == [104]                                     # one Switch class on every title
 
 
+def test_a_play_started_with_the_ball_rolling_waits_for_a_holder_with_the_flippers_live():
+    """PAD-1785: a play that began with no holder holding the ball (a mode's award, Start mode now) kept the flippers
+    off over a live ball. It waits now: the flippers the player's, shots counted, nothing drawn, until a holder's
+    switch sees the ball; ended first, it was not played and the flippers were never touched."""
+    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    mods = open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read()
+    begin = rt[rt.index("static void vm_begin(pm_t *m)"):rt.index("static void vm_go(vmode_t *v)\n{")]
+    go = rt[rt.index("static void vm_go(vmode_t *v)\n{"):rt.index("static void vm_ball_came(int si)")]
+    assert "vm_flippers_active(0)" not in begin and "vm_flippers_active(0)" in go
+    assert "vmp.waiting = 1;" in begin and begin.index("vmp.waiting = 1;") < begin.index("vm_go(v);")
+    # a holder counts only when its switch just saw the ball, a named one too
+    pick = rt[rt.index("static void *vm_pick_holder"):rt.index("static long vm_go_seed")]
+    assert pick.count("now_ms() - vm_last_sw_at < 3000") == 1 and "(!*v->hold || !strcmp(vm_holders[i].name, v->hold))" in pick
+    # while it waits: the game's shots count, the third button is the game's, no engine step, no drawing
+    assert "static int vmp_on_any(void) { return vmp.on && !vmp.waiting; }" in rt
+    assert "if (si != vmp.act_si || !vmp.on || vmp.waiting) return 0;" in rt
+    assert "if (!vmp.on || vmp.waiting || vmp.m != m) return;" in rt
+    assert "if (vmp.waiting) return;" in rt[rt.index("static void vm_frame(pm_t *m)"):]
+    # the holder's switch starts it, before the game handles the shot
+    sw = mods[mods.index("static void on_switch(int si)"):]
+    assert sw.index("vm_ball_came(si)") < sw.index("if (vmp_on_any()) return;")
+    fin = rt[rt.index("static void vm_finish(const char *why, int outside)"):]
+    assert fin.index("if (vmp.waiting)") < fin.index("vm_say_end(why);")
+    assert "not played - %s while it waited for the ball" in fin
+
+
 # ------------------------------------------------------------------------------- every title's verdict, as shipped
 def _ports():
     d = os.path.join(EMU, "modes", "ports")

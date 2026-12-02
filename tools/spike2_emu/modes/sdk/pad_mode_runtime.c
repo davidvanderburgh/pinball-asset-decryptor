@@ -1051,6 +1051,17 @@ static const struct pm_mode *volatile sg_owner;
 static volatile int sg_hide;                 /* its buttons are hidden from the game (PM_SG_BUTTONS) */
 static volatile int sg_fl;                   /* its flippers are off (PM_SG_FLIPPERS) */
 static int sg_own_launch;                    /* launch_tick calls the game's launch itself (the buttons section) */
+/* PAD-1785: the mode that waits for the ball before its screen game (pm_screen_game(PM_SG_WHEN_HELD) with the ball in
+ * play), renewed by each of its calls: while it waits a ball that lands in the scoop is held for it (scoop_wrap) */
+static const struct pm_mode *volatile sg_wait_by;
+static volatile unsigned long sg_wait_at;
+#define SG_WAIT_FRESH_MS 3000ul               /* a wait not renewed this long is over (the mode stopped asking;
+                                              * a video mode's picture load comes between two asks) */
+static int sg_waits(void)
+{
+    const struct pm_mode *m = sg_wait_by;
+    return m && !sg_owner && runs_now(m) && pm_in_game() && pm_ms() - sg_wait_at < SG_WAIT_FRESH_MS;
+}
 static void end_launch_tick(void);           /* PAD-1715: a ball left in the lane as a challenge ends it */
 static unsigned sg_leave(const char *why);   /* gives all of it back */
 /* where m runs: -1 not running, 0 the base, above that a layer (its priority, then the later begun over) */
@@ -8799,19 +8810,23 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         pick_at = 0;
         return r;
     }
-    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner)   /* PAD-707: or the last one's finish */
-        return r;                                                                  /* PAD-1656: or a screen game */
+    if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
+        && !sg_waits())                                         /* PAD-1656: or a screen game; PAD-1785: or one waiting */
+        return r;
     t0 = pm_ms();
     scoop.until = t0 + (any_ours() ? scoop.hold_ms : SCOOP_MAX_MS);
+    if (!scoop.until) scoop.until = 1;
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
+    else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
     while (!scoop.release && pm_in_game() && pm_ms() - t0 < (sg_owner ? PM_SG_MAX_MS : SCOOP_MAX_MS)
-           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner)) {
-        if (sg_owner && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656: scoop_tick
-                                                                                         * must not drop it */
+           && ((scoop.hold_ms && any_ours() && pm_ms() < scoop.until) || (!running && finish_on()) || sg_owner
+               || sg_waits())) {
+        if ((sg_owner || sg_waits()) && scoop.until < pm_ms() + 1000ul) scoop.until = pm_ms() + 1000ul;   /* PAD-1656:
+                                                                                         * scoop_tick must not drop it */
         if (sg_owner) held_sg = 1;
         scoop_search_off();
         ((void (*)(unsigned))(unsigned long)fn("proc_sleep"))(1);
@@ -20932,20 +20947,57 @@ static unsigned sg_leave(const char *why)
     return bits;
 }
 
+/* PAD-1785: where the ball is (pad_mode.h pm_ball_held) */
+int pm_ball_held(void)
+{
+    int n = pm_balls_in_play(), lane = pm_ball_in_shooter_lane();
+    if (!pm_in_game()) return 0;
+    if (n >= 2) return 0;                    /* a multiball: the others roll */
+    if (scoop.until) return PM_HELD_SCOOP;
+    if (lane > 0) return PM_HELD_LANE;
+    if (lane < 0 && !(can & PM_CAN_SCOOP)) return -1;   /* the port can tell neither */
+    return 0;
+}
+
 unsigned pm_screen_game(int on)
 {
     const char *who = current && current->name ? current->name : "a mode", *no = 0;
     unsigned bits = PM_SG_CLOCK;
-    int hide;
-    if (!on) return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    int hide, held = 1;
+    if (!on) {
+        if (sg_wait_by == current) sg_wait_by = 0;
+        return sg_owner && sg_owner == current ? sg_leave("the mode left it") : 0u;
+    }
     if (sg_owner == current && current) return sg.bits;
     if (!no && sg_owner) no = "another mode of ours has it";
     if (!no && !runs_now(current)) no = "only a running mode may";
     if (!no && !pm_in_game()) no = "no game in play";
     if (!no && (og.tilted || ball_tilted())) no = "the ball is tilted";
     if (no) {
+        if (sg_wait_by == current) sg_wait_by = 0;
         say("screen game: %s asked for it - refused (%s)", who, no);
         return 0;
+    }
+    /* PAD-1785 (David's Godzilla LE: a mystery award started a video mode as the maser shot was made, the flippers went
+     * off with the ball rolling, it drained 2.8 s later and his game was over): asked for only when the ball is held,
+     * the flippers stay the player's while the ball is in play, a ball that lands in the scoop is held for it
+     * (scoop_wrap) and one in the shooter lane (a ball save's serve) begins it */
+    if (on == PM_SG_WHEN_HELD) {
+        held = pm_ball_held();
+        if (!held) {
+            if (sg_wait_by != current || pm_ms() - sg_wait_at >= SG_WAIT_FRESH_MS)
+                say("screen game: %s waits for the ball (%d in play, none held) - the flippers stay the player's; a "
+                    "ball that lands in the scoop is held for it, and it begins as one waits in the shooter lane", who,
+                    pm_balls_in_play());
+            sg_wait_by = current;
+            sg_wait_at = pm_ms();
+            return PM_SG_WAITING;
+        }
+        if (sg_wait_by == current)
+            say("screen game: %s waited %lu ms for the ball: it is %s", who, pm_ms() - sg_wait_at,
+                held == PM_HELD_SCOOP ? "held in the scoop" : held == PM_HELD_LANE ? "in the shooter lane"
+                : "where this game cannot tell");
+        sg_wait_by = 0;
     }
 #if PM_A64
     hide = n_in && edge_hooked;              /* PAD-1673: the 64-bit edge point's hider */

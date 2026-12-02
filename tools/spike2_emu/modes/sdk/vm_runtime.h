@@ -130,6 +130,7 @@ static vm_pay_table vmr_pt;
 static vm_pays vmr_py;
 static long long vmr_paid;
 static int vmr_asked, vmr_layer, vmr_len_pct = 100, vmr_save_said;
+static int vmr_waiting, vmr_wait_said;   /* PAD-1785: begun, waiting for the ball to be held */
 static unsigned vmr_ask_no;
 static unsigned long vmr_save_t;
 static int32_t vmr_len0[VM_MAX_PHASES];
@@ -265,7 +266,9 @@ static void vmr_finish(const char *why)
     /* PAD-1669: what the play cost, for the editor's budget meter (the minute lines miss a play under a minute) */
     pm_log("vm %s: the play: %lu steps, %lu dropped by stalls, the largest draw list %lu entries", VM_FOLDER,
            vmr_steps, vmr_behind, vmr_max_n_all);
-    played = vmr_py.finished ? 1 : -1;
+    played = vmr_py.finished ? 1 : vmr_waiting ? 0 : -1;   /* PAD-1785: ended while it waited for the ball */
+    if (vmr_waiting) pm_log("vm %s: not played - it ended while it waited for the ball", VM_FOLDER);
+    vmr_waiting = 0;
     if (played > 0) vmr_pay_end();
     else vmr_pay_points();               /* cut short: what it earned so far stays given; no floor */
     if (!vmr_asked && played > 0 && vmr_py.add_a_balls > 0) standalone_mb = 1 + vmr_py.add_a_balls;
@@ -353,6 +356,46 @@ static int vmr_next_level(void)
     return n < VM_LV_MAX - 1 ? n : VM_LV_MAX - 1;
 }
 
+/* PAD-1785 (David's Godzilla LE: a mystery award from the flashing maser shot started Titan Clash at once, the flippers
+ * went off with the ball rolling, it drained 2.8 s later and ended his game before the play was seen): the play waits
+ * for the ball. Until it is held - in the scoop (held for us as it lands) or the shooter lane (a ball save's serve) -
+ * the flippers and buttons stay the player's, the game plays on, and a ball save of ours is kept up, so a drain is
+ * served back to the lane and the play begins there. Then the screen game, the engine's clock and its sound. */
+static void vmr_save_renew(unsigned long now)
+{
+    if (pm_balls_in_play() >= 2) return; /* the game's multiball: a save of ours would keep it going */
+    if (!vmr_save_t || now - vmr_save_t >= VMR_SAVE_EVERY_MS) {   /* PAD-1668: a drain by accident is served back */
+        int ok = pm_ball_save(VMR_SAVE_S);
+        vmr_save_t = now ? now : 1;
+        if (!ok && !vmr_save_said++) pm_log("vm %s: no ball save on this game: a ball that drains ends it", VM_FOLDER);
+    }
+}
+
+/* 1 = the play has the screen (or the game would not wait, and it plays on under the mode) */
+static int vmr_try_go(void)
+{
+    unsigned bits = pm_screen_game(PM_SG_WHEN_HELD);
+    unsigned long now = pm_ms();
+    int held;
+    if (bits == PM_SG_WAITING) {
+        if (!vmr_wait_said++)
+            pm_log("vm %s: waits for the ball (it is in play): the flippers stay the player's until it lands in the "
+                   "scoop or waits in the shooter lane", VM_FOLDER);
+        return 0;
+    }
+    vmr_waiting = 0;
+    vmr_sg_bits = (int)bits;
+    if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
+    held = pm_ball_held();
+    pm_log("vm %s: the play starts %lu ms after it began - screen game bits 0x%x, the ball %s", VM_FOLDER,
+           now - vmr_began, vmr_sg_bits, held == PM_HELD_SCOOP ? "held in the scoop"
+           : held == PM_HELD_LANE ? "in the shooter lane" : held < 0 ? "where this game cannot tell" : "in play");
+    vm_sound_start(&vmr_snd);
+    vmr_began = vmr_t0 = vmr_stat_t = now;   /* the pictures' wait and the clock from here */
+    vmr_pay_points();                    /* its start_score */
+    return 1;
+}
+
 /* 1 = begun. mult: the multiplier passed in (1 none). asked: another mode of ours asked (it runs over it, a layer) */
 static int vmr_begin(const char *why, int mult, int asked)
 {
@@ -388,8 +431,11 @@ static int vmr_begin(const char *why, int mult, int asked)
     if (vmr_act == PM_BTN_START)
         pm_log("vm %s: this cabinet has no Action button: Start plays its part", VM_FOLDER);
     vmr_svc0 = pm_service_presses();
-    vmr_sg_bits = (int)pm_screen_game(1);
-    if (!vmr_sg_bits) pm_log("vm %s: the game would not wait (no screen game): it plays on under the mode", VM_FOLDER);
+    vmr_sg_bits = 0;
+    /* PAD-1785: asked first: a ball held now gets the screen game at once (it is safe); one in play starts the wait, so a
+     * ball that settles in the scoop while the pictures load is held. The pictures then load with the flippers still
+     * the player's (30 MB took 2.15 s on David's Godzilla), and the play itself starts in vmr_try_go. */
+    pm_screen_game(PM_SG_WHEN_HELD);
     vmr_set = pm_gfx_load(VM_FOLDER ".padgfx");
     for (i = 0; i < VMR_ATLAS_MAX; i++) vmr_handle[i] = 0;
     if (vmr_set) {
@@ -417,23 +463,22 @@ static int vmr_begin(const char *why, int mult, int asked)
     vm_start(&vmr_e, (uint32_t)seed, (int32_t)level);
     vm_pays_begin(&vmr_py, &vmr_pt, mult, (int32_t)level, vmr_e.doc.sps);
     vmr_paid = 0;
-    vmr_save_t = 0; vmr_save_said = 0;
-    vm_sound_start(&vmr_snd);
+    vmr_save_t = 0; vmr_save_said = 0; vmr_wait_said = 0;
     vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0;
     vmr_steps = 0; vmr_behind = 0; vmr_max_n_all = 0;
     vmr_clip = -1; vmr_clip_ours = 0; vmr_last_in = 0; vmr_nchg = 0;
     vmr_began = vmr_t0 = vmr_stat_t = pm_ms();
     vmr_stat_steps = 0; vmr_stat_max_n = 0;
-    pm_log("vm %s: begins (%s) - %s, seed %ld level %ld, %d phase(s), %d picture(s), %d font(s), %s; "
-           "screen game bits 0x%x; %s", VM_FOLDER, why, VM_TITLE, seed, level, (int)vmr_e.doc.nphase, (int)vmr_e.doc.npic,
-           (int)vmr_e.doc.nfont, vmr_set ? (missing ? "SOME MISSING from the set" : "every one in the set") : "NO picture set",
-           vmr_sg_bits,
+    pm_log("vm %s: begins (%s) - %s, seed %ld level %ld, %d phase(s), %d picture(s), %d font(s), %s; %s", VM_FOLDER,
+           why, VM_TITLE, seed, level, (int)vmr_e.doc.nphase, (int)vmr_e.doc.npic, (int)vmr_e.doc.nfont,
+           vmr_set ? (missing ? "SOME MISSING from the set" : "every one in the set") : "NO picture set",
            vmr_replay ? "buttons from the replay" : "the cabinet's buttons");
     if (vmr_replay) pm_log("vm %s: replay of %lu steps, %d hold(s)", VM_FOLDER, vmr_nrec, vmr_nhold);
     pm_log("vm %s: %s; pays %s (x%d in), the phases' clocks at %d%%", VM_FOLDER,
            layer ? "runs as a layer over the mode of ours running (it stands still under it)" : "runs as the mode of ours",
            VM_NPAYS ? "as its document says" : "its score", vmr_py.mult, vmr_len_pct);
-    vmr_pay_points();                    /* its start_score */
+    vmr_waiting = 1;
+    vmr_try_go();
     return 1;
 }
 
@@ -557,6 +602,10 @@ static void vmr_tick(void)
     if (!pm_running()) { vmr_finish("the game ended the mode"); return; }
     if (!pm_in_game()) { vmr_finish("the game is over"); return; }
     if (pm_service_presses() != vmr_svc0) { vmr_finish("the service menu was opened"); return; }
+    if (vmr_waiting) {                    /* PAD-1785: the ball first */
+        vmr_save_renew(pm_ms());
+        if (!vmr_try_go()) return;
+    }
     if (vmr_sg_bits && !pm_screen_game_on()) { vmr_finish("the game took its wait back (a tilt, the ball's end or the cap)"); return; }
     if (!vmr_pics_ready) {
         now = pm_ms();                    /* the play may have begun on this very tick */
@@ -590,11 +639,7 @@ static void vmr_tick(void)
         vmr_events();
     }
     vmr_pay_points();
-    if (!vmr_save_t || now - vmr_save_t >= VMR_SAVE_EVERY_MS) {   /* PAD-1668: a drain by accident is served back */
-        int ok = pm_ball_save(VMR_SAVE_S);
-        vmr_save_t = now ? now : 1;
-        if (!ok && !vmr_save_said++) pm_log("vm %s: no ball save on this game: a ball that drains ends it", VM_FOLDER);
-    }
+    vmr_save_renew(now);
     if (vmr_steps + VMR_STEPS_PER_TICK < due && !vmr_held) {     /* far behind (a stall): the clock is not owed */
         vmr_behind += due - vmr_steps;
         vmr_t0 = now - vmr_steps * 1000ul / 60ul;

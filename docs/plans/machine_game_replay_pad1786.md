@@ -1,8 +1,8 @@
 # Replay a game played on the machine (PAD-1786)
 
 David, 2026-12-01: a game played on the machine should be playable again in the emulator, from the logs Grab
-logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_replay_pad1804.md`). JJP
-(blocked under PAD-1355) and Spooky are follow-ups.
+logs brings back. Stern Spike 2 here; Spike 3 came with PAD-1804 (`spike3_game_replay_pad1804.md`), Jersey
+Jack with PAD-1805 (below). Spooky is a follow-up.
 
 ## The pieces
 
@@ -57,3 +57,25 @@ copied log grew from 7,079 to 8,030 bytes over the game; `shift` put the machine
 replay's own trace says it started. The view showed nothing to compare, then the replay's first line (14.2 s, a tilt
 warning the machine only logged at 43 s), then the two matching at 2 lines from 47.8 s, then the replay's extra lines
 from 71.5 s, as the end check says. A difference younger than 1.5 s is not called a parting yet (`LIVE_SETTLE_MS`).
+
+## Jersey Jack (PAD-1805)
+
+| Part | Where | What |
+|---|---|---|
+| Recorder | `tools/jjp_emu/jjp_trace.c` (in jjpmodes.c) | A thread of the runtime samples every `switch_table` entry's live byte (+62) every 2 ms and the game's getters (`jjpe_state_get`, `game_flow_get_ball_in_play`, player up, scores). Same lines as Spike 2 plus `[swmap]`. `/jjpe/temp/pad_input_trace.log`. |
+| Grab logs | `core/machine_care.py` | Takes the trace (the `/jjpe/temp/*.log*` glob), the mode card's build.json, padmode.txt and `perm.tar`. |
+| Converter | `core/machine_replay.py` | `read_logs` knows a JJP zip by its `jjpe/` names; `jjp_iso_candidates`, `build_jjp_recording` (run.json, perm/, switches.log, machine_mode.log). |
+| Rig | `tools/jjp_emu/jjpreplayrun.sh`, `jjpreplay.py`, `run_game.sh` (`JJP_PERM_SEED`) | Boot hidden and muted with the machine's perm, wait for attract, lay the switches down, drop coins, feed in real time, put the rig's perm back. |
+| App | `webui/emulate_jjp_replay.py`, `static/js/tabs/emulate_jjp.js` | Emulate tab (Jersey Jack), card "Replay a machine game": zip, game, ISO, Start replay, Stop, then the two mode logs side by side. |
+
+Why sampling and not a hook: the game's code is Sentinel-encrypted, so its input read cannot be patched; the
+Switch objects' live byte is what the board reported (296 switches compared against the rig's input frame, all in
+`SwitchShm.set_switch`'s sense with no inverted set). Why 1x only: the JJP game runs at the PC's clock; the rig has
+no game clock to speed up or pause.
+
+Proven on the rig, 2026-12-02: a real 3-ball Wonka 03.03 game recorded with the runtime's recorder, packed as Grab
+logs packs it, and replayed through the card to its game over: 25,760 against the machine's 25,780, ball 1 the same,
+13 of 15 game events the same. That run set three rules: a ball is in play only with the flag set AND the game in its
+ball-in-play state (Wonka keeps the flag from the first ball to the last); attract is the state the game's attract
+hook names, never the 25 s boot state; the feeder waits 30 s in attract (Wonka takes no coins sooner) and up to
+4 min for the game over (match and high scores come first).

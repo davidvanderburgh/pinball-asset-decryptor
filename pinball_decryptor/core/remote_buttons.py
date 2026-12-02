@@ -191,7 +191,7 @@ def shim_bytes():
 
 #: PAD-1787: the flight recorder's file as the app ships it (resources/remote/pad-rec.c, build_rec.sh)
 REC = RESOURCES / 'pad-rec.so'
-REC_SHA256 = 'eed8145c040e92efe8d3534da57e4eccf059a3857a4641195c1d8f22a4d09e7d'
+REC_SHA256 = 'beae704cb15a7a3d85d92696be4f7cf1c881a6f23aee849b562a9383e100ed7b'
 
 
 def rec_bytes():

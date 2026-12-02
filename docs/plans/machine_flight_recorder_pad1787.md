@@ -114,8 +114,8 @@ trace has rotated out. When both hold the same game, the record's copy is used.
   mode.log's ms in `b`). A switch is closed when its level equals polarity bit 4, the rule the trace uses.
 - Older builds whose switch records are 44 bytes get no map; their games still come from the text trace.
 - PAD-1808's NVRAM-chip hooks took the next `read`/`open` with `dlsym(RTLD_NEXT)` from pad_mode.so, which skips
-  pad-rec.so (loaded earlier). With PAD's modes on, the recorder saw no bus and wrote nothing. `chip_next_def` now
-  takes the definition from the libraries between the program and the runtime, so pad-rec.so sits in the chain.
+  pad-rec.so (loaded earlier). With PAD's modes on, the recorder saw no bus and wrote nothing. PAD-1802 fixed it
+  first: the hooks now call the recorder's own `pad_rec_open`, `pad_rec_read`, ... when it is loaded.
 - Proven on the rig: Godzilla LE 1.16 and Iron Maiden LE 1.18, the record's game matches the runtime's own trace
   edge for edge (78 and 80 edges), with the same closed set, ball ends and game over.
 

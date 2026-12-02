@@ -386,6 +386,12 @@ static void vm_install(void)
             vm_act_held = (int (*)(void))sym(!strcmp(v->action, "dswitch_start") ? "_Z28jjpe_is_start_button_pressedv"
                                                                                  : "_Z29jjpe_is_action_button_pressedv");
     }
+    /* PAD-1800: every ball place's switch wrapped too (below, with the shots), or a play waiting for its ball never
+     * sees it land in a holder no mode names as a shot (vm_ball_came is called from on_switch, wrapped switches only).
+     * Not the game's own places (system_*, the trough): a drain or a ball in the shooter lane is no place to play from */
+    for (int i = 0; i < vm_nholders; i++)
+        if (*vm_holders[i].sw && strncmp(vm_holders[i].name, "system_", 7) && !strstr(vm_holders[i].name, "trough"))
+            sw_index(vm_holders[i].sw);
     char hl[600] = ""; size_t o = 0;
     for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
         o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", i ? ", " : "", vm_holders[i].name,

@@ -313,7 +313,8 @@ int main(int argc, char **argv)
 
 def _section():
     src = RUNTIME.read_text(encoding="utf-8")
-    return src[src.index("/* ---- moving pictures on the glass (PAD-1655)"):]
+    src = src[src.index("/* ---- moving pictures on the glass (PAD-1655)"):]
+    return src[:src.index("/* ---- PAD-1789: the health numbers")]   # the section after it is not the drawing's
 
 
 @pytest.fixture(scope="module")

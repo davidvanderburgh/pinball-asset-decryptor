@@ -797,6 +797,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "video_mode") || !strcmp(k, "video_hold")) vmj_key(m, k, v);   /* PAD-1674 */
     else if (!strcmp(k, "ingame_state")) { ingame_state = (int)num(v); ingame_explicit = 1; }
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
+    else if (!strcmp(k, "input_trace")) { }                   /* PAD-1805: read by jjp_trace.c's own thread */
     else if (!strcmp(k, "background_modes")) {
         background_explicit = 1;
         snprintf(background_names, sizeof background_names, " %s ", v);
@@ -3951,7 +3952,8 @@ static unsigned gt_first;                  /* bit p: player p's first ball had i
 static volatile int attract_st = -1;       /* the game's state in attract (its HookAttractModeStart_) */
 static int (*btn_l)(void), (*btn_r)(void);
 
-static int hk_attract(void *a) { (void)a; if (state_get) attract_st = state_get(); return 0; }
+static volatile int attract_hooked;         /* the hook has fired: attract_st is the game's word (PAD-1805) */
+static int hk_attract(void *a) { (void)a; if (state_get) { attract_st = state_get(); attract_hooked = 1; } return 0; }
 static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the service menu - no menu of ours until attract"); return 0; }
 
 static void menu_frame(void)
@@ -5233,6 +5235,7 @@ static void gs_frame(void)
 }
 
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
+#include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
 
 void al_flip_display(void)
 {
@@ -5530,4 +5533,6 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     if (getenv("JJP_MODS_SELFTEST")) selftest();
     pthread_t t;
     if (pthread_create(&t, NULL, installer, NULL) == 0) pthread_detach(t);
+    /* PAD-1805: the input trace runs with or without modes */
+    if (pthread_create(&t, NULL, tr_thread, NULL) == 0) pthread_detach(t);
 }

@@ -292,6 +292,8 @@ class Modes:
     #: mode 2's own file 3 in turn)
     eqs: dict = field(default_factory=dict)
     attract: list = field(default_factory=list)    # PAD-641: [file 1, file 2, ...]
+    #: PAD-1781: each of them's own EQ (core.audio_eq, compact): {k: eq}, k its place in the list (1..)
+    attract_eqs: dict = field(default_factory=dict)
     #: PAD-641 round 2: at least this many seconds from one of them to the next (0: any time)
     attract_gap: int = 0
     #: PAD-641: the carrier's slot the attract files are built on (a build sets it; never saved)
@@ -304,10 +306,12 @@ class Modes:
     #: PAD-685: the jukebox's songs' audio files and the slot they are made like (a build sets them
     #: from :mod:`.jukebox`; never saved here)
     jukebox: list = field(default_factory=list)
+    #: PAD-1781: each song's own EQ, in the order of :attr:`jukebox` (a build sets it; never saved here)
+    juke_eqs: list = field(default_factory=list)
     juke_rel: str = ""
     #: PAD-685: the build's jukebox: ``{"box": jukebox.Jukebox, "prof": profile}`` (never saved)
     juke_plan: dict = field(default_factory=dict)
-    #: PAD-945: sounds on shots in the game's modes: ``[{"mode", "mode_name", "switch",
+    #: PAD-945: sounds on shots in the game's modes (PAD-1781: a row's own EQ is its ``"eq"``): ``[{"mode", "mode_name", "switch",
     #: "switch_name", "file"}, ...]``
     shots: list = field(default_factory=list)
     #: PAD-945: the carrier's slot the files are built on, and the build's carrier ``{"request",
@@ -418,7 +422,17 @@ class Modes:
 
     def eq(self, rel, mode):
         """PAD-1774: mode *mode*'s file's own EQ settings for slot *rel* (``{}``: none). A music mode's
-        file, a file in turn and a music mode's own file in turn can have one."""
+        file, a file in turn and a music mode's own file in turn can have one; PAD-1781: so can a flipper
+        sound in attract, a sound on a shot and a jukebox song, kept with the file (they have no slot of
+        their own until a build picks their carrier)."""
+        if is_juke(mode):
+            k = int(mode) - JUKE_BASE
+            return dict(self.juke_eqs[k - 1] or {}) if 1 <= k <= len(self.juke_eqs) else {}
+        if is_shot(mode):
+            k = shot_of(mode)
+            return dict(self.shots[k - 1].get("eq") or {}) if 1 <= k <= len(self.shots) else {}
+        if is_attract(mode):
+            return dict(self.attract_eqs.get(attract_of(mode)) or {})
         k = eq_key(mode)
         return dict((self.eqs.get(rel) or {}).get(k) or {}) if k else {}
 
@@ -828,6 +842,31 @@ def clean_eqs(modes, raw):
     return out
 
 
+def clean_eq(raw):
+    """PAD-1781: one file's EQ as kept: compact (only what differs from no EQ), ``{}`` for none or junk."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    from ...core import audio_eq
+    try:
+        return audio_eq.compact(raw) or {}
+    except Exception:                                   # noqa: BLE001 - junk: no EQ
+        return {}
+
+
+def clean_attract_eqs(raw, n):
+    """PAD-1781: the flipper sounds' EQs as kept, ``{k: eq}`` for k in 1..*n* (the files there are)."""
+    out = {}
+    for k, v in (raw.items() if isinstance(raw, dict) else ()):
+        try:
+            k = int(k)
+        except (TypeError, ValueError):
+            continue
+        eq = clean_eq(v)
+        if 1 <= k <= n and eq:
+            out[k] = eq
+    return out
+
+
 def clean_level(v):
     """A loudness offset as kept: whole dB within :data:`LEVEL_MAX`, ``None`` for 0 or junk."""
     try:
@@ -929,6 +968,7 @@ def clean(raw):
     if isinstance(attract, (list, tuple)):
         out.attract = [f for f in attract if isinstance(f, str) and f.strip()][:ATTRACT_MAX]
     out.attract_gap = clean_gap(raw.get("attract_gap")) if out.attract else 0
+    out.attract_eqs = clean_attract_eqs(raw.get("attract_eqs"), len(out.attract))   # PAD-1781
     out.shots = clean_shots(raw.get("shots"))
     out.eqs = clean_eqs(out, raw.get("eqs"))           # PAD-1774
     levels = raw.get("levels")
@@ -984,6 +1024,9 @@ def to_json(modes):
         out["attract"] = list(modes.attract)
         if modes.attract_gap:
             out["attract_gap"] = int(modes.attract_gap)
+        aq = clean_attract_eqs(modes.attract_eqs, len(modes.attract))       # PAD-1781
+        if aq:
+            out["attract_eqs"] = {str(k): v for k, v in sorted(aq.items())}
     if modes.shots:
         out["shots"] = [dict(r) for r in modes.shots]
     if modes.levels is not None:
@@ -1018,6 +1061,9 @@ def clean_shots(raw):
                "switch": sw, "switch_name": _rec_word(r.get("switch_name")) or "switch %d" % sw, "file": f}
         if lit:
             row["lit"] = lit
+        eq = clean_eq(r.get("eq"))                      # PAD-1781: its own EQ
+        if eq:
+            row["eq"] = eq
         out.append(row)
         if len(out) >= SHOT_MAX:
             break

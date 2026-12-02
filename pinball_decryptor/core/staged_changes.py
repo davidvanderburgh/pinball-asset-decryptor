@@ -343,6 +343,15 @@ def _carried_eqs(raw, slots):
     return out
 
 
+def _carried_attract_eqs(raw, n):
+    """PAD-1781: the flipper sounds' EQs in *raw* (``{"k": eq}``) for files 1..*n*."""
+    out = {}
+    for k, v in (raw.items() if isinstance(raw, dict) else ()):
+        if str(k).isdigit() and 1 <= int(k) <= n and isinstance(v, dict) and v:
+            out[str(int(k))] = dict(v)
+    return out
+
+
 def sound_modes_of(data):
     """The music modes record in sidecar *data* as the mod routes carry it:
     ``{"names", "slots", "levels"}`` with every slot's files (and PAD-638
@@ -439,6 +448,9 @@ def sound_modes_of(data):
         out["attract"] = attract
         if raw.get("attract_gap"):
             out["attract_gap"] = raw["attract_gap"]      # PAD-641 round 2
+        aq = _carried_attract_eqs(raw.get("attract_eqs"), len(attract))   # PAD-1781
+        if aq:
+            out["attract_eqs"] = aq
     if shots:
         out["shots"] = shots
     return out
@@ -511,9 +523,11 @@ def merge_sound_modes(data, rec):
             names[i] = name
     # PAD-641: the record's flipper sounds in attract, when it has any, in place of these
     attract, gap = list(here.get("attract") or []), here.get("attract_gap")
+    attract_eqs = here.get("attract_eqs")               # PAD-1781: their EQs go with them
     if rec.get("attract"):
         attract = [f for f in rec["attract"] if isinstance(f, str) and f.strip()]
         gap = rec.get("attract_gap")
+        attract_eqs = rec.get("attract_eqs")
         n += 1
     # PAD-945: the record's sounds on the shots of the game's modes, when it has any, in place of these
     shots = list(here.get("shots") or [])
@@ -586,6 +600,9 @@ def merge_sound_modes(data, rec):
         out["attract"] = attract
         if gap:
             out["attract_gap"] = gap
+        aq = _carried_attract_eqs(attract_eqs, len(attract))       # PAD-1781
+        if aq:
+            out["attract_eqs"] = aq
     if shots:
         out["shots"] = shots
     data[SOUND_MODES_KEY] = out

@@ -284,6 +284,12 @@ static int message_borrow(unsigned id, unsigned idx, const char *words)
 { printf("BORROW %u '%s'\n", idx, words); return 1; }
 void pm_message_restore(unsigned id) { printf("RESTORE %u\n", id & 0x7fffffffu); }
 unsigned long pm_ms(void) { return now_ms; }
+/* PAD-1834: the game's game_start (0) and game_over (1) events, counted; no_events = a port that names none */
+static unsigned ev_counts[2];
+static int no_events;
+int pm_event(const char *n)
+{ return no_events ? -1 : !strcmp(n, "game_start") ? 0 : !strcmp(n, "game_over") ? 1 : -1; }
+static unsigned event_count(int id) { return id >= 0 && id < 2 ? ev_counts[id] : 0; }
 int pm_in_game(void) { return in_game; }
 unsigned pm_player(void) { return up; }
 long pm_port_value(const char *n, long fb)
@@ -416,7 +422,11 @@ int main(int argc, char **argv)
         else if (!strcmp(c, "held")) held = 1;
         else if (!strcmp(c, "nocallouts")) no_callouts = 1;
         else if (!strcmp(c, "nope")) nope = 1;
-        else if (!strcmp(c, "gameover")) in_game = 0;
+        else if (!strcmp(c, "gameover")) { in_game = 0; ev_counts[1]++; }
+        else if (!strcmp(c, "newgame")) { in_game = 1; ev_counts[0]++; }
+        else if (!strcmp(c, "tilt")) in_game = 0;            /* PAD-1834: a tilted ball: out of play, the same game */
+        else if (!strcmp(c, "inplay")) in_game = 1;
+        else if (!strcmp(c, "noevents")) no_events = 1;
         else if (!strcmp(c, "rematch")) rematch_line = atol(argv[++k]);
         else if (!strcmp(c, "city")) city_now = (unsigned)atoi(argv[++k]);
         else if (!strcmp(c, "holds")) held_ids[up - 1] = (unsigned)atoi(argv[++k]);
@@ -717,6 +727,20 @@ def test_a_lost_monster_comes_back_at_the_city_pick(tmp_path):
     tail = out.split("battle lost")[1]
     assert "KAMACURAS plays again (the city pick: the battle player lost)" in tail
     assert "RESUME 1" in tail and "RESUME 0" in tail                # in Biollante's place: Biollante's own replays
+
+
+def test_a_lost_monster_survives_a_tilt_and_goes_at_the_games_end(tmp_path):
+    # PAD-1834, David's Godzilla: KUMONGA lost on a tilted ball; the tilt dropped in_game for 8 s in the same game,
+    # the monster was forgotten and the next lit scoop played Biollante's own battle
+    base = (*THREE, "tick", "open", 0, *(["right"] * 3), "gamepick", "lost")
+    out = menu(tmp_path, *base, "tilt", "tick", "tick", "inplay", "tick", "resume", 1)
+    assert "KAMACURAS plays again (the city pick: the battle player lost)" in out.split("battle lost")[1]
+    out = menu(tmp_path, *base, "gameover", "tick", "newgame", "tick", "resume", 1)
+    assert "RESUME 0" in out.split("battle lost")[1]                   # a new game: the place's own battle
+    out = menu(tmp_path, *base, "newgame", "tick", "resume", 1)        # a game reset with no game_over
+    assert "RESUME 0" in out.split("battle lost")[1]
+    out = menu(tmp_path, "noevents", *base, "tilt", "tick", "inplay", "tick", "resume", 1)
+    assert "RESUME 0" in out.split("battle lost")[1]                   # no game events: out of play is the end, as before
 
 
 def test_a_won_monster_does_not_come_back(tmp_path):

@@ -14,6 +14,8 @@
  *   Pinotaur (Halloween, Ultraman): 0x3C <op> <len> <args>, len = 0x81 + 2 x args. Fires: 23 pulse, 18 patter on (its
  *           second arg not 0); the coil is the first arg.
  *
+ * It also counts what goes to and comes from the board for the machine's health files (PAD-1796, padvm_health.h).
+ *
  * Exported for PadModes.cs: pad_gate(on), pad_gate_dropped(), pad_gate_coils(coils, counts, cap), pad_gate_holder(),
  * pad_gate_kick(coil).
  */
@@ -37,23 +39,41 @@ static unsigned char gate_last[GATE_COILS][GATE_MSG];
 static int gate_last_n[GATE_COILS];
 static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static const signed char WARDEN_ARGS[256] = {
-    [128] = 2, [129] = 1, [130] = 1, [131] = 2, [132] = 2, [133] = 1, [136] = 1, [137] = 0, [138] = 0,
-    [139] = 0, [140] = 0, [142] = 0, [143] = 5, [144] = 4, [145] = 0, [146] = 3, [147] = 0, [148] = 2,
-    [149] = 3, [150] = 0, [151] = 0, [152] = 1, [153] = 2, [154] = 2, [155] = 1, [156] = 1, [157] = 3,
-    [159] = 2, [160] = 3, [161] = 2, [163] = 2, [164] = 2, [165] = 2, [166] = 3, [167] = 3, [168] = 1,
-    [169] = 1, [170] = 1, [171] = 4, [172] = 1, [173] = 4, [174] = 1, [175] = 3, [176] = 2, [177] = 3,
-    [178] = 2, [179] = 2, [180] = 3, [181] = 2, [182] = 4, [183] = 4, [184] = 3, [185] = 3, [186] = 1,
-    [187] = 1, [188] = 1, [189] = 2, [190] = 1, [191] = 3, [192] = 3, [193] = 3, [194] = 4, [195] = 4,
-    [196] = 3, [197] = 3, [198] = 5, [199] = 5, [200] = 1, [201] = 0, [205] = 1, [206] = 1, [207] = 1,
-    [208] = 4, [209] = 4, [210] = 4, [211] = 0, [212] = 0, [213] = 0, [214] = 0, [215] = 0, [216] = 0,
-    [217] = 0, [218] = 5, [219] = 5, [224] = 6,
-};
-static int warden_known(unsigned op)
+/* PAD-1796: what goes to and comes from the board counted (padvm_health.h, ph_spk_out/ph_spk_in).  The board's fd is
+ * the tty the game's first board message goes to; inside our write_serial/read_serial the libc call under it is not
+ * counted again. */
+static ssize_t (*real_read)(int, void *, size_t);
+static int (*real_close)(int);
+static int (*real_read_serial)(int, unsigned char *, int, int);
+static __thread int pad_in_serial;
+static volatile int pad_board_fd = -1;
+
+static void pad_count_out(int fd, const void *b, ssize_t n)
 {
-    return op >= 128 && (WARDEN_ARGS[op] > 0 || op == 137 || op == 138 || op == 139 || op == 140 || op == 142 ||
-                         op == 145 || op == 147 || op == 150 || op == 151 || op == 201 || (op >= 211 && op <= 217));
+    if (pad_in_serial || fd <= 2 || n <= 0 || ph_t0 < 0) return;
+    if (fd != pad_board_fd) {
+        unsigned char c = *(const unsigned char *)b;
+        if ((c != 0x3E && c != 0x3C) || !isatty(fd)) return;
+        pad_board_fd = fd;
+    }
+    ph_spk_out(fd, b, (size_t)n);
 }
+
+static void pad_count_in(int fd, const void *b, ssize_t n)
+{
+    if (!pad_in_serial && n > 0 && fd == pad_board_fd) ph_spk_in(fd, b, (long)n);
+}
+
+static int pad_real_serial(int fd, unsigned char *b, int off, int n, int timeout)
+{
+    pad_in_serial++;
+    int r = real_write_serial(fd, b, off, n, timeout);
+    pad_in_serial--;
+    return r;
+}
+
+#define WARDEN_ARGS ph_warden_args                /* padvm_health.h */
+#define warden_known ph_warden_known
 static int warden_fires(const unsigned char *m)
 {
     unsigned op = m[1];
@@ -109,8 +129,9 @@ static ssize_t gate_write(int fd, const void *buf, size_t n, int via_serial)
     if (k == n) return -2;                              /* nothing dropped: the bytes go as they came */
     gate_fd = fd;
     if (k) {
-        ssize_t w = via_serial ? real_write_serial(fd, tmp, 0, (int)k, 1000) : real_write(fd, tmp, k);
+        ssize_t w = via_serial ? pad_real_serial(fd, tmp, 0, (int)k, 1000) : real_write(fd, tmp, k);
         if (w < 0) return w;
+        pad_count_out(fd, tmp, w);
     }
     return (ssize_t)n;                                  /* the game is told all of it went */
 }
@@ -122,7 +143,36 @@ __attribute__((visibility("default"))) ssize_t write(int fd, const void *buf, si
         ssize_t r = gate_write(fd, buf, n, 0);
         if (r != -2) return r;
     }
-    return real_write(fd, buf, n);
+    ssize_t w = real_write(fd, buf, n);
+    pad_count_out(fd, buf, w);
+    return w;
+}
+
+__attribute__((visibility("default"))) ssize_t read(int fd, void *buf, size_t n)
+{
+    if (!real_read) real_read = (ssize_t (*)(int, void *, size_t))dlsym(RTLD_NEXT, "read");
+    ssize_t r = real_read(fd, buf, n);
+    if (fd == pad_board_fd) pad_count_in(fd, buf, r);
+    return r;
+}
+
+__attribute__((visibility("default"))) int close(int fd)
+{
+    if (!real_close) real_close = (int (*)(int))dlsym(RTLD_NEXT, "close");
+    if (fd == pad_board_fd) pad_board_fd = -1;
+    return real_close(fd);
+}
+
+/* Mono's SerialPort reads through this on a dllmap title */
+__attribute__((visibility("default"))) int read_serial(int fd, unsigned char *buf, int off, int count)
+{
+    if (!real_read_serial) real_read_serial = (int (*)(int, unsigned char *, int, int))dlsym(RTLD_NEXT, "read_serial");
+    if (!real_read_serial) { errno = ENOSYS; return -1; }
+    pad_in_serial++;
+    int r = real_read_serial(fd, buf, off, count);
+    pad_in_serial--;
+    if (r > 0 && fd == pad_board_fd) pad_count_in(fd, buf + off, r);
+    return r;
 }
 
 /* Mono's SerialPort on a dllmap title calls this through our library (the real one beside the game is NEEDED) */
@@ -135,7 +185,9 @@ __attribute__((visibility("default"))) int write_serial(int fd, unsigned char *b
         ssize_t r = gate_write(fd, buf + off, (size_t)count, 1);
         if (r != -2) return (int)r;
     }
-    return real_write_serial(fd, buf, off, count, timeout);
+    int w = pad_real_serial(fd, buf, off, count, timeout);
+    if (w > 0) pad_count_out(fd, buf + off, w);
+    return w;
 }
 
 __attribute__((visibility("default"))) void pad_gate(int on)
@@ -196,6 +248,7 @@ __attribute__((visibility("default"))) int pad_gate_kick(int coil)
     pthread_mutex_unlock(&gate_mu);
     if (n <= 0) return 0;
     ssize_t w = real_write(gate_fd, m, (size_t)n);
+    pad_count_out(gate_fd, m, w);
     plog("kick: coil %d's kept message (%d bytes) sent: %s", coil, n, w == n ? "went" : "FAILED");
     return w == n;
 }

@@ -791,6 +791,17 @@ then feeds every switch at the time the machine saw it. The JJP game runs at the
 1x and can only be stopped. The rig's own trace of the replay is then checked against the machine's mode log
 (`tools/jjp_emu/jjpreplayrun.sh`, `jjpreplay.py`).
 
+## Health counts and crash records (PAD-1796)
+
+The same thread keeps counts of the machine's health, with or without modes and with the trace on or off.
+
+- **`/jjpe/temp/pad_health.log`**, rewritten every minute and at each game's end: up time, games, balls, and how
+  often each switch went on and off and each coil fired (pulses and holds apart; stepper motors are left out).
+- **`/jjpe/temp/pad_crash.log`**: a `[start]` line each time the game starts, and a `[crash]` block when it dies
+  of a fatal signal: who sent it, where it hit, the game and ball, and the last 16 switch edges.
+
+Grab logs on the Network tab takes both.
+
 ## On a real machine
 
 Two ways in. Both put the same files in the game's root (`/jjpe/gen1/padmodes/`,

@@ -665,10 +665,23 @@ if [ "$PROG" = /games/game ] && [ "$(readlink "$R/games/game")" = pad/padmode/pa
         if [ -z "${PAD_S3_MODE_SO:-}" ] && [ -f "$R/games/pad/padmode/mode.so" ]; then
             PRELOAD="${PRELOAD:+$PRELOAD:}/games/pad/padmode/mode.so"
         fi
+        # PAD-1796: and the card's flight recorder FIRST, as the hook puts it
+        if [ -z "${PAD_S3_REC:-}" ] && [ -f "$R/games/pad/padmode/pad-rec.so" ]; then
+            PRELOAD="/games/pad/padmode/pad-rec.so${PRELOAD:+:$PRELOAD}"
+        fi
         echo "[s3run] card with modes: $PROG, the card's mode.so ${PAD_S3_MODE_SO:+not }preloaded (the hook's steps)"
     else
         echo "[s3run] card with modes: its hook (/games/$(readlink "$R/games/game")) starts the game"
     fi
+fi
+# PAD-1796: PAD_S3_REC=<host .so> (resources/remote/pad-rec64.so) - the machine's flight recorder, preloaded FIRST,
+# ahead of s3dev.so, so it sees the bridge and the SPI reads as the game makes them. It writes /dump/pad_flight and
+# /dump/pad_crashes (<slot>/connectivity.up/dump/) and /run/pad-rec.now, as on a machine.
+if [ -n "${PAD_S3_REC:-}" ]; then
+    [ -f "$PAD_S3_REC" ] || { echo "[s3run] PAD_S3_REC $PAD_S3_REC: no such file" >&2; exit 1; }
+    mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_REC" "$R/usr/lib/pad/pad-rec.so"
+    PRELOAD="/usr/lib/pad/pad-rec.so${PRELOAD:+:$PRELOAD}"
+    echo "[s3run] flight recorder: $PAD_S3_REC preloaded first"
 fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"

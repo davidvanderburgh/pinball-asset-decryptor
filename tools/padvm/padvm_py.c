@@ -7,6 +7,11 @@
  * the interpreter's lock and runs $PADVM_DIR/padvm_proc.py in the game's own interpreter, once. Everything else - the
  * buttons, the flippers, the ball, the play, the picture, the score - is that Python file's (tools/padvm/padvm_proc.py),
  * through the game's own procgame objects. It never fails the game: no folder, no file, no interpreter = nothing.
+ *
+ * PAD-1796: it also keeps the machine's health counts and crash records (padvm_health.h, the same files as the other
+ * makers' runtimes). padvm_proc.py feeds it through ctypes: padvm_health_init once, padvm_health_switch with every
+ * switch event procgame hands the game, padvm_health_coil with every coil the game fires, padvm_health_error with an
+ * error nothing in the game caught. American Pinball's machine loads this file with ctypes for that alone.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -14,8 +19,85 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <time.h>
 
 #define HOOK __attribute__((visibility("default")))
+
+/* ------------------------------------------------------------------------ PAD-1796: health counts, crash records */
+static char say_path[720];
+static void say(const char *fmt, ...)
+{
+    char line[600];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "padvm: %s\n", line);
+    FILE *f = say_path[0] ? fopen(say_path, "a") : NULL;
+    if (f) { fprintf(f, "%s\n", line); fclose(f); }
+}
+
+static double now_s(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+#include "padvm_health.h"
+
+HOOK void padvm_health_init(const char *dir)
+{
+    if (!dir || !*dir || ph_t0 >= 0) return;
+    snprintf(say_path, sizeof say_path, "%s/padvm.log", dir);
+    ph_init(dir);
+}
+
+/* procgame hands the game edges (a switch closed or opened): each one counts */
+HOOK void padvm_health_switch(int sw, int on)
+{
+    if (ph_t0 < 0 || sw < 0 || sw >= PH_NSW) return;
+    pthread_mutex_lock(&ph_mx);
+    ph_seen[sw] = 1;
+    ph_lv[sw] = (unsigned char)!on;
+    ph_switch(sw, on ? 1 : 0);
+    pthread_mutex_unlock(&ph_mx);
+}
+
+/* a coil the game fired: hold 0 a pulse, 1 held on */
+HOOK void padvm_health_coil(int d, int hold)
+{
+    if (ph_t0 < 0 || d < 0 || d >= PH_NDRV) return;
+    pthread_mutex_lock(&ph_mx);
+    if (hold) ph_holds[d]++; else ph_pulses[d]++;
+    ph_drv_t[d] = ph_up();
+    ph_fire_total++;
+    pthread_mutex_unlock(&ph_mx);
+}
+
+/* an error in the game's Python that nothing caught: the game ends without a signal */
+HOOK void padvm_health_error(const char *what)
+{
+    if (ph_t0 < 0) return;
+    pthread_mutex_lock(&ph_mx);
+    ph_crashes++;
+    FILE *f = fopen(ph_crash_path, "a");
+    if (f) {
+        char st[32]; ph_stamp(st, sizeof st);
+        fprintf(f, "[crash] %s %s pid %d: an error in the game's code, up %.0f s\n", st, ph_prog, (int)getpid(), ph_up());
+        fprintf(f, "  %s\n", what ? what : "?");
+        fprintf(f, "  last switch edges:");
+        for (unsigned long k = ph_sw_total > 16 ? ph_sw_total - 16 : 0; k < ph_sw_total; k++)
+            fprintf(f, " %.0f %c%d", ph_last[k % 16].t * 1000, ph_last[k % 16].on ? '+' : '-', ph_last[k % 16].sw);
+        fprintf(f, "\n");
+        fclose(f);
+    }
+    ph_write();
+    pthread_mutex_unlock(&ph_mx);
+}
 
 static int done;
 
@@ -64,6 +146,5 @@ HOOK int select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *t)
 }
 
 /* a forked child (the screen's process) runs the file for itself, whatever its parent had done */
-#include <pthread.h>
 static void child_again(void) { done = 0; }
 __attribute__((constructor)) static void padvm_py_init(void) { pthread_atfork(NULL, NULL, child_again); }

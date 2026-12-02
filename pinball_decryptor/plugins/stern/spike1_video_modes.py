@@ -33,6 +33,8 @@ HOOKS = ("_ZL28display_pack_buffer_4_planesPhS_=pad_pack4",
          "_Z42sys_node_board_device_switch_update_inputshPKh=pad_update_inputs",
          "_Z33sys_game_do_game_start_processingv=pad_game_start", "_Z30sys_game_do_endgame_processingv=pad_game_end",
          "_Z26auto_plunger_event_handlerhhh=pad_auto_plunger")
+#: every request to the node boards, for the health file's coil counts (PAD-1796); hooked where the game has it
+TRANSFER = "_Z23NODEBUS_TransferMessagePKhPh"
 CFLAGS = ["-target", "arm-freestanding-eabi", "-mcpu=arm926ej_s", "-marm", "-mfloat-abi=soft", "-ffreestanding",
           "-fno-builtin", "-fno-pic", "-fno-stack-protector", "-O2", "-std=gnu11"]
 #: the switch map's names for what the play reads (first found wins)
@@ -103,7 +105,8 @@ def variant(game_elf):
     pdi = PACK4 not in names                    # WWE LE: the packer inlined into show_buffers_pdi
     if pdi and not (SHOW_PDI in names and PACKED in names):
         raise Spike1VideoModeError("this game program has no DMD packer PAD knows (%s / %s)" % (PACK4, SHOW_PDI))
-    return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names, "pdi_pack": pdi}
+    return {"score32": SCORE64 not in names, "no_plunger": PLUNGER not in names, "pdi_pack": pdi,
+            "transfer": TRANSFER in names}
 
 
 def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=None):
@@ -122,6 +125,7 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_SCORE32 %d" % int(bool((var or {}).get("score32"))),
              "#define S1_NO_PLUNGER %d" % int(bool((var or {}).get("no_plunger"))),
              "#define S1_PDI_PACK %d" % int(bool((var or {}).get("pdi_pack"))),
+             "#define S1_TRANSFER %d" % int(bool((var or {}).get("transfer"))),
              "#define S1_PACK " + _c_bytes(pack), "#define S1_SET " + _c_bytes(set_blob)]
     return "\n".join(lines) + "\n"
 
@@ -165,6 +169,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None):
     hooks = [h for h in HOOKS if not (var["no_plunger"] and h.startswith(PLUNGER + "="))]
     if var.get("pdi_pack"):
         hooks = [SHOW_PDI + "=pad_show_pdi" if h.startswith(PACK4 + "=") else h for h in hooks]
+    if var.get("transfer"):
+        hooks.append(TRANSFER + "=pad_transfer")
     r = s1grow.grow(game_elf, blob_elf, hooks, os.path.join(out_dir, "game"))
     say("Video mode %s: grown into %s's game program at %#x (%d bytes, %d in memory); calls retargeted: %s" % (
         slug, title, r["base"], r["size"], r["memsz"], r["calls"]))

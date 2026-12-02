@@ -16,9 +16,12 @@
  *                                        finished frame (w x h RGBA), or an empty array when there is no new one
  *   close()                              pictures and frames given back
  *
+ * Loading it also starts the machine's health counts and crash record (PAD-1796, padgdhealth.c).
+ *
  * Godot's C interface (core/extension/gdextension_interface.h, 4.1) is written out here as far as this file uses it:
  * the interface functions are looked up by name, the structs are 4.1's.
  */
+#define _GNU_SOURCE                     /* padgdhealth.c: dladdr, the crash record's registers */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -380,10 +383,13 @@ static void initialize(void *ud, int32_t level)
 
 static void deinitialize(void *ud, int32_t level) { (void)ud; (void)level; }
 
+#include "padgdhealth.c"                /* PAD-1796: health counts and crash record */
+
 #define GET(var, name) do { *(GDFn *)&var = gpa(name); if (!var) return 0; } while (0)
 
 __attribute__((visibility("default"))) GDBool padvm_gd_init(GDGetProcAddress gpa, GDPtr lib, GDInitialization *init)
 {
+    pgd_health_start();                         /* PAD-1796: before anything here can fail */
     GET(variant_get_ptr_constructor, "variant_get_ptr_constructor");
     GET(variant_get_ptr_destructor, "variant_get_ptr_destructor");
     GET(get_variant_from_type_constructor, "get_variant_from_type_constructor");

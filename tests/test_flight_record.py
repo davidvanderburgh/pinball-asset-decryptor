@@ -104,6 +104,26 @@ def test_names_come_from_the_title_tables_on_the_pc(tmp_path):
     assert F.names('') == {'switch': {}, 'coil': {}}
 
 
+def test_spike3_cabinet_buttons_and_bridge_read_as_words(tmp_path):
+    """PAD-1796: the SPI inputs are node 0x40, named from the title's node 0 index bit + 8; the bridge is 0xff."""
+    (tmp_path / 'switch_list.txt').write_text('23 x 0 23 Coin Door Power Interlock\n')
+    n = F.names(str(tmp_path))
+    e = F.Event(10, F.SWITCH, F.SPI_NODE, 15, 1, 0)
+    assert F.describe(e, n).endswith('switch cabinet buttons bit 15 Coin Door Power Interlock: level 1')
+    e = F.Event(10, F.FAULT, F.BRIDGE_NODE, 0x41, 3, 0)
+    assert 'bridge command 0x41: bad checksum' in F.describe(e)
+    assert F.board(8) == 'board 8'
+
+
+def test_the_shipped_spike3_recorder_is_the_built_one():
+    path = B.rec64_path()
+    data = open(path, 'rb').read()
+    assert hashlib.sha256(data).hexdigest() == B.REC64_SHA256
+    assert data[:4] == b'\x7fELF' and data[4] == 2 and data[18:20] == b'\xb7\x00'   # 64-bit ARM
+    assert b'libc.so' not in data
+    assert len(data) < 96 << 10
+
+
 def test_the_shipped_recorder_is_the_built_one():
     data = B.rec_bytes()
     assert hashlib.sha256(data).hexdigest() == B.REC_SHA256

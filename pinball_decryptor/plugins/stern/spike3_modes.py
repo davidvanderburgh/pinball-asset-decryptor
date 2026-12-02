@@ -6,6 +6,7 @@ rootfs is LUKS2 like every other partition but it is the signed image's, and a W
 changes only the games partition (p6, ``/games``), so the modes go there:
 
     /games/pad/padmode/mode.so        the 64-bit runtime (prebuilt/mode64.so), 0755
+    /games/pad/padmode/pad-rec.so     the flight recorder (PAD-1796: resources/remote/pad-rec64.so), 0755
     /games/pad/padmode/game.port      the port, mode.cfg, mode1.cfg ..., stock.cfg
     /games/pad/padmode/padmode.sh     the hook, 0755
     /games/pad/padmode/game.target    where /games/game pointed on the stock card
@@ -47,6 +48,8 @@ from . import sound_modes as SMo
 MODE_DIR = "pad/padmode"
 HOOK_NAME = "padmode.sh"
 TARGET_NAME = "game.target"
+#: PAD-1796: the flight recorder's name in pad/padmode
+REC_NAME = "pad-rec.so"
 #: what /games/game points at on a card with modes
 HOOK_LINK = MODE_DIR + "/" + HOOK_NAME
 #: a Spike 3 multi-boot card's link (mks3multi.py): its images are whole games trees
@@ -79,6 +82,12 @@ if [ -x "$D/game.pad" ]; then
 fi
 if [ -f "$D/mode.so" ]; then
     LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}$D/mode.so"
+    export LD_PRELOAD
+fi
+# PAD-1796: the flight recorder goes FIRST, so it sees the bridge and the cabinet buttons'
+# SPI reads before anything else wraps them
+if [ -f "$D/pad-rec.so" ]; then
+    LD_PRELOAD="$D/pad-rec.so${LD_PRELOAD:+:$LD_PRELOAD}"
     export LD_PRELOAD
 fi
 exec "$G" "$@"
@@ -163,6 +172,9 @@ class Spike3ModePlan:
         """``[(name on the card, host path, mode)]`` in ``pad/padmode``."""
         p = self.payload
         out = [("mode.so", p["so"], 0o755)]
+        # PAD-1796: the flight recorder rides with the modes (Spike 2 has it with remote access)
+        from ...core.remote_buttons import rec64_path
+        out.append((REC_NAME, rec64_path(), 0o755))
         if self.program:
             from .spike3_music import PROGRAM_NAME
             out.append((PROGRAM_NAME, self.program, 0o755))

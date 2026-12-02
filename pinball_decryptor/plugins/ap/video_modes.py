@@ -32,6 +32,8 @@ START_MS = 1000
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 RUNTIME = os.path.join(_REPO, "tools", "padvm", "padvm_proc.py")
 LIBRARY = os.path.join(_REPO, "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
+#: PAD-1796: the health counts and crash records; padvm_proc.py loads it with ctypes on the machine
+HEALTH = os.path.join(_REPO, "tools", "padvm", "padvm_py.so")
 #: the games' own names, first found wins (tools/ap_emu/apswitches.py reads the same off each title)
 NAMES = {"left": "flipperLwL|leftFlipper|flipperL", "right": "flipperLwR|rightFlipper|flipperR",
          "action": "ActionButton|actionButton|launchButton|magnaGrab|diverter|startButton",
@@ -61,7 +63,7 @@ def build(folder, doc, out_dir, slug, title="", log=None):
     from ...core.video_mode import host_files as H
     left, right, action, _word = buttons(title)
     r = H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)
-    for src in (RUNTIME, LIBRARY):
+    for src in (RUNTIME, LIBRARY, HEALTH):
         shutil.copyfile(src, os.path.join(out_dir, os.path.basename(src)))
         r["files"].append(os.path.basename(src))
     r["files"].sort()

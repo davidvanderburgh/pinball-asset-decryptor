@@ -127,7 +127,7 @@ def test_premultiply_maths():
 @pytest.mark.parametrize("name,hooks", [
     ("fast", (b"glXSwapBuffers", b"eglSwapBuffers", b"dlsym", b"__read_chk", b"openat")),
     ("pbio", (b"SDL_RenderPresent", b"read", b"write", b"open64")),
-    ("py", (b"select", b"PyRun_SimpleString", b"PyGILState_Ensure")),
+    ("py", (b"select", b"PyRun_SimpleString", b"PyGILState_Ensure", b"padvm_health_coil", b"padvm_health_error")),
 ])
 def test_checked_in_runtime_is_built_from_its_sources(name, hooks):
     """tools/padvm/build.py stamps the sources' hash beside each object: a source changed without a rebuild fails."""

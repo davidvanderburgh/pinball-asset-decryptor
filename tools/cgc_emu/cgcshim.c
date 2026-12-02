@@ -621,11 +621,42 @@ static unsigned long roll_at, shoot_at, exit_on, exit_off;
 
 static int valid_sw(int n) { return n >= 11 && n <= 88 && n % 10 >= 1 && n % 10 <= 8; }
 
+/* $CGC_EVENTS "sw <id> on|off" when a write changes the level the game
+ * reads (get_pf / get_sys: emumm's raw bit, Z5's logical state - what each
+ * setter takes).  The ids are the video-mode runtime's health counts' own:
+ * matrix 11..88, coin door D1..D8 = 1..8, flipper buttons F1..F8 = 91..98.
+ * Compared with what we wrote last, not read back: Z5 takes a write in at
+ * its next board exchange. */
+static signed char sw_wrote[100] = { [0 ... 99] = -1 };     /* 0 / 1, -1 not written yet */
+
+static void ev_sw(int id, int now)
+{
+    if (id < 0 || id >= 100) return;
+    now = now != 0;
+    int was = sw_wrote[id] >= 0 ? sw_wrote[id]
+            : id >= 11 && id <= 88 ? (get_pf && get_pf(id) != 0)
+            : (get_sys && get_sys(id >= 91, id - (id >= 91 ? 91 : 1)) != 0);
+    sw_wrote[id] = (signed char)now;
+    if (evf && was != now) fprintf(evf, "%lu sw %d %s\n", now_ms, id, now ? "on" : "off");
+}
+
+static void pf_put(int n, int raw)
+{
+    ev_sw(n, raw);
+    set_pf(n, raw);
+}
+
+static void sys_put(int bank, int bit, int closed)
+{
+    if (bit >= 0 && bit < 8) ev_sw((bank ? 91 : 1) + bit, closed);
+    set_sys(bank, bit, closed);
+}
+
 /* closed = 1: the raw bit the CPU reads for that */
 static void sw_set(int n, int closed)
 {
     if (!valid_sw(n) || !set_pf) return;
-    set_pf(n, closed ? !opto[n] : opto[n]);
+    pf_put(n, closed ? !opto[n] : opto[n]);
 }
 
 /* trough[0] is the eject end: balls sit at 0..trough_n-1 */
@@ -784,11 +815,11 @@ static void do_line(char *l)
     int a, b, c;
     pthread_mutex_lock(&board_mu);
     if (sscanf(l, "pf %d %d", &a, &b) == 2 && set_pf) {
-        set_pf(a, b);                   /* raw */
+        pf_put(a, b);                   /* raw */
     } else if (sscanf(l, "sw %d %d", &a, &b) == 2) {
         sw_set(a, b);                   /* closed / open */
     } else if (sscanf(l, "sys %d %d %d", &a, &b, &c) == 3 && set_sys) {
-        set_sys(a, b, c);
+        sys_put(a, b, c);
     } else if (!strcmp(l, "plunge")) {
         if (shooter_ball) {                 /* a stack goes out together */
             in_play += shooter_ball;

@@ -728,6 +728,57 @@ fakepinproc.FakePinPROC.get_events_noDMD = get_events_noDMD
 # FakePinPROC.__init__ binds get_events_noDMD to self.get_events when the
 # config says use_virtual_dmd_only; the class attributes above are what it binds.
 
+# PAD-1796: AP_WIRE_LOG=<file> - the board's side, to prove the health counts (tools/padvm/padvm_proc.py's Health)
+# against: every driver call the fake P-ROC takes, `coil <n> pulse|hold` (0 ms of drive, or a schedule or patter with
+# no end, is on until let go; an empty schedule is off), and every switch event it hands the game, `sw <n> on|off`.
+_WIRE = os.environ.get("AP_WIRE_LOG")
+_WIRE_DRIVERS = {
+    "driver_pulse": (("milliseconds",), lambda v: v[0] == 0),
+    "driver_future_pulse": (("milliseconds", "timestamp"), lambda v: v[0] == 0),
+    "driver_patter": (("milliseconds_on", "milliseconds_off", "original_on_time", "now"), lambda v: True),
+    "driver_pulsed_patter": (("milliseconds_on", "milliseconds_off", "milliseconds_overall_patter_time", "now"),
+                             lambda v: v[2] == 0),
+    "driver_schedule": (("schedule", "cycle_seconds", "now"), lambda v: None if not v[0] else not v[1]),
+}
+
+
+def _wire(line):
+    with open(_WIRE, "a") as f:
+        f.write(line + "\n")
+
+
+def _wire_driver(name, names, kind):
+    f0 = fakepinproc.FakePinPROC.__dict__.get(name)
+
+    def call(self, *a, **k):
+        try:
+            number = a[0] if a else k.get("number")
+            v = list(a[1:]) + [k.get(n) for n in names[len(a) - 1 if a else 0:]]
+            hold = kind(v)
+            if hold is not None:
+                _wire("coil %d %s" % (number, "hold" if hold else "pulse"))
+        except Exception as e:
+            _wire("coil ? %s %r" % (name, e))
+        return f0(self, *a, **k) if f0 else None
+    setattr(fakepinproc.FakePinPROC, name, call)
+
+
+def _wire_events(f0):
+    def get(self, *a, **k):
+        ev = f0(self, *a, **k)
+        for e in ev or ():
+            if e.get("type") in (1, 2, 3, 4):
+                _wire("sw %d %s" % (e["value"], "on" if e["type"] in (1, 3) else "off"))
+        return ev
+    return get
+
+
+if _WIRE:
+    for _n, (_names, _kind) in _WIRE_DRIVERS.items():
+        _wire_driver(_n, _names, _kind)
+    fakepinproc.FakePinPROC.get_events = _wire_events(get_events)
+    fakepinproc.FakePinPROC.get_events_noDMD = _wire_events(get_events_noDMD)
+
 
 def _reader(path):
     """FIFO lines: `<switch> close|open|tap [ms]`; `<switch>` is a name or number."""

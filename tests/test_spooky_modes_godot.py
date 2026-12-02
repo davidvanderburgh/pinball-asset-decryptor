@@ -171,7 +171,29 @@ def test_stage_is_the_try_it_folder(tmp_path, folder, port, mk):
     names = sorted(os.path.relpath(os.path.join(d, f), pad).replace("\\", "/")
                    for d, _s, fs in os.walk(pad) for f in fs)
     assert names == ["README.txt", "modes/1_carrot_chase.mode", "modes/2_spinner_frenzy.mode",
-                     "modes/title.cfg", "pad_modes.gd"]
+                     "modes/title.cfg", "pad_modes.gd", "padvm.gdextension", "padvm_gd.so"]
+
+
+def test_health_counts_load_with_the_runtime_whether_or_not_a_mode_plays():
+    """PAD-1796: pad_modes.gd loads the extension at start (its files beside the runtime's log), and loading it
+    points the game program's own write/read/close at the Warden counters (padgdhealth.c)."""
+    g = os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot")
+    gd = open(os.path.join(g, "pad_modes.gd"), encoding="utf-8").read()
+    ready = gd[gd.index("func _ready()"):gd.index("Warden.sw_active.connect")]
+    assert "\t_health()\n" in ready
+    body = gd[gd.index("func _health()"):gd.index("func playing()")]
+    assert 'OS.set_environment("PAD_HEALTH_DIR", log_path.get_base_dir())' in body
+    assert body.index("PAD_HEALTH_DIR") < body.index("GDExtensionManager.load_extension(ext)")
+    c = open(os.path.join(g, "padgd.c"), encoding="utf-8").read()
+    assert c.index("#define _GNU_SOURCE") < c.index("#include")
+    init = c[c.index("GDBool padvm_gd_init("):]
+    assert init.index("pgd_health_start();") < init.index("GET(")
+    h = open(os.path.join(g, "padgdhealth.c"), encoding="utf-8").read()
+    for name in ('"write"', '"read"', '"__read_chk"', '"close"', "ph_spk_out(fd", "ph_spk_in(fd",
+                 "R_X86_64_JUMP_SLOT", "R_X86_64_GLOB_DAT", "dlsym(RTLD_DEFAULT", 'getenv("PAD_HEALTH_DIR")'):
+        assert name in h, name
+    with open(os.path.join(g, "prebuilt", "padvm_gd.so"), "rb") as f:
+        assert b"PAD_HEALTH_DIR" in f.read()
 
 
 def test_the_rig_loads_a_try_it_folder_as_the_update_would(mk):

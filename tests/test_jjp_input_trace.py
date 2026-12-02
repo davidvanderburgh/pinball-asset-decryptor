@@ -164,6 +164,49 @@ def test_what_the_recorder_writes_the_converter_and_feeder_read(harness, tmp_pat
     assert t.state_before(t.first_fed_ms()) == {10, 11}
 
 
+# PAD-1796: health numbers and crash records (tools/jjp_emu/jjp_health.c), on the same thread
+
+@needs_gcc
+def test_health_counts_switches_coils_games_and_balls(harness, tmp_path):
+    coils = ["31000 coil 2 3", "31030 coil 2 0", "36000 coil 2 3", "36030 coil 2 0",   # two pulses
+             "37000 coil 5 4", "37500 coil 5 0", "38000 coil 5 2", "38900 coil 5 0",   # two holds
+             "39000 coil 7 3", "39020 coil 7 4", "39400 coil 7 0",                     # a pulse that turns to a hold: one fire
+             "39500 coil 6 3", "39510 coil 6 0", "39520 coil 6 3", "39530 coil 6 0"]   # a stepper drive: not a coil
+    events = sorted(a_game() + coils, key=lambda e: int(e.split()[0])) + ["60000 end"]
+    _, log = run(harness, tmp_path, events)
+    lines = (tmp_path / "pad_health.log").read_text().splitlines()
+    assert re.match(r"\[health\] .* Wonka 03\.03 pid \d+, up 60 s, games 1, balls 2, switch edges 14, coil fires 5, ", lines[0])
+    assert "[sw] 10 sw_10 on 3 off 2 last 50010 ms" in lines
+    assert "[sw] 25 sw_25 on 1 off 1 last 29800 ms" in lines
+    assert "[coil] 2 coil_2 byte 1 bit 0x04 pulses 2 holds 0 last 36000 ms" in lines
+    assert "[coil] 5 coil_5 byte 1 bit 0x20 pulses 0 holds 2 last 38000 ms" in lines
+    assert "[coil] 7 coil_7 byte 1 bit 0x80 pulses 1 holds 0 last 39000 ms" in lines
+    assert not any(ln.startswith(("[coil] 0 ", "[coil] 6 ")) for ln in lines)    # never fired, or a stepper: no line
+    assert "crash guard looks: 30" in log                      # every 2 s of the 60
+
+
+@needs_gcc
+def test_a_crash_record_says_who_and_where(harness, tmp_path):
+    events = a_game()[:14] + ["33500 crash 0", "33600 crash 1", "33700 crash 2", "40000 end"]
+    run(harness, tmp_path, events)
+    rec = (tmp_path / "pad_crash.log").read_text()
+    blocks = rec.split("[crash] ")[1:]
+    assert len(blocks) == 3
+    assert "SIGSEGV, up 33 s" in blocks[0] and "a fault in the game: address 0x" in blocks[0] and "at 0x1234 (f+0x4)" in blocks[0]
+    assert "game state 5, ball in play, game 1 of this run" in blocks[0]
+    assert "last switch edges: 0 +sw_10 0 +sw_11 10000 +sw_03 10100 -sw_03 28000 +sw_17 28100 -sw_17 29700 +sw_25 29800 -sw_25 33000 -sw_10" in blocks[0]
+    assert "sent by another program, pid 4242" in blocks[1]
+    assert "SIGABRT" in blocks[2] and "the game stopped itself on purpose" in blocks[2]
+    assert "crashes 3 (this run 3)" in (tmp_path / "pad_health.log").read_text()
+
+
+def test_health_rides_the_trace_thread_and_the_crash_handler():
+    tr = open(SRC, encoding="utf-8").read()
+    modes = open(MODES_C, encoding="utf-8").read()
+    assert '#include "jjp_health.c"' in tr and "hl_tick(ms);" in tr and "hl_setup();" in tr
+    assert "hl_crash(sig, si, rip, rn," in modes and modes.count("hl_went_on(sig)") == 2
+
+
 def version_of_trace(harness, tmp_path, moddir, env):
     script = tmp_path / "events.txt"
     script.write_text("\n".join(a_game() + ["60000 end"]) + "\n")

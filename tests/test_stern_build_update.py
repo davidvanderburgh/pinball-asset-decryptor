@@ -196,7 +196,13 @@ def test_a_patch_no_file_covers_leaves_the_record_incomplete(card):
 @pytest.mark.parametrize("twist, expect", [
     (lambda r: r.clear(), "no record"),
     (lambda r: r.update(building=True), "did not finish"),
-    (lambda r: r.update(app="0.0.1"), "different version"),
+    # PAD-1765: a record from before the update rules were written into it, and one
+    # that goes by other rules, are only updated by the version that wrote them
+    (lambda r: (r.update(app="0.0.1"), r.pop("rules")), "different version"),
+    (lambda r: r.update(app="0.0.1", rules=engine.BUILD_UPDATE_RULES + 1),
+     "different version"),
+    (lambda r: r.update(app="0.0.1", version=engine.BUILD_MANIFEST_VERSION + 1),
+     "different version"),
     (lambda r: r.update(complete=False), "did not land"),
     (lambda r: r["stock"].update(mtime_ns=1), "different original"),
     (lambda r: r.update(assets="elsewhere"), "different project"),
@@ -209,6 +215,17 @@ def test_the_reason_names_what_disagrees(card, twist, expect):
     why = engine.build_update_reason(rec, str(card.stock), str(card.out),
                                      str(card.project))
     assert why and expect in why
+
+
+def test_an_app_update_does_not_cost_a_build_from_the_original(card):
+    """PAD-1765: a build made by another version of the app that goes by the same
+    update rules is updated in place (1.691.10 to 1.692.3 was a whole rebuild)."""
+    _first_build(card)
+    rec = _record(card)
+    assert rec["rules"] == engine.BUILD_UPDATE_RULES
+    rec["app"] = "0.0.1"
+    assert engine.build_update_reason(rec, str(card.stock), str(card.out),
+                                      str(card.project)) is None
 
 
 # --------------------------------------------------------------------------

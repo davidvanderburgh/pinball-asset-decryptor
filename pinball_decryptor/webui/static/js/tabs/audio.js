@@ -41,6 +41,20 @@ const T = {
   next: "Play the row below in the list, as the sort, search and filters show it.\n\nUnder Replacement, a row with a replacement plays the replacement; one without plays its original.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
   levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
+  eq: "Shapes the tone of this replacement before it goes on the card. Cut boom, tame harsh highs, even out the level, or match it to the sound it replaces. The Replacement preview plays it with the EQ.",
+  eqPreset: "Fills in ready-made settings. You can change any of them after.",
+  eqMatch: "Measures the stock sound and your replacement, then sets the filters, compressor and gain so your file comes close to the stock sound's tone, evenness and loudness. You can change the result after.",
+  eqMatchAll: "Matches every listed sound that has a replacement, each to its own stock sound. It replaces their EQ settings.",
+  eqApplyAll: "Puts these settings on every listed sound that has a replacement. The search box and the filters decide what is listed.",
+  eqHp: "Cuts everything below this pitch. Small cabinet speakers can't play deep bass, so cutting it leaves room for the rest. 0 is off.",
+  eqLs: "Turns the bass up or down, below the pitch you set.",
+  eqBell: "Turns one range of pitches up or down, around the pitch you set. A higher Q makes the range narrower.",
+  eqHs: "Turns the treble up or down, above the pitch you set.",
+  eqLp: "Cuts everything above this pitch, to take away hiss or harsh highs. 0 is off.",
+  eqDeess: "Softens harsh S and T sounds in speech.",
+  eqComp: "Evens out the level: quiet parts come up, loud parts come down. Heavy helps a callout cut through the game.",
+  eqGain: "Turns the whole sound up or down after the EQ. A limiter stops any boost from clipping. Stern games still match each replacement's loudness to the stock sound, so there the Loudness box sets how loud it is.",
+  eqPlay: "Plays the replacement with these settings in the Replacement pane.",
   levelAll: "Give every row the list is currently showing this same offset — the search box, the Type filter and Show: Changed/Unchanged all narrow what \"shown\" means.\n\nSo: set Type to Music, type this box to +4, and every song sits 4 dB above stock while the callouts stay where they are.\n\nSetting it back to 0 the same way clears them.",
 };
 const TYPES = ["All types", "Music", "Sound FX", "Callouts", "Other"];
@@ -306,6 +320,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
       ${hint ? html`<span class="aud-hint">${hint}</span>` : null}
       ${loaded && dur > 0 && lim != null ? html`<i class="aud-cut" style=${`left:${pct(lim)}`}><b>trimmed</b></i>` : null}
       ${loaded && dur > 0 && grow && grow < dur ? html`<i class="aud-grow" style=${`left:${pct(grow)}`}><b>original ended; bank grows</b></i>` : null}
+      ${loaded && pane.eq ? html`<b class="aud-eq" title=${pane.eq}>EQ</b>` : null}
       ${loaded && pane.gain ? html`<b class="aud-gain">${(pane.gain > 0 ? "+" : "") + Math.round(pane.gain)} dB</b>` : null}
       ${loaded && dur > 0 ? html`<i class="aud-head" style=${`left:${pct(pos)}`}></i>` : null}
     </div>
@@ -356,6 +371,79 @@ function Loudness({ s, selRel }) {
           onClick: () => call("audio.level_apply_all", val, "modes") } : null,
       ], { align: "right" }) : call("audio.level_apply_all", val)}>Apply to all shown<//>
   </span>`;
+}
+
+// ---------------------------------------------------------------- EQ (PAD-1774)
+function EqNum({ eq, k, min, max, step = 1, unit, set, label, width = 64 }) {
+  const [txt, setTxt] = useState(String(eq[k]));
+  useEffect(() => { setTxt(String(eq[k])); }, [eq[k]]);
+  return html`<span class="field sm" style=${`width:${width + (unit ? 30 : 0)}px;gap:4px`}>
+    <input type="number" min=${min} max=${max} step=${step} value=${txt} aria-label=${label}
+      style=${`width:${width - 12}px;text-align:right`}
+      onInput=${(e) => { setTxt(e.target.value); const v = Number(e.target.value); if (e.target.value !== "" && Number.isFinite(v)) set(k, v); }} />
+    ${unit ? html`<span class="muted">${unit}</span>` : null}
+  </span>`;
+}
+
+function EqModal({ data, s, onClose }) {
+  const [eq, setEq] = useState(data.eq);
+  const [desc, setDesc] = useState(data.desc || "");
+  const [err, setErr] = useState("");
+  const [preset, setPreset] = useState("");
+  const timer = useRef(0);
+  const busy = !!s.eq_busy;
+  const push = (next) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      const got = await call("audio.eq_set", data.rel, next);
+      if (got) setDesc(got.desc || "");
+    }, 250);
+  };
+  const set = (k, v) => { const next = { ...eq, [k]: v }; setEq(next); setPreset(""); push(next); };
+  const setAll = (next) => { setEq(next); push(next); };
+  useEvent("eq_done", (e) => {
+    if (e.rel !== data.rel) return;
+    if (e.error) { setErr(e.error); return; }
+    if (e.state) { setErr(""); setEq(e.state.eq); setDesc(e.state.desc || ""); setPreset(""); }
+  });
+  const num = (k, min, max, unit, step, label) => html`<${EqNum} eq=${eq} k=${k} min=${min} max=${max}
+    step=${step || 1} unit=${unit} set=${set} label=${label} width=${unit === "Hz" ? 76 : 60} />`;
+  const row = (name, tipText, ...cells) => html`<div class="row" style="gap:8px;align-items:center" ...${tip(tipText)}>
+    <span class="lbl nw" style="width:96px">${name}</span>${cells}</div>`;
+  const presets = [{ value: "", label: "Presets…" }, ...data.presets.map((p, i) => ({ value: String(i), label: p.name }))];
+  return html`<${Modal} title=${`EQ: ${data.name}`} icon="audio" onClose=${onClose}
+    footer=${html`
+      <${Button} kind="ghost" title=${T.eqMatchAll} disabled=${busy} onClick=${() => call("audio.eq_match_all")}>Match all shown<//>
+      <${Button} kind="ghost" title=${T.eqApplyAll} disabled=${busy || !data.shown} onClick=${() => call("audio.eq_apply_all", eq)}>Apply to all shown<//>
+      <span class="grow"></span>
+      <${Button} kind="ghost" onClick=${() => { setPreset(""); setAll({ ...data.defaults }); }}>Reset<//>
+      <${Button} icon="play" title=${T.eqPlay} onClick=${() => call("audio.eq_play", data.rel)}>Play<//>
+      <${Button} kind="primary" onClick=${onClose}>Close<//>`}>
+    <div class="stack" style="gap:10px">
+      <div class="row" style="gap:8px;align-items:center">
+        <${Select} sm value=${preset} options=${presets} title=${T.eqPreset} width=${220}
+          onChange=${(v) => { setPreset(v); if (v !== "") setAll({ ...data.defaults, ...data.presets[Number(v)].eq }); }} />
+        <span class="grow"></span>
+        ${busy ? html`<${Spinner} />` : null}
+        <${Button} size="sm" icon="search" title=${T.eqMatch} disabled=${busy || !data.can_match}
+          onClick=${() => { setErr(""); call("audio.eq_match", data.rel); }}>${busy ? "Matching…" : "Match the stock sound"}<//>
+      </div>
+      ${err ? html`<${Note} kind="err">Could not match it: ${err}<//>` : null}
+      ${row("High-pass", T.eqHp, num("hp", 0, 1000, "Hz", 10, "High-pass frequency"))}
+      ${row("Low shelf", T.eqLs, num("ls_f", 30, 600, "Hz", 10, "Low shelf frequency"), num("ls_g", -12, 12, "dB", 0.5, "Low shelf gain"))}
+      ${row("Bell 1", T.eqBell, num("b1_f", 40, 16000, "Hz", 10, "Bell 1 frequency"), num("b1_g", -12, 12, "dB", 0.5, "Bell 1 gain"),
+        html`<span class="muted small">Q</span>`, num("b1_q", 0.3, 8, "", 0.1, "Bell 1 Q"))}
+      ${row("Bell 2", T.eqBell, num("b2_f", 40, 16000, "Hz", 10, "Bell 2 frequency"), num("b2_g", -12, 12, "dB", 0.5, "Bell 2 gain"),
+        html`<span class="muted small">Q</span>`, num("b2_q", 0.3, 8, "", 0.1, "Bell 2 Q"))}
+      ${row("High shelf", T.eqHs, num("hs_f", 1500, 16000, "Hz", 100, "High shelf frequency"), num("hs_g", -12, 12, "dB", 0.5, "High shelf gain"))}
+      ${row("Low-pass", T.eqLp, num("lp", 0, 20000, "Hz", 100, "Low-pass frequency"))}
+      ${row("De-esser", T.eqDeess, html`<${Check} checked=${!!eq.deess} onChange=${(v) => set("deess", v ? 1 : 0)} label="Soften S sounds" />`)}
+      ${row("Compressor", T.eqComp, html`<${Seg} value=${eq.comp} onChange=${(v) => set("comp", v)}
+        options=${[{ value: 0, label: "Off" }, { value: 1, label: "Light" }, { value: 2, label: "Medium" }, { value: 3, label: "Heavy" }]} />`)}
+      ${row("Gain", T.eqGain, num("gain", -18, 18, "dB", 0.5, "Output gain"))}
+      <div class="small muted">${desc ? `In use: ${desc}.` : "No EQ: the replacement goes on as it is."}</div>
+    </div>
+  <//>`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -694,6 +782,7 @@ export default function AudioTab() {
   const gripW = useRef(null);          // header widths when a column drag began
   const wrapRef = useRef(null);
   const [props, setProps] = useState(null);
+  const [eqData, setEqData] = useState(null);
   const [adv, setAdv] = useState(null);
   const [juke, setJuke] = useState(null);
   const [shotsWin, setShotsWin] = useState(null);
@@ -960,7 +1049,9 @@ export default function AudioTab() {
   const repActions = html`
     <${Button} drop size="sm" disabled=${!cur} onClick=${() => call("audio.choose_selected")}>Choose…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
-      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}`;
+      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
+    <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
+      onClick=${async () => { const d = await call("audio.eq_open", selRel); if (d) setEqData(d); }}>${s.eq_desc ? "EQ (on)…" : "EQ…"}<//>`;
 
   return html`<div class="page aud-page">
     <${PageHead} title="Audio" sub=${T.intro}>
@@ -1048,6 +1139,7 @@ export default function AudioTab() {
       </div>
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
+    ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}
     ${shotsWin ? html`<${ShotsModal} data=${shotsWin} onClose=${() => setShotsWin(null)} />` : null}

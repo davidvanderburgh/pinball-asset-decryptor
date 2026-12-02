@@ -324,6 +324,7 @@ SETTING_LABELS = {
     "audio_loop": "Audio: Loop",
     "audio_keep": "Audio: Keep",
     "audio_levels": "Audio: Level",
+    "audio_eq": "Audio: EQ",
     "grow_keep_whole": "Audio: kept whole when the bank grows",
     "audio_trim": "Audio: Trim box",
     "audio_cut": "Audio: Cut to the original's length",
@@ -351,7 +352,13 @@ SETTING_LABELS = {
 _WHOLE = ("asset_color_profile", "scene_variants")
 
 #: A setting whose values read better in its own unit than bare.
-_UNITS = {"audio_levels": lambda v: "0 dB" if not v else "%+g dB" % v}
+def _eq_words(v):
+    from . import audio_eq
+    return audio_eq.describe(v) or "none"
+
+
+_UNITS = {"audio_levels": lambda v: "0 dB" if not v else "%+g dB" % v,
+          "audio_eq": _eq_words}
 
 
 def setting_keys():

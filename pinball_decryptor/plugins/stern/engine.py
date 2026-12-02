@@ -8519,9 +8519,12 @@ def _compute_patches_rounds(disk_f, parts, assets_dir, log, progress, cancel,
     outer = getattr(_HOST_EXCLUDE, "idxs", None) is None
     if outer:
         _HOST_EXCLUDE.idxs = set()
+        # PAD-1765: the hosts and banks of the build before (never a card written direct)
+        _sound_plan_begin(None if dest_is_device else assets_dir)
     try:
         for _round in range(_HOST_ROUNDS + 1):
             _HOST_EXCLUDE.last = _round == _HOST_ROUNDS     # the last round leaves them out
+            _sound_plan_round()
             try:
                 got = _compute_patches_inner(
                     disk_f, parts, assets_dir, log, progress, cancel, phase=phase,
@@ -8543,6 +8546,7 @@ def _compute_patches_rounds(disk_f, parts, assets_dir, log, progress, cancel,
             _HOLE_WRITES.writes = None
         if outer:
             _HOST_EXCLUDE.idxs = None
+            _sound_plan_end()
     if own and held and got[0] is not None:
         try:
             got = _hole_files_whole(disk_f, parts, got, held, log, label)
@@ -11467,6 +11471,14 @@ def _apply_writes(out, writes):
 BUILD_MANIFEST_SUFFIX = ".pad-build.json"
 #: Bumped when the record's shape changes; an older record is not trusted.
 BUILD_MANIFEST_VERSION = 1
+#: PAD-1765: the rules an update in place goes by, written into every record.  An update
+#: puts the last build's in-place edits back to the stock bytes from the record's own
+#: ranges and works this build's out afresh, and copies a whole file again when its
+#: source's bytes changed: none of it rests on the code of the version that built the
+#: card.  Raise this when a change makes an older build's record wrong to update from
+#: (what "inplace" or "whole" mean, or something a build leaves on the card that an
+#: update does not put back); every build made before then starts from the original once.
+BUILD_UPDATE_RULES = 1
 
 
 class _CannotUpdate(Exception):
@@ -11575,8 +11587,13 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
         return "there is no record of a build here"
     if prev.get("building"):
         return "the last build here did not finish"
+    # PAD-1765: a record that carries BUILD_UPDATE_RULES is updated by any version of
+    # the app that still goes by those rules, so an app update no longer costs every
+    # build a start from the original.  A record from before it names no rules: only
+    # the version that wrote it updates it.
     if (int(prev.get("version") or 0) != BUILD_MANIFEST_VERSION
-            or prev.get("app") != __version__):
+            or (prev.get("rules") != BUILD_UPDATE_RULES
+                and prev.get("app") != __version__)):
         return ("it was built by a different version of this app (%s)"
                 % (prev.get("app") or "unknown"))
     if not prev.get("complete"):
@@ -11868,6 +11885,7 @@ def _build_record(original_path, output_path, assets_dir, parts, by_file,
     rec = {
         "version": BUILD_MANIFEST_VERSION,
         "app": __version__,
+        "rules": BUILD_UPDATE_RULES,
         "building": False,
         "complete": bool(complete),
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -13646,6 +13664,86 @@ _HOST_EXCLUDE = threading.local()
 _HOST_ROUNDS = 2
 
 
+#: PAD-1765: what the build before decided for the sounds that go on the card as new
+#: records, kept in the project (``.write_cache/sound_plan.json``) and decided the same
+#: way again: the stock record each file's copy is made from (its host) and which sounds
+#: share a sound bank.  Both were worked out afresh by every build, longest first over
+#: every mode's sounds, so one mode more moved the hosts of 43 other files and the
+#: members of 14 banks on the Godzilla Heisei card, and each of those banks had to be
+#: encoded again.  Per thread, as ``_HOST_EXCLUDE``: ``prev`` the build before's, ``now``
+#: this build's, ``path`` where it is kept (None: not kept).
+_SOUND_PLAN = threading.local()
+_SOUND_PLAN_FILE = os.path.join(".write_cache", "sound_plan.json")
+_SOUND_PLAN_REV = 1
+
+
+def _sound_plan_begin(assets_dir):
+    """Read the build before's sound plan for *assets_dir*; ``PAD_STERN_AUDIO_CACHE=0``
+    (or no project folder) leaves every choice to be made afresh and keeps none."""
+    import json
+    _SOUND_PLAN.path = None
+    _SOUND_PLAN.prev = {"hosts": {}, "banks": []}
+    _SOUND_PLAN.now = {"hosts": {}, "banks": []}
+    if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
+        return
+    _SOUND_PLAN.path = os.path.join(assets_dir, _SOUND_PLAN_FILE)
+    try:
+        with open(_lp(_SOUND_PLAN.path), encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("rev") == _SOUND_PLAN_REV:
+            _SOUND_PLAN.prev = {
+                "hosts": {str(k): [v[0], int(v[1])] for k, v in (d.get("hosts") or {}).items()},
+                "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []]}
+    except (OSError, ValueError, TypeError, AttributeError, LookupError):
+        pass
+
+
+def _sound_plan_round():
+    """A build's choices start again (a round of ``_compute_patches_rounds``)."""
+    _SOUND_PLAN.now = {"hosts": {}, "banks": []}
+
+
+def _sound_plan_end():
+    _SOUND_PLAN.path = _SOUND_PLAN.prev = _SOUND_PLAN.now = None
+
+
+def _sound_plan_save():
+    """Keep this build's sound plan for the next (its banks are encoded and kept by now)."""
+    import json
+    path, now = getattr(_SOUND_PLAN, "path", None), getattr(_SOUND_PLAN, "now", None)
+    if not path or not now:
+        return
+    try:
+        os.makedirs(_lp(os.path.dirname(path)), exist_ok=True)
+        with open(_lp(path + ".tmp"), "w", encoding="utf-8") as f:
+            json.dump(dict(now, rev=_SOUND_PLAN_REV), f)
+        os.replace(_lp(path + ".tmp"), _lp(path))
+    except OSError:
+        pass
+
+
+def _host_kept(ident):
+    """``[request, host]`` the build before gave the sound *ident*, or None."""
+    prev = getattr(_SOUND_PLAN, "prev", None)
+    return (prev["hosts"].get(ident) if prev and ident else None) or None
+
+
+def _hosts_held(ident):
+    """The hosts the build before gave OTHER sounds than *ident*: left for them, so a
+    sound that is new to the card does not take one and move the rest along."""
+    prev = getattr(_SOUND_PLAN, "prev", None)
+    if not prev:
+        return set()
+    return {int(v[1]) for k, v in prev["hosts"].items() if k != ident}
+
+
+def _host_note(ident, host, request=None):
+    """This build gave the sound *ident* the record *host*."""
+    now = getattr(_SOUND_PLAN, "now", None)
+    if now is not None and ident:
+        now["hosts"][ident] = [request, int(host)]
+
+
 class _HostsRetry(Exception):
     """PAD-565: the encode skipped these hosts (*idxs*): :func:`_compute_patches` works the
     build out again without them."""
@@ -13655,7 +13753,7 @@ class _HostsRetry(Exception):
         self.idxs = sorted(idxs)
 
 
-def _sound_mode_host(params, slot_p, want, audio_edits, taken, parts=()):
+def _sound_mode_host(params, slot_p, want, audio_edits, taken, parts=(), ident=None):
     """A stock record to hold one music mode's file: the slot's channels, not replaced, grown or
     holding another; the longest no longer than the file (so the copy grows to the file's own
     length), else the shortest longer one. ``None`` when there is none.
@@ -13668,26 +13766,47 @@ def _sound_mode_host(params, slot_p, want, audio_edits, taken, parts=()):
     PAD-791: a record of *parts* (one the game plays in a sequence with other records) only
     when no other will do: a file whose slot the game plays in parts goes into a sound bank
     with a copy of every other record its sequences play, and a host that is one of them
-    would keep it in image.bin (Iron Maiden LE 1.18: 919, the outro of 150 and 618's medley)."""
+    would keep it in image.bin (Iron Maiden LE 1.18: 919, the outro of 150 and 618's medley).
+
+    PAD-1765: *ident* names the file from one build to the next: the record the build
+    before gave it is taken again while it is still free and no longer than the file, and
+    the records that build gave other files are left for them unless no other will do."""
     parts = {int(i) for i in parts or ()}
+    kept = _host_kept(ident)
+    if kept is not None:
+        q = next((q for q in params if q["idx"] == kept[1]), None)
+        if (q is not None and _sound_mode_host_ok(q, slot_p, audio_edits, taken)
+                and int(q.get("length", 0) or 0) <= want):
+            return kept[1]
+    held = _hosts_held(ident)
     best = None
     for tier in ((False, True) if parts else (False,)):
-        best = _sound_mode_host_of(params, slot_p, want, audio_edits, taken, parts, tier)
-        if best is not None:
-            break
+        for avoid in ((held, ()) if held else ((),)):
+            best = _sound_mode_host_of(params, slot_p, want, audio_edits, taken, parts, tier,
+                                       avoid)
+            if best is not None:
+                return best
     return best
 
 
-def _sound_mode_host_of(params, slot_p, want, audio_edits, taken, parts, any_part):
-    """:func:`_sound_mode_host` among the records not in *parts* (or, *any_part*, all)."""
-    chan = slot_p.get("chan")
+def _sound_mode_host_ok(q, slot_p, audio_edits, taken):
+    """Whether the stock record *q* can hold a music mode's file for the slot *slot_p*."""
+    i, n = q["idx"], int(q.get("length", 0) or 0)
+    if (i == slot_p.get("idx") or i in taken or i in audio_edits or q.get("grown")
+            or not q.get("findkey") or i in (getattr(_HOST_EXCLUDE, "idxs", None) or ())):
+        return False
+    return q.get("chan") == slot_p.get("chan") and n > 0
+
+
+def _sound_mode_host_of(params, slot_p, want, audio_edits, taken, parts, any_part, avoid=()):
+    """:func:`_sound_mode_host` among the records not in *parts* (or, *any_part*, all) and
+    not in *avoid*."""
     shorter, longer = [], []
     for q in params:
         i, n = q["idx"], int(q.get("length", 0) or 0)
-        if (i == slot_p.get("idx") or i in taken or i in audio_edits or q.get("grown")
-                or not q.get("findkey") or i in (getattr(_HOST_EXCLUDE, "idxs", None) or ())):
+        if not _sound_mode_host_ok(q, slot_p, audio_edits, taken):
             continue
-        if q.get("chan") != chan or n <= 0 or (i in parts and not any_part):
+        if (i in parts and not any_part) or i in avoid:
             continue
         (shorter if n <= want else longer).append((n, i, q))
     order = (sorted(shorter, key=lambda t: (-t[0], t[1]))
@@ -13989,7 +14108,10 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
                 if _SMo.is_turn(mode) and not _SMo.is_attract(mode) and not _SMo.is_shot(mode)
                 else longer_why or "longer replacements are off"), "info")
             want = room
-        host = _sound_mode_host(params, p, want, audio_edits, taken, parts=in_seq)
+        ident = "sm|%s|%s|%s|%s" % (rel, mode, slot, os.path.basename(str(src)))
+        host = _sound_mode_host(params, p, want, audio_edits, taken, parts=in_seq, ident=ident)
+        if host is not None:
+            _host_note(ident, host)
         if host is None:
             log("%s: %s is not put on this card: no sound record is left to hold it."
                 % (who, what), "warning")
@@ -19609,7 +19731,10 @@ def _code_closure_digest(module, roots):
             else:
                 h.update(_const_repr(c).encode())
         for n in co.co_names:
-            if n not in done and n in g:
+            # PAD-1765: never a module's own ``__file__`` or ``__name__``: with the path
+            # digested, the same code run from another folder had another fingerprint,
+            # and every sound of the project was encoded again
+            if n not in done and n in g and not n.startswith("__"):
                 todo.append(n)
 
     while todo:
@@ -19689,7 +19814,8 @@ def _audio_cache_base_key(gr_path, img_ident):
     h.update(img_ident)
     env = sorted((k, v) for k, v in os.environ.items()
                  if k.startswith("PAD_STERN_")
-                 and k not in _AudioBodyCache._PATH_ONLY)
+                 and k not in _AudioBodyCache._PATH_ONLY
+                 and k not in _AudioBodyCache._NOT_SOUND)
     h.update(repr(env).encode())
     h.update(_audio_encoder_fingerprint().encode())
     return h.hexdigest()
@@ -19734,6 +19860,13 @@ class _AudioBodyCache:
         "PAD_STERN_BANK_WORKERS", "PAD_STERN_BLOCK_WORKERS",
         "PAD_STERN_SERIAL_ENCODE", "PAD_STERN_SKIP_FINAL_VERIFY",
         "PAD_STERN_SKIP_KEYPATCH", "PAD_STERN_SKIP_MASTERDIR_FIX"))
+
+    #: PAD-1765: options that are about the card and not about any sound: the SD card's
+    #: size, and the previews folder (a path with the output file's name in it).  They
+    #: were part of every audio cache's key, so picking 32 GB where the last build had
+    #: the stock size, or building to another file name with previews on, encoded every
+    #: sound of the project again.
+    _NOT_SOUND = frozenset(("PAD_STERN_CARD_SIZE", "PAD_STERN_PREVIEW_DIR"))
 
     _MAGIC_BODY = b"PADAC1\n"
     _MAGIC_SKIP = b"PADAC0\n"
@@ -23551,6 +23684,10 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
     cands = [int(r) for r in s["candidates"]]
     if main is not None:
         cands = [main] + [r for r in cands if r != main]
+    # PAD-1765: the record the build before gave this sound on a carrier is its record
+    # again, and the records it gave other sounds are left for them
+    ident = "mode|%s|%s" % (slug, s.get("key"))
+    kept, held = _host_kept(ident), _hosts_held(ident)
     for req in cands:
         if req in taken and req != main:
             continue
@@ -23570,8 +23707,24 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
             continue
         clen = int(pc.get("length", 0) or 0)
         short = not s.get("music") and want > clen
-        host = cidx if (cidx not in mine and cidx not in audio_edits) else \
-            _mode_host_record(pc, clen, ctx["params"], mine, audio_edits)
+        free = cidx not in mine and cidx not in audio_edits
+        host = None
+        if kept is not None and kept[0] == req:
+            hq = ctx["byidx"].get(kept[1])
+            if kept[1] == cidx:
+                host = cidx if free else None
+            elif (hq is not None and kept[1] not in mine and kept[1] not in audio_edits
+                  and not hq.get("grown") and hq.get("findkey")
+                  and hq.get("chan") == pc.get("chan")
+                  and 0 < int(hq.get("length", 0) or 0) <= clen):
+                host = kept[1]
+        if host is None and free and cidx not in held:
+            host = cidx
+        if host is None and held:
+            host = _mode_host_record(pc, clen, ctx["params"], set(mine) | held, audio_edits)
+        if host is None:
+            host = cidx if free else \
+                _mode_host_record(pc, clen, ctx["params"], mine, audio_edits)
         if host is None:
             why.append("no record is left to hold it beside request %d's" % req)
             continue
@@ -23611,6 +23764,7 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
     grows[host] = (emitted_length(hlen), max(int(want), clen, hlen))
     mine.add(host)
     taken.add(req)
+    _host_note(ident, host, req)
     if s.get("key") == "music":
         ctx.setdefault("music_req", {})[slug] = req          # PAD-658: its further beds ride this carrier
     log("Modes: %s (%s, %.2f s) goes on the card as a new record (a copy of sound idx %d%s) that "
@@ -24811,7 +24965,18 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
         sm = [u for u in units if one_of[id(u)] <= at]
         lg = sorted((u for u in units if one_of[id(u)] > at),
                     key=lambda u: (-one_of[id(u)], u.edits[0].idx))
-        return sm, lg, (SB.split_units(sm, limit=at, stride=stride) if sm else [])
+        if not sm:
+            return sm, lg, []
+        fresh = SB.split_units(sm, limit=at, stride=stride)
+        # PAD-1765: the banks of the build before keep their members, unless that takes
+        # more banks than image.bin's header can name where packing afresh takes fewer
+        was = (getattr(_SOUND_PLAN, "prev", None) or {}).get("banks")
+        if was:
+            from . import bank_reuse as _BR
+            kept_b = _BR.split_units_kept(sm, was, limit=at, stride=stride)
+            if len(kept_b) <= max(len(fresh), _room - len(lg)):
+                return sm, lg, kept_b
+        return sm, lg, fresh
     small, longs, bank_units = _cut(limit)
     # PAD-1089: image.bin's header names a card's sound banks in the few words before its first
     # table (soundbank.category_slots: Godzilla Pro 1.16 has room for 35). Five songs at random
@@ -24916,6 +25081,9 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     seen.add(e.idx)
                     one.append(e)
         groups.append(one)
+    if getattr(_SOUND_PLAN, "now", None) is not None:
+        from . import bank_reuse as _BR
+        _SOUND_PLAN.now["banks"] = [[list(_BR.unit_ident(u)) for u in g] for g in bank_units]
     sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units), reverse=True)
     live = sum(sizes[:chans])
     if mem_img + live > cap:
@@ -25518,9 +25686,14 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
         jobs.append(BB.BankJob(cat, path, places,
                                {pl.idx: plan.wavs[pl.idx] for pl in SB.records(places)}))
     # PAD-609: the banks' chain encodes and their checks run side by side
-    encoded = BB.encode_banks(gr_path, img_path, jobs, params, np, log, loops=set(loop_idx),
-                              gains=gains, level_refs=refs, progress=progress, cancel=cancel,
-                              body_cache=body_cache)
+    # PAD-1765: bank_reuse keeps each bank by what it is made of, so a change elsewhere
+    # on the card leaves it as the last build encoded it
+    from . import bank_reuse as _BR
+    encoded = _BR.encode_banks(gr_path, img_path, jobs, params, np, log, loops=set(loop_idx),
+                               gains=gains, level_refs=refs, progress=progress, cancel=cancel,
+                               body_cache=body_cache)
+    # the hosts and the banks' members that made these, for the next build to keep
+    _sound_plan_save()
     for n, (cat, path) in enumerate(plan.files):
         places, _r = plan.rows[cat]
         # the rows kept are the chain's, which carry each record's host sound

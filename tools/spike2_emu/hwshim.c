@@ -14974,17 +14974,104 @@ static int nbb_is_block(const unsigned char *b)
     return nbb_check(b) == (b[64] | ((unsigned)b[65] << 8));
 }
 
-/* The saved block, once per node per run. A file of the wrong size, or one
- * whose check word does not match, is not a block and is ignored. */
+/* PAD-1776: A KONG BOARD LEAVES THE FACTORY CALIBRATED.
+ *
+ * A real King Kong's Kong SPI boards are calibrated at the factory, so the
+ * service menu's Factory Calibration screens read "Calibrated ...". The rig's
+ * boards start blank, and nothing on the rig can ever fill them: the game's
+ * own menu Write is thrown away before it reaches the board (PAD-1771, see
+ * nbb_take_cfg). So every boot read NOT SET. A board with no valid
+ * calibration now starts with the one a factory board would have, built from
+ * the game's own default limits.
+ *
+ * The calibration is the first 12 bytes of the 64-byte block, as the game
+ * checks it (0xa84ec on king_kong_le 1.01) and builds it (0x6da40, topper):
+ *   [0]     mech id: 1 the playfield Kong (node 10), 2 the topper (node 13)
+ *   [1..3]  'S' 'K' 'K'
+ *   [4..9]  six limit bytes, in the order of the adjustments below
+ *   [10,11] check, little-endian: the byte sum of [4..9] XOR 0x93d3
+ * The rest of the block is zero. The limits are the adjustments' defaults
+ * in the game's table (0x8212a4 on LE 1.01, 0x8112e4 on Pro 1.01; the same
+ * values on both):
+ *   node 10: 422 body CW 124, 423 body CCW 225, 418 R arm lower 155,
+ *            419 R arm upper 181, 420 L arm lower 180, 421 L arm upper 111
+ *   node 13: 432 body center 96, 426 R arm lower 75, 427 R arm upper 134,
+ *            428 L arm lower 95, 429 L arm upper 58, then a zero byte
+ * A saved block that holds a valid calibration always wins; a blank one (the
+ * all-zero block the game writes back from a blank board) does not count.
+ * PAD_NB_FACTORY=0 starts the boards blank again. */
+static const struct {
+    unsigned char nid, mech, lim[6];
+} nbb_factory_tab[] = {
+    { 10, 1, { 124, 225, 155, 181, 180, 111 } },
+    { 13, 2, {  96,  75, 134,  95,  58,   0 } },
+};
+#define NBB_FACTORY_N (sizeof nbb_factory_tab / sizeof nbb_factory_tab[0])
+
+/* Does this block hold a calibration the game would take (0xa84ec)? */
+static int nbb_calibrated(const unsigned char *b, unsigned mech)
+{
+    unsigned s = 0, k;
+    for (k = 4; k < 10; k++) s += b[k];
+    return b[0] == mech && b[1] == 'S' && b[2] == 'K' && b[3] == 'K' &&
+           (b[10] | ((unsigned)b[11] << 8)) == ((s & 0xffffu) ^ 0x93d3u);
+}
+
+/* Fill node nid's block with the factory calibration, if it is a Kong board
+ * on King Kong and holds no valid calibration yet. */
+static void nbb_factory(unsigned nid)
+{
+    const char *g = getenv("PAD_GAME"), *e = getenv("PAD_NB_FACTORY");
+    unsigned i, k, s = 0, c;
+    unsigned char *b = nbc[nid].cfg;
+    char m[200];
+    if (e && e[0] == '0') return;
+    if (!g || strncmp(g, "king_kong", 9)) return;
+    for (i = 0; i < NBB_FACTORY_N; i++)
+        if (nbb_factory_tab[i].nid == nid) break;
+    if (i == NBB_FACTORY_N) return;
+    if (nbc[nid].have && nbb_calibrated(b, nbb_factory_tab[i].mech)) return;
+    for (k = 0; k < 66; k++) b[k] = 0;
+    b[0] = nbb_factory_tab[i].mech;
+    b[1] = 'S'; b[2] = 'K'; b[3] = 'K';
+    for (k = 0; k < 6; k++) {
+        b[4 + k] = nbb_factory_tab[i].lim[k];
+        s += b[4 + k];
+    }
+    c = (s & 0xffffu) ^ 0x93d3u;
+    b[10] = (unsigned char)c;
+    b[11] = (unsigned char)(c >> 8);
+    c = nbb_check(b);
+    b[64] = (unsigned char)c;
+    b[65] = (unsigned char)(c >> 8);
+    nbc[nid].have = 1;
+    snprintf(m, sizeof m, "[nbcfg] node %u: no calibration on the board,"
+             " starting with the factory one (%u %u %u %u %u %u)\n", nid,
+             b[4], b[5], b[6], b[7], b[8], b[9]);
+    logmsg(m);
+}
+
+static void nbb_load_file(unsigned nid);
+
+/* The saved block, once per node per run, then the factory calibration for a
+ * Kong board left without one (nbb_factory). */
 static void nbb_load(unsigned nid)
+{
+    if (nid >= 64 || nbc[nid].loaded) return;
+    nbc[nid].loaded = 1;
+    nbb_load_file(nid);
+    nbb_factory(nid);
+}
+
+/* A file of the wrong size, or one whose check word does not match, is not a
+ * block and is ignored. */
+static void nbb_load_file(unsigned nid)
 {
     int fd;
     long r;
     unsigned long got = 0;
     unsigned char b[66];
     char m[260];
-    if (nid >= 64 || nbc[nid].loaded) return;
-    nbc[nid].loaded = 1;
     io_init();
     fd = real_open(nbb_path(nid), 0, 0);
     if (fd < 0) return;

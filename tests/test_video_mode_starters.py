@@ -457,18 +457,18 @@ def test_the_tab_switches_the_look_and_undo_takes_it_back(tmp_path):
 def planned(sid, pack):
     """The winning buttons of a starter the bot plays badly, or None for the bot's own. The bot plays a rule-card
     phase by pressing Action ten times a second: Lakeside Gallery's 20 shots are gone in two seconds and nothing is
-    hit, so its recording is PAD-1745's planned play (scripts/pad1745_play.py), leading the boats: one miss into the
+    hit, so its recording is a planned play (scripts/planned_play.py), leading the boats: one miss into the
     horizon, the accuracy bonus, and a shot kept back for the golden prize boat (PAD-1757)."""
     if sid != "lakeside-gallery":
         return None
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import make_video_mode_starters as MS
-    import pad1745_play as PP
+    import planned_play as PP
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "m.pack")
         with open(p, "wb") as f:
             f.write(pack)
-        return PP.torpedo_bay(eng.native(), p, D.load(doc_path(sid)), None, MS.LG_LAUNCH, MS.LG_SHOT_SPEED,
+        return PP.aimed_shots(eng.native(), p, D.load(doc_path(sid)), None, MS.LG_LAUNCH, MS.LG_SHOT_SPEED,
                               misses=1, spare=1)
 
 

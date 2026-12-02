@@ -3,7 +3,7 @@ game's mystery award - a project built and booted by Try it, hidden and muted, o
 
     python scripts/proof_pad1715_rig.py <out dir> --slot N --project <project> --card <card.raw> [--version 1.16.0]
 
-The project is a copy of David's HEISEI + daveyvandy modes one with scripts/make_pad1715_modes.py run on it (the four
+The project is a copy of David's HEISEI + daveyvandy modes one with make_pad1715_modes.py (David's private godzilla-modes repo) run on it (the four
 PAD-1711 video modes, vm_* challenges of their own in the menu folder VIDEO MODES, vm_mystery on the mystery award).
 The app is served headless from this tree; Try it builds the card and boots it; then:
   the start menu (both flippers held in attract) gets MODE CHALLENGE; one left press wraps onto it; right presses walk

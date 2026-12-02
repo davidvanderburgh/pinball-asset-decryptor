@@ -1,12 +1,13 @@
-"""PAD-1745: a planned play of Torpedo Bay, for the films and the emulator proof.
+"""A planned play of an aimed-shot video mode (a shooting gallery), for the frozen recordings and the films.
 
-The engine's bot plays a custom phase by pressing Action ten times a second, which empties the torpedo rack in two
-seconds and hits nothing. This plays it the way a player does: it knows when each boat comes (the mode's own spawn
-table), leads each one by the torpedo's run up the bay, and keeps a shot only if the engine scores it. The result
-is the same kind of thing the bot records: one byte of buttons a step, played back with ``vmrun --inputs``.
+The engine's bot plays a custom phase by pressing Action ten times a second, which empties a rack of 20 shots in two
+seconds and hits nothing. This plays it the way a player does: it knows when each target comes (the mode's own spawn
+table), leads each one by the shot's run up the screen, and keeps a shot only if the engine scores it. The result is
+the same kind of thing the bot records: one byte of buttons a step, played back with ``vmrun --inputs``.
 
-    planned_inputs(runner, pack, doc, seed) -> bytes      (scripts/pad1711_capture.bot_run uses it for the folders
-                                                            named in PLANS)
+    aimed_shots(runner, pack, doc, seed, launch, speed, misses=0, spare=0, best=False) -> bytes
+
+The Lakeside Gallery starter's frozen run is recorded with it (tests/test_video_mode_starters.py --regenerate).
 """
 import os
 import tempfile
@@ -15,7 +16,6 @@ from pinball_decryptor.core.video_mode import harness as Hs
 
 LEFT, RIGHT, ACTION, CLIP_DONE = 1, 2, 4, 8
 MAX = 30000
-MISSES = 3          # Torpedo Bay's planned play misses this many on purpose (the lighthouse takes them)
 
 
 def _seed(seed):
@@ -61,23 +61,18 @@ def _with_end(ib, events, clip_steps):
     return out
 
 
-def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, spare=0, best=False):
-    """Torpedo Bay's planned play; ``launch`` (x, y) and ``speed`` (px/s) of the shot for another mode played the same
-    way (PAD-1757: the Lakeside Gallery starter), else Torpedo Bay's own; ``misses`` early misses on purpose, and
-    ``spare`` shots kept back from the spawned targets for one a rule spawns later (the gallery's prize boat).
-    ``best``: each spare shot goes where it scores the most, not the first step that scores at all, so it lands on
-    the high-value targets a rule brings in (PAD-1763: the rival monsters) rather than another boat."""
-    misses = MISSES if misses is None else misses
-    if launch is None or speed is None:
-        import make_godzilla_video_modes_2 as M
-        launch, speed = launch or M.LAUNCH, speed or M.TORPEDO_SPEED
+def aimed_shots(runner, pack, doc, seed, launch, speed, misses=0, spare=0, best=False):
+    """The planned play of the mode in ``pack`` (its document ``doc``): every shot leaves from ``launch`` (x, y) at
+    ``speed`` (px/s); ``misses`` early misses on purpose, and ``spare`` shots kept back from the spawned targets for
+    one a rule spawns later (the gallery's prize boat). ``best``: each spare shot goes where it scores the most, not
+    the first step that scores at all, so it lands on the high-value targets a rule brings in."""
     head, clip_steps = _bot_head(runner, pack, seed)
-    boats = {t["id"]: t for t in doc["things"]}
+    things = {t["id"]: t for t in doc["things"]}
     pics = {p["id"]: p for p in doc["assets"]["pictures"]}
     launch_y = launch[1]
-    targets = []                                          # (play seconds the torpedo must leave, thing)
+    targets = []                                          # (play seconds the shot must leave, thing)
     for sp in doc["phases"][0]["spawns"]:
-        th = boats[sp["thing"]]
+        th = things[sp["thing"]]
         v = th["mover"]["speed"]
         hb = pics[th["picture"]]["hitbox"]
         aim_y = sp["y"] + hb["y"] + hb["h"] * 0.5
@@ -99,10 +94,10 @@ def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, s
     first = targets[0][0]
     hits = [t0 for t0 in range(len(head), len(head) + 160) if _run(runner, pack, seed, inputs([int(round(first * 60))], t0))[0] > 0]
     if not hits:
-        raise SystemExit("Torpedo Bay plan: no start step lands the first torpedo")
+        raise SystemExit("aimed-shot plan: no start step lands the first shot")
     t0 = hits[len(hits) // 2]
     shots, score = [], 0
-    # three early misses on purpose, so the play shows them running on into the lighthouse
+    # the early misses on purpose, so the play shows them running on past the targets
     st = 30
     while len(shots) < misses and st < 600:
         if _run(runner, pack, seed, inputs(sorted(shots + [st]), t0))[0] == score:
@@ -122,8 +117,8 @@ def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, s
                 break
         if len(shots) >= 20 - spare:
             break
-    # the EB tug comes after the third far hit (and any boat the pass above missed): each torpedo left over goes
-    # to the first step that scores with it (with ``best``, to the step that scores the most)
+    # targets a rule brings in later (and any the pass above missed): each shot left over goes to the first step
+    # that scores with it (with ``best``, to the step that scores the most)
     start = min(shots[misses:] or shots)
     while len(shots) < 20:
         pick = None
@@ -145,11 +140,3 @@ def torpedo_bay(runner, pack, doc, seed, launch=None, speed=None, misses=None, s
     _s, events, _end = _run(runner, pack, seed, ib)
     ib = _with_end(ib, events, clip_steps)
     return bytes(ib)
-
-
-def gz_torpedo_bay(runner, pack, doc, seed):
-    """Torpedo Bay keeps two torpedoes back for its rival monsters, Ebirah and the Battra larva (PAD-1763)."""
-    return torpedo_bay(runner, pack, doc, seed, spare=2, best=True)
-
-
-PLANS = {"gz_torpedo_bay": gz_torpedo_bay}

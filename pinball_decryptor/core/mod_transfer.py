@@ -1529,7 +1529,8 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                            "mode_random": dict((sm or {}).get("mode_random") or {}),
                            # PAD-641: the flipper buttons' sounds in attract (no slot: as they are)
                            "attract": list((sm or {}).get("attract") or []),
-                           "attract_gap": (sm or {}).get("attract_gap") or 0},
+                           "attract_gap": (sm or {}).get("attract_gap") or 0,
+                           "attract_eqs": dict((sm or {}).get("attract_eqs") or {})},   # PAD-1781
         "toggles": {k: saved[k] for k in _TOGGLE_KEYS if k in saved},
         "defaults": {k: dict(saved[k]) for k in _MERGE_KEYS
                      if isinstance(saved.get(k), dict) and saved[k]},
@@ -2122,6 +2123,8 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
         rec["attract"] = list(sm["attract"])
         if sm.get("attract_gap"):
             rec["attract_gap"] = sm["attract_gap"]
+        if sm.get("attract_eqs"):
+            rec["attract_eqs"] = dict(sm["attract_eqs"])       # PAD-1781
     for e in entries:
         rec["slots"][e["tgt_rel"]] = dict(e["repl"])
         if e["src_rel"] in (sm.get("random") or ()):

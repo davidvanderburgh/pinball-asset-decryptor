@@ -514,6 +514,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         # PAD-641: the sounds the flipper buttons play in attract ([path, ...]), the same record
         self._attract = []
         self._attract_gap = 0            # PAD-641 round 2: seconds between two of them (0: any time)
+        self._attract_eqs = {}           # PAD-1781: each one's own EQ, {k: eq} (k: 1..)
         # PAD-685: the jukebox's songs ([{"audio", "video", "weight", "pool"}]), its own sidecar key
         self._juke = []
         self._juke_pool = ""             # PAD-1007: the pool the Jukebox window shows (its first: "")
@@ -2773,6 +2774,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def eq_open(self, rel):
         """The EQ window's data for what the Replacement pane holds for
         *rel*, or None when there is no file to work on."""
+        if self._eq_extra(rel):
+            return self._extra_eq_state(rel)
         if not self._eq_target(rel):
             return None
         return self._eq_state(rel)
@@ -2805,6 +2808,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         """The EQ window changed the settings of what the pane holds for
         *rel*: keep them, and redo the Replacement preview once they
         settle."""
+        if self._eq_extra(rel):
+            return self._extra_eq_set(rel, eq)
         if not self._eq_target(rel):
             return None
         self._eq_put(rel, eq, self._pane_mode(rel))
@@ -2812,6 +2817,90 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._eq_sync(rel)
         self._eq_preview_soon(rel)
         return self._eq_state(rel)
+
+    # -- PAD-1781: a flipper sound in attract, a sound on a shot, a jukebox song ------------------
+    # They belong to no sound row (a build picks the slot they ride on), so the EQ window names one
+    # "@attract:k" / "@shot:k" / "@juke:k" and its EQ is kept with the file in the project.
+
+    def _eq_extra(self, rel):
+        """``(kind, k)`` for the EQ window's name of one of these files, else None."""
+        hit = re.match(r"^@(attract|shot|juke):(\d+)$", str(rel or ""))
+        if not hit:
+            return None
+        kind, k = hit.group(1), int(hit.group(2))
+        items = {"attract": self._attract, "shot": self._shots, "juke": self._juke}[kind]
+        return (kind, k) if 1 <= k <= len(items) else None
+
+    def _extra_file(self, kind, k):
+        if kind == "attract":
+            return self._attract[k - 1]
+        return self._shots[k - 1]["file"] if kind == "shot" else self._juke[k - 1]["audio"]
+
+    def _extra_label(self, kind, k):
+        """How the Replacement pane and the EQ window name the file."""
+        name = os.path.basename(self._extra_file(kind, k))
+        if kind == "attract":
+            return "Attract flipper sound %d: %s" % (k, name)
+        if kind == "juke":
+            return "Jukebox song %d: %s" % (k, name)
+        from ...plugins.stern.sound_modes import shot_lit_words
+        r = self._shots[k - 1]
+        lit = shot_lit_words(r.get("lit"))
+        return "%s%s in %s: %s" % (r["switch_name"], " (%s)" % lit if lit else "", r["mode_name"], name)
+
+    def _extra_eq(self, kind, k):
+        if kind == "attract":
+            return dict(self._attract_eqs.get(k) or {})
+        return dict((self._shots if kind == "shot" else self._juke)[k - 1].get("eq") or {})
+
+    def _extra_play(self, kind, k, autoplay=True):
+        """The file into the Replacement pane, with its own EQ."""
+        self._pane_load("rep", self._extra_file(kind, k), autoplay=autoplay,
+                        label=self._extra_label(kind, k), eq=self._extra_eq(kind, k))
+        return True
+
+    def _extra_eq_state(self, rel):
+        from ...core import audio_eq
+        kind, k = self._eq_extra(rel)
+        eq = self._extra_eq(kind, k)
+        return {"rel": rel, "name": self._extra_label(kind, k), "extra": True,
+                "eq": audio_eq.normalize(eq), "desc": audio_eq.describe(eq),
+                "defaults": dict(audio_eq.DEFAULTS),
+                "presets": [{"name": n, "eq": audio_eq.normalize(v)} for n, v in audio_eq.PRESETS],
+                "can_match": False, "shown": 0, "busy": self._eq_busy}
+
+    def _extra_eq_set(self, rel, eq):
+        """The EQ window changed one of these files' settings: keep them with the file, and redo
+        the Replacement preview once they settle when the pane holds that file."""
+        from ...core import audio_eq
+        kind, k = self._eq_extra(rel)
+        c = audio_eq.compact(eq)
+        if kind == "attract":
+            if c:
+                self._attract_eqs[k] = c
+            else:
+                self._attract_eqs.pop(k, None)
+        else:
+            item = (self._shots if kind == "shot" else self._juke)[k - 1]
+            if c:
+                item["eq"] = c
+            else:
+                item.pop("eq", None)
+        if kind == "juke":
+            self._juke_save()
+        else:
+            self._save_staged_changes()
+        if kind == "attract":
+            self.set(attract=self._attract_state())
+        label = self._extra_label(kind, k)
+        self._cancel(self._eq_job)
+
+        def _go():
+            self._eq_job = None
+            if self._eq_extra(rel) == (kind, k) and (self._panes.get("rep") or {}).get("name") == label:
+                self._extra_play(kind, k, autoplay=False)
+        self._eq_job = self._after(500, _go)
+        return self._extra_eq_state(rel)
 
     def _eq_preview_soon(self, rel, play=False):
         self._cancel(self._eq_job)
@@ -2830,6 +2919,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     @rpc
     def eq_play(self, rel):
         """Play what the pane holds for *rel* with its EQ."""
+        if self._eq_extra(rel):
+            return self._extra_play(*self._eq_extra(rel))
         if not self._eq_target(rel):
             return False
         self._eq_preview_soon(rel, play=True)
@@ -2840,7 +2931,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         """Measure *rel*'s stock sound and the file the pane holds for it,
         and set the EQ that brings that file close to the stock sound (a
         worker; the window hears back through the ``eq_done`` event)."""
-        if not self._eq_target(rel) or self._eq_busy:
+        if self._eq_extra(rel) or not self._eq_target(rel) or self._eq_busy:   # PAD-1781: no stock sound
             return False
         stock = self._stock_path(rel)
         m = self._pane_mode(rel)
@@ -3812,12 +3903,15 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                          if isinstance(attract, (list, tuple)) else [])
         from ...plugins.stern.sound_modes import clean_gap, clean_shots
         self._attract_gap = clean_gap(raw.get("attract_gap")) if self._attract else 0
+        from ...plugins.stern.sound_modes import clean_attract_eqs
+        self._attract_eqs = clean_attract_eqs(raw.get("attract_eqs"), len(self._attract))   # PAD-1781
         self._shots = clean_shots(raw.get("shots"))           # PAD-945
         self._shot_choices = None
         # PAD-685: the jukebox
         from ...plugins.stern import jukebox as _JB
         box = _JB.clean(staged.get(_JB.STAGED_KEY) if isinstance(staged, dict) else None)
-        self._juke = [{"audio": g.audio, "video": g.video, "weight": g.weight, "pool": g.pool} for g in box.songs]
+        self._juke = [dict({"audio": g.audio, "video": g.video, "weight": g.weight, "pool": g.pool},
+                           **({"eq": dict(g.eq)} if g.eq else {})) for g in box.songs]   # PAD-1781: its own EQ
 
     def _modes_json(self):
         names = list(self._mode_names)
@@ -3867,6 +3961,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             out["attract"] = list(self._attract)
             if self._attract_gap:
                 out["attract_gap"] = int(self._attract_gap)
+            aq = {str(k): dict(v) for k, v in sorted(self._attract_eqs.items())
+                  if v and 1 <= k <= len(self._attract)}
+            if aq:
+                out["attract_eqs"] = aq                  # PAD-1781
         if self._shots:
             out["shots"] = [dict(r) for r in self._shots]
         eqs = {}
@@ -4631,6 +4729,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if self._attract_why():
             tip.append(self._attract_why())
         return {"files": names, "paths": list(self._attract), "why": self._attract_why(), "max": _ATTRACT_MAX, "tip": tip,
+                "eqs": [bool(self._attract_eqs.get(k)) for k in range(1, len(self._attract) + 1)],   # PAD-1781
                 "gap": int(self._attract_gap),
                 "gaps": [{"s": g, "label": "Any time" if not g else "At most one every %s" % _gap_words(g)}
                          for g in sorted(set(_ATTRACT_GAPS) | {int(self._attract_gap)})]}
@@ -4682,11 +4781,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         f = self._attract[k - 1]
         if kind == "play":
-            self._pane_load("rep", f, autoplay=True,
-                            label="Attract flipper sound %d: %s" % (k, os.path.basename(f)))
+            self._extra_play("attract", k)
             return True
         if kind == "off":
             del self._attract[k - 1]
+            # PAD-1781: the EQs of the ones after it move up with them
+            self._attract_eqs = {(j - 1 if j > k else j): v for j, v in self._attract_eqs.items() if j != k}
             self.log("Replace Audio: the flipper buttons no longer play %s in attract mode."
                      % os.path.basename(f), "info")
             self._attract_changed()
@@ -4749,7 +4849,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                           "shot": r["switch_name"] + (" (%s)" % shot_lit_words(r.get("lit"))
                                                       if r.get("lit") else ""),
                           "sound": os.path.basename(r["file"]), "path": r["file"],
-                          "gone": not os.path.isfile(r["file"])}
+                          "gone": not os.path.isfile(r["file"]), "eq": bool(r.get("eq"))}
                          for k, r in enumerate(self._shots, 1)],
                 "modes": [{"value": str(i), "label": n} for i, n in modes],
                 "shots": [{"value": str(i), "label": n} for i, n in switches],
@@ -4823,11 +4923,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return self._shots_rows()
         r = self._shots[k - 1]
         if kind == "play":
-            from ...plugins.stern.sound_modes import shot_lit_words
-            lit = shot_lit_words(r.get("lit"))
-            self._pane_load("rep", r["file"], autoplay=True,
-                            label="%s%s in %s: %s" % (r["switch_name"], " (%s)" % lit if lit else "",
-                                                      r["mode_name"], os.path.basename(r["file"])))
+            self._extra_play("shot", k)
         elif kind == "off" and not self._running():
             del self._shots[k - 1]
             self.log("Replace Audio: %s no longer plays %s when %s is hit." % (
@@ -4903,7 +4999,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                            "gone": not os.path.isfile(g["audio"]) or bool(
                                g.get("video") and not os.path.isfile(g["video"])),
                            "weight": int(g.get("weight") or _JB.DEFAULT_WEIGHT),
-                           "weight_word": words.get(int(g.get("weight") or _JB.DEFAULT_WEIGHT), "")}
+                           "weight_word": words.get(int(g.get("weight") or _JB.DEFAULT_WEIGHT), ""),
+                           "eq": bool(g.get("eq"))}                     # PAD-1781
                           for n, (k, g) in enumerate(here, 1)],
                 "pools": pools, "pool": pool, "total": len(self._juke),
                 "weights": [{"w": w, "label": n} for w, n in _JB.WEIGHTS],
@@ -5023,7 +5120,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             g["weight"] = w
             self.log("Replace Audio: jukebox song %d (%s) is %s." % (k, name, dict(_JB.WEIGHTS)[w]), "info")
         elif kind == "play":
-            self._pane_load("rep", g["audio"], autoplay=True, label="Jukebox song %d: %s" % (k, name))
+            self._extra_play("juke", k)
             return self._jukebox_rows()
         elif kind in ("up", "down"):
             # PAD-1007: past the next song of its own pool
@@ -5117,6 +5214,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._juke_changed()
 
     def _juke_changed(self):
+        self._juke_save()
+        self._juke_spent = self._juke_rep is not None    # PAD-1106: the next ▶ draws from the new list
+        self._refresh_list()
+
+    def _juke_save(self):
         from ...plugins.stern import jukebox as _JB
         assets_dir = self._assets()
         if assets_dir and os.path.isdir(assets_dir) and self._scan_dir and \
@@ -5125,8 +5227,6 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             cb = self.window.cb.get("on_folder_state_written")
             if cb is not None:
                 cb(assets_dir)
-        self._juke_spent = self._juke_rep is not None    # PAD-1106: the next ▶ draws from the new list
-        self._refresh_list()
 
     def _add_mode(self):
         """One more music mode (up to the game's most), named as it is added."""

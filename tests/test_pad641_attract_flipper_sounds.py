@@ -320,7 +320,7 @@ def test_the_page_draws_the_button_from_the_tabs_state():
         js = f.read()
     assert 'useNs("audio")' in js and 'call("audio.attract_action", "add")' in js and "at.why" in js
     # PAD-998: ▶ plays the file on the page itself (the Audio tab's panes are not mounted there), ■ stops it
-    assert '<${FilePlay} path=${(at.paths || [])[i]}' in js and 'import { FilePlay } from "./audio.js"' in js
+    assert '<${FilePlay} path=${(at.paths || [])[i]}' in js and 'import { FilePlay, FileEq } from "./audio.js"' in js
     assert 'call("audio.attract_action", `play:' not in js
 
 

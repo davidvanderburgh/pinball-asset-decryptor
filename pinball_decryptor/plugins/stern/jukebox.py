@@ -148,6 +148,8 @@ class Song:
     video: str = ""
     weight: int = DEFAULT_WEIGHT
     pool: str = DEFAULT_POOL
+    #: PAD-1781: the song's own EQ (core.audio_eq, compact; ``{}``: none)
+    eq: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -185,8 +187,9 @@ def clean(raw):
         if not isinstance(audio, str) or not audio.strip():
             continue
         video = s.get("video") if isinstance(s.get("video"), str) else ""
+        from .sound_modes import clean_eq
         out.songs.append(Song(audio=audio, video=video.strip(), weight=clean_weight(s.get("weight")),
-                              pool=clean_pool(s.get("pool"))))
+                              pool=clean_pool(s.get("pool")), eq=clean_eq(s.get("eq"))))
         if len(out.songs) >= MAX_SONGS:
             break
     return out
@@ -224,7 +227,8 @@ def to_json(box):
     if not box.songs:
         return None
     return {"songs": [dict({"audio": s.audio, "weight": int(s.weight)}, **({"video": s.video} if s.video else {}),
-                           **({"pool": s.pool} if s.pool != DEFAULT_POOL else {}))
+                           **({"pool": s.pool} if s.pool != DEFAULT_POOL else {}),
+                           **({"eq": dict(s.eq)} if s.eq else {}))
                       for s in box.songs]}
 
 

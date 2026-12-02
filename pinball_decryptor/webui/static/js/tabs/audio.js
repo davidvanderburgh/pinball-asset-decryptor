@@ -385,7 +385,9 @@ function EqNum({ eq, k, min, max, step = 1, unit, set, label, width = 64 }) {
   </span>`;
 }
 
-function EqModal({ data, s, onClose }) {
+// PAD-1781: data.extra = a flipper sound in attract, a sound on a shot or a jukebox song:
+// no stock sound to match and no shown rows to share with, so those buttons stay off
+export function EqModal({ data, s, onClose }) {
   const [eq, setEq] = useState(data.eq);
   const [desc, setDesc] = useState(data.desc || "");
   const [err, setErr] = useState("");
@@ -413,8 +415,8 @@ function EqModal({ data, s, onClose }) {
   const presets = [{ value: "", label: "Presets…" }, ...data.presets.map((p, i) => ({ value: String(i), label: p.name }))];
   return html`<${Modal} title=${`EQ: ${data.name}`} icon="audio" onClose=${onClose}
     footer=${html`
-      <${Button} kind="ghost" title=${T.eqMatchAll} disabled=${busy} onClick=${() => call("audio.eq_match_all")}>Match all shown<//>
-      <${Button} kind="ghost" title=${T.eqApplyAll} disabled=${busy || !data.shown} onClick=${() => call("audio.eq_apply_all", eq)}>Apply to all shown<//>
+      ${data.extra ? null : html`<${Button} kind="ghost" title=${T.eqMatchAll} disabled=${busy} onClick=${() => call("audio.eq_match_all")}>Match all shown<//>
+      <${Button} kind="ghost" title=${T.eqApplyAll} disabled=${busy || !data.shown} onClick=${() => call("audio.eq_apply_all", eq)}>Apply to all shown<//>`}
       <span class="grow"></span>
       <${Button} kind="ghost" onClick=${() => { setPreset(""); setAll({ ...data.defaults }); }}>Reset<//>
       <${Button} icon="play" title=${T.eqPlay} onClick=${() => call("audio.eq_play", data.rel)}>Play<//>
@@ -425,8 +427,8 @@ function EqModal({ data, s, onClose }) {
           onChange=${(v) => { setPreset(v); if (v !== "") setAll({ ...data.defaults, ...data.presets[Number(v)].eq }); }} />
         <span class="grow"></span>
         ${busy ? html`<${Spinner} />` : null}
-        <${Button} size="sm" icon="search" title=${T.eqMatch} disabled=${busy || !data.can_match}
-          onClick=${() => { setErr(""); call("audio.eq_match", data.rel); }}>${busy ? "Matching…" : "Match the stock sound"}<//>
+        ${data.extra ? null : html`<${Button} size="sm" icon="search" title=${T.eqMatch} disabled=${busy || !data.can_match}
+          onClick=${() => { setErr(""); call("audio.eq_match", data.rel); }}>${busy ? "Matching…" : "Match the stock sound"}<//>`}
       </div>
       ${err ? html`<${Note} kind="err">Could not match it: ${err}<//>` : null}
       ${row("High-pass", T.eqHp, num("hp", 0, 1000, "Hz", 10, "High-pass frequency"))}
@@ -441,9 +443,36 @@ function EqModal({ data, s, onClose }) {
       ${row("Compressor", T.eqComp, html`<${Seg} value=${eq.comp} onChange=${(v) => set("comp", v)}
         options=${[{ value: 0, label: "Off" }, { value: 1, label: "Light" }, { value: 2, label: "Medium" }, { value: 3, label: "Heavy" }]} />`)}
       ${row("Gain", T.eqGain, num("gain", -18, 18, "dB", 0.5, "Output gain"))}
-      <div class="small muted">${desc ? `In use: ${desc}.` : "No EQ: the replacement goes on as it is."}</div>
+      <div class="small muted">${desc ? `In use: ${desc}.` : (data.extra ? "No EQ: the file goes on as it is." : "No EQ: the replacement goes on as it is.")}</div>
     </div>
   <//>`;
+}
+
+// PAD-1781: the EQ button on a jukebox song, a sound on a shot or an attract flipper sound.
+// *target* is "@juke:k", "@shot:k" or "@attract:k"; onDone runs when its EQ window closes.
+// *own*: away from the Audio tab (the Attract tab) nothing else plays the Replacement pane, so the
+// window's Play is heard through PanePlayHere while it is open
+function PanePlayHere() {
+  useEvent("audio_play", (e) => {
+    const pane = ((state.audio || {}).panes || {})[e.pane];
+    const p = syncPlayer(e.pane, pane);
+    if (!pane || pane.path !== e.path) return;
+    startPlayer(p, e.pos);
+  }, []);
+  useEffect(() => () => stopPlayer(player("rep")), []);
+  return null;
+}
+
+export function FileEq({ target, on, disabled, own, onDone }) {
+  const s = useNs("audio");
+  const [data, setData] = useState(null);
+  const open = async () => { const got = await call("audio.eq_open", target); if (got) setData(got); };
+  // a set width: "EQ on" and "EQ" keep the row's next button in line
+  return html`<span style="display:inline-block;min-width:60px;text-align:center"><${Button} size="sm" kind="ghost" disabled=${disabled} onClick=${open}
+      title=${on ? "Its own EQ is on. Click to change it or switch it off."
+        : "Change how this sound plays on the machine: bass, treble, loudness. Off by default."}>${on ? "EQ on" : "EQ"}<//></span>
+    ${data && own ? html`<${PanePlayHere} />` : null}
+    ${data ? html`<${EqModal} data=${data} s=${s} onClose=${() => { setData(null); if (onDone) onDone(); }} />` : null}`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -690,6 +719,7 @@ function JukeboxModal({ data, onClose }) {
           <td><${Select} sm value=${String(g.weight)} options=${weights} disabled=${d.running}
             onChange=${(v) => act(`weight:${g.k}:${v}`)} width=${110} /></td>
           <td class="nw">
+            <${FileEq} target=${`@juke:${g.k}`} on=${g.eq} disabled=${d.running} onDone=${() => act(`pool:${d.pool}`)} />
             <${Button} size="sm" kind="ghost" icon="more" title="More for this song" onClick=${(e) => openMenu(e.currentTarget, [
               pool.intro ? { label: g.video ? "Change the intro video…" : "Choose an intro video…", icon: "video", disabled: d.running,
                 title: "The video the song mode opens with when this song is drawn, the song's name in it", onClick: () => act(`video:${g.k}`) } : null,
@@ -747,6 +777,7 @@ function ShotsModal({ data, onClose }) {
           <td><span class="nw">${r.shot}</span></td>
           <td><span class="nw"><${RowPlay} path=${r.path} title="Play this sound" onPlay=${() => act(`play:${r.k}`)} /> ${r.sound}</span></td>
           <td class="nw">
+            <${FileEq} target=${`@shot:${r.k}`} on=${r.eq} disabled=${d.running} onDone=${() => act("rows")} />
             <${Button} size="sm" kind="ghost" icon="x" title="Take this one out" disabled=${d.running} onClick=${() => act(`off:${r.k}`)} />
           </td></tr>`)}</tbody></table></div>`
         : html`<div class="muted">None yet. Pick a mode, a shot and a sound below, then Add.</div>`}

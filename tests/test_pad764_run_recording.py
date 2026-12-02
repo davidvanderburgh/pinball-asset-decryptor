@@ -326,3 +326,25 @@ def test_the_app_drives_a_replay_through_its_control_file(tmp_path):
     assert c.commands() == []
     c.write({"at": 5}, True)
     assert json.load(open(tmp_path / "state")) == {"at": 5}
+
+
+def test_the_mode_log_is_copied_out_as_it_grows(tmp_path):
+    """PAD-1807: swreplay.py copies the rig's mode log beside its state file, whole lines only, so the app can show
+    it while the replay plays; a log that starts again is copied from its start."""
+    src, dest = tmp_path / "mode.log", tmp_path / "out" / "mode.live.log"
+    dest.parent.mkdir()
+    lm = swreplay.LogMirror(str(src), str(dest))
+    lm.step(True)                                   # no log yet: nothing, no error
+    assert dest.read_bytes() == b""
+    src.write_bytes(b"   10 [pad] one\n   20 [pad] tw")
+    lm.step(True)
+    assert dest.read_bytes() == b"   10 [pad] one\n"
+    with open(src, "ab") as f:
+        f.write(b"o\n   30 [pad] three\n")
+    lm.step()                                       # too soon after the last: waits
+    assert dest.read_bytes() == b"   10 [pad] one\n"
+    lm.step(True)
+    assert dest.read_bytes() == b"   10 [pad] one\n   20 [pad] two\n   30 [pad] three\n"
+    src.write_bytes(b"    5 [pad] new\n")           # the runtime started a new log
+    lm.step(True)
+    assert dest.read_bytes() == b"    5 [pad] new\n"

@@ -38,7 +38,13 @@ switch block) is read for lines `speed K` (0.25 to 8), `pause`, `resume` and `ju
 JUMP_SPEED, then back to the speed it had; a jump back is refused - the game cannot be unplayed) and `stop` (the
 rest of the record is not fed; the replay ends as if done). --state FILE
 (default swreplay.state) says where it is, as JSON, a few times a second: the record's ms now, its first and last,
-the speed, paused, changes fed and not taken, done.
+the speed, paused, changes fed and not taken, done, and `shift`: the rig's game ms less the record's (PAD-1807).
+
+THE MODE LOG AS IT GROWS (PAD-1807). When the state file is in a folder of its own (replayrun.sh's --out), the
+rig's /dump/mode.log is copied there as mode.live.log while the record is fed: the new whole lines, a couple of
+times a second. The Emulate tab reads it with `shift` to show the replay's mode log beside the machine's as the game
+plays, not only when it is over. A log that starts again (the runtime moves a full one to mode.log.1) is copied from
+its start.
 """
 import json
 import os
@@ -215,6 +221,37 @@ class Control:
             pass
 
 
+class LogMirror:
+    """Copies the whole lines a log has gained to *dest*, at most every *every* s (PAD-1807)."""
+
+    def __init__(self, src, dest, every=0.5):
+        self.src, self.dest, self.every, self.pos, self.ino, self.at = src, dest, every, 0, None, 0.0
+        open(dest, "wb").close()
+
+    def step(self, force=False):
+        if not force and time.monotonic() - self.at < self.every:
+            return
+        self.at = time.monotonic()
+        try:
+            st = os.stat(self.src)
+            if self.ino is not None and (st.st_ino != self.ino or st.st_size < self.pos):
+                self.pos = 0                       # a new log: copy it from its start
+                open(self.dest, "wb").close()
+            self.ino = st.st_ino
+            if st.st_size <= self.pos:
+                return
+            with open(self.src, "rb") as f:
+                f.seek(self.pos)
+                data = f.read(st.st_size - self.pos)
+            data = data[:data.rfind(b"\n") + 1]     # whole lines only; the rest comes next time
+            if data:
+                with open(self.dest, "ab") as f:
+                    f.write(data)
+                self.pos += len(data)
+        except OSError:
+            pass
+
+
 def main(argv):
     def opt(name, conv=int, default=None):
         return conv(argv[argv.index(name) + 1]) if name in argv else default
@@ -257,6 +294,13 @@ def main(argv):
     here = os.path.dirname(os.path.abspath(padsw.PATH))
     ctl = Control(opt("--ctl", str, os.path.join(here, "swreplay.ctl")),
                   opt("--state", str, os.path.join(here, "swreplay.state")))
+    mirror = None
+    if ctl.state and os.path.dirname(os.path.abspath(ctl.state)) != here:
+        try:
+            mirror = LogMirror(os.path.join(here, "mode.log"),
+                               os.path.join(os.path.dirname(os.path.abspath(ctl.state)), "mode.live.log"))
+        except OSError:
+            pass
     while padsw.guest_ms(m) is None:
         time.sleep(0.05)
     frozen0 = struct.unpack_from("<I", m, padsw.OFF_PAUSED_MS)[0]
@@ -284,7 +328,12 @@ def main(argv):
     def info(done=False):
         return dict(at=int(clock.now() - shift), first=first, last=last, speed=padsw.speed(m),
                     paused=bool(struct.unpack_from("<I", m, padsw.OFF_PAUSED)[0]), fed=fed, missed=missed,
-                    total=len(evs), jump=jump, done=done)
+                    total=len(evs), jump=jump, done=done, shift=int(shift))
+
+    def tell(*a, **kw):
+        if mirror:
+            mirror.step(bool(a and a[-1] is True))
+        ctl.write(*a, **kw)
 
     for t0, kind, sw, on in evs:
         t = t0 + shift
@@ -308,7 +357,7 @@ def main(argv):
                         padsw.request_speed(m, back or 1.0)
                     print("replay: stopped at %d ms, %d of %d changes in" % (clock.now() - shift, fed, len(evs)),
                           flush=True)
-                    ctl.write(dict(info(True), stopped=True), True)
+                    tell(dict(info(True), stopped=True), True)
                     return 0
                 elif what == "jump":
                     if arg <= clock.now() - shift:
@@ -329,9 +378,9 @@ def main(argv):
             if padsw.guest_ms(m) is None or struct.unpack_from("<I", m, padsw.OFF_GUEST_T0)[0] != boot:
                 # the game went (Stop, a crash) or booted again: the rest of the record is no one's
                 print("replay: the game is gone or booted again at %d ms; stopping" % t0, flush=True)
-                ctl.write(info(True), True)
+                tell(info(True), True)
                 return 1
-            ctl.write(info())
+            tell(info())
             if now >= t:
                 break
             time.sleep(min(0.1, max(0.001, (t - now) / 1000.0 / max(0.25, padsw.speed(m)))))
@@ -356,7 +405,7 @@ def main(argv):
                                              "" if ok is not False else " NOT TAKEN"), flush=True)
     if jump is not None:
         padsw.request_speed(m, back or 1.0)
-    ctl.write(info(True), True)
+    tell(info(True), True)
     print("replay: done, %d changes, latest %d ms after its time, %d not taken" % (len(evs), late, missed),
           flush=True)
     return 0 if not missed else 3

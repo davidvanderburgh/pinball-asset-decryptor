@@ -107,10 +107,10 @@ if [ $VISIBLE = 1 ]; then
 else
     DISP=$DP_DISPLAY
     WIN_ENV=""
-    setsid -f Xvfb "$DISP" -screen 0 1920x1080x24 -nolisten tcp -noreset \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 -noreset \
         < /dev/null > "$DP_RIG/xvfb.log" 2>&1
     dp_wait_display "$DISP" || { echo "run: the hidden display $DISP did not come up" >&2; cat "$DP_RIG/xvfb.log" >&2; exit 3; }
-    pgrep -xf "Xvfb $DISP .*" | head -1 > "$DP_RIG/xvfb.pid"
+    pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$DP_RIG/xvfb.pid"
 fi
 echo "$DISP" > "$DP_RIG/display"
 # the X server's socket, inside the root

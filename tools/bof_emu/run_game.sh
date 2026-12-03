@@ -121,10 +121,10 @@ if [ $VISIBLE = 1 ]; then
     DISP=${DISPLAY:-:0}
 else
     DISP=$BOF_DISPLAY
-    setsid -f Xvfb "$DISP" -screen 0 3840x1440x24 -nolisten tcp \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 3840x1440x24 \
         < /dev/null > "$BOF_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
-    pgrep -xf "Xvfb $DISP .*" | head -1 > "$BOF_RIG/xvfb.pid"
+    pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$BOF_RIG/xvfb.pid"
 fi
 echo "$DISP" > "$BOF_RIG/display"
 

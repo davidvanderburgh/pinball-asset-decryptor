@@ -171,10 +171,10 @@ if [ $VISIBLE = 1 ]; then
     W=1280; H=720
 else
     DISP=$SPK_DISPLAY
-    setsid -f Xvfb "$DISP" -screen 0 1920x1080x24 -nolisten tcp \
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1920x1080x24 \
         < /dev/null > "$SPK_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
-    pgrep -xf "Xvfb $DISP .*" | head -1 > "$SPK_RIG/xvfb.pid"
+    pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$SPK_RIG/xvfb.pid"
 fi
 echo "$DISP" > "$SPK_RIG/display"
 echo "${W}x${H}" > "$SPK_RIG/window"

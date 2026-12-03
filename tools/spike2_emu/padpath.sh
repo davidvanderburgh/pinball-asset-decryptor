@@ -1473,13 +1473,36 @@ pad_display_state() {
 # passed over for :1070+N, then :2070+N and :3070+N. The first distro to start
 # a rig's display keeps :70+N; the other gets its own, and each reuses its own.
 # PAD_NET_UNIX points the socket table elsewhere, for the tests.
+#
+# ★ AND NEVER ONE A STALE JJP SCRIPT CAN KILL (PAD-1826). JJP scripts from before
+# PAD-1803, still in other sessions' worktrees, run `pkill -f "Xvfb :1"`, which
+# matches "Xvfb :1071 ..." anywhere in a command line. watch.sh now starts the
+# screen as "Xvfb -nolisten tcp :N", out of that pattern's reach, but the rig
+# reuses its screen run after run, so a :1070+N screen an older run started
+# ("Xvfb :1071 ...") is still exposed: it is stopped here so watch.sh starts it
+# afresh, or, when it is not ours to stop (root's, and this run is not root),
+# passed over for :2070+N. :70+N and :2070+N never matched, so they stay.
+pad_any_alive() { local p; for p; do [ -d "/proc/$p" ] && return 0; done; return 1; }
 pad_hidden_display() {   # <slot>
-    local k n
+    local k n old i
     for k in 0 1 2 3; do
         n=$((70 + $1 + 1000 * k))
         grep -qa "@/tmp/.X11-unix/X$n\$" "${PAD_NET_UNIX:-/proc/net/unix}" 2>/dev/null \
             || { echo "$n"; return 0; }                    # free: start one
-        pgrep -f "(^|/)Xvfb :$n( |\$)" >/dev/null 2>&1 \
+        if [ "$k" = 1 ] && old=$(pgrep -xf "Xvfb :$n( .*)?" 2>/dev/null); then
+            kill $old 2>/dev/null                 # (/proc, not kill -0: root's says EPERM)
+            for i in $(seq 1 50); do pad_any_alive $old || break; sleep 0.1; done
+            if ! pad_any_alive $old; then
+                rm -f "/tmp/.X$n-lock" 2>/dev/null
+                echo "[watch] display :$n was an older run's screen, in reach of" \
+                     "old JJP scripts; starting it afresh" >&2
+                echo "$n"; return 0
+            fi
+            echo "[watch] display :$n is an older run's screen, in reach of old" \
+                 "JJP scripts, and not ours to restart; trying the next" >&2
+            continue
+        fi
+        pgrep -f "(^|/)Xvfb (-nolisten tcp )?:$n( |\$)" >/dev/null 2>&1 \
             && { echo "$n"; return 0; }                    # this distro's
         echo "[watch] display :$n is another WSL distro's Xvfb (no shared" \
              "memory from here); trying the next" >&2

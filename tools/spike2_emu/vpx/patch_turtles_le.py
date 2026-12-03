@@ -291,6 +291,8 @@ def pad_subs(m):
         up_sw += ["\tIf padVanUp >= %d Then" % (k + 1), "\t\tController.Switch(%d) = 1" % n,
                   "\tElse", "\t\tController.Switch(%d) = 0" % n, "\tEnd If"]
     faces = [FACE_MARK] if any(k.startswith("PadTurtle") for k in m["retrofit_lights"]["lights"]) else []
+    if any(k.startswith("PadRamp") for k in m["retrofit_lights"]["lights"]):
+        faces.append(RAMP_MARK)    # PAD-1868: a copy without it gets Patch again
     return [
         "",
         "'---- PAD: what the Spike 2 machine drives that Data East's ROM did not ----",
@@ -454,6 +456,10 @@ EXIT_MARK = "' PAD: closing the table stops the game, its backglass and DOF"
 #: the line the lamp sub carries once the turtle faces glow just over the sign
 #: (PAD-1489: v1.561.2 floated them far above it, each showing up the table)
 FACE_MARK = "' PAD: the turtle faces glow just over the sign, which tilts up to the player"
+#: the line the lamp sub carries once the ramps' TRAINING (and the LE's GLIDER)
+#: LEDs have lights of their own: before PAD-1868 the game lit them and the table
+#: showed nothing
+RAMP_MARK = "' PAD: the ramps' Training lights glow on the ramp floors"
 
 
 def exit_sub(text):

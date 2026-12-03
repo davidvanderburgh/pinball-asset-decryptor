@@ -9635,3 +9635,113 @@ def test_tmnt_closing_the_table_stops_the_game_backglass_and_dof(tmp_path):
     vbs, _ = _run_padspike2(tmp_path, ["Set Controller = New FakePad", 'PadB2SName = "tmnt_104"', "DofUp = True",
                                        "PadStartDOF", "PadStartB2S"] + exit_lines + ["table1_Exit"])
     assert vbs[-2:] == ["stop", "doffinish"], vbs
+
+
+def test_tmnt_le_glider_servo_is_two_solenoids_the_table_hears(monkeypatch):
+    """PAD-1868: the LE's glider is a servo (coil 9/0). On the emulator (1.59)
+    the game rests it at level 190, the Action button swings it to 150 or
+    230, and it goes back to 190 once the ball leaves the GLIDER LOCK opto.
+    The controller hands the table which way it points: solenoid 65 on below
+    the centre, 66 above it, neither at the centre or before the game moves
+    it (level 0 / 255)."""
+    pc = pytest.importorskip("padcontroller")
+    import coilmap
+    monkeypatch.setattr(pc, "log", lambda s: None)
+    b = pc.Bridge()
+    b.set_game("turtles_le")
+    f = b.map.fakes["glider"]
+    assert f["kind"] == "servo" and tuple(f["coil"]) == (9, 0)
+    nums = [n for n in b.map.solenoids]
+    for end in ("low", "high"):
+        n = f[end]["solenoid"]
+        assert n not in nums and n <= b.map.sol_max
+    data = bytearray(coilmap.PADLED_READ)
+
+    def at(level):
+        data[coilmap.LVL_OFF + 9 * coilmap.COIL_N + 0] = level
+        b._servo_tick(bytes(data))
+        return b.sol_state.get(65, 0), b.sol_state.get(66, 0)
+
+    assert at(255) == (0, 0)          # never moved
+    assert at(190) == (0, 0)          # its centre
+    assert at(150) == (1, 0)
+    sols = dict(b.changed_solenoids())
+    assert sols[65] == 1
+    assert at(200) == (0, 0)          # inside the dead band
+    assert at(230) == (0, 1)
+    assert at(0) == (0, 0)
+    b._fakes_tick(0.0)                # a servo is not a motor with end stops
+
+
+def test_tmnt_le_glider_is_patched_in_and_the_pro_has_none():
+    tm = pytest.importorskip("patch_turtles_le")
+    out, m = _tmnt_patch("turtles_le", "Sub sw40_Hit:Controller.Switch(40) = 1:End Sub\n")
+    assert "Sub sw40_Hit:PadGliderCatch ActiveBall:" in out
+    assert tm.GLIDER_MARK in out
+    cbs = tm.gen_sol_callbacks(m)
+    assert any(x.startswith('SolCallback(65) = "PadGliderLeft"') for x in cbs)
+    assert any(x.startswith('SolCallback(66) = "PadGliderRight"') for x in cbs)
+    assert m["repatch"][0]["absent"] == tm.GLIDER_MARK
+    # VBScript names are case-blind: a Dim must not hide the table's glider
+    items = {"padglider", "padglidertimer"}
+    dims = {d.strip().lower() for ln in out.split("\n") if ln.startswith("Dim ")
+            for d in ln[4:].split(",")}
+    assert not dims & items
+    vb, ib, nv, ni = tm.glider_mesh()
+    assert len(vb) == nv * 32 and len(ib) == ni * 2 and ni % 3 == 0
+    assert max(struct.unpack("<%dH" % ni, ib)) < nv
+    pro, pm = _tmnt_patch("turtles_pro", "Sub sw40_Hit:Controller.Switch(40) = 1:End Sub\n")
+    assert "PadGlider" not in pro and "glider" not in pm
+    assert not any("PadGlider" in x for x in tm.gen_sol_callbacks(pm))
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the TMNT table script under cscript")
+@pytest.mark.parametrize("way, ends", [("PadGliderLeft True", "440,270,192 v -0.6,5.9"),
+                                       ("PadGliderRight True", "521,292,124 v -0.6,4.9"),
+                                       ("", "521,292,124 v -0.6,4.9")])
+def test_tmnt_le_glider_holds_the_ball_then_sends_it_the_way_it_points(tmp_path, way, ends):
+    """The ball over the centre ramp's exit stops on the glider at (521, 292)
+    with GLIDER LOCK (91) made; once the glider points a way (300 ms at
+    least) it goes down that side's return: over onto the left one, or on
+    down the right one; a glider that never turns lets it go after 1.5 s,
+    to the right."""
+    tm = pytest.importorskip("patch_turtles_le")
+    out, m = _tmnt_patch("turtles_le", "")
+    lines = out.split("\n")
+    a = lines.index(tm.GLIDER_MARK)
+    b = lines.index("End Sub", lines.index("Sub PadGliderTimer_Timer")) + 1
+    fakes = [
+        "Class FakeCtl", "Public St",
+        "Private Sub Class_Initialize : Set St = CreateObject(\"Scripting.Dictionary\") : End Sub",
+        "Public Property Let Switch(n, v) : St.Item(n) = v : End Property", "End Class",
+        "Class FakeBall", "Public X, Y, Z, VelX, VelY, VelZ", "End Class",
+        "Class FakeTimer", "Public Enabled, Interval", "End Class",
+        "Class FakeGlider", "Public RotZ", "End Class",
+        "Dim Controller, PadGliderTimer, PadGlider, ball, i",
+        "Set Controller = New FakeCtl : Set PadGliderTimer = New FakeTimer : Set PadGlider = New FakeGlider",
+        "PadGliderTimer.Interval = 10 : PadGliderTimer.Enabled = False",
+        "Set ball = New FakeBall : ball.X = 530 : ball.Y = 240 : ball.Z = 124",
+    ]
+    steps = [
+        "PadGliderCatch ball",
+        "For i = 1 To 5 : PadGliderTimer_Timer : Next",                     # still rolling onto it
+        "WScript.Echo \"rolling \" & padGliderState & \" \" & Controller.St.Item(1091)",
+        "ball.Y = 295 : PadGliderTimer_Timer",                                # on the glider
+        "WScript.Echo \"held \" & padGliderState & \" \" & Controller.St.Item(1091) & \" \" & ball.X & \",\" & ball.Y",
+        way,
+        "WScript.Echo \"turned \" & PadGlider.RotZ",
+        "For i = 1 To 200 : If PadGliderTimer.Enabled Then PadGliderTimer_Timer",
+        "Next",
+        "WScript.Echo \"gone \" & padGliderState & \" \" & Controller.St.Item(1091) & \" \" & ball.X & \",\" & "
+        "ball.Y & \",\" & ball.Z & \" v \" & ball.VelX & \",\" & ball.VelY & \" after \" & padGliderT",
+    ]
+    vbs = tmp_path / "g.vbs"
+    vbs.write_text("\n".join(fakes + lines[a:b] + steps), encoding="latin-1")
+    import subprocess
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    got = [x.strip() for x in r.stdout.strip().splitlines()]
+    turn = {"PadGliderLeft True": "-25", "PadGliderRight True": "25", "": ""}[way]
+    after = "300" if way else "1500"
+    assert got == ["rolling 1", "held 2 1 521,292", ("turned " + turn).strip(),
+                   "gone 0 0 %s after %s" % (ends, after)], r.stdout + r.stderr

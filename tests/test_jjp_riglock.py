@@ -60,7 +60,10 @@ run_record() {   # <label> : a fresh run record, as run_game.sh posts it
     printf '{"emu":"jjp","slot":0,"game":"Wonka","title":"","label":"%s","distro":"x","pid":1,"started":%s,"hidden":true,"audio":false,"root":""}\n' \
         "$1" "$(date +%s)" > "$PAD_BOARD/jjp-0.run"
 }
-old() { touch -d '-10 minutes' "$@"; }
+old() {   # ten minutes back, with GNU's date -d or the BSD/macOS date -v
+    touch -t "$(date -d '-10 minutes' +%Y%m%d%H%M.%S 2>/dev/null || date -v-10M +%Y%m%d%H%M.%S)" "$@"
+}
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 '''
 
 
@@ -86,7 +89,7 @@ def test_use_renews_mine_and_refuses_someone_elses_lease():
 L use PAD-1800 run && echo "mine ok"
 old "$PAD_BOARD/jjp-0.lock"
 L use PAD-1800 stop && echo "renewed"
-[ $(( $(date +%s) - $(stat -c %Y "$PAD_BOARD/jjp-0.lock") )) -lt 60 ] && echo "fresh"
+[ $(( $(date +%s) - $(mtime "$PAD_BOARD/jjp-0.lock") )) -lt 60 ] && echo "fresh"
 L use PAD-1805 drive || echo "other refused rc=$?"
 rm -rf "$t"
 ''')

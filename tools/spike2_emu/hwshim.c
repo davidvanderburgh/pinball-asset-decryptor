@@ -15646,6 +15646,36 @@ long shim_read(int fd, void *b, unsigned long n)
                 }
                 return 0;
             }
+            /* PAD_NB_UNPLUG=<node>@<seconds>[,...]: that board answers as
+             * normal, then stops answering for good <seconds> after the
+             * shim started - a cable pulled mid-game (PAD-1793's planted
+             * fault; the flight recorder only counts a board that answered
+             * once). PAD_NB_SILENT is the other case: never fitted. */
+            {
+                static const char *up = (const char *)-1;
+                const char *s;
+                if (up == (const char *)-1) up = getenv("PAD_NB_UNPLUG");
+                for (s = up; s && *s; ) {
+                    unsigned long v = 0, at = 0;
+                    while (*s >= '0' && *s <= '9') v = v * 10 + (unsigned long)(*s++ - '0');
+                    if (*s == '@') {
+                        s++;
+                        while (*s >= '0' && *s <= '9') at = at * 10 + (unsigned long)(*s++ - '0');
+                    }
+                    if (v == want && pad_ms() >= at * 1000ul) {
+                        static int ubud = 40;
+                        if (ubud-- > 0) {
+                            char sm[96];
+                            snprintf(sm, sizeof sm, "[nbunplug] t=%lu node=%lu"
+                                     " unplugged\n", pad_ms(), (unsigned long)want);
+                            logmsg(sm);
+                        }
+                        return 0;
+                    }
+                    while (*s && *s != ',') s++;
+                    if (*s) s++;
+                }
+            }
             if (nb_is_silent(want)) {
                 /* ITEM 17: timestamp every refusal. Run 11 showed the cabinet
                  * poll stops for ~690 ms at a time (~138 x the game's 5 ms

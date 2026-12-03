@@ -127,6 +127,34 @@ html.bp-1100 .net-layout, html.bp-1100 .net-cols2 { grid-template-columns: 1fr; 
 html.bp-1100 .mh-grid { grid-template-columns: minmax(0, 1fr); }
 html.bp-1100 .mh-wrap { padding: 8px; }
 
+/* PAD-1793: Machine check */
+.mc-status { margin: 12px 0 0; }
+.mc-summary { margin: 14px 0 6px; }
+.mc-verdict { font-size: 16px; font-weight: 600; }
+.mc-verdict.ok { color: var(--ok, #3a9d5d); }
+.mc-verdict.bad { color: var(--warn, #c98a1b); }
+.mc-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.mc-finding { border: 1px solid var(--line); border-left-width: 4px; border-radius: 10px; padding: 10px 14px; background: var(--panel, transparent); }
+.mc-finding.mc-lv3 { border-left-color: var(--err, #d0473f); }
+.mc-finding.mc-lv2 { border-left-color: var(--warn, #c98a1b); }
+.mc-finding.mc-lv1 { border-left-color: var(--muted); }
+.mc-finding h3 { margin: 4px 0 2px; font-size: 15px; }
+.mc-finding p { margin: 2px 0; }
+.mc-means { color: var(--muted); }
+.mc-head { gap: 8px; align-items: center; }
+.mc-whose { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.mc-whose.mc-ours { color: var(--accent, #e8a33d); border-color: currentColor; }
+.mc-whose.mc-game { color: #6ea8fe; border-color: currentColor; }
+.mc-whose.mc-machine { color: #b48ef0; border-color: currentColor; }
+.mc-level { font-size: 12px; color: var(--muted); }
+.mc-evidence { margin-top: 6px; }
+.mc-evidence summary { cursor: pointer; font-size: 13px; }
+.mc-moment { margin: 6px 0 0 14px; }
+.mc-lines { margin: 2px 0 0; font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.mc-skipped { margin-top: 14px; }
+.mc-skipped ul { margin: 4px 0 0; padding-left: 18px; }
+.mc-stock { margin-top: 16px; }
+.mc-stock p { margin: 2px 0 6px; }
 /* PAD-1792: the Game timeline page (js/tabs/game_timeline.js) */
 .tl-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(3, minmax(0, 2fr)); gap: 8px; }
 .tl-sum-item { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex;

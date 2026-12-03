@@ -485,6 +485,17 @@ class MachinesMixin:
         return True
 
     @rpc
+    def machines_go_check(self, address):
+        """PAD-1793: the Network tab with the machine at *address* picked, and its Machine check run."""
+        if not address or not self.machines_go_network(address):
+            return False
+        svc = self.window.service("network")
+        if svc is None or not hasattr(svc, "open_check"):
+            return False
+        self.ctx.loop.after(300, lambda: svc.open_check("machine"))
+        return True
+
+    @rpc
     def machines_add_network(self, address):
         """A machine remote access found: the card image it runs is picked (My machines knows a machine by its
         card), and the machine is linked to *address*, so Update's Send to machine goes to it."""

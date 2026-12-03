@@ -312,6 +312,9 @@ function MenuMap({ lay, onOpen }) {
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);           // { to, how: "before" | "inside" }
   const [flash, setFlash] = useState(null);
+  // Simon (2026-12-03: "when you hover over any folder or setting that the line pulses and goes on top of anything
+  // else"): what the pointer is over ("tile:<key>" or "pg:<id>")
+  const [hot, setHot] = useState(null);
   const [edit, setEdit] = useState(null);
   // Simon (2026-12-03): "We need an undo feature (and redo)" - every change (a move, a folder made or removed, a name,
   // a value, a setting switched on or off) remembers the map as it was; Undo puts that back, Redo the one undone
@@ -585,12 +588,34 @@ function MenuMap({ lay, onOpen }) {
     const p = byId(id);
     return [nodeX(p) + nodeW(p), nodeY[id] + M.pageH / 2];
   };
-  const wire = (from, x2, y2, c, lit, key) => {
+  const wire = (from, x2, y2, c, lit, key, more) => {
     const [x1, y1] = from;
     const mx = (x1 + x2) / 2;
-    return html`<path key=${key} class=${cx("mm-wire", lit && "lit")} stroke=${c}
+    return html`<path key=${key} class=${cx("mm-wire", lit && "lit", more)} stroke=${c} style=${{ color: c }}
       d=${`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} />`;
   };
+  // every line on the map, so the hovered ones can be drawn again on top
+  const lines = [
+    ...pages.map((p) => ({ key: "w" + p.id, from: p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under),
+      x: nodeX(p), y: nodeY[p.id] + M.pageH / 2, c: colourOf(p.id), lit: flash === "page:" + p.id })),
+    ...tiles.map((t) => ({ key: "t" + t.k, from: outOf(t.to), x: tileX, y: t.y + M.tileH / 2,
+      c: t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3)), lit: flash === t.k })),
+  ];
+  // the hovered item's line and the lines back up to its parent, plus (for a folder) the lines to what it holds
+  const hotLines = new Set();
+  const climb = (id) => { for (let p = byId(id), n = 0; p && n <= FOLDER_DEPTH; p = p.in ? byId(p.in) : null, n++) hotLines.add("w" + p.id); };
+  if (hot && !drag) {
+    const [kind, id] = [hot.slice(0, hot.indexOf(":")), hot.slice(hot.indexOf(":") + 1)];
+    if (kind === "tile") {
+      const t = tiles.find((x) => x.k === id);
+      if (t) { hotLines.add("t" + t.k); if (t.to.startsWith("pg:")) climb(t.to.slice(3)); }
+    } else if (kind === "pg") {
+      climb(id);
+      for (const t of tiles) if (t.to === "pg:" + id) hotLines.add("t" + t.k);
+      for (const q of kidsOf(id)) hotLines.add("w" + q.id);
+    }
+  }
+  const hoverOn = (what) => ({ onMouseEnter: () => setHot(what), onMouseLeave: () => setHot((h) => (h === what ? null : h)) });
   // a folder over a folder beside it (the same parent) swaps with it; otherwise the top edge puts it before
   const sibling = (to) => {
     if (!drag || drag.kind !== "page" || !to.startsWith("pg:")) return false;
@@ -686,7 +711,8 @@ function MenuMap({ lay, onOpen }) {
         } else if (drag) warn("tile:" + k, "Only settings go here: drop a folder on a folder or a parent.");
         setDrag(null); setOver(null);
       }}
-      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to))}>
+      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to))}
+      ...${to === "pool" || to === "unused" ? {} : hoverOn("tile:" + k)}>
     <span class="mm-grip" aria-hidden="true">⠿</span>
     <${MapName} value=${names[k] || ""} placeholder=${label(k)} max=${lay.name_max}
       editing=${edit === k} onEdit=${(on) => setEdit(on ? k : null)}
@@ -742,10 +768,10 @@ function MenuMap({ lay, onOpen }) {
         ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
           d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
           marker-end="url(#mm-arrow)" />`)}
-        ${pages.map((p) => wire(p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under), nodeX(p), nodeY[p.id] + M.pageH / 2,
-          colourOf(p.id), flash === "page:" + p.id, "w" + p.id))}
-        ${tiles.map((t) => wire(outOf(t.to), tileX, t.y + M.tileH / 2,
-          t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3)), flash === t.k, "t" + t.k))}
+        ${lines.map((l) => wire(l.from, l.x, l.y, l.c, l.lit, l.key, hotLines.size && !hotLines.has(l.key) && "dim"))}
+      </svg>
+      <svg class="mm-wires mm-hot" width=${W} height=${H} aria-hidden="true">
+        ${lines.filter((l) => hotLines.has(l.key)).map((l) => wire(l.from, l.x, l.y, l.c, false, "h" + l.key, "hot"))}
       </svg>
       ${ROOTS.map((r) => html`<div key=${"root" + r.id}
           class=${cx("mm-node mm-root", "mm-r-" + r.id, r.id === "custom" && "mm-home", ring("root:" + r.id))}
@@ -768,7 +794,7 @@ function MenuMap({ lay, onOpen }) {
           title=${p.category == null ? "Not on the card yet: it holds no settings" : ""}
           onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "page:" + p.id); setDrag({ kind: "page", id: p.id }); }}
           onDragEnd=${() => { setDrag(null); setOver(null); }}
-          onClick=${() => openFor("pg:" + p.id)} ...${target("pg:" + p.id)}>
+          onClick=${() => openFor("pg:" + p.id)} ...${target("pg:" + p.id)} ...${hoverOn("pg:" + p.id)}>
         <${FolderIcon} />
         <${MapName} value=${p.name} placeholder="Folder name" max=${lay.page_max} editing=${edit === "page:" + p.id}
           onEdit=${(on) => setEdit(on ? "page:" + p.id : null)}

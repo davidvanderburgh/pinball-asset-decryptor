@@ -125,7 +125,8 @@ def picks(tmp_path_factory):
     with open(RUNTIME, encoding="utf-8") as f:
         src = f.read()
     struct = src[src.index("struct sndt {"):src.index("};", src.index("struct sndt {")) + 2]
-    state = ("#define SNDT_MAX 16\n" + struct + "\nstatic unsigned clipv_rng;\n")
+    state = ("#define SNDT_MAX 16\n" + struct + "\nstatic unsigned clipv_rng;\n"
+             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n")
     funcs = [_c_function(src, r) for r in (r"static unsigned clipv_rand\(void\)",
                                             r"static unsigned bag_pick\(",
                                             r"static unsigned char sndt_next\(")]

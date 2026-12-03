@@ -148,6 +148,7 @@ NAMES = (
     _n("pad-update-", APP, "update download staging"),
     _n("pad-swap-", APP, "update swap staging"),
     _n("pad-splash-", APP, "update splash"),
+    _n("pad-report-machine-", APP, "machine logs for a problem report"),
     _n("pad_prereq_", APP, "installer staging"),
     _n("pad_prereqs_started_", APP, "installer started marker"),
     _n("pad_colour_luts", APP, "color profile tables", exact=True, kept=True),

@@ -842,7 +842,8 @@ def clipv_reader(tmp_path_factory):
     state = ("#include <stdlib.h>\ntypedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n"
              + struct + "\nstatic const char *CLIPV_FILES_0;\n"
              "static char clipv_raw[CLIPV_FILE_MAX + 1];\nstatic struct clipv clipv[CLIPV_SLOTS];\n"
-             "static unsigned n_clipv, clipv_rng;\nstatic int clipv_only, clipv_dropped;\n")
+             "static unsigned n_clipv, clipv_rng;\nstatic int clipv_only, clipv_dropped;\n"
+             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n")
     funcs = [_c_function(src, r) for r in (r"static void clipv_line\(", r"static int clipv_read\(void\)",
                                             r"static struct clipv \*clipv_find\(",
                                             r"static unsigned clipv_rand\(void\)",

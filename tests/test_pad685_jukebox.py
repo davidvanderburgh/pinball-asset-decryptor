@@ -293,6 +293,7 @@ def draws(tmp_path_factory):
     state = (defs + "\ntypedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n" + jsong + "\nstatic struct jsong jsong[JUKE_SONGS];\nstatic unsigned n_jsong;\n"
              "static short juke_recent[JUKE_RECENT * JUKE_POOLS];\nstatic unsigned n_juke_recent;\n"
              "static unsigned clipv_rng;\n"
+             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n"
              # PAD-1012: the songs drawn this game; a harness "g" starts a new game
              "static unsigned char juke_in_game[JUKE_SONGS];\nstatic unsigned juke_in_game_of;\n"
              "static unsigned harness_game;\nstatic unsigned juke_game(void) { return harness_game; }\n")

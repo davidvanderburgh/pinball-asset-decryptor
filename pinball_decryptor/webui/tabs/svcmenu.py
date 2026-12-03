@@ -136,6 +136,11 @@ def project_menu(project):
 _ELF = {}
 
 
+def _room_refusal():
+    from ...plugins.stern import menu_settings as MS
+    return MS.ROOM_REFUSAL
+
+
 class ServiceMenuTab(TabService):
     ns = "svcmenu"
     key = "Service Menu"
@@ -356,7 +361,10 @@ class ServiceMenuTab(TabService):
                 "rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
                 "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0,
                 # Simon (2026-12-03): the names of Special Settings and Machine Settings, and the room each has
-                "roots": (menu or {}).get("roots") or {}, "root_room": (menu or {}).get("root_room") or {}}
+                "roots": (menu or {}).get("roots") or {}, "root_room": (menu or {}).get("root_room") or {},
+                # PAD-1861: settings switched on that the card has no room for (the pages are full), and why
+                "left_off": {k: v for k, v in ((menu or {}).get("refused") or {}).items()
+                             if str(v).startswith(_room_refusal())}}
 
     @rpc
     def set_root_name(self, which, name):

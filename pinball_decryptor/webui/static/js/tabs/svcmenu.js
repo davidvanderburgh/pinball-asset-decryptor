@@ -144,7 +144,7 @@ function Rows({ s, menu }) {
       </div>`;
     })}
     ${menu ? html`<p class="small muted sm-count">${menu.sub_pages
-      ? `The app's settings go on pages of their own under Special Settings, a page for each kind: room for ${menu.sub_room} settings. More than that and they share More Settings instead.`
+      ? `The app's settings go on pages of their own under Special Settings, a page for each kind. This game has room for ${menu.sub_room} of them. Any more are left off the card${menu.sub_room < 8 ? ", unless all of them fit on More Settings (8 at most)" : ""}.`
       : menu.shared && menu.sub_room
       ? `More settings than the ${menu.sub_room} the pages under Special Settings hold, so they share two rows: More Settings picks one and the row under it shows it. The card keeps each one's value.`
       : html`This game has ${menu.spare} spare row${menu.spare === 1 ? "" : "s"} for
@@ -681,6 +681,7 @@ function MenuMap({ lay, onOpen }) {
         Folders: ${pages.length} of ${room} used</span>` : null}
     </div>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+    ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
     <div class="mm-scroll"><div class="mm" style=${{ width: W + "px", height: H + "px" }}>
       ${bands.map((b, i) => (i ? html`<div key=${"b" + b.id} class="mm-band" style=${{ top: b.top + "px", width: W + "px" }} />` : null))}

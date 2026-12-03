@@ -662,3 +662,57 @@ def test_the_page_table_is_not_grown_without_its_references(monkeypatch):
     with pytest.raises(MS.MenuSettingError):
         MS.page_table_grow(t, writes, grow, 0x6ff000)
 
+
+
+def _overflow(t, monkeypatch, n, free=None, new=None):
+    """PAD-1861: *n* Off/On settings of ours on Godzilla 1.16 - its 24 and test ones past them."""
+    real = [k for k in MS.SETTINGS if k not in MS.SLOT_KEYS and k not in (MS.MORE_SELECT, MS.MORE_VALUE)]
+    extra = {"test_%d" % i: (None, "TEST %d" % i, "Test %d" % i, MS.OWN_CATEGORY) for i in range(16)}
+    monkeypatch.setattr(MS, "SETTINGS", {**MS.SETTINGS, **extra})
+    if free is not None:
+        orig = MS.free_pages
+        monkeypatch.setattr(MS, "free_pages", lambda *a, **k: orig(*a, **k)[:free])
+    if new is not None:
+        monkeypatch.setattr(MS, "MAX_NEW_PAGES", new)
+    rows = [(k, 2, ["Off", "On"], {"onoff": True}) for k in (real + sorted(extra))[:n]]
+    st, _w, _c, refused = MS.plan_many(t, rows)
+    on_pages = [s.key for s in st if s.pages and s.pages[0] is not None and not MS.is_slot(s)]
+    shared = [s.key for s in st if MS.is_shared(s) and not s.pages]
+    return [r[0] for r in rows], on_pages, shared, refused
+
+
+def test_settings_past_the_room_are_the_only_ones_left_off(monkeypatch):
+    """PAD-1861: one setting past the sub-pages' room (the runtime keeps 24) used to drop them all - three on the spare
+    rows, the rest refused (40 gave 37). Now the ones that fit stay on the sub-pages and only the last are left off."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    keys, on_pages, shared, refused = _overflow(t, monkeypatch, 40)
+    assert len(on_pages) == MS.MSET_MAX and not shared
+    assert sorted(refused) == sorted(keys[MS.MSET_MAX:])                # the last ones, in the order wanted
+    assert all(v.startswith(MS.ROOM_REFUSAL) for v in refused.values())
+    keys, on_pages, _s, refused = _overflow(t, monkeypatch, 25)
+    assert len(on_pages) == 24 and list(refused) == [keys[-1]]
+    # the card is the one the 24 that fit make on their own: the same writes and the same table for the runtime
+    rows = [(k, 2, ["Off", "On"], {"onoff": True}) for k in keys]
+    big, fit = MS.plan_many(t, rows), MS.plan_many(t, rows[:24])
+    assert big[1] == fit[1] and MS.pages_cfg_text(big[0]) == MS.pages_cfg_text(fit[0]) != ""
+    assert [s.key for s in big[0]] == [s.key for s in fit[0]]
+
+
+def test_the_page_room_leaves_off_only_what_does_not_fit(monkeypatch):
+    """Godzilla 1.16 with no pages added: three free pages of three rows and EDITION on Special Settings itself."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    keys, on_pages, shared, refused = _overflow(t, monkeypatch, 15, new=0)
+    assert len(on_pages) == 10 and not shared and sorted(refused) == sorted(keys[10:])
+
+
+def test_more_settings_still_wins_when_it_holds_them_all(monkeypatch):
+    """A game whose pages hold fewer than More Settings (one free page): six settings all share its two rows, as before;
+    twelve (past More Settings' eight) keep the four the pages hold rather than three rows of their own."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    _k, on_pages, shared, refused = _overflow(t, monkeypatch, 6, free=1, new=0)
+    assert not on_pages and len(shared) == 5 and not refused                # EDITION keeps a row of its own
+    _k, on_pages, shared, refused = _overflow(t, monkeypatch, 12, free=1, new=0)
+    assert len(on_pages) == 4 and not shared and len(refused) == 8

@@ -1581,41 +1581,59 @@ def _plan_many(table, wanted, share=True):
     # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
     # that layout, even when every setting would have a row of its own
     laid = [w for w in wanted if len(w) > 3 and (w[3].get("tree") or w[3].get("page") or w[3].get("pool"))]
-    if (SUB_PAGES and page and share and laid and not getattr(table, "wide", False)
-            and len([w for w in wanted if w[0] not in PAGES_NOT_SHARED]) >= 2):
-        try:
-            settings, writes, cat, refused = plan_pages(table, [tuple(w) for w in wanted])
-            if settings:
-                writes = {**writes, **page}
-            return settings, writes, cat, refused
-        except MenuSettingError:
-            pass
-    settings, writes, cat, refused = _plan_rows(table, wanted)
-    if page and settings:
-        writes = {**writes, **page}
-    if not share or getattr(table, "wide", False):
-        return settings, writes, cat, refused
     rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
-    # Simon (2026-12-02): too many for rows of their own - on sub-pages of Custom Code first, where the menu allows
-    if (SUB_PAGES and page and any(k not in PAGES_NOT_SHARED for k in refused)
-            and len([r for r in rows if r[0] not in PAGES_NOT_SHARED]) >= 2):
+
+    def with_page(got):
+        if page and got[0]:
+            return got[0], {**got[1], **page}, got[2], got[3]
+        return got
+
+    def on_pages():
         try:
-            settings, writes, cat, refused = plan_pages(table, rows)
-            if settings:
-                writes = {**writes, **page}
-            return settings, writes, cat, refused
+            return with_page(plan_pages(table, rows))
         except MenuSettingError:
-            pass
+            return None
+
+    def rows_or_shared():
+        return with_page(_shared_after(table, rows, _plan_rows(table, wanted), share))
+
+    def best(subs):
+        # PAD-1861: sub-pages that had to leave settings off for room against the two shared rows (MORE SETTINGS, up to
+        # MAX_VALUES settings) - whichever leaves fewer off, the sub-pages when it is a tie
+        if not any(str(v).startswith(ROOM_REFUSAL) for v in subs[3].values()):
+            return subs
+        other = rows_or_shared()
+        return other if len(other[3]) < len(subs[3]) else subs
+    many = len([r for r in rows if r[0] not in PAGES_NOT_SHARED]) >= 2
+    # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
+    # that layout, even when every setting would have a row of its own
+    if SUB_PAGES and page and share and laid and not getattr(table, "wide", False) and many:
+        subs = on_pages()
+        if subs is not None:
+            return best(subs)
+    got = with_page(_plan_rows(table, wanted))
+    if not share or getattr(table, "wide", False):
+        return got
+    # Simon (2026-12-02): too many for rows of their own - on sub-pages of Custom Code first, where the menu allows
+    if SUB_PAGES and page and any(k not in PAGES_NOT_SHARED for k in got[3]) and many:
+        subs = on_pages()
+        if subs is not None:
+            return best(subs)
+    return with_page(_shared_after(table, rows, got, share))
+
+
+def _shared_after(table, rows, got, share=True):
+    """:func:`_plan_rows`' *got* - or, when a shareable setting was refused a row of its own, every setting but EDITION
+    on the two shared rows (:func:`plan_shared`) when it can give those; each refusal says why it could not."""
+    settings, writes, cat, refused = got
+    refused = dict(refused)
     # a shareable setting refused a row of its own - no spare left, or the spare it last tried cannot be used (Iron
     # Maiden Pro 1.18's first shares its row caption: the library sweep, round 4) - is tried on the shared rows
-    if (not any(k not in NOT_SHARED for k in refused)
+    if (not share or getattr(table, "wide", False) or not any(k not in NOT_SHARED for k in refused)
             or len([r for r in rows if r[0] not in NOT_SHARED]) < 2):
         return settings, writes, cat, refused
     try:
-        settings, writes, cat, refused = plan_shared(table, rows)
-        if page and settings:
-            writes = {**writes, **page}
-        return settings, writes, cat, refused
+        return plan_shared(table, rows)
     except MenuSettingError as e:
         for key in refused:
             refused[key] = "%s; nor can the settings share two rows: %s" % (str(refused[key]).rstrip("."), e)
@@ -2091,8 +2109,6 @@ def plan_pages(table, rows):
     fixed = [s for s in share if s[3].get("pool")]
     if len(share) < 2:
         raise MenuSettingError("fewer than two settings for sub-pages")
-    if len(share) > MSET_MAX:
-        raise MenuSettingError("more than %d settings of ours" % MSET_MAX)
     slots = min(len(SLOT_KEYS), len(spare(table)) - len(own))
     # Simon (2026-12-02: "drag and drop anything to anywhere (within the limitations we have) So music mode should be
     # placeable under custom code"): settings on Custom Code itself - its rows turned as a sub-page's are - and EDITION
@@ -2120,17 +2136,38 @@ def plan_pages(table, rows):
     loose = [s for s in share if s not in home and s not in mach and s not in fixed]
     # Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders as a tree (one in another)
     otree = next((r[3].get("tree") for r in list(share) + list(own) if r[3].get("tree")), None)
-    order = None
-    if otree:
-        order = _tree_layout(otree, loose, ed, slots, len(pages) + extra)
-        layout = None if order is None else [o[:3] for o in order]
-    elif any(s[3].get("page") for s in loose) or ed_page:     # Simon (2026-12-02): the owner's own pages
-        layout = owner_layout(loose, slots, len(pages) + extra, keep=dict([ed_page]) if ed_page else None)
-    else:
-        layout = page_layout([s[0] for s in loose], slots, len(pages) + extra) if loose else []
-    if layout is None:
+    owned = bool(any(s[3].get("page") for s in loose) or ed_page)
+
+    def lay_out(loose):
+        if otree:
+            order = _tree_layout(otree, loose, ed, slots, len(pages) + extra)
+            return order, None if order is None else [o[:3] for o in order]
+        if owned:                                   # Simon (2026-12-02): the owner's own pages
+            return None, owner_layout(loose, slots, len(pages) + extra, keep=dict([ed_page]) if ed_page else None)
+        return None, page_layout([s[0] for s in loose], slots, len(pages) + extra) if loose else []
+    # PAD-1861: more settings than the sub-pages hold (the runtime keeps MSET_MAX; the pages hold so many rows) - the
+    # ones that fit stay on them and only the rest are refused, last first and the ones the owner placed nowhere before
+    # those placed on a page (all of them used to be refused but the three on the spare rows)
+    over = (sorted((s for s in loose if not s[3].get("page")), key=lambda s: -loose.index(s))
+            + sorted((s for s in loose if s[3].get("page")), key=lambda s: -loose.index(s))
+            + list(reversed(fixed)))
+    dropped = []
+    while len(share) - len(dropped) > MSET_MAX and over:
+        dropped.append(over.pop(0))
+    order, layout = lay_out([s for s in loose if s not in dropped])
+    while layout is None and over and over[0] in loose:
+        dropped.append(over.pop(0))
+        order, layout = lay_out([s for s in loose if s not in dropped])
+    if layout is None or len(share) - len(dropped) > MSET_MAX:
         raise MenuSettingError("%d settings do not fit on %d sub-pages of %d rows" % (len(share), len(pages) + extra,
                                                                                      slots))
+    if dropped:
+        room = len(share) - len(dropped)
+        for s in dropped:
+            refused[s[0]] = ROOM_REFUSAL + (" (this game has room for %d of the app's settings)" % room)
+        share = [s for s in share if s not in dropped]
+        loose = [s for s in loose if s not in dropped]
+        fixed = [s for s in fixed if s not in dropped]
     by = {s[0]: s for s in share}
     # each page's parent: its settings' (one page's settings share it), an EDITION-only page EDITION's - a parent of the
     # menu's ("custom", "machine", "adjust") or the position of the folder it is in
@@ -2392,6 +2429,8 @@ def pages_cfg_text(settings):
 
 #: the most settings the runtime keeps (pad_mode_runtime.c MSET_N)
 MSET_MAX = 24
+#: PAD-1861: why a setting past the sub-pages' room is left off the card (the Service menu tab shows it)
+ROOM_REFUSAL = "the pages under Special Settings are full"
 #: the most pages a Write adds to the game's page table
 MAX_NEW_PAGES = 8
 

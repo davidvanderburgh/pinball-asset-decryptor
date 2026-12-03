@@ -73,7 +73,10 @@ def test_the_shared_row_is_listed_once():
                                                          if s.key in (MS.MORE_SELECT, MS.MORE_VALUE)]
     gz = AdjustmentTable(_program(LE116))
     settings, _w, cat, _r = MS.plan_many(gz, rows)
-    assert cat.records_with(*settings) == len(cat.records) + 2
+    # PR #62: Godzilla LE 1.16 gives them sub-pages under Special Settings instead of sharing MORE SETTINGS - each
+    # listed once, none of the shared rows
+    assert not [s for s in settings if s.key in (MS.MORE_SELECT, MS.MORE_VALUE)]
+    assert cat.records_with(*settings) == len(cat.records) + len(rows)
 
 
 def test_the_dot_matrix_walk_goes_round_from_the_first_row():

@@ -26,6 +26,7 @@ import os
 import pathlib
 import sys
 import uuid
+import zlib
 
 log = logging.getLogger(__name__)
 
@@ -125,10 +126,12 @@ def set_app_id(hwnd, app_id):
     return _set_window_props(hwnd, [(_PKEY_AppUserModel_ID, app_id)])
 
 
-#: the app's own taskbar group: its main window, and the process (so the
-#: windows that do not name a group of their own stay on its button)
+#: the installed app's taskbar group: its main window, and the process (so
+#: the windows that do not name a group of their own stay on its button)
 APP = "PinballAssetDecryptor.App"
 APP_NAME = "Pinball Asset Decryptor"
+#: an env var naming the group to the checkout chooser's process
+ENV_APP_ID = "PAD_TASKBAR_ID"
 
 #: the folder holding ``Pinball Asset Decryptor.pyw``: the install folder,
 #: or the source checkout
@@ -145,6 +148,26 @@ def _pythonw():
     return str(exe)
 
 
+def _installed(app_dir):
+    # the installer puts installer/launcher.vbs at the top of {app}; a
+    # source checkout has launch.vbs there instead
+    return (app_dir / "launcher.vbs").is_file()
+
+
+def app_id(app_dir=None):
+    """This copy's taskbar group.
+
+    Windows keeps the first pin of a group as a shortcut of its own and
+    reuses it for every later pin of that group, even after an unpin
+    (PAD-1878).  So the installed app and each source checkout get a group
+    of their own, and a pin always starts the copy it was pinned from."""
+    app_dir = pathlib.Path(app_dir) if app_dir else _APP_DIR
+    if _installed(app_dir):
+        return APP
+    key = os.path.normcase(os.path.abspath(str(app_dir))).encode("utf-8")
+    return "%s.Source.%08x" % (APP, zlib.crc32(key))
+
+
 def relaunch(app_dir=None):
     """``(command, icon)`` that start this app again with PAD's icon: what a
     taskbar pin of the main window runs and shows (PAD-1878).
@@ -154,23 +177,22 @@ def relaunch(app_dir=None):
     checkout's ``.pyw``."""
     app_dir = pathlib.Path(app_dir) if app_dir else _APP_DIR
     icon = str(app_dir / "pinball_decryptor" / "icon.ico")
-    vbs = app_dir / "launcher.vbs"
-    if vbs.is_file():
+    if _installed(app_dir):
         wscript = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                                "System32", "wscript.exe")
-        return '"%s" "%s"' % (wscript, vbs), icon
+        return '"%s" "%s"' % (wscript, app_dir / "launcher.vbs"), icon
     pyw = app_dir / "Pinball Asset Decryptor.pyw"
     return '"%s" "%s"' % (_pythonw(), pyw), icon
 
 
 def name_process():
-    """Name this process's taskbar group :data:`APP` (before its first
+    """Name this process's taskbar group :func:`app_id` (before its first
     window), so its windows stop being filed under pythonw.exe."""
     if sys.platform != "win32":
         return False
     try:
         return ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            APP) == 0
+            app_id()) == 0
     except Exception:                                   # noqa: BLE001
         return False
 
@@ -188,7 +210,7 @@ def brand_main(win):
         if os.path.isfile(icon):
             props.append((_PKEY_RelaunchIconResource, icon))
         # the relaunch properties count only on a window with an ID
-        props.append((_PKEY_AppUserModel_ID, APP))
+        props.append((_PKEY_AppUserModel_ID, app_id()))
         return _set_window_props(_hwnd(win), props)
     except Exception:                                   # noqa: BLE001
         log.warning("could not tell Windows how to pin the app",

@@ -56,7 +56,32 @@ def test_a_real_window_takes_and_drops_the_pin_properties():
         root.destroy()
 
 
-def test_the_checkout_chooser_joins_the_same_taskbar_group():
-    import pathlib
-    src = pathlib.Path(winbrand.__file__).parents[1] / "worktree_picker.py"
-    assert '"%s"' % winbrand.APP in src.read_text(encoding="utf-8")
+def test_installed_and_each_checkout_get_a_taskbar_group_of_their_own(
+        tmp_path):
+    # Windows reuses the first pin of a group for every later pin of it, so
+    # a shared group would start whichever copy was pinned first
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    (inst / "launcher.vbs").write_text("' launcher")
+    a, b = tmp_path / "a", tmp_path / "b"
+    assert winbrand.app_id(inst) == winbrand.APP
+    ids = {winbrand.app_id(a), winbrand.app_id(b), winbrand.APP}
+    assert len(ids) == 3
+    assert winbrand.app_id(a) == winbrand.app_id(str(a))
+    for i in ids:
+        assert len(i) <= 128 and " " not in i
+
+
+def test_the_checkout_chooser_is_told_its_taskbar_group(monkeypatch):
+    from pinball_decryptor import worktree_picker as wp
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw.get("env") or {})
+        return types.SimpleNamespace(returncode=0, stdout=b'{"choice": null}',
+                                     stderr=b"")
+    monkeypatch.setattr(wp, "_chooser_python", lambda root: sys.executable)
+    monkeypatch.setattr(wp, "chooser_rows", lambda root, others: [])
+    monkeypatch.setattr(wp.subprocess, "run", fake_run)
+    assert wp._ask("C:/somewhere", []) is None
+    assert seen[winbrand.ENV_APP_ID] == winbrand.app_id("C:/somewhere")

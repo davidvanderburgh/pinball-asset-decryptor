@@ -379,6 +379,9 @@ function MenuMap({ lay, onOpen }) {
     home: [...home], machine: [...machine], off: [...off], names: { ...names },
     pages: pages.map((p) => ({ id: p.id, name: p.name, keys: [...p.keys], under: p.under, ...(p.in ? { in: p.in } : {}) })),
     values: Object.fromEntries(every.map((k) => [k, valueOf(k)])),
+    // Simon (2026-12-03: "I cannot undo a text change"): the owner's names of Special Settings and Machine Settings too
+    roots: Object.fromEntries(["custom", "machine"].filter((id) => rootName(id) !== ROOTS.find((r) => r.id === id).name)
+      .map((id) => [id, rootName(id)])),
   });
   const remember = () => setHist((h) => ({ undo: [...h.undo.slice(-49), snap()], redo: [] }));
   const putBack = (st) => {
@@ -728,7 +731,7 @@ function MenuMap({ lay, onOpen }) {
           onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)}>
         ${rootRoom(r.id) ? html`<b><${MapName} value=${rootName(r.id)} placeholder=${r.name} max=${rootRoom(r.id)}
             editing=${edit === "root:" + r.id} onEdit=${(on) => setEdit(on ? "root:" + r.id : null)}
-            onSave=${(v) => call("svcmenu.set_root_name", r.id, v || r.name)} /></b>`
+            onSave=${(v) => { remember(); call("svcmenu.set_root_name", r.id, v || r.name); }} /></b>`
           : html`<b>${rootName(r.id)}</b>`}
         <span class="small">${r.sets ? `${count(own[r.id])}/${most} settings on it` : "folders only"}</span>
         <span class="small muted mm-path">${rootPath(r.id)}</span>

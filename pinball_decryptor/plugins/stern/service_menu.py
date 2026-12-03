@@ -278,15 +278,19 @@ DEFAULT_FOLDERS = (
 )
 
 
-#: Simon (2026-12-03: "this for the time being is the 'Example' setting. Lets make a button that displays this"): the
-#: layout Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside
-#: it is its order here), the settings on Machine Settings itself, and his names for three settings
+#: Simon (2026-12-03: "this for the time being is the 'Example' setting", then "the way the menu is now is the default
+#: for all settings in as they are now. Please build auto from this retaining all names as they stand"): the layout
+#: Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside it is
+#: its order here) and his names for three settings. Example layout shows it whole; Automatic lays the switched-on
+#: settings out the same way (:func:`auto_layout`)
 EXAMPLE_LAYOUT = {
-    "machine": ["saved_progress", "edition"],
+    "machine": [],
     "pages": [
         {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode"], "under": "machine", "in": "x_cc"},
-        {"id": "x_players", "name": "Players", "keys": ["handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
-        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Player Settings", "keys": ["handicap", "prolonged_comp"], "under": "machine",
+         "in": "x_cc"},
+        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop", "video_modes"], "under": "machine",
+         "in": "x_cc"},
         {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
          "in": "x_alt"},
         {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
@@ -294,14 +298,15 @@ EXAMPLE_LAYOUT = {
         {"id": "x_extras", "name": "Extras", "keys": ["game_history"], "under": "machine", "in": "x_cc"},
         {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",
          "in": "x_alt"},
-        {"id": "x_just", "name": "Just a folder here", "keys": ["video_modes"], "under": "adjust"},
-        {"id": "x_cc", "name": "Custom Code", "keys": [], "under": "machine"},
-        {"id": "x_another", "name": "Another folder here", "keys": [], "under": "machine"},
-        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine"},
+        {"id": "x_cc", "name": "Custom Code", "keys": ["saved_progress", "edition"], "under": "machine"},
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
+         "in": "x_cc"},
     ],
     "names": {"coop_awards": "CO-OP/Teams Awards", "alt_avail": "Alt. Modes Available",
               "coop_pick_time": "Character Pick Timer"},
 }
+#: where Automatic puts a switched-on setting the example has no room or place for
+AUTO_SPILL = "Other Settings"
 
 
 def example_layout(keys, most):
@@ -313,6 +318,32 @@ def example_layout(keys, most):
     machine = [k for k in EXAMPLE_LAYOUT["machine"] if k in keys][:most]
     names = {k: v for k, v in EXAMPLE_LAYOUT["names"].items() if k in keys}
     return {"home": [], "machine": machine, "pages": _page_ids(pages), "names": names}
+
+
+def auto_layout(keys, most):
+    """Simon (2026-12-03): Automatic built from the example - :func:`example_layout` of the switched-on settings *keys*,
+    a folder with nothing in it (or below it) left out, and any setting with no room or no place in the example on
+    "Other Settings" folders inside the top folder."""
+    keys = list(keys)
+    most = max(1, int(most))
+    ex = example_layout(keys, most)
+    pages = ex["pages"]
+    while True:                                     # folders holding nothing, at any depth
+        full = {p["id"] for p in pages if p["keys"]} | {p.get("in") for p in pages if p.get("in")}
+        keep = [p for p in pages if p["id"] in full]
+        if len(keep) == len(pages):
+            break
+        pages = keep
+    placed = {k for p in pages for k in p["keys"]} | set(ex["machine"])
+    rest = [k for k in keys if k not in placed]
+    if rest:
+        tops = [p for p in pages if not p.get("in") and p.get("under") == "machine"]
+        top = tops[0]["id"] if tops else None
+        for n in range(0, len(rest), most):
+            pages.append(dict({"id": "x_more%d" % (n // most), "keys": rest[n:n + most], "under": "machine",
+                               "name": AUTO_SPILL if n == 0 else "%s %d" % (AUTO_SPILL, n // most + 1)},
+                              **({"in": top} if top else {})))
+    return dict(ex, pages=_page_ids(pages))
 
 
 def default_layout(keys, most):

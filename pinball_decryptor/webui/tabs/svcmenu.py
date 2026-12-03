@@ -594,7 +594,7 @@ class ServiceMenuTab(TabService):
 
     @rpc
     def auto_pages(self):
-        """Back to PAD's own grouping of the pages (the names the owner gave the settings stay)."""
+        """The switched-on settings laid out as the example layout (the names the owner gave the settings stay)."""
         from ...plugins.stern import service_menu as SM
         project = self._project()
         if not project:
@@ -605,8 +605,11 @@ class ServiceMenuTab(TabService):
         lay = self.get("layout") or {}
         on = [x["key"] for x in (self.get("settings") or []) if x.get("on")]
         # a folder's size as it will be: EDITION in the layout (switched on) takes its row
-        auto = SM.default_layout(on, _rows_a_folder(lay, "edition" in on))
+        # Simon (2026-12-03: "build auto from this retaining all names as they stand"): his example layout, switched-on
+        # settings only; his setting names go on where the owner has not named them
+        auto = SM.auto_layout(on, _rows_a_folder(lay, "edition" in on))
         data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
+        data["names"] = dict(auto["names"], **data["names"])
         self._save(project, data, "pages back to automatic")
         return True
 
@@ -622,10 +625,9 @@ class ServiceMenuTab(TabService):
         data = SM.load(project)
         lay = self.get("layout") or {}
         keys = [x["key"] for x in (self.get("settings") or []) if x["key"] in SM.STANDIN_OK]
-        most = lay.get("rows_ed") if "edition" in keys else lay.get("rows_no_ed")
         # Simon (2026-12-03: "this for the time being is the 'Example' setting"): his own layout, every setting placed;
         # his names for settings go on only where the owner has not named them
-        ex = SM.example_layout(keys, int(most or lay.get("rows_a_page") or 2))
+        ex = SM.example_layout(keys, _rows_a_folder(lay, "edition" in keys))
         data["pages"], data["home"], data["machine"] = ex["pages"], ex["home"], ex["machine"]
         data["names"] = dict(ex["names"], **data["names"])
         self._save(project, data, "example layout of the menu")

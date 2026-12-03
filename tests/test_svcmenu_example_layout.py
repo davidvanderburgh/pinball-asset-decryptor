@@ -93,9 +93,8 @@ def test_example_is_simons_layout_and_clear_empties_the_menu():
     button" - Example lays out his folders; Clear leaves nothing in the menu (not PAD's own grouping)."""
     every = [k for p in SM.EXAMPLE_LAYOUT["pages"] for k in p["keys"]] + SM.EXAMPLE_LAYOUT["machine"]
     ex = SM.example_layout(every, 3)
-    assert ex["machine"] == ["saved_progress", "edition"]
     by = {p["name"]: p for p in ex["pages"]}
-    assert by["Custom Code"]["under"] == "machine" and by["Just a folder here"]["under"] == "adjust"
+    assert by["Custom Code"]["under"] == "machine" and by["Custom Code"]["keys"] == ["saved_progress", "edition"]
     assert by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
     assert by["Alternative Modes"]["in"] == by["Custom Code"]["id"]
     assert ex["names"]["alt_avail"] == "Alt. Modes Available"
@@ -105,3 +104,19 @@ def test_example_is_simons_layout_and_clear_empties_the_menu():
     js = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
                            "svcmenu.js"), encoding="utf-8").read()
     assert 'call("svcmenu.clear_pages")' in js
+
+
+def test_automatic_is_the_example_with_the_switched_on_settings():
+    """Simon (2026-12-03): "build auto from this retaining all names as they stand"."""
+    got = SM.auto_layout(["boot_show", "alt_avail", "coop_awards", "edition"], 3)
+    by = {p["name"]: p for p in got["pages"]}
+    assert set(by) == {"Custom Code", "Boot Menu", "Alternative Modes", "Alt. Mode Options", "Alt. Mode Extras"}
+    assert by["Alt. Mode Options"]["keys"] == ["alt_avail"] and by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
+    assert by["Alternative Modes"]["keys"] == []           # kept: folders below it hold settings
+    assert by["Custom Code"]["keys"] == ["edition"]
+    assert got["names"] == {"alt_avail": "Alt. Modes Available", "coop_awards": "CO-OP/Teams Awards"}
+    # no room (2 a folder) or no place in the example: "Other Settings" inside the top folder
+    more = SM.auto_layout(["boot_show", "boot_timer", "boot_flip", "new_thing"], 2)
+    other = next(p for p in more["pages"] if p["name"] == SM.AUTO_SPILL)
+    cc = next(p for p in more["pages"] if p["name"] == "Custom Code")
+    assert other["keys"] == ["boot_flip", "new_thing"] and other["in"] == cc["id"]

@@ -6,6 +6,7 @@ import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, 
 import { useNs } from "../core/store.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
+import { MachineCheck } from "./machine_check.js";
 
 export const css = true;
 
@@ -554,6 +555,8 @@ function GameHistory({ n, off }) {
     </table></div>` : null}
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
+        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
       <${Button} disabled=${off} onClick=${() => call("network.history_recording", h.recording === false)}
         title=${h.recording === false ? "The machine starts recording its games again."
@@ -605,6 +608,8 @@ function MachineCare({ n }) {
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>
       <${Button} disabled=${off} onClick=${() => call("network.restart_machine")}>Restart the machine<//>
+      ${jjp ? null : html`<${Button} disabled=${off} onClick=${() => call("network.play_stock_once")}
+        title="Restarts the game once without PAD's modes, to see if a fault happens in the stock game too. The modes are back at the next restart.">Play one game with PAD's modes off<//>`}
     </div>
     ${n.care_busy ? html`<span class="small">${n.care_busy}…</span>` : null}
     ${n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
@@ -651,5 +656,6 @@ export default function NetworkTab() {
       </section>` : null}
     </div>
     ${n.health_open ? html`<${MachineHealth} n=${n} />` : null}
+    ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
   </div>`;
 }

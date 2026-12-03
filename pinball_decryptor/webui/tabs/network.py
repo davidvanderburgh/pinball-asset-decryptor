@@ -1170,6 +1170,104 @@ class NetworkTab(TabService):
                 time.sleep(0.25)
         threading.Thread(target=work, daemon=True, name='pad-health').start()
 
+    # ------------------------------------------------------------------ PAD-1793: Check this machine
+    # David: "be able to diagnose effortlessly if there is an issue with any custom software mod or otherwise"
+    # (core/machine_check.py): rules over the recorded games, crash records and health numbers, each finding saying
+    # whose it most likely is (PAD's, the game's or the machine's).
+    @rpc
+    def open_check(self, target=None):
+        """Check *target*: ``'machine'`` (the picked machine: its new games collected first), ``'rig:N'`` (the
+        emulator's game on rig N) or ``'history'`` (only what this computer collected); none given, the first."""
+        choices, runs = self._health_choices()
+        if self.get('address'):
+            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        ids = [c['id'] for c in choices]
+        if target not in ids:
+            target = ids[0] if ids else ''
+        self.set(check_open=True, check_choices=choices, check_target=target,
+                 check={'busy': '', 'error': '' if target else
+                        'There is nothing to check yet. Pick a machine on this tab, or start a game on the emulator.'})
+        if target:
+            self._check_run(target, runs)
+        return True
+
+    @rpc
+    def check_zip(self, path=None):
+        """Check a logs zip (Save the logs makes one): *path*, or one picked here."""
+        if not path:
+            path = self.window.ask_open('machine_logs', 'Check a logs zip', filetypes=[('Zip file', '*.zip')])
+        if not path:
+            return False
+        choices, runs = self._health_choices()
+        if self.get('address'):
+            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        choices.append({'id': 'zip', 'label': os.path.basename(path)})
+        self.set(check_open=True, check_choices=choices, check_target='zip', check={'busy': '', 'error': ''})
+        self._check_run('zip', runs, zip_path=path)
+        return True
+
+    @rpc
+    def close_check(self):
+        self._check_job = None
+        if self.get('check_open'):
+            self.set(check_open=False)
+        return True
+
+    def _check_run(self, target, runs, zip_path=None):
+        from ...core import machine_check, machine_health
+        job = object()
+        self._check_job = job
+        address = self.get('address')
+        self.set(check={'busy': 'Reading the recorded games…', 'error': ''})
+
+        def names_for(title):
+            return machine_health.names_for_title(title, runs)
+
+        def progress(done, steps, name=''):
+            text = "Copying the machine's new games: %d of %d" % (min(done + 1, steps), steps)
+            if getattr(self, '_check_job', None) is job:
+                self.ctx.loop.post(lambda: self.set(check={'busy': text, 'error': ''}))
+
+        def work():
+            try:
+                if target == 'zip':
+                    ev = machine_check.evidence_from_zip(zip_path, names_for)
+                elif target.startswith('rig:'):
+                    slot = int(target[4:])
+                    r = next((r for r in runs if r['slot'] == slot), None)
+                    if not r or not r.get('root') or not r.get('distro'):
+                        raise machine_check.CheckError('That emulator rig has stopped.')
+                    ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], r['root']),
+                                                         source='emulator rig %d' % slot, names_for=names_for)
+                else:
+                    from ...core import machine_history, remote_send
+                    mid = machine_history.id_for_address(address)
+                    if target == 'history':
+                        ev = machine_check.evidence_from_history(mid, names_for)
+                    else:
+                        try:
+                            m = remote_send.connect(address)
+                        except Exception as e:          # noqa: BLE001 - checks what the PC holds instead
+                            ev = machine_check.evidence_from_history(mid, names_for)
+                            ev.note = ("Couldn't reach the machine (%s), so the check uses the games this computer "
+                                       "collected before." % (str(e) or type(e).__name__))
+                        else:
+                            try:
+                                ev = machine_check.evidence_from_machine(m, mid, names_for, progress=progress)
+                            finally:
+                                m.close()
+                out = machine_check.run(ev)
+                if not ev.games and not ev.crashes and not ev.health:
+                    out['error'] = 'There are no recorded games to check yet.'
+            except machine_check.CheckError as e:
+                out = {'error': str(e)}
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                out = {'error': 'The check did not finish: %s' % (str(e) or type(e).__name__)}
+            out['busy'] = ''
+            out['when'] = time.strftime('%H:%M')
+            self.ctx.loop.post(lambda: getattr(self, '_check_job', None) is job and self.set(check=out))
+        threading.Thread(target=work, daemon=True, name='pad-check').start()
+
     # ------------------------------------------------------------------ PAD-1467: looking after the machine
     # David: "grabbing logs from the machine would be very useful. what else?" ... "make all of these"
     # (core/machine_care.py): status, logs, settings and scores, restart, the mode log
@@ -1372,6 +1470,23 @@ class NetworkTab(TabService):
             res = machine_care.restore_settings(m, path)
             return 'Put back %d settings files; the game has started again.' % res['files']
         return self._care('Restoring the settings', work)
+
+    @rpc
+    def play_stock_once(self):
+        """PAD-1793: restart the game once with PAD's modes off (core/machine_care.play_stock_once)."""
+        if self.get('care_busy') or not self.get('address'):
+            return False
+        if not compat.messagebox.askyesno("Play one game with PAD's modes off",
+                                          "Restart the game without PAD's modes? A game being played ends. The modes "
+                                          "are back the next time the game or the machine restarts."):
+            return False
+
+        def work(m):
+            from ...core import machine_care
+            line = machine_care.play_stock_once(m)
+            return ("The game restarted without PAD's modes. Play a game, then restart it to have them back."
+                    if 'RESTARTED' in line else "The game had not started again after 40 s.")
+        return self._care("Restarting the game without PAD's modes", work)
 
     @rpc
     def restart_game(self):

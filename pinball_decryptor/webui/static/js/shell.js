@@ -1097,6 +1097,9 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
             title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
             onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+          <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
+            title="Looks over the games the machine recorded, its crashes and health numbers, and says whether each fault is most likely PAD's software, the game or the machine."
+            onClick=${() => call("shellx.machines_go_check", address)}>Check this machine<//>
         </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">

@@ -61,9 +61,12 @@ def test_build_writes_the_code_mode(tmp_path):
     got = gfx_set.read((md / "machine" / (SLUG + ".padgfx")).read_bytes())
     names = [p["name"] for p in got["pictures"]]
     stamp = json.loads((md / "machine" / VMB.STAMP).read_text(encoding="utf-8"))
-    # the art, then the engine's font sheets; PAD-1801: no banner asked for, so no prompt font
-    assert names[:10] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
-    assert got["fonts"] == [] and stamp["pictures"] == len(names)
+    # the prompt font first (PAD-1835: on every card, for the play's total at its end, banner or not), then the art,
+    # then the engine's font sheets
+    assert names[0] == VMB.PROMPT_FONT and [f["name"] for f in got["fonts"]] == [VMB.PROMPT_FONT]
+    assert {ord(c) for c in "TOTAL 0123456789,"} <= set(got["fonts"][0]["glyphs"])
+    assert names[1:11] == ["a%d" % i for i in range(10)] and "a1000" in names and "a1001" in names
+    assert stamp["pictures"] == len(names) - 1 and stamp["version"] == VMB.BUILD_VERSION   # the art and sheets
     assert "#define VM_OP_WAIT_BANNER 0" in data
     # PAD-1801: its HUD object (title, SHOOT THE SCOOP, its badge), kept off the progress panel
     assert spec.hud == {"title": "NIGHT HARBOUR", "line": "SHOOT THE SCOOP", "timer": {"label": "NIGHT HARBOUR", "words": "VIDEO MODE LIT"},

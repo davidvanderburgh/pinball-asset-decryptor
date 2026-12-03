@@ -5,9 +5,10 @@ to the Spike 2 emulator running turtles_le (or turtles_pro: --map).
 
     python patch_turtles_le.py "<Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d.vpx>" <out dir> [--map <x.vpxmap.json>]
 
-turtles_pro.vpxmap.json is this map renumbered by name for the Pro card.
-Both write "(PAD).vpx": the Visual Pinball tab's TMNT row picks Pro or LE
-(PAD-1868: the LE's glider), the Pro first when no LE card is known.
+turtles_pro.vpxmap.json is this map renumbered by name for the Pro card, the
+one the table plays today: the LE card starts no game in the emulator
+(PAD-811, rigbatch startcheck), so the Pro map is the preferred one and
+writes "(PAD).vpx"; the LE map writes "... LE (PAD).vpx".
 
 Writes `<out dir>/<original name> (PAD).vpx` beside a copy of PADSPIKE2.vbs,
 which the table loads from its own folder, and the patched script as
@@ -103,12 +104,6 @@ def gen_sol_callbacks(m):
         name = s["callback"]
         const = {"SolRFlipper": "sLRFlipper", "SolLFlipper": "sLLFlipper"}.get(name, num)
         out.append("SolCallback(%s) = \"%s\"          ' %s" % (const, name, s["name"]))
-    for name, f in m.get("switch_fakes", {}).items():
-        if name == "_" or f.get("kind") != "servo":
-            continue
-        for end, way in (("low", "below"), ("high", "above")):   # PAD-1868: which way it points
-            out.append("SolCallback(%d) = \"%s\"          ' %s, %s its centre"
-                       % (f[end]["solenoid"], f[end]["callback"], f["name"], way))
     return out
 
 
@@ -420,7 +415,7 @@ def pad_subs(m):
         "\tEnd If",
         "End Sub",
         "",
-    ] + trigger_subs(m) + glider_subs(m) + [
+    ] + trigger_subs(m) + [
         "' at most as many shadows / rolling sounds as the table made objects for",
         "Function PadMin(a, b)",
         "\tIf a < b Then",
@@ -470,148 +465,6 @@ TURTLE_LAMPS = {1859, 1860, 1861, 1862}
 #: LEDs have lights of their own: before PAD-1868 the game lit them and the table
 #: showed nothing
 RAMP_MARK = "' PAD: the ramps' Training lights glow on the ramp floors"
-#: the line the script carries once the LE has its glider (PAD-1868): before it
-#: the game swung a glider the table did not have, and its ball never stopped
-#: on the GLIDER LOCK opto
-GLIDER_MARK = "' PAD: the glider over the centre ramp's exit catches the ball and the Action button steers it"
-
-
-def glider_subs(m):
-    """PAD-1868: the LE's glider. The game swings it on a servo (coil 9/0),
-    which padcontroller turns into two solenoids: PadGliderLeft on while it
-    points left, PadGliderRight while it points right, neither at its centre.
-    A ball leaving the centre ramp (the map's `catch` trigger) is held at
-    `park` with the GLIDER LOCK opto made until the glider points a way,
-    then rolls down that side's return."""
-    g = m.get("glider")
-    if not g:
-        return []
-    lock = 1000 + int(g["lock_switch"])
-    px, py = g["park"]
-    lo, hi = g["hold_ms"]
-    lx, ly, lz = g["left_to"]
-    turn = g["model"]["turn"]
-    return [
-        GLIDER_MARK,
-        "' the glider points left (-1), right (1) or down the middle (0), as the game's servo does",
-        "Dim padGliderWay, padGliderBall, padGliderState, padGliderT, padGliderZ",
-        "padGliderWay = 0",
-        "padGliderState = 0",
-        "Sub PadGliderLeft(e)",
-        "\tIf e Then",
-        "\t\tpadGliderWay = -1",
-        "\tElseIf padGliderWay = -1 Then",
-        "\t\tpadGliderWay = 0",
-        "\tEnd If",
-        "\tPadGlider.RotZ = padGliderWay * %d" % turn,
-        "End Sub",
-        "Sub PadGliderRight(e)",
-        "\tIf e Then",
-        "\t\tpadGliderWay = 1",
-        "\tElseIf padGliderWay = 1 Then",
-        "\t\tpadGliderWay = 0",
-        "\tEnd If",
-        "\tPadGlider.RotZ = padGliderWay * %d" % turn,
-        "End Sub",
-        "' a ball over the centre ramp's exit: the glider takes it once it rolls onto it",
-        "Sub PadGliderCatch(aBall)",
-        "\tIf padGliderState <> 0 Then Exit Sub",
-        "\tSet padGliderBall = aBall",
-        "\tpadGliderState = 1",
-        "\tpadGliderT = 0",
-        "\tPadGliderTimer.Enabled = True",
-        "End Sub",
-        "Sub PadGliderTimer_Timer",
-        "\tOn Error Resume Next",
-        "\tpadGliderT = padGliderT + PadGliderTimer.Interval",
-        "\tIf padGliderState = 1 Then",
-        "\t\tIf padGliderBall.Y >= %d Then" % py,
-        "\t\t\tpadGliderZ = padGliderBall.Z",
-        "\t\t\tpadGliderState = 2",
-        "\t\t\tpadGliderT = 0",
-        "\t\t\tController.Switch(%d) = 1" % lock,
-        "\t\tElseIf padGliderT > %d Then" % hi,
-        "\t\t\tpadGliderState = 0      ' it rolled back down the ramp",
-        "\t\t\tPadGliderTimer.Enabled = False",
-        "\t\t\tExit Sub",
-        "\t\tElse",
-        "\t\t\tExit Sub",
-        "\t\tEnd If",
-        "\tEnd If",
-        "\tpadGliderBall.X = %d" % px,
-        "\tpadGliderBall.Y = %d" % py,
-        "\tpadGliderBall.Z = padGliderZ",
-        "\tpadGliderBall.VelX = 0",
-        "\tpadGliderBall.VelY = 0",
-        "\tpadGliderBall.VelZ = 0",
-        "\tIf (padGliderWay <> 0 And padGliderT >= %d) Or padGliderT >= %d Then" % (lo, hi),
-        "\t\tController.Switch(%d) = 0" % lock,
-        "\t\tIf padGliderWay < 0 Then      ' over onto the left return",
-        "\t\t\tpadGliderBall.X = %d" % lx,
-        "\t\t\tpadGliderBall.Y = %d" % ly,
-        "\t\t\tpadGliderBall.Z = %d" % lz,
-        "\t\t\tpadGliderBall.VelX = %s" % g["left_vel"][0],
-        "\t\t\tpadGliderBall.VelY = %s" % g["left_vel"][1],
-        "\t\tElse                       ' down the right return",
-        "\t\t\tpadGliderBall.VelX = %s" % g["right_vel"][0],
-        "\t\t\tpadGliderBall.VelY = %s" % g["right_vel"][1],
-        "\t\tEnd If",
-        "\t\tpadGliderState = 0",
-        "\t\tPadGliderTimer.Enabled = False",
-        "\tEnd If",
-        "End Sub",
-        "",
-    ]
-
-
-def glider_mesh():
-    """(vertex bytes, index bytes, vertices, indices) of a small delta-wing
-    glider, nose up the table, in table units around its pivot: two wing
-    panels and a keel under them, each triangle given both faces (flat
-    shaded: own vertices, its own normal) so it shows from any side."""
-    nose, lt, rt, tail, keel = (0, -45, 10), (-62, 32, 0), (62, 32, 0), (0, 18, 6), (0, 8, -14)
-    tris = [(nose, lt, tail), (nose, tail, rt), (nose, tail, keel)]
-    verts, idx = bytearray(), []
-    for a, b, c in tris:
-        u = [b[i] - a[i] for i in range(3)]
-        v = [c[i] - a[i] for i in range(3)]
-        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        ln = sum(x * x for x in n) ** 0.5
-        n = tuple(x / ln for x in n)
-        for corners, nn in (((a, b, c), n), ((a, c, b), tuple(-x for x in n))):
-            base = len(verts) // 32
-            for p in corners:
-                verts += struct.pack("<8f", p[0], p[1], p[2], nn[0], nn[1], nn[2], 0.5, 0.5)
-            idx += [base, base + 1, base + 2]
-    return bytes(verts), struct.pack("<%dH" % len(idx), *idx), len(verts) // 32, len(idx)
-
-
-def glider_primitive(src, g):
-    """The glider's model: primitive `src` (only its record layout is kept)
-    remade with glider_mesh() at the map's `at` [x, y, z], `scale` times its
-    size, in `material` with picture `image` (none: the material's own
-    colour), drawn every frame so the script can turn it, no collision."""
-    import zlib
-    prim = {}
-    for tag, payload, _ in vpxfile.item_records(src, 4):
-        prim.setdefault(tag, payload)
-    vb, ib, nv, ni = glider_mesh()
-    cx, ci = zlib.compress(vb), zlib.compress(ib)
-    x, y, z = g["at"]
-    mat = g["material"].encode("latin-1")
-    img = g.get("image", "").encode("latin-1")
-    fields = {"VPOS": struct.pack("<3f", x, y, z) + prim["VPOS"][12:],
-              "VSIZ": struct.pack("<3f", *[float(g.get("scale", 1))] * 3) + prim["VSIZ"][12:],
-              "MATR": struct.pack("<i", len(mat)) + mat,
-              "IMAG": struct.pack("<i", len(img)) + img,
-              "M3VN": struct.pack("<i", nv), "M3CY": struct.pack("<i", len(cx)), "M3CX": cx,
-              "M3FN": struct.pack("<i", ni), "M3CJ": struct.pack("<i", len(ci)), "M3CI": ci,
-              "TVIS": struct.pack("<i", 1), "STRE": struct.pack("<i", 0), "CLDR": struct.pack("<i", 0),
-              "ISTO": struct.pack("<i", 1), "U3DM": struct.pack("<i", 1), "HTEV": struct.pack("<i", 0),
-              "ADDB": struct.pack("<i", 0), "EBFC": struct.pack("<i", 0), "REEN": struct.pack("<i", 0)}
-    for i in range(9):
-        fields["RTV%d" % i] = struct.pack("<f", 0.0)
-    return vpxfile.set_fields(vpxfile.clone_item(src, "PadGlider", 0, 0), fields)
 
 
 def exit_sub(text):
@@ -900,12 +753,6 @@ def patch_script(src, m):
             cur_sub = None
 
     text = "\n".join(out)
-    g = m.get("glider")
-    if g:   # PAD-1868: the centre ramp's exit trigger hands its ball to the glider
-        text, n = re.subn(r"(?im)^([ \t]*Sub[ \t]+%s_Hit\b(?:[ \t]*\(\))?)" % re.escape(g["catch"]),
-                          r"\1:PadGliderCatch ActiveBall", text, count=1)
-        rep.append("glider: %s" % ("%s_Hit hands its ball to the glider" % g["catch"] if n
-                                   else "no %s_Hit sub, so no ball reaches it" % g["catch"]))
     text += "\n".join(pad_subs(m))
     text, how = exit_sub(text)
     rep.append("on close: %s" % how)
@@ -962,16 +809,6 @@ def retrofit_items(table, m):
         item = vpxfile.clone_item(src, name, 0, 0)
         items.append(vpxfile.set_fields(item, {"TMON": struct.pack("<i", 1),
                                                "TMIN": struct.pack("<i", int(v["interval_ms"]))}))
-    g = m.get("glider")
-    if g:   # PAD-1868: the glider's model, and its timer (off until a ball comes)
-        kind, src = by_name[g["model"]["clone"].lower()]
-        assert kind == "Primitive", g["model"]["clone"]
-        items.append(glider_primitive(src, g["model"]))
-        kind, src = by_name[g["timer"]["clone"].lower()]
-        assert kind == "Timer", g["timer"]["clone"]
-        items.append(vpxfile.set_fields(vpxfile.clone_item(src, "PadGliderTimer", 0, 0),
-                                        {"TMON": struct.pack("<i", 0),
-                                         "TMIN": struct.pack("<i", int(g["timer"]["interval_ms"]))}))
     return items
 
 

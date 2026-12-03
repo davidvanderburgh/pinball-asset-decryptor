@@ -115,8 +115,8 @@ def maps():
                           "patcher_takes_map": bool(m.get("patcher_takes_map")),
                           # PAD-943: which rig the title runs on (spike2 unless said)
                           "platform": (m.get("platform") or "spike2").lower(),
-                          # PAD-848: off the tab's Tables list (a starter map whose
-                          # table is not fitted yet, got_le's PAD-943)
+                          # PAD-848: off the tab's Tables list (TMNT's LE: its card
+                          # starts no game in the emulator, PAD-829; the Pro plays)
                           "listed": m.get("listed", True) is not False}
     return dict(sorted(out.items(), key=lambda kv: not kv[1]["preferred"]))
 

@@ -57,4 +57,19 @@ there after the restart, removes it and says to write the card again. The prebui
 
 ## Proof
 
-PROOF
+`scripts/proof_pad1793.sh` plays Godzilla LE 1.16 on an emulator rig with PAD's modes and the flight recorder on,
+then runs the check over what was recorded (PAD-1793, 2026-12-02):
+
+| Set | Planted | Found |
+|---|---|---|
+| mode | the crash_test mode: an 8 s hang in its tick, then a null write | crash-ours (crash_test), hang-ours, mode-slow: all "PAD's software" |
+| board | node 12 answers, then is unplugged at 300 s (`PAD_NB_UNPLUG=12@300`) | board, the machine's, serious: 3 games, no answer from 298.8 s |
+| eject | ballfeed off: the trough fires and no ball comes | eject, the machine's: 17 fires, no ball within 4 s |
+| switches | Right Return Lane held closed and Left Outlane never pressed from game 4 | switch-dead "Left Outlane stopped working" and switch-stuck "Right Return Lane seems stuck closed", both the machine's |
+| stock once | `/dump/pad_stock_once` left on the card | the flag was taken, the run was the stock game (no marks), the recorder kept its switches |
+
+Library sweep: one clean game on each of 48 Spike 2 builds (`sweep`, rigbatch, 2 rigs). The check found nothing on
+any of them except Led Zeppelin LE and Pro 1.22: a real crash (SIGBUS) in the game's own code on the rig, with no
+PAD mode running, so "crash-game" is right. The sweep found five false alarms first, now fixed and tested: one 18 ms
+call called a slow mode, attract recordings counted as games, short slow calls on a busy emulator, the trough rule
+matching no title (and Groot's trough), and trough pulses at power-on or with a ball already in the lane.

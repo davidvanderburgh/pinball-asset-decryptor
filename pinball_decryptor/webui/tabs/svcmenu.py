@@ -440,7 +440,8 @@ class ServiceMenuTab(TabService):
                 return False
         data = SM.load(project)
         data["home"], data["machine"] = home, machine
-        data["pages"] = clean or [{"name": "Settings", "keys": []}]
+        data["pages"] = clean
+        data["cleared"] = True              # Simon (2026-12-03): a map emptied by hand stays empty (kept only if so)
         self._save(project, data, "layout of the menu")
         return True
 
@@ -486,6 +487,7 @@ class ServiceMenuTab(TabService):
             return None
         data = SM.load(project)
         data["home"], data["machine"], data["pages"] = home, machine, pages
+        data["cleared"] = True              # an empty layout put back stays empty (kept only if so)
         if isinstance(st.get("roots"), dict):               # Simon (2026-12-03): the top pages' names
             data["roots"] = SM._roots_of(st["roots"])
         names = st.get("names") if isinstance(st.get("names"), dict) else {}
@@ -577,6 +579,20 @@ class ServiceMenuTab(TabService):
         return True
 
     @rpc
+    def clear_pages(self):
+        """Simon (2026-12-03): "we had better have a 'Clear' button" - no folders and no settings placed; the owner's
+        names, values, top-box names and what is switched on stay."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        data["pages"], data["home"], data["machine"] = [], [], []
+        data["cleared"] = True
+        self._save(project, data, "menu cleared")
+        return True
+
+    @rpc
     def auto_pages(self):
         """Back to PAD's own grouping of the pages (the names the owner gave the settings stay)."""
         from ...plugins.stern import service_menu as SM
@@ -607,8 +623,11 @@ class ServiceMenuTab(TabService):
         lay = self.get("layout") or {}
         keys = [x["key"] for x in (self.get("settings") or []) if x["key"] in SM.STANDIN_OK]
         most = lay.get("rows_ed") if "edition" in keys else lay.get("rows_no_ed")
-        auto = SM.default_layout(keys, int(most or lay.get("rows_a_page") or 2))
-        data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
+        # Simon (2026-12-03: "this for the time being is the 'Example' setting"): his own layout, every setting placed;
+        # his names for settings go on only where the owner has not named them
+        ex = SM.example_layout(keys, int(most or lay.get("rows_a_page") or 2))
+        data["pages"], data["home"], data["machine"] = ex["pages"], ex["home"], ex["machine"]
+        data["names"] = dict(ex["names"], **data["names"])
         self._save(project, data, "example layout of the menu")
         return True
 

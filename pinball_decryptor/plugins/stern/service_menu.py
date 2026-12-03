@@ -278,6 +278,43 @@ DEFAULT_FOLDERS = (
 )
 
 
+#: Simon (2026-12-03: "this for the time being is the 'Example' setting. Lets make a button that displays this"): the
+#: layout Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside
+#: it is its order here), the settings on Machine Settings itself, and his names for three settings
+EXAMPLE_LAYOUT = {
+    "machine": ["saved_progress", "edition"],
+    "pages": [
+        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode"], "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Players", "keys": ["handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
+        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
+        {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
+         "in": "x_alt"},
+        {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
+         "in": "x_cc"},
+        {"id": "x_extras", "name": "Extras", "keys": ["game_history"], "under": "machine", "in": "x_cc"},
+        {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",
+         "in": "x_alt"},
+        {"id": "x_just", "name": "Just a folder here", "keys": ["video_modes"], "under": "adjust"},
+        {"id": "x_cc", "name": "Custom Code", "keys": [], "under": "machine"},
+        {"id": "x_another", "name": "Another folder here", "keys": [], "under": "machine"},
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine"},
+    ],
+    "names": {"coop_awards": "CO-OP/Teams Awards", "alt_avail": "Alt. Modes Available",
+              "coop_pick_time": "Character Pick Timer"},
+}
+
+
+def example_layout(keys, most):
+    """``{"home", "machine", "pages", "names"}``: :data:`EXAMPLE_LAYOUT` for the settings *keys* (a setting the game
+    does not have is left out), *most* settings a folder (any past that are left unplaced, in the Settings panel)."""
+    keys = set(keys)
+    most = max(1, int(most))
+    pages = [dict(p, keys=[k for k in p["keys"] if k in keys][:most]) for p in EXAMPLE_LAYOUT["pages"]]
+    machine = [k for k in EXAMPLE_LAYOUT["machine"] if k in keys][:most]
+    names = {k: v for k, v in EXAMPLE_LAYOUT["names"].items() if k in keys}
+    return {"home": [], "machine": machine, "pages": _page_ids(pages), "names": names}
+
+
 def default_layout(keys, most):
     """``{"home": [...], "machine": [], "pages": [...]}``: PAD's own layout (:data:`DEFAULT_FOLDERS`) of the settings
     *keys*, *most* settings a folder (EDITION a row of its own); a folder with none of *keys* is left out, a setting it
@@ -365,7 +402,7 @@ def load(project):
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
     off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
     out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {},
-           "roots": {}}
+           "roots": {}, "cleared": False}
     if not project:
         return out
     from ...core import staged_changes
@@ -379,6 +416,9 @@ def load(project):
         out["on"] = [k for k in raw["on"] if k in TICK_KEYS]
     if isinstance(raw, dict):
         out["coop"] = raw.get("coop") is True
+        # Simon (2026-12-03: "we had better have a 'Clear' button"): the owner emptied the map - nothing in the menu,
+        # rather than PAD's own grouping
+        out["cleared"] = raw.get("cleared") is True
     if isinstance(raw, dict) and isinstance(raw.get("pages"), list):
         for p in raw["pages"]:
             if isinstance(p, dict) and isinstance(p.get("keys"), list):
@@ -455,10 +495,11 @@ def save(project, data):
     machine = [k for k in (data.get("machine") or []) if isinstance(k, str)]
     values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
     roots = _roots_of(data.get("roots") or {})
-    if order or on or coop or pages or names or home or machine or values or roots:
+    cleared = data.get("cleared") is True and not (pages or home or machine)
+    if order or on or coop or pages or names or home or machine or values or roots or cleared:
         side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
                                               ("names", names), ("home", home), ("machine", machine),
-                                              ("values", values), ("roots", roots)) if v}
+                                              ("values", values), ("roots", roots), ("cleared", cleared)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -491,7 +532,7 @@ def arrange(project, jobs, log=None):
     # default. If the setting is put in the service menu it will inherit that setting. If they don't it will ALWAYS have
     # that setting"): the chosen value is the row's default; a setting the owner placed nowhere (the map's Settings
     # panel) has no row and keeps that value (menu_settings.plan_pages, FIXED_OK)
-    laid_out = bool(mine["pages"] or mine["home"] or mine["machine"])
+    laid_out = bool(mine["pages"] or mine["home"] or mine["machine"] or mine.get("cleared"))
     for j in out:
         extra = {}
         if j.KEY in mine["values"]:

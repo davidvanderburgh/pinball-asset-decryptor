@@ -82,7 +82,26 @@ def test_folders_swap_and_followers_go_in_as_stand_ins():
     just bounce back" - a setting that follows the project goes in as a stand-in, still switched off."""
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
               encoding="utf-8").read()
-    assert 'if (sibling(to)) return "swap";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
+    assert 'return sibling(to) ? "swap" : "inside";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
     assert 'if (how === "swap") return "";' in js
     assert "if (!standIn && (info[key] || {}).can !== false) switchTo(key, to !== \"unused\");" in js
     assert "} else if (!wantOn && it.on === false) {" in js
+
+
+def test_example_is_simons_layout_and_clear_empties_the_menu():
+    """Simon (2026-12-03): "this for the time being is the 'Example' setting" and "we had better have a 'Clear'
+    button" - Example lays out his folders; Clear leaves nothing in the menu (not PAD's own grouping)."""
+    every = [k for p in SM.EXAMPLE_LAYOUT["pages"] for k in p["keys"]] + SM.EXAMPLE_LAYOUT["machine"]
+    ex = SM.example_layout(every, 3)
+    assert ex["machine"] == ["saved_progress", "edition"]
+    by = {p["name"]: p for p in ex["pages"]}
+    assert by["Custom Code"]["under"] == "machine" and by["Just a folder here"]["under"] == "adjust"
+    assert by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
+    assert by["Alternative Modes"]["in"] == by["Custom Code"]["id"]
+    assert ex["names"]["alt_avail"] == "Alt. Modes Available"
+    # a game with fewer settings and 2 a folder: the missing ones left out, the rest unplaced
+    small = SM.example_layout(["boot_show", "boot_timer", "boot_flip"], 2)
+    assert {p["name"]: p["keys"] for p in small["pages"]}["Boot Menu"] == ["boot_show", "boot_timer"]
+    js = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
+                           "svcmenu.js"), encoding="utf-8").read()
+    assert 'call("svcmenu.clear_pages")' in js

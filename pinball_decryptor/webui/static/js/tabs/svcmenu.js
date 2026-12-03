@@ -762,7 +762,10 @@ function MenuMap({ lay, onOpen }) {
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
           title="Puts the settings you have switched on into PAD's folders, a folder for each kind. Your names stay.">Automatic layout<//>
         <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
-          title=${"Puts every setting into PAD's folders, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
+          title=${"Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
+        ${/* Simon (2026-12-03): "we had better have a 'Clear' button" */ ""}
+        <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("svcmenu.clear_pages"); }}
+          title=${"Removes every folder and takes every setting off the map, back to the Settings panel.\nNames, values and what is switched on stay. Undo puts it back."}>Clear<//>
       </div>`}>
     ${!lay.custom && !(lay.home || []).length && !(lay.machine || []).length && !(lay.pages || []).length
       ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press

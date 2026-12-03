@@ -184,6 +184,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.dp" \
     --hidden-import "pinball_decryptor.plugins.stern" \
     --hidden-import "pinball_decryptor.plugins.stern.engine" \
+    --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
     --hidden-import "pinball_decryptor.plugins.stern.online_coop" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \

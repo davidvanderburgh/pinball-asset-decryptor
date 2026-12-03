@@ -105,6 +105,7 @@ def main():
             else:
                 page.mouse.move(900, 600)
                 page.mouse.wheel(0, 20000)
+            page.mouse.move(2, 2)                       # no tooltip in the shot
             time.sleep(2)
             page.screenshot(path=out)
             print("saved", out, "page errors:", errors, flush=True)

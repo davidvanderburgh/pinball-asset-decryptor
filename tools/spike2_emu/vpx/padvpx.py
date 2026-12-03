@@ -208,6 +208,13 @@ def patch(table_path, outdir=None, card=None, title=None):
     print("recognised %s: %s" % (title, " ".join(info["detect"])))
     try:
         r = subprocess.run(cmd)
+        made = None                     # PAD-1868: the patch's objects as it wrote them
+        if r.returncode == 0:
+            try:
+                import vpxmerge
+                made = vpxmerge.fingerprints(os.path.join(work, os.path.basename(out)))
+            except Exception:
+                made = None
         if r.returncode == 0 and again:
             try:
                 keep_edits(table_path, out, os.path.join(work, os.path.basename(out)), work)
@@ -228,7 +235,7 @@ def patch(table_path, outdir=None, card=None, title=None):
             print("backglass: %s" % b2s)
             for line in cabinet_res(out):
                 print(line)
-        remember_patch(out, table_path, title)
+        remember_patch(out, table_path, title, made)
         print("open \"%s\" in Visual Pinball; the game starts with it when its card is known" % out)
     return r.returncode
 
@@ -280,7 +287,12 @@ def keep_edits(table_path, out, fresh, work):
         base = open(side, encoding="utf-8", errors="replace", newline="").read()
     except OSError:
         base = None
-    p = vpxmerge.plan(table_path, out, fresh, base_script=base)
+    try:
+        made = json.load(open(patch_record_path(out), encoding="utf-8")).get("items")
+    except (OSError, ValueError, AttributeError):
+        made = None
+    p = vpxmerge.plan(table_path, out, fresh, base_script=base,
+                      base_items=made if isinstance(made, dict) else None)
     if p["edits"]:
         keep = os.path.join(os.path.dirname(out), BACKUPS)
         os.makedirs(keep, exist_ok=True)
@@ -314,13 +326,18 @@ def patch_record_path(out_vpx):
     return out_vpx[:-4] + ".patch.json"
 
 
-def remember_patch(out_vpx, table_path, title):
+def remember_patch(out_vpx, table_path, title, items=None):
     """PAD-939: which download a (PAD) table was patched from, so the tab's
-    Patch again runs on it without asking for it once more. Never in the
+    Patch again runs on it without asking for it once more. `items`
+    (PAD-1868): the fingerprint of each object the patch wrote, so the next
+    Patch again tells PAD's own objects from the player's. Never in the
     patch's way."""
+    rec = {"source": os.path.abspath(table_path), "title": title}
+    if items:
+        rec["items"] = items
     try:
         with open(patch_record_path(out_vpx), "w", encoding="utf-8") as f:
-            json.dump({"source": os.path.abspath(table_path), "title": title}, f)
+            json.dump(rec, f)
     except OSError:
         pass
 

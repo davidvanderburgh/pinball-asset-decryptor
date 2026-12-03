@@ -20,6 +20,9 @@ BUTTONS = {34: "Action button", 60: "Left flipper button", 59: "Right flipper bu
 PLAYFIELD = {53: "Right scoop", 50: "Mecha exit top"}
 SWITCH_SHOTS = {"godzilla_pro-1.15": BUTTONS, "godzilla_pro-1.16": {**BUTTONS, **PLAYFIELD},
                 "godzilla_le-1.16": {**BUTTONS, **PLAYFIELD}}
+#: PAD-1834: switches mapped to a shot the rules also send (the runtime sends it once: shot_once)
+SHARED = {"godzilla_pro-1.15": {}, "godzilla_pro-1.16": {51: "Mecha exit bottom"},
+          "godzilla_le-1.16": {51: "Mecha exit bottom"}}
 
 #: Godzilla Pro 1.15 as a proven multiball build would see it
 CAN = replace(MP.GODZILLA_PRO_1_15, key="godzilla_pro_1_15_btntest",
@@ -46,7 +49,10 @@ def test_the_buttons_are_switch_shots_on_bits_no_shot_uses(name):
     assert {"switch_edge", "switch_drain"} <= set(port["site"])
     assert {"switch_records", "switch_count", "mode_mask"} <= set(port["data"])
     internal = {n.strip() for n in port["text"].get("internal_shots", "").split(",") if n.strip()}
-    mapped = {sw: (mask, n) for sw, mask, n in port["switch"] if n not in internal}
+    shot_names = {n for n, _m in port["shot"]}
+    shared = {sw: n for sw, _mask, n in port["switch"] if n in shot_names and n not in internal}
+    assert shared == SHARED[name]                                       # PAD-1834
+    mapped = {sw: (mask, n) for sw, mask, n in port["switch"] if n not in internal and sw not in shared}
     assert {sw: n for sw, (_m, n) in mapped.items()} == SWITCH_SHOTS[name]
     masks = [m for m, _n in mapped.values()]
     assert all(m and not m & (m - 1) for m in masks) and len(set(masks)) == len(SWITCH_SHOTS[name])

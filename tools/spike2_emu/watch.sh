@@ -118,7 +118,11 @@ if [ "$PAD_HIDDEN" = 1 ]; then
         fi
         rm -f "/tmp/.X$HID_N-lock" 2>/dev/null
         HID_READY=$(mktemp)
-        setsid Xvfb ":$HID_N" -screen 0 1920x1080x24 -nolisten tcp -ac \
+        # An option goes BEFORE the display number (PAD-1826): JJP scripts
+        # older than PAD-1803, still in other sessions' worktrees, run
+        # `pkill -f "Xvfb :1"`, which matched "Xvfb :1071 ..." anywhere in a
+        # command line and took this rig's screen with it.
+        setsid Xvfb -nolisten tcp ":$HID_N" -screen 0 1920x1080x24 -ac \
             -displayfd 3 3>"$HID_READY" </dev/null >/dev/null 2>&1 &
         for i in $(seq 1 50); do [ -s "$HID_READY" ] && break; sleep 0.1; done
         if [ ! -s "$HID_READY" ]; then

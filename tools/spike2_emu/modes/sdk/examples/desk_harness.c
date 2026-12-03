@@ -22,6 +22,8 @@
  *   pickmore <name>     PAD-707: the player picks new monster <name> on the selection screen ("PICKMORE <name> -> 1")
  *   multiball <0|1>     the game's own multiball is active or not
  *   timed <0|1>         one of the game's other modes is active (Jet Fighter Attack: PAD-347)
+ *   aside <0|1>         PAD-1834: the screen of a mode of the game's that just ended is still up (pm_aside says so
+ *                       with none of the game's modes running: Jet Fighter Attack's award)
  *   balls <n>           the balls in play
  *   women <n>           PAD-889: James Bond's Bond Women multiplier runs at <n>X (1 = none runs): pm_bond_women_mult
  *                       says it, and the game's scoring multiplies every pm_score_add by it, as Bond's does
@@ -121,7 +123,7 @@ static const struct { const char *name; int id; } EVENTS[] = {
 
 static unsigned long now_ms, ticks;
 static unsigned player = 1;
-static int in_game = 1, battle, multiball, timed;
+static int in_game = 1, battle, multiball, timed, aside_up;
 static int wizard_way = -1;               /* PAD-503: the game's own mini-wizard check (`way`); -1 = no such check */
 static uint64_t score[5];
 static const struct pm_mode *current, *running;
@@ -1069,7 +1071,8 @@ int pm_game_modes_end(const char *why)
 }
 int pm_aside(void)
 {
-    return in_game ? pm_stock_mode_running(PM_STOCK_BATTLE | PM_STOCK_MULTIBALL | PM_STOCK_ANY) : 0;
+    int k = in_game ? pm_stock_mode_running(PM_STOCK_BATTLE | PM_STOCK_MULTIBALL | PM_STOCK_ANY) : 0;
+    return k ? k : (in_game && aside_up ? (int)PM_STOCK_ANY : 0);
 }
 /* PAD-503: the game's own check before one of its mini-wizards (Bond: a henchman, villain or Q Branch mode in its way) */
 int pm_game_wizard_way(void)
@@ -1661,6 +1664,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(c, "battle")) { battle = atoi(argv[++k]); printf("%6lu >> battle %d\n", now_ms, battle); }
         else if (!strcmp(c, "multiball")) { multiball = atoi(argv[++k]); printf("%6lu >> multiball %d\n", now_ms, multiball); }
         else if (!strcmp(c, "timed")) { timed = atoi(argv[++k]); printf("%6lu >> timed %d\n", now_ms, timed); }
+        else if (!strcmp(c, "aside")) { aside_up = atoi(argv[++k]); printf("%6lu >> aside %d\n", now_ms, aside_up); }
         else if (!strcmp(c, "way")) { wizard_way = atoi(argv[++k]); printf("%6lu >> way %d\n", now_ms, wizard_way); }
         else if (!strcmp(c, "shield")) {             /* the game turns the platform itself (its ball search) */
             shield_to = shield_at = !strcmp(argv[++k], "toward") ? PM_SHIELD_TOWARD : PM_SHIELD_AWAY;

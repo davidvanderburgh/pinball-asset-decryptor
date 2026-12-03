@@ -16,7 +16,7 @@ echo $$ > "$AV_RIG/ns.pid"
 if [ "${AV_XVFB:-0}" = 1 ]; then
     # main 1920x1080 at 0,0; the HUD 800x480 at 1920,1080 (screens.json);
     # --sim's panel beside main.
-    Xvfb "$DISPLAY" -screen 0 2720x1560x24 -nolisten tcp < /dev/null > "$AV_RIG/xvfb.log" 2>&1 &
+    Xvfb -nolisten tcp "$DISPLAY" -screen 0 2720x1560x24 < /dev/null > "$AV_RIG/xvfb.log" 2>&1 &
     echo $! > "$AV_RIG/xvfb.pid"
     for _ in $(seq 1 50); do grep -q "@/tmp/.X11-unix/X${DISPLAY#:}\$" /proc/net/unix && break; sleep 0.1; done
 fi

@@ -96,7 +96,9 @@ def _history_view(address):
         out.append([when, _game_length(e.get('seconds') or 0),
                     ('%d player%s' % (players, '' if players == 1 else 's')) if players else '',
                     '  '.join('{:,}'.format(v) for v in e.get('scores') or []), ', '.join(note),
-                    bool(e.get('crash'))])
+                    bool(e.get('crash')), e.get('name') or '',
+                    # PAD-1792: a game, or a crash without one, opens as a timeline
+                    e.get('what') == 'game' or (e.get('what') == 'session' and bool(e.get('crash')))])
     if not files:
         summary = ('This computer holds no games from this machine yet. Collect now copies the ones the machine '
                    'recorded.')
@@ -111,7 +113,44 @@ def _history_view(address):
     if st.get('collected'):
         collected = 'Last collected %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['collected']))
     return {'summary': summary, 'rows': out, 'recording': st.get('recording'), 'collected': collected,
-            'recorder': st.get('recorder')}
+            'recorder': st.get('recorder'), 'cloud': _cloud_view(mid, st)}
+
+
+#: PAD-1794: the words for a report the machine sent
+CLOUD_KINDS = {'crash': 'Crash', 'hang': 'Stopped responding', 'health': 'Daily health'}
+
+
+def _cloud_view(mid, st):
+    """PAD-1794: what the machine sent PAD's server by itself (core/machine_cloud.py), from this PC's copy:
+    ``{'on', 'share', 'rows': [[when, what, game, mode, body, crash, shared]], 'summary', 'last'}``."""
+    from ...core import machine_cloud
+    rows = machine_cloud.kept(mid)
+    out = []
+    for r in rows[:HISTORY_ROWS]:
+        at = r.get('at') or 0
+        when = time.strftime('%Y-%m-%d %H:%M', time.localtime(at)) if at > 1000000000 else 'unknown'
+        mode = (r.get('mode') or '').split(' (')[0]
+        if mode == 'none':                          # the recorder's "mode: none (no PAD mode in this game)"
+            mode = ''
+        out.append([when, CLOUD_KINDS.get(r.get('kind'), r.get('kind') or ''), _game_name(r.get('game') or '')
+                    or r.get('game') or '', mode, r.get('body') or '',
+                    r.get('kind') in ('crash', 'hang'), bool(r.get('shared'))])
+    on = bool(st.get('cloud_on'))
+    crashes = sum(1 for r in rows if r.get('kind') in ('crash', 'hang'))
+    if rows:
+        summary = 'This computer holds %d report%s from the machine: %d crash%s or hang%s.' % (
+            len(rows), '' if len(rows) == 1 else 's', crashes, '' if crashes == 1 else 'es',
+            '' if crashes == 1 else 's')
+    elif on:
+        summary = 'No reports from the machine yet. New ones show here when the app starts and when you open this.'
+    else:
+        summary = ''
+    if st.get('cloud_fetched'):
+        summary += ' Last checked %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['cloud_fetched']))
+    last = machine_cloud.parse_last(st.get('cloud_last') or '')
+    return {'on': on, 'share': bool(st.get('cloud_share')), 'rows': out, 'summary': summary.strip(),
+            'last': machine_cloud.last_words(last) if on and st.get('cloud_last') else '',
+            'available': bool(machine_cloud.url())}
 
 
 def _machines_state():
@@ -1170,6 +1209,105 @@ class NetworkTab(TabService):
                 time.sleep(0.25)
         threading.Thread(target=work, daemon=True, name='pad-health').start()
 
+    # ------------------------------------------------------------------ PAD-1793: Check this machine
+    # David: "be able to diagnose effortlessly if there is an issue with any custom software mod or otherwise"
+    # (core/machine_check.py): rules over the recorded games, crash records and health numbers, each finding saying
+    # whose it most likely is (PAD's, the game's or the machine's).
+    @rpc
+    def open_check(self, target=None):
+        """Check *target*: ``'machine'`` (the picked machine: its new games collected first), ``'rig:N'`` (the
+        emulator's game on rig N) or ``'history'`` (only what this computer collected); none given, the first."""
+        choices, runs = self._health_choices()
+        if self.get('address'):
+            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        ids = [c['id'] for c in choices]
+        if target not in ids:
+            target = ids[0] if ids else ''
+        self.set(check_open=True, check_choices=choices, check_target=target,
+                 check={'busy': '', 'error': '' if target else
+                        'There is nothing to check yet. Pick a machine on this tab, or start a game on the emulator.'})
+        if target:
+            self._check_run(target, runs)
+        return True
+
+    @rpc
+    def check_zip(self, path=None):
+        """Check a logs zip (Save the logs makes one): *path*, or one picked here."""
+        if not path:
+            path = self.window.ask_open('machine_logs', 'Check a logs zip', filetypes=[('Zip file', '*.zip')])
+        if not path:
+            return False
+        choices, runs = self._health_choices()
+        if self.get('address'):
+            choices.append({'id': 'history', 'label': 'The games this computer collected'})
+        choices.append({'id': 'zip', 'label': os.path.basename(path)})
+        self.set(check_open=True, check_choices=choices, check_target='zip', check={'busy': '', 'error': ''})
+        self._check_run('zip', runs, zip_path=path)
+        return True
+
+    @rpc
+    def close_check(self):
+        self._check_job = None
+        if self.get('check_open'):
+            self.set(check_open=False)
+        return True
+
+    def _check_run(self, target, runs, zip_path=None):
+        from ...core import machine_check, machine_health
+        job = object()
+        self._check_job = job
+        address = self.get('address')
+        self.set(check={'busy': 'Reading the recorded games…', 'error': ''})
+
+        def names_for(title):
+            return machine_health.names_for_title(title, runs)
+
+        def progress(done, steps, name=''):
+            text = "Copying the machine's new games: %d of %d" % (min(done + 1, steps), steps)
+            if getattr(self, '_check_job', None) is job:
+                self.ctx.loop.post(lambda: self.set(check={'busy': text, 'error': ''}))
+
+        def work():
+            try:
+                if target == 'zip':
+                    ev = machine_check.evidence_from_zip(zip_path, names_for)
+                elif target.startswith('rig:'):
+                    slot = int(target[4:])
+                    r = next((r for r in runs if r['slot'] == slot), None)
+                    if not r or not r.get('root') or not r.get('distro'):
+                        raise machine_check.CheckError('That emulator rig has stopped.')
+                    ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], r['root']),
+                                                         source='emulator rig %d' % slot, names_for=names_for,
+                                                         emulated=True)
+                else:
+                    from ...core import machine_history, remote_send
+                    mid = machine_history.id_for_address(address)
+                    if target == 'history':
+                        ev = machine_check.evidence_from_history(mid, names_for)
+                    else:
+                        try:
+                            m = remote_send.connect(address)
+                        except Exception as e:          # noqa: BLE001 - checks what the PC holds instead
+                            ev = machine_check.evidence_from_history(mid, names_for)
+                            ev.note = ("Couldn't reach the machine (%s), so the check uses the games this computer "
+                                       "collected before." % (str(e) or type(e).__name__))
+                        else:
+                            try:
+                                ev = machine_check.evidence_from_machine(m, mid, names_for, progress=progress)
+                            finally:
+                                m.close()
+                out = machine_check.run(ev)
+                if not ev.games and not ev.crashes and not ev.health:
+                    out['error'] = 'There are no recorded games to check yet.'
+            except machine_check.CheckError as e:
+                out = {'error': str(e)}
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                out = {'error': 'The check did not finish: %s' % (str(e) or type(e).__name__)}
+            out['busy'] = ''
+            out['when'] = time.strftime('%H:%M')
+            self.ctx.loop.post(lambda: getattr(self, '_check_job', None) is job and self.set(check=out))
+        threading.Thread(target=work, daemon=True, name='pad-check').start()
+
     # ------------------------------------------------------------------ PAD-1467: looking after the machine
     # David: "grabbing logs from the machine would be very useful. what else?" ... "make all of these"
     # (core/machine_care.py): status, logs, settings and scores, restart, the mode log
@@ -1226,12 +1364,38 @@ class NetworkTab(TabService):
             return False
 
         span = self.get('hist_span') or 'all'
+        self._grab_now = False
 
         def work(m):
             from ...core import machine_care
+
+            def said(game, seconds):                    # PAD-1827: a game in play is waited for, so all of it is in
+                self.ctx.loop.post(lambda: self.set(care_busy='Waiting for the game to end',
+                                                    care_wait='A game is being played (for %d min). The logs are '
+                                                              'grabbed when it ends, so the whole game is in '
+                                                              'them.' % (seconds // 60)))
+            try:
+                ended = machine_care.wait_for_game_over(m, said, lambda: self._grab_now)
+            finally:
+                self.ctx.loop.post(lambda: self.set(care_wait=''))
+            if ended != 'none':
+                self.ctx.loop.post(lambda: self.set(care_busy='Collecting the logs'))
             files, size = machine_care.grab_logs(m, path, history=span)
-            return 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
+            done = 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
+            if ended == 'over':
+                return 'The game ended. ' + done
+            if ended in ('skipped', 'timeout'):
+                return done + ' The game was still being played, so its ball in play is not in the logs.'
+            return done
         return self._care('Collecting the logs', work)
+
+    @rpc
+    def grab_now(self):
+        """PAD-1827: stop waiting for the game to end and grab the logs now."""
+        if not self.get('care_wait'):
+            return False
+        self._grab_now = True
+        return True
 
     # ------------------------------------------------------------------ PAD-1790: the machine's game history
     # the machine records every game itself (/dump/pad_history); the app collects it (core/machine_history.py)
@@ -1245,6 +1409,13 @@ class NetworkTab(TabService):
 
         def run():
             try:
+                from ...core import machine_cloud, machine_history
+                mid = machine_history.id_for_address(address)
+                if machine_history.state(mid).get('cloud_on'):
+                    try:
+                        machine_cloud.fetch(mid)                # PAD-1794: what it sent since the last look
+                    except Exception:                           # noqa: BLE001 - the PC's copy shows anyway
+                        pass
                 hist = _history_view(address)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
                 hist = {'summary': "Couldn't read this computer's copy: %s" % e, 'rows': []}
@@ -1313,6 +1484,108 @@ class NetworkTab(TabService):
             return 'Deleted the game history: %d files on the machine, %d on this computer.' % (on_machine, on_pc)
         return self._care('Wiping the game history', work)
 
+    # PAD-1794: the machine sends its own crash reports (core/machine_cloud.py)
+    @rpc
+    def cloud_set(self, on, share=False):
+        """Turn the machine's own reports on (after the notice of what it sends) or off (its reports deleted)."""
+        if self.get('care_busy') or not self.get('address'):
+            return False
+        if on and not compat.messagebox.askyesno(
+                'Let the machine send its crash reports',
+                "The machine will send PAD's server a report when the game crashes or stops responding, and one "
+                "health line a day (how long it has been on, how busy it is). Only this computer can read them, "
+                "and the server deletes them after 30 days.\n\nNothing else is sent: no recorded games, no Wi-Fi "
+                "names, no addresses, no initials. The machine sends at the lowest priority, so the game never "
+                "waits for it.\n\nTurn it on?"):
+            return False
+        if not on and not compat.messagebox.askyesno(
+                'Stop the machine sending reports',
+                'The machine stops sending reports, and the ones it sent are deleted from the server and from this '
+                'computer.\n\nStop sending?'):
+            return False
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            if on:
+                mid = machine_cloud.turn_on(m, share=bool(share))
+                self._cloud_note(mid, m)
+                said = ('The machine now sends its crash reports to PAD\'s server, even when this app is closed. '
+                        'They show here.')
+            else:
+                machine_cloud.turn_off(m)
+                said = 'The machine no longer sends reports. The ones it sent are deleted.'
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return said
+        return self._care('Turning the machine\'s own reports %s' % ('on' if on else 'off'), work)
+
+    @rpc
+    def cloud_share(self, share):
+        """Share crashes with the maker of the mode that crashed (the machine stays anonymous), or stop."""
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            mid = machine_cloud.turn_on(m, share=bool(share))
+            self._cloud_note(mid, m)
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return ("Crashes in a shared mode now also go to the mode's maker, with no sign of which machine."
+                    if share else "Crashes are no longer shared with the modes' makers.")
+        return self._care('Changing who sees the crashes', work)
+
+    @rpc
+    def cloud_send(self):
+        """Send now: one pass on the machine, then this computer reads what arrived."""
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            last = machine_cloud.send_now(m)
+            mid = self._cloud_note(m=m)
+            try:
+                machine_cloud.fetch(mid)
+            except (machine_cloud.CloudError, OSError, ValueError):
+                pass
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            if last and last['ok'] and not last['count']:
+                return 'The machine had nothing new to send.'
+            return machine_cloud.last_words(last)
+        return self._care('Sending the reports now', work)
+
+    @rpc
+    def cloud_fetch(self):
+        """Read what the machine sent from PAD's server (no login to the machine)."""
+        address = self.get('address')
+        if not address or self.get('cloud_busy'):
+            return False
+        self.set(cloud_busy=True)
+
+        def run():
+            from ...core import machine_cloud, machine_history
+            note, kind = '', 'ok'
+            try:
+                new = machine_cloud.fetch(machine_history.id_for_address(address))
+                note = ('%d new report%s from the machine.' % (new, '' if new == 1 else 's') if new
+                        else 'Nothing new from the machine.')
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                note, kind = "Couldn't read the machine's reports: %s" % e, 'err'
+            hist = _history_view(address)
+            self.ctx.loop.post(lambda: self.set(hist=hist, cloud_busy=False, care_note=note, care_kind=kind))
+        threading.Thread(target=run, daemon=True, name='pad-machine-cloud').start()
+        return True
+
+    @staticmethod
+    def _cloud_note(mid=None, m=None):
+        """Keep the card's last try in the machine's state, for History (read with the machine connected)."""
+        from ...core import machine_cloud, machine_history
+        mid = mid or machine_history.id_of(m)
+        st = machine_cloud.card_state(m)
+        last = st.get('last')
+        machine_history._note(mid, cloud_on=st['on'], cloud_share=st['share'],
+                              cloud_last=('%d %s %d %s' % (last['at'], 'sent' if last['ok'] else 'failed',
+                                                           last['count'], last['why']) if last else ''))
+        return mid
+
     @rpc
     def history_open(self):
         from ...core import machine_history
@@ -1323,6 +1596,143 @@ class NetworkTab(TabService):
         path = machine_history.folder(machine_history.id_for_address(address))
         os.makedirs(path, exist_ok=True)
         reveal(path)
+        return True
+
+    # ------------------------------------------------------------------ PAD-1792: a recorded game as a timeline
+    # core/game_timeline.py reads a game from this computer's copy of the history or from a logs zip; the page
+    # (static/js/tabs/game_timeline.js) draws it. ``tl``: {open, games, sel, page, busy, why, focus}
+    def _tl_set(self, **kw):
+        tl = dict(self.get('tl') or {})
+        tl.update(kw)
+        self.set(tl=tl)
+
+    def _tl_load(self, read, focus=None, want=None):
+        """Open the page and read the source in a thread: *read* returns a game_timeline.Bundle. *want*: the
+        history file whose game is shown first; else the latest game."""
+        from ...core import game_timeline as T
+        self._tl_bundle = None
+        self._tl = None
+        self._tl_set(open=True, games=[], sel='', page=None, busy=True, why='Reading the game…', focus=focus or '')
+
+        def run():
+            try:
+                b = read()
+                gl = T.games(b)
+                why = '' if gl else 'These logs hold no recorded game.'
+            except T.TimelineError as e:
+                b, gl, why = None, [], str(e)
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                b, gl, why = None, [], "Couldn't read the game: %s" % e
+            self.ctx.loop.post(lambda: self._tl_read(b, gl, why, want))
+        threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
+        return True
+
+    def _tl_read(self, bundle, gl, why, want):
+        self._tl_bundle = bundle
+        self._tl_set(games=[{'key': g['key'], 'label': g['label']} for g in gl], why=why, busy=False)
+        if gl:
+            key = gl[-1]['key']
+            if want and bundle is not None and want in bundle.history:
+                # the history file's own game is in its first session
+                key = next((g['key'] for g in gl if g['key'].startswith('f0.')), key)
+            self.timeline_pick(key)
+
+    @rpc
+    def timeline_open_history(self, name):
+        """Open the game in history file *name* of the picked machine."""
+        from ...core import machine_history
+        address = self.get('address')
+        if not address or not name:
+            return False
+        return self.timeline_open(machine_history.id_for_address(address), name)
+
+    @rpc
+    def timeline_open(self, mid, name, focus=None):
+        """Open the game in history file *name* of machine *mid* (this computer's copy). *focus*: a mode name the
+        page finds first (a mode's page in the mode maker opens it so)."""
+        from ...core import game_timeline as T, machine_history
+        return self._tl_load(lambda: T.from_history(mid, name, machine_history.folder(mid)), focus, want=name)
+
+    @rpc
+    def timeline_open_zip(self, path=None):
+        """Open a logs zip (Grab logs makes one, on any computer)."""
+        from ...core import game_timeline as T
+        path = path or self.window.ask_open('timeline_zip', 'Open a logs zip',
+                                            [('Logs zip', '*.zip'), ('All files', '*.*')])
+        if not path:
+            return False
+        path = os.path.normpath(path)
+        return self._tl_load(lambda: T.from_zip(path))
+
+    @rpc
+    def timeline_pick(self, key):
+        from ...core import game_timeline as T
+        b = getattr(self, '_tl_bundle', None)
+        if b is None:
+            return False
+        self._tl_set(sel=key, busy=True, why='')
+
+        def run():
+            try:
+                title = next((s.title for s in b.sessions() if s.title), '')
+                names = T.names_for(title)
+                tl, why = T.build(b, key, names), ''
+            except T.TimelineError as e:
+                tl, why = None, str(e)
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                tl, why = None, "Couldn't make the timeline: %s" % e
+
+            def done():
+                if (self.get('tl') or {}).get('sel') != key:
+                    return
+                self._tl = tl
+                self._tl_set(page=T.page_state(tl) if tl else None, why=why, busy=False)
+            self.ctx.loop.post(done)
+        threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
+        return True
+
+    @rpc
+    def timeline_detail(self, index):
+        """The longer text of event *index*: a crash record's lines, every number of a health sample."""
+        tl = getattr(self, '_tl', None)
+        return (tl or {}).get('details', {}).get(int(index), '')
+
+    @rpc
+    def timeline_copy(self, lo, hi, lanes=None, find=''):
+        """Copy what is shown, as text, for a ticket or a message."""
+        from ...core import game_timeline as T
+        tl = getattr(self, '_tl', None)
+        if not tl:
+            return ''
+        text = T.export_text(tl, int(lo), int(hi), lanes, find or '')
+        self.ctx.bus.publish('clipboard', text=text)
+        return text
+
+    @rpc
+    def timeline_replay(self):
+        """Hand the game to the Emulate tab's replay (PAD-1786): the zip it came from, or a zip of this computer's
+        copy of its history files."""
+        import tempfile
+        from ...core import game_timeline as T
+        b, tl = getattr(self, '_tl_bundle', None), getattr(self, '_tl', None)
+        emu = self.window.service('emulate')
+        if b is None or tl is None or emu is None:
+            return False
+        path = b.path
+        if not path:
+            fd, path = tempfile.mkstemp(prefix='pad-game-', suffix='.zip')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(T.history_zip(b))
+        self.timeline_close()
+        self.window.select_tab('emulate')
+        emu.mreplay_pick(path, started=tl.get('started'))
+        return True
+
+    @rpc
+    def timeline_close(self):
+        self._tl_bundle = None
+        self._tl = None
+        self.set(tl=None)
         return True
 
     def _care_progress(self, i, n, what):
@@ -1372,6 +1782,23 @@ class NetworkTab(TabService):
             res = machine_care.restore_settings(m, path)
             return 'Put back %d settings files; the game has started again.' % res['files']
         return self._care('Restoring the settings', work)
+
+    @rpc
+    def play_stock_once(self):
+        """PAD-1793: restart the game once with PAD's modes off (core/machine_care.play_stock_once)."""
+        if self.get('care_busy') or not self.get('address'):
+            return False
+        if not compat.messagebox.askyesno("Play one game with PAD's modes off",
+                                          "Restart the game without PAD's modes? A game being played ends. The modes "
+                                          "are back the next time the game or the machine restarts."):
+            return False
+
+        def work(m):
+            from ...core import machine_care
+            line = machine_care.play_stock_once(m)
+            return ("The game restarted without PAD's modes. Play a game, then restart it to have them back."
+                    if 'RESTARTED' in line else "The game had not started again after 40 s.")
+        return self._care("Restarting the game without PAD's modes", work)
 
     @rpc
     def restart_game(self):

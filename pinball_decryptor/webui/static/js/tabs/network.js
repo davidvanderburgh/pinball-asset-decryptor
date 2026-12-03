@@ -5,7 +5,10 @@
 import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
+import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
+import { MachineCheck } from "./machine_check.js";
+import { GameTimeline } from "./game_timeline.js";
 
 export const css = true;
 
@@ -548,13 +551,19 @@ function GameHistory({ n, off }) {
       coil and fault. This computer copies the new games whenever it finds the machine on your network.</span>
     ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
     ${rows.length ? html`<div class="care-hist"><table class="net-fields">
-      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
+      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
-        <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
+        <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td>
+        <td>${r[7] ? html`<${Button} size="sm" onClick=${() => call("network.timeline_open_history", r[6])}
+          title="Shows this game as a timeline: every switch, coil and mode, on one clock.">Open<//>` : null}</td></tr>`)}</tbody>
     </table></div>` : null}
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
+        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
+      <${Button} onClick=${() => call("network.timeline_open_zip")}
+        title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
       <${Button} disabled=${off} onClick=${() => call("network.history_recording", h.recording === false)}
         title=${h.recording === false ? "The machine starts recording its games again."
           : "The machine stops recording its games. It still keeps its crash records."}>
@@ -562,7 +571,8 @@ function GameHistory({ n, off }) {
       <${Button} disabled=${off} onClick=${() => call("network.history_wipe")}
         title="Deletes every recorded game, on the machine and on this computer.">Wipe…<//>
     </div>
-    ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}`;
+    ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}
+    <${MachCloud} n=${n} careOff=${off} />`;
 }
 
 function MachineCare({ n }) {
@@ -588,9 +598,9 @@ function MachineCare({ n }) {
     </div>
     <span class="small muted">${jjp ? `One zip: the game's own logs, the system, kernel and display logs, the
       systemd journal and a report of the machine's state. It names your network and the machine's addresses; it
-      holds no password.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
+      holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
       game history you pick and a report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
-      password.`}</span>
+      password. If a game is being played, it waits for the game to end, so the whole game is in the logs.`}</span>
     ${n.care_following || n.care_log ? html`<pre class="net-log">${n.care_log || ""}</pre>` : null}
     ${jjp ? null : html`<${GameHistory} n=${n} off=${off} />`}
     <div class="lbl">Settings, audits and high scores</div>
@@ -605,8 +615,12 @@ function MachineCare({ n }) {
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>
       <${Button} disabled=${off} onClick=${() => call("network.restart_machine")}>Restart the machine<//>
+      ${jjp ? null : html`<${Button} disabled=${off} onClick=${() => call("network.play_stock_once")}
+        title="Restarts the game once without PAD's modes, to see if a fault happens in the stock game too. The modes are back at the next restart.">Play one game with PAD's modes off<//>`}
     </div>
     ${n.care_busy ? html`<span class="small">${n.care_busy}…</span>` : null}
+    ${n.care_wait ? html`<div class="row wrap"><span class="small grow">${n.care_wait}</span>
+      <${Button} title="Grab the logs now. The ball being played is left out." onClick=${() => call("network.grab_now")}>Grab now<//></div>` : null}
     ${n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
     <${Said} text=${n.care_note} kind=${n.care_kind} />
   <//>`;
@@ -651,5 +665,7 @@ export default function NetworkTab() {
       </section>` : null}
     </div>
     ${n.health_open ? html`<${MachineHealth} n=${n} />` : null}
+    ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
+    ${n.tl && n.tl.open ? html`<${GameTimeline} n=${n} />` : null}
   </div>`;
 }

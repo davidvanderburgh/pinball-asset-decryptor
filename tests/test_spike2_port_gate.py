@@ -270,6 +270,9 @@ static int challenge_game_id = -1, challenge_ball_id = -1;   /* PAD-619's, not u
 static volatile int challenge_ours;
 static unsigned long challenge_ours_ms;
 unsigned long pm_ms(void) { return 0; }
+static uint64_t shot_both;                           /* PAD-1834's, none here (tests/test_pad1834_mecha_exit.py) */
+static unsigned long shot_both_at[64];
+static uint64_t shot_once(uint64_t m, unsigned long now, uint64_t both, unsigned long *at) { return m; }
 static void challenge_ball_start(void) {}
 static volatile int chg_end_owed;                    /* PAD-663's, not under test here */
 static volatile long chg_game_tid;

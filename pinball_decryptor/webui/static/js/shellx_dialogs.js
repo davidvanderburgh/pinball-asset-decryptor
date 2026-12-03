@@ -1593,6 +1593,8 @@ function ReportDialog({ close, prefill = "" }) {
     return () => document.removeEventListener("paste", onPaste);
   }, [sentId]);
   const picture = r.picture;
+  // PAD-1795: the machine's logs, ticked when the machine answers
+  const mach = r.machine && r.machine.machines && r.machine.machines.length ? r.machine : null;
   const act = async (fn) => {
     setErr(null);
     try { return await fn(); } catch (e) { setErr(e && e.message ? e.message : String(e)); return null; }
@@ -1610,6 +1612,40 @@ function ReportDialog({ close, prefill = "" }) {
     if (!ok) setBusy(false);
   };
   const save = () => act(() => call("shellx.report_save", text, name, hidePaths));
+  const MachineRow = () => {
+    if (!mach) return null;
+    const m = mach.machines.find((x) => x.address === mach.address) || mach.machines[0];
+    const label = m.label;
+    const kept = mach.kept || {};
+    const keptWords = [kept.games ? `${kept.games} game${kept.games === 1 ? "" : "s"}` : "",
+      kept.reports ? `${kept.reports} crash report${kept.reports === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    const off = mach.state === "off";
+    const canTick = mach.state === "on" || (off && !!keptWords);
+    const b = mach.bundle;
+    let say = null;
+    if (mach.state === "looking") say = `Checking whether ${label} is on…`;
+    else if (mach.busy) say = mach.busy;
+    else if (b && mach.include) say = html`<b class="notr">machine-logs.zip, ${b.kb} KB</b>: ${b.contents.join(", ")}.${b.cuts.length ? ` Cut down to fit: ${b.cuts.join(", ")}.` : ""} It goes onto the report a few minutes after it.`;
+    else if (off && keptWords) say = `${label} didn't answer. Tick it to send what this computer already collected from it instead: ${keptWords}.`;
+    else if (off) say = `${label} didn't answer, and this computer holds nothing of it yet. Switch the machine on and check again.`;
+    else if (mach.state === "on") say = `Adds the machine's logs, its newest crash and its last few games to the report.`;
+    return html`<div class="stack sx-rep-machine" style="gap:4px">
+      <div class="row wrap" style="gap:10px">
+        <${Check} checked=${mach.include} disabled=${!canTick || !!mach.busy}
+          onChange=${(v) => act(() => call("shellx.report_machine_include", v))}
+          label=${off ? "Include what this computer kept of my machine" : "Include my machine's logs"}
+          title=${off ? "Sends the games and crash reports this computer already collected from the machine. Its logs need the machine on."
+            : "Sends the machine's logs, crash records and recent games with the report, so you don't have to grab them by hand."} />
+        ${mach.machines.length > 1 ? html`<${Select} value=${m.address} width=${280} disabled=${!!mach.busy}
+          options=${mach.machines.map((x) => ({ value: x.address, label: x.label }))}
+          onChange=${(v) => act(() => call("shellx.report_machine_look", v))} />` : null}
+        ${off || mach.error ? html`<${Button} size="sm" kind="ghost" disabled=${!!mach.busy}
+          onClick=${() => act(() => call("shellx.report_machine_look", m.address, true))}>Check again<//>` : null}
+      </div>
+      ${say ? html`<span class="small muted">${say}</span>` : null}
+      ${mach.error ? html`<${ErrorNote} text=${mach.error} />` : null}
+    </div>`;
+  };
   // the reports this app sent are a board of their own (PAD-914)
   const mine = r.mine || [];
   // newest first, under where each one is
@@ -1633,6 +1669,7 @@ function ReportDialog({ close, prefill = "" }) {
       footer=${html`<${Button} onClick=${board}>See your reports<//><${Button} kind="primary" onClick=${close}>Close<//>`}>
       ${fu ? html`<${Note} kind="ok">Added to your report "${fu.title || "your report"}"${fu.ticket ? ` (${fu.ticket})` : ""}, with the log and the card's details attached. It goes to the same ticket, not a new one. Your reports shows where it is.<//>`
         : html`<${Note} kind="ok">Sent. Thank you: it goes straight into the developer's queue, with the log and the card's details attached. Your reports shows where it is in the queue, and when a release addresses it this app tells you with a notice at the top.<//>`}
+      ${r.last && r.last.machine ? html`<${Note} kind="info">Your machine's logs follow in a few minutes, once the report reaches the developer's queue. Leave the app open until then. If you close it, they go the next time it starts.<//>` : null}
     <//>`;
   }
   // ticked, the table shows the facts the way the record will carry them
@@ -1641,7 +1678,7 @@ function ReportDialog({ close, prefill = "" }) {
     footer=${html`<${Button} kind="ghost" onClick=${save} disabled=${busy}>Save as a file…<//>
       <span class="grow"></span>
       <${Button} onClick=${close} disabled=${busy}>Cancel<//>
-      <${Button} kind="primary" onClick=${send} busy=${busy} disabled=${busy || !r.available}>${busy ? "Sending…" : "Send"}<//>`}>
+      <${Button} kind="primary" onClick=${send} busy=${busy} disabled=${busy || !r.available || !!(mach && mach.include && mach.busy)}>${busy ? "Sending…" : "Send"}<//>`}>
     <div class="stack" style="gap:10px">
       <p class="sx-p">Say what went wrong and what you expected. The app adds its version, your system, the card and project it has open, and the last ${(info && info.log_lines) || 0} lines of its log, so you don't have to.</p>
       ${open.length ? html`<div class="row wrap sx-rep-about" style="gap:10px">
@@ -1667,6 +1704,7 @@ function ReportDialog({ close, prefill = "" }) {
             ${r.capture ? html`<${Button} size="sm" onClick=${shoot} title="Hides this window for a moment and takes a picture of the app">Take a picture of the app<//>` : null}
             <span class="small muted">or paste one with Ctrl+V</span>`}
       </div>
+      <${MachineRow} />
       <${Check} checked=${hidePaths} onChange=${setHidePaths} label="Leave file paths and my account name out of the report" />
       <details class="sx-rep-facts" open=${showPreview} onToggle=${(e) => setShowPreview(e.target.open)}>
         <summary class="small">What will be sent</summary>

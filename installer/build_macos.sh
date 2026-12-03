@@ -230,6 +230,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.dp" \
     --hidden-import "pinball_decryptor.plugins.stern" \
     --hidden-import "pinball_decryptor.plugins.stern.engine" \
+    --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
     --hidden-import "pinball_decryptor.plugins.stern.online_coop" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
@@ -274,6 +275,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.adjustments" \
     --hidden-import "pinball_decryptor.plugins.stern.factory_volume" \
     --hidden-import "pinball_decryptor.plugins.stern.high_scores" \
+    --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.menu_visibility" \
     --hidden-import "pinball_decryptor.plugins.stern.coin_door" \
     --hidden-import "pinball_decryptor.plugins.stern.info" \

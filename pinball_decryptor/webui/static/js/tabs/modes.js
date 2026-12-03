@@ -358,6 +358,10 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
             { label: "Save a card image's modes to a file…", icon: "download",
               title: "The modes on a card the app wrote modes onto, in one .zip file to keep or load into another project",
               onClick: () => call("modes.save_card") },
+            { sep: true },
+            { label: "Crashes of the modes you share…", icon: "file",
+              title: "Shows crashes in your modes that machine owners chose to share with you. You don't see which machine they came from.",
+              onClick: () => call("modes.maker_crashes") },
           ])}>Save / load<//>
         <${Button} size="sm" icon="file" disabled=${!s.project || !own.length} onClick=${onSheet}
           title="The printable rules sheet of this project's modes, made from the mode files: how each starts, its stages and its cash out. Save it as a PDF or a web page.">Rules sheet…<//>
@@ -368,6 +372,27 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
 }
 
 // ------------------------------------------------------------------ the pages
+// PAD-1792: the games this computer holds that this mode ran in, from every machine's game history
+function RecordedGames({ name }) {
+  const [games, setGames] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setGames(null);
+    if (name) call("modes.recorded_games", name).then((g) => { if (live) setGames(g || []); });
+    return () => { live = false; };
+  }, [name]);
+  if (!name) return null;
+  return html`<${Sec} title="Recorded games"
+    tipText="Games your machine recorded that this mode started in. Open one to see the mode, the switches and the coils on one timeline.">
+    ${games == null ? html`<div class="small muted">Looking…</div>`
+      : !games.length ? html`<div class="small muted">None yet. This computer copies the games your machine records whenever it finds the machine on your network. Your machine needs a card written with this version of the app.</div>`
+      : html`<div class="stack">${games.map((g) => html`<div class="row" key=${g.mid + g.file}>
+          <span class="small grow">${g.label}</span>
+          <${Button} size="xs" onClick=${() => call("modes.open_recorded_game", g.mid, g.file, name)}
+            title="Shows the game as a timeline, starting where this mode started.">Open<//></div>`)}</div>`}
+  <//>`;
+}
+
 function ModePage({ s, f, off, dis, rs, lim }) {
   const hide = s.hide || {};   // PAD-420: the parts this machine has no hardware for
   const prof = s.profile || {};
@@ -762,7 +787,8 @@ function ModePage({ s, f, off, dis, rs, lim }) {
         ${shots.map((n) => html`<${Check} key=${n} label=${n} checked=${on.has(n)} disabled=${off}
             onChange=${(v) => setField("modes", "shot:" + n, v, { flush: true })} />`)}
       </div>` : html`<div class="small muted">${s.shots_text || "(no shots)"}</div>`}
-    <//>`;
+    <//>
+    <${RecordedGames} name=${f.name} />`;
 }
 
 function ShowPage({ s, f, off, dis, rs, labels, files, showClip }) {

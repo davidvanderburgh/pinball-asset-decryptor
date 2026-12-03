@@ -12,6 +12,7 @@ import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
+import { MachCloud } from "./core/machine_cloud.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
@@ -975,7 +976,7 @@ const MACH = {
   screenTip: "One picture of what the machine's screen shows right now. It only reads the screen: the game goes on.",
   liveTip: "The machine's screen, a few frames a second, with no sound. For setting up and troubleshooting: it takes most of the machine's Wi-Fi while it runs, so not during a game that matters. It stops when you leave this page, and by itself after 30 minutes.",
   buttonsTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open. A card without remote buttons gets them from here.",
-  logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password.",
+  logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.",
   followTip: "PAD's mode log on the machine, its last lines read every two seconds until you stop.",
   backupTip: "Save the machine's adjustments, audits and high scores to a zip you choose. It only reads them: the game goes on.",
   restoreTip: "Put a settings backup back on the machine. A game being played ends: the game is held for a few seconds and starts again.",
@@ -1011,19 +1012,26 @@ function MachHistory({ n, careOff }) {
   const h = n.hist || {};
   const rows = h.rows || [];
   const recOff = h.recording === false;
+  // PAD-1792: the timeline opens over the Network tab, with this machine picked there
+  const openGame = (file) => call("shellx.machines_go_network", n.address)
+    .then(() => call(file ? "network.timeline_open_history" : "network.timeline_open_zip", ...(file ? [file] : [])));
   return html`<span class="mach-h">Game history</span>
     <div class="mach-hist">
     <span class="muted small">The machine records every game it plays, even when this app is closed. This computer
       copies the new games whenever it finds the machine on your network.</span>
     ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
     ${rows.length ? html`<div class="care-hist"><table class="mach-hist-t">
-      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
+        <td>${r[7] ? html`<${Button} size="sm" onClick=${() => openGame(r[6])}
+          title="Shows this game as a timeline: every switch, coil and mode, on one clock.">Open<//>` : null}</td>
         <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
     </table></div>` : null}
     <div class="row wrap">
       <${Button} size="sm" icon="download" disabled=${careOff} onClick=${() => call("network.history_collect")}>Collect now<//>
       <${Button} size="sm" disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
+      <${Button} size="sm" onClick=${() => openGame(null)}
+        title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
       <${Button} size="sm" disabled=${careOff} onClick=${() => call("network.history_recording", recOff)}
         title=${recOff ? "The machine starts recording its games again." : "The machine stops recording its games. It still keeps its crash records."}>
         ${recOff ? "Turn recording on" : "Turn recording off"}<//>
@@ -1031,6 +1039,7 @@ function MachHistory({ n, careOff }) {
         onClick=${() => call("network.history_wipe")}>Wipe…<//>
     </div>
     ${recOff ? html`<span class="small">Recording is off on this machine.</span>` : null}
+    <${MachCloud} n=${n} careOff=${careOff} small />
     </div>`;
 }
 
@@ -1097,6 +1106,9 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
             title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
             onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+          <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
+            title="Looks over the games the machine recorded, its crashes and health numbers, and says whether each fault is most likely PAD's software, the game or the machine."
+            onClick=${() => call("shellx.machines_go_check", address)}>Check this machine<//>
         </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
@@ -1106,6 +1118,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       </div>
       ${mine && (n.care_following || n.care_log) ? html`<pre class="mach-log">${n.care_log || ""}</pre>` : null}
       ${mine && n.care_busy && !reading ? html`<span class="small">${n.care_busy}…</span>` : null}
+      ${mine && n.care_wait ? html`<div class="row wrap"><span class="small grow">${n.care_wait}</span>
+        <${Button} size="sm" title="Grab the logs now. The ball being played is left out." onClick=${() => call("network.grab_now")}>Grab now<//></div>` : null}
       ${mine && n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
       ${mine ? said(n.care_note, n.care_kind) : null}
       <div class="row mach-remote-foot">

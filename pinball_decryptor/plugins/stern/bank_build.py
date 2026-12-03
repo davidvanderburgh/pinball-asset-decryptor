@@ -155,6 +155,19 @@ def stage_bank(gr_path, img_path, work, byidx, edits, cat, log, emu=None, stride
 # --------------------------------------------------------------------------
 # the chain encode
 # --------------------------------------------------------------------------
+def own_level_refs(level_refs, idxs, byidx):
+    """*level_refs* with every sound of *idxs* that has none matched to its own stock
+    record (PAD-1833).  A bank's bodies start as copies of their hosts' encoded bytes,
+    and those decoded on the bank's chain are not the stock sound: the encoders'
+    default reference (their own record's render) heard a scaffold some 13 LU louder
+    than the stock Match, so a replacement moved into a bank was driven into the limiter.
+    A grown sound's row is not its stock record, so it keeps the encoders' default."""
+    out = {i: i for i in idxs
+           if byidx.get(i) is not None and byidx[i].get("shadows") is None}
+    out.update(level_refs or {})
+    return out
+
+
 def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, log,
                  loops=(), gains=None, level_refs=None, progress=None, cancel=None,
                  revalidate=None, body_cache=None):
@@ -175,6 +188,16 @@ def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, l
     gains = gains or {}
     loops = set(loops or ())
     byidx = {p["idx"]: p for p in params}
+    # PAD-1823: a sound with no reference of its own matches its own stock record in
+    # image.bin, as it does there.  Left to the encoder's default, its reference was the
+    # bank's own record, which while the bank is being made holds the host's stock bytes
+    # read on the bank's chain (other keys, another scale): noise at whatever level that
+    # bank happened to give, so a Godzilla Pro copy of the game's shooter groove (idx 167)
+    # came out 8 dB too loud and squashed flat.
+    level_refs = dict(level_refs or {})
+    for idx in edits:
+        if idx not in level_refs and byidx.get(idx) is not None:
+            level_refs[idx] = idx
     places = SB.records(places)
     by_new = {pl.new_idx: pl for pl in places}
     stock_rows = [p for p in params if not p.get("grown")]
@@ -208,8 +231,9 @@ def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, l
                 emu_e.mm = was
 
         # PAD-609: decoded only when an encode needs it (E._LazyRefs)
+        level_refs = own_level_refs(level_refs, edits, byidx)
         refs = E._LazyRefs({idx: (ref if E._wav_ref(ref) else byidx[ref])
-                            for idx, ref in (level_refs or {}).items()
+                            for idx, ref in level_refs.items()
                             if idx in edits and (E._wav_ref(ref) or (not isinstance(ref, str)
                                                                      and byidx.get(ref) is not None))},
                            render)
@@ -250,7 +274,7 @@ def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, l
                                         **refs.kw(idx, kw))),
                 gain_db=kw["gain_db"], loop=kw["loop"],
                 ref=(({"level": refs[idx]} if E._wav_ref(refs[idx])
-                      else byidx.get((level_refs or {}).get(idx))) if idx in refs else None),
+                      else byidx.get(level_refs.get(idx))) if idx in refs else None),
                 chan=p["chan"])
             emu_d._ensure_range(emu_d.DESC2 + off, len(body))
             emu_d.mu.mem_write(emu_d.DESC2 + off, bytes(body))
@@ -428,10 +452,11 @@ def bank_key(cache, gr_path, img_path, job, params, loops, gains, level_refs):
         if stock is None or stock[0] is not params:
             rows = sorted(repr(sorted(p.items())) for p in params if not p.get("grown"))
             stock = cache._stock = (params, cache.key(*rows))
+        level_refs = own_level_refs(level_refs, job.wavs, {p["idx"]: p for p in params})
         sounds = []
         for idx in sorted(job.wavs):
             wav = job.wavs[idx]
-            ref = (level_refs or {}).get(idx)
+            ref = level_refs.get(idx)
             from .engine import _wav_ref
             # a level reference naming a song's own WAV is that file's bytes
             ref = ("wav", cache.file_md5(_wav_ref(ref))) if _wav_ref(ref) else repr(ref)

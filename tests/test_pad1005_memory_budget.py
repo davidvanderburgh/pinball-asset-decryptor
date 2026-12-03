@@ -125,7 +125,9 @@ def test_the_write_counts_the_game_s_own_bank_beside_its_own(monkeypatch, tmp_pa
     assert "game_bank, cap, chans = SB.room_beside(vendor)" in src
     assert "SB.is_pad_bank_at(" in src
     assert "room = min(cap_alone, max(0, cap - mem_img - sum(others)))" in src
-    assert "live = sum(sizes[:chans])" in src
+    # PAD-1834 counts one music mode at a time, PAD-1797 one attract bank beside the game's own
+    assert "live = max(sum(sorted((b for b, ms in g_modes if ms is None or m in ms), reverse=True)[:chans])" in src
+    assert "live = max(live, sum(any_sizes[:chans - 1]) + max(acl_sizes or [0]))" in src
     chk = inspect.getsource(E._memory_check)
     assert 'getattr(plan, "game_bank", 0)' in chk
 

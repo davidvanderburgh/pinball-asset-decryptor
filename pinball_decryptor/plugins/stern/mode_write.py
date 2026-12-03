@@ -2710,6 +2710,16 @@ def p2_offset(disk_f):
 
 
 # ---- the system partition ---------------------------------------------------------------------
+def _mode_slugs(project):
+    """PAD-1794: the folder names of the project's form and code modes."""
+    from . import code_modes as CM
+    try:
+        slugs = [s for s, _ in MP.list_modes(project)[0]]
+    except (MP.ModeProjectError, OSError):
+        slugs = []
+    return slugs + [s for s in CM.code_slugs(project) if s not in slugs]
+
+
 def p2_payload(result, out_dir, project=None, arch="arm"):
     """Stage what goes in ``/usr/local/padmode``: the pinned object as ``mode.so``, the mode
     files in slot order, the port as ``game.port``. Returns ``{"so", "cfgs", "port"}``.
@@ -2852,6 +2862,14 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, CB.CFG_NAME)
             shutil.copyfile(result.buttons_file, dst)
             extras.append(dst)
+        if project:                                    # PAD-1794: makers, each mode's maker for shared crashes
+            from ...core import machine_cloud as MC
+            text = MC.makers_text({s: MP.mode_folder(project, s) for s in _mode_slugs(project)})
+            if text:
+                dst = os.path.join(out_dir, MC.MAKERS)
+                with open(dst, "w", encoding="ascii", newline="\n") as f:
+                    f.write(text)
+                extras.append(dst)
     except OSError as e:
         raise ModeWriteError("the modes' system-partition files could not be staged (%s)"
                              % e) from None

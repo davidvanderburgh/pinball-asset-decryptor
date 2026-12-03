@@ -3581,7 +3581,13 @@ def to_c(program, slug):
     L.append("    int pick_mball;                   /* PAD-768: a battle picked in the game's multiball: it runs through it */")
     L.append("    unsigned player, ticks_left, seconds_shown, elapsed, shots;")
     L.append("    uint64_t total;")
+    L.append("    unsigned long begun_at;           /* PAD-1834: pm_ms() it started */")
+    L.append("    int counted;                      /* PAD-1834: a Start mode block started it (no pick, no trigger) */")
     L.append("} run;")
+    L.append("/* PAD-1834: what its start changes, kept so a start the game's own mode cut short is given back */")
+    L.append("UNUSED static long long undo_V[%d];" % nvars)
+    L.append("static unsigned long undo_T[%d];" % ntimers)
+    L.append("static int undo_ready, undo_lit, giving_back;")
     L.append("/* PAD-1400: GAME_MODES 3 - each player's shots and total, kept across their turns; it ended in this game */")
     L.append("UNUSED static struct { unsigned shots; uint64_t total; } own_p[5];")
     L.append("UNUSED static int own_done;")
@@ -3590,6 +3596,7 @@ def to_c(program, slug):
     L.append("#define END_CLIP_MS      7000      /* ... its TOTAL stays this much longer: the clip covers it first (it "
              "starts half a second in and runs up to 6 s: the TOTAL still has its 3 s after it, run godzilla_angry_r4) */")
     L.append("#define ENDING_HOLD_MS   (ENDING_NOW_MS + (end_clip ? END_CLIP_MS : 0))")
+    L.append("#define GIVE_BACK_MS     %d   /* PAD-1834: the game's own mode beginning this soon gives its start back */" % GIVE_BACK_MS)
     L.append("static unsigned flash_ticks;           /* PAD-521: words alone: how long its words stay up */")
     L.append("static void *screen, *screen_words;")
     L.append("static unsigned hide_ticks, poll;")
@@ -4115,6 +4122,9 @@ def to_c(program, slug):
     L.append("    if ((WAITS_OUT_MULTIBALL || GAME_MODES) && counted && !pick_go) {   /* it waits: the next Start starts it */")
     L.append("        static unsigned long said_at;")
     L.append("        const char *what = game_busy();")
+    L.append("        /* PAD-1834: and the screen of a mode of the game's that just ended (Jet Fighter Attack's award, David's")
+    L.append("         * Godzilla: OXYGEN DESTROYER started under it and ended 22 ms later) - it would end this one at once */")
+    L.append("        if (!what && GAME_MODES && GAME_MODES != 3 && pm_aside()) what = \"the game's own mode's screen\";")
     L.append("        if (what) {")
     L.append("            if (!said_at || pm_ms() - said_at >= 10000)")
     L.append('                pm_log("not started (%s): %s is running - still ready: the next Start the mode starts it", why, what);')
@@ -4158,6 +4168,17 @@ def to_c(program, slug):
     L.append("        run.pick_mball = pm_aside() == (int)PM_STOCK_MULTIBALL;")
     L.append("        if (run.pick_mball) pm_log(\"picked in the game's multiball: it runs through it\");")
     L.append("    }")
+    L.append("    {                                 /* PAD-1834: kept, for a start the game's own mode cuts short */")
+    L.append("        unsigned up = pm_player() <= 4 ? pm_player() : 0, k;")
+    for i in range(len(g.var_names)):
+        L.append("        undo_V[%d] = %s;" % (i, g.var(i, "up")))
+    L.append("        for (k = 0; k < %d; k++) undo_T[k] = T[k];" % ntimers)
+    L.append("        undo_ready = %s;" % ("ready_as[up]" if ready else "0"))
+    L.append("        undo_lit = %s;" % ("lit_as[up]" if g.lit else "0"))
+    L.append("        (void)up;")
+    L.append("    }")
+    L.append("    run.begun_at = pm_ms();")
+    L.append("    run.counted = counted && !pick_go;")
     if battle_slots or place_ids or challenge_names or g.battle_won:
         L.append("    battle_won = 0;")
     L.append("    run.on = 1;")
@@ -4239,7 +4260,7 @@ def to_c(program, slug):
         L.append("    menus_close();                    /* PAD-1404: before When the mode ends, which may open one */")
     if battle_slots or place_ids or challenge_names:
         L.append("    const int won = battle_won;       /* PAD-706: as it ended, before When the mode ends runs */")
-    L.append("    on_mode_end();")
+    L.append("    if (!giving_back) on_mode_end();   /* PAD-1834: a start given back did not happen */")
     L.append("    ending = 0;")
     if media:   # PAD-733: KING CAESAR's final blow asks its clip, then End - the TOTAL was hidden under it
         L.append("    if (clip_waiting || pm_clip_playing()) end_clip = 1;   /* PAD-733: a full-screen clip asked as it "
@@ -4309,7 +4330,7 @@ def to_c(program, slug):
     L.append("    }")
     L.append('    pm_log("END (%s): %u scores, total %llu", why, run.shots, (unsigned long long)run.total);')
     if battle_slots:
-        L.append("    if (battle_held) {                /* PAD-706: the battle it replaced, won or lost: the game counts it */")
+        L.append("    if (battle_held && !giving_back) {   /* PAD-706: the battle it replaced, won or lost: the game counts it */")
         L.append("        battle_held = 0;")
         L.append('        pm_log("the battle it took the place of: %s", won ? "WON" : "lost");')
         L.append("        pm_roster_over(won);")
@@ -4349,6 +4370,30 @@ def to_c(program, slug):
     L.append("    if (DISPLAY_PRIORITY) pm_display_priority(0);")
     if has_hud:
         L.append("    kit_hud_drop_now();")
+    L.append("}")
+    L.append("")
+    L.append("/* PAD-1834 (David's Godzilla, 2026-12-02: KING KONG started off the left ramp and the bridge multiball the same")
+    L.append(" * shot lit began 336 ms later; it ended at once, its play counted and its ramps back to 0): one of the game's own")
+    L.append(" * modes or multiballs began in its first GIVE_BACK_MS. It goes at once and its start is given back: its")
+    L.append(" * variables and timers as they were before it started, When the mode ends not run, its ready blink back -")
+    L.append(" * so the next Start (once the game's own is over) starts it, as a Start that waited would */")
+    L.append("static void give_back(void)")
+    L.append("{")
+    L.append("    unsigned up = run.player <= 4 ? run.player : 0, k;")
+    L.append("    unsigned long after = pm_ms() - run.begun_at;")
+    L.append("    giving_back = 1;")
+    L.append("    end_now(\"its start given back\");")
+    L.append("    giving_back = 0;")
+    for i in range(len(g.var_names)):
+        L.append("    %s = undo_V[%d];" % (g.var(i, "up"), i))
+    L.append("    for (k = 0; k < %d; k++) T[k] = undo_T[k];" % ntimers)
+    if ready:
+        L.append("    ready_as[up] = (unsigned char)undo_ready;")
+    if g.lit:
+        L.append("    lit_as[up] = undo_lit;")
+    L.append("    (void)undo_ready; (void)undo_lit; (void)up;")
+    L.append("    pm_log(\"given back: the game's own mode began %lu ms after it started - nothing of its count is used; "
+             "the next Start starts it\", after);")
     L.append("}")
     L.append("")
     if challenge_names:                     # PAD-615
@@ -4914,6 +4959,12 @@ def to_c(program, slug):
     # PAD-710: a mode in the place of one of the game's modes is that mode: the game's others beside it do not end it
     L.append("    if (GAME_MODES && GAME_MODES != 3 && pm_aside() && !((run.own_mball || run.pick_mball) && pm_aside() == (int)PM_STOCK_MULTIBALL)%s) {"
              % (" && !place_held" if place_ids else ""))
+    L.append("        if (run.counted && pm_ms() - run.begun_at < GIVE_BACK_MS%s) {" % "".join(
+        " && !%s" % v for v, on in (("battle_held", battle_slots), ("place_held", place_ids),
+                                    ("challenge_run", challenge_names)) if on))
+    L.append("            give_back();              /* PAD-1834: it never really began: nothing of its count is used */")
+    L.append("            return;")
+    L.append("        }")
     L.append("        end_now(\"the game's own mode began\");   /* its screen and HUD go at once, as a tilt's */")
     L.append("        return;")
     L.append("    }")
@@ -5980,6 +6031,11 @@ static void ready_tick(void)
     ready_player = p;
 }
 """
+
+
+#: PAD-1834: one of the game's own modes or multiballs beginning within this many ms of a mode's start gives the start
+#: back instead of ending it (the shot that finished its count also lit the game's: 336 ms on David's Godzilla)
+GIVE_BACK_MS = 2000
 
 
 def _ready_c(g, ready):

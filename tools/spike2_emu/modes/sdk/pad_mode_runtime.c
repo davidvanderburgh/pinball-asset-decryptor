@@ -350,6 +350,8 @@ static struct {
     struct text text[N_TEXTS]; int n_text;
     int dropped, too_long;    /* lines a full table could not take; 1 when the port is past PORT_MAX */
 } port;
+static uint64_t switch_named;     /* PAD-1834: the shots a `switch` line named first (not one of the port's `shot` lines) */
+static uint64_t shot_both;        /* PAD-1834: the shots both a `switch` line and the game's own dispatch send */
 
 static unsigned can;          /* PM_CAN_* the verified port provides */
 
@@ -427,9 +429,14 @@ static void port_line(const char *s)
         port.sw[port.n_switch].id = id;
         port.sw[port.n_switch].mask = sh.mask;
         port.n_switch++;
-        for (i = 0; i < port.n_shot; i++) known |= str_eq(port.shot[i].name, sh.name);
+        for (i = 0; i < port.n_shot; i++)
+            if (str_eq(port.shot[i].name, sh.name)) {
+                known = 1;
+                if (!(port.shot[i].mask & switch_named)) shot_both |= sh.mask & port.shot[i].mask;   /* PAD-1834 */
+            }
         if (known) return;                                  /* a second switch for one named shot */
         if (port.n_shot >= N_SHOTS) { port.dropped++; return; }
+        switch_named |= sh.mask;
         port.shot[port.n_shot++] = sh;
         return;
     }
@@ -12815,6 +12822,26 @@ static void deliver_shot(uint64_t mask)
     shot_claim = -1;
 }
 
+/* PAD-1834 (David's Godzilla, 2026-12-02: KING CAESAR waited on "Mecha exit bottom" through four passes of the Mecha
+ * lane). The game sends that shot when the lane's bottom switch (51) closes alone; a ball running the lane closes the
+ * top one (50) and then the bottom one 0.2 s later, and the game sends only "Mecha exit top" (emulator,
+ * proof_pad1834_rig.py). So the port maps switch 51 as well, and a shot that both a switch line and the game's own
+ * dispatch send (shot_both) reaches the modes once: the same bit again within SHOT_TWICE_MS is the same hit. Returns
+ * the mask with those bits taken out (tests lift it verbatim) */
+#define SHOT_TWICE_MS 500ul
+static unsigned long shot_both_at[64];
+static uint64_t shot_once(uint64_t mask, unsigned long now, uint64_t both, unsigned long *at)
+{
+    int b;
+    for (b = 0; b < 64; b++) {
+        uint64_t bit = (uint64_t)1 << b;
+        if (!(mask & both & bit)) continue;
+        if (at[b] && now - at[b] < SHOT_TWICE_MS) mask &= ~bit;
+        else at[b] = now ? now : 1;
+    }
+    return mask;
+}
+
 static void on_shot(pm_reg *r)
 {
     static int said;
@@ -12826,6 +12853,7 @@ static void on_shot(pm_reg *r)
     if (at <= 2 && pm_port_value("shot_mask_bits", 64) == 64) shot |= (uint64_t)r[at + 1] << 32;
     note_thread("shot", &said);
     og_shot_seen();                              /* PAD-1400: a switch - the ball is in play */
+    if (shot_both && !(shot = shot_once(shot, pm_ms(), shot_both, shot_both_at))) return;   /* PAD-1834 */
     deliver_shot(shot);                          /* PAD-1401: top-down while layers run */
 }
 
@@ -14656,18 +14684,42 @@ static void more_rematch(void)
     more_rematch_shown = want;
 }
 
+/* PAD-1834: the game the players' new monsters belong to - its game_start and game_over counts. David's Godzilla
+ * (2026-12-02): KUMONGA lost on a tilted ball; the tilt dropped in_game for 8 s in the same game, this tick took that
+ * for the game's end and forgot the lost monster, and the next lit scoop played the place's own battle (Biollante).
+ * (tests lift it verbatim) */
+static int more_game_changed(unsigned *seen_start, unsigned *seen_over, int start_ev, int over_ev,
+                             unsigned starts, unsigned overs, int in_game)
+{
+    int changed;
+    if (start_ev < 0 && over_ev < 0) return !in_game;   /* no game events: no game is in play */
+    changed = (*seen_start || *seen_over)               /* the first look only notes the counts */
+              && ((start_ev >= 0 && starts + 1u != *seen_start) || (over_ev >= 0 && overs + 1u != *seen_over));
+    *seen_start = start_ev >= 0 ? starts + 1u : 0;
+    *seen_over = over_ev >= 0 ? overs + 1u : 0;
+    return changed;
+}
+
 /* every tick */
 static void more_tick(void)
 {
+    static unsigned seen_start, seen_over;
+    int start_ev, over_ev;
     if (!more_n) return;
     more_find();
-    if (!pm_in_game()) {
-        int q, s;
+    start_ev = pm_event("game_start");
+    over_ev = pm_event("game_over");
+    if (more_game_changed(&seen_start, &seen_over, start_ev, over_ev, start_ev >= 0 ? event_count(start_ev) : 0,
+                          over_ev >= 0 ? event_count(over_ev) : 0, pm_in_game())) {
+        int q, s;                           /* a game over or a new game - not a tilt's moment out of play */
         for (q = 1; q <= 4; q++) {
             more.lost[q] = more.playing[q] = -1;
             for (s = 0; s < 7; s++) more.won[q][s] = -1;
             for (s = 0; s < more_n; s++) more_m[s].hits[q] = more_m[s].of[q] = 0;   /* PAD-733: the tiles' counts */
         }
+    }
+    if (!pm_in_game()) {
+        int s;
         for (s = 0; s < 7; s++)             /* the game over: the boxes we hid are the game's again */
             if ((more.box_hid >> s) & 1u) { if (more.box[s]) pm_show(more.box[s], 1); more.box_hid &= ~(1u << s); }
         more.open = 0;
@@ -19252,7 +19304,10 @@ static void switches_deliver(void)
             if (port.sw[j].id == id) mask |= port.sw[j].mask;
         if (n > 8) n = 8;                            /* a flood is not N separate hits */
         og_shot_seen();                              /* PAD-1400: a switch - the ball is in play */
-        while (n--) deliver_shot(mask);          /* PAD-1401 */
+        while (n--) {
+            uint64_t m = shot_both ? shot_once(mask, pm_ms(), shot_both, shot_both_at) : mask;   /* PAD-1834 */
+            if (m) deliver_shot(m);              /* PAD-1401 */
+        }
     }
 }
 
@@ -20948,6 +21003,9 @@ static void switches_arm(void)
     struct site *e = site("switch_edge");
     const char *why = 0;
     if (!port.n_switch) return;                  /* a switch_hit site with no switch lines: nothing to hand on */
+    if (shot_both)
+        say("switch shots: 0x%llx comes from a switch line and from the game's own dispatch - once within %lu ms (PAD-1834)",
+            (unsigned long long)shot_both, SHOT_TWICE_MS);
     switch_at = at >= 0 && at <= 3 ? (unsigned)at : 0;
     hit_log_left = pm_port_value("switch_hit_log", 0);
     for (id = 0; id < N_SWITCH_IDS; id++) switch_delivered[id] = switch_fired[id];
@@ -37219,6 +37277,11 @@ static void cr_arm(void)
     feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
 }
 
+/* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
+ * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
+ * nothing in that run of the game. */
+#define STOCK_ONCE "/dump/pad_stock_once"
+
 __attribute__((constructor))
 static void pad_mode_start(void)
 {
@@ -37236,6 +37299,11 @@ static void pad_mode_start(void)
         long end = lseek(log_fd, 0, 2);
         log_bytes = end > 0 ? (unsigned long)end : 0;
         if (log_bytes > LOG_ROTATE_BYTES) log_rotate();   /* this run's lines start in a new file */
+    }
+    if (unlink(STOCK_ONCE) == 0) {                 /* PAD-1793: "play one game with PAD's modes off" */
+        say("stock once: %s was there - this run of the game is the stock game, nothing is hooked; "
+            "PAD's modes are back at the next start", STOCK_ONCE);
+        return;                                    /* pad-rec.so (its own preload) still records the games */
     }
     cr_arm();                                      /* PAD-1788: crash records, game starts and hangs */
     say("port %s: %s %s, %d sites, %d shots", port.path, port.game, port.version, port.n_site, port.n_shot);

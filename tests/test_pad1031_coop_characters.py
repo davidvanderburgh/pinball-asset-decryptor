@@ -13,6 +13,7 @@ import pathlib
 import pytest
 
 from pinball_decryptor.plugins.stern import coop_play as CP
+from tests import test_pad1028_coop_awards as T28
 from tests import test_spike2_mode_roster as R
 
 RUNTIME = pathlib.Path(__file__).resolve().parents[1] / "tools" / "spike2_emu" / "modes" / "sdk" / "pad_mode_runtime.c"
@@ -34,7 +35,8 @@ static unsigned long pm_ms(void) { return now_ms; }
 static int in_game = 1;                                  /* PAD-1044: 0 is busy (a menu over the game) */
 static int pm_in_game(void) { return in_game; }
 static unsigned pm_player(void) { return 1; }
-static struct { int on; unsigned button, game, n, turn; int plain; unsigned style; int standard; } coop;   /* plain: PAD-1443 */
+static struct { int on; unsigned button, game, n, turn; int plain; unsigned style; int standard;
+                pm_addr awards_row, pick_row; } coop;   /* plain: PAD-1443; the rows: Simon (2026-12-03), 0 no row */
 static struct { volatile int open, ready, walk, take; int at; unsigned kind; } sty;   /* PAD-1449: no chooser here */
 static void sty_menu_edge(unsigned id, int press) { (void)id; (void)press; }          /* PAD-1449 round 2 */
 static int challenge_frame_edge(unsigned id, int press) { (void)id; (void)press; return 0; }   /* PAD-1715 */
@@ -219,7 +221,7 @@ def _decl(src):
     start = src.index("#define COOP_CHARS 16")
     end = src.index("static int coop_dbl_armed;", start)
     # PAD-1450: the later ball's view card (coop_view_turn / coop_view_tick) is emulator-proven; here they do nothing
-    return src[start:src.index("\n", end) + 1] + ("static void coop_view_turn(void) {}\n"
+    return T28._row_word(src) + src[start:src.index("\n", end) + 1] + ("static void coop_view_turn(void) {}\n"
                                                     "static void coop_view_tick(void) {}\n"
                                                     # PAD-1611: the select music is emulator-proven
                                                     "static void cselm_end(int fade, const char *how) {}\n"

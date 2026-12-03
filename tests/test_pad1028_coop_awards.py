@@ -30,7 +30,8 @@ static unsigned long now_ms;
 static unsigned long pm_ms(void) { return now_ms; }
 static unsigned game_no = 7;
 static unsigned chg_game_now(void) { return game_no; }
-static struct { int on; unsigned button, game, n, turn; int plain; unsigned style; int standard; } coop;   /* plain: PAD-1443 */
+static struct { int on; unsigned button, game, n, turn; int plain; unsigned style; int standard;
+                pm_addr awards_row, pick_row; } coop;   /* plain: PAD-1443; the rows: Simon (2026-12-03), 0 no row */
 static unsigned coop_teammates(void) { return coop.n; }
 static int str_starts(const char *s, const char *p) { return !strncmp(s, p, strlen(p)); }
 static uint64_t number(const char **p, int *ok)
@@ -111,7 +112,12 @@ def _decl(src):
     """The award section's declarations, verbatim: from its #defines to the last of its globals."""
     m = re.search(r"#define COOP_AWARDS 16.*?static unsigned coop_won_game;[^\n]*\n", src, re.S)
     assert m
-    return m.group(0)
+    return _row_word(src) + m.group(0)
+
+
+def _row_word(src):
+    """The runtime's own reader of a service-menu row (Simon, 2026-12-03), ahead of the section that reads its rows."""
+    return R._lift(src, "static unsigned coop_row_word(pm_addr row, unsigned none)\n{") + "\n"
 
 
 def _run(tmp_path):

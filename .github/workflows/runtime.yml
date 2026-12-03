@@ -206,6 +206,7 @@ jobs:
             partclone.ext4 --help 2>&1 | head -1
             xorriso -version 2>&1 | head -2
             python3 -c "import zstandard; print(\"python3-zstandard\", zstandard.__version__)" || fail "the app python cannot import zstandard"
+            python3 -c "import numpy; print(\"python3-numpy\", numpy.__version__)" || fail "the app python cannot import numpy"
             printf "P6\n1 1\n255\n\0\0\0" > /tmp/p.ppm
             cwebp -quiet /tmp/p.ppm -o /tmp/p.webp || fail "cwebp cannot encode"
             test -s /tmp/p.webp || fail "cwebp wrote nothing"

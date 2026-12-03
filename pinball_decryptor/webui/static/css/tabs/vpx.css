@@ -32,6 +32,8 @@
   grid-template-columns: 40px minmax(0, 3fr) minmax(0, 1.7fr) minmax(0, 1.1fr) 92px 56px minmax(0, 2fr) 104px 74px 128px 76px;
   border-bottom: 1px solid var(--line); }
 .vpx-table > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* PAD-1842: the Model column's picker (Pro or LE) fits its 56 px */
+.vpx-model .field { padding: 0 4px 0 6px; gap: 2px; }
 .vpx-table:not(.vpx-head):hover { background: var(--panel-2); }
 .vpx-head { min-height: 26px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .vpx-table > .vpx-patch, .vpx-table > .vpx-play, .vpx-table > .vpx-cover { overflow: visible; }

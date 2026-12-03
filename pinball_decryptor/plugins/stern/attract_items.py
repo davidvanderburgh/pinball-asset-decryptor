@@ -33,6 +33,19 @@ round; entering the code on the flipper buttons in attract plays them one after 
 screens - the right flipper button steps to the next, the left back - until the Action button is pressed (or a game
 starts). The set alone keeps nothing off Insider Connected (a card of no modes says ``only`` and the runtime arms no
 hold for it); the round's items keep their gate.
+
+PAD-1843 (DoomWalrus666): a photo or a text card may carry a LOOK (``"look"``), drawn on the PC into the one picture
+the item's still clip is made from (:func:`render_card`)::
+
+    {"font": path to a TTF/OTF ("" the app's own), "color": "#rrggbb" (the words), "size": "large"|"medium"|"small",
+     "place": "middle"|"top"|"bottom" (the words, over or beside the pictures), "bg": "#rrggbb" (the background),
+     "bg_file": a picture filling the background,
+     "pics": [{"file": path, "turn": 0|90|180|270 (clockwise), "crop": [left, top, right, bottom] (percent cut off each
+              side, after the turn), "fill": false (whole, with bars) | true (fills its space, edges cut)}, ...]}
+
+A photo item's own ``file`` is its first picture (``pics[0]``); up to :data:`LOOK_PICS` share the slide. A text card's
+pictures sit beside its words (``place`` top or bottom) or under them (middle). An item with no look is drawn as it
+always was.
 """
 from __future__ import annotations
 
@@ -70,6 +83,14 @@ TEXT_LINES = 4
 PHOTO_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff")
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg")
 CACHE_DIR = os.path.join(".write_cache", "attract_items")
+#: PAD-1843: an item's look - pictures on one slide, the words' sizes and places, the font files it may name
+LOOK_PICS = 4
+LOOK_SIZES = {"large": 1.0, "medium": 0.75, "small": 0.5}
+LOOK_PLACES = ("middle", "top", "bottom")
+LOOK_TURNS = (0, 90, 180, 270)
+CROP_MAX = 45                       # percent off one side: a tenth of the picture is always left
+FONT_EXTS = (".ttf", ".otf", ".ttc")
+DEFAULT_LOOK = {"color": "#ffffff", "bg": "#000000", "size": "large", "place": "middle"}
 #: PAD-1747: an item's sound - its clip's own (``SOUND_OWN``) or a sound file's path; the files it may be
 SOUND_OWN = "own"
 SOUND_EXTS = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".wma", ".opus") + VIDEO_EXTS
@@ -115,6 +136,7 @@ class Item:
     text: str = ""
     seconds: int = 0
     sound: str = ""                 # PAD-1747: "" silent, SOUND_OWN (a clip's own), or a sound file's path
+    look: dict = field(default_factory=dict)        # PAD-1843: a photo's or a text card's look ({} as it always was)
 
     def as_dict(self):
         d = {"kind": self.kind, "entry": self.entry, "where": self.where, "seconds": self.seconds}
@@ -124,7 +146,23 @@ class Item:
             d["file"] = self.file
         if self.sound:
             d["sound"] = self.sound
+        if self.look and self.kind != "clip":
+            d["look"] = self.look
         return d
+
+    def pictures(self):
+        """PAD-1843: the pictures of the slide, as the look has them (a photo's own file first)."""
+        pics = list(self.look.get("pics") or ())
+        if self.kind == "photo" and not pics and self.file:
+            pics = [{"file": self.file}]
+        return pics
+
+    def look_files(self):
+        """PAD-1843: every file the item's look names (its font, background picture and pictures)."""
+        lk = self.look
+        out = [p["file"] for p in lk.get("pics") or () if p.get("file")]
+        out += [lk[k] for k in ("font", "bg_file") if lk.get(k)]
+        return out
 
     def sound_source(self):
         """PAD-1747: the file whose sound plays with the item (the clip itself for its own), or ``""``."""
@@ -143,7 +181,9 @@ class Item:
     def label(self):
         if self.kind == "text":
             return "Text: %s" % " / ".join(l for l in self.text.splitlines() if l.strip())
-        return "%s: %s" % ("Photo" if self.kind == "photo" else "Clip", os.path.basename(self.file))
+        more = len(self.pictures()) - 1 if self.kind == "photo" else 0
+        return "%s: %s%s" % ("Photo" if self.kind == "photo" else "Clip", os.path.basename(self.file),
+                             " and %d more" % more if more > 0 else "")
 
 
 @dataclass
@@ -225,7 +265,116 @@ def _clean_item(d, most=MAX_SECONDS):
         if not it.file:
             return None
     it.sound = clean_sound(d.get("sound"), kind)
+    it.look = clean_look(d.get("look"), kind, it.file)
     return it
+
+
+def _hex(v, default):
+    v = str(v or "").strip().lower()
+    if len(v) == 4 and v.startswith("#"):
+        v = "#" + "".join(c * 2 for c in v[1:])
+    return v if len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdef" for c in v[1:]) else default
+
+
+def _clean_pic(p):
+    if isinstance(p, str):
+        p = {"file": p}
+    if not isinstance(p, dict) or not str(p.get("file") or "").strip():
+        return None
+    out = {"file": str(p["file"]).strip()}
+    try:
+        turn = int(p.get("turn") or 0) % 360
+    except (TypeError, ValueError):
+        turn = 0
+    if turn in LOOK_TURNS and turn:
+        out["turn"] = turn
+    crop = p.get("crop") or ()
+    try:
+        crop = [max(0, min(CROP_MAX, int(round(float(c))))) for c in list(crop)[:4]]
+    except (TypeError, ValueError):
+        crop = []
+    if len(crop) == 4 and any(crop):
+        out["crop"] = crop
+    if p.get("fill") is True:
+        out["fill"] = True
+    return out
+
+
+def clean_look(raw, kind, file=""):
+    """PAD-1843: an item's look as kept: only what differs from :data:`DEFAULT_LOOK`, at most :data:`LOOK_PICS`
+    pictures, a photo's own *file* its first; ``{}`` for a clip or a look that asks nothing."""
+    if kind == "clip" or not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k in ("color", "bg"):
+        v = _hex(raw.get(k), DEFAULT_LOOK[k])
+        if v != DEFAULT_LOOK[k]:
+            out[k] = v
+    if kind == "text":
+        if raw.get("size") in LOOK_SIZES and raw["size"] != DEFAULT_LOOK["size"]:
+            out["size"] = raw["size"]
+        if raw.get("place") in LOOK_PLACES and raw["place"] != DEFAULT_LOOK["place"]:
+            out["place"] = raw["place"]
+        font = str(raw.get("font") or "").strip()
+        if font and os.path.splitext(font)[1].lower() in FONT_EXTS:
+            out["font"] = font
+    else:
+        out.pop("color", None)
+    bg_file = str(raw.get("bg_file") or "").strip()
+    if bg_file:
+        out["bg_file"] = bg_file
+    pics = [q for q in (_clean_pic(p) for p in raw.get("pics") or ()) if q]
+    if kind == "photo" and file and (not pics or os.path.normcase(pics[0]["file"]) != os.path.normcase(file)):
+        pics.insert(0, {"file": file})
+    pics = pics[:LOOK_PICS]
+    if kind == "photo" and pics == [{"file": file}]:
+        pics = []                                       # the photo alone, as it always was
+    if pics:
+        out["pics"] = pics
+    return out
+
+
+def map_files(d, fn):
+    """PAD-1843: a sidecar item dict with every file it names - its photo or clip, its sound, its look's font,
+    background picture and pictures - replaced by ``fn(path)``: a mod pack's member for a file, a file for a member.
+    ``fn`` returning ``""``/None means the file cannot go: the piece is left off (the item itself, None, when it is
+    its own photo or clip)."""
+    if not isinstance(d, dict):
+        return None
+    d = dict(d)
+    if d.get("kind") in ("photo", "clip"):
+        new = fn(str(d.get("file") or ""))
+        if not new:
+            return None
+        d["file"] = new
+    snd = d.get("sound")
+    if snd and snd != SOUND_OWN:
+        new = fn(str(snd))
+        if new:
+            d["sound"] = new
+        else:
+            d.pop("sound")
+    look = d.get("look")
+    if isinstance(look, dict):
+        look = dict(look)
+        for k in ("font", "bg_file"):
+            if look.get(k):
+                new = fn(str(look[k]))
+                if new:
+                    look[k] = new
+                else:
+                    look.pop(k)
+        pics = []
+        for q in look.get("pics") or ():
+            q = dict(q) if isinstance(q, dict) else {"file": q}
+            new = fn(str(q.get("file") or ""))
+            if new:
+                q["file"] = new
+                pics.append(q)
+        if "pics" in look:
+            look["pics"] = pics
+        d["look"] = look
+    return d
 
 
 def clean_sound(v, kind):
@@ -968,6 +1117,177 @@ def text_card(text, out_png, w, h):
     return out_png
 
 
+def _rgb(v):
+    v = _hex(v, "#000000")
+    return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _open_picture(path, want=None):
+    """PAD-1843: a picture of the look, whole, RGB or RGBA (a JPEG read at no more than about *want* (w, h) of size,
+    for the editor's quick preview)."""
+    from PIL import Image
+    im = Image.open(path)
+    if want and getattr(im, "format", "") == "JPEG":
+        im.draft("RGB", (want[0] * 2, want[1] * 2))
+    im.load()
+    from PIL import ImageOps
+    try:
+        im = ImageOps.exif_transpose(im)               # a phone photo stands the way it was taken
+    except Exception:                                   # noqa: BLE001 - a broken EXIF block: as it is
+        pass
+    return im.convert("RGBA" if ("A" in im.getbands() or "transparency" in im.info) else "RGB")
+
+
+def _placed(im, pic):
+    """A picture turned (clockwise) and then cropped as *pic* says."""
+    from PIL import Image
+    turn = int(pic.get("turn") or 0)
+    if turn:
+        im = im.transpose({90: Image.ROTATE_270, 180: Image.ROTATE_180, 270: Image.ROTATE_90}[turn])
+    crop = pic.get("crop")
+    if crop:
+        l, t, r, b = crop
+        w, h = im.size
+        box = (int(w * l / 100), int(h * t / 100), w - int(w * r / 100), h - int(h * b / 100))
+        if box[2] - box[0] >= 2 and box[3] - box[1] >= 2:
+            im = im.crop(box)
+    return im
+
+
+def _into(canvas, im, box, fill):
+    """*im* drawn in *box* of *canvas*: whole and centred (bars of the background), or filling it, edges cut."""
+    from PIL import Image, ImageOps
+    x0, y0, x1, y1 = [int(v) for v in box]
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    if fill:
+        im = ImageOps.fit(im, (bw, bh), Image.LANCZOS)
+    else:
+        k = min(bw / im.width, bh / im.height)
+        im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+    x, y = x0 + (bw - im.width) // 2, y0 + (bh - im.height) // 2
+    canvas.paste(im, (x, y), im if im.mode == "RGBA" else None)
+
+
+def _grid(n, box, gap):
+    """*n* (1..4) boxes laid out in *box*: one; two side by side (on top of each other in a tall space); three in a
+    row (a column when tall); four two by two."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if n <= 1:
+        return [box]
+    if n == 4:
+        cw, ch = (w - gap) / 2, (h - gap) / 2
+        return [(x0 + c * (cw + gap), y0 + r * (ch + gap), x0 + c * (cw + gap) + cw, y0 + r * (ch + gap) + ch)
+                for r in (0, 1) for c in (0, 1)]
+    if w >= h:
+        cw = (w - gap * (n - 1)) / n
+        return [(x0 + k * (cw + gap), y0, x0 + k * (cw + gap) + cw, y1) for k in range(n)]
+    ch = (h - gap * (n - 1)) / n
+    return [(x0, y0 + k * (ch + gap), x1, y0 + k * (ch + gap) + ch) for k in range(n)]
+
+
+def _look_font(path, size):
+    from PIL import ImageFont
+    from .mode_assets import _font
+    if path:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:                               # noqa: BLE001 - gone or not a font: the app's own, said
+            pass
+    return _font(size)
+
+
+def font_name(path):
+    """PAD-1843: a font file's own name ("Impact", "Arial Bold"), or its file name when it does not read."""
+    try:
+        from PIL import ImageFont
+        fam, style = ImageFont.truetype(path, 20).getname()
+        return fam if not style or style.lower() in ("regular", "normal") else "%s %s" % (fam, style)
+    except Exception:                                   # noqa: BLE001
+        return os.path.splitext(os.path.basename(path))[0]
+
+
+def render_card(it, out_png, w, h, quick=False):
+    """PAD-1843: the photo or text card *it* drawn with its look at *w* x *h* into *out_png*: ``(out_png, [the files
+    of the look that are not on this PC or do not read, drawn without])``. *quick*: the editor's preview (JPEGs read
+    at a reduced size)."""
+    from PIL import Image, ImageDraw
+    lk = dict(DEFAULT_LOOK, **(it.look or {}))
+    want = (w, h) if quick else None
+    missing = []
+
+    def picture(path):
+        if not path or not os.path.isfile(path):
+            missing.append(path)
+            return None
+        try:
+            return _open_picture(path, want)
+        except Exception:                               # noqa: BLE001 - said, drawn without
+            missing.append(path)
+            return None
+
+    img = Image.new("RGB", (w, h), _rgb(lk["bg"]))
+    if lk.get("bg_file"):
+        bg = picture(lk["bg_file"])
+        if bg is not None:
+            _into(img, bg, (0, 0, w, h), True)
+    pics = [(p, picture(p["file"])) for p in it.pictures()]
+    pics = [(p, im) for p, im in pics if im is not None]
+    lines = [l for l in clean_text(it.text).split("\n")] if it.kind == "text" else []
+    area = (0, 0, w, h)
+    font, lh = None, 0
+    if lines:
+        k = LOOK_SIZES.get(lk["size"], 1.0)
+        beside = pics and lk["place"] in ("top", "bottom")
+        size = int(h / (len(lines) + 1.2) * k * (0.5 if beside else 1.0))
+        d = ImageDraw.Draw(img)
+        from .mode_assets import _fit_font as _fit
+        fits = []
+        for l in lines:
+            s0 = size
+            while s0 > 12:
+                f = _look_font(lk.get("font"), s0)
+                if d.textlength(l or " ", font=f) <= w * 0.9:
+                    break
+                s0 -= max(2, s0 // 20)
+            fits.append(max(12, s0))
+        font = _look_font(lk.get("font"), min(fits))
+        lh = int(font.size * 1.25)
+        block = lh * len(lines)
+        if beside:
+            band = block + int(h * 0.06)
+            area = (0, band, w, h) if lk["place"] == "top" else (0, 0, w, h - band)
+    gap = int(w * 0.015) if len(pics) > 1 else 0
+    pad = gap if len(pics) > 1 else 0
+    boxes = _grid(len(pics), (area[0] + pad, area[1] + pad, area[2] - pad, area[3] - pad), gap)
+    for (p, im), box in zip(pics, boxes):
+        _into(img, _placed(im, p), box, bool(p.get("fill")))
+    if lines:
+        d = ImageDraw.Draw(img)
+        block = lh * len(lines)
+        if pics and lk["place"] == "top":
+            y = (area[1] - block) // 2
+        elif pics and lk["place"] == "bottom":
+            y = area[3] + (h - area[3] - block) // 2
+        elif lk["place"] == "top":
+            y = int(h * 0.06)
+        elif lk["place"] == "bottom":
+            y = h - block - int(h * 0.06)
+        else:
+            y = (h - block) // 2
+        over = bool(lk.get("bg_file") and not missing) or (pics and lk["place"] == "middle")
+        fill = _rgb(lk["color"])
+        dark = sum(fill) > 384
+        for l in lines:
+            tw = d.textlength(l, font=font)
+            kw = {"stroke_width": max(2, font.size // 16), "stroke_fill": (0, 0, 0) if dark else (255, 255, 255)} \
+                if over else {}
+            d.text(((w - tw) / 2, y), l, font=font, fill=fill, **kw)
+            y += lh
+    img.save(out_png)
+    return out_png, missing
+
+
 def still_clip(image, seconds, out, w, h, ffmpeg=None):
     """A still picture as a clip of ``seconds`` at ``w`` x ``h`` (fitted, black bars), 30 frames a second."""
     ff = ffmpeg or _ffmpeg()
@@ -1174,7 +1494,12 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
                 raise AttractError("the card being written already has attract items from an earlier build (its "
                                    "video bank has %s); write onto the card that build was made from" % name)
             src = it.file
-            if it.kind == "text":
+            if it.kind in ("text", "photo") and it.look:            # PAD-1843: drawn with its look
+                src, lost = render_card(it, os.path.join(work, "card%d.png" % k), w, h)
+                for f in lost:
+                    log("Attract items: %s is made without %s: the file is not on this PC any more or is not a "
+                        "picture or font that reads" % (it.label(), os.path.basename(f) or "a file"), "warning")
+            elif it.kind == "text":
                 src = text_card(it.text, os.path.join(work, "text%d.png" % k), w, h)
             if it.kind in ("text", "photo"):
                 src = still_clip(src, it.seconds, os.path.join(work, "still%d.mp4" % k), w, h)

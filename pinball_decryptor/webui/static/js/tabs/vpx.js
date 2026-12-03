@@ -287,6 +287,10 @@ export default function Vpx() {
       + (have.length && lack.length ? " No card for " + lack.join(", ") + "." : ""));
   const playsAs = (t) => fits(t).length > 1 && (t.models || {})[t.title]
     ? "Plays as the " + t.models[t.title] + ". " : "";
+  // PAD-1842 (Mike: "is it possible to run the LE code with John Wick?"): a
+  // table with maps for more than one machine picks which on its row
+  const pickModel = (t) => !t.extra && t.output && fits(t).length > 1
+    && fits(t).every((x) => (t.models || {})[x]);
   // PAD-900: the copy in the folder was patched for another model than Patch
   // takes now (Bond's, for the LE before its Pro map): it still plays as that
   const stale = (t) => t.patched && t.patched_title && t.patched_title !== t.title
@@ -516,8 +520,13 @@ export default function Vpx() {
         <span class="small muted vpx-from" ...${tip(t.url ? "Open " + t.where + ": " + t.url : t.where)}>${t.url
           ? html`<a href=${t.url} target="_blank" rel="noopener">${t.where}</a>` : t.where}</span>
         <span class="small vpx-machine" ...${tip(t.extra && !t.platform ? "" : nameOf(platOf(t.platform)))}>${t.extra && !t.platform ? "" : shortOf(platOf(t.platform))}</span>
-        <span class="small" ...${tip(fits(t).length > 1 ? playsAs(t) + "The table fits "
-            + fits(t).map((x) => t.models[x]).join(" or ") + "." : t.download && t.platform ? "A " + nameOf(t.platform) + " game: " + t.download.file : "")}>${t.extra ? "" : (t.models || {})[t.title] || ""}</span>
+        ${pickModel(t) ? html`<span class="small vpx-model"><${Select} sm value=${t.title} disabled=${!!s.busy}
+            options=${fits(t).map((x) => ({ value: x, label: t.models[x] }))}
+            title=${"Picks the machine this table plays as: " + fits(t).map((x) => t.models[x]).join(" or ")
+              + ". The card for that machine runs it." + (t.patched ? " Patch again after changing it." : "")}
+            onChange=${(v) => call("vpx.set_model", t.output, v)} /></span>`
+        : html`<span class="small" ...${tip(fits(t).length > 1 ? playsAs(t) + "The table fits "
+            + fits(t).map((x) => t.models[x]).join(" or ") + "." : t.download && t.platform ? "A " + nameOf(t.platform) + " game: " + t.download.file : "")}>${t.extra ? "" : (t.models || {})[t.title] || ""}</span>`}
         <span class="small muted vpx-card" ...${tip(t.extra ? (t.card ? "Card: " + t.card : "") : t.card ? { head: playsAs(t) + "Card: " + t.card,
             lines: [spaceOf(t) ? spaceOf(t).words + "." : ""].filter(Boolean) }
             : "No card image for " + fits(t).join(" or ") + " in your card folder yet.")}>${t.extra && !t.download ? ""

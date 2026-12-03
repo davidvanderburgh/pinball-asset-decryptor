@@ -114,11 +114,11 @@ else
     # A display lock left by a killed Xvfb refuses the next one.
     LOCK=/tmp/.X${DISP#:}-lock
     if [ -f "$LOCK" ] && ! kill -0 "$(tr -dc 0-9 < "$LOCK")" 2>/dev/null; then rm -f "$LOCK"; fi
-    setsid -f env PB_MARK="$PB_RIG" Xvfb "$DISP" -screen 0 ${W}x${H}x24 -nolisten tcp \
+    setsid -f env PB_MARK="$PB_RIG" Xvfb -nolisten tcp "$DISP" -screen 0 ${W}x${H}x24 \
         < /dev/null > "$PB_RIG/xvfb.log" 2>&1
     # PAD-Runtime's Xvfb listens only on its abstract socket.
     for _ in $(seq 1 50); do grep -q "@/tmp/.X11-unix/X${DISP#:}\$" /proc/net/unix && break; sleep 0.1; done
-    pgrep -xf "Xvfb $DISP .*" | head -1 > "$PB_RIG/xvfb.pid"
+    pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$PB_RIG/xvfb.pid"
 fi
 echo "$DISP" > "$PB_RIG/display"
 echo "${W}x${H}" > "$PB_RIG/window"

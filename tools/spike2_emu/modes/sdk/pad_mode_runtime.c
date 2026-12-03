@@ -12749,6 +12749,10 @@ static void rec_tick(void);                    /* PAD-1280: the records section 
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
+static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
+static void rand_arm(void);
+static int sv_trace_owner(unsigned p, char *out, unsigned cap);   /* PAD-1824: saved progress, with its code */
+static void sv_trace_store(unsigned ms);
 static void trace_edge(unsigned id, unsigned closed);
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
@@ -20668,6 +20672,11 @@ static int edge_hook(struct site *e)
  *   [sw] <ms> ms +<id>h | -<id>h                  closed / opened (h: the machine's hardware)
  *   [trace] <ms> ms ball_end <k> player <p> scores <s1> <s2> <s3> <s4>
  *   [trace] <ms> ms game <n> over scores <s1> <s2> <s3> <s4>
+ *   [rand] <ms> ms seed <n>                       PAD-1825: the seed of the game's own draws (rnd_game_start)
+ *   [picks] <ms> ms seed <hex> counts ...         PAD-1824: the runtime's random picks' seed and what they carry over
+ *                                                 from the game before (rand_trace); a later one: a new seed in it
+ *   [saved] <ms> ms <owner> <key> <value>         PAD-1824: the saved progress store as the game starts, a line each
+ *   [owner] <ms> ms <player> <owner>              PAD-1824: whose saved progress a player's is (u<login>: logged in)
  * <ms> is pm_ms(): the runtime's own clock, the one mode.log is stamped with. The file moves to pad_input_trace.1
  * at a game's start once it passes TRACE_CAP, so the two hold the last games in 2 x TRACE_CAP. */
 #define TRACE_FILE "/dump/pad_input_trace"
@@ -20814,7 +20823,6 @@ static void chip_arm(void);
 static void rnd_arm(void);                       /* PAD-1825: the game's random draws (the end of this file) */
 static void rnd_game_start(unsigned ms);
 static void rnd_game_over(void);
-static unsigned rnd_own(int *ok);
 
 /* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
  * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
@@ -20966,6 +20974,22 @@ static void trace_over(const char *why)
     trace_game = 0;
 }
 
+/* PAD-1824: whose saved progress each player's is, written when it changes (a player logs in to Insider Connected):
+ * a replay's rig, with no login, plays each player's from the machine's owner (replayplan.py, rplan_owner) */
+static char trace_own[5][40];
+static void trace_owners(unsigned ms, int start)
+{
+    char o[40];
+    unsigned p;
+    for (p = 1; p <= 4; p++) {
+        if (start) pm_snprintf(trace_own[p], sizeof trace_own[p], "p%u", p);
+        if (!sv_trace_owner(p, o, sizeof o)) return;
+        if (str_eq(o, trace_own[p])) continue;
+        str_copy(trace_own[p], sizeof trace_own[p], o, sizeof o);
+        trace_line("[owner] %u ms %u %s\n", ms, p, o);
+    }
+}
+
 /* the game's tick: a game's start and end, a ball's end, the ring written or trimmed */
 static void trace_tick(void)
 {
@@ -20994,6 +21018,9 @@ static void trace_tick(void)
         rnd_game_start(ms);                    /* PAD-1825: the game's seed, for the replay */
         trace_snapshot(ms);
         trace_swmap();
+        rand_trace(ms, 1);                     /* PAD-1824: the seed, the picks' carry-over, saved progress, owners */
+        sv_trace_store(ms);
+        trace_owners(ms, 1);
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
@@ -21012,6 +21039,10 @@ static void trace_tick(void)
         if (trace_head - trace_tail >= TRACE_RING * 3u / 4u) trace_drain(1);
     } else {
         trace_drain(0);
+    }
+    if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
+        rand_trace((unsigned)pm_ms(), 0);
+        trace_owners((unsigned)pm_ms(), 0);
     }
     trace_overs = overs;
     chip_tick(ended, trace_game);             /* PAD-1808: the chip's copy, at a ball's or the game's end */
@@ -32041,6 +32072,7 @@ static int insider_arm(void)
 #define CLIPV_PICKS     16                  /* the game's own clip and up to 15 more */
 #define CLIPV_SAY_MAX   200
 static const char *const CLIPV_FILES[] = { "/usr/local/padmode/clips.cfg", "/dump/clips.cfg" };
+struct rdraw { unsigned gen, n; };          /* PAD-1824: a picker's random draws: n this game (gen: the seed's) */
 struct clipv {
     const char *scene;                      /* PAD-723: the bank scene of an sclip line, 0 = the port's video_bank */
     int only;                               /* PAD-723: `*<id>`: the card's only scene with the name */
@@ -32048,10 +32080,11 @@ struct clipv {
     pm_str str[CLIPV_PICKS];                /* clip v2: each name as a std::string, made at first use */
     unsigned n, last, plays;
     unsigned played, game;                  /* PAD-1428: bit k: clip k played this round; the game it is of */
+    struct rdraw rd;                        /* PAD-1824: its random draws */
 };
 static char clipv_raw[CLIPV_FILE_MAX + 1];
 static struct clipv clipv[CLIPV_SLOTS];
-static unsigned n_clipv, clipv_rng, clipv_says;
+static unsigned n_clipv, clipv_says;
 static int clipv_only, clipv_dropped;
 static struct clipv *volatile clipv_now;    /* the clip the game asked for last */
 static volatile int clipv_in;               /* clip v2: inside our own surface lookup */
@@ -32191,23 +32224,83 @@ static struct clipv *clipv_find(const char *name)
     return 0;
 }
 
-/* xorshift32, stirred with the clock at every pick: when the game asks varies with the play. PAD-1825: in a game
- * whose draws are seeded, a stream of that seed instead, so a replay picks what the machine picked */
-static unsigned clipv_rand(void)
+/* ---- PAD-1824: a game's random picks, from a seed of its own --------------------------------------------------
+ * Every pick the runtime makes at random (a clip variant, a sound slot's file, a jukebox song) comes from the game's
+ * seed: a new one from the clocks at each game's start (rand_game_now moving), or on a replay the machine's
+ * (/dump/pad_replay_plan, replayplan.py). Each picker draws from a stream of its own (its slot): its n-th draw of a
+ * game is a hash of the seed, the stream and n, so a replay that asks one clip a tick later, or one picker once more,
+ * still deals every other picker what the machine dealt. The input trace writes the seed at the game's start, with
+ * what the pickers carry over from the game before (rand_carry_text): before this, the clock stirred every pick and
+ * the machine kept no record of it, so a replay parted at the first random pick (PAD-1803). */
+static unsigned rand_seed, rand_gen, rand_game_of, rand_begins, rand_begun_ms;
+static int rand_primed;
+static void rand_begun(void);               /* the replay plan and the carry-over, after the pickers' code */
+
+/* murmur3's finaliser (tests lift it verbatim) */
+static unsigned rand_mix(unsigned x)
 {
-    struct { long s, ns; } t;
-    unsigned x;
-    int ok;
-    x = rnd_own(&ok);
-    if (ok) return x;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    x = clipv_rng ^ (unsigned)t.ns ^ ((unsigned)t.s << 20);
-    if (!x) x = 0x9e3779b9u;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    return clipv_rng = x;
+    x ^= x >> 16;
+    x *= 0x85ebca6bu;
+    x ^= x >> 13;
+    x *= 0xc2b2ae35u;
+    x ^= x >> 16;
+    return x;
 }
+
+/* a seed from the clocks: no two games alike */
+static unsigned rand_clock(void)
+{
+    struct { long s, ns; } t, w;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(0 /* CLOCK_REALTIME */, &w);
+    return rand_mix((unsigned)t.ns ^ ((unsigned)t.s << 20) ^ rand_mix((unsigned)w.s ^ ((unsigned)w.ns << 7)));
+}
+
+static unsigned rand_game_now(void);
+
+/* a new game for the picks: a new seed (or the replay's), every picker's draws from 0 */
+static void rand_begin(void)
+{
+    rand_game_of = rand_game_now();
+    rand_primed = 1;
+    rand_seed = rand_clock();
+    rand_gen++;
+    rand_begins++;
+    rand_begun_ms = (unsigned)pm_ms();
+    rand_begun();
+}
+
+/* at the runtime's start: the game as it stands is no new one (attract draws from a seed of its own) */
+static void rand_prime(void)
+{
+    if (rand_primed) return;
+    rand_primed = 1;
+    rand_game_of = rand_game_now();
+    rand_seed = rand_clock();
+    rand_gen++;
+}
+
+static void rand_check(void)
+{
+    if (!rand_primed) rand_prime();
+    else if (rand_game_now() != rand_game_of) rand_begin();
+}
+
+/* picker `stream`'s next draw (tests lift it verbatim) */
+static unsigned rand_pick(unsigned seed, unsigned stream, unsigned n)
+{
+    return rand_mix(rand_mix(seed + stream * 0x9e3779b9u) ^ (n * 0x85ebca6bu + 0x27d4eb2fu));
+}
+
+static unsigned rand_draw(unsigned stream, struct rdraw *d)
+{
+    rand_check();
+    if (d->gen != rand_gen) d->gen = rand_gen, d->n = 0;
+    return rand_pick(rand_seed, stream, d->n++);
+}
+#define RAND_CLIPS  0u                      /* + the clip slot */
+#define RAND_SOUNDS 0x1000u                 /* + the sound slot */
+#define RAND_JUKE   0x2000u                 /* + the pool */
 
 /* PAD-1428: a shuffle bag of n (2..32) picks. *played has bit k set for each pick dealt this round; a round
  * deals every pick once, at random, before any comes again (a new game empties the bag: a new round). A round's
@@ -32241,7 +32334,7 @@ static unsigned rand_game_now(void)
 /* which of the slot's clips plays: none twice in a game before all have played (bag_pick) */
 static unsigned clipv_pick(struct clipv *v)
 {
-    return bag_pick(&v->played, v->n, v->last, clipv_rand());
+    return bag_pick(&v->played, v->n, v->last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
 }
 
 static int clipv_playing(void *surface)
@@ -32526,6 +32619,7 @@ struct sndt {                               /* a sound that plays files in turn 
     unsigned char random;                   /* PAD-638: at random, not the next one (PAD-1428: each once a game) */
     unsigned plays;
     unsigned played, game;                  /* PAD-1428: random: bit k dealt this round (bag_pick); its game */
+    struct rdraw rd;                        /* PAD-1824: its random draws */
     unsigned long last;                     /* pm_ms() of its last lookup (of its last play: by_worker) */
 };
 static struct sndt sndt[SNDT_SLOTS];
@@ -33678,6 +33772,7 @@ static struct jsong jsong[JUKE_SONGS];
 static unsigned n_jmode, n_jsong, juke_says;
 static short juke_recent[JUKE_RECENT * JUKE_POOLS];
 static unsigned n_juke_recent;
+static struct rdraw juke_rd[JUKE_POOLS];       /* PAD-1824: each pool's random draws */
 static unsigned char juke_in_game[JUKE_SONGS];    /* PAD-1012: the songs drawn since the game started */
 static unsigned juke_in_game_of;                  /* the game_start count they are of */
 static unsigned juke_game(void);
@@ -33784,7 +33879,7 @@ static short juke_draw(unsigned pool, unsigned *passed)
         if (jsong[juke_recent[j]].pool == pool && !skip[juke_recent[j]]) skip[juke_recent[j]] = 1, kept++;
     for (i = 0; i < n_jsong; i++) if (jsong[i].pool == pool && !skip[i]) total += jsong[i].weight;
     if (!total) return -1;
-    r = clipv_rand() % total;
+    r = rand_draw(RAND_JUKE + pool, &juke_rd[pool % JUKE_POOLS]) % total;
     for (i = 0; i < n_jsong; i++) {
         if (jsong[i].pool != pool || skip[i]) continue;
         if (r < jsong[i].weight) break;
@@ -33803,6 +33898,223 @@ static unsigned juke_game(void)
 {
     int ev = pm_event("game_start");
     return ev >= 0 ? event_count(ev) : 0;
+}
+
+/* ---- PAD-1824: what the picks carry from one game into the next, and a replay's plan ---------------------------
+ * Some picks look back past the game's start: a clip or sound slot's first deal is never the one it played last
+ * (bag_pick's `last`), a sound in turn goes on from its turn, the jukebox passes over its last songs and a mode with
+ * no start site keeps its song. So at each game's start the input trace writes, after the seed (rand_trace):
+ *   counts <clip slots> <sound slots> <songs> <music modes> [clips <i>:<last>,...] [sounds <i>:<pick>:<plays>,...]
+ *       [jukebox <song>,...] [modes <m>:<song>,...]
+ * A replay's rig is handed the machine's in /dump/pad_replay_plan (replayplan.py writes it from the recording):
+ *   seed 0x<hex> [the carry-over above]     a line a seed, in turn: the game's start, then any new one in the game
+ *   owner <ms> <player> <owner>             whose saved progress the player's is from <ms> into the game (a login)
+ * It is read at the runtime's start and moved to pad_replay_plan.used: the first game after the boot is the replay. */
+#define RPLAN_FILE "/dump/pad_replay_plan"
+#define RPLAN_MAX 32768
+#define RPLAN_SEEDS 32
+#define RPLAN_OWNERS 32
+#define RPLAN_OWNER_MAX 40                  /* SAVED_OWNER_MAX */
+#define RAND_CARRY_MAX 16384
+static char rplan_raw[RPLAN_MAX + 1];
+static const char *rplan_seed_at[RPLAN_SEEDS];
+static unsigned rplan_n_seeds, rplan_next, rplan_begin;  /* rplan_begin: rand_begins of the replayed game, 0 none */
+static struct { unsigned ms, p; char owner[RPLAN_OWNER_MAX]; } rplan_own[RPLAN_OWNERS];
+static unsigned rplan_n_own;
+static char rand_carry[RAND_CARRY_MAX];
+static unsigned rand_traced;                /* rand_begins the input trace has written */
+
+/* the word w and a space at *p: step over both */
+static int rplan_word(const char **p, const char *w)
+{
+    const char *s = *p;
+    while (*w && *s == *w) s++, w++;
+    if (*w || (*s != ' ' && *s != '\t')) return 0;
+    while (*s == ' ' || *s == '\t') s++;
+    *p = s;
+    return 1;
+}
+
+/* the pickers' state as the carry-over text (tests lift it) */
+static void rand_carry_take(void)
+{
+    char *b = rand_carry;
+    unsigned cap = RAND_CARRY_MAX, k = 0, i, first;
+    k += (unsigned)pm_snprintf(b + k, cap - k, "counts %u %u %u %u", n_clipv, n_sndt, n_jsong, n_jmode);
+    for (i = 0, first = 1; i < n_clipv && k < cap - 24; i++)
+        if (clipv[i].last < clipv[i].n) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%u", first ? " clips " : ",", i, clipv[i].last);
+            first = 0;
+        }
+    for (i = 0, first = 1; i < n_sndt && k < cap - 32; i++)
+        if (sndt[i].plays) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%u:%u", first ? " sounds " : ",", i,
+                                       (unsigned)sndt[i].pick, sndt[i].plays);
+            first = 0;
+        }
+    for (i = 0; i < n_juke_recent && k < cap - 16; i++)
+        k += (unsigned)pm_snprintf(b + k, cap - k, "%s%d", i ? "," : " jukebox ", (int)juke_recent[i]);
+    for (i = 0, first = 1; i < n_jmode && k < cap - 24; i++)
+        if (jmode[i].pick >= 0) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%d", first ? " modes " : ",", i, (int)jmode[i].pick);
+            first = 0;
+        }
+    if (k >= cap) k = cap - 1;
+    b[k] = 0;
+}
+
+/* the machine's carry-over in place of the rig's own: every slot as the machine had it, none the rig's (its attract
+ * dealt some); nothing when the tables differ (another card or modes) - 1 put, 0 not */
+static int rand_carry_put(const char *p)
+{
+    unsigned c[4], i, j, k;
+    int ok = 1;
+    if (!rplan_word(&p, "counts")) return 0;
+    for (i = 0; i < 4; i++) {
+        int got;
+        c[i] = (unsigned)number(&p, &got);
+        ok &= got;
+    }
+    if (!ok || c[0] != n_clipv || c[1] != n_sndt || c[2] != n_jsong || c[3] != n_jmode) {
+        say("replay: the machine's game had %u clip slot(s), %u sound slot(s), %u song(s), %u music mode(s), this one "
+            "%u, %u, %u, %u - its picks' carry-over from the game before is not used", c[0], c[1], c[2], c[3],
+            n_clipv, n_sndt, n_jsong, n_jmode);
+        return 0;
+    }
+    for (i = 0; i < n_clipv; i++) clipv[i].last = CLIPV_PICKS;
+    for (i = 0; i < n_sndt; i++) sndt[i].pick = 0, sndt[i].plays = 0;
+    for (i = 0; i < n_jmode; i++) jmode[i].pick = -1;
+    n_juke_recent = 0;
+    while (*p) {
+        int got;
+        if (rplan_word(&p, "clips")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (got && i < n_clipv && j < clipv[i].n) clipv[i].last = j;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "sounds")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                k = (unsigned)number(&p, &got);
+                if (got && i < n_sndt && j < sndt[i].n) sndt[i].pick = (unsigned char)j, sndt[i].plays = k;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "jukebox")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (got && i < n_jsong && n_juke_recent < JUKE_RECENT * JUKE_POOLS)
+                    juke_recent[n_juke_recent++] = (short)i;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "modes")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (got && i < n_jmode && j < n_jsong) jmode[i].pick = (short)j;
+            } while (*p == ',' && p++);
+        } else {
+            while (*p && *p != ' ') p++;        /* a word of a later runtime's */
+            while (*p == ' ') p++;
+        }
+    }
+    return 1;
+}
+
+/* a game's picks have begun (rand_begin): on a replay, the machine's seed for it, and at its start its carry-over */
+static void rand_begun(void)
+{
+    if (rplan_next < rplan_n_seeds) {
+        const char *p = rplan_seed_at[rplan_next++];
+        int ok, put = 0;
+        unsigned s = (unsigned)number(&p, &ok);
+        if (ok) rand_seed = s;
+        if (rplan_next == 1) {
+            rplan_begin = rand_begins;
+            put = rand_carry_put(p);
+        }
+        say("replay: the game's random picks come from the machine's seed %08x%s", rand_seed,
+            rplan_next > 1 ? " (a new one in the game)" : put ? ", with what its picks carried in from the game before"
+                                                              : "");
+    }
+    rand_carry_take();
+}
+
+/* the replay's owner of player p's saved progress now, or 0: the rig's own (the machine's player was logged in to
+ * Insider Connected, which the rig is not) */
+static const char *rplan_owner(unsigned p)
+{
+    const char *o = 0;
+    unsigned i, at;
+    if (!rplan_begin || rand_begins < rplan_begin) return 0;
+    at = (unsigned)pm_ms() - rand_begun_ms;
+    for (i = 0; i < rplan_n_own; i++)
+        if (rplan_own[i].p == p && rplan_own[i].ms <= at) o = rplan_own[i].owner;
+    return o;
+}
+
+/* the plan, at the runtime's start (rand_arm) */
+static void rplan_load(void)
+{
+    long n = pm_read_file(RPLAN_FILE, rplan_raw, RPLAN_MAX), i, start = 0;
+    if (n <= 0) return;
+    rename(RPLAN_FILE, RPLAN_FILE ".used");      /* the first game after this boot, never a later one */
+    rplan_raw[n] = 0;
+    for (i = 0; i <= n; i++) {
+        const char *p;
+        if (i < n && rplan_raw[i] != '\n' && rplan_raw[i] != '\r') continue;
+        rplan_raw[i] = 0;
+        p = rplan_raw + start;
+        start = i + 1;
+        if (rplan_word(&p, "seed")) {
+            if (rplan_n_seeds < RPLAN_SEEDS) rplan_seed_at[rplan_n_seeds++] = p;
+        } else if (rplan_word(&p, "owner") && rplan_n_own < RPLAN_OWNERS) {
+            int a, b;
+            unsigned ms = (unsigned)number(&p, &a), pl = (unsigned)number(&p, &b), k;
+            if (!a || !b || pl < 1 || pl > 4 || !*p) continue;
+            rplan_own[rplan_n_own].ms = ms;
+            rplan_own[rplan_n_own].p = pl;
+            for (k = 0; p[k] && p[k] != ' ' && k + 1 < RPLAN_OWNER_MAX; k++) rplan_own[rplan_n_own].owner[k] = p[k];
+            rplan_own[rplan_n_own].owner[k] = 0;
+            rplan_n_own++;
+        }
+    }
+    say("replay: %s holds %u seed(s) and %u saved-progress owner(s) of the machine's game - the next game takes them",
+        RPLAN_FILE, rplan_n_seeds, rplan_n_own);
+}
+
+/* with the modes: the plan, then the picks primed (attract is no game) */
+static void rand_arm(void)
+{
+    rplan_load();
+    rand_prime();
+}
+
+/* the input trace's [picks] line: at a game's start the seed and the carry-over (the game begun here if no pick began
+ * it: a game no rand_game_now count sees), in the game a new seed when one began (a co-op player's first ball) */
+static void rand_trace(unsigned ms, int start)
+{
+    char b[64];
+    int n;
+    if (start) {
+        rand_check();
+        if (rand_begins == rand_traced) rand_begin();
+    } else if (rand_begins == rand_traced) {
+        return;
+    }
+    rand_traced = rand_begins;
+    n = pm_snprintf(b, sizeof b, "[picks] %u ms seed %08x%s", ms, rand_seed, start ? " " : "\n");
+    if (n > 0) trace_write(b, (unsigned)n);
+    if (start) {
+        unsigned len = 0;
+        while (rand_carry[len]) len++;
+        trace_write(rand_carry, len);
+        trace_write("\n", 1);
+    }
+    rec_mark(15 /* the game's seed (PAD-1824); 12-14 are pad-rec.so's crash and hang marks */, rand_seed, (unsigned)start, 0);
 }
 
 static void juke_start(unsigned m, const char *how)
@@ -34145,12 +34457,13 @@ static int msw_lookup(pm_reg *r)
 #endif
 
 /* PAD-565 / PAD-638: the file a new play of sndt `t` takes - the next in turn (its own one first), or
- * at random (clipv_rand, the clip variants' generator), PAD-1428: none twice in a game before all have
+ * at random (rand_draw, the game's seed: PAD-1824), PAD-1428: none twice in a game before all have
  * played in it (bag_pick; the caller empties t->played at a new game) */
 static unsigned char sndt_next(struct sndt *t)
 {
     if (!t->random) return t->plays ? (unsigned char)((t->pick + 1) % t->n) : 0;
-    return (unsigned char)bag_pick(&t->played, t->n, t->plays ? t->pick : SNDT_MAX, clipv_rand());
+    return (unsigned char)bag_pick(&t->played, t->n, t->plays ? t->pick : SNDT_MAX,
+                                   rand_draw(RAND_SOUNDS + (unsigned)(t - sndt), &t->rd));
 }
 
 /* PAD-1428: a random slot's bag empties when a new game starts */
@@ -35584,6 +35897,11 @@ static void sv_login(unsigned p, unsigned char *login)
 static void sv_owner(unsigned p, char *out, unsigned cap)
 {
     unsigned char login[16];
+    const char *o = rplan_owner(p);           /* PAD-1824: a replay plays the machine's player's own */
+    if (o) {
+        pm_snprintf(out, cap, "%s", o);
+        return;
+    }
     sv_login(p, login);
     sv_owner_of(p, login, out, cap);
 }
@@ -35643,6 +35961,35 @@ unsigned pm_saved_stamp(unsigned player)
     for (k = 0; owner[k]; k++) h = (h ^ (unsigned char)owner[k]) * 16777619u;
     h ^= sv_gen * 0x9e3779b9u;
     return h ? h : 1;
+}
+
+/* PAD-1824: player p's owner for the input trace; 0 while the store is off */
+static int sv_trace_owner(unsigned p, char *out, unsigned cap)
+{
+    if (!sv_on || p < 1 || p > 4) return 0;
+    sv_owner(p, out, cap);
+    return 1;
+}
+
+/* PAD-1824: the store as a game starts, a [saved] line each, for a replay to start from (replayplan.py) */
+static void sv_trace_store(unsigned ms)
+{
+    static char b[1024];
+    unsigned n = 0;
+    long i = 0;
+    if (!sv_on) return;
+    while (i < sv_len) {
+        long e = i;
+        while (e < sv_len && sv_buf[e] != '\n') e++;
+        if (e > i && e - i < 200) {
+            if (n > sizeof b - 240) { trace_write(b, n); n = 0; }
+            n += (unsigned)pm_snprintf(b + n, sizeof b - n, "[saved] %u ms ", ms);
+            for (; i < e; i++) b[n++] = sv_buf[i];
+            b[n++] = '\n';
+        }
+        i = e + 1;
+    }
+    trace_write(b, n);
 }
 
 /* a setting's value put back: a row of the game's store (its record), or a shared one's word (PAD-1382) */
@@ -35746,7 +36093,12 @@ static void sv_settled(unsigned v, int first)
     }
     if (v == SAVED_CLEAR) {
         unsigned long long now = sv_nvm_stamp();
-        if (first && pending && (now == 0 || (long long)now == pending)) {
+        if (rplan_n_seeds) {
+            /* PAD-1824: a replay's rig boots with the machine's settings but not always its NVRAM chip, so the row
+             * can read Clear at its first boot; the store replayplan.py handed over is the machine's, kept */
+            say("saved progress: SAVED PROGRESS reads Clear, but this is a replay of a machine game: the machine's "
+                "saved progress it was handed is kept");
+        } else if (first && pending && (now == 0 || (long long)now == pending)) {
             say("saved progress: SAVED PROGRESS reads Clear as the game last saved it, before the runtime put it back "
                 "to Keep after the last clear (settings generation %u) - not cleared again; Keep again", sv_nvm_gen);
         } else {
@@ -37505,6 +37857,7 @@ static void pad_mode_start(void)
     }
     events_arm();
     switches_arm();                           /* shots from switches, when the port maps some */
+    rand_arm();                               /* PAD-1824: a replay's plan, the picks' seed */
     trace_arm();                              /* PAD-1786: the input trace, on the same drain */
     buttons_arm();                            /* PAD-1403: the cabinet buttons as shots (buttons.cfg) */
     {   /* item 146: the battle roster, when the port has one */
@@ -40175,7 +40528,8 @@ static void chip_arm(void)
  * the program that calls rand() draws from a stream of its own, all of them made from that game's ONE seed. A
  * place's draws then depend only on the seed and on how many times that place drew before in the game, not on the
  * order the program's threads and frames call in (the PC draws a frame's worth at another rate than the machine).
- * The runtime's own picks (clip variants, songs at random, PAD-446/638) are one more such stream.
+ * The runtime's own picks (clip variants, songs at random, PAD-446/638) have a seed of their own (PAD-1824's
+ * rand_draw streams, the trace's [picks] line).
  *
  * rand() turned out to be the engine's alone (Godzilla LE 1.16: one caller, a shuffle; 0 draws in a whole game). The
  * game's own picks - its start film, its screen clips - come from the Spike 2 framework's generator: ONE global
@@ -40379,14 +40733,6 @@ static int rnd_rand(void)                      /* the game's rand(), in its prog
     return (int)(rnd_draw(ep, site) >> 1);     /* 0 .. RAND_MAX, as the C library's */
 }
 
-/* the runtime's own picks (clipv_rand): 0 with *ok 0 outside a seeded game */
-static unsigned rnd_own(int *ok)
-{
-    unsigned ep = rnd_current();
-    *ok = ep != 0;
-    return ep ? rnd_draw(ep, 1ul) : 0;
-}
-
 /* at the trace's game start: the game's seed, to the trace and the mode log */
 static void rnd_game_start(unsigned ms)
 {
@@ -40437,6 +40783,5 @@ static void chip_arm(void) {}
 static void rnd_arm(void) {}
 static void rnd_game_start(unsigned ms) { (void)ms; }
 static void rnd_game_over(void) {}
-static unsigned rnd_own(int *ok) { *ok = 0; return 0; }
 static void rnd_event(int id) { (void)id; }
 #endif

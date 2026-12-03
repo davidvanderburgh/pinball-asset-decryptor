@@ -54,8 +54,10 @@ FAULT_WHAT = {1: 'no answer', 2: 'short answer', 3: 'bad checksum', 4: 'error st
 #: K_MARK's node byte: what the mode runtime marked
 MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'tilt', 6: 'slam tilt',
          7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
-         12: 'crash', 13: 'hang', 14: 'hang over'}
+         12: 'crash', 13: 'hang', 14: 'hang over', 15: 'seed'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
+#: PAD-1824: the seed of a game's random picks (id), at its start (a = 1) or a new one in it
+MARK_SEED = 15
 STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED, STAT_HISTORY = 1, 2, 3, 4, 5
 #: STAT_HISTORY's b: whether the history is written (a: the records skipped while it is not)
 HISTORY_STATE = {0: 'recording', 1: 'off', 2: 'paused: the card is nearly full', 3: 'paused: no history folder'}
@@ -306,6 +308,8 @@ def trace_text(session: Session, title: str = '', version: str = '') -> str:
             said = None
             lines += ['[sw] %d ms %s%dh' % (t0 + shift, '+' if c else '-', sid)
                       for t0, sid, c in edges if e.ms - LEAD_MS <= t0 < e.ms]
+        elif e.kind == MARK and e.node == MARK_SEED and game is not None:
+            lines.append('[picks] %d ms seed %08x' % (e.ms + shift, e.id))   # PAD-1824: the game's random picks
         elif e.kind == MARK and e.node == MARK_BALL_END and game is not None:
             lines.append('[trace] %d ms ball_end %d player %d scores %s' % (e.ms + shift, e.id, _signed(e.a),
                                                                           score_text()))

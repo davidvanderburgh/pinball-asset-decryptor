@@ -336,8 +336,35 @@ def _with_flight_games(trace_games, blobs, title, version):
         marked += sum(1 for e in s.events if e.kind == FR.MARK and e.node == FR.MARK_GAME_START)
         flight_games += [g._replace(source="flight") for g in games_in(FR.trace_text(s, title, version))]
     seen = {g.started for g in flight_games}
+    by_start = {g.started: g for g in trace_games}
+    flight_games = [_with_start_state(g, by_start.get(g.started)) for g in flight_games]
     games = sorted(flight_games + [g for g in trace_games if g.started not in seen], key=lambda g: g.started)
     return [g._replace(index=i) for i, g in enumerate(games)], dict(marked=marked, mapped=len(flight_games))
+
+
+#: PAD-1824: what a game's trace says of how the machine stood as it began - the random picks' seed and carry-over,
+#: the saved progress store, whose each player's was. replayplan.py hands them to the rig.
+START_STATE = re.compile(r"^\[(rand|picks|saved|owner)\] ")
+
+
+def _with_start_state(flight_game, trace_game):
+    """PAD-1824: a game rebuilt from the flight record, with the start state of the same game's trace (the record
+    holds the picks' seed alone, by a mark): the trace's [rand], [picks], [saved] and [owner] lines in place of its
+    own [picks] lines, after its start and [swstate] lines."""
+    if trace_game is None:
+        return flight_game
+    state = [ln for ln in trace_game.lines if START_STATE.match(ln)]
+    if not state:
+        return flight_game
+    lines = [ln for ln in flight_game.lines if not START_STATE.match(ln)]
+    at = next((i + 1 for i, ln in enumerate(lines) if ln.startswith("[swstate] ")),
+              next((i + 1 for i, ln in enumerate(lines) if START.match(ln)), 0))
+    return flight_game._replace(lines=lines[:at] + state + lines[at:])
+
+
+def has_start_state(game):
+    """PAD-1824: the game's trace carries its seed (a mode runtime that records its random picks and saved progress)"""
+    return any(ln.startswith("[picks] ") for ln in (game.lines if game else ()))
 
 
 def chip_image(raw):
@@ -709,6 +736,8 @@ _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
                     # PAD-1803, the first replay of a game played on the machine: the network (Insider Connected is
                     # the machine's alone) and the runtime's random clip variants (a draw the machine keeps no record of)
                     r"not sent to Insider Connected|clip variants: |"
+                    # PAD-1824: the replay's own word on the seed and saved progress it was handed
+                    r"random picks come from the machine's seed|pad_replay_plan|this is a replay of a machine game|"
                     # PAD-1825: the seed line and the draw counts (the PC's frames draw at their own rate)
                     r"random draws: ", re.I)
 
@@ -727,7 +756,10 @@ _START_MS = 1000
 
 #: Picks the game or a mode makes at random, read from the whole mode log (noise too: the start film's lines are not
 #: compared, but its pick is). A runtime from PAD-1825 on records each game's seed and the replay draws from it, so
-#: these come out the same; where one still differs (an older card: no seed; or a place that drew more often on the
+#: these come out the same. PAD-1824: Mystery Video's award is no random draw - the mode plays its videos in turn
+#: from a counter kept in saved progress, which the trace carries since then, as it does the runtime's own picks
+#: (clip variants: the [picks] line), so those come out the same too. Where one still differs (an older card: no
+#: seed; or a place that drew more often on the
 #: PC) the replay cannot follow the machine any further, and the check says so by name instead of calling it a fault.
 #: A clip is taken for a random pick only when the two names differ in their number alone (intro4 / intro6,
 #: vs_saucer4 / vs_saucer2): another clip altogether is the game going another way, which the compare already says.
@@ -899,6 +931,8 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     out["picks"] = _picks(ra, rb_)
     out["random"] = _random_pick(ra, rb_)
     out["seed"] = dict(machine=game_seed(machine_game), replay=game_seed(replay_game) if replay_game else None)
+    if out["random"]:
+        out["random"]["recorded"] = has_start_state(machine_game)   # PAD-1824: its picks and saved progress
     # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
     # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
     def steps(game):
@@ -950,13 +984,27 @@ def summary(div):
     seed = div.get("seed") or {}
     seeded = seed.get("machine") is not None and seed.get("machine") == seed.get("replay")
     if pick:
-        why = ("The replay used the machine's seed, but one of them drew more random numbers before this pick."
-               if seeded else
-               "The machine's card is too old to record its random seed, so the replay could not use it."
-               if seed.get("machine") is None else
-               "The replay did not use the machine's seed.")
-        said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s From there the "
-                    "two games differ." % (pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"], why))
+        if pick["what"] == "Mystery Video's award":         # PAD-1824: saved progress, not a draw
+            said.append("At %.1f s %s came out differently: %s on the machine, %s on the replay. %s" % (
+                pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"],
+                "The machine's trace carried its random picks and saved progress, so the game had already gone "
+                "another way before it." if pick.get("recorded") else
+                "The machine's mode runtime is older than the one that records its random picks and saved progress "
+                "for a replay, so from there the two games differ."))
+        else:
+            if pick["what"] == "a clip variant":        # PAD-1824: the runtime's own picks, from the [picks] line
+                why = ("The replay used the machine's picks, but one of them asked for clips more often before "
+                       "this one." if pick.get("recorded") else
+                       "The machine's card is too old to record its clip picks, so the replay could not use them.")
+            else:
+                why = ("The replay used the machine's seed, but one of them drew more random numbers before this "
+                       "pick." if seeded else
+                       "The machine's card is too old to record its random seed, so the replay could not use it."
+                       if seed.get("machine") is None else
+                       "The replay did not use the machine's seed.")
+            said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s From there "
+                        "the two games differ." % (pick["at_ms"] / 1000.0, pick["what"], pick["machine"],
+                                                   pick["replay"], why))
     elif seeded and div.get("picks"):
         n = len(div["picks"])
         said.append("The replay used the machine's seed, so %s drawn at random came out the same%s." % (

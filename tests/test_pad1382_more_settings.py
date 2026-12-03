@@ -11,6 +11,14 @@ import pytest
 from pinball_decryptor.plugins.stern import menu_settings as MS
 from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_label
 
+
+@pytest.fixture(autouse=True)
+def _more_settings_only(monkeypatch):
+    """Simon (2026-12-02): these test MORE SETTINGS itself - Godzilla 1.16 now puts the settings on sub-pages of Custom
+    Code first (tests/test_svcmenu_sub_pages.py), so they are turned off here."""
+    from pinball_decryptor.plugins.stern import menu_settings as _MS_sub
+    monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
+
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
 PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
 LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
@@ -70,7 +78,10 @@ def test_five_settings_on_three_spare_rows_share_two(card):
     desc, help_va, help_room, row_va, row_room = value.shared[:5]
     assert all(len(by[k].help) <= help_room and len(by[k].caption) <= row_room for k in keys)
     assert desc == t.table_va + value.id * t.elem
-    assert "1 Brightne" in pick.help or "1 = Brightness" in pick.help
+    # Simon (2026-12-02): MORE SETTINGS' help names the setting its number picks (the runtime rewrites it per pick)
+    assert pick.help == "1 = Brightness: change it on the row below"
+    cfg = MS.shared_cfg_text(settings)
+    assert "\nselhelp\t0x" in cfg and "\npick\t2\t2 = Contrast: change it on the row below" in cfg
     assert cat is not None and writes
     assert MS.plan_many(t, _wanted(), share=False)[3]          # without sharing, two are refused as before
 
@@ -140,7 +151,8 @@ def test_settings_cfg_names_both_rows_and_every_shared_setting():
 def test_the_runtime_reads_shared_values_where_the_app_puts_them():
     src = open(RUNTIME, encoding="utf-8").read()
     assert int(re.search(r"#define MSET_BASE\s+(0x[0-9a-f]+)u", src).group(1), 16) == MS.SHARED_BASE
-    assert re.search(r"#define MSET_N\s+(\d+)", src).group(1) == str(MS.MAX_VALUES)
+    # Simon (2026-12-02): the runtime keeps up to 16 - MORE SETTINGS still shares at most MAX_VALUES, sub-pages more
+    assert re.search(r"#define MSET_N\s+(\d+)", src).group(1) == str(MS.MSET_MAX) and MS.MAX_VALUES <= MS.MSET_MAX
     assert '"/usr/local/padmode/%s", "/dump/%s"' % (MS.SHARED_CFG, MS.SHARED_CFG) in src
     # every setting's reader takes its address through setting_addr (a row's, or a shared word)
     for reader in ("coop.setting = setting_addr(", "hand.setting = setting_addr(", "sndm_live = setting_addr(",

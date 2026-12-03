@@ -98,7 +98,23 @@ PLACE_LABELS = {"start": "On the start menu", "service": "In the service menu", 
 ALT_VALUES = 3
 ALT_OFF, ALT_ON, ALT_ENHANCED = 0, 1, 2
 ALT_DEFAULT = ALT_ENHANCED + 1
-ALT_HELP = "0 Off. 1 On: co-op and teams, regular. 2 Enhanced: all"
+ALT_HELP = "0 Off. 1 Normal only. 2 All, as the next 3 settings say"
+#: Nathan Hestley (2026-12-01): at ALTERNATIVE MODES 2 three more rows narrow it (menu_settings.ALT_AVAIL / ALT_STYLE /
+#: ALT_PICK; coop.cfg ``alt_avail`` / ``alt_style`` / ``alt_pick``): MODES AVAILABLE, DEFAULT STYLE, STYLE SELECTION.
+#: Shown as numbers, stored from 0, defaults counted from 1; the help line names the values (63 characters at most).
+#: "Modes Available: Standard Only (meaning that Standard Characters and Standard Enhanced would be available, but co-op
+#: and teams would not) / Co-Op Only / Teams Only / All Alt Modes"
+AVAIL_NAMES = ("Standard only", "Co-op only", "Teams only", "All")
+AVAIL_KEYS = ("standard", "coop", "teams", "all")
+AVAIL_HELP = "0 Standard only. 1 Co-op only. 2 Teams only. 3 All"
+#: "Default Style: Normal / Characters / Enhanced" (the project's default co-op style starts it)
+STYLE_ROW_HELP = "0 Normal. 1 Characters. 2 Enhanced"
+#: "Style Selection Method: Default Only (only the default style chosen in 3b can be accessed by the player for all modes
+#: that have style choices) / Player Choice (the player can select a style of their choice regardless of which default
+#: is chosen)"
+PICK_NAMES = ("Default only", "Player choice")
+PICK_KEYS = ("default", "player")
+PICK_HELP = "0 Default style only. 1 Player choice"
 #: the row's values where the service menu picks the style (stored 0-3: 0 Off, then STYLES_DEFAULT's 1-3)
 MENU_STYLE_NAMES = ("Off", "Normal", "Characters", "Enhanced")
 MENU_STYLE_HELP = {"service": "Off: no co-op. Else the style every co-op game plays",
@@ -173,7 +189,9 @@ def menu_asked(project):
         raw = staged_changes.load(project).get(STAGED_KEY)
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: no
         return False
-    return bool(isinstance(raw, dict) and (raw.get(ROW_KEY) or _place_of(raw.get("place")) != "start"))
+    # Simon (2026-12-02): "If you uncheck the alternitive modes in the service menu box ... it is rchecked" - a kept
+    # v1.635.0 place no longer asks for the row: the tick (ROW_KEY) alone does (Spike 3's CO-OP PLAY Off / On)
+    return bool(isinstance(raw, dict) and raw.get(ROW_KEY))
 
 
 def save(project, on, menu=None):
@@ -184,7 +202,8 @@ def save(project, on, menu=None):
     data = staged_changes.load(project)
     raw = data.get(STAGED_KEY) if isinstance(data.get(STAGED_KEY), dict) else {}
     was = bool(raw.get("on"))
-    keep = {k: v for k, v in raw.items() if k in ("awards", "characters", "style", "place")}   # PAD-1558: the style too
+    keep = {k: v for k, v in raw.items() if k in ("awards", "characters", "style", "place", "grid", "alt")}   # PAD-1558: the
+    # style too; Nathan Hestley (2026-12-01): the grid and the ALTERNATIVE MODES rows' starting values
     if on and (raw.get(ROW_KEY) if menu is None else menu):
         keep[ROW_KEY] = True                            # round 2's "menu" is not kept (ROW_KEY)
     if on or keep:
@@ -214,7 +233,21 @@ def _place_of(v):
 
 
 def load_place(project):
-    """Where the project's co-op style is picked (:data:`PLACES`), "start" when none is kept."""
+    """Where the project's co-op style is picked: "alt" when the service menu's row goes on the card, else "start".
+
+    Nathan Hestley (2026-12-01): "I recommend eliminating the "style picked" drop-down ... as it is now represented in
+    the proposed service menu "style selection method" choice" - the Modes tab's Style picked is gone, and a project
+    whose co-op is switched in the service menu always gets ALTERNATIVE MODES and its three rows. A project kept with
+    the old "service" or "both" (v1.635.0) reads as "alt", its STYLE SELECTION starting on Default only or Player choice
+    (:func:`alt_defaults`); its Off / On row (no place) reads as "alt" too, ALTERNATIVE MODES 2 being that row's On."""
+    # Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): no ALTERNATIVE MODES row - the
+    # three rows go on the card each on its own tick (:func:`alt_ticked`), so no place is "alt" any more
+    return "start"
+
+
+def kept_place(project):
+    """The v1.635.0 place the sidecar keeps (:data:`PLACES`), "start" when none is kept: what :func:`alt_defaults`
+    reads an old project's STYLE SELECTION from."""
     if not project:
         return "start"
     from ...core import staged_changes
@@ -245,8 +278,9 @@ def save_place(project, place):
 
 
 def menu_row(project):
-    """``(values, names, default, help)`` of the CO-OP PLAY row this project's card gets (Spike 2): Off / On, or, where
-    the service menu picks the style, Off / Normal / Characters / Enhanced starting on the project's default style."""
+    """``(values, names, default, help)`` of the row this project's card gets (Spike 2): ALTERNATIVE MODES 0 / 1 / 2
+    (Nathan Hestley, 2026-12-01: the only place now; :func:`load_place`). The other places' rows are kept for the
+    runtime's cards of before (coop.cfg ``styles service|both``), never written."""
     place = load_place(project)
     if place == "start":
         return MENU_VALUES, (), MENU_DEFAULT, MENU_HELP
@@ -264,6 +298,224 @@ def place_line(project, game_elf):
     if place == "start" or is_wide(bytes(game_elf[:0x40])):
         return ""
     return "styles %s\n" % place
+
+
+# ---- Nathan Hestley (2026-12-01): the Co-op & Teams grid -----------------------------------------------------------
+# "a Co-Op/Teams grid of checkboxes": the styles each game offers on this card - the author's, as the operator's rows
+# are the operator's. "service menu can only choose from what the grid allows". Challenges (Nathan: "I am choosing to
+# NOT allow Characters or Enhanced in the Godzilla Challenge Mode, but other games/creators may want to") join it.
+# coop.cfg ``grid <n>``, bit group*3 + style (pad_mode_runtime.c sty_grid_ok); no line is GRID_STOCK.
+GRID_GROUPS = ("standard", "coop", "teams", "challenge")
+GRID_GROUP_LABELS = {"standard": "Standard", "coop": "Co-op", "teams": "Teams", "challenge": "Challenges"}
+#: the game's own STANDARD and challenges at Normal: always offered (ticked and greyed on the tab)
+GRID_ALWAYS = (("standard", "normal"), ("challenge", "normal"))
+#: what every card before the grid offered: all but a challenge's Characters and Enhanced (PAD-1449 round 5,
+#: DoomWalrus666: "Challenge should only have regular version and no characters or enhanced options")
+GRID_STOCK = 0x3FF
+
+
+def grid_bit(group, style):
+    return 1 << (GRID_GROUPS.index(group) * 3 + STYLES_DEFAULT.index(style))
+
+
+def _grid_of(raw):
+    if not isinstance(raw, list):
+        return GRID_STOCK
+    mask = 0
+    for item in raw:
+        g, _, st = str(item).partition(":")
+        if g in GRID_GROUPS and st in STYLES_DEFAULT:
+            mask |= grid_bit(g, st)
+    for g, st in GRID_ALWAYS:
+        mask |= grid_bit(g, st)
+    return mask
+
+
+def load_grid(project):
+    """The project's grid as the runtime's mask (:data:`GRID_STOCK` when none is kept)."""
+    if not project:
+        return GRID_STOCK
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: as before the grid
+        return GRID_STOCK
+    return _grid_of(raw.get("grid")) if isinstance(raw, dict) else GRID_STOCK
+
+
+def grid_ticks(mask):
+    """``{"group:style": bool}`` of *mask*, every cell."""
+    return {"%s:%s" % (g, st): bool(mask & grid_bit(g, st)) for g in GRID_GROUPS for st in STYLES_DEFAULT}
+
+
+def save_grid(project, group, style, on):
+    """Tick (or untick) *style* of *group*; the always-offered cells stay ticked. Returns the mask it was."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    raw = dict(data.get(STAGED_KEY)) if isinstance(data.get(STAGED_KEY), dict) else {"on": False}
+    was = _grid_of(raw.get("grid"))
+    mask = was | grid_bit(group, style) if on else was & ~grid_bit(group, style)
+    mask = _grid_of([k for k, v in grid_ticks(mask).items() if v])
+    if mask == GRID_STOCK:
+        raw.pop("grid", None)
+    else:
+        raw["grid"] = [k for k, v in grid_ticks(mask).items() if v]
+    if raw == {"on": False}:
+        data.pop(STAGED_KEY, None)
+    else:
+        data[STAGED_KEY] = raw
+    staged_changes.save(project, data)
+    return was
+
+
+def grid_words(mask):
+    """The Write's words for *mask*: each game and the styles it offers ("not on the start menu" for none)."""
+    out = []
+    for g in GRID_GROUPS:
+        got = [STYLE_LABELS[st] for st in STYLES_DEFAULT if mask & grid_bit(g, st)]
+        out.append("%s %s" % (GRID_GROUP_LABELS[g], ", ".join(got) if got else "none (not on the start menu)"))
+    return "; ".join(out)
+
+
+def grid_line(project):
+    """coop.cfg's ``grid`` line ("" for :data:`GRID_STOCK`: the runtime's own default)."""
+    mask = load_grid(project)
+    return "" if mask == GRID_STOCK else "grid %d\n" % mask
+
+
+# ---- ... and ALTERNATIVE MODES' three rows' starting values --------------------------------------------------------
+def alt_defaults(project):
+    """``{"avail": key, "pick": key}`` the MODES AVAILABLE and STYLE SELECTION rows start on (DEFAULT STYLE starts on
+    :func:`load_style`): the project's, else All and - a v1.635.0 project whose style was picked in the service menu
+    alone ("service") Default only - Player choice."""
+    out = {"avail": "all", "pick": "default" if kept_place(project) == "service" else "player"}
+    if not project:
+        return out
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001
+        return out
+    alt = raw.get("alt") if isinstance(raw, dict) else None
+    if isinstance(alt, dict):
+        if alt.get("avail") in AVAIL_KEYS:
+            out["avail"] = alt["avail"]
+        if alt.get("pick") in PICK_KEYS:
+            out["pick"] = alt["pick"]
+    return out
+
+
+def save_alt_default(project, key, value):
+    """Keep the row *key* ("avail" or "pick") starting on *value* (:data:`AVAIL_KEYS` / :data:`PICK_KEYS`); returns
+    what it was."""
+    from ...core import staged_changes
+    if key not in ("avail", "pick") or value not in (AVAIL_KEYS if key == "avail" else PICK_KEYS):
+        raise ValueError("no such value %r for %r" % (value, key))
+    was = alt_defaults(project)[key]
+    data = staged_changes.load(project)
+    raw = dict(data.get(STAGED_KEY)) if isinstance(data.get(STAGED_KEY), dict) else {"on": False}
+    alt = dict(raw.get("alt")) if isinstance(raw.get("alt"), dict) else {}
+    alt[key] = value
+    raw["alt"] = alt
+    data[STAGED_KEY] = raw
+    staged_changes.save(project, data)
+    return was
+
+
+#: Simon (2026-12-02): the three rows, each ticked on its own on the Service menu tab (service_menu.TICK_KEYS)
+ALT_KEYS = ("alt_avail", "alt_style", "alt_pick")
+
+
+def alt_ticked(project):
+    """The rows of :data:`ALT_KEYS` the Service menu tab ticks, while the project has co-op play (Spike 2)."""
+    if not load(project):
+        return []
+    from . import service_menu as SM
+    on = SM.load(project)["on"]
+    return [k for k in ALT_KEYS if k in on]
+
+
+def alt_rows(project, every=False):
+    """``[(menu key, values, help, default counted from 1)]`` of the rows the Service menu tab ticks (MODES
+    AVAILABLE, DEFAULT STYLE, STYLE SELECTION); *every* (PR #62 review): all three, for the values the tab's map
+    offers for one not ticked."""
+    from . import menu_settings as MS
+    d = alt_defaults(project)
+    rows = [(MS.ALT_AVAIL, len(AVAIL_NAMES), AVAIL_HELP, AVAIL_KEYS.index(d["avail"]) + 1),
+            (MS.ALT_STYLE, len(STYLES_DEFAULT), STYLE_ROW_HELP, STYLES_DEFAULT.index(load_style(project)) + 1),
+            (MS.ALT_PICK, len(PICK_NAMES), PICK_HELP, PICK_KEYS.index(d["pick"]) + 1)]
+    if every:
+        return rows
+    ticked = alt_ticked(project)
+    return [r for r in rows if r[0] in ticked]
+
+
+#: Simon (2026-12-03: "All five co-op settings please"): the co-op settings with a service menu row of their own, each
+#: ticked on its own on the Service menu tab; coop.cfg names each row's value (pad_mode_runtime.c coop.awards_row,
+#: pick_row). A ticked row with nothing behind it (no awards, no character pick) is a placeholder. CHARACTER ON BONUS
+#: was taken out again (Simon, 2026-12-03: "Please remove the setting")
+EXTRA_KEYS = ("coop_awards", "coop_pick_time")
+EXTRA_LINES = {"coop_awards": "awards_row", "coop_pick_time": "pick_row"}
+AWARDS_ROW_HELP = "On: co-op games end with the awards"
+PICK_ROW_HELP = "Seconds to pick a character. 0 no limit"
+#: CHARACTER PICK TIME's values: 0 (no limit), 15 ... 90 seconds (menu_settings.STEPS)
+PICK_ROW_STEP = 15
+PICK_ROW_VALUES = 90 // PICK_ROW_STEP + 1
+
+
+def extra_set_up(project, key):
+    """Whether the project has what setting *key* of :data:`EXTRA_KEYS` switches (co-op on and awards ticked, a
+    character pick)."""
+    try:
+        if not load(project):
+            return False
+        if key == "coop_awards":                        # the awards ticked by default count (none chosen yet)
+            ticked = {k: on for k, _w, on, _d in OWN_AWARDS}
+            ticked.update({k: bool(v.get("on", ticked.get(k, False))) for k, v in load_awards(project).items()})
+            return any(ticked.values())
+        chars = load_characters(project)
+        if not (chars.get("pick") and chars.get("list")):
+            return False
+        return key == "coop_pick_time"
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: not set up
+        return False
+
+
+def pick_row_default(project):
+    """CHARACTER PICK TIME's starting value (1 the first): the project's pick time to the nearest 15 s, 0 no limit."""
+    t = load_characters(project).get("time", PICK_TIME) if project else PICK_TIME
+    if not t:
+        return 1
+    return max(2, min(PICK_ROW_VALUES, int(round(t / float(PICK_ROW_STEP))) + 1))
+
+
+def extra_rows(project):
+    """``[(menu key, values, help, default counted from 1, options)]`` of the rows of :data:`EXTRA_KEYS` the Service
+    menu tab ticks whose setting the project has (:func:`extra_set_up`)."""
+    from . import service_menu as SM
+    on = SM.load(project)["on"] if project else []
+    rows = {"coop_awards": (2, AWARDS_ROW_HELP, 2, {"onoff": True}),
+            "coop_pick_time": (PICK_ROW_VALUES, PICK_ROW_HELP, pick_row_default(project), {"from_zero": True})}
+    return [(k,) + rows[k] for k in EXTRA_KEYS if k in on and extra_set_up(project, k)]
+
+
+def extra_lines(rows):
+    """coop.cfg's lines naming the :data:`EXTRA_KEYS` rows' live values (*rows* ``{menu key: address}``)."""
+    return "".join("%s 0x%08x\n" % (EXTRA_LINES[k], rows[k]) for k in EXTRA_KEYS if (rows or {}).get(k))
+
+
+def rows_text(rows):
+    """coop.cfg's ``styles rows`` and the rows' addresses (*rows* ``{menu key: address}``, those that went in): the
+    runtime reads them as ALTERNATIVE MODES 2 did (pad_mode_runtime.c coop.rows); "" with none."""
+    lines = alt_lines(rows or {})
+    return "styles rows\n" + lines if lines else ""
+
+
+def alt_lines(rows):
+    """coop.cfg's lines naming the rows' live values: *rows* ``{menu key: address}`` (those that went in); the
+    runtime's words are the menu keys (pad_mode_runtime.c coop_line)."""
+    from . import menu_settings as MS
+    return "".join("%s 0x%08x\n" % (k, rows[k]) for k in (MS.ALT_AVAIL, MS.ALT_STYLE, MS.ALT_PICK) if rows.get(k))
 
 
 def load_style(project):
@@ -3854,6 +4106,10 @@ def export_settings(project, path):
             "on": bool(raw.get("on")), ROW_KEY: bool(raw.get(ROW_KEY)), "awards": awards, "characters": chars}
     if _style_of(raw.get("style")) != "normal":
         head["style"] = _style_of(raw.get("style"))     # PAD-1558: the default co-op style
+    if _grid_of(raw.get("grid")) != GRID_STOCK:          # Nathan Hestley (2026-12-01): the Co-op & Teams grid
+        head["grid"] = [k for k, v in grid_ticks(_grid_of(raw.get("grid"))).items() if v]
+    if isinstance(raw.get("alt"), dict) and raw["alt"]:  # ... and ALTERNATIVE MODES' rows' starting values
+        head["alt"] = dict(raw["alt"])
     as_zip = not path.lower().endswith(".json")
     pictures, left_out = [], 0
     for i, c in enumerate(chars["list"]):
@@ -4148,6 +4404,12 @@ def import_settings(project, path):
             raw[ROW_KEY] = True
         if _style_of(head.get("style")) != "normal":
             raw["style"] = _style_of(head.get("style"))  # PAD-1558: the default co-op style
+        if _grid_of(head.get("grid")) != GRID_STOCK:     # Nathan Hestley (2026-12-01): the grid
+            raw["grid"] = [k for k, v in grid_ticks(_grid_of(head.get("grid"))).items() if v]
+        alt = head.get("alt") if isinstance(head.get("alt"), dict) else {}
+        alt = {k: v for k, v in alt.items() if (k == "avail" and v in AVAIL_KEYS) or (k == "pick" and v in PICK_KEYS)}
+        if alt:
+            raw["alt"] = alt
         got = head.get("awards") if isinstance(head.get("awards"), dict) else {}
         for k, v in got.items():
             if isinstance(v, dict):

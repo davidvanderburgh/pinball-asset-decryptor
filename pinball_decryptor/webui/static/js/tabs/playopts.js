@@ -3,9 +3,22 @@
 // room to say what it does. David: the Modes tab's banner made people think every tick there cost them Insider
 // Connected, and the ticks were crammed beside the mode list. The state and the actions are the Modes service's
 // (the `modes` namespace); webui/tabs/playopts.py asks it to publish them for the project.
-import { html, useState, PageHead, Card, Button, Check, Note, Empty, call, cx } from "../core/ui.js";
+//
+// Simon (2026-12-01): "Use the layout style you mocked up ... Online coop ... would be a sub category of "Play
+// Option"" - the tab's own pages (Handicap, Co-op & Teams, Online co-op), hung under it in the left column
+// (shell.js Rail) and opened with playopts.open_sub. Co-op & Teams is Nathan Hestley's: the grid of the styles each
+// game offers, and the values the service menu's three co-op rows start on (Simon, 2026-12-02: no ALTERNATIVE MODES
+// row; Awards, Characters, Save and Load moved here from the Modes tab).
+import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, call, cx, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { HandicapLevelsDialog } from "./modes_dialogs.js";
+import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
+
+// the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
+if (!document.querySelector('link[href="/static/css/tabs/modes.css"]')) {
+  const l = document.createElement("link");
+  l.rel = "stylesheet"; l.href = "/static/css/tabs/modes.css";
+  document.head.appendChild(l);
+}
 
 export const css = true;
 
@@ -13,54 +26,297 @@ function Said({ text, kind }) {
   return text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : "muted")}>${text}</span>` : null;
 }
 
-function Option({ title, on, tip, onChange, children }) {
+function Option({ title, on, tip: does, onChange, children, disabled, lockTip }) {
   return html`<${Card} cls="po-opt" title=${title}>
-    <p class="po-does">${tip}</p>
-    <${Check} checked=${on} wrap label=${title} onChange=${onChange} />
+    <p class="po-does">${does}</p>
+    <${Check} checked=${on} wrap label=${title} disabled=${disabled} title=${lockTip} onChange=${onChange} />
     ${children}
   <//>`;
 }
+
+function Crumbs({ name }) {
+  return html`<div class="po-crumbs"><button type="button" class="po-crumb" onClick=${() => call("playopts.open_sub", "")}>Play options</button>
+    <span aria-hidden="true">›</span><span>${name}</span></div>`;
+}
+
+// ---------------------------------------------------------------- the tab itself: its pages, then the rest
+const SUB_DOES = {
+  handicap: "Each player picks how hard their own game is, -3 to +3, at their first ball.",
+  coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
+  online: "Co-op with players on other machines, toward one shared goal.",
+};
+
+function Overview({ p, s, setLevels }) {
+  const subs = p.subs || [];
+  const rest = s.comp_shown || s.idle_shown || s.cvd_shown || s.spk_shown;
+  return html`
+    ${subs.length ? html`<div class="po-tiles">
+      ${subs.map((x) => html`<button type="button" key=${x.key} class="po-tile" onClick=${() => call("playopts.open_sub", x.key)}>
+        <div class="po-tile-top"><${Icon} name=${x.icon} />${x.label}<span class=${cx("chip sm", x.on && "ok")}>${x.on ? "On" : "Off"}</span></div>
+        <p>${SUB_DOES[x.key]}</p></button>`)}
+    </div>` : null}
+    ${rest ? html`<div class="po-grid">
+      ${s.comp_shown ? html`<${Option} title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
+          onChange=${(v) => call("modes.set_prolonged_comp", v)}>
+        <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
+      <//>` : null}
+      ${s.idle_shown ? html`<${Option} title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
+          onChange=${(v) => call("modes.set_idle_pause", v)}>
+        <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
+      <//>` : null}
+      ${s.cvd_shown ? html`<${Option} title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
+          onChange=${(v) => call("modes.set_colour_blind", v, s.cvd_preset)}>
+        <div class="row po-presets" role="group" aria-label="Color-blind preset">
+          ${(s.cvd_presets || []).map((c) => html`<label key=${c.key} class="chk">
+            <input type="radio" name="po-cvd" checked=${s.cvd_preset === c.key}
+              onChange=${() => call("modes.set_colour_blind", s.cvd_on, c.key)} /><span>${c.name}</span></label>`)}
+        </div>
+        <${Said} text=${s.cvd_note} kind=${s.cvd_note_kind} />
+      <//>` : null}
+      ${s.spk_shown ? html`<${Option} title="Spoken scores" on=${s.spk_on} tip=${s.spk_tip}
+          onChange=${(v) => call("modes.set_spoken_scores", v)}>
+        <${Said} text=${s.spk_note} kind=${s.spk_note_kind} />
+      <//>` : null}
+    </div>` : null}
+    ${!subs.length && s.hand_shown ? html`<div class="po-grid"><${HandicapCard} s=${s} setLevels=${setLevels} /></div>` : null}`;
+}
+
+function HandicapCard({ s, setLevels }) {
+  return html`<${Option} title="Handicap per player" on=${s.hand_on} tip=${s.hand_tip}
+      onChange=${(v) => call("modes.set_handicap", v)}>
+    <${Said} text=${s.hand_note} kind=${s.hand_note_kind} />
+    ${s.hand_on && s.hand_note_kind !== "err" ? html`<div class="row"><${Button} size="sm" icon="list"
+      onClick=${() => setLevels(true)}
+      title="What each level, -3 to +3, does on this card's game.">Levels…<//></div>` : null}
+  <//>`;
+}
+
+// ---------------------------------------------------------------- Co-op & Teams (Nathan Hestley, 2026-12-01)
+// The runtime's own rule (pad_mode_runtime.c sty_grid_ok), for the page's summary: may `group` be played at `st`
+// with ALTERNATIVE MODES `alt` (-1 not on the card) and MODES AVAILABLE `avail`
+function gridOk(cells, group, st, alt, avail) {
+  const own = group === "standard" || group === "challenge";
+  if (own && st === "normal") return true;
+  const c = cells.find((x) => x.group === group && x.style === st);
+  if (!c || !c.on || !c.can) return false;
+  if (alt === 0) return false;
+  if (alt === 1) return st === "normal";
+  if (alt === 2 && avail !== "all") return own ? avail === "standard" : avail === group;
+  return true;
+}
+
+function offered(s, group, alt) {
+  const cells = s.coop_grid || [];
+  const styles = (s.coop_grid_styles || []).map((x) => x.key);
+  const avail = s.coop_alt_avail || "all";
+  const ok = styles.filter((st) => gridOk(cells, group, st, alt, avail));
+  if (alt === 2 && s.coop_alt_pick === "default") {
+    const want = group === "standard" || group === "challenge" ? (s.coop_style || "normal") : (s.coop_style || "normal");
+    return ok.includes(want) ? [want] : ok.slice(0, 1);
+  }
+  return ok;
+}
+
+function GridCard({ s }) {
+  const groups = s.coop_grid_groups || [];
+  const styles = s.coop_grid_styles || [];
+  const cells = s.coop_grid || [];
+  const usable = !!s.coop_grid_usable;
+  return html`<${Card} cls="po-opt" title="Styles offered" sub="the card's author decides"
+      extra=${s.coop_grid_stock ? null : html`<${Button} size="sm" disabled=${!usable}
+        title="Back to what every card offered before: everything but a challenge's Characters and Enhanced"
+        onClick=${() => { for (const c of cells) {
+          const stock = !(c.group === "challenge" && c.style !== "normal");
+          if (c.can && c.on !== stock) call("modes.set_coop_grid", c.group, c.style, stock);
+        } }}>Reset<//>`}>
+    <p class="po-does">${s.coop_grid_tip}</p>
+    <table class=${cx("po-gridt", !usable && "greyed")}>
+      <thead><tr><th></th>${styles.map((st) => html`<th key=${st.key}>${st.label}</th>`)}</tr></thead>
+      <tbody>
+        ${groups.map((g) => html`<tr key=${g.key}><td class="po-g">${g.label}</td>
+          ${styles.map((st) => {
+            const c = cells.find((x) => x.group === g.key && x.style === st.key) || {};
+            const why = !usable ? "Tick Co-op play first: the grid is for its games." : c.why;
+            return html`<td key=${st.key} ...${tip(why || (g.label + " " + st.label + (c.on ? ": offered" : ": not offered")))}>
+              <input type="checkbox" aria-label=${g.label + " " + st.label} checked=${!!c.on} disabled=${!usable || !c.can}
+                onChange=${(e) => call("modes.set_coop_grid", g.key, st.key, e.target.checked)} /></td>`;
+          })}</tr>`)}
+      </tbody>
+    </table>
+    <p class="hint">Insider Connected: Standard and challenges played Normal or Characters report as always; Enhanced, and
+      every co-op and team game, stay off it.</p>
+  <//>`;
+}
+
+// Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"; "Is there any reason that we shouldn't
+// default this to be an option in the service menu tab?"): no ALTERNATIVE MODES row and no tick here - the three rows
+// are ticked on the Service menu tab, each on its own; this card sets the values they start on and says which are on
+const ROWS = [["alt_avail", "Modes Available", "MODES AVAILABLE"], ["alt_style", "Default Style", "DEFAULT STYLE"],
+  ["alt_pick", "Style Selection", "STYLE SELECTION"]];
+
+function RowsCard({ s }) {
+  const usable = !!s.coop_grid_usable;
+  const ticked = s.coop_rows || [];
+  const off = usable ? "" : "Switch co-op play on first.";
+  const h = s.coop_alt_help || {};
+  const styleOpts = (s.coop_style_opts || []).map((o, i) => ({ value: o.value, label: i + "  " + o.label }));
+  const ctl = {
+    alt_avail: html`<${Select} sm value=${s.coop_alt_avail || "all"} options=${s.coop_alt_avail_opts} disabled=${!usable}
+      title=${off || h.avail} onChange=${(v) => call("modes.set_coop_alt_default", "avail", v)} />`,
+    alt_style: html`<${Select} sm value=${s.coop_style || "normal"} options=${styleOpts} disabled=${!usable}
+      title=${off || "The style a game plays when the player does not choose one."} onChange=${(v) => call("modes.set_coop_style", v)} />`,
+    alt_pick: html`<${Select} sm value=${s.coop_alt_pick || "player"} options=${s.coop_alt_pick_opts} disabled=${!usable}
+      title=${off || h.pick} onChange=${(v) => call("modes.set_coop_alt_default", "pick", v)} />`,
+  };
+  return html`<${Card} cls="po-opt" title="Service menu rows" sub="the operator decides"
+      extra=${html`<${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")}
+        title="Tick which rows go on the card on the Service menu tab">Service menu tab<//>`}>
+    <p class="po-does">Each row is ticked on the Service menu tab. A ticked row lets the operator change it at the machine,
+      starting on the value set here. Not ticked: Modes Available is All, Style Selection is Player choice, and Default
+      Style is the value set here.</p>
+    <div class=${cx("po-rows", !usable && "greyed")}>
+      ${ROWS.map(([k, name]) => html`
+        <span class="lbl" key=${k + "l"}>${name}</span>
+        <span key=${k + "c"}>${ctl[k]}</span>
+        <span key=${k + "s"} class=${cx("chip sm", ticked.includes(k) ? "ok" : "")}
+          ...${tip(ticked.includes(k) ? "On the card: the operator can change it." : "Not on the card: tick it on the Service menu tab to let the operator change it.")}>
+          ${ticked.includes(k) ? "On the card" : "Not on the card"}</span>`)}
+    </div>
+  <//>`;
+}
+
+function Machine({ s }) {
+  const [sel, setSel] = useState(0);
+  const ticked = s.coop_rows || [];
+  const h = s.coop_alt_help || {};
+  const avail = (s.coop_alt_avail_opts || []).findIndex((o) => o.value === s.coop_alt_avail);
+  const pick = (s.coop_alt_pick_opts || []).findIndex((o) => o.value === s.coop_alt_pick);
+  const style = (s.coop_style_opts || []).findIndex((o) => o.value === (s.coop_style || "normal"));
+  const all = { alt_avail: ["MODES AVAILABLE", avail < 0 ? 3 : avail, h.avail],
+    alt_style: ["DEFAULT STYLE", style < 0 ? 0 : style, h.style], alt_pick: ["STYLE SELECTION", pick < 0 ? 1 : pick, h.pick] };
+  const rows = ROWS.filter(([k]) => ticked.includes(k)).map(([k]) => all[k]);
+  const at = Math.min(sel, Math.max(rows.length - 1, 0));
+  return html`<${Card} cls="po-opt" title="On the machine" extra=${html`<span class="chip sm">service menu</span>`}>
+    ${rows.length ? html`<div class="po-svc" role="listbox" aria-label="The service menu's rows">
+      <div class="po-svc-ttl">SPECIAL SETTINGS</div>
+      ${rows.map(([n, v], i) => html`<button type="button" key=${n} class=${cx("po-svc-r", i === at && "sel")}
+          onClick=${() => setSel(i)}><span>${n}</span><span class="v">${v}</span></button>`)}
+      <div class="po-svc-help">${rows[at][2]}</div>
+    </div>
+    <p class="hint">Where each row goes depends on the game's spare rows: the Service menu tab shows the real layout.</p>`
+    : html`<p class="hint">No co-op rows in the service menu: the start menu offers what the grid ticks, and the player
+      chooses. Tick rows on the Service menu tab to let the operator narrow it.</p>`}
+  <//>`;
+}
+
+function Summary({ s }) {
+  const groups = s.coop_grid_groups || [];
+  const name = (k) => ((s.coop_grid_styles || []).find((x) => x.key === k) || {}).label || k;
+  const ticked = s.coop_rows || [];
+  const alt = ticked.length ? 2 : -1;
+  const view = { ...s, coop_alt_avail: ticked.includes("alt_avail") ? s.coop_alt_avail : "all",
+    coop_alt_pick: ticked.includes("alt_pick") ? s.coop_alt_pick : "player" };
+  const pick = view.coop_alt_pick === "default";
+  return html`<${Card} cls="po-opt" title="What the start menu offers" sub=${ticked.length ? "at the starting values" : ""}>
+    <div class="po-kvs">
+      ${groups.map((g) => {
+        const got = offered(view, g.key, alt);
+        const own = g.key === "standard" || g.key === "challenge";
+        return html`<span class="k" key=${g.key + "k"}>${g.label}</span>
+          <span key=${g.key + "v"}>${!got.length || (own && got.length === 1 && got[0] === "normal")
+            ? (own ? "the game's own, Normal" : html`<span class="muted">not offered</span>`)
+            : got.map(name).join(", ") + (got.length > 1 ? " - the player chooses" : pick ? " (Default only)" : "")}</span>`;
+      })}
+    </div>
+  <//>`;
+}
+
+// Simon (2026-12-02): "Move the following from Modes Tab to the Co-Op/Teams section of Play Options: Awards designer,
+// Characters designer, Save button, and Load button" - co-op has one home
+function CoopPage({ s }) {
+  const [aw, setAw] = useState(false);
+  const [ch, setCh] = useState(false);
+  const can = !!s.coop_awards_ok;
+  const why = can ? "" : s.coop_on ? "Not for this game." : "Switch co-op play on first.";
+  return html`<div class="po-sub-grid">
+    <div class="po-col">
+      <${Option} title="Co-op play" on=${s.coop_on} tip="2-4 players share one game and one score, or play as teams (2 vs 2, 2 vs 1, 3 vs 1). Hold both flipper buttons in attract for the start menu."
+          disabled=${s.coop_locked} onChange=${(v) => call("modes.set_coop", v)}>
+        <${Said} text=${s.coop_note} kind=${s.coop_note_kind} />
+        <div class="row po-coop-btns">
+          <${Button} size="sm" icon="star" disabled=${!can} onClick=${() => setAw(true)} title=${why || s.coop_awards_tip}>Awards…<//>
+          <${Button} size="sm" icon="list" disabled=${!can} onClick=${() => setCh(true)} title=${why || s.coop_chars_tip}>Characters…<//>
+          <${Button} size="sm" icon="save" disabled=${!can} onClick=${() => call("modes.coop_settings_save")} title=${why || s.coop_save_tip}>Save…<//>
+          <${Button} size="sm" icon="folder" disabled=${!can} onClick=${() => call("modes.coop_settings_load")} title=${why || s.coop_load_tip}>Load…<//>
+        </div>
+      <//>
+      <${GridCard} s=${s} />
+      <${RowsCard} s=${s} />
+    </div>
+    <div class="po-col">
+      <${Machine} s=${s} />
+      <${Summary} s=${s} />
+    </div>
+    ${aw ? html`<${CoopAwardsDialog} s=${s} onClose=${() => setAw(false)} />` : null}
+    ${ch ? html`<${CoopCharsDialog} s=${s} onClose=${() => setCh(false)} />` : null}
+  </div>`;
+}
+
+// ---------------------------------------------------------------- Online co-op
+function OnlinePage({ p }) {
+  const o = p.online || {};
+  return html`<div class="po-sub-grid">
+    <div class="po-col">
+      <${Card} cls="po-opt" title="Online co-op">
+        <p class="po-does">Machines in different places play toward one shared goal: each game played here is posted to
+          the campaign's server. The campaign, the server and this machine's team are set up on the Network tab.</p>
+        ${o.on ? html`<${Note} kind=${o.problem ? "warn" : "ok"}>${o.problem || html`On: posts to <b>${o.url}</b> for
+          ${o.team} in campaign ${o.campaign}.`}<//>` : html`<${Note}>Not set up for this project.<//>`}
+        <div class="row"><${Button} size="sm" icon="globe" onClick=${() => call("ui.select_tab", "network")}>Set it up on the Network tab<//></div>
+      <//>
+      <${Card} cls="po-opt" title="Service menu: Online Co-op">
+        <p class="po-does">Puts ONLINE CO-OP (Off / On, On to start with) in the game's service menu, so the operator can
+          stop this machine sending its online co-op counts. Its scores still go.</p>
+        <${Check} checked=${!!o.row} wrap label="Online Co-op in the service menu" disabled=${!o.ready && !o.row}
+          title=${!o.ready && !o.row ? "Set up online co-op on the Network tab first." : ""}
+          onChange=${(v) => call("playopts.set_online_row", v)} />
+        ${o.row && !o.ready ? html`<span class="small err-ink">Ticked, but online co-op is not set up: not on the card.</span>` : null}
+      <//>
+    </div>
+    <div class="po-col">
+      <${Card} cls="po-opt" title="On the machine" extra=${html`<span class="chip sm">service menu</span>`}>
+        ${o.row ? html`<div class="po-svc"><div class="po-svc-ttl">SPECIAL SETTINGS</div>
+          <div class="po-svc-r sel"><span>ONLINE CO-OP</span><span class="v">ON</span></div>
+          <div class="po-svc-help">${o.help}</div></div>`
+          : html`<p class="hint">Not in the service menu.</p>`}
+      <//>
+    </div>
+  </div>`;
+}
+
+const SUB_HEAD = {
+  handicap: ["Handicap", "Each player picks how hard their own game is, so players of different skill can play one game fairly."],
+  coop: ["Co-op & Teams", "Which co-op and team games the card offers, in which styles, and what the operator can change in the service menu."],
+  online: ["Online co-op", "Co-op with players on other machines."],
+};
 
 export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.comp_shown || s.idle_shown || s.cvd_shown || s.spk_shown;
+  const any = s.hand_shown || s.comp_shown || s.idle_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
+  const sub = p.sub || "";
+  const head = SUB_HEAD[sub];
   return html`<div class="page po-page">
-    <${PageHead} title="Play options" sub=${p.intro} />
-    ${p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}<//></div>` : null}
+    ${head ? html`<div class="pagehead"><div class="grow"><${Crumbs} name=${head[0]} /><h1 class="h1">${head[0]}</h1><p>${head[1]}</p></div></div>`
+      : html`<${PageHead} title="Play options" sub=${p.intro} />`}
+    ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}<//></div>` : null}
     ${!p.project ? html`<${Empty} icon="gear" title="No project">${p.none_why}<//>`
       : !any ? html`<${Empty} icon="gear" title="Nothing for this game">None of the play options is offered for this card's game.<//>`
-      : html`<div class="po-grid">
-        ${s.hand_shown ? html`<${Option} title="Handicap per player" on=${s.hand_on} tip=${s.hand_tip}
-            onChange=${(v) => call("modes.set_handicap", v)}>
-          <${Said} text=${s.hand_note} kind=${s.hand_note_kind} />
-          ${s.hand_on && s.hand_note_kind !== "err" ? html`<div class="row"><${Button} size="sm" icon="list"
-            onClick=${() => setLevels(true)}
-            title="What each level, -3 to +3, does on this card's game.">Levels…<//></div>` : null}
-        <//>` : null}
-        ${s.comp_shown ? html`<${Option} title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
-            onChange=${(v) => call("modes.set_prolonged_comp", v)}>
-          <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
-        <//>` : null}
-        ${s.idle_shown ? html`<${Option} title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
-            onChange=${(v) => call("modes.set_idle_pause", v)}>
-          <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
-        <//>` : null}
-        ${s.cvd_shown ? html`<${Option} title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
-            onChange=${(v) => call("modes.set_colour_blind", v, s.cvd_preset)}>
-          <div class="row po-presets" role="group" aria-label="Color-blind preset">
-            ${(s.cvd_presets || []).map((p) => html`<label key=${p.key} class="chk">
-              <input type="radio" name="po-cvd" checked=${s.cvd_preset === p.key}
-                onChange=${() => call("modes.set_colour_blind", s.cvd_on, p.key)} /><span>${p.name}</span></label>`)}
-          </div>
-          <${Said} text=${s.cvd_note} kind=${s.cvd_note_kind} />
-        <//>` : null}
-        ${s.spk_shown ? html`<${Option} title="Spoken scores" on=${s.spk_on} tip=${s.spk_tip}
-            onChange=${(v) => call("modes.set_spoken_scores", v)}>
-          <${Said} text=${s.spk_note} kind=${s.spk_note_kind} />
-        <//>` : null}
-      </div>`}
+      : sub === "handicap" ? html`<div class="po-grid"><${HandicapCard} s=${s} setLevels=${setLevels} /></div>`
+      : sub === "coop" ? html`<${CoopPage} s=${s} />`
+      : sub === "online" ? html`<${OnlinePage} p=${p} />`
+      : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
     ${levels ? html`<${HandicapLevelsDialog} s=${s} onClose=${() => setLevels(false)} />` : null}
   </div>`;
 }

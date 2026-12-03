@@ -12,6 +12,14 @@ from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_la
 from tests.test_pad1382_more_settings import LE116, PRO116, _program, _wanted
 from tests.test_pad724_menu_every_title import AERO
 
+
+@pytest.fixture(autouse=True)
+def _more_settings_only(monkeypatch):
+    """Simon (2026-12-02): these test MORE SETTINGS itself - Godzilla 1.16 now puts the settings on sub-pages of Custom
+    Code first (tests/test_svcmenu_sub_pages.py), so they are turned off here."""
+    from pinball_decryptor.plugins.stern import menu_settings as _MS_sub
+    monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
+
 MUSIC = (MS.MUSIC_MODE, 3, ["Standard", "Orchestral", "Stoner"])
 EDITION = (MS.EDITION, 2, ["One", "Two"])
 IMAGE = (MS.IMAGE_SET, 2, ["Standard", "Kaiju"])

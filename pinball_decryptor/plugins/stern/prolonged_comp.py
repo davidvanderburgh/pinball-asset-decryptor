@@ -209,12 +209,20 @@ def _card_lines_a64(raw):
     return names.index(FLAG), comp, std
 
 
-def cfg_text(game_elf, only):
+#: Simon (2026-12-03: "All five co-op settings please"): PROLONGED COMPETITION in the service menu, ticked on the
+#: Service menu tab (menu_settings.PROLONGED_COMP): Off, no entry on the start menu (a prolonged run ends at the next
+#: game); On to start with
+ROW_KEY = "prolonged_comp"
+ROW_HELP = "On: the start menu offers Prolonged Competition"
+
+
+def cfg_text(game_elf, only, setting=0):
     """``comp.cfg`` for the card's game program; *only* when the card carries no modes (the runtime then arms this
-    and nothing else). Raises :class:`CompError`."""
+    and nothing else); *setting*, PROLONGED COMPETITION's row (its live value's address), when the card has one.
+    Raises :class:`CompError`."""
     flag, comp, std = card_lines(game_elf)
-    return ("# PAD-1041: Prolonged Competition on the start menu\ncomp on\nflag %d\ncaption %d\ncaption_end %d\n%s"
-            % (flag, comp, std, "only\n" if only else ""))
+    return ("# PAD-1041: Prolonged Competition on the start menu\ncomp on\nflag %d\ncaption %d\ncaption_end %d\n%s%s"
+            % (flag, comp, std, "only\n" if only else "", "setting 0x%08x\n" % setting if setting else ""))
 
 
 def cfg_values(text):

@@ -465,7 +465,9 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     page = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "playopts.js").read_text(encoding="utf-8")
     for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_idle_pause"):
         assert call in page, call
-    assert "modes.set_coop" not in page
+    # Simon (2026-12-01): "Online coop ... would be a sub category of "Play Option"" - co-op has a page of its own
+    # under the tab (Co-op & Teams, with Nathan Hestley's grid), and the banner says what it costs Insider Connected
+    assert "modes.set_coop" in page and "p.coop_ic" in page and "off Insider Connected" in PO.COOP_IC_NOTE
     # PR #38 review (David): the score feed moved to the Network tab, beside remote access - both only matter on
     # the owner's home network, and neither changes how the game plays
     assert "modes.set_score_feed" not in page and "FeedContract" not in page
@@ -477,7 +479,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     assert '"Network": g("modes") or _ssh_offered(mfr),' in win
     assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
-    assert "modes.set_coop" in js
+    assert "playopts.open_sub" in js and "modes.set_coop" not in js   # Simon (2026-12-02): co-op's home is Play options
     for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_score_feed", "modes.set_idle_pause"):
         assert call not in js, call
     from pinball_decryptor.webui import help_content as HD
@@ -506,7 +508,8 @@ def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
     tab.window = type("W", (), {"service": lambda self, ns: Modes() if ns == "modes" else None})()
     tab.on_show()
     assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"),
-                                   ("_publish_idle", "P"), ("_publish_access", "P")]) and state["project"] == "P"
+                                   ("_publish_idle", "P"), ("_publish_access", "P"),
+                                   ("_publish_coop", "P")]) and state["project"] == "P"   # Simon: the co-op pages
 
 
 def test_the_network_tab_asks_the_modes_service_for_the_score_feed(monkeypatch):

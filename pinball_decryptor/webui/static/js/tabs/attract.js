@@ -29,7 +29,7 @@ const T = {
   codeSeconds: "How long it stays on the screen, in seconds. A clip at 0 plays to its end (at most 20 minutes).",
   sound: "What the machine plays while this is on the screen: nothing, a clip's own sound, or a sound file of "
     + "yours (music under a photo or a text card). It stops when the item ends.",
-  look: "Change how it looks: the font and colours, a background, and pictures you can turn, crop and put "
+  look: "Change how it looks: the font and colors, a background, and pictures you can turn, crop and put "
     + "several of on one slide.",
   font: "The font the words are drawn in. Pick any TTF or OTF font on this PC.",
   size: "How big the words are. Large fills the width.",
@@ -39,7 +39,7 @@ const T = {
   turn: "Turn the picture a quarter turn.",
   crop: "How much to cut off each side, in percent of the picture: left, top, right, bottom.",
   fill: "On: the picture fills its space and its edges are cut. Off: the whole picture shows, with bars of the "
-    + "background colour.",
+    + "background color.",
   addPics: "Put more pictures on this slide. They are laid out side by side, or two by two for four.",
   reset: "Go back to the plain look: white words on black, or the photo alone.",
 };
@@ -136,8 +136,8 @@ function LookEditor({ s }) {
               onClick=${() => call("attract.look_file", "font", "clear")} />` : null}
           </div>
           <div class="row">
-            <span class="small muted at-lbl">Colour</span>
-            <${Colour} value=${L.color} title="The colour of the words" disabled=${running} onPick=${set("color")} />
+            <span class="small muted at-lbl">Color</span>
+            <${Colour} value=${L.color} title="The color of the words" disabled=${running} onPick=${set("color")} />
             <span class="small muted at-lbl" ...${tip(T.size)}>Size</span>
             <${Seg} value=${L.size} options=${SIZES} disabled=${running} onChange=${set("size")} />
           </div>
@@ -149,8 +149,8 @@ function LookEditor({ s }) {
         <section class="stack">
           <span class="h3">Background</span>
           <div class="row">
-            <span class="small muted at-lbl">Colour</span>
-            <${Colour} value=${L.bg} title="The background colour" disabled=${running} onPick=${set("bg")} />
+            <span class="small muted at-lbl">Color</span>
+            <${Colour} value=${L.bg} title="The background color" disabled=${running} onPick=${set("bg")} />
             <span class="small muted at-lbl" ...${tip(T.bgFile)}>Picture</span>
             <span class=${cx("at-name", L.bg_missing && "bad")}>${L.bg_file || "None"}</span>
             <span class="sp"></span>

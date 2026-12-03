@@ -110,6 +110,29 @@ def project_title(project, probe=False):
 
 
 # ---- reading a built program back (the Multi-boot side) -----------------------------------------
+def in_settings_cfg(text):
+    """Simon (2026-12-03): ``{"values": n or None, "help": str, "default": d, "fixed": bool}`` when a card's PAD settings
+    file (/usr/local/padmode/settings.cfg, :func:`.menu_settings.pages_cfg_text`) carries EDITION as a shared setting -
+    on sub-pages it has no row of its own; the runtime keeps its value in /dump/pad_settings.state, which the card's boot
+    program reads - else ``None``. A setting left out of the menu (fixed) names its one value, so *values* is None.
+    Never raises."""
+    try:
+        for line in str(text or "").splitlines():
+            f = line.split("\t")
+            if len(f) >= 9 and f[0] == "option" and f[2] == _MS.EDITION:
+                lo, hi, default = int(f[3]), int(f[4]), int(f[5])
+                fixed = lo == hi
+                values = None if fixed else hi - lo + 1
+                if lo != 1 and not fixed:
+                    return None
+                if values is not None and not 2 <= values <= MAX_EDITIONS:
+                    return None
+                return {"values": values, "help": f[8], "default": default, "fixed": fixed}
+    except (ValueError, TypeError):
+        return None
+    return None
+
+
 def in_program(elf_bytes):
     """``{"values": n, "help": str, "id": i}`` when the game program carries our EDITION setting
     on a menu page, else ``None``. Never raises. PAD-1325: a 64-bit (Spike 3) program too, its

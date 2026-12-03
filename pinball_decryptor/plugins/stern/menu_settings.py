@@ -1541,7 +1541,7 @@ def _root_names(table, wanted, settings, writes):
     if not (own or mach) or getattr(table, "wide", False):
         return settings, writes
     writes = dict(writes)
-    if own and any(s.category == OWN_CATEGORY or OWN_PAGE in (s.where or "") for s in settings):
+    if own and _uses_own_page(settings):            # never because a folder of the owner's is named Special Settings
         try:
             writes.update(own_page(table, starred=any(s.key in POWER_UP for s in settings), name=own))
         except MenuSettingError:
@@ -1577,11 +1577,16 @@ def _plan_many(table, wanted, share=True):
             page = own_page(table, starred=any(w[0] in POWER_UP for w in wanted))
         except MenuSettingError:
             page = {}
-    if page:
-        wanted = [(w[0], w[1], w[2], dict(w[3] if len(w) > 3 else {}, category=OWN_CATEGORY)) for w in wanted]
     # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
     # that layout, even when every setting would have a row of its own
     laid = [w for w in wanted if len(w) > 3 and (w[3].get("tree") or w[3].get("page") or w[3].get("pool"))]
+    # Simon (2026-12-03: "Stern could break all this in an update and it may not work in other Stern spike 2 games if
+    # they use that folder"): an owner's layout needs no page of our own - Special Settings is a folder like the others
+    # - so the owner's folders are planned whether or not the unused page can be ours, and the page is renamed only
+    # when something of ours is on it (an old layout's settings or folders there)
+    laid_rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
+    if page:                                        # rows of their own: all on the page of our own
+        wanted = [(w[0], w[1], w[2], dict(w[3] if len(w) > 3 else {}, category=OWN_CATEGORY)) for w in wanted]
     rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
 
     def with_page(got):
@@ -1589,8 +1594,11 @@ def _plan_many(table, wanted, share=True):
             return got[0], {**got[1], **page}, got[2], got[3]
         return got
 
-    def on_pages():
+    def on_pages(owner=False):
         try:
+            if owner:
+                got = plan_pages(table, laid_rows)
+                return (got[0], {**got[1], **page}, got[2], got[3]) if page and got[0] and _uses_own_page(got[0])                     else got
             return with_page(plan_pages(table, rows))
         except MenuSettingError:
             return None
@@ -1608,8 +1616,8 @@ def _plan_many(table, wanted, share=True):
     many = len([r for r in rows if r[0] not in PAGES_NOT_SHARED]) >= 2
     # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
     # that layout, even when every setting would have a row of its own
-    if SUB_PAGES and page and share and laid and not getattr(table, "wide", False) and many:
-        subs = on_pages()
+    if SUB_PAGES and share and laid and not getattr(table, "wide", False) and many:
+        subs = on_pages(owner=True)
         if subs is not None:
             return best(subs)
     got = with_page(_plan_rows(table, wanted))
@@ -1639,6 +1647,12 @@ def _shared_after(table, rows, got, share=True):
         for key in refused:
             refused[key] = "%s; nor can the settings share two rows: %s" % (str(refused[key]).rstrip("."), e)
         return settings, writes, cat, refused
+
+
+def _uses_own_page(settings):
+    """Whether anything of ours is on the unused page (:data:`OWN_CATEGORY`): a setting, or a folder in it."""
+    return (any(s.category == OWN_CATEGORY for s in settings if not is_slot(s))
+            or OWN_CATEGORY in page_parents(settings).values())
 
 
 def _plan_rows(table, wanted):

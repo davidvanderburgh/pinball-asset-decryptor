@@ -2517,12 +2517,6 @@ class Bridge:
                 % (len(early), " ".join("%d=%d" % kv for kv in early.items())))
         self._read_tables(data)
         for name, f in self.map.fakes.items():
-            if f.get("kind") == "servo":
-                # PAD-1868: a servo starts at its centre
-                self._fake[name] = {"side": 0}
-                self._sol_set(int(f["low"]["solenoid"]), 0)
-                self._sol_set(int(f["high"]["solenoid"]), 0)
-                continue
             if f.get("kind") == "latch":
                 # PAD-968: a latched post starts down (open), as the game leaves it
                 self._fake[name] = {"up": 0, "was": (0, 0)}
@@ -3895,7 +3889,6 @@ class Bridge:
                             on = 0
                 self._coil_set(key, on)
         self._rule_coils = rule_coils
-        self._servo_tick(data)
         if self.map.game_on:
             num, coils = self.map.game_on
             armed = 0
@@ -3941,8 +3934,6 @@ class Bridge:
             if f.get("kind") == "latch":
                 self._latch_tick(name, f)
                 continue
-            if f.get("kind") == "servo":
-                continue                       # _servo_tick, from the coil levels
             st = self._fake.setdefault(name, {"open": 0})
             n = self._sol_num(tuple(f["coil"]))
             if self.sol_state.get(n) and not st.get("moving"):
@@ -3952,34 +3943,6 @@ class Bridge:
                 st["moving"] = None
                 st["open"] = 0 if st["open"] else 1
                 self.pipe.set(f["open" if st["open"] else "closed"], 1)
-
-    def _servo_tick(self, data):
-        """A servo the table has no object for (PAD-1868, the TMNT LE's
-        glider): the game sends it a position, not a pulse, and hwshim keeps
-        that position as the coil's level (0..255). The table hears which
-        way it points as two solenoids of the map's own: `low` on while the
-        level is below `centre` - `dead`, `high` on while it is above
-        `centre` + `dead`, neither while it is at the centre. 0 and 255 are
-        a coil the game has not moved yet: the centre."""
-        for name, f in self.map.fakes.items():
-            if f.get("kind") != "servo":
-                continue
-            node, idx = f["coil"]
-            at = coilmap.LVL_OFF + node * coilmap.COIL_N + idx
-            if at >= len(data):
-                continue
-            lvl = data[at]
-            centre, dead = int(f.get("centre", 128)), int(f.get("dead", 10))
-            side = 0
-            if 0 < lvl < 255:
-                side = -1 if lvl < centre - dead else 1 if lvl > centre + dead else 0
-            st = self._fake.setdefault(name, {"side": 0})
-            if st.get("lvl") != lvl:
-                st["lvl"] = lvl
-                log("servo %s level %d" % (name, lvl))
-            st["side"] = side
-            self._sol_set(int(f["low"]["solenoid"]), 1 if side < 0 else 0)
-            self._sol_set(int(f["high"]["solenoid"]), 1 if side > 0 else 0)
 
     def _latch_tick(self, name, f):
         """A latched post the table has no switch for (PAD-968, Foo Fighters'

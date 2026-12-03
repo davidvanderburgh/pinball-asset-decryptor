@@ -1,4 +1,5 @@
 {
+  "listed": false,
   "_": [
     "turtles_le on Bigus / Cheese3075's 'Teenage Mutant Ninja Turtles (Stern-Data East mash-up)' v2.86d:",
     "Stern's 2020 TMNT playfield (art, inserts, the Party Wagon, LAIR and APRIL banks) whose rules were",
@@ -18,7 +19,7 @@
   ],
   "patcher": "patch_turtles_le.py",
   "model": "LE",
-  "output": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d (PAD).vpx",
+  "output": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d LE (PAD).vpx",
   "table": {
     "name": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d",
     "by": "Bigus / Cheese3075",
@@ -190,36 +191,7 @@
     "sw40a_Hit": 83
   },
   "switch_fakes": {
-    "_": "mechs the table has no object for: the glider's servo (no motor end stops in its switch table)",
-    "glider": {
-      "kind": "servo",
-      "name": "GLIDER DIVERTER SERVO",
-      "coil": [9, 0],
-      "centre": 190,
-      "dead": 15,
-      "why": "PAD-1868, rig on 1.59: the game rests it at 190, the Action button swings it to 150 or 230, and it goes back to 190 once the ball leaves the GLIDER LOCK opto",
-      "low": {"solenoid": 65, "callback": "PadGliderLeft"},
-      "high": {"solenoid": 66, "callback": "PadGliderRight"}
-    }
-  },
-  "glider": {
-    "_": [
-      "PAD-1868: the LE's glider, which the tribute table never had: a ball leaving the centre ramp",
-      "(over `catch`, the CENTER RAMP EXIT opto) stops on it at `park`, holding `lock_switch` (GLIDER",
-      "LOCK OPTO), until the game swings it to a side (at least hold_ms[0], at most hold_ms[1]); then",
-      "it rolls down that side's return: the right one (Ramp007) from where it is, the left one",
-      "(Ramp008) from `left_to` [x, y, z]. `model` is the glider over it, turned `turn` degrees",
-      "to the side the servo points."
-    ],
-    "catch": "sw40",
-    "lock_switch": 91,
-    "park": [521, 292],
-    "hold_ms": [300, 1500],
-    "left_to": [440, 270, 192],
-    "left_vel": [-0.6, 5.9],
-    "right_vel": [-0.6, 4.9],
-    "model": {"clone": "Primitive68", "material": "Plastic White", "image": "", "at": [523, 288, 165], "scale": 1.5, "turn": 25},
-    "timer": {"clone": "DiscsTimer", "interval_ms": 10}
+    "_": "mechs the table has no object for: none on this title (no motor end stops in its switch table)"
   },
   "solenoid_max": 68,
   "solenoids": {
@@ -1196,7 +1168,6 @@
     ]
   },
   "repatch": [
-    {"absent": "' PAD: the glider over the centre ramp's exit catches the ball and the Action button steers it", "why": "it has no glider, so the Action button cannot steer the centre ramp's ball to either flipper", "since": "PAD-1868: the glider over the centre ramp"},
     {"absent": "' PAD: the ramps' Training lights glow on the ramp floors", "why": "the ramps' Training lights never light", "since": "PAD-1868: the ramps' Training and Glider lights"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},
     {"absent": "' PAD: closing the table stops the game, its backglass and DOF", "why": "closing it leaves the cabinet's DOF lights on as the game left them, even with Visual Pinball closed", "since": "PAD-1489: closing the table stops the game, its backglass and DOF"},

@@ -303,22 +303,18 @@ def known_tables(tables_dir=None):
         row.setdefault("marks", []).extend(m.get("repatch") or [])
         if str(info.get("map", "")).endswith(".shadow.json"):
             row["marks"].extend(SHADOW_REPATCH)
-        row.setdefault("own_marks", {})[title] = m.get("repatch") or []
     out = []
     for row in rows.values():
         row.setdefault("marks", []).extend(GENERIC_REPATCH)
     for row in rows.values():
         title, _ = padvpx.choose(row.pop("fits"))
         marks = row.pop("marks")
-        own = row.pop("own_marks", {})
         # PAD-943: a Spike 1 title's card is its .iso, in the spike1 library;
         # the row's platform is what the tab filters by on each manufacturer
         row.update(title=title, platform=padvpx.platform_of(title),
                    card=padlaunch.card_for(title, padvpx.platform_of(title)) or "",
                    patched_title=patched_title(tables_dir, row["output"]) if row["patched"] else "",
-                   repatch=missed_fixes(tables_dir, row["output"],
-                                        model_marks(marks, own, patched_title(tables_dir, row["output"])))
-                   if row["patched"] else [],
+                   repatch=missed_fixes(tables_dir, row["output"], marks) if row["patched"] else [],
                    source=patched_from(tables_dir, row["output"]) if row["patched"] else "")
         out.append(row)
     return out
@@ -571,27 +567,6 @@ SHADOW_REPATCH = [
     {"absent": "If IsObject(PadB2S) Then Controller.PadB2S PadB2S",
      "why": "the shaker, the start and lockdown button lights and the cabinet light strips never reach DOF"},
 ]
-
-
-def _mark_key(k):
-    return (k.get("old") or "", k.get("absent") or "")
-
-
-def model_marks(marks, own, patched):
-    """The marks that apply to a (PAD) table one row's maps share (TMNT's LE
-    and Pro, PAD-1868): a mark only some of the maps carry (the LE's glider)
-    counts only when the table was patched for one of those, so a Pro copy is
-    not told to patch again for a glider the Pro never has. `own` is each
-    title's own map marks, `patched` the title the copy was patched for ("" when
-    the script names none: then only the marks every map carries count)."""
-    if len(own) < 2:
-        return marks
-    def keys(t):
-        return {_mark_key(k) for k in own.get(t) or []}
-    every = set.intersection(*(keys(t) for t in own))
-    mine = keys(patched) if patched in own else every
-    anyone = set().union(*(keys(t) for t in own))
-    return [k for k in marks if _mark_key(k) not in anyone or _mark_key(k) in mine]
 
 
 def missed_fixes(tables_dir, out_name, marks):

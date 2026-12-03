@@ -96,7 +96,9 @@ def _history_view(address):
         out.append([when, _game_length(e.get('seconds') or 0),
                     ('%d player%s' % (players, '' if players == 1 else 's')) if players else '',
                     '  '.join('{:,}'.format(v) for v in e.get('scores') or []), ', '.join(note),
-                    bool(e.get('crash'))])
+                    bool(e.get('crash')), e.get('name') or '',
+                    # PAD-1792: a game, or a crash without one, opens as a timeline
+                    e.get('what') == 'game' or (e.get('what') == 'session' and bool(e.get('crash')))])
     if not files:
         summary = ('This computer holds no games from this machine yet. Collect now copies the ones the machine '
                    'recorded.')
@@ -1323,6 +1325,143 @@ class NetworkTab(TabService):
         path = machine_history.folder(machine_history.id_for_address(address))
         os.makedirs(path, exist_ok=True)
         reveal(path)
+        return True
+
+    # ------------------------------------------------------------------ PAD-1792: a recorded game as a timeline
+    # core/game_timeline.py reads a game from this computer's copy of the history or from a logs zip; the page
+    # (static/js/tabs/game_timeline.js) draws it. ``tl``: {open, games, sel, page, busy, why, focus}
+    def _tl_set(self, **kw):
+        tl = dict(self.get('tl') or {})
+        tl.update(kw)
+        self.set(tl=tl)
+
+    def _tl_load(self, read, focus=None, want=None):
+        """Open the page and read the source in a thread: *read* returns a game_timeline.Bundle. *want*: the
+        history file whose game is shown first; else the latest game."""
+        from ...core import game_timeline as T
+        self._tl_bundle = None
+        self._tl = None
+        self._tl_set(open=True, games=[], sel='', page=None, busy=True, why='Reading the game…', focus=focus or '')
+
+        def run():
+            try:
+                b = read()
+                gl = T.games(b)
+                why = '' if gl else 'These logs hold no recorded game.'
+            except T.TimelineError as e:
+                b, gl, why = None, [], str(e)
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                b, gl, why = None, [], "Couldn't read the game: %s" % e
+            self.ctx.loop.post(lambda: self._tl_read(b, gl, why, want))
+        threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
+        return True
+
+    def _tl_read(self, bundle, gl, why, want):
+        self._tl_bundle = bundle
+        self._tl_set(games=[{'key': g['key'], 'label': g['label']} for g in gl], why=why, busy=False)
+        if gl:
+            key = gl[-1]['key']
+            if want and bundle is not None and want in bundle.history:
+                # the history file's own game is in its first session
+                key = next((g['key'] for g in gl if g['key'].startswith('f0.')), key)
+            self.timeline_pick(key)
+
+    @rpc
+    def timeline_open_history(self, name):
+        """Open the game in history file *name* of the picked machine."""
+        from ...core import machine_history
+        address = self.get('address')
+        if not address or not name:
+            return False
+        return self.timeline_open(machine_history.id_for_address(address), name)
+
+    @rpc
+    def timeline_open(self, mid, name, focus=None):
+        """Open the game in history file *name* of machine *mid* (this computer's copy). *focus*: a mode name the
+        page finds first (a mode's page in the mode maker opens it so)."""
+        from ...core import game_timeline as T, machine_history
+        return self._tl_load(lambda: T.from_history(mid, name, machine_history.folder(mid)), focus, want=name)
+
+    @rpc
+    def timeline_open_zip(self, path=None):
+        """Open a logs zip (Grab logs makes one, on any computer)."""
+        from ...core import game_timeline as T
+        path = path or self.window.ask_open('timeline_zip', 'Open a logs zip',
+                                            [('Logs zip', '*.zip'), ('All files', '*.*')])
+        if not path:
+            return False
+        path = os.path.normpath(path)
+        return self._tl_load(lambda: T.from_zip(path))
+
+    @rpc
+    def timeline_pick(self, key):
+        from ...core import game_timeline as T
+        b = getattr(self, '_tl_bundle', None)
+        if b is None:
+            return False
+        self._tl_set(sel=key, busy=True, why='')
+
+        def run():
+            try:
+                title = next((s.title for s in b.sessions() if s.title), '')
+                names = T.names_for(title)
+                tl, why = T.build(b, key, names), ''
+            except T.TimelineError as e:
+                tl, why = None, str(e)
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                tl, why = None, "Couldn't make the timeline: %s" % e
+
+            def done():
+                if (self.get('tl') or {}).get('sel') != key:
+                    return
+                self._tl = tl
+                self._tl_set(page=T.page_state(tl) if tl else None, why=why, busy=False)
+            self.ctx.loop.post(done)
+        threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
+        return True
+
+    @rpc
+    def timeline_detail(self, index):
+        """The longer text of event *index*: a crash record's lines, every number of a health sample."""
+        tl = getattr(self, '_tl', None)
+        return (tl or {}).get('details', {}).get(int(index), '')
+
+    @rpc
+    def timeline_copy(self, lo, hi, lanes=None, find=''):
+        """Copy what is shown, as text, for a ticket or a message."""
+        from ...core import game_timeline as T
+        tl = getattr(self, '_tl', None)
+        if not tl:
+            return ''
+        text = T.export_text(tl, int(lo), int(hi), lanes, find or '')
+        self.ctx.bus.publish('clipboard', text=text)
+        return text
+
+    @rpc
+    def timeline_replay(self):
+        """Hand the game to the Emulate tab's replay (PAD-1786): the zip it came from, or a zip of this computer's
+        copy of its history files."""
+        import tempfile
+        from ...core import game_timeline as T
+        b, tl = getattr(self, '_tl_bundle', None), getattr(self, '_tl', None)
+        emu = self.window.service('emulate')
+        if b is None or tl is None or emu is None:
+            return False
+        path = b.path
+        if not path:
+            fd, path = tempfile.mkstemp(prefix='pad-game-', suffix='.zip')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(T.history_zip(b))
+        self.timeline_close()
+        self.window.select_tab('emulate')
+        emu.mreplay_pick(path, started=tl.get('started'))
+        return True
+
+    @rpc
+    def timeline_close(self):
+        self._tl_bundle = None
+        self._tl = None
+        self.set(tl=None)
         return True
 
     def _care_progress(self, i, n, what):

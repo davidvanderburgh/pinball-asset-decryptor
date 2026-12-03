@@ -2240,6 +2240,23 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._publish_access(project)
         return True
 
+    # PAD-1792: the recorded games a mode ran in (core/game_timeline.games_with_mode), opened on the Network tab
+    @rpc
+    def recorded_games(self, name):
+        from ...core import game_timeline
+        try:
+            return game_timeline.games_with_mode(name)
+        except Exception:                               # noqa: BLE001 - an empty list, never an error on the page
+            return []
+
+    @rpc
+    def open_recorded_game(self, mid, file, name=None):
+        net = self.window.service("network")
+        if net is None:
+            return False
+        self.window.select_tab("network")
+        return net.timeline_open(mid, file, focus=name)
+
     @rpc
     def set_spoken_scores(self, on):
         """Tick or untick spoken scores for this project (PAD-1589)."""

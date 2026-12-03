@@ -1011,19 +1011,26 @@ function MachHistory({ n, careOff }) {
   const h = n.hist || {};
   const rows = h.rows || [];
   const recOff = h.recording === false;
+  // PAD-1792: the timeline opens over the Network tab, with this machine picked there
+  const openGame = (file) => call("shellx.machines_go_network", n.address)
+    .then(() => call(file ? "network.timeline_open_history" : "network.timeline_open_zip", ...(file ? [file] : [])));
   return html`<span class="mach-h">Game history</span>
     <div class="mach-hist">
     <span class="muted small">The machine records every game it plays, even when this app is closed. This computer
       copies the new games whenever it finds the machine on your network.</span>
     ${h.summary ? html`<span class="small">${h.summary} ${h.collected || ""}</span>` : null}
     ${rows.length ? html`<div class="care-hist"><table class="mach-hist-t">
-      <thead><tr><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Started</th><th>Length</th><th>Players</th><th>Scores</th><th></th></tr></thead>
       <tbody>${rows.map((r, i) => html`<tr key=${i} class=${r[5] ? "care-crash" : ""}>
+        <td>${r[7] ? html`<${Button} size="sm" onClick=${() => openGame(r[6])}
+          title="Shows this game as a timeline: every switch, coil and mode, on one clock.">Open<//>` : null}</td>
         <td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`)}</tbody>
     </table></div>` : null}
     <div class="row wrap">
       <${Button} size="sm" icon="download" disabled=${careOff} onClick=${() => call("network.history_collect")}>Collect now<//>
       <${Button} size="sm" disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
+      <${Button} size="sm" onClick=${() => openGame(null)}
+        title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
       <${Button} size="sm" disabled=${careOff} onClick=${() => call("network.history_recording", recOff)}
         title=${recOff ? "The machine starts recording its games again." : "The machine stops recording its games. It still keeps its crash records."}>
         ${recOff ? "Turn recording on" : "Turn recording off"}<//>

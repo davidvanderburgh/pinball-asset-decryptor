@@ -154,19 +154,15 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 /* Simon (2026-12-02): "custom code panel is not correctly formatted" - a parent's lines stay inside it */
 .mm-root { gap: 2px; overflow: hidden; }
 .mm-root > * { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
-/* Simon (2026-12-03): "move the add folders to roughly here - perhaps stick it inside a panel so it looks more like
-   something to move and less part of the scenery" - a panel of its own over the settings column */
-.mm-palette { display: flex; margin: 18px 0 20px 560px; }
-.mm-addpanel { position: static; flex: none; width: 250px; }
-.mm-addpanel .mm-new { width: 100%; }
-/* ... and "Folders 9 of 11 used" above Settings in a panel titled Folder Usage, as "2 of 11 available" */
-.mm-usage p { margin: 0; }
-.mm-usage.full p b { color: #e05555; }
-.mm-palette .mm-new { position: static; width: 200px; cursor: grab; }
-.mm-palette .mm-new.dragging { opacity: .4; }
+/* Simon (2026-12-03): "lets combine that into the box on the right" - one Folders panel at the top of the right-hand
+   column: how many are left ("2 of 11 available") and + Add Folder, a thing to drag from like the settings below */
+.mm-usage .mm-new { position: static; width: 100%; }
+.mm-usage.full .mm-pool-hd b + span b { color: #e05555; }
+.mm-usage .mm-new { position: static; width: 100%; box-sizing: border-box; cursor: grab; }
+.mm-usage .mm-new.dragging { opacity: .4; }
 
 /* Simon (2026-12-02): "Change the colour of +new page to be red - same style as the middle panels BUT put a dashed border around it" */
-.mm-palette .mm-new { --pc: #e05555; background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); border: 2px dashed var(--pc); color: var(--ink, #eee); }
+.mm-usage .mm-new { --pc: #e05555; background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); border: 2px dashed var(--pc); color: var(--ink, #eee); }
 
 /* Simon (2026-12-02): folders in folders, before/inside drops, the pool of settings */
 .mm-wrap { display: flex; gap: 16px; align-items: flex-start; }
@@ -209,7 +205,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 2; }
 .mm-folders { margin-left: auto; font-size: 13px; color: var(--ink-2, #ccc); }
 .mm-folders.full { color: #ff8a80; font-weight: 700; }
-.mm-palette .mm-new.full { opacity: .5; cursor: not-allowed; }
+.mm-usage .mm-new.full { opacity: .5; cursor: not-allowed; }
 .mm-warn-row { min-height: 30px; margin: -4px 0 6px; }
 .mm-warn { display: inline-block; color: #ffb4ab; background: rgba(224,85,85,.14); border: 1px solid #e05555; border-radius: 6px; padding: 4px 10px; font-size: 13px; }
 .mm-node.deny-over, .mm-pool.deny-over { box-shadow: 0 0 0 3px #e05555 !important; }

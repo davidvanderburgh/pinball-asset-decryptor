@@ -671,21 +671,6 @@ function MenuMap({ lay, onOpen }) {
       the easiest for an operator to find. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""} and can hold one more level of folders. Drop on the top edge of a folder to put
       something before it, anywhere else on it to put it inside. Click a name to rename it. On the machine a list shows
       its folders first, then its settings.</p>
-    <div class="mm-palette">
-    <div class="mm-pool mm-addpanel">
-      <div class="mm-pool-hd"><b>New folder</b></div>
-      <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
-          draggable=${!full}
-          title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
-            : "Drag onto Adjustments, Machine Settings or Special Settings for an empty folder there, or onto a folder to put it inside (or before it, on its top edge). Then drag settings onto it."}
-          onMouseDown=${() => { if (full) warn("new", `No more folders: this game takes up to ${room}. Remove one to add another.`); }}
-          onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "new"); setDrag({ kind: "new" }); }}
-          onDragEnd=${() => { setDrag(null); setOver(null); }}>
-        <${FolderIcon} /> + Add Folder
-      </div>
-      <p class="small muted">Drag this to a parent folder to make a new child folder.</p>
-    </div>
-    </div>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
@@ -749,11 +734,20 @@ function MenuMap({ lay, onOpen }) {
       <p class="small muted">Taking Edition out of the menu again lets every folder hold ${lay.rows_no_ed} once more.</p>
     <//>` : null}
     <div class="mm-side">
-    ${room ? html`<div class=${cx("mm-pool mm-usage", full && "full")}
-        title=${`This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.`}>
-      <div class="mm-pool-hd"><b>Folder Usage</b></div>
-      <p><b>${Math.max(0, room - pages.length)}</b> of ${room} available</p>
-    </div>` : null}
+    <div class=${cx("mm-pool mm-usage", full && "full")}
+        title=${room ? `This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.` : ""}>
+      <div class="mm-pool-hd"><b>Folders</b>${room ? html` <span class="small muted"><b>${Math.max(0, room - pages.length)}</b> of ${room} available</span>` : null}</div>
+      <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
+          draggable=${!full}
+          title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
+            : "Drag onto Adjustments, Machine Settings or Special Settings for an empty folder there, or onto a folder to put it inside (or before it, on its top edge). Then drag settings onto it."}
+          onMouseDown=${() => { if (full) warn("new", `No more folders: this game takes up to ${room}. Remove one to add another.`); }}
+          onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "new"); setDrag({ kind: "new" }); }}
+          onDragEnd=${() => { setDrag(null); setOver(null); }}>
+        <${FolderIcon} /> + Add Folder
+      </div>
+      <p class="small muted">Drag this to a parent folder to make a new child folder.</p>
+    </div>
     <div class=${cx("mm-pool", ring("pool"))} ...${target("pool")}>
       <div class="mm-pool-hd"><b>Settings</b> <span class="small muted">${pool.length} of ${every.length} available</span></div>
       <p class="small muted">Drag a setting to any parent folder to make the setting appear at that position in the

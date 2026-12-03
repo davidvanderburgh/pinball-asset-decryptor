@@ -187,6 +187,7 @@ put in the scoop (its switch held closed), replayed and held for screen grabs (`
 | the ball | held in the scoop: the game's `scoopEject` held back, fired at the end |
 | pays | its start 250,000 + its floor 500,000 through `game.score`: mode total 750,000 |
 | drawing | 13.1 ms a frame on average on the drawing thread |
+| the total at the end (PAD-1849, rig shot PAD-1860) | the won play's last frame held 3000 ms with TOTAL 750,000 in libpadvm's band (start 250,000 + floor 500,000), then `scoopEject` fired, the flippers back and the game's own screen with the score up by 750,000; one play, no traceback (`modes/proc/vmtotal_rig.sh`) |
 | loss END | 5723 steps, 242b9c6419f06780, lost, 4000: the native's and the app's; frames 1.46, 1.6, 0.96, 1.0, 0.96, 1.0 of 255 at steps 450, 1560, 3300, 3643, 4616, 4959 |
 | live play on the cabinet's buttons | the rig pressed the lower flippers and Start every 7 s: 45 changes reached the engine as held levels, no player was added (Start was the play's), the intro clip and the lost clip played full screen through the movie layer, and the play ended lost by itself with `scoopEject` held back and fired at the end; the flippers back |
 

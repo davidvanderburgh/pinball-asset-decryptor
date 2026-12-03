@@ -234,5 +234,13 @@ export function HealthCard({ n }) {
       onClick=${() => call("network.open_health")}>Open Machine health<//></div>
     <span class="small muted">It needs remote access on the machine's card. It can also follow a game on the
       emulator. The machine sends only while the page is open, and stops by itself after 30 minutes.</span>
+    <div class="lbl">Check this machine</div>
+    <p class="net-does">Looks over the games your machine recorded, its crashes and its health numbers, and lists
+      what most likely went wrong, worst first. Each finding says whether it is PAD's software, the game or the
+      machine itself, such as a switch that stopped working.</p>
+    <div class="row">
+      <${Button} cls="net-check-open" disabled=${n.running} onClick=${() => call("network.open_check")}>Check this machine<//>
+      <${Button} cls="net-check-zip" disabled=${n.running} onClick=${() => call("network.check_zip")}>Check a logs zip…<//>
+    </div>
   <//>`;
 }

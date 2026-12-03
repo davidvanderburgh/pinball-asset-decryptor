@@ -29,18 +29,20 @@ and the ball-eject rule is skipped; the sheet says so under "Not checked".
 | crash-ours / crash-game / crash-sent | ours / game / game | crash marks and crash-N.txt: whose code it was in (pad-rec's own words), the mode running; a signal sent from outside is a note |
 | hang-ours / hang | ours / game | hangs.log: stuck in PAD's mode library, or elsewhere |
 | only-with-mode | ours | a crash, hang or board faults in 2+ games with a mode and in none of 2+ games without it |
-| mode-slow | ours | a mode's tick over 16 ms, or over budget in 5%+ of calls |
+| mode-slow | ours | a call over 16 ms in 2+ samples, one over 50 ms, or over budget in 5%+ of calls (on an emulator rig: one of 0.5 s+) |
 | mode-memory | ours | heap growing 4 MB+ while a mode runs |
 | refused | ours (note) | a mode refused in 3+ games and never started |
 | board-faults | machine | a node board not answering, shorts, checksum errors (serious from 2 games or 10 dropouts) |
 | switch-dead | machine | a switch used in 3+ earlier games (80%+), silent in the last 3 games of 60 s+ |
 | switch-stuck | machine | the same, but closed the whole time |
 | switch-chatter | machine | 3+ bursts of 4+ edges under 5 ms apart (spinners exempt) |
-| eject | machine | the trough eject coil fired and the shooter lane switch never followed within 4 s, twice |
+| eject | machine | in a game, with the shooter lane empty, the ball trough coil fired and the lane switch never followed within 4 s, twice |
 | heat / card-full / wifi | machine | 85 °C+ (95 °C serious), card under 3% or 20 MB free (or the recorder paused), Wi-Fi under -75 dBm or dropping |
 
-Tech alerts are not marked by the runtime yet, so there is no tech-alert rule. Per-title extras for the eject rule
-go in `FOLLOW_TABLE`; Godzilla needs none (its trough and shooter lane names match).
+Tech alerts are not marked by the runtime yet, so there is no tech-alert rule. The ball trough coil is found by a name
+that starts with "trough" (every Spike 2 title calls it just TROUGH; Guardians' GROOT-TROUGH EJECT is not it).
+Per-title extras go in `FOLLOW_TABLE`. Recordings where the runtime ran but marked no game start are attract or boot:
+they are not counted as games and not judged for switches.
 
 ## Games with and without PAD's modes
 

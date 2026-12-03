@@ -223,7 +223,10 @@ const POOL_COLOUR = "#e05555";
 const OFF_COLOUR = "#7a7f88";
 // Simon (2026-12-02): "a larger default gap so that it is a little more obvious the user might be able to drop a folder
 // on the other folders"
-const MAP = { rootX: 0, rootW: 190, fX: 262, fW: 230, sX: 527, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30,
+// Simon (2026-12-03): "a little more space between the folders to make it more spaced, cleaner less cluttered (width,
+// not height)" - the gaps between the columns about doubled (COL_GAP)
+const COL_GAP = 75;
+const MAP = { rootX: 0, rootW: 190, fX: 300, fW: 230, sX: 300 + 230 + COL_GAP, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30,
   pageH: 36, rootGap: 40 };
 // Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree? ... In the visual chart include all locations
 // an item can go"): the three places a folder can hang, top of the menu first. Proven in the emulator: folders under
@@ -510,7 +513,7 @@ function MenuMap({ lay, onOpen }) {
   const sW = widest(pages.filter((p) => p.in).map((p) => p.name), MAP.sW, FOLDER_CHROME);
   const tW = widest([...placed].map((k) => names[k] || label(k)), MAP.tW, TILE_CHROME);
   const M = { ...MAP, fW, sX: MAP.fX + fW + (MAP.sX - MAP.fX - MAP.fW), sW, tW };
-  const tileX = hasSub ? M.sX + M.sW + 35 : M.sX;         // Simon (2026-12-02): "widen them please - within reason"
+  const tileX = hasSub ? M.sX + M.sW + COL_GAP : M.sX;         // Simon (2026-12-02): "widen them please - within reason"
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
   const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * M.row })); y += keys.length * M.row; };

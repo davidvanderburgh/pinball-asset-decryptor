@@ -1,4 +1,4 @@
-"""PR #63 review: three folder levels must still undo a layout whose folders sit inside each other in a loop (a
+"""PR #63 review. Three folder levels must still undo a layout whose folders sit inside each other in a loop (a
 hand-edited or damaged sidecar). The one-level rule before it broke such a loop; the depth count must too, or the
 folders in the loop hang from no parent and their settings never reach the card."""
 from pinball_decryptor.plugins.stern import service_menu as SM
@@ -36,3 +36,12 @@ def test_three_levels_still_stand():
                         {"id": "d", "name": "D", "keys": [], "in": "c", "under": "machine"}])
     ins = {p["id"]: p.get("in") for p in got}
     assert ins["b"] == "a" and ins["c"] == "b" and not ins["d"]
+
+
+def test_the_start_hint_keeps_its_space():
+    """htm drops whitespace that holds a line break at the edge of a text, so "press" then a new line then <b> read
+    "pressExample layout" on the map."""
+    import os
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui",
+                           "static", "js", "tabs", "svcmenu.js"), encoding="utf-8").read()
+    assert "or press <b>Example layout</b>" in js

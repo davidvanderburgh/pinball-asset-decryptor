@@ -770,8 +770,8 @@ function MenuMap({ lay, onOpen }) {
           title=${"Removes every folder and takes every setting off the map, back to the Settings panel.\nNames, values and what is switched on stay. Undo puts it back."}>Clear<//>
       </div>`}>
     ${!lay.custom && !(lay.home || []).length && !(lay.machine || []).length && !(lay.pages || []).length
-      ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press
-          <b>Example layout</b> to see every setting in place.</p>` : null}
+      ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder,
+          or press <b>Example layout</b> to see every setting in place.</p>` : null}
     <p class="small muted">Two places in the machine's menu, top first. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""}, and
       folders go ${FOLDER_DEPTH} deep. Drop a folder on the top or bottom edge of another to put it above or below it, or on the middle to put
       it inside.

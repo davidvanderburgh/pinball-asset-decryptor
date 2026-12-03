@@ -407,6 +407,11 @@ value lamp_group_prio      4
 value lamp_group_next      20
 value lamp_fade            3
 value scoop_event          2
+# PAD-1844: the scoop's bits in the rules' shot mask (PAD-1822: while a video mode is lit at the scoop the rules do not
+# hear it, so an award of the game's lit there waits for a later ball and the lit mode takes this one). Read on the
+# rig with every rule's shot handler logged, the newest build of the title: the Subway VUK (switch 47) sends hi 0x200, which no other switch sends
+value scoop_shot_lo           0x00000000
+value scoop_shot_hi           0x00000200
 value magnet_proc          13185
 value tower_magnet_dev    12
 value tower_magnet_ctl    40

@@ -605,6 +605,11 @@ callout ten_seconds       354   # Lace, there's still time! / The clock is ticki
 # calls, the scoop's handler and its slot as the mechanisms helper placed them; seen holding in the
 # emulator (see SCOOP_PROVEN)
 value scoop_event          2
+# PAD-1844: the scoop's bits in the rules' shot mask (PAD-1822: while a video mode is lit at the scoop the rules do not
+# hear it, so an award of the game's lit there waits for a later ball and the lit mode takes this one). Read on the
+# rig with every rule's shot handler logged, the newest build of the title: the left eject (switch 46) sends 0x8, which no other switch sends
+value scoop_shot_lo           0x00000008
+value scoop_shot_hi           0x00000000
 site scoop_handler         0x00088980 0xe2400002 0xe92d4030
 data scoop_slot           0x0063efb4
 

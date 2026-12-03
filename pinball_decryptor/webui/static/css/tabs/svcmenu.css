@@ -154,9 +154,14 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 /* Simon (2026-12-02): "custom code panel is not correctly formatted" - a parent's lines stay inside it */
 .mm-root { gap: 2px; overflow: hidden; }
 .mm-root > * { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
-/* Simon (2026-12-03): "the add folder lets move that down and right a fair bit to make it more obvious" - over the
-   folder column, where a new folder lands, with room above and below */
-.mm-palette { display: flex; align-items: center; gap: 12px; margin: 22px 0 24px 262px; }
+/* Simon (2026-12-03): "move the add folders to roughly here - perhaps stick it inside a panel so it looks more like
+   something to move and less part of the scenery" - a panel of its own over the settings column */
+.mm-palette { display: flex; margin: 18px 0 20px 560px; }
+.mm-addpanel { position: static; flex: none; width: 250px; }
+.mm-addpanel .mm-new { width: 100%; }
+/* ... and "Folders 9 of 11 used" above Settings in a panel titled Folder Usage, as "2 of 11 available" */
+.mm-usage p { margin: 0; }
+.mm-usage.full p b { color: #e05555; }
 .mm-palette .mm-new { position: static; width: 200px; cursor: grab; }
 .mm-palette .mm-new.dragging { opacity: .4; }
 

@@ -672,6 +672,8 @@ function MenuMap({ lay, onOpen }) {
       something before it, anywhere else on it to put it inside. Click a name to rename it. On the machine a list shows
       its folders first, then its settings.</p>
     <div class="mm-palette">
+    <div class="mm-pool mm-addpanel">
+      <div class="mm-pool-hd"><b>New folder</b></div>
       <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
           draggable=${!full}
           title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
@@ -681,10 +683,8 @@ function MenuMap({ lay, onOpen }) {
           onDragEnd=${() => { setDrag(null); setOver(null); }}>
         <${FolderIcon} /> + Add Folder
       </div>
-      <span class="small muted">Drag this to a parent folder to make a new child folder.</span>
-      ${room ? html`<span class=${cx("mm-folders", full && "full")}
-          title=${`This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.`}>
-        Folders: ${pages.length} of ${room} used</span>` : null}
+      <p class="small muted">Drag this to a parent folder to make a new child folder.</p>
+    </div>
     </div>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
@@ -749,6 +749,11 @@ function MenuMap({ lay, onOpen }) {
       <p class="small muted">Taking Edition out of the menu again lets every folder hold ${lay.rows_no_ed} once more.</p>
     <//>` : null}
     <div class="mm-side">
+    ${room ? html`<div class=${cx("mm-pool mm-usage", full && "full")}
+        title=${`This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.`}>
+      <div class="mm-pool-hd"><b>Folder Usage</b></div>
+      <p><b>${Math.max(0, room - pages.length)}</b> of ${room} available</p>
+    </div>` : null}
     <div class=${cx("mm-pool", ring("pool"))} ...${target("pool")}>
       <div class="mm-pool-hd"><b>Settings</b> <span class="small muted">${pool.length} of ${every.length} available</span></div>
       <p class="small muted">Drag a setting to any parent folder to make the setting appear at that position in the

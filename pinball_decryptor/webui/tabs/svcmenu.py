@@ -473,8 +473,7 @@ class ServiceMenuTab(TabService):
                                "keys": keys_of(pg.get("keys")),
                                "under": pg.get("under") if pg.get("under") in SM.UNDER else "custom"},
                               **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)}))
-        ins = {p.get("id"): p.get("in") for p in pages}  # PR #62 review: as set_layout, a folder in a folder holds
-        if _too_deep(pages):                                          # three folder levels
+        if _too_deep(pages):                            # as set_layout: three folder levels
             return None
         lay = self.get("layout") or {}
         off = set(listed(st.get("off")))
@@ -616,7 +615,7 @@ class ServiceMenuTab(TabService):
     @rpc
     def example_pages(self):
         """Simon (2026-12-03): "lets have another button - Example layout. Automatic works with what the person
-        currently has turned on" - every setting the project can have, in PAD's own folders. Nothing is switched on or
+        currently has turned on" - every setting the project can have, in his example layout. Nothing is switched on or
         off ("Stand-ins only"): one whose feature is off goes on the card as a stand-in row that does nothing."""
         from ...plugins.stern import service_menu as SM
         project = self._project()

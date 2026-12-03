@@ -1598,7 +1598,9 @@ def _plan_many(table, wanted, share=True):
         try:
             if owner:
                 got = plan_pages(table, laid_rows)
-                return (got[0], {**got[1], **page}, got[2], got[3]) if page and got[0] and _uses_own_page(got[0])                     else got
+                if page and got[0] and _uses_own_page(got[0]):
+                    return got[0], {**got[1], **page}, got[2], got[3]
+                return got
             return with_page(plan_pages(table, rows))
         except MenuSettingError:
             return None

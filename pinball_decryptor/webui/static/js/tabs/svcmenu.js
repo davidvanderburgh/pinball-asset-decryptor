@@ -724,7 +724,7 @@ function MenuMap({ lay, onOpen }) {
         warning && warning.at === "tile:" + k && "deny",
         to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank")}
       title=${[(info[k] || {}).standin ? "A stand-in: this setting is switched off, so its row is in the menu but does nothing.\nSwitch it on where it is set up to make it real."
-        : (info[k] || {}).empty ? "Nothing set up for this yet: it can still go in the menu (with stand-in values), and does nothing." : "",
+        : (info[k] || {}).empty ? "Nothing set up for this yet. It can still go in the menu, where it shows 0 and does nothing." : "",
         k === "edition" ? "Edition: lets the operator choose which image a Multi-boot SD card starts when the machine is next turned on." : "",
         k === "edition" && edCost ? `Edition needs a row of its own. In the menu, every folder holds ${lay.rows_ed} settings instead of ${lay.rows_no_ed}.` : ""]
         .filter(Boolean).join("\n")}
@@ -762,7 +762,7 @@ function MenuMap({ lay, onOpen }) {
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-hero")}
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
-          title="Puts the settings you have switched on into PAD's folders, a folder for each kind. Your names stay.">Automatic layout<//>
+          title="Lays out the settings you have switched on the way the example layout does. Your names for them stay.">Automatic layout<//>
         <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
           title=${"Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
         ${/* Simon (2026-12-03): "we had better have a 'Clear' button" */ ""}
@@ -859,7 +859,7 @@ function MenuMap({ lay, onOpen }) {
       <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
           draggable=${!full}
           title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
-            : "Drag onto Adjustments, Machine Settings or Special Settings for an empty folder there, or onto a folder to put it inside (or before it, on its top edge). Then drag settings onto it."}
+            : "Drag onto Adjustments or Machine Settings to add a folder there. Dropped on a folder, the middle puts it inside and the top or bottom edge puts it above or below. Then drag settings onto it."}
           onMouseDown=${() => { if (full) warn("new", `No more folders: this game takes up to ${room}. Remove one to add another.`); }}
           onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "new"); setDrag({ kind: "new" }); }}
           onDragEnd=${() => { setDrag(null); setOver(null); }}>

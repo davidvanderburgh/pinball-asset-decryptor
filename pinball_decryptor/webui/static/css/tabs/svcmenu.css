@@ -165,7 +165,6 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-root > * { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
 /* Simon (2026-12-03): "lets combine that into the box on the right" - one Folders panel at the top of the right-hand
    column: how many are left ("2 of 11 available") and + Add Folder, a thing to drag from like the settings below */
-.mm-usage .mm-new { position: static; width: 100%; }
 .mm-usage.full .mm-pool-hd b + span b { color: #e05555; }
 .mm-usage .mm-new { position: static; width: 100%; box-sizing: border-box; cursor: grab; }
 .mm-usage .mm-new.dragging { opacity: .4; }

@@ -402,8 +402,10 @@ def _page_ids(pages):
 
     def depth(p, seen=()):
         dad = tops.get(p.get("in"))
-        if dad is None or dad["id"] in seen:
+        if dad is None:
             return 1
+        if dad["id"] in seen:                        # PR #63 review: folders inside each other in a loop - too deep,
+            return FOLDER_DEPTH + 1                 # so one comes out (as the one-level rule once did)
         return 1 + depth(dad, seen + (p["id"],))
 
     # Simon (2026-12-03): three levels - a folder deeper than that comes out of its folder (the deepest go first, so the

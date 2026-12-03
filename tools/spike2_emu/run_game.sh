@@ -1164,8 +1164,13 @@ fi
 # /run/pad-rec.live in this run's own /run. On when the run has PAD's mode library or the card carries the
 # recorder, or with PAD_REC=1; PAD_REC=0 leaves it out. Staged into the run's private /run tmpfs, so no slot
 # shares the file and a rebuilt recorder is picked up by the next run.
+# PAD-1841: a job that brings its own recorder in PAD_TRACE_SO (a ticket's build) gets that one alone. With this
+# checkout's in front of it as well, this one kept the records and the job proved the wrong build.
 PAD_REC_SO=
 _rec_src="$S/../../pinball_decryptor/resources/remote/pad-rec.so"
+case ":${PAD_TRACE_SO:-}:" in
+    *pad-rec*) [ "${PAD_REC:-}" = 1 ] || { PAD_REC=0; echo "[rec] PAD_TRACE_SO brings its own flight recorder: this checkout's is left out"; } ;;
+esac
 if [ "${PAD_REC:-}" != 0 ] && [ -f "$_rec_src" ] \
    && { [ "${PAD_REC:-}" = 1 ] || [ -n "${PAD_MODE_SO:-}" ] || [ -f "$R/usr/local/bin/pad-rec.so" ]; } \
    && cp "$_rec_src" "$R/run/pad-rec.so" 2>/dev/null; then

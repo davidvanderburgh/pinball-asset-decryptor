@@ -205,3 +205,4 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-node.deny-over, .mm-pool.deny-over { box-shadow: 0 0 0 3px #e05555 !important; }
 .mm-node.deny, .mm-tile.deny, .mm-pool.deny { animation: mm-deny 1.2s ease-out; }
 @keyframes mm-deny { 0%, 20%, 45% { box-shadow: 0 0 0 4px #e05555; background-color: rgba(224,85,85,.35); } 10%, 35% { box-shadow: 0 0 0 4px transparent; } 100% { box-shadow: 0 0 0 4px transparent; } }
+.mm-left-off { color: #ffb4ab; margin: -2px 0 8px; }

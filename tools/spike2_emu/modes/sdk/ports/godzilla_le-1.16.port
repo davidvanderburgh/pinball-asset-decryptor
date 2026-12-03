@@ -996,6 +996,11 @@ cablamp 589,590,591  954 SPEAKER 23  # lamp 266, I/O group 10 index 67, at 182,3
 site block_battle_shots       0x00124b3c 0xe92d40f8 0xe1a06002
 value block_battle_lo         0x00300000
 value block_battle_hi         0x00000020
+# PAD-1822: the scoop's bits in the rules' shot mask (hi 0x20, as in block_battle_hi): while a video mode is lit
+# at the scoop the rules do not hear it, so a lit battle's selection screen (or a power-up, ally or Mecha award)
+# waits for a later ball there and the lit mode takes this one (pad_mode_runtime.c "scoop_shot_ours")
+value scoop_shot_lo           0x00000000
+value scoop_shot_hi           0x00000020
 # PAD-398: every rule of the game's that reads shots (game_mode_blocks.read_rules, from the game
 # program): while a mode of ours runs, each sees none of its shots unless the mode keeps it (no
 # block_rule_lo/hi lines: every bit); the battle rule is block_battle_shots. `text block_rule_name_<n>`

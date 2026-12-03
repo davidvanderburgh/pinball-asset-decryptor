@@ -860,16 +860,16 @@ def summary(div):
     seed = div.get("seed") or {}
     seeded = seed.get("machine") is not None and seed.get("machine") == seed.get("replay")
     if pick:
-        why = ("The replay drew from the machine's seed, so a place in the game drew more often on one of them"
+        why = ("The replay used the machine's seed, but one of them drew more random numbers before this pick."
                if seeded else
-               "The replay did not draw from the machine's seed (the machine's card is older than the seed in its "
-               "logs)" if seed.get("machine") is None else
-               "The replay did not draw from the machine's seed")
-        said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s, so from there the "
+               "The machine's card is too old to record its random seed, so the replay could not use it."
+               if seed.get("machine") is None else
+               "The replay did not use the machine's seed.")
+        said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s From there the "
                     "two games differ." % (pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"], why))
     elif seeded and div.get("picks"):
         n = len(div["picks"])
-        said.append("The replay drew from the machine's seed: %s drawn at random came out the same%s." % (
+        said.append("The replay used the machine's seed, so %s drawn at random came out the same%s." % (
             "the 1 pick" if n == 1 else "all %d picks" % n,
             " (%s)" % ", ".join("%s %s" % (p["what"], p["machine"]) for p in div["picks"][:3])))
     bad = next((s for s in div["scores"] if not s["same"]), None)

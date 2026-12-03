@@ -90,7 +90,7 @@ def test_picks_the_same_with_the_machines_seed(tmp_path):
         ("the game's start film", "intro3", True), ("a screen clip", "vs_saucer4", True)]
     assert d["random"] is None and d["parted"] is None
     s = mr.summary(d)
-    assert "The replay drew from the machine's seed: all 2 picks drawn at random came out the same " \
+    assert "The replay used the machine's seed, so all 2 picks drawn at random came out the same " \
            "(the game's start film intro3, a screen clip vs_saucer4)." in s
     # the seed lines are not a parting: the draw counts differ on a PC's frames
     other = [(ms, tag, text.replace("(new)", "(the replay's, from /dump/pad_replay_seed)")) for ms, tag, text in mine]
@@ -104,11 +104,11 @@ def test_a_differing_pick_says_why(tmp_path):
     film6 = [(ms, tag, text.replace("intro3", "intro6")) for ms, tag, text in mine]
     seeded = mr.summary(mr.divergence(mine, g, film6, g))
     assert "At 0.0 s the game's start film was drawn at random: intro3 on the machine, intro6 on the replay. " \
-           "The replay drew from the machine's seed, so a place in the game drew more often on one of them" in seeded
+           "The replay used the machine's seed, but one of them drew more random numbers before this pick." in seeded
     unseeded = mr.summary(mr.divergence(mine, g, film6, _seeded(g, 12345)))
-    assert "The replay did not draw from the machine's seed, so" in unseeded
+    assert "The replay did not use the machine's seed. From there" in unseeded
     old = mr.summary(mr.divergence(mine, _seeded(g, None), film6, _seeded(g, None)))
-    assert "(the machine's card is older than the seed in its logs)" in old
+    assert "The machine's card is too old to record its random seed, so the replay could not use it." in old
 
 
 def test_only_a_numbered_clip_counts_as_a_pick(tmp_path):

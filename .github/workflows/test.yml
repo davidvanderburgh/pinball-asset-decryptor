@@ -61,7 +61,9 @@ jobs:
     # By late 2026-11 healthy macOS legs took 33-44 minutes and a slow
     # runner passed the 45-minute cap at 98%, on code that had just passed
     # in 23 minutes with only the version string changed (PAD-1638).
-    timeout-minutes: 60
+    # By 2026-12 macOS legs took 39-57 minutes and slow runners passed the
+    # 60-minute cap at 98% twice, nothing stuck (PAD-1830).
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       # PAD-1700: the macOS leg runs on pull requests, manual runs and a

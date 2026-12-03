@@ -8936,18 +8936,39 @@ int pm_scoop_lit(int on)
 
 int pm_scoop_lit_held(void) { return lit_held && scoop.until && lit_by && lit_by == current; }
 
+/* PAD-1855 (from PAD-1844: "the older Spike 2 titles' rules have no per-shot handler to filter, so their own scoop
+ * awards still come first"): the game's own scoop award runs INSIDE its handler's settled event (the game's own hold:
+ * Godzilla's battle selection screen, James Bond's ~5 s keep), so a hold of ours placed after it came too late for a
+ * mode lit there. When a mode of ours waits for this ball (lit at the scoop, or begun and waiting for a ball held; one
+ * ball in play, nothing of ours holding it otherwise), the ball is held for it FIRST and the game's handler runs once
+ * its play is over: whatever the game does at the scoop (an award, a lock, its own keep) then happens as ever, on this
+ * same ball, after ours. Every title with a scoop hold, plain C or not; the PAD-1822 shot filter still keeps a rule's
+ * award that starts as the ball goes in (before it settles) off this ball. */
+static int scoop_ours_first(void)
+{
+    return pm_in_game() && !sg_owner && pm_balls_in_play() < 2 && (lit_waits() || sg_waits())
+        && !(scoop.hold_ms && any_ours()) && !(!running && finish_on());
+}
+
 static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
 {
     int held_sg = 0;                        /* PAD-1656: a screen game held it */
-    unsigned r, e;
-    unsigned long t0;
+    int first;                              /* PAD-1855: held for ours before the game's handler runs */
+    unsigned r = 0, e;
+    unsigned long t0, tg;
     const char *why;
     if (scoop.log && scoop.logged < 64)     /* for whoever finds a title's "settled" event: what the game hands it */
         say("scoop: the handler's call %u: event %u, args %u %u %u%s", ++scoop.logged, ev, a1, a2, a3,
             running ? " (a mode runs)" : "");
     pick_at = 0;
-    r = scoop.orig(ev, a1, a2, a3);
     e = scoop.event_arg == 1 ? a1 : scoop.event_arg == 2 ? a2 : scoop.event_arg == 3 ? a3 : ev;
+    first = e == scoop.event && scoop_ours_first();
+    if (!first) {
+        tg = pm_ms();
+        r = scoop.orig(ev, a1, a2, a3);
+        if (scoop.log && scoop.logged <= 64 && e == scoop.event)
+            say("scoop: the game's handler kept the settled ball %lu ms", pm_ms() - tg);
+    }
     if (e != scoop.event || !pm_in_game()) return r;
     if (pick_at) {                          /* PAD-707: a pick a mode took on the screen: its intro first */
         unsigned long tc = pm_ms(), started = 0;
@@ -8966,7 +8987,7 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
         && !sg_waits() && !lit_waits())                         /* PAD-1656: or a screen game; PAD-1785: or one waiting;
                                                                  * PAD-1801: or a mode lit to start here */
-        return r;
+        return first ? scoop.orig(ev, a1, a2, a3) : r;
     t0 = pm_ms();
     lit_held = !sg_owner && !sg_waits() && lit_waits();
     scoop.until = t0 + (any_ours() && !lit_held ? scoop.hold_ms : SCOOP_MAX_MS);
@@ -8974,7 +8995,8 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
     else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
-    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here", lit_by->name ? lit_by->name : "a mode");
+    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here%s", lit_by->name ? lit_by->name : "a mode",
+                           first ? " (first: the game's own scoop handling waits for its play)" : "");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
@@ -8992,10 +9014,17 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         : lit_held ? "the lit mode did not begin"
         : pm_ms() - t0 >= SCOOP_MAX_MS ? "the most a ball is held" : any_ours() ? "its time ran out"
         : fin.seen ? "the mode's finish is over" : "the mode ended";
-    say("scoop: let go after %lu ms (%s) - the game kicks it out", pm_ms() - t0, why);
+    say("scoop: let go after %lu ms (%s) - %s", pm_ms() - t0, why,
+        first ? "the game's own scoop handling (its award, its keep) runs now, then it kicks the ball out"
+              : "the game kicks it out");
     scoop.until = 0;
     scoop.release = 0;
     lit_held = 0;
+    if (first) {                            /* PAD-1855: the game's own, after ours */
+        tg = pm_ms();
+        r = scoop.orig(ev, a1, a2, a3);
+        say("scoop: the game's own scoop handling took %lu ms after ours", pm_ms() - tg);
+    }
     return r;
 }
 

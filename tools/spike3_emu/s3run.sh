@@ -344,6 +344,22 @@ if [ "$BRIDGE" = 1 ]; then
     else
         RENV=(-u DISPLAY -u WAYLAND_DISPLAY EGL_PLATFORM=surfaceless)
     fi
+    # WHICH GPU (PAD-1881). Mesa's d3d12 renders on DXCore's adapter 0, and on a
+    # machine with an integrated GPU as well as a discrete one that is often the
+    # integrated one: on David's 9800X3D + RTX 5090 every Spike 3 run rendered on
+    # the Radeon iGPU, which draws on system RAM - the same RAM qemu runs the game
+    # out of - and the game stalled and fell behind. Spike 2's watch.sh has picked
+    # the fast GPU since PAD-258; this is the same gpupick.py (it prints nothing
+    # with one adapter or no DXCore, leaving Mesa's choice). A caller's
+    # PAD_GL_ADAPTER wins; PAD_GL_ADAPTER=default keeps Mesa's own pick.
+    if [ -z "${PAD_GL_ADAPTER:-}" ] && [ "${GALLIUM_DRIVER:-d3d12}" = d3d12 ]; then
+        PAD_GL_ADAPTER=$(python3 "$S/../spike2_emu/gpupick.py" 2>/dev/null)
+    fi
+    [ "${PAD_GL_ADAPTER:-}" = default ] && PAD_GL_ADAPTER=
+    if [ -n "${PAD_GL_ADAPTER:-}" ]; then
+        RENV+=(MESA_D3D12_DEFAULT_ADAPTER_NAME="$PAD_GL_ADAPTER")
+        echo "[s3run] rendering on the $PAD_GL_ADAPTER"
+    fi
     "${AS_USER[@]}" env "${RENV[@]}" GALLIUM_DRIVER=${GALLIUM_DRIVER:-d3d12} \
         PAD_GL_W=${PAD_S3_W:-1920} PAD_GL_H=${PAD_S3_H:-1080} PAD_GL_DUMP="$SD/frames" \
         PAD_GL_FRAME_EVERY=${PAD_GL_FRAME_EVERY:-30} PAD_GL_MAX_FRAMES=${PAD_GL_MAX_FRAMES:-$MAXFR} \
@@ -352,7 +368,10 @@ if [ "$BRIDGE" = 1 ]; then
     HOSTPID=$!
     for i in $(seq 1 100); do [ -s "$SD/padgl.ring" ] && break; sleep 0.1; done
     [ -s "$SD/padgl.ring" ] || { echo "[s3run] padglhost made no ring:"; tail -5 "$SD/padglhost.log"; kill -9 $HOSTPID; exit 1; }
-    echo "[s3run] renderer up: $(grep -a -m2 -E "GL_RENDERER|renderer|GL " "$SD/padglhost.log" | tr '\n' ' ')"
+    # the GPU it really got: padglhost prints "[padglhost] <renderer> | <GL version>"
+    # once its context is up, which can be a moment after the ring appears
+    for i in $(seq 1 30); do grep -aq ' | OpenGL' "$SD/padglhost.log" && break; sleep 0.1; done
+    echo "[s3run] renderer up: $(grep -a -m1 ' | OpenGL' "$SD/padglhost.log" | sed 's/^\[padglhost\] //')"
 fi
 
 # --bus: the node bus side of the CPU board (stage 4). Two host stand-ins, one
@@ -856,8 +875,16 @@ game_alive() {
     if [ -n "$INNERPID" ]; then kill -0 "$INNERPID" 2>/dev/null
     else [ -n "$GPID" ] && kill -0 "$GPID" 2>/dev/null; fi
 }
+# NOT A JOB WHEN IT IS KILLED (PAD-1881): bash reports a job that dies of a signal
+# as "line N: PID Killed <the job's whole command>", and the game's command is
+# unshare with the ~300-line INNER here-document above - all of it landed in the
+# Emulate tab's log at every Stop. disown first: bash still reaps it, says nothing.
+quiet_kill() {  # quiet_kill SIGNAL PID... (a negative PID is that process group)
+    local sig=$1 p; shift
+    for p in "$@"; do disown "${p#-}" 2>/dev/null; kill "$sig" -- "$p" 2>/dev/null; done
+}
 end_game() {
-    [ -n "$INNERPID" ] && kill -KILL "$INNERPID" 2>/dev/null
+    [ -n "$INNERPID" ] && { GAME_KILLED=1; quiet_kill -KILL "$INNERPID"; }
     [ -n "$GPID" ] && kill -KILL "$GPID" 2>/dev/null
 }
 serve_load() {
@@ -912,7 +939,8 @@ done
 trap - TERM INT HUP
 type rigboard_clear >/dev/null 2>&1 && rigboard_clear spike3 "$SLOT"
 if [ -n "$INNERPID" ]; then
-    wait "$INNERPID" 2>/dev/null; RC=$?
+    # ended by the cap or a Stop: killed (end_game), no longer this shell's to wait for
+    if [ "${GAME_KILLED:-0}" = 1 ]; then RC=137; else wait "$INNERPID" 2>/dev/null; RC=$?; fi
 else
     RC=0
 fi
@@ -921,7 +949,7 @@ if [ "$PIVOT" = 1 ] || [ -n "$GPID" ]; then
     [ "$RC" -ge 128 ] && grep -h -m3 -E "Assertion|uncaught target signal" "$SD/game.err" 2>/dev/null | sed 's/^/[s3run]   /'
 fi
 if [ -n "$BUSPIDS" ]; then
-    kill $BUSPIDS 2>/dev/null; sleep 0.5; kill -9 $BUSPIDS 2>/dev/null
+    quiet_kill -TERM $BUSPIDS; sleep 0.5; quiet_kill -9 $BUSPIDS
     rm -f "$SD/dump/padled"      # gone = the run ended: the playfield window closes
     echo "[s3run] node bus: spi $(grep -c xfer "$SD/spi.log" 2>/dev/null) transfers; bridge: $(grep -c "^# \[node\].*claims" "$SD/bridge.log" 2>/dev/null) node boards identified ($SD/bridge.log)"
 fi
@@ -929,13 +957,13 @@ if [ -n "$AUDPID" ]; then
     # by name too: run as the desktop user (runuser ... setsid) the player is
     # in a session of its own, which $AUDPID's group is not - it outlived the
     # run and the Emulate tab took it for one still up (PAD-1090)
-    kill -TERM -"$AUDPID" 2>/dev/null; pkill -TERM -f "$SD/audio/" 2>/dev/null     # the player and its padrelay.py
-    sleep 0.5; kill -9 -"$AUDPID" 2>/dev/null; pkill -9 -f "$SD/audio/" 2>/dev/null
+    quiet_kill -TERM -"$AUDPID"; pkill -TERM -f "$SD/audio/" 2>/dev/null     # the player and its padrelay.py
+    sleep 0.5; quiet_kill -9 -"$AUDPID"; pkill -9 -f "$SD/audio/" 2>/dev/null
     grep -a "\[s3alsa\] playing\|closed:" "$SD/game.err" | tail -2 | sed 's/^/[s3run]   sound: /'
 fi
 if [ -n "$HOSTPID" ]; then
-    kill -INT -"$HOSTPID" 2>/dev/null; pkill -INT -f "padglhost $SD/padgl.ring" 2>/dev/null
-    sleep 1; kill -9 -"$HOSTPID" 2>/dev/null; pkill -9 -f "padglhost $SD/padgl.ring" 2>/dev/null
+    quiet_kill -INT -"$HOSTPID"; pkill -INT -f "padglhost $SD/padgl.ring" 2>/dev/null
+    sleep 1; quiet_kill -9 -"$HOSTPID"; pkill -9 -f "padglhost $SD/padgl.ring" 2>/dev/null
     echo "[s3run] frames dumped: $(ls "$SD/frames" | wc -l) ($SD/frames)"
     grep -a -E "ops:|UNKNOWN|FAILED|PRESENTTEX|error" "$SD/padglhost.log" | tail -6 | sed 's/^/[s3run]   host: /'
 fi

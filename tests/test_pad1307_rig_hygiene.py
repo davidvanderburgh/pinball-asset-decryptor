@@ -120,8 +120,10 @@ def _wsl(script: str, tmp_path, *args, user=None):
 
 def _bof_gl_block():
     t = BOF_RUN.read_text(encoding="utf-8")
-    return t[t.index('GL_ENV=""'):t.index('echo "renderer=')] + \
-        'echo "renderer=${GL_ENV:-mesa-default}"\n'
+    return t[t.index('GL_ENV=()'):t.index('echo "renderer=')] + \
+        'echo "renderer=${GL_ENV[*]:-mesa-default}"\n' + \
+        'env -i "${GL_ENV[@]}" /usr/bin/printenv MESA_D3D12_DEFAULT_ADAPTER_NAME' + \
+        ' | sed "s/^/adapter=/"\n'
 
 
 @needs_runtime
@@ -131,6 +133,9 @@ def _bof_gl_block():
     ("VISIBLE=1 GALLIUM_DRIVER=llvmpipe", "renderer=GALLIUM_DRIVER=llvmpipe"),
     ("VISIBLE=1 PAD_GL_DRIVER=mesa", "renderer=mesa-default"),
     ("VISIBLE=1 PAD_GL_ADAPTER=NVIDIA", "MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA"),
+    # PAD-1881: the name gpupick.py prints has spaces; split, env -i ran "GeForce"
+    ("VISIBLE=1 PAD_GL_ADAPTER='NVIDIA GeForce RTX 5090'",
+     "adapter=NVIDIA GeForce RTX 5090"),
 ])
 def test_bof_visible_run_picks_d3d12(tmp_path, env, want):
     tools = "/tmp/pad1307_%s" % uuid.uuid4().hex[:6]

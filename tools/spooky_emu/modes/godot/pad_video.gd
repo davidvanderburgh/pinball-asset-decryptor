@@ -409,9 +409,14 @@ func _total(paid: int, word: String) -> void:
 	player.visible = false
 	bed.stop()
 	var vs := get_viewport().get_visible_rect().size
-	var y0 := vs.y * 0.32
-	var bh := vs.y * 0.36
-	var e := maxf(2.0, vs.y * 0.006)
+	# whole screen pixels: the viewport is stretched to the screen, and a rect on a part pixel draws its two
+	# triangles a row apart (an edge stepped a row at 1280x720 on 1920x1080)
+	var k := float(DisplayServer.window_get_size().y) / vs.y if vs.y > 0.0 else 1.0
+	if k <= 0.0:
+		k = 1.0
+	var y0 := roundf(vs.y * 0.32 * k) / k
+	var e := maxf(1.0, roundf(vs.y * 0.006 * k)) / k
+	var bh := roundf(vs.y * 0.36 * k) / k
 	tot_box = Control.new()
 	tot_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE

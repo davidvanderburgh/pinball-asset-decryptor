@@ -231,8 +231,10 @@ class MachineReplayMixin:
 
     # ---- the zip and the game ---------------------------------------------------------------
     @rpc
-    def mreplay_pick(self, path=None):
-        """Ask for the logs (*path*: these, without asking)."""
+    def mreplay_pick(self, path=None, started=None):
+        """Ask for the logs (*path*: these, without asking). *started*: the unix start of the game to pick first
+        (PAD-1792: the Network tab's Game timeline hands one game over), else the latest."""
+        self._mr_want = started
         path = path or self._mr_ask()
         if not path:
             return ""
@@ -261,7 +263,13 @@ class MachineReplayMixin:
         games = [dict(i=g.index, label=g.label()) for g in (logs.games if logs else [])]
         self._mr_push(games=games, why=why, busy=False)
         if games:
-            self.mreplay_select(games[-1]["i"])        # the latest game: most often the one asked about
+            pick = games[-1]["i"]                       # the latest game: most often the one asked about
+            want = getattr(self, "_mr_want", None)
+            if want and logs is not None:
+                near = [g for g in logs.games if abs((g.started or 0) - want) <= 3]
+                if near:
+                    pick = near[0].index
+            self.mreplay_select(pick)
 
     def _mr_game(self):
         logs, sel = self._mr_logs, self._mr["sel"]

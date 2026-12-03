@@ -181,7 +181,7 @@ int main(void)
     assert "stock_any_what[0]" in _lift(src, "const char *pm_stock_mode_what(")
     for port in ("godzilla_le-1.16", "godzilla_pro-1.16", "godzilla_pro-1.15"):
         text = open(os.path.join(PORTS, port + ".port"), encoding="utf-8").read()
-        assert re.search(r"^text stock_any_beside\s+Tesla Strike\s*$", text, re.M), port
+        assert re.search(r"^text stock_any_beside\s+Tesla Strike, Hedorah\s*$", text, re.M), port   # PAD-1834
         assert re.search(r"^rule 23\s+0x[0-9a-f]+ Tesla Strike\s*$", text, re.M), port
 
 

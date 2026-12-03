@@ -544,6 +544,18 @@ def coop_music_mode(mode):
     return 2 + (int(mode) - COOP_MM_BASE) // COOP_MM_STRIDE if _is_coop_mm(mode) else 1
 
 
+def only_in_music_mode(mode):
+    """PAD-1834: the one music mode (2..:data:`MAX_MODES`) a sound built under *mode* plays in, or None when it
+    can play in any of them. A music mode's own file, its files in turn and its co-op sounds play only while that
+    mode is picked, so two of them for different modes never play at the same time."""
+    m = int(mode)
+    if is_mode_turn(m):
+        m = mode_turn_of(m)[0]
+    elif _is_coop_mm(m):
+        m = coop_music_mode(m)
+    return m if 2 <= m <= MAX_MODES else None
+
+
 def is_intro(mode):
     """The co-op intro's sound, or (PAD-1123) a co-op character's once picked, or (PAD-1317) the awards ceremony's
     music, or (PAD-1611) the character select's: the sounds on the co-op intro's carrier (PAD-1637: in any music

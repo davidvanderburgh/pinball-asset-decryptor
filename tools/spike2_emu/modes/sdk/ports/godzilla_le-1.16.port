@@ -205,7 +205,10 @@ data stock_mode_manager       0x007b0ce4
 # Tesla Strike (rule 23, started by the powerlines, over when its lit arrows are made or the ball ends) runs beside the
 # game's own battles and multiballs, so it is not "one of the game's modes running" for ours (the rule lines below name
 # it; MODE_SDK.md "The game's own modes")
-text stock_any_beside        Tesla Strike
+# PAD-1834 (David's Godzilla, 2026-12-02: a battle picked on the selection screen ended Hedorah - "Hedorah should
+# always be going"): Hedorah (rule 25, an ally of the player's) runs beside ours too - ours neither wait for it nor
+# end when it begins, and a pick does not end it
+text stock_any_beside        Tesla Strike, Hedorah
 
 # ---- events (item 147): MODE_SDK.md, Events ----------------------------------------------------
 # The ids are Pro 1.15's, and every function that dispatches them has the same shape here
@@ -942,6 +945,10 @@ switch 59   0x4000000000000000 Right flipper button
 # shot) and the top of the Mecha lane, beside Mechagodzilla (Minilla's)
 switch 53   0x0100000000000000 Right scoop
 switch 50   0x0200000000000000 Mecha exit top
+# PAD-1834 (David's Godzilla, 2026-12-02): a ball running the Mecha lane closes Mecha Exit Top, then this switch
+# 0.2 s later, and the game sends only 0x1 then - its own Mecha exit bottom shot comes only for this switch alone.
+# So it is the Mecha exit bottom shot here too; the runtime sends it once when the game's dispatch does as well
+switch 51   0x0000010000000000 Mecha exit bottom
 # PAD-416: the trough's six positions as one shot, "Trough". A ball draining home closes one of them (and the stack
 # rolling down after an eject closes the next), so a mode that keeps a ball save of its own knows the moment its ball
 # drained - the framework's count of the balls in play does not move while the save serves it back (measured: it

@@ -242,7 +242,8 @@ def kept(mid):
         local = _local(mid)
         names = {n for n, _ in local.values()}
         idx = _index(mid)
-        stale = [n for n in names if n not in idx or idx[n].get("size") != local[n.rsplit(".", 1)[0]][1]]
+        stale = [n for n in names if n not in idx or idx[n].get("size") != local[n.rsplit(".", 1)[0]][1]
+                 or idx[n].get("v") != flight_record.SUMMARY_VERSION]
         gone = [n for n in idx if n not in names]
         if stale or gone:
             for n in gone:

@@ -20,7 +20,10 @@ collections, objects added and taken out all stay) with N's work put in:
     the script                      a three-way merge (merge_text): the
                                     player's changes to the script the
                                     patch wrote beside E, and N's to it;
-                                    where both changed the same lines, N's
+                                    where both changed the same lines, N's;
+                                    N's whole when E's script lacks PAD
+                                    lines the script beside it has (E came
+                                    from an older patch, PAD-1868)
     an object O has, N left as O    E's (the player's, edited or not)
     an object O has, N changed      E's with the fields N changed set to
                                     N's; if the patch changed its shape
@@ -29,7 +32,15 @@ collections, objects added and taken out all stay) with N's work put in:
     an object only N has            N's (PAD's own: a bulb, a trigger;
                                     an older patch's copy of it in E is
                                     replaced)
-    an object only E has            E's (the player added it)
+    an object only E has            E's (the player added it), unless an
+                                    older patch added it (PAD-1868: the
+                                    patch record lists it, or with no
+                                    record its name starts with Pad):
+                                    then it goes, the new patch no longer
+                                    adding it (the TMNT LE glider)
+    an object E has as PAD wrote it N's (the patch record's fingerprint of
+                                    the last patch's copy says the player
+                                    never touched it)
     an object E took out            stays out, unless N's script names it
                                     and E's script did not (then it is put
                                     back: the new script needs it)
@@ -43,6 +54,7 @@ caller then just uses the fresh patch, as before.
         says what the player changed, and with <out.vpx> writes the merge
 """
 import difflib
+import hashlib
 import os
 import re
 import struct
@@ -82,6 +94,26 @@ def _named(items):
             key = "%s#%d" % (name, k)
         out[key] = (i, data)
     return out
+
+
+def fingerprint(data):
+    return hashlib.sha1(data).hexdigest()
+
+
+def fingerprints(path):
+    """{lower name: sha1} of a patch's objects as it wrote them: kept in the
+    patch record, so the next Patch again knows which of the player's
+    objects are still PAD's own, untouched (PAD-1868)."""
+    t = vpxfile.VpxTable(path)
+    try:
+        return {k: fingerprint(d) for k, (_, d) in _named(t.items).items()}
+    finally:
+        t.ole.close()
+
+
+def _pad_lines(script):
+    """The marker comments a patch writes into the script ("' PAD: ...")."""
+    return {ln.strip() for ln in script.splitlines() if ln.lstrip().startswith("' PAD")}
 
 
 def _units(data):
@@ -191,27 +223,37 @@ def _words(script):
     return set(re.findall(r"[a-z_][a-z0-9_]*", script.lower()))
 
 
-def plan(original, edited, fresh, base_script=None):
+def plan(original, edited, fresh, base_script=None, base_items=None):
     """What a merge does: {"items": [stream bytes, in order], "sounds":
     {index: bytes}, "script": N's, "edits": what the player changed (the
     lines the caller reports; empty when nothing), "notes": PAD changes that
     went over one of theirs}. `base_script`: the script the patch that
     made E wrote beside it (`<name> (PAD).script.vbs`): with it the player's
     own script changes are merged in (merge_text); without it they cannot be
-    told from an older patch's, and N's script is taken whole."""
+    told from an older patch's, and N's script is taken whole. `base_items`:
+    the fingerprints of the objects that patch wrote (fingerprints(), kept
+    in the patch record), or None for a table patched before PAD-1868."""
     O, E, N = (vpxfile.VpxTable(p) for p in (original, edited, fresh))
     try:
         oi, ei, ni = _named(O.items), _named(E.items), _named(N.items)
         script_n, script_e = N.script(), E.script()
         script, clashes, script_edits = script_n, [], None
+        # PAD-1868: a table from an older patch than the script beside it
+        # (an old copy put back) lacks that script's PAD lines; merged against
+        # it, those older lines would look like the player's and win over N's
+        stale = base_script is not None and bool(_pad_lines(base_script) - _pad_lines(script_e))
+        if stale:                       # and the patch record is that script's patch's
+            base_script, base_items = None, None
         if base_script is not None and _norm(base_script) != _norm(script_e):
             script, clashes = merge_text(base_script, script_e, script_n)
             script_edits = len(_hunks(base_script.splitlines(True), script_e.splitlines(True), ""))
         words_n, words_e = _words(script_n), _words(script_e)
         items, notes, ours_kept = [], [], []
-        added, changed, removed, back = [], [], [], []
+        added, changed, removed, back, dropped = [], [], [], [], []
         for key, (_, e) in ei.items():
-            if key in ni and key in oi:
+            if base_items and base_items.get(key) == fingerprint(e) and key in ni:
+                items.append(ni[key][1])    # PAD's as it wrote it: the new one
+            elif key in ni and key in oi:
                 o, n = oi[key][1], ni[key][1]
                 if e != o and o == n:
                     changed.append(key)
@@ -223,6 +265,9 @@ def plan(original, edited, fresh, base_script=None):
                 items.append(got)
             elif key in ni:                 # PAD's own object, from an older patch
                 items.append(ni[key][1])
+            elif key not in oi and (key in base_items if base_items is not None
+                                    else key.startswith("pad")):
+                dropped.append(key)         # an older patch's own; this one has none
             else:                           # theirs alone: added (or renamed)
                 if key not in oi:
                     added.append(key)
@@ -275,14 +320,18 @@ def plan(original, edited, fresh, base_script=None):
                 _few(back), "it" if len(back) == 1 else "them")
         else:
             notes_back = ""
-        if edits and base_script is None and _norm(script_e) != _norm(script_n):
+        if edits and stale and _norm(script_e) != _norm(script_n):
+            notes_script = ("your own script changes, if any, were not kept: the table came "
+                            "from an older PAD patch than the script beside it")
+        elif edits and base_script is None and _norm(script_e) != _norm(script_n):
             notes_script = ("your own script changes, if any, were not kept: there was no "
                             "script beside the table to tell them from PAD's")
         else:
             notes_script = ""
         return {"items": items, "sounds": sounds, "script": script, "edits": edits,
                 "clashes": clashes, "ours_kept": ours_kept, "no_base": notes_script,
-                "replaced": notes, "back": notes_back, "item_count": len(items),
+                "replaced": notes, "back": notes_back, "dropped": dropped,
+                "item_count": len(items),
                 "e_items": len(E.items)}
     finally:
         for t in (O, E, N):
@@ -302,10 +351,13 @@ def write(edited, out, p):
     """Write the merge `p` (plan()) of `edited` to `out`, re-signed."""
     table = vpxfile.VpxTable(edited)
     gd = vpxfile.with_item_count(vpxfile.with_script(table.gamedata, p["script"]), p["item_count"])
+    n_e = len(table.items)
     table.ole.close()
     streams = {"GameItem%d" % i: d for i, d in enumerate(p["items"])}
     streams.update({"Sound%d" % i: d for i, d in p["sounds"].items()})
-    vpxfile.write_patched(edited, out, gamedata=gd, streams=streams)
+    # fewer objects than E's when an older patch's own were taken out (PAD-1868)
+    drop = ["GameItem%d" % i for i in range(len(p["items"]), n_e)]
+    vpxfile.write_patched(edited, out, gamedata=gd, streams=streams, drop=drop)
     return vpxfile.VpxTable(out)
 
 
@@ -325,6 +377,9 @@ def report(p):
         lines.append("  " + p["no_base"])
     if p["back"]:
         lines.append("  " + p["back"])
+    if p["dropped"]:
+        lines.append("  took out %s: an older PAD patch added %s, and this one no longer does"
+                     % (_few(p["dropped"]), "it" if len(p["dropped"]) == 1 else "them"))
     return lines
 
 

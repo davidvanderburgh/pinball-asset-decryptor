@@ -266,3 +266,87 @@ def test_same_download_reads_the_patch_record(three, tmp_path):
     other = tmp_path / "other.vpx"
     _table(other, [_item("Wall%d" % i) for i in range(4)], BASE)
     assert not padvpx.same_download(str(other), str(o))
+
+
+# ----------------------------------- PAD-1868: an older patch's own work ----
+# Mike's TMNT: Patch again kept the LE glider (PadGlider, objects an older
+# patch added that the new one no longer does) and, on an old copy put back,
+# the turtle sign as that older patch had it, all as if they were his edits.
+
+@pytest.fixture
+def older(tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("writes through Windows structured storage")
+    o, e, n = (tmp_path / "orig.vpx", tmp_path / "t (PAD).vpx", tmp_path / "fresh.vpx")
+    old_script = BASE + "' PAD: the glider steers\r\nSub PadGliderLeft(e) : End Sub\r\n"
+    new_script = BASE + "' PAD: each turtle's square lights\r\n"
+    _table(o, [_item("Ramp1"), _item("Flash7")], BASE)
+    # an older patch: the glider, a turtle bulb, Flash7 recoloured; the player's own light
+    _table(e, [_item("Ramp1"), _item("Flash7", colour=5), _item("PadGlider"),
+               _item("PadGliderTimer", kind=3), _item("PadTurtleLeo"), _item("MyGI")], old_script)
+    # the patch now: no glider, no turtle bulb, Flash7 recoloured its new way
+    _table(n, [_item("Ramp1"), _item("Flash7", colour=9)], new_script)
+    return o, e, n, old_script, new_script
+
+
+def _keys(p):
+    return [vpxfile.VpxTable.item_info(d)[1] for d in p["items"]]
+
+
+def test_an_older_patchs_pad_objects_go_without_a_record(older):
+    o, e, n, old_script, _ = older
+    p = vpxmerge.plan(str(o), str(e), str(n), base_script=old_script)
+    assert _keys(p) == ["Ramp1", "Flash7", "MyGI"]
+    assert sorted(p["dropped"]) == ["padglider", "padglidertimer", "padturtleleo"]
+    said = "\n".join(vpxmerge.report(p))
+    assert "took out padglider, padglidertimer, padturtleleo: an older PAD patch added them" in said
+    assert "1 object(s) added: mygi" in said
+
+
+def test_the_patch_record_says_which_objects_were_pads(older):
+    o, e, n, old_script, _ = older
+    t = vpxfile.VpxTable(str(e))
+    made = {k: vpxmerge.fingerprint(d) for k, (_, d) in vpxmerge._named(t.items).items()
+            if k != "mygi" and k != "padturtleleo"}
+    t.ole.close()
+    p = vpxmerge.plan(str(o), str(e), str(n), base_script=old_script, base_items=made)
+    # listed: dropped; a Pad-named object the record lacks is the player's
+    assert _keys(p) == ["Ramp1", "Flash7", "PadTurtleLeo", "MyGI"]
+    # Flash7 as the last patch wrote it: the new patch's, not kept as an edit
+    assert p["items"][1] == _item("Flash7", colour=9)
+    assert p["ours_kept"] == []
+
+
+def test_an_old_copys_script_takes_pads_new_one_whole(older, tmp_path):
+    o, e, n, _, new_script = older
+    # the script beside the table is a newer patch's than the table's own
+    p = vpxmerge.plan(str(o), str(e), str(n), base_script=new_script)
+    assert p["script"] == vpxfile.VpxTable(str(n)).script()
+    assert "came from an older PAD patch" in p["no_base"]
+    # and without the stale-script check the old glider lines would have won
+    t = vpxfile.VpxTable(str(e))
+    assert "PadGliderLeft" in t.script()
+    t.ole.close()
+    assert "PadGliderLeft" not in p["script"]
+
+
+def test_patch_again_reads_the_record_the_last_patch_wrote(older, tmp_path):
+    padvpx = pytest.importorskip("padvpx")
+    o, e, n, old_script, _ = older
+    tables, work = tmp_path / "tables", tmp_path / "work"
+    tables.mkdir()
+    work.mkdir()
+    out, fresh = tables / "t (PAD).vpx", work / "t (PAD).vpx"
+    os.replace(str(e), str(out))
+    (tables / "t (PAD).script.vbs").write_bytes(old_script.encode("utf-8"))
+    made = vpxmerge.fingerprints(str(out))
+    del made["mygi"]
+    padvpx.remember_patch(str(out), str(o), "TMNT", made)
+    assert json.load(open(padvpx.patch_record_path(str(out)), encoding="utf-8"))["items"] == made
+    os.replace(str(n), str(fresh))
+    padvpx.keep_edits(str(o), str(out), str(fresh), str(work))
+    names, t = _names(out)
+    assert names == ["Ramp1", "Flash7", "MyGI"]
+    t = vpxfile.VpxTable(str(out))
+    assert t.items[1] == _item("Flash7", colour=9)
+    t.ole.close()

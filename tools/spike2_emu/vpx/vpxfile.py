@@ -326,10 +326,11 @@ def set_fields(data, fields):
     return bytes(out)
 
 
-def write_patched(src, dst, gamedata=None, new_items=(), script=None, streams=None):
+def write_patched(src, dst, gamedata=None, new_items=(), script=None, streams=None, drop=()):
     """Copy `src` to `dst`, then replace GameData (optionally with a new
     script), append `new_items` (GameItem streams), replace `streams`
-    ({name under GameStg: bytes}, unhashed ones such as Sound<n>) and re-sign."""
+    ({name under GameStg: bytes}, unhashed ones such as Sound<n>), take out
+    the streams named in `drop` and re-sign."""
     import pythoncom
     from win32com import storagecon as sc
     table = VpxTable(src)
@@ -352,6 +353,8 @@ def write_patched(src, dst, gamedata=None, new_items=(), script=None, streams=No
         stm = stg.CreateStream(name, cmode, 0, 0)
         stm.Write(data)
         stm.Commit(0)
+    for name in drop:
+        stg.DestroyElement(name)
     stg.Commit(0)
     root.Commit(0)
     return mac

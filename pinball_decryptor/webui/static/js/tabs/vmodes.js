@@ -13,6 +13,7 @@ import { PixelEditor } from "./pixel_edit.js";
 import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
 import { SoundCard } from "./vmodes_sound.js";
+import { RecordedGamesList } from "./recorded_games.js";
 import { StarterCards, LookSwitch, useStarters, useStarterLook } from "./modes_new.js";
 
 export const css = true;
@@ -752,7 +753,11 @@ export default function VideoModesTab() {
       ${sel ? html`<${SpriteInspector} p=${sel} running=${s.running} />` : null}
       <${Backgrounds} s=${s} />
       <${SoundCard} s=${s} />
-      <${Pack} s=${s} />` : null}
+      <${Pack} s=${s} />
+      ${s.place ? null : html`<${Card} title="Recorded games" cls="vm-recorded"
+        sub="Games your machine recorded that this video mode was played in. Open one to see it on a timeline with the switches and coils.">
+        <${RecordedGamesList} ns="vmodes" arg=${s.slug} />
+      <//>`}` : null}
     ${s.draft ? html`<${ImportDialog} d=${s.draft} kinds=${s.kinds || []} />` : null}
   </div>`;
 }

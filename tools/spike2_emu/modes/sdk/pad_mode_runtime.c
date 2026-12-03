@@ -7224,9 +7224,34 @@ int pm_block_game_modes(int on)
  * that is not lit and a scoop with no battle lit, so the scoop kicks the ball out as it always does
  * then. Nothing of the handler is skipped and nothing else it sees changes; a battle lit before the mode
  * stays lit for after it. */
+static int lit_takes_scoop(void);            /* PAD-1822: the scoop section */
+
+/* PAD-1822 (from PAD-1801's rig proof: "the game's own scoop award (e.g. a lit battle) runs before ours; the video
+ * mode then waits for the next scoop"): a video mode lit at the scoop (pm_scoop_lit) takes the next ball that lands
+ * there. The game's rules hear the scoop as a shot when the ball goes in, before it settles, and a lit battle opens
+ * its BATTLE SELECTION screen from that shot (a power-up, an ally or a Mecha spot theirs). So while a mode is lit
+ * there, the battle rule and every rule the port names (block_rule_<n>) are shown that shot without the scoop's bits
+ * (`value scoop_shot_lo` / `scoop_shot_hi`), as PAD-347 does while a mode blocks: the ball settles with nothing of the
+ * game's waiting for it, is held for the lit mode, and its play begins. Whatever the game had lit at the scoop stays
+ * lit, for the next ball there after the play. A port without the values is as before: the game's award first. */
+static int scoop_shot_ours(pm_reg *r)
+{
+    static unsigned long said_at;
+    unsigned lo = (unsigned)pm_port_value("scoop_shot_lo", 0), hi = (unsigned)pm_port_value("scoop_shot_hi", 0);
+    if (!(lo | hi) || !(r[2] & lo || r[3] & hi) || !pm_in_game() || !lit_takes_scoop()) return 0;
+    if (!said_at || pm_ms() - said_at > 1000ul)      /* every rule hears the one shot: one line for it */
+        say("scoop: the game's rules did not hear the scoop shot - a video mode is lit there and takes this ball (an "
+            "award of the game's lit at the scoop stays lit for the next one)");
+    said_at = pm_ms() | 1;
+    r[2] &= ~lo;
+    r[3] &= ~hi;
+    return 1;
+}
+
 static void on_battle_shots(pm_reg *r)
 {
     unsigned lo = (unsigned)pm_port_value("block_battle_lo", 0), hi = (unsigned)pm_port_value("block_battle_hi", 0);
+    scoop_shot_ours(r);                          /* PAD-1822 */
     if (!block_live() || !pm_in_game()) return;
     if (!(r[2] & lo) && !(r[3] & hi)) return;
     if (block_battle_said++ < 20)
@@ -7251,6 +7276,7 @@ static void on_rule_shots(pm_reg *r, unsigned n)
     char key[28];
     unsigned lo, hi;
     const char *nm;
+    if (n < BLOCK_RULES) scoop_shot_ours(r);    /* PAD-1822 */
     if (n >= BLOCK_RULES || !block_live() || !pm_in_game()) return;
     if (block_rules_keep & (1u << n)) return;    /* PAD-398: the mode keeps this one counting */
     pm_snprintf(key, sizeof key, "block_rule_lo_%u", n);
@@ -8884,6 +8910,8 @@ static const struct pm_mode *lit_by;
 static unsigned long lit_at;
 static int lit_held;                        /* the ball in the scoop now is held for the lit mode */
 static int lit_waits(void) { return lit_by && pm_in_game() && pm_ms() - lit_at < LIT_FRESH_MS; }
+/* PAD-1822: the ball going into the scoop now is the lit mode's (no screen game has it, one ball in play) */
+static int lit_takes_scoop(void) { return lit_waits() && !sg_owner && !sg_waits() && pm_balls_in_play() < 2; }
 
 int pm_scoop_lit(int on)
 {

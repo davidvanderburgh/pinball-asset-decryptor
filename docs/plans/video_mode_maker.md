@@ -313,6 +313,14 @@ through the end of a ball, waits out a multiball until one ball is left, and goe
 that asked for it hears "lit" (`played` 2) after 2 s, so the mode ends and stops holding off the game's modes. A ball
 already on its way to the scoop in those 2 s plays it for that mode instead.
 
+**Ours first at the scoop (PAD-1822).** The game also lights its own awards at the scoop (on Godzilla a battle, a
+power-up, an ally, a Mecha spot). Before, a ball that reached the scoop with a battle lit there opened the battle's
+selection screen first; the battle started, and the video mode only began about 30 s later, over the running battle.
+Now, while a video mode is lit there, the game's rules do not hear that scoop shot, so this ball is the video mode's
+and its play begins at once. Whatever the game had lit at the scoop stays lit and is awarded on the next ball there.
+A port says which bits of the rules' shot are the scoop (`value scoop_shot_lo` / `scoop_shot_hi`; Godzilla LE and Pro:
+hi 0x20). A port without them behaves as before.
+
 **Ready at the scoop (PAD-1831).** While a video mode is lit, its pictures are read from the card in the background
 (`pm_gfx_preload`) and sent to the GPU a little each frame. So the ball in the scoop starts the play at once, instead
 of the screen standing still for about 3 s while a 40 MB set loads. If the mode goes out unplayed, the pictures are let

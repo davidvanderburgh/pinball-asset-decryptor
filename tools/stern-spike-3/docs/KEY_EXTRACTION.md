@@ -137,7 +137,7 @@ or the boot drops to a shell, run the same `vcmailbox … | awk … | xxd` one-l
 only boot/kernel logs unless a getty runs on the UART — whether a usable login
 exists depends on the rootfs config (see Method B — reading the decrypted rootfs
 answers this too). Lower-effort than full RE, but needs physical access to the
-board's UART header. Physical companion notes: `plans/spike_serial_console.md`.
+board's UART header. Physical companion notes: the old spike serial console notes.
 
 ---
 

@@ -583,7 +583,7 @@ BUILD, not by your code: it appends a record to the bank and re-points one stock
 Each returns 0 on a port without `sound_play` / `sound_active` / `sound_stop` (there is no
 `PM_CAN_` bit for them). A carrier must be a request the game itself never plays while
 your mode might, or the game plays your sound at its own moment: the per-title list of
-safe carriers is in item 150's entry in `plans/TODO.md`, measured by `sound_census.c`.
+safe carriers is in item 150's entry in the old task queue, measured by `sound_census.c`.
 
 Mode files carry four keys for this, read by `mode_file.c`:
 
@@ -660,7 +660,7 @@ The mode file says it with a second number: `music 125 618` = carrier 125 playin
 An older `mode.so` reads `music 125` and plays the carrier's own (stock) record.
 
 What makes the sounds click-free (David's run of the film pack, 2026-09-18: every one of the 39
-clicks on our sounds in his capture was one of these, `plans/TODO.md` item 150):
+clicks on our sounds in his capture was one of these, the old task queue item 150):
 
 - **The build.** The boot derive reads two 512-byte WINDOWS of every record, at a quarter and
   three quarters of its body, and they set the codec parameters of every record AFTER it (never
@@ -4076,7 +4076,7 @@ that monster starts your mode instead of the game's battle.
 code, not listed in data: the battle rule copies a table of exactly seven {slot, mode id} records,
 the screen and the rule check the slot number against 6 and 7 in more than a dozen places, and the
 screen's scene has exactly seven pictures, tiles and names (the evidence, with addresses, is in
-item 146's entry in `plans/TODO.md`, and `tests/test_spike2_mode_roster.py` reads it out of the
+item 146's entry in the old task queue, and `tests/test_spike2_mode_roster.py` reads it out of the
 program). Adding an eighth would mean moving that table and rewriting every one of those checks. The SCREEN
 can take new monsters of your own instead, each standing in one place (MORE KAIJU, PAD-707, below).
 

@@ -294,7 +294,7 @@ lamp data because the nodes never answer registration. It needs a **responder**:
 
 * answer the node identify/registration handshake (`0xfe` → the identify reply;
   reuse the Spike 2 part-id table + the reply-length-as-oracle trick from
-  `tools/spike2_emu/hwshim.c` / `plans/spike2_pc_emulation_handoff.md`), then
+  `tools/spike2_emu/hwshim.c` / the old spike2 pc emulation handoff notes), then
 * decode the switch-report / lamp / coil frames into the shared
   **hardware-state block** so the switch/LED viewer shows live data, and answer
   switch reads from the viewer's injected state. **⚠ The exact Spike 1 node wire

@@ -76,7 +76,7 @@ to its own address exists anywhere in the binary, so it could not be
 trusted the way DEV/BRD are elsewhere: james_bond_le, king_kong_le,
 led_zeppelin_le, metallica_spike, munsters_le, sword_of_rage_le, turtles_le,
 uncanny_xmen_le, venom_le. Full detail and the discovery scripts' shape are
-in plans/TODO.md under item 57.
+in the old task queue under item 57.
 """
 import os
 import collections
@@ -92,7 +92,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # found by cross-referencing the whole .data segment for a literal reference
 # to the array address itself - the same trick that finds a switch/LED name
 # by its address, run one level up. Method and verification: item 57,
-# 2026-08-18/19 (plans/TODO.md).
+# 2026-08-18/19 (the old task queue).
 ROOTS = {
     "stranger_things_le": (0x724608, 0x7260b8, 0x725aac),
     "aerosmith_le": (None, 0x599f0c, 0x599eb8),

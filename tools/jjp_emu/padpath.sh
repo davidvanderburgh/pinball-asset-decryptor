@@ -1,7 +1,7 @@
 #!/bin/bash
 # The ONE place that knows where things live.  Every other script in this rig
 # sources this and never hard-codes a path - the Spike 2 rig's hardest-won rule
-# is "never let two scripts define the same fact" (plans/TODO.md).
+# is "never let two scripts define the same fact" (the old task queue).
 #
 # Override any of these from the environment before sourcing.
 

@@ -278,23 +278,6 @@ def discover_other_checkouts(root):
     return sorted(found, key=_recency_key)
 
 
-def item_title(todo_text, branch):
-    """The queue item's title for an item/<N> branch, from plans/TODO.md.
-
-    Queue lines look like `- [ ] **33. Save-state slots need visibility.**
-    `S2 D3`` — the number is the anchor, the bold run is the title.  Long
-    titles WRAP across hard-wrapped lines (most real items do), so the
-    match must cross newlines and the result is whitespace-collapsed."""
-    m = re.fullmatch(r"item/(\w+)", branch or "")
-    if not m:
-        return None
-    hit = re.search(
-        r"\*\*" + re.escape(m.group(1)) + r"\.\s*(.+?)\*\*", todo_text, re.S)
-    if not hit:
-        return None
-    return " ".join(hit.group(1).split()).rstrip(".")
-
-
 def _shorten(text, limit=64):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
@@ -314,17 +297,9 @@ def _describe(path, branch):
             label += "   ● uncommitted"
         return label
     label = branch or os.path.basename(path)
-    title = None
-    try:
-        with open(os.path.join(path, "plans", "TODO.md"),
-                  encoding="utf-8", errors="replace") as fh:
-            title = item_title(fh.read(), branch)
-    except OSError:
-        pass
-    if not title:
-        # Never leave a bare branch number — the last commit subject is
-        # the next best reminder of what the worktree is about.
-        title = _last_commit(path)[1]
+    # Never leave a bare branch name: the last commit subject says what
+    # the worktree is about.
+    title = _last_commit(path)[1]
     if title:
         label += "  —  " + _shorten(title)
     if _status(path).strip():
@@ -347,7 +322,7 @@ def chooser_rows(root, others):
 
 
 def checkout_badge(root=None):
-    """`item/27 — <queue title>` for the checkout this package runs from.
+    """The branch name of the checkout this package runs from.
 
     None on main/master, detached HEAD, or anywhere git can't answer
     (every installed copy) — the places where a marker would be noise.
@@ -360,15 +335,6 @@ def checkout_badge(root=None):
     branch = branch.strip() if branch else ""
     if not branch or branch in ("main", "master", "HEAD"):
         return None
-    title = None
-    try:
-        with open(os.path.join(root, "plans", "TODO.md"),
-                  encoding="utf-8", errors="replace") as fh:
-            title = item_title(fh.read(), branch)
-    except OSError:
-        pass
-    if title:
-        return branch + " — " + _shorten(title, 48)
     return branch
 
 

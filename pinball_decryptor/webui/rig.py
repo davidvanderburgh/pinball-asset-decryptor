@@ -6,7 +6,7 @@ same way from Windows.  The parts that do not care WHICH rig they are talking
 to live here so the two panels cannot drift apart on them.
 
 That matters more than it sounds: the Spike 2 rig's own hardest-won rule is
-*never let two scripts define the same fact* (``plans/TODO.md``), and it was
+*never let two scripts define the same fact*, and it was
 learned from ``alive.sh`` and ``killgame.sh`` disagreeing about what a running
 rig is.  Two GUI panels each with their own idea of how to spell a WSL path is
 the same mistake one level up.

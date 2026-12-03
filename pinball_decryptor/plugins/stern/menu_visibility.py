@@ -3,7 +3,7 @@
 A tester asked why settings that read fine in the firmware never appear in the
 game menu on a real machine (Mandalorian's ``ALLOW TOPPER CHEATS`` and
 ``THIS IS THE WAY DEBUG``).  The RE answer, written up in
-``plans/spike2_hidden_adjustments_re.md``, is that **nothing marks the
+the old spike2 hidden adjustments re notes, is that **nothing marks the
 adjustment**: a hidden entry and a visible one are byte-for-byte alike in every
 descriptor field (same type, same flags, same label struct).  Visibility is
 decided by the MENU.

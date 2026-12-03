@@ -31,7 +31,7 @@ still be applied when the caller offers an extension segment (``reloc`` in
 :func:`plan_writes`): the original bytes stay untouched, ``new_text + NUL``
 goes into a blob the caller maps as a new read-only ``PT_LOAD`` (in the
 text/data hole, through the repurposed ``PT_GNU_STACK`` header — the
-mechanism ``plans/spike2_longer_program_text.md`` proved under qemu), and
+mechanism the old spike2 longer program text notes proved under qemu), and
 EVERY reference the census can see is retargeted at the copy: the name
 groups, lone pointer words (adjustment captions, high-score default records,
 per-monster structs, literal pools) and ``movw``/``movt`` immediate pairs in

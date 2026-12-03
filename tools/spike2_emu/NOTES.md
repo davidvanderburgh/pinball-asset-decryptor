@@ -2,9 +2,8 @@
 
 `README.md` in this directory covers how to build and run the rig, the full
 file layout and the per-title status. The long-form history (node bus
-protocol, address map, the do-not-retry list) is
-`plans/spike2_pc_emulation_handoff.md`, which is gitignored and lives only in
-the main checkout. New work goes through a PAD-n ticket.
+protocol, address map, the do-not-retry list) was in private
+notes that are no longer kept. New work goes through a PAD-n ticket.
 
 ## The first pieces, and the captures they produced
 

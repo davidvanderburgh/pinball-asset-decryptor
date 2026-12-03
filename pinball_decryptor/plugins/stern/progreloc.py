@@ -2,7 +2,7 @@
 
 :mod:`.progtext` patches a game-program string in place, so a replacement
 has to fit the original's byte slot.  The way past that limit (proven under
-qemu on Godzilla Pro 1.15, ``plans/spike2_longer_program_text.md``) is to
+qemu on Godzilla Pro 1.15, the old spike2 longer program text notes) is to
 leave the original bytes alone, copy the new NUL-terminated text into a NEW
 read-only ``PT_LOAD`` segment the caller appends to the ELF (page-aligned
 payload at EOF, mapped into the unused text/data hole through the repurposed

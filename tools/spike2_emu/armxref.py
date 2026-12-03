@@ -31,8 +31,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rtti_tree as rt  # noqa: E402
 
-# Godzilla Pro 1.15. The first block is from plans/spike2_pc_emulation_handoff.md;
-# the rest was read out of the disassembly for item 125 (plans/spike2_mode_api.md
+# Godzilla Pro 1.15. The first block is from the old spike2 pc emulation handoff notes;
+# the rest was read out of the disassembly for item 125 (the old spike2 mode api notes
 # has the evidence for each). A trailing `?` inside a name = role inferred from its
 # callers, not yet watched live. The handoff's 0x25feec "get_adjustment" is NOT one
 # on this build (it lands mid-function); 0x45df38 is.

@@ -19,7 +19,7 @@ master, or a detached HEAD) and it is not gitignored. Allowed:
   - main while /release is running: it touches <git dir>/PAD_RELEASE at its
     start (the version bump, README and tips are release commits), honoured
     for two hours so a crashed release cannot leave the door open
-  - gitignored files (plans/, scratch outputs): not the repo's source
+  - gitignored files (scratch outputs): not the repo's source
   - PAD_ALLOW_MAIN=1 in the environment Claude Code was started with - the
     emergency override, and it says so on every use
 

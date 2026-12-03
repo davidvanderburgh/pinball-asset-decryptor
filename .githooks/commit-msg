@@ -6,7 +6,6 @@
 # main moves only when that work lands. Allowed onto main:
 #   - a merge or squash landing a ticket or branch (MERGE_HEAD / SQUASH_MSG)
 #   - a release commit: subject "vX.Y.Z ..." (/release, pad-triage's release)
-#   - queue bookkeeping touching only plans/TODO.md (the old /add, ranking)
 #   - PAD_ALLOW_MAIN=1 - the emergency override, which says so
 # Every other branch is untouched by this hook.
 #
@@ -25,10 +24,6 @@ subject=$(head -n 1 "$1" | tr -d '\r')
 case "$subject" in
   v[0-9]*.[0-9]*.[0-9]*) exit 0 ;;
 esac
-
-if [ -z "$(git diff --cached --name-only | grep -v '^plans/TODO.md$')" ]; then
-  exit 0
-fi
 
 if [ "${PAD_ALLOW_MAIN:-}" = 1 ]; then
   echo "PAD_ALLOW_MAIN=1: committing to main without a ticket." >&2

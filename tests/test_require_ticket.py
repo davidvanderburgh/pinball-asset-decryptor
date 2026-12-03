@@ -195,9 +195,10 @@ def test_any_other_branch_is_untouched_and_its_merge_lands(repo):
     assert p.returncode == 0, p.stderr
 
 
-def test_queue_only_bookkeeping_still_passes(repo):
+def test_old_queue_file_is_no_longer_exempt(repo):
+    # The old task queue is gone, so touching its path is ordinary work.
     r, g = repo
     (r / "plans").mkdir()
     (r / "plans" / "TODO.md").write_text("q")
     g("add", "plans/TODO.md")
-    assert g("commit", "-q", "-m", "queue: rank", ok=False).returncode == 0
+    assert g("commit", "-q", "-m", "queue: rank", ok=False).returncode != 0

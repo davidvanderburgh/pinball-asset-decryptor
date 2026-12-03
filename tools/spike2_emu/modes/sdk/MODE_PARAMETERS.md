@@ -10,7 +10,7 @@ read off the code, with what has been MEASURED about each one. A mode has three 
 3. **The SDK calls** in `pad_mode.h`, which `mode_file.c` and any mode written in C use.
 
 "Measured" means emulator-proven on Godzilla Pro 1.15 unless it says otherwise, by the
-item named (its entry in `plans/TODO.md`, and `MODE_API.md` / `MODE_SDK.md` for detail).
+item named (its entry in the old task queue, and `MODE_API.md` / `MODE_SDK.md` for detail).
 "Desk" means proven only by the item 141 host harness (`mode_file.c` compiled on the PC
 against stub calls). "Not measured" means no run has exercised it.
 

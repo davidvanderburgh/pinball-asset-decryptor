@@ -5,7 +5,7 @@ what the scene LOOKS like.  Everything needed for that is in the file itself
 (positions, boxes, colors, which string, which image) rather than in game
 code, so a static frame is recoverable — reverse-engineered byte-exactly on
 TMNT's "CLOCK NOT SET" screen and its sprite sibling, see the grammar in
-``plans/spike2_scene_renderer_handoff.md``.
+the old spike2 scene renderer handoff notes.
 
 This module only PARSES, into plain numbers:
 

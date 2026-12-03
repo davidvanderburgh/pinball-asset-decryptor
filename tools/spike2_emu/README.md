@@ -632,7 +632,7 @@ DESK WORK or scripted-boot measurements (item 57's sweep and its successors).
 This one is different: it is David actually playing each title, alphabetically,
 in the app, and reporting what he sees — ball serve, video, audio, coils, the
 whole machine, not just switches-boot-to-attract. `not yet` means this pass
-has not reached that title. See item 80 in `plans/TODO.md` for the log and the
+has not reached that title. See item 80 in the old task queue for the log and the
 per-title follow-up items it spawns.
 
 **`build` column, added 2026-08-28, and it is not decoration.** A row that names
@@ -904,7 +904,7 @@ land inside with 0 outside (was 0/517); `metallica_spike` 502/664 (was
 change, not new failures - 0 failures either run).
 **Both titles are now FULLY clean**: switches ✅, artwork ✅, positions ✅.
 
-**Reading this table alongside item 57 in `plans/TODO.md`**: the earlier
+**Reading this table alongside item 57 in the old task queue**: the earlier
 "7 titles share a newly-found 48-byte device-record generation" static
 finding is REAL as a structural fact (confirmed by byte-delta histogramming)
 but turned out to be **irrelevant to whether a title actually works** —
@@ -992,10 +992,8 @@ per title, checked before use, and switched off rather than fatal when it is not
 mapped. That is not tidiness - the first attempt at a second title died 0.06 s
 in, inside a printf, reading Godzilla's audio gate.
 
-**`plans/spike2_pc_emulation_handoff.md` is the authoritative document.** It is
-not in git (`plans/` is ignored); this README only covers what you need to run
-the thing. Everything about *why* any of it is shaped this way — and the long
-list of confident conclusions that turned out to be wrong — lives there.
+This README only covers what you need to run the thing. The long-form
+notes on *why* it is shaped this way were private and are no longer kept.
 
 ## Layout
 

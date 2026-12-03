@@ -31,7 +31,7 @@ PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 
 # The rig's own processes, kept even when they are quiet so their absence is
 # visible. This is the same list alive.sh counts - see the non-negotiable in
-# plans/TODO.md about never letting two scripts define the same fact: this one
+# the old task queue about never letting two scripts define the same fact: this one
 # is for LABELLING a sample, not for deciding whether the rig is clean, and it
 # must never be used for the latter.
 RIG = re.compile(r"padglhost|arm-binfmt|nodebus\.py|padvidhost\.py|playaudio\.sh|"

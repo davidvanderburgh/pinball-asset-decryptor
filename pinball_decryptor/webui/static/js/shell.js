@@ -461,6 +461,7 @@ function TopBar({ shell }) {
 // ------------------------------------------------------------------ rail
 const GROUP_ORDER = ["Card", "Replace", "Make", "Build", "Inspect", "Play"];
 function Rail({ shell }) {
+  const po = useNs("playopts");                 // Simon (2026-12-01): Play options' own pages under it
   const tabs = (shell.tabs || []).filter((t) => t.visible);
   const groups = [];
   for (const g of GROUP_ORDER) {
@@ -474,13 +475,26 @@ function Rail({ shell }) {
         // PAD-224: a tab with nothing to work on yet is greyed out but still
         // opens, under a banner that says why
         const lock = tabLock(t, shell.project_state, shell.spike3_key);
-        return html`<button type="button" class=${cx("item", shell.tab === t.ns && "on", lock && "locked")}
-          aria-current=${shell.tab === t.ns ? "page" : undefined}
-          onClick=${() => call("ui.select_tab", t.ns)} ...${tip(lock ? t.label + ": " + lock.short : t.label)}>
+        const subs = t.ns === "playopts" && !lock ? po.subs || [] : [];
+        const onSub = subs.length && shell.tab === t.ns && po.sub;
+        return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
+          aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
+          onClick=${() => subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)}
+          ...${tip(lock ? t.label + ": " + lock.short : t.label)}>
           <${Icon} name=${t.icon} /><span class="lbl">${t.label}</span>
           ${lock ? html`<span class="lk"><${Icon} name="lock" /></span>`
             : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
-        </button>`;
+        </button>
+        ${/* Simon (2026-12-01): "Use the layout style you mocked up" - Play options' own pages hung under it on a guide
+            line, each with a dot that says whether its option is on (Mockups/play-options-subtabs.html) */
+          subs.length ? html`<div class="rail-sub" role="group" aria-label=${t.label}>
+          ${subs.map((x) => html`<button type="button" key=${x.key}
+              class=${cx("item", shell.tab === t.ns && po.sub === x.key && "on")}
+              aria-current=${shell.tab === t.ns && po.sub === x.key ? "page" : undefined}
+              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"))}>
+            <${Icon} name=${x.icon} /><span class="lbl">${x.label}</span><span class=${cx("st", x.on && "on")}></span>
+          </button>`)}
+        </div>` : null}`;
       })}`)}
   </nav>`;
 }

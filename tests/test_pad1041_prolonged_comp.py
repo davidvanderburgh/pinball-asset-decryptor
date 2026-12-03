@@ -242,5 +242,5 @@ def test_mode_write_puts_comp_cfg_beside_the_runtime(tmp_path, monkeypatch):
 def test_the_card_staging_carries_comp_cfg(tmp_path):
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = (ROOT / "pinball_decryptor" / "plugins" / "stern" / "mode_write.py").read_text(encoding="utf-8")
-    assert 'if getattr(result, "comp_file", ""):' in src and "comp_into(result, game_elf, scratch, only=True)" in src
+    assert 'if getattr(result, "comp_file", ""):' in src and "comp_into(result, game_elf, scratch, only=True, setting=comp_setting)" in src
     assert MW.ModePlan.__dataclass_fields__["comp_file"].default == ""

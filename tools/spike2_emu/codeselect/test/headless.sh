@@ -554,6 +554,37 @@ run "$T/edition.ppm" "$T/edition_bad.conf" --log "$T/edition.log"
 grep -q "edition=.* names no store, no key or no 2..64 editions: the menu is shown" "$T/edition.log" \
     || { echo "headless: FAIL a broken edition= line was not warned about"; grep conf: "$T/edition.log"; exit 1; }
 [ -e "$T/edition.ppm" ] || { echo "headless: FAIL a broken edition= line did not bring the menu up"; exit 1; }
+# 13c. edition=pad|<key>|<n>|<default> (Simon, 2026-12-03): EDITION kept as one of PAD's shared settings - the pick
+#      read from the runtime's settings file ("<key> <value>" lines); no file, or no line yet, boots the card's
+#      default; still no menu
+cat > "$T/edpad.conf" <<EOF
+image=p3|STANDARD|Godzilla 1.16
+image=p7|70TH ANNIVERSARY|Godzilla 1.16
+edition=pad|edition|2|2
+default=0
+timeout=10
+EOF
+export CODESELECT_PAD_STATE="$T/padstate"
+printf 'music_mode 1\nedition 1\nhandicap 0\n' > "$T/padstate"
+rm -f "$T/edpad.ppm" "$T/choice"
+run "$T/edpad.ppm" "$T/edpad.conf" --log "$T/edpad.log"
+expect "$T/choice" 0
+grep -q "edition: the machine's EDITION is 1 of 2 ($T/padstate)" "$T/edpad.log" \
+    || { echo "headless: FAIL edition=pad did not read 1 from PAD's settings file"; grep edition "$T/edpad.log"; exit 1; }
+[ ! -e "$T/edpad.ppm" ] || { echo "headless: FAIL an editions card (pad) drew a menu"; exit 1; }
+printf 'edition 2\nmusic_mode 1\n' > "$T/padstate"
+run "$T/edpad.ppm" "$T/edpad.conf" --log "$T/edpad.log"
+expect "$T/choice" 1
+printf 'music_mode 1\n' > "$T/padstate"
+run "$T/edpad.ppm" "$T/edpad.conf" --log "$T/edpad.log"
+expect "$T/choice" 1
+grep -q "the card's default, edition 2, boots" "$T/edpad.log" \
+    || { echo "headless: FAIL edition=pad with no value did not boot the card's default"; grep edition "$T/edpad.log"; exit 1; }
+rm -f "$T/padstate"
+sed "s/|2|2$/|2|1/" "$T/edpad.conf" > "$T/edpad1.conf"
+run "$T/edpad.ppm" "$T/edpad1.conf" --log "$T/edpad.log"
+expect "$T/choice" 0
+unset CODESELECT_PAD_STATE
 # the preview still draws the cards
 snap "$T/edition_snap.ppm" "$T/edition.conf"
 [ -e "$T/edition_snap.ppm" ] || { echo "headless: FAIL --snapshot of an editions card drew nothing"; exit 1; }

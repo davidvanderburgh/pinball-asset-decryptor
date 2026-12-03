@@ -1888,6 +1888,12 @@ def _int_range(val, key, lo, hi):
 #: next power-up, read off the same /data/nv/<title>/NVM mirror as the machine's volume.  The
 #: menu never shows.  The first selector that reads the key:
 SELECTOR_EDITION_VERSION = (3, 2)
+#: Simon (2026-12-03): EDITION as a shared setting of PAD's (images.conf edition=pad|edition|<n>|<default>) - the boot
+#: program reads the pick from /dump/pad_settings.state (the runtime's settings file) instead of the game's NVM mirror,
+#: so it takes no spare row of its own. The first selector that reads it:
+SELECTOR_EDITION_PAD_VERSION = (3, 3)
+#: the store word of that kind
+EDITION_PAD_STORE = "pad"
 
 
 def check_edition(ed, nimages=None):
@@ -1897,6 +1903,18 @@ def check_edition(ed, nimages=None):
         return None
     if not isinstance(ed, dict):
         raise Refused("edition must be a dict with store/key/values, not %r" % (ed,))
+    if str(ed.get("store") or "").strip() == EDITION_PAD_STORE:
+        # Simon (2026-12-03): the runtime's settings file, the setting's key, the editions, the one booted when the
+        # file has no value for it yet
+        key = str(ed.get("key") or "").strip()
+        if not re.match(r"^[a-z_]{1,40}$", key):
+            raise Refused("edition: the setting's key must be a short word, not %r" % key)
+        values = _int_range(ed.get("values"), "edition values", 2, MAX_IMAGES)
+        if nimages is not None and values != nimages:
+            raise Refused("edition: the game's EDITION offers %d editions and the card has %d images; "
+                          "every image is one edition, in order" % (values, nimages))
+        default = _int_range(ed.get("default") or 1, "edition default", 1, values)
+        return dict(store=EDITION_PAD_STORE, key=key, values=values, default=default)
     store = str(ed.get("store") or "").strip()
     if not store or "|" in store or "\n" in store:
         raise Refused("edition: the store %r is empty or holds '|' or a newline" % store)
@@ -2265,7 +2283,11 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
             raise Refused("edition: every edition shares the game's settings store, or the "
                           "EDITION an operator sets under one is not the one the next power-up "
                           "reads; take the images' own settings off (a high-score table of its own is fine)")
-        out.append("edition=%s|%s|%d" % (edition["store"], edition["key"], edition["values"]))
+        if edition["store"] == EDITION_PAD_STORE:
+            out.append("edition=%s|%s|%d|%d" % (EDITION_PAD_STORE, edition["key"], edition["values"],
+                                                 edition["default"]))
+        else:
+            out.append("edition=%s|%s|%d" % (edition["store"], edition["key"], edition["values"]))
     if font:
         out.append("font=%s" % font)
     if sound_move:
@@ -2440,8 +2462,10 @@ def parse_images_conf(text):
             # PAD-495: a line the selector would not read is dropped here too (the menu shows)
             store, _sep, rest = val.strip().partition("|")
             hexkey, _sep, n = rest.partition("|")
+            n, _sep, default = n.partition("|")         # Simon (2026-12-03): the settings-file kind names a default
             try:
-                conf["edition"] = check_edition({"store": store, "key": hexkey, "values": n})
+                conf["edition"] = check_edition({"store": store, "key": hexkey, "values": n,
+                                                 "default": default or None})
             except (ValueError, Refused):
                 pass
         elif key == "testcard":
@@ -3505,6 +3529,15 @@ def check_selector_reads_conf(binary, conf_text):
     the selector or ignored by one that does not know it, which is what "unknown keys are
     ignored so the file can grow" buys.  A group is different because dropping it does not
     degrade the menu, it changes which images the card offers at all."""
+    if "\nedition=%s|" % EDITION_PAD_STORE in "\n" + conf_text:
+        # Simon (2026-12-03): an older menu cannot read the pick from the runtime's settings file and shows itself
+        ver = selector_file_version(binary)
+        if ver is None or ver < SELECTOR_EDITION_PAD_VERSION:
+            raise Refused("this card needs codeselect %s or later to boot by EDITION kept in PAD's settings file, "
+                          "and %s is %s; rebuild the selector with %s"
+                          % (".".join(str(x) for x in SELECTOR_EDITION_PAD_VERSION), binary,
+                             "unversioned" if ver is None else ".".join(str(x) for x in ver),
+                             os.path.join(HERE, "buildselect.sh")))
     if "\nedition=" in "\n" + conf_text:
         # PAD-495: an older menu ignores the key and shows itself, so the card would not be the
         # editions card that was asked for
@@ -4269,6 +4302,7 @@ def edition_for_plan(plan):
     if n < 2:
         raise Refused("editions: a card of editions needs two images or more")
     first = None
+    kinds, defaults = set(), []
     for k in range(n):
         path, part, subdir = plan_tree_source(plan, k)
         if part is None:
@@ -4286,9 +4320,22 @@ def edition_for_plan(plan):
                           % (k, path, type(e).__name__, e))
         name = os.path.basename(str(path))
         ed = editions.in_program(elf)
+        pad = None
+        if ed is None:
+            # Simon (2026-12-03): on sub-pages EDITION is one of PAD's shared settings, in the image's settings file
+            pad = editions.in_settings_cfg(_image_settings_cfg(plan, k, path))
+            if pad is not None:
+                ed = {"values": pad["values"] or n, "help": pad["help"]}
+                defaults.append(pad["default"])
         if ed is None:
             raise Refused("editions: image %d (%s) has no EDITION in its menu; name the editions "
                           "in its project and Write it again" % (k, name))
+        kinds.add("row" if pad is None else "pad")
+        if len(kinds) > 1:
+            raise Refused("editions: image %d (%s) keeps EDITION %s and the images before it %s; Write every "
+                          "edition with the same service menu layout"
+                          % (k, name, "in PAD's settings file" if pad else "as a row of the game's own",
+                             "as a row of the game's own" if pad else "in PAD's settings file"))
         if ed["values"] != n:
             raise Refused("editions: image %d (%s)'s EDITION offers %d editions and the card has "
                           "%d images; every image is one edition, in order"
@@ -4320,7 +4367,29 @@ def edition_for_plan(plan):
             raise Refused("editions: image %d (%s) captions a setting \"%s\" where image 0 says "
                           "\"%s\"; the editions share one settings store, so every one must "
                           "carry the same settings" % (k, name, a, b))
+    if kinds == {"pad"}:
+        if len(set(defaults)) > 1:
+            raise Refused("editions: the editions start on different EDITION values (%s); choose the same one in "
+                          "every edition's project" % ", ".join(str(d) for d in defaults))
+        return {"store": EDITION_PAD_STORE, "key": "edition", "values": n, "default": defaults[0] if defaults else 1}
     return {"store": MACHINE_VOLUME_STORE % first["title"], "key": editions.NVM_KEY, "values": n}
+
+
+def _image_settings_cfg(plan, index, path):
+    """Simon (2026-12-03): the text of games tree `index`'s PAD settings file (settings.cfg in its custom modes' set),
+    "" when it has none or it cannot be read: off its SOURCE card at build (that card's rootfs), off the card itself
+    at inject (image 0's on the rootfs, the others' under MODES_DIR/img<N>)."""
+    try:
+        if index > 0 and path == plan.primary and index < len(plan.trees):
+            ref = select_ref(path)
+            p = "%s/img%d/settings.cfg" % (MODES_DIR, index)
+            return debugfs_cat(ref, p).decode("utf-8", "replace") if debugfs_exists(ref, p) else ""
+        src = source_file(path)
+        if not os.path.isfile(src):
+            return ""
+        return read_mode_set(src).get("settings.cfg", (b"", 0))[0].decode("utf-8", "replace")
+    except Exception:                                   # noqa: BLE001 - no settings file then
+        return ""
 
 
 def machine_volume_for(path, part, subdir=None):

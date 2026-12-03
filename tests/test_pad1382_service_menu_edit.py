@@ -22,9 +22,9 @@ def _project(tmp_path, side):
 
 def test_the_order_lives_in_the_sidecar(tmp_path):
     p = _project(tmp_path, {})
-    assert SM.load(p) == {"order": [], "on": [], "coop": False}
+    assert SM.load(p) == {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}}
     SM.save(p, {"order": ["handicap", "coop_play"]})
-    assert SM.load(p) == {"order": ["handicap", "coop_play"], "on": [], "coop": False}
+    assert SM.load(p) == {"order": ["handicap", "coop_play"], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}}
     SM.save(p, {"order": []})
     assert "service_menu" not in json.load(open(os.path.join(p, ".staged_changes.json"), encoding="utf-8"))
 
@@ -33,8 +33,9 @@ def test_the_owners_order_comes_first_then_the_engines(tmp_path):
     p = _project(tmp_path, {"coop_play": {"on": True, "row": True}, "handicap": {"on": True},
                             "service_menu": {"order": ["handicap"],
                                              "custom": [{"name": "Old", "values": ["x", "y"]}]}})
-    assert [r[0] for r in SM.wanted(p)] == ["handicap", "coop_play"]   # a round 3 project's own settings are gone;
-    # co-op play's row is back (Simon), after the owner's order
+    assert [r[0] for r in SM.wanted(p)] == ["handicap"]       # Simon (2026-12-02): the three rows are ticked alone
+    # a round 3 project's own settings are gone; co-op play's row is back (Simon) - ALTERNATIVE MODES and its three
+    # rows (Nathan Hestley, 2026-12-01) - after the owner's order
 
 
 def test_there_are_no_settings_of_ones_own():
@@ -68,19 +69,15 @@ def test_the_tab_orders_and_switches(tmp_path):
         w.call("ui.select_tab", "svcmenu")
         w.drain()
         keys = [r["key"] for r in w.state("svcmenu")["settings"]]
-        assert "handicap" in keys and "coop_play" in keys                     # Simon: the co-op row is back
-        row = next(r for r in w.state("svcmenu")["settings"] if r["key"] == "coop_play")
-        assert row["can"] and row["on"]
-        w.call("svcmenu.set_row", "coop_play", False)                          # off the card; co-op play stays on
+        # Simon (2026-12-02): a Spike 2 game's co-op rows are the three, each ticked alone (no Co-op Play row)
+        assert "handicap" in keys and "coop_play" not in keys and {"alt_avail", "alt_style", "alt_pick"} <= set(keys)
+        w.call("svcmenu.set_row", "alt_pick", True)
         w.drain()
         from pinball_decryptor.plugins.stern import coop_play as CP
-        assert CP.load(p) and not CP.menu_asked(p)
-        row = next(r for r in w.state("svcmenu")["settings"] if r["key"] == "coop_play")
-        assert not row["on"] and row["note"].startswith("Not on the card: co-op play is always on.")
-        w.call("svcmenu.set_row", "coop_play", True)
-        w.drain()
-        assert CP.load(p) and CP.menu_asked(p)
-        w.call("svcmenu.move", "handicap", -1)
+        assert CP.alt_ticked(p) == ["alt_pick"]
+        row = next(r for r in w.state("svcmenu")["settings"] if r["key"] == "alt_pick")
+        assert row["on"] and row["can"]
+        w.call("svcmenu.move", "handicap", -1)                                 # every row moves on its own now
         w.drain()
         keys2 = [r["key"] for r in w.state("svcmenu")["settings"]]
         assert keys2.index("handicap") == keys.index("handicap") - 1 and SM.load(p)["order"] == keys2

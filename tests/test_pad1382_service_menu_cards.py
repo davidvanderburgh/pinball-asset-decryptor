@@ -41,8 +41,8 @@ def test_every_machine_settings_page_shows_with_or_without_rows_of_ours():
     assert [(p["name"], p["rank"]) for p in menu["pages"]] == [(n, k) for k, n in enumerate(MACHINE)]
     assert not any(p["ours"] for p in menu["pages"])           # no row of ours: no page of our own either
     menu = SM.pages(_program(LE116), FIT)
-    assert [p["name"] for p in menu["pages"] if p["ours"]] == ["Custom Code"]
-    assert menu["pages"][7]["path"] == "Adjustments > Machine Settings > Custom Code"
+    assert [p["name"] for p in menu["pages"] if p["ours"]] == ["Special Settings"]
+    assert menu["pages"][7]["path"] == "Adjustments > Machine Settings > Special Settings"
 
 
 # ---- the older dot-matrix menu --------------------------------------------------------------------------------------
@@ -73,7 +73,10 @@ def test_the_shared_row_is_listed_once():
                                                          if s.key in (MS.MORE_SELECT, MS.MORE_VALUE)]
     gz = AdjustmentTable(_program(LE116))
     settings, _w, cat, _r = MS.plan_many(gz, rows)
-    assert cat.records_with(*settings) == len(cat.records) + 2
+    # PR #62: Godzilla LE 1.16 gives them sub-pages under Special Settings instead of sharing MORE SETTINGS - each
+    # listed once, none of the shared rows
+    assert not [s for s in settings if s.key in (MS.MORE_SELECT, MS.MORE_VALUE)]
+    assert cat.records_with(*settings) == len(cat.records) + len(rows)
 
 
 def test_the_dot_matrix_walk_goes_round_from_the_first_row():

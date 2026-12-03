@@ -106,6 +106,7 @@ def test_the_network_tab_waits_says_so_and_grab_now_grabs(tmp_path, monkeypatch)
         assert w.call('network.grab_logs')
         _wait(w, lambda s: s.get('care_wait'))
         assert w.state('network')['care_wait'].startswith('A game is being played (for 3 min).')
+        assert w.state('network')['care_busy'] == 'Waiting for the game to end'
         assert not logs.exists()
         made[-1].answers = [OVER + '\n' + clock()]                       # the game ends
         _wait(w, lambda s: not s.get('care_busy'))

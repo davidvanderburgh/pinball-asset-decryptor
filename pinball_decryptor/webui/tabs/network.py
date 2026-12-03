@@ -1271,13 +1271,16 @@ class NetworkTab(TabService):
             from ...core import machine_care
 
             def said(game, seconds):                    # PAD-1827: a game in play is waited for, so all of it is in
-                self.ctx.loop.post(lambda: self.set(care_wait='A game is being played (for %d min). The logs are '
-                                                               'grabbed when it ends, so the whole game is in '
-                                                               'them.' % (seconds // 60)))
+                self.ctx.loop.post(lambda: self.set(care_busy='Waiting for the game to end',
+                                                    care_wait='A game is being played (for %d min). The logs are '
+                                                              'grabbed when it ends, so the whole game is in '
+                                                              'them.' % (seconds // 60)))
             try:
                 ended = machine_care.wait_for_game_over(m, said, lambda: self._grab_now)
             finally:
                 self.ctx.loop.post(lambda: self.set(care_wait=''))
+            if ended != 'none':
+                self.ctx.loop.post(lambda: self.set(care_busy='Collecting the logs'))
             files, size = machine_care.grab_logs(m, path, history=span)
             done = 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
             if ended == 'over':

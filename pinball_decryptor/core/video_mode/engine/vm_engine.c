@@ -977,8 +977,16 @@ static void go_card(vm_engine *e, int32_t c)
     const vm_card *k = &e->doc.card[c];
     e->card = c;
     if (k->type == VM_CARD_CLIP) {
+        const vm_card *n = k->next >= 0 && k->next < e->doc.ncard ? &e->doc.card[k->next] : 0;
         e->state = VM_ST_CLIP; e->state_t = 0;
-        music_to(e, -1, 0);                      /* a cutscene has its own sound */
+        /* PAD-1876: the opening clip plays under the first phase's music, so the play does not begin in silence (the
+         * runtime has already quieted the game's music). The phase then finds its bed playing and lets it play on. A
+         * rhythm phase starts its music from the top at its own start, and a cutscene later on has its own sound. */
+        if (c == e->doc.start_card && n && n->type == VM_CARD_PHASE && n->a >= 0 && n->a < e->doc.nphase
+            && e->doc.phase[n->a].kind != VM_K_RHYTHM)
+            music_to(e, e->doc.phase[n->a].music, e->doc.phase[n->a].music_fade);
+        else
+            music_to(e, -1, 0);
         emit(e, VM_EV_CLIP_START, k->a, k->skippable, 0);
     } else if (k->type == VM_CARD_PHASE) {
         phase_start(e, k->a, 0);

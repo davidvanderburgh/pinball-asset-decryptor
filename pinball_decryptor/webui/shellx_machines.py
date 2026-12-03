@@ -698,6 +698,7 @@ class MachinesMixin:
         try:
             self._backup_pass()
             self._history_pass()
+            self._cloud_pass()
         finally:
             self.ctx.loop.after(BACKUP_TICK_MS, self._backup_tick)
 
@@ -730,6 +731,31 @@ class MachinesMixin:
             finally:
                 self._collecting = False
         threading.Thread(target=work, name="pad-machine-history", daemon=True).start()
+        return True
+
+    # -- PAD-1794: the crash reports a machine sent by itself ------------------------
+    def _cloud_pass(self):
+        """Every machine that sends its own crash reports: what it sent since the last look is read from PAD's
+        server, off the loop.  Needs no machine on the network: it is how a crash while the app was closed shows."""
+        from ..core import machine_cloud
+        if getattr(self, "_cloud_fetching", False) or not machine_cloud.url():
+            return False
+        self._cloud_fetching = True
+
+        def work():
+            try:
+                got = machine_cloud.fetch_all()
+                new = sum(got.values())
+                if new:
+                    self.ctx.loop.post(
+                        self.window.append_log,
+                        "Your machine sent %d new report%s to PAD's server. Machine care's game history lists them."
+                        % (new, "" if new == 1 else "s"), "info")
+            except Exception:                           # noqa: BLE001
+                log.exception("machine cloud pass")
+            finally:
+                self._cloud_fetching = False
+        threading.Thread(target=work, name="pad-machine-cloud", daemon=True).start()
         return True
 
     def _backup_pass(self):

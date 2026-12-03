@@ -111,7 +111,44 @@ def _history_view(address):
     if st.get('collected'):
         collected = 'Last collected %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['collected']))
     return {'summary': summary, 'rows': out, 'recording': st.get('recording'), 'collected': collected,
-            'recorder': st.get('recorder')}
+            'recorder': st.get('recorder'), 'cloud': _cloud_view(mid, st)}
+
+
+#: PAD-1794: the words for a report the machine sent
+CLOUD_KINDS = {'crash': 'Crash', 'hang': 'Stopped responding', 'health': 'Daily health'}
+
+
+def _cloud_view(mid, st):
+    """PAD-1794: what the machine sent PAD's server by itself (core/machine_cloud.py), from this PC's copy:
+    ``{'on', 'share', 'rows': [[when, what, game, mode, body, crash, shared]], 'summary', 'last'}``."""
+    from ...core import machine_cloud
+    rows = machine_cloud.kept(mid)
+    out = []
+    for r in rows[:HISTORY_ROWS]:
+        at = r.get('at') or 0
+        when = time.strftime('%Y-%m-%d %H:%M', time.localtime(at)) if at > 1000000000 else 'unknown'
+        mode = (r.get('mode') or '').split(' (')[0]
+        if mode == 'none':                          # the recorder's "mode: none (no PAD mode in this game)"
+            mode = ''
+        out.append([when, CLOUD_KINDS.get(r.get('kind'), r.get('kind') or ''), _game_name(r.get('game') or '')
+                    or r.get('game') or '', mode, r.get('body') or '',
+                    r.get('kind') in ('crash', 'hang'), bool(r.get('shared'))])
+    on = bool(st.get('cloud_on'))
+    crashes = sum(1 for r in rows if r.get('kind') in ('crash', 'hang'))
+    if rows:
+        summary = 'This computer holds %d report%s from the machine: %d crash%s or hang%s.' % (
+            len(rows), '' if len(rows) == 1 else 's', crashes, '' if crashes == 1 else 'es',
+            '' if crashes == 1 else 's')
+    elif on:
+        summary = 'No reports from the machine yet. A crash shows here within minutes, once the app is open.'
+    else:
+        summary = ''
+    if st.get('cloud_fetched'):
+        summary += ' Last checked %s.' % time.strftime('%Y-%m-%d %H:%M', time.localtime(st['cloud_fetched']))
+    last = machine_cloud.parse_last(st.get('cloud_last') or '')
+    return {'on': on, 'share': bool(st.get('cloud_share')), 'rows': out, 'summary': summary.strip(),
+            'last': machine_cloud.last_words(last) if on and st.get('cloud_last') else '',
+            'available': bool(machine_cloud.url())}
 
 
 def _machines_state():
@@ -1245,6 +1282,13 @@ class NetworkTab(TabService):
 
         def run():
             try:
+                from ...core import machine_cloud, machine_history
+                mid = machine_history.id_for_address(address)
+                if machine_history.state(mid).get('cloud_on'):
+                    try:
+                        machine_cloud.fetch(mid)                # PAD-1794: what it sent since the last look
+                    except Exception:                           # noqa: BLE001 - the PC's copy shows anyway
+                        pass
                 hist = _history_view(address)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
                 hist = {'summary': "Couldn't read this computer's copy: %s" % e, 'rows': []}
@@ -1312,6 +1356,108 @@ class NetworkTab(TabService):
             self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
             return 'Deleted the game history: %d files on the machine, %d on this computer.' % (on_machine, on_pc)
         return self._care('Wiping the game history', work)
+
+    # PAD-1794: the machine sends its own crash reports (core/machine_cloud.py)
+    @rpc
+    def cloud_set(self, on, share=False):
+        """Turn the machine's own reports on (after the notice of what it sends) or off (its reports deleted)."""
+        if self.get('care_busy') or not self.get('address'):
+            return False
+        if on and not compat.messagebox.askyesno(
+                'Let the machine send its crash reports',
+                "The machine will send PAD's server a report when the game crashes or stops responding, and one "
+                "health line a day (how long it has been on, how busy it is). Only this computer can read them, "
+                "and the server deletes them after 30 days.\n\nNothing else is sent: no recorded games, no Wi-Fi "
+                "names, no addresses, no initials. The machine sends at the lowest priority, so the game never "
+                "waits for it.\n\nTurn it on?"):
+            return False
+        if not on and not compat.messagebox.askyesno(
+                'Stop the machine sending reports',
+                'The machine stops sending reports, and the ones it sent are deleted from the server and from this '
+                'computer.\n\nStop sending?'):
+            return False
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            if on:
+                mid = machine_cloud.turn_on(m, share=bool(share))
+                self._cloud_note(mid, m)
+                said = ('The machine now sends its crash reports to PAD\'s server, even when this app is closed. '
+                        'They show here.')
+            else:
+                machine_cloud.turn_off(m)
+                said = 'The machine no longer sends reports. The ones it sent are deleted.'
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return said
+        return self._care('Turning the machine\'s own reports %s' % ('on' if on else 'off'), work)
+
+    @rpc
+    def cloud_share(self, share):
+        """Share crashes with the maker of the mode that crashed (the machine stays anonymous), or stop."""
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            mid = machine_cloud.turn_on(m, share=bool(share))
+            self._cloud_note(mid, m)
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            return ("Crashes in a shared mode now also go to the mode's maker, with no sign of which machine."
+                    if share else "Crashes are no longer shared with the modes' makers.")
+        return self._care('Changing who sees the crashes', work)
+
+    @rpc
+    def cloud_send(self):
+        """Send now: one pass on the machine, then this computer reads what arrived."""
+        address = self.get('address')
+
+        def work(m):
+            from ...core import machine_cloud
+            last = machine_cloud.send_now(m)
+            mid = self._cloud_note(m=m)
+            try:
+                machine_cloud.fetch(mid)
+            except (machine_cloud.CloudError, OSError, ValueError):
+                pass
+            self.ctx.loop.post(lambda: self.set(hist=_history_view(address)))
+            if last and last['ok'] and not last['count']:
+                return 'The machine had nothing new to send.'
+            return machine_cloud.last_words(last)
+        return self._care('Sending the reports now', work)
+
+    @rpc
+    def cloud_fetch(self):
+        """Read what the machine sent from PAD's server (no login to the machine)."""
+        address = self.get('address')
+        if not address or self.get('cloud_busy'):
+            return False
+        self.set(cloud_busy=True)
+
+        def run():
+            from ...core import machine_cloud, machine_history
+            note, kind = '', 'ok'
+            try:
+                new = machine_cloud.fetch(machine_history.id_for_address(address))
+                note = ('%d new report%s from the machine.' % (new, '' if new == 1 else 's') if new
+                        else 'Nothing new from the machine.')
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                note, kind = "Couldn't read the machine's reports: %s" % e, 'err'
+            hist = _history_view(address)
+            self.ctx.loop.post(lambda: self.set(hist=hist, cloud_busy=False, care_note=note, care_kind=kind))
+        threading.Thread(target=run, daemon=True, name='pad-machine-cloud').start()
+        return True
+
+    @staticmethod
+    def _cloud_note(mid=None, m=None):
+        """Keep the card's last try in the machine's state, for History (read with the machine connected)."""
+        from ...core import machine_cloud, machine_history
+        mid = mid or machine_history.id_of(m)
+        st = machine_cloud.card_state(m)
+        last = st.get('last')
+        machine_history._note(mid, cloud_on=st['on'], cloud_share=st['share'],
+                              cloud_last=('%d %s %d %s' % (last['at'], 'sent' if last['ok'] else 'failed',
+                                                           last['count'], last['why']) if last else ''))
+        return mid
 
     @rpc
     def history_open(self):

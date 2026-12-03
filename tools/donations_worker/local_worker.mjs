@@ -4,13 +4,17 @@
 //
 //   node local_worker.mjs [port] [--dir <folder with worker.js + schema.sql>]
 //                         [--db <file>] [--migrate <file.sql>]
+//                         [--tls <cert.pem> <key.pem>] [--host <address>]
 //
 // Prints "local worker on <port>" once it listens.  --db keeps the database
 // in a file (default: in memory).  --migrate runs that file after
 // schema.sql, which is how a migration is tried on an old schema.  The
 // keys are APP_KEY / ADMIN_KEY from the environment (default: the app's
-// public key, and "adm").
+// public key, and "adm").  --tls serves HTTPS with that certificate (PAD-1794:
+// a machine's uploader on the emulator posts over real TLS, checking the
+// certificate as it does Cloudflare's); --host listens beyond 127.0.0.1.
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -49,7 +53,8 @@ const env = {
   IP_SALT: "local",
 };
 
-http.createServer(async (req, res) => {
+const tls = args.indexOf("--tls");
+const handler = async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = Buffer.concat(chunks);
@@ -61,4 +66,8 @@ http.createServer(async (req, res) => {
   res.writeHead(r.status, Object.fromEntries(r.headers));
   res.end(Buffer.from(await r.arrayBuffer()));
   console.log(req.method + " " + req.url.split("?")[0] + " " + r.status);
-}).listen(port, "127.0.0.1", () => console.log("local worker on " + port));
+};
+const server = tls >= 0
+  ? https.createServer({ cert: fs.readFileSync(args[tls + 1]), key: fs.readFileSync(args[tls + 2]) }, handler)
+  : http.createServer(handler);
+server.listen(port, opt("--host", "127.0.0.1"), () => console.log("local worker on " + port));

@@ -12,6 +12,7 @@ import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
+import { MachCloud } from "./core/machine_cloud.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
@@ -1031,6 +1032,7 @@ function MachHistory({ n, careOff }) {
         onClick=${() => call("network.history_wipe")}>Wipe…<//>
     </div>
     ${recOff ? html`<span class="small">Recording is off on this machine.</span>` : null}
+    <${MachCloud} n=${n} careOff=${careOff} small />
     </div>`;
 }
 

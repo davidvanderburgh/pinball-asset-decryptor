@@ -5,6 +5,7 @@
 import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
+import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 
 export const css = true;
@@ -562,7 +563,8 @@ function GameHistory({ n, off }) {
       <${Button} disabled=${off} onClick=${() => call("network.history_wipe")}
         title="Deletes every recorded game, on the machine and on this computer.">Wipe…<//>
     </div>
-    ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}`;
+    ${h.recording === false ? html`<span class="small">Recording is off on this machine.</span>` : null}
+    <${MachCloud} n=${n} careOff=${off} />`;
 }
 
 function MachineCare({ n }) {

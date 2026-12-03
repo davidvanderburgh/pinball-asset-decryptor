@@ -20,6 +20,9 @@
 //                                   held = 1 marks one waiting for review
 //   POST   /v1/admin/review/<id>    {"approve": true|false}: count a held
 //                                   row, or hide it (X-PAD-Admin)
+//   POST|GET|DELETE /v1/machine/reports, GET /v1/maker/reports: a
+//                                   machine's own crash reports (PAD-1794,
+//                                   below)
 //   DELETE /v1/donate/<id>          hide a row: the app that added it, with
 //                                   the token the POST answered (X-PAD-Edit),
 //                                   or David (X-PAD-Admin = ADMIN_KEY)
@@ -602,11 +605,184 @@ async function replyTaken(env, id) {
   return json({ ok: true, id });
 }
 
+// ---- PAD-1794: a machine's own crash reports, sent when no PC is there ----
+// Off unless the owner turns it on in PAD (Machine care).  The owner's PAD
+// makes a random key (64 hex) and puts it on the card; the card's uploader
+// (core/machine_cloud.py UPLOADER) posts new crash and hang records and a
+// daily health line with it.  The rows are filed under the key's SHA-256,
+// never the key, so only that card and that PC can post or read them.  A
+// crash in a mode whose maker the owner chose to share with carries the
+// maker's id (the SHA-256 of the maker's own key, put on the card with the
+// mode): the maker reads those with their key, and never which machine.
+// Everything goes after MACHINE_KEEP_DAYS.
+//
+//   POST   /v1/machine/reports      the card's records, text (below)
+//   GET    /v1/machine/reports      the owner's PAD: its machine's rows
+//   DELETE /v1/machine/reports      the owner's PAD: delete them all
+//   GET    /v1/maker/reports        a maker's PAD: crashes shared with them
+// Each needs X-PAD-Key = APP_KEY and Authorization: Bearer <64 hex key>.
+//
+// The body is plain text, so a shell script writes it with no JSON:
+//   pad-cloud 1
+//   game <the game's folder, e.g. godzilla_le-1_16_0>
+//   @<crash|hang|health> <unix time> <name>
+//   maker <32 hex>          (optional, a crash only)
+//   ...the record's lines (a line of its own starting "@" is sent as " @")
+const MACHINE_KEEP_DAYS = 30;
+const MACHINE_MAX_BODY = 65536;
+const MACHINE_MAX_RECORDS = 20;
+const MACHINE_MAX_TEXT = 16000;
+const MACHINE_POSTS_PER_HOUR = 12;   // one card
+const MACHINE_IP_POSTS_PER_HOUR = 60; // one address, however many keys
+const MACHINE_ROWS = 500;            // kept for one card, newest first
+const MACHINE_PAGE = 200;
+const MACHINE_KINDS = ["crash", "hang", "health"];
+
+async function sha256hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// the key's id, or "" when the request carries no well-formed key
+async function keyId(request) {
+  const m = (request.headers.get("Authorization") || "").match(/^Bearer ([0-9a-f]{64})$/);
+  return m ? (await sha256hex(m[1])).slice(0, 32) : "";
+}
+
+// No personal data leaves the machine (the uploader scrubs first); the same
+// again here, so an older or hand-made uploader can't store any: addresses,
+// MAC addresses, Wi-Fi names and passwords, Insider account ids, initials.
+function scrub(text) {
+  return String(text)
+    .split("\n")
+    .filter((l) => !/(ssid|psk|passphrase|password|wpa_)/i.test(l))
+    .map((l) => l
+      .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "[address]")
+      .replace(/\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b/gi, "[mac]")
+      .replace(/\b[0-9a-f]{32}\b/gi, "[id]")
+      .replace(/(initials\S*\s*[:=]?\s*)[A-Za-z0-9 ]{1,3}\b/gi, "$1[initials]"))
+    .join("\n");
+}
+
+function parseMachineBody(text) {
+  if (text.length > MACHINE_MAX_BODY) return [null, "Too big."];
+  const lines = text.replace(/\r/g, "").split("\n");
+  if (!/^pad-cloud 1\b/.test(lines[0] || "")) return [null, "Not a machine report."];
+  let game = "";
+  const recs = [];
+  let cur = null;
+  for (const line of lines.slice(1)) {
+    const head = line.match(/^@(\w+) (\d{1,12})(?: (.*))?$/);
+    if (head) {
+      if (!MACHINE_KINDS.includes(head[1])) return [null, "Unknown record kind."];
+      cur = { kind: head[1], at: Number(head[2]), name: clean(head[3] || "", 80), maker: "", lines: [] };
+      recs.push(cur);
+      if (recs.length > MACHINE_MAX_RECORDS) return [null, "Too many records."];
+      continue;
+    }
+    if (!cur) {
+      const g = line.match(/^game (.{1,80})$/);
+      if (g) game = clean(g[1], 80);
+      continue;
+    }
+    const mk = cur.lines.length === 0 && cur.kind === "crash" && line.match(/^maker ([0-9a-f]{32})$/);
+    if (mk) { cur.maker = mk[1]; continue; }
+    cur.lines.push(line.startsWith(" @") ? line.slice(1) : line);
+  }
+  if (!recs.length) return [null, "No records."];
+  const out = recs.map((r) => {
+    const body = scrub(r.lines.join("\n").replace(/\n+$/, "")).slice(0, MACHINE_MAX_TEXT);
+    // the recorder writes "mode: none (...)" when no PAD mode was in the game
+    let mode = (body.match(/^mode: (.*)$/m) || [])[1] || "";
+    if (/^none\b/.test(mode)) mode = "";
+    return { kind: r.kind, at: r.at, name: r.name, maker: r.maker, mode: clean(mode, 200), body };
+  });
+  return [{ game, recs: out }, ""];
+}
+
+async function machinePrune(env, now) {
+  await env.DB.prepare("DELETE FROM machine_reports WHERE received < ?")
+    .bind(now - MACHINE_KEEP_DAYS * 86400).run();
+  await env.DB.prepare("DELETE FROM machine_log WHERE at < ?").bind(now - 3600).run();
+}
+
+async function machinePost(request, env) {
+  if (env.APP_KEY && request.headers.get("X-PAD-Key") !== env.APP_KEY) return fail("Not from the app.", 403);
+  const machine = await keyId(request);
+  if (!machine) return fail("No machine key.", 401);
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (len > MACHINE_MAX_BODY) return fail("Too big.", 413);
+  const [got, error] = parseMachineBody(await request.text());
+  if (error) return fail(error, error === "Too big." ? 413 : 400);
+  const now = Math.floor(Date.now() / 1000);
+  await machinePrune(env, now);
+  const who = await ipHash(request, env);
+  const mine = await env.DB.prepare("SELECT COUNT(*) AS n FROM machine_log WHERE machine = ? AND at > ?")
+    .bind(machine, now - 3600).first();
+  const theirs = await env.DB.prepare("SELECT COUNT(*) AS n FROM machine_log WHERE ip_hash = ? AND at > ?")
+    .bind(who, now - 3600).first();
+  if (mine.n >= MACHINE_POSTS_PER_HOUR || theirs.n >= MACHINE_IP_POSTS_PER_HOUR) {
+    return fail("Too many reports in one hour.", 429);
+  }
+  await env.DB.prepare("INSERT INTO machine_log (machine, ip_hash, at) VALUES (?,?,?)").bind(machine, who, now).run();
+  let added = 0;
+  for (const r of got.recs) {
+    const res = await env.DB.prepare(
+      "INSERT OR IGNORE INTO machine_reports (id, machine, maker, kind, at, name, game, mode, body, received) " +
+      "VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), machine, r.maker, r.kind, r.at, r.name, got.game, r.mode, r.body, now).run();
+    added += res.meta.changes ? 1 : 0;
+  }
+  // the newest MACHINE_ROWS of this card stay
+  await env.DB.prepare(
+    "DELETE FROM machine_reports WHERE machine = ? AND id NOT IN " +
+    "(SELECT id FROM machine_reports WHERE machine = ? ORDER BY received DESC, at DESC LIMIT ?)")
+    .bind(machine, machine, MACHINE_ROWS).run();
+  return json({ ok: true, added }, 201);
+}
+
+async function machineRead(request, env, url, maker) {
+  if (env.APP_KEY && request.headers.get("X-PAD-Key") !== env.APP_KEY) return fail("Not from the app.", 403);
+  const id = await keyId(request);
+  if (!id) return fail("No key.", 401);
+  const now = Math.floor(Date.now() / 1000);
+  await machinePrune(env, now);
+  const since = Math.max(0, Number(url.searchParams.get("since")) || 0);
+  // a maker's rows carry nothing of the machine: no id, no received time
+  // finer than the day, only the game, the mode and the record
+  const { results } = maker
+    ? await env.DB.prepare(
+      "SELECT id, kind, at, name, game, mode, body FROM machine_reports " +
+      "WHERE maker = ? AND kind = 'crash' AND received > ? ORDER BY at DESC LIMIT ?")
+      .bind(id, since, MACHINE_PAGE).all()
+    : await env.DB.prepare(
+      "SELECT id, kind, at, name, game, mode, body, received, maker != '' AS shared FROM machine_reports " +
+      "WHERE machine = ? AND received > ? ORDER BY at DESC LIMIT ?")
+      .bind(id, since, MACHINE_PAGE).all();
+  return json({ ok: true, now, keep_days: MACHINE_KEEP_DAYS, rows: results });
+}
+
+async function machineDelete(request, env) {
+  if (env.APP_KEY && request.headers.get("X-PAD-Key") !== env.APP_KEY) return fail("Not from the app.", 403);
+  const machine = await keyId(request);
+  if (!machine) return fail("No machine key.", 401);
+  const r = await env.DB.prepare("DELETE FROM machine_reports WHERE machine = ?").bind(machine).run();
+  return json({ ok: true, deleted: r.meta.changes || 0 });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "");
     try {
+      if (path === "/v1/machine/reports") {
+        if (request.method === "POST") return machinePost(request, env);
+        if (request.method === "GET") return machineRead(request, env, url, false);
+        if (request.method === "DELETE") return machineDelete(request, env);
+      }
+      if (request.method === "GET" && path === "/v1/maker/reports") {
+        return machineRead(request, env, url, true);
+      }
       if (request.method === "GET" && path === "/v1/all") {
         return json(await all(env, url), 200, { "cache-control": "public, max-age=60" });
       }
@@ -669,4 +845,4 @@ export default {
 export function meta() {
   return { MILESTONES, RATES, HOLD_OVER_USD };
 }
-export { validate, validateReport, validateReply };
+export { validate, validateReport, validateReply, parseMachineBody, scrub };

@@ -250,6 +250,9 @@ RUN if [ "$VARIANT" = full ]; then \
 #:   gnupg              Barrels of Fun: .fun decryption and re-encryption
 #:   partclone          Spooky and JJP: Clonezilla restore images
 #:   python3-zstandard  zstd-compressed images, read by this image's python3
+#:   python3-numpy      Stern: the Multi-boot tab reads each image's settings
+#:                      (the adjustment table's name hunt) when it builds a
+#:                      card of editions
 #:   xorriso            JJP: rebuilding the .iso on Write
 #:   pigz               JJP: parallel gzip, over images measured in gigabytes
 #:   curl, unzip        what install_gdre.sh below needs for its download
@@ -301,6 +304,7 @@ RUN if [ "$VARIANT" = full ]; then \
         gnupg \
         partclone \
         python3-zstandard \
+        python3-numpy \
         xorriso \
         pigz \
         curl \

@@ -218,8 +218,13 @@ class AdjustmentTable:
         an ``AD_`` name (*va_set*) - the first such run when two tie.
 
         numpy over the words rather than a Python loop: 1.5 s on Rush's
-        190 MB program, part of what Card details took (PAD-626)."""
-        import numpy as np
+        190 MB program, part of what Card details took (PAD-626).  A Python
+        without numpy (a PAD-Runtime image cut before it carried
+        python3-numpy, PAD-1869) takes the same answer from a plain loop."""
+        try:
+            import numpy as np
+        except ImportError:
+            return self._longest_name_run_pure(va_set)
         dt = np.uint64 if self.wide else np.uint32
         names = np.array(sorted(va_set), dtype=dt)
         best = []
@@ -244,6 +249,26 @@ class AdjustmentTable:
             if ends[k] - starts[k] > len(best):
                 best = v[starts[k]:ends[k]].tolist()
         return best
+
+    def _longest_name_run_pure(self, va_set):
+        """_longest_name_run without numpy: the same run, word by word."""
+        if not va_set:
+            return []
+        lo, hi = min(va_set), max(va_set)
+        best_va, best_n = 0, 0
+        for po, pv, fsz in self._loads:
+            base, words = self._words(po, fsz)
+            at = pv + (base - po)
+            run_start, run_n, last = 0, 0, -2
+            for j, w in enumerate(words):
+                if lo <= w <= hi and w in va_set:
+                    if j != last + 1:
+                        run_start, run_n = j, 0
+                    run_n += 1
+                    last = j
+                    if run_n > best_n:                 # only a strictly longer run takes over
+                        best_va, best_n = at + self.ptr * run_start, run_n
+        return [best_va + self.ptr * i for i in range(best_n)]
 
     def _find_section(self):
         if self.wide:

@@ -151,6 +151,7 @@ static void say(const char *f, ...) { va_list a; va_start(a, f); printf("say: ")
 static char sv_buf[SAVED_MAX + 1];
 static long sv_len;
 static int sv_clear_own;
+static unsigned rplan_n_seeds;                                   /* PAD-1824: 0, not a replay */
 static unsigned sv_nvm_gen = 7, row = 2, clears;
 static unsigned long long nvm_now = (7ull << 32) | 0x1234;        /* the game's newest settings generation */
 static unsigned long long sv_nvm_stamp(void) { return nvm_now; }

@@ -21,11 +21,11 @@ STEPS = WORKFLOW["jobs"]["build-windows"]["steps"]
 
 def _fingerprinted_requirements():
     block = BUILD[BUILD.index("$fpParts = @("):BUILD.index("$fingerprint =")]
-    return set(re.findall(r'"(requirements[\w-]*\.txt)"', block))
+    return set(re.findall(r'"(requirements/requirements[\w-]*\.txt)"', block))
 
 
 def test_build_fingerprints_what_it_installs():
-    installed = set(re.findall(r'Join-Path \$ProjectDir "(requirements[\w-]*\.txt)"',
+    installed = set(re.findall(r'Join-Path \$ProjectDir "(requirements/requirements[\w-]*\.txt)"',
                                BUILD[BUILD.index("Installing pinned deps") - 400:]))
     assert installed, "build.ps1 no longer names its requirement lists"
     assert installed <= _fingerprinted_requirements()

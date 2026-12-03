@@ -1059,6 +1059,9 @@ static void vm_draw_clip(float W, float H)
 /* PAD-1801: while the play waits for the ball (PAD-1785) the player is shown where to put it: a strip across the game's
  * screen (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the mode's
  * title font when it names one (else Allegro's own). Drawn every frame of the wait; gone with the wait. */
+/* the mode's title font as Allegro's (font_title names the game's JJPEFont, not an ALLEGRO_FONT); none: the built-in */
+static void *vm_title_font(pm_t *m) { return m->font_title && jfont ? jfont(m->font_title) : NULL; }
+
 static void vm_draw_prompt(vmode_t *v, pm_t *m)
 {
     if (!v->wait_banner) {                      /* the game's screen as it is: the banner only when the mode asks */
@@ -1072,8 +1075,8 @@ static void vm_draw_prompt(vmode_t *v, pm_t *m)
     gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000000b8u, 1));
     gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, 1));
     gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, 1));
-    gx_text_box(m->font_title, 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
-    gx_text_box(m->font_title, 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
+    gx_text_box(vm_title_font(m), 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
+    gx_text_box(vm_title_font(m), 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
     gx_end();
     if (!vmp.prompt_up) {
         vmp.prompt_up = 1;
@@ -1095,8 +1098,8 @@ static void vm_draw_total(pm_t *m, float W, float H)
     gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000001c7u, (float)a / 255.0f));
     gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, (float)a / 255.0f));
     gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, (float)a / 255.0f));
-    gx_text_box(m->font_title, 0xffffff00u | a, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, "TOTAL");
-    gx_text_box(m->font_title, 0xffd22800u | a, W * 0.04f, y0 + bh * 0.40f, W * 0.92f, bh * 0.48f, num);
+    gx_text_box(vm_title_font(m), 0xffffff00u | a, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, "TOTAL");
+    gx_text_box(vm_title_font(m), 0xffd22800u | a, W * 0.04f, y0 + bh * 0.40f, W * 0.92f, bh * 0.48f, num);
 }
 
 static void vm_frame(pm_t *m)

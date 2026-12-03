@@ -106,6 +106,7 @@ static long edge_log_left;
 static struct {                                  /* the runtime's own: the switch hider (PAD-1051) reads it too */
     unsigned records, count, mode_mask, drain, drain_end;
     long size, level_at, level_via, level_before, desc_via, flags_at, polarity_at;
+    long board_at, bit_at;                       /* PAD-1813's recorder fields */
 } edge;
 static int coop_hides(unsigned id) { return 0; } /* no hider wants a switch here */
 static volatile int btn_hide_n, sg_hide;

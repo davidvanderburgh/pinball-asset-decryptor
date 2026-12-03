@@ -45,7 +45,7 @@ pb_game_alive() {
 # in their environment.
 pb_slot_pids() {
     local p
-    for p in $(pgrep -f 'pinprog|vidprog|pbfast\.py|Xvfb :'"${PB_DISPLAY#:}"); do
+    for p in $(pgrep -f 'pinprog|vidprog|pbfast\.py|Xvfb (-nolisten tcp )?:'"${PB_DISPLAY#:}"'( |$)'); do
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "PB_MARK=$PB_RIG" && echo "$p"
     done
 }

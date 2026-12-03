@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -16,7 +17,8 @@ HARNESS = os.path.join(ROOT, "tests", "jjp_trace_harness.c")
 SRC = os.path.join(ROOT, "tools", "jjp_emu", "jjp_trace.c")
 MODES_C = os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c")
 
-needs_gcc = pytest.mark.skipif(os.name == "nt" or not shutil.which("gcc"), reason="needs gcc on Linux")
+needs_gcc = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"),
+                               reason="needs gcc on Linux")  # the machines' own preload code: glibc, link.h, ucontext
 
 
 @pytest.fixture(scope="module")

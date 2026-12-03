@@ -155,6 +155,7 @@ NAMES = (
     _n("pad_vpx_register.log", APP, "Visual Pinball set-up log", exact=True),
     _n("pad_update_swap_failed.txt", APP, "why the last update did not finish",
        exact=True, kept=True),
+    _n("pad_mode_crashes.txt", APP, "crashes in your modes, as last shown", exact=True),
     _n("pad_playfield_rig", APP, "Emulate playfield log"),
     _n("pad-vpx-fetched", TOOLS, "Visual Pinball fetched files", exact=True),
     # -- the emulator tools (most run in the Linux side's /tmp) -------------

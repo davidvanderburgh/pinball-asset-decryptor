@@ -618,6 +618,64 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
 
+# ------------------------------------------------------------------ PAD-1827: a game still being played
+# PAD-1803 grabbed the logs mid-game and the replay had only ball 1: the runtime writes a ball's switches to the input
+# trace when the ball ends, and the game's over line at its end. So Grab logs waits for a game in play to end.
+#: the trace's last start or over line, and the machine's clock and uptime (a start from before the machine last
+#: started is a game cut off by a power-off or a restart, not one in play)
+GAME_ON = ('grep -E "^\\[trace\\] [0-9]+ ms game [0-9]+ (start|over)" %s 2>/dev/null | tail -n 1; '
+           'echo "now $(date +%%s) up $(cut -d" " -f1 /proc/uptime)"')
+JJP_INPUT_TRACE = '/jjpe/temp/pad_input_trace.log'
+_GAME_LINE = re.compile(r'^\[trace\] \d+ ms game (\d+) (start at (-?\d+)|over)')
+_GAME_CLOCK = re.compile(r'^now (\d+) up ([\d.]+)')
+#: how often the wait looks, and the longest it waits before grabbing anyway
+GAME_POLL = 10.0
+GAME_WAIT_CAP = 90 * 60
+
+
+def game_in_play(machine):
+    """The game being played on the machine now, as ``(game number, seconds since it started)``; None when no game
+    is in play, or the card's modes do not record games."""
+    text = _sh(machine, GAME_ON % (JJP_INPUT_TRACE if kind(machine) == 'jjp' else INPUT_TRACE), 30)
+    game = clock = None
+    for line in text.splitlines():
+        game = _GAME_LINE.match(line.strip()) or game
+        clock = _GAME_CLOCK.match(line.strip()) or clock
+    if not game or not game.group(3):                  # no game recorded, or the last one is over
+        return None
+    started = int(game.group(3))
+    if clock:
+        now, booted = int(clock.group(1)), int(clock.group(1)) - float(clock.group(2))
+        if started < booted - 60:                      # cut off by a power-off: no game over line will come
+            return None
+        return int(game.group(1)), max(0, now - started)
+    return int(game.group(1)), 0
+
+
+def wait_for_game_over(machine, said=None, skip=None, poll=None, cap=None, sleep=time.sleep, clock=time.monotonic):
+    """Wait while a game is played on the machine. ``said(game, seconds)`` hears each look that finds one in play;
+    ``skip()`` true stops the wait. ``'none'`` (no game was in play), ``'over'``, ``'skipped'`` or ``'timeout'``."""
+    poll, cap = poll or GAME_POLL, cap or GAME_WAIT_CAP
+    playing = game_in_play(machine)
+    if not playing:
+        return 'none'
+    first, t0 = playing[0], clock()
+    while True:
+        if said:
+            said(*playing)
+        waited = 0.0
+        while waited < poll:                           # look at skip often; the machine every *poll* s
+            if skip and skip():
+                return 'skipped'
+            sleep(min(0.5, poll))
+            waited += min(0.5, poll)
+        if clock() - t0 >= cap:
+            return 'timeout'
+        playing = game_in_play(machine)
+        if not playing or playing[0] != first:         # over, or over and the next one already started
+            return 'over'
+
+
 def grab_logs(machine, dest, progress=None, history='all'):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``.  *history* is how
     much of the game history goes in (PAD-1790): ``'all'``, ``'week'``, ``'day'``, ``'last'`` game or ``'none'``."""
@@ -823,6 +881,29 @@ def restore_settings(machine, path, log=None):
 def restart_game(machine):
     machine.restart_why = 'app'             # PAD-1788: the card's next game start says "restarted from PAD"
     return machine.restart_game()
+
+
+#: PAD-1793: "play one game with PAD's modes off". PAD's mode runtime (pad_mode_runtime.c, STOCK_ONCE) deletes this
+#: file as the game starts and then hooks nothing, so that run of the game is the stock game. The flight recorder
+#: still records it, so Check this machine can compare games with and without the modes.
+STOCK_ONCE = '/dump/pad_stock_once'
+STOCK_ONCE_SCRIPT = ('[ -f /usr/local/padmode/mode.so ] || { echo NO_MODES; exit 0; }; '
+                     ': > ' + STOCK_ONCE + ' && sync && echo FLAGGED')
+STOCK_ONCE_LEFT = '[ -f ' + STOCK_ONCE + ' ] && { rm -f ' + STOCK_ONCE + '; echo LEFT; } || echo TAKEN'
+
+
+def play_stock_once(machine):
+    """Restart the game once without PAD's modes. Their next start (a restart or power on) has them again."""
+    out = _sh(machine, STOCK_ONCE_SCRIPT, 30)
+    if 'NO_MODES' in out:
+        raise CareError("This machine's card has none of PAD's modes, so its game is already the stock game.")
+    if 'FLAGGED' not in out:
+        raise CareError("Couldn't leave the note on the machine that turns PAD's modes off.")
+    line = restart_game(machine)
+    if 'LEFT' in _sh(machine, STOCK_ONCE_LEFT, 30):
+        raise CareError("The game restarted with PAD's modes on: the modes on this card are from an older PAD. "
+                        "Write the card again with this version to play a game without them.")
+    return line
 
 
 def restart_machine(machine):

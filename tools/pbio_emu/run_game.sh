@@ -195,7 +195,7 @@ mount --bind $NV $R/game/$DIR/nvram
 if [ $VISIBLE = 1 ]; then
     mount --bind /tmp/.X11-unix $R/tmp/.X11-unix
 else
-    Xvfb $DISP -screen 0 ${SCREEN}x24 -nolisten tcp > $PBIO_RIG/xvfb.log 2>&1 &
+    Xvfb -nolisten tcp $DISP -screen 0 ${SCREEN}x24 > $PBIO_RIG/xvfb.log 2>&1 &
     echo \$! > $PBIO_RIG/xvfb.pid
     sleep 1
 fi

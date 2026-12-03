@@ -195,6 +195,11 @@ class FakeMachine(R.Machine):
     def in_use(self):
         return set(self.held)
 
+    def link_counts(self, paths):
+        # PAD-1874: every file has one name here, apart from those named in ``names``
+        names = getattr(self, "names", {})
+        return {p: names.get(p, 1) for p in paths if (self.fs.get(p) or ("",))[0] == "file"}
+
     def write_ranges(self, path, ranges):
         self._w(path)
         self._running(path)

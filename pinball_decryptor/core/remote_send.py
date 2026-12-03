@@ -26,7 +26,8 @@ The remote access session itself runs on the system partition (busybox is the sh
 the server and libc are there too), so a file there is never changed in place, even by the delta: it is replaced
 by a new file renamed over it (:func:`delta_replace`), which running programs don't see until the machine
 restarts, and system files are removed only after every new one is in place.  Only game files, with the game
-stopped, change in place.
+stopped, change in place.  PAD-1874: when the system partition hasn't room for a copy beside a data file no running
+program holds (a multi-boot card's video mode pictures), its old copy is removed just before its new one goes on.
 
 Files go on with the build's own owner and mode.  Nothing outside ``/`` and ``/games`` is touched apart from the
 record in ``/data/pad``.  A Send interrupted part way leaves the machine running the files it had, with temporary
@@ -742,6 +743,11 @@ class Machine:
     def file_ids(self, paths):
         """``(machine clock, {path: (size, mtime, inode, ctime)})`` for the regular files among *paths*, or None."""
         return None
+
+    def link_counts(self, paths):
+        """PAD-1874: ``{path: names}`` of the regular files among *paths*: how many names each has.  One the machine
+        can't say is left out, and so is never removed before its new copy goes on (:func:`can_remove_first`)."""
+        return {}
 
     def boot_info(self):
         """``{"boot": boot id, "btime": when it booted, "now": its clock, "mounts": what / and /games are}``."""
@@ -2244,6 +2250,25 @@ class SshMachine(Machine):
                 out[p] = a.st_size
         return out
 
+    def link_counts(self, paths):
+        out, asked = {}, set(paths)
+        paths = sorted(asked)
+        for i in range(0, len(paths), 200):
+            chunk = paths[i:i + 200]
+            _rc, text = self.sh("stat -c '%%f %%h %%n' -- %s 2>/dev/null; true" % " ".join(_q(p) for p in chunk),
+                                check=False, timeout=600)
+            for line in text.splitlines():
+                parts = line.split(" ", 2)
+                if len(parts) != 3 or parts[2] not in asked:
+                    continue
+                try:
+                    mode, names = int(parts[0], 16), int(parts[1])
+                except ValueError:
+                    continue
+                if stat.S_ISREG(mode):
+                    out[parts[2]] = names
+        return out
+
     def file_ids(self, paths):
         paths = list(paths)
         now, out, asked = None, {}, set(paths)
@@ -2880,19 +2905,32 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         machine.pause_game()
     progress = _also_on_screen(machine, progress)
     try:
+        removable, leftovers = set(), []
         if one_by_one:
             # the game is held now: what it had open isn't held any more; what still is keeps its old copy
             existing = machine_sizes(machine, [op.path for op in one_by_one
                                                if (getattr(op, "cur", None) or ("",))[0] == "file"])
-            need, parts = root_room_parts(machine, one_by_one, existing)
-            free = machine.free(ROOT)
+            held = machine.in_use()
+            links = machine_links(machine, list(existing))
+            need, parts = root_room_parts(machine, one_by_one, existing, held, links)
+            # PAD-1874: copies an earlier Send left beside these files when it was cut off go first, their room
+            # with them
+            left = machine_sizes(machine, [posixpath.join(posixpath.dirname(op.path),
+                                                          "." + posixpath.basename(op.path) + TMP_TAG)
+                                           for op in one_by_one])
+            leftovers = [p for p, n in left.items() if n]
+            free = machine.free(ROOT) + sum(left.values())
             if free < need:
                 raise SendError(root_short_words(need, free, parts))
+            removable = {op.path for op in one_by_one if op.path in existing and can_remove_first(op, held, links)}
         if tight:
             machine.stop_game()
         for mount in mounts:
             machine.remount(mount, True)
             rw.append(mount)
+        if leftovers:
+            log("Clearing %d copy(s) an earlier Send left on the system partition..." % len(leftovers), "info")
+            machine.remove(leftovers)
         rec = plan.record()
         machine.write_ledger(dict(rec, pending=True,
                                   paths=sorted(set(rec["paths"]) | set((ledger or {}).get("paths") or [])),
@@ -2960,9 +2998,10 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             if not changed:
                 machine.screen_changing()
                 changed = True
-            log("Updating %s (%s)..." % (op.path, _human(op.size)), "info")
             replace_one(machine, plan.trees[op.mount][0], op, (getattr(op, "cur", None) or ("",))[0] == "file",
-                        cancel, temps)
+                        cancel, temps, removable=op.path in removable, old=existing.get(op.path, 0),
+                        progress=lambda done, base=sent: progress(base + done, total, "Updating"), log=log)
+            sent += op.size
         for op in needed:
             if op.kind != "patch":
                 continue
@@ -3332,15 +3371,46 @@ def machine_sizes(machine, paths):
     return {p: int(got.get(p) or 0) for p in paths}
 
 
-def replace_one(machine, tree, op, has, cancel, temps):
+def replace_one(machine, tree, op, has, cancel, temps, removable=False, old=0, progress=None, log=None):
     """PAD-1773: one system file made the build's, in a copy beside it renamed over it (:func:`delta_replace`
     when the machine *has* one, else uploaded whole), checked before the rename: the file is always either old or
-    new, and its old copy's room comes back at the rename unless a running program holds it."""
+    new, and its old copy's room comes back at the rename unless a running program holds it.
+
+    PAD-1874: a file that is *removable* (:func:`can_remove_first`; *old* bytes on the machine) when the partition
+    hasn't room for a copy beside it has its old copy removed first and the new one uploaded in its place, so the
+    Send needs room only for what it grows by.  Until the new copy is in, the machine lacks the file; a Send cut
+    off there is finished by the next one, which puts it back."""
+    log = log or (lambda *a, **k: None)
+    if has and removable and machine.free(ROOT) < _on_disk(max(op.size, old)) + ROOT_SPARE:
+        if machine.free(ROOT) + _on_disk(old) < _on_disk(op.size) + ROOT_SPARE:
+            raise SendError(root_short_words(_on_disk(op.size) + ROOT_SPARE, machine.free(ROOT) + _on_disk(old),
+                                             [(op.path, _on_disk(op.size), "alone")]))
+        log("Updating %s (%s): no room for a copy beside it, so its old copy is removed first (nothing on the "
+            "machine has it open) and the new one is sent whole..." % (op.path, _human(op.size)), "info")
+        machine.commit([], [], [(op.path, False)])
+        try:
+            return _upload_beside(machine, tree, op, cancel, temps, progress)
+        except BaseException:
+            log("%s isn't on the machine until a Send puts it there; send again." % op.path, "warning")
+            raise
     if has:
-        return delta_replace(machine, tree, op, cancel)
+        log("Updating %s (%s; only the parts that differ are sent)..." % (op.path, _human(op.size)), "info")
+        return delta_replace(machine, tree, op, cancel, progress=progress)
+    log("Uploading %s (%s)..." % (op.path, _human(op.size)), "info")
+    return _upload_beside(machine, tree, op, cancel, temps, progress)
+
+
+def _upload_beside(machine, tree, op, cancel, temps, progress=None):
+    """*op*'s file uploaded beside its place, checked, and renamed into it.  Returns the bytes sent."""
     tmp = posixpath.join(posixpath.dirname(op.path), "." + posixpath.basename(op.path) + TMP_TAG)
     temps.append(tmp)
-    machine.upload(tmp, _ChunkFile(tree, op.node), op.size, op.mode, op.uid, op.gid)
+
+    def cb(done, _total):
+        if progress is not None:
+            progress(done)
+        if cancel is not None and cancel():
+            raise SendError("Send canceled.")
+    machine.upload(tmp, _ChunkFile(tree, op.node), op.size, op.mode, op.uid, op.gid, cb)
     machine.set_mtime(tmp, op.node["mtime"])
     if machine.state([tmp]).get(tmp) != ("file", op.sha1):
         raise SendError("%s didn't arrive whole on the machine; send again." % op.path)
@@ -3349,34 +3419,59 @@ def replace_one(machine, tree, op, has, cancel, temps):
     return op.size
 
 
+def can_remove_first(op, held, links):
+    """PAD-1874: whether the machine's old copy of system file *op* may be removed before its new one goes on, when
+    there is no room for both: no running program holds it (*held*: :meth:`Machine.in_use`), it has no other name
+    that would keep its room taken (*links*: :meth:`Machine.link_counts`), and it is data, not a program or library
+    (:func:`system_order`): a Send cut off part way must leave the machine able to start and take the next one."""
+    return op.path not in held and links.get(op.path) == 1 and not system_order(op)[0]
+
+
 def _on_disk(n):
     """PAD-1773: the room a file of *n* bytes takes: whole blocks, and one more for what the file system keeps
     about it."""
     return -(-n // FS_BLOCK) * FS_BLOCK + FS_BLOCK
 
 
-def root_room_parts(machine, root_puts, existing, held=None):
+def root_room_parts(machine, root_puts, existing, held=None, links=None):
     """-> (needed, parts): the most room the system partition needs at once for *root_puts*, and what takes it
-    (``[(path, bytes, why)]``, biggest first; *why* "new", "held" or "replaced").  Files change one at a time, by
-    copy and rename (:func:`delta_replace`) or uploaded beside: a new file takes its room for good; each file a
-    running program holds keeps its old copy until the restart, so both stay; any other replaced file frees its
-    old copy at its rename, so only the largest counts once, with what each grows by.  Unchanged files count
-    nothing (*root_puts* are only the changed ones)."""
+    (``[(path, bytes, why)]``, biggest first; *why* "new", "held", "named", "replaced" or "grows").  Files change
+    one at a time, by copy and rename (:func:`delta_replace`) or uploaded beside: a new file takes its room for
+    good; each file a running program holds, or with another name, keeps its old copy, so both stay; any other
+    replaced file frees its old copy at its rename, so only the largest counts once, with what each grows by.
+    PAD-1874: a data file that may be removed first (:func:`can_remove_first`) needs only what it grows by.
+    Unchanged files count nothing (*root_puts* are only the changed ones)."""
     held = machine.in_use() if held is None else held
+    if links is None:
+        links = machine_links(machine, list(existing))
     parts, grow, other = [], 0, None
     for op in root_puts:
         if op.path not in existing:
             parts.append((op.path, _on_disk(op.size), "new"))
         elif op.path in held:
             parts.append((op.path, _on_disk(op.size), "held"))
+        elif links.get(op.path, 1) > 1:
+            parts.append((op.path, _on_disk(op.size), "named"))
         else:
-            grow += max(0, _on_disk(op.size) - _on_disk(existing[op.path]))
-            if other is None or op.size > other.size:
+            g = max(0, _on_disk(op.size) - _on_disk(existing[op.path]))
+            grow += g
+            if can_remove_first(op, held, links):
+                if g:
+                    parts.append((op.path, g, "grows"))
+            elif other is None or op.size > other.size:
                 other = op
     if other is not None:
         parts.append((other.path, _on_disk(other.size), "replaced"))
     parts.sort(key=lambda t: -t[1])
-    return sum(n for _p, n, _w in parts) + grow + ROOT_SPARE, parts
+    return sum(n for _p, n, w in parts if w != "grows") + grow + ROOT_SPARE, parts
+
+
+def machine_links(machine, paths):
+    """PAD-1874: :meth:`Machine.link_counts`, empty when the machine can't say (nothing is then removed first)."""
+    try:
+        return machine.link_counts(paths) if paths else {}
+    except (SendError, OSError):
+        return {}
 
 
 def root_room(machine, root_puts, existing, held=None):
@@ -3388,7 +3483,10 @@ def root_short_words(need, free, parts):
     """PAD-1773: the refusal of a Send that doesn't fit the system partition: how much is short, and which files
     take the room."""
     whys = {"new": "a new file", "replaced": "the biggest file it replaces",
-            "held": "in use, so its old copy stays until the machine restarts"}
+            "held": "in use, so its old copy stays until the machine restarts",
+            "named": "it has another name, so its old copy stays",
+            "grows": "what it grows by; its old copy is removed first",
+            "alone": "even with its old copy removed first"}
     named = ["%s (%s, %s)" % (p, _human(n), whys[w]) for p, n, w in parts[:5]]
     more = len(parts) - len(named)
     return ("There isn't room on the machine's system partition for this Send: it needs %s free and has %s, "
@@ -3399,13 +3497,17 @@ def root_short_words(need, free, parts):
 
 def _check_root_room(machine, root_puts, existing, freed=0):
     """Refuses a Send the system partition can't take, before anything changes.  *freed*: what the Send clears
-    off it first (PAD-1773: the copies an earlier Send left when it was cut off)."""
+    off it first (PAD-1773: the copies an earlier Send left when it was cut off).  Returns the paths of the files
+    whose old copy may be removed before the new one goes on when there is no room for both (PAD-1874)."""
     if not root_puts:
-        return
-    need, parts = root_room_parts(machine, root_puts, existing)
+        return set()
+    held = machine.in_use()
+    links = machine_links(machine, list(existing))
+    need, parts = root_room_parts(machine, root_puts, existing, held, links)
     free = machine.free(ROOT) + freed
     if free < need:
         raise SendError(root_short_words(need, free, parts))
+    return {op.path for op in root_puts if op.path in existing and can_remove_first(op, held, links)}
 
 
 def is_send_leftover(path):
@@ -3921,9 +4023,9 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         # with them (the other system deletes wait to the end: commands the Send runs may need them)
         leftovers = [op.path for op in all_ops.get(ROOT, ()) if op.kind == "delete" and is_send_leftover(op.path)
                      and (walks[ROOT].get(op.path) or ("",))[0] == "file"]
-        _check_root_room(machine, root_puts, {op.path: walks[ROOT][op.path][1] for op in root_puts
-                                              if (walks[ROOT].get(op.path) or ("",))[0] == "file"},
-                         freed=sum(walks[ROOT][p][1] for p in leftovers))
+        removable = _check_root_room(machine, root_puts, {op.path: walks[ROOT][op.path][1] for op in root_puts
+                                                          if (walks[ROOT].get(op.path) or ("",))[0] == "file"},
+                                     freed=sum(walks[ROOT][p][1] for p in leftovers))
         _check_games_room(machine, all_ops, walks, shared)
         # the game was held before the comparison: an update, not an edit.  The machine restarts on a new system
         # or game partition or boot files; other changes (a multi-boot card's spare images) restart only its game
@@ -3972,11 +4074,18 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                     # system files in a copy renamed over them (delta_replace: the session runs on those), and so
                     # do a shared store's (PAD-1543: in place, a file changes under every name it has, another
                     # game's among them)
-                    log("Updating %s (%s; only the parts that differ are sent)..." % (op.path, _human(op.size)),
-                        "info")
-                    delta_bytes += (delta_replace if mount == ROOT or mount in shared else delta_put)(
-                        machine, tree, op, cancel,
-                        progress=lambda done, base=sent: progress(base + done, total, "Updating"))
+                    step = (lambda done, base=sent: progress(base + done, total, "Updating"))
+                    if mount != ROOT:
+                        log("Updating %s (%s; only the parts that differ are sent)..." % (op.path, _human(op.size)),
+                            "info")
+                    if mount == ROOT:
+                        # PAD-1874: a copy beside it when there is room, else its old copy removed first
+                        delta_bytes += replace_one(machine, tree, op, True, cancel, temps,
+                                                   removable=op.path in removable, old=have[1], progress=step,
+                                                   log=log)
+                    else:
+                        delta_bytes += (delta_replace if mount in shared else delta_put)(
+                            machine, tree, op, cancel, progress=step)
                     sent += op.size
                     progress(sent, total, "Updating")
                     continue

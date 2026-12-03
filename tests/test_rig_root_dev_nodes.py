@@ -32,7 +32,7 @@ def test_root_dev_nodes_are_made_real(script):
     assert '[ -c "$R/dev/$n" ]' in body and "mknod -m 666" in body
     # the real-node loop comes before the placeholder loop, so an old empty
     # placeholder is replaced rather than kept by its `[ -e ] ||`
-    assert loop.start() < text.index("for f in null zero")
+    assert loop.start() < re.search(r"for [df] in null zero ", text).start()
 
 
 def test_spike2_only_makes_nodes_as_root():

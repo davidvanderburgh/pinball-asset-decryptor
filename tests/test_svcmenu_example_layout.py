@@ -73,3 +73,14 @@ def test_the_map_has_both_buttons_and_a_start_hint():
     assert "drag settings out of <b>Not used</b>" in js
     src = inspect.getsource(svcmenu.ServiceMenuTab._layout)
     assert 'not x["on"] and x["key"] not in placed' in src     # a stand-in is not one of Not used's
+
+
+def test_folders_swap_and_followers_go_in_as_stand_ins():
+    """Simon (2026-12-03): "if a user moves a folder in the same branch above another one they should swap places along
+    with all and any child folders and settings", and "I cannot put saved progress and video modes into the plan? They
+    just bounce back" - a setting that follows the project goes in as a stand-in, still switched off."""
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
+              encoding="utf-8").read()
+    assert 'if (sibling(to)) return "swap";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
+    assert 'if (how === "swap") return "";' in js
+    assert "if (!standIn) switchTo(key, to !== \"unused\");" in js

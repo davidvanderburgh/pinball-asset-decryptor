@@ -429,7 +429,11 @@ function MenuMap({ lay, onOpen }) {
   const whySet = (to, key) => {
     const it = info[key] || {};
     const wantOn = to !== "unused";
-    if (wantOn !== !off.includes(key) && it.can === false) {
+    // Simon (2026-12-03: "I cannot put saved progress and video modes into the plan? They just bounce back"): a setting
+    // that follows the project (it can't be switched on here) goes into the menu as a stand-in, still switched off
+    if (wantOn && to !== "pool" && it.can === false) {
+      // into a folder or parent: allowed (the fit is checked below)
+    } else if (wantOn !== !off.includes(key) && it.can === false) {
       return `${label(key)} can't be switched ${wantOn ? "on" : "off"} here${it.note ? ": " + it.note : "."}`;
     }
     if (to === "pool" || to === "unused") return "";
@@ -462,9 +466,11 @@ function MenuMap({ lay, onOpen }) {
       if (kind === "root") into(id === "custom" ? h : m);
       else into(ps.find((p) => p.id === id).keys);
     }
-    const offNow = to === "unused" ? [...off.filter((k) => k !== key), key] : off.filter((k) => k !== key);
+    const standIn = (info[key] || {}).can === false && to !== "unused";   // stays switched off: a stand-in
+    const offNow = to === "unused" || (standIn && off.includes(key)) ? [...off.filter((k) => k !== key), key]
+      : off.filter((k) => k !== key);
     save(h, m, ps, key, offNow);
-    switchTo(key, to !== "unused");
+    if (!standIn) switchTo(key, to !== "unused");
   };
   const newName = () => {
     for (let n = pages.length + 1; ; n++) if (!pages.some((p) => p.name === `New Folder ${n}`)) return `New Folder ${n}`;
@@ -480,6 +486,7 @@ function MenuMap({ lay, onOpen }) {
     const me = src.id ? byId(src.id) : null;
     const hasKids = me ? kidsOf(me.id).length > 0 : false;
     if (me && t.id === me.id) return "A folder can't go inside itself.";
+    if (how === "swap") return "";
     if (me && t.in === me.id) return `${t.name} is inside ${me.name}, so ${me.name} can't go there.`;
     if (how === "inside" && t.in) return `${t.name} is a folder inside a folder, so it can't hold folders: one level only.`;
     if (hasKids && (how === "inside" || t.in)) return `${me.name} has folders in it, so it can't go inside another folder.`;
@@ -493,6 +500,15 @@ function MenuMap({ lay, onOpen }) {
     if (src.id) { p = ps.find((q) => q.id === src.id); ps = ps.filter((q) => q !== p); }
     else p = { id: "f" + Date.now().toString(36), name: newName(), keys: [], under: "custom", in: null };
     const [kind, id] = to.split(":");
+    if (how === "swap") {
+      // Simon (2026-12-03): "if a user moves a folder in the same branch above another one they should swap places
+      // along with all and any child folders and settings" - the two change places; what is in each goes with it
+      ps = pages.map((q) => ({ ...q, keys: [...q.keys] }));
+      const a = ps.findIndex((q) => q.id === src.id), b = ps.findIndex((q) => q.id === id);
+      [ps[a], ps[b]] = [ps[b], ps[a]];
+      save(home, machine, ps, "page:" + src.id);
+      return;
+    }
     if (kind === "root") { p.under = id; p.in = null; ps.push(p); }
     else {
       const t = ps.find((q) => q.id === id);
@@ -554,7 +570,14 @@ function MenuMap({ lay, onOpen }) {
     return html`<path key=${key} class=${cx("mm-wire", lit && "lit")} stroke=${c}
       d=${`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} />`;
   };
+  // a folder over a folder beside it (the same parent) swaps with it; otherwise the top edge puts it before
+  const sibling = (to) => {
+    if (!drag || drag.kind !== "page" || !to.startsWith("pg:")) return false;
+    const me = byId(drag.id), t = byId(to.slice(3));
+    return !!(me && t && me.id !== t.id && (me.in || null) === (t.in || null) && me.under === t.under);
+  };
   const howAt = (e, to) => {
+    if (sibling(to)) return "swap";
     if (!to.startsWith("pg:")) return "inside";
     const r = e.currentTarget.getBoundingClientRect();
     return e.clientY - r.top < r.height * 0.35 ? "before" : "inside";

@@ -1166,6 +1166,19 @@ pad_resume() {
 }
 """
 
+#: Simon (2026-12-03): the heartbeat - PAD is still there; when the watchdog gave up while PAD was only late (its
+#: "lost" mark: Wi-Fi held the heartbeat back for 45 s while the Send carried on), the watchdog starts again and the
+#: progress screen comes back, instead of "CONNECTION LOST / SEND AGAIN" staying up over a Send that is still going.
+#: It ends with pad_say: the caller appends the screen's line
+HEARTBEAT_SCRIPT = r"""
+. @W@/fns
+date +%s > $W/alive
+if [ -f $W/lost ]; then
+  rm -f $W/lost $W/done
+  (trap '' HUP; exec /bin/sh $W/watch) </dev/null >/dev/null 2>&1 &
+fi
+[ -f $W/done ] || pad_say """
+
 #: the watchdog, left running on the machine for the length of the Send
 SCREEN_WATCH = r"""
 . @W@/fns
@@ -1176,7 +1189,9 @@ while true; do
   last=$(cat $W/alive 2>/dev/null || echo $now)
   [ $((now - last)) -lt @LOST@ ] && continue
   if [ "$(cat $W/phase 2>/dev/null)" = "changing" ]; then
-    touch $W/done
+    # Simon (2026-12-03, a Send whose heartbeat was late for 45 s on Wi-Fi): "lost" marks that the watchdog gave up,
+    # not that the Send finished - PAD's next heartbeat clears it, starts this watchdog again and redraws the progress
+    touch $W/done $W/lost
     pad_say @LOST_CHANGED@
   else
     pad_say @LOST_SAFE@
@@ -1311,7 +1326,7 @@ W=@W@
 date +%s > $W/alive
 if [ ! -f $W/done ]; then echo PAD_SEND_HELD; exit 0; fi
 if [ -f $W/monitor ]; then
-  rm -f $W/done
+  rm -f $W/done $W/lost
   (trap '' HUP; exec /bin/sh $W/watch) </dev/null >/dev/null 2>&1 &
   echo PAD_SEND_WATCHING
 else
@@ -2438,8 +2453,7 @@ class SshMachine(Machine):
                 with contextlib.suppress(Exception):
                     self._screen["link"] = self._read_link()
             with contextlib.suppress(Exception):
-                self.sh(self._fns(". @W@/fns\ndate +%s > $W/alive\n[ -f $W/done ] || pad_say ")
-                        + _q(self._screen_line()), check=False, timeout=20)
+                self.sh(self._fns(HEARTBEAT_SCRIPT) + _q(self._screen_line()), check=False, timeout=20)
 
     def _screen_finish(self, text):
         """The Send's last word on the machine's screen; the heartbeat and the watchdog stop."""

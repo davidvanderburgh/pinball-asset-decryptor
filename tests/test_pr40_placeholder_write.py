@@ -50,7 +50,9 @@ def test_only_placeholder_rows_still_write(tmp_path):
             continue
         if label in ("MUSIC MODE", "EDITION", "IMAGE SET"):
             rows[label] = t._cstr(t.word(t.field_off(i, "help")), 200)
-    assert rows == {k: "1 = NULL1, 2 = NULL2" for k in ("MUSIC MODE", "EDITION", "IMAGE SET")}
+    # Simon (2026-12-03): a stand-in row is the one value 0, its help line saying it is not set up yet
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    assert rows == {k: SM.PLACEHOLDER_HELP for k in ("MUSIC MODE", "EDITION", "IMAGE SET")}
 
 
 def test_nothing_ticked_is_still_nothing_to_write(tmp_path):

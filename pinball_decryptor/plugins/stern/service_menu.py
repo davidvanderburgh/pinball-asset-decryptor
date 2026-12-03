@@ -115,6 +115,19 @@ ENGINE_ORDER = ("music_mode", "edition", "brightness", "contrast", "saturation",
 #: so the owner can lay the menu out first and fill it in later. Nothing on the card reads the value until the project
 #: has the thing it picks.
 PLACEHOLDER_NAMES = ("NULL1", "NULL2")
+#: Simon (2026-12-03): "put either 'not setup' in to the machine or '0'" - a stand-in row is the one value 0, its help
+#: line saying so (NULL1 / NULL2 garbled a stepped row's help: "1 N 2 N 3 3 4 4 ...")
+PLACEHOLDER_HELP = "Not set up yet. This does nothing"
+PLACEHOLDER_VALUES = ("0",)
+
+
+def _placeholder(E, key, log):
+    """The engine's job for a stand-in row of setting *key*: one value (0), :data:`PLACEHOLDER_HELP`."""
+    job = E._MusicModeMenu(1, [], log)
+    job.KEY = key
+    job.placeholder = True
+    job.wanted = lambda: (key, 1, (), {"from_zero": True, "help_text": PLACEHOLDER_HELP, "placeholder": True})
+    return job
 
 
 def placeholder_jobs(project, have, log):
@@ -129,7 +142,7 @@ def placeholder_jobs(project, have, log):
         if key not in ticked or key in have:
             continue
         if key == "music_mode":
-            job = E._MusicModeMenu(len(names), names, log)
+            job = _placeholder(E, key, log)
         elif key == "edition":
             from . import editions as Ed
             try:
@@ -137,9 +150,9 @@ def placeholder_jobs(project, have, log):
                     continue
             except Exception:                           # noqa: BLE001 - no title, no edition row
                 continue
-            job = E._EditionMenu(len(names), names, log)
+            job = _placeholder(E, key, log)
         else:
-            job = E._ImageSetMenu(names, log)
+            job = _placeholder(E, key, log)
         job.placeholder = True
         out.append(job)
     # Simon's emulator round (2026-12-02): ONLINE CO-OP placed in the menu before online co-op is set up went nowhere
@@ -148,11 +161,35 @@ def placeholder_jobs(project, have, log):
     for key in (ONLINE_KEY,) + EXTRA_KEYS:
         if key not in ticked or key in have:
             continue
-        job = E._MusicModeMenu(len(names), names, log)
+        job = _placeholder(E, key, log)
+        job.KEY = key
+        job.placeholder = True
+        out.append(job)
+    # Simon (2026-12-03, the map's Example layout: "Stand-ins only"): a setting the owner put on the map whose feature
+    # is switched off (Handicap, Color Blind, a music mode left off the card, the co-op rows without co-op play...)
+    # goes on as a stand-in row nothing reads - the menu as laid out, the game as it was
+    done = have | {j.KEY for j in out}
+    for key in sorted(placed_keys(load(project)) - done, key=lambda k: STANDIN_ORDER.get(k, 99)):
+        if key not in STANDIN_OK:
+            continue
+        job = _placeholder(E, key, log)
         job.KEY = key
         job.placeholder = True
         out.append(job)
     return out
+
+
+#: the settings that can go on as a stand-in when placed on the map with their feature off (the picture settings are
+#: switched off for every card, and Spike 3's CO-OP PLAY has no map)
+STANDIN_OK = frozenset(k for k in MS.SETTINGS if k not in ("brightness", "contrast", "saturation", "coop_play",
+                                                            "alt_modes", MS.MORE_SELECT, MS.MORE_VALUE))
+STANDIN_ORDER = {}
+
+
+def placed_keys(data):
+    """The settings the owner's layout *data* (:func:`load`) puts somewhere: Special Settings, Machine Settings or a
+    folder."""
+    return set(data["home"]) | set(data["machine"]) | {k for p in data["pages"] for k in p["keys"]}
 
 
 # ---- the owner's order of the app's rows (PAD-1382 round 3) ---------------------------------------------------------
@@ -216,7 +253,12 @@ UNDER = ("custom", "machine", "adjust")
 MACHINE_HOME = "Machine Settings"
 #: Simon (2026-12-02: "I want ONE more folder level allowable"): a page (folder) may sit in another (``in``: the other's
 #: ``id``), one level deep - a folder in a folder holds no folders
-FOLDER_DEPTH = 2
+FOLDER_DEPTH = 3
+#: Simon (2026-12-03: "do you think we need special settings at all. It could just be a folder like all the others?" -
+#: "Yes, do both", with three folder levels): Special Settings is an ordinary folder under Machine Settings. A layout
+#: saved before (settings on Special Settings itself, "home", and folders "under" it) is read as that folder - this
+#: id - holding them; the page the game does not use (category 15) is then left empty, which the game does not list
+SPECIAL_ID = "special"
 
 
 #: Simon (2026-12-02: "Come up with good groupings, good folder names then I will manually adjust and we will make a
@@ -234,6 +276,74 @@ DEFAULT_FOLDERS = (
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
     ("Extras", ("video_modes", "game_history"), ()),
 )
+
+
+#: Simon (2026-12-03: "this for the time being is the 'Example' setting", then "the way the menu is now is the default
+#: for all settings in as they are now. Please build auto from this retaining all names as they stand"): the layout
+#: Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside it is
+#: its order here) and his names for three settings. Example layout shows it whole; Automatic lays the switched-on
+#: settings out the same way (:func:`auto_layout`)
+EXAMPLE_LAYOUT = {
+    "machine": [],
+    "pages": [
+        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode"], "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Player Settings", "keys": ["handicap", "prolonged_comp"], "under": "machine",
+         "in": "x_cc"},
+        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop", "video_modes"], "under": "machine",
+         "in": "x_cc"},
+        {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
+         "in": "x_alt"},
+        {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
+         "in": "x_cc"},
+        {"id": "x_extras", "name": "Extras", "keys": ["game_history"], "under": "machine", "in": "x_cc"},
+        {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",
+         "in": "x_alt"},
+        {"id": "x_cc", "name": "Custom Code", "keys": ["saved_progress", "edition"], "under": "machine"},
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
+         "in": "x_cc"},
+    ],
+    "names": {"coop_awards": "CO-OP/Teams Awards", "alt_avail": "Alt. Modes Available",
+              "coop_pick_time": "Character Pick Timer"},
+}
+#: where Automatic puts a switched-on setting the example has no room or place for
+AUTO_SPILL = "Other Settings"
+
+
+def example_layout(keys, most):
+    """``{"home", "machine", "pages", "names"}``: :data:`EXAMPLE_LAYOUT` for the settings *keys* (a setting the game
+    does not have is left out), *most* settings a folder (any past that are left unplaced, in the Settings panel)."""
+    keys = set(keys)
+    most = max(1, int(most))
+    pages = [dict(p, keys=[k for k in p["keys"] if k in keys][:most]) for p in EXAMPLE_LAYOUT["pages"]]
+    machine = [k for k in EXAMPLE_LAYOUT["machine"] if k in keys][:most]
+    names = {k: v for k, v in EXAMPLE_LAYOUT["names"].items() if k in keys}
+    return {"home": [], "machine": machine, "pages": _page_ids(pages), "names": names}
+
+
+def auto_layout(keys, most):
+    """Simon (2026-12-03): Automatic built from the example - :func:`example_layout` of the switched-on settings *keys*,
+    a folder with nothing in it (or below it) left out, and any setting with no room or no place in the example on
+    "Other Settings" folders inside the top folder."""
+    keys = list(keys)
+    most = max(1, int(most))
+    ex = example_layout(keys, most)
+    pages = ex["pages"]
+    while True:                                     # folders holding nothing, at any depth
+        full = {p["id"] for p in pages if p["keys"]} | {p.get("in") for p in pages if p.get("in")}
+        keep = [p for p in pages if p["id"] in full]
+        if len(keep) == len(pages):
+            break
+        pages = keep
+    placed = {k for p in pages for k in p["keys"]} | set(ex["machine"])
+    rest = [k for k in keys if k not in placed]
+    if rest:
+        tops = [p for p in pages if not p.get("in") and p.get("under") == "machine"]
+        top = tops[0]["id"] if tops else None
+        for n in range(0, len(rest), most):
+            pages.append(dict({"id": "x_more%d" % (n // most), "keys": rest[n:n + most], "under": "machine",
+                               "name": AUTO_SPILL if n == 0 else "%s %d" % (AUTO_SPILL, n // most + 1)},
+                              **({"in": top} if top else {})))
+    return dict(ex, pages=_page_ids(pages))
 
 
 def default_layout(keys, most):
@@ -267,7 +377,12 @@ def default_layout(keys, most):
     for n, part in enumerate(chunks(rest) if rest else []):
         pages.append({"id": "d%d" % len(pages), "name": "Other Settings" if n == 0 else "Other Settings %d" % (n + 1),
                       "keys": part})
-    return {"home": home, "machine": [], "pages": pages}
+    # Simon (2026-12-03): Special Settings is a folder like the others - PAD's folders go inside it
+    for p in pages:
+        p["in"] = p.get("in") or SPECIAL_ID
+        p["under"] = "machine"
+    folder = {"id": SPECIAL_ID, "name": OWN_HOME, "keys": home, "under": "machine"}
+    return {"home": [], "machine": [], "pages": [folder] + pages}
 
 
 def _page_ids(pages):
@@ -282,15 +397,30 @@ def _page_ids(pages):
         out.append(dict(p, id=pid))
     tops = {p["id"]: p for p in out}
     for p in out:
+        if p.get("in") not in tops or p.get("in") == p["id"]:
+            p.pop("in", None)
+
+    def depth(p, seen=()):
         dad = tops.get(p.get("in"))
-        if dad is None or dad is p or dad.get("in"):
+        if dad is None:
+            return 1
+        if dad["id"] in seen:                        # PR #63 review: folders inside each other in a loop - too deep,
+            return FOLDER_DEPTH + 1                 # so one comes out (as the one-level rule once did)
+        return 1 + depth(dad, seen + (p["id"],))
+
+    # Simon (2026-12-03): three levels - a folder deeper than that comes out of its folder (the deepest go first, so the
+    # folders above them keep their place)
+    for p in sorted(out, key=lambda q: -depth(q)):
+        if p.get("in") and depth(p) > FOLDER_DEPTH:
             p.pop("in", None)
-    for p in out:                                   # a folder that holds folders sits in none itself
-        if p.get("in") and any(q.get("in") == p["id"] for q in out):
-            p.pop("in", None)
-    for p in out:                                   # a folder in a folder hangs where its folder does
-        if p.get("in"):
-            p["under"] = tops[p["in"]].get("under", "custom")
+    for p in out:                                   # a folder in a folder hangs where its top folder does
+        top = p
+        for _n in range(FOLDER_DEPTH + 1):
+            if not top.get("in"):
+                break
+            top = tops[top["in"]]
+        if p is not top:
+            p["under"] = top.get("under", "custom")
     return out
 
 
@@ -305,7 +435,7 @@ def load(project):
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
     off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
     out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {},
-           "roots": {}}
+           "roots": {}, "cleared": False}
     if not project:
         return out
     from ...core import staged_changes
@@ -319,6 +449,9 @@ def load(project):
         out["on"] = [k for k in raw["on"] if k in TICK_KEYS]
     if isinstance(raw, dict):
         out["coop"] = raw.get("coop") is True
+        # Simon (2026-12-03: "we had better have a 'Clear' button"): the owner emptied the map - nothing in the menu,
+        # rather than PAD's own grouping
+        out["cleared"] = raw.get("cleared") is True
     if isinstance(raw, dict) and isinstance(raw.get("pages"), list):
         for p in raw["pages"]:
             if isinstance(p, dict) and isinstance(p.get("keys"), list):
@@ -339,7 +472,30 @@ def load(project):
                          if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
     if isinstance(raw, dict) and isinstance(raw.get("roots"), dict):   # Simon (2026-12-03): the top pages' names
         out["roots"] = _roots_of(raw["roots"])
-    return out
+    return _special_as_folder(out)
+
+
+def _special_as_folder(data):
+    """Simon (2026-12-03): Special Settings an ordinary folder - a layout with settings on Special Settings itself
+    (``home``) or folders under it (``under`` "custom") gets the folder :data:`SPECIAL_ID` under Machine Settings
+    holding them, named as the owner named Special Settings. The folders keep their own folders."""
+    pages = data["pages"]
+    if not (data["home"] or any(p.get("under", "custom") == "custom" and not p.get("in") for p in pages)):
+        return data
+    sid = SPECIAL_ID
+    while any(p["id"] == sid for p in pages):
+        sid += "_"
+    roots = dict(data.get("roots") or {})
+    folder = {"id": sid, "name": roots.pop("custom", None) or OWN_HOME, "keys": list(data["home"]), "under": "machine"}
+    moved = []
+    for p in pages:
+        p = dict(p)
+        if p.get("under", "custom") == "custom":
+            if not p.get("in"):
+                p["in"] = sid
+            p["under"] = "machine"
+        moved.append(p)
+    return dict(data, home=[], pages=_page_ids([folder] + moved), roots=roots)
 
 
 #: Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): the top
@@ -372,10 +528,11 @@ def save(project, data):
     machine = [k for k in (data.get("machine") or []) if isinstance(k, str)]
     values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
     roots = _roots_of(data.get("roots") or {})
-    if order or on or coop or pages or names or home or machine or values or roots:
+    cleared = data.get("cleared") is True and not (pages or home or machine)
+    if order or on or coop or pages or names or home or machine or values or roots or cleared:
         side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
                                               ("names", names), ("home", home), ("machine", machine),
-                                              ("values", values), ("roots", roots)) if v}
+                                              ("values", values), ("roots", roots), ("cleared", cleared)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -408,7 +565,7 @@ def arrange(project, jobs, log=None):
     # default. If the setting is put in the service menu it will inherit that setting. If they don't it will ALWAYS have
     # that setting"): the chosen value is the row's default; a setting the owner placed nowhere (the map's Settings
     # panel) has no row and keeps that value (menu_settings.plan_pages, FIXED_OK)
-    laid_out = bool(mine["pages"] or mine["home"] or mine["machine"])
+    laid_out = bool(mine["pages"] or mine["home"] or mine["machine"] or mine.get("cleared"))
     for j in out:
         extra = {}
         if j.KEY in mine["values"]:

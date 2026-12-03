@@ -1236,7 +1236,8 @@ def _help_text(names, values, help_text, room):
 
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
-         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None):
+         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None,
+         placeholder=False):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1260,7 +1261,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("the game has no spare setting left for %s" % caption)
     values = int(values)
     ceiling = MAX_VALUES if help_text is None else VALUES_CEILING
-    if not 2 <= values <= ceiling:
+    if not (1 if placeholder else 2) <= values <= ceiling:      # Simon (2026-12-03): a stand-in has one value
         raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
     if not 1 <= int(default) <= values:
         raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -1329,7 +1330,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         row[0]: row_caption.encode("ascii") + b"\x00" * (row_room + 1 - len(row_caption)),
         table._off(help_va): text.encode("ascii", "replace") + b"\x00" * (help_room + 1 - len(text)),
     }
-    step = STEPS.get(key, 1)
+    step = 1 if placeholder else STEPS.get(key, 1)      # Simon (2026-12-03): a stand-in is the one value 0
     for off, v in ((f["default"], (int(default) - 1) * step + low), (f["min"], low),
                    (f["max"], (values - 1) * step + low), (f["step"], step)):
         writes[desc + off] = struct.pack("<i", v)
@@ -1540,7 +1541,7 @@ def _root_names(table, wanted, settings, writes):
     if not (own or mach) or getattr(table, "wide", False):
         return settings, writes
     writes = dict(writes)
-    if own and any(s.category == OWN_CATEGORY or OWN_PAGE in (s.where or "") for s in settings):
+    if own and _uses_own_page(settings):            # never because a folder of the owner's is named Special Settings
         try:
             writes.update(own_page(table, starred=any(s.key in POWER_UP for s in settings), name=own))
         except MenuSettingError:
@@ -1576,11 +1577,16 @@ def _plan_many(table, wanted, share=True):
             page = own_page(table, starred=any(w[0] in POWER_UP for w in wanted))
         except MenuSettingError:
             page = {}
-    if page:
-        wanted = [(w[0], w[1], w[2], dict(w[3] if len(w) > 3 else {}, category=OWN_CATEGORY)) for w in wanted]
     # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
     # that layout, even when every setting would have a row of its own
     laid = [w for w in wanted if len(w) > 3 and (w[3].get("tree") or w[3].get("page") or w[3].get("pool"))]
+    # Simon (2026-12-03: "Stern could break all this in an update and it may not work in other Stern spike 2 games if
+    # they use that folder"): an owner's layout needs no page of our own - Special Settings is a folder like the others
+    # - so the owner's folders are planned whether or not the unused page can be ours, and the page is renamed only
+    # when something of ours is on it (an old layout's settings or folders there)
+    laid_rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
+    if page:                                        # rows of their own: all on the page of our own
+        wanted = [(w[0], w[1], w[2], dict(w[3] if len(w) > 3 else {}, category=OWN_CATEGORY)) for w in wanted]
     rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
 
     def with_page(got):
@@ -1588,8 +1594,13 @@ def _plan_many(table, wanted, share=True):
             return got[0], {**got[1], **page}, got[2], got[3]
         return got
 
-    def on_pages():
+    def on_pages(owner=False):
         try:
+            if owner:
+                got = plan_pages(table, laid_rows)
+                if page and got[0] and _uses_own_page(got[0]):
+                    return got[0], {**got[1], **page}, got[2], got[3]
+                return got
             return with_page(plan_pages(table, rows))
         except MenuSettingError:
             return None
@@ -1607,8 +1618,8 @@ def _plan_many(table, wanted, share=True):
     many = len([r for r in rows if r[0] not in PAGES_NOT_SHARED]) >= 2
     # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
     # that layout, even when every setting would have a row of its own
-    if SUB_PAGES and page and share and laid and not getattr(table, "wide", False) and many:
-        subs = on_pages()
+    if SUB_PAGES and share and laid and not getattr(table, "wide", False) and many:
+        subs = on_pages(owner=True)
         if subs is not None:
             return best(subs)
     got = with_page(_plan_rows(table, wanted))
@@ -1638,6 +1649,12 @@ def _shared_after(table, rows, got, share=True):
         for key in refused:
             refused[key] = "%s; nor can the settings share two rows: %s" % (str(refused[key]).rstrip("."), e)
         return settings, writes, cat, refused
+
+
+def _uses_own_page(settings):
+    """Whether anything of ours is on the unused page (:data:`OWN_CATEGORY`): a setting, or a folder in it."""
+    return (any(s.category == OWN_CATEGORY for s in settings if not is_slot(s))
+            or OWN_CATEGORY in page_parents(settings).values())
 
 
 def _plan_rows(table, wanted):
@@ -1733,7 +1750,7 @@ def plan_shared(table, rows):
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
-            if not 2 <= values <= ceiling:
+            if not (1 if opts.get("placeholder") else 2) <= values <= ceiling:
                 raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
             if not 1 <= default <= values:
                 raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -1745,7 +1762,7 @@ def plan_shared(table, rows):
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
-        if key in STEPS:                        # the shared value row steps by one: every value between
+        if key in STEPS and not opts.get("placeholder"):   # the shared value row steps by one: every value between
             opts = dict(opts, default=(default - 1) * STEPS[key] + 1)
             values = (values - 1) * STEPS[key] + 1
         share.append((key, values, names, opts, kind))
@@ -2059,7 +2076,7 @@ def _share_checks(table, rows):
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
-            if not 2 <= values <= ceiling:
+            if not (1 if opts.get("placeholder") else 2) <= values <= ceiling:
                 raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
             if not 1 <= default <= values:
                 raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -2070,7 +2087,7 @@ def _share_checks(table, rows):
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
-        if key in STEPS:
+        if key in STEPS and not opts.get("placeholder"):
             opts = dict(opts, default=(default - 1) * STEPS[key] + 1)
             values = (values - 1) * STEPS[key] + 1
         share.append((key, values, names, opts, kind))
@@ -2354,7 +2371,7 @@ def _tree_layout(tree, loose, ed, slots, room):
             raise MenuSettingError("%s holds %d settings, not %d" % (nodes[i][1], len(keys[i]), slots))
         n = len(order)
         order.append((str(nodes[i][1])[:24] or "Settings", "", keys[i], ref, i))
-        if depth < 2:
+        if depth < 3:                           # Simon (2026-12-03): three folder levels
             for c in kids.get(i, []):
                 walk(c, n, depth + 1)
     for t in tree:

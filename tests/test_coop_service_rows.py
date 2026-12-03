@@ -64,7 +64,7 @@ def test_ticked_with_nothing_behind_them_they_are_placeholders(tmp_path):
     SM.save(p, {"on": list(KEYS)})
     got = {r[0]: r for r in SM.wanted(p)}
     for k in KEYS:
-        assert got[k][1:3] == (2, ["NULL1", "NULL2"])
+        assert got[k][1:3] == (1, ())                       # a stand-in: 0, "not set up yet"
     # awards: the ones ticked by default count; every one unticked is nothing
     q = _project(tmp_path / "q", {"coop_play": {"on": True}})
     assert CP.extra_set_up(q, "coop_awards") and not CP.extra_set_up(q, "coop_pick_time")
@@ -83,7 +83,7 @@ def test_the_cfg_lines():
     src = inspect.getsource(PCo.cfg_text)
     assert '"setting 0x%08x\\n" % setting if setting else ""' in src
     eng = inspect.getsource(E)
-    assert "comp_setting=comp_setting," in eng and "*extra_menus], log)" in eng
+    assert "comp_setting=comp_setting," in eng and "*standin_menus], log)" in eng
 
 
 def test_the_runtime_reads_each_row():

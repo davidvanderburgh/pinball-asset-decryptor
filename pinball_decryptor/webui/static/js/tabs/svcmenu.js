@@ -155,10 +155,10 @@ function Rows({ s, menu }) {
 // Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the character
 // limits you define" - a page picker and a name for each setting, and the pages under Custom Code to rename, reorder
 // and remove. Names are kept as typed and sent when the box is left (or Enter).
-function NameBox({ value, placeholder, max, onSave, title, focus }) {
+function NameBox({ value, placeholder, max, onSave, title, focus, onClose }) {
   const [v, setV] = useState(value || "");
   useEffect(() => { setV(value || ""); }, [value]);
-  const save = () => { if ((v || "") !== (value || "")) onSave(v); };
+  const save = () => { if ((v || "") !== (value || "")) onSave(v); else if (onClose) onClose(); };
   return html`<span class="sm-name">
     <input type="text" value=${v} maxLength=${max} placeholder=${placeholder} title=${title}
       ref=${(el) => {
@@ -223,7 +223,13 @@ const POOL_COLOUR = "#e05555";
 const OFF_COLOUR = "#7a7f88";
 // Simon (2026-12-02): "a larger default gap so that it is a little more obvious the user might be able to drop a folder
 // on the other folders"
-const MAP = { rootX: 0, rootW: 190, fX: 262, fW: 230, sX: 527, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30,
+// Simon (2026-12-03): "a little more space between the folders to make it more spaced, cleaner less cluttered (width,
+// not height)" - the gaps between the columns about doubled (COL_GAP)
+const COL_GAP = 75;
+// the hover lines' delays (Simon, 2026-12-03: no flicker as the pointer passes over the map)
+const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
+let hoverTimer = null;
+const MAP = { rootX: 0, rootW: 190, fX: 300, fW: 230, sX: 300 + 230 + COL_GAP, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30,
   pageH: 36, rootGap: 40 };
 // Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree? ... In the visual chart include all locations
 // an item can go"): the three places a folder can hang, top of the menu first. Proven in the emulator: folders under
@@ -231,15 +237,16 @@ const MAP = { rootX: 0, rootW: 190, fX: 262, fW: 230, sX: 527, sW: 210, tW: 240,
 // on the Adjustments list, so that one takes folders only.
 // Simon (2026-12-02): "We need to indent the siblings appropriately > but only a little, colour them differently and have
 // a line with a small arrow to show they are joined and the hierarchy of them"
-const ROOT_X = { adjust: 0, machine: 24, custom: 48 };
+const ROOT_X = { adjust: 0, machine: 24 };
 const ROOTS = [
   { id: "adjust", name: "Adjustments", sets: false, path: "Service menu › Adjustments",
     tip: "The Adjustments list (beside Pricing and Game Play Settings). It takes folders only: the game does not show a setting put straight on it." },
   { id: "machine", name: "Machine Settings", sets: true, path: "Adjustments › Machine Settings",
     tip: "The Machine Settings list (beside Machine Operation, Audio Settings and the rest). Its list is long already: anything here makes it scroll." },
-  { id: "custom", name: "Special Settings", sets: true, path: "Machine Settings › Special Settings",
-    tip: "The app's own page on Machine Settings. Recommended: everything of the app's in one place." },
 ];
+// Simon (2026-12-03: "do you think we need special settings at all. It could just be a folder like all the others?"):
+// Special Settings is a folder under Machine Settings now; three folder levels (FOLDER_DEPTH)
+const FOLDER_DEPTH = 3;
 
 // Simon (2026-12-02): "You SEEM to have the small six dot icon which denotes settings BUT you have used that on the
 // draggable Add folder panel" - six dots mean a setting; a folder has this
@@ -249,10 +256,18 @@ function FolderIcon() {
       fill="none" stroke="currentColor" stroke-width="1.4" /></svg>`;
 }
 
+let editEnded = 0;
+
 function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
   if (editing) {
-    return html`<${NameBox} focus=${true} value=${value} placeholder=${placeholder} max=${max} title=${`Up to ${max} characters`}
-      onSave=${(v) => { onSave(v); onEdit(false); }} />`;
+    // Simon (2026-12-03: "When I try and edit this - I cant although I can retype?"): the box opens with the name as it
+    // shows, to edit - not empty with the name greyed in; left as PAD's own name, it stays PAD's (no name of the owner's)
+    // Simon (2026-12-03: "when editing a folder or item - don't let the view jump to the service display"): clicks in
+    // the box stay in it, and a click that ends the edit does not open the machine screen
+    return html`<span class="mm-edit" onClick=${(e) => e.stopPropagation()} onMouseDown=${(e) => e.stopPropagation()}>
+      <${NameBox} focus=${true} value=${value || placeholder} placeholder=${placeholder} max=${max}
+      title=${`Up to ${max} characters`} onClose=${() => { editEnded = Date.now(); onEdit(false); }}
+      onSave=${(v) => { editEnded = Date.now(); onSave(v === placeholder && !value ? "" : v); onEdit(false); }} /></span>`;
   }
   // Simon (2026-12-02): "Click in the panels in all cases to let the user rename"
   return html`<span class="mm-name" title=${`${value || placeholder}: click to rename`} onClick=${(e) => { e.stopPropagation(); onEdit(true); }}>
@@ -300,11 +315,14 @@ const TILE_CHROME = 140;
 
 function MenuMap({ lay, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
-    pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "custom", in: p.in || null })) });
+    pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "machine", in: p.in || null })) });
   const [local, setLocal] = useState(fresh);
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);           // { to, how: "before" | "inside" }
   const [flash, setFlash] = useState(null);
+  // Simon (2026-12-03: "when you hover over any folder or setting that the line pulses and goes on top of anything
+  // else"): what the pointer is over ("tile:<key>" or "pg:<id>")
+  const [hot, setHot] = useState(null);
   const [edit, setEdit] = useState(null);
   // Simon (2026-12-03): "We need an undo feature (and redo)" - every change (a move, a folder made or removed, a name,
   // a value, a setting switched on or off) remembers the map as it was; Undo puts that back, Redo the one undone
@@ -317,7 +335,7 @@ function MenuMap({ lay, onOpen }) {
   const rootName = (id) => ((lay.roots || {})[id]) || ROOTS.find((r) => r.id === id).name;
   const rootRoom = (id) => ((lay.root_room || {})[id]) || 0;
   const rootPath = (id) => (id === "adjust" ? "Service menu › Adjustments"
-    : id === "machine" ? `Adjustments › ${rootName("machine")}` : `${rootName("machine")} › ${rootName("custom")}`);
+    : `Adjustments › ${rootName("machine")}`);
   // Simon (2026-12-03): "a click away on a blank piece of background should deselect" - a press anywhere but on a
   // name or value box lets go of the one being changed (a name box saves what was typed as it closes)
   useEffect(() => {
@@ -341,6 +359,9 @@ function MenuMap({ lay, onOpen }) {
   const label = (k) => (lay.labels || {})[k] || k;
   const byId = (id) => pages.find((p) => p.id === id);
   const kidsOf = (id) => pages.filter((p) => p.in === id);
+  // how deep a folder is (1: on a parent), and how many levels it and the folders in it take
+  const depthOf = (p) => { let d = 1; for (let up = p; up && up.in && d <= FOLDER_DEPTH; up = byId(up.in)) d++; return d; };
+  const heightOf = (p, n = 0) => (n > FOLDER_DEPTH ? 1 : 1 + Math.max(0, ...kidsOf(p.id).map((q) => heightOf(q, n + 1))));
   const colourOf = (id) => { const i = pages.findIndex((p) => p.id === id); return PAGE_COLOURS[(i < 0 ? 0 : i) % PAGE_COLOURS.length]; };
   // every setting the app has, in the tab's order; "Settings": switched on and placed nowhere (no row, it keeps its
   // value); "Not used": switched off (not written)
@@ -360,7 +381,6 @@ function MenuMap({ lay, onOpen }) {
   const overflowAt = (n) => {
     const out = [];
     const chk = (keys, where) => keys.filter((k) => k !== "edition").slice(n).forEach((k) => out.push({ k, where }));
-    chk(home, rootName("custom"));
     chk(machine, rootName("machine"));
     pages.forEach((q) => chk(q.keys, q.name));
     return out;
@@ -373,6 +393,9 @@ function MenuMap({ lay, onOpen }) {
     home: [...home], machine: [...machine], off: [...off], names: { ...names },
     pages: pages.map((p) => ({ id: p.id, name: p.name, keys: [...p.keys], under: p.under, ...(p.in ? { in: p.in } : {}) })),
     values: Object.fromEntries(every.map((k) => [k, valueOf(k)])),
+    // Simon (2026-12-03: "I cannot undo a text change"): the owner's names of Special Settings and Machine Settings too
+    roots: Object.fromEntries(["machine"].filter((id) => rootName(id) !== ROOTS.find((r) => r.id === id).name)
+      .map((id) => [id, rootName(id)])),
   });
   const remember = () => setHist((h) => ({ undo: [...h.undo.slice(-49), snap()], redo: [] }));
   const putBack = (st) => {
@@ -426,7 +449,13 @@ function MenuMap({ lay, onOpen }) {
   const whySet = (to, key) => {
     const it = info[key] || {};
     const wantOn = to !== "unused";
-    if (wantOn !== !off.includes(key) && it.can === false) {
+    // Simon (2026-12-03: "I cannot put saved progress and video modes into the plan? They just bounce back"): a setting
+    // that follows the project (it can't be switched on here) goes into the menu as a stand-in, still switched off
+    if (wantOn && to !== "pool" && it.can === false) {
+      // into a folder or parent: allowed (the fit is checked below)
+    } else if (!wantOn && it.on === false) {
+      // Simon (2026-12-03: "I can't move saved progress back into Not Used"): a stand-in is switched off already
+    } else if (wantOn !== !off.includes(key) && it.can === false) {
       return `${label(key)} can't be switched ${wantOn ? "on" : "off"} here${it.note ? ": " + it.note : "."}`;
     }
     if (to === "pool" || to === "unused") return "";
@@ -459,9 +488,11 @@ function MenuMap({ lay, onOpen }) {
       if (kind === "root") into(id === "custom" ? h : m);
       else into(ps.find((p) => p.id === id).keys);
     }
-    const offNow = to === "unused" ? [...off.filter((k) => k !== key), key] : off.filter((k) => k !== key);
+    const standIn = (info[key] || {}).can === false && to !== "unused";   // stays switched off: a stand-in
+    const offNow = to === "unused" || (standIn && off.includes(key)) ? [...off.filter((k) => k !== key), key]
+      : off.filter((k) => k !== key);
     save(h, m, ps, key, offNow);
-    switchTo(key, to !== "unused");
+    if (!standIn && (info[key] || {}).can !== false) switchTo(key, to !== "unused");
   };
   const newName = () => {
     for (let n = pages.length + 1; ; n++) if (!pages.some((p) => p.name === `New Folder ${n}`)) return `New Folder ${n}`;
@@ -475,11 +506,18 @@ function MenuMap({ lay, onOpen }) {
     const t = byId(id);
     if (!t) return "That folder is gone.";
     const me = src.id ? byId(src.id) : null;
-    const hasKids = me ? kidsOf(me.id).length > 0 : false;
     if (me && t.id === me.id) return "A folder can't go inside itself.";
-    if (me && t.in === me.id) return `${t.name} is inside ${me.name}, so ${me.name} can't go there.`;
-    if (how === "inside" && t.in) return `${t.name} is a folder inside a folder, so it can't hold folders: one level only.`;
-    if (hasKids && (how === "inside" || t.in)) return `${me.name} has folders in it, so it can't go inside another folder.`;
+    if (how === "swap") return "";
+    // Simon (2026-12-03): three folder levels - where it lands plus the folders it holds
+    for (let up = t; up; up = up.in ? byId(up.in) : null) {
+      if (me && up.id === me.id) return `${t.name} is inside ${me.name}, so ${me.name} can't go there.`;
+    }
+    const landsAt = how === "inside" ? depthOf(t) + 1 : depthOf(t);
+    if (landsAt + (me ? heightOf(me) : 1) - 1 > FOLDER_DEPTH) {
+      return me && heightOf(me) > 1
+        ? `${me.name} and the folders in it would go more than ${FOLDER_DEPTH} folders deep there.`
+        : `Folders go ${FOLDER_DEPTH} deep at most: ${t.name} can't hold another level.`;
+    }
     return "";
   };
   const canFolder = (src, to, how) => !whyFolder(src, to, how);
@@ -488,29 +526,42 @@ function MenuMap({ lay, onOpen }) {
     let ps = pages.map((p) => ({ ...p, keys: [...p.keys] }));
     let p;
     if (src.id) { p = ps.find((q) => q.id === src.id); ps = ps.filter((q) => q !== p); }
-    else p = { id: "f" + Date.now().toString(36), name: newName(), keys: [], under: "custom", in: null };
+    else p = { id: "f" + Date.now().toString(36), name: newName(), keys: [], under: "machine", in: null };
     const [kind, id] = to.split(":");
+    if (how === "swap") {
+      // Simon (2026-12-03): "if a user moves a folder in the same branch above another one they should swap places
+      // along with all and any child folders and settings" - the two change places; what is in each goes with it
+      ps = pages.map((q) => ({ ...q, keys: [...q.keys] }));
+      const a = ps.findIndex((q) => q.id === src.id), b = ps.findIndex((q) => q.id === id);
+      [ps[a], ps[b]] = [ps[b], ps[a]];
+      save(home, machine, ps, "page:" + src.id);
+      return;
+    }
     if (kind === "root") { p.under = id; p.in = null; ps.push(p); }
     else {
       const t = ps.find((q) => q.id === id);
       if (how === "inside") { p.in = t.id; p.under = t.under; }
       else { p.in = t.in; p.under = t.under; }
       const at = ps.indexOf(t);
-      ps.splice(how === "inside" ? ps.length : at, 0, p);
+      ps.splice(how === "inside" ? ps.length : how === "after" ? at + 1 : at, 0, p);
     }
     for (const q of ps) if (q.in === p.id) q.under = p.under;        // its folders go with it
     save(home, machine, ps, "page:" + p.id);
   };
   const removeFolder = (id) => save(home, machine, pages.filter((q) => q.id !== id && q.in !== id), null);
   // where everything sits: each parent's own settings, then its folders (each folder's settings, then its folders)
-  const hasSub = pages.some((p) => p.in);
-  // each column as wide as its longest name needs (Simon, 2026-12-03), never narrower than before
+  // each column as wide as its longest name needs (Simon, 2026-12-03), never narrower than before; a column for each
+  // level of folders (three at most), then the settings
   const widest = (xs, min, chrome) => Math.max(min, ...xs.map((x) => nameWidth(x) + chrome));
-  const fW = widest(pages.filter((p) => !p.in).map((p) => p.name), MAP.fW, FOLDER_CHROME);
-  const sW = widest(pages.filter((p) => p.in).map((p) => p.name), MAP.sW, FOLDER_CHROME);
+  const deepest = Math.max(0, ...pages.map(depthOf));
+  const colW = [0], colX = [0];
+  for (let d = 1; d <= Math.max(1, deepest); d++) {
+    colW[d] = widest(pages.filter((p) => depthOf(p) === d).map((p) => p.name), d === 1 ? MAP.fW : MAP.sW, FOLDER_CHROME);
+    colX[d] = d === 1 ? MAP.fX : colX[d - 1] + colW[d - 1] + COL_GAP;
+  }
   const tW = widest([...placed].map((k) => names[k] || label(k)), MAP.tW, TILE_CHROME);
-  const M = { ...MAP, fW, sX: MAP.fX + fW + (MAP.sX - MAP.fX - MAP.fW), sW, tW };
-  const tileX = hasSub ? M.sX + M.sW + 35 : M.sX;         // Simon (2026-12-02): "widen them please - within reason"
+  const M = { ...MAP, fW: colW[1], sX: colX[2] || MAP.sX, sW: colW[2] || MAP.sW, tW };
+  const tileX = deepest ? colX[deepest] + colW[deepest] + COL_GAP : MAP.sX;
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
   const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * M.row })); y += keys.length * M.row; };
@@ -518,16 +569,16 @@ function MenuMap({ lay, onOpen }) {
   for (const r of ROOTS) {
     const top = y;
     if (r.sets && own[r.id].length) { putTiles(own[r.id], "root:" + r.id); y += M.groupGap; }
-    for (const f of pages.filter((p) => !p.in && p.under === r.id)) {
+    // a folder's settings, then the folders in it (and theirs), each folder centred on what it holds
+    const putFolder = (f, n) => {
       const fTop = y;
       putTiles(f.keys, "pg:" + f.id);
-      for (const s of kidsOf(f.id)) {
-        const sTop = y;
-        if (s.keys.length) putTiles(s.keys, "pg:" + s.id); else y += M.row;
-        nodeY[s.id] = centre(sTop);
-      }
+      if (n < FOLDER_DEPTH) for (const s of kidsOf(f.id)) putFolder(s, n + 1);
       if (y === fTop) y += M.row;
       nodeY[f.id] = centre(fTop);
+    };
+    for (const f of pages.filter((p) => !p.in && p.under === r.id)) {
+      putFolder(f, 1);
       y += M.groupGap;
     }
     if (y - top < 84) y = top + 84;                  // a parent's box is 80 high
@@ -537,24 +588,73 @@ function MenuMap({ lay, onOpen }) {
   }
   const H = y;
   const W = tileX + M.tW + 4;
-  const nodeX = (p) => (p.in ? M.sX : M.fX);
-  const nodeW = (p) => (p.in ? M.sW : M.fW);
+  const nodeX = (p) => colX[depthOf(p)];
+  const nodeW = (p) => colW[depthOf(p)];
   const outOf = (to) => {
     const [kind, id] = to.split(":");
     if (kind === "root") return [M.rootX + ROOT_X[id] + M.rootW, rootY[id] + 40];
     const p = byId(id);
     return [nodeX(p) + nodeW(p), nodeY[id] + M.pageH / 2];
   };
-  const wire = (from, x2, y2, c, lit, key) => {
+  const wire = (from, x2, y2, c, lit, key, more) => {
     const [x1, y1] = from;
     const mx = (x1 + x2) / 2;
-    return html`<path key=${key} class=${cx("mm-wire", lit && "lit")} stroke=${c}
+    return html`<path key=${key} class=${cx("mm-wire", lit && "lit", more)} stroke=${c} style=${{ color: c }}
       d=${`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} />`;
   };
+  // every line on the map, so the hovered ones can be drawn again on top
+  const lines = [
+    ...pages.map((p) => ({ key: "w" + p.id, from: p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under),
+      x: nodeX(p), y: nodeY[p.id] + M.pageH / 2, c: colourOf(p.id), lit: flash === "page:" + p.id })),
+    ...tiles.map((t) => ({ key: "t" + t.k, from: outOf(t.to), x: tileX, y: t.y + M.tileH / 2,
+      c: t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3)), lit: flash === t.k })),
+  ];
+  // the hovered item's line and the lines back up to its parent, plus (for a folder) the lines to what it holds
+  const hotLines = new Set();
+  // Simon (2026-12-03: "Custom Code - that should do the same thing"): a folder lights everything below it, every level
+  const descend = (id, n) => {
+    for (const t of tiles) if (t.to === "pg:" + id) hotLines.add("t" + t.k);
+    if (n < FOLDER_DEPTH) for (const q of kidsOf(id)) { hotLines.add("w" + q.id); descend(q.id, n + 1); }
+  };
+  const climb = (id) => { for (let p = byId(id), n = 0; p && n <= FOLDER_DEPTH; p = p.in ? byId(p.in) : null, n++) hotLines.add("w" + p.id); };
+  if (hot && !drag) {
+    const [kind, id] = [hot.slice(0, hot.indexOf(":")), hot.slice(hot.indexOf(":") + 1)];
+    if (kind === "tile") {
+      const t = tiles.find((x) => x.k === id);
+      if (t) { hotLines.add("t" + t.k); if (t.to.startsWith("pg:")) climb(t.to.slice(3)); }
+    } else if (kind === "pg") {
+      climb(id);
+      descend(id, 0);
+    } else if (kind === "root") {
+      // Simon (2026-12-03): "if I hover over machine settings it should highlight all daughter branches ... Ditto with
+      // Adjustments (with EVERYTHING)" - Machine Settings sits under Adjustments, so Adjustments lights it all
+      const roots = id === "adjust" ? ROOTS.map((r) => r.id) : [id];
+      for (const r of roots) {
+        for (const t of tiles) if (t.to === "root:" + r) hotLines.add("t" + t.k);
+        for (const p of pages.filter((q) => !q.in && q.under === r)) { hotLines.add("w" + p.id); descend(p.id, 0); }
+      }
+      if (id === "adjust") hotLines.add("hier");
+    }
+  }
+  // Simon (2026-12-03): "ease it in so when you just run the mouse across it doesn't instantly respond which causes
+  // flicker" - the lines light only once the pointer rests on an item, and stay lit a moment after it leaves (moving
+  // straight onto another item goes from one to the other with no flash in between)
+  const hoverOn = (what) => ({
+    onMouseEnter: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(what), HOVER_IN_MS); },
+    onMouseLeave: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(null), HOVER_OUT_MS); },
+  });
+  // Simon (2026-12-03: "I still cant move a folder 'up' by dragging - accessibility, can't put it above custom code or
+  // in between that and another folder"): the top edge of a folder puts the dragged one above it, the bottom edge
+  // below it (beside it, in the same list)
   const howAt = (e, to) => {
     if (!to.startsWith("pg:")) return "inside";
     const r = e.currentTarget.getBoundingClientRect();
-    return e.clientY - r.top < r.height * 0.35 ? "before" : "inside";
+    const at = (e.clientY - r.top) / r.height;
+    if (at < 0.3) return "before";
+    if (at > 0.7) return "after";
+    // Simon (2026-12-03: "I can't put accessibility into custom code - won't drag into it"): the middle always puts
+    // it inside; the edges move it above or below (the swap the middle once did is no longer needed)
+    return "inside";
   };
   const whyNot = (to, how) => (drag.kind === "set" ? whySet(to, drag.key)
     : whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how));
@@ -584,11 +684,12 @@ function MenuMap({ lay, onOpen }) {
   const ring = (to) => {
     if (warning && warning.at === to && Date.now() - warning.n < 1400) return "deny";
     if (!drag) return "";
-    if (over && over.to === to) return over.bad ? "deny-over" : over.how === "before" ? "over-before" : "over";
+    if (over && over.to === to) return over.bad ? "deny-over" : over.how === "before" ? "over-before" : over.how === "after" ? "over-after" : "over";
     if (drag.kind === "set") return canTake(to, drag.key) ? "can" : "full";
     return canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside") || canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "before") ? "can" : "full";
   };
   const openFor = (to) => {
+    if (edit || Date.now() - editEnded < 400) return;        // renaming: stay on the map (Simon, 2026-12-03)
     const [kind, id] = to.split(":");
     if (kind === "root") onOpen(id === "custom" ? null : { level: id });
     else { const p = byId(id); if (p && p.category != null) onOpen(p.category); }
@@ -600,10 +701,10 @@ function MenuMap({ lay, onOpen }) {
     const it = info[k] || {};
     const labels = it.values || [];
     // Simon (2026-12-02): "I don't understand these null values" - a setting with nothing behind it yet says so; the
-    // machine's row still shows the stand-in values NULL1 and NULL2
+    // machine's row shows 0, "Not set up yet" (Simon, 2026-12-03)
     if (it.empty) {
       return html`<select class="mm-val" disabled=${true} onClick=${(e) => e.stopPropagation()}
-          title=${`Nothing set up yet: ${SET_UP_WHERE[k] || "set it up on its own tab"}. In the menu the machine shows stand-in values (NULL1, NULL2) that do nothing.`}>
+          title=${`Nothing set up yet: ${SET_UP_WHERE[k] || "set it up on its own tab"}. On the machine it shows 0, "Not set up yet", and does nothing.`}>
         <option>Not set up yet</option></select>`;
     }
     if (!labels.length) return null;
@@ -622,7 +723,8 @@ function MenuMap({ lay, onOpen }) {
       class=${cx("mm-tile", k === "edition" && "fixed", flash === k && "flash", drag && drag.key === k && "dragging",
         warning && warning.at === "tile:" + k && "deny",
         to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank")}
-      title=${[(info[k] || {}).empty ? "Nothing set up for this yet: it can still go in the menu (with stand-in values), and does nothing." : "",
+      title=${[(info[k] || {}).standin ? "A stand-in: this setting is switched off, so its row is in the menu but does nothing.\nSwitch it on where it is set up to make it real."
+        : (info[k] || {}).empty ? "Nothing set up for this yet. It can still go in the menu, where it shows 0 and does nothing." : "",
         k === "edition" ? "Edition: lets the operator choose which image a Multi-boot SD card starts when the machine is next turned on." : "",
         k === "edition" && edCost ? `Edition needs a row of its own. In the menu, every folder holds ${lay.rows_ed} settings instead of ${lay.rows_no_ed}.` : ""]
         .filter(Boolean).join("\n")}
@@ -638,7 +740,8 @@ function MenuMap({ lay, onOpen }) {
         } else if (drag) warn("tile:" + k, "Only settings go here: drop a folder on a folder or a parent.");
         setDrag(null); setOver(null);
       }}
-      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to))}>
+      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to))}
+      ...${to === "pool" || to === "unused" ? {} : hoverOn("tile:" + k)}>
     <span class="mm-grip" aria-hidden="true">⠿</span>
     <${MapName} value=${names[k] || ""} placeholder=${label(k)} max=${lay.name_max}
       editing=${edit === k} onEdit=${(on) => setEdit(on ? k : null)}
@@ -658,43 +761,50 @@ function MenuMap({ lay, onOpen }) {
           title="Load a layout saved before (from this project or another). Settings this project does not have are skipped.">Load layout…<//>
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-hero")}
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
-        ${lay.custom ? html`<${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => call("svcmenu.auto_pages")}
-          title="PAD puts everything back on Special Settings, a folder for each kind. Your names for the settings stay.">Back to automatic<//>` : null}
+        <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
+          title="Lays out the settings you have switched on the way the example layout does. Your names for them stay.">Automatic layout<//>
+        <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
+          title=${"Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
+        ${/* Simon (2026-12-03): "we had better have a 'Clear' button" */ ""}
+        <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("svcmenu.clear_pages"); }}
+          title=${"Removes every folder and takes every setting off the map, back to the Settings panel.\nNames, values and what is switched on stay. Undo puts it back."}>Clear<//>
       </div>`}>
-    <p class="small muted">Three places in the machine's menu, top first. Special Settings keeps everything in one place and is
-      the easiest for an operator to find. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""} and can hold one more level of folders. Drop on the top edge of a folder to put
-      something before it, anywhere else on it to put it inside. Click a name to rename it. On the machine a list shows
-      its folders first, then its settings.</p>
-    <div class="mm-palette">
-      <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
-          draggable=${!full}
-          title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
-            : "Drag onto Adjustments, Machine Settings or Special Settings for an empty folder there, or onto a folder to put it inside (or before it, on its top edge). Then drag settings onto it."}
-          onMouseDown=${() => { if (full) warn("new", `No more folders: this game takes up to ${room}. Remove one to add another.`); }}
-          onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "new"); setDrag({ kind: "new" }); }}
-          onDragEnd=${() => { setDrag(null); setOver(null); }}>
-        <${FolderIcon} /> + Add Folder
-      </div>
-      <span class="small muted">Drag this to a parent folder to make a new child folder.</span>
-      ${room ? html`<span class=${cx("mm-folders", full && "full")}
-          title=${`This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.`}>
-        Folders: ${pages.length} of ${room} used</span>` : null}
-    </div>
+    ${!lay.custom && !(lay.home || []).length && !(lay.machine || []).length && !(lay.pages || []).length
+      ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder,
+          or press <b>Example layout</b> to see every setting in place.</p>` : null}
+    <p class="small muted">Two places in the machine's menu, top first. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""}, and
+      folders go ${FOLDER_DEPTH} deep. Drop a folder on the top or bottom edge of another to put it above or below it, or on the middle to put
+      it inside.
+      Click a name to rename it. On the machine a list shows its folders first, then its settings.</p>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
-    <div class="mm-scroll"><div class="mm" style=${{ width: W + "px", height: H + "px" }}>
+    <div class="mm-scroll"><div class="mm" style=${{ width: W + "px", height: H + "px" }}
+        onDragOver=${(e) => { if (drag && drag.kind !== "set") e.preventDefault(); }}
+        onDrop=${(e) => {
+          // Simon (2026-12-03: "I can't drag this folder to below custom code"): a folder dropped on the empty space of
+          // a parent's part of the map goes to the bottom of that parent's list
+          if (!drag || drag.kind === "set") return;
+          e.preventDefault();
+          const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+          const band = [...bands].reverse().find((b) => y >= b.top) || bands[0];
+          const to = "root:" + band.id;
+          const why = whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside");
+          if (why) warn(to, why);
+          else moveFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside");
+          setDrag(null); setOver(null);
+        }}>
       ${bands.map((b, i) => (i ? html`<div key=${"b" + b.id} class="mm-band" style=${{ top: b.top + "px", width: W + "px" }} />` : null))}
       <svg class="mm-wires" width=${W} height=${H} aria-hidden="true">
         <defs><marker id="mm-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
           <path d="M0,0 L8,4 L0,8 z" fill="#c8d0dc" /></marker></defs>
-        ${[["adjust", "machine"], ["machine", "custom"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
+        ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class=${cx("mm-hier", hotLines.has("hier") && "hot")}
           d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
           marker-end="url(#mm-arrow)" />`)}
-        ${pages.map((p) => wire(p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under), nodeX(p), nodeY[p.id] + M.pageH / 2,
-          colourOf(p.id), flash === "page:" + p.id, "w" + p.id))}
-        ${tiles.map((t) => wire(outOf(t.to), tileX, t.y + M.tileH / 2,
-          t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3)), flash === t.k, "t" + t.k))}
+        ${lines.map((l) => wire(l.from, l.x, l.y, l.c, l.lit, l.key, hotLines.size && !hotLines.has(l.key) && "dim"))}
+      </svg>
+      <svg class="mm-wires mm-hot" width=${W} height=${H} aria-hidden="true">
+        ${lines.filter((l) => hotLines.has(l.key)).map((l) => wire(l.from, l.x, l.y, l.c, false, "h" + l.key, "hot"))}
       </svg>
       ${ROOTS.map((r) => html`<div key=${"root" + r.id}
           class=${cx("mm-node mm-root", "mm-r-" + r.id, r.id === "custom" && "mm-home", ring("root:" + r.id))}
@@ -703,10 +813,10 @@ function MenuMap({ lay, onOpen }) {
             : "You can only attach folders to here. Settings are not allowed.")
             + (rootRoom(r.id) ? `\nClick the name to rename it (up to ${rootRoom(r.id)} characters).`
               : r.id === "adjust" ? "\nThis name is the game's own and can't be changed." : "")}
-          onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)}>
+          onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)} ...${hoverOn("root:" + r.id)}>
         ${rootRoom(r.id) ? html`<b><${MapName} value=${rootName(r.id)} placeholder=${r.name} max=${rootRoom(r.id)}
             editing=${edit === "root:" + r.id} onEdit=${(on) => setEdit(on ? "root:" + r.id : null)}
-            onSave=${(v) => call("svcmenu.set_root_name", r.id, v || r.name)} /></b>`
+            onSave=${(v) => { remember(); call("svcmenu.set_root_name", r.id, v || r.name); }} /></b>`
           : html`<b>${rootName(r.id)}</b>`}
         <span class="small">${r.sets ? `${count(own[r.id])}/${most} settings on it` : "folders only"}</span>
         <span class="small muted mm-path">${rootPath(r.id)}</span>
@@ -717,7 +827,7 @@ function MenuMap({ lay, onOpen }) {
           title=${p.category == null ? "Not on the card yet: it holds no settings" : ""}
           onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "page:" + p.id); setDrag({ kind: "page", id: p.id }); }}
           onDragEnd=${() => { setDrag(null); setOver(null); }}
-          onClick=${() => openFor("pg:" + p.id)} ...${target("pg:" + p.id)}>
+          onClick=${() => openFor("pg:" + p.id)} ...${target("pg:" + p.id)} ...${hoverOn("pg:" + p.id)}>
         <${FolderIcon} />
         <${MapName} value=${p.name} placeholder="Folder name" max=${lay.page_max} editing=${edit === "page:" + p.id}
           onEdit=${(on) => setEdit(on ? "page:" + p.id : null)}
@@ -743,6 +853,20 @@ function MenuMap({ lay, onOpen }) {
       <p class="small muted">Taking Edition out of the menu again lets every folder hold ${lay.rows_no_ed} once more.</p>
     <//>` : null}
     <div class="mm-side">
+    <div class=${cx("mm-pool mm-usage", full && "full")}
+        title=${room ? `This game takes up to ${room} folders in all, wherever they are. Folders inside folders count too.` : ""}>
+      <div class="mm-pool-hd"><b>Folders</b>${room ? html` <span class="small muted"><b>${Math.max(0, room - pages.length)}</b> of ${room} available</span>` : null}</div>
+      <div class=${cx("mm-node mm-new", drag && drag.kind === "new" && "dragging", full && "full", denied("new"))}
+          draggable=${!full}
+          title=${full ? `No more folders: this game takes up to ${room}. Remove one to add another.`
+            : "Drag onto Adjustments or Machine Settings to add a folder there. Dropped on a folder, the middle puts it inside and the top or bottom edge puts it above or below. Then drag settings onto it."}
+          onMouseDown=${() => { if (full) warn("new", `No more folders: this game takes up to ${room}. Remove one to add another.`); }}
+          onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "new"); setDrag({ kind: "new" }); }}
+          onDragEnd=${() => { setDrag(null); setOver(null); }}>
+        <${FolderIcon} /> + Add Folder
+      </div>
+      <p class="small muted">Drag this to a parent folder to make a new child folder.</p>
+    </div>
     <div class=${cx("mm-pool", ring("pool"))} ...${target("pool")}>
       <div class="mm-pool-hd"><b>Settings</b> <span class="small muted">${pool.length} of ${every.length} available</span></div>
       <p class="small muted">Drag a setting to any parent folder to make the setting appear at that position in the
@@ -920,6 +1044,11 @@ export default function ServiceMenuTab() {
   } : null;
   useEffect(() => { setQsel(0); }, [qi, menu]);
   const rows = ours ? shownRows(ours, picks) : [];
+  // Simon (2026-12-03: "The apps page - what is that?"): with Special Settings a folder, nothing of the app's sits on a
+  // page of its own - the machine screen starts on Machine Settings (or Adjustments), where its folders are listed
+  const startLevel = (menu && ((menu.machine_links || []).length || (menu.machine_rows || []).length)) ? "machine"
+    : (menu && (menu.adjust_links || []).length) ? "adjust" : null;
+  const shownLevel = level || (ours ? null : startLevel);
   const onKey = (e) => {
     if (!ours || (e.target.closest && e.target.closest(".sm-others"))) return;
     if (e.key === "ArrowDown") { setSel(Math.min(rows.length - 1, sel + 1)); e.preventDefault(); }
@@ -936,19 +1065,21 @@ export default function ServiceMenuTab() {
         <div class="sm-main">
           ${/* Simon (2026-12-02: "I cannot see any way to drag and drop?" - it was under the machine's screen): first */
             lay.on ? html`<${MenuMap} lay=${lay} onOpen=${openFromMap} colourOf=${colourOf} />` : null}
-          <${Card} cls="sm-hero" title=${ours ? (menu.own || ours.name) : "The app's page"}
+          <${Card} cls="sm-hero" title=${ours && !shownLevel ? (menu.own || ours.name) : "On the machine"}
               sub=${menu.source ? html`read from <span class="mono">${menu.source}</span>` : null}
               extra=${lay.on ? html`<${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-board-card")}
                 title="Scroll back up to the map, where you arrange the menu">↑ Back to the map<//>` : null}>
-            ${ours ? html`<${WayThere} menu=${menu} page=${ours} level=${level} setLevel=${setLevel} onSub=${openSub}
+            ${!ours && shownLevel ? html`<${LevelScreen} menu=${menu} level=${shownLevel} setLevel=${setLevel}
+                onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
+              : ours ? html`<${WayThere} menu=${menu} page=${ours} level=${level} setLevel=${setLevel} onSub=${openSub}
                   onOwn=${() => { setLevel(null); setSub(null); }} />
                 ${level ? html`<${LevelScreen} menu=${menu} level=${level} setLevel=${setLevel}
                     onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
                   : html`<${PageView} page=${ours} picks=${picks} setPicks=${setPicks} sel=${sel} setSel=${setSel}
                     onOpen=${openSub} onBack=${backSub || (() => setLevel("machine"))} colourOf=${colourOf} />`}
                 <${Real} s=${s} page=${ours} pi=${si >= 0 ? si : oi} sel=${sel} />`
-              : html`<${Empty} icon="list" title="No settings of the app's yet">Tick a setting on the right (or switch it
-                  on its own tab) and it shows here, on the page the Write gives the app's settings.<//>`}
+              : html`<${Empty} icon="list" title="Nothing of the app's in the menu yet">Drag a setting onto a folder in the
+                  map above and it shows here, as the machine will show it.<//>`}
             ${menu.wide ? html`<p class="small muted">Spike 3: the page's system rows and the app's are shown (the game's own rows for this game are not listed yet).</p>` : null}
           <//>
           ${others.length ? html`<details class="sm-others">

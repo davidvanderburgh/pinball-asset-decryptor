@@ -86,7 +86,7 @@ SETTINGS = (
 
 #: a ticked row with nothing behind it yet goes on the card with placeholder values (PR #40 review: shown after the
 #: row's place, "On Custom Code. ...", so the owner sees it is one)
-PLACEHOLDER_NOTE = "Nothing set up yet: it shows stand-in values %s."
+PLACEHOLDER_NOTE = "Nothing set up yet: on the machine it shows 0, \"Not set up yet\", and does nothing."
 
 #: PAD-1393 round 2: what an unticked row of :data:`.service_menu.OFF_KEYS` means for the card
 OFF_NOTES = {
@@ -192,7 +192,7 @@ class ServiceMenuTab(TabService):
             if key in SM.OFF_KEYS:                      # PAD-1393 round 2: ticked/unticked here
                 on = key in ticked                      # round 3: unticked until the owner ticks it
                 if on and key not in has:               # Simon: a row can go on before there is anything behind it
-                    note = PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES)
+                    note = PLACEHOLDER_NOTE
                 elif on:
                     note = ""
                 else:
@@ -228,7 +228,7 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 set_up = _extra_set_up(project, key)
                 row.update(can=True, on=on, note="" if on and set_up else (
-                    PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES) if on else "Not on the card."))
+                    PLACEHOLDER_NOTE if on else "Not on the card."))
             elif key == "handicap":
                 on = HC.load(project)
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
@@ -326,7 +326,7 @@ class ServiceMenuTab(TabService):
             owner, taken = [], set()
             known = {x["key"] for x in (self.get("settings") or [])} | set(on_card)
             for p in mine["pages"]:
-                # where the owner put it, written or not (a setting with nothing set up shows there, see-through)
+                # where the owner put it, written or not (a setting with nothing set up shows there as a filled tile)
                 keys = [k for k in p["keys"] if k in known]
                 got = next((q for q in shown if q["name"] == p["name"] and q["category"] not in taken
                             and q["under"] == p.get("under", "custom")), None)
@@ -338,15 +338,29 @@ class ServiceMenuTab(TabService):
             shown = owner
         else:
             shown = [dict(q, id="auto%d" % n) for n, q in enumerate(shown)]
+            # Simon (2026-12-03): Special Settings is a folder like the others - PAD's own pages (nothing laid out yet)
+            # and anything on the page itself show inside a Special Settings folder under Machine Settings
+            if home or any(q["under"] == "custom" for q in shown):
+                for q in shown:
+                    if q["under"] == "custom":
+                        q.update(under="machine", **({} if q.get("in") else {"in": SM.SPECIAL_ID}))
+                shown.insert(0, {"name": SM.OWN_HOME, "category": 15, "under": "machine", "keys": list(home),
+                                 "id": SM.SPECIAL_ID})
+                home = []
         rows = self.get("settings") or []
         labels = {x["key"]: (mine["names"].get(x["key"]) or x["name"]) for x in rows}
         # Simon (2026-12-02): the map's two panels - "Settings", every setting switched on but placed nowhere (no row:
         # it keeps its chosen value), and "Not used", every setting switched off (not written at all)
         placed = {k for p in shown for k in p["keys"]} | set(home) | set(machine)
         pool = [x["key"] for x in rows if x["on"] and x["key"] not in placed]
-        unused = [x["key"] for x in rows if not x["on"]]
+        # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
+        # there, not one of the Not used panel's
+        unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
         info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note")}
                 for x in rows}
+        for k in placed:
+            if k in info and not info[k]["on"]:
+                info[k] = dict(info[k], empty=True, standin=True)
         labels["brightness"] = labels.get("brightness") or "Brightness"
         for k in ("contrast", "saturation"):
             labels.setdefault(k, k.capitalize())
@@ -415,9 +429,8 @@ class ServiceMenuTab(TabService):
             clean.append(dict({"name": name, "keys": keys_of(p.get("keys")),
                                "under": p.get("under") if p.get("under") in SM.UNDER else "custom"},
                               **{k: str(p[k]) for k in ("id", "in") if p.get(k)}))
-        # Simon (2026-12-02: "I want ONE more folder level allowable"): a folder in a folder holds no folders
-        ins = {p.get("id"): p.get("in") for p in clean}
-        if any(p.get("in") and ins.get(p["in"]) for p in clean):
+        # Simon (2026-12-03): three folder levels, no deeper
+        if _too_deep(clean):
             return False
         machine = keys_of(machine)
         boxes = [home, machine] + [p["keys"] for p in clean]
@@ -427,7 +440,8 @@ class ServiceMenuTab(TabService):
                 return False
         data = SM.load(project)
         data["home"], data["machine"] = home, machine
-        data["pages"] = clean or [{"name": "Settings", "keys": []}]
+        data["pages"] = clean
+        data["cleared"] = True              # Simon (2026-12-03): a map emptied by hand stays empty (kept only if so)
         self._save(project, data, "layout of the menu")
         return True
 
@@ -459,8 +473,7 @@ class ServiceMenuTab(TabService):
                                "keys": keys_of(pg.get("keys")),
                                "under": pg.get("under") if pg.get("under") in SM.UNDER else "custom"},
                               **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)}))
-        ins = {p.get("id"): p.get("in") for p in pages}  # PR #62 review: as set_layout, a folder in a folder holds
-        if any(p.get("in") and ins.get(p["in"]) for p in pages):     # no folders
+        if _too_deep(pages):                            # as set_layout: three folder levels
             return None
         lay = self.get("layout") or {}
         off = set(listed(st.get("off")))
@@ -473,6 +486,7 @@ class ServiceMenuTab(TabService):
             return None
         data = SM.load(project)
         data["home"], data["machine"], data["pages"] = home, machine, pages
+        data["cleared"] = True              # an empty layout put back stays empty (kept only if so)
         if isinstance(st.get("roots"), dict):               # Simon (2026-12-03): the top pages' names
             data["roots"] = SM._roots_of(st["roots"])
         names = st.get("names") if isinstance(st.get("names"), dict) else {}
@@ -564,8 +578,22 @@ class ServiceMenuTab(TabService):
         return True
 
     @rpc
+    def clear_pages(self):
+        """Simon (2026-12-03): "we had better have a 'Clear' button" - no folders and no settings placed; the owner's
+        names, values, top-box names and what is switched on stay."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        data["pages"], data["home"], data["machine"] = [], [], []
+        data["cleared"] = True
+        self._save(project, data, "menu cleared")
+        return True
+
+    @rpc
     def auto_pages(self):
-        """Back to PAD's own grouping of the pages (the names the owner gave the settings stay)."""
+        """The switched-on settings laid out as the example layout (the names the owner gave the settings stay)."""
         from ...plugins.stern import service_menu as SM
         project = self._project()
         if not project:
@@ -576,9 +604,32 @@ class ServiceMenuTab(TabService):
         lay = self.get("layout") or {}
         on = [x["key"] for x in (self.get("settings") or []) if x.get("on")]
         # a folder's size as it will be: EDITION in the layout (switched on) takes its row
-        auto = SM.default_layout(on, _rows_a_folder(lay, "edition" in on))
+        # Simon (2026-12-03: "build auto from this retaining all names as they stand"): his example layout, switched-on
+        # settings only; his setting names go on where the owner has not named them
+        auto = SM.auto_layout(on, _rows_a_folder(lay, "edition" in on))
         data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
+        data["names"] = dict(auto["names"], **data["names"])
         self._save(project, data, "pages back to automatic")
+        return True
+
+    @rpc
+    def example_pages(self):
+        """Simon (2026-12-03): "lets have another button - Example layout. Automatic works with what the person
+        currently has turned on" - every setting the project can have, in his example layout. Nothing is switched on or
+        off ("Stand-ins only"): one whose feature is off goes on the card as a stand-in row that does nothing."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        lay = self.get("layout") or {}
+        keys = [x["key"] for x in (self.get("settings") or []) if x["key"] in SM.STANDIN_OK]
+        # Simon (2026-12-03: "this for the time being is the 'Example' setting"): his own layout, every setting placed;
+        # his names for settings go on only where the owner has not named them
+        ex = SM.example_layout(keys, _rows_a_folder(lay, "edition" in keys))
+        data["pages"], data["home"], data["machine"] = ex["pages"], ex["home"], ex["machine"]
+        data["names"] = dict(ex["names"], **data["names"])
+        self._save(project, data, "example layout of the menu")
         return True
 
     @rpc
@@ -786,7 +837,7 @@ def _values_of(key, wanted):
     from ...plugins.stern import menu_settings as MS
     from ...plugins.stern import service_menu as SM
     if not wanted:
-        return list(SM.PLACEHOLDER_NAMES), 1
+        return list(SM.PLACEHOLDER_VALUES), 1
     _key, n, names, *rest = wanted
     opts = rest[0] if rest else {}
     n = int(n)
@@ -834,6 +885,19 @@ def _rows_a_folder(lay, edition_in):
     without it. The layout's rows_a_page (measured with EDITION as the card has it now) only for a layout without them."""
     most = lay.get("rows_ed") if edition_in else lay.get("rows_no_ed")
     return int(most if most is not None else (lay.get("rows_a_page") or 2))
+
+
+def _too_deep(pages):
+    """Simon (2026-12-03): a folder more than three levels down (service_menu.FOLDER_DEPTH)."""
+    from ...plugins.stern import service_menu as SM
+    ins = {p.get("id"): p.get("in") for p in pages}
+    for p in pages:
+        d, at = 1, p.get("in")
+        while at and d <= SM.FOLDER_DEPTH:
+            d, at = d + 1, ins.get(at)
+        if d > SM.FOLDER_DEPTH:
+            return True
+    return False
 
 
 def _counted(keys, lay):

@@ -8402,7 +8402,27 @@ each save.
 before it feeds the edges. On Spike 3 a `[swmap] 243017 ms 60:8.35,62:8.40,...` line follows it, and is written
 again at each ball's end and at the game's end: each switch the game has seen, as `id:board.bit`, where it
 comes in on the machine (board 0 is the CPU board, the others node boards). The Spike 3 rig sets switches by
-board and bit, so a replay there needs it; a trace with that line is a Spike 3 game. `ball_end` counts the game's ball ends (a tilted ball can count twice). The
-game's own random numbers are not recorded: a replay feeds the same switches at the same times, and where
-the game picks something at random its mode log parts from the machine's. The divergence check shows
-where.
+board and bit, so a replay there needs it; a trace with that line is a Spike 3 game. `ball_end` counts the game's ball ends (a tilted ball can count twice).
+
+**The game's random draws (PAD-1825).** Each game draws from one seed, and the trace keeps it on the line
+after the game's start: `[rand] 325086 ms seed 2946157335`. A replay hands the rig that seed (the recording's
+`replay_seed`, put in `/dump/pad_replay_seed`), so the game picks what the machine picked: its start film, its
+screen clips, the modes' random picks. Two things draw:
+
+- **The game's own generator.** The Spike 2 framework keeps one TinyMT32 generator that the game's picks come
+  from (Godzilla LE 1.16: at 0x714990, 168 places draw from it). The game seeds it once at boot, from the clock
+  and `/dev/urandom`, so by a game's start it holds every draw of the attract mode too. The runtime finds it in
+  the game's code (TinyMT's init, by its constants, and the one place the framework seeds a global one with it;
+  found on every Spike 2 build tried, Beatles 1.29 to King Kong 1.01) and seeds it again from the game's seed
+  inside the game's own game_start call, before the game's handlers of it run. The small LCG the framework
+  keeps beside it is set from the seed too.
+- **`rand()`.** The C library's, used by the engine (a shuffle). Its slot in the game program points at the
+  runtime: in a game each place that calls it draws from its own stream made from the seed, so a place's
+  draws do not depend on how the PC's frames interleave with the machine's. The runtime's own random picks
+  (clip variants, songs at random) are one more such stream.
+
+On the machine the seed is new each game (from the clock), so the game is as random as before. A port's
+`value random_seeded 0` leaves the draws the game's own. mode.log says `random draws: game N seed S (new)` at
+each start, `(the replay's, ...)` on a replay. A card older than PAD-1825 has no seed in its trace: the
+divergence check then says the replay could not draw from the machine's seed where a pick differs. Not covered:
+Spike 3 games, and generators a game seeds from the clock for one pick of its own (a local one on the stack).

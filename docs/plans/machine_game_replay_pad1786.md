@@ -20,8 +20,10 @@ Jack with PAD-1805 (below). Spooky: PAD-1806,
 - On the rig the runtime's `pm_ms` is the shim's game ms (within 3 ms), so a replay's own trace lines up with the
   feed. On the machine `pm_ms` starts at library load, so a replay aligns on the first edge (1 s lead).
 - Cost measured on the rig: a game of 72 edges is about 1 KB of trace, 54 ms of writing over the game.
-- The trace has no random numbers (the game's generator is not reachable from the runtime). A replay feeds the same
-  switches at the same times; where the game picks at random, the two part. The divergence check says where.
+- PAD-1825: each game's random seed is in the trace (`[rand] <ms> ms seed <n>`). A replay hands it to the rig, and
+  the runtime seeds the Spike 2 framework's own generator (one TinyMT32) from it inside the game's game_start call,
+  so the start film and screen clips come out as on the machine. Before PAD-1825 the trace had no seed and the two
+  parted at the first random pick (intro4 / intro6, vs_saucer4 / vs_saucer2).
 - `nv.tar` is taken when the logs are grabbed, after the games: the replay starts from the settings and audits as
   they are now, not as they were before the game. High scores and audits differ; settings rarely do.
 - The first-boot Guided Setup mark is not in `/data/nv` but in the NVRAM chip. Since PAD-1808 the runtime keeps

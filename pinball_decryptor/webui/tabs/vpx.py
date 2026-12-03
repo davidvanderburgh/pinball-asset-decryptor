@@ -1162,6 +1162,17 @@ class VpxTab(TabService):
         return words + "."
 
     @rpc
+    def set_model(self, output, title):
+        """PAD-1842: the machine a table with maps for more than one plays as
+        (John Wick: Pro or LE). The row then says Patch again until the table
+        is patched for it."""
+        def work():
+            got = self._kit("vpxsetup.py", ["model", str(output or ""), str(title or "")])
+            if "error" in got:
+                self._say(got["error"], "error")
+        return self._start("Saving", work)
+
+    @rpc
     def set_card_cache(self, on):
         """PAD-964: whether a game copies its card into the emulator's cache
         before it starts (faster from the second start on; needs the room)

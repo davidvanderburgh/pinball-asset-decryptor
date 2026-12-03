@@ -71,10 +71,11 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .sm-way-step.last { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .sm-way-sep { color: var(--ink-3); }
 .sm-way-note { margin: 0; }
-.sm-list-screen { max-width: 520px; }
-.sm-list-rows { padding: 0 2.4cqw 2cqw; }
-.sm-list-rows .sm-row { font-size: 3.7cqw; cursor: default; }
-.sm-list-screen .sm-title { font-size: 6cqw; padding: 1.6cqw 0 1cqw; }
+/* Simon (2026-12-03: "Machine settings - the pic is small and cut off"): the list screens (Service menu, Adjustments,
+   Machine Settings) are drawn the size of a page's screen, their rows the page's size; a list longer than the screen
+   scrolls, as the machine's does */
+.sm-list-rows { padding: 0 2.4cqw 2cqw; overflow-y: auto; }
+.sm-list-rows .sm-row { cursor: default; }
 .sm-others { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .sm-others summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
 .sm-others > * + * { margin-top: 8px; }

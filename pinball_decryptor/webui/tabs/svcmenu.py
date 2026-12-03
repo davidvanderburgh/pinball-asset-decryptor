@@ -63,7 +63,9 @@ SETTINGS = (
     ("prolonged_comp", "Prolonged Competition", "Lets the operator take Prolonged Competition off the start menu. "
                                                 "Off: it is not offered, and a running one ends at the next game. Set "
                                                 "it up on the Play options tab."),
-    ("handicap", "Handicap", ""),
+    # Simon (2026-12-03): his words
+    ("handicap", "Handicap", "Handicap: lets the operator switch player handicaps off or on. When on: each player "
+                             "picks -3 to +3 at their first ball."),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
     ("image_set", "Image Set", "Made on the Images tab (Themes, under Advanced): the operator picks which theme "

@@ -240,10 +240,13 @@ class Fed:
         return out
 
 
-def feed(shm, trace, edges, first, side, clock=time.monotonic, sleep=time.sleep):
+def feed(shm, trace, edges, first, side, clock=None, sleep=None):
     """Feed *edges* in the machine's time. A switch's edge waits for the game to have read its
     last one (see the module's doc); the other switches' edges go on in their time meanwhile.
     The Fed report, or None when told to stop."""
+    # looked up per call, not bound at import, so a clock put in place of the module's own reaches here
+    clock = time.monotonic if clock is None else clock
+    sleep = time.sleep if sleep is None else sleep
     t0 = clock() + MACHINE_LEAD_MS / 1000.0
     out = Fed(len(edges))
     last = {}                       # idx -> (machine ms, fed at, reads then) of its last edge

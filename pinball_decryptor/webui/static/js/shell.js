@@ -358,30 +358,19 @@ export function languageItems(shell) {
     { label: name, checked: (shell.lang || "en") === code, onClick: () => call("ui.set_language", code) }));
 }
 
-// The top bar's language button: a globe and the language's code, so it can
-// be found without reading a word.  A dot marks it until it is first opened,
-// since nothing else announces that the app speaks other languages.
-const LANG_SEEN = "pad.lang.seen";
-function LangBtn({ shell }) {
-  const lang = shell.lang || "en";
-  const code = ((shell.languages || []).find((l) => l[0] === lang) || [lang, "", lang.toUpperCase()])[2];
-  const [seen, setSeen] = useState(() => { try { return localStorage.getItem(LANG_SEEN) === "1"; } catch (e) { return true; } });
-  const open = (e) => {
-    if (!seen) { setSeen(true); try { localStorage.setItem(LANG_SEEN, "1"); } catch (err) { /* ignore */ } }
-    openShellMenu(e.currentTarget, languageItems(shell), { align: "right" });
-  };
-  // the tip in every language, so whoever needs it can read it
-  const names = "Language · Idioma · Sprache · Langue";
-  return html`<span class="sx-gear">
-    <button type="button" class="btn sm sx-lang notr" onClick=${open} ...${tip(names)} aria-label=${names}>
-      <${Icon} name="globe" /><span class="sx-lang-code">${code}</span>
-    </button>
-    ${seen ? null : html`<span class="sx-dot new" aria-hidden="true"></span>`}
-  </span>`;
-}
-
 function settingsMenu(anchor, shell) {
   openShellMenu(anchor, settingsMenuItems(shell), { align: "right" });
+}
+
+// The top bar's ? menu (PAD-1877): Getting started lives here, with the
+// tips for the tab that is showing while a manufacturer is open.
+function helpMenu(anchor, working, gsOpen) {
+  openShellMenu(anchor, [
+    { label: "Getting started", icon: "play", checked: gsOpen ? true : undefined,
+      title: "Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.",
+      onClick: () => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open") },
+    ...(working ? [{ label: "Tips for this tab", icon: "help", onClick: () => openDialog("tips") }] : []),
+  ], { align: "right" });
 }
 
 // A top-bar icon button with an accessible name (the label is also its
@@ -433,23 +422,19 @@ function TopBar({ shell }) {
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
       : html`<span class="hide-narrow"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
-    <button type="button" class=${cx("btn sm sx-gs-open", gsOpen && "on")}
-        onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
-        ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">
-        <${Icon} name="play" /><span class="hide-narrow">Getting started</span></button>
     <button type="button" class=${cx("btn sm sx-mach-open", machOpen && "on")}
         onClick=${() => call(machOpen ? "shellx.machines_close" : "shellx.machines_open")}
         ...${tip(MACH.header(sx.machines || {}))} aria-label="My machines">
         <${Icon} name="sd" /><span class="hide-narrow">My machines</span>${(sx.machines || {}).newer_count ? html`<span class="sx-mach-badge">${sx.machines.newer_count}</span>` : null}</button>
+    <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
+        <${Icon} name="flag" /><span class="hide-narrow">Report a problem</span></button>
     <button type="button" class="btn sm sx-discord-btn" onClick=${() => call("shellx.open_discord")}
         ...${tip("Join the PAD Discord server: ask questions, share what you made and hear about new releases.")} aria-label="Join our Discord">
         <${Icon} name="discord" /><span class="hide-narrow">Discord</span></button>
     ${sx.donations ? html`<button type="button" class="btn sm sx-don-btn" onClick=${() => openDialog("donations")} ...${tip(sx.donations.tip)} aria-label="Donate to an animal shelter">
         <${Icon} name="paw" /><span>Donate</span></button>` : null}
-    <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
-        <${Icon} name="flag" /><span class="hide-narrow">Report a problem</span></button>
-    <${LangBtn} shell=${shell} />
-    ${working ? html`<${IconBtn} icon="help" label="Tips for this tab" cls="sx-help" onClick=${() => openDialog("tips")} />` : null}
+    <span class="sep" aria-hidden="true"></span>
+    <${IconBtn} icon="help" label="Help" cls=${cx("sx-help sx-gs-open", gsOpen && "on")} onClick=${(e) => helpMenu(e.currentTarget, working, gsOpen)} />
     <span class="sx-gear">
       <${IconBtn} icon="gear" label="Settings" onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
       ${dots.update ? html`<span class="sx-dot upd" title="An update is available"></span>` : null}

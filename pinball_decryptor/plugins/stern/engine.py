@@ -10447,7 +10447,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import service_menu as _SvM
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
         if not _is_spike3(disk_f):
-            # a row the owner ticked with nothing behind it yet still goes on, with placeholder values (NULL1, NULL2)
+            # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           hand_menu, cvd_menu, spk_menu, saved_menu,
@@ -12508,8 +12508,8 @@ class _MusicModeMenu:
         if not self.placeholder:
             return False
         self.ok = True
-        self.log("Operator menu: %s is on the card (%s) as a placeholder, values %s - nothing on this card uses it "
-                 "yet." % (_placeholder_caption(self.KEY), self.setting.where, ", ".join(self.names)), "info")
+        self.log("Operator menu: %s is on the card (%s) as a stand-in: it shows 0, \"not set up yet\" - nothing on "
+                 "this card uses it yet." % (_placeholder_caption(self.KEY), self.setting.where), "info")
         return True
 
     def _placeholder_fail(self, why):

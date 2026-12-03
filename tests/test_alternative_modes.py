@@ -141,7 +141,7 @@ def test_the_online_coop_row(tmp_path):
     SM.save(p, {"on": ["online_coop"]})
     # ticked, but online co-op is not set up: Simon's emulator round (2026-12-02) - a placeholder row (NULL1, NULL2),
     # as Music Mode and Edition are, so the folder the owner put it in stays; nothing reads it (no score feed)
-    assert [r[:3] for r in SM.wanted(p) if r[0] == "online_coop"] == [("online_coop", 2, ["NULL1", "NULL2"])]
+    assert [r[:3] for r in SM.wanted(p) if r[0] == "online_coop"] == [("online_coop", 1, ())]      # 0, "not set up yet"
     src = _src()
     assert 'str_starts(raw + i, "online_row ")' in src
     into = R._lift(src, "static void feed_online_into(struct feed_report *r)\n{")

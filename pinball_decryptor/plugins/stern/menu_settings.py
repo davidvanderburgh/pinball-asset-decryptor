@@ -1236,7 +1236,8 @@ def _help_text(names, values, help_text, room):
 
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
-         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None):
+         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None,
+         placeholder=False):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1260,7 +1261,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("the game has no spare setting left for %s" % caption)
     values = int(values)
     ceiling = MAX_VALUES if help_text is None else VALUES_CEILING
-    if not 2 <= values <= ceiling:
+    if not (1 if placeholder else 2) <= values <= ceiling:      # Simon (2026-12-03): a stand-in has one value
         raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
     if not 1 <= int(default) <= values:
         raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -1329,7 +1330,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         row[0]: row_caption.encode("ascii") + b"\x00" * (row_room + 1 - len(row_caption)),
         table._off(help_va): text.encode("ascii", "replace") + b"\x00" * (help_room + 1 - len(text)),
     }
-    step = STEPS.get(key, 1)
+    step = 1 if placeholder else STEPS.get(key, 1)      # Simon (2026-12-03): a stand-in is the one value 0
     for off, v in ((f["default"], (int(default) - 1) * step + low), (f["min"], low),
                    (f["max"], (values - 1) * step + low), (f["step"], step)):
         writes[desc + off] = struct.pack("<i", v)
@@ -1733,7 +1734,7 @@ def plan_shared(table, rows):
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
-            if not 2 <= values <= ceiling:
+            if not (1 if opts.get("placeholder") else 2) <= values <= ceiling:
                 raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
             if not 1 <= default <= values:
                 raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -1745,7 +1746,7 @@ def plan_shared(table, rows):
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
-        if key in STEPS:                        # the shared value row steps by one: every value between
+        if key in STEPS and not opts.get("placeholder"):   # the shared value row steps by one: every value between
             opts = dict(opts, default=(default - 1) * STEPS[key] + 1)
             values = (values - 1) * STEPS[key] + 1
         share.append((key, values, names, opts, kind))
@@ -2059,7 +2060,7 @@ def _share_checks(table, rows):
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
-            if not 2 <= values <= ceiling:
+            if not (1 if opts.get("placeholder") else 2) <= values <= ceiling:
                 raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
             if not 1 <= default <= values:
                 raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
@@ -2070,7 +2071,7 @@ def _share_checks(table, rows):
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
-        if key in STEPS:
+        if key in STEPS and not opts.get("placeholder"):
             opts = dict(opts, default=(default - 1) * STEPS[key] + 1)
             values = (values - 1) * STEPS[key] + 1
         share.append((key, values, names, opts, kind))

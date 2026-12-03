@@ -64,7 +64,7 @@ def test_ticked_with_nothing_behind_them_they_are_placeholders(tmp_path):
     SM.save(p, {"on": list(KEYS)})
     got = {r[0]: r for r in SM.wanted(p)}
     for k in KEYS:
-        assert got[k][1:3] == (2, ["NULL1", "NULL2"])
+        assert got[k][1:3] == (1, ())                       # a stand-in: 0, "not set up yet"
     # awards: the ones ticked by default count; every one unticked is nothing
     q = _project(tmp_path / "q", {"coop_play": {"on": True}})
     assert CP.extra_set_up(q, "coop_awards") and not CP.extra_set_up(q, "coop_pick_time")

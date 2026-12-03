@@ -20,8 +20,8 @@ def test_ticked_rows_without_content_are_placeholders(tmp_path):
     got = {w[0]: w for w in SM.wanted(project)}
     assert set(got) == {"music_mode", "image_set"}
     for key in got:
-        assert got[key][1] == len(SM.PLACEHOLDER_NAMES)
-        assert list(got[key][2]) == list(SM.PLACEHOLDER_NAMES)
+        assert got[key][1] == 1 and list(got[key][2]) == []          # Simon (2026-12-03): one value, 0
+        assert got[key][3]["help_text"] == SM.PLACEHOLDER_HELP
 
 
 def test_placeholder_jobs_skip_settings_the_project_has(tmp_path):
@@ -39,7 +39,7 @@ def test_service_menu_tab_rows_are_always_tickable(tmp_path):
     rows = {r["key"]: r for r in ServiceMenuTab._settings(object.__new__(ServiceMenuTab), project)}
     for key in SM.OFF_KEYS:
         assert rows[key]["can"] is True
-    assert rows["image_set"]["on"] is True and "stand-in values" in rows["image_set"]["note"]   # Simon (2026-12-02): plain words
+    assert rows["image_set"]["on"] is True and "it shows 0" in rows["image_set"]["note"]   # Simon (2026-12-02): plain words
     # where it is made: the tick's tooltip (Simon, 2026-12-02: the line under the tick only says where it is)
     assert rows["music_mode"]["on"] is False and "Audio tab" in rows["music_mode"]["where"]
 

@@ -643,7 +643,7 @@ def test_online_coop_placed_before_it_is_set_up_is_a_placeholder(tmp_path):
     """Round 1: ONLINE CO-OP in a folder with online co-op not set up was not written, so its folder vanished."""
     p = _project(tmp_path, {"service_menu": {"on": ["online_coop"]}})
     got = SM.placeholder_jobs(p, set(), _log)
-    assert [(j.KEY, j.placeholder, j.wanted()[2]) for j in got] == [("online_coop", True, ["NULL1", "NULL2"])]
+    assert [(j.KEY, j.placeholder, j.wanted()[2]) for j in got] == [("online_coop", True, ())]
     assert SM.placeholder_jobs(p, {"online_coop"}, _log) == []
 
 

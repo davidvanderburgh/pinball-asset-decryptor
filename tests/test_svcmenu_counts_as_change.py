@@ -21,7 +21,7 @@ def test_ticked_rows_are_pending_changes(tmp_path):
     _tick(project, "music_mode", "image_set")
     rows = write_scan.service_menu_rows(STERN, project)
     assert [r[2] for r in rows] == [write_scan.PENDING_SERVICE_MENU] * 2
-    assert all("placeholder (NULL1, NULL2)" in r[0] for r in rows)
+    assert all("not set up yet (shows 0)" in r[0] for r in rows)       # Simon (2026-12-03): stand-ins show 0
     assert any("MUSIC MODE" in r[0] for r in rows) and any("IMAGE SET" in r[0] for r in rows)
 
 

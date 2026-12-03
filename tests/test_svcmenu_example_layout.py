@@ -30,7 +30,8 @@ def test_a_placed_setting_with_its_feature_off_is_a_stand_in(tmp_path):
                     home=["music_mode"]))
     got = {j.KEY: j for j in SM.placeholder_jobs(p, set(), lambda *a, **k: None)}
     assert {"handicap", "colour_blind", "music_mode"} <= set(got)
-    assert all(got[k].placeholder and got[k].names == list(SM.PLACEHOLDER_NAMES) for k in got)
+    assert all(got[k].placeholder and got[k].wanted()[1] == 1 and got[k].wanted()[3]["help_text"] == SM.PLACEHOLDER_HELP
+               for k in got)                            # Simon (2026-12-03): one value, 0, "Not set up yet"
     # with its feature on (a job of its own) it is no stand-in
     got = {j.KEY for j in SM.placeholder_jobs(p, {"handicap"}, lambda *a, **k: None)}
     assert "handicap" not in got

@@ -86,7 +86,7 @@ SETTINGS = (
 
 #: a ticked row with nothing behind it yet goes on the card with placeholder values (PR #40 review: shown after the
 #: row's place, "On Custom Code. ...", so the owner sees it is one)
-PLACEHOLDER_NOTE = "Nothing set up yet: it shows stand-in values %s."
+PLACEHOLDER_NOTE = "Nothing set up yet: on the machine it shows 0, \"Not set up yet\", and does nothing."
 
 #: PAD-1393 round 2: what an unticked row of :data:`.service_menu.OFF_KEYS` means for the card
 OFF_NOTES = {
@@ -192,7 +192,7 @@ class ServiceMenuTab(TabService):
             if key in SM.OFF_KEYS:                      # PAD-1393 round 2: ticked/unticked here
                 on = key in ticked                      # round 3: unticked until the owner ticks it
                 if on and key not in has:               # Simon: a row can go on before there is anything behind it
-                    note = PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES)
+                    note = PLACEHOLDER_NOTE
                 elif on:
                     note = ""
                 else:
@@ -228,7 +228,7 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 set_up = _extra_set_up(project, key)
                 row.update(can=True, on=on, note="" if on and set_up else (
-                    PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES) if on else "Not on the card."))
+                    PLACEHOLDER_NOTE if on else "Not on the card."))
             elif key == "handicap":
                 on = HC.load(project)
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
@@ -809,7 +809,7 @@ def _values_of(key, wanted):
     from ...plugins.stern import menu_settings as MS
     from ...plugins.stern import service_menu as SM
     if not wanted:
-        return list(SM.PLACEHOLDER_NAMES), 1
+        return list(SM.PLACEHOLDER_VALUES), 1
     _key, n, names, *rest = wanted
     opts = rest[0] if rest else {}
     n = int(n)

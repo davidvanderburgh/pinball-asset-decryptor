@@ -620,8 +620,8 @@ def service_menu_rows(mfr, assets_path):
     out = []
     for key, _values, names, _opts in (w + ({},) if len(w) == 3 else w for w in wanted):
         label = menu_settings.caption_of(key)
-        if tuple(names or ()) == tuple(service_menu.PLACEHOLDER_NAMES):
-            label += "  —  placeholder (%s)" % ", ".join(service_menu.PLACEHOLDER_NAMES)
+        if _opts.get("placeholder"):                    # Simon (2026-12-03): a stand-in row, 0 on the machine
+            label += "  —  not set up yet (shows 0)"
         out.append(("service menu: " + label, "program", PENDING_SERVICE_MENU, "pending"))
     return out
 

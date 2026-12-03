@@ -115,6 +115,19 @@ ENGINE_ORDER = ("music_mode", "edition", "brightness", "contrast", "saturation",
 #: so the owner can lay the menu out first and fill it in later. Nothing on the card reads the value until the project
 #: has the thing it picks.
 PLACEHOLDER_NAMES = ("NULL1", "NULL2")
+#: Simon (2026-12-03): "put either 'not setup' in to the machine or '0'" - a stand-in row is the one value 0, its help
+#: line saying so (NULL1 / NULL2 garbled a stepped row's help: "1 N 2 N 3 3 4 4 ...")
+PLACEHOLDER_HELP = "Not set up yet. This does nothing"
+PLACEHOLDER_VALUES = ("0",)
+
+
+def _placeholder(E, key, log):
+    """The engine's job for a stand-in row of setting *key*: one value (0), :data:`PLACEHOLDER_HELP`."""
+    job = E._MusicModeMenu(1, [], log)
+    job.KEY = key
+    job.placeholder = True
+    job.wanted = lambda: (key, 1, (), {"from_zero": True, "help_text": PLACEHOLDER_HELP, "placeholder": True})
+    return job
 
 
 def placeholder_jobs(project, have, log):
@@ -129,7 +142,7 @@ def placeholder_jobs(project, have, log):
         if key not in ticked or key in have:
             continue
         if key == "music_mode":
-            job = E._MusicModeMenu(len(names), names, log)
+            job = _placeholder(E, key, log)
         elif key == "edition":
             from . import editions as Ed
             try:
@@ -137,9 +150,9 @@ def placeholder_jobs(project, have, log):
                     continue
             except Exception:                           # noqa: BLE001 - no title, no edition row
                 continue
-            job = E._EditionMenu(len(names), names, log)
+            job = _placeholder(E, key, log)
         else:
-            job = E._ImageSetMenu(names, log)
+            job = _placeholder(E, key, log)
         job.placeholder = True
         out.append(job)
     # Simon's emulator round (2026-12-02): ONLINE CO-OP placed in the menu before online co-op is set up went nowhere
@@ -148,7 +161,7 @@ def placeholder_jobs(project, have, log):
     for key in (ONLINE_KEY,) + EXTRA_KEYS:
         if key not in ticked or key in have:
             continue
-        job = E._MusicModeMenu(len(names), names, log)
+        job = _placeholder(E, key, log)
         job.KEY = key
         job.placeholder = True
         out.append(job)
@@ -159,7 +172,7 @@ def placeholder_jobs(project, have, log):
     for key in sorted(placed_keys(load(project)) - done, key=lambda k: STANDIN_ORDER.get(k, 99)):
         if key not in STANDIN_OK:
             continue
-        job = E._MusicModeMenu(len(names), names, log)
+        job = _placeholder(E, key, log)
         job.KEY = key
         job.placeholder = True
         out.append(job)

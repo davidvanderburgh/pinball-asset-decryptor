@@ -631,10 +631,10 @@ function MenuMap({ lay, onOpen }) {
     const it = info[k] || {};
     const labels = it.values || [];
     // Simon (2026-12-02): "I don't understand these null values" - a setting with nothing behind it yet says so; the
-    // machine's row still shows the stand-in values NULL1 and NULL2
+    // machine's row shows 0, "Not set up yet" (Simon, 2026-12-03)
     if (it.empty) {
       return html`<select class="mm-val" disabled=${true} onClick=${(e) => e.stopPropagation()}
-          title=${`Nothing set up yet: ${SET_UP_WHERE[k] || "set it up on its own tab"}. In the menu the machine shows stand-in values (NULL1, NULL2) that do nothing.`}>
+          title=${`Nothing set up yet: ${SET_UP_WHERE[k] || "set it up on its own tab"}. On the machine it shows 0, "Not set up yet", and does nothing.`}>
         <option>Not set up yet</option></select>`;
     }
     if (!labels.length) return null;

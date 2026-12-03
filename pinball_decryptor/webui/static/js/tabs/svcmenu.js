@@ -254,8 +254,11 @@ function FolderIcon() {
 
 function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
   if (editing) {
-    return html`<${NameBox} focus=${true} value=${value} placeholder=${placeholder} max=${max} title=${`Up to ${max} characters`}
-      onSave=${(v) => { onSave(v); onEdit(false); }} />`;
+    // Simon (2026-12-03: "When I try and edit this - I cant although I can retype?"): the box opens with the name as it
+    // shows, to edit - not empty with the name greyed in; left as PAD's own name, it stays PAD's (no name of the owner's)
+    return html`<${NameBox} focus=${true} value=${value || placeholder} placeholder=${placeholder} max=${max}
+      title=${`Up to ${max} characters`}
+      onSave=${(v) => { onSave(v === placeholder && !value ? "" : v); onEdit(false); }} />`;
   }
   // Simon (2026-12-02): "Click in the panels in all cases to let the user rename"
   return html`<span class="mm-name" title=${`${value || placeholder}: click to rename`} onClick=${(e) => { e.stopPropagation(); onEdit(true); }}>

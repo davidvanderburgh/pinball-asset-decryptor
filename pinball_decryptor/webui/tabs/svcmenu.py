@@ -326,7 +326,7 @@ class ServiceMenuTab(TabService):
             owner, taken = [], set()
             known = {x["key"] for x in (self.get("settings") or [])} | set(on_card)
             for p in mine["pages"]:
-                # where the owner put it, written or not (a setting with nothing set up shows there, see-through)
+                # where the owner put it, written or not (a setting with nothing set up shows there as a filled tile)
                 keys = [k for k in p["keys"] if k in known]
                 got = next((q for q in shown if q["name"] == p["name"] and q["category"] not in taken
                             and q["under"] == p.get("under", "custom")), None)

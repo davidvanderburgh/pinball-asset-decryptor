@@ -4424,12 +4424,19 @@ static void ck_wait_tick(void)
 }
 
 /* PAD-725, for a test: a clip of the bank on its surface as the game puts one there - set and play, NOT marked ours, so
- * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock) */
+ * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock);
+ * on a build without the bank's surface (Godzilla) clip_play is called as the game calls it (PAD-1835) */
 int pm_game_clip(const char *name, int loop)
 {
     void *surf;
     pm_str str;
     int ok;
+    if ((can & PM_CAN_CLIPS) && !clip_v2 && !clip_layer && name && *name && fn("clip_play")) {
+        /* PAD-1835: the older clip path - clip_play called as the game calls it, so its hook takes it for the game's */
+        ((void (*)(const char *, int, const char *))(unsigned long)fn("clip_play"))(name, loop ? 1 : 0, 0);
+        say("clip: \"%s\" played through clip_play as the game's own%s, for a test", name, loop ? ", looped" : "");
+        return 1;
+    }
     if (!(can & PM_CAN_CLIPS) || !clip_v2 || !name || !*name || !(surf = clip2_surface())) return 0;
     str = std_string(name);
     ok = ((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));

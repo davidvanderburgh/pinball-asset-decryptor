@@ -192,6 +192,7 @@ def report(rec, out, trace_name="pad_input_trace", mode_name="mode.log", convert
         except OSError:
             pass
     div = MRP.divergence(read_log_entries(os.path.join(rec, "machine_mode.log")), mine[0], rpart, rgame)
+    div["machine_old_runtime"] = bool((info.get("machine") or {}).get("old_runtime"))      # PAD-1829
     text = MRP.summary(div)
     if rgame is None:
         text = "The replay did not record a game of its own, so only the machine's side is shown. " + text

@@ -9398,7 +9398,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1868", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1870", "PAD-1868", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]
@@ -9558,35 +9558,23 @@ def test_shadow_hands_its_b2s_server_to_the_controller():
 
 
 def test_turtle_faces_on_the_shooter_lane_plaque_light_by_the_turtle_leds(vpxfile):
-    # PAD-1483: TMNT's plaque over the shooter lane (Primitive017) had no
-    # light behind any face, only the GI on the sign, so the turtle the
-    # player picked never showed. Each face is now a bulb on its own LED
-    # (TURTLE MICHEALANGELO..LEONARDO 8/59..62), glowing just over its face.
+    # PAD-1483: TMNT's plaque over the shooter lane (Primitive017) never showed
+    # the turtle the player picked. PAD-1870: the table has its own lit
+    # overlays, Flash7/41/16/42 (the sign's mesh again, one square lit each),
+    # read from old lamps 7/41/16/42, which the maps had all sent to one guessed
+    # LED. The glows PAD-1483/1489 added sat under the overlays, so only
+    # Leonardo's ever showed, as a small spot (Mike, Discord; headless VPX
+    # renders). Each overlay now follows its own TURTLE LED and the glows are gone.
     P = pytest.importorskip("patch_turtles_le")
-    want = {"PadTurtleMichelangelo": 59, "PadTurtleRaphael": 60, "PadTurtleDonatello": 61, "PadTurtleLeonardo": 62}
+    want = {"7": 1862, "41": 1861, "16": 1860, "42": 1859}     # Leonardo, Donatello, Raphael, Michelangelo
     for key in ("turtles_pro", "turtles_le"):
         m = json.load(open(os.path.join(VPX, key + ".vpxmap.json"), encoding="utf-8"))
-        retro = m["retrofit_lights"]["lights"]
-        assert {k: retro[k]["leds"] for k in want} == {k: [[8, i]] for k, i in want.items()}
-        assert not any("TURTLE MICHEALANGELO" in s for s in m["unmapped"]["stern_leds_without_light"])
-        # front (Michelangelo, by the player) to back: the sign tilts up to the
-        # player, 123 high at the front and 222 at the back, so each glow is
-        # higher than the one before it. PAD-1489: v1.561.2 had it the other
-        # way up (295..234): a glow far over the sign shows further up the
-        # table than its face, and Michelangelo's landed between Donatello's
-        # and Raphael's (Mike's video). Each is now 4 over the sign and its
-        # flash overlays under its 50-unit outline (157/177/198/218).
-        ys = [retro[k]["at"][1] for k in want]
-        halos = [retro[k]["fields"]["BHHI"] for k in want]
-        assert ys == sorted(ys, reverse=True) and halos == sorted(halos)
-        assert halos == [161.0, 181.0, 202.0, 222.0]
-        sign = lambda y: 123 + (1158 - y) * (222 - 123) / (1158 - 799)     # its top along the column
-        for y, h in zip(ys, halos):
-            assert 0 < h - sign(y - 50) <= 8, (key, y, h)     # clear of the sign, but only just
-        lamps = "\n".join(P.gen_lamp_lines(m))
+        assert {k: m["lamp_flasher_numbers"][k] for k in want} == want, key
+        assert not [k for k in m["retrofit_lights"]["lights"] if k.startswith("PadTurtle")], key
+        assert not any("TURTLE" in s for s in m["unmapped"]["stern_leds_without_light"]), key
         assert P.FACE_MARK in P.pad_subs(m) and any(r["absent"] == P.FACE_MARK for r in m["repatch"])
-        for k, i in want.items():
-            assert "NFadeL %d, %s" % (1800 + i, k) in lamps
+        lamps = chr(10).join(P.gen_lamp_lines(m))
+        assert "PadTurtle" not in lamps
 
     def light(name):
         return struct.pack("<i", 7) + _rec("VCEN", struct.pack("<ff", 835, 921)) + \

@@ -54,6 +54,10 @@
 #define VMJ_STEPS_PER_TICK 4
 #define VMJ_PICS_WAIT_MS 3000
 #define VMJ_CLIP_START_MS 3000
+/* PAD-1849 (Stern's PAD-1835): won or lost, the play's last frame stays this long with the points it paid over it
+ * ("TOTAL" and the number) before the mode ends and the game has its screen back; the band fades in */
+#define VMJ_TOTAL_MS 3000
+#define VMJ_TOTAL_FADE_MS 250
 #define VMJ_NO_FILE_CLIP_STEPS 120
 #define VMJ_REPLAY_CAP 65536
 #define VMJ_HOLDS_MAX 32
@@ -107,6 +111,7 @@ static struct {
     /* the bed playing (index into v->snd, -1 quiet) */
     int bed;
     const char *end_why;
+    long total_at; long long total_pts; const char *total_word;   /* PAD-1849: its total on the glass (when; 0 not) */
 } vmp = { .clip = -1, .act_si = -1, .bed = -1 };
 /* what the last play gave, for the mode's code (jm_video_outcome / jm_video_score) */
 static struct { pm_t *m; int outcome; long long score, paid; } vm_last = { NULL, -1, 0, 0 };
@@ -543,6 +548,20 @@ static void vm_cues(uint32_t step)
 }
 
 /* ---- a play -------------------------------------------------------------------------------------------------------- */
+/* PAD-1849: n with a comma every three digits */
+static void vm_commas(long long n, char *out, size_t room)
+{
+    char d[32]; size_t i = 0, o = 0, k;
+    unsigned long long u = n < 0 ? 0ull - (unsigned long long)n : (unsigned long long)n;
+    do { d[i++] = (char)('0' + u % 10u); u /= 10u; } while (u && i < sizeof d);
+    if (n < 0 && o + 1 < room) out[o++] = '-';
+    for (k = i; k > 0 && o + 1 < room; k--) {
+        out[o++] = d[k - 1];
+        if (k > 1 && (k - 1) % 3 == 0 && o + 1 < room) out[o++] = ',';
+    }
+    out[o] = 0;
+}
+
 static void vm_say_end(const char *why)
 {
     lg("vm %s: END steps=%lu hash=%08lx%08lx outcome=%d score=%ld (%s)", vmp.v->slug, (unsigned long)vme.step_no,
@@ -625,6 +644,7 @@ static void vm_begin(pm_t *m)
     vmp.steps = vmp.stat_steps = vmp.behind = vmp.max_n = vmp.nchg = vmp.draws = 0; vmp.draw_ms = vmp.draw_max = 0; vmp.step_ms = vmp.step_max = 0;
     vmp.pics_ready = v->npic ? 0 : 1; vmp.started = 0; vmp.finished = 0; vmp.outcome = -1; vmp.score = vmp.paid = 0;
     vmp.clip = -1; vmp.clip_ours = 0; vmp.last_in = 0; vmp.act_down = vmp.act_pressed = 0; vmp.end_why = NULL;
+    vmp.total_at = 0; vmp.total_pts = 0; vmp.total_word = NULL;
     vmp.bed = -1;
     { char p[600]; snprintf(p, sizeof p, "%s/swprobe", vm_dir()); vmp.probe = !access(p, F_OK); }
     vm_last.m = m; vm_last.outcome = -1; vm_last.score = vm_last.paid = 0;
@@ -696,6 +716,7 @@ static void vm_finish(const char *why, int outside)
     }
     vm_say_end(why);
     vmp.on = 0;
+    vmp.total_at = 0;
     m->ended_at = now_ms() | 1;           /* its cooldown from now: the frame hook that marks a mode's end may be late */
     if (vmp.clip >= 0) vm_clip_sound(vmp.clip, 0);
     vm_edges(0);
@@ -923,6 +944,14 @@ static void vm_tick(pm_t *m)
     long now = now_ms();
     if (m->paused) { vmp.t0 = now - (long)(vmp.steps * 1000ul / 60ul); return; }   /* a game mode has the floor: not owed */
     if (now - vmp.last_search >= 2000) { vmp.last_search = now; if (vm_search_pause) vm_search_pause(); }
+    if (vmp.total_at) {                        /* PAD-1849: its total on its last frame, then the mode ends */
+        if (now - vmp.total_at < VMJ_TOTAL_MS) return;
+        const char *word = vmp.total_word;
+        vm_finish(word, 0);
+        if (!m->end_why) m->end_why = word;
+        m->want_end = word;                  /* the mode ends in its own run proc, where the game ends one */
+        return;
+    }
     vm_swprobe();
     if (vmp.holder_coil) {                     /* the hold kept: the game never drives the holder's coil while we play */
         int st = *(volatile int *)((char *)vmp.holder_coil + COIL_OBJ_STATE);
@@ -983,9 +1012,14 @@ static void vm_tick(pm_t *m)
         vmp.paid = pts;
         lg("vm %s: pays %lld (%d x %lld%s)", v->slug, pts, (int)vme.score, v->pay_scale,
            pts == v->pay_floor && (long long)vme.score * v->pay_scale < v->pay_floor ? ", its floor" : "");
-        vm_finish(word, 0);
-        if (!m->end_why) m->end_why = word;
-        m->want_end = word;                  /* the mode ends in its own run proc, where the game ends one */
+        /* PAD-1849: what the play paid in all (its start's pay too) on its last frame, then the mode ends */
+        vmp.total_pts = (v->pay_start > 0 ? v->pay_start : 0) + (pts > 0 ? pts : 0);
+        vmp.total_word = word;
+        if (vmp.clip >= 0 && vmp.clip_ours) vm_clip_sound(vmp.clip, 0);
+        vmp.clip_ours = 0; vmp.clip_kill = 1;   /* its last frame, not a clip, under the total */
+        vmp.total_at = now | 1;
+        lg("vm %s: the play is over (%s): its total, %lld points, stays on its last frame for %d ms", v->slug, word,
+           vmp.total_pts, VMJ_TOTAL_MS);
     }
 }
 
@@ -1025,6 +1059,9 @@ static void vm_draw_clip(float W, float H)
 /* PAD-1801: while the play waits for the ball (PAD-1785) the player is shown where to put it: a strip across the game's
  * screen (the game still showing above and below it) with the mode's title and a pulsing SHOOT THE SCOOP, in the mode's
  * title font when it names one (else Allegro's own). Drawn every frame of the wait; gone with the wait. */
+/* the mode's title font as Allegro's (font_title names the game's JJPEFont, not an ALLEGRO_FONT); none: the built-in */
+static void *vm_title_font(pm_t *m) { return m->font_title && jfont ? jfont(m->font_title) : NULL; }
+
 static void vm_draw_prompt(vmode_t *v, pm_t *m)
 {
     if (!v->wait_banner) {                      /* the game's screen as it is: the banner only when the mode asks */
@@ -1038,14 +1075,31 @@ static void vm_draw_prompt(vmode_t *v, pm_t *m)
     gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000000b8u, 1));
     gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, 1));
     gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, 1));
-    gx_text_box(m->font_title, 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
-    gx_text_box(m->font_title, 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
+    gx_text_box(vm_title_font(m), 0xffffffffu, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, *v->title ? v->title : v->slug);
+    gx_text_box(vm_title_font(m), 0xffd22800u | a, W * 0.04f, y0 + bh * 0.42f, W * 0.92f, bh * 0.44f, "SHOOT THE SCOOP");
     gx_end();
     if (!vmp.prompt_up) {
         vmp.prompt_up = 1;
         lg("vm %s: shows SHOOT THE SCOOP while it waits for the ball (on the screen, %s)", v->slug,
            m->font_title ? "in the mode's title font" : "in Allegro's own font");
     }
+}
+
+/* PAD-1849: the play's total over its last frame - a band across the middle with "TOTAL" over the points it paid, in
+ * the mode's title font (else Allegro's own), the banner's colours; it fades in */
+static void vm_draw_total(pm_t *m, float W, float H)
+{
+    long t = now_ms() - vmp.total_at;
+    unsigned a = t >= VMJ_TOTAL_FADE_MS ? 255u : (unsigned)(t < 0 ? 0 : t * 255 / VMJ_TOTAL_FADE_MS);
+    float y0 = H * 0.32f, bh = H * 0.36f, edge = H * 0.006f;
+    char num[40]; vm_commas(vmp.total_pts, num, sizeof num);
+    ALLEGRO_TRANSFORM id; gx.ident_xf(&id); gx.use_xf(&id);
+    gx.set_blender(0, 1, 3);
+    gx.fill_rect(0, y0, W, y0 + bh, vm_col(0x000001c7u, (float)a / 255.0f));
+    gx.fill_rect(0, y0, W, y0 + edge, vm_col(0xffd228ffu, (float)a / 255.0f));
+    gx.fill_rect(0, y0 + bh - edge, W, y0 + bh, vm_col(0xffd228ffu, (float)a / 255.0f));
+    gx_text_box(vm_title_font(m), 0xffffff00u | a, W * 0.04f, y0 + bh * 0.08f, W * 0.92f, bh * 0.28f, "TOTAL");
+    gx_text_box(vm_title_font(m), 0xffd22800u | a, W * 0.04f, y0 + bh * 0.40f, W * 0.92f, bh * 0.48f, num);
 }
 
 static void vm_frame(pm_t *m)
@@ -1121,6 +1175,7 @@ static void vm_frame(pm_t *m)
         gx.set_blender(0, 1, 3);
         gx.fill_rect(0, 0, sw, sh, vm_col(l->frame.flash, 1));
     }
+    if (vmp.total_at) vm_draw_total(m, W, H);     /* PAD-1849 */
     gx_end();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;

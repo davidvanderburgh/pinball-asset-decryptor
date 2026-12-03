@@ -55,6 +55,7 @@ typedef struct {
     volatile uint8_t lv[NSW];              /* each switch's level as the board last said */
     volatile uint32_t presses[NSW];        /* how many times each went made */
     char why[96], stop_why[96];
+    volatile int32_t over;                 /* vidprog: won or lost, its total up (`outcome`, `score` set): PAD-1849 */
 } shared_t;
 static shared_t *S;
 
@@ -121,6 +122,7 @@ static void rules_begin(const char *why)
     coils(0);
     snprintf(S->why, sizeof S->why, "%s", why);
     seen_done = S->done_seq;
+    S->over = 0;
     S->start_seq++;
     say("%s: asked the screen to play it (%s)", C.slug, why);
 }
@@ -224,7 +226,8 @@ static void rules_finish(const char *why, int from_outside)
     if (from_outside && S) {
         snprintf(S->stop_why, sizeof S->stop_why, "%s", why);
         S->stop_seq++;
-    } else if (S && S->outcome >= 0) {                  /* the engine's own end, won or lost: it pays */
+    }
+    if (S && (!from_outside || S->over) && S->outcome >= 0) {   /* an end during the total pays what it shows */                  /* the engine's own end, won or lost: it pays */
         long pts = (long)S->score * C.pay_scale;
         if (pts < C.pay_floor) pts = C.pay_floor;
         if (C.fast) pay_owed = pts;                     /* the board's own OS thread: paid in a game task (pth_nap) */
@@ -555,11 +558,16 @@ static void screen_tick(void)
     }
     if (!P.on) return;
     if (S->stop_seq != seen_stop_v) { seen_stop_v = S->stop_seq; play_end(S->stop_why, NULL); return; }
+    if (P.tot_at > 0) {                                  /* the total up: the game has its screen back after it */
+        if (play_total_over()) { play_end(S->outcome == 1 ? "won" : "lost", NULL); S->done_seq++; }
+        return;
+    }
     int r = play_step(shared_buttons);
     if (r <= 0) {
         S->outcome = r < 0 ? -1 : pvm_outcome();
         S->score = pvm_score();
-        play_end(r < 0 ? "out of replayed buttons" : pvm_outcome() == 1 ? "won" : "lost", NULL);
+        if (r == 0) { S->over = 1; play_total(play_pay()); return; }
+        play_end("out of replayed buttons", NULL);
         S->done_seq++;
     }
 }

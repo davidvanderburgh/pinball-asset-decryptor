@@ -41,8 +41,8 @@ def test_every_machine_settings_page_shows_with_or_without_rows_of_ours():
     assert [(p["name"], p["rank"]) for p in menu["pages"]] == [(n, k) for k, n in enumerate(MACHINE)]
     assert not any(p["ours"] for p in menu["pages"])           # no row of ours: no page of our own either
     menu = SM.pages(_program(LE116), FIT)
-    assert [p["name"] for p in menu["pages"] if p["ours"]] == ["Custom Code"]
-    assert menu["pages"][7]["path"] == "Adjustments > Machine Settings > Custom Code"
+    assert [p["name"] for p in menu["pages"] if p["ours"]] == ["Special Settings"]
+    assert menu["pages"][7]["path"] == "Adjustments > Machine Settings > Special Settings"
 
 
 # ---- the older dot-matrix menu --------------------------------------------------------------------------------------

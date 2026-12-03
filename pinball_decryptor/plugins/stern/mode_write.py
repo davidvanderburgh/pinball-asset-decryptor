@@ -880,7 +880,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0):
+         video_setting=0, comp_setting=0):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1003,7 +1003,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             if result is None:
                 result = comp_plan(project, game_elf, comp_prof or handicap_prof or idle_prof or coop_prof
                                    or attract_prof or variants_prof or sound_modes_prof or picture_prof)
-            comp_into(result, game_elf, scratch, only=True)
+            comp_into(result, game_elf, scratch, only=True, setting=comp_setting)
         if screen_times:                             # PAD-1115: screen times, alone or with the above
             if result is None:
                 result = screen_plan(project, game_elf, screen_prof or comp_prof or handicap_prof or idle_prof
@@ -1133,7 +1133,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
-        comp_into(result, game_elf, scratch, only=False)
+        comp_into(result, game_elf, scratch, only=False, setting=comp_setting)
     if screen_times:                                 # PAD-1115
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
     if score_feed:                                   # PAD-1204
@@ -1346,15 +1346,16 @@ def comp_plan(project, game_elf, prof):
     return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
-def comp_into(result, game_elf, scratch, only):
+def comp_into(result, game_elf, scratch, only, setting=0):
     """``comp.cfg`` for *result*'s card: the Competition flag and the menu's captions read off *game_elf*; *only* when
-    the card carries no modes (the runtime then arms this alone)."""
+    the card carries no modes (the runtime then arms this alone); *setting* PROLONGED COMPETITION's row (Simon,
+    2026-12-03)."""
     from . import prolonged_comp as PCo
     why = PCo.title_refusal(result.profile)
     if why:
         raise ModeWriteError(why)
     try:
-        text = PCo.cfg_text(game_elf, only)
+        text = PCo.cfg_text(game_elf, only, setting=setting)
     except PCo.CompError as e:
         raise ModeWriteError(str(e)) from None
     os.makedirs(scratch, exist_ok=True)
@@ -2061,8 +2062,9 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
             text += CP.grid_line(project)                    # Nathan Hestley (2026-12-01): the Co-op & Teams grid
         if setting:
             text += CP.place_line(project, game_elf)         # PR #53 review: the row picks the style
-            if not a64:
-                text += CP.alt_lines(rows or {})             # Nathan: ALTERNATIVE MODES' three rows
+        if rows and not a64:
+            text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
+            text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
         if screens:
             text += "screens %s\n" % result.profile.hud_scene
             text += "award_cards on\n"            # PAD-1028 round 2: the awards on the winners' cards
@@ -2107,14 +2109,13 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         result.lines.append("co-op play: the styles each game offers (the Co-op & Teams grid): %s"
                             % CP.grid_words(CP.load_grid(project)))
     place = CP.load_place(project) if setting and not a64 else "start"
-    if place == "alt":                                   # Simon (2026-11-28, with Nathan Hestley)
-        result.lines.append("co-op play: switched in the service menu by ALTERNATIVE MODES, 2 by default. 0 Off: no "
-                            "co-op or team games. 1 Normal only: the co-op and team games, Normal style only. 2 All: "
-                            "the games and styles the Co-op & Teams grid allows, narrowed by the MODES AVAILABLE, "
-                            "DEFAULT STYLE and STYLE SELECTION rows. %s." % (
-            "At 0 every game reports to Insider Connected as usual" if only
-            else "The card's modes keep its scores off Insider Connected either way"))
-    elif place != "start":                                 # PR #53 review: the row picks the style
+    if rows:                                             # Simon (2026-12-02, with Nathan Hestley)
+        words = {"alt_avail": "MODES AVAILABLE: 0 Standard only, 1 Co-op only, 2 Teams only, 3 All.",
+                 "alt_style": "DEFAULT STYLE: 0 Normal, 1 Characters, 2 Enhanced.",
+                 "alt_pick": "STYLE SELECTION: 0 Default style only, 1 Player choice."}
+        result.lines.append("co-op play: the operator narrows it in the service menu, within the Co-op & Teams grid. %s"
+                            % " ".join(words[k] for k in CP.ALT_KEYS if rows.get(k)))
+    if place != "start":                                 # PR #53 review: the row picks the style
         result.lines.append("co-op play: the style is picked in the service menu by CO-OP PLAY (Off, Normal, "
                             "Characters or Enhanced; %s by default). %s" % (
                                 CP.STYLE_LABELS[CP.load_style(project)],

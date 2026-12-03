@@ -18,6 +18,14 @@ from pinball_decryptor.plugins.stern import menu_settings as MS
 from pinball_decryptor.plugins.stern import picture_settings as PS
 from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_label
 
+
+@pytest.fixture(autouse=True)
+def _more_settings_only(monkeypatch):
+    """Simon (2026-12-02): these test MORE SETTINGS itself - Godzilla 1.16 now puts the settings on sub-pages of Custom
+    Code first (tests/test_svcmenu_sub_pages.py), so they are turned off here."""
+    from pinball_decryptor.plugins.stern import menu_settings as _MS_sub
+    monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 RUNTIME = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")

@@ -39,5 +39,6 @@ def test_service_menu_tab_rows_are_always_tickable(tmp_path):
     rows = {r["key"]: r for r in ServiceMenuTab._settings(object.__new__(ServiceMenuTab), project)}
     for key in SM.OFF_KEYS:
         assert rows[key]["can"] is True
-    assert rows["image_set"]["on"] is True and "placeholder" in rows["image_set"]["note"]
-    assert rows["music_mode"]["on"] is False and "Audio tab" in rows["music_mode"]["note"]   # where it is made
+    assert rows["image_set"]["on"] is True and "stand-in values" in rows["image_set"]["note"]   # Simon (2026-12-02): plain words
+    # where it is made: the tick's tooltip (Simon, 2026-12-02: the line under the tick only says where it is)
+    assert rows["music_mode"]["on"] is False and "Audio tab" in rows["music_mode"]["where"]

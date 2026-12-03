@@ -26,28 +26,43 @@ REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this projec
 
 
 #: each setting of ours, its name, and where it is switched when not here
+#: each setting of ours, its name, and what it is - the tick's tooltip (Simon, 2026-12-02: the notes were
+#: "gobbledegook"; plain sentences, a value a line). The line under each tick only says where it is on the card.
 SETTINGS = (
     ("music_mode", "Music Mode", "Set on the Audio tab: give a sound more than one music choice."),
-    ("edition", "Edition", "Only for a card that holds several editions of the game (Write tab, Editions...): the "
-                           "operator picks which edition boots."),
+    # Simon (2026-12-03): "Edition allows the operator to choose the image which boots by default when the machine is
+    # turned on on a Multiboot SD card" - an editions card shows no boot menu, so the one chosen is the one that starts
+    ("edition", "Edition", "Lets the operator choose which image a Multi-boot SD card starts when the machine is next "
+                           "turned on. Every image on the card must be an edition of this game. Name the editions on "
+                           "the Write tab (Name the editions...)."),
     # Simon (2026-11-27, agreed with daveyvandy): "PAD - Item for coop play in service menu OFF/ON. SERVICE MENU - if
-    # set to have the item on will be able to turn coop off/on.. thats it." (PAD-1443 had taken the row away). Nathan
-    # Hestley (2026-12-01): it is ALTERNATIVE MODES - 0 Off, 1 Normal only, 2 All - with three rows after it
-    ("coop_play", "Alternative Modes", "Ticking it switches co-op play on too. On the machine: 0 Off, the stock "
-                                       "game, reporting to Insider Connected as it always has; 1 Normal only, the "
-                                       "co-op and team games at Normal; 2 All (to start with), as the three rows "
-                                       "after it say, within what Play options > Co-op & Teams ticks."),
-    ("alt_avail", "Modes Available", "Follows Alternative Modes, read at its 2: 0 Standard only, 1 Co-op only, "
-                                     "2 Teams only, 3 All. Its starting value is set on Play options > Co-op & "
-                                     "Teams."),
-    ("alt_style", "Default Style", "Follows Alternative Modes, read at its 2: 0 Normal, 1 Characters, 2 Enhanced - "
-                                   "the style a game plays when none is chosen. Starts on the project's default "
-                                   "style (Play options > Co-op & Teams)."),
-    ("alt_pick", "Style Selection", "Follows Alternative Modes, read at its 2: 0 Default style only (no style "
-                                    "step), 1 Player choice. Its starting value is set on Play options > Co-op & "
+    # set to have the item on will be able to turn coop off/on.. thats it." - kept for Spike 3 (spike3_menu). Simon
+    # (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): a Spike 2 game has the three rows below
+    # instead, each ticked on its own
+    ("coop_play", "Co-op Play", "Co-op Play: lets the operator switch co-op play off or on (Spike 3 games).\nTicking it "
+                                "switches co-op play on too."),
+    ("alt_avail", "Modes Available", "Modes Available: which games the start menu offers.\n0 Standard only (co-op off)\n"
+                                     "1 Co-op only\n2 Teams only\n3 All\nIt only offers what Play options > Co-op & "
+                                     "Teams allows. The starting value is set there too."),
+    ("alt_style", "Default Style", "Default Style: the style a game plays when the player does not choose one.\n"
+                                   "0 Normal\n1 Characters\n2 Enhanced\nThe starting value is set on Play options > "
+                                   "Co-op & Teams."),
+    ("alt_pick", "Style Selection", "Style Selection: whether the player chooses the style.\n0 Default style only (no "
+                                    "choice)\n1 Player choice\nThe starting value is set on Play options > Co-op & "
                                     "Teams."),
     ("online_coop", "Online Co-op", "Set up on the Network tab (Online co-op). Off: score reports leave out the "
                                     "online co-op counts, but the scores are still sent."),
+    # Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please")
+    ("coop_awards", "Co-op Awards", "Lets the operator switch the co-op awards off. Off: a co-op game ends with no "
+                                    "awards. Choose the awards on Play options > Co-op & Teams (Awards...)."),
+    ("coop_pick_time", "Character Pick Time", "How long a player has to pick a character: 15 to 90 seconds, or 0 for "
+                                              "no limit. It starts at the time set on Play options > Co-op & Teams "
+                                              "(Characters...)."),
+    ("coop_char_bonus", "Character On Bonus", "Lets the operator switch off the teammate's character on the End of "
+                                              "Ball Bonus. Set it up on Play options > Co-op & Teams (Characters...)."),
+    ("prolonged_comp", "Prolonged Competition", "Lets the operator take Prolonged Competition off the start menu. "
+                                                "Off: it is not offered, and a running one ends at the next game. Set "
+                                                "it up on the Play options tab."),
     ("handicap", "Handicap", ""),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
@@ -70,14 +85,14 @@ SETTINGS = (
 )
 
 #: a ticked row with nothing behind it yet goes on the card with placeholder values (PR #40 review: shown after the
-#: row's place, "On Custom Code. A placeholder ...", so the owner sees it is one)
-PLACEHOLDER_NOTE = "A placeholder (values %s): nothing uses it yet. %s"
+#: row's place, "On Custom Code. ...", so the owner sees it is one)
+PLACEHOLDER_NOTE = "Nothing set up yet: it shows stand-in values %s."
 
 #: PAD-1393 round 2: what an unticked row of :data:`.service_menu.OFF_KEYS` means for the card
 OFF_NOTES = {
-    "music_mode": "Off the card: every sound plays its own music. Tick to add its row.",
-    "edition": "Off the card: the card cannot be picked by edition. Tick to add its row.",
-    "image_set": "Off the card: the screens show the scenes as the project has them. Tick to add its row.",
+    "music_mode": "Not on the card: each sound plays its usual music.",
+    "edition": "Not on the card.",
+    "image_set": "Not on the card: the screens show the project's own pictures.",
 }
 
 
@@ -150,71 +165,110 @@ class ServiceMenuTab(TabService):
         from ...plugins.stern import service_menu as SM
         out = []
         try:                                            # PAD-1393: the settings the project has, ticked or not
-            has = {w[0] for w in SM.wanted(project, honour_off=False)}
+            got = SM.wanted(project, honour_off=False)
         except Exception:                               # noqa: BLE001 - shown as off then
-            has = set()
+            got = []
+        has = {w[0] for w in got}
+        info = {w[0]: w for w in got}
+        mine = SM.load(project)
         ticked = SM.on_keys(project)
+        from .lights import project_is_spike3
+        spike3 = project_is_spike3(project)
         from ...core import preview
         for key, name, where in SETTINGS:
             if key == "brightness" and not PS.OFFERED:
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
-            row = {"key": key, "name": name, "where": where, "can": False, "on": False, "note": "",
-                   "sub": key in SM.ALT_SUB_KEYS}
+            if (key == "coop_play" and not spike3
+                    or key in SM.ALT_SUB_KEYS and spike3):
+                continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
+            row = {"key": key, "name": name, "where": where, "can": False, "on": False, "note": "", "sub": False}
             if key in SM.OFF_KEYS:                      # PAD-1393 round 2: ticked/unticked here
                 on = key in ticked                      # round 3: unticked until the owner ticks it
                 if on and key not in has:               # Simon: a row can go on before there is anything behind it
-                    note = PLACEHOLDER_NOTE % (", ".join(SM.PLACEHOLDER_NAMES), where)
+                    note = PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES)
                 elif on:
                     note = ""
                 else:
-                    note = OFF_NOTES[key] + ("" if key in has else " " + where)
+                    note = OFF_NOTES[key]
                 row.update(can=True, on=on, note=note)
             elif key in SM.BOOT_KEYS or key == SM.HISTORY_KEY:   # needs nothing in the project; unticked to start with
                 on = key in ticked
-                row.update(can=True, on=on, note="" if on else "Not on the card: tick to add its row. " + where)
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key == "coop_play":                    # Simon: ticking it here switches co-op play on too
                 coop = CP.load(project)
                 why = "" if coop else _coop_refusal(CP, project)
                 on = CP.menu_asked(project)
                 row.update(can=not why, on=on, note=why or ("" if on else (
-                    "Not on the card: co-op play is always on. Tick to let the operator switch it." if coop else
-                    "Not on the card: tick to add its row (and co-op play).")))
-            elif key in SM.ALT_SUB_KEYS:                # Nathan Hestley (2026-12-01): on with ALTERNATIVE MODES
-                on = CP.menu_asked(project)
-                row.update(on=on, note=where if on else "Not on the card: it comes with Alternative Modes.")
+                    "Not on the card: co-op play is always on." if coop else
+                    "Not on the card.")))
+            elif key in SM.ALT_SUB_KEYS:                # Simon (2026-12-02): each ticked on its own
+                coop = CP.load(project)
+                on = key in ticked
+                row.update(can=coop or on, on=on, note=(
+                    "" if on and coop else
+                    "Ticked, but co-op play is off (Play options > Co-op & Teams), so it is not on the card." if on
+                    else "Not on the card." if coop else
+                    "Switch co-op play on first (Play options > Co-op & Teams)."))
             elif key == "online_coop":                  # Simon (2026-11-27): ticked here, needs online co-op set up
                 from ...plugins.stern import online_coop as OC
                 on = key in ticked
                 set_up = bool(OC.wanted(project))
                 row.update(can=set_up or on, on=on, note="" if on and set_up else (
-                    "Ticked, but online co-op is not set up (Network tab): not on the card." if on else
-                    "Not on the card: tick to add its row." if set_up else
+                    "Ticked, but online co-op is not set up (Network tab), so it is not on the card." if on else
+                    "Not on the card." if set_up else
                     "Set up online co-op on the Network tab first."))
+            elif key in SM.EXTRA_KEYS:                  # Simon (2026-12-03): ticked here, each on its own
+                on = key in ticked
+                set_up = _extra_set_up(project, key)
+                row.update(can=True, on=on, note="" if on and set_up else (
+                    PLACEHOLDER_NOTE % " and ".join(SM.PLACEHOLDER_NAMES) if on else "Not on the card."))
             elif key == "handicap":
                 on = HC.load(project)
-                row.update(can=True, on=on, note="" if on else "Not on the card: tick to add its row.")
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in ("colour_blind", "spoken_scores"):     # PAD-1589: the Play options tab's ticks
                 from ...plugins.stern import accessibility as AC
                 on = bool(AC.load_cvd(project) if key == "colour_blind" else AC.load_spoken(project))
-                row.update(can=True, on=on, note="" if on else "Not on the card: tick to add its row.")
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key == "saved_progress":               # PAD-1402: follows the modes, not switched here
                 on = key in has
-                row.update(on=on, note="" if on else "Not on the card: nothing in the project is saved between "
-                                                     "games.")
+                row.update(on=on, note="" if on else "Not on the card: the project saves nothing between games.")
             elif key == "video_modes":                  # PAD-1668: follows the video modes, not switched here
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: the project has no video mode.")
+            # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
+            # default"): the values it offers and the one chosen; "empty" when there is nothing behind it yet (it can go
+            # in the menu with stand-in values, and does nothing)
+            row["values"], row["value"] = _values_of(key, info.get(key) or _switched_off(key, project))
+            row["value"] = mine["values"].get(key, row["value"])
+            if not 1 <= row["value"] <= len(row["values"]):
+                row["value"] = 1
+            row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes")) and key not in has
+                            or key in SM.ALT_SUB_KEYS and not CP.load(project)
+                            or key == "online_coop" and not _online_set_up(project)
+                            or key in SM.EXTRA_KEYS and not _extra_set_up(project, key))
+            from ...plugins.stern import menu_settings as MS
+            row["fixed_ok"] = key in MS.FIXED_OK
             out.append(row)
-        mine = SM.load(project)
         rank = {k: n for n, k in enumerate(mine["order"])}
         out = [r for _n, r in sorted(enumerate(out), key=lambda x: (rank.get(x[1]["key"], len(rank)), x[0]))]
-        subs = [r for r in out if r["sub"]]             # Nathan: ALTERNATIVE MODES' rows always follow it
-        out = [r for r in out if not r["sub"]]
-        at = next((n + 1 for n, r in enumerate(out) if r["key"] == "coop_play"), len(out))
-        out[at:at] = subs
         return out
+
+    @rpc
+    def set_value(self, key, value):
+        """Simon (2026-12-02): the value setting *key* starts at (its row's default; with no row, the value it keeps)."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        values = dict(data["values"])
+        values[str(key)] = max(1, int(value))
+        data["values"] = values
+        name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
+        self._save(project, data, "value of %s" % name)
+        return True
 
     def publish(self):
         project = self._project()
@@ -236,7 +290,263 @@ class ServiceMenuTab(TabService):
     def _done(self, rid, why, menu):
         if rid != self._read_id:
             return
-        self.set(reading=False, why=why, menu=menu)
+        # Simon (2026-12-03, Load layout... left the map as it was): the map keeps its own copy while a change saves, so
+        # every reading is sent - stamped with its number - even when it equals the last one sent (a Redo's reading
+        # overtaken by a Load's that put the menu back where it was before)
+        lay = self._layout(self._project(), menu)
+        if isinstance(lay, dict):
+            lay = dict(lay, rev=rid)
+        self.set(reading=False, why=why, menu=menu, layout=lay)
+
+    # -- Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the
+    # character limits you define" - the pages under Custom Code and the names, the owner's -------------------------
+    def _layout(self, project, menu):
+        """The pages as the card will have them (the owner's, else PAD's own grouping) and the limits."""
+        from ...plugins.stern import service_menu as SM
+        mine = SM.load(project) if project else {"pages": [], "names": {}, "home": [], "machine": []}
+        pages = (menu or {}).get("pages") or []
+        # the menu as it will be: Custom Code's own rows of ours (not its pages), then each sub-page's
+        home_page = next((p for p in pages if p.get("category") == 15 and not p.get("parent")), None)
+        home = [r["key"] for r in (home_page or {}).get("rows", []) if r.get("ours") and not r.get("link")]
+        shown = [{"name": p["name"], "category": p.get("category"), "under": p.get("under") or "custom",
+                  "keys": [r["key"] for r in p["rows"] if r.get("ours")]}
+                 for p in pages if p.get("parent") is not None]
+        # Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree?"): settings on Machine Settings itself
+        machine = [r["key"] for r in (menu or {}).get("machine_rows") or [] if r.get("key")]
+        # Simon (2026-12-02: "we do need to be able to create a new empty parent"): the owner's pages as saved - an empty
+        # one is not on the card (nothing to show) but stays on the map - then any page PAD made for the rest
+        on_card = [k for p in shown for k in p["keys"]] + home + machine
+        pool = []
+        if mine["pages"]:
+            owner, taken = [], set()
+            known = {x["key"] for x in (self.get("settings") or [])} | set(on_card)
+            for p in mine["pages"]:
+                # where the owner put it, written or not (a setting with nothing set up shows there, see-through)
+                keys = [k for k in p["keys"] if k in known]
+                got = next((q for q in shown if q["name"] == p["name"] and q["category"] not in taken
+                            and q["under"] == p.get("under", "custom")), None)
+                if got:
+                    taken.add(got["category"])
+                owner.append(dict({"name": p["name"], "under": p.get("under", "custom"), "keys": keys, "id": p["id"],
+                                   "category": got["category"] if got else None},
+                                  **({"in": p["in"]} if p.get("in") else {})))
+            shown = owner
+        else:
+            shown = [dict(q, id="auto%d" % n) for n, q in enumerate(shown)]
+        rows = self.get("settings") or []
+        labels = {x["key"]: (mine["names"].get(x["key"]) or x["name"]) for x in rows}
+        # Simon (2026-12-02): the map's two panels - "Settings", every setting switched on but placed nowhere (no row:
+        # it keeps its chosen value), and "Not used", every setting switched off (not written at all)
+        placed = {k for p in shown for k in p["keys"]} | set(home) | set(machine)
+        pool = [x["key"] for x in rows if x["on"] and x["key"] not in placed]
+        unused = [x["key"] for x in rows if not x["on"]]
+        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note")}
+                for x in rows}
+        labels["brightness"] = labels.get("brightness") or "Brightness"
+        for k in ("contrast", "saturation"):
+            labels.setdefault(k, k.capitalize())
+        return {"on": bool(menu and (menu.get("sub_pages") or (menu.get("sub_count") or 0) > 0) and not menu.get("wide")),
+                "custom": bool(mine["pages"] or mine["home"] or mine["machine"]),
+                "pages": shown, "home": home, "machine": machine, "pool": pool, "unused": unused, "info": info,
+                "names": mine["names"],
+                "labels": labels,
+                "rows_a_page": (menu or {}).get("rows_a_page") or 2, "page_max": SM.PAGE_NAME_MAX,
+                # Simon (2026-12-02: "tell the user that Edition will remove the facility to have 3 options"): the
+                # settings a folder holds with EDITION in the menu and without it
+                "rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
+                "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0}
+
+    @rpc
+    def set_layout(self, home, pages, machine=None):
+        """Simon (2026-12-02: drag and drop): the whole menu as the owner arranged it - Special Settings's own settings
+        *home*, the *pages* ``[{"name", "keys", "under"}]`` (under Special Settings, Machine Settings or Adjustments) and
+        the settings on Machine Settings itself (*machine*), in order. Refused when a page (or Special Settings or Machine
+        Settings) holds more settings than its rows (EDITION is a row of its own, not one of them)."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        lay = self.get("layout") or {}
+        most = int(lay.get("rows_a_page") or 2)
+
+        def keys_of(v):
+            return [k for k in (v or []) if isinstance(k, str)]
+        home = keys_of(home)
+        clean = []
+        for p in pages or []:
+            if not isinstance(p, dict):
+                continue
+            name = SM._clean_name(p.get("name"), SM.PAGE_NAME_MAX) or "New Page"
+            clean.append(dict({"name": name, "keys": keys_of(p.get("keys")),
+                               "under": p.get("under") if p.get("under") in SM.UNDER else "custom"},
+                              **{k: str(p[k]) for k in ("id", "in") if p.get(k)}))
+        # Simon (2026-12-02: "I want ONE more folder level allowable"): a folder in a folder holds no folders
+        ins = {p.get("id"): p.get("in") for p in clean}
+        if any(p.get("in") and ins.get(p["in"]) for p in clean):
+            return False
+        machine = keys_of(machine)
+        for keys in [home, machine] + [p["keys"] for p in clean]:
+            if _counted(keys, lay) > most:
+                return False
+        data = SM.load(project)
+        data["home"], data["machine"] = home, machine
+        data["pages"] = clean or [{"name": "Settings", "keys": []}]
+        self._save(project, data, "layout of the menu")
+        return True
+
+    # -- Simon (2026-12-03): "We need an undo feature (and redo) we also need a save and load please" -----------------
+    LAYOUT_FILE_KIND = "pad-service-menu-layout"
+
+    def _apply_layout(self, project, st, what):
+        """The menu as *st* has it (the map's snapshot, or a saved layout file): folders, settings on Special Settings and
+        Machine Settings, names, values, and which settings are used. Settings this project does not have are skipped;
+        a folder over its rows is refused as set_layout refuses it. Returns how many were skipped, or None."""
+        from ...plugins.stern import service_menu as SM
+        if not isinstance(st, dict):
+            return None
+        rows = {x["key"]: x for x in (self.get("settings") or [])}
+        known = set(rows)
+
+        def keys_of(v):
+            return [k for k in (v or []) if isinstance(k, str) and k in known]
+        mentioned = set()
+        for k in list(st.get("home") or []) + list(st.get("machine") or []):
+            mentioned.add(k)
+        pages = []
+        for pg in st.get("pages") or []:
+            if not isinstance(pg, dict):
+                continue
+            mentioned.update(k for k in pg.get("keys") or [] if isinstance(k, str))
+            pages.append(dict({"name": SM._clean_name(pg.get("name"), SM.PAGE_NAME_MAX) or "New Folder",
+                               "keys": keys_of(pg.get("keys")),
+                               "under": pg.get("under") if pg.get("under") in SM.UNDER else "custom"},
+                              **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)}))
+        lay = self.get("layout") or {}
+        most = int(lay.get("rows_no_ed") or lay.get("rows_a_page") or 3)
+        home, machine = keys_of(st.get("home")), keys_of(st.get("machine"))
+        if any(_counted(keys, lay) > most for keys in [home, machine] + [p["keys"] for p in pages]):
+            return None
+        data = SM.load(project)
+        data["home"], data["machine"], data["pages"] = home, machine, pages
+        names = st.get("names") if isinstance(st.get("names"), dict) else {}
+        data["names"] = {k: SM._clean_name(v, 40) for k, v in names.items() if k in known and SM._clean_name(v, 40)}
+        values = st.get("values") if isinstance(st.get("values"), dict) else {}
+        data["values"] = dict(data["values"], **{k: int(v) for k, v in values.items()
+                                                 if k in known and isinstance(v, int) and v >= 1})
+        self._save(project, data, what)
+        # which settings are used: "off" lists those switched off (a saved file also says "on")
+        off = set(k for k in st.get("off") or [] if isinstance(k, str))
+        on = set(k for k in st.get("on") or [] if isinstance(k, str))
+        for key, row in rows.items():
+            want = (key in on) if key in on | off else None
+            if want is None and "on" not in st:
+                want = key not in off
+            if want is None or bool(row.get("on")) == want or row.get("can") is False:
+                continue
+            self.set_row(key, want)
+        return len(mentioned - known)
+
+    @rpc
+    def apply_layout(self, st):
+        """Undo / Redo on the map: the menu put back as the map remembered it."""
+        project = self._project()
+        if not project:
+            return False
+        return self._apply_layout(project, st, "layout of the menu (undo/redo)") is not None
+
+    @rpc
+    def save_layout(self):
+        """The menu as it is, to a file: folders, where every setting sits, names, values, which settings are used."""
+        import json
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        path = self.window.ask_save("svcmenu_layout", "Save the service menu layout", initialfile="Service menu layout.json",
+                                    defaultextension=".json", filetypes=[("Service menu layout", "*.json"),
+                                                                         ("All files", "*.*")])
+        if not path:
+            return False
+        data = SM.load(project)
+        rows = self.get("settings") or []
+        out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "pages": data["pages"], "home": data["home"],
+               "machine": data["machine"], "names": data["names"],
+               "values": {x["key"]: x.get("value") for x in rows if x.get("value")},
+               "on": [x["key"] for x in rows if x.get("on")], "off": [x["key"] for x in rows if not x.get("on")]}
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=1)
+        except OSError as e:
+            self.toast("Could not save the layout: %s" % e, "error")
+            return False
+        self.toast("Saved %s" % os.path.basename(path), "success")
+        return True
+
+    @rpc
+    def load_layout(self):
+        """A layout saved before, onto this project (settings it does not have are skipped)."""
+        import json
+        project = self._project()
+        if not project:
+            return False
+        path = self.window.ask_open("svcmenu_layout", "Load a service menu layout",
+                                    filetypes=[("Service menu layout", "*.json"), ("All files", "*.*")])
+        if not path:
+            return False
+        try:
+            with open(path, encoding="utf-8") as f:
+                st = json.load(f)
+        except (OSError, ValueError) as e:
+            self.toast("Could not read the layout: %s" % e, "error")
+            return False
+        if not isinstance(st, dict) or st.get("kind") != self.LAYOUT_FILE_KIND:
+            self.toast("That file is not a service menu layout.", "error")
+            return False
+        skipped = self._apply_layout(project, st, "layout loaded from %s" % os.path.basename(path))
+        if skipped is None:
+            self.toast("That layout has a folder with more settings than this game's folders hold.", "error")
+            return False
+        self.toast("Loaded %s%s" % (os.path.basename(path), " (%d setting(s) this project does not have were skipped)"
+                                    % skipped if skipped else ""), "success")
+        return True
+
+    @rpc
+    def auto_pages(self):
+        """Back to PAD's own grouping of the pages (the names the owner gave the settings stay)."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        # Simon (2026-12-02): "Back to automatic" lays the switched-on settings out as PAD's own layout (folders for
+        # each kind under Custom Code), for the owner to adjust from
+        lay = self.get("layout") or {}
+        on = [x["key"] for x in (self.get("settings") or []) if x.get("on")]
+        # a folder's size as it will be: EDITION in the layout (switched on) takes its row
+        most = lay.get("rows_ed") if "edition" in on else lay.get("rows_no_ed")
+        auto = SM.default_layout(on, int(most or lay.get("rows_a_page") or 2))
+        data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
+        self._save(project, data, "pages back to automatic")
+        return True
+
+    @rpc
+    def set_name(self, key, name):
+        """The owner's name for setting *key* ("" back to PAD's)."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        lay = self.get("layout") or {}
+        data = SM.load(project)
+        name = SM._clean_name(name, int(lay.get("name_max") or 16))
+        names = dict(data["names"])
+        if name:
+            names[key] = name
+        else:
+            names.pop(key, None)
+        data["names"] = names
+        self._save(project, data, "name of %s" % key)
+        return True
 
     @rpc
     def set_row(self, key, on):
@@ -266,6 +576,11 @@ class ServiceMenuTab(TabService):
             data["on"] = sorted(ticked)
             name = dict((k, n) for k, n, _w in SETTINGS)[key]
             self._save(project, data, "%s %s" % (name, "on the card" if on else "left off the card"))
+            if key in SM.ALT_SUB_KEYS and hasattr(modes, "_publish_coop"):    # Simon (2026-12-02): Play options shows
+                try:                                                           # which co-op rows are on the card
+                    modes._publish_coop(project)
+                except Exception:                                              # noqa: BLE001 - its next publish
+                    pass
             return True
         else:
             return False
@@ -292,11 +607,11 @@ class ServiceMenuTab(TabService):
         was = CP.menu_asked(project)
         if CP.load(project):
             CP.save(project, True, menu=on)
-        hist = history_log.diff_scalar("service menu  alternative modes", "on the card" if was else "left off the card",
+        hist = history_log.diff_scalar("service menu  co-op play", "on the card" if was else "left off the card",
                                        "on the card" if on else "left off the card")
         history_log.record(project, [hist] if hist else [])
         if was != on:
-            self.log("[service menu] Alternative Modes %s - the card gets it at the next Write"
+            self.log("[service menu] Co-op Play %s - the card gets it at the next Write"
                      % ("on the card" if on else "left off the card"))
         ok = True
         if not on and data["coop"]:
@@ -410,3 +725,76 @@ class ServiceMenuTab(TabService):
 
 
 TAB = ServiceMenuTab
+
+
+def _values_of(key, wanted):
+    """``([label, ...], default)``: what setting *key* offers, as its row shows them, and the value it starts at (1 the
+    first) - from its job's ``wanted()`` (:func:`.service_menu.wanted`); a setting with nothing behind it yet offers the
+    stand-in values."""
+    from ...plugins.stern import menu_settings as MS
+    from ...plugins.stern import service_menu as SM
+    if not wanted:
+        return list(SM.PLACEHOLDER_NAMES), 1
+    _key, n, names, *rest = wanted
+    opts = rest[0] if rest else {}
+    n = int(n)
+    step = MS.STEPS.get(key, 1)
+    if opts.get("onoff"):
+        labels = ["Off", "On"]
+    elif names:
+        labels = [str(x) for x in list(names)[:n]] + [str(i + 1) for i in range(len(names), n)]
+    elif opts.get("from_zero"):
+        labels = [str(i * step) for i in range(n)]
+    else:
+        labels = [str(i + 1) for i in range(n)]
+    return labels, int(opts.get("default", 1))
+
+
+def _switched_off(key, project):
+    """The ``wanted()`` of a setting switched off on its own tab (Handicap, Colour Blind, Spoken Scores), for its values."""
+    from ...plugins.stern import engine as E
+    try:
+        if key in ("coop_awards", "coop_char_bonus", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
+            return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
+        if key == "coop_pick_time":
+            from ...plugins.stern import coop_play as CP
+            return E._ExtraRowMenu(key, CP.PICK_ROW_VALUES, "", CP.pick_row_default(project), {"from_zero": True},
+                                   None).wanted()
+        if key == "handicap":
+            return E._HandicapMenu(None).wanted()
+        if key == "spoken_scores":
+            return E._SpokenScoresMenu(None).wanted()
+        if key == "colour_blind":
+            from ...plugins.stern import accessibility as AC
+            return E._ColourBlindMenu(AC.load_cvd(project) or AC.DEFAULT_PRESET, None).wanted()
+    except Exception:                                   # noqa: BLE001 - the stand-in values then
+        return None
+    return None
+
+
+def _counted(keys, lay):
+    """Simon (2026-12-03): how many of a folder's rows *keys* take - EDITION is left out only where it is a row of the
+    game's own (the layout's rows_ed below rows_no_ed); on a game with sub-pages it is a setting like any other."""
+    ed_own = lay.get("rows_ed") is not None and lay.get("rows_no_ed") is not None and lay["rows_ed"] < lay["rows_no_ed"]
+    return len([k for k in keys if k != "edition" or not ed_own])
+
+
+def _extra_set_up(project, key):
+    """Simon (2026-12-03): whether the project has what CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS or
+    PROLONGED COMPETITION switches."""
+    try:
+        if key == "prolonged_comp":
+            from ...plugins.stern import prolonged_comp as PCo
+            return bool(PCo.load(project))
+        from ...plugins.stern import coop_play as CP
+        return CP.extra_set_up(project, key)
+    except Exception:                                   # noqa: BLE001 - not set up then
+        return False
+
+
+def _online_set_up(project):
+    from ...plugins.stern import online_coop as OC
+    try:
+        return bool(OC.wanted(project))
+    except Exception:                                   # noqa: BLE001 - not set up then
+        return False

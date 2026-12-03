@@ -479,7 +479,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     assert '"Network": g("modes") or _ssh_offered(mfr),' in win
     assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
-    assert "modes.set_coop" in js
+    assert "playopts.open_sub" in js and "modes.set_coop" not in js   # Simon (2026-12-02): co-op's home is Play options
     for call in ("modes.set_handicap", "modes.set_prolonged_comp", "modes.set_score_feed", "modes.set_idle_pause"):
         assert call not in js, call
     from pinball_decryptor.webui import help_content as HD

@@ -58,10 +58,9 @@ def wanted(project, honour_off=True):
         pass
     if PS.load(project):
         jobs += [E._PictureMenu(k, log) for k in PS.KEYS]
-    if CP.menu_asked(project):
-        jobs.append(E._CoopMenu(log, project))
-        if jobs[-1].alt:                                # Nathan Hestley (2026-12-01): its three rows follow it
-            jobs += E._alt_row_jobs(project, log)
+    # Simon (2026-12-02): Spike 2's co-op rows are the three the Service menu tab ticks, each on its own (no
+    # ALTERNATIVE MODES or CO-OP PLAY row; Spike 3's CO-OP PLAY is spike3_menu's)
+    jobs += E._alt_row_jobs(project, log)
     if HC.load(project):
         jobs.append(E._HandicapMenu(log))
     from . import accessibility as AC                   # PAD-1589: COLOR BLIND and SPOKEN SCORES (Play options)
@@ -90,11 +89,24 @@ def wanted(project, honour_off=True):
         jobs.append(E._OnlineCoopMenu(log))
     if HISTORY_KEY in on_keys(project):                 # PAD-1790: GAME HISTORY
         jobs.append(E._GameHistoryMenu(log))
+    # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS, PROLONGED COMPETITION - ticked, set up
+    jobs += E._extra_row_jobs(project, log)
     if honour_off:
         off = off_keys(project)
         jobs = [j for j in jobs if j.KEY not in off]
         jobs += placeholder_jobs(project, {j.KEY for j in jobs}, log)
+    # Simon (2026-12-02): the tab numbered MORE SETTINGS 1 = Modes Available where the card said 1 = Music Mode - a
+    # placeholder went last here but in its own place in the engine; both now list the rows in the engine's order
+    rank = {k: n for n, k in enumerate(ENGINE_ORDER)}
+    jobs = [j for _n, j in sorted(enumerate(jobs), key=lambda x: (rank.get(x[1].KEY, len(rank)), x[0]))]
     return [j.wanted() for j in arrange(project, jobs, log)]
+
+
+#: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
+ENGINE_ORDER = ("music_mode", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style",
+                "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
+                "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
+                "coop_char_bonus", "prolonged_comp")
 
 
 #: Simon: "in all cases I should be able to add service menu items for these things even if they don't work because
@@ -130,6 +142,16 @@ def placeholder_jobs(project, have, log):
             job = E._ImageSetMenu(names, log)
         job.placeholder = True
         out.append(job)
+    # Simon's emulator round (2026-12-02): ONLINE CO-OP placed in the menu before online co-op is set up went nowhere
+    # (its folder vanished) - it goes on as the others do, a placeholder nothing reads (no score feed then)
+    # Simon (2026-12-03): the co-op settings and PROLONGED COMPETITION, ticked before their setting is set up, the same
+    for key in (ONLINE_KEY,) + EXTRA_KEYS:
+        if key not in ticked or key in have:
+            continue
+        job = E._MusicModeMenu(len(names), names, log)
+        job.KEY = key
+        job.placeholder = True
+        out.append(job)
     return out
 
 
@@ -160,7 +182,13 @@ ONLINE_KEY = "online_coop"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`), ticked here only: it needs nothing in the project
 HISTORY_KEY = "game_history"
 #: every row the "on" list can hold
-TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY)
+#: Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): MODES AVAILABLE, DEFAULT STYLE and
+#: STYLE SELECTION, each ticked on its own (coop_play.ALT_KEYS), no ALTERNATIVE MODES row
+ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
+#: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS
+#: (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
+EXTRA_KEYS = ("coop_awards", "coop_pick_time", "coop_char_bonus", "prolonged_comp")
+TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
 
@@ -175,10 +203,110 @@ def off_keys(project):
     return set(OFF_KEYS) - on_keys(project)
 
 
+#: Simon (2026-12-02): "we need to be able to choose where things go on the service menu and be able to rename them
+#: within the character limits you define" - the owner's pages under Custom Code (``pages``: ``[{"name", "keys"}]``,
+#: none: PAD's own grouping) and names (``names``: ``{key: name}``, none: PAD's), kept in the sidecar
+PAGE_NAME_MAX = 24
+#: the page a setting the owner put on Custom Code itself names (``home``)
+OWN_HOME = "Special Settings"
+#: Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree?" - proven in the emulator: pages under
+#: Adjustments and under Machine Settings, settings straight on Machine Settings; a setting straight on the Adjustments
+#: list is not shown by the game): where an owner's page hangs (``under``), and the settings on Machine Settings itself
+#: (``machine``)
+UNDER = ("custom", "machine", "adjust")
+MACHINE_HOME = "Machine Settings"
+#: Simon (2026-12-02: "I want ONE more folder level allowable"): a page (folder) may sit in another (``in``: the other's
+#: ``id``), one level deep - a folder in a folder holds no folders
+FOLDER_DEPTH = 2
+
+
+#: Simon (2026-12-02: "Come up with good groupings, good folder names then I will manually adjust and we will make a
+#: 'default' (automatic)"): PAD's own layout of the service menu, everything under Custom Code - EDITION on Custom Code
+#: itself (the version that starts), then a folder for each kind: ``(name, [keys], [(sub-folder name, [keys])])``. A
+#: folder takes the game's rows a page (two on Godzilla 1.16); more go on a sub-folder "<name> 2"
+DEFAULT_HOME = ("edition",)
+DEFAULT_FOLDERS = (
+    ("Look & Sound", ("image_set", "music_mode"), (("Picture", ("brightness", "contrast", "saturation")),)),
+    ("Players", ("handicap", "saved_progress", "prolonged_comp"), ()),
+    ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
+                                                                ("Characters & Awards", ("coop_pick_time",
+                                                                                         "coop_char_bonus",
+                                                                                         "coop_awards")))),
+    ("Accessibility", ("colour_blind", "spoken_scores"), ()),
+    ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
+    ("Extras", ("video_modes", "game_history"), ()),
+)
+
+
+def default_layout(keys, most):
+    """``{"home": [...], "machine": [], "pages": [...]}``: PAD's own layout (:data:`DEFAULT_FOLDERS`) of the settings
+    *keys*, *most* settings a folder (EDITION a row of its own); a folder with none of *keys* is left out, a setting it
+    does not name goes on "Other Settings"."""
+    keys = list(keys)
+    most = max(1, int(most))
+    home = [k for k in DEFAULT_HOME if k in keys]
+    pages, used = [], set(home)
+
+    def chunks(have):
+        return [have[n:n + most] for n in range(0, len(have), most)] or [[]]
+
+    for name, mine, subs in DEFAULT_FOLDERS:
+        have = [k for k in mine if k in keys]
+        subs_have = [(sname, [k for k in skeys if k in keys]) for sname, skeys in subs]
+        if not have and not any(h for _n, h in subs_have):
+            continue
+        used.update(have)
+        parts = chunks(have)
+        pid = "d%d" % len(pages)
+        pages.append({"id": pid, "name": name, "keys": parts[0]})
+        inner = [("%s %d" % (name, n + 2), part) for n, part in enumerate(parts[1:])]
+        for sname, shave in subs_have:
+            used.update(shave)
+            inner += [(sname if n == 0 else "%s %d" % (sname, n + 1), part) for n, part in enumerate(chunks(shave)) if part]
+        for sname, part in inner:
+            pages.append({"id": "d%d" % len(pages), "name": sname[:PAGE_NAME_MAX], "keys": part, "in": pid})
+    rest = [k for k in keys if k not in used]
+    for n, part in enumerate(chunks(rest) if rest else []):
+        pages.append({"id": "d%d" % len(pages), "name": "Other Settings" if n == 0 else "Other Settings %d" % (n + 1),
+                      "keys": part})
+    return {"home": home, "machine": [], "pages": pages}
+
+
+def _page_ids(pages):
+    """Each page of *pages* given an ``id`` (kept, else "p<n>") and its ``in`` checked: a folder it names that is not a
+    folder in a folder itself, else none."""
+    out, seen = [], set()
+    for n, p in enumerate(pages):
+        pid = str(p.get("id") or "") or "p%d" % n
+        while pid in seen:
+            pid += "_"
+        seen.add(pid)
+        out.append(dict(p, id=pid))
+    tops = {p["id"]: p for p in out}
+    for p in out:
+        dad = tops.get(p.get("in"))
+        if dad is None or dad is p or dad.get("in"):
+            p.pop("in", None)
+    for p in out:                                   # a folder that holds folders sits in none itself
+        if p.get("in") and any(q.get("in") == p["id"] for q in out):
+            p.pop("in", None)
+    for p in out:                                   # a folder in a folder hangs where its folder does
+        if p.get("in"):
+            p["under"] = tops[p["in"]].get("under", "custom")
+    return out
+
+
+def _clean_name(text, most):
+    """*text* as a menu can show it: printable ASCII, single spaces, at most *most* characters."""
+    text = "".join(c if 32 <= ord(c) < 127 else " " for c in str(text or ""))
+    return " ".join(text.split())[:most].strip()
+
+
 def load(project):
-    """``{"order": [...], "on": [...], "coop": bool}`` from the project's sidecar (empty when none). *coop*: co-op
-    play was switched on by ticking its row here (so unticking it there switches it off again)."""
-    out = {"order": [], "on": [], "coop": False}
+    """``{"order": [...], "on": [...], "coop": bool, "pages": [...], "names": {...}}`` from the project's sidecar
+    (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
+    off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
+    out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}}
     if not project:
         return out
     from ...core import staged_changes
@@ -192,6 +320,24 @@ def load(project):
         out["on"] = [k for k in raw["on"] if k in TICK_KEYS]
     if isinstance(raw, dict):
         out["coop"] = raw.get("coop") is True
+    if isinstance(raw, dict) and isinstance(raw.get("pages"), list):
+        for p in raw["pages"]:
+            if isinstance(p, dict) and isinstance(p.get("keys"), list):
+                out["pages"].append(dict({"name": _clean_name(p.get("name"), PAGE_NAME_MAX) or "Settings",
+                                          "keys": [k for k in p["keys"] if isinstance(k, str)],
+                                          "under": p.get("under") if p.get("under") in UNDER else "custom"},
+                                         **{k: str(p[k]) for k in ("id", "in") if p.get(k)}))
+        out["pages"] = _page_ids(out["pages"])
+    if isinstance(raw, dict) and isinstance(raw.get("home"), list):     # Simon: settings on Custom Code itself
+        out["home"] = [k for k in raw["home"] if isinstance(k, str)]
+    if isinstance(raw, dict) and isinstance(raw.get("machine"), list):  # Simon: settings on Machine Settings itself
+        out["machine"] = [k for k in raw["machine"] if isinstance(k, str)]
+    if isinstance(raw, dict) and isinstance(raw.get("names"), dict):
+        out["names"] = {k: _clean_name(v, 40) for k, v in raw["names"].items()
+                        if isinstance(k, str) and _clean_name(v, 40)}
+    if isinstance(raw, dict) and isinstance(raw.get("values"), dict):  # Simon: the value each setting starts at
+        out["values"] = {k: int(v) for k, v in raw["values"].items()
+                         if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
     return out
 
 
@@ -201,8 +347,21 @@ def save(project, data):
     order = list(data.get("order") or [])
     on = [k for k in TICK_KEYS if k in (data.get("on") or ())]
     coop = data.get("coop") is True
-    if order or on or coop:
-        side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop)) if v}
+    pages = [dict({"name": _clean_name(p.get("name"), PAGE_NAME_MAX) or "Settings", "keys": list(p.get("keys") or [])},
+                  **({"under": p["under"]} if p.get("under") in UNDER[1:] else {}),
+                  **{k: str(p[k]) for k in ("id", "in") if p.get(k)})
+             for p in _page_ids([p for p in (data.get("pages") or []) if isinstance(p, dict)])]
+    for p in pages:                                 # "custom" is the default: not written
+        if p.get("under") == "custom":
+            p.pop("under")
+    names = {k: _clean_name(v, 40) for k, v in (data.get("names") or {}).items() if _clean_name(v, 40)}
+    home = [k for k in (data.get("home") or []) if isinstance(k, str)]
+    machine = [k for k in (data.get("machine") or []) if isinstance(k, str)]
+    values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
+    if order or on or coop or pages or names or home or machine or values:
+        side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
+                                              ("names", names), ("home", home), ("machine", machine),
+                                              ("values", values)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -212,22 +371,64 @@ def arrange(project, jobs, log=None):
     """The build's menu jobs (None left out) in the owner's order: keys they ordered first, as ordered, then the rest as
     the engine has them (Spike 2)."""
     jobs = [j for j in jobs if j is not None]
-    order = load(project)["order"]
+    mine = load(project)
+    order = mine["order"]
     rank = {k: n for n, k in enumerate(order)}
     out = [j for _n, j in sorted(enumerate(jobs), key=lambda x: (rank.get(x[1].KEY, len(order)), x[0]))]
-    # Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows always follow it, in their own order
-    subs = [j for j in out if j.KEY in ALT_SUB_KEYS]
-    if subs:
-        out = [j for j in out if j.KEY not in ALT_SUB_KEYS]
-        at = next((n + 1 for n, j in enumerate(out) if j.KEY == "alt_modes"), len(out))
-        subs.sort(key=lambda j: ALT_SUB_KEYS.index(j.KEY))
-        out[at:at] = subs
+    # Simon (2026-12-02): the owner's pages (each setting told its page, in the pages' order) and names
+    place = {k: (n, p["name"]) for n, p in enumerate(mine["pages"]) for k in p["keys"]}
+    place.update({k: (-1, OWN_HOME) for k in mine["home"]})            # Simon: on Custom Code itself
+    place.update({k: (-2, MACHINE_HOME) for k in mine["machine"]})     # Simon: on Machine Settings itself
+    under = {k: p["under"] for p in mine["pages"] for k in p["keys"] if p.get("under", "custom") != "custom"}
+    # Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders as a tree, empty ones too (a
+    # folder holding only folders is made), told to every setting: (index, name, under, index of the folder it is in)
+    ids = {p["id"]: n for n, p in enumerate(mine["pages"])}
+    tree = tuple((n, p["name"], p.get("under", "custom"), ids.get(p.get("in"))) for n, p in enumerate(mine["pages"]))
+    if place:
+        at = {k: i for p in mine["pages"] for i, k in enumerate(p["keys"])}
+        at.update({k: i for i, k in enumerate(mine["home"])})
+        at.update({k: i for i, k in enumerate(mine["machine"])})
+        out = [j for _n, j in sorted(enumerate(out), key=lambda x: (
+            (0, place[x[1].KEY][0], at[x[1].KEY]) if x[1].KEY in place else (1, 0, x[0])))]
+    # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
+    # default. If the setting is put in the service menu it will inherit that setting. If they don't it will ALWAYS have
+    # that setting"): the chosen value is the row's default; a setting the owner placed nowhere (the map's Settings
+    # panel) has no row and keeps that value (menu_settings.plan_pages, FIXED_OK)
+    laid_out = bool(mine["pages"] or mine["home"] or mine["machine"])
+    for j in out:
+        extra = {}
+        if j.KEY in mine["values"]:
+            extra["default"] = mine["values"][j.KEY]
+        if laid_out and j.KEY not in place:
+            extra["pool"] = True
+        if j.KEY in place:
+            extra["page"] = place[j.KEY]
+            extra["pos"] = at[j.KEY]
+        if j.KEY in under:
+            extra["under"] = under[j.KEY]
+        if mine["names"].get(j.KEY):
+            extra["caption"] = mine["names"][j.KEY]
+        if tree:
+            extra["tree"] = tree
+        if extra:
+            _dress(j, extra)
     return out
 
 
-#: Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES (menu_settings.ALT_AVAIL / ALT_STYLE /
-#: ALT_PICK), moved with it, never on their own
-ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
+def _dress(job, extra):
+    """*job*'s ``wanted()`` with *extra* in its options (the owner's page and name for it)."""
+    base = getattr(job, "_undressed", None) or job.wanted
+
+    def wanted():
+        w = tuple(base())
+        if len(w) == 3:
+            w += ({},)
+        more = dict(extra)
+        if "default" in more and not 1 <= int(more["default"]) <= int(w[1]):     # a value the setting no longer has
+            more.pop("default")
+        return w[:3] + (dict(w[3], **more),)
+    job._undressed = base
+    job.wanted = wanted
 
 
 def _desc(t, i):
@@ -302,10 +503,46 @@ def pages(raw, rows):
         kinds[MS.onoff_kind(t)] = ("Off", "On")
     except MS.MenuSettingError:
         pass
-    own = [s for s in settings if not MS.is_shared(s)]
-    shared = [s for s in settings if MS.is_shared(s)]
-    out["used"] = len(own)
+    # Simon (2026-12-02): settings on sub-pages of Custom Code (menu_settings.plan_pages) - each page's rows are its
+    # settings; Custom Code lists the pages
+    subs = [s for s in settings if s.pages and not MS.is_slot(s)]
+    out["fixed"] = {s.key: s.where for s in settings if MS.is_fixed(s)}     # Simon: no row, a value of its own
+    slots = [s for s in settings if MS.is_slot(s)]
+    sub_names = next((st.pages[9][2] for st in slots if len(st.pages) > 9), ())
+    # Simon (2026-12-02): a sub-page hangs under Custom Code, Machine Settings or Adjustments
+    parents = MS.page_parents(settings)
+    machine_pg = MS.page_parent(t, MS.OWN_CATEGORY) if not wide else None
+    adjust_pg = MS.page_parent(t, machine_pg) if machine_pg is not None else None
+    own = [s for s in settings if not MS.is_shared(s) and not MS.is_slot(s)]
+    shared = [s for s in settings if MS.is_shared(s) and not s.pages]
+    out["used"] = len(own) + len(slots)
     out["shared"] = bool(shared)
+    out["sub_pages"] = bool(subs)
+    # Simon (2026-12-02): how many settings the sub-pages hold, so the tab can say when they no longer fit
+    try:
+        cat0 = MS.menu_table(t)
+        tree = MS.page_tree(t) if not wide else None
+        free = MS.free_pages(t, cat0) if tree else []
+        got = MS._page_entries(t) if tree else None
+        # the Write adds pages when the game's page count can be raised (menu_settings.page_table_grow)
+        grow = MS.MAX_NEW_PAGES if got and MS.page_count_word(t, tree[0], got[1]) else 0
+        pages_n = len(free) + grow
+        # Simon (2026-12-03): on sub-pages EDITION is a shared setting (menu_settings.PAGES_NOT_SHARED) - it costs no
+        # row of its own, so a folder holds as many with it as without; elsewhere it is still a row of the game's own
+        mine = MS.PAGES_NOT_SHARED if pages_n else MS.NOT_SHARED
+        n_own = len([r for r in rows if r[0] in mine and not (len(r) > 3 and r[3].get("pool"))])
+        rows_a_page = max(0, min(len(MS.SLOT_KEYS), len(spare) - n_own))
+        n_other = len([r for r in rows if r[0] in MS.NOT_SHARED and r[0] != MS.EDITION])
+        out["rows_no_ed"] = max(0, min(len(MS.SLOT_KEYS), len(spare) - n_other))
+        out["rows_ed"] = out["rows_no_ed"] if pages_n else max(0, min(len(MS.SLOT_KEYS), len(spare) - n_other - 1))
+        out["sub_room"] = min(MS.MSET_MAX, pages_n * rows_a_page) if pages_n else 0
+        out["rows_a_page"] = rows_a_page
+        # Simon (2026-12-02): the most characters an owner's name for a setting may have - the shortest row's room
+        out["name_room"] = min((st.pages[4] for st in slots), default=0) or min(
+            (len(st.caption) for st in own if st.caption), default=16)
+        out["sub_count"] = pages_n
+    except Exception:                                   # noqa: BLE001 - the tab says nothing of them then
+        out["sub_room"] = out["sub_count"] = 0
     if isinstance(table, MS.StandardList):            # round 4: the games without a category table (22 of 53)
         out["pages"] = _standard_pages(t, table, own, shared, kinds)
         return out
@@ -317,21 +554,46 @@ def pages(raw, rows):
     machine = _machine_pages(t, table)
     # round 5: a page of our own (menu_settings.own_page) is listed in its place among them, by its new name
     machine = sorted(set(machine) | {s.category for s in own if s.category in MACHINE_PAGES})
-    if any(s.category == MS.OWN_CATEGORY for s in own) and not wide:
+    # Simon (2026-12-02): Custom Code is listed for its sub-pages too - when anything is left on it
+    cc_used = any(s.category == MS.OWN_CATEGORY for s in own) or any(
+        parents.get(sp, MS.OWN_CATEGORY) == MS.OWN_CATEGORY for sp, *_r in sub_names) or any(
+        s.category == MS.OWN_CATEGORY for s in subs)
+    if cc_used and (subs or sub_names) and not wide:
+        machine = sorted(set(machine) | {MS.OWN_CATEGORY})
+    if cc_used and not wide:
         names[MS.OWN_CATEGORY] = MS.OWN_PAGE
-    out["own"] = MS.OWN_PAGE if any(s.category == MS.OWN_CATEGORY for s in own) else ""
+    out["own"] = MS.OWN_PAGE if cc_used else ""
     # the page's help on the Machine Settings list, as menu_settings.own_page writes it (Simon and David: an asterisk
     # on a setting that takes effect on the next power-up, and the help line saying so)
     out["own_help"] = (MS.OWN_HELP_POWER_UP[0] if any(s.key in MS.POWER_UP for s in own) else MS.OWN_HELP) \
         if out["own"] else ""
     out["machine_list"] = [names.get(c, "Page %d" % c) for c in machine]
-    cats = machine + sorted({s.category for s in own} - set(machine))
+    sub_ids = {sp for sp, *_r in sub_names}
+    placed0 = [x for x in settings if not MS.is_slot(x) and not MS.is_fixed(x) and (x.pages or not MS.is_shared(x))]
+    # Simon (2026-12-02): the pages of ours under Machine Settings and Adjustments (a page's pages come before its
+    # rows at the machine), and the settings on Machine Settings itself
+    out["machine_links"] = [{"name": sname, "link": sp} for sp, _l, _h, sname, _hp in sub_names
+                            if machine_pg is not None and parents.get(sp) == machine_pg]
+    out["adjust_links"] = [{"name": sname, "link": sp} for sp, _l, _h, sname, _hp in sub_names
+                           if adjust_pg is not None and parents.get(sp) == adjust_pg]
+    out["machine_rows"] = [_our_row(x, kinds) for x in placed0 if machine_pg is not None and x.category == machine_pg]
+    # Simon (2026-12-02): a page's rows of ours in the order the card lists them (the owner's), EDITION wherever it is
+    # put and settings on Custom Code itself among them
+    placed = [x for x in settings if not MS.is_slot(x) and not MS.is_fixed(x) and (x.pages or not MS.is_shared(x))]
+    if subs or sub_names:
+        cats = machine + sorted(({x.category for x in own} | ({MS.OWN_CATEGORY} if cc_used else set()))
+                                - set(machine) - sub_ids - {machine_pg})
+    else:
+        cats = machine + sorted({x.category for x in own} - set(machine))
     for category in cats:
         page = []
         for c, k, i in table.records:
-            if c == category and k == MS.KIND_ADJUSTMENT and i not in {s.id for s in own}:
+            if c == category and k == MS.KIND_ADJUSTMENT and i not in {x.id for x in own} | {x.id for x in slots}:
                 page.append(_game_row(t, i))
-        page += _ours_rows([x for x in own if x.category == category], shared, kinds)
+        if subs or sub_names:
+            page += [_our_row(x, kinds) for x in placed if x.category == category]
+        else:
+            page += _ours_rows([x for x in own if x.category == category], shared, kinds)
         if t.elem == 44:
             for i in range(FEATURE_FIRST, t.count):
                 if i in listed:
@@ -342,9 +604,41 @@ def pages(raw, rows):
         page_rank = machine.index(category) if category in machine and not wide else None
         name = names.get(category) or ((table.where(category) if hasattr(table, "where") else "") or "").split(
             " > ")[-1] or "Page %d" % category
+        if category == MS.OWN_CATEGORY:
+            # Simon (2026-12-02): the sub-pages, listed first - the machine lists a page's pages above its rows
+            page[0:0] = [{"id": None, "key": "page:%d" % sp, "caption": sname, "help": shelp, "ours": True,
+                          "values": None, "value": "", "default": "", "link": sp, "name": sname}
+                         for sp, _line, _hp, sname, shelp in sub_names
+                         if parents.get(sp, MS.OWN_CATEGORY) == MS.OWN_CATEGORY]
         out["pages"].append({"category": category, "name": name, "rows": page, "rank": page_rank,
                              "path": "Adjustments > %s > %s" % (names.get(3, "Machine Settings"), name),
                              "ours": any(r["ours"] for r in page)})
+    sub_name = {sp: sname for sp, _l, _h, sname, _hp in sub_names}
+
+    def path_of(sp):
+        dad = parents.get(sp, MS.OWN_CATEGORY)
+        if dad == MS.OWN_CATEGORY:
+            return "Adjustments > %s > %s > %s" % (names.get(3, "Machine Settings"), MS.OWN_PAGE, sub_name[sp])
+        if dad == machine_pg:
+            return "Adjustments > %s > %s" % (names.get(3, "Machine Settings"), sub_name[sp])
+        if dad in sub_name and dad != sp:           # Simon (2026-12-02): a folder in a folder
+            return "%s > %s" % (path_of(dad), sub_name[sp])
+        return "Adjustments > %s" % sub_name[sp]
+
+    def root_of(sp):
+        dad = parents.get(sp, MS.OWN_CATEGORY)
+        if dad in sub_name and dad != sp:
+            return root_of(dad)
+        return "custom" if dad == MS.OWN_CATEGORY else "machine" if dad == machine_pg else "adjust"
+    for sp, _line, _hp, sname, _shelp in sub_names:
+        # Simon (2026-12-02: "ONE more folder level"): a folder lists the folders in it first, as the machine does
+        rows_here = [{"id": None, "key": "page:%d" % c, "caption": cname, "help": chelp, "ours": True, "values": None,
+                      "value": "", "default": "", "link": c, "name": cname}
+                     for c, _l, _h, cname, chelp in sub_names if parents.get(c) == sp and c != sp]
+        rows_here += [_our_row(x, kinds) for x in placed if x.category == sp]
+        dad = parents.get(sp, MS.OWN_CATEGORY)
+        out["pages"].append({"category": sp, "name": sname, "rows": rows_here, "rank": None, "parent": dad,
+                             "under": root_of(sp), "path": path_of(sp), "ours": True})
     return out
 
 
@@ -358,6 +652,9 @@ def _ours_rows(own, shared, kinds):
             row["options"] = [dict(_our_row(o, kinds), setting=o.key) for o in shared]
             row["values"] = [{"v": k + 1, "text": str(k + 1)} for k in range(len(shared))]
             row["help"] = s.help
+            # Simon (2026-12-02): its help names the setting each number picks, as the runtime writes it
+            room = max(len(s.help), 63)
+            row["pick_helps"] = [MS.pick_help(o.shared[0], o.caption, room) for o in shared]
         if s.key == MS.MORE_VALUE:
             first = shared[0]
             row = dict(_our_row(first, kinds), shared_value=True, key=MS.MORE_VALUE, setting=first.key)

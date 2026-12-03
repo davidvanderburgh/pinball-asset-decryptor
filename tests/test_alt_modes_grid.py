@@ -74,15 +74,16 @@ def test_the_games_own_normal_is_always_offered(tmp_path):
         assert CP.load_grid(p) & CP.grid_bit(g, st)
 
 
-# ---- ALTERNATIVE MODES and its rows ---------------------------------------------------------------------------------
+# ---- the three rows, each ticked on its own (Simon, 2026-12-02: "Alternative modes row is unnecessary") ---------------
 def test_the_rows_their_captions_and_help(tmp_path):
     assert MS.SETTINGS[MS.ALT_AVAIL][1:3] == ("MODES AVAILABLE", "Modes Available")
     assert MS.SETTINGS[MS.ALT_STYLE][1:3] == ("DEFAULT STYLE", "Default Style")
     assert MS.SETTINGS[MS.ALT_PICK][1:3] == ("STYLE SELECTION", "Style Selection")
-    for text in (CP.ALT_HELP, CP.AVAIL_HELP, CP.STYLE_ROW_HELP, CP.PICK_HELP):
-        assert len(text) <= 63                                                # the spare help lines' room
-    assert CP.ALT_HELP == "0 Off. 1 Normal only. 2 All, as the next 3 settings say"
-    p = _project(tmp_path, {"coop_play": {"on": True, "row": True, "style": "characters"}})
+    for text in (CP.AVAIL_HELP, CP.STYLE_ROW_HELP, CP.PICK_HELP):
+        assert len(text) <= 63 and "Alternative" not in text                  # the spare help lines' room
+    assert CP.AVAIL_HELP == "0 Standard only. 1 Co-op only. 2 Teams only. 3 All"
+    p = _project(tmp_path, {"coop_play": {"on": True, "style": "characters"},
+                            "service_menu": {"on": ["alt_avail", "alt_style", "alt_pick"]}})
     assert CP.alt_rows(p) == [("alt_avail", 4, CP.AVAIL_HELP, 4), ("alt_style", 3, CP.STYLE_ROW_HELP, 2),
                               ("alt_pick", 2, CP.PICK_HELP, 2)]
     CP.save_alt_default(p, "avail", "teams")
@@ -93,45 +94,38 @@ def test_the_rows_their_captions_and_help(tmp_path):
         CP.save_alt_default(p, "avail", "nonsense")
 
 
-def test_style_picked_is_gone_and_old_projects_read_as_alternative_modes(tmp_path):
-    """Nathan's answer 6: the service menu's row is always ALTERNATIVE MODES; v1.635.0's "service" starts STYLE
-    SELECTION on Default only, "both" on Player choice; an Off / On row's project gets ALTERNATIVE MODES too."""
-    for kept, pick in (("service", "default"), ("both", "player"), ("alt", "player"), (None, "player")):
-        raw = {"on": True, "row": True}
-        if kept:
-            raw["place"] = kept
-        p = _project(tmp_path / str(kept), {"coop_play": raw})
-        assert CP.menu_asked(p) and CP.load_place(p) == "alt"
-        assert CP.alt_defaults(p)["pick"] == pick
-        assert CP.menu_row(p) == (3, (), 3, CP.ALT_HELP)
-        assert CP.place_line(p, _GZ_HEAD) == "styles alt\n"
-        assert E._CoopMenu(_log, p).wanted()[0] == "alt_modes"
-    p = _project(tmp_path / "none", {"coop_play": {"on": True}})
-    assert CP.load_place(p) == "start" and CP.place_line(p, _GZ_HEAD) == ""
+def test_no_alternative_modes_row_and_old_projects_untick(tmp_path):
+    """Simon: "If you uncheck the alternitive modes in the service menu box ... it is rchecked" - a kept v1.635.0 place
+    no longer asks for a row; Spike 2 has no ALTERNATIVE MODES row at all (only Spike 3's CO-OP PLAY ticks ROW_KEY)."""
+    for kept in ("service", "both", "alt"):
+        p = _project(tmp_path / kept, {"coop_play": {"on": True, "place": kept}})
+        assert not CP.menu_asked(p) and CP.load_place(p) == "start"
+        assert CP.place_line(p, _GZ_HEAD) == ""
+        assert not CP.alt_ticked(p)
+    p = _project(tmp_path / "row", {"coop_play": {"on": True, "row": True, "place": "service"}})
+    assert CP.menu_asked(p) and CP.load_place(p) == "start"                    # Spike 3's Off / On row only
+    assert CP.alt_defaults(p)["pick"] == "default"                             # "service" still starts Default only
 
 
-def test_the_write_asks_for_the_four_rows_together(tmp_path):
-    p = _project(tmp_path, {"coop_play": {"on": True, "row": True}, "handicap": {"on": True},
-                            "service_menu": {"order": ["handicap", "alt_pick", "coop_play"]}})
-    jobs = E._alt_row_jobs(p, _log)
-    assert [j.wanted() for j in jobs] == [
-        ("alt_avail", 4, (), {"default": 4, "help_text": CP.AVAIL_HELP, "from_zero": True}),
-        ("alt_style", 3, (), {"default": 1, "help_text": CP.STYLE_ROW_HELP, "from_zero": True}),
+def test_each_row_is_ticked_on_its_own(tmp_path):
+    p = _project(tmp_path, {"coop_play": {"on": True}, "handicap": {"on": True},
+                            "service_menu": {"on": ["alt_pick"], "order": ["handicap", "alt_pick"]}})
+    assert [j.wanted() for j in E._alt_row_jobs(p, _log)] == [
         ("alt_pick", 2, (), {"default": 2, "help_text": CP.PICK_HELP, "from_zero": True})]
     keys = [r[0] for r in SM.wanted(p)]
-    i = keys.index("alt_modes")
-    assert keys[i:i + 4] == ["alt_modes", "alt_avail", "alt_style", "alt_pick"]   # always together, in their order
-    assert "handicap" in keys
-    p2 = _project(tmp_path / "off", {"coop_play": {"on": True}})
-    assert not any(k.startswith("alt_") for k in (r[0] for r in SM.wanted(p2)))  # unticked: no rows
+    assert keys == ["handicap", "alt_pick"] and "alt_modes" not in keys and "coop_play" not in keys
+    p2 = _project(tmp_path / "off", {"coop_play": {"on": False}, "service_menu": {"on": ["alt_avail"]}})
+    assert not CP.alt_ticked(p2) and not any(k.startswith("alt_") for k in (r[0] for r in SM.wanted(p2)))
 
 
 def test_the_card_names_the_rows_and_the_grid(tmp_path):
     from pinball_decryptor.plugins.stern import mode_write as MW
     assert CP.alt_lines({"alt_style": 0xFADE0008, "alt_avail": 0xFADE0004, "alt_pick": 0}) == (
         "alt_avail 0xfade0004\nalt_style 0xfade0008\n")                       # a row that did not go in: no line
+    assert CP.rows_text({"alt_avail": 0xFADE0004}) == "styles rows\nalt_avail 0xfade0004\n"
+    assert CP.rows_text({}) == ""
     src = inspect.getsource(MW.coop_into)
-    assert "text += CP.grid_line(project)" in src and "text += CP.alt_lines(rows or {})" in src
+    assert "text += CP.grid_line(project)" in src and "text += CP.rows_text(rows)" in src
     assert "rows=coop_rows" in inspect.getsource(MW.plan)
     eng = inspect.getsource(E)
     assert "coop_rows = {m.KEY: m.setting.live for m in alt_menus if m.ok}" in eng
@@ -141,7 +135,7 @@ def test_the_card_names_the_rows_and_the_grid(tmp_path):
 # ---- the runtime -----------------------------------------------------------------------------------------------------
 def test_the_runtime_reads_the_lines():
     src = _src()
-    for word in ('"grid "', '"alt_avail "', '"alt_style "', '"alt_pick "'):
+    for word in ('"grid "', '"alt_avail "', '"alt_style "', '"alt_pick "', '"styles rows"'):
         assert "str_starts(s, %s)" % word in src
     assert "#define COOP_GRID_STOCK 0x3FFu" in src
 

@@ -21886,6 +21886,13 @@ static struct {
     pm_addr alt_avail, alt_style, alt_pick;   /* ... coop.cfg `alt_avail` / `alt_style` / `alt_pick <address>`: the
                                           * rows read at ALTERNATIVE MODES 2 - MODES AVAILABLE, DEFAULT STYLE, STYLE
                                           * SELECTION (0: no such row) */
+    pm_addr awards_row, pick_row, bonus_row;  /* Simon (2026-12-03: "All five co-op settings please"): coop.cfg
+                                          * `awards_row` CO-OP AWARDS (0 Off: no awards given), `pick_row` CHARACTER
+                                          * PICK TIME (seconds, 0 no limit), `bonus_row` CHARACTER ON BONUS (0 Off:
+                                          * the game's own bonus loop) - each <address>, 0: no such row */
+    int rows;                          /* Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is
+                                          * unnecessary"): coop.cfg `styles rows` - those three rows alone, each ticked
+                                          * on its own, no ALTERNATIVE MODES row: read as its 2 (coop_alt_value) */
     unsigned style_default;              /* PAD-1558: coop.cfg `style normal|characters|enhanced` (1-3), the style of a
                                           * co-op or team game no chooser step took one for; 0: no line (NORMAL) */
     unsigned round;                      /* PAD-1042: the round of turns on this ball (1..the larger team) */
@@ -22149,6 +22156,10 @@ static int coop_row_styles(void)
 static unsigned alt_style_now(void)
 {
     unsigned v;
+    if (coop.rows && coop.alt_style) {                       /* Simon (2026-12-02): DEFAULT STYLE alone */
+        v = *(volatile const unsigned *)(unsigned long)coop.alt_style;
+        return v > 2u ? 3u : v + 1u;
+    }
     if (!coop.setting || !coop.onoff || !coop.alt || !coop.alt_style) return 0u;
     if (coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting) != 2u) return 0u;
     v = *(volatile const unsigned *)(unsigned long)coop.alt_style;
@@ -22172,6 +22183,7 @@ static unsigned coop_card_style(void)
  * place's row, nothing below acts. -1: no such row. */
 static int coop_alt_value(void)
 {
+    if (coop.rows) return 2;                                 /* Simon (2026-12-02): the three rows alone - as 2 */
     if (!coop.setting || !coop.onoff || !coop.alt) return -1;
     return (int)coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting);
 }
@@ -22658,6 +22670,10 @@ static void coop_awards_end(unsigned n)
     char counts[64];
     coop_won_n = 0;
     coop_won_game = chg_game_now();
+    if (coop_aw_n && coop.awards_row && coop_row_word(coop.awards_row, 1u) == 0u) {
+        say("co-op: CO-OP AWARDS says Off - no awards for this game");       /* Simon (2026-12-03) */
+        return;
+    }
     for (i = 0; i < coop_aw_n; i++) {
         struct coop_award *a = &coop_aw[i];
         unsigned long long top = coop_award_winner(a->got, n, coop_won[coop_won_n].who);
@@ -23022,6 +23038,16 @@ static struct coop_char {
 } coop_ch[COOP_CHARS];
 static int coop_ch_n, coop_pick_on;
 static unsigned long coop_pick_ms = COOP_PICK_MS;   /* coop.cfg `pick_time`; 0: no limit */
+
+/* Simon (2026-12-03): CHARACTER PICK TIME's row, when the card has one, is the pick's seconds (0 no limit) - read as
+ * each pick opens, so a change in the service menu counts from the next pick */
+static void coop_pick_time_from_row(void)
+{
+    unsigned v;
+    if (!coop.pick_row) return;
+    v = coop_row_word(coop.pick_row, 0u);
+    coop_pick_ms = (unsigned long)(v > COOP_PICK_MAX_S ? COOP_PICK_MAX_S : v) * 1000ul;
+}
 static unsigned coop_left, coop_action;
 static int coop_pick_of[5];                 /* teammate (1-4) -> character, -1 none yet */
 static struct {
@@ -24525,6 +24551,7 @@ static void coop_pick_open(unsigned t)
     pk.who = t;
     pk.at = coop_pick_step(coop_ch_n, coop_ch_n, 1, coop_taken(t));   /* the first one free */
     pk.said_ms = pk.clock_ms = pm_ms();
+    coop_pick_time_from_row();                                /* Simon (2026-12-03): CHARACTER PICK TIME */
     pk.left = coop_pick_ms;
     pk.held = 0;
     pk.waited = pk.moved = 0;
@@ -27078,6 +27105,8 @@ static void on_coop_bonus_play(pm_reg *r)
     int c;
     static int attract_said;
     if (!name || !cb.loop[0] || !str_eq(name, cb.loop) || !coop_teammates()) return;
+    if (coop.bonus_row && coop_row_word(coop.bonus_row, 1u) == 0u) return;   /* Simon (2026-12-03): CHARACTER ON
+                                                              * BONUS says Off - the game's own loop plays */
     /* PAD-1243 (DoomWalrus666: "held left flipper and start button to reset the game. The players character image was
      * still on screen during attract mode"): Godzilla's attract plays the same loop behind its pages, every 3-5 s
      * (emulator, LE 1.16), and a co-op game is this game's until the next one starts - a reset (or any game's end)
@@ -28376,6 +28405,24 @@ static void coop_line(const char *s)
         if (!ok) coop.alt_pick = 0;
         return;
     }
+    if (str_starts(s, "awards_row ")) {                                   /* Simon (2026-12-03): CO-OP AWARDS' row */
+        p = s + 11;
+        coop.awards_row = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.awards_row = 0;
+        return;
+    }
+    if (str_starts(s, "pick_row ")) {                                     /* ... CHARACTER PICK TIME's */
+        p = s + 9;
+        coop.pick_row = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.pick_row = 0;
+        return;
+    }
+    if (str_starts(s, "bonus_row ")) {                                    /* ... CHARACTER ON BONUS' */
+        p = s + 10;
+        coop.bonus_row = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.bonus_row = 0;
+        return;
+    }
     if (str_starts(s, "style normal")) { coop.style_default = 1; return; }       /* PAD-1558: the default style */
     if (str_starts(s, "style characters")) { coop.style_default = 2; return; }
     if (str_starts(s, "style enhanced")) { coop.style_default = 3; return; }
@@ -28520,6 +28567,7 @@ static void coop_line(const char *s)
     if (str_starts(s, "styles service")) coop.rowsty = 1u;   /* PR #53 review: the row picks the style */
     if (str_starts(s, "styles both")) coop.rowsty = 2u;
     if (str_starts(s, "styles alt")) coop.alt = 1;           /* Simon (2026-11-28): ALTERNATIVE MODES 0 / 1 / 2 */
+    if (str_starts(s, "styles rows")) coop.rows = 1;         /* Simon (2026-12-02): the three rows alone */
 }
 
 /* round 2: the CO-OP PLAY row's live value from coop.cfg when the card carries no modes ("only"), read before the gate
@@ -29523,6 +29571,14 @@ static struct {
     unsigned flag, caption, caption_end, game_id, ball_id, over_id, games;
 } comp;
 static char comp_name_on[40] = "UNTIL POWERED OFF", comp_name_off[40] = "ENDS PROLONGED COMPETITION";
+/* Simon (2026-12-03: "All five co-op settings please"): comp.cfg `setting <address>`, PROLONGED COMPETITION's row
+ * (0 Off: no entry on the start menu, and a prolonged run ends at the next game's start); 0: no row, always offered */
+static pm_addr comp_row;
+
+static int comp_row_off(void)
+{
+    return comp_row && *(volatile const unsigned *)(unsigned long)comp_row == 0u;
+}
 
 /* Whether the next game is prolonged, from the flags alone (tests lift it verbatim): on = prolonged now, picked = the
  * entry was the menu's pick */
@@ -29566,7 +29622,7 @@ static void comp_menu_built(pm_reg *r)
     unsigned short caption = (unsigned short)(comp.on ? comp.caption_end : comp.caption);
     unsigned i, k, n0, tmpl = 0;
     static int room_said, said;
-    if (!count) return;
+    if (!count || comp_row_off()) return;
     n0 = *count;
     if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es
         || nat + sizeof(pm_addr) > es || cat + 2 > es || (sizeof(pm_addr) == 8 && (nat & 7)))
@@ -29613,6 +29669,7 @@ static void comp_menu_picked(pm_reg *r)
     unsigned char *e8 = back > 0 ? (unsigned char *)(unsigned long)(r[3] - (unsigned)back) - MENU_KIND_AT : 0;
     int was = comp.pending;       /* the game runs this on every frame of the menu: say only a change */
     if (back <= 0 && (kreg < 0 || kreg > (sizeof(pm_addr) == 8 ? 8 : 3))) return;   /* the argument registers a plain hook saves */
+    if (comp_row_off()) { comp.pending = 0; return; }       /* Simon (2026-12-03): no entry to pick */
     comp.pending = back > 0 ? comp_entry_at(e8, MENU_KIND_AT, MENU_NAME_AT) : (unsigned)r[kreg] == COMP_KIND;
     if (comp.pending) {                                     /* the game plays it as Standard */
         if (back > 0) *(unsigned *)(e8 + MENU_KIND_AT) = 0;
@@ -29672,6 +29729,11 @@ static void comp_menu_frame(pm_reg *r)
     static int room_said;
     int was = comp.pending, copy = 0;
     if (lreg > FULL_REG_LAST || nreg > FULL_REG_LAST || creg > FULL_REG_LAST || breg > FULL_REG_LAST) return;
+    if (comp_row_off()) {                                   /* Simon (2026-12-03): PROLONGED COMPETITION says Off */
+        comp_frame_restore();
+        comp.pending = 0;
+        return;
+    }
     list = lreg >= 0 ? (unsigned *)(unsigned long)r[lreg]
                      : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_list_at", 0));
     count = nreg >= 0 ? (unsigned *)&r[nreg] : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_count_at", 0));
@@ -29730,7 +29792,7 @@ static void comp_menu_obj_built(pm_reg *r)
           fn("comp_menu_obj_add_fn");
     unsigned char *menu;
     unsigned n;
-    if (reg > 12 || !vec || !add) return;
+    if (reg > 12 || !vec || !add || comp_row_off()) return;   /* Simon (2026-12-03): Off - no entry */
     menu = (unsigned char *)(unsigned long)r[reg];
     n = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
     add(r[reg], 1u, (unsigned)pm_port_value(comp.on ? "comp_menu_obj_end_kind" : "comp_menu_obj_kind", 0),
@@ -29749,6 +29811,7 @@ static void comp_menu_obj_pick(pm_reg *r)
     unsigned reg = (unsigned)pm_port_value("comp_menu_obj_pick_reg", 13);
     unsigned at = (unsigned)pm_port_value("comp_menu_obj_index", 0);
     if (reg > 12 || !at) return;
+    if (comp_row_off()) { comp.pending = 0; return; }       /* Simon (2026-12-03) */
     int was = comp.pending;      /* the game runs this every frame of the menu: say only a change */
     comp.pending = (unsigned long)r[reg] == comp_obj_menu
         && *(const unsigned *)(unsigned long)(r[reg] + at) == comp_obj_at;
@@ -29760,6 +29823,7 @@ static void comp_game_start(void)
 {
     int was = comp.on, flag = game_flag(comp.flag);
     comp_frame_restore();                               /* the menu's words back as it ends in a game */
+    if (comp_row_off()) comp.pending = comp.on;         /* Simon (2026-12-03): Off ends a prolonged run here */
     comp.on = comp_next(comp.on, comp.pending);
     comp.pending = 0;
     comp.games++;
@@ -29812,6 +29876,8 @@ static void comp_arm(void)
             p = raw + i + 12; comp.caption_end = (unsigned)number(&p, &ok); if (!ok) comp.caption_end = 0;
         } else if (str_starts(raw + i, "caption ")) {
             p = raw + i + 8; comp.caption = (unsigned)number(&p, &ok); if (!ok) comp.caption = 0;
+        } else if (str_starts(raw + i, "setting ")) {          /* Simon (2026-12-03): PROLONGED COMPETITION's row */
+            p = raw + i + 8; comp_row = setting_addr((pm_addr)number(&p, &ok)); if (!ok) comp_row = 0;
         }
     }
     if (!comp.flag || !comp.caption || !comp.caption_end || !data("game_flags")) {
@@ -35178,12 +35244,43 @@ static void pic_arm(void)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
  * Spike 2 only (the app never shares rows on a 64-bit program). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     8
+#define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
 static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
 static const char MSET_STATE[] = "/dump/pad_settings.state";
-static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176]; } mset_opt[MSET_N + 1];
+static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176], pick[176]; } mset_opt[MSET_N + 1];
+/* Simon (2026-12-02: "the two do not appear to be connected in any way"): MORE SETTINGS' own help line, rewritten at
+ * each pick to name the setting the number picks (settings.cfg `selhelp <help string> <room>`, `pick <k> <line>`) */
+static pm_addr mset_sel_help;
+static unsigned mset_sel_room;
+
+/* ---- Simon (2026-12-02): SUB-PAGES of Custom Code ("Yes, build it", after the page-swap check in the emulator) -----
+ * menu_settings.plan_pages moves hidden pages of the game's menu under Custom Code and lists the spare rows on every
+ * one of them; settings.cfg names them:
+ *   slot   <n> <record> <descriptor> <help string> <help room> <row caption string> <caption room>   a spare row
+ *   onpage <page> <slot> <k>          on that page, that row is option k (an `option` line, as for MORE SETTINGS)
+ *   pmenu  <fn> <stack start> <stack finish> <Custom Code>   the function that builds the menu's page tree (its r0 is
+ *                                     the menu object) and where in that object its navigation stack's iterators are
+ *   pname  <page> <name line> <help pointer> <name> <help>   the page's name and the help Custom Code shows for it
+ * The menu keeps a navigation stack (a std::deque of 28-byte entries {page, cursor, ...}, 18 a 504-byte buffer): its
+ * last entry is the page on the glass. When that page changes, each row of it becomes its option's - caption, help,
+ * range, display kind and value - and an accepted change of a row is that option's new value (mset_word, kept in
+ * MSET_STATE with the shared rows'). Read by the "more settings" thread. */
+#define MSUB_SLOTS 3
+#define MSUB_PAGES 16
+#define MSUB_ENTRY 28u
+#define MSUB_BUF   504u
+static struct msub_slot { pm_addr rec, desc, help, row; unsigned help_room, row_room, k, seen; } msub_slot[MSUB_SLOTS];
+static unsigned msub_slots;
+static struct { unsigned page, slot, k; } msub_on[MSET_N];
+static unsigned msub_ons;
+static struct msub_name { unsigned page; pm_addr line, help_ptr; char name[48], help[96]; } msub_name[MSUB_PAGES];
+static unsigned msub_names;
+static pm_addr msub_fn;
+static unsigned msub_start_off, msub_finish_off, msub_home;
+static volatile unsigned msub_obj, msub_vptr;             /* the menu object, its vtable word when seen */
+static unsigned msub_cur = 0xffffffffu;                   /* the page on the glass when last looked */
 static volatile unsigned mset_word[MSET_N + 1];           /* what each shared setting's reader reads ([0] always 0) */
 static unsigned mset_n;                                   /* options 1..mset_n; 0: settings.cfg carries none */
 static pm_addr mset_sel, mset_val, mset_desc, mset_help, mset_row;
@@ -35252,6 +35349,69 @@ static void mset_line(char *s)
     if (n == 5 && str_eq(f[0], "fields")) {
         for (k = 0; k < 4 && ok; k++) mset_off[k] = (int)mset_num(f[k + 1], &ok);
         if (!ok || mset_off[0] < 0 || mset_off[1] < 0 || mset_off[2] < 0) { mset_off[0] = -1; mset_bad++; }
+        return;
+    }
+    if (n == 3 && str_eq(f[0], "selhelp")) {                     /* Simon (2026-12-02) */
+        mset_sel_help = (pm_addr)mset_num(f[1], &ok);
+        mset_sel_room = ok ? (unsigned)mset_num(f[2], &ok) : 0;
+        if (!ok || mset_sel_room >= sizeof mset_opt[0].pick) { mset_sel_help = 0; mset_sel_room = 0; mset_bad++; }
+        return;
+    }
+    if (n == 8 && str_eq(f[0], "slot")) {                         /* Simon (2026-12-02): sub-pages */
+        struct msub_slot *sl;
+        k = (unsigned)mset_num(f[1], &ok);
+        if (!ok || k >= MSUB_SLOTS || k != msub_slots) { mset_bad++; return; }
+        sl = &msub_slot[k];
+        sl->rec = (pm_addr)mset_num(f[2], &ok);
+        if (ok) sl->desc = (pm_addr)mset_num(f[3], &ok);
+        if (ok) sl->help = (pm_addr)mset_num(f[4], &ok);
+        if (ok) sl->help_room = (unsigned)mset_num(f[5], &ok);
+        if (ok) sl->row = (pm_addr)mset_num(f[6], &ok);
+        if (ok) sl->row_room = (unsigned)mset_num(f[7], &ok);
+        if (!ok || sl->help_room >= sizeof mset_opt[0].help || sl->row_room >= sizeof mset_opt[0].cap) {
+            mset_bad++;
+            return;
+        }
+        msub_slots = k + 1;
+        return;
+    }
+    if (n == 4 && str_eq(f[0], "onpage")) {
+        if (msub_ons >= MSET_N) { mset_bad++; return; }
+        msub_on[msub_ons].page = (unsigned)mset_num(f[1], &ok);
+        if (ok) msub_on[msub_ons].slot = (unsigned)mset_num(f[2], &ok);
+        if (ok) msub_on[msub_ons].k = (unsigned)mset_num(f[3], &ok);
+        if (!ok || msub_on[msub_ons].slot >= MSUB_SLOTS || !msub_on[msub_ons].k || msub_on[msub_ons].k > MSET_N) {
+            mset_bad++;
+            return;
+        }
+        msub_ons++;
+        return;
+    }
+    if (n == 5 && str_eq(f[0], "pmenu")) {
+        msub_fn = (pm_addr)mset_num(f[1], &ok);
+        if (ok) msub_start_off = (unsigned)mset_num(f[2], &ok);
+        if (ok) msub_finish_off = (unsigned)mset_num(f[3], &ok);
+        if (ok) msub_home = (unsigned)mset_num(f[4], &ok);
+        if (!ok) { msub_fn = 0; mset_bad++; }
+        return;
+    }
+    if (n == 6 && str_eq(f[0], "pname")) {
+        struct msub_name *pn;
+        if (msub_names >= MSUB_PAGES) { mset_bad++; return; }
+        pn = &msub_name[msub_names];
+        pn->page = (unsigned)mset_num(f[1], &ok);
+        if (ok) pn->line = (pm_addr)mset_num(f[2], &ok);
+        if (ok) pn->help_ptr = (pm_addr)mset_num(f[3], &ok);
+        if (!ok) { mset_bad++; return; }
+        mset_copy(pn->name, sizeof pn->name, f[4]);
+        mset_copy(pn->help, sizeof pn->help, f[5]);
+        msub_names++;
+        return;
+    }
+    if (n == 3 && str_eq(f[0], "pick")) {
+        k = (unsigned)mset_num(f[1], &ok);
+        if (!ok || k < 1 || k > MSET_N) { mset_bad++; return; }
+        mset_copy(mset_opt[k].pick, sizeof mset_opt[k].pick, f[2]);
         return;
     }
     if (n == 9 && str_eq(f[0], "option")) {
@@ -35405,6 +35565,11 @@ static void mset_load(void)
         mset_line(raw + start);
         start = i + 1;
     }
+    if (mset_n >= 2 && msub_slots && msub_ons && msub_fn && mset_off[0] >= 0) {     /* Simon (2026-12-02) */
+        mset_state_read();
+        return;
+    }
+    msub_slots = 0;
     if (mset_n < 2 || !mset_sel || !mset_val || !mset_desc || mset_off[0] < 0) {
         if (mset_n || mset_sel || mset_val)
             say("more settings: off - settings.cfg does not say where both rows are (%d line(s) not read)", mset_bad);
@@ -35454,6 +35619,7 @@ static void mset_show(unsigned k)
     if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
     mset_text(mset_row, mset_row_room, o->cap);
     mset_text(mset_help, mset_help_room, o->help);
+    if (mset_sel_help && o->pick[0]) mset_text(mset_sel_help, mset_sel_room, o->pick);   /* Simon (2026-12-02) */
     mset_put(mset_val, mset_word[k]);
     mset_seen = mset_word[k];
 }
@@ -35495,6 +35661,97 @@ static void mset_step(void)
     mset_state_write();
 }
 
+/* ---- Simon (2026-12-02): the sub-pages' rows ---- */
+/* the menu object, caught as the page tree is built (its first argument) */
+static void msub_tree_seen(pm_reg *r)
+{
+    msub_obj = (unsigned)r[0];
+    msub_vptr = r[0] ? *(volatile const unsigned *)(unsigned long)r[0] : 0u;
+}
+
+/* the page on the glass: the navigation stack's last entry (the deque's finish iterator {cur, first, last, node});
+ * 0xffffffff when the menu object is not known or no longer the one seen */
+static unsigned msub_page(void)
+{
+    unsigned o = msub_obj, cur, first, node, top;
+    if (!o || *(volatile const unsigned *)(unsigned long)o != msub_vptr) return 0xffffffffu;
+    cur = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off);
+    first = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off + 4u);
+    node = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off + 12u);
+    if (!cur || cur == *(volatile const unsigned *)(unsigned long)(o + msub_start_off)) return 0xffffffffu;
+    if (cur == first) {
+        if (!node) return 0xffffffffu;
+        top = *(volatile const unsigned *)(unsigned long)(node - 4u) + MSUB_BUF - MSUB_ENTRY;
+    } else {
+        top = cur - MSUB_ENTRY;
+    }
+    return *(volatile const unsigned *)(unsigned long)top;
+}
+
+/* row `s` becomes option k's: range and kind first (the menu's own checks), its words, then its value */
+static void msub_show(unsigned s, unsigned k)
+{
+    struct msub_slot *sl = &msub_slot[s];
+    const struct mset_opt *o = &mset_opt[k];
+    volatile int *d = (volatile int *)(unsigned long)sl->desc;
+    d[mset_off[1] / 4] = o->min;
+    d[mset_off[2] / 4] = o->max;
+    d[mset_off[0] / 4] = o->def;
+    if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
+    mset_text(sl->row, sl->row_room, o->cap);
+    mset_text(sl->help, sl->help_room, o->help);
+    mset_put(sl->rec, mset_word[k]);
+    sl->k = k;
+    sl->seen = mset_word[k];
+}
+
+static void msub_step(void)
+{
+    unsigned page = msub_page(), s, i, v, k;
+    if (page != msub_cur && page != 0xffffffffu) {
+        msub_cur = page;
+        for (s = 0; s < msub_slots; s++)
+            for (i = 0; i < msub_ons; i++)
+                if (msub_on[i].page == page && msub_on[i].slot == s) {
+                    msub_show(s, msub_on[i].k);
+                    say("sub-pages: page %u row %u is %s (%u)", page, s, mset_opt[msub_on[i].k].cap,
+                        mset_word[msub_on[i].k]);
+                }
+    }
+    for (s = 0; s < msub_slots; s++) {
+        k = msub_slot[s].k;
+        if (!k) continue;
+        v = *(volatile const unsigned *)(unsigned long)msub_slot[s].rec;
+        if (v == msub_slot[s].seen) continue;
+        if ((int)v < mset_opt[k].min || (int)v > mset_opt[k].max) {
+            mset_put(msub_slot[s].rec, mset_word[k]);
+            msub_slot[s].seen = mset_word[k];
+            continue;
+        }
+        mset_word[k] = v;
+        msub_slot[s].seen = v;
+        say("sub-pages: %s set to %u", mset_opt[k].cap, v);
+        mset_state_write();
+    }
+}
+
+/* each sub-page's name and its help on Custom Code: the page's line of name pointers (five languages) and its entry's
+ * help pointer pointed at our words (a name the game shares with other text cannot be written over in place) */
+static int msub_names_put(void)
+{
+    unsigned i, j;
+    for (i = 0; i < msub_names; i++) {
+        struct msub_name *pn = &msub_name[i];
+        if (!pn->line) continue;                              /* a page the Write added: named where it was made */
+        if (!maps_has(pn->line, 20, MAP_R) || !maps_has(pn->help_ptr, 4, MAP_R)) return 0;
+        mprotect((void *)((unsigned long)pn->line & ~0xffful), 0x2000, 7);
+        mprotect((void *)((unsigned long)pn->help_ptr & ~0xffful), 0x2000, 7);
+        for (j = 0; j < 5; j++) ((volatile unsigned *)(unsigned long)pn->line)[j] = (unsigned)(unsigned long)pn->name;
+        if (pn->help[0]) *(volatile unsigned *)(unsigned long)pn->help_ptr = (unsigned)(unsigned long)pn->help;
+    }
+    return 1;
+}
+
 /* The thread and its nap are the runtime's own and run on no thread of the game's, so the rule that keeps a mode from
  * sleeping or starting threads (MODE_SDK.md rule 2: a mode's code runs on the game's threads) is not broken: both are
  * looked up by name rather than imported, so build_mode.sh's check still holds every mode's own code to it. */
@@ -35508,7 +35765,8 @@ static void *mset_loop(void *u)
     (void)u;
     note_thread("more settings", &said);
     for (;;) {
-        mset_step();
+        if (mset_sel) mset_step();
+        if (msub_slots) msub_step();                         /* Simon (2026-12-02): the sub-pages */
         mset_nap(&nap, 0);
     }
     return 0;
@@ -35529,9 +35787,43 @@ static void mset_arm(void)
     mset_n = 0;
     return;
 #endif
+    if (msub_slots) {                                         /* Simon (2026-12-02): sub-pages of Custom Code */
+        for (k = 0; k < msub_slots; k++) {
+            struct msub_slot *sl = &msub_slot[k];
+            if (!maps_has(sl->rec, 5, MAP_R) || !maps_has(sl->desc, 44, MAP_R)
+                || !maps_has(sl->help, sl->help_room + 1, MAP_R) || !maps_has(sl->row, sl->row_room + 1, MAP_R)) {
+                say("sub-pages: off - row %u's record, descriptor or words are not in the game's memory", k);
+                return;
+            }
+            span = ((unsigned long)sl->desc & 0xfffu) + 44u;
+            mprotect((void *)((unsigned long)sl->desc & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+            span = ((unsigned long)sl->help & 0xfffu) + sl->help_room + 1u;
+            mprotect((void *)((unsigned long)sl->help & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+            span = ((unsigned long)sl->row & 0xfffu) + sl->row_room + 1u;
+            mprotect((void *)((unsigned long)sl->row & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+        }
+        if (!msub_names_put()) say("sub-pages: a page's name could not be written - it keeps the game's");
+        if (!hook((unsigned)msub_fn, msub_tree_seen)) {
+            say("sub-pages: off - the menu's page tree (0x%08" PMA ") could not be hooked", msub_fn);
+            return;
+        }
+        start = (thread_fn)dlsym((void *)0, "pthread_create");
+        mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
+        if (!start || !mset_nap || start(&tid, 0, mset_loop, 0) != 0) {
+            say("sub-pages: off - no thread to watch the rows");
+            return;
+        }
+        say("sub-pages: armed - %u settings on %u page(s) of %u row(s); the page tree 0x%08" PMA " hooked%s", mset_n,
+            msub_names, msub_slots, msub_fn, mset_bad ? ", some lines of settings.cfg not read" : "");
+        for (k = 0; k < msub_ons; k++)
+            say("sub-pages: page %u row %u = %s (%s) %u", msub_on[k].page, msub_on[k].slot,
+                mset_opt[msub_on[k].k].cap, mset_opt[msub_on[k].k].key, mset_word[msub_on[k].k]);
+        return;
+    }
     if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, 44, MAP_R)
         || (mset_help && !maps_has(mset_help, mset_help_room + 1, MAP_R))
-        || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))) {
+        || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))
+        || (mset_sel_help && !maps_has(mset_sel_help, mset_sel_room + 1, MAP_R))) {
         say("more settings: off - a row's record, descriptor or words are not in the game's memory; every shared "
             "setting keeps the value it last had");
         return;
@@ -35546,6 +35838,10 @@ static void mset_arm(void)
     if (mset_row) {
         span = ((unsigned long)mset_row & 0xfffu) + mset_row_room + 1u;
         mprotect((void *)((unsigned long)mset_row & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+    }
+    if (mset_sel_help) {                                      /* Simon (2026-12-02): MORE SETTINGS' own help */
+        span = ((unsigned long)mset_sel_help & 0xfffu) + mset_sel_room + 1u;
+        mprotect((void *)((unsigned long)mset_sel_help & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
     }
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");

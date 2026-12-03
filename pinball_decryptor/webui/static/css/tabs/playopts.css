@@ -49,3 +49,10 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .po-svc-r.sub { padding-left: 20px; }
 .po-svc-r.sel { background: #24406b; }
 .po-svc-help { margin-top: 8px; padding-top: 7px; border-top: 1px solid #1b1e24; color: #9aa0a8; font-size: 11px; line-height: 1.4; }
+
+/* Simon (2026-12-02): co-op's buttons (moved from the Modes tab) and the service menu rows' starting values */
+.po-coop-btns { gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.po-rows { display: grid; grid-template-columns: 130px minmax(0, 1fr) 110px; gap: 8px 12px; align-items: center; }
+.po-rows .lbl { font-size: 13.5px; color: var(--ink-2); }
+.po-rows .chip { justify-self: start; }
+.po-rows.greyed { opacity: .55; }

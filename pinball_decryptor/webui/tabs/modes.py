@@ -860,9 +860,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
                         + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
                            else " This project's modes keep the card's scores off Insider Connected anyway."))
-            if _CP.menu_asked(project):                 # Nathan Hestley (2026-12-01): ALTERNATIVE MODES
-                note += (" The operator switches it in the service menu: ALTERNATIVE MODES, 0 Off, 1 Normal only or 2 "
-                         "All (to start with), with MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION after it.")
+            rows = _CP.alt_ticked(project) if not a64 else []
+            if rows:                                    # Simon (2026-12-02): the service menu's co-op rows
+                names = {"alt_avail": "Modes Available", "alt_style": "Default Style", "alt_pick": "Style Selection"}
+                note += " In the service menu the operator can change: %s." % ", ".join(names[k] for k in rows)
         self.set(coop_shown=bool(project), coop_on=on, coop_locked=locked, coop_note=note,
                  coop_note_kind=kind,
                  coop_awards_ok=on and kind != "err" and not a64,                               # PAD-1028/1326
@@ -905,14 +906,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                     coop_grid_groups=[{"key": g, "label": _CP.GRID_GROUP_LABELS[g]} for g in _CP.GRID_GROUPS],
                     coop_grid_styles=[{"key": k, "label": _CP.STYLE_LABELS[k]} for k in _CP.STYLES_DEFAULT],
                     coop_grid_stock=mask == _CP.GRID_STOCK, coop_chars=chars,
-                    coop_alt=bool(project) and _CP.menu_asked(project), coop_alt_tip=self.COOP_ALT_TIP,
+                    coop_rows=_CP.alt_ticked(project) if project else [],      # Simon (2026-12-02)
                     coop_alt_avail=d["avail"], coop_alt_pick=d["pick"],
                     coop_alt_avail_opts=[{"value": k, "label": "%d  %s" % (n, nm)} for n, (k, nm) in
                                          enumerate(zip(_CP.AVAIL_KEYS, _CP.AVAIL_NAMES))],
                     coop_alt_pick_opts=[{"value": k, "label": "%d  %s" % (n, nm)} for n, (k, nm) in
                                         enumerate(zip(_CP.PICK_KEYS, _CP.PICK_NAMES))],
-                    coop_alt_help={"alt": _CP.ALT_HELP, "avail": _CP.AVAIL_HELP, "style": _CP.STYLE_ROW_HELP,
-                                   "pick": _CP.PICK_HELP})
+                    coop_alt_help={"avail": _CP.AVAIL_HELP, "style": _CP.STYLE_ROW_HELP, "pick": _CP.PICK_HELP})
 
     @staticmethod
     def _coop_locked(why):
@@ -1812,9 +1812,6 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                      "style left a game has no style step and plays it. The game's own Standard and challenges at "
                      "Normal are always there. The service menu can only choose from what is ticked here.")
     COOP_CHARS_NEEDED = "Needs the co-op characters' pick on (Characters... under Co-op play)."
-    COOP_ALT_TIP = ("Puts ALTERNATIVE MODES in the game's service menu, with MODES AVAILABLE, DEFAULT STYLE and STYLE "
-                    "SELECTION after it, so the operator decides: 0 Off (the stock game), 1 Normal only, 2 All (as the "
-                    "three rows say). Unticked, the start menu offers everything ticked above, the player choosing.")
 
     @rpc
     def set_coop_grid(self, group, style, on):
@@ -1855,16 +1852,6 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._say("co-op: the service menu's %s starts on %s" % (what.upper(), names[value]))
         self._publish_coop(project)
         return True
-
-    @rpc
-    def set_coop_alt(self, on):
-        """Nathan Hestley (2026-12-01): ALTERNATIVE MODES on the card or not - the Service menu tab's own row switch."""
-        svc = self.window.service("svcmenu")
-        if svc is None:
-            return False
-        ok = svc.set_row("coop_play", bool(on))
-        self._publish_coop(self.project())
-        return ok
 
     @rpc
     def set_coop_style(self, style):

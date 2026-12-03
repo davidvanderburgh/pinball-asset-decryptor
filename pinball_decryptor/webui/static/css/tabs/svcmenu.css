@@ -81,3 +81,127 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 
 /* Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows, hung under it on a guide line */
 .sm-our.sm-our-sub { margin: -4px 0 0 22px; padding-left: 12px; border-left: 1px solid var(--line-2); }
+
+/* Simon (2026-12-02): back from a sub-page of Custom Code */
+.sm-sub-back { margin-bottom: 6px; }
+
+/* Simon (2026-12-02): the owner's pages and names */
+.sm-place { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; align-items: center; }
+.sm-place label { display: inline-flex; gap: 6px; align-items: center; }
+.sm-place select { max-width: 180px; }
+.sm-name { display: inline-flex; gap: 4px; align-items: center; }
+.sm-name input { width: 190px; }
+.sm-pages { border: 1px solid var(--line, #444); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.sm-pages-hd { align-items: center; gap: 8px; }
+.sm-page-ed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; margin-top: 6px; }
+.sm-page-keys { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Simon (2026-12-02): drag and drop */
+.sm-board-card { margin-bottom: 12px; }
+.sm-box { border: 1px dashed var(--line, #555); border-radius: 8px; padding: 8px; min-height: 64px; }
+.sm-box.full { border-color: var(--err, #d55); opacity: .7; }
+.sm-box-hd { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.sm-box-hd .btn { margin-left: auto; }
+.sm-home { margin-bottom: 10px; }
+.sm-home-pages { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.sm-chip { border: 1px solid var(--line, #555); border-radius: 12px; padding: 2px 10px; cursor: grab; }
+.sm-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.sm-new { border-style: dotted; }
+.sm-tiles { display: flex; flex-direction: column; gap: 4px; }
+.sm-tile { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 6px; background: var(--bg-2, rgba(255,255,255,.06)); cursor: grab; }
+.sm-tile.fixed { font-style: italic; }
+.sm-grip { opacity: .6; }
+.sm-tile-name { cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Simon (2026-12-02): the menu map */
+.mm-scroll { overflow-x: auto; padding: 4px 0; }
+.mm { position: relative; }
+.mm-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.mm-wire { fill: none; stroke-width: 2; opacity: .7; transition: d .25s; }
+.mm-wire.lit { stroke-width: 4; opacity: 1; animation: mm-pulse 1.2s ease-in-out 2; }
+@keyframes mm-pulse { 50% { opacity: .35; } }
+.mm-node, .mm-tile, .mm-empty { position: absolute; box-sizing: border-box; border-radius: 8px; transition: top .25s, box-shadow .2s; }
+.mm-node { height: 40px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; border: 2px solid var(--pc, var(--line-2, #666)); background: var(--panel-2, #2a2d33); }
+.mm-root { height: 80px; flex-direction: column; justify-content: center; align-items: flex-start; border-color: #f0f0f0; }
+.mm-page { background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); cursor: grab; }
+.mm-new { border-style: dashed; color: var(--ink-3, #aaa); cursor: default; }
+.mm-count { margin-left: auto; opacity: .75; }
+.mm-x { background: none; border: 0; color: inherit; opacity: .6; cursor: pointer; font-size: 16px; }
+.mm-x:hover { opacity: 1; }
+.mm-node.can, .mm-empty.can { box-shadow: 0 0 0 3px #4cc47c88; }
+.mm-node.full { opacity: .45; }
+.mm-node.over { box-shadow: 0 0 0 4px #4cc47c; }
+.mm-node.flash, .mm-tile.flash { animation: mm-glow 1.2s ease-in-out 2; }
+@keyframes mm-glow { 50% { box-shadow: 0 0 0 5px var(--pc, #4cc47c); } }
+.mm-tile { height: 30px; padding: 0 8px; display: flex; align-items: center; gap: 6px; cursor: grab; border-left: 5px solid var(--pc); background: var(--panel-2, #2a2d33); }
+.mm-tile.fixed .mm-name { font-style: italic; }
+.mm-tile.dragging { opacity: .4; }
+.mm-empty { height: 30px; padding: 0 8px; display: flex; align-items: center; border: 1px dashed var(--line-2, #555); color: var(--ink-3, #999); font-size: 12px; }
+.mm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-grip { opacity: .5; }
+.sm-way-step { cursor: pointer; font: inherit; color: inherit; }
+.sm-row.link { box-shadow: inset 4px 0 0 var(--pc, transparent); }
+
+/* Simon (2026-12-02): the three places a page hangs */
+.mm-band { position: absolute; left: 0; height: 0; border-top: 1px dashed var(--line-2, #555); opacity: .6; }
+.mm-root .mm-path { font-size: 11px; }
+.mm-root.mm-home { border-width: 3px; }
+.sm-row .sm-val { margin-left: auto; }
+
+/* Simon (2026-12-02): "custom code panel is not correctly formatted" - a parent's lines stay inside it */
+.mm-root { gap: 2px; overflow: hidden; }
+.mm-root > * { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.mm-palette { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; }
+.mm-palette .mm-new { position: static; width: 200px; cursor: grab; }
+.mm-palette .mm-new.dragging { opacity: .4; }
+
+/* Simon (2026-12-02): "Change the colour of +new page to be red - same style as the middle panels BUT put a dashed border around it" */
+.mm-palette .mm-new { --pc: #e05555; background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); border: 2px dashed var(--pc); color: var(--ink, #eee); }
+
+/* Simon (2026-12-02): folders in folders, before/inside drops, the pool of settings */
+.mm-wrap { display: flex; gap: 16px; align-items: flex-start; }
+.mm-wrap .mm-scroll { flex: 1 1 auto; min-width: 0; }
+.mm-folder { flex: none; opacity: .85; }
+.mm-node.over-before { box-shadow: 0 -4px 0 0 #4cc47c; }
+.mm-pool { flex: 0 0 220px; box-sizing: border-box; padding: 10px; border: 1px solid var(--line-2, #555); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 8px; }
+.mm-pool.over, .mm-pool.can { box-shadow: 0 0 0 3px #4cc47c88; }
+.mm-pool-hd { display: flex; align-items: center; gap: 8px; }
+.mm-pool .mm-tile { position: static; width: 100%; height: 30px; }
+.mm-pool p { margin: 0; }
+.mm-tile { cursor: grab; }
+
+/* Simon (2026-12-02): the Settings and Not used panels, the value picker, a setting with nothing behind it */
+.mm-side { flex: 0 0 240px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 8px; }
+.mm-side .mm-pool { position: static; flex: none; width: 100%; }
+.mm-tile.in-pool { border: 1px dashed var(--pc); border-left: 5px solid var(--pc); background: color-mix(in srgb, var(--pc) 16%, var(--panel-2, #2a2d33)); }
+.mm-tile.in-off { opacity: .75; }
+.mm-tile.mm-blank { background: transparent !important; }
+.mm-val { margin-left: auto; flex: none; max-width: 118px; font: inherit; font-size: 12px; padding: 1px 2px; background: var(--panel, #1e2126); color: inherit; border: 1px solid var(--line-2, #555); border-radius: 4px; }
+.mm-val:disabled { opacity: .45; }
+.mm-tile .mm-name { min-width: 0; flex: 1 1 auto; }
+.sm-layout.map-on { grid-template-columns: 1fr; }
+.mm-tile { color: var(--ink, #e8e8e8); }
+.mm-tile.mm-blank:not(.in-pool) { border: 1px solid var(--pc); border-left-width: 5px; }
+
+/* Simon (2026-12-02): the jump between the map and the machine screen, the place landed on lit */
+.sm-jump { gap: 8px; }
+.sm-landed { animation: sm-landed 1.6s ease-out; }
+@keyframes sm-landed { 0%, 35% { box-shadow: 0 0 0 3px #4cc47c; } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* Simon (2026-12-02): "lets make that a nice obvious colour - orange perhaps and a bit bigger" */
+.btn.sm-jump-btn { background: #e8862a; border-color: #e8862a; color: #1a1205; font-weight: 700; font-size: 15px; padding: 8px 16px; }
+.btn.sm-jump-btn:hover { background: #f39a43; border-color: #f39a43; }
+
+/* Simon (2026-12-02): the parents stepped in and tinted, the arrows joining them; refusals said and flashed red */
+.mm-r-adjust { background: #2f3642; border-color: #7f8a9c; }
+.mm-r-machine { background: #3a4456; border-color: #a7b3c8; }
+.mm-r-custom { background: #4a5a74; border-color: #ffffff; }
+.mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 2; }
+.mm-folders { margin-left: auto; font-size: 13px; color: var(--ink-2, #ccc); }
+.mm-folders.full { color: #ff8a80; font-weight: 700; }
+.mm-palette .mm-new.full { opacity: .5; cursor: not-allowed; }
+.mm-warn-row { min-height: 30px; margin: -4px 0 6px; }
+.mm-warn { display: inline-block; color: #ffb4ab; background: rgba(224,85,85,.14); border: 1px solid #e05555; border-radius: 6px; padding: 4px 10px; font-size: 13px; }
+.mm-node.deny-over, .mm-pool.deny-over { box-shadow: 0 0 0 3px #e05555 !important; }
+.mm-node.deny, .mm-tile.deny, .mm-pool.deny { animation: mm-deny 1.2s ease-out; }
+@keyframes mm-deny { 0%, 20%, 45% { box-shadow: 0 0 0 4px #e05555; background-color: rgba(224,85,85,.35); } 10%, 35% { box-shadow: 0 0 0 4px transparent; } 100% { box-shadow: 0 0 0 4px transparent; } }

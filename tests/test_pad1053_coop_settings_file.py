@@ -174,7 +174,8 @@ def test_the_modes_tab_saves_and_loads_them(tmp_path, monkeypatch):
     answer = [True]
     assert svc.load_file(out)["characters"] == 3                           # Load from a file... hands it over
     assert "made for %s" % GZ.label in shown[-1]
-    js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
+    # Simon (2026-12-02): "Move ... Save button, and Load button" to Play options > Co-op & Teams
+    js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "playopts.js").read_text(encoding="utf-8")
     assert 'call("modes.coop_settings_save")' in js and 'call("modes.coop_settings_load")' in js
 
 

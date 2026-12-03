@@ -118,8 +118,9 @@ def test_the_modes_tab_tick_saves_the_choice_and_says_how_teammates_join(tmp_pat
     assert not hasattr(W.WriteTab, "set_coop")
     js = _read(os.path.join(REPO, "pinball_decryptor", "webui", "static", "js", "tabs", "write.js"))
     assert "coop" not in js
+    # Simon (2026-12-02): co-op's home is Play options > Co-op & Teams (moved from the Modes tab)
     assert 'call("modes.set_coop", v)' in _read(os.path.join(REPO, "pinball_decryptor", "webui", "static", "js",
-                                                              "tabs", "modes.js"))
+                                                              "tabs", "playopts.js"))
 
 
 def test_a_game_with_its_own_coop_greys_the_tick_out(tmp_path, monkeypatch):
@@ -155,7 +156,7 @@ def test_a_game_with_its_own_coop_greys_the_tick_out(tmp_path, monkeypatch):
         svc._publish_coop(str(tmp_path))
         assert state["coop_locked"] is False and state["coop_note"] == ""
     assert "disabled=${s.coop_locked}" in _read(os.path.join(REPO, "pinball_decryptor", "webui", "static", "js",
-                                                             "tabs", "modes.js"))
+                                                             "tabs", "playopts.js"))
 
 
 def test_the_public_help_and_guide_do_not_name_it():
@@ -256,7 +257,9 @@ def test_the_modes_tab_has_no_service_menu_sub_tick():
 
 def test_the_build_takes_the_row_and_leaves_co_op_out_without_it():
     src = _read(os.path.join(REPO, "pinball_decryptor", "plugins", "stern", "engine.py"))
-    assert "coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) else None)" in src
+    # Simon (2026-12-02): Spike 3's CO-OP PLAY only; Spike 2's co-op rows are the three, each ticked alone
+    assert ("coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) and _is_spike3(disk_f)"
+            in src)
     assert "_coop_on = False" in src and "coop_setting = coop_menu.setting.live" in src
     assert "coop_setting=coop_setting," in src
 

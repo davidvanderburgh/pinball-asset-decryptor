@@ -1,5 +1,5 @@
 """Settings that take effect on the next power-up are marked (Simon and David, 2026-11-18: "When we know an item will
-require a reboot we should put an asterisk on it", and the Custom Code page's help: "Settings added by custom code.
+require a reboot we should put an asterisk on it", and the Special Settings page's help: "Settings added by custom code.
 Items with (*) take effect on next power up")."""
 import os
 

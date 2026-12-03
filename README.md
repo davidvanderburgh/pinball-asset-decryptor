@@ -17,7 +17,9 @@ macOS and Linux.
 
 ### [Download for Linux (x86_64 AppImage)](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/download/installers/Pinball_Asset_Decryptor_Linux_x86_64.AppImage)
 
-[Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/latest) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install)
+[Release notes](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases/latest) · [All releases](https://github.com/davidvanderburgh/pinball-asset-decryptor/releases) · [How to install](#install) · [Guides website](https://davidvanderburgh.github.io/pinball-asset-decryptor/)
+
+Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-asset-decryptor) helps other machine owners find it.
 
 ![The manufacturer picker: one card per manufacturer with its supported games and input formats](docs/screenshots/picker.png)
 

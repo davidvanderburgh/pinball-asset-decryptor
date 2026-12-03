@@ -1,0 +1,49 @@
+# The user guides as a website on GitHub Pages (.github/workflows/pages.yml).
+# scripts/build_guide_site.py gathers the README and docs/guide into
+# build/site_src first; edit the guides themselves, never that folder.
+site_name: Pinball Asset Decryptor
+site_description: >-
+  Mod your own pinball machine: extract and replace the music, video, art and
+  text of 130+ games from Stern, Jersey Jack, Spooky and more, then build a
+  card the machine boots. Windows, macOS and Linux.
+site_url: https://davidvanderburgh.github.io/pinball-asset-decryptor/
+repo_url: https://github.com/davidvanderburgh/pinball-asset-decryptor
+repo_name: pinball-asset-decryptor
+edit_uri: ""
+docs_dir: build/site_src
+site_dir: build/site
+
+theme:
+  name: material
+  palette:
+    scheme: slate
+    primary: deep orange
+    accent: amber
+  features:
+    - navigation.instant
+    - navigation.top
+    - search.suggest
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Common problems: common-problems.md
+  - Using the app: using-the-app.md
+  - Emulate: emulate.md
+  - Video modes: video-modes.md
+  - Multi-boot cards: multi-boot.md
+  - Supported manufacturers: manufacturers.md
+  - Installing: install.md
+  - Docker: docker.md
+  - AI agents: ai-agents.md
+  - Color profile maths: color-profile-maths.md
+  - Disclaimer: legal.md

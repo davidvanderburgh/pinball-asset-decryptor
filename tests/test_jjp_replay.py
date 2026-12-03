@@ -150,6 +150,11 @@ def test_the_trace_gives_the_start_state_and_what_is_fed(feeder):
 
 def test_the_feeder_lays_down_the_state_then_feeds_in_time(feeder, tmp_path, monkeypatch):
     calls = []
+    # the feeder's own clock, run as a virtual one: the schedule is what is checked, not how promptly a busy
+    # CI runner wakes a sleeping thread (a loaded macOS runner was 80 ms late)
+    now = [1000.0]
+    monkeypatch.setattr(feeder, "time", types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + max(0.0, s))))
 
     class Shm:
         inverted = frozenset([(9, 9)])

@@ -44,9 +44,25 @@ export PAD_GL_H=${PAD_GL_H:-768}
 rm -f "$RING_HOST"
 if [ "$MODE" = gpu ]; then
     export GALLIUM_DRIVER=d3d12
-    echo "renderer: d3d12 (GPU)"
+    # Name the adapter, or Mesa takes DXCore's adapter 0: on a machine with an
+    # integrated GPU beside a discrete one that is the integrated one, and every
+    # number this script measures is the slow GPU's (PAD-1883; watch.sh's
+    # PAD-258 block has the measurements). Same rule as watch.sh: a caller's
+    # PAD_GL_ADAPTER wins, PAD_GL_ADAPTER=default keeps Mesa's own pick, and
+    # gpupick.py prints nothing when there is only one GPU to choose from.
+    if [ -z "${PAD_GL_ADAPTER:-}" ] && [ "$IS_WSL" = 1 ]; then
+        PAD_GL_ADAPTER=$(python3 "$RIG/gpupick.py" 2>/dev/null)
+    fi
+    [ "${PAD_GL_ADAPTER:-}" = default ] && PAD_GL_ADAPTER=
+    if [ -n "${PAD_GL_ADAPTER:-}" ]; then
+        export MESA_D3D12_DEFAULT_ADAPTER_NAME="$PAD_GL_ADAPTER"
+        echo "renderer: d3d12 (GPU: $PAD_GL_ADAPTER)"
+    else
+        unset MESA_D3D12_DEFAULT_ADAPTER_NAME
+        echo "renderer: d3d12 (GPU)"
+    fi
 else
-    unset GALLIUM_DRIVER
+    unset GALLIUM_DRIVER MESA_D3D12_DEFAULT_ADAPTER_NAME
     echo "renderer: llvmpipe (software)"
 fi
 

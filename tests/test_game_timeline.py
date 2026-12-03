@@ -248,3 +248,70 @@ def test_names_found_once_are_kept_for_a_game_opened_later(tmp_path, monkeypatch
     monkeypatch.setattr(wsl_disk, '_lxss_names', lambda: set())
     assert T.names_for('godzilla_le') == found
     assert T.names_for('other') == {'switch': {}, 'coil': {}}
+
+
+# ---- PAD-1838: the Video modes tab's page lists the recorded games a video mode was played in ----------------------
+
+LONG_VM = 'Kaiju Harbour Rescue: "Night" Run, Café Edition'      # past 40 characters, a quote and an accent
+
+
+def video_game(title):
+    """A recorded game where a video mode titled *title* started: the machine marks it by the build's VM_TITLE."""
+    from pinball_decryptor.plugins.stern.video_mode_build import _c_text
+    blob = rec(0, F.SESSION, F.FORMAT, 0, F.MAGIC, START - 1)
+    blob += text('G', 0, 'godzilla') + text('G', 1, '_le 1.16')
+    blob += mark(1000, F.MARK_GAME_START, 1, START)
+    blob += named(_c_text(title).upper()) + mark(5100, 8, 1, 50)
+    blob += mark(15000, F.MARK_GAME_OVER, 1)
+    return blob
+
+
+def test_a_video_mode_is_found_by_its_title_as_the_machine_records_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(MH, 'root', lambda: str(tmp_path))
+    d = tmp_path / 'id-vm'
+    d.mkdir()
+    name = '%d-001.rec' % (START - 1)
+    (d / name).write_bytes(video_game(LONG_VM))
+    recorded = F.summary(video_game(LONG_VM), name)['modes']
+    assert recorded == ["KAIJU HARBOUR RESCUE: 'NIGHT' RUN, CAF? "]
+    (g,) = T.games_with_mode(LONG_VM, video=True)
+    assert (g['mid'], g['file'], g['mode']) == ('id-vm', name, recorded[0])
+    assert T.games_with_mode(LONG_VM) == []                          # a mode maker mode of that name is not it
+    assert T.games_with_mode('Kaiju Harbour', video=True) == []
+
+
+def test_the_video_modes_page_lists_and_opens_them(tmp_path, monkeypatch):
+    from pinball_decryptor.core.video_mode import document as D
+    from tests.webui_harness import web_app
+    store = tmp_path / 'history'
+    (store / 'id-vm').mkdir(parents=True)
+    name = '%d-001.rec' % (START - 1)
+    (store / 'id-vm' / name).write_bytes(video_game(LONG_VM))
+    monkeypatch.setattr(MH, 'root', lambda: str(store))
+    project = tmp_path / 'proj'
+    for slug, title in (('kaiju', LONG_VM), ('other', 'Other one')):
+        md = project / 'modes' / slug
+        md.mkdir(parents=True)
+        D.save(str(md / D.FILE_NAME), D.new(slug, title))
+    opened = []
+    with web_app(tmp_path / 'a', mfr='stern') as w:
+        w.run(lambda: w.window.write_assets_var.set(str(project)))
+        w.drain()
+        assert w.call('vmodes.refresh') is True
+        (g,) = w.call('vmodes.recorded_games', 'kaiju')
+        assert g['file'] == name and g['mode'].startswith('KAIJU HARBOUR')
+        assert w.call('vmodes.recorded_games', 'other') == []          # not the page's own mode: read from its file
+        net = w.window.service('network')
+        monkeypatch.setattr(net, 'timeline_open', lambda mid, file, focus=None: opened.append((mid, file, focus)) or True)
+        assert w.call('vmodes.open_recorded_game', g['mid'], g['file'], g['mode']) is True
+        assert opened == [('id-vm', name, g['mode'])]
+
+
+def test_both_mode_pages_share_the_recorded_games_list():
+    js = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      'pinball_decryptor', 'webui', 'static', 'js', 'tabs')
+    vm = open(os.path.join(js, 'vmodes.js'), encoding='utf-8').read()
+    modes = open(os.path.join(js, 'modes.js'), encoding='utf-8').read()
+    assert '<${RecordedGamesList} ns="vmodes" arg=${s.slug} />' in vm
+    assert '<${RecordedGamesList} ns="modes" arg=${name} />' in modes
+    assert 's.place ? null : html`<${Card} title="Recorded games"' in vm      # a JJP or Spooky folder records none

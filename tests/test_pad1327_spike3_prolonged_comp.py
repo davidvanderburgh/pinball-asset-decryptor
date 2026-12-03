@@ -295,7 +295,7 @@ def test_a_card_of_prolonged_competition_alone_gets_comp_cfg(build, tmp_path):
     assert mp is not None and mp.names == []
     assert build["comp"] is True and build["comp_prof"] is _Prof and build["modes_on"] is False
     assert build["elf"].startswith(b"\x7fELF\x02") and build["arch"] == "a64"   # the card's own 64-bit program
-    assert [n for n, _p, _m in mp.files()] == ["mode.so", "pad-rec.so", "comp.cfg", "game.port"]   # PAD-1796: the recorder rides every card
+    assert [n for n, _p, _m in mp.files()] == ["mode.so", "pad-rec.so", "comp.cfg", "game.port"]
     assert mp.lines == ["Prolonged Competition: " + PCo.HOW]
 
 

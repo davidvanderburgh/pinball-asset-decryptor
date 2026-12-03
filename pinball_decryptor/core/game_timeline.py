@@ -650,11 +650,19 @@ def _mode_key(name):
     return (name or "").replace("\\", "").replace('"', "'").strip().lower()
 
 
-def games_with_mode(name, limit=20):
+def _video_key(title):
+    """PAD-1838: a video mode's title as the runtime marks it: the build's VM_TITLE (video_mode_build.source_text,
+    printable ASCII, 40 characters at most, upper case), to compare."""
+    from ..plugins.stern.video_mode_build import _c_text
+    return _mode_key(_c_text(title).upper())
+
+
+def games_with_mode(name, limit=20, video=False):
     """The recorded games on this computer that mode *name* started in, newest first:
-    ``[{'mid', 'file', 'label'}]``, from every machine's copy of its history."""
+    ``[{'mid', 'file', 'label', 'mode'}]`` ('mode': the name as the game recorded it), from every machine's copy of
+    its history.  *video*: *name* is a video mode's title (the Video modes tab, PAD-1838)."""
     from . import machine_history
-    want = _mode_key(name)
+    want = _video_key(name) if video else _mode_key(name)
     if not want:
         return []
     try:
@@ -676,7 +684,8 @@ def games_with_mode(name, limit=20):
         except Exception:                              # noqa: BLE001 - one machine's copy never stops the rest
             continue
         for e in kept:
-            if e.get("what") == "game" and any(_mode_key(n) == want for n in e.get("modes") or []):
+            hit = next((n for n in e.get("modes") or [] if _mode_key(n) == want), None)
+            if e.get("what") == "game" and hit is not None:
                 g = dict(started=e.get("start") or 0, seconds=e.get("seconds") or 0, title=e.get("title") or "",
                          crash=bool(e.get("crash")), finished=e.get("finished", True), source="flight")
                 label = _label(g)
@@ -684,7 +693,7 @@ def games_with_mode(name, limit=20):
                     label += ", machine at %s" % labels[mid]
                 if e.get("scores"):
                     label += ", scores " + "  ".join("{:,}".format(v) for v in e["scores"])
-                out.append(dict(mid=mid, file=e["name"], label=label, started=g["started"]))
+                out.append(dict(mid=mid, file=e["name"], label=label, started=g["started"], mode=hit))
     out.sort(key=lambda g: g["started"], reverse=True)
     return out[:limit]
 

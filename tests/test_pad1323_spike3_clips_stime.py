@@ -273,7 +273,7 @@ def test_a_card_of_random_clips_alone_gets_its_bank_and_clips_cfg(build, tmp_pat
     assert build["variants"] is True and build["variants_prof"] is _Prof and build["modes_on"] is False
     assert build["bank"] == b"BANK" and build["arch"] == "a64"   # the title's video bank, off the card
     assert build["read_card"](BANK) == b"BANK" and build["read_card"]("nope/scene.radium") is None
-    assert [n for n, _p, _m in mp.files()] == ["mode.so", "pad-rec.so", "clips.cfg", "game.port"]   # PAD-1796: the recorder rides every card
+    assert [n for n, _p, _m in mp.files()] == ["mode.so", "pad-rec.so", "clips.cfg", "game.port"]
     assert mp.lines == ["Random clips: video/a.mov plays one of 2 clips at random"]
 
 

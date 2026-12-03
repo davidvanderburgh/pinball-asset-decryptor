@@ -37266,6 +37266,11 @@ static void cr_arm(void)
     feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
 }
 
+/* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
+ * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
+ * nothing in that run of the game. */
+#define STOCK_ONCE "/dump/pad_stock_once"
+
 __attribute__((constructor))
 static void pad_mode_start(void)
 {
@@ -37283,6 +37288,11 @@ static void pad_mode_start(void)
         long end = lseek(log_fd, 0, 2);
         log_bytes = end > 0 ? (unsigned long)end : 0;
         if (log_bytes > LOG_ROTATE_BYTES) log_rotate();   /* this run's lines start in a new file */
+    }
+    if (unlink(STOCK_ONCE) == 0) {                 /* PAD-1793: "play one game with PAD's modes off" */
+        say("stock once: %s was there - this run of the game is the stock game, nothing is hooked; "
+            "PAD's modes are back at the next start", STOCK_ONCE);
+        return;                                    /* pad-rec.so (its own preload) still records the games */
     }
     cr_arm();                                      /* PAD-1788: crash records, game starts and hangs */
     say("port %s: %s %s, %d sites, %d shots", port.path, port.game, port.version, port.n_site, port.n_shot);

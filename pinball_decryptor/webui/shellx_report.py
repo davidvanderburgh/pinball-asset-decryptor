@@ -53,7 +53,7 @@ import time
 import urllib.error
 
 from .. import __version__
-from ..core import config, lineage, problem_report
+from ..core import config, lineage, problem_report, report_machine
 from .rpc import RpcError, rpc
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,12 @@ class ReportMixin:
         # answers being put together, per report id: {"files", "busy",
         # "error"}
         self._rep_replies = {}
+        # PAD-1795: the machine's logs (core/report_machine.py): which
+        # machine, whether it answers, whether they go, the zip once read
+        self._rep_m = {"address": "", "state": "none", "include": False,
+                       "busy": "", "error": "", "bundle": None, "kept": None,
+                       "looked": 0.0, "gen": 0}
+        self._rep_m_sending = False
         self._publish_report()
         # the notice, once the window has published its own first state
         # (a banner set during the services' construction is overwritten)
@@ -94,6 +100,9 @@ class ReportMixin:
                 and not os.environ.get("PAD_REPORTS_URL")):
             self._report_check_status()
             self._report_tick_later()
+            # PAD-1795: machine logs that had not gone when the app closed
+            if report_machine.waiting(self._rep_cache):
+                self._report_machine_retry_later(15)
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -137,7 +146,8 @@ class ReportMixin:
             "mine": self._report_mine_view(),
             "checking": self._rep_checking,
             "checked_at": float(self._rep_cache.get("checked_at") or 0),
-            "replies": self._report_replies_view()})
+            "replies": self._report_replies_view(),
+            "machine": self._report_machine_view()})
 
     def _save_report_settings(self, **changes):
         self._rep_settings.update(changes)
@@ -234,7 +244,7 @@ class ReportMixin:
                 "hide_paths": bool(hide_paths),
                 "paths": self._report_paths(),
                 "picture": self._rep_picture, "at": time.time(),
-                "kind": kind}
+                "kind": kind, **self._report_machine_part()}
 
     def _report_entry(self, rid):
         for m in self._rep_cache.get("mine") or ():
@@ -258,6 +268,8 @@ class ReportMixin:
         age = time.time() - float(self._rep_cache.get("checked_at") or 0)
         if age > problem_report.BOARD_STATUS_AFTER:
             self._report_check_status()
+        # PAD-1795: does the machine answer?  Its logs are ticked when it does
+        self.report_machine_look()
         facts = self._report_facts()
         # the table under the form follows the box too (PAD-929): the
         # same redaction the record gets when it is ticked
@@ -396,6 +408,9 @@ class ReportMixin:
             problem_report.validate(report)
         except ValueError as e:
             raise RpcError(str(e))
+        if self._rep_m["include"] and self._rep_m["busy"]:
+            raise RpcError("The machine's logs are still being collected. "
+                           "Wait a moment, or untick them to send without.")
         if about:
             return self._report_follow_up(about, report, hide_paths)
         self._save_report_settings(name=report["name"],
@@ -477,18 +492,22 @@ class ReportMixin:
                     "the report as a file and attach it to a message "
                     "instead.", True)
                 return
-            self.ctx.loop.post(self._report_followed, rid)
+            self.ctx.loop.post(self._report_followed, rid, report)
         threading.Thread(target=_run, daemon=True,
                          name="pad-problem-follow-up").start()
         return {"sent": True}
 
-    def _report_followed(self, rid):
+    def _report_followed(self, rid, report=None):
         self._rep_busy = False
         self._rep_picture = None
+        report = report or {}
         m = self._report_entry(rid) or {}
         self._rep_last = {"ok": True, "id": rid, "follow_up": True,
                           "title": m.get("title") or "",
                           "ticket": m.get("ticket") or ""}
+        if report.get("machine_bundle"):
+            self._rep_last["machine"] = True
+        self._report_machine_queue(rid, report)
         # a follow-up that answers a question is that answer
         self._rep_replies.pop(rid, None)
         problem_report.note_follow_up_sent(self._rep_cache, rid)
@@ -501,8 +520,11 @@ class ReportMixin:
         self._rep_busy = False
         self._rep_picture = None
         self._rep_last = {"ok": True, "id": str(out.get("id") or "")}
+        if report.get("machine_bundle"):
+            self._rep_last["machine"] = True
         if out.get("id"):
             problem_report.remember(self._rep_cache, report, out)
+            self._report_machine_queue(out["id"], report)
             problem_report.save_cache(self._rep_path, self._rep_cache)
         self._publish_report()
         self.toast("Report sent. Thank you.", "success")
@@ -809,3 +831,185 @@ class ReportMixin:
         self.toast(message, "warning")
         if closed:
             self._report_check_status()
+
+    # ------------------------------------------------ the machine's logs
+    # PAD-1795: Include my machine's logs.  The zip is read when the box is
+    # ticked, so the window shows what is in it and its size before Send;
+    # it goes onto the report as its own message once the service takes it
+    # (core/report_machine.py).
+    #: how often a zip that could not go yet is tried again
+    MACHINE_RETRY_S = 120
+
+    def _report_machine_view(self):
+        st = getattr(self, "_rep_m", None)
+        if st is None:
+            return None
+        b = st["bundle"]
+        return {"machines": [{"address": m["address"], "label": m["label"]}
+                             for m in report_machine.machines()],
+                "address": st["address"], "state": st["state"],
+                "include": st["include"], "busy": st["busy"],
+                "error": st["error"], "kept": st["kept"],
+                "bundle": ({k: b[k] for k in ("kb", "contents", "cuts",
+                                              "source", "label")}
+                           if b else None),
+                "waiting": len(report_machine.waiting(self._rep_cache))}
+
+    def _report_machine_part(self):
+        """What the machine adds to a record: nothing unless ticked and
+        read."""
+        st = getattr(self, "_rep_m", None)
+        if not st or not st["include"] or not st["bundle"]:
+            return {}
+        b = st["bundle"]
+        return {"machine_bundle": b, "machine_zip": b["data"],
+                "machine_logs": report_machine.describe(b)}
+
+    def _report_machine_label(self, address):
+        return next((m["label"] for m in report_machine.machines()
+                     if m["address"] == address), address)
+
+    @rpc
+    def report_machine_look(self, address="", again=False):
+        """Ask the machine (the one picked, else the first known) whether it
+        answers, off the loop: answering, its logs are ticked and read;
+        not, what this computer holds of it is offered instead."""
+        st = self._rep_m
+        known = [m["address"] for m in report_machine.machines()]
+        address = address or st["address"] or (known[0] if known else "")
+        if not address:
+            st.update(state="none")
+            self._publish_report()
+            return False
+        same = address == st["address"]
+        if same and not again and st["state"] in ("looking", "on", "off") \
+                and time.time() - st["looked"] < 120:
+            return True
+        st["gen"] += 1
+        gen = st["gen"]
+        st.update(address=address, state="looking", include=False, busy="",
+                  error="", bundle=None, kept=None, looked=time.time())
+        self._publish_report()
+
+        def _run():
+            ok = report_machine.answers(address)
+            kept = None if ok else report_machine.kept_summary(address)
+            self.ctx.loop.post(self._report_machine_answered, gen, ok, kept)
+        threading.Thread(target=_run, daemon=True,
+                         name="pad-report-machine-look").start()
+        return True
+
+    def _report_machine_answered(self, gen, ok, kept):
+        st = self._rep_m
+        if gen != st["gen"]:
+            return
+        st.update(state="on" if ok else "off", kept=kept)
+        if ok:
+            self.report_machine_include(True)
+        else:
+            self._publish_report()
+
+    @rpc
+    def report_machine_include(self, on=True):
+        """Tick or untick the machine's logs; ticked, they are read now (from
+        the machine when it answers, else from this computer's copy)."""
+        st = self._rep_m
+        st["include"] = bool(on)
+        st["error"] = ""
+        if not on or st["bundle"] or st["busy"] or st["state"] not in ("on", "off"):
+            self._publish_report()
+            return True
+        st["gen"] += 1
+        gen = st["gen"]
+        address, online = st["address"], st["state"] == "on"
+        label = self._report_machine_label(address)
+        st["busy"] = ("Collecting the logs from %s…" % label if online
+                      else "Reading what this computer kept of %s…" % label)
+        self._publish_report()
+
+        def _run():
+            bundle, error = None, ""
+            try:
+                if online:
+                    from ..core import remote_send
+                    m = remote_send.connect(address, look=False)
+                    try:
+                        bundle = report_machine.gather(m, label)
+                    finally:
+                        m.close()
+                else:
+                    bundle = report_machine.gather_kept(address, label)
+                    if bundle is None:
+                        error = "This computer holds nothing of that machine yet."
+            except Exception as e:                      # noqa: BLE001 - said in the window
+                log.info("report: machine logs not read: %s", e)
+                error = "Couldn't collect the machine's logs: %s" % e
+            self.ctx.loop.post(self._report_machine_read, gen, bundle, error)
+        threading.Thread(target=_run, daemon=True,
+                         name="pad-report-machine").start()
+        return True
+
+    def _report_machine_read(self, gen, bundle, error):
+        st = self._rep_m
+        if gen != st["gen"]:
+            return
+        st.update(busy="", bundle=bundle, error=error)
+        if error:
+            st["include"] = False
+        self._publish_report()
+
+    def _report_machine_queue(self, rid, report):
+        """The report went: its machine logs wait for the service to take
+        them, and are tried now.  The window starts afresh next time."""
+        b = report.get("machine_bundle")
+        if not b or not rid:
+            return
+        report_machine.queue(self._rep_cache, self._rep_path, rid, b)
+        problem_report.save_cache(self._rep_path, self._rep_cache)
+        st = self._rep_m
+        st["gen"] += 1
+        st.update(state="none", include=False, bundle=None, busy="",
+                  looked=0.0)
+        self._report_machine_send()
+
+    def _report_machine_retry_later(self, seconds=None):
+        s = seconds if seconds is not None else float(
+            os.environ.get("PAD_REPORT_MACHINE_RETRY_S") or self.MACHINE_RETRY_S)
+        self.ctx.loop.after(int(s * 1000), self._report_machine_send)
+
+    def _report_machine_send(self):
+        """Try every machine-logs zip still waiting, off the loop."""
+        url = self._report_url()
+        if not url or self._rep_m_sending \
+                or not report_machine.waiting(self._rep_cache):
+            return False
+        self._rep_m_sending = True
+        mine = {"machine_logs": report_machine.waiting(self._rep_cache)}
+        key = config.REPORTS_APP_KEY
+        path = self._rep_path
+
+        def _run():
+            try:
+                res = report_machine.send_waiting(mine, path, url, key)
+            except Exception as e:                      # noqa: BLE001
+                log.info("report: machine logs not sent: %s", e)
+                res = []
+            self.ctx.loop.post(self._report_machine_sent, res)
+        threading.Thread(target=_run, daemon=True,
+                         name="pad-report-machine-send").start()
+        return True
+
+    def _report_machine_sent(self, res):
+        self._rep_m_sending = False
+        waiting = self._rep_cache.setdefault("machine_logs", {})
+        for rid, said in res:
+            if said != "wait":
+                waiting.pop(rid, None)
+            if said == "sent":
+                log.info("report %s: the machine's logs went onto it", rid)
+        problem_report.save_cache(self._rep_path, self._rep_cache)
+        self._publish_report()
+        if any(said == "sent" for _, said in res):
+            self.toast("Your machine's logs went onto your report.", "success")
+        if waiting:
+            self._report_machine_retry_later()

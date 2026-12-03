@@ -148,7 +148,7 @@ function Rows({ s, menu }) {
       : menu.shared && menu.sub_room
       ? `More settings than the ${menu.sub_room} the pages under Special Settings hold, so they share two rows: More Settings picks one and the row under it shows it. The card keeps each one's value.`
       : html`This game has ${menu.spare} spare row${menu.spare === 1 ? "" : "s"} for
-      the app's settings${menu.shared ? "; there are more settings than that, so they share two: More Settings picks one and the row under it shows it. The card keeps each one's value." : "."}`}</p>` : null}
+      the app's settings.${menu.shared ? " There are more settings than that, so they share two rows. More Settings picks one and the row under it shows it. The card keeps each one's value." : ""}`}</p>` : null}
   <//>`;
 }
 
@@ -622,7 +622,7 @@ function MenuMap({ lay, onOpen }) {
           title=${hist.redo.length ? "Redo the change you undid (Ctrl+Y)" : "Nothing to redo"}>↷ Redo<//>
         <${Button} size="sm" onClick=${() => call("svcmenu.save_layout")}
           title="Save this layout to a file: the folders, where every setting sits, the names, the values, and which settings are used">Save layout…<//>
-        <${Button} size="sm" onClick=${() => { remember(); call("svcmenu.load_layout"); }}
+        <${Button} size="sm" onClick=${() => { const st = snap(); call("svcmenu.load_layout").then((ok) => ok && setHist((h) => ({ undo: [...h.undo.slice(-49), st], redo: [] }))); }}
           title="Load a layout saved before (from this project or another). Settings this project does not have are skipped.">Load layout…<//>
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-hero")}
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
@@ -685,7 +685,7 @@ function MenuMap({ lay, onOpen }) {
           onEdit=${(on) => setEdit(on ? "page:" + p.id : null)}
           onSave=${(v) => save(home, machine, pages.map((q) => (q.id === p.id ? { ...q, name: v || q.name } : q)), null)} />
         <span class="small mm-count">${count(p.keys)}/${most}</span>
-        <button type="button" class="mm-x" title="Remove this folder (and the folders in it): its settings go back to the pool"
+        <button type="button" class="mm-x" title="Remove this folder (and the folders in it): its settings go back to the Settings panel"
           onClick=${(e) => { e.stopPropagation(); removeFolder(p.id); }}>×</button>
       </div>`)}
       ${tiles.map((t) => tileEl(t.k, t.to, { left: tileX + "px", top: t.y + "px", width: MAP.tW + "px" },

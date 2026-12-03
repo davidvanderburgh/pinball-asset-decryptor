@@ -409,36 +409,45 @@ class ServiceMenuTab(TabService):
         rows = {x["key"]: x for x in (self.get("settings") or [])}
         known = set(rows)
 
+        def listed(v):                                  # PR #62 review: a hand-edited file's odd values skipped
+            return [k for k in v if isinstance(k, str)] if isinstance(v, list) else []
+
         def keys_of(v):
-            return [k for k in (v or []) if isinstance(k, str) and k in known]
-        mentioned = set()
-        for k in list(st.get("home") or []) + list(st.get("machine") or []):
-            mentioned.add(k)
+            return [k for k in listed(v) if k in known]
+        mentioned = set(listed(st.get("home")) + listed(st.get("machine")))
         pages = []
-        for pg in st.get("pages") or []:
+        for pg in st.get("pages") if isinstance(st.get("pages"), list) else []:
             if not isinstance(pg, dict):
                 continue
-            mentioned.update(k for k in pg.get("keys") or [] if isinstance(k, str))
+            mentioned.update(listed(pg.get("keys")))
             pages.append(dict({"name": SM._clean_name(pg.get("name"), SM.PAGE_NAME_MAX) or "New Folder",
                                "keys": keys_of(pg.get("keys")),
                                "under": pg.get("under") if pg.get("under") in SM.UNDER else "custom"},
                               **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)}))
+        ins = {p.get("id"): p.get("in") for p in pages}  # PR #62 review: as set_layout, a folder in a folder holds
+        if any(p.get("in") and ins.get(p["in"]) for p in pages):     # no folders
+            return None
         lay = self.get("layout") or {}
-        most = int(lay.get("rows_no_ed") or lay.get("rows_a_page") or 3)
+        off = set(listed(st.get("off")))
+        on = set(listed(st.get("on")))
+        ed = "edition" in on if "edition" in on | off else bool(rows.get("edition", {}).get("on"))
+        # PR #62 review: a folder's rows as the map counts them (EDITION in the menu or not)
+        most = int((lay.get("rows_ed") if ed else lay.get("rows_no_ed")) or lay.get("rows_a_page") or 2)
         home, machine = keys_of(st.get("home")), keys_of(st.get("machine"))
         if any(_counted(keys, lay) > most for keys in [home, machine] + [p["keys"] for p in pages]):
             return None
         data = SM.load(project)
         data["home"], data["machine"], data["pages"] = home, machine, pages
         names = st.get("names") if isinstance(st.get("names"), dict) else {}
-        data["names"] = {k: SM._clean_name(v, 40) for k, v in names.items() if k in known and SM._clean_name(v, 40)}
+        room = int(lay.get("name_max") or 16)           # PR #62 review: as set_name, the game's room for a name
+        data["names"] = {k: SM._clean_name(v, room) for k, v in names.items()
+                         if k in known and SM._clean_name(v, room)}
         values = st.get("values") if isinstance(st.get("values"), dict) else {}
         data["values"] = dict(data["values"], **{k: int(v) for k, v in values.items()
-                                                 if k in known and isinstance(v, int) and v >= 1})
+                                                 if k in known and isinstance(v, int) and not isinstance(v, bool)
+                                                 and v >= 1})
         self._save(project, data, what)
         # which settings are used: "off" lists those switched off (a saved file also says "on")
-        off = set(k for k in st.get("off") or [] if isinstance(k, str))
-        on = set(k for k in st.get("on") or [] if isinstance(k, str))
         for key, row in rows.items():
             want = (key in on) if key in on | off else None
             if want is None and "on" not in st:
@@ -504,9 +513,14 @@ class ServiceMenuTab(TabService):
         if not isinstance(st, dict) or st.get("kind") != self.LAYOUT_FILE_KIND:
             self.toast("That file is not a service menu layout.", "error")
             return False
-        skipped = self._apply_layout(project, st, "layout loaded from %s" % os.path.basename(path))
+        try:
+            skipped = self._apply_layout(project, st, "layout loaded from %s" % os.path.basename(path))
+        except Exception as e:                          # noqa: BLE001 - PR #62 review: a damaged file, told
+            self.toast("Could not load the layout: %s" % e, "error")
+            return False
         if skipped is None:
-            self.toast("That layout has a folder with more settings than this game's folders hold.", "error")
+            self.toast("That layout does not fit this game. A folder holds more settings than this game allows, "
+                       "or a folder inside a folder has folders of its own.", "error")
             return False
         self.toast("Loaded %s%s" % (os.path.basename(path), " (%d setting(s) this project does not have were skipped)"
                                     % skipped if skipped else ""), "success")

@@ -103,3 +103,32 @@ def test_the_map_has_the_buttons_and_keys():
     for bit in ("↶ Undo", "↷ Redo", "Save layout…", "Load layout…", 'call("svcmenu.apply_layout", st)',
                 'k === "z" && !e.shiftKey', "remember();"):
         assert bit in js
+
+
+def test_a_damaged_or_too_deep_layout_is_refused_with_a_message(tmp_path):
+    """PR #62 review: a hand-edited file's odd values are skipped, never a crash; a folder in a folder in a folder is
+    refused as the map refuses it; a name gets the game's room (16 here), not 40."""
+    out = str(tmp_path / "menu.json")
+    p = _project(tmp_path, {})
+    switched = []
+    tab = _tab(p, {"open": out}, switched)
+    json.dump({"kind": "pad-service-menu-layout", "home": "handicap", "machine": 5,
+               "pages": [{"id": "a", "name": 7, "keys": 3}, "x"], "off": 9, "values": {"handicap": True},
+               "names": {"handicap": "A very long name for handicap"}}, open(out, "w", encoding="utf-8"))
+    assert tab.load_layout() is True and tab.said[-1][0] == "success"
+    got = SM.load(p)
+    assert got["home"] == [] and got["pages"][0]["keys"] == [] and got["values"] == {}
+    assert got["names"] == {"handicap": "A very long name"}
+    json.dump({"kind": "pad-service-menu-layout",
+               "pages": [{"id": "a", "name": "A", "keys": []}, {"id": "b", "name": "B", "keys": [], "in": "a"},
+                         {"id": "c", "name": "C", "keys": [], "in": "b"}]}, open(out, "w", encoding="utf-8"))
+    assert tab.load_layout() is False and tab.said[-1][0] == "error"
+    assert [x["id"] for x in SM.load(p)["pages"]] == ["a"]          # left as it was
+
+
+def test_load_layout_waits_for_the_file_before_its_undo_step():
+    """PR #62 review: Load layout's Undo step is kept only when a layout was loaded (not on Cancel)."""
+    src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
+               encoding="utf-8").read()
+    assert 'call("svcmenu.load_layout").then((ok) => ok &&' in src
+    assert 'remember(); call("svcmenu.load_layout")' not in src

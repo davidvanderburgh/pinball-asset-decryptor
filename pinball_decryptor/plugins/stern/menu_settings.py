@@ -2382,6 +2382,8 @@ def page_table_grow(table, writes, grow, at_va):
     for fo, _fva, size in getattr(table, "_loads", ())[:1]:
         for o in _movw_movt(raw, fo, fo + size, entries_va):
             out.update(_movw_movt_set(raw, o, at_va))
+    if not out:                                     # PR #62 review: a count raised over the old table would run
+        raise MenuSettingError("no reference to the page table to move")     # the menu off its end
     out[table._off(count_va)] = struct.pack("<I", total)
     return out, bytes(blob)
 

@@ -42,7 +42,7 @@ function Crumbs({ name }) {
 // ---------------------------------------------------------------- the tab itself: its pages, then the rest
 const SUB_DOES = {
   handicap: "Each player picks how hard their own game is, -3 to +3, at their first ball.",
-  coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's Alternative Modes.",
+  coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
   online: "Co-op with players on other machines, toward one shared goal.",
 };
 
@@ -198,7 +198,7 @@ function Machine({ s }) {
   const at = Math.min(sel, Math.max(rows.length - 1, 0));
   return html`<${Card} cls="po-opt" title="On the machine" extra=${html`<span class="chip sm">service menu</span>`}>
     ${rows.length ? html`<div class="po-svc" role="listbox" aria-label="The service menu's rows">
-      <div class="po-svc-ttl">CUSTOM CODE</div>
+      <div class="po-svc-ttl">SPECIAL SETTINGS</div>
       ${rows.map(([n, v], i) => html`<button type="button" key=${n} class=${cx("po-svc-r", i === at && "sel")}
           onClick=${() => setSel(i)}><span>${n}</span><span class="v">${v}</span></button>`)}
       <div class="po-svc-help">${rows[at][2]}</div>
@@ -285,7 +285,7 @@ function OnlinePage({ p }) {
     </div>
     <div class="po-col">
       <${Card} cls="po-opt" title="On the machine" extra=${html`<span class="chip sm">service menu</span>`}>
-        ${o.row ? html`<div class="po-svc"><div class="po-svc-ttl">CUSTOM CODE</div>
+        ${o.row ? html`<div class="po-svc"><div class="po-svc-ttl">SPECIAL SETTINGS</div>
           <div class="po-svc-r sel"><span>ONLINE CO-OP</span><span class="v">ON</span></div>
           <div class="po-svc-help">${o.help}</div></div>`
           : html`<p class="hint">Not in the service menu.</p>`}

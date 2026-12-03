@@ -638,3 +638,16 @@ def test_online_coop_placed_before_it_is_set_up_is_a_placeholder(tmp_path):
 
 def by_key(st, key):
     return next(x for x in st if x.key == key)
+
+
+def test_the_page_table_is_not_grown_without_its_references(monkeypatch):
+    """PR #62 review: a count raised over the old table would run the menu off its end, so no reference found to move
+    is a refusal (the Write then leaves the rows sharing as before)."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    st, writes, _cat, _refused = MS.plan_many(t, _rows() + [E._BootShowMenu(_log).wanted()])
+    grow = MS.page_grow_of(st)
+    monkeypatch.setattr(MS, "_movw_movt", lambda *a, **k: [])
+    with pytest.raises(MS.MenuSettingError):
+        MS.page_table_grow(t, writes, grow, 0x6ff000)
+

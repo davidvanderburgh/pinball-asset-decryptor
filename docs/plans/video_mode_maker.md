@@ -320,6 +320,11 @@ Now, while a video mode is lit there, the game's rules do not hear that scoop sh
 and its play begins at once. Whatever the game had lit at the scoop stays lit and is awarded on the next ball there.
 A port says which bits of the rules' shot are the scoop (`value scoop_shot_lo` / `scoop_shot_hi`; Godzilla LE and Pro:
 hi 0x20). A port without them behaves as before.
+PAD-1844 gave the same values to the other titles whose rules hear the scoop as a shot: Avengers LE, Deadpool,
+Dungeons & Dragons, John Wick, King Kong, Mandalorian, Sword of Rage and Venom. Each bit was read on the rig and is
+sent by the scoop alone, so no other shot goes unheard while a mode is lit. Sword of Rage's castle shares one bit with
+a drop target, so that bit (`scoop_shot_also_lo`) is taken off only a shot that also carries the castle's own bit.
+The older Spike 2 titles' rules have no per-shot handler to filter, so their own scoop awards still come first.
 
 **Ready at the scoop (PAD-1831).** While a video mode is lit, its pictures are read from the card in the background
 (`pm_gfx_preload`) and sent to the GPU a little each frame. So the ball in the scoop starts the play at once, instead

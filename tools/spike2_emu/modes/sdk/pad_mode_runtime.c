@@ -7222,12 +7222,17 @@ static int lit_takes_scoop(void);            /* PAD-1822: the scoop section */
  * there, the battle rule and every rule the port names (block_rule_<n>) are shown that shot without the scoop's bits
  * (`value scoop_shot_lo` / `scoop_shot_hi`), as PAD-347 does while a mode blocks: the ball settles with nothing of the
  * game's waiting for it, is held for the lit mode, and its play begins. Whatever the game had lit at the scoop stays
- * lit, for the next ball there after the play. A port without the values is as before: the game's award first. */
+ * lit, for the next ball there after the play. A port without the values is as before: the game's award first.
+ * PAD-1844: a scoop's shot may also carry a bit other shots send as well (Sword of Rage's castle VUK 0x20080000: its
+ * left 1-bank drop target sends 0x20000008). The port names that bit apart (`value scoop_shot_also_lo` / `_hi`): it is
+ * taken off a shot that carries the scoop's own bits, and left on every other shot while the mode is lit. */
 static int scoop_shot_ours(pm_reg *r)
 {
     static unsigned long said_at;
     unsigned lo = (unsigned)pm_port_value("scoop_shot_lo", 0), hi = (unsigned)pm_port_value("scoop_shot_hi", 0);
     if (!(lo | hi) || !(r[2] & lo || r[3] & hi) || !pm_in_game() || !lit_takes_scoop()) return 0;
+    lo |= (unsigned)pm_port_value("scoop_shot_also_lo", 0);
+    hi |= (unsigned)pm_port_value("scoop_shot_also_hi", 0);
     if (!said_at || pm_ms() - said_at > 1000ul)      /* every rule hears the one shot: one line for it */
         say("scoop: the game's rules did not hear the scoop shot - a video mode is lit there and takes this ball (an "
             "award of the game's lit at the scoop stays lit for the next one)");

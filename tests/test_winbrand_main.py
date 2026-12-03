@@ -54,3 +54,9 @@ def test_a_real_window_takes_and_drops_the_pin_properties():
         assert winbrand.unbrand_main(win) is True
     finally:
         root.destroy()
+
+
+def test_the_checkout_chooser_joins_the_same_taskbar_group():
+    import pathlib
+    src = pathlib.Path(winbrand.__file__).parents[1] / "worktree_picker.py"
+    assert '"%s"' % winbrand.APP in src.read_text(encoding="utf-8")

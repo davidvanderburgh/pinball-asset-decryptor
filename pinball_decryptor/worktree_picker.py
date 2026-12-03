@@ -508,6 +508,16 @@ def _choose_main():
     stdout (``{"choice": <row index or null>}``)."""
     labels = json.loads(sys.stdin.buffer.read().decode("utf-8"))["labels"]
     import webview
+    if sys.platform == "win32":
+        # on the app's taskbar button, not a pythonw.exe one of its own: a
+        # taskbar pin of a source checkout opens this first (PAD-1878).
+        # winbrand.APP; this runs as a script, without the package.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "PinballAssetDecryptor.App")
+        except Exception:                               # noqa: BLE001
+            pass
 
     chosen = []
     holder = []

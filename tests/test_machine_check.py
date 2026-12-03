@@ -257,6 +257,47 @@ def test_attract_recordings_are_not_games():
         "Checked 2 recorded games, 1 with PAD's modes on and 1 without.")
 
 
+def test_the_ball_trough_coil_is_found_by_its_name():
+    def pairs(*coils):
+        names = {'coil': {(3, i): n for i, n in enumerate(coils)}, 'switch': {(3, 0): 'Shooter Lane'}}
+        return [p[1] for p in C.eject_pairs(names)]
+    # every Spike 2 title names it just TROUGH (the sweep found the rule matched none of them)
+    assert pairs('TROUGH', 'LOW P/F TROUGH', 'TROUGH LOCK') == ['TROUGH']
+    assert pairs('Trough Eject', 'Ball Trough Release') == ['Trough Eject', 'Ball Trough Release']
+    # Guardians: Groot's own trough sends no ball to the shooter lane
+    assert pairs('TROUGH', 'GROOT-TROUGH EJECT') == ['TROUGH']
+
+
+def test_trough_pulses_outside_play_or_with_a_ball_waiting_are_not_judged():
+    # a game that started, then the trough pulsed again and again with the ball already in the shooter lane
+    # (Beatles on the rig), and pulses before the game started (power-on): no eject finding
+    def pulsing(i, before=False):
+        name, blob = game(i, ejects=1)
+        t = 200000
+        if before:
+            blob = blob.replace(rec(1000, F.MARK, 1, i, 1796000000 + i * 1000, 0),
+                                rec(500, F.COIL, 3, 0, 1 | 40 << 8, 30) + rec(900, F.COIL, 3, 0, 1 | 40 << 8, 30) +
+                                rec(1000, F.MARK, 1, i, 1796000000 + i * 1000, 0), 1)
+        blob += rec(t, F.SWITCH, 3, 0, 0)                     # a ball rolls back into the lane and stays
+        for k in range(5):
+            blob += rec(t + 1000 + k * 6000, F.COIL, 3, 0, 1 | 40 << 8, 30)
+        return name, blob
+    assert 'eject' not in rules(ev_of([pulsing(i) for i in range(4)]))
+    assert 'eject' not in rules(ev_of([pulsing(i, before=True) for i in range(4)]))
+
+
+def test_an_emulator_counts_only_long_calls():
+    # D&D on a busy rig: one 126 ms call, another sample with three 18-41 ms ones
+    ev = ev_of([], files=health(tops=(126076, 41524, 31500)))
+    assert rules(ev) == ['mode-slow']
+    ev.emulated = True
+    assert rules(ev) == []
+    assert any('emulator' in t for t in C.skipped(ev))
+    ev = ev_of([], files=health(tops=(900, 7999800, 900)))    # the planted 8 s hang in a mode's tick
+    ev.emulated = True
+    assert rules(ev) == ['mode-slow']
+
+
 def test_one_slow_call_at_a_busy_moment_is_not_a_slow_mode():
     # the library sweep: one 18 ms call as a clean Godzilla game started, on a busy emulator
     assert rules(ev_of([], files=health(tops=(2072, 18289, 1176)))) == []

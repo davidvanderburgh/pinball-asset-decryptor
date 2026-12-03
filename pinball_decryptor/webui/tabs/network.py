@@ -1238,7 +1238,8 @@ class NetworkTab(TabService):
                     if not r or not r.get('root') or not r.get('distro'):
                         raise machine_check.CheckError('That emulator rig has stopped.')
                     ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], r['root']),
-                                                         source='emulator rig %d' % slot, names_for=names_for)
+                                                         source='emulator rig %d' % slot, names_for=names_for,
+                                                         emulated=True)
                 else:
                     from ...core import machine_history, remote_send
                     mid = machine_history.id_for_address(address)

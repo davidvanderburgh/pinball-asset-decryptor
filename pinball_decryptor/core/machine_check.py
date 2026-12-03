@@ -63,6 +63,7 @@ EJECT_MISSES = 2
 SLOW_MAX_US = 16000            # a call this long, in 2+ of the 10 s samples (one alone: a busy moment, PAD-1793 sweep)
 SLOW_SPIKES = 2
 SLOW_ONCE_US = 50000           # or once this long: three frames, a stutter a player sees
+EMU_SLOW_US = 500000           # on an emulator rig (slower, shared with other rigs): only a call this long counts
 SLOW_OVER_SHARE = 0.05
 #: a mode keeps memory when what it keeps grows by this much over the samples
 HEAP_GROWS = 4 << 20
@@ -113,6 +114,7 @@ class Evidence:
     source: str = ''                                   # in words: where it came from
     shift: int = 0                                     # seconds to add to the machine's clock for this PC's
     note: str = ''                                     # what could not be read, in words
+    emulated: bool = False                             # from an emulator rig: its timings are not the machine's
 
 
 @dataclass
@@ -246,7 +248,7 @@ def _with_names(ev, names_for):
 DUMP_PARTS = ('pad_history', 'pad_crashes', 'pad_health', 'pad_health.1')
 
 
-def evidence_from_dir(root, source='', names_for=None):
+def evidence_from_dir(root, source='', names_for=None, emulated=False):
     """:class:`Evidence` from a folder holding a card's ``dump/`` (an emulator rig's root, or an unpacked logs zip)."""
     files = {}
     dump = os.path.join(root, 'dump')
@@ -264,7 +266,9 @@ def evidence_from_dir(root, source='', names_for=None):
     if os.path.isfile(rp):
         with open(rp, 'rb') as f:
             files['report.txt'] = f.read()
-    return _with_names(evidence_from_files(files, source=source), names_for)
+    ev = _with_names(evidence_from_files(files, source=source), names_for)
+    ev.emulated = emulated
+    return ev
 
 
 #: the crash records, hangs and health numbers in one tar (the history comes by core/machine_history.py's collect)
@@ -631,7 +635,11 @@ def rule_mode_cost(ev):
         # "mode" is the runtime's own name for the card's whole set of PAD modes
         many = name == 'mode'
         who = "PAD's modes" if many else 'the mode %s' % name
-        if calls and (spikes >= SLOW_SPIKES or top >= SLOW_ONCE_US or over >= max(5, calls * SLOW_OVER_SHARE)):
+        if ev.emulated:
+            slow = top >= EMU_SLOW_US
+        else:
+            slow = spikes >= SLOW_SPIKES or top >= SLOW_ONCE_US or over >= max(5, calls * SLOW_OVER_SHARE)
+        if calls and slow:
             out.append(Finding('mode-slow', OURS, LOOK, '%s %s slow' % (_cap(who), 'are' if many else 'is'),
                                'The longest call took %.1f ms, and %s of %s took over 2 ms.' % (
                                    top / 1000.0, _plural(over, 'call'), '{:,}'.format(calls)),
@@ -848,13 +856,14 @@ FOLLOW_TABLE: dict = {}
 
 def eject_pairs(names, title=''):
     """``[(coil key, coil name, {switch keys}, what)]``: coils that put a ball somewhere a switch sees it. Read from the
-    names: a trough coil (its name says trough and eject, release or kick) is followed by the shooter lane switch."""
+    names: the ball trough's coil is followed by the shooter lane switch. Its name starts with "trough": just
+    "TROUGH" on every Spike 2 title, or "Trough Eject" and the like; not another trough's ("GROOT-TROUGH EJECT")."""
     coils = names.get('coil', {})
     sws = names.get('switch', {})
     pairs = []
     shooter = {k for k, n in sws.items() if re.search(r'shooter', n, re.I)}
     for key, n in coils.items():
-        if re.search(r'trough', n, re.I) and re.search(r'eject|release|kick|feed', n, re.I) and shooter:
+        if shooter and re.match(r'\s*(ball\s+)?trough\b(\s*$|.*(eject|release|kick|feed))', n, re.I):
             pairs.append((key, n, shooter, 'the shooter lane'))
     for prefix, rows in FOLLOW_TABLE.items():
         if title.startswith(prefix):
@@ -877,15 +886,33 @@ def rule_ejects(ev):
         missed = []                       # (game, ms)
         fires = 0
         for g in ev.games:
+            # only in a game the runtime marked: at power-on and in attract the game pulses the trough with no
+            # ball to send (the rig sweep), and a stock game marks nothing to tell its play from attract
+            if not g.played or not g.runtime:
+                continue
             evs = [e for se in g.sessions for e in se.events]
-            fire_ms = [e.ms for e in evs if e.kind == fr.COIL and (e.node, e.id) == ck and e.a & 0xff in (1, 2)]
-            # a close of the follow switch: the edge to its closed level
             pols = _polarities(g)
-            closes = [e.ms for e in evs if e.kind == fr.SWITCH and (e.node, e.id) in follow
-                      and fr.switch_closed(e.a & 1, pols.get((e.node, e.id), 0))]
-            held = any(d.get('closed_end') and not d['edges'] for k, d in switch_life(g).items() if k in follow)
+            life = switch_life(g)
+            held = any(d.get('closed_end') and not d['edges'] for k, d in life.items() if k in follow)
             if held:
                 continue                  # a ball sits on the switch all game: the stuck-switch rule says so
+            # the fires judged: in play, with the shooter lane empty (a ball already there can't arrive again;
+            # Beatles pulses the trough every 6 s while the ball sits in the lane)
+            closed = {k: bool(life.get(k, {}).get('closed_start')) for k in follow}
+            playing = False
+            fire_ms, closes = [], []
+            for e in evs:
+                if e.kind == fr.MARK and e.node == fr.MARK_GAME_START:
+                    playing = True
+                elif e.kind == fr.MARK and e.node == fr.MARK_GAME_OVER:
+                    playing = False
+                elif e.kind == fr.SWITCH and (e.node, e.id) in follow:
+                    closed[(e.node, e.id)] = c = fr.switch_closed(e.a & 1, pols.get((e.node, e.id), 0))
+                    if c:
+                        closes.append(e.ms)
+                elif (e.kind == fr.COIL and (e.node, e.id) == ck and e.a & 0xff in (1, 2) and playing
+                      and not any(closed.values())):
+                    fire_ms.append(e.ms)
             for i, ms in enumerate(fire_ms):
                 fires += 1
                 nxt = fire_ms[i + 1] if i + 1 < len(fire_ms) else ms + EJECT_FOLLOW_MS
@@ -991,6 +1018,9 @@ def skipped(ev):
                    "computer has no switch names for this game yet. Start it once on the emulator to get them.")
     if not ev.health:
         out.append('Heat, memory and each mode\'s cost need the health numbers, which only a logs zip carries.')
+    elif ev.emulated:
+        out.append("Short slow calls of PAD's modes: an emulator runs slower than the machine, so only a call of "
+                   "half a second or more is counted.")
     return out
 
 

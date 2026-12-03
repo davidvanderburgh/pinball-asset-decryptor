@@ -535,6 +535,9 @@ def run_native(ctx, server, host):
         title = ctx.app.root.title() or APP_TITLE
     except Exception:                                   # noqa: BLE001
         title = host._pending_title or APP_TITLE
+    # a taskbar button of PAD's own, not pythonw.exe's (PAD-1878)
+    from . import winbrand
+    winbrand.name_process()
     win = webview.create_window(
         title, url_for(ctx, server), width=width, height=height,
         x=x, y=y, min_size=MIN_SIZE, background_color="#15171A",
@@ -548,7 +551,12 @@ def run_native(ctx, server, host):
     ctx.dialogs.native_file_dialog = host.native_file_dialog
     closing_done = threading.Event()
 
+    def _on_shown():
+        # what a taskbar pin of this window pins: PAD, not Python (PAD-1878)
+        winbrand.brand_main(win)
+
     def _on_closing():
+        winbrand.unbrand_main(win)
         if not closing_done.is_set():
             _close_app(ctx)
             closing_done.set()
@@ -635,6 +643,7 @@ def run_native(ctx, server, host):
 
     win.events.loaded += _on_loaded
     win.events.shown += host._on_shown
+    win.events.shown += _on_shown
     win.events.closing += _on_closing
     win.events.maximized += _on_maximized
     win.events.restored += _on_restored

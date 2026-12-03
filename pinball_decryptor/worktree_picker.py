@@ -407,8 +407,15 @@ def _ask(root, others):
               "window to choose in; starting this checkout (%s)." % root,
               file=sys.stderr)
         return root
+    # the chooser sits on this checkout's taskbar button (PAD-1878)
+    env = dict(os.environ)
+    try:
+        from .webui import winbrand
+        env[winbrand.ENV_APP_ID] = winbrand.app_id(root)
+    except Exception:                                   # noqa: BLE001
+        pass
     proc = subprocess.run(
-        [python, os.path.abspath(__file__), "--choose"],
+        [python, os.path.abspath(__file__), "--choose"], env=env,
         input=json.dumps({"labels": [text for _, text in rows]}).encode(
             "utf-8"),
         capture_output=True, creationflags=_CREATE_NO_WINDOW)
@@ -508,6 +515,16 @@ def _choose_main():
     stdout (``{"choice": <row index or null>}``)."""
     labels = json.loads(sys.stdin.buffer.read().decode("utf-8"))["labels"]
     import webview
+    group = os.environ.get("PAD_TASKBAR_ID")   # winbrand.ENV_APP_ID
+    if sys.platform == "win32" and group:
+        # on the app's taskbar button, not a pythonw.exe one of its own: a
+        # taskbar pin of a source checkout opens this first (PAD-1878)
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                group)
+        except Exception:                               # noqa: BLE001
+            pass
 
     chosen = []
     holder = []

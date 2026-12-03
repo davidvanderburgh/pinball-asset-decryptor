@@ -1,5 +1,7 @@
 # Build a Spike 2 card for a bigger SD card (grow the games partition)
 
+> **Status 2026-12-03:** merged to main on 2026-09-23 (`2366182f5`, "Feature expand-data-partition"); the Write tab's SD card size control ships. The "ready to merge" status below is history.
+
 ## What and why
 
 David, 2026-09-23, after PAD-176: *"it would be nice to be able to expand the

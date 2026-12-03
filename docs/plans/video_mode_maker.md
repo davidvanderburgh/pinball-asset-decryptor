@@ -1379,29 +1379,29 @@ Status is kept current here as tickets land.
 |---|---|---|---|---|
 | 0 | PAD-1654 | This plan, the format and its schema, the design language and mock-ups | - | released (v1.641.0) |
 | 1 | PAD-1655 | Spike 2: a mode draws moving pictures on the glass every frame (the risk of the epic; measures the Spike 2 budgets) | - | released (v1.645.0; its budgets are in section 5) |
-| 1 | PAD-1656 | Mode SDK: held buttons, mash and alternate rates; screen-game state | - | queued |
+| 1 | PAD-1656 | Mode SDK: held buttons, mash and alternate rates; screen-game state | - | released (v1.656.0) |
 | 1 | PAD-1657 | The engine: one C core, native and WebAssembly; the compiler from this format | PAD-1654 | released (v1.646.0) |
 | 1 | PAD-1658 | Pictures: sprite sheets, animations, backgrounds, atlases, the cost report | PAD-1654 | released (v1.643.0; Spike 2 card cost checked by PAD-1679, v1.644.0) |
 | 2 | PAD-1659 | In the app: play it at 60 fps with keyboard or gamepad | PAD-1657, 1658 | released (v1.647.0) |
 | 2 | PAD-1660 | Spike 2: a video mode plays inside a real game | PAD-1655, 1656, 1657, 1658 | released (v1.660.0) |
 | 3 | PAD-1661 | Editor: the stage, the layers and the inspector | PAD-1659 | released (v1.648.0) |
-| 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | on its branch |
-| 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | queued |
-| 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | queued |
-| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | done, waiting to ship (`pad1672_video_modes_every_spike2_title.md`) |
-| 3 | PAD-1673 | Spike 3 | PAD-1660 | queued |
-| 3 | PAD-1674 | JJP | PAD-1660 | done, waiting to ship (`pad1674_video_modes_on_jjp.md`) |
-| 3 | PAD-1675 | Spooky | PAD-1660 | done on its branch: every Unity title, Rick and Morty (P-ROC) and Looney Tunes (Godot) play, proven; pinHeck and Alice Cooper cannot (`pad1675_video_modes_on_spooky.md`) |
-| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | done (the dots renderer, the app's Dots view, Medieval Madness) |
-| 3 | PAD-1695 | The other CGC remakes | PAD-1676 | done, waiting to ship: Attack From Mars, Monster Bash, Cactus Canyon (`pad1695_cgc_video_modes_other_remakes.md`) |
-| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | done, waiting to ship: every title plays and pays in the emulator; Alice is a wall (`video_mode_other_makers.md`) |
-| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | done, waiting to ship |
-| 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | queued |
-| 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | done, waiting to ship (format 3) |
-| 4 | PAD-1666 | HUD and feel | PAD-1661 | done, waiting to ship (format 4) |
-| 5 | PAD-1665 | Rule cards | PAD-1662, 1663 | queued |
-| 5 | PAD-1670 | Starter games, guide page, limits page | PAD-1662, 1663, 1664, 1666, 1667, 1668 | queued |
-| 6 | PAD-1671 | The professional finish pass | PAD-1665, 1669, 1670 | done, waiting to ship (the checklist, each line proven, is section 9) |
+| 3 | PAD-1667 | Sound: music per phase, effects on events | PAD-1659 | released (v1.649.0) |
+| 3 | PAD-1668 | In the pinball game: how it starts, what it pays | PAD-1660 | released (v1.662.0) |
+| 3 | PAD-1669 | Try it on the emulator; the app-machine match check | PAD-1659, 1660 | released (v1.670.0) |
+| 3 | PAD-1672 | Every Spike 2 title | PAD-1660 | released (v1.667.0) |
+| 3 | PAD-1673 | Spike 3 | PAD-1660 | released (v1.669.0) |
+| 3 | PAD-1674 | JJP | PAD-1660 | released (v1.663.0) |
+| 3 | PAD-1675 | Spooky | PAD-1660 | released (v1.664.0) |
+| 3 | PAD-1676 | Chicago Gaming remakes (dots) | PAD-1660 | released (v1.668.0) |
+| 3 | PAD-1695 | The other CGC remakes | PAD-1676 | released (v1.675.0) |
+| 3 | PAD-1677 | Spike 1, American, Dutch, Pinball Brothers, Barrels of Fun | PAD-1660 | released (v1.672.0) |
+| 4 | PAD-1662 | Game kinds 1: chase, thrust, aim, boss; and from the survey defend, catch, runner, lander, route; the phase picker and the kinds' inspector pages | PAD-1661 | released (v1.653.0) |
+| 4 | PAD-1663 | Game kinds 2: mash, alternate, tug, rhythm, sequence, dodge, shield; and from the survey timing, pick | PAD-1661 | released (v1.651.0) |
+| 4 | PAD-1664 | Editor: storyboard, cutscenes, timeline with keyframes | PAD-1661 | released (v1.650.0) |
+| 4 | PAD-1666 | HUD and feel | PAD-1661 | released (v1.652.0) |
+| 5 | PAD-1665 | Rule cards | PAD-1662, 1663 | released (v1.655.0) |
+| 5 | PAD-1670 | Starter games, guide page, limits page | PAD-1662, 1663, 1664, 1666, 1667, 1668 | released (v1.669.2) |
+| 6 | PAD-1671 | The professional finish pass | PAD-1665, 1669, 1670 | released (v1.677.0) |
 
 Format changes: a ticket that needs a field this format lacks adds it in its own
 branch with a format bump, a migration, a frozen fixture and its rows in section 3, in

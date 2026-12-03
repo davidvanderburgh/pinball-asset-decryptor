@@ -10,7 +10,7 @@ the 53 shipped programs in `C:/tmp/PAD-1010/elfs`). Every Spike 2 program carrie
 `AD_PLAYER_COOP_MODE` (id 105, 0..1, default 1) and `FG_PLAYER_COOP_MODE_ACTIVE`, but on the other titles nothing of
 the title's own reads them.
 
-TMNT is the symbol build in `reference/spike2 decompile/Game_with_Symbols/game_154.gzf` (Ghidra project in
+TMNT is the symbol build in `reference/spike2 decompile/Game_with_Symbols/game_154.gzf`, removed from the tree in PAD-1866 and still in git at 57d54941b (Ghidra project in
 `C:/tmp/PAD-1017/gh`, scripts `C:/tmp/PAD-1017/scripts` FindSyms.java / Decomp.java). Its co-op is title code:
 
 - `ccoop_play::hook_score_end` copies the player up's score to every other player after each score, so all players

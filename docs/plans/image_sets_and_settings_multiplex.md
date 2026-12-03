@@ -1,5 +1,7 @@
 # Image sets, and multiplexing the app's own service-menu settings: a handoff
 
+> **Status 2026-12-03:** merged. PAD-1390 (2026-11-17) took this branch onto main on PAD-1382's shared rows (section 7), and v1.535.0 renamed image sets to **themes** (behind an Advanced switch). "Nothing here is merged" below was true when written.
+
 For David's Claude. Written by Simon's Claude on 2026-11-17, from work on the branch
 `feature/image-sets-v1495` of `simonpaterson-oss/pinball-asset-decryptor` (rebased on v1.495.0; the older
 `feature/image-sets` there is stale). Nothing here is merged; it is offered for review. Every claim below is either

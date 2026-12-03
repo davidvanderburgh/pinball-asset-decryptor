@@ -32,7 +32,7 @@ have them? ... Would love to add lighting to stranger things or Munsters". David
 So once the game's own light table has lights on group 1, Stranger Things configures its node 2 board exactly as
 Godzilla configures its speaker board. Nothing lights them yet, so no 86 colour frames: that is the runtime's part.
 
-## How the lights are added (spkprobe.c, ST LE 1.13)
+## How the lights are added (the spkprobe.c prototype, ST LE 1.13; the shipped code is the runtime's addcab path below)
 
 - Light table: 24-byte records through ONE pointer variable in .data (0x7c7994, its value in the file); device table:
   48-byte records through another (0x7c74dc). lampmap._accessors already finds both.

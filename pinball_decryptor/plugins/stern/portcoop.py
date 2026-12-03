@@ -2,7 +2,7 @@
 
 daveyvandy: "Add Spike 2 co-op to games without it. Should work like games that do have co-op (like TMNT). Should
 have its own high score boards and share progress 2-4 players." Eight titles have co-op of their own (TMNT, Venom,
-Mandalorian, D&D, Jaws, Jurassic Park, King Kong, Bond 60th); on TMNT (the symbol build in reference/) it is title
+Mandalorian, D&D, Jaws, Jurassic Park, King Kong, Bond 60th); on TMNT (symbol build: git 57d54941b) it is title
 code: ccoop_play::hook_score_end copies the player up's score to the other players after every score, and some 70
 places in the title's rules (cepisodes::CopyForCoop, ...) copy their own per-player state across. Nothing of that is
 reusable on another title: every title keeps its progress in objects of its own, per player.

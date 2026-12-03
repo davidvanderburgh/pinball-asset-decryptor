@@ -1,5 +1,7 @@
 # PAD-273: emulate the CGC WPC remakes (and Cactus Canyon)
 
+> **Status 2026-12-03:** Monster Bash's Start is no longer blocked: it serves and plays on the rig since 2026-11-11 (`7741b4a0d`), and the remakes' video modes followed (v1.675.0).
+
 ## The ask
 
 David (2026-09-29), from the emulation survey: a rig under `tools/cgc_emu`

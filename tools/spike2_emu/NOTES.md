@@ -1,14 +1,12 @@
 # Spike 2 on a PC — rig directory
 
-The authoritative document for this work is:
+`README.md` in this directory covers how to build and run the rig, the full
+file layout and the per-title status. The long-form history (node bus
+protocol, address map, the do-not-retry list) is
+`plans/spike2_pc_emulation_handoff.md`, which is gitignored and lives only in
+the main checkout. New work goes through a PAD-n ticket.
 
-    c:\Users\david\Documents\development\pinball-asset-decryptor\plans\spike2_pc_emulation_handoff.md
-
-Read that first. It carries the current status, the node bus protocol, the address map,
-the do-not-retry list and the next steps. Everything that used to be in this file has
-been folded into it; nothing here supersedes it.
-
-## What is in this directory
+## The first pieces, and the captures they produced
 
     hwshim.c                  LD_PRELOAD shim: fake spidev/i2c/vpu, virtual i2c EEPROM
                               with persistence, node bus instrument and responder,
@@ -18,13 +16,12 @@ been folded into it; nothing here supersedes it.
     alsastub.c                fake ALSA card, 36 entry points, optional PCM capture
     glstub.c                  headless replacement for libEGL.so.1 / libGLESv2.so.2
     nodebus.py                holds the pty master; can log and answer bus traffic
-    run_gz.sh                 namespace, fake /dev and /sys, pty, launch
     fdstat.py                 parses a QEMU_STRACE=1 log: fd -> path -> bytes read.
                               Use this before theorising about what does or does not load.
 
     nodebus_capture.txt       raw node bus frames from a live run
     nodebus_replylen_map.txt  request -> expected reply length, as the game reported it
-    nvram_formatted.bin       the 64 KB NVRAM image the game formatted for itself
+    coil_map_70.txt           co70.sh's result: each `70 XX` index named as a switch
 
 Guest rootfs lives at `$PAD_ROOT` in WSL; shim build sources are kept at
 `~/emusrc`; run logs are `~/gz*.log`.

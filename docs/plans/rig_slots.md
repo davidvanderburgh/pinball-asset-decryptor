@@ -514,6 +514,9 @@ reached.
 
 ### The protocol text for the `/next` skill, at merge
 
+(2026-12-03: `/next` is retired. The `/ticket` skill carries this protocol now, with `PAD-n` as the holder in place
+of `item/<N>`, `PAD_LABEL=PAD-n` on every rig command, and runs hidden (PAD-230) and muted by default.)
+
 > **Rig slots - several rigs, one per session.** Take a rig of your own
 > before any build, run, Stop, save-state or rootfs change:
 >

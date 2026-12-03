@@ -14,20 +14,24 @@ and an offline, pure-Python decryptor is built and **cross-validated against
 `cryptsetup`**.
 
 The catch: that key lives in the SoC's fuses and is **not in the SD image** (by
-design). So decryption is 100% on-PC, but the key must be read **once** from a
-physical board. If it's a single Stern-wide key (plausible for golden release
-images, unproven), one read decrypts every Spike 3 game on any PC forever.
+design). So decryption is 100% on-PC, and the key is read **once** from a
+physical board. The key turned out to be a single **universal / fleet-wide** key:
+one read decrypts every Spike 3 game on any PC. That key has been recovered and
+is held privately, outside this repository — see "Getting the key" below.
 
-**Status:** scheme cracked ✅ · offline decryptor built + tested ✅ · OTP key
-**not yet obtained** ⛔ (needs a one-time hardware read) · no working end-to-end
-asset extraction yet.
+**Status:** scheme cracked ✅ · offline decryptor built + tested ✅ · universal
+OTP key recovered ✅ (held privately, never committed) · end-to-end asset
+extraction shipped in the app ✅. The app decrypts and extracts Spike 3 titles,
+writes cards, and builds multi-boot cards and custom modes.
 
 ## Layout
 
 ```
 docs/
-  REVERSE_ENGINEERING.md   how the encryption works; the full evidence; what's ruled out
-  KEY_EXTRACTION.md        how to get the key (extractor card / SSH / serial) + how to decrypt
+  REVERSE_ENGINEERING.md       how the encryption works; the full evidence; what's ruled out
+  KEY_EXTRACTION.md            how to get the key (extractor card / SSH / serial) + how to decrypt
+  SPIKE3_DMA_KEY_EXTRACTION.md the PCIe DMA read that recovered the universal key from live RAM
+  SPIKE3_SELF_EXTRACTOR_SCOPE.md  what a software-only, owner-runnable key read can and cannot do
 tools/
   luks_otp.py              offline LUKS2 verifier + AES-XTS decryptor (pure Python, no cryptsetup)
   build_extractor_card.py  build a boot image that dumps the OTP key to the FAT partition
@@ -69,18 +73,21 @@ python tools/build_extractor_card.py path/to/<game>.Release.64G.sdcard-secure.ra
 ## Getting the key (summary)
 
 There is **no way to recover the key from the SD image** — it's hardware-fused.
-The options, in `docs/KEY_EXTRACTION.md`:
+The universal key was recovered once by a PCIe DMA read of live RAM (see
+`docs/SPIKE3_DMA_KEY_EXTRACTION.md`) and confirmed to open every title's volumes;
+it stays private and is never committed. The app ships the *method*, not the key,
+so an owner brings their own board. The options, in `docs/KEY_EXTRACTION.md`:
 
+- **PCIe DMA read** (`docs/SPIKE3_DMA_KEY_EXTRACTION.md`) — read the dm-crypt
+  master key out of live RAM over the bus; runs no code on the locked CPU, so it
+  survives secure boot. This is how the universal key was recovered.
 - **Extractor card** (built) — patched boot image dumps the key to a text file on
   the FAT partition. Works only if the board doesn't *enforce* RPi secure boot;
   it's a safe, ~10-min test on a real machine.
-- **SSH / serial console** (follow-up) — run Stern's own `vcmailbox … | xxd`
-  one-liner on a live machine; survives secure boot. Gated on finding the remote
-  shell, which a single decrypted `rootfs` would reveal.
+- **SSH / serial console** — run Stern's own `vcmailbox … | xxd` one-liner on a
+  live machine; survives secure boot, if a shell is reachable.
 
-Once a key is in hand, `tools/luks_otp.py verify` it against all three game images
-to determine whether it's global, then decrypt the `games` partition (where the
-assets are).
+`tools/luks_otp.py verify` checks a key against a game image's LUKS2 headers.
 
 ## Cross-reference
 

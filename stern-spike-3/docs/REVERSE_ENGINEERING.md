@@ -7,10 +7,11 @@ on a PC. Investigated 2026-06-12 against three official "Release" SD images:
 (each `*.Release.64G.sdcard-secure.raw`, ~62 GB).
 
 **Status:** the scheme is fully understood and an offline decryptor is built and
-cross-validated against `cryptsetup`. The **only** thing missing is the 256-bit
-key, which is fused into the Raspberry Pi SoC and is provably **not** present in
-the SD image. Obtaining it requires a one-time read from a physical board — see
-[KEY_EXTRACTION.md](KEY_EXTRACTION.md).
+cross-validated against `cryptsetup`. The 256-bit key is fused into the Raspberry
+Pi SoC and is provably **not** present in the SD image; it was recovered once from
+a physical board (a global / fleet-wide key, held privately) — see
+[KEY_EXTRACTION.md](KEY_EXTRACTION.md). End-to-end asset extraction now ships in
+the app.
 
 ---
 

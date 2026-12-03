@@ -1,8 +1,8 @@
 # codeselect — a boot-time code selector for Spike 2 (item 90)
 
 *Behaviour and file formats. The mechanism facts (wire protocol, GL recipe,
-card geometry, validation) are folded in below as they are established; the
-authoritative queue entry is item 90 in `plans/TODO.md`.*
+card geometry, validation) are folded in below as they are established. Its history is item 90 in `plans/TODO.md`,
+frozen since 2026-09-27; later work on it is in PAD-n tickets.*
 
 ## What David asked for
 

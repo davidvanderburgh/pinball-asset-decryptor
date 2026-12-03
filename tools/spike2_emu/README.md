@@ -515,7 +515,7 @@ a raw bypass refused.
 
 ## Titles
 
-**Per-title emulation status, one line per title, kept current by `/finish`**
+**Per-title emulation status, one line per title, kept current by the ticket that changes it**
 (item 57, David's ask 2026-08-19: "we should be keeping a running list of
 what each game has and doesn't have"). Four columns, each a plain fact about
 ONE run, not a promise about every card version of that title:

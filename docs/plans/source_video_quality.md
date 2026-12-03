@@ -1,5 +1,7 @@
 # Best quality from your own video files (feature/source-video-quality)
 
+> Status (2026-12-03): merged to main 2026-09-24 (7eb67c540) and shipped by v1.4.0; the feature branch is gone.
+
 ## What and why
 
 David, 2026-09-23: "we need a feature that tracks down our source video files

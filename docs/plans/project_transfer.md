@@ -1,5 +1,7 @@
 # Carry a card project's modes to another card (Pro beside Premium, 1.58 to 1.59)
 
+> Status (2026-12-03): merged to main and shipped in v1.15.1 (Copy to... on card projects).
+
 ## What and why
 
 David, 2026-09-25: *"when i make modes for say a premium game in spike 2, i expect

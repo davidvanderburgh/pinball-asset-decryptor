@@ -1,5 +1,7 @@
 # Stern Spike 2: update the last build instead of rebuilding it
 
+> Status (2026-12-03): merged to main (2500deb29) and shipped in v0.214.0. The branch and worktree below are gone.
+
 Branch `feature/stern-build-update`, worktree
 `../pinball-asset-decryptor-wt/stern-build-update`. Created with `/branch`
 2026-09-14. Merges via David or `/finish feature/stern-build-update`.

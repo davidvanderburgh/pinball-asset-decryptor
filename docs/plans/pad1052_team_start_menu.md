@@ -13,7 +13,7 @@ game-start film hid the first 10 s). Proven on Godzilla LE 1.16, Iron Maiden LE 
   be able to play 1 player. Please advise what would be more clear."
 - daveyvandy: "Make it work like stock Stern co-op 2v2 games work (if that's an option on them)."
 
-## What stock does (TMNT, symbol build `reference/spike2 decompile/Game_with_Symbols/game_154.gzf`)
+## What stock does (TMNT, symbol build `reference/spike2 decompile/Game_with_Symbols/game_154.gzf`, removed from the tree in PAD-1866 and still in git at 57d54941b)
 
 Ghidra headless kit: `C:/tmp/PAD-1052/gh` (`TeamPlay.java`, `TeamRefs.java`; project `proj`, program `game_154`;
 run `analyzeHeadless.bat C:\tmp\PAD-1052\gh proj -process game_154 -noanalysis -readOnly -scriptPath

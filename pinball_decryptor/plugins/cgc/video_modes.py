@@ -196,10 +196,11 @@ SOURCE = ("/* pad_video_modes.c - %s. Every Write writes it again: change the vi
           "#define kill vm_engine_kill\n"
           "#include \"include/vm_engine.c\"\n#include \"include/vm_pays.h\"\n#include \"include/vm_dots.c\"\n"
           "#undef kill\n"
+          "#include \"include/vm_total.h\"\n"   # PAD-1849: the total at a play's end
           "#include \"include/vmc_data.h\"\n#include \"include/vm_cgc_runtime.h\"\n" % GEN_MARK)
 
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c",
-                "vm_pays.h", "vm_dots.c", "vm_dots.h", "vm_dots_tables.h")
+                "vm_pays.h", "vm_dots.c", "vm_dots.h", "vm_dots_tables.h", "vm_total.h")
 
 
 def _write(path, data):

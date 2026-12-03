@@ -783,19 +783,70 @@ def _all_lines(part, start_ms):
     return [((ms - start_ms), "[%s] %s" % (tag, text)) for ms, tag, text in part]
 
 
+#: PAD-1846: two lines logged this close together can come out in either order on the two sides (a flipper release
+#: and a mode's line in the same tick or two); the same line swapped past another within this long is not a parting
+REORDER_MS = 250
+
+#: PAD-1846: the same line this much later (or earlier) on one side is a parting, though its words match. A replay's
+#: lines land within ~100 ms of the machine's; the PAD-1824 proof's first real difference was a hud line 3.1 s late
+#: (the game's own display held the screen longer), which matching words alone counted as the same and so blamed a
+#: flipper release 17 ms apart that the two sides had only logged in the other order.
+LATE_MS = 1000
+
+
 def _compare(a, b):
-    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part."""
+    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part.
+
+    Lines are matched by their words; then the same line swapped past a neighbour within :data:`REORDER_MS` counts
+    as matched, and a matched line more than :data:`LATE_MS` apart counts as where the two part (``late_ms`` in
+    ``parted``: how much later the replay logged it, negative when earlier)."""
     sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
-    same = sum(blk.size for blk in sm.get_matching_blocks())
-    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
-    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None,
+    pairs, only_a, only_b = [], [], []           # (i, j); (i, j where it would be); (j, i where it would be)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            pairs.extend((i1 + k, j1 + k) for k in range(i2 - i1))
+        else:
+            only_a.extend((i, j1) for i in range(i1, i2))
+            only_b.extend((j, i1) for j in range(j1, j2))
+    # a line one side logged a moment before a neighbour and the other a moment after: the matcher keeps one of the
+    # two in step and leaves the other on each side alone; pair those back up
+    used = set()
+    for i, _j in list(only_a):
+        for j, _i in only_b:
+            if j not in used and a[i][2] == b[j][2] and abs(a[i][0] - b[j][0]) <= REORDER_MS:
+                used.add(j)
+                pairs.append((i, j))
+                only_a.remove((i, _j))
+                break
+    only_b = [x for x in only_b if x[0] not in used]
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=len(pairs), parted=None,
                machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
-    if first:
-        _tag, i1, i2, j1, j2 = first
-        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
-        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
-                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    # every way the two part, each at its time; the first is the parting
+    cand = [(a[i][0], i, j, None) for i, j in only_a]
+    cand += [(b[j][0], i, j, None) for j, i in only_b]
+    cand += [(min(a[i][0], b[j][0]), i, j, b[j][0] - a[i][0]) for i, j in pairs
+             if abs(b[j][0] - a[i][0]) > LATE_MS]
+    if cand:
+        at, i1, j1, late = min(cand, key=lambda c: (c[0], c[1], c[2]))
+        if late is None:
+            # the lines of each side from there that the other does not have
+            ma = [e[1] for k, e in enumerate(a[i1:i1 + 3], i1) if any(k == x[0] for x in only_a)]
+            rb = [e[1] for k, e in enumerate(b[j1:j1 + 3], j1) if any(k == x[0] for x in only_b)]
+        else:
+            ma, rb = [a[i1][1]], [b[j1][1]]
+        out["parted"] = dict(at_ms=at, machine=ma, replay=rb, machine_index=i1, replay_index=j1)
+        if late is not None:
+            out["parted"]["late_ms"] = late
     return out
+
+
+def _late_words(parted):
+    """PAD-1846: what a parting by time says after its sentence: which line came late, and by how much; else ""."""
+    late = parted.get("late_ms")
+    if late is None:
+        return ""
+    return " The replay logged \"%s\" %.1f s %s than the machine did." % (
+        parted["machine"][0], abs(late) / 1000.0, "later" if late > 0 else "earlier")
 
 
 #: while a replay plays, a difference newer than this is not called a parting yet: the replay's game logs a line a
@@ -828,8 +879,8 @@ def live(machine_part, machine_start_ms, replay_boot, replay_start_ms, upto_ms, 
                        % (len(a), out["parted"]["at_ms"] / 1000.0))
     else:
         n = out["parted"]["machine_index"]
-        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game."
-                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0))
+        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game.%s"
+                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0, _late_words(out["parted"])))
     return out
 
 
@@ -890,8 +941,9 @@ def summary(div):
         said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."
                     % (div["machine_lines"], div["replay_lines"] - div["same_lines"], div["parted"]["at_ms"] / 1000.0))
     else:
-        said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game." % (
-            div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0))
+        said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game.%s" % (
+            div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0,
+            _late_words(div["parted"])))
     if div["parted"] is not None and div["machine_lines"]:
         said.append("In all, %d of the machine's lines are in the replay." % div["same_lines"])
     pick = div.get("random")

@@ -317,6 +317,8 @@ void pm_set_text(void *text, const char *words);
  * the build added. The runtime keeps drawing it every frame until it ends. */
 int pm_clip(const char *name);        /* 1 if the game started it */
 int pm_clip_playing(void);
+unsigned pm_clip_taken(void);  /* PAD-1835: clips of ours the game's own clip took off the one surface this
+                                  boot (pm_clip_playing is 0 from then); a change is the edge */
 void pm_clip_stop(void);
 int pm_game_clip(const char *name, int loop);  /* for a test (PAD-725): a clip of the video bank put on its
                                               surface as the GAME puts its own (clip v2), so the runtime's

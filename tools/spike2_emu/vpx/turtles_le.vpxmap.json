@@ -1,5 +1,4 @@
 {
-  "listed": false,
   "_": [
     "turtles_le on Bigus / Cheese3075's 'Teenage Mutant Ninja Turtles (Stern-Data East mash-up)' v2.86d:",
     "Stern's 2020 TMNT playfield (art, inserts, the Party Wagon, LAIR and APRIL banks) whose rules were",
@@ -19,7 +18,7 @@
   ],
   "patcher": "patch_turtles_le.py",
   "model": "LE",
-  "output": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d LE (PAD).vpx",
+  "output": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d (PAD).vpx",
   "table": {
     "name": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d",
     "by": "Bigus / Cheese3075",

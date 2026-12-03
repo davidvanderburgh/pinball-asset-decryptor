@@ -5,10 +5,9 @@ to the Spike 2 emulator running turtles_le (or turtles_pro: --map).
 
     python patch_turtles_le.py "<Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d.vpx>" <out dir> [--map <x.vpxmap.json>]
 
-turtles_pro.vpxmap.json is this map renumbered by name for the Pro card, the
-one the table plays today: the LE card starts no game in the emulator
-(PAD-811, rigbatch startcheck), so the Pro map is the preferred one and
-writes "(PAD).vpx"; the LE map writes "... LE (PAD).vpx".
+turtles_pro.vpxmap.json is this map renumbered by name for the Pro card.
+Both write "(PAD).vpx": the Visual Pinball tab's TMNT row picks Pro or LE
+(PAD-1868: the LE's glider), the Pro first when no LE card is known.
 
 Writes `<out dir>/<original name> (PAD).vpx` beside a copy of PADSPIKE2.vbs,
 which the table loads from its own folder, and the patched script as

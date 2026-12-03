@@ -971,6 +971,11 @@ export default function ServiceMenuTab() {
   } : null;
   useEffect(() => { setQsel(0); }, [qi, menu]);
   const rows = ours ? shownRows(ours, picks) : [];
+  // Simon (2026-12-03: "The apps page - what is that?"): with Special Settings a folder, nothing of the app's sits on a
+  // page of its own - the machine screen starts on Machine Settings (or Adjustments), where its folders are listed
+  const startLevel = (menu && ((menu.machine_links || []).length || (menu.machine_rows || []).length)) ? "machine"
+    : (menu && (menu.adjust_links || []).length) ? "adjust" : null;
+  const shownLevel = level || (ours ? null : startLevel);
   const onKey = (e) => {
     if (!ours || (e.target.closest && e.target.closest(".sm-others"))) return;
     if (e.key === "ArrowDown") { setSel(Math.min(rows.length - 1, sel + 1)); e.preventDefault(); }
@@ -987,19 +992,21 @@ export default function ServiceMenuTab() {
         <div class="sm-main">
           ${/* Simon (2026-12-02: "I cannot see any way to drag and drop?" - it was under the machine's screen): first */
             lay.on ? html`<${MenuMap} lay=${lay} onOpen=${openFromMap} colourOf=${colourOf} />` : null}
-          <${Card} cls="sm-hero" title=${ours ? (menu.own || ours.name) : "The app's page"}
+          <${Card} cls="sm-hero" title=${ours && !shownLevel ? (menu.own || ours.name) : "On the machine"}
               sub=${menu.source ? html`read from <span class="mono">${menu.source}</span>` : null}
               extra=${lay.on ? html`<${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-board-card")}
                 title="Scroll back up to the map, where you arrange the menu">↑ Back to the map<//>` : null}>
-            ${ours ? html`<${WayThere} menu=${menu} page=${ours} level=${level} setLevel=${setLevel} onSub=${openSub}
+            ${!ours && shownLevel ? html`<${LevelScreen} menu=${menu} level=${shownLevel} setLevel=${setLevel}
+                onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
+              : ours ? html`<${WayThere} menu=${menu} page=${ours} level=${level} setLevel=${setLevel} onSub=${openSub}
                   onOwn=${() => { setLevel(null); setSub(null); }} />
                 ${level ? html`<${LevelScreen} menu=${menu} level=${level} setLevel=${setLevel}
                     onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
                   : html`<${PageView} page=${ours} picks=${picks} setPicks=${setPicks} sel=${sel} setSel=${setSel}
                     onOpen=${openSub} onBack=${backSub || (() => setLevel("machine"))} colourOf=${colourOf} />`}
                 <${Real} s=${s} page=${ours} pi=${si >= 0 ? si : oi} sel=${sel} />`
-              : html`<${Empty} icon="list" title="No settings of the app's yet">Tick a setting on the right (or switch it
-                  on its own tab) and it shows here, on the page the Write gives the app's settings.<//>`}
+              : html`<${Empty} icon="list" title="Nothing of the app's in the menu yet">Drag a setting onto a folder in the
+                  map above and it shows here, as the machine will show it.<//>`}
             ${menu.wide ? html`<p class="small muted">Spike 3: the page's system rows and the app's are shown (the game's own rows for this game are not listed yet).</p>` : null}
           <//>
           ${others.length ? html`<details class="sm-others">

@@ -33,8 +33,9 @@ from . import mode_project as MP
 DOC_FILE = "video_mode.json"
 GEN_DIR = "machine"
 STAMP = "build.json"
-BUILD_VERSION = 4     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named;
+BUILD_VERSION = 5     # 2 (PAD-1669): the picture sets written premultiplied; 3 (PAD-1715): sounds only rule cards play named;
 #                       4 (PAD-1801): the waiting cue - the HUD object in assets.json, the banner's font when asked
+#                       5 (PAD-1835): that font on every card, for the play's total at its end
 ENGINE_FILES = ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c", "vm_sound.h", "vm_pays.h")
 SEED = 1                      # the app's player plays with seed 1 (vmodes.play_open)
 SECONDS = 300                 # the screen game's cap (pad_mode.h PM_SG_MAX_MS)
@@ -252,7 +253,8 @@ def sharp_pictures(folder, doc, comp, pics):
 
 
 #: PAD-1801: while a play waits for the ball (PAD-1785) the machine tells the player to shoot the scoop, in this font of
-#: the mode's picture set (vm_runtime.h vmr_prompt); a bold desktop face, else Pillow's own
+#: the mode's picture set (vm_runtime.h vmr_prompt); a bold desktop face, else Pillow's own. PAD-1835: every set carries
+#: it, for the total the play paid, shown over its last frame (vm_runtime.h vmr_total_draw)
 PROMPT_FONT = "vm_prompt"
 PROMPT_SIZE = 64
 PROMPT_FACES = (r"C:\Windows\Fonts\arialbd.ttf", r"C:\Windows\Fonts\segoeuib.ttf",
@@ -370,7 +372,8 @@ def build(project, slug, force=False, log=None, engine=True):
             raise _error("video mode %s cannot go on a card: its picture \"%s\" is %d x %d, and the machine takes a "
                          "picture up to %d a side. Lay its frames out in rows (a sheet is read left to right, top to "
                          "bottom) or make it smaller." % (slug, names[int(n[1:])], im.size[0], im.size[1], gfx_set.MAX_SIDE))
-    pf = prompt_font() if wait_banner(doc) else None       # PAD-1801: first, so it is on the GPU before the art
+    # PAD-1801: first, so it is on the GPU before the art; on every card since PAD-1835 (the play's total at its end)
+    pf = prompt_font()
     pfs = [pf] if pf else []
     gfx_set.write(os.path.join(gen, slug + ".padgfx"), pics, pfs, premultiplied=True, fonts_first=True)
     sharp, scales = sharp_pictures(folder, doc, comp, pics)       # PAD-1673: Spike 3's set, with the sharper art

@@ -856,6 +856,12 @@ site scoop_handler         0x00150948 0xe92d4070 0xe3a00006
 data scoop_slot           0x006b01e8
 value scoop_event          2
 value scoop_event_arg      1
+# PAD-1844: the scoop's bits in the rules' shot mask (PAD-1822: while a video mode is lit at the scoop the rules do not
+# hear it, so an award of the game's lit there waits for a later ball and the lit mode takes this one). Read on the
+# rig with every rule's shot handler logged, the newest build of the title: SCOOP MADE OPTO sends 0x100, which no other switch sends (the vertical kicker
+# that holds the ball sends no shot; the LE's 180 SCOOP MADE, 0x80, is another shot and stays)
+value scoop_shot_lo           0x00000100
+value scoop_shot_hi           0x00000000
 
 # ---- PAD-420: held coils by their board address (generation C)
 # (coils/coil_job_c.sh: each held 2000 ms - or its own longest - as a mode started, ONE command at the

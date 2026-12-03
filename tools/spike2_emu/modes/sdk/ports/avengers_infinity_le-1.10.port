@@ -525,6 +525,11 @@ site proc_sleep       0x003ae3c0 0xe30738c0 0xe3403075
 site scoop_handler    0x00070cec 0xe308375a 0xe2401002
 data scoop_slot             0x006e34b0
 value scoop_event          2
+# PAD-1844: the scoop's bits in the rules' shot mask (PAD-1822: while a video mode is lit at the scoop the rules do not
+# hear it, so an award of the game's lit there waits for a later ball and the lit mode takes this one). Read on the
+# rig with every rule's shot handler logged, the newest build of the title (1.12; this build's shot census lines are the same): the Subway VUK (switch 47) sends hi 0x200, which no other switch sends
+value scoop_shot_lo           0x00000000
+value scoop_shot_hi           0x00000200
 
 # ---- PAD-420: held coils by their board address (generation B, the object taken while held)
 # (coils/coil_job.sh: each held 2000 ms as a mode started, ONE command at its own powers, the game's OFF ~2 s on; a mode stop let it go early)

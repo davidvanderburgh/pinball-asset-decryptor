@@ -4431,12 +4431,19 @@ static void ck_wait_tick(void)
 }
 
 /* PAD-725, for a test: a clip of the bank on its surface as the game puts one there - set and play, NOT marked ours, so
- * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock) */
+ * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock);
+ * on a build without the bank's surface (Godzilla) clip_play is called as the game calls it (PAD-1835) */
 int pm_game_clip(const char *name, int loop)
 {
     void *surf;
     pm_str str;
     int ok;
+    if ((can & PM_CAN_CLIPS) && !clip_v2 && !clip_layer && name && *name && fn("clip_play")) {
+        /* PAD-1835: the older clip path - clip_play called as the game calls it, so its hook takes it for the game's */
+        ((void (*)(const char *, int, const char *))(unsigned long)fn("clip_play"))(name, loop ? 1 : 0, 0);
+        say("clip: \"%s\" played through clip_play as the game's own%s, for a test", name, loop ? ", looped" : "");
+        return 1;
+    }
     if (!(can & PM_CAN_CLIPS) || !clip_v2 || !name || !*name || !(surf = clip2_surface())) return 0;
     str = std_string(name);
     ok = ((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));
@@ -4539,6 +4546,9 @@ static int clip_close_again(unsigned long now)
 }
 
 int pm_clip_playing(void) { return clip.on; }
+/* PAD-1835: how many clips of ours the game's own clip took off the one surface this boot (a change is the edge) */
+static unsigned clip_taken;
+unsigned pm_clip_taken(void) { return clip_taken; }
 
 /* PAD-707: the last mode's finish is still on the glass (above, at pm_end) */
 static int finish_on(void)
@@ -4621,6 +4631,7 @@ static void clip_tick(void)
     if (disp_clip_lost) {                     /* item 154 display: the game played a clip of its own */
         clip.on = 0;
         disp_clip_lost = 0;
+        clip_taken++;                         /* PAD-1835 */
         say("clip: the game played its own clip \"%s\" on the one surface - ours stops drawing", disp_lost_name);
         return;
     }
@@ -7213,9 +7224,39 @@ int pm_block_game_modes(int on)
  * that is not lit and a scoop with no battle lit, so the scoop kicks the ball out as it always does
  * then. Nothing of the handler is skipped and nothing else it sees changes; a battle lit before the mode
  * stays lit for after it. */
+static int lit_takes_scoop(void);            /* PAD-1822: the scoop section */
+
+/* PAD-1822 (from PAD-1801's rig proof: "the game's own scoop award (e.g. a lit battle) runs before ours; the video
+ * mode then waits for the next scoop"): a video mode lit at the scoop (pm_scoop_lit) takes the next ball that lands
+ * there. The game's rules hear the scoop as a shot when the ball goes in, before it settles, and a lit battle opens
+ * its BATTLE SELECTION screen from that shot (a power-up, an ally or a Mecha spot theirs). So while a mode is lit
+ * there, the battle rule and every rule the port names (block_rule_<n>) are shown that shot without the scoop's bits
+ * (`value scoop_shot_lo` / `scoop_shot_hi`), as PAD-347 does while a mode blocks: the ball settles with nothing of the
+ * game's waiting for it, is held for the lit mode, and its play begins. Whatever the game had lit at the scoop stays
+ * lit, for the next ball there after the play. A port without the values is as before: the game's award first.
+ * PAD-1844: a scoop's shot may also carry a bit other shots send as well (Sword of Rage's castle VUK 0x20080000: its
+ * left 1-bank drop target sends 0x20000008). The port names that bit apart (`value scoop_shot_also_lo` / `_hi`): it is
+ * taken off a shot that carries the scoop's own bits, and left on every other shot while the mode is lit. */
+static int scoop_shot_ours(pm_reg *r)
+{
+    static unsigned long said_at;
+    unsigned lo = (unsigned)pm_port_value("scoop_shot_lo", 0), hi = (unsigned)pm_port_value("scoop_shot_hi", 0);
+    if (!(lo | hi) || !(r[2] & lo || r[3] & hi) || !pm_in_game() || !lit_takes_scoop()) return 0;
+    lo |= (unsigned)pm_port_value("scoop_shot_also_lo", 0);
+    hi |= (unsigned)pm_port_value("scoop_shot_also_hi", 0);
+    if (!said_at || pm_ms() - said_at > 1000ul)      /* every rule hears the one shot: one line for it */
+        say("scoop: the game's rules did not hear the scoop shot - a video mode is lit there and takes this ball (an "
+            "award of the game's lit at the scoop stays lit for the next one)");
+    said_at = pm_ms() | 1;
+    r[2] &= ~lo;
+    r[3] &= ~hi;
+    return 1;
+}
+
 static void on_battle_shots(pm_reg *r)
 {
     unsigned lo = (unsigned)pm_port_value("block_battle_lo", 0), hi = (unsigned)pm_port_value("block_battle_hi", 0);
+    scoop_shot_ours(r);                          /* PAD-1822 */
     if (!block_live() || !pm_in_game()) return;
     if (!(r[2] & lo) && !(r[3] & hi)) return;
     if (block_battle_said++ < 20)
@@ -7240,6 +7281,7 @@ static void on_rule_shots(pm_reg *r, unsigned n)
     char key[28];
     unsigned lo, hi;
     const char *nm;
+    if (n < BLOCK_RULES) scoop_shot_ours(r);    /* PAD-1822 */
     if (n >= BLOCK_RULES || !block_live() || !pm_in_game()) return;
     if (block_rules_keep & (1u << n)) return;    /* PAD-398: the mode keeps this one counting */
     pm_snprintf(key, sizeof key, "block_rule_lo_%u", n);
@@ -8873,6 +8915,8 @@ static const struct pm_mode *lit_by;
 static unsigned long lit_at;
 static int lit_held;                        /* the ball in the scoop now is held for the lit mode */
 static int lit_waits(void) { return lit_by && pm_in_game() && pm_ms() - lit_at < LIT_FRESH_MS; }
+/* PAD-1822: the ball going into the scoop now is the lit mode's (no screen game has it, one ball in play) */
+static int lit_takes_scoop(void) { return lit_waits() && !sg_owner && !sg_waits() && pm_balls_in_play() < 2; }
 
 int pm_scoop_lit(int on)
 {

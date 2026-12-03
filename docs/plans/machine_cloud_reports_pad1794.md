@@ -59,8 +59,8 @@ This is a POSIX sh script for the card's busybox 1.23.1 and openssl 1.0.2.
 - `core/machine_cloud.py`: turn on or off, Send now, and the card's state. `fetch` merges new rows into the
   machine's `cloud.json` beside its Game history. Also the maker key (`pad_maker.key` beside settings, made
   only when the maker asks) and `maker_reports`.
-- The fetch runs 90 s after start, then every 30 minutes (`shellx_machines._cloud_pass`), and when Game history
-  opens.
+- The fetch runs once per run, 90 s after start (`shellx_machines._cloud_pass`), and whenever Game history opens.
+  There is no timer: a few requests a day per machine keep the worker well inside Cloudflare's free plan.
 - UI: `static/js/core/machine_cloud.js` ("Sent by the machine", in My machines and the Network tab's Machine
   care). On the Modes tab: Save / load > "Crashes of the modes you share…".
 - Saving modes to a file stamps `maker.id` into each of your own mode folders, so a shared mode's crashes find

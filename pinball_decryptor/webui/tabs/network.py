@@ -140,7 +140,7 @@ def _cloud_view(mid, st):
             len(rows), '' if len(rows) == 1 else 's', crashes, '' if crashes == 1 else 'es',
             '' if crashes == 1 else 's')
     elif on:
-        summary = 'No reports from the machine yet. A crash shows here within minutes, once the app is open.'
+        summary = 'No reports from the machine yet. New ones show here when the app starts and when you open this.'
     else:
         summary = ''
     if st.get('cloud_fetched'):

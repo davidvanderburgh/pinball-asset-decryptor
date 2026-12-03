@@ -736,10 +736,14 @@ class MachinesMixin:
     # -- PAD-1794: the crash reports a machine sent by itself ------------------------
     def _cloud_pass(self):
         """Every machine that sends its own crash reports: what it sent since the last look is read from PAD's
-        server, off the loop.  Needs no machine on the network: it is how a crash while the app was closed shows."""
+        server, off the loop.  Needs no machine on the network: it is how a crash while the app was closed shows.
+        Once a run, at the first tick after start: Game history reads again whenever it opens, so the server sees a
+        few requests a day per machine, well inside Cloudflare's free plan."""
         from ..core import machine_cloud
-        if getattr(self, "_cloud_fetching", False) or not machine_cloud.url():
+        if getattr(self, "_cloud_checked", False) or getattr(self, "_cloud_fetching", False) \
+                or not machine_cloud.url():
             return False
+        self._cloud_checked = True
         self._cloud_fetching = True
 
         def work():

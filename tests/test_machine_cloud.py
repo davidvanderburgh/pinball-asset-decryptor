@@ -305,3 +305,21 @@ def test_a_maker_reads_crashes_of_their_modes_with_no_machine(store, worker, mon
     rows = MC.maker_reports(worker)
     assert [r['mode'] for r in rows] == ['kaiju_rush']
     assert sorted(rows[0]) == ['at', 'body', 'game', 'id', 'kind', 'mode', 'name']
+
+
+def test_the_app_reads_the_server_once_a_run_not_on_a_timer(monkeypatch):
+    # Cloudflare's free plan: the start-up read, then only when Game history opens or the owner asks
+    import threading
+    from types import SimpleNamespace
+    from pinball_decryptor.webui.shellx_machines import MachinesMixin
+    calls = []
+    monkeypatch.setattr(MC, 'url', lambda: 'http://server.test')
+    monkeypatch.setattr(MC, 'fetch_all', lambda: calls.append(1) or {})
+    app = SimpleNamespace(ctx=SimpleNamespace(loop=SimpleNamespace(post=lambda *a: None)), window=None)
+    assert MachinesMixin._cloud_pass(app) is True
+    for t in threading.enumerate():
+        if t.name == 'pad-machine-cloud':
+            t.join(10)
+    assert MachinesMixin._cloud_pass(app) is False
+    assert MachinesMixin._cloud_pass(app) is False
+    assert calls == [1]

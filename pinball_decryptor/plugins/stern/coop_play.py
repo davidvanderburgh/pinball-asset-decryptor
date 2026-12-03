@@ -435,14 +435,17 @@ def alt_ticked(project):
     return [k for k in ALT_KEYS if k in on]
 
 
-def alt_rows(project):
+def alt_rows(project, every=False):
     """``[(menu key, values, help, default counted from 1)]`` of the rows the Service menu tab ticks (MODES
-    AVAILABLE, DEFAULT STYLE, STYLE SELECTION)."""
+    AVAILABLE, DEFAULT STYLE, STYLE SELECTION); *every* (PR #62 review): all three, for the values the tab's map
+    offers for one not ticked."""
     from . import menu_settings as MS
     d = alt_defaults(project)
     rows = [(MS.ALT_AVAIL, len(AVAIL_NAMES), AVAIL_HELP, AVAIL_KEYS.index(d["avail"]) + 1),
             (MS.ALT_STYLE, len(STYLES_DEFAULT), STYLE_ROW_HELP, STYLES_DEFAULT.index(load_style(project)) + 1),
             (MS.ALT_PICK, len(PICK_NAMES), PICK_HELP, PICK_KEYS.index(d["pick"]) + 1)]
+    if every:
+        return rows
     ticked = alt_ticked(project)
     return [r for r in rows if r[0] in ticked]
 

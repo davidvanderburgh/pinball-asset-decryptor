@@ -42,3 +42,18 @@ def test_service_menu_tab_rows_are_always_tickable(tmp_path):
     assert rows["image_set"]["on"] is True and "stand-in values" in rows["image_set"]["note"]   # Simon (2026-12-02): plain words
     # where it is made: the tick's tooltip (Simon, 2026-12-02: the line under the tick only says where it is)
     assert rows["music_mode"]["on"] is False and "Audio tab" in rows["music_mode"]["where"]
+
+
+def test_an_unticked_co_op_row_offers_its_own_values(tmp_path):
+    """PR #62 review: MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION left off the card still show their values
+    (0 to 3, 0 to 2, 0 and 1) on the map, not the stand-ins NULL1 and NULL2."""
+    import json
+    import os
+    from pinball_decryptor.webui.tabs import svcmenu
+    p = str(tmp_path / "proj")
+    os.makedirs(p)
+    with open(os.path.join(p, ".staged_changes.json"), "w", encoding="utf-8") as f:
+        json.dump({"coop_play": {"on": True}}, f)
+    for key, n in (("alt_avail", 4), ("alt_style", 3), ("alt_pick", 2)):
+        labels, _d = svcmenu._values_of(key, svcmenu._switched_off(key, p))
+        assert labels == [str(i) for i in range(n)], (key, labels)

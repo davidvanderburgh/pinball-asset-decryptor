@@ -776,6 +776,11 @@ def _switched_off(key, project):
             from ...plugins.stern import coop_play as CP
             return E._ExtraRowMenu(key, CP.PICK_ROW_VALUES, "", CP.pick_row_default(project), {"from_zero": True},
                                    None).wanted()
+        if key in ("alt_avail", "alt_style", "alt_pick"):   # PR #62 review: unticked, its own values (not NULL1)
+            from ...plugins.stern import coop_play as CP
+            for k, n, h, d in CP.alt_rows(project, every=True):
+                if k == key:
+                    return E._AltRowMenu(k, n, h, d, None).wanted()
         if key == "handicap":
             return E._HandicapMenu(None).wanted()
         if key == "spoken_scores":

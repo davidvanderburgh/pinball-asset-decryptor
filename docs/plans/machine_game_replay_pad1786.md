@@ -85,3 +85,8 @@ PAD-1816: a title with no mode files logged no game events (the installer stoppe
 replay compared only the scores. With no modes the runtime now only watches: `watch_only` resolves the state, ball
 and balls-in-play getters and finds the game's modes, and `per_frame` runs on each frame with no modes of ours, so
 both sides log the same game-event lines. Logs from an older runtime say "only the scores are compared".
+
+PAD-1829: a machine on a PAD mode stick from before v1.700.0 still logs only "no modes to run" for a title with no
+modes. `old_jjp_runtime` reads that off the boot the game was played in; the card says so when the game is picked
+(a note, the replay still runs), the recording keeps it (`machine.old_runtime` in run.json) and the report says the
+machine's side is empty because the stick is old, and that writing the mode stick again brings the lines back.

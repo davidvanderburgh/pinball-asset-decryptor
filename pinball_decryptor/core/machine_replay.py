@@ -77,6 +77,13 @@ JJP_LOGLINE = re.compile(r"^\[jjpmodes (\d+)\.(\d{3})\] (.*)$")
 SWMAP_LINE = re.compile(r"^\[swmap\] \d+ ms (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
+#: PAD-1829: all a JJP mode runtime from before v1.700.0 logs when it has no modes; from v1.700.0 (PAD-1816) the line
+#: goes on "; logging the game's events only" and the game's events follow
+OLD_NO_MODES = "no modes to run"
+#: PAD-1829: what the Emulate JJP tab says about a game played on such a runtime
+OLD_RUNTIME_NOTE = ("This game was played with a PAD mode stick from before v1.700.0. With no modes, that version "
+                    "logs nothing about the game, so the replay can compare only the scores. Write the mode stick "
+                    "again and the machine logs the game's events too.")
 
 
 class ReplayError(Exception):
@@ -455,6 +462,31 @@ def mode_log_part(mode_log, game, after_ms=AFTER_MS):
     return []
 
 
+def old_jjp_runtime(mode_log, game):
+    """PAD-1829: True when *game* was played on a JJP mode runtime from before v1.700.0 with no modes, which logs
+    nothing about the game. *mode_log*: the machine's, in :func:`jjp_mode_log`'s form. Read off the boot the game
+    was played in, whose "no modes to run" line stops there on such a runtime. The input trace logs each game's
+    start, so that boot's clock covers it; failing that, the last boot that started before it."""
+    if game.runtime:
+        return False
+    boots, cur, last = [], [], -1
+    for line in mode_log.splitlines():
+        mm = LOGLINE.match(line)
+        if not mm:
+            continue
+        ms = int(mm.group(1))
+        if ms < last:                            # the clock went back: a new boot
+            boots.append(cur)
+            cur = []
+        last = ms
+        cur.append((ms, mm.group(3).strip()))
+    boots.append(cur)
+    lo = game.start_ms                           # the boot whose clock covers the start, as mode_log_part's
+    boot = (next((b for b in reversed(boots) if b and b[0][0] <= lo <= b[-1][0] + 60000), None)
+            or next((b for b in reversed(boots) if b and b[0][0] <= lo), []))
+    return any(text == OLD_NO_MODES for _ms, text in boot)
+
+
 def _sha1_tree(files):
     h = hashlib.sha1()
     for name in sorted(files):
@@ -598,7 +630,8 @@ def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
             ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", game.title),
             ("version", game.version), ("start_ms", game.start_ms), ("end_ms", game.end_ms),
             ("scores", list(game.scores)), ("complete", game.complete), ("settings", bool(perm)),
-            ("padmode", logs.padmode.splitlines())])),
+            ("padmode", logs.padmode.splitlines()),
+            ("old_runtime", old_jjp_runtime(logs.mode_log, game))])),       # PAD-1829
     ])
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
@@ -792,8 +825,13 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if not div["machine_lines"] and not div["replay_lines"]:
-        # PAD-1816: logs from a mode runtime older than v1.696 (or no mode card) have no game events at all
+    if div.get("machine_old_runtime") and not div["machine_lines"]:
+        # PAD-1829: the machine's mode stick is from before v1.700.0 and the title has no modes: say why it is empty
+        said.append("The machine's PAD mode stick is from before v1.700.0. With no modes, that version logs nothing "
+                    "about the game, so only the scores are compared. Write the mode stick again and the machine "
+                    "logs the game's events too.")
+    elif not div["machine_lines"] and not div["replay_lines"]:
+        # PAD-1816: no game events on either side (no mode runtime on the machine, or an old one on both)
         said.append("Neither mode log has lines from the game, so only the scores are compared.")
     elif div["parted"] is not None and not div["machine_lines"]:
         said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."

@@ -40030,6 +40030,8 @@ static int chip_close(int fd)
     return chip_next_close(fd);
 }
 
+#endif
+
 /* sym's import slot in the game program re-pointed to wrap. What wrap calls on to: what the slot held, or, while the
  * slot is still the program's lazy-binding stub, the next definition after this library's (on the rig the shim's, on
  * a machine libc's). Not the first in the whole process: when the program takes a function's address (Godzilla's
@@ -40064,6 +40066,7 @@ static void *chip_slot(const char *sym, void *wrap, void *volatile *next_out)
     return next;
 }
 
+#if !PM_A64
 static void chip_save(void)
 {
     static const char tmp[] = CHIP_FILE ".new";
@@ -40120,6 +40123,11 @@ static void chip_arm(void)
         chip_any_bus ? "; no open slot, so any bus's 0x50" : "");
 }
 
+#else
+static void chip_tick(int force, int in_game) { (void)force; (void)in_game; }
+static void chip_arm(void) {}
+#endif
+
 /* ---- PAD-1825: the game's random draws, one recorded seed a game, so a replay draws what the machine drew ------
  * PAD-1803's first replay of a real Godzilla game parted where the game drew at random: its start film (intro4 on
  * the machine, intro6 on the rig) and its screen clips (vs_saucer4 at 22.5 s). The game program draws with the C
@@ -40144,10 +40152,18 @@ static void chip_arm(void)
  * The seed is new each game on the machine (from the clock), and goes to the input trace after the game's start
  * line: `[rand] <ms> ms seed <n>`. A replay hands the rig the record's seed in RND_SEED_FILE; the next game to
  * start takes it (once: the file is removed as it is read). The port's `value random_seeded 0` leaves the draws the
- * game's own. */
+ * game's own.
+ *
+ * PAD-1845: Spike 3 too (the 64-bit runtime). Its games carry the same framework generator, seeded the same way at
+ * boot (time(0) ^ 4 bytes of /dev/urandom), and import rand(); the generator is found by rnd_tmt_find's 64-bit look.
+ * A Spike 3 game is a PIE, so a place that calls rand() is keyed by its address in the program (less game_base), the
+ * same on the machine and the rig. At each game's end mode.log says where the generator stands (rnd_tmt_print), so a
+ * replay check can see the two games drew alike. */
 #define RND_SEED_FILE "/dump/pad_replay_seed"
 #define RND_SITES 512u                         /* a power of two: places in the program that draw */
 static int rnd_on, rnd_ev = -1, rnd_replayed;
+static pm_addr rnd_below;                      /* PAD-1845: the game's draw function (0: not found) */
+static volatile unsigned rnd_keyed;           /* PAD-1845: its draws in this game, each from its place's stream */
 static int (*rnd_next_rand)(void);
 static volatile unsigned rnd_epoch, rnd_seed, rnd_draws, rnd_places, rnd_full;
 static volatile int rnd_lock;
@@ -40165,6 +40181,7 @@ static unsigned rnd_mix(unsigned x)            /* a 32-bit finaliser: every bit 
 static pm_addr rnd_tmt_init, rnd_tmt, rnd_lcg;
 static volatile unsigned rnd_reseeds;
 
+#if !PM_A64
 /* the immediate a movw / movt word holds */
 static unsigned rnd_imm16(unsigned w) { return ((w >> 4) & 0xf000u) | (w & 0xfffu); }
 
@@ -40248,6 +40265,154 @@ static void rnd_tmt_find(void)
     }
 }
 
+static void rnd_below_find(void) {}           /* Spike 2: its draws stay the game's (PAD-1845 found Spike 3's) */
+#else
+/* PAD-1845: Spike 3. The same framework generator, found the 64-bit way. Its init is a leaf with no prologue to find
+ * it by (Pokemon LE 0.82: 0x923600, straight after an assert's call), so the look starts from the one place the
+ * framework seeds its global state - `mov w1, w0` (the seed a call made), `adrp xN, page` .. `add x0, xN, #lo`,
+ * then `b`/`bl` init - and takes the branch's target as the init only when TinyMT's numbers are in its first words:
+ * its parameters 0x8f7011ee and 0xfc78ff1f, and its init's multiplier 0x6c078965 (init_by_array, which has the
+ * parameters too, has not that one). No LCG was found beside the state on Spike 3 (Pokemon LE 0.82), so rnd_lcg
+ * stays 0 there. The addresses are where the program is loaded (a PIE): the reseed calls the init where it is. */
+
+/* the 32-bit value a `movz wN/xN, #lo` at `at` and its `movk` of the same register, #hi, lsl #16 within the next
+ * four make (0: not that) (tests lift it verbatim) */
+static unsigned rnd_movz_pair(pm_addr at)
+{
+    unsigned w = code_word64(at), rd, j, w2;
+    if ((w & 0x7fe00000u) != 0x52800000u) return 0;
+    rd = w & 31u;
+    for (j = 1; j <= 4; j++) {
+        w2 = code_word64(at + 4 * j);
+        if ((w2 & 0x7fe0001fu) == (0x72a00000u | rd)) return ((w >> 5) & 0xffffu) | ((w2 >> 5) & 0xffffu) << 16;
+    }
+    return 0;
+}
+
+/* 1 when the code at f is TinyMT32's init: its two parameters and its multiplier in its first 24 words
+ * (tests lift it verbatim) */
+static int rnd_is_tmt_init_a64(pm_addr f)
+{
+    unsigned k, got = 0, v;
+    for (k = 0; k < 24; k++) {
+        v = rnd_movz_pair(f + 4 * k);
+        got |= v == 0x8f7011eeu ? 1u : v == 0xfc78ff1fu ? 2u : v == 0x6c078965u ? 4u : 0u;
+    }
+    return got == 7u;
+}
+
+/* the address `add x0, xN, #lo12` at `at` makes with an `adrp xN` up to 8 before it (0: not that)
+ * (tests lift it verbatim) */
+static pm_addr rnd_adrp_x0(pm_addr at)
+{
+    unsigned w = code_word64(at), rn, j, w2;
+    long imm;
+    if ((w & 0xffc0001fu) != 0x91000000u) return 0;              /* add x0, xN, #imm12 (no shift) */
+    rn = (w >> 5) & 31u;
+    for (j = 1; j <= 8; j++) {
+        w2 = code_word64(at - 4 * j);
+        if ((w2 & 0x9f00001fu) != (0x90000000u | rn)) continue;  /* adrp xN */
+        imm = (long)((((w2 >> 5) & 0x7ffffu) << 2) | ((w2 >> 29) & 3u));
+        if (imm & (1l << 20)) imm -= 1l << 21;
+        return ((at - 4 * j) & ~(pm_addr)0xfff) + (pm_addr)(imm << 12) + ((w >> 10) & 0xfffu);
+    }
+    return 0;
+}
+
+/* the target of the b / bl at `at` (0: not one) */
+static pm_addr rnd_branch64_to(pm_addr at)
+{
+    unsigned w = code_word64(at);
+    long off;
+    if ((w & 0x7c000000u) != 0x14000000u) return 0;              /* b 0x14.., bl 0x94.. */
+    off = (long)(w & 0x03ffffffu);
+    if (off & (1l << 25)) off -= 1l << 26;
+    return at + (pm_addr)(off * 4);
+}
+
+/* (tests lift it verbatim) */
+static void rnd_tmt_find(void)
+{
+    const unsigned how = MAP_R | MAP_X | MAP_GAME;
+    pm_addr init = 0, state = 0, at, t, g, failed = 0;
+    unsigned k, j, inits = 0, states = 0;
+    int i;
+    for (i = 0; i < n_maps; i++) {
+        if ((maps[i].how & how) != how) continue;
+        for (at = (pm_addr)maps[i].lo; at + 32 <= maps[i].hi; at += 4) {
+            if (*(const unsigned *)at != 0x2a0003e1u) continue;   /* mov w1, w0 */
+            for (k = 1; k <= 3; k++) {
+                if (!(t = rnd_branch64_to(at + 4 * k))) continue;
+                for (g = 0, j = 1; j < k && !g; j++) g = rnd_adrp_x0(at + 4 * j);
+                for (j = 1; j <= 3 && !g; j++) g = rnd_adrp_x0(at - 4 * j);
+                if (!g || t == failed) break;
+                if (t != init && !rnd_is_tmt_init_a64(t)) { failed = t; break; }
+                if (t != init) { init = t; inits++; }
+                if (maps_has(g, 32, MAP_R) && !maps_has(g, 4, MAP_X) && g != state) { state = g; states++; }
+                break;
+            }
+        }
+    }
+    if (inits != 1 || states != 1) return;
+    rnd_tmt_init = init;
+    rnd_tmt = state;
+}
+
+/* PAD-1845: the generator's draw function - "a number below n" (state in x0, n in w1; Star Wars ELG 1.10: 26 places
+ * call it). Nearly every pick of the game's goes through it, from many places, and the game draws about once a frame
+ * through play: how far the generator has gone when a place picks (an award's film) hangs on the frame count, which a
+ * rig never matches. Hooked, each place draws from its own stream instead (as rand() does), and the frames' draws
+ * move no other place's. Found from the places that load the generator's address (a GOT slot holding it, or adrp +
+ * add) into x0 and call: the most called target, when it has TinyMT's tempering step, `add wD, wN, wM, lsr #8`
+ * (tests lift it verbatim) */
+static void rnd_below_find(void)
+{
+    const unsigned how = MAP_R | MAP_X | MAP_GAME;
+    pm_addr at, page, g, t, cand[8] = { 0 };
+    unsigned w, w2, rd, j, m, k, cnt[8] = { 0 }, best = 0;
+    int i;
+    long imm;
+    if (!rnd_tmt) return;
+    for (i = 0; i < n_maps; i++) {
+        if ((maps[i].how & how) != how) continue;
+        for (at = (pm_addr)maps[i].lo; at + 48 <= maps[i].hi; at += 4) {
+            w = *(const unsigned *)at;
+            if ((w & 0x9f000000u) != 0x90000000u) continue;          /* adrp xN */
+            rd = w & 31u;
+            imm = (long)((((w >> 5) & 0x7ffffu) << 2) | ((w >> 29) & 3u));
+            if (imm & (1l << 20)) imm -= 1l << 21;
+            page = (at & ~(pm_addr)0xfff) + (pm_addr)(imm << 12);
+            for (j = 1; j <= 4; j++) {
+                w2 = *(const unsigned *)(at + 4 * j);
+                if ((w2 & 0xffc003ffu) == (0xf9400000u | rd << 5)) {      /* ldr x0, [xN, #slot] */
+                    g = page + ((w2 >> 10) & 0xfffu) * 8;
+                    if (!maps_has(g, 8, MAP_R) || *(const volatile pm_addr *)g != rnd_tmt) break;
+                } else if ((w2 & 0xffc003ffu) == (0x91000000u | rd << 5)) {   /* add x0, xN, #lo */
+                    if (page + ((w2 >> 10) & 0xfffu) != rnd_tmt) break;
+                } else continue;
+                for (m = 1; m <= 4; m++) {
+                    w2 = *(const unsigned *)(at + 4 * (j + m));
+                    if ((w2 & 0xfc000000u) != 0x94000000u) continue;    /* bl */
+                    t = rnd_branch64_to(at + 4 * (j + m));
+                    if (t == rnd_tmt_init) break;                       /* the init's own callers count for nothing */
+                    for (k = 0; k < 8 && cand[k] && cand[k] != t; k++) {}
+                    if (k < 8) { cand[k] = t; cnt[k]++; }
+                    break;
+                }
+                break;
+            }
+        }
+    }
+    for (k = 1; k < 8; k++) if (cnt[k] > cnt[best]) best = k;
+    if (cnt[best] < 3) return;
+    for (k = 0; k < 48; k++) {
+        w = code_word64(cand[best] + 4 * k);
+        if ((w & 0xffe0fc00u) == 0x0b402000u) { rnd_below = cand[best]; return; }
+        if (w == 0xd65f03c0u && k > 12) break;                    /* ret, past its early one */
+    }
+}
+#endif
+
 /* the framework's generator seeded again from the game's seed - from inside the game_start dispatch */
 static void rnd_tmt_seed(unsigned s)
 {
@@ -40295,6 +40460,7 @@ static unsigned rnd_current(void)
             rnd_seed = s;
             rnd_replayed = got;
             rnd_draws = 0;
+            rnd_keyed = 0;
             rnd_tmt_seed(s);                   /* the framework's generator, before the game's handlers draw */
             __sync_synchronize();
             rnd_epoch = ep;
@@ -40329,10 +40495,20 @@ static unsigned rnd_draw(unsigned ep, unsigned long site)
 
 static int rnd_rand(void)                      /* the game's rand(), in its program's slot */
 {
-    unsigned long site = (unsigned long)__builtin_return_address(0);
+    unsigned long site = (unsigned long)__builtin_return_address(0) - game_base;   /* PAD-1845: a PIE's own address */
     unsigned ep = rnd_current();
     if (!ep) return rnd_next_rand();
     return (int)(rnd_draw(ep, site) >> 1);     /* 0 .. RAND_MAX, as the C library's */
+}
+
+/* PAD-1845: the game's draw function, as a place calls it: the generator seeded from that place's stream first, so
+ * the place's picks are its own - the same on the machine and a replay, whatever else drew between */
+static void on_rnd_below(pm_reg *r)
+{
+    unsigned ep;
+    if ((pm_addr)r[0] != rnd_tmt || !(ep = rnd_epoch)) return;
+    rnd_tmt_seed(rnd_draw(ep, (unsigned long)(r[PM_REG_LR] - game_base) ^ 0x80000000ul));
+    rnd_keyed++;
 }
 
 /* the runtime's own picks (clipv_rand): 0 with *ok 0 outside a seeded game */
@@ -40353,19 +40529,58 @@ static void rnd_game_start(unsigned ms)
         rnd_tmt ? "; the game's generator was seeded from it as the game started" : "");
 }
 
+/* PAD-1845: the game's generator as it stands, as one number: two runs that drew the same, from the same seed, show
+ * the same one (the replay check compares them) */
+static unsigned rnd_tmt_print(void)
+{
+    const volatile unsigned *st = (const volatile unsigned *)(unsigned long)rnd_tmt;
+    return rnd_mix(st[0] ^ rnd_mix(st[1] ^ rnd_mix(st[2] ^ rnd_mix(st[3]))));
+}
+
 static void rnd_game_over(void)
 {
     if (!rnd_on || !rnd_epoch) return;
-    say("random draws: %u rand() call(s) in the game so far, from %u place(s) in the program%s; the game's "
-        "generator seeded %u time(s)", rnd_draws, rnd_places,
-        rnd_full ? " (more than the table holds: some share a stream)" : "", rnd_reseeds);
+    say("random draws: %u draw(s) in the game so far, from %u place(s) in the program%s; %u of them the game's "
+        "picks; the game's generator seeded %u time(s)", rnd_draws, rnd_places,
+        rnd_full ? " (more than the table holds: some share a stream)" : "", rnd_keyed, rnd_reseeds);
+    if (rnd_tmt && rnd_reseeds) say("random draws: the game's generator stands at %08x", rnd_tmt_print());
 }
 
 /* the game_start event, as the game dispatches it (on_event_dispatch / a site event): the game's seed taken, and its
  * generator seeded, before the game's handlers of the event run */
 static void rnd_event(int id)
 {
-    if (rnd_on && id == rnd_ev) (void)rnd_current();
+    static int after, ball_ev = -2, in_game;
+    static unsigned balls, seen[256];
+    static long tid;
+    unsigned i;
+    if (!rnd_on) return;
+    if (ball_ev == -2) ball_ev = pm_event("ball_start");
+    /* PAD-1845: where the game's generator stands just after the game's start, its start picks made: a replay from
+     * the machine's seed stands at the machine's number */
+    if (after && id != rnd_ev && rnd_tmt && rnd_reseeds) {
+        after = 0;
+        say("random draws: after the game's start, the game's generator stands at %08x", rnd_tmt_print());
+    }
+    if (id == rnd_ev) {
+        (void)rnd_current();
+        after = 1;
+        balls = 0;
+        for (i = 0; i < 256; i++) seen[i] = 0;
+        tid = syscall(SYS_GETTID);
+        in_game = rnd_tmt != 0;
+        return;
+    }
+    if (!in_game) return;
+    if (id == pm_event("game_over")) in_game = 0;
+    /* PAD-1845: the game draws about once a frame through play, so how far its generator has gone when a switch's
+     * handler picks something (a clip for an award) hangs on the frame count, which a rig never matches. Each event
+     * the game's logic hands out seeds it again, from the game's seed, the event and how many of it came before: a
+     * handler's picks are then the same on the machine and the replay. Only on the game's own logic thread. */
+    if (syscall(SYS_GETTID) != tid) return;
+    rnd_tmt_seed(rnd_mix(rnd_seed ^ rnd_mix(((unsigned)id << 20) ^ ++seen[id & 255])));
+    if (id == ball_ev)
+        say("random draws: at ball %u's start, the game's generator stands at %08x", ++balls, rnd_tmt_print());
 }
 
 /* with the NVRAM chip, from trace_arm */
@@ -40376,6 +40591,8 @@ static void rnd_arm(void)
     if (rnd_ev < 0) { say("random draws: the game's own - the port has no game_start event to seed a game at"); return; }
     chip_slot("rand", (void *)rnd_rand, (void *volatile *)&rnd_next_rand);
     rnd_tmt_find();
+    rnd_below_find();
+    if (rnd_below && !hook(rnd_below, on_rnd_below)) rnd_below = 0;
     if (!rnd_next_rand && !rnd_tmt) {
         say("random draws: the game's own - its program has no rand slot and no generator found");
         return;
@@ -40384,15 +40601,8 @@ static void rnd_arm(void)
     say("random draws: each game's are made from one seed, written to the input trace (a replay's from %s); "
         "rand() %s; the game's generator %s", RND_SEED_FILE, rnd_next_rand ? "re-pointed" : "not in the program",
         rnd_tmt ? "found" : "not found, so its picks stay its own");
-    if (rnd_tmt) say("random draws: the game's generator at 0x%x, seeded by 0x%x%s", (unsigned)rnd_tmt,
-                     (unsigned)rnd_tmt_init, rnd_lcg ? "; with its small one beside it" : "");
+    if (rnd_tmt) say("random draws: the game's generator at 0x%x, seeded by 0x%x%s", (unsigned)(rnd_tmt - game_base),
+                     (unsigned)(rnd_tmt_init - game_base), rnd_lcg ? "; with its small one beside it" : "");
+    if (rnd_below) say("random draws: the game's picks through 0x%x each come from the place that picks",
+                       (unsigned)(rnd_below - game_base));
 }
-#else
-static void chip_tick(int force, int in_game) { (void)force; (void)in_game; }
-static void chip_arm(void) {}
-static void rnd_arm(void) {}
-static void rnd_game_start(unsigned ms) { (void)ms; }
-static void rnd_game_over(void) {}
-static unsigned rnd_own(int *ok) { *ok = 0; return 0; }
-static void rnd_event(int id) { (void)id; }
-#endif

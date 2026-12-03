@@ -96,6 +96,10 @@ if [ -d "$REC/modes" ]; then
     export PAD_MODE_SO=${PAD_MODE_SO:-/lib/pad_mode.so}
 fi
 
+# PAD-1824: the machine's random picks (the game's seed, what they carried in from the game before) and its saved
+# progress as the game began, with whose each player's was (a login): the record's [rand]/[saved]/[owner] lines
+ts "$(python3 "$RIG/replayplan.py" "$REC" "$ROOT/dump")"
+
 # THE LAST RUN'S CLOCK GOES FIRST. The switch block outlives a run (padglhost maps it again), and with it the guest
 # clock origin the last guest published - so "a clock is there" read as "the game is up" the moment this started,
 # and the whole record went in at once against a game still booting (the first replay here: 143 changes in 5 s).

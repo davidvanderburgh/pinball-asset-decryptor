@@ -8402,7 +8402,31 @@ each save.
 before it feeds the edges. On Spike 3 a `[swmap] 243017 ms 60:8.35,62:8.40,...` line follows it, and is written
 again at each ball's end and at the game's end: each switch the game has seen, as `id:board.bit`, where it
 comes in on the machine (board 0 is the CPU board, the others node boards). The Spike 3 rig sets switches by
-board and bit, so a replay there needs it; a trace with that line is a Spike 3 game. `ball_end` counts the game's ball ends (a tilted ball can count twice). The
-game's own random numbers are not recorded: a replay feeds the same switches at the same times, and where
-the game picks something at random its mode log parts from the machine's. The divergence check shows
-where.
+board and bit, so a replay there needs it; a trace with that line is a Spike 3 game. `ball_end` counts the game's ball ends (a tilted ball can count twice). 
+
+**Random picks and saved progress (PAD-1824).** The modes' random picks (a clip variant, a sound slot's file,
+a jukebox song) come from one seed a game, drawn at the game's start; each picker draws from a stream of
+its own, so one picking more often does not move another's picks. A mode's saved progress (Mystery Video's
+turn counter, a mode's best) is read from `/dump/pad_saved_progress`, each player's own. The trace writes
+both at each game's start, after `[swstate]`:
+
+```
+[rand] 77579 ms seed 5eed1824 counts 159 0 0 0 clips 10:1
+[saved] 77579 ms u67c866452cb84a1f8e0ad78cc096fbfd vm_mystery:next 3
+[owner] 77579 ms 1 u67c866452cb84a1f8e0ad78cc096fbfd
+```
+
+`[rand]` is the seed and what carries over from the last game (the pickers' sizes and each one's last pick,
+so a bag that never plays the same clip twice in a row stays that way). `[saved]` is the store as the game
+began, a line a value; its owner is a player's Insider login (`u` and 32 hex) or `p1`..`p4`. `[owner]` says
+whose store a player's is, again whenever a login changes in the game. A co-op player's first ball can
+write a new `[rand]` line.
+
+A replay hands these to the rig before it boots (replayplan.py): `/dump/pad_replay_plan` with the seeds,
+the carry-over and the owners, and `/dump/pad_saved_progress` with the store. The runtime reads the plan
+at its start and renames it `pad_replay_plan.used`, so only the first game after the boot is the replay.
+The rig's SAVED PROGRESS row can read Clear there (it boots without every byte of the machine's NVRAM);
+during a replay the store it was handed is kept. The game's own random numbers (Stern's code, such as which
+start film plays) are still not recorded: where those differ the mode logs part, and the divergence check
+shows where. A recording from an older runtime has no `[rand]` line; the report then says the machine's
+runtime is older than the one that records its picks.

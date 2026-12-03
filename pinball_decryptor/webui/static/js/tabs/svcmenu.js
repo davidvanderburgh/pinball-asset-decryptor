@@ -606,6 +606,11 @@ function MenuMap({ lay, onOpen }) {
   ];
   // the hovered item's line and the lines back up to its parent, plus (for a folder) the lines to what it holds
   const hotLines = new Set();
+  // Simon (2026-12-03: "Custom Code - that should do the same thing"): a folder lights everything below it, every level
+  const descend = (id, n) => {
+    for (const t of tiles) if (t.to === "pg:" + id) hotLines.add("t" + t.k);
+    if (n < FOLDER_DEPTH) for (const q of kidsOf(id)) { hotLines.add("w" + q.id); descend(q.id, n + 1); }
+  };
   const climb = (id) => { for (let p = byId(id), n = 0; p && n <= FOLDER_DEPTH; p = p.in ? byId(p.in) : null, n++) hotLines.add("w" + p.id); };
   if (hot && !drag) {
     const [kind, id] = [hot.slice(0, hot.indexOf(":")), hot.slice(hot.indexOf(":") + 1)];
@@ -614,8 +619,16 @@ function MenuMap({ lay, onOpen }) {
       if (t) { hotLines.add("t" + t.k); if (t.to.startsWith("pg:")) climb(t.to.slice(3)); }
     } else if (kind === "pg") {
       climb(id);
-      for (const t of tiles) if (t.to === "pg:" + id) hotLines.add("t" + t.k);
-      for (const q of kidsOf(id)) hotLines.add("w" + q.id);
+      descend(id, 0);
+    } else if (kind === "root") {
+      // Simon (2026-12-03): "if I hover over machine settings it should highlight all daughter branches ... Ditto with
+      // Adjustments (with EVERYTHING)" - Machine Settings sits under Adjustments, so Adjustments lights it all
+      const roots = id === "adjust" ? ROOTS.map((r) => r.id) : [id];
+      for (const r of roots) {
+        for (const t of tiles) if (t.to === "root:" + r) hotLines.add("t" + t.k);
+        for (const p of pages.filter((q) => !q.in && q.under === r)) { hotLines.add("w" + p.id); descend(p.id, 0); }
+      }
+      if (id === "adjust") hotLines.add("hier");
     }
   }
   // Simon (2026-12-03): "ease it in so when you just run the mouse across it doesn't instantly respond which causes
@@ -774,7 +787,7 @@ function MenuMap({ lay, onOpen }) {
       <svg class="mm-wires" width=${W} height=${H} aria-hidden="true">
         <defs><marker id="mm-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
           <path d="M0,0 L8,4 L0,8 z" fill="#c8d0dc" /></marker></defs>
-        ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
+        ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class=${cx("mm-hier", hotLines.has("hier") && "hot")}
           d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
           marker-end="url(#mm-arrow)" />`)}
         ${lines.map((l) => wire(l.from, l.x, l.y, l.c, l.lit, l.key, hotLines.size && !hotLines.has(l.key) && "dim"))}
@@ -789,7 +802,7 @@ function MenuMap({ lay, onOpen }) {
             : "You can only attach folders to here. Settings are not allowed.")
             + (rootRoom(r.id) ? `\nClick the name to rename it (up to ${rootRoom(r.id)} characters).`
               : r.id === "adjust" ? "\nThis name is the game's own and can't be changed." : "")}
-          onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)}>
+          onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)} ...${hoverOn("root:" + r.id)}>
         ${rootRoom(r.id) ? html`<b><${MapName} value=${rootName(r.id)} placeholder=${r.name} max=${rootRoom(r.id)}
             editing=${edit === "root:" + r.id} onEdit=${(on) => setEdit(on ? "root:" + r.id : null)}
             onSave=${(v) => { remember(); call("svcmenu.set_root_name", r.id, v || r.name); }} /></b>`

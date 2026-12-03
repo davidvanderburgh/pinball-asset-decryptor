@@ -130,6 +130,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 @keyframes mm-hot-in { from { opacity: 0; stroke-width: 2; } }
 @keyframes mm-hot { 50% { stroke-width: 6; opacity: .55; } }
 .mm-wire.dim { opacity: .25; }
+.mm-hier.hot { stroke-width: 3; animation: mm-hot-in .35s ease-out, mm-hot 1s ease-in-out .35s infinite; }
 .mm-node, .mm-tile, .mm-empty { position: absolute; box-sizing: border-box; border-radius: 8px; transition: top .25s, box-shadow .2s; }
 .mm-node { height: 40px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; border: 2px solid var(--pc, var(--line-2, #666)); background: var(--panel-2, #2a2d33); }
 .mm-root { height: 80px; flex-direction: column; justify-content: center; align-items: flex-start; border-color: #f0f0f0; }

@@ -433,6 +433,8 @@ function MenuMap({ lay, onOpen }) {
     // that follows the project (it can't be switched on here) goes into the menu as a stand-in, still switched off
     if (wantOn && to !== "pool" && it.can === false) {
       // into a folder or parent: allowed (the fit is checked below)
+    } else if (!wantOn && it.on === false) {
+      // Simon (2026-12-03: "I can't move saved progress back into Not Used"): a stand-in is switched off already
     } else if (wantOn !== !off.includes(key) && it.can === false) {
       return `${label(key)} can't be switched ${wantOn ? "on" : "off"} here${it.note ? ": " + it.note : "."}`;
     }
@@ -470,7 +472,7 @@ function MenuMap({ lay, onOpen }) {
     const offNow = to === "unused" || (standIn && off.includes(key)) ? [...off.filter((k) => k !== key), key]
       : off.filter((k) => k !== key);
     save(h, m, ps, key, offNow);
-    if (!standIn) switchTo(key, to !== "unused");
+    if (!standIn && (info[key] || {}).can !== false) switchTo(key, to !== "unused");
   };
   const newName = () => {
     for (let n = pages.length + 1; ; n++) if (!pages.some((p) => p.name === `New Folder ${n}`)) return `New Folder ${n}`;

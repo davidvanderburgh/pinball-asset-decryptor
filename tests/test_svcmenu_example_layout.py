@@ -83,4 +83,5 @@ def test_folders_swap_and_followers_go_in_as_stand_ins():
               encoding="utf-8").read()
     assert 'if (sibling(to)) return "swap";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
     assert 'if (how === "swap") return "";' in js
-    assert "if (!standIn) switchTo(key, to !== \"unused\");" in js
+    assert "if (!standIn && (info[key] || {}).can !== false) switchTo(key, to !== \"unused\");" in js
+    assert "} else if (!wantOn && it.on === false) {" in js

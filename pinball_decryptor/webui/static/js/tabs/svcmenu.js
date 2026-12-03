@@ -234,15 +234,16 @@ const MAP = { rootX: 0, rootW: 190, fX: 300, fW: 230, sX: 300 + 230 + COL_GAP, s
 // on the Adjustments list, so that one takes folders only.
 // Simon (2026-12-02): "We need to indent the siblings appropriately > but only a little, colour them differently and have
 // a line with a small arrow to show they are joined and the hierarchy of them"
-const ROOT_X = { adjust: 0, machine: 24, custom: 48 };
+const ROOT_X = { adjust: 0, machine: 24 };
 const ROOTS = [
   { id: "adjust", name: "Adjustments", sets: false, path: "Service menu › Adjustments",
     tip: "The Adjustments list (beside Pricing and Game Play Settings). It takes folders only: the game does not show a setting put straight on it." },
   { id: "machine", name: "Machine Settings", sets: true, path: "Adjustments › Machine Settings",
     tip: "The Machine Settings list (beside Machine Operation, Audio Settings and the rest). Its list is long already: anything here makes it scroll." },
-  { id: "custom", name: "Special Settings", sets: true, path: "Machine Settings › Special Settings",
-    tip: "The app's own page on Machine Settings. Recommended: everything of the app's in one place." },
 ];
+// Simon (2026-12-03: "do you think we need special settings at all. It could just be a folder like all the others?"):
+// Special Settings is a folder under Machine Settings now; three folder levels (FOLDER_DEPTH)
+const FOLDER_DEPTH = 3;
 
 // Simon (2026-12-02): "You SEEM to have the small six dot icon which denotes settings BUT you have used that on the
 // draggable Add folder panel" - six dots mean a setting; a folder has this
@@ -306,7 +307,7 @@ const TILE_CHROME = 140;
 
 function MenuMap({ lay, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
-    pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "custom", in: p.in || null })) });
+    pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "machine", in: p.in || null })) });
   const [local, setLocal] = useState(fresh);
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);           // { to, how: "before" | "inside" }
@@ -323,7 +324,7 @@ function MenuMap({ lay, onOpen }) {
   const rootName = (id) => ((lay.roots || {})[id]) || ROOTS.find((r) => r.id === id).name;
   const rootRoom = (id) => ((lay.root_room || {})[id]) || 0;
   const rootPath = (id) => (id === "adjust" ? "Service menu › Adjustments"
-    : id === "machine" ? `Adjustments › ${rootName("machine")}` : `${rootName("machine")} › ${rootName("custom")}`);
+    : `Adjustments › ${rootName("machine")}`);
   // Simon (2026-12-03): "a click away on a blank piece of background should deselect" - a press anywhere but on a
   // name or value box lets go of the one being changed (a name box saves what was typed as it closes)
   useEffect(() => {
@@ -347,6 +348,9 @@ function MenuMap({ lay, onOpen }) {
   const label = (k) => (lay.labels || {})[k] || k;
   const byId = (id) => pages.find((p) => p.id === id);
   const kidsOf = (id) => pages.filter((p) => p.in === id);
+  // how deep a folder is (1: on a parent), and how many levels it and the folders in it take
+  const depthOf = (p) => { let d = 1; for (let up = p; up && up.in && d <= FOLDER_DEPTH; up = byId(up.in)) d++; return d; };
+  const heightOf = (p, n = 0) => (n > FOLDER_DEPTH ? 1 : 1 + Math.max(0, ...kidsOf(p.id).map((q) => heightOf(q, n + 1))));
   const colourOf = (id) => { const i = pages.findIndex((p) => p.id === id); return PAGE_COLOURS[(i < 0 ? 0 : i) % PAGE_COLOURS.length]; };
   // every setting the app has, in the tab's order; "Settings": switched on and placed nowhere (no row, it keeps its
   // value); "Not used": switched off (not written)
@@ -366,7 +370,6 @@ function MenuMap({ lay, onOpen }) {
   const overflowAt = (n) => {
     const out = [];
     const chk = (keys, where) => keys.filter((k) => k !== "edition").slice(n).forEach((k) => out.push({ k, where }));
-    chk(home, rootName("custom"));
     chk(machine, rootName("machine"));
     pages.forEach((q) => chk(q.keys, q.name));
     return out;
@@ -380,7 +383,7 @@ function MenuMap({ lay, onOpen }) {
     pages: pages.map((p) => ({ id: p.id, name: p.name, keys: [...p.keys], under: p.under, ...(p.in ? { in: p.in } : {}) })),
     values: Object.fromEntries(every.map((k) => [k, valueOf(k)])),
     // Simon (2026-12-03: "I cannot undo a text change"): the owner's names of Special Settings and Machine Settings too
-    roots: Object.fromEntries(["custom", "machine"].filter((id) => rootName(id) !== ROOTS.find((r) => r.id === id).name)
+    roots: Object.fromEntries(["machine"].filter((id) => rootName(id) !== ROOTS.find((r) => r.id === id).name)
       .map((id) => [id, rootName(id)])),
   });
   const remember = () => setHist((h) => ({ undo: [...h.undo.slice(-49), snap()], redo: [] }));
@@ -492,12 +495,18 @@ function MenuMap({ lay, onOpen }) {
     const t = byId(id);
     if (!t) return "That folder is gone.";
     const me = src.id ? byId(src.id) : null;
-    const hasKids = me ? kidsOf(me.id).length > 0 : false;
     if (me && t.id === me.id) return "A folder can't go inside itself.";
     if (how === "swap") return "";
-    if (me && t.in === me.id) return `${t.name} is inside ${me.name}, so ${me.name} can't go there.`;
-    if (how === "inside" && t.in) return `${t.name} is a folder inside a folder, so it can't hold folders: one level only.`;
-    if (hasKids && (how === "inside" || t.in)) return `${me.name} has folders in it, so it can't go inside another folder.`;
+    // Simon (2026-12-03): three folder levels - where it lands plus the folders it holds
+    for (let up = t; up; up = up.in ? byId(up.in) : null) {
+      if (me && up.id === me.id) return `${t.name} is inside ${me.name}, so ${me.name} can't go there.`;
+    }
+    const landsAt = how === "inside" ? depthOf(t) + 1 : depthOf(t);
+    if (landsAt + (me ? heightOf(me) : 1) - 1 > FOLDER_DEPTH) {
+      return me && heightOf(me) > 1
+        ? `${me.name} and the folders in it would go more than ${FOLDER_DEPTH} folders deep there.`
+        : `Folders go ${FOLDER_DEPTH} deep at most: ${t.name} can't hold another level.`;
+    }
     return "";
   };
   const canFolder = (src, to, how) => !whyFolder(src, to, how);
@@ -506,7 +515,7 @@ function MenuMap({ lay, onOpen }) {
     let ps = pages.map((p) => ({ ...p, keys: [...p.keys] }));
     let p;
     if (src.id) { p = ps.find((q) => q.id === src.id); ps = ps.filter((q) => q !== p); }
-    else p = { id: "f" + Date.now().toString(36), name: newName(), keys: [], under: "custom", in: null };
+    else p = { id: "f" + Date.now().toString(36), name: newName(), keys: [], under: "machine", in: null };
     const [kind, id] = to.split(":");
     if (how === "swap") {
       // Simon (2026-12-03): "if a user moves a folder in the same branch above another one they should swap places
@@ -530,14 +539,18 @@ function MenuMap({ lay, onOpen }) {
   };
   const removeFolder = (id) => save(home, machine, pages.filter((q) => q.id !== id && q.in !== id), null);
   // where everything sits: each parent's own settings, then its folders (each folder's settings, then its folders)
-  const hasSub = pages.some((p) => p.in);
-  // each column as wide as its longest name needs (Simon, 2026-12-03), never narrower than before
+  // each column as wide as its longest name needs (Simon, 2026-12-03), never narrower than before; a column for each
+  // level of folders (three at most), then the settings
   const widest = (xs, min, chrome) => Math.max(min, ...xs.map((x) => nameWidth(x) + chrome));
-  const fW = widest(pages.filter((p) => !p.in).map((p) => p.name), MAP.fW, FOLDER_CHROME);
-  const sW = widest(pages.filter((p) => p.in).map((p) => p.name), MAP.sW, FOLDER_CHROME);
+  const deepest = Math.max(0, ...pages.map(depthOf));
+  const colW = [0], colX = [0];
+  for (let d = 1; d <= Math.max(1, deepest); d++) {
+    colW[d] = widest(pages.filter((p) => depthOf(p) === d).map((p) => p.name), d === 1 ? MAP.fW : MAP.sW, FOLDER_CHROME);
+    colX[d] = d === 1 ? MAP.fX : colX[d - 1] + colW[d - 1] + COL_GAP;
+  }
   const tW = widest([...placed].map((k) => names[k] || label(k)), MAP.tW, TILE_CHROME);
-  const M = { ...MAP, fW, sX: MAP.fX + fW + (MAP.sX - MAP.fX - MAP.fW), sW, tW };
-  const tileX = hasSub ? M.sX + M.sW + COL_GAP : M.sX;         // Simon (2026-12-02): "widen them please - within reason"
+  const M = { ...MAP, fW: colW[1], sX: colX[2] || MAP.sX, sW: colW[2] || MAP.sW, tW };
+  const tileX = deepest ? colX[deepest] + colW[deepest] + COL_GAP : MAP.sX;
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
   const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * M.row })); y += keys.length * M.row; };
@@ -545,16 +558,16 @@ function MenuMap({ lay, onOpen }) {
   for (const r of ROOTS) {
     const top = y;
     if (r.sets && own[r.id].length) { putTiles(own[r.id], "root:" + r.id); y += M.groupGap; }
-    for (const f of pages.filter((p) => !p.in && p.under === r.id)) {
+    // a folder's settings, then the folders in it (and theirs), each folder centred on what it holds
+    const putFolder = (f, n) => {
       const fTop = y;
       putTiles(f.keys, "pg:" + f.id);
-      for (const s of kidsOf(f.id)) {
-        const sTop = y;
-        if (s.keys.length) putTiles(s.keys, "pg:" + s.id); else y += M.row;
-        nodeY[s.id] = centre(sTop);
-      }
+      if (n < FOLDER_DEPTH) for (const s of kidsOf(f.id)) putFolder(s, n + 1);
       if (y === fTop) y += M.row;
       nodeY[f.id] = centre(fTop);
+    };
+    for (const f of pages.filter((p) => !p.in && p.under === r.id)) {
+      putFolder(f, 1);
       y += M.groupGap;
     }
     if (y - top < 84) y = top + 84;                  // a parent's box is 80 high
@@ -564,8 +577,8 @@ function MenuMap({ lay, onOpen }) {
   }
   const H = y;
   const W = tileX + M.tW + 4;
-  const nodeX = (p) => (p.in ? M.sX : M.fX);
-  const nodeW = (p) => (p.in ? M.sW : M.fW);
+  const nodeX = (p) => colX[depthOf(p)];
+  const nodeW = (p) => colW[depthOf(p)];
   const outOf = (to) => {
     const [kind, id] = to.split(":");
     if (kind === "root") return [M.rootX + ROOT_X[id] + M.rootW, rootY[id] + 40];
@@ -701,10 +714,9 @@ function MenuMap({ lay, onOpen }) {
     ${!lay.custom && !(lay.home || []).length && !(lay.machine || []).length && !(lay.pages || []).length
       ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press
           <b>Example layout</b> to see every setting in place.</p>` : null}
-    <p class="small muted">Three places in the machine's menu, top first. Special Settings keeps everything in one place and is
-      the easiest for an operator to find. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""} and can hold one more level of folders. Drop on the top edge of a folder to put
-      something before it, anywhere else on it to put it inside. Click a name to rename it. On the machine a list shows
-      its folders first, then its settings.</p>
+    <p class="small muted">Two places in the machine's menu, top first. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""}, and
+      folders go ${FOLDER_DEPTH} deep. Drop a folder on one beside it to swap them, or on another folder to put it inside.
+      Click a name to rename it. On the machine a list shows its folders first, then its settings.</p>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
@@ -713,7 +725,7 @@ function MenuMap({ lay, onOpen }) {
       <svg class="mm-wires" width=${W} height=${H} aria-hidden="true">
         <defs><marker id="mm-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
           <path d="M0,0 L8,4 L0,8 z" fill="#c8d0dc" /></marker></defs>
-        ${[["adjust", "machine"], ["machine", "custom"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
+        ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
           d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
           marker-end="url(#mm-arrow)" />`)}
         ${pages.map((p) => wire(p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under), nodeX(p), nodeY[p.id] + M.pageH / 2,

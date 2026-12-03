@@ -2355,7 +2355,7 @@ def _tree_layout(tree, loose, ed, slots, room):
             raise MenuSettingError("%s holds %d settings, not %d" % (nodes[i][1], len(keys[i]), slots))
         n = len(order)
         order.append((str(nodes[i][1])[:24] or "Settings", "", keys[i], ref, i))
-        if depth < 2:
+        if depth < 3:                           # Simon (2026-12-03): three folder levels
             for c in kids.get(i, []):
                 walk(c, n, depth + 1)
     for t in tree:

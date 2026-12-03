@@ -62,7 +62,9 @@ def test_undo_puts_the_map_back(tmp_path):
           "pages": [{"id": "a", "name": "Look", "keys": ["image_set", "nonsense"]}], "off": ["image_set", "music_mode"]}
     assert tab.apply_layout(st) is True
     got = SM.load(p)
-    assert got["home"] == ["handicap"] and got["pages"][0]["keys"] == ["image_set"]     # an unknown key dropped
+    # Simon (2026-12-03): Special Settings is a folder - "home" is read as that folder's settings
+    assert got["home"] == [] and got["pages"][0]["keys"] == ["handicap"]
+    assert got["pages"][1]["keys"] == ["image_set"]                                     # an unknown key dropped
     assert got["names"] == {"handicap": "Odds"} and got["values"]["image_set"] == 2
     assert switched == [("image_set", False)]           # music_mode already off; saved_progress cannot be switched
     # a folder over the rows is refused, as a drag would be
@@ -78,10 +80,10 @@ def test_a_layout_saves_and_loads(tmp_path):
     tab = _tab(p, {"save": out, "open": out}, switched)
     assert tab.save_layout() is True
     saved = json.load(open(out, encoding="utf-8"))
-    assert saved["kind"] == "pad-service-menu-layout" and saved["home"] == ["handicap"]
+    assert saved["kind"] == "pad-service-menu-layout" and saved["home"] == [] and saved["pages"][0]["keys"] == ["handicap"]
     assert saved["on"] == ["handicap", "image_set"] and "music_mode" in saved["off"]
     # onto another project, with a setting it does not have
-    saved["pages"][0]["keys"].append("not_here")
+    saved["pages"][1]["keys"].append("not_here")
     saved["off"] = ["image_set"]
     saved["on"] = ["handicap", "music_mode"]
     json.dump(saved, open(out, "w", encoding="utf-8"))
@@ -89,7 +91,8 @@ def test_a_layout_saves_and_loads(tmp_path):
     tab2 = _tab(q, {"open": out}, switched)
     assert tab2.load_layout() is True
     got = SM.load(q)
-    assert got["home"] == ["handicap"] and got["pages"][0]["name"] == "Look" and got["names"] == {"handicap": "Odds"}
+    assert got["home"] == [] and got["pages"][0]["keys"] == ["handicap"] and got["pages"][1]["name"] == "Look"
+    assert got["names"] == {"handicap": "Odds"}
     assert ("image_set", False) in switched and ("music_mode", True) in switched
     assert "1 setting(s) this project does not have were skipped" in tab2.said[-1][1]
     # not a layout
@@ -121,9 +124,10 @@ def test_a_damaged_or_too_deep_layout_is_refused_with_a_message(tmp_path):
     assert got["names"] == {"handicap": "A very long name"}
     json.dump({"kind": "pad-service-menu-layout",
                "pages": [{"id": "a", "name": "A", "keys": []}, {"id": "b", "name": "B", "keys": [], "in": "a"},
-                         {"id": "c", "name": "C", "keys": [], "in": "b"}]}, open(out, "w", encoding="utf-8"))
-    assert tab.load_layout() is False and tab.said[-1][0] == "error"
-    assert [x["id"] for x in SM.load(p)["pages"]] == ["a"]          # left as it was
+                         {"id": "c", "name": "C", "keys": [], "in": "b"}, {"id": "d", "name": "D", "keys": [], "in": "c"}]},
+              open(out, "w", encoding="utf-8"))
+    assert tab.load_layout() is False and tab.said[-1][0] == "error"                 # four deep (three at most)
+    assert [x["id"] for x in SM.load(p)["pages"]] == [SM.SPECIAL_ID, "a"]          # left as it was
 
 
 def test_load_layout_waits_for_the_file_before_its_undo_step():

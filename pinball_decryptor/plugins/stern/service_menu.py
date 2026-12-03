@@ -253,7 +253,12 @@ UNDER = ("custom", "machine", "adjust")
 MACHINE_HOME = "Machine Settings"
 #: Simon (2026-12-02: "I want ONE more folder level allowable"): a page (folder) may sit in another (``in``: the other's
 #: ``id``), one level deep - a folder in a folder holds no folders
-FOLDER_DEPTH = 2
+FOLDER_DEPTH = 3
+#: Simon (2026-12-03: "do you think we need special settings at all. It could just be a folder like all the others?" -
+#: "Yes, do both", with three folder levels): Special Settings is an ordinary folder under Machine Settings. A layout
+#: saved before (settings on Special Settings itself, "home", and folders "under" it) is read as that folder - this
+#: id - holding them; the page the game does not use (category 15) is then left empty, which the game does not list
+SPECIAL_ID = "special"
 
 
 #: Simon (2026-12-02: "Come up with good groupings, good folder names then I will manually adjust and we will make a
@@ -304,7 +309,12 @@ def default_layout(keys, most):
     for n, part in enumerate(chunks(rest) if rest else []):
         pages.append({"id": "d%d" % len(pages), "name": "Other Settings" if n == 0 else "Other Settings %d" % (n + 1),
                       "keys": part})
-    return {"home": home, "machine": [], "pages": pages}
+    # Simon (2026-12-03): Special Settings is a folder like the others - PAD's folders go inside it
+    for p in pages:
+        p["in"] = p.get("in") or SPECIAL_ID
+        p["under"] = "machine"
+    folder = {"id": SPECIAL_ID, "name": OWN_HOME, "keys": home, "under": "machine"}
+    return {"home": [], "machine": [], "pages": [folder] + pages}
 
 
 def _page_ids(pages):
@@ -319,15 +329,28 @@ def _page_ids(pages):
         out.append(dict(p, id=pid))
     tops = {p["id"]: p for p in out}
     for p in out:
+        if p.get("in") not in tops or p.get("in") == p["id"]:
+            p.pop("in", None)
+
+    def depth(p, seen=()):
         dad = tops.get(p.get("in"))
-        if dad is None or dad is p or dad.get("in"):
+        if dad is None or dad["id"] in seen:
+            return 1
+        return 1 + depth(dad, seen + (p["id"],))
+
+    # Simon (2026-12-03): three levels - a folder deeper than that comes out of its folder (the deepest go first, so the
+    # folders above them keep their place)
+    for p in sorted(out, key=lambda q: -depth(q)):
+        if p.get("in") and depth(p) > FOLDER_DEPTH:
             p.pop("in", None)
-    for p in out:                                   # a folder that holds folders sits in none itself
-        if p.get("in") and any(q.get("in") == p["id"] for q in out):
-            p.pop("in", None)
-    for p in out:                                   # a folder in a folder hangs where its folder does
-        if p.get("in"):
-            p["under"] = tops[p["in"]].get("under", "custom")
+    for p in out:                                   # a folder in a folder hangs where its top folder does
+        top = p
+        for _n in range(FOLDER_DEPTH + 1):
+            if not top.get("in"):
+                break
+            top = tops[top["in"]]
+        if p is not top:
+            p["under"] = top.get("under", "custom")
     return out
 
 
@@ -376,7 +399,30 @@ def load(project):
                          if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
     if isinstance(raw, dict) and isinstance(raw.get("roots"), dict):   # Simon (2026-12-03): the top pages' names
         out["roots"] = _roots_of(raw["roots"])
-    return out
+    return _special_as_folder(out)
+
+
+def _special_as_folder(data):
+    """Simon (2026-12-03): Special Settings an ordinary folder - a layout with settings on Special Settings itself
+    (``home``) or folders under it (``under`` "custom") gets the folder :data:`SPECIAL_ID` under Machine Settings
+    holding them, named as the owner named Special Settings. The folders keep their own folders."""
+    pages = data["pages"]
+    if not (data["home"] or any(p.get("under", "custom") == "custom" and not p.get("in") for p in pages)):
+        return data
+    sid = SPECIAL_ID
+    while any(p["id"] == sid for p in pages):
+        sid += "_"
+    roots = dict(data.get("roots") or {})
+    folder = {"id": sid, "name": roots.pop("custom", None) or OWN_HOME, "keys": list(data["home"]), "under": "machine"}
+    moved = []
+    for p in pages:
+        p = dict(p)
+        if p.get("under", "custom") == "custom":
+            if not p.get("in"):
+                p["in"] = sid
+            p["under"] = "machine"
+        moved.append(p)
+    return dict(data, home=[], pages=_page_ids([folder] + moved), roots=roots)
 
 
 #: Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): the top

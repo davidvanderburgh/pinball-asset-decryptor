@@ -202,11 +202,11 @@ def _project(tmp_path, data):
 def test_pages_and_names_are_kept(tmp_path):
     p = _project(tmp_path, {})
     data = SM.load(p)
-    data["pages"] = [{"name": "  My  Own\tPage, far too long a name ", "keys": ["handicap"]}]
+    data["pages"] = [{"name": "  My  Own\tPage, far too long a name ", "keys": ["handicap"], "under": "machine"}]
     data["names"] = {"alt_avail": "Who Plays", "edition": ""}
     SM.save(p, data)
     got = SM.load(p)
-    assert got["pages"] == [{"name": "My Own Page, far too lon", "keys": ["handicap"], "under": "custom", "id": "p0"}]  # 24 at most
+    assert got["pages"] == [{"name": "My Own Page, far too lon", "keys": ["handicap"], "under": "machine", "id": "p0"}]  # 24 at most
     assert got["names"] == {"alt_avail": "Who Plays"}                                    # empty: PAD's name
 
 
@@ -264,7 +264,9 @@ def test_settings_on_custom_code_and_edition_anywhere(tmp_path):
     st, _w, cat, refused = MS.plan_many(t, [j.wanted() for j in jobs])
     assert not refused
     by = {s.key: s for s in st}
-    assert by["music_mode"].category == MS.OWN_CATEGORY and by["music_mode"].pages == (MS.OWN_CATEGORY, 0)
+    # Simon (2026-12-03): Special Settings is a folder - a setting once on it is in that folder, under Machine Settings
+    special = by["music_mode"].category
+    assert special != MS.OWN_CATEGORY and MS.page_parents(st)[special] == 3
     assert by["music_mode"].where == "Adjustments > Machine Settings > Special Settings"
     fun = by["image_set"].category
     assert by["edition"].category == fun == by["handicap"].category           # Edition on the owner's page
@@ -274,8 +276,7 @@ def test_settings_on_custom_code_and_edition_anywhere(tmp_path):
     on_fun = [i for c, k, i in recs if c == fun]
     assert on_fun == [by["image_set"].id, by["edition"].id, by["handicap"].id]
     text = MS.shared_cfg_text(st)
-    assert "\nonpage\t15\t0\t" in text                                       # Custom Code's own row turned too
-    assert not [ln for ln in text.splitlines() if ln.startswith("pname\t15\t")]
+    assert "\nonpage\t15\t" not in text                                     # the unused page is left empty
 
 
 def test_the_board_refuses_a_full_box(tmp_path):
@@ -343,7 +344,8 @@ def test_pages_under_machine_settings_and_adjustments(tmp_path):
     players, coop, pics = by["handicap"].category, by["alt_avail"].category, by["image_set"].category
     assert by["edition"].category == players
     parents = MS.page_parents(st)
-    assert parents == {players: 3, coop: 0, pics: MS.OWN_CATEGORY}
+    special = parents[pics]
+    assert parents == {players: 3, coop: 0, pics: special, special: 3}       # Special Settings: a folder
     assert by["handicap"].where == "Adjustments > Machine Settings > Players"
     assert by["alt_avail"].where == "Adjustments > Co-op"
     assert by["image_set"].where == "Adjustments > Machine Settings > Special Settings > Pictures"
@@ -367,10 +369,10 @@ def test_the_preview_lists_them(tmp_path):
                           (MS.ALT_AVAIL, 4, CP.AVAIL_HELP, 4), (MS.ALT_PICK, 2, CP.PICK_HELP, 2)]]
                       + [E._HandicapMenu(_log), E._ImageSetMenu(["N", "D"], _log)])
     got = SM.pages(elf, [j.wanted() for j in jobs])
-    assert [x["name"] for x in got["machine_links"]] == ["Players"]
+    assert [x["name"] for x in got["machine_links"]] == ["Special Settings", "Players"]
     assert [x["name"] for x in got["adjust_links"]] == ["Co-op"]
     assert [r["key"] for r in got["machine_rows"]] == ["music_mode"]
-    cc = next(x for x in got["pages"] if x["category"] == MS.OWN_CATEGORY)
+    cc = next(x for x in got["pages"] if x["name"] == "Special Settings")
     assert [r["name"] for r in cc["rows"] if r.get("link")] == ["Pictures"]
     sub = {x["name"]: x for x in got["pages"] if x.get("parent") is not None}
     assert sub["Co-op"]["under"] == "adjust" and sub["Co-op"]["path"] == "Adjustments > Co-op"
@@ -400,7 +402,8 @@ def test_the_board_keeps_where_pages_hang(tmp_path):
                                {"name": "B", "keys": ["handicap"], "under": "nowhere"}], ["music_mode"]) is True
     got = SM.load(p)
     assert got["machine"] == ["music_mode"]
-    assert [(x["name"], x["under"]) for x in got["pages"]] == [("A", "adjust"), ("B", "custom")]
+    assert [(x["name"], x["under"], x.get("in")) for x in got["pages"]] == [
+        ("Special Settings", "machine", None), ("A", "adjust", None), ("B", "machine", SM.SPECIAL_ID)]
     assert tab.set_layout([], [], ["music_mode", "handicap", "image_set"]) is False      # Machine Settings full
 
 
@@ -422,12 +425,13 @@ def test_added_pages_hang_where_the_owner_put_them(tmp_path):
     grow = MS.page_grow_of(st)
     new = grow[3]
     # Machine Settings' folders take new numbers, above the game's own pages under it (round 1 of Simon's checks)
-    assert {nm for _p, nm, _h, dad in new if dad == 3} == {"B", "D"}
+    assert {nm for _p, nm, _h, dad in new if dad == 3} == {"B", "D", "Special Settings"}
     va = 0x6ff000
     _g, blob = MS.page_table_grow(t, writes, grow, va)
     assert [struct.unpack_from("<H", blob, 20 * pg + 12)[0] for pg, *_r in new] == [dad for *_r, dad in new]
     parents = MS.page_parents(st)
-    assert sorted(parents.values()) == [0, 0, 3, 3, MS.OWN_CATEGORY]
+    special = next(pg for pg, nm, _h, _d in new if nm == "Special Settings")
+    assert sorted(parents.values()) == sorted([0, 0, 3, 3, 3, special])        # A sits in Special Settings
     for pg, dad in parents.items():                     # the free pages' moves are in the copy as well
         assert struct.unpack_from("<H", blob, 20 * pg + 12)[0] == dad
 
@@ -451,8 +455,9 @@ def test_an_empty_page_stays_on_the_map(tmp_path):
         {"category": 19, "name": "Game Extras", "parent": 15, "under": "custom",
          "rows": [{"key": "image_set", "ours": True}]}]}
     lay = Tab()._layout(p, menu)
-    assert [(x["name"], x["under"], x["keys"], x["category"]) for x in lay["pages"]] == [
-        ("Fun", "custom", ["handicap"], 18), ("New Page 3", "machine", [], None)]
+    assert [(x["name"], x["under"], x["keys"], x.get("in")) for x in lay["pages"]] == [
+        ("Special Settings", "machine", [], None), ("Fun", "machine", ["handicap"], SM.SPECIAL_ID),
+        ("New Page 3", "machine", [], None)]
     # Simon (2026-12-02: "a pool of settings on the right"): a ticked setting placed nowhere waits in the pool
     assert lay["pool"] == ["image_set"] and lay["unused"] == ["music_mode"]       # switched off: "Not used"
 
@@ -483,9 +488,10 @@ def test_a_folder_in_a_folder(tmp_path):
     by = {s.key: s for s in st}
     players, coop, inner = by["handicap"].category, by["alt_avail"].category, by["image_set"].category
     parents = MS.page_parents(st)
-    outer = next(pg for pg, dad in parents.items() if dad == 3)
-    assert parents[players] == MS.OWN_CATEGORY and parents[coop] == players and parents[inner] == outer
-    assert len(parents) == 4     # "Nothing" (empty) is not made; "Outer" (folders only) is
+    outer = parents[inner]
+    special = parents[players]
+    assert parents[special] == 3 and parents[outer] == 3 and outer != special and parents[coop] == players
+    assert len(parents) == 5     # "Nothing" (empty) is not made; "Outer" and Special Settings (folders only) are
     assert by["alt_avail"].where == "Adjustments > Machine Settings > Special Settings > Players > Co-op"
     assert by["image_set"].where == "Adjustments > Machine Settings > Outer > Inner"
     assert MS.is_fixed(by["music_mode"])                # placed nowhere: no row, its value kept
@@ -502,12 +508,12 @@ def test_the_preview_opens_a_folder_in_a_folder(tmp_path):
     sub = {x["name"]: x for x in got["pages"] if x.get("parent") is not None}
     assert [r["name"] for r in sub["Players"]["rows"] if r.get("link")] == ["Co-op"]     # its folders first
     assert [r["key"] for r in sub["Players"]["rows"] if not r.get("link")] == ["handicap"]
-    assert sub["Co-op"]["parent"] == sub["Players"]["category"] and sub["Co-op"]["under"] == "custom"
+    assert sub["Co-op"]["parent"] == sub["Players"]["category"] and sub["Co-op"]["under"] == "machine"
     assert sub["Co-op"]["path"].endswith("> Special Settings > Players > Co-op")
-    assert sub["Inner"]["under"] == "machine" and [x["name"] for x in got["machine_links"]] == ["Outer"]
+    assert sub["Inner"]["under"] == "machine" and [x["name"] for x in got["machine_links"]] == ["Special Settings", "Outer"]
 
 
-def test_only_one_folder_level_is_kept(tmp_path):
+def test_three_folder_levels_are_kept(tmp_path):
     from pinball_decryptor.webui.tabs import svcmenu
     p = _project(tmp_path, {})
 
@@ -524,15 +530,18 @@ def test_only_one_folder_level_is_kept(tmp_path):
         def _save(self, project, data, what):
             SM.save(project, data)
     tab = Tab()
-    deep = [{"id": "a", "name": "A", "keys": []}, {"id": "b", "name": "B", "keys": [], "in": "a"},
-            {"id": "c", "name": "C", "keys": ["handicap"], "in": "b"}]
-    assert tab.set_layout([], deep, []) is False                                       # three deep: refused
-    assert tab.set_layout([], deep[:2] + [{"id": "c", "name": "C", "keys": ["handicap"], "in": "a"}], []) is True
+    # Simon (2026-12-03): three folder levels
+    deep = [{"id": "a", "name": "A", "keys": [], "under": "machine"}, {"id": "b", "name": "B", "keys": [], "in": "a"},
+            {"id": "c", "name": "C", "keys": [], "in": "b"}, {"id": "d", "name": "D", "keys": ["handicap"], "in": "c"}]
+    assert tab.set_layout([], deep, []) is False                                       # four deep: refused
+    assert tab.set_layout([], deep[:3] + [{"id": "d", "name": "D", "keys": ["handicap"], "in": "b"}], []) is True
     got = SM.load(p)["pages"]
-    assert [(x["id"], x.get("in")) for x in got] == [("a", None), ("b", "a"), ("c", "a")]
-    # an old sidecar saying three deep is read one deep
+    assert [(x["id"], x.get("in")) for x in got] == [("a", None), ("b", "a"), ("c", "b"), ("d", "b")]
+    # a sidecar saying four deep is read three deep: the deepest comes out (into a Special Settings folder, having no
+    # parent of its own)
     SM.save(p, {"pages": deep})
-    assert [x.get("in") for x in SM.load(p)["pages"]] == [None, "a", None]
+    assert [(x["id"], x.get("in")) for x in SM.load(p)["pages"]] == [
+        (SM.SPECIAL_ID, None), ("a", None), ("b", "a"), ("c", "b"), ("d", SM.SPECIAL_ID)]
 
 
 # ---- Simon (2026-12-02): "click in a settings box to choose a value to set the setting at by default. If the setting is
@@ -569,20 +578,23 @@ def test_the_default_layout():
     every = ["music_mode", "edition", "alt_avail", "alt_style", "alt_pick", "online_coop", "handicap", "colour_blind",
              "spoken_scores", "image_set", "saved_progress", "video_modes", "boot_show", "boot_timer", "boot_flip"]
     got = SM.default_layout(every, 2)
-    assert got["home"] == ["edition"] and got["machine"] == []
+    assert got["home"] == [] and got["machine"] == []
     names = {p["name"]: p for p in got["pages"]}
+    assert names["Special Settings"]["keys"] == ["edition"] and names["Special Settings"]["under"] == "machine"
+    assert names["Co-op & Teams"]["in"] == SM.SPECIAL_ID                 # Simon (2026-12-03): a folder like the others
     assert names["Co-op Options"]["in"] == names["Co-op & Teams"]["id"] and names["Flipper"]["in"] == names["Boot Menu"]["id"]
     assert all(len(p["keys"]) <= 2 for p in got["pages"])
-    assert sorted([k for p in got["pages"] for k in p["keys"]] + ["edition"]) == sorted(every)     # each once
+    assert sorted(k for p in got["pages"] for k in p["keys"]) == sorted(every)     # each once
     assert len(got["pages"]) <= 11                       # Godzilla 1.16: 3 free pages and 8 added
     # a folder with nothing switched on is left out; one setting short of a folder needs no sub-folder
     small = SM.default_layout(["handicap", "image_set"], 2)
-    assert [(p["name"], p["keys"]) for p in small["pages"]] == [("Look & Sound", ["image_set"]), ("Players", ["handicap"])]
+    assert [(p["name"], p["keys"]) for p in small["pages"]] == [("Special Settings", []), ("Look & Sound", ["image_set"]),
+                                                                 ("Players", ["handicap"])]
     # one row a folder: the rest go on "<name> 2" in the folder; a setting it does not know goes on Other Settings
     one = SM.default_layout(["image_set", "music_mode", "new_thing"], 1)
-    assert [(p["name"], p["keys"], bool(p.get("in"))) for p in one["pages"]] == [
-        ("Look & Sound", ["image_set"], False), ("Look & Sound 2", ["music_mode"], True),
-        ("Other Settings", ["new_thing"], False)]
+    assert [(p["name"], p["keys"], p.get("in")) for p in one["pages"]] == [
+        ("Special Settings", [], None), ("Look & Sound", ["image_set"], SM.SPECIAL_ID),
+        ("Look & Sound 2", ["music_mode"], "d0"), ("Other Settings", ["new_thing"], SM.SPECIAL_ID)]
 
 
 def test_three_a_folder_when_edition_is_not_written(tmp_path):

@@ -1364,12 +1364,38 @@ class NetworkTab(TabService):
             return False
 
         span = self.get('hist_span') or 'all'
+        self._grab_now = False
 
         def work(m):
             from ...core import machine_care
+
+            def said(game, seconds):                    # PAD-1827: a game in play is waited for, so all of it is in
+                self.ctx.loop.post(lambda: self.set(care_busy='Waiting for the game to end',
+                                                    care_wait='A game is being played (for %d min). The logs are '
+                                                              'grabbed when it ends, so the whole game is in '
+                                                              'them.' % (seconds // 60)))
+            try:
+                ended = machine_care.wait_for_game_over(m, said, lambda: self._grab_now)
+            finally:
+                self.ctx.loop.post(lambda: self.set(care_wait=''))
+            if ended != 'none':
+                self.ctx.loop.post(lambda: self.set(care_busy='Collecting the logs'))
             files, size = machine_care.grab_logs(m, path, history=span)
-            return 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
+            done = 'Saved %d files (%s) to %s.' % (files, machine_care._human(size), path)
+            if ended == 'over':
+                return 'The game ended. ' + done
+            if ended in ('skipped', 'timeout'):
+                return done + ' The game was still being played, so its ball in play is not in the logs.'
+            return done
         return self._care('Collecting the logs', work)
+
+    @rpc
+    def grab_now(self):
+        """PAD-1827: stop waiting for the game to end and grab the logs now."""
+        if not self.get('care_wait'):
+            return False
+        self._grab_now = True
+        return True
 
     # ------------------------------------------------------------------ PAD-1790: the machine's game history
     # the machine records every game itself (/dump/pad_history); the app collects it (core/machine_history.py)

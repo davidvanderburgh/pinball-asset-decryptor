@@ -5,19 +5,20 @@
 
 A game the machine played makes random picks (a clip variant, a sound slot's file, a jukebox song) and reads saved
 progress (a mode's counter kept between games, each player's own). Since PAD-1824 the mode runtime's input trace
-writes, at each game's start:
+writes, at each game's start (PAD-1825's [rand] line, the seed of the game's own draws, goes to the rig on its own,
+replay_seed):
 
-    [rand] <ms> ms seed <hex> counts ... clips ... sounds ... jukebox ... modes ...   the seed and the picks' carry-over
+    [picks] <ms> ms seed <hex> counts ... clips ... sounds ... jukebox ... modes ...  the seed and the picks' carry-over
     [saved] <ms> ms <owner> <key> <value>                                              the saved progress store, a line each
     [owner] <ms> ms <player> <owner>                                                   whose saved progress a player's is
 
-(a later [rand] line in the game: a new seed, a co-op player's first ball). This writes them into the rig's /dump
+(a later [picks] line in the game: a new seed, a co-op player's first ball). This writes them into the rig's /dump
 before it boots: ``pad_replay_plan`` (the seeds, the carry-over and the owners, each owner's time from the game's
 start; the runtime reads it at its start, rplan_load) and ``pad_saved_progress`` (the store as the game began). The
 first replay of a real game (PAD-1803) parted at Mystery Video's award: the mode plays its videos in turn from a
 counter kept in saved progress, under David's Insider login - 4 on the machine, nothing on the rig.
 
-A recording from a runtime before this has no [rand] line: the rig is left as it is (and a stale plan taken away),
+A recording from a runtime before this has no [picks] line: the rig is left as it is (and a stale plan taken away),
 and this says so.
 """
 import os
@@ -27,7 +28,7 @@ import sys
 PLAN = "pad_replay_plan"
 STORE = "pad_saved_progress"
 START = re.compile(r"^\[trace\] (\d+) ms game \d+ start at ")
-RAND = re.compile(r"^\[rand\] (\d+) ms seed ([0-9a-fA-F]{1,8})(?: (.*))?$")
+RAND = re.compile(r"^\[picks\] (\d+) ms seed ([0-9a-fA-F]{1,8})(?: (.*))?$")
 SAVED = re.compile(r"^\[saved\] (\d+) ms (\S+ \S+ -?\d+)\s*$")
 OWNER = re.compile(r"^\[owner\] (\d+) ms ([1-4]) (\S+)\s*$")
 

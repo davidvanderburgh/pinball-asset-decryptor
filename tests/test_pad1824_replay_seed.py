@@ -22,13 +22,13 @@ LOGIN = "u67c866452cb84a1f8e0ad78cc096fbfd"
 GAME = [
     "[trace] 77579 ms game 1 start at 1796176494 - godzilla_le 1.16, switches 1..98",
     "[swstate] 77579 ms closed 33,36",
-    "[rand] 77579 ms seed 5eed1824 counts 159 0 0 0 clips 10:1",
+    "[picks] 77579 ms seed 5eed1824 counts 159 0 0 0 clips 10:1",
     "[saved] 77579 ms %s vm_mystery:next 3" % LOGIN,
     "[saved] 77579 ms p2 shared:bay_run_best 1",
     "[owner] 77579 ms 1 %s" % LOGIN,
     "[sw] 80000 ms +63h",
     "[owner] 90579 ms 2 u00000000000000000000000000000002",
-    "[rand] 95000 ms seed 0badc0de",
+    "[picks] 95000 ms seed 0badc0de",
     "[saved] 140000 ms %s vm_mystery:next 4" % LOGIN,       # a later game's store: not the one this began with
     "[trace] 150000 ms game 1 over scores 15960 0 0 0",
 ]
@@ -92,31 +92,31 @@ def test_the_flight_record_carries_the_seed():
     lines = F.trace_text(s).splitlines()
     assert lines[:2] == ['[trace] 6000 ms game 1 start at 1796176100 - godzilla_le 1.16, switches 1..41',
                          '[swstate] 6000 ms closed 26']
-    assert '[rand] 6000 ms seed 5eed1824' in lines
+    assert '[picks] 6000 ms seed 5eed1824' in lines
 
 
 def test_a_flight_game_takes_the_traces_start_state():
     G = mr.Game if hasattr(mr, "Game") else None
     trace = mr.games_in("\n".join(GAME) + "\n")[0]
     flight = trace._replace(lines=[l for l in trace.lines if not mr.START_STATE.match(l)][:2]
-                            + ["[rand] 77579 ms seed 5eed1824"] + [l for l in trace.lines
+                            + ["[picks] 77579 ms seed 5eed1824"] + [l for l in trace.lines
                                                                    if not mr.START_STATE.match(l)][2:])
     assert G is None or isinstance(trace, G)
     got = mr._with_start_state(flight, trace).lines
     assert got[:2] == GAME[:2]
     state = [l for l in GAME if mr.START_STATE.match(l)]         # all of them, each at its own time
     assert got[2:2 + len(state)] == state
-    assert sum(1 for l in got if l.startswith("[rand] ")) == 2
+    assert sum(1 for l in got if l.startswith("[picks] ")) == 2
     assert mr._with_start_state(flight, None) is flight
     assert mr.has_start_state(trace) and mr.has_start_state(flight)
-    assert not mr.has_start_state(flight._replace(lines=[l for l in flight.lines if not l.startswith("[rand]")]))
+    assert not mr.has_start_state(flight._replace(lines=[l for l in flight.lines if not l.startswith("[picks]")]))
     assert not mr.has_start_state(None)
 
 
 def test_a_different_pick_after_a_recorded_seed_says_the_game_had_gone_another_way(tmp_path):
     from tests.test_pad1803_replay_rig_faults import _machine_game
     _mr, g, mine = _machine_game(tmp_path)
-    seeded = g._replace(lines=g.lines[:2] + ["[rand] %d ms seed 5eed1824" % g.start_ms] + g.lines[2:])
+    seeded = g._replace(lines=g.lines[:2] + ["[picks] %d ms seed 5eed1824" % g.start_ms] + g.lines[2:])
     at = g.start_ms + 64477
     pick = "MYSTERY VIDEO: a mystery award plays %s"
     d = mr.divergence(mine + [(at, "MYSTERY VIDEO", pick % "gz_bay_run")], seeded,
@@ -143,7 +143,7 @@ def test_the_runtime_plays_the_handed_plan():
     # each picker draws from a stream of its own, from the game's seed
     for stream in ("RAND_CLIPS", "RAND_SOUNDS", "RAND_JUKE"):
         assert re.search(r"#define %s\s+0x?[0-9a-f]*" % stream, src), stream
-    assert '"[rand] %u ms seed %08x%s"' in src
+    assert '"[picks] %u ms seed %08x%s"' in src
 
 
 def test_the_sdk_guide_says_what_the_trace_carries():

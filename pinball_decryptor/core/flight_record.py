@@ -309,7 +309,7 @@ def trace_text(session: Session, title: str = '', version: str = '') -> str:
             lines += ['[sw] %d ms %s%dh' % (t0 + shift, '+' if c else '-', sid)
                       for t0, sid, c in edges if e.ms - LEAD_MS <= t0 < e.ms]
         elif e.kind == MARK and e.node == MARK_SEED and game is not None:
-            lines.append('[rand] %d ms seed %08x' % (e.ms + shift, e.id))   # PAD-1824: the game's random picks
+            lines.append('[picks] %d ms seed %08x' % (e.ms + shift, e.id))   # PAD-1824: the game's random picks
         elif e.kind == MARK and e.node == MARK_BALL_END and game is not None:
             lines.append('[trace] %d ms ball_end %d player %d scores %s' % (e.ms + shift, e.id, _signed(e.a),
                                                                           score_text()))

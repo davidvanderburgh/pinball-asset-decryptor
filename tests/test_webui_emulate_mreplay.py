@@ -106,6 +106,10 @@ def test_spooky_card_replays_a_stick_game(tmp_path, monkeypatch):
         w.run(lambda: svc.spooky_emulate_file_var.set(str(upd)))
         monkeypatch.setattr("pinball_decryptor.webui.emulate_replay.replay_dir", lambda: str(tmp_path / "replays"))
         monkeypatch.setattr(svc, "_mr_stage", lambda g, dest: (None, "runtime alone"))
+        from pinball_decryptor.webui import emulate_spooky_core as spk
+        if not spk.platform_ok():        # a Linux host: the Spooky rig's root launcher is WSL's (or the Mac's box)
+            monkeypatch.setattr(spk._rig, "rig_cmd_root",
+                                lambda rig_dir, script, *a, **kw: ["bash", script] + [str(x) for x in a])
         cmds = []
 
         def popen(cmd, **kw):

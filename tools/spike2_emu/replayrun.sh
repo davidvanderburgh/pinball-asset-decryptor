@@ -97,7 +97,7 @@ if [ -d "$REC/modes" ]; then
 fi
 
 # PAD-1824: the machine's random picks (the game's seed, what they carried in from the game before) and its saved
-# progress as the game began, with whose each player's was (a login): the record's [rand]/[saved]/[owner] lines
+# progress as the game began, with whose each player's was (a login): the record's [picks]/[saved]/[owner] lines
 ts "$(python3 "$RIG/replayplan.py" "$REC" "$ROOT/dump")"
 
 # THE LAST RUN'S CLOCK GOES FIRST. The switch block outlives a run (padglhost maps it again), and with it the guest
@@ -173,6 +173,12 @@ if [ -n "$MACHINE" ]; then
 fi
 ts "handing the game the record"
 rm -f "$ROOT/dump/pad_input_trace" "$ROOT/dump/pad_input_trace.1"
+# PAD-1825: the machine game's random seed (its trace's [rand] line). The runtime gives the next game to start the
+# draws the machine's game had - its start film, its clips, its random awards - and removes the file as it reads it.
+rm -f "$ROOT/dump/pad_replay_seed"
+if [ -f "$REC/replay_seed" ]; then
+    cp "$REC/replay_seed" "$ROOT/dump/pad_replay_seed" && ts "the game's random draws: the machine's seed, $(cat "$REC/replay_seed")"
+fi
 # THE GAME CAN GO MID-FEED (PAD-1803: another rig's cleanup took this run's display, and the game with it).
 # swreplay's clock is the host's, so it cannot tell; its control file's `stop` ends it, and this says why.
 # The app names its own control file (--ctl after --); otherwise it is swreplay's default beside the block.

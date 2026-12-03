@@ -976,7 +976,7 @@ const MACH = {
   screenTip: "One picture of what the machine's screen shows right now. It only reads the screen: the game goes on.",
   liveTip: "The machine's screen, a few frames a second, with no sound. For setting up and troubleshooting: it takes most of the machine's Wi-Fi while it runs, so not during a game that matters. It stops when you leave this page, and by itself after 30 minutes.",
   buttonsTip: "The machine's coin-door service buttons, pressed from here. They work only while the coin door is open. A card without remote buttons gets them from here.",
-  logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password.",
+  logsTip: "One zip: the system and kernel logs, PAD's mode log, the connectivity logs and a report of the machine's state. It names your network and the machine's addresses; it holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.",
   followTip: "PAD's mode log on the machine, its last lines read every two seconds until you stop.",
   backupTip: "Save the machine's adjustments, audits and high scores to a zip you choose. It only reads them: the game goes on.",
   restoreTip: "Put a settings backup back on the machine. A game being played ends: the game is held for a few seconds and starts again.",
@@ -1118,6 +1118,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       </div>
       ${mine && (n.care_following || n.care_log) ? html`<pre class="mach-log">${n.care_log || ""}</pre>` : null}
       ${mine && n.care_busy && !reading ? html`<span class="small">${n.care_busy}…</span>` : null}
+      ${mine && n.care_wait ? html`<div class="row wrap"><span class="small grow">${n.care_wait}</span>
+        <${Button} size="sm" title="Grab the logs now. The ball being played is left out." onClick=${() => call("network.grab_now")}>Grab now<//></div>` : null}
       ${mine && n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
       ${mine ? said(n.care_note, n.care_kind) : null}
       <div class="row mach-remote-foot">

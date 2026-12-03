@@ -307,29 +307,44 @@ def _max_themes():
 
 def pack_attract(rec):
     """Split an attract items record into what a pack carries: ``(record,
-    [(file, member)], [file] gone)``, its photos' and clips' files zip members
-    under :data:`ATTRACT_DIR` (one per file however many items use it); an item
-    whose file is gone is left out."""
-    members, files, gone, items = {}, [], [], []
-    for it in (rec.get("items") or []) if isinstance(rec, dict) else ():
-        if not isinstance(it, dict):
-            continue
-        it = dict(it)
-        if it.get("kind") in ("photo", "clip"):
-            path = it.get("file") or ""
-            if not os.path.isfile(path):
-                gone.append(path)
+    [(file, member)], [file] gone)``, every file its items name zip members
+    under :data:`ATTRACT_DIR` (one per file however many items use it): the
+    round's and (PAD-1843) the flipper code set's photos and clips, their
+    sounds, and their looks' fonts, background pictures and pictures. An item
+    whose own photo or clip is gone is left out; a sound or a look's file that
+    is gone is left off its item."""
+    from ..plugins.stern.attract_items import map_files
+    members, files, gone = {}, [], []
+
+    def member(path):
+        if not path or not os.path.isfile(path):
+            return None
+        key = os.path.normcase(os.path.abspath(path))
+        if key not in members:
+            members[key] = "%s/%d/%s" % (ATTRACT_DIR, len(members),
+                                         os.path.basename(path) or "item")
+            files.append((path, members[key]))
+        return members[key]
+
+    def items_of(raw):
+        out = []
+        for it in raw or ():
+            if not isinstance(it, dict):
                 continue
-            key = os.path.normcase(os.path.abspath(path))
-            if key not in members:
-                members[key] = "%s/%d/%s" % (ATTRACT_DIR, len(members),
-                                             os.path.basename(path) or "item")
-                files.append((path, members[key]))
-            it["file"] = members[key]
-        items.append(it)
-    out = dict(rec, items=items) if isinstance(rec, dict) else None
-    keep = out is not None and (items or out.get("champions") is False or out.get("hidden"))
-    return (out if keep else None), files, gone
+            got = map_files(it, member)
+            if got is None:
+                gone.append(it.get("file") or "")
+                continue
+            out.append(got)
+        return out
+
+    if not isinstance(rec, dict):
+        return None, files, gone
+    out = dict(rec, items=items_of(rec.get("items")))
+    if isinstance(rec.get("code"), dict):
+        out["code"] = dict(rec["code"], items=items_of(rec["code"].get("items")))
+    from ..plugins.stern.attract_items import asks
+    return (out if asks(out) else None), files, gone
 
 
 def _attract_words(rec):
@@ -346,47 +361,50 @@ def _attract_asks(raw):
 
 
 def _unpack_attract(zip_path, assets_folder, rec, log_cb=None):
-    """Write a pack's attract photos and clips into the project's
-    :data:`checksums.ATTRACT_FILES_DIR` and return its record pointing at them
-    (an item whose member is not in the pack is left out)."""
-    items, written = [], {}
+    """Write a pack's attract files (photos, clips, sounds and the looks'
+    fonts and pictures) into the project's :data:`checksums.ATTRACT_FILES_DIR`
+    and return its record pointing at them (an item whose own member is not
+    in the pack is left out, a sound or a look's file not in it left off)."""
+    from ..plugins.stern.attract_items import asks, map_files
+    written = {}
     base = os.path.join(assets_folder, ATTRACT_FILES_DIR)
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
-        for it in rec.get("items") or []:
-            if not isinstance(it, dict):
-                continue
-            it = dict(it)
-            if it.get("kind") in ("photo", "clip"):
-                member = str(it.get("file") or "")
-                parts = member.split("/")
-                if (len(parts) != 3 or parts[0] != ATTRACT_DIR or ":" in member
-                        or any(q in ("", ".", "..") for q in parts)
-                        or member not in names):
-                    continue
-                if member not in written:
-                    os.makedirs(base, exist_ok=True)
-                    stem, ext = os.path.splitext(parts[2])
-                    dest, k = os.path.join(base, parts[2]), 2
-                    info = zf.getinfo(member)
-                    while os.path.isfile(dest):
-                        if os.path.getsize(dest) == info.file_size:
-                            with open(dest, "rb") as f, zf.open(member) as g:
-                                if f.read() == g.read():
-                                    break
-                        dest = os.path.join(base, "%s (%d)%s" % (stem, k, ext))
-                        k += 1
-                    else:
-                        with zf.open(member) as g, open(dest, "wb") as f:
-                            shutil.copyfileobj(g, f)
-                    written[member] = dest
-                it["file"] = written[member]
-            items.append(it)
-    out = dict(rec, items=items)
-    if not items and out.get("champions") is not False and not out.get("hidden"):
+
+        def file_of(member):
+            parts = member.split("/")
+            if (len(parts) != 3 or parts[0] != ATTRACT_DIR or ":" in member
+                    or any(q in ("", ".", "..") for q in parts)
+                    or member not in names):
+                return None
+            if member not in written:
+                os.makedirs(base, exist_ok=True)
+                stem, ext = os.path.splitext(parts[2])
+                dest, k = os.path.join(base, parts[2]), 2
+                info = zf.getinfo(member)
+                while os.path.isfile(dest):
+                    if os.path.getsize(dest) == info.file_size:
+                        with open(dest, "rb") as f, zf.open(member) as g:
+                            if f.read() == g.read():
+                                break
+                    dest = os.path.join(base, "%s (%d)%s" % (stem, k, ext))
+                    k += 1
+                else:
+                    with zf.open(member) as g, open(dest, "wb") as f:
+                        shutil.copyfileobj(g, f)
+                written[member] = dest
+            return written[member]
+
+        def items_of(raw):
+            return [got for got in (map_files(it, file_of) for it in raw or ()) if got is not None]
+
+        out = dict(rec, items=items_of(rec.get("items")))
+        if isinstance(rec.get("code"), dict):
+            out["code"] = dict(rec["code"], items=items_of(rec["code"].get("items")))
+    if not asks(out):
         return None
     if written and log_cb:
-        log_cb("The pack's attract photos and clips (%d) are in this project's "
+        log_cb("The pack's attract files (%d) are in this project's "
                "\"%s\" folder." % (len(written), ATTRACT_FILES_DIR), "info")
     return out
 

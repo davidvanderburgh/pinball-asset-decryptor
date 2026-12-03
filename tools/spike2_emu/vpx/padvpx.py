@@ -30,6 +30,7 @@ name the card a title boots, start or stop a run by hand.
         The rig's own virtual playfield window as well (off unless asked),
         placed like the LCD.
     padvpx card <title> <image.raw>      record a title's card (or `padvpx card`: list)
+    padvpx model <output> [<title>]      which machine a table with maps for more than one plays as
     padvpx library <dir>                  a directory of cards: the newest build of a title is its card
     padvpx register | unregister          PAD.Controller in the registry (this Python, this folder)
     padvpx run <title> [--hidden] [--mute]   start a run the way the controller would
@@ -144,7 +145,8 @@ def fitting(table_path):
 
 def choose(fits, title=None, card=None):
     """Which of the fitting maps a patch takes: the title asked for, else the
-    one the card given is for, else the first with a card known
+    one the card given is for, else the one picked on the table's row
+    (padlaunch.model_for, PAD-1842), else the first with a card known
     (padlaunch.card_for), else the preferred."""
     if not fits:
         return None, None
@@ -156,6 +158,9 @@ def choose(fits, title=None, card=None):
             for t, info in fits:
                 if info.get("game") == want:
                     return t, info
+    picked = padlaunch.model_for(fits[0][1].get("output"))
+    if picked in by:
+        return picked, by[picked]
     for t, info in fits:
         if padlaunch.card_for(t, info.get("platform") or "spike2"):
             return t, info
@@ -552,6 +557,22 @@ def main(argv):
             return 0
         for t, c in sorted((padlaunch.kit_load().get("cards") or {}).items()):
             print("%-18s %s" % (t, c))
+        return 0
+    if cmd == "model" and len(rest) in (1, 2):
+        # PAD-1842: which machine a table with maps for more than one plays as
+        output = rest[0]
+        titles = [t for t, i in maps().items() if i.get("output") == output]
+        if not titles:
+            print("no map makes %s" % output)
+            return 1
+        if len(rest) == 1:
+            print(padlaunch.model_for(output) or titles[0])
+            return 0
+        if rest[1] not in titles:
+            print("%s is not one of %s" % (rest[1], ", ".join(titles)))
+            return 1
+        padlaunch.remember_model(output, rest[1])
+        print("%s plays as %s" % (output, rest[1]))
         return 0
     if cmd == "setup" and len(rest) == 2:
         # one step for a shared table: the controller registered, the table

@@ -18,6 +18,7 @@ import { StockDialog, FilmDialog, ClipDialog, PlayButton, CoopAwardsDialog, Coop
 import { NewModeWizard, KindTiles } from "./modes_new.js";
 import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
+import { RecordedGamesList } from "./recorded_games.js";   // PAD-1838: shared with the Video modes tab
 import { LightShowsView } from "./modes_lightshows.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
@@ -374,22 +375,10 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
 // ------------------------------------------------------------------ the pages
 // PAD-1792: the games this computer holds that this mode ran in, from every machine's game history
 function RecordedGames({ name }) {
-  const [games, setGames] = useState(null);
-  useEffect(() => {
-    let live = true;
-    setGames(null);
-    if (name) call("modes.recorded_games", name).then((g) => { if (live) setGames(g || []); });
-    return () => { live = false; };
-  }, [name]);
   if (!name) return null;
   return html`<${Sec} title="Recorded games"
     tipText="Games your machine recorded that this mode started in. Open one to see the mode, the switches and the coils on one timeline.">
-    ${games == null ? html`<div class="small muted">Looking…</div>`
-      : !games.length ? html`<div class="small muted">None yet. This computer copies the games your machine records whenever it finds the machine on your network. Your machine needs a card written with this version of the app.</div>`
-      : html`<div class="stack">${games.map((g) => html`<div class="row" key=${g.mid + g.file}>
-          <span class="small grow">${g.label}</span>
-          <${Button} size="xs" onClick=${() => call("modes.open_recorded_game", g.mid, g.file, name)}
-            title="Shows the game as a timeline, starting where this mode started.">Open<//></div>`)}</div>`}
+    <${RecordedGamesList} ns="modes" arg=${name} />
   <//>`;
 }
 

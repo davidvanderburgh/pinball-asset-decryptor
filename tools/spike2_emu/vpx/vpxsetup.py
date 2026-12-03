@@ -24,6 +24,8 @@ process:
     vpxsetup.py bulbs <output> <title>    a patched table's backglass bulbs, and those
                                           chosen to follow BACKBOX GI
     vpxsetup.py gi <title> '<json list>'  the bulbs that follow BACKBOX GI
+    vpxsetup.py model <output> <title>    which machine a table with maps for more than one plays
+                                          as (PAD-1842: John Wick, Pro or LE)
     vpxsetup.py cache [on|off]            what each title's card costs the emulator's disk before
                                           a game (PAD-964), and whether a game copies its card into
                                           the cache first (on) or reads it where it lies (off)
@@ -316,6 +318,17 @@ def known_tables(tables_dir=None):
                    source=patched_from(tables_dir, row["output"]) if row["patched"] else "")
         out.append(row)
     return out
+
+
+def set_model(output, title):
+    """PAD-1842: which machine the table patched as `output` plays as, when
+    maps for more than one fit it (John Wick: Pro or LE). Patch again then
+    makes the table for that machine."""
+    titles = [t for t, i in padvpx.maps().items() if i.get("output") == output]
+    if title not in titles:
+        return {"error": "%s is not one of %s" % (title, ", ".join(titles) or "no map")}
+    padlaunch.remember_model(output, title)
+    return {"output": output, "title": title}
 
 
 # ---------------------------------------------- the downloads in the folder --
@@ -1059,6 +1072,8 @@ def main(argv):
         out = table_bulbs(rest[0], rest[1])
     elif cmd == "gi" and len(rest) == 2:
         out = set_bulbs(rest[0], json.loads(rest[1]))
+    elif cmd == "model" and len(rest) == 2:
+        out = set_model(rest[0], rest[1])
     elif cmd == "open" and len(rest) == 1:
         out = {"result": open_table(rest[0])}
     elif cmd == "open_download" and len(rest) == 1:

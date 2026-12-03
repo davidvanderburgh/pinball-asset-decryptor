@@ -139,6 +139,7 @@ NAMES = (
     _n("pad-decprobe-", APP, "video decoder check"),
     _n("pad-audio-", APP, "Audio tab scratch"),
     _n("pad-fonts-", APP, "Text fonts scratch"),
+    _n("pad-attract-look-", APP, "Attract slide look previews"),
     _n("pad-scenes-", APP, "Scenes tab scratch"),
     _n("pad-card-", APP, "card file association"),
     _n("pad_pex_", APP, "Partition Explorer preview"),

@@ -20,8 +20,10 @@ Jack with PAD-1805 (below). Spooky: PAD-1806,
 - On the rig the runtime's `pm_ms` is the shim's game ms (within 3 ms), so a replay's own trace lines up with the
   feed. On the machine `pm_ms` starts at library load, so a replay aligns on the first edge (1 s lead).
 - Cost measured on the rig: a game of 72 edges is about 1 KB of trace, 54 ms of writing over the game.
-- The trace has no random numbers (the game's generator is not reachable from the runtime). A replay feeds the same
-  switches at the same times; where the game picks at random, the two part. The divergence check says where.
+- PAD-1825: each game's random seed is in the trace (`[rand] <ms> ms seed <n>`). A replay hands it to the rig, and
+  the runtime seeds the Spike 2 framework's own generator (one TinyMT32) from it inside the game's game_start call,
+  so the start film and screen clips come out as on the machine. Before PAD-1825 the trace had no seed and the two
+  parted at the first random pick (intro4 / intro6, vs_saucer4 / vs_saucer2).
 - `nv.tar` is taken when the logs are grabbed, after the games: the replay starts from the settings and audits as
   they are now, not as they were before the game. High scores and audits differ; settings rarely do.
 - The first-boot Guided Setup mark is not in `/data/nv` but in the NVRAM chip. Since PAD-1808 the runtime keeps
@@ -85,6 +87,11 @@ PAD-1816: a title with no mode files logged no game events (the installer stoppe
 replay compared only the scores. With no modes the runtime now only watches: `watch_only` resolves the state, ball
 and balls-in-play getters and finds the game's modes, and `per_frame` runs on each frame with no modes of ours, so
 both sides log the same game-event lines. Logs from an older runtime say "only the scores are compared".
+
+PAD-1829: a machine on a PAD mode stick from before v1.700.0 still logs only "no modes to run" for a title with no
+modes. `old_jjp_runtime` reads that off the boot the game was played in; the card says so when the game is picked
+(a note, the replay still runs), the recording keeps it (`machine.old_runtime` in run.json) and the report says the
+machine's side is empty because the stick is old, and that writing the mode stick again brings the lines back.
 
 PAD-1828: a replay can lose a press. PAD-1816's Wonka replay scored 10 less at ball 2 and 3,000 less at the end: the
 machine's trace has the G(U)M standup (switch 71) pressed 409 ms at 73.49 s into ball 2, the replay's own trace has no

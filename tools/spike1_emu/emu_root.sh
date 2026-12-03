@@ -165,6 +165,12 @@ s1_mounts() {
   mount --bind "$G" "$R$GAME_PATH"
   [ "$GAME_PATH" = "/games/$GAME_NAME" ] \
     && ln -sf "/games/$GAME_NAME/game" "$R/games/game" 2>/dev/null || true
+  # null/zero/full/random/urandom are real char nodes in the root itself
+  # (PAD-1840), so anything entering it outside this namespace reads real bytes
+  for d in null:1:3 zero:1:5 full:1:7 random:1:8 urandom:1:9; do
+    n=${d%%:*}; mm=${d#*:}
+    [ -c "$R/dev/$n" ] || { rm -f "$R/dev/$n"; mknod -m 666 "$R/dev/$n" c "${mm%:*}" "${mm#*:}" 2>/dev/null; }
+  done
   for d in null zero full random urandom tty; do
     t="$R/dev/$d"; [ -e "$t" ] || : > "$t"; mount --bind "/dev/$d" "$t" 2>/dev/null || true
   done

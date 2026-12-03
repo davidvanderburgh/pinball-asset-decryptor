@@ -19127,12 +19127,14 @@ static int coop_bonus_id;                   /* PAD-1028 round 3, the co-op secti
 static void coop_bonus_end(void);
 
 static void on_team_dispatch(pm_reg *r);       /* PAD-1052, the co-op section */
+static void rnd_event(int id);                   /* PAD-1825: the game's seed at its game_start, the end of this file */
 static int events_bus_hooked;                    /* PAD-1052: events_arm hooked the bus (on_event_dispatch runs) */
 
 static void on_event_dispatch(pm_reg *r)
 {
     static volatile int said;
     if (r[0] < N_BUS_IDS) __sync_fetch_and_add(&event_fired[r[0]], 1u);
+    if (r[0] < N_BUS_IDS) rnd_event((int)r[0]);     /* PAD-1825: before the game's handlers draw */
     og_event((unsigned)r[0]);                    /* PAD-1400: the tilt warning passes, before the game acts on it */
     if (!said && __sync_bool_compare_and_swap(&said, 0, 1))
         say("event dispatch runs on thread %ld (first seen)", syscall(SYS_GETTID));
@@ -19159,8 +19161,10 @@ static void site_event_fire(int k, const pm_reg *r)
     int i;
     for (i = 0; i < n_event_names; i++)
         if (event_names[i].site[0] && event_names[i].hook == k
-            && (event_names[i].arg < 0 || r[0] == (unsigned)event_names[i].arg))
+            && (event_names[i].arg < 0 || r[0] == (unsigned)event_names[i].arg)) {
             __sync_fetch_and_add(&event_fired[event_names[i].id], 1u);
+            rnd_event(event_names[i].id);           /* PAD-1825 */
+        }
 }
 #define SITE_EVENT(k) static void on_site_event##k(pm_reg *r) { site_event_fire(k, r); }
 SITE_EVENT(0) SITE_EVENT(1) SITE_EVENT(2) SITE_EVENT(3) SITE_EVENT(4) SITE_EVENT(5) SITE_EVENT(6) SITE_EVENT(7)
@@ -20774,6 +20778,10 @@ static void trace_snapshot(unsigned ms)
 static unsigned long long trace_score(unsigned p) { return (unsigned long long)pm_score(p); }
 static void chip_tick(int force, int in_game);   /* PAD-1808: the NVRAM chip's copy (the end of this file) */
 static void chip_arm(void);
+static void rnd_arm(void);                       /* PAD-1825: the game's random draws (the end of this file) */
+static void rnd_game_start(unsigned ms);
+static void rnd_game_over(void);
+static unsigned rnd_own(int *ok);
 
 /* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
  * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
@@ -20915,6 +20923,7 @@ static void trace_over(const char *why)
     trace_drain(1);
     trace_swmap();                             /* PAD-1804: with the switches the game itself brought in */
     rec_mark(2 /* game over */, (unsigned)trace_games, 0, 1);
+    rnd_game_over();                           /* PAD-1825 */
     trace_line("[trace] %u ms game %d over%s scores %llu %llu %llu %llu\n", (unsigned)pm_ms(), trace_games, why,
                trace_score(1), trace_score(2), trace_score(3), trace_score(4));
     say("input trace: game %d is in %s - %u switch edge(s), %u KB written since the game started up, %u us of "
@@ -20949,6 +20958,7 @@ static void trace_tick(void)
         clock_gettime(0 /* CLOCK_REALTIME */, &wall);
         trace_line("[trace] %u ms game %d start at %ld - %s %s, switches 1..%u\n", ms, trace_games, wall.s,
                    port.game, port.version, edge.count ? *(const unsigned *)(unsigned long)edge.count : N_SWITCH_IDS);
+        rnd_game_start(ms);                    /* PAD-1825: the game's seed, for the replay */
         trace_snapshot(ms);
         trace_swmap();
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
@@ -20993,6 +21003,7 @@ static void trace_arm(void)
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
     chip_arm();                               /* PAD-1808: the NVRAM chip, for the replay's boot */
+    rnd_arm();                                /* PAD-1825: the game's random draws, seeded per game */
 }
 
 static void switches_arm(void)
@@ -32147,11 +32158,15 @@ static struct clipv *clipv_find(const char *name)
     return 0;
 }
 
-/* xorshift32, stirred with the clock at every pick: when the game asks varies with the play */
+/* xorshift32, stirred with the clock at every pick: when the game asks varies with the play. PAD-1825: in a game
+ * whose draws are seeded, a stream of that seed instead, so a replay picks what the machine picked */
 static unsigned clipv_rand(void)
 {
     struct { long s, ns; } t;
     unsigned x;
+    int ok;
+    x = rnd_own(&ok);
+    if (ok) return x;
     clock_gettime(CLOCK_MONOTONIC, &t);
     x = clipv_rng ^ (unsigned)t.ns ^ ((unsigned)t.s << 20);
     if (!x) x = 0x9e3779b9u;
@@ -40115,7 +40130,280 @@ static void chip_arm(void)
         chip_next_open ? " open" : "", chip_next_open64 ? " open64" : "",
         chip_any_bus ? "; no open slot, so any bus's 0x50" : "");
 }
+
+/* ---- PAD-1825: the game's random draws, one recorded seed a game, so a replay draws what the machine drew ------
+ * PAD-1803's first replay of a real Godzilla game parted where the game drew at random: its start film (intro4 on
+ * the machine, intro6 on the rig) and its screen clips (vs_saucer4 at 22.5 s). The game program draws with the C
+ * library's rand() (an import of its own, Godzilla LE 1.16 and every Spike 2 build: rand and srand are in its PLT),
+ * so the draws are within reach after all: the program's rand slot is re-pointed here, as the NVRAM chip's are.
+ *
+ * Before the first game, rand() is the C library's, untouched. From a game's start (its game_start event: the first
+ * draw that sees the event's count move, so even the start film's draw at the Start press is in it), each place in
+ * the program that calls rand() draws from a stream of its own, all of them made from that game's ONE seed. A
+ * place's draws then depend only on the seed and on how many times that place drew before in the game, not on the
+ * order the program's threads and frames call in (the PC draws a frame's worth at another rate than the machine).
+ * The runtime's own picks (clip variants, songs at random, PAD-446/638) are one more such stream.
+ *
+ * rand() turned out to be the engine's alone (Godzilla LE 1.16: one caller, a shuffle; 0 draws in a whole game). The
+ * game's own picks - its start film, its screen clips - come from the Spike 2 framework's generator: ONE global
+ * TinyMT32 (0x714990 on Godzilla LE 1.16, 168 places draw from it), seeded ONCE at boot from time(0) ^ 4 bytes of
+ * /dev/urandom, so by a game's start its state is everything drawn through the attract mode as well. That generator
+ * is found in the game's code (rnd_tmt_find: TinyMT's init, by its constants, and the one place the framework seeds
+ * a global one with it) and seeded again from the game's seed AT the game_start dispatch, inside the bus call, before
+ * the game's handlers of it run - on the machine and on the replay alike, so both draw the same from there.
+ *
+ * The seed is new each game on the machine (from the clock), and goes to the input trace after the game's start
+ * line: `[rand] <ms> ms seed <n>`. A replay hands the rig the record's seed in RND_SEED_FILE; the next game to
+ * start takes it (once: the file is removed as it is read). The port's `value random_seeded 0` leaves the draws the
+ * game's own. */
+#define RND_SEED_FILE "/dump/pad_replay_seed"
+#define RND_SITES 512u                         /* a power of two: places in the program that draw */
+static int rnd_on, rnd_ev = -1, rnd_replayed;
+static int (*rnd_next_rand)(void);
+static volatile unsigned rnd_epoch, rnd_seed, rnd_draws, rnd_places, rnd_full;
+static volatile int rnd_lock;
+static struct { volatile unsigned long site; volatile unsigned epoch, x; } rnd_site[RND_SITES];
+
+static unsigned rnd_mix(unsigned x)            /* a 32-bit finaliser: every bit of x moves every bit out */
+{
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    return x ^ (x >> 16);
+}
+
+/* the framework's generator: its TinyMT init (tinymt32_init(state, seed)), the global state it seeds at boot, and the
+ * word of the framework's small LCG beside it (1664525 x + 1; 0: none found) */
+static pm_addr rnd_tmt_init, rnd_tmt, rnd_lcg;
+static volatile unsigned rnd_reseeds;
+
+/* the immediate a movw / movt word holds */
+static unsigned rnd_imm16(unsigned w) { return ((w >> 4) & 0xf000u) | (w & 0xfffu); }
+
+/* the address a `movw rN, #lo` at `at` and its `movt rN, #hi` within the next four make (0: not that); *reg its N */
+static pm_addr rnd_movw_pair(unsigned at, unsigned *reg)
+{
+    unsigned w = code_word(at), rd, j, w2;
+    if ((w & 0x0ff00000u) != 0x03000000u || (w >> 28) != 0xeu) return 0;
+    rd = (w >> 12) & 15u;
+    for (j = 1; j <= 4; j++) {
+        w2 = code_word(at + 4 * j);
+        if ((w2 & 0x0ff0f000u) == (0x03400000u | rd << 12)) {
+            *reg = rd;
+            return rnd_imm16(w) | rnd_imm16(w2) << 16;
+        }
+    }
+    return 0;
+}
+
+/* the target of the unconditional b / bl at `at` (0: not one) */
+static pm_addr rnd_branch_to(unsigned at)
+{
+    unsigned w = code_word(at);
+    if ((w & 0xfe000000u) != 0xea000000u) return 0;
+    return at + 8u + (unsigned)((int)((w & 0xffffffu) << 8) >> 6);
+}
+
+/* TinyMT32's init in the game's code: the function that loads its parameters 0x8f7011ee and 0xfc78ff1f (its start:
+ * the push before them); then the one place that seeds a global state with it - `mov r1, r0` (the seed a call
+ * made), `movw/movt r0, state`, `b/bl init` - and the LCG word the framework keeps beside it. Every Spike 2 build
+ * tried had the one global: a second, or none, and the draws are left the game's own. (tests lift it verbatim) */
+static void rnd_tmt_find(void)
+{
+    const unsigned how = MAP_R | MAP_X | MAP_GAME;
+    pm_addr init = 0, state = 0, at, a, f;
+    unsigned reg, k, inits = 0, states = 0;
+    int i;
+    for (i = 0; i < n_maps; i++) {
+        if ((maps[i].how & how) != how) continue;
+        for (at = (pm_addr)maps[i].lo; at + 64 <= maps[i].hi; at += 4) {
+            unsigned w = *(const unsigned *)(unsigned long)at;
+            if ((w & 0x0ff00fffu) != 0x030001eeu || rnd_movw_pair(at, &reg) != 0x8f7011eeu) continue;
+            for (k = 1; k <= 12 && !((a = at + 4 * k), rnd_movw_pair(a, &reg) == 0xfc78ff1fu); k++) ;
+            if (k > 12) continue;
+            for (f = 0, k = 1; k <= 8; k++)
+                if ((code_word(at - 4 * k) & 0xffff0000u) == 0xe92d0000u) { f = at - 4 * k; break; }
+            if (f && f != init) { init = f; inits++; }
+        }
+    }
+    if (inits != 1) return;
+    for (i = 0; i < n_maps; i++) {
+        if ((maps[i].how & how) != how) continue;
+        for (at = (pm_addr)maps[i].lo + 16; at + 4 <= maps[i].hi; at += 4) {
+            pm_addr g = 0;
+            if (rnd_branch_to(at) != init) continue;
+            for (k = 1; k <= 3 && !g; k++)
+                if (code_word(at - 4 * k - 4) == 0xe1a01000u)               /* mov r1, r0 */
+                    g = rnd_movw_pair(at - 4 * k, &reg), g = reg == 0 ? g : 0;
+            if (g && maps_has(g, 32, MAP_R) && !maps_has(g, 4, MAP_X) && g != state) { state = g; states++; }
+        }
+    }
+    if (states != 1) return;
+    rnd_tmt_init = init;
+    rnd_tmt = state;
+    /* the LCG: `movw/movt rA, state` with `movw/movt rB, 1664525` just after, then `ldr rX, [rA, #off]` */
+    for (i = 0; i < n_maps && !rnd_lcg; i++) {
+        if ((maps[i].how & how) != how) continue;
+        for (at = (pm_addr)maps[i].lo; at + 64 <= maps[i].hi && !rnd_lcg; at += 4) {
+            unsigned w = *(const unsigned *)(unsigned long)at, ra, rb;
+            if ((w & 0x0ff00000u) != 0x03000000u || rnd_imm16(w) != (state & 0xffffu)) continue;
+            if (rnd_movw_pair(at, &ra) != state) continue;
+            for (k = 1; k <= 3; k++)
+                if (rnd_movw_pair(at + 4 * k, &rb) == 1664525u) break;
+            if (k > 3) continue;
+            for (k = 2; k <= 8; k++) {
+                unsigned l = code_word(at + 4 * k);
+                if ((l & 0x0ff00000u) == 0x05900000u && ((l >> 16) & 15u) == ra && (l & 0xfffu) >= 28u &&
+                    (l & 0xfffu) < 64u && !(l & 3u)) { rnd_lcg = state + (l & 0xfffu); break; }
+            }
+        }
+    }
+}
+
+/* the framework's generator seeded again from the game's seed - from inside the game_start dispatch */
+static void rnd_tmt_seed(unsigned s)
+{
+    if (!rnd_tmt) return;
+    ((void (*)(void *, unsigned))(unsigned long)rnd_tmt_init)((void *)(unsigned long)rnd_tmt, s);
+    if (rnd_lcg) *(volatile unsigned *)(unsigned long)rnd_lcg = rnd_mix(s ^ 0x19660du);
+    rnd_reseeds++;
+}
+
+/* the replay's seed, once (the file goes as it is read); 0 and *got 0 when there is none */
+static unsigned rnd_read_seed(int *got)
+{
+    char b[32];
+    long n;
+    unsigned v = 0, i;
+    int fd = open(RND_SEED_FILE, O_RDONLY);
+    *got = 0;
+    if (fd < 0) return 0;
+    n = read(fd, b, sizeof b - 1);
+    close(fd);
+    unlink(RND_SEED_FILE);
+    if (n <= 0) return 0;
+    for (i = 0; i < (unsigned)n && b[i] >= '0' && b[i] <= '9'; i++) v = v * 10u + (unsigned)(b[i] - '0');
+    *got = i > 0;
+    return v;
+}
+
+/* the game the draws are of (its game_start count; 0: none yet) - a new one takes its seed here */
+static unsigned rnd_current(void)
+{
+    unsigned ep;
+    if (!rnd_on) return 0;
+    ep = event_count(rnd_ev);
+    if (ep && ep != rnd_epoch) {
+        while (__sync_lock_test_and_set(&rnd_lock, 1)) {}
+        if (ep != rnd_epoch) {
+            int got;
+            unsigned s = rnd_read_seed(&got);
+            if (!got) {
+                struct { long s, ns; } t, w;
+                clock_gettime(CLOCK_MONOTONIC, &t);
+                clock_gettime(0 /* CLOCK_REALTIME */, &w);
+                s = rnd_mix((unsigned)t.ns ^ rnd_mix((unsigned)w.s ^ ((unsigned)t.s << 12)) ^ ep);
+            }
+            rnd_seed = s;
+            rnd_replayed = got;
+            rnd_draws = 0;
+            rnd_tmt_seed(s);                   /* the framework's generator, before the game's handlers draw */
+            __sync_synchronize();
+            rnd_epoch = ep;
+        }
+        __sync_lock_release(&rnd_lock);
+    }
+    return rnd_epoch;
+}
+
+/* the next of place *site*'s draws in game *ep*: 32 random bits */
+static unsigned rnd_draw(unsigned ep, unsigned long site)
+{
+    unsigned h = rnd_mix((unsigned)site ^ (unsigned)((unsigned long long)site >> 32)) & (RND_SITES - 1u), i, x;
+    for (i = 0; i < RND_SITES; i++, h = (h + 1u) & (RND_SITES - 1u)) {
+        unsigned long s = rnd_site[h].site;
+        if (s == site) break;
+        if (!s && __sync_bool_compare_and_swap(&rnd_site[h].site, 0ul, site)) { rnd_places++; break; }
+        if (rnd_site[h].site == site) break;
+    }
+    rnd_draws++;
+    if (i == RND_SITES) {                      /* more places than the table: they share the last one's stream */
+        rnd_full++;
+        h = RND_SITES - 1u;
+    }
+    if (rnd_site[h].epoch != ep) {
+        rnd_site[h].x = rnd_mix(rnd_seed ^ rnd_mix((unsigned)site));
+        rnd_site[h].epoch = ep;
+    }
+    x = rnd_site[h].x += 0x9e3779b9u;          /* a Weyl step, mixed: a stream that never sticks */
+    return rnd_mix(x ^ (x >> 7));
+}
+
+static int rnd_rand(void)                      /* the game's rand(), in its program's slot */
+{
+    unsigned long site = (unsigned long)__builtin_return_address(0);
+    unsigned ep = rnd_current();
+    if (!ep) return rnd_next_rand();
+    return (int)(rnd_draw(ep, site) >> 1);     /* 0 .. RAND_MAX, as the C library's */
+}
+
+/* the runtime's own picks (clipv_rand): 0 with *ok 0 outside a seeded game */
+static unsigned rnd_own(int *ok)
+{
+    unsigned ep = rnd_current();
+    *ok = ep != 0;
+    return ep ? rnd_draw(ep, 1ul) : 0;
+}
+
+/* at the trace's game start: the game's seed, to the trace and the mode log */
+static void rnd_game_start(unsigned ms)
+{
+    if (!rnd_on || !rnd_current()) return;
+    trace_line("[rand] %u ms seed %u\n", ms, rnd_seed);
+    say("random draws: game %d seed %u (%s) - the game's draws come from it%s", trace_games, rnd_seed,
+        rnd_replayed ? "the replay's, from " RND_SEED_FILE : "new",
+        rnd_tmt ? "; the game's generator was seeded from it as the game started" : "");
+}
+
+static void rnd_game_over(void)
+{
+    if (!rnd_on || !rnd_epoch) return;
+    say("random draws: %u rand() call(s) in the game so far, from %u place(s) in the program%s; the game's "
+        "generator seeded %u time(s)", rnd_draws, rnd_places,
+        rnd_full ? " (more than the table holds: some share a stream)" : "", rnd_reseeds);
+}
+
+/* the game_start event, as the game dispatches it (on_event_dispatch / a site event): the game's seed taken, and its
+ * generator seeded, before the game's handlers of the event run */
+static void rnd_event(int id)
+{
+    if (rnd_on && id == rnd_ev) (void)rnd_current();
+}
+
+/* with the NVRAM chip, from trace_arm */
+static void rnd_arm(void)
+{
+    if (!pm_port_value("random_seeded", 1)) { say("random draws: the game's own (the port's random_seeded 0)"); return; }
+    rnd_ev = pm_event("game_start");
+    if (rnd_ev < 0) { say("random draws: the game's own - the port has no game_start event to seed a game at"); return; }
+    chip_slot("rand", (void *)rnd_rand, (void *volatile *)&rnd_next_rand);
+    rnd_tmt_find();
+    if (!rnd_next_rand && !rnd_tmt) {
+        say("random draws: the game's own - its program has no rand slot and no generator found");
+        return;
+    }
+    rnd_on = 1;
+    say("random draws: each game's are made from one seed, written to the input trace (a replay's from %s); "
+        "rand() %s; the game's generator %s", RND_SEED_FILE, rnd_next_rand ? "re-pointed" : "not in the program",
+        rnd_tmt ? "found" : "not found, so its picks stay its own");
+    if (rnd_tmt) say("random draws: the game's generator at 0x%x, seeded by 0x%x%s", (unsigned)rnd_tmt,
+                     (unsigned)rnd_tmt_init, rnd_lcg ? "; with its small one beside it" : "");
+}
 #else
 static void chip_tick(int force, int in_game) { (void)force; (void)in_game; }
 static void chip_arm(void) {}
+static void rnd_arm(void) {}
+static void rnd_game_start(unsigned ms) { (void)ms; }
+static void rnd_game_over(void) {}
+static unsigned rnd_own(int *ok) { *ok = 0; return 0; }
+static void rnd_event(int id) { (void)id; }
 #endif

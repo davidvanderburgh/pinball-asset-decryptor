@@ -17,7 +17,7 @@
     "LE: the diverter turns the table's guideramp, Karche is the arch's lock lane",
     "(LOCK 1-3, kicked out of KArche3 past the lowered post), and Targetclub is the",
     "pops' drop target (its opto made while it is down). The car's motor is the rig's",
-    "to answer, as on any LE run; the table's car does not move.",
+    "to answer, as on any LE run. PAD-1842: the table's car follows it (PadCarTimer reads CAR MOTOR HOME/AWAY).",
     "PAD-1098: the table's own arch lock stays shut (checkarche quiet, its KArche CreateBalls",
     "neutered): with three ramp diamonds lit (the machine's lights now) it swung the diverter open,",
     "destroyed the ball at Karche and made one behind lockarche that nothing ever lets go.",
@@ -128,12 +128,13 @@
     "KArche3.CreateBall",
     "Tenemy5.Enabled = 0"
   ],
-  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTenemy5.Enabled = 1                              ' CENTER RAMP EXIT OPTO (PAD-1767)\n' PAD-1767: the car is the machine's: the standup in front of it (Target11) is a car hit, and the table's bonus rules (UpdateBonusXLights) never move it\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the LE's mechs: the diverter on the center ramp sends the ball to the\n' lock behind the arch (Karche, LOCK 1-3, the post), and the pops' drop target\nSub PadDiverter(e)\n\tIf e Then\n\t\tguideramp.RotZ = -50 : guideramp.Collidable = 0 : guideramp1.Collidable = 1\n\tElse\n\t\tguideramp.RotZ = 0 : guideramp.Collidable = 1 : guideramp1.Collidable = 0\n\tEnd If\nEnd Sub\nSub PadLockPost(e) : lockarche.IsDropped = CBool(e) : PadHeldKarche_Sol e : End Sub\nSub Targetclub_Dropped : Controller.Switch(1081) = True : End Sub\nSub Targetclub_Raised : Controller.Switch(1081) = False : End Sub\nSub PadDropTrip(e) : If e Then Targetclub.IsDropped = 1 : PlaySoundAt \"fx_droptarget\", Targetclub : End If : End Sub\nSub PadDropReset(e) : If e Then Targetclub.IsDropped = 0 : PlaySoundAt \"fx_resetdrop\", Targetclub : End If : End Sub\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1742: the arch's red arrow (Flasharche) and the BUILDING SPOTLIGHT and RIGHT VUK FLASH stand-ins stay out\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\n",
+  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTenemy5.Enabled = 1                              ' CENTER RAMP EXIT OPTO (PAD-1767)\n' PAD-1767: the car is the machine's: the standup in front of it (Target11) is a car hit, and the table's bonus rules (UpdateBonusXLights) never move it\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the LE's mechs: the diverter on the center ramp sends the ball to the\n' lock behind the arch (Karche, LOCK 1-3, the post), and the pops' drop target\nSub PadDiverter(e)\n\tIf e Then\n\t\tguideramp.RotZ = -50 : guideramp.Collidable = 0 : guideramp1.Collidable = 1\n\tElse\n\t\tguideramp.RotZ = 0 : guideramp.Collidable = 1 : guideramp1.Collidable = 0\n\tEnd If\nEnd Sub\n' PAD-1842 (Mike: \"the ball lock didn't release balls correctly\"): the game\n' pulses LOCK POST (300 ms on, 20 off) until the lock switches open. A ball\n' kicked late in the last pulse met the post coming back up and sat behind it\n' for good (3 locked balls: the third, measured in Visual Pinball). The post\n' now stays down a second after the last pulse, which every ball clears.\nSub PadLockPost(e)\n\tIf e Then\n\t\tlockarche.IsDropped = 1\n\tElse\n\t\tvpmTimer.AddTimer 1000, \"PadLockPostUp '\"\n\tEnd If\n\tPadHeldKarche_Sol e\nEnd Sub\nSub PadLockPostUp : If Not PadHeldKarche Then lockarche.IsDropped = 0\nEnd Sub\nSub Targetclub_Dropped : Controller.Switch(1081) = True : End Sub\nSub Targetclub_Raised : Controller.Switch(1081) = False : End Sub\nSub PadDropTrip(e) : If e Then Targetclub.IsDropped = 1 : PlaySoundAt \"fx_droptarget\", Targetclub : End If : End Sub\nSub PadDropReset(e) : If e Then Targetclub.IsDropped = 0 : PlaySoundAt \"fx_resetdrop\", Targetclub : End If : End Sub\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1742: the arch's red arrow (Flasharche) and the BUILDING SPOTLIGHT and RIGHT VUK FLASH stand-ins stay out\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\n\n' PAD-1842 (Mike: \"can the car swing out?\"): the LE's car rides the machine's car\n' motor. CAR MOTOR AWAY (83) made: out, where the table's own car skids to\n' (TransZ -220). CAR MOTOR HOME (84) made: home (0). Between the two it is on its\n' way from the stop it left. It stays put until the machine has made one.\nDim PadCarFrom : PadCarFrom = \"\"\nSub PadCarTimer_Timer\n\tDim want\n\tIf Controller.Switch(1083) Then\n\t\tPadCarFrom = \"away\" : want = -220\n\tElseIf Controller.Switch(1084) Then\n\t\tPadCarFrom = \"home\" : want = 0\n\tElseIf PadCarFrom = \"home\" Then\n\t\twant = -220\n\tElseIf PadCarFrom = \"away\" Then\n\t\twant = 0\n\tElse\n\t\tExit Sub\n\tEnd If\n\tIf car.TransZ > want + 8 Then\n\t\tcar.TransZ = car.TransZ - 8\n\tElseIf car.TransZ < want - 8 Then\n\t\tcar.TransZ = car.TransZ + 8\n\tElseIf car.TransZ <> want Then\n\t\tcar.TransZ = want\n\tEnd If\nEnd Sub\n",
   "retrofit_triggers": {
     "_": "switches with no table object: a Trigger cloned from `clone`, given `shape` (its drag points), live and drawn as nothing",
     "PadCarHit": {"clone": "Tclub6", "shape": [[478, 474], [557, 449], [571, 492], [492, 517]], "name": "the car's nose (the table's invisible wall Ramp034 in front of the car), 5 to 50 units out"}
   },
-  "retrofit_timers": {"PinMAMETimer": {"clone": "PulseTimer", "interval_ms": 1}, "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100}},
+  "retrofit_timers": {"PinMAMETimer": {"clone": "PulseTimer", "interval_ms": 1}, "PadTestTimer": {"clone": "PulseTimer", "interval_ms": 100},
+    "PadCarTimer": {"clone": "PulseTimer", "interval_ms": 20}},
   "lamps": {
     "_": "table light -> Spike 2 LEDs [node, index] (an RGB insert's three: rgb); by PLACE through the fit, then vpxlamps suggest",
     "Light48": {"leds": [[9, 54], [9, 55], [9, 56]], "rgb": true, "name": "CENTER RAMP (by place, 0 px)"},
@@ -191,7 +192,8 @@
     "Light8": {"leds": [[8, 16]], "name": "RIGHT RETURN LANE-BOT (by place, 4 px)"},
     "Light45": {"leds": [[9, 68], [9, 69], [9, 70]], "rgb": true, "name": "LEFT ORBIT (by place, 4 px)"},
     "Lenemy1": {"leds": [[8, 61]], "name": "LEFT EJECT 1 (by place, 4 px)"},
-    "Lclub6": {"leds": [[9, 14]], "name": "DANCE FLOOR 4 (by place, 4 px)"},
+    "Lclub5": {"leds": [[9, 14]], "name": "DANCE FLOOR 4 (the top oval, 9 px; PAD-1842: it was dark)"},
+    "Lclub6": {"leds": [[9, 15]], "name": "DANCE FLOOR LARGE (the grid insert, 7 px; PAD-1842: an added light at its corner stood in)"},
     "Lenemy17": {"leds": [[9, 28]], "name": "RIGHT ORBIT 2 (by place, 4 px)"},
     "Lightsave": {"leds": [[8, 36]], "name": "LEFT BALL SAVE (by place, 4 px)"},
     "Light33": {"leds": [[8, 26]], "name": "CENTER ARROW 3 (by place, 4 px)"},
@@ -287,7 +289,6 @@
       "PadCarSpotlight": {"leds": [[9, 22]], "name": "CAR SPOTLIGHT", "clone": "Light21", "at": [749, 981]},
       "PadContinentalFlashRed": {"leds": [[9, 39]], "name": "CONTINENTAL FLASH RED", "clone": "Light49", "at": [633, 249]},
       "PadContinentalFlashWht": {"leds": [[9, 38]], "name": "CONTINENTAL FLASH WHT", "clone": "Light49", "at": [633, 266]},
-      "PadDanceFloorLarge": {"leds": [[9, 15]], "name": "DANCE FLOOR LARGE", "clone": "Lclub6", "at": [235, 273]},
       "PadDancefloorFlashLeft": {"leds": [[9, 43]], "name": "DANCEFLOOR FLASH LEFT", "clone": "Lclub6", "at": [155, 359]},
       "PadDancefloorFlashRight": {"leds": [[9, 44]], "name": "DANCEFLOOR FLASH RIGHT", "clone": "Lclub3", "at": [225, 407]},
       "PadJobStartFlash": {"leds": [[8, 51]], "name": "JOB START FLASH", "clone": "Lenemy20", "at": [812, 1018]},
@@ -302,7 +303,6 @@
   },
   "full_colour": true,
   "dark": [
-    "Lclub5",
     "Light001",
     "Light002",
     "Light1",
@@ -363,6 +363,9 @@
     "lock"
   ],
   "repatch": [
+    {"old": "Sub PadLockPost(e) : lockarche.IsDropped = CBool(e) : PadHeldKarche_Sol e : End Sub", "why": "a ball released from the lock behind the arch can stay stuck behind its post", "since": "PAD-1842: the lock lets every ball out"},
+    {"absent": "Sub PadCarTimer_Timer", "why": "the car stays home whatever the game does with its motor", "since": "PAD-1842: the car moves out and back with the machine's car motor"},
+    {"old": "PadLamps.Add \"1914\", Array(Lclub6)", "why": "the big insert under the pop bumper lit as DANCE FLOOR 4 with a second light at its corner, and the top oval stayed dark", "since": "PAD-1842: the dance floor inserts light as the machine's"},
     {"old": "Case 1 KArche1.CreateBall", "why": "a ball can get stuck behind the post at the top of the center ramp", "since": "PAD-1098: the table's own arch lock stays shut"},
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1066) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1066) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},

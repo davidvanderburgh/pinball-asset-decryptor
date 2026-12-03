@@ -1981,6 +1981,18 @@ static int cr_same_file(int i, int j)
     return 1;
 }
 
+/* PAD-1841: two addresses in the same library (a copy of this recorder, say) */
+static int cr_same_lib(unsigned long a, unsigned long b)
+{
+    int i = cr_find(a), j = cr_find(b);
+    return i >= 0 && j >= 0 && (i == j || cr_same_file(i, j));
+}
+
+/* PAD-1841: says "one copy keeps the records" to a later copy of this recorder in the same game (cr_arm). The
+ * copy compares the address it finds by name with its own, so its own is taken through a local name. */
+static const int cr_one_copy = 1;
+extern const int pad_rec_one_copy __attribute__((alias("cr_one_copy"), visibility("default")));
+
 static int cr_kind(int i)
 {
     const char *b, *s;
@@ -2619,12 +2631,22 @@ static void cr_arm(void)
     struct cr_w w;
     unsigned long tid;
     {   /* a mode library from before PAD-1787 (v1.694.3) keeps crash records itself, and exports exit() for them:
-         * it is left to do so, so that nothing is counted twice */
+         * it is left to do so, so that nothing is counted twice.
+         * PAD-1841: a second copy of this recorder in the preload list exports exit() too, and was taken for such a
+         * library: the first copy stood down, though the mode runtime's feed and 60 Hz tick (found by name, so
+         * the first copy's) went to it, and the copy that armed watched the board writes alone, which go on while
+         * the tick is stuck. No hang was ever marked. Now the first copy keeps the records, a later one's exit()
+         * is not a mode library's, and a later copy stands down - unless the earlier one is from before this
+         * (no pad_rec_one_copy), which stands down for ours as it always did. */
         void *nx = dlsym(RTLD_NEXT, "exit");
+        void *first = dlsym((void *)0, "pad_rec_one_copy");
+        void *later = dlsym(RTLD_NEXT, "pad_rec_crash_feed");
         int i;
         cr_maps_read();
+        if (first && !cr_same_lib((unsigned long)first, (unsigned long)&cr_one_copy)) return;
         i = cr_find((unsigned long)nx);
-        if (nx && i >= 0 && cr_kind(i) != CR_SYSTEM) return;
+        if (nx && i >= 0 && cr_kind(i) != CR_SYSTEM && !(later && cr_same_lib((unsigned long)nx, (unsigned long)later)))
+            return;
     }
     cr_mkdir(CR_DIR);
     syscall(CR_SYS_PIPE2, cr_pipe, 04000 | 02000000);       /* O_NONBLOCK | O_CLOEXEC */
